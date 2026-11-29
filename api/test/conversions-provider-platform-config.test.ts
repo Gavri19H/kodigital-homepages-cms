@@ -322,4 +322,16 @@ describeSqlite("Sending approval for every other ad platform (CMS writer)", () =
     expect(ended.items.map((item) => item.state)).toEqual(["ended"]);
     db.close();
   });
+
+  it("the Activity health hook is only for people with connections.manage", async () => {
+    const db = openDb();
+    const environment = env(db);
+    await put(environment, "taboola", body("taboola", "live"));
+    const reader = await app("reporter@example.com", "cf-reporter").request("/api/admin/conversions/provider-approval-health", {}, environment);
+    expect(reader.status).toBe(403);
+    expect(await reader.json()).toEqual({ error: { code: "forbidden", message: "This action is unavailable with your access." } });
+    expect(reader.headers.get("cache-control")).toBe("no-store");
+    expect((await app().request("/api/admin/conversions/provider-approval-health", {}, environment)).status).toBe(200);
+    db.close();
+  });
 });

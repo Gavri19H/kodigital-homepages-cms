@@ -322,12 +322,17 @@ conversionsUi.on(["GET", "PUT"], "/api/admin/conversions/provider-connections/:c
 });
 
 // Activity health hook: sending approvals that ended or end within 30 days.
+// Only people who can renew an approval (connections.manage) see the list;
+// the Activity screen hides the panel for everyone else.
 conversionsUi.get("/api/admin/conversions/provider-approval-health", async (c) => {
   if (!isEnabled(c)) return notFound(c);
   c.header("Cache-Control", "no-store");
   c.header("X-Content-Type-Options", "nosniff");
   try {
     const authority = await resolvePermanentConversionsActor(c.env, c.get("access"));
+    if (!authority.cmsCapabilities.includes("connections.manage")) {
+      return c.json({ error: { code: "forbidden", message: "This action is unavailable with your access." } }, 403);
+    }
     return c.json(await getProviderApprovalHealth(c.env, authority));
   } catch (error) {
     if (error instanceof PermanentAuthorityError) {

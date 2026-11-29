@@ -21,6 +21,7 @@ import {
   unwrapCoreResult,
 } from "./product-state";
 import { ApprovalHealthPanel } from "./approval-health-panel";
+import { canSeeApprovalHealth } from "./approval-health";
 import { ShellFrame } from "./shell";
 
 type Item = Record<string, unknown>;
@@ -490,7 +491,7 @@ export function ActivityApp(props: { bootstrapActive: boolean }) {
     {loading && <div class="ko-loading" aria-busy="true"><span class="ko-spinner" />Loading complete activity…</div>}
     {!loading && health && <HealthCard health={health} review={review}
       onReviewed={(reviewedThrough) => setReview((current) => ({ ...current, reviewedThrough }))} />}
-    {!loading && <ApprovalHealthPanel />}
+    {!loading && canSeeApprovalHealth(capabilities) && <ApprovalHealthPanel />}
     <div role="tabpanel" id="activity-panel" aria-labelledby={`activity-tab-${view}`}>
 
     {view === "runs" && <section class="ko-config-section" aria-labelledby="activity-runs">
