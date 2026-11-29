@@ -1,0 +1,56 @@
+name = "kodigital-cms-d1-warm"
+main = "src/d1-warm/index.ts"
+compatibility_date = "2026-05-06"
+workers_dev = false
+preview_urls = false
+
+[triggers]
+crons = ["* * * * *"]
+
+[observability]
+enabled = true
+
+[[durable_objects.bindings]]
+name = "D1_WARM"
+class_name = "D1Warm"
+
+[[migrations]]
+tag = "d1-warm-1"
+new_sqlite_classes = ["D1Warm"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "kodigital-homepages-cms-db"
+database_id = "caa649b9-128e-4912-97c8-3e3d4a394800"
+
+[env.perfstage]
+name = "kodigital-cms-d1-warm-perfstage"
+
+[[env.perfstage.durable_objects.bindings]]
+name = "D1_WARM"
+class_name = "D1Warm"
+
+[[env.perfstage.migrations]]
+tag = "d1-warm-1"
+new_sqlite_classes = ["D1Warm"]
+
+[[env.perfstage.d1_databases]]
+binding = "DB"
+database_name = "kodigital-homepages-cms-perfstage"
+database_id = "a3fe7c6b-1bff-4b07-8a7c-a783401ab4ce"
+
+[env.production]
+name = "kodigital-cms-d1-warm"
+
+[[env.production.durable_objects.bindings]]
+name = "D1_WARM"
+class_name = "D1Warm"
+
+[[env.production.migrations]]
+tag = "d1-warm-1"
+new_sqlite_classes = ["D1Warm"]
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "kodigital-homepages-cms-db"
+database_id = "caa649b9-128e-4912-97c8-3e3d4a394800"
