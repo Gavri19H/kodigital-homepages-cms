@@ -155,10 +155,10 @@ type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string
 // side. Every assertion is unchanged and runs verbatim whenever Core is present
 // (CONVERSIONS_CORE_ROOT=<path to kodigital-conversions>).
 describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () => {
-  it("locks the canonical target, complete 79-route seam and 65-operation authority policy to Core", () => {
+  it("locks the canonical target, complete 80-route seam and 66-operation authority policy to Core", () => {
     expect(CMS_CANONICAL_TARGET_POLICY).toEqual(ADMIN_CONTRACT_FIXTURE.canonical_target_policy);
-    expect(CMS_PROXY_ROUTE_POLICIES).toHaveLength(79);
-    expect(new Set(CMS_PROXY_ROUTE_POLICIES.map(({ method, template }) => `${method} ${template}`)).size).toBe(79);
+    expect(CMS_PROXY_ROUTE_POLICIES).toHaveLength(80);
+    expect(new Set(CMS_PROXY_ROUTE_POLICIES.map(({ method, template }) => `${method} ${template}`)).size).toBe(80);
     expect(CMS_PROXY_ROUTE_POLICIES.map(({ method, template, selector, operations }) => ({
       method,
       template,
@@ -170,11 +170,11 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
       selector,
       operations: operation === undefined ? operations : [operation],
     })));
-    expect(Object.keys(CMS_BOOTSTRAP_POLICY_BY_OPERATION)).toHaveLength(65);
+    expect(Object.keys(CMS_BOOTSTRAP_POLICY_BY_OPERATION)).toHaveLength(66);
     expect(CMS_BOOTSTRAP_POLICY_BY_OPERATION).toEqual(Object.fromEntries(
       Object.entries(ADMIN_CONTRACT_FIXTURE.operations).map(([operation, policy]) => [operation, policy.bootstrap_policy]),
     ));
-    expect(Object.values(CMS_ACTOR_ISSUER_BY_OPERATION).filter((issuer) => issuer === "permanent")).toHaveLength(65);
+    expect(Object.values(CMS_ACTOR_ISSUER_BY_OPERATION).filter((issuer) => issuer === "permanent")).toHaveLength(66);
     expect(Object.values(CMS_ACTOR_ISSUER_BY_OPERATION).filter((issuer) => issuer === "denied")).toHaveLength(0);
     expect(Object.values(CMS_ACTOR_ISSUER_BY_OPERATION)).not.toContain("bootstrap");
     expect(CMS_ROLE_GATED_OPERATIONS).toEqual({
@@ -207,6 +207,34 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
     expect(response.headers.get("etag")).toBe('"v1"');
     expect(response.headers.get("cache-control")).toBe("no-store");
     globalFetch.mockRestore();
+  });
+
+  it("routes the audit log read with the audit.read operation and passes its query through", async () => {
+    let received: Request | undefined;
+    let calls = 0;
+    const binding = core((request) => {
+      calls += 1;
+      received = request;
+      return Response.json({ items: [], next_cursor: null });
+    });
+    const response = await app(identity()).request(
+      "https://cms.example/api/admin/conversions/v1/audit?limit=25&resource_type=report&action=report.create",
+      { headers: { Accept: "application/json" } },
+      env(binding),
+    );
+    expect(response.status).toBe(200);
+    expect(received?.url).toBe("https://cms.example/api/admin/conversions/v1/audit?limit=25&resource_type=report&action=report.create");
+    const payload = JSON.parse(received!.headers.get(ACTOR_CONTEXT_HEADER)!).payload as Record<string, JsonValue>;
+    expect(payload.bootstrap).toBe(false);
+    expect(CMS_PROXY_ROUTE_POLICIES.find(({ method, template }) => method === "GET"
+      && template === "/api/admin/conversions/v1/audit")?.operations).toEqual(["audit.read"]);
+    const write = await app(identity()).request(
+      "https://cms.example/api/admin/conversions/v1/audit",
+      { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": "audit-write-attempt" }, body: "{}" },
+      env(binding),
+    );
+    expect([400, 404, 405]).toContain(write.status);
+    expect(calls).toBe(1);
   });
 
   it("forwards the complete canonical 256-account authority scope without truncation", async () => {
@@ -517,6 +545,30 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
     expect(scopes[3]).toMatchObject({ payload: { mutation: "recipient_archive", recipient_scope: [RECIPIENT_ID] } });
     expect((await app(identity()).request(mutation("/api/admin/conversions/v1/report-recipients", { recipient_id: RECIPIENT_ID }), undefined, env(binding))).status).toBe(200);
     expect(scopes[4]).toMatchObject({ payload: { mutation: "recipient_create", delivery_class: "verification_email", recipient_scope: [RECIPIENT_ID] } });
+  });
+
+  it("accepts a recipient email address and fills in the signed-in user's own address for the legacy body", async () => {
+    const bodies: unknown[] = [];
+    const binding = core(async (request) => {
+      bodies.push(await request.json());
+      return Response.json({ ok: true });
+    });
+    const path = "/api/admin/conversions/v1/report-recipients";
+    expect((await app(identity()).request(mutation(path, { recipient_id: RECIPIENT_ID, email_address: "analyst@kodigital.io" }), undefined, env(binding))).status).toBe(200);
+    expect(bodies[0]).toEqual({ recipient_id: RECIPIENT_ID, email_address: "analyst@kodigital.io" });
+    expect((await app(identity()).request(mutation(path, { recipient_id: ACTOR_ID }), undefined, env(binding))).status).toBe(200);
+    expect(bodies[1]).toEqual({ recipient_id: ACTOR_ID, email_address: "operator@example.com" });
+    expect((await app(identity()).request(mutation(path, { recipient_id: RECIPIENT_ID }), undefined, env(binding))).status).toBe(200);
+    expect(bodies[2]).toEqual({ recipient_id: RECIPIENT_ID });
+    for (const body of [
+      { recipient_id: RECIPIENT_ID, email_address: "analyst@kodigital.io", extra: true },
+      { recipient_id: RECIPIENT_ID, email_address: 42 },
+      { recipient_id: RECIPIENT_ID, email_address: "no-at-sign" },
+      { email_address: "analyst@kodigital.io" },
+    ]) {
+      expect((await app(identity()).request(mutation(path, body as JsonValue), undefined, env(binding))).status, JSON.stringify(body)).toBe(400);
+    }
+    expect(bodies).toHaveLength(3);
   });
 
   it("allows the recipient read route while keeping recipient creation permanent-only", async () => {

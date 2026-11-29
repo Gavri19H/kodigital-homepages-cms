@@ -286,7 +286,7 @@ export function AuditPanel() {
     setWorking(true);
     try {
       const query = new URLSearchParams({ limit: String(AUDIT_PAGE) });
-      if (cursor) query.set("before", cursor);
+      if (cursor) query.set("cursor", cursor);
       const payload = await requestConversionsApi<unknown>(
         `activity.audit:${cursor ?? "first"}`,
         `/api/admin/conversions/v1/audit?${query}`,
@@ -294,7 +294,7 @@ export function AuditPanel() {
       );
       const page = resultItems(payload);
       setRows((current) => cursor ? [...current, ...page.items] : page.items);
-      setBefore(page.items.length < AUDIT_PAGE && page.nextBefore === null ? null : auditNextBefore(page.items, page.nextBefore));
+      setBefore(auditNextBefore(page.items, page.nextBefore));
       setState("ready");
       setMessage("");
     } catch (error) {

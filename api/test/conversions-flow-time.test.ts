@@ -196,7 +196,8 @@ describe("Plain-English messages for the new checks", () => {
   });
 
   it("turns the draft-save reasons into plain English", async () => {
-    expect(ERROR_REASON_MESSAGES).toEqual({
+    // Other screens (reporting) add their own reasons to the same map.
+    expect(ERROR_REASON_MESSAGES).toMatchObject({
       visitor_lookup_consent_required: "Tick the consent box in 'Find our visitor' to send visitor details to Facebook.",
       time_timezone_invalid: "Choose a time zone from the list.",
       value_field_not_numeric: "The value field must be an amount. Pick it again so we read it as an amount.",

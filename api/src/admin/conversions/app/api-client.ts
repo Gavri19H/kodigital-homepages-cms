@@ -13,6 +13,18 @@ export const ERROR_REASON_MESSAGES: Readonly<Record<string, string>> = Object.fr
   visitor_lookup_consent_required: "Tick the consent box in 'Find our visitor' to send visitor details to Facebook.",
   time_timezone_invalid: "Choose a time zone from the list.",
   value_field_not_numeric: "The value field must be an amount. Pick it again so we read it as an amount.",
+  report_query_disabled: "Reports are switched off right now. Ask an admin to turn reporting on.",
+  report_data_not_ready: "Report data is not ready yet. The reporting tables are still being set up.",
+  report_query_timeout: "The report took too long. Try a shorter date range or fewer columns.",
+  report_query_too_large: "This report reads too much data. Try a shorter date range or add a filter.",
+  report_data_changed: "New data arrived while the report ran. Run it again.",
+  report_query_unavailable: "The report service is unavailable. Try again in a few minutes.",
+  recipient_domain_not_allowed: "Reports can only be emailed to approved company addresses (by default @kodigital.io).",
+  recipient_email_invalid: "Enter a valid email address.",
+  recipient_address_mismatch: "This recipient already uses a different email address. Add the new address as a new recipient.",
+  recipient_already_verified: "This address is already confirmed.",
+  recipient_archived: "This recipient was removed. Add the address again as a new recipient.",
+  recipient_code_recently_sent: "A code was sent less than a minute ago. Check your inbox, then try again.",
 });
 const pendingIdempotencyKeys = new Map<string, string>();
 let fallbackSequence = 0;

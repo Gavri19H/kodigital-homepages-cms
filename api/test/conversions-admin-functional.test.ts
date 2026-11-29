@@ -74,8 +74,12 @@ describe("functional conversions and reporting source", () => {
     for (const label of ["Conversions", "Deliveries", "Runs", "CSV", "XLSX", "PDF", "Calculated measure"]) {
       expect(reporting).toContain(label);
     }
-    expect(reporting).toContain("this screen never sends email");
-    expect(reporting).toContain("No cron expression, secret, activation, or email sending");
+    expect(reporting).not.toContain("this screen never sends email");
+    expect(reporting).toContain("email_address: address");
+    expect(reporting).toContain("Resend code");
+    expect(reporting).not.toContain("No cron expression, secret, activation, or email sending");
+    expect(reporting).toContain("Turn on sending");
+    expect(reporting).toContain("Save and turn on");
   });
 
   it("exposes the contract-shaped Reporting interactions rather than placeholder controls", () => {

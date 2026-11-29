@@ -128,6 +128,7 @@ describe("replay progress in plain words", () => {
   it("reads list items from the engine wrapper", () => {
     expect(resultItems({ result: { items: [{ replay_id: "r" }, "junk"] } }).items).toEqual([{ replay_id: "r" }]);
     expect(resultItems({ result: { items: [], next_before: "a1" } }).nextBefore).toBe("a1");
+    expect(resultItems({ result: { items: [], next_cursor: "c1" } }).nextBefore).toBe("c1");
     expect(resultItems({ nope: true }).items).toEqual([]);
   });
 });
@@ -186,7 +187,8 @@ describe("Needs attention and audit log", () => {
       resource: "system control replay_backfill", details: "value: true, reason: operator_reviewed",
     });
     expect(auditRow({ occurred_at: "t", actor_email: "a@example.com" }, 3)).toMatchObject({ key: "row-3", time: "t", who: "a@example.com", action: "—", resource: "—", details: "" });
-    expect(auditNextBefore([{ audit_id: "a1" }, { audit_id: "a0" }], null)).toBe("a0");
+    // Core's GET /audit pages with its own next_cursor; no cursor means no more rows.
+    expect(auditNextBefore([{ audit_id: "a1" }, { audit_id: "a0" }], null)).toBeNull();
     expect(auditNextBefore([{ audit_id: "a1" }], "cursor-9")).toBe("cursor-9");
     expect(auditNextBefore([], null)).toBeNull();
   });

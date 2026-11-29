@@ -80,6 +80,22 @@ function text(item: Item, key: string, fallback = "—"): string {
     ? String(value) : fallback;
 }
 
+// A new recipient id is a UUIDv7 made in the browser; the address is confirmed by an emailed code.
+function newRecipientId(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  const now = Date.now();
+  for (let index = 0; index < 6; index += 1) bytes[index] = Math.floor(now / 2 ** (8 * (5 - index))) % 256;
+  bytes[6] = (bytes[6]! & 0x0f) | 0x70;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function recipientLabel(item: Item | undefined, fallback: string): string {
+  return item && typeof item.email_address === "string" ? item.email_address : fallback;
+}
+
 function reportId(item: Item): string {
   return typeof item.report_id === "string" ? item.report_id : "";
 }
@@ -503,6 +519,7 @@ export function ReportingProduct(props: { bootstrapActive: boolean }) {
   const [selectedRecipients, setSelectedRecipients] = useState<ReadonlyArray<string>>([]);
   const [verificationCode, setVerificationCode] = useState("");
   const [recipientToVerify, setRecipientToVerify] = useState("");
+  const [newRecipientEmail, setNewRecipientEmail] = useState("");
   const [schedulePreset, setSchedulePreset] = useState<"15" | "30" | "45" | "60" | "daily" | "weekly" | "monthly" | "custom">("daily");
   const [scheduleTimezone, setScheduleTimezone] = useState("UTC");
   const [scheduleTime, setScheduleTime] = useState("09:00");
@@ -1068,19 +1085,22 @@ export function ReportingProduct(props: { bootstrapActive: boolean }) {
     }
   }
 
-  async function addRecipient(recipientId: string) {
+  async function addRecipient(recipientId: string, emailAddress: string) {
+    const address = emailAddress.trim().toLowerCase();
     setWorking(true);
     try {
       const payload = await requestConversionsApi<unknown>(
-        `recipient.create:${recipientId}`,
+        `recipient.create:${recipientId}:${address}:${Date.now()}`,
         "/api/admin/conversions/v1/report-recipients",
-        { method: "POST", body: { recipient_id: recipientId } },
+        { method: "POST", body: { recipient_id: recipientId, email_address: address } },
       );
       const result = unwrapCoreResult(payload);
       if (!isRecord(result) || !isRecord(result.recipient)) throw new CoreWireError("invalid_response", "Invalid recipient response.");
       setRecipients((current) => [result.recipient as Item, ...current.filter((item) => item.recipient_id !== recipientId)]);
       setRecipientToVerify(recipientId);
-      setStatus("Verification challenge created for the approved CMS recipient reference. Enter its six-digit code.");
+      setVerificationCode("");
+      setNewRecipientEmail("");
+      setStatus(`We emailed a six-digit code to ${address}. Enter it below within 15 minutes.`);
     } catch (error) {
       setStatus(message(error));
     } finally {
@@ -1102,7 +1122,7 @@ export function ReportingProduct(props: { bootstrapActive: boolean }) {
       setRecipients((current) => [result.recipient as Item, ...current.filter((item) => item.recipient_id !== recipientToVerify)]);
       setVerificationCode("");
       setRecipientToVerify("");
-      setStatus("Recipient verified. It can now be selected for a disabled schedule.");
+      setStatus("Address confirmed. It can now receive scheduled reports.");
     } catch (error) {
       setStatus(message(error));
     } finally {
@@ -1119,7 +1139,7 @@ export function ReportingProduct(props: { bootstrapActive: boolean }) {
         `/api/admin/conversions/v1/reports/${reportId(selectedReport)}/schedules?limit=25`,
       );
       setSchedules(unwrapCorePage(payload).items);
-      setStatus("Disabled schedules loaded. No schedule is allowed to send in this release state.");
+      setStatus("Schedules loaded.");
     } catch (error) {
       setStatus(message(error));
     } finally {
@@ -1127,7 +1147,7 @@ export function ReportingProduct(props: { bootstrapActive: boolean }) {
     }
   }
 
-  async function createDisabledSchedule() {
+  async function createSchedule(enabled: boolean) {
     if (!selectedReport) return;
     if (!selectedDefinitionIsCurrent()) {
       setStatus("Save or discard the builder changes before scheduling the immutable saved version.");
@@ -1159,10 +1179,10 @@ export function ReportingProduct(props: { bootstrapActive: boolean }) {
     setWorking(true);
     try {
       const payload = await requestConversionsApi<unknown>(
-        `schedule.create:${reportId(selectedReport)}:${schedulePreset}:${scheduleTimezone}:${scheduleFormat}:${selectedRecipients.join(",")}`,
+        `schedule.create:${reportId(selectedReport)}:${schedulePreset}:${scheduleTimezone}:${scheduleFormat}:${enabled}:${selectedRecipients.join(",")}`,
         `/api/admin/conversions/v1/reports/${reportId(selectedReport)}/schedules`,
         { method: "POST", body: {
-          enabled: false,
+          enabled,
           recipient_ids: [...selectedRecipients].sort(),
           recurrence,
           format: scheduleFormat,
@@ -1171,7 +1191,40 @@ export function ReportingProduct(props: { bootstrapActive: boolean }) {
       const result = unwrapCoreResult(payload);
       if (!isRecord(result) || !isRecord(result.schedule)) throw new CoreWireError("invalid_response", "Invalid schedule response.");
       setSchedules((current) => [result.schedule as Item, ...current]);
-      setStatus("Disabled schedule saved with its timezone, recurrence, format, immutable report version, and verified recipients. It cannot send until a separate activation gate is approved.");
+      setStatus(enabled
+        ? "Schedule saved and turned on. Each run emails a download link to the chosen addresses."
+        : "Schedule saved with sending off. Turn it on when you are ready.");
+    } catch (error) {
+      setStatus(message(error));
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function setScheduleSending(schedule: Item, enabled: boolean) {
+    if (!selectedReport) return;
+    const scheduleId = text(schedule, "report_schedule_id", "");
+    const recipientIds = Array.isArray(schedule.recipient_ids)
+      ? schedule.recipient_ids.filter((id): id is string => typeof id === "string").sort() : [];
+    setWorking(true);
+    try {
+      const payload = await requestConversionsApi<unknown>(
+        `schedule.sending:${scheduleId}:${enabled}:${text(schedule, "updated_at", "")}`,
+        `/api/admin/conversions/v1/reports/${reportId(selectedReport)}/schedules/${scheduleId}`,
+        { method: "PATCH", body: {
+          previous_enabled: schedule.enabled === true,
+          enabled,
+          // Turning sending off keeps the saved recipients; the request names none.
+          recipient_ids: enabled ? recipientIds : [],
+        } },
+      );
+      const result = unwrapCoreResult(payload);
+      if (!isRecord(result) || !isRecord(result.schedule)) throw new CoreWireError("invalid_response", "Invalid schedule response.");
+      const updated = result.schedule as Item;
+      setSchedules((current) => current.map((item) => (
+        text(item, "report_schedule_id", "") === scheduleId ? updated : item
+      )));
+      setStatus(enabled ? "Sending turned on for this schedule." : "Sending turned off for this schedule.");
     } catch (error) {
       setStatus(message(error));
     } finally {
@@ -1411,22 +1464,29 @@ export function ReportingProduct(props: { bootstrapActive: boolean }) {
         </article>}
         {exportPath && <a class="ko-button" href={exportPath}>Download signed export</a>}
       </section>
-      <section class="ko-config-section"><h3>Verified recipients</h3><p>Recipients come from the permanent CMS allowlist. Raw addresses are not invented inside Reporting.</p>
-        {context?.recipientScope.map((recipient) => {
-          const state = recipients.find((item) => item.recipient_id === recipient.recipientId);
-          return <article class="ko-recipient-row"><div><strong>{recipient.displayLabel}</strong><small>{state ? text(state, "verification_status") : "Not enrolled"}</small></div>
-            {!state && <button class="ko-button ko-button--small" type="button" onClick={() => void addRecipient(recipient.recipientId)}>Start verification</button>}</article>;
+      <section class="ko-config-section"><h3>Report recipients</h3><p>Scheduled reports are emailed only to addresses that confirmed a six-digit code we sent them. By default only @kodigital.io addresses can be added.</p>
+        <div class="ko-config-grid"><label class="ko-config-field">Email address<input type="email" maxLength={320} value={newRecipientEmail} placeholder="name@kodigital.io" onInput={(event) => setNewRecipientEmail(event.currentTarget.value)} /></label>
+          <button class="ko-button ko-button--primary" type="button" disabled={working || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(newRecipientEmail.trim())} onClick={() => void addRecipient(newRecipientId(), newRecipientEmail)}>Send code</button>
+          {context?.recipientScope.filter((recipient) => !recipients.some((item) => item.recipient_id === recipient.recipientId)).map((recipient) => <button class="ko-button" type="button" disabled={working} onClick={() => void addRecipient(recipient.recipientId, recipient.displayLabel)}>Add my address ({recipient.displayLabel})</button>)}</div>
+        {recipients.map((item) => {
+          const recipientId = text(item, "recipient_id", "");
+          const status = text(item, "verification_status", "pending");
+          return <article class="ko-recipient-row"><div><strong>{recipientLabel(item, recipientId)}</strong><small>{status === "verified" ? "Confirmed" : status === "pending" ? "Waiting for the code" : status}</small></div>
+            {status === "pending" && <span><button class="ko-button ko-button--small" type="button" onClick={() => { setRecipientToVerify(recipientId); setVerificationCode(""); }}>Enter code</button>
+              {typeof item.email_address === "string" && <button class="ko-button ko-button--small" type="button" disabled={working} onClick={() => void addRecipient(recipientId, String(item.email_address))}>Resend code</button>}</span>}</article>;
         })}
-        {recipientToVerify && <div class="ko-config-grid"><label class="ko-config-field">Six-digit verification code<input inputMode="numeric" pattern="[0-9]{6}" value={verificationCode} onInput={(event) => setVerificationCode(event.currentTarget.value)} /></label>
-          <button class="ko-button ko-button--primary" type="button" disabled={!/^[0-9]{6}$/.test(verificationCode)} onClick={() => void verifyRecipient()}>Verify recipient</button></div>}
-        <p class="ko-disabled-reason">Recipient verification sending is unavailable in local-only mode. A challenge may be prepared and captured, but this screen never sends email.</p>
+        {recipientToVerify && <div class="ko-config-grid"><label class="ko-config-field">Code sent to {recipientLabel(recipients.find((item) => item.recipient_id === recipientToVerify), "the address")}<input inputMode="numeric" pattern="[0-9]{6}" value={verificationCode} onInput={(event) => setVerificationCode(event.currentTarget.value)} /></label>
+          <button class="ko-button ko-button--primary" type="button" disabled={!/^[0-9]{6}$/.test(verificationCode)} onClick={() => void verifyRecipient()}>Confirm address</button></div>}
       </section>
-      <section class="ko-config-section"><h3>Schedule a report</h3><p>The schedule stores the immutable report reference and verified recipient IDs. It remains disabled in this deployment.</p>
-        <fieldset class="ko-selection-list"><legend>Recipients</legend>{context?.recipientScope.map((recipient) => <label>
-          <input type="checkbox" disabled={!verifiedRecipientIds.has(recipient.recipientId)} checked={selectedRecipients.includes(recipient.recipientId) && verifiedRecipientIds.has(recipient.recipientId)}
-            onChange={(event) => setSelectedRecipients((current) => (event.currentTarget.checked ? [...current, recipient.recipientId] : current.filter((id) => id !== recipient.recipientId)).sort())} />
-          {recipient.displayLabel} {verifiedRecipientIds.has(recipient.recipientId) ? "" : "(verify first)"}
-        </label>)}</fieldset>
+      <section class="ko-config-section"><h3>Schedule a report</h3><p>A schedule runs the saved report on a timetable and emails each confirmed address a download link. The link works without signing in and stops working when the export expires.</p>
+        <fieldset class="ko-selection-list"><legend>Recipients</legend>{recipients.filter((item) => item.verification_status === "verified").map((item) => {
+          const recipientId = text(item, "recipient_id", "");
+          return <label>
+            <input type="checkbox" checked={selectedRecipients.includes(recipientId)}
+              onChange={(event) => setSelectedRecipients((current) => (event.currentTarget.checked ? [...current, recipientId] : current.filter((id) => id !== recipientId)).sort())} />
+            {recipientLabel(item, recipientId)}
+          </label>;
+        })}{verifiedRecipientIds.size === 0 && <small>Confirm at least one address above first.</small>}</fieldset>
         <div class="ko-config-grid">
           <label class="ko-config-field">Recurrence<select value={schedulePreset} onChange={(event) => setSchedulePreset(event.currentTarget.value as typeof schedulePreset)}>
             <option value="15">Every 15 minutes</option><option value="30">Every 30 minutes</option><option value="45">Every 45 minutes</option><option value="60">Hourly</option>
@@ -1444,11 +1504,13 @@ export function ReportingProduct(props: { bootstrapActive: boolean }) {
           {schedulePreset === "custom" && <label class="ko-config-field">Interval in minutes<input type="number" min={1} max={1440} value={scheduleInterval} onInput={(event) => setScheduleInterval(Math.min(1440, Math.max(1, Number(event.currentTarget.value) || 1)))} /></label>}
         </div>
         <div class="ko-button-row"><button class="ko-button" type="button" disabled={!selectedReport || working} onClick={() => void loadSchedules()}>Load schedules</button>
-          <button class="ko-button ko-button--primary" type="button" disabled={!selectedReport || !savedDefinitionCurrent || working || selectedRecipients.filter((id) => verifiedRecipientIds.has(id)).length === 0} onClick={() => void createDisabledSchedule()}>Save disabled schedule</button></div>
-        {schedules.map((schedule) => <article class="ko-schedule-row"><div><strong>{text(schedule, "format").toUpperCase()} · {text(schedule, "enabled") === "true" ? "Enabled" : "Disabled"}</strong>
-          <small>{recurrenceSentence(schedule.recurrence)}</small><small>{Array.isArray(schedule.recipient_ids) ? schedule.recipient_ids.length : 0} verified recipient(s) · report version {text(schedule, "report_row_version")}</small></div></article>)}
-        <button class="ko-button" type="button" disabled title="Activation and email sending are outside this disabled deployment gate.">Enable schedule</button>
-        <p class="ko-disabled-reason">Schedules remain disabled and sending is unavailable in local-only mode. No cron expression, secret, activation, or email sending is exposed here. The definition and recipients can be prepared now; sending remains blocked until the separately approved activation gate.</p>
+          <button class="ko-button" type="button" disabled={!selectedReport || !savedDefinitionCurrent || working || selectedRecipients.filter((id) => verifiedRecipientIds.has(id)).length === 0} onClick={() => void createSchedule(false)}>Save schedule (sending off)</button>
+          <button class="ko-button ko-button--primary" type="button" disabled={!selectedReport || !savedDefinitionCurrent || working || selectedRecipients.filter((id) => verifiedRecipientIds.has(id)).length === 0} onClick={() => void createSchedule(true)}>Save and turn on</button></div>
+        {schedules.map((schedule) => <article class="ko-schedule-row"><div><strong>{text(schedule, "format").toUpperCase()} · {schedule.enabled === true ? "Sending on" : "Sending off"}</strong>
+          <small>{recurrenceSentence(schedule.recurrence)}</small><small>{Array.isArray(schedule.recipient_ids) ? schedule.recipient_ids.length : 0} confirmed address(es) · report version {text(schedule, "report_row_version")}</small>
+          {schedule.enabled === true && typeof schedule.next_run_at === "string" && <small>Next send: {schedule.next_run_at.slice(0, 16).replace("T", " ")} UTC</small>}</div>
+          <button class="ko-button" type="button" disabled={working} onClick={() => void setScheduleSending(schedule, schedule.enabled !== true)}>{schedule.enabled === true ? "Turn off sending" : "Turn on sending"}</button></article>)}
+        <p class="ko-disabled-reason">Turning sending on needs the schedule-sending permission in this environment. If it is not granted, the save is refused and nothing is sent.</p>
       </section>
     </div>}
   </ShellFrame>;

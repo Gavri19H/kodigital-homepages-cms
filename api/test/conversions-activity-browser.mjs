@@ -95,13 +95,13 @@ async function openPage(browser, { width, height = 900, section, slowMs = 0, clo
       ] } }));
     }
     if (p === "/v1/audit") {
-      const before = url.searchParams.get("before");
+      const before = url.searchParams.get("cursor");
       return route.fulfill(json({ result: before === null
         ? { items: [
           { audit_id: "a2", created_at: "2026-11-29T09:00:00.000Z", actor_email: "owner@example.test", action: "control_update", resource_type: "system_control", resource_id: "replay_backfill", safe_metadata: { value: true } },
           { audit_id: "a1", created_at: "2026-11-29T08:00:00.000Z", actor_id: "p1", action: "flow_publish", resource_type: "flow", resource_id: "f1" },
-        ], next_before: "a1" }
-        : { items: [{ audit_id: "a0", created_at: "2026-11-28T08:00:00.000Z", actor_id: "p1", action: "connection_create" }], next_before: null } }));
+        ], next_cursor: "c-page-2" }
+        : { items: [{ audit_id: "a0", created_at: "2026-11-28T08:00:00.000Z", actor_id: "p1", action: "connection_create" }], next_cursor: null } }));
     }
     if (p === "/v1/controls" && method === "GET") return route.fulfill(json({ controls: [] }));
     if (p.startsWith("/v1/controls/") && method === "PATCH") {
@@ -206,7 +206,7 @@ try {
     await tab.getByText("system control replay_backfill").waitFor();
     await tab.getByRole("button", { name: "Older" }).click();
     await tab.getByText("connection create").waitFor();
-    assert(calls.some((call) => call.path === "/api/admin/conversions/v1/audit" && call.search.includes("before=a1")));
+    assert(calls.some((call) => call.path === "/api/admin/conversions/v1/audit" && call.search.includes("cursor=c-page-2")));
     assert.equal(await tab.getByRole("button", { name: "Older" }).count(), 0);
     await shot(tab, `activity-audit-${width}`);
     await assertNoSideScroll(tab, width);

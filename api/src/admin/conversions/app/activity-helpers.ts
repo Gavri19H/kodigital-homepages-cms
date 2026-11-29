@@ -111,9 +111,9 @@ export function resultItems(payload: unknown): { items: ReadonlyArray<Item>; nex
   const result = isRecord(payload) && isRecord(payload.result) ? payload.result : payload;
   if (!isRecord(result) || !Array.isArray(result.items)) return { items: [], nextBefore: null };
   const items = result.items.filter(isRecord);
-  const nextBefore = typeof result.next_before === "string" && result.next_before !== ""
-    ? result.next_before
-    : null;
+  // Core's list routes (dead letters, audit) page with next_cursor.
+  const raw = typeof result.next_cursor === "string" && result.next_cursor !== "" ? result.next_cursor : result.next_before;
+  const nextBefore = typeof raw === "string" && raw !== "" ? raw : null;
   return { items, nextBefore };
 }
 
@@ -212,8 +212,7 @@ export function auditRow(item: Item, index: number): AuditRow {
   };
 }
 
-export function auditNextBefore(items: ReadonlyArray<Item>, nextBefore: string | null): string | null {
-  if (nextBefore !== null) return nextBefore;
-  const last = items.at(-1);
-  return last === undefined ? null : str(last, "audit_id");
+/** The audit route's own cursor (GET /audit returns next_cursor); null when there are no more rows. */
+export function auditNextBefore(_items: ReadonlyArray<Item>, nextBefore: string | null): string | null {
+  return nextBefore;
 }
