@@ -25,7 +25,8 @@ type ProxyContext = Context<ProxyEnv>;
 export const conversionsProxy = new Hono<ProxyEnv>();
 
 const API_PREFIX = "/api/admin/conversions/v1";
-const MAX_REQUEST_BODY_BYTES = 32_768;
+// Same bound as Core's request reader: a Flow draft at every contract maximum fits.
+const MAX_REQUEST_BODY_BYTES = 262_144;
 // actor_context.v2 can carry the complete canonical 256-account CMS scope.
 // The bounded authority parser caps its source JSON at 65,536 bytes.
 const MAX_ACTOR_HEADER_BYTES = 65_536;
@@ -154,8 +155,10 @@ export const CMS_PROXY_ROUTE_POLICIES = Object.freeze([
   routePolicy("GET", `${API_PREFIX}/flows`, "fixed", "flows.read"),
   routePolicy("POST", `${API_PREFIX}/flows`, "fixed", "flows.draft.write"),
   routePolicy("GET", `${API_PREFIX}/flows/:flow_id`, "fixed", "flows.read"),
+  routePolicy("GET", `${API_PREFIX}/flows/:flow_id/versions`, "fixed", "flows.read"),
   routePolicy("POST", `${API_PREFIX}/flows/:flow_id/drafts`, "fixed", "flows.draft.write"),
   routePolicy("GET", `${API_PREFIX}/flows/:flow_id/drafts/:version`, "fixed", "flows.read"),
+  routePolicy("GET", `${API_PREFIX}/flows/:flow_id/drafts/:version/evidence`, "fixed", "flows.read"),
   routePolicy("PATCH", `${API_PREFIX}/flows/:flow_id/drafts/:version`, "fixed", "flows.draft.write"),
   routePolicy("POST", `${API_PREFIX}/flows/:flow_id/drafts/:version/source-preview`, "fixed", "flows.preview"),
   routePolicy("POST", `${API_PREFIX}/flows/:flow_id/drafts/:version/rule-preview`, "fixed", "flows.preview"),

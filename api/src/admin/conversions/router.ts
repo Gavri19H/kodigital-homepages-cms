@@ -14,6 +14,7 @@ import {
   putMetaProviderConfig,
   readMetaProviderConfigBody,
 } from "./provider-meta-config";
+import { conversionPeople } from "./people";
 
 type ConversionsEnv = { Bindings: Env; Variables: AccessAuthVariables };
 type ConversionsContext = Context<ConversionsEnv>;
@@ -26,7 +27,7 @@ type ManifestAsset =
 export const conversionsUi = new Hono<ConversionsEnv>();
 
 interface ShellPage {
-  key: "flows" | "connections" | "activity" | "controls" | "reports";
+  key: "flows" | "connections" | "activity" | "controls" | "people" | "reports";
 }
 
 const PAGE_BY_PATH = new Map<string, ShellPage>([
@@ -35,6 +36,7 @@ const PAGE_BY_PATH = new Map<string, ShellPage>([
   ["/admin/conversions/connections", { key: "connections" }],
   ["/admin/conversions/activity", { key: "activity" }],
   ["/admin/conversions/controls", { key: "controls" }],
+  ["/admin/conversions/people", { key: "people" }],
   ["/admin/reporting", { key: "reports" }],
 ]);
 
@@ -267,6 +269,10 @@ conversionsUi.on(["GET", "PUT"], "/api/admin/conversions/provider-connections/:c
     return c.json({ error: { code: "unavailable", message: "The service is unavailable. Try again." } }, 503);
   }
 });
+
+// People (FIXES-NEEDED #14): owner-only list/add/disable of Conversions team
+// members. CMS-local JSON routes, never proxied to Core.
+conversionsUi.route("/", conversionPeople);
 
 function renderPage(c: ConversionsContext, page: ShellPage): Response {
   if (!isEnabled(c)) return notFound(c);

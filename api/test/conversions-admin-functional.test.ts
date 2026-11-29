@@ -32,7 +32,7 @@ describe("functional conversions and reporting source", () => {
     expect(connections).toContain('{model.adapter === "inbound_webhook" && <p>A passing test turns this connection on, so partners can start sending.</p>}');
     expect(connections).toContain("field={presentConfigField(props.adapter, field, props.config)}");
     expect(connections).toContain('{props.field.label}{" "}<small>');
-    expect(flows).toContain('for ads measurement{" "}<small>');
+    expect(flows).toContain('{CONSENT_LABEL}{" "}<small>');
     expect(flows).toContain('<span>{index + 1}</span>{" "}{label}');
     expect(flows).toContain("{destinationValueLabel(draft, field)}");
     expect(flows).not.toContain("Value from the qualification rules");
@@ -46,7 +46,7 @@ describe("functional conversions and reporting source", () => {
     expect(source).toContain("const savedCurrentDraft = draftRef.current === current");
     expect(source).toMatch(/if \(savedCurrentDraft\) \{[\s\S]*setDirty\(false\)/u);
     expect(source).toMatch(/else \{[\s\S]*setDirty\(true\)[\s\S]*saving your latest changes/u);
-    expect(source).toContain("disabled={saving || !draftMutable || (step !== STEPS.length - 1 && !canManage)}");
+    expect(source).toContain("disabled={saving || (!draftMutable && step !== STEPS.length - 1) || (step !== STEPS.length - 1 && !canManage)}");
   });
 
   it("loads canonical Activity through server filters, cursor pages, health, and bound replay preview", () => {

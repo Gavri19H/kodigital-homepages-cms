@@ -1,11 +1,12 @@
 export type ShellState = "loading" | "empty" | "dependency_unavailable" | "error";
-export type SectionKey = "flows" | "connections" | "activity" | "controls" | "reports";
+export type SectionKey = "flows" | "connections" | "activity" | "controls" | "people" | "reports";
 
 const SECTIONS: ReadonlyArray<{ key: SectionKey; label: string; href: string }> = [
   { key: "flows", label: "Flows", href: "/admin/conversions/flows" },
   { key: "connections", label: "Connections", href: "/admin/conversions/connections" },
   { key: "activity", label: "Activity", href: "/admin/conversions/activity" },
   { key: "controls", label: "Controls", href: "/admin/conversions/controls" },
+  { key: "people", label: "People", href: "/admin/conversions/people" },
   { key: "reports", label: "Reports", href: "/admin/reporting" },
 ];
 

@@ -154,10 +154,10 @@ type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string
 // side. Every assertion is unchanged and runs verbatim whenever Core is present
 // (CONVERSIONS_CORE_ROOT=<path to kodigital-conversions>).
 describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () => {
-  it("locks the canonical target, complete 74-route seam and 64-operation authority policy to Core", () => {
+  it("locks the canonical target, complete 76-route seam and 64-operation authority policy to Core", () => {
     expect(CMS_CANONICAL_TARGET_POLICY).toEqual(ADMIN_CONTRACT_FIXTURE.canonical_target_policy);
-    expect(CMS_PROXY_ROUTE_POLICIES).toHaveLength(74);
-    expect(new Set(CMS_PROXY_ROUTE_POLICIES.map(({ method, template }) => `${method} ${template}`)).size).toBe(74);
+    expect(CMS_PROXY_ROUTE_POLICIES).toHaveLength(76);
+    expect(new Set(CMS_PROXY_ROUTE_POLICIES.map(({ method, template }) => `${method} ${template}`)).size).toBe(76);
     expect(CMS_PROXY_ROUTE_POLICIES.map(({ method, template, selector, operations }) => ({
       method,
       template,
@@ -367,6 +367,18 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
     expect(envelope.payload.actor_email).toBe("operator@example.com");
     expect(received!.headers.get(ACTOR_OPERATION_SCOPE_HEADER)).toBeNull();
     expect(await received!.text()).toBe(body);
+  });
+
+  it("forwards a Flow draft up to 256 KiB (Core's own bound) and refuses a larger body", async () => {
+    let received: Request | undefined;
+    const binding = core((request) => { received = request; return new Response(null, { status: 204 }); });
+    const url = "https://cms.example/api/admin/conversions/v1/connections";
+    const headers = { "Content-Type": "application/json", "Idempotency-Key": "idem-large-draft" };
+    const large = JSON.stringify({ name: "x".repeat(200_000) });
+    expect((await app(identity()).request(url, { method: "POST", headers, body: large }, env(binding))).status).toBe(204);
+    expect(await received!.text()).toBe(large);
+    const over = JSON.stringify({ name: "x".repeat(262_144) });
+    expect((await app(identity()).request(url, { method: "POST", headers, body: over }, env(binding))).status).toBe(413);
   });
 
   it("requires idempotency, strict JSON, bounded bodies, supported methods/routes and unambiguous paths", async () => {
