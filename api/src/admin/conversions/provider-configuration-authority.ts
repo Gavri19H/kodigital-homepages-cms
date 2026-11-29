@@ -131,7 +131,7 @@ interface VerifiedActor {
 interface VerifiedScope {
   sha256: string;
   connectionId: string;
-  sideEffectMode: "none" | "sandbox";
+  sideEffectMode: "none" | "sandbox" | "production_external";
 }
 
 export class ProviderAuthorityError extends Error {
@@ -408,16 +408,19 @@ async function verifyConnectionScope(env: Env, value: unknown, actor: VerifiedAc
   const payload = value.payload;
   const none = payload.expected_side_effect_mode === "none" && payload.destination_class === "none";
   const sandbox = payload.expected_side_effect_mode === "sandbox" && payload.destination_class === "sandbox";
+  // The live provider key check (read-only provider call).
+  const productionExternal = payload.expected_side_effect_mode === "non_destructive"
+    && payload.destination_class === "production_external";
   if (payload.schema_version !== CONNECTION_TEST_SCOPE_VERSION || payload.actor_id !== actor.principalId
       || payload.workspace_id !== actor.workspaceId || payload.request_id !== actor.requestId
       || payload.method !== "POST" || !isUuidV7(payload.connection_id)
       || payload.route !== `/api/admin/conversions/v1/connections/${String(payload.connection_id)}/test`
       || typeof payload.test_kind !== "string" || !SAFE_TEST_KIND.test(payload.test_kind)
-      || (!none && !sandbox)) throw new ProviderAuthorityError(403);
+      || (!none && !sandbox && !productionExternal)) throw new ProviderAuthorityError(403);
   return {
     sha256: await sha256Hex(canonicalJson(value)),
     connectionId: payload.connection_id,
-    sideEffectMode: sandbox ? "sandbox" : "none",
+    sideEffectMode: productionExternal ? "production_external" : sandbox ? "sandbox" : "none",
   };
 }
 
@@ -616,6 +619,9 @@ async function prepare(request: Request, env: Env, nowSeconds: number): Promise<
   const scope = await verifyConnectionScope(env, envelope.payload.connection_test_authorization_scope, actor);
   if (actor.workspaceId !== envelope.payload.workspace_id
       || scope.connectionId !== envelope.payload.destination_connection_id) throw new ProviderAuthorityError(403);
+  // Only an accountable owner or administrator may run the live provider key check.
+  if (scope.sideEffectMode === "production_external"
+      && actor.role !== "accountable_owner" && actor.role !== "administrator") throw new ProviderAuthorityError(403);
   let authority: PermanentConversionsAuthority;
   try {
     authority = await resolvePermanentConversionsActorIdentity(env, {
@@ -644,6 +650,10 @@ async function prepare(request: Request, env: Env, nowSeconds: number): Promise<
       aliasInactive ? "credential_alias_inactive" : "identity_mismatch", nowSeconds);
   }
   if (!authority.accountScope.some(({ account_id }) => account_id === provider.accountPublicId)) {
+    return signedDenial(env, "prepare", envelope.payload, "identity_mismatch", nowSeconds);
+  }
+  // The live provider key check exists for Meta only (head live or test_only).
+  if (scope.sideEffectMode === "production_external" && provider.adapterType !== "meta") {
     return signedDenial(env, "prepare", envelope.payload, "identity_mismatch", nowSeconds);
   }
   const config = responseConfig(env, "prepare");

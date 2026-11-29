@@ -1162,3 +1162,68 @@ describe("private provider configuration authority — live Meta status", () => 
     }
   });
 });
+
+// The live provider key check: Core sends the operator's own signed actor and a
+// signed scope with Core's wire values (non_destructive / production_external).
+// CMS-only proofs; they run with or without a Core checkout.
+async function liveKeyCheckPrepareRequest(
+  environment: Env,
+  scopeMode: { expected_side_effect_mode: string; destination_class: string } = {
+    expected_side_effect_mode: "non_destructive", destination_class: "production_external",
+  },
+): Promise<Request> {
+  const actor = await issuePermanentActorContext(environment, authority(), NOW * 1_000);
+  const scope = await signOperationScope({
+    schema_version: "connection_test_authorization_scope.v1", actor_id: PRINCIPAL, workspace_id: WORKSPACE,
+    request_id: actor.requestId, route: `/api/admin/conversions/v1/connections/${CONNECTION}/test`, method: "POST",
+    connection_id: CONNECTION, test_kind: "live_token_check", ...scopeMode,
+  }, actor.signingKey);
+  const payload = {
+    schema_version: "destination_provider_connection_prepare_request.v1",
+    actor_authorization_envelope: actor.envelope,
+    actor_authorization_sha256: createHash("sha256").update(canonicalJson(actor.envelope)).digest("hex"),
+    connection_test_authorization_scope: scope,
+    workspace_id: WORKSPACE, destination_connection_id: CONNECTION, flow_version_id: FLOW, delivery_id: DELIVERY,
+    issued_at: NOW, expires_at: NOW + 30, nonce: NONCE,
+  };
+  return new Request(`https://private.invalid${PROVIDER_PREPARE_PATH}`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: canonicalJson({ payload, signature: hmac(payload, environment.CMS_PROVIDER_PREPARE_REQUEST_HMAC_KEY_B64URL!, PROVIDER_PREPARE_REQUEST_PURPOSE) }),
+  });
+}
+
+describe("private provider configuration authority — live key check scope", () => {
+  it("returns the signed Meta snapshot (with its dataset id) for a live or test_only head", async () => {
+    for (const [row, status] of [[liveProviderRow(), "live"], [providerRow(), "test_only"]] as const) {
+      const environment = env([row]);
+      const response = await handleProviderConfigurationRequest(await liveKeyCheckPrepareRequest(environment), environment, NOW);
+      expect(response.status, status).toBe(200);
+      const envelope = await response.json() as { payload: Record<string, unknown> };
+      expect(envelope.payload).toMatchObject({
+        schema_version: "destination_provider_connection_prepare_capability.v1",
+        adapter_type: "meta", status, production_execution_released: false,
+      });
+      expect(JSON.parse(envelope.payload.snapshot_json as string).connection.dataset_id).toBe("12345");
+    }
+  });
+
+  it("still signs the disabled denial, and refuses mismatched mode/class pairs", async () => {
+    const disabledEnv = env([providerRow("disabled")]);
+    const disabled = await handleProviderConfigurationRequest(await liveKeyCheckPrepareRequest(disabledEnv), disabledEnv, NOW);
+    await expect(disabled.json()).resolves.toMatchObject({ payload: {
+      schema_version: "destination_provider_connection_prepare_denial.v1", code: "disabled",
+    } });
+    for (const scopeMode of [
+      { expected_side_effect_mode: "non_destructive", destination_class: "external" },
+      { expected_side_effect_mode: "production_external", destination_class: "production_external" },
+      { expected_side_effect_mode: "non_destructive", destination_class: "none" },
+      { expected_side_effect_mode: "sandbox", destination_class: "production_external" },
+    ]) {
+      const environment = env([liveProviderRow()]);
+      const response = await handleProviderConfigurationRequest(
+        await liveKeyCheckPrepareRequest(environment, scopeMode), environment, NOW,
+      );
+      expect(response.status, JSON.stringify(scopeMode)).toBe(403);
+    }
+  });
+});
