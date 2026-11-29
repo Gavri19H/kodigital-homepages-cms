@@ -8,12 +8,12 @@
 export const ADMIN_ASSET_MANIFEST = {
   conversions: {
     js: {
-      fileName: "conversions.e2ad1c2dcb026550.js",
-      url: "/assets/admin/conversions/conversions.e2ad1c2dcb026550.js",
+      fileName: "conversions.703a561f10797c54.js",
+      url: "/assets/admin/conversions/conversions.703a561f10797c54.js",
       contentType: "text/javascript; charset=utf-8",
-      etag: "\"sha256-e2ad1c2dcb026550c363ea2ec7b0102d2f893fa5340026ec2aa1d2077e4a32b8\"",
-      sha256: "e2ad1c2dcb026550c363ea2ec7b0102d2f893fa5340026ec2aa1d2077e4a32b8",
-      bytes: 186926,
+      etag: "\"sha256-703a561f10797c542e8c54110b12eee44d0c5dfb6e35faeb016340044641bd1b\"",
+      sha256: "703a561f10797c542e8c54110b12eee44d0c5dfb6e35faeb016340044641bd1b",
+      bytes: 187693,
       gzipBytes: null,
     },
     css: {
@@ -28,12 +28,12 @@ export const ADMIN_ASSET_MANIFEST = {
   },
   reporting: {
     js: {
-      fileName: "reporting.69117d6a9bf16848.js",
-      url: "/assets/admin/reporting/reporting.69117d6a9bf16848.js",
+      fileName: "reporting.51817424c8bb8b4b.js",
+      url: "/assets/admin/reporting/reporting.51817424c8bb8b4b.js",
       contentType: "text/javascript; charset=utf-8",
-      etag: "\"sha256-69117d6a9bf168484cc2705d9d41258c81e1d8a3f23b7f48c7b061a46d47e735\"",
-      sha256: "69117d6a9bf168484cc2705d9d41258c81e1d8a3f23b7f48c7b061a46d47e735",
-      bytes: 88560,
+      etag: "\"sha256-51817424c8bb8b4b9365d8e4bf8396124fe6228c832bd2fd2407dd30198b91e1\"",
+      sha256: "51817424c8bb8b4b9365d8e4bf8396124fe6228c832bd2fd2407dd30198b91e1",
+      bytes: 89327,
       gzipBytes: null,
     },
     css: {

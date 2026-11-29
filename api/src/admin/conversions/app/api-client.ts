@@ -13,12 +13,15 @@ let fallbackSequence = 0;
 export class ConversionsApiError extends Error {
   readonly status: number;
   readonly code: string;
+  /** The service's error.reason, when it gave one; "" otherwise. */
+  readonly reason: string;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, reason = "") {
     super(message);
     this.name = "ConversionsApiError";
     this.status = status;
     this.code = code;
+    this.reason = reason;
   }
 }
 
@@ -109,6 +112,7 @@ export async function requestConversionsApi<T>(
           : code === "precondition_failed"
             ? "A required readiness check blocked this action. Review the emergency stop, ownership, and Connection test status."
           : serviceMessage ?? "The request could not be completed. Try again.",
+      reason,
     );
   }
   if (mutation) pendingIdempotencyKeys.delete(action);
@@ -117,4 +121,183 @@ export async function requestConversionsApi<T>(
 
 export function clearCompletedIdempotencyKey(action: string): void {
   pendingIdempotencyKeys.delete(action);
+}
+
+// ---------------------------------------------------------------------------
+// Manual upload (partner report files).
+// The CMS proxy only carries small JSON bodies, so the file bytes go straight
+// from the browser to the public upload ingress with a one-time ticket.
+// ---------------------------------------------------------------------------
+
+const UPLOADS_PATH = `${API_PREFIX}/uploads`;
+const UPLOAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const UPLOAD_URL_PATH = /\/v1\/uploads\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export const UPLOAD_MAX_BYTES = 20_971_520;
+export const UPLOAD_MEDIA_TYPES: Readonly<Record<"csv" | "json" | "xlsx", string>> = Object.freeze({
+  csv: "text/csv",
+  json: "application/json",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+});
+
+export interface UploadInitBody {
+  readonly connection_id: string;
+  readonly filename: string;
+  readonly media_type: string;
+  readonly byte_count: number;
+  readonly checksum: string;
+}
+
+function uploadIdPath(uploadId: string, suffix = ""): string {
+  if (!UPLOAD_ID.test(uploadId)) {
+    throw new ConversionsApiError(0, "invalid_path", "The requested local API path is invalid.");
+  }
+  return `${UPLOADS_PATH}/${uploadId}${suffix}`;
+}
+
+// A refusal (4xx) is final for that attempt, so the next try gets a fresh
+// idempotency key. Network and server errors keep the key so a retry can
+// never send the same file twice.
+async function uploadMutation<T>(action: string, path: string, body: unknown): Promise<T> {
+  try {
+    return await requestConversionsApi<T>(action, path, { method: "POST", body });
+  } catch (error) {
+    if (error instanceof ConversionsApiError && error.status >= 400 && error.status < 500) {
+      clearCompletedIdempotencyKey(action);
+    }
+    throw error;
+  }
+}
+
+export function listUploads(connectionId: string, cursor: string | null = null, signal?: AbortSignal): Promise<unknown> {
+  const query = new URLSearchParams({ connection_id: connectionId, limit: "50" });
+  if (cursor) query.set("cursor", cursor);
+  return requestConversionsApi<unknown>(`uploads.list:${connectionId}`, `${UPLOADS_PATH}?${query}`, { signal });
+}
+
+export function initUpload(body: UploadInitBody): Promise<unknown> {
+  return uploadMutation<unknown>(
+    `uploads.init:${body.connection_id}:${body.checksum}:${body.byte_count}`,
+    `${UPLOADS_PATH}/init`,
+    body,
+  );
+}
+
+/** The dry run: reads the uploaded file and reports what would be sent. Nothing is sent. */
+export function checkUpload(uploadId: string, checksum: string): Promise<unknown> {
+  return uploadMutation<unknown>(`uploads.complete:${uploadId}`, uploadIdPath(uploadId, "/complete"), { checksum });
+}
+
+export function confirmUpload(uploadId: string, checksum: string, validRows: number): Promise<unknown> {
+  return uploadMutation<unknown>(
+    `uploads.confirm:${uploadId}`,
+    uploadIdPath(uploadId, "/confirm"),
+    { checksum, valid_rows: validRows },
+  );
+}
+
+export function readUpload(uploadId: string, signal?: AbortSignal): Promise<unknown> {
+  return requestConversionsApi<unknown>(`uploads.read:${uploadId}`, uploadIdPath(uploadId), { signal });
+}
+
+const INGRESS_ERROR_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
+  ticket_invalid: "The upload link is not valid any more. Choose the file again.",
+  ticket_expired: "The upload link expired. Choose the file again.",
+  ticket_used: "This upload link was already used. Choose the file again.",
+  file_too_large: "The file is bigger than 20 MB.",
+  length_mismatch: "The file changed while it was being sent. Choose it again.",
+  checksum_mismatch: "The file changed while it was being sent. Choose it again.",
+  ingress_paused: "Uploads are paused right now. Try again later.",
+  origin_not_allowed: "Uploads are not allowed from this page.",
+});
+
+/** Only https upload links of the form …/v1/uploads/<id> are allowed. */
+export function isAllowedUploadUrl(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  return parsed.protocol === "https:" && parsed.username === "" && parsed.password === ""
+    && parsed.search === "" && parsed.hash === "" && UPLOAD_URL_PATH.test(parsed.pathname);
+}
+
+export interface UploadPutResult {
+  readonly upload_id: string;
+  readonly state: string;
+  readonly byte_count: number;
+  readonly checksum: string;
+}
+
+// The worker type library has no XMLHttpRequest, so describe the part we use.
+// XMLHttpRequest (not fetch) is needed to report upload progress.
+interface UploadXhr {
+  status: number;
+  responseText: string;
+  upload: { onprogress: ((event: { lengthComputable: boolean; loaded: number; total: number }) => void) | null };
+  onload: (() => void) | null;
+  onerror: (() => void) | null;
+  onabort: (() => void) | null;
+  open(method: string, url: string): void;
+  setRequestHeader(name: string, value: string): void;
+  send(body: Blob): void;
+}
+
+/** PUT the file bytes straight to the upload ingress, reporting progress from 0 to 1. */
+export function putUploadFile(
+  url: string,
+  ticket: string,
+  file: Blob,
+  mediaType: string,
+  onProgress?: (fraction: number) => void,
+): Promise<UploadPutResult> {
+  if (!isAllowedUploadUrl(url)) {
+    return Promise.reject(new ConversionsApiError(0, "invalid_upload_url", "The service returned an upload link we cannot use."));
+  }
+  return new Promise((resolve, reject) => {
+    const Xhr = (globalThis as unknown as { XMLHttpRequest?: new () => UploadXhr }).XMLHttpRequest;
+    if (Xhr === undefined) {
+      reject(new ConversionsApiError(0, "upload_unsupported", "This browser cannot upload files."));
+      return;
+    }
+    const request = new Xhr();
+    request.open("PUT", url);
+    request.setRequestHeader("Authorization", `Bearer ${ticket}`);
+    request.setRequestHeader("Content-Type", mediaType);
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress?.(Math.min(1, event.loaded / event.total));
+    };
+    request.onload = () => {
+      let payload: unknown = null;
+      try {
+        payload = typeof request.responseText === "string" && request.responseText !== ""
+          ? JSON.parse(request.responseText) : null;
+      } catch {
+        payload = null;
+      }
+      const record = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
+      if (request.status >= 200 && request.status < 300) {
+        if (typeof record.upload_id !== "string" || typeof record.state !== "string") {
+          reject(new ConversionsApiError(request.status, "invalid_response", "The upload service returned an unreadable response."));
+          return;
+        }
+        onProgress?.(1);
+        resolve(record as unknown as UploadPutResult);
+        return;
+      }
+      const nested = record.error && typeof record.error === "object" ? record.error as Record<string, unknown> : {};
+      const code = typeof nested.code === "string" ? nested.code : "upload_failed";
+      reject(new ConversionsApiError(
+        request.status,
+        code,
+        Object.hasOwn(INGRESS_ERROR_MESSAGES, code)
+          ? INGRESS_ERROR_MESSAGES[code] as string
+          : "The file could not be sent. Try again.",
+      ));
+    };
+    request.onerror = () => reject(new ConversionsApiError(0, "upload_network_error", "The file could not be sent. Check your connection and try again."));
+    request.onabort = () => reject(new ConversionsApiError(0, "upload_aborted", "The upload was stopped."));
+    request.send(file);
+  });
 }

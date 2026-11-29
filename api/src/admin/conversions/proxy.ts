@@ -102,8 +102,10 @@ export const CMS_BOOTSTRAP_POLICY_BY_OPERATION = Object.freeze({
   "controls.dashboard_conversion_revenue.enable": "permanent_only",
   "controls.dashboard_conversion_revenue.disable": "allowed",
   "uploads.read": "allowed",
+  "uploads.list": "allowed",
   "uploads.init": "allowed",
   "uploads.complete": "allowed",
+  "uploads.confirm": "permanent_only",
   "migration.activate": "permanent_only",
 } as const);
 
@@ -208,8 +210,10 @@ export const CMS_PROXY_ROUTE_POLICIES = Object.freeze([
   routePolicy("POST", `${API_PREFIX}/report-recipients/:recipient_id/archive`, "report_recipient_archive", "reports.recipients.archive"),
   routePolicy("GET", `${API_PREFIX}/controls`, "fixed", "controls.read"),
   routePolicy("PATCH", `${API_PREFIX}/controls/:control_key`, "control_update", "controls.update", "controls.dashboard_conversion_revenue.enable", "controls.dashboard_conversion_revenue.disable"),
+  routePolicy("GET", `${API_PREFIX}/uploads`, "fixed", "uploads.list"),
   routePolicy("POST", `${API_PREFIX}/uploads/init`, "fixed", "uploads.init"),
   routePolicy("POST", `${API_PREFIX}/uploads/:upload_id/complete`, "fixed", "uploads.complete"),
+  routePolicy("POST", `${API_PREFIX}/uploads/:upload_id/confirm`, "fixed", "uploads.confirm"),
   routePolicy("GET", `${API_PREFIX}/uploads/:upload_id`, "fixed", "uploads.read"),
   routePolicy("POST", `${API_PREFIX}/migration/activate`, "fixed", "migration.activate"),
 ] as const);
