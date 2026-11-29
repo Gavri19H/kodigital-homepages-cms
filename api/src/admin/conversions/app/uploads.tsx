@@ -11,7 +11,15 @@ import {
   UPLOAD_MEDIA_TYPES,
 } from "./api-client";
 import { CoreWireError, isRecord, unwrapCorePage, unwrapCoreResult } from "./product-state";
-import { uploadIsWaiting, uploadWaitingLabel } from "./upload-waiting";
+import {
+  confirmQueueDown,
+  confirmSucceeded,
+  UPLOAD_RESENT_TEXT,
+  UPLOAD_SAVED_NOT_SENT_TEXT,
+  uploadIsWaiting,
+  uploadWaitingLabel,
+  withoutResentWaiting,
+} from "./upload-waiting";
 
 type Item = Record<string, unknown>;
 type Format = keyof typeof UPLOAD_MEDIA_TYPES;
@@ -252,6 +260,9 @@ export function UploadsPanel(props: { connectionId: string; canManage: boolean; 
   const [problem, setProblem] = useState("");
   const [current, setCurrent] = useState<Item | null>(null);
   const [history, setHistory] = useState<ReadonlyArray<Item>>([]);
+  // Uploads re-sent from this screen: the engine keeps saying "waiting" until a
+  // worker picks the runs up, so that flag is hidden for them here.
+  const [resentIds, setResentIds] = useState<ReadonlySet<string>>(new Set());
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyProblem, setHistoryProblem] = useState("");
@@ -362,16 +373,28 @@ export function UploadsPanel(props: { connectionId: string; canManage: boolean; 
     setProblem("");
     setPhase("sending");
     setStatus("Sending the rows…");
+    const before = current;
     try {
-      const view = uploadView(await confirmUpload(text(current, "upload_id", ""), text(current, "checksum", ""), validRows));
+      const { view, resent } = confirmSucceeded(before, uploadView(await confirmUpload(text(current, "upload_id", ""), text(current, "checksum", ""), validRows)));
       setCurrent(view);
-      const runs = Array.isArray(view.run_ids) ? view.run_ids.length : 0;
-      setStatus(uploadIsWaiting(view)
-        ? 'Some rows are still waiting to be sent. Press "Confirm again" to retry.'
-        : `Done. ${plural(validRows, "row was", "rows were")} sent for processing in ${plural(runs, "run", "runs")}.`);
+      if (resent) {
+        const id = text(view, "upload_id", "");
+        setResentIds((ids) => new Set([...ids, id]));
+        setStatus(UPLOAD_RESENT_TEXT);
+      } else {
+        const runs = Array.isArray(view.run_ids) ? view.run_ids.length : 0;
+        setStatus(`Done. ${plural(validRows, "row was", "rows were")} sent for processing in ${plural(runs, "run", "runs")}.`);
+      }
       void loadHistory();
     } catch (error) {
-      setProblem(errorMessage(error, "The rows could not be sent. Try again."));
+      const queued = error instanceof ConversionsApiError ? confirmQueueDown(before, error.status, error.reason) : null;
+      if (queued !== null) {
+        setCurrent(queued);
+        setProblem(UPLOAD_SAVED_NOT_SENT_TEXT);
+        void loadHistory();
+      } else {
+        setProblem(errorMessage(error, "The rows could not be sent. Try again."));
+      }
       setStatus("");
     } finally {
       setPhase("idle");
@@ -383,7 +406,7 @@ export function UploadsPanel(props: { connectionId: string; canManage: boolean; 
     setProblem("");
     setPhase("reading");
     try {
-      const view = uploadView(await readUpload(text(item, "upload_id", "")));
+      const view = withoutResentWaiting(uploadView(await readUpload(text(item, "upload_id", ""))), resentIds);
       setCurrent(view);
       setStatus(`Showing ${text(view, "file_name", "the file")}.`);
     } catch (error) {
@@ -457,7 +480,7 @@ export function UploadsPanel(props: { connectionId: string; canManage: boolean; 
         {state !== "sent" && <button class="ko-button ko-button--primary" type="button" disabled={!canSend} onClick={() => void send()}>
           {phase === "sending" ? "Sending…" : `Confirm and send ${plural(validRows, "row", "rows")}`}
         </button>}
-        {waiting && <button class="ko-button ko-button--primary" type="button" disabled={!props.canManage || busy} onClick={() => void send()}>
+        {waiting && props.canManage && <button class="ko-button ko-button--primary" type="button" disabled={busy} onClick={() => void send()}>
           {phase === "sending" ? "Sending…" : "Confirm again"}
         </button>}
       </div>
@@ -479,7 +502,7 @@ export function UploadsPanel(props: { connectionId: string; canManage: boolean; 
           <td>{text(item, "file_name")}</td>
           <td>{text(item, "uploaded_by")}</td>
           <td>{when(item.created_at)}</td>
-          <td>{uploadStatusText(item)}</td>
+          <td>{uploadStatusText(withoutResentWaiting(item, resentIds))}</td>
           <td>{text(item, "rows_valid")} / {text(item, "rows_total")}</td>
           <td>{moneyText(item)}</td>
           <td><button class="ko-button ko-button--small" type="button" disabled={busy} onClick={() => void open(item)}>Open</button></td>
