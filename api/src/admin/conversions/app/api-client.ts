@@ -1,5 +1,11 @@
 const API_PREFIX = "/api/admin/conversions/v1";
 const UI_CONTEXT_PATH = "/api/admin/conversions/ui-context";
+// CMS-only JSON routes (not proxied to Core), each with the only methods it accepts.
+const NATIVE_PATH_METHODS: Readonly<Record<string, ReadonlyArray<string>>> = Object.freeze({
+  "/api/admin/conversions/double-count-check": ["POST"],
+  "/api/admin/conversions/health-review": ["GET", "POST"],
+  "/api/admin/conversions/test-postback": ["POST"],
+});
 const META_PROVIDER_PATH = /^\/api\/admin\/conversions\/provider-connections\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/meta$/u;
 /** Plain-English messages for the service's error reasons (error.reason) on a draft save. */
 export const ERROR_REASON_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
@@ -33,7 +39,23 @@ function stableKey(action: string): string {
   return generated;
 }
 
+/** Plain-English text for a refused (403) action, chosen by the action key's prefix. */
+export function forbiddenMessage(action: string): string {
+  if (action.startsWith("ownership.release")) return "Only the accountable owner can release ownership.";
+  if (action.startsWith("ownership.activate") || action.startsWith("ownership.correct")) {
+    return "Only the accountable owner can change offer ownership.";
+  }
+  return "You do not have permission for this action. Ask the accountable owner.";
+}
+
 function requirePath(path: string, method: string): string {
+  const nativeMethods = Object.hasOwn(NATIVE_PATH_METHODS, path) ? NATIVE_PATH_METHODS[path] : undefined;
+  if (nativeMethods !== undefined) {
+    if (!nativeMethods.includes(method)) {
+      throw new ConversionsApiError(0, "invalid_path", "The requested local API path is invalid.");
+    }
+    return path;
+  }
   const metaProviderPath = META_PROVIDER_PATH.test(path);
   // The Meta provider settings path accepts only GET and PUT; PUT is accepted nowhere else.
   if (metaProviderPath ? method !== "GET" && method !== "PUT" : method === "PUT") {
@@ -99,7 +121,7 @@ export async function requestConversionsApi<T>(
       response.status,
       code,
       response.status === 403
-        ? "This action is unavailable with the current local capability."
+        ? forbiddenMessage(action)
         : Object.hasOwn(ERROR_REASON_MESSAGES, reason)
           ? ERROR_REASON_MESSAGES[reason] as string
         : code === "connection_name_taken"

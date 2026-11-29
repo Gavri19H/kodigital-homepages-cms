@@ -88,11 +88,6 @@ export function ShellApp(props: {
           <p>{state.detail}</p>
         </div>
       </div>
-      <div class="ko-conversions-sr-only" data-conversions-status-live aria-live="polite">
-        {props.bootstrapActive
-          ? "A temporary capability bootstrap status was supplied by the signer."
-          : "Capability bootstrap is not active."}
-      </div>
     </section>
   );
 }
@@ -133,11 +128,6 @@ export function ShellFrame(props: {
           <span class="ko-conversions-local-badge">{props.bootstrapActive ? "Temporary access" : "Admin"}</span>
         </div>
         {props.children}
-      </div>
-      <div class="ko-conversions-sr-only" data-conversions-status-live aria-live="polite">
-        {props.bootstrapActive
-          ? "A temporary capability bootstrap status was supplied by the signer."
-          : "Capability bootstrap is not active."}
       </div>
     </section>
   );

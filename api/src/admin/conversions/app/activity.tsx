@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { ConversionsApiError, requestConversionsApi } from "./api-client";
 import {
+  attentionBannerText,
+  isNotAvailableYet,
+  resultItems,
+  unreviewedAlerts,
+} from "./activity-helpers";
+import {
+  AuditPanel,
+  HealthCard,
+  type HealthReviewState,
+  NeedsAttentionPanel,
+  RecentReplays,
+} from "./activity-panels";
+import {
   CoreWireError,
   isRecord,
   unwrapConversionsUiContext,
@@ -10,7 +23,7 @@ import {
 import { ShellFrame } from "./shell";
 
 type Item = Record<string, unknown>;
-type View = "runs" | "events" | "deliveries" | "replay";
+type View = "runs" | "events" | "deliveries" | "replay" | "attention" | "audit";
 type ReplayMode = "reporting_only" | "external_redelivery";
 type ReplayFilter = "all" | "event_ids" | "delivery_ids";
 
@@ -26,6 +39,15 @@ const RUN_OUTCOMES = [
   ["records_ambiguous", "Ambiguous match"],
   ["records_quarantined", "Quarantined"],
 ] as const;
+
+export const ACTIVITY_TABS: ReadonlyArray<readonly [View, string]> = [
+  ["runs", "Runs"],
+  ["events", "Records"],
+  ["deliveries", "Deliveries"],
+  ["replay", "Replay"],
+  ["attention", "Needs attention"],
+  ["audit", "Audit log"],
+];
 
 const DELIVERY_STATES = [
   "pending", "leased", "attempt_started", "succeeded", "retry_wait",
@@ -110,6 +132,52 @@ export function ActivityApp(props: { bootstrapActive: boolean }) {
   const [preview, setPreview] = useState<Item | null>(null);
   const [typedCount, setTypedCount] = useState("");
   const [reason, setReason] = useState("operator_reviewed");
+  const [replayRefresh, setReplayRefresh] = useState(0);
+  const [review, setReview] = useState<HealthReviewState>({ reviewedThrough: null, canReview: false });
+  const [deadLetters, setDeadLetters] = useState<ReadonlyArray<Item>>([]);
+  const [deadLettersAvailable, setDeadLettersAvailable] = useState<boolean | null>(null);
+  const [deadLetterError, setDeadLetterError] = useState("");
+
+  // Optional extras load on their own, so a route that is not live yet never
+  // blocks the rest of Activity.
+  const loadHealthReview = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const payload = await requestConversionsApi<unknown>("activity.health-review.read", "/api/admin/conversions/health-review", { signal });
+      const value = isRecord(payload) && isRecord(payload.review) ? payload.review : null;
+      setReview({
+        reviewedThrough: value !== null && typeof value.reviewed_through === "string" ? value.reviewed_through : null,
+        canReview: isRecord(payload) && payload.can_review === true,
+      });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      setReview({ reviewedThrough: null, canReview: false });
+    }
+  }, []);
+
+  const loadDeadLetters = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const payload = await requestConversionsApi<unknown>("activity.dead-letters", "/api/admin/conversions/v1/dead-letters", { signal });
+      setDeadLetters(resultItems(payload).items);
+      setDeadLettersAvailable(true);
+      setDeadLetterError("");
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (isNotAvailableYet(error)) {
+        setDeadLettersAvailable(false);
+        setDeadLetters([]);
+        return;
+      }
+      setDeadLettersAvailable(true);
+      setDeadLetterError(errorMessage(error));
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadHealthReview(controller.signal);
+    void loadDeadLetters(controller.signal);
+    return () => controller.abort();
+  }, [loadDeadLetters, loadHealthReview]);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -370,9 +438,10 @@ export function ActivityApp(props: { bootstrapActive: boolean }) {
       );
       const result = unwrapCoreResult(payload);
       if (!isRecord(result)) throw new CoreWireError("invalid_response", "The service returned an invalid replay job.");
-      setMessage(`Replay job ${text(result, "replay_id")} was accepted with generation ${text(result, "generation")}.`);
+      setMessage(`Replay ${text(result, "replay_id")} is queued. It runs within about 5 minutes once the Replay switch on the Controls page is on.`);
       setPreview(null);
       setTypedCount("");
+      setReplayRefresh((value) => value + 1);
     } catch (error) {
       setMessage(errorMessage(error));
     } finally {
@@ -380,30 +449,49 @@ export function ActivityApp(props: { bootstrapActive: boolean }) {
     }
   }
 
+  function selectView(next: View) {
+    setView(next);
+    setDetail(null);
+  }
+
+  function onTabKey(event: KeyboardEvent) {
+    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+    const focused = event.target instanceof HTMLElement ? event.target.id.replace("activity-tab-", "") : view;
+    const index = Math.max(0, ACTIVITY_TABS.findIndex(([key]) => key === focused));
+    const next = ACTIVITY_TABS[(index + (event.key === "ArrowRight" ? 1 : ACTIVITY_TABS.length - 1)) % ACTIVITY_TABS.length]![0];
+    event.preventDefault();
+    selectView(next);
+    document.getElementById(`activity-tab-${next}`)?.focus();
+  }
+
+  const banner = attentionBannerText(unreviewedAlerts(health, review.reviewedThrough).length, deadLetters.length);
   return <ShellFrame section="activity" bootstrapActive={props.bootstrapActive}>
+    {banner && <div class="ko-conversions-state ko-conversions-state--warning ko-attention-banner" role="status">
+      <p>{banner}</p>
+      {deadLetters.length > 0 && view !== "attention" && <button class="ko-button ko-button--small" type="button" onClick={() => selectView("attention")}>Open Needs attention</button>}
+    </div>}
     <div class="ko-product-toolbar">
-      <div class="ko-view-tabs" role="tablist" aria-label="Activity views">
-        {(["runs", "events", "deliveries", "replay"] as const).map((key) => <button
-          type="button" role="tab" aria-selected={view === key}
+      {/* Each tab switches at once, even while Activity is still loading (FIXES #17). */}
+      <div class="ko-view-tabs" role="tablist" aria-label="Activity views" onKeyDown={onTabKey}>
+        {ACTIVITY_TABS.map(([key, label]) => <button
+          key={key} id={`activity-tab-${key}`}
+          type="button" role="tab" aria-selected={view === key} aria-controls="activity-panel"
+          tabIndex={view === key ? 0 : -1}
           class={`ko-button${view === key ? " ko-button--primary" : ""}`}
-          onClick={() => { setView(key); setDetail(null); }}
-        >{key === "events" ? "Records" : key[0].toUpperCase() + key.slice(1)}</button>)}
+          onClick={() => selectView(key)}
+        >{label}{key === "attention" && deadLetters.length > 0 ? ` (${deadLetters.length})` : ""}</button>)}
       </div>
-      <button class="ko-button" type="button" disabled={loading || working} onClick={() => void load()}>Refresh all</button>
+      <button class="ko-button" type="button" disabled={loading || working} onClick={() => {
+        void load(); void loadDeadLetters(); void loadHealthReview(); setReplayRefresh((value) => value + 1);
+      }}>Refresh all</button>
     </div>
     <p class="ko-product-live" role="status" aria-live="polite">{message}</p>
     {loading && <div class="ko-loading" aria-busy="true"><span class="ko-spinner" />Loading complete activity…</div>}
-    {!loading && health && <section class="ko-config-section" aria-labelledby="activity-health">
-      <h3 id="activity-health">Operational health</h3>
-      <p>{text(health, "actionable_error", text(health, "status") === "healthy"
-        ? "Processing is healthy." : "No completed source work is available yet.")}</p>
-      <KeyValue item={health} keys={[
-        "status", "last_success_at", "backlog_count", "oldest_work_at",
-        "next_retry_at", "upstream_lag_seconds",
-      ]} />
-    </section>}
+    {!loading && health && <HealthCard health={health} review={review}
+      onReviewed={(reviewedThrough) => setReview((current) => ({ ...current, reviewedThrough }))} />}
+    <div role="tabpanel" id="activity-panel" aria-labelledby={`activity-tab-${view}`}>
 
-    {!loading && view === "runs" && <section class="ko-config-section" aria-labelledby="activity-runs">
+    {view === "runs" && <section class="ko-config-section" aria-labelledby="activity-runs">
       <h3 id="activity-runs">Source runs</h3>
       <p>Every accepted source outcome remains visible. Select a result type to find runs that contain it.</p>
       <label class="ko-config-field">Record result
@@ -425,7 +513,7 @@ export function ActivityApp(props: { bootstrapActive: boolean }) {
       {runCursor && <button class="ko-button" type="button" disabled={working} onClick={() => void loadMore("runs")}>Load more runs</button>}
     </section>}
 
-    {!loading && view === "events" && <section class="ko-config-section" aria-labelledby="activity-events">
+    {view === "events" && <section class="ko-config-section" aria-labelledby="activity-events">
       <h3 id="activity-events">Canonical record identities</h3>
       <p>Each row is one stable event identity. Open it to see its immutable state fingerprint, canonical pointer, and delivery history.</p>
       <label class="ko-config-field">Delivery state
@@ -447,7 +535,7 @@ export function ActivityApp(props: { bootstrapActive: boolean }) {
       {eventCursor && <button class="ko-button" type="button" disabled={working} onClick={() => void loadMore("events")}>Load more records</button>}
     </section>}
 
-    {!loading && view === "deliveries" && <section class="ko-config-section" aria-labelledby="activity-deliveries">
+    {view === "deliveries" && <section class="ko-config-section" aria-labelledby="activity-deliveries">
       <h3 id="activity-deliveries">Destination deliveries</h3>
       <p>Provider attempts, retry state, unknown outcomes, and cancellation eligibility are shown separately from reporting replay.</p>
       <label class="ko-config-field">Delivery state
@@ -467,7 +555,7 @@ export function ActivityApp(props: { bootstrapActive: boolean }) {
       {deliveryCursor && <button class="ko-button" type="button" disabled={working} onClick={() => void loadMore("deliveries")}>Load more deliveries</button>}
     </section>}
 
-    {!loading && view === "replay" && <section class="ko-config-section" aria-labelledby="activity-replay">
+    {view === "replay" && <section class="ko-config-section" aria-labelledby="activity-replay">
       <h3 id="activity-replay">Preview and replay exact records</h3>
       <p>Reporting-only replay is the default and cannot contact a provider. External redelivery is a separate generation and requires its separate permission, explicit destinations, a fresh preview, and typed count.</p>
       <div class="ko-config-grid">
@@ -514,6 +602,11 @@ export function ActivityApp(props: { bootstrapActive: boolean }) {
         onClick={() => void commitReplay()}>{replayMode === "reporting_only" ? "Replay reporting" : "Redeliver externally"}</button>
       </div>}
     </section>}
+    {view === "replay" && <RecentReplays refreshToken={replayRefresh} />}
+    {view === "attention" && <NeedsAttentionPanel items={deadLetters} available={deadLettersAvailable}
+      error={deadLetterError} onChanged={() => void loadDeadLetters()} />}
+    {view === "audit" && <AuditPanel />}
+    </div>
 
     {detail && <div class="ko-modal-backdrop" role="presentation" onClick={(event) => {
       if (event.currentTarget === event.target) setDetail(null);

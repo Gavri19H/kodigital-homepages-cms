@@ -433,6 +433,11 @@ export function adminStandalonePage(options: AdminStandalonePageOptions): string
 </html>`;
 }
 
+// .admin-main{isolation:isolate} keeps page content below the slide-in mobile
+// menu. Above the mobile breakpoint the fixed sidebar (z-index 100) sits beside
+// the page, never over it, so .admin-main is lifted to z-index 101 there: a
+// page's fixed dialog (z-index 1000 inside .admin-main) then paints above the
+// sidebar and clicks on its buttons reach the dialog, not the menu (FIXES #18).
 export const ADMIN_STYLES = `
 *{margin:0;padding:0;box-sizing:border-box}
 [hidden]{display:none!important}
@@ -553,6 +558,7 @@ const CONVERSIONS_NAV_STYLES = `
 .nav-subitem{padding:8px 16px 8px 48px;font-size:13px}
 .admin-nav-group a:focus-visible,.sidebar-nav a[href="/admin/reporting"]:focus-visible{outline:3px solid #111827;outline-offset:-3px}
 @media (max-width:768px){.admin-sidebar{visibility:hidden}.admin-sidebar.open{visibility:visible}}
+@media (min-width:769px){.admin-main{z-index:101}}
 @media (prefers-reduced-motion:reduce){.admin-sidebar{transition-duration:0s!important;animation-duration:0s!important}}
 @media (forced-colors:active){.admin-nav-group a:focus-visible,.sidebar-nav a[href="/admin/reporting"]:focus-visible{outline-color:CanvasText}}
 `;
