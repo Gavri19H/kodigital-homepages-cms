@@ -99,6 +99,29 @@ export function uploadStateLabel(state: unknown): string {
   return typeof state === "string" ? STATE_LABELS[state] ?? humanize(state) : "Unknown";
 }
 
+/**
+ * Runs of a sent upload still waiting to go out (a queue send failed after the
+ * runs were saved). Read from waiting_runs or pending_runs, as a count or a
+ * list; 0 when the service gives neither.
+ */
+export function uploadWaitingRuns(item: Item | null | undefined): number {
+  for (const key of ["waiting_runs", "pending_runs"]) {
+    const value = item?.[key];
+    if (Array.isArray(value)) return value.length;
+    if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
+  }
+  return 0;
+}
+
+export const UPLOAD_WAITING_LABEL = "Waiting to be sent — confirm again";
+
+/** The status text for an upload, including runs left waiting after a failed send. */
+export function uploadStatusText(item: Item | null | undefined): string {
+  if (item?.state === "sent" && uploadWaitingRuns(item) > 0) return UPLOAD_WAITING_LABEL;
+  const label = uploadStateLabel(item?.state);
+  return item?.state === "rejected" && item.reject_reason ? `${label}: ${fileReasonLabel(item.reject_reason)}` : label;
+}
+
 function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof ConversionsApiError) {
     return Object.hasOwn(REFUSAL_MESSAGES, error.reason) ? REFUSAL_MESSAGES[error.reason] as string : error.message;
@@ -357,7 +380,10 @@ export function UploadsPanel(props: { connectionId: string; canManage: boolean; 
       const view = uploadView(await confirmUpload(text(current, "upload_id", ""), text(current, "checksum", ""), validRows));
       setCurrent(view);
       const runs = Array.isArray(view.run_ids) ? view.run_ids.length : 0;
-      setStatus(`Done. ${plural(validRows, "row was", "rows were")} sent for processing in ${plural(runs, "run", "runs")}.`);
+      const waiting = uploadWaitingRuns(view);
+      setStatus(waiting > 0
+        ? `${plural(waiting, "run is", "runs are")} still waiting to be sent. Press "Confirm again" to retry.`
+        : `Done. ${plural(validRows, "row was", "rows were")} sent for processing in ${plural(runs, "run", "runs")}.`);
       void loadHistory();
     } catch (error) {
       setProblem(errorMessage(error, "The rows could not be sent. Try again."));
@@ -403,6 +429,9 @@ export function UploadsPanel(props: { connectionId: string; canManage: boolean; 
   const validRows = count(current, "rows_valid") ?? 0;
   const canCheck = props.canManage && !busy && (state === "uploaded" || state === "checked");
   const canSend = props.canManage && !busy && state === "checked" && validRows > 0 && !sameFileSent;
+  // A sent upload with runs left waiting can be confirmed again: the service
+  // re-sends only the waiting runs and never creates runs twice.
+  const waiting = state === "sent" ? uploadWaitingRuns(current) : 0;
 
   return <section class="ko-config-section" aria-labelledby="uploads-heading">
     <h3 id="uploads-heading">Upload a partner report</h3>
@@ -433,7 +462,7 @@ export function UploadsPanel(props: { connectionId: string; canManage: boolean; 
     {current !== null && <div class="ko-config-section">
       <dl class="ko-test-result">
         <dt>File</dt><dd>{text(current, "file_name")}</dd>
-        <dt>Status</dt><dd>{uploadStateLabel(state)}</dd>
+        <dt>Status</dt><dd>{uploadStatusText(current)}</dd>
       </dl>
       {(state === "checked" || state === "rejected" || state === "sent") && <CheckSummary view={current} />}
       <div class="ko-button-row">
@@ -442,6 +471,9 @@ export function UploadsPanel(props: { connectionId: string; canManage: boolean; 
         </button>
         {state !== "sent" && <button class="ko-button ko-button--primary" type="button" disabled={!canSend} onClick={() => void send()}>
           {phase === "sending" ? "Sending…" : `Confirm and send ${plural(validRows, "row", "rows")}`}
+        </button>}
+        {waiting > 0 && <button class="ko-button ko-button--primary" type="button" disabled={!props.canManage || busy} onClick={() => void send()}>
+          {phase === "sending" ? "Sending…" : "Confirm again"}
         </button>}
       </div>
       {state === "checked" && sameFileSent && <p class="ko-disabled-reason">This exact file was already sent, so it cannot be sent again.</p>}
@@ -462,7 +494,7 @@ export function UploadsPanel(props: { connectionId: string; canManage: boolean; 
           <td>{text(item, "file_name")}</td>
           <td>{text(item, "uploaded_by")}</td>
           <td>{when(item.created_at)}</td>
-          <td>{uploadStateLabel(item.state)}{item.state === "rejected" && item.reject_reason ? `: ${fileReasonLabel(item.reject_reason)}` : ""}</td>
+          <td>{uploadStatusText(item)}</td>
           <td>{text(item, "rows_valid")} / {text(item, "rows_total")}</td>
           <td>{moneyText(item)}</td>
           <td><button class="ko-button ko-button--small" type="button" disabled={busy} onClick={() => void open(item)}>Open</button></td>
