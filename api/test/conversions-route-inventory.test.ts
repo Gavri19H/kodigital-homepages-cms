@@ -64,6 +64,10 @@ function d1(db: Sqlite): D1Database {
       db.exec("BEGIN");
       try {
         const results = statements.map(({ sql, bindings }) => {
+          // Like D1: a statement with RETURNING gives back its rows.
+          if (/\bRETURNING\b/i.test(sql)) {
+            return { success: true, meta: { changes: 1 }, results: db.prepare(sql).all(...bindings) };
+          }
           const result = db.prepare(sql).run(...bindings);
           return { success: true, meta: { changes: Number(result.changes) }, results: [] };
         });

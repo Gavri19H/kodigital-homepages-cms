@@ -318,23 +318,26 @@ conversionsNativeRoutes.post("/api/admin/conversions/health-review", guarded("ac
   try {
     // One batch: the review and its audit row are saved together or not at all.
     // Never moves back: the stored moment is the later of the saved and the given one.
-    await db.batch([
+    // The stored row comes back from the batch itself (RETURNING), so there is no
+    // separate read that could fail after the save; the audit row records the
+    // stored moment, not the requested one.
+    const [saved] = await db.batch([
       db.prepare(`INSERT INTO conversion_health_reviews(workspace_id,${HEALTH_REVIEW_COLUMNS})
 VALUES(?1,?2,?3,?4,1)
 ON CONFLICT(workspace_id) DO UPDATE SET
   reviewed_through=max(conversion_health_reviews.reviewed_through,excluded.reviewed_through),
   reviewed_by=excluded.reviewed_by,
   reviewed_at=excluded.reviewed_at,
-  row_version=conversion_health_reviews.row_version+1`)
+  row_version=conversion_health_reviews.row_version+1
+RETURNING ${HEALTH_REVIEW_COLUMNS}`)
         .bind(authority.workspaceId, reviewedThrough, authority.principalId, reviewedAt),
       db.prepare(`INSERT INTO conversion_admin_action_audit(
   audit_id,workspace_id,principal_id,action,target_id,result,http_status,detail,created_at)
-VALUES(?1,?2,?3,'health_review',NULL,'saved',NULL,?4,?5)`)
-        .bind(createUuidV7(nowMillis), authority.workspaceId, authority.principalId, reviewedThrough,
-          Math.floor(nowMillis / 1_000)),
+VALUES(?1,?2,?3,'health_review',NULL,'saved',NULL,
+  (SELECT reviewed_through FROM conversion_health_reviews WHERE workspace_id=?2),?4)`)
+        .bind(createUuidV7(nowMillis), authority.workspaceId, authority.principalId, Math.floor(nowMillis / 1_000)),
     ]);
-    row = await db.prepare(`SELECT ${HEALTH_REVIEW_COLUMNS} FROM conversion_health_reviews WHERE workspace_id=?1`)
-      .bind(authority.workspaceId).first<Record<string, unknown>>();
+    row = (saved?.results?.[0] as Record<string, unknown> | undefined) ?? null;
   } catch {
     throw new NativeRouteError(503, "unavailable");
   }
