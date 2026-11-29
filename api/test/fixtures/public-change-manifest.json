@@ -695,5 +695,37 @@
   "SCHEDULED worker.scheduled": {
     "effect": "purges",
     "proof": "edge-fingerprint-cron.test.ts"
+  },
+  "ALL /api/admin/conversions/people": {
+    "effect": "none",
+    "reason": "src/admin/conversions/people.ts:384 is an access guard for the CMS-only Conversions team list (D1 conversion people tables); it changes no public page or cached asset."
+  },
+  "ALL /api/admin/conversions/people/*": {
+    "effect": "none",
+    "reason": "src/admin/conversions/people.ts:389 is an access guard for the CMS-only Conversions team routes; it changes no public page or cached asset."
+  },
+  "POST /api/admin/conversions/double-count-check": {
+    "effect": "none",
+    "reason": "src/admin/conversions/native-routes.ts:253 is a read-only warning check for a Flow draft; it writes nothing public."
+  },
+  "POST /api/admin/conversions/health-review": {
+    "effect": "none",
+    "reason": "src/admin/conversions/native-routes.ts:309 records 'Mark reviewed' for Conversions health in the CMS D1 only; no public page or cached asset changes."
+  },
+  "POST /api/admin/conversions/people": {
+    "effect": "none",
+    "reason": "src/admin/conversions/people.ts:416 adds a Conversions team member in the CMS D1 only; no public page or cached asset changes."
+  },
+  "POST /api/admin/conversions/people/:principal_id/disable": {
+    "effect": "none",
+    "reason": "src/admin/conversions/people.ts:423 disables a Conversions team member in the CMS D1 only; no public page or cached asset changes."
+  },
+  "POST /api/admin/conversions/test-postback": {
+    "effect": "none",
+    "reason": "src/admin/conversions/native-routes.ts:446 sends one test postback to the conversions ingress; no CMS public page or cached asset changes."
+  },
+  "PUT /api/admin/conversions/provider-connections/:connection_id/platform/:adapter_type": {
+    "effect": "none",
+    "reason": "src/admin/conversions/router.ts:311 saves an ad platform sending approval in the CMS provider tables; no public page or cached asset changes."
   }
 }
