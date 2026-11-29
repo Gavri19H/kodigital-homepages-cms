@@ -34,7 +34,7 @@ import { isPlatformSendingAdapter, PlatformSendingPanel } from "./platform-sendi
 import { ShellFrame } from "./shell";
 
 type Item = Record<string, unknown>;
-type RouteMode = { readonly kind: "list" | "new" | "oauth_callback" } | { readonly kind: "detail"; readonly id: string };
+type RouteMode = { readonly kind: "list" } | { readonly kind: "new" } | { readonly kind: "oauth_callback" } | { readonly kind: "detail"; readonly id: string };
 
 const CONNECTIONS_PATH = "/api/admin/conversions/v1/connections";
 const UI_CONTEXT_PATH = "/api/admin/conversions/ui-context";

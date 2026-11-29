@@ -7,7 +7,7 @@ import {
   META_STANDARD_EVENTS,
   isMetaStandardEvent,
   metaCustomEventProblem,
-} from "../src/admin/conversions/app/meta-event-picker";
+} from "../src/admin/conversions/app/meta-event-catalog";
 
 // Part B (L8) screen helpers: Renew for every platform, the standard Facebook
 // event list, Google sign-in only, and the local paths the screen may call.
