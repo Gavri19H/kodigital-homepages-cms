@@ -14,6 +14,7 @@ import {
   putMetaProviderConfig,
   readMetaProviderConfigBody,
 } from "./provider-meta-config";
+import { conversionsNativeRoutes } from "./native-routes";
 
 type ConversionsEnv = { Bindings: Env; Variables: AccessAuthVariables };
 type ConversionsContext = Context<ConversionsEnv>;
@@ -267,6 +268,9 @@ conversionsUi.on(["GET", "PUT"], "/api/admin/conversions/provider-connections/:c
     return c.json({ error: { code: "unavailable", message: "The service is unavailable. Try again." } }, 503);
   }
 });
+
+// CMS-only JSON routes (double-count check, health review, test postback).
+conversionsUi.route("/", conversionsNativeRoutes);
 
 function renderPage(c: ConversionsContext, page: ShellPage): Response {
   if (!isEnabled(c)) return notFound(c);
