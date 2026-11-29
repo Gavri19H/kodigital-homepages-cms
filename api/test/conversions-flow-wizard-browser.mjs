@@ -147,7 +147,7 @@ try {
       },
     };
     const page = await openWizard(browser, state);
-    await page.getByRole("button", { name: /Ownership and publish/u }).click();
+    await page.getByRole("button", { name: /Offer ownership and publish/u }).click();
     const checklist = page.getByRole("list", { name: "Before you publish" });
     await checklist.waitFor();
     assert.equal(await checklist.locator('li[data-state="done"]').count(), 3);
@@ -172,7 +172,7 @@ try {
       },
     };
     const page = await openWizard(browser, state);
-    await page.getByRole("button", { name: /Ownership and publish/u }).click();
+    await page.getByRole("button", { name: /Offer ownership and publish/u }).click();
     const source = page.getByRole("list", { name: "Before you publish" }).locator("li").first();
     await source.getByText(/previews last 15 minutes/u).waitFor();
     await source.getByRole("button", { name: "Run again" }).click();
@@ -198,7 +198,7 @@ try {
       },
     };
     const page = await openWizard(browser, state);
-    await page.getByRole("button", { name: /Ownership and publish/u }).click();
+    await page.getByRole("button", { name: /Offer ownership and publish/u }).click();
     await page.getByRole("button", { name: "Review publish" }).click();
     await page.getByRole("button", { name: "Publish exact reviewed draft" }).click();
     const notice = page.locator(".ko-published-paused");
@@ -325,7 +325,7 @@ try {
     await page.close();
   });
 
-  await scenario("every step fits a 375 px screen without sideways scrolling", async () => {
+  for (const width of [770, 375]) await scenario(`every step fits a ${width} px screen without sideways scrolling`, async () => {
     const state = {
       draft: baseDraft({ destinations: [{
         connection_id: DESTINATION_ID, enabled: false,
@@ -336,7 +336,7 @@ try {
       versions: [{ flow_version_id: "v1", version: 1, status: "draft", created_at: "2026-11-01T00:00:00.000Z", published_at: null, is_active: false }],
       evidence: { flow_id: FLOW_ID, version: 1, draft_row_version: 1, config_sha256: "1".repeat(64), server_time: "2026-11-29T10:01:00.000Z", previews: { "source-preview": preview("source-preview"), "rule-preview": preview("rule-preview", { expired: true }), "destination-preview": null }, review: null },
     };
-    const page = await openWizard(browser, state, { width: 375, height: 812 });
+    const page = await openWizard(browser, state, { width, height: 812 });
     await page.getByRole("heading", { name: "Wizard check Flow" }).waitFor();
     const wide = [];
     for (let index = 0; index < 10; index += 1) {
@@ -344,7 +344,7 @@ try {
       await page.waitForTimeout(150);
       if (index === 7) await page.getByText("Delivery settings").click();
       if (!await noSideScroll(page)) wide.push(index + 1);
-      if (shots && [0, 4, 5, 7, 9].includes(index)) await page.screenshot({ path: `${shots}/flow-step${index + 1}-375.png`, fullPage: true });
+      if (shots && [0, 4, 5, 7, 9].includes(index)) await page.screenshot({ path: `${shots}/flow-step${index + 1}-${width}.png`, fullPage: true });
     }
     assert.deepEqual(wide, [], `steps wider than the screen: ${wide.join(", ")}`);
     await page.close();

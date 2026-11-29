@@ -79,7 +79,7 @@ async function noHorizontalScroll(page, label) {
 
 const browser = await chromium.launch({ headless: true });
 try {
-  for (const [width, height] of [[1280, 900], [375, 812]]) {
+  for (const [width, height] of [[1280, 900], [770, 1000], [375, 812]]) {
     const { page, posts } = await openPage(browser, { width, height }, { owner: true });
     await page.locator(".ko-resource-list").waitFor();
     await page.getByText("Dana Admin").locator("visible=true").first().waitFor();

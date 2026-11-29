@@ -327,7 +327,7 @@ try {
   assert.equal(await page.getByText(/external requests: 0/u).count(), 2);
   assert.equal(previewBodies.length, 4);
 
-  await page.getByRole("button", { name: /Ownership and publish/u }).click();
+  await page.getByRole("button", { name: /Offer ownership and publish/u }).click();
   const review = page.getByRole("button", { name: "Review publish" });
   assert.equal(await review.isDisabled(), false);
   await review.click();

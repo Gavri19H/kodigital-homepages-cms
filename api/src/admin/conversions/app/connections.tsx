@@ -33,6 +33,8 @@ import { approvalNeedsRenewal, metaReleaseNotice, type MetaReleaseSummary } from
 import { isPlatformSendingAdapter, PlatformSendingPanel } from "./platform-sending-panel";
 import { ManagedEmailRecipientPanel } from "./managed-email-recipient-panel";
 import { UploadsPanel } from "./uploads";
+import { isTokenInLink } from "./connection-credential-default";
+import { TestPostbackButton } from "./test-postback-button";
 import { ShellFrame } from "./shell";
 
 type Item = Record<string, unknown>;
@@ -511,6 +513,9 @@ function PostbackLinkPanel(props: { origin: string | null; publicId: string; tok
           fields,
         }), "_blank", "noopener");
       }}>Open test link</button>
+      <TestPostbackButton url={ready && props.origin !== null ? buildPostbackLink({
+        origin: props.origin, publicId: props.publicId, tokenParameter: props.tokenParameter, token: token.trim(), fields,
+      }) : null} />
       <p class="ko-disabled-reason">Save the flow draft first; the test creates the preview sample.</p>
     </section>
   );
@@ -899,7 +904,7 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
                 credentialPresent={resource.credential_present === true}
                 credentialVersion={typeof resource.credential_version === "number" ? resource.credential_version : null}
                 canManageCredentials={canManageCredentials}
-                linkToken={model.adapter === "inbound_webhook" && savedLinkToken}
+                linkToken={model.adapter === "inbound_webhook" && isTokenInLink(model.config)}
                 onSaved={() => void load()}
               />
               {model.adapter === "meta" && model.direction === "destination" && (

@@ -185,6 +185,7 @@ export const CMS_PROXY_ROUTE_POLICIES = Object.freeze([
   routePolicy("POST", `${API_PREFIX}/dead-letters/:dead_letter_id/resend`, "fixed", "activity.dead_letter.resend"),
   routePolicy("POST", `${API_PREFIX}/replays/preview`, "replay", "activity.replay.reporting_only.preview", "activity.external_generation.preview"),
   routePolicy("POST", `${API_PREFIX}/replays`, "replay", "activity.replay.reporting_only.commit", "activity.external_generation.commit"),
+  routePolicy("GET", `${API_PREFIX}/replays`, "fixed", "activity.read"),
   routePolicy("GET", `${API_PREFIX}/replays/:replay_id`, "fixed", "activity.read"),
   routePolicy("GET", `${API_PREFIX}/ownership`, "fixed", "ownership.read"),
   routePolicy("POST", `${API_PREFIX}/ownership/claim-preview`, "fixed", "ownership.claim.preview"),

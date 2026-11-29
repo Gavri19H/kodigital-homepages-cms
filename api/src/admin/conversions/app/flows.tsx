@@ -1,4 +1,5 @@
 import { MetaEventPicker } from "./meta-event-picker";
+import { DoubleCountWarning } from "./double-count-warning";
 import { DestinationClickIdPicker, VisitorClickIdsEditor } from "./visitor-click-ids-editor";
 import { keepClickIdFills } from "./visitor-click-ids";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -105,7 +106,7 @@ const STEPS = [
   "Patch inputs",
   "Choose outputs",
   "Side-effect-free test",
-  "Ownership and publish",
+  "Offer ownership and publish",
 ] as const;
 
 type LifecycleAction = "pause" | "resume" | "rollback" | "archive" | "run";
@@ -988,7 +989,7 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
         <label class="ko-checkbox"><input type="checkbox" checked={internal.reporting === true} onChange={(event) => setDraft({ ...draft, internal_outputs: { ...internal, reporting: event.currentTarget.checked } })} /><span>Reporting</span></label>
         <label class="ko-checkbox"><input type="checkbox" checked={internal.dashboard === true} onChange={(event) => setDraft({ ...draft, internal_outputs: { ...internal, dashboard: event.currentTarget.checked, dashboard_revenue: event.currentTarget.checked ? internal.dashboard_revenue : false } })} /><span>Dashboard conversion overlay</span></label>
         <label class="ko-checkbox"><input type="checkbox" checked={internal.dashboard_revenue === true} disabled={internal.dashboard !== true} onChange={(event) => setDraft({ ...draft, internal_outputs: { ...internal, dashboard_revenue: event.currentTarget.checked } })} /><span>Dashboard revenue overlay</span></label>
-      </div><h4>External destinations</h4><p>Each selected destination starts disabled. Preview shows the redacted payload, native identity, age-window decision, fan-out, and retry dedupe safety before publish.</p>
+      </div><h4>External destinations</h4><p>Each selected destination starts disabled. Preview shows the redacted payload, native identity, age-window decision, fan-out, and retry dedupe safety before publish.</p><DoubleCountWarning draft={draft} />
       {destinations.map((destination, index) => {
         const destinationMapping = destination.mapping as Item;
         const isMeta = isMetaConnection(destination.connection_id);
@@ -1025,7 +1026,7 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
     const allPreviews = checklist.every((item) => item.state === "done");
     const canRunPreviews = id !== null && !dirty && UUID.test(sampleReference) && patchSamplesReady && !saving && canManage && draftMutable;
     const storedReview = review === undefined && serverReview !== null && serverReview.current === true && serverReview.expired !== true ? serverReview : null;
-    return <section class="ko-wizard-card"><h4>Ownership review and publish</h4>
+    return <section class="ko-wizard-card"><h4>Ownership review and publish</h4><DoubleCountWarning draft={draft} />
       {justPublished && flowState?.status === "paused" && <div class="ko-published-paused" role="status"><p><strong>Published. It is paused:</strong> nothing is sent until you press Resume.</p><button class="ko-button ko-button--primary" type="button" disabled={saving || !canReviewPublish || props.bootstrapActive} onClick={() => openLifecycle("resume")}>Resume</button></div>}
       {draftMutable && <>
       <p>Before publishing, run the three previews on the same sample, then run Review publish. Previews are kept for this draft, so anyone can pick up where you left off; each one lasts 15 minutes.</p>

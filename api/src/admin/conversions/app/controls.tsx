@@ -7,6 +7,7 @@ import {
   unwrapCorePage,
   unwrapCoreResult,
 } from "./product-state";
+import { controlStateLabel } from "./control-state";
 import { ShellFrame } from "./shell";
 
 type Item = Record<string, unknown>;
@@ -93,9 +94,10 @@ function number(item: Item, key: string): number {
 
 function controlByKey(items: ReadonlyArray<Item>, key: string): Item {
   return items.find((item) => item.control_key === key) ?? {
-    control_key: key, value: false, row_version: 0, updated_at: null,
+    control_key: key, value: false, row_version: 0, updated_at: null, never_set: true,
   };
 }
+
 
 function Preview(props: { value: Item }) {
   return <dl class="ko-activity-detail">{Object.entries(props.value).filter(([key]) => key !== "preview_token").map(([key, value]) => <div>
@@ -130,7 +132,7 @@ export function ControlsApp(props: { bootstrapActive: boolean }) {
       ]);
       setControls(unwrapCoreControls(controlPayload));
       setClaims(unwrapCorePage(claimPayload).items);
-      setMessage("Controls and ownership are current.");
+      setMessage("Controls and offer ownership are current.");
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
       setMessage(errorMessage(error));
@@ -212,7 +214,7 @@ export function ControlsApp(props: { bootstrapActive: boolean }) {
       const result = unwrapCoreResult(payload);
       if (!isRecord(result)) throw new CoreWireError("invalid_response", "The service returned an invalid ownership preview.");
       setPreview(result);
-      setMessage("Ownership impact preview is fresh. No claim, reporting key, dashboard row, or delivery changed.");
+      setMessage("Offer ownership impact preview is fresh. No claim, reporting key, dashboard row, or delivery changed.");
     } catch (error) {
       setMessage(errorMessage(error));
     } finally {
@@ -242,7 +244,7 @@ export function ControlsApp(props: { bootstrapActive: boolean }) {
       }
       setPreview(null);
       setClaim(null);
-      setMessage("Ownership changed and audited. Reporting, dashboard, and pending-delivery effects are queued for reconciliation.");
+      setMessage("Offer ownership changed and audited. Reporting, dashboard, and pending-delivery effects are queued for reconciliation.");
       await load();
     } catch (error) {
       setMessage(errorMessage(error));
@@ -255,35 +257,38 @@ export function ControlsApp(props: { bootstrapActive: boolean }) {
     <div class="ko-product-toolbar">
       <div class="ko-view-tabs" role="tablist" aria-label="Control views">
         <button class={`ko-button${page === "switches" ? " ko-button--primary" : ""}`} type="button" role="tab" aria-selected={page === "switches"} onClick={() => setPage("switches")}>Operational switches</button>
-        <button class={`ko-button${page === "ownership" ? " ko-button--primary" : ""}`} type="button" role="tab" aria-selected={page === "ownership"} onClick={() => setPage("ownership")}>Ownership</button>
+        <button class={`ko-button${page === "ownership" ? " ko-button--primary" : ""}`} type="button" role="tab" aria-selected={page === "ownership"} onClick={() => setPage("ownership")}>Offer ownership</button>
       </div>
       <button class="ko-button" type="button" disabled={loading || working !== ""} onClick={() => void load()}>Refresh</button>
     </div>
     <p class="ko-product-live" role="status" aria-live="polite">{message}</p>
-    {loading && <div class="ko-loading" aria-busy="true"><span class="ko-spinner" />Loading controls and ownership…</div>}
+    {loading && <div class="ko-loading" aria-busy="true"><span class="ko-spinner" />Loading controls and offer ownership…</div>}
 
     {!loading && page === "switches" && <div class="ko-control-grid">
       {CONTROL_CATALOG.map((definition) => {
         const item = controlByKey(controls, definition.key);
         const on = item.value === true;
-        const state = definition.inverted ? (on ? "STOPPED" : "Running") : (on ? "Enabled" : "Disabled");
-        return <article class={`ko-control-card${definition.inverted && on ? " ko-control-card--critical" : ""}`}>
+        const inverted = "inverted" in definition && definition.inverted;
+        const neverSetStop = inverted && item.never_set === true;
+        const state = controlStateLabel(item, inverted);
+        return <article class={`ko-control-card${inverted && (on || neverSetStop) ? " ko-control-card--critical" : ""}`}>
           <div><h3>{definition.label}</h3><p>{definition.help}</p></div>
           <dl><div><dt>Affected stage</dt><dd>{definition.stage}</dd></div>
             <div><dt>Current state</dt><dd><strong>{state}</strong></dd></div>
             <div><dt>Last changed</dt><dd>{text(item, "updated_at", "Never — using safe default")}</dd></div>
           </dl>
-          <button class={`ko-button${definition.inverted || on ? " ko-button--danger" : " ko-button--primary"}`}
+          {neverSetStop && <p class="ko-disabled-reason">This was never set, so the engine treats it as stopped and nothing is processed. Press "Resume processing" to start.</p>}
+          <button class={`ko-button${inverted || on ? " ko-button--danger" : " ko-button--primary"}`}
             type="button" disabled={working !== ""}
-            onClick={() => { setPending({ item, next: !on }); setReason(definition.inverted ? "emergency_control_reviewed" : "operator_reviewed"); }}>
-            {definition.inverted ? (on ? "Resume processing…" : "Stop everything…") : (on ? "Disable…" : "Enable…")}
+            onClick={() => { setPending({ item, next: neverSetStop ? false : !on }); setReason(inverted ? "emergency_control_reviewed" : "operator_reviewed"); }}>
+            {inverted ? (neverSetStop || on ? "Resume processing…" : "Stop everything…") : (on ? "Disable…" : "Enable…")}
           </button>
         </article>;
       })}
     </div>}
 
     {!loading && page === "ownership" && <section class="ko-config-section">
-      <h3>Exclusive output ownership</h3>
+      <h3>Offer ownership: which Flow sends which offers</h3>
       <p>An active claim decides which immutable Flow version owns a product/offer/output/destination interval. Corrections preview reporting recomputation, dashboard tombstones, pending cancellation, and successful deliveries that must remain historical.</p>
       {activeClaims.length === 0 ? <div class="ko-conversions-state"><h3>No active claims</h3><p>Publish preview must create a non-overlapping claim before a Flow can own output.</p></div>
         : <div class="ko-table-scroll"><table class="ko-resource-table"><thead><tr>
@@ -299,7 +304,8 @@ export function ControlsApp(props: { bootstrapActive: boolean }) {
     {pending && <div class="ko-modal-backdrop" role="presentation">
       <section class="ko-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="control-confirm-title">
         <h3 id="control-confirm-title">Confirm operational control</h3>
-        <p>You are changing <strong>{CONTROL_CATALOG.find((item) => item.key === pending.item.control_key)?.label}</strong> to <strong>{String(pending.next)}</strong>.</p>
+        <p>You are changing <strong>{CONTROL_CATALOG.find((item) => item.key === pending.item.control_key)?.label}</strong> to <strong>{pending.item.control_key === "global_emergency_stop"
+          ? (pending.next ? "Stopped" : "Running") : (pending.next ? "Enabled" : "Disabled")}</strong>.</p>
         <label class="ko-config-field">Audit reason code<input value={reason} pattern="[a-z][a-z0-9_.:-]{0,127}" onInput={(event) => setReason(event.currentTarget.value)} /></label>
         <div class="ko-button-row">
           <button class="ko-button ko-button--danger" type="button" disabled={working !== "" || !/^[a-z][a-z0-9_.:-]{0,127}$/.test(reason)} onClick={() => void applyControl()}>Confirm change</button>
@@ -310,7 +316,7 @@ export function ControlsApp(props: { bootstrapActive: boolean }) {
 
     {claim && <div class="ko-modal-backdrop" role="presentation">
       <section class="ko-confirm-dialog ko-activity-dialog" role="dialog" aria-modal="true" aria-labelledby="ownership-title">
-        <h3 id="ownership-title">Ownership claim {text(claim, "claim_id")}</h3>
+        <h3 id="ownership-title">Offer ownership {text(claim, "claim_id")}</h3>
         <Preview value={claim} />
         <div class="ko-view-tabs">
           <button class={`ko-button${ownershipMode === "release" ? " ko-button--primary" : ""}`} type="button" onClick={() => { setOwnershipMode("release"); setPreview(null); }}>Close interval</button>
