@@ -16,11 +16,20 @@ describe("report recipient code messages", () => {
     })).rejects.toThrow("Too many wrong codes. This code is locked: send a new code, then type the newest one.");
   });
 
-  it("says the confirmation email failed and the code was cancelled (503 on add or re-send)", async () => {
-    vi.stubGlobal("fetch", reply(503, { code: "dependency_unavailable", message: "A required dependency is unavailable." }));
+  it("says the confirmation email failed only when the service names that reason (503 recipient_code_email_failed)", async () => {
+    vi.stubGlobal("fetch", reply(503, { code: "dependency_unavailable", message: "A required dependency is unavailable.", reason: "recipient_code_email_failed" }));
     await expect(requestConversionsApi("recipient.create:r1:person@kodigital.io:1", "/api/admin/conversions/v1/report-recipients", {
       method: "POST", body: { recipient_id: "r1", email_address: "person@kodigital.io" },
     })).rejects.toThrow(RECIPIENT_CODE_EMAIL_FAILED);
+  });
+
+  it("keeps the general text for any other 503 on add or re-send (N6)", async () => {
+    vi.stubGlobal("fetch", reply(503, { code: "dependency_unavailable", message: "A required dependency is unavailable." }));
+    const refusal = requestConversionsApi("recipient.create:r1:person@kodigital.io:2", "/api/admin/conversions/v1/report-recipients", {
+      method: "POST", body: { recipient_id: "r1", email_address: "person@kodigital.io" },
+    });
+    await expect(refusal).rejects.toThrow("A required dependency is unavailable.");
+    await expect(refusal).rejects.not.toThrow(RECIPIENT_CODE_EMAIL_FAILED);
   });
 
   it("keeps the general 403 text for other refusals", async () => {

@@ -30,6 +30,8 @@ export const ERROR_REASON_MESSAGES: Readonly<Record<string, string>> = Object.fr
   recipient_archived: "This recipient was removed. Add the address again as a new recipient.",
   recipient_code_recently_sent: "A code was sent less than a minute ago. Check your inbox, then try again.",
   recipient_code_locked: "Too many wrong codes. This code is locked: send a new code, then type the newest one.",
+  // Only when the service names this reason; any other 503 keeps the general text.
+  recipient_code_email_failed: "The confirmation email could not be sent, so that code was cancelled. Try again in a minute. If it keeps failing, ask an engineer to check the report email sender.",
 });
 
 /** Plain-English text for 409 codes that are not "this item changed": the user's edits stay on screen. */
@@ -38,9 +40,8 @@ export const CONFLICT_CODE_MESSAGES: Readonly<Record<string, string>> = Object.f
   credential_alias_inactive: "The saved sign-in or key for this platform is switched off. Turn it back on, then save again.",
 });
 
-/** The confirmation email for a recipient could not be sent (the service answered 503); the code was cancelled. */
-export const RECIPIENT_CODE_EMAIL_FAILED =
-  "The confirmation email could not be sent, so that code was cancelled. Try again in a minute. If it keeps failing, ask an engineer to check the report email sender.";
+/** The confirmation email for a recipient could not be sent (error.reason recipient_code_email_failed); the code was cancelled. */
+export const RECIPIENT_CODE_EMAIL_FAILED = ERROR_REASON_MESSAGES.recipient_code_email_failed as string;
 const pendingIdempotencyKeys = new Map<string, string>();
 let fallbackSequence = 0;
 
@@ -157,8 +158,6 @@ export async function requestConversionsApi<T>(
         ? ERROR_REASON_MESSAGES[reason] as string
         : response.status === 403
           ? forbiddenMessage(action)
-        : response.status === 503 && action.startsWith("recipient.create:")
-          ? RECIPIENT_CODE_EMAIL_FAILED
         : code === "connection_name_taken"
           ? "A connection with this name already exists. Choose another name."
         : Object.hasOwn(CONFLICT_CODE_MESSAGES, code)
