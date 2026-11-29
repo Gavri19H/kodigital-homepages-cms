@@ -11,6 +11,7 @@ import { VITALS_BEACON } from "../src/edge/vitals";
 import type { Env } from "../src/env";
 import { honoFetch } from "../src/index";
 import { buildLeadgenEnv, d1FromSqlite, makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { parseHtml } from "./helpers/mini-dom";
 import { createDb, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 vi.mock("../src/cache/cache-stats", { spy: true });
@@ -123,25 +124,72 @@ describe("uncached vitals ingestion", () => {
     const tap = { interactionId: 7, name: "pointerup", target: input, duration: 192,
       startTime: 1000.25, processingStart: 1040.75, processingEnd: 1152.5 };
     observers.get("event")!.callback({ getEntries: () => [
-      { ...tap, name: "pointerdown", duration: 24 }, tap,
+      { ...tap, name: "pointerdown", duration: 48, processingEnd: 1041 }, tap,
     ] });
     input.id = "next-step";
     input.classList.length = 0;
-    observers.get("event")!.pending.push({ ...tap, name: "click", duration: 112, target: null },
+    observers.get("event")!.pending.push({ ...tap, name: "click", duration: 112, processingStart: 1152, target: null },
       { interactionId: 14, name: "keydown", duration: 80, startTime: 2000, processingStart: 2010, processingEnd: 2030 });
     events.dispatchEvent(new Event("pagehide"));
 
     expect(sendBeacon).toHaveBeenCalledTimes(1);
     const [url, body] = sendBeacon.mock.calls[0]!;
     expect(JSON.parse(await body.text())).toEqual({ page_type: "quote", ttfb_ms: 120, fcp_ms: 200, cls: 0,
-      inp_ms: 192, inp_type: "pointerup", inp_target: "input#age data-lg-answer.field.required",
-      inp_delay: 40.5, inp_proc: 111.75, inp_pres: 39.75, inp_t: 1000.25 });
+      inp_ms: 192, a: ["pointerup", "input#age data-lg-answer.field.required", 40.5, 111.75, 39.75, 1000.25] });
 
     const { serve, work } = gateway();
     expect((await serve(new Request(url, { method: "POST", body }))).status).toBe(204);
     await Promise.all(work);
     expect(rows()).toMatchObject([{ inp_ms: 192, inp_type: "pointerup", inp_target: "input#age data-lg-answer.field.required",
       inp_delay_ms: 40.5, inp_proc_ms: 111.75, inp_pres_ms: 39.75, inp_t_ms: 1000.25 }]);
+  });
+
+  it("attributes an SVG tap to its choice button and measures the whole interaction across observer deliveries", async () => {
+    const tree = parseHtml('<button class="lg-card" data-lg-choice="private"><span><svg></svg></span>Private label</button>');
+    const icon = tree.querySelector("svg")!;
+    const target = {
+      localName: "svg", id: "", classList: [], getAttributeNames: () => [],
+      closest(selector: string) {
+        const match = icon.closest(selector);
+        return match && {
+          localName: match.tagName.toLowerCase(), id: match.id,
+          classList: match.className.split(" "), getAttributeNames: () => [...match.attrs.keys()],
+        };
+      },
+    };
+    const { observers, events, sendBeacon } = browser(0);
+    const start = 120_000;
+    observers.get("event")!.callback({ getEntries: () => [
+      { interactionId: 7, name: "click", target, duration: 216, startTime: start + 1,
+        processingStart: start + 203, processingEnd: start + 203.5 },
+    ] });
+    observers.get("first-input")!.pending.push({ interactionId: 7, name: "pointerdown", target, duration: 208,
+      startTime: start, processingStart: start + 2, processingEnd: start + 202 });
+    events.dispatchEvent(new Event("pagehide"));
+
+    expect(sendBeacon).toHaveBeenCalledTimes(1);
+    const [url, body] = sendBeacon.mock.calls[0]!;
+    const selector = "button data-lg-choice.lg-card";
+    expect(JSON.parse(await body.text())).toEqual({ page_type: "quote", cls: 0, ttfb_ms: 120, fcp_ms: 200,
+      inp_ms: 216, a: ["pointerdown", selector, 2, 201.5, 12.5, start] });
+    const { serve, work } = gateway();
+    expect((await serve(new Request(url, { method: "POST", body }))).status).toBe(204);
+    await Promise.all(work);
+    expect(rows()).toMatchObject([{ inp_ms: 216, inp_type: "pointerdown", inp_target: selector,
+      inp_delay_ms: 2, inp_proc_ms: 201.5, inp_pres_ms: 12.5, inp_t_ms: 120_000 }]);
+  });
+
+  it.each([
+    { pres: -2, time: 120_000, storedPres: 0, storedTime: 120_000 },
+    { pres: -16, time: 3_600_000, storedPres: 0, storedTime: 3_600_000 },
+    { pres: -16.25, time: 3_600_001, storedPres: null, storedTime: null },
+  ])("stores rounded presentation $pres and navigation time $time within their own limits", async sample => {
+    const { serve, work } = gateway();
+    const a = ["click", "button", 60_001, 60_000, sample.pres, sample.time];
+    expect((await serve(post(JSON.stringify({ page_type: "quote", inp_ms: 216, a })))).status).toBe(204);
+    await Promise.all(work);
+    expect(rows()).toMatchObject([{ inp_ms: 216, inp_delay_ms: null, inp_proc_ms: 60_000,
+      inp_pres_ms: sample.storedPres, inp_t_ms: sample.storedTime }]);
   });
 
   it.each([
@@ -506,13 +554,13 @@ describe("rendered vitals beacon", () => {
     expect(html).not.toContain("/v/vitals");
   });
 
-  it("pins the inline INP attribution beacon within its 2560-byte budget", () => {
+  it("pins the inline INP attribution beacon within its 2048-byte budget", () => {
     const bytes = Buffer.byteLength(VITALS_BEACON);
     console.log(`Vitals beacon: ${bytes} bytes including script tags`);
-    expect(bytes).toBeLessThanOrEqual(2560);
-    expect(bytes).toBe(2185);
+    expect(bytes).toBeLessThanOrEqual(2048);
+    expect(bytes).toBe(2042);
     expect(createHash("sha256").update(VITALS_BEACON).digest("hex"))
-      .toBe("b2a752265d539ab7804d5dea849e7618215ac568af083a9e03fc490139d154f6");
+      .toBe("5677f940f6db3af0641318edaa24a4a0bb900f281b44e382d47e6b6ba3d9457d");
   });
 });
 
@@ -584,7 +632,7 @@ it.each([0.19999, 0.2, 0.99999])("flushes pending entries and reports the five m
   expect(url).toBe(endpoint);
   expect(json.type).toBe("application/json");
   expect(JSON.parse(await json.text())).toEqual({ page_type: "quote", ttfb_ms: 120, fcp_ms: 200, lcp_ms: 600, inp_ms: 160, cls: 0.375,
-    inp_type: "keydown", inp_delay: 40, inp_proc: 50, inp_pres: 70, inp_t: 730 });
+    a: ["keydown", null, 40, 50, 70, 730] });
 });
 
 it("limits the first-input selector to 80 characters and preserves the navigation start time", async () => {
@@ -594,8 +642,7 @@ it("limits the first-input selector to 80 characters and preserves the navigatio
     processingStart: 70_024, processingEnd: 70_056, target: { localName: "button", id, classList: [], getAttributeNames: () => [] } });
   events.dispatchEvent(new Event("pagehide"));
   expect(JSON.parse(await sendBeacon.mock.calls[0]![1].text())).toEqual({ page_type: "quote", ttfb_ms: 120, fcp_ms: 200,
-    inp_ms: 60_000, inp_type: "click", inp_target: ("button#" + id).slice(0, 80),
-    inp_delay: 24, inp_proc: 32, inp_pres: 59_952, inp_t: 70_000 });
+    inp_ms: 60_000, a: ["click", ("button#" + id).slice(0, 80), 24, 32, 59_952, 70_000] });
 });
 
 it("skips observers and requests when sendBeacon is unavailable", () => {

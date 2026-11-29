@@ -8,8 +8,9 @@ export interface WarmEnv {
 const hints = ["enam", "wnam"] as const;
 type Hint = (typeof hints)[number];
 
-function logError(operation: string, hint?: Hint): void {
-  console.log(JSON.stringify({ evt: "d1-warm-error", hint, operation }));
+function logError(operation: string, hint: Hint | undefined, error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  console.log(JSON.stringify({ evt: "d1-warm-error", hint, operation, message: message.slice(0, 200) }));
 }
 
 export class D1Warm extends DurableObject<WarmEnv> {
@@ -40,15 +41,15 @@ export class D1Warm extends DurableObject<WarmEnv> {
         served_by_primary: meta.served_by_primary,
         ms: Date.now() - start,
       }));
-    } catch {
-      logError("read", hint);
+    } catch (error) {
+      logError("read", hint, error);
     }
 
     try {
       await this.ctx.storage.setAlarm(Date.now() + 30_000);
-    } catch {
+    } catch (error) {
       // The next cron tick can restore a missing alarm.
-      logError("rearm", hint);
+      logError("rearm", hint, error);
     }
   }
 }
@@ -64,9 +65,9 @@ export default {
         const id = env.D1_WARM.idFromName(`warm:${hint}`);
         const stub = env.D1_WARM.get(id, { locationHint: hint });
         const response = await stub.fetch(`https://warm/ensure?hint=${hint}`);
-        if (!response.ok) logError("ensure", hint);
-      } catch {
-        logError("ensure", hint);
+        if (!response.ok) logError("ensure", hint, `HTTP ${response.status} ${response.statusText}`.trimEnd());
+      } catch (error) {
+        logError("ensure", hint, error);
       }
     }));
   },

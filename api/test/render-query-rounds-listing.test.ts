@@ -109,23 +109,23 @@ interface RouteCase {
 // P5-D adds the same meter to the /legacy listicle.
 // SHA-256 covers the entire HTTP response body, including formatting and UTF-8.
 const emptyBody = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-const aboutBody = "f877d5bf68a59790ec1c7801586980756d9ffe8d8ce79c4f414647a83cb8a012";
-const notesBody = "4b85160d23ac1c49b368d7c2425cb9339e01871dcd64a914eeb8a0180ca1ac39";
+const aboutBody = "5d461145ae8c2d62beb4b755acfd36d44338adf0e9d5937ae6832796e49c522c";
+const notesBody = "20b539f991a9f6ed457b6bbda18e7dee72173058595fa83202c11ea9ceb7a730";
 const rssBody = "29e98df61029319406ee011660d3ebd1d47324d46b27a6e8dc6c1a1e8d2db1bb";
-const notFoundBody = "b5d38b374df86b1b678d994d3cb8f5a92ab87d77c9d790c595d2889fb95324db";
+const notFoundBody = "27c12cb96031d21e3f4af15c6da43012cb4baed5947931bc99def79ce1aa9fa4";
 const cases: RouteCase[] = [
-  { path: "/category/guides", before: 6, after: 1, digest: "f71616d8d037a6a1f83da1c2a50a3e895e0597a1ef8c2b25ac1f4e60300a49ed" },
-  { path: "/category/guides", variant: "bot", before: 6, after: 1, digest: "2964ca61ee681e43c0c76ac2994a6fe03049e3f795fbc5a887247735b8f509f0" },
-  { path: "/category/guides/page/2", before: 6, after: 1, digest: "3b23707db88e33e3b1db60dfccbfbe2f45975421419e11ef55c4ed09062bd0cb" },
-  { path: "/category/guides/page/3", before: 6, after: 1, digest: "4daa5b4a046bc2472ee987067c5ca6b8f02b3f055c95737c8ffec719c144375e" },
-  { path: "/tag/hiking", before: 5, after: 1, digest: "505ec9569d87377e1249253769fcc64694111c891e3353702143d4167687547e" },
-  { path: "/tag/hiking/page/2", before: 5, after: 1, digest: "3d28f3a269911548a1a1a5413c69b11243fbdcb7394513ddabb81183e119b762" },
+  { path: "/category/guides", before: 6, after: 1, digest: "e7a86bb1118e71db6d3c877205acfac65a5054bd09c6fba06ce7e4afe16af332" },
+  { path: "/category/guides", variant: "bot", before: 6, after: 1, digest: "c28ff6a9d7fbb94ad86ac1bcb0c94c9d6806328774b6f78b3f88e4bfd69b2297" },
+  { path: "/category/guides/page/2", before: 6, after: 1, digest: "cb28e9648b8122c6f6be458e4062e276eff969b805b501f3bbd4961f16de5c2b" },
+  { path: "/category/guides/page/3", before: 6, after: 1, digest: "9daa2434998a634a798c2a057fc38512a1cf6d385df94a81f40502d18e1709d5" },
+  { path: "/tag/hiking", before: 5, after: 1, digest: "225ed5618605dce5a063f86273b4f63f1851ba1b06b10397ce8a876d9228548f" },
+  { path: "/tag/hiking/page/2", before: 5, after: 1, digest: "8de08809a77af53fc7968509f55fa89c940cfc3a645e6a62504a883c57892464" },
   { path: "/page/about", before: 4, after: 1, digest: aboutBody },
   { path: "/page/notes", before: 3, after: 1, digest: notesBody },
   { path: "/about", before: 6, after: 2, digest: aboutBody },
   { path: "/notes", before: 5, after: 2, digest: notesBody },
   { path: "/legacy", status: 302, location: "/new-home", before: 1, after: 1, digest: emptyBody },
-  { path: "/legacy", variant: "lst:ver_legacy", withoutRedirect: true, before: 3, after: 1, digest: "21e16201d5e7173242b21be4677d1f76ff6a237ea3e7246ea1ed60755f7306f7" },
+  { path: "/legacy", variant: "lst:ver_legacy", withoutRedirect: true, before: 3, after: 1, digest: "9f52b02bf06387e967db25dd2f5f446aaebc7f49b4826e50dec7f311c79aec86" },
   { path: "/ridge", status: 301, location: "/article/ridge", before: 4, after: 2, digest: emptyBody },
   { path: "/feed.xml", before: 1, after: 1, digest: rssBody },
   { path: "/rss", before: 1, after: 1, digest: rssBody },
@@ -136,8 +136,8 @@ const cases: RouteCase[] = [
   { path: "/robots.txt", robots: "", before: 1, after: 1, digest: emptyBody },
   { path: "/ads.txt", before: 1, after: 1, digest: "ae085b1af3dceb78af0582dc83cf073198589f1c34b7fa1215cd569101d012b1" },
   { path: "/llms.txt", before: 1, after: 1, digest: "593721a648a6c9b11c41f4a60df691754bea3e34cb6c6c6af99719c85453e25b" },
-  { path: "/category/guides/page/2", pageSize: "\u00a0+1story", before: 6, after: 1, digest: "55386ec9a4cbba872c3aa46b9821c77d5927451263cb66b19ccb3e63175c44e2" },
-  { path: "/tag/hiking", pageSize: "9".repeat(310), before: 5, after: 1, digest: "acffea135753b8aed65f0545a4f77ab6b185ce72f768fea2b3e22ba9ff9e1e44" },
+  { path: "/category/guides/page/2", pageSize: "\u00a0+1story", before: 6, after: 1, digest: "9810c684b7471643d284c643bf44672543b3570b11a7a4aada2e4519bd22e6f3" },
+  { path: "/tag/hiking", pageSize: "9".repeat(310), before: 5, after: 1, digest: "2a000a342d985005af8e52cefd7e5e7612bb05029251723b2d438f3221ebd500" },
   { path: "/tag/foreign", status: 404, before: 2, after: 1, digest: notFoundBody },
   { path: "/page/draft", status: 404, before: 2, after: 1, digest: notFoundBody },
   { path: "/draft", status: 404, before: 5, after: 2, digest: notFoundBody },

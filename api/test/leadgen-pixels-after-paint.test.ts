@@ -157,7 +157,7 @@ it("URL-encodes the measurement id for the SDK and queues its original trimmed v
 it("pins the complete shell when neither pixel nor a logo is configured", async () => {
   const html = await renderShell();
   // Includes the attempt kickoff, deferred v19 runtime with one retry, and inline vitals beacon.
-  expect(createHash("sha256").update(html).digest("hex")).toBe("2f950473bd3432e73564d172a0a975257d0b95f109a1dde757fa5351398ece24");
+  expect(createHash("sha256").update(html).digest("hex")).toBe("87b8ca2eed19b4baadc1a2bfdfa30461dfbc4682c48710e7e907a7a4e09ee00b");
 });
 
 it.each(["/media/logo.png", `https://${host}/media/logo.png`])("resizes the same-origin OG logo %s on the funnel host", async logo => {

@@ -9,8 +9,8 @@ const url = "https://guides.example/guide?utm_source=paper";
 // Stage 4 baseline at 66416747 under TZ=UTC. The Stage 2 byte-identity proof is on perf/p2-fast-builds.
 // P5-D adds the shared vitals beacon and page type to those bodies, also measured under TZ=UTC.
 // At 7dfb84fc the listicle reads alone took 11 rounds for the inner shell and 13 for the visitor.
-const innerDigest = "33d99fd2db779feb3bcb963388c209defb19931971607d25b41e646ed40d519e";
-const visitorDigest = "61efe7388097bb6f8cf390ed1ac5e4d4b1e9b7925b28158fdc6f67fe245b2dc6";
+const innerDigest = "597d601e91e0b0c50b4450da81c6fa6160585cd8e31dceee70e1040acc7dfeff";
+const visitorDigest = "2400e457d8b6883794e6adc62a9a0ed2271e1ab6df1b97b21f805c47c1f10aa3";
 const hostRead = expect.stringContaining("FROM domains");
 const redirectRead = expect.stringContaining("FROM redirects");
 const versionRead = expect.stringContaining("FROM listicle_articles a");

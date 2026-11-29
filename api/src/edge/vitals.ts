@@ -9,74 +9,77 @@ import type { WaitUntilContext } from "../wait-until-context";
 // CLS uses the largest shift session. INP groups event durations by interaction
 // and discards one slow interaction per 50 interactions before taking the worst.
 // Rank the original durations before applying the 60 s cap to the reported INP.
-// Snapshot the selector at observation time: quote steps can remove the target before pagehide.
+// Each interaction retains [max duration, earliest start, first processingStart, last processingEnd,
+// longest individual handler, [event name, selector]]. Keep only scalars when quote steps replace the DOM.
+// The six values in m.a follow the same order as the attribution columns in handleVitals.
 export const VITALS_BEACON = `<script data-vitals>((p,n)=>{
-  if(!n||!n.sendBeacon||!p)return;
-  const d=document,{min,max}=Math,m={page_type:d.documentElement.dataset.pt},
-    end=[],ids=new Map(),vis=!d.hidden||d.prerendering;
-  let sent,at,last,sum=0,lcp,lo=Infinity,hi=0;
-  function on(type,fn,ms){
+  if(!p||!n?.sendBeacon)return;
+  let d=document,{min:M,max:X}=Math,m={page_type:d.documentElement.dataset.pt},
+    z=[],I=new Map,V=!d.hidden||d.prerendering;
+  let P,a,l,w=0,L,j=1/0,k=0;
+  function o(type,f,r){
     try{
-      const O=PerformanceObserver;
-      if(!O.supportedEntryTypes.includes(type))return;
-      const o=new O(l=>l.getEntries().forEach(fn));
-      o.observe({type,buffered:true,durationThreshold:ms});
-      end.push(()=>{o.takeRecords().forEach(fn);o.disconnect()});
-      return o;
-    }catch(e){}
+      let O=PerformanceObserver;
+      if(O.supportedEntryTypes.includes(type)){
+        let o=new O(l=>l.getEntries().forEach(f));
+        o.observe({type,buffered:true,durationThreshold:r});
+        return z.push(()=>{o.takeRecords().forEach(f);o.disconnect()})
+      }
+    }catch{}
   }
-  on("largest-contentful-paint",e=>lcp=e.startTime);
-  if(on("layout-shift",({hadRecentInput:i,startTime:t,value:v})=>{
-    if(i)return;
-    if(!sum||t-last>=1e3||t-at>=5e3){at=t;sum=0}
-    last=t;sum+=v;m.cls=min(5,max(m.cls,sum));
+  o("largest-contentful-paint",e=>L=e.startTime);
+  if(o("layout-shift",({hadRecentInput:i,startTime:t,value:v})=>{
+    if(!i){
+      if(!w||t-l>=1e3||t-a>=5e3){a=t;w=0}
+      l=t;w+=v;m.cls=M(5,X(m.cls,w))
+    }
   }))m.cls=0;
-  function hint(t){
-    if(t){
-      try{
-        const a=t.getAttributeNames().find(k=>/^data-lg-/.test(k)),c=t.classList;
-        return [t.localName+(t.id?"#"+t.id:"")+(a?" "+a:""),c[0],c[1]].filter(Boolean).join(".").slice(0,80);
-      }catch(e){}
+  function q(t){
+    try{
+      t=t.closest?.("button,a,input,select,textarea,label,[role],[data-lg-choice]")||t;
+      let a=t.getAttributeNames().find(k=>/^data-lg-/.test(k)),c=t.classList;
+      return [t.localName+(t.id&&"#"+t.id)+(a?" "+a:""),c[0],c[1]].filter(x=>x).join(".").slice(0,80)
+    }catch{}
+  }
+  function u({interactionId:i,duration:d,name:n,target:x,startTime:t,processingStart:s,processingEnd:f}){
+    if(i){
+      j=M(j,i);k=X(k,i);
+      let [D,T,S,F,H,A]=I.get(i)||[d,t,s,f,-1],h=f-s;
+      I.set(i,[X(d,D),M(t,T),M(s,S),X(f,F),X(h,H),H>=h?A:[n,x&&q(x)]])
     }
   }
-  function inp({interactionId:id,duration:ms,name:type,target,startTime:t,processingStart:s,processingEnd:f}){
-    if(!id)return;
-    lo=min(lo,id);hi=max(hi,id);
-    if(ms<=(ids.get(id)||{}).ms)return;
-    ids.set(id,{ms,type,target:hint(target),delay:s-t,proc:f-s,pres:t+ms-f,t});
-  }
-  on("event",inp,16);on("first-input",inp);
-  function send(){
-    if(sent)return;
-    sent=true;end.forEach(f=>f());
-    const v=p.getEntriesByType("navigation")[0]||{},b=v.activationStart||0;
-    function ms(k,n){if(Number.isFinite(n))m[k+"_ms"]=min(6e4,max(0,n))}
+  o("event",u,16);o("first-input",u);
+  function g(){
+    if(P)return;
+    P=1;z.forEach(f=>f());
+    let v=p.getEntriesByType("navigation")[0]||{},b=v.activationStart||0;
+    function ms(k,n){if(isFinite(n))m[k+"_ms"]=M(6e4,X(0,n))}
     ms("ttfb",v.responseStart-b);
-    if(vis){ms("fcp",(p.getEntriesByName("first-contentful-paint","paint")[0]||{}).startTime-b);ms("lcp",lcp-b)}
-    if(ids.size){
-      const rank=Math.floor((p.interactionCount||1+(hi-lo)/7)/50),
-        e=[...ids.values()].sort((a,b)=>b.ms-a.ms)[min(ids.size-1,rank)];
-      for(const k of Object.keys(e))m["inp_"+k]=e[k];
-      ms("inp",e.ms);
+    if(V){ms("fcp",p.getEntriesByName("first-contentful-paint","paint")[0]?.startTime-b);ms("lcp",L-b)}
+    if(I.size){
+      let [d,t,s,f,,a]=[...I.values()].sort((a,b)=>b[0]-a[0])[M(I.size-1,Math.floor((p.interactionCount||1+(k-j)/7)/50))];
+      ms("inp",d);m.a=[...a,s-t,f-s,t+d-f,t]
     }
-    if(Object.keys(m).length<2)return;
-    const {description:e}=v.transferSize>0&&(v.serverTiming||[]).find(t=>t.name==="edge")||{};
-    if(e==="HIT"||e==="MISS")m.edge=e;
-    n.sendBeacon(location.origin+"/v/vitals",new Blob([JSON.stringify(m)],{type:"application/json"}));
+    if(Object.keys(m).length>1){
+      let e=v.transferSize>0&&v.serverTiming?.find(t=>t.name==="edge")?.description;
+      if(e==="HIT"||e==="MISS")m.edge=e;
+      n.sendBeacon(location.origin+"/v/vitals",new Blob([JSON.stringify(m)],{type:"application/json"}))
+    }
   }
-  addEventListener("pagehide",send);
-  d.addEventListener("visibilitychange",()=>d.hidden&&send());
+  addEventListener("pagehide",g);
+  d.addEventListener("visibilitychange",()=>d.hidden&&g())
 })(this.performance,this.navigator)</script>`.replace(/\n\s*/g, "");
 
 const pageTypes = new Set(["home", "article", "category", "tag", "page", "listicle", "quote", "other"]);
 const metrics = ["ttfb_ms", "fcp_ms", "lcp_ms", "inp_ms", "cls"] as const;
 type Metric = typeof metrics[number];
-type Sample = { page_type: string; edge?: "HIT" | "MISS" } & Partial<Record<Metric, number | null>>
+type Sample = { page_type: string; edge?: "HIT" | "MISS"; a?: unknown } & Partial<Record<Metric, number | null>>
   & Partial<Record<"inp_type" | "inp_target" | "inp_delay" | "inp_proc" | "inp_pres" | "inp_t", unknown>>;
 const maxBodyBytes = 1024;
 
-function attributionMs(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 60_000 ? value : null;
+function attributionMs(value: unknown, min = 0, max = 60_000): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max) return null;
+  return Math.max(0, value);
 }
 
 function validSample(value: unknown): value is Sample {
@@ -173,15 +176,19 @@ export async function handleVitals(
   if (sample.ttfb_ms != null && sample.ttfb_ms <= 0) sample.ttfb_ms = null;
   const insert = sha256Hex(`${source}|${utcDate}|${siteId}`).then(hash => {
     const clientKey = hash.slice(0, 16);
+    // Cached HTML from the previous release still sends named attribution fields.
+    const [type, target, delay, processing, presentation, startTime] = Array.isArray(sample.a) ? sample.a : [
+      sample.inp_type, sample.inp_target, sample.inp_delay, sample.inp_proc, sample.inp_pres, sample.inp_t,
+    ];
     return env.DB.prepare(`INSERT INTO vitals_samples
       (created_at, site_id, page_type, country, ttfb_ms, fcp_ms, lcp_ms, inp_ms, cls, worker_version, device, client_key, edge,
        inp_type, inp_target, inp_delay_ms, inp_proc_ms, inp_pres_ms, inp_t_ms)
       VALUES (unixepoch(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(siteId, sample.page_type, typeof country === "string" ? country : null,
         ...metrics.map(key => sample[key] ?? null), env.CF_VERSION_METADATA?.id ?? null, device, clientKey, sample.edge ?? null,
-        typeof sample.inp_type === "string" && /^[a-z]{1,24}$/.test(sample.inp_type) ? sample.inp_type : null,
-        typeof sample.inp_target === "string" && /^[A-Za-z0-9#._: -]{1,80}$/.test(sample.inp_target) ? sample.inp_target : null,
-        attributionMs(sample.inp_delay), attributionMs(sample.inp_proc), attributionMs(sample.inp_pres), attributionMs(sample.inp_t)).run();
+        typeof type === "string" && /^[a-z]{1,24}$/.test(type) ? type : null,
+        typeof target === "string" && /^[A-Za-z0-9#._: -]{1,80}$/.test(target) ? target : null,
+        attributionMs(delay), attributionMs(processing), attributionMs(presentation, -16), attributionMs(startTime, 0, 3_600_000)).run();
   }).catch(() => console.error("[vitals] insert failed", siteId));
   if (ctx) ctx.waitUntil(insert);
   else await insert;

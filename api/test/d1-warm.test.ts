@@ -61,13 +61,14 @@ describe("regional D1 warming", () => {
     expect(f.storage.setAlarm.mock.calls).toEqual([[31_083]]);
   });
 
-  it("logs a D1 failure without the exception and re-arms once", async () => {
+  it("logs up to 200 characters of a D1 error message and re-arms once", async () => {
     const f = objectFixture();
     await f.storage.put("hint", "enam");
-    f.run.mockRejectedValueOnce(new Error("sensitive D1 error detail"));
+    const message = "D1 replica unavailable: " + "retry later ".repeat(25);
+    f.run.mockRejectedValueOnce(new Error(message));
 
     await expect(f.newObject().alarm()).resolves.toBeUndefined();
-    expect(events()).toEqual([{ evt: "d1-warm-error", hint: "enam", operation: "read" }]);
+    expect(events()).toEqual([{ evt: "d1-warm-error", hint: "enam", operation: "read", message: message.slice(0, 200) }]);
     expect(f.run).toHaveBeenCalledTimes(1);
     expect(f.storage.setAlarm.mock.calls).toEqual([[31_000]]);
   });
@@ -75,12 +76,12 @@ describe("regional D1 warming", () => {
   it("accepts missing D1 routing metadata and lets the next ensure recover a failed re-arm", async () => {
     const f = objectFixture();
     await f.storage.put("hint", "wnam");
-    f.storage.setAlarm.mockRejectedValueOnce(new Error("sensitive storage error detail"));
+    f.storage.setAlarm.mockRejectedValueOnce(new Error("alarm storage unavailable"));
 
     await expect(f.newObject().alarm()).resolves.toBeUndefined();
     expect(events()).toEqual([
       { evt: "d1-warm", hint: "wnam", ms: 0 },
-      { evt: "d1-warm-error", hint: "wnam", operation: "rearm" },
+      { evt: "d1-warm-error", hint: "wnam", operation: "rearm", message: "alarm storage unavailable" },
     ]);
     await f.newObject().fetch(new Request("https://warm/ensure?hint=wnam"));
     expect(f.storage.setAlarm.mock.calls).toEqual([[31_000], [1_000]]);
@@ -103,8 +104,8 @@ describe("regional D1 warming", () => {
   it.each(["success", "rejection", "503 response"])("ensures both named objects at their locations after an ENAM %s", async outcome => {
     const east = vi.fn(async () => new Response(null, { status: 204 }));
     const west = vi.fn(async () => new Response(null, { status: 204 }));
-    if (outcome === "rejection") east.mockRejectedValueOnce(new Error("sensitive stub error detail"));
-    if (outcome === "503 response") east.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    if (outcome === "rejection") east.mockRejectedValueOnce(new Error("object unavailable"));
+    if (outcome === "503 response") east.mockResolvedValueOnce(new Response(null, { status: 503, statusText: "Service Unavailable" }));
     const namespace = {
       idFromName: vi.fn((name: string) => ({ name })),
       get: vi.fn((id: { name: string }) => ({ fetch: id.name === "warm:enam" ? east : west })),
@@ -119,7 +120,8 @@ describe("regional D1 warming", () => {
     ]);
     expect(east.mock.calls).toEqual([["https://warm/ensure?hint=enam"]]);
     expect(west.mock.calls).toEqual([["https://warm/ensure?hint=wnam"]]);
-    expect(events()).toEqual(outcome === "success" ? [] : [{ evt: "d1-warm-error", hint: "enam", operation: "ensure" }]);
+    expect(events()).toEqual(outcome === "success" ? [] : [{ evt: "d1-warm-error", hint: "enam", operation: "ensure",
+      message: outcome === "rejection" ? "object unavailable" : "HTTP 503 Service Unavailable" }]);
   });
 
   it("returns 404 for public ensure requests and rejects unknown hints on the object", async () => {
