@@ -12,6 +12,7 @@
 // active.
 import type { Env } from "../../env";
 import { canonicalJson, createUuidV7, isUuidV7 } from "./actor-envelope";
+import { coreConnectionStoredSignIn } from "./core-connection-sign-in";
 import type { PermanentConversionsAuthority } from "./permanent-authority";
 import {
   blobSha256Hex,
@@ -61,7 +62,7 @@ const GOOGLE_PURPOSE = "google_oauth_access_token";
 
 export type PlatformConfigErrorCode =
   | "invalid_request" | "status_not_offered" | "not_found" | "resource_changed"
-  | "credential_alias_inactive" | "unavailable";
+  | "credential_alias_inactive" | "sign_in_required" | "unavailable";
 
 export class PlatformProviderConfigError extends Error {
   constructor(readonly status: 400 | 404 | 409 | 415 | 503, readonly code: PlatformConfigErrorCode) {
@@ -399,6 +400,14 @@ export async function putPlatformProviderConfig(
   const keyed = PLATFORM_RULES[adapter].credential && active;
   if (keyed && state.alias !== null && (state.alias.status !== "test_only" || state.alias.secretPresent !== 1)) {
     throw new PlatformProviderConfigError(409, "credential_alias_inactive");
+  }
+  // The key reference is recorded as present only when the engine really holds
+  // a stored Google sign-in for this connection (checked on every Testing or
+  // Live save, so a sign-in removed since is noticed too).
+  if (keyed) {
+    const signIn = await coreConnectionStoredSignIn(env, authority, connectionId, adapter);
+    if (signIn === "missing") throw new PlatformProviderConfigError(409, "sign_in_required");
+    if (signIn !== "present") throw new PlatformProviderConfigError(503, "unavailable");
   }
   const aliasId = keyed ? state.alias?.aliasId ?? createUuidV7(nowMillis) : null;
   const snapshotJson = platformSnapshotJson(workspaceId, connectionId, request, aliasId);

@@ -302,6 +302,7 @@ const PLATFORM_ERROR_MESSAGES: Readonly<Record<string, string>> = Object.freeze(
   credential_alias_inactive: "The saved sign-in for this platform is switched off. It must be turned back on first.",
   not_found: "This connection was not found.",
   status_not_offered: "This platform has no test mode. Choose Off or Live.",
+  sign_in_required: "Sign in with Google in Authentication first, then save again.",
   invalid_request: "Some values are missing or not valid.",
 });
 
