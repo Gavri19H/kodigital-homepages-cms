@@ -5,62 +5,79 @@ import { isAdminHost } from "../site/site-context";
 import type { WaitUntilContext } from "../wait-until-context";
 
 // Static browser code shared by the public renderers. Strip indentation once per
-// isolate. All timings are relative to navigation (or activation for prerenders).
+// isolate. Paint and TTFB are relative to navigation (or activation for prerenders).
 // CLS uses the largest shift session. INP groups event durations by interaction
 // and discards one slow interaction per 50 interactions before taking the worst.
-export const VITALS_BEACON = `<script data-vitals>(()=>{
-  if(!globalThis.navigator?.sendBeacon||!globalThis.performance)return;
-  const d=document,p=performance,{min,max}=Math;
-  const m={page_type:d.documentElement.dataset.pt},flush=[],times=new Map();
-  const visible=d.visibilityState!=="hidden"||d.prerendering;
-  let sent=false,start,last,score=0,lcp,low=Infinity,high=0;
-  function watch(type,visit,opts={}){
+// Rank the original durations before applying the 60 s cap to the reported INP.
+// Snapshot the selector at observation time: quote steps can remove the target before pagehide.
+export const VITALS_BEACON = `<script data-vitals>((p,n)=>{
+  if(!n||!n.sendBeacon||!p)return;
+  const d=document,{min,max}=Math,m={page_type:d.documentElement.dataset.pt},
+    end=[],ids=new Map(),vis=!d.hidden||d.prerendering;
+  let sent,at,last,sum=0,lcp,lo=Infinity,hi=0;
+  function on(type,fn,ms){
     try{
-      if(!PerformanceObserver.supportedEntryTypes.includes(type))return;
-      const o=new PerformanceObserver(list=>list.getEntries().forEach(visit));
-      o.observe({type,buffered:true,...opts});
-      flush.push(()=>{o.takeRecords().forEach(visit);o.disconnect()});
-      return true;
-    }catch{}
+      const O=PerformanceObserver;
+      if(!O.supportedEntryTypes.includes(type))return;
+      const o=new O(l=>l.getEntries().forEach(fn));
+      o.observe({type,buffered:true,durationThreshold:ms});
+      end.push(()=>{o.takeRecords().forEach(fn);o.disconnect()});
+      return o;
+    }catch(e){}
   }
-  watch("largest-contentful-paint",e=>{lcp=e.startTime});
-  if(watch("layout-shift",e=>{
-    if(e.hadRecentInput)return;
-    const t=e.startTime;
-    if(!score||t-last>=1000||t-start>=5000){start=t;score=0}
-    last=t;score+=e.value;m.cls=min(5,max(m.cls,score));
+  on("largest-contentful-paint",e=>lcp=e.startTime);
+  if(on("layout-shift",({hadRecentInput:i,startTime:t,value:v})=>{
+    if(i)return;
+    if(!sum||t-last>=1e3||t-at>=5e3){at=t;sum=0}
+    last=t;sum+=v;m.cls=min(5,max(m.cls,sum));
   }))m.cls=0;
-  function track(e){
-    const id=e.interactionId;
-    if(id){low=min(low,id);high=max(high,id);times.set(id,max(times.get(id)||0,e.duration))}
+  function hint(t){
+    if(t){
+      try{
+        const a=t.getAttributeNames().find(k=>/^data-lg-/.test(k)),c=t.classList;
+        return [t.localName+(t.id?"#"+t.id:"")+(a?" "+a:""),c[0],c[1]].filter(Boolean).join(".").slice(0,80);
+      }catch(e){}
+    }
   }
-  watch("event",track,{durationThreshold:16});watch("first-input",track);
+  function inp({interactionId:id,duration:ms,name:type,target,startTime:t,processingStart:s,processingEnd:f}){
+    if(!id)return;
+    lo=min(lo,id);hi=max(hi,id);
+    if(ms<=(ids.get(id)||{}).ms)return;
+    ids.set(id,{ms,type,target:hint(target),delay:s-t,proc:f-s,pres:t+ms-f,t});
+  }
+  on("event",inp,16);on("first-input",inp);
   function send(){
     if(sent)return;
-    sent=true;flush.forEach(read=>read());
-    const nav=p.getEntriesByType("navigation")[0],base=nav?.activationStart||0;
-    const paint=p.getEntriesByName("first-contentful-paint","paint")[0];
-    function ms(key,n){if(Number.isFinite(n))m[key]=min(60000,max(0,n))}
-    ms("ttfb_ms",nav?.responseStart-base);
-    if(visible){ms("fcp_ms",paint?.startTime-base);ms("lcp_ms",lcp-base)}
-    if(times.size){
-      const count=p.interactionCount||1+(high-low)/7;
-      ms("inp_ms",[...times.values()].sort((a,b)=>b-a)[min(times.size-1,Math.floor(count/50))]);
+    sent=true;end.forEach(f=>f());
+    const v=p.getEntriesByType("navigation")[0]||{},b=v.activationStart||0;
+    function ms(k,n){if(Number.isFinite(n))m[k+"_ms"]=min(6e4,max(0,n))}
+    ms("ttfb",v.responseStart-b);
+    if(vis){ms("fcp",(p.getEntriesByName("first-contentful-paint","paint")[0]||{}).startTime-b);ms("lcp",lcp-b)}
+    if(ids.size){
+      const rank=Math.floor((p.interactionCount||1+(hi-lo)/7)/50),
+        e=[...ids.values()].sort((a,b)=>b.ms-a.ms)[min(ids.size-1,rank)];
+      for(const k of Object.keys(e))m["inp_"+k]=e[k];
+      ms("inp",e.ms);
     }
     if(Object.keys(m).length<2)return;
-    const edge=nav?.transferSize>0&&nav.serverTiming?.find(t=>t.name==="edge")?.description;
-    if(edge==="HIT"||edge==="MISS")m.edge=edge;
-    navigator.sendBeacon(location.origin+"/v/vitals",new Blob([JSON.stringify(m)],{type:"application/json"}));
+    const {description:e}=v.transferSize>0&&(v.serverTiming||[]).find(t=>t.name==="edge")||{};
+    if(e==="HIT"||e==="MISS")m.edge=e;
+    n.sendBeacon(location.origin+"/v/vitals",new Blob([JSON.stringify(m)],{type:"application/json"}));
   }
   addEventListener("pagehide",send);
-  d.addEventListener("visibilitychange",()=>{if(d.visibilityState==="hidden")send()});
-})()</script>`.replace(/\n\s*/g, "");
+  d.addEventListener("visibilitychange",()=>d.hidden&&send());
+})(this.performance,this.navigator)</script>`.replace(/\n\s*/g, "");
 
 const pageTypes = new Set(["home", "article", "category", "tag", "page", "listicle", "quote", "other"]);
 const metrics = ["ttfb_ms", "fcp_ms", "lcp_ms", "inp_ms", "cls"] as const;
 type Metric = typeof metrics[number];
-type Sample = { page_type: string; edge?: "HIT" | "MISS" } & Partial<Record<Metric, number | null>>;
+type Sample = { page_type: string; edge?: "HIT" | "MISS" } & Partial<Record<Metric, number | null>>
+  & Partial<Record<"inp_type" | "inp_target" | "inp_delay" | "inp_proc" | "inp_pres" | "inp_t", unknown>>;
 const maxBodyBytes = 1024;
+
+function attributionMs(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 60_000 ? value : null;
+}
 
 function validSample(value: unknown): value is Sample {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -157,10 +174,14 @@ export async function handleVitals(
   const insert = sha256Hex(`${source}|${utcDate}|${siteId}`).then(hash => {
     const clientKey = hash.slice(0, 16);
     return env.DB.prepare(`INSERT INTO vitals_samples
-      (created_at, site_id, page_type, country, ttfb_ms, fcp_ms, lcp_ms, inp_ms, cls, worker_version, device, client_key, edge)
-      VALUES (unixepoch(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      (created_at, site_id, page_type, country, ttfb_ms, fcp_ms, lcp_ms, inp_ms, cls, worker_version, device, client_key, edge,
+       inp_type, inp_target, inp_delay_ms, inp_proc_ms, inp_pres_ms, inp_t_ms)
+      VALUES (unixepoch(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(siteId, sample.page_type, typeof country === "string" ? country : null,
-        ...metrics.map(key => sample[key] ?? null), env.CF_VERSION_METADATA?.id ?? null, device, clientKey, sample.edge ?? null).run();
+        ...metrics.map(key => sample[key] ?? null), env.CF_VERSION_METADATA?.id ?? null, device, clientKey, sample.edge ?? null,
+        typeof sample.inp_type === "string" && /^[a-z]{1,24}$/.test(sample.inp_type) ? sample.inp_type : null,
+        typeof sample.inp_target === "string" && /^[A-Za-z0-9#._: -]{1,80}$/.test(sample.inp_target) ? sample.inp_target : null,
+        attributionMs(sample.inp_delay), attributionMs(sample.inp_proc), attributionMs(sample.inp_pres), attributionMs(sample.inp_t)).run();
   }).catch(() => console.error("[vitals] insert failed", siteId));
   if (ctx) ctx.waitUntil(insert);
   else await insert;

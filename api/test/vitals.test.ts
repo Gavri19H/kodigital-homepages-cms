@@ -102,6 +102,7 @@ describe("uncached vitals ingestion", () => {
       expect(prepare).toHaveBeenCalledTimes(1);
       expect(rows()).toEqual([{ id: expect.any(Number), created_at: expect.any(Number), site_id: SEED_SITE_ID,
         page_type: "quote", edge, country: "GB", ...metrics, worker_version: "test-worker",
+        inp_type: null, inp_target: null, inp_delay_ms: null, inp_proc_ms: null, inp_pres_ms: null, inp_t_ms: null,
         device: "desktop", client_key: expect.stringMatching(/^[0-9a-f]{16}$/) }]);
       const { created_at } = rows()[0] as { created_at: number };
       expect(created_at).toBeGreaterThanOrEqual(before);
@@ -109,6 +110,61 @@ describe("uncached vitals ingestion", () => {
     } finally {
       prepare.mockRestore();
     }
+  });
+
+  it("stores the slow tap's event, selector and timings after the quote step has been replaced", async () => {
+    const { performance, observers, events, sendBeacon } = browser(0);
+    performance.interactionCount = 2;
+    const attributes = { type: "text", value: "secret", "data-lg-answer": "x", "data-lg-step": "private-step" };
+    const input = {
+      localName: "input", id: "age", classList: ["field", "required", "third"], value: "secret", textContent: "private label",
+      getAttributeNames: () => Object.keys(attributes), getAttribute: (key: keyof typeof attributes) => attributes[key],
+    };
+    const tap = { interactionId: 7, name: "pointerup", target: input, duration: 192,
+      startTime: 1000.25, processingStart: 1040.75, processingEnd: 1152.5 };
+    observers.get("event")!.callback({ getEntries: () => [
+      { ...tap, name: "pointerdown", duration: 24 }, tap,
+    ] });
+    input.id = "next-step";
+    input.classList.length = 0;
+    observers.get("event")!.pending.push({ ...tap, name: "click", duration: 112, target: null },
+      { interactionId: 14, name: "keydown", duration: 80, startTime: 2000, processingStart: 2010, processingEnd: 2030 });
+    events.dispatchEvent(new Event("pagehide"));
+
+    expect(sendBeacon).toHaveBeenCalledTimes(1);
+    const [url, body] = sendBeacon.mock.calls[0]!;
+    expect(JSON.parse(await body.text())).toEqual({ page_type: "quote", ttfb_ms: 120, fcp_ms: 200, cls: 0,
+      inp_ms: 192, inp_type: "pointerup", inp_target: "input#age data-lg-answer.field.required",
+      inp_delay: 40.5, inp_proc: 111.75, inp_pres: 39.75, inp_t: 1000.25 });
+
+    const { serve, work } = gateway();
+    expect((await serve(new Request(url, { method: "POST", body }))).status).toBe(204);
+    await Promise.all(work);
+    expect(rows()).toMatchObject([{ inp_ms: 192, inp_type: "pointerup", inp_target: "input#age data-lg-answer.field.required",
+      inp_delay_ms: 40.5, inp_proc_ms: 111.75, inp_pres_ms: 39.75, inp_t_ms: 1000.25 }]);
+  });
+
+  it.each([
+    { issue: "characters", type: "Click", target: 'input#age"private"' },
+    { issue: "length", type: "a".repeat(25), target: "a".repeat(200) },
+  ])("stores NULL for invalid attribution $issue and timings while keeping the measured INP", async ({ type, target }) => {
+    const { serve, work } = gateway();
+    const body = JSON.stringify({ page_type: "quote", inp_ms: 192, inp_type: type, inp_target: target,
+      inp_delay: -1, inp_proc: "10", inp_pres: 60_001, inp_t: 60_000 });
+    expect((await serve(post(body))).status).toBe(204);
+    await Promise.all(work);
+    expect(rows()).toMatchObject([{ inp_ms: 192, inp_type: null, inp_target: null,
+      inp_delay_ms: null, inp_proc_ms: null, inp_pres_ms: null, inp_t_ms: 60_000 }]);
+  });
+
+  it("accepts the inclusive attribution limits and nulls a non-finite time", async () => {
+    const { serve, work } = gateway();
+    const type = "a".repeat(24), target = "input#age data-lg-answer.c_1:c-2".padEnd(80, "Z");
+    const body = `{"page_type":"quote","inp_ms":48,"inp_type":"${type}","inp_target":"${target}","inp_delay":0,"inp_proc":60000,"inp_t":1e500}`;
+    expect((await serve(post(body))).status).toBe(204);
+    await Promise.all(work);
+    expect(rows()).toMatchObject([{ inp_ms: 48, inp_type: type, inp_target: target,
+      inp_delay_ms: 0, inp_proc_ms: 60_000, inp_pres_ms: null, inp_t_ms: null }]);
   });
 
   it("stores NULL for a browser-cache visit's zero TTFB and keeps its other metrics", async () => {
@@ -450,18 +506,23 @@ describe("rendered vitals beacon", () => {
     expect(html).not.toContain("/v/vitals");
   });
 
-  it("matches the 2029 bytes of the P5-W inline script that reports every page view", () => {
+  it("pins the inline INP attribution beacon within its 2560-byte budget", () => {
     const bytes = Buffer.byteLength(VITALS_BEACON);
     console.log(`Vitals beacon: ${bytes} bytes including script tags`);
-    expect(bytes).toBe(2029);
+    expect(bytes).toBeLessThanOrEqual(2560);
+    expect(bytes).toBe(2185);
     expect(createHash("sha256").update(VITALS_BEACON).digest("hex"))
-      .toBe("9fe490e518b3648a42d9700e23ebfb384bf6d7612582a1e27ac6e912fbafcb51");
+      .toBe("b2a752265d539ab7804d5dea849e7618215ac568af083a9e03fc490139d154f6");
   });
 });
 
 // Drive the emitted code with queued and delivered PerformanceObserver entries.
 // No browser, network, or wall-clock timing is needed.
-type Entry = { startTime?: number; value?: number; hadRecentInput?: boolean; interactionId?: number; duration?: number };
+type Entry = {
+  startTime?: number; value?: number; hadRecentInput?: boolean; interactionId?: number; duration?: number;
+  name?: string; target?: { localName: string; id: string; classList: string[]; getAttributeNames(): string[] } | null;
+  processingStart?: number; processingEnd?: number;
+};
 function browser(
   random: number,
   types = ["event", "first-input", "largest-contentful-paint", "layout-shift"],
@@ -483,6 +544,7 @@ function browser(
   }
   const events = new EventTarget();
   const document = Object.assign(new EventTarget(), { visibilityState, documentElement: { dataset: { pt: "quote" } } });
+  Object.defineProperty(document, "hidden", { get: () => document.visibilityState === "hidden" });
   const sendBeacon = vi.fn((_url: string, _body: Blob) => true);
   const navigation: {
     responseStart?: number;
@@ -499,7 +561,7 @@ function browser(
   runInNewContext(script, { document, performance, PerformanceObserver: Observer,
     navigator: hasSendBeacon ? { sendBeacon } : {}, Blob, location: { origin },
     addEventListener: events.addEventListener.bind(events), Math: Object.assign(Object.create(Math), { random: () => random }) });
-  return { observers, document, events, sendBeacon, navigation };
+  return { observers, document, events, sendBeacon, navigation, performance };
 }
 
 it.each([0.19999, 0.2, 0.99999])("flushes pending entries and reports the five metrics once on the first hide with Math.random() = %s", async random => {
@@ -509,7 +571,8 @@ it.each([0.19999, 0.2, 0.99999])("flushes pending entries and reports the five m
   observers.get("layout-shift")!.pending.push({ startTime: 200, value: 0.125 }, { startTime: 300, value: 0.25 },
     { startTime: 400, value: 1, hadRecentInput: true }, { startTime: 1500, value: 0.25 });
   observers.get("event")!.pending.push({ interactionId: 7, duration: 400 }, { interactionId: 7, duration: 320 },
-    { interactionId: 14, duration: 160 }, { interactionId: 21, duration: 80 });
+    { interactionId: 14, name: "keydown", duration: 160, startTime: 730, processingStart: 770, processingEnd: 820 },
+    { interactionId: 21, duration: 80 });
   observers.get("first-input")!.pending.push({ interactionId: 7, duration: 80 });
   document.dispatchEvent(new Event("visibilitychange"));
   expect(sendBeacon).not.toHaveBeenCalled();
@@ -520,7 +583,19 @@ it.each([0.19999, 0.2, 0.99999])("flushes pending entries and reports the five m
   const [url, json] = sendBeacon.mock.calls[0]!;
   expect(url).toBe(endpoint);
   expect(json.type).toBe("application/json");
-  expect(JSON.parse(await json.text())).toEqual({ page_type: "quote", ttfb_ms: 120, fcp_ms: 200, lcp_ms: 600, inp_ms: 160, cls: 0.375 });
+  expect(JSON.parse(await json.text())).toEqual({ page_type: "quote", ttfb_ms: 120, fcp_ms: 200, lcp_ms: 600, inp_ms: 160, cls: 0.375,
+    inp_type: "keydown", inp_delay: 40, inp_proc: 50, inp_pres: 70, inp_t: 730 });
+});
+
+it("limits the first-input selector to 80 characters and preserves the navigation start time", async () => {
+  const { observers, events, sendBeacon } = browser(0, ["first-input"]);
+  const id = "a".repeat(100);
+  observers.get("first-input")!.pending.push({ interactionId: 7, name: "click", duration: 60_008, startTime: 70_000,
+    processingStart: 70_024, processingEnd: 70_056, target: { localName: "button", id, classList: [], getAttributeNames: () => [] } });
+  events.dispatchEvent(new Event("pagehide"));
+  expect(JSON.parse(await sendBeacon.mock.calls[0]![1].text())).toEqual({ page_type: "quote", ttfb_ms: 120, fcp_ms: 200,
+    inp_ms: 60_000, inp_type: "click", inp_target: ("button#" + id).slice(0, 80),
+    inp_delay: 24, inp_proc: 32, inp_pres: 59_952, inp_t: 70_000 });
 });
 
 it("skips observers and requests when sendBeacon is unavailable", () => {
