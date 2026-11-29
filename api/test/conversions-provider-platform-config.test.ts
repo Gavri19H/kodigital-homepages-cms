@@ -323,6 +323,32 @@ describeSqlite("Sending approval for every other ad platform (CMS writer)", () =
     db.close();
   });
 
+  it("refuses a settings save from another site and a non-JSON save, writing nothing", async () => {
+    const db = openDb();
+    const environment = env(db);
+    for (const headers of [{ Origin: "https://evil.example" }, { "Sec-Fetch-Site": "cross-site" }] as Array<Record<string, string>>) {
+      const response = await app().request(`http://localhost${path("taboola")}`, {
+        method: "PUT", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body("taboola", "live")),
+      }, environment);
+      expect(response.status).toBe(403);
+    }
+    const form = await app().request(`http://localhost${path("taboola")}`, {
+      method: "PUT", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(body("taboola", "live")),
+    }, environment);
+    expect(form.status).toBe(415);
+    const meta = await app().request(`http://localhost/api/admin/conversions/provider-connections/${CONNECTION}/meta`, {
+      method: "PUT", headers: { "Content-Type": "application/json", Origin: "https://evil.example" }, body: "{}",
+    }, environment);
+    expect(meta.status).toBe(403);
+    expect(count(db, "conversion_provider_connection_versions")).toBe(0);
+    const same = await app().request(`http://localhost${path("taboola")}`, {
+      method: "PUT", headers: { "Content-Type": "application/json", Origin: "http://localhost", "Sec-Fetch-Site": "same-origin" },
+      body: JSON.stringify(body("taboola", "live")),
+    }, environment);
+    expect(same.status).toBe(200);
+    db.close();
+  });
+
   it("the Activity health hook is only for people with connections.manage", async () => {
     const db = openDb();
     const environment = env(db);

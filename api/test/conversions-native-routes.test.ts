@@ -244,6 +244,43 @@ describeSqlite("Conversions native routes: shared gates", () => {
     db.close();
   });
 
+  it("refuses a write from another site (Origin or Sec-Fetch-Site) before anything runs, and accepts this site", async () => {
+    const db = await openDb();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const writes = [
+        [CHECK, check()],
+        [REVIEW, { reviewed_through: "2026-11-29T00:00:00.000Z" }],
+        [POSTBACK, { url: "https://post.kodigital.app/v1/in/0198f0aa-0000-7000-8000-000000000999" }],
+      ] as const;
+      for (const [path, body] of writes) {
+        for (const headers of [{ Origin: "https://evil.example" }, { "Sec-Fetch-Site": "cross-site" }, { "Sec-Fetch-Site": "same-site" }] as Array<Record<string, string>>) {
+          const response = await app().request(`http://localhost${path}`, {
+            method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
+          }, env(db));
+          expect(response.status, `${path} ${JSON.stringify(headers)}`).toBe(403);
+          expect(await response.json()).toEqual(FORBIDDEN);
+        }
+        const form = await app().request(`http://localhost${path}`, {
+          method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "a=1",
+        }, env(db));
+        expect(form.status, path).toBe(415);
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(Number((db.prepare("SELECT COUNT(*) AS n FROM conversion_health_reviews").get() as { n: number }).n)).toBe(0);
+      const same = await app().request("http://localhost" + CHECK, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: "http://localhost", "Sec-Fetch-Site": "same-origin" },
+        body: JSON.stringify(check()),
+      }, env(db));
+      expect(same.status).toBe(200);
+    } finally {
+      vi.unstubAllGlobals();
+      db.close();
+    }
+  });
+
   it("refuses an unknown person with 403 and a database outage during sign-in with 503", async () => {
     const db = await openDb();
     const outsider = await call(env(db), "POST", CHECK, check(), "outsider");

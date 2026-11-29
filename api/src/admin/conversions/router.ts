@@ -23,6 +23,7 @@ import {
   readPlatformProviderConfigBody,
 } from "./provider-platform-config";
 import { conversionsNativeRoutes } from "./native-routes";
+import { checkSameOriginJsonWrite } from "./same-origin";
 
 type ConversionsEnv = { Bindings: Env; Variables: AccessAuthVariables };
 type ConversionsContext = Context<ConversionsEnv>;
@@ -93,6 +94,18 @@ export function postbackOrigin(value: string | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+// PUT on the provider settings routes: same-site JSON only (see same-origin.ts).
+function sameOriginRefusal(c: ConversionsContext): Response | null {
+  if (c.req.method !== "PUT") return null;
+  const verdict = checkSameOriginJsonWrite(c.req.raw);
+  if (verdict === "cross_origin") {
+    return c.json({ error: { code: "forbidden", message: "This action is unavailable with your access." } }, 403);
+  }
+  return verdict === "not_json"
+    ? c.json({ error: { code: "invalid_request", message: "Some values are missing or not valid." } }, 415)
+    : null;
 }
 
 function getUserEmail(c: ConversionsContext): string | undefined {
@@ -245,6 +258,8 @@ conversionsUi.on(["GET", "PUT"], "/api/admin/conversions/provider-connections/:c
   if (!isEnabled(c)) return notFound(c);
   c.header("Cache-Control", "no-store");
   c.header("X-Content-Type-Options", "nosniff");
+  const refusal = sameOriginRefusal(c);
+  if (refusal !== null) return refusal;
   try {
     const authority = await resolvePermanentConversionsActor(c.env, c.get("access"));
     if (!authority.cmsCapabilities.includes("connections.manage")) {
@@ -296,6 +311,8 @@ conversionsUi.on(["GET", "PUT"], "/api/admin/conversions/provider-connections/:c
   if (!isEnabled(c)) return notFound(c);
   c.header("Cache-Control", "no-store");
   c.header("X-Content-Type-Options", "nosniff");
+  const refusal = sameOriginRefusal(c);
+  if (refusal !== null) return refusal;
   try {
     const authority = await resolvePermanentConversionsActor(c.env, c.get("access"));
     if (!authority.cmsCapabilities.includes("connections.manage")) {

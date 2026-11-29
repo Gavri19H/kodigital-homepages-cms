@@ -18,6 +18,7 @@ import {
   type PermanentConversionsAuthority,
 } from "./permanent-authority";
 import { validateProviderConnectionSnapshotJson, type ProviderConnectionStatus } from "./provider-credential-aliases";
+import { checkSameOriginJsonWrite } from "./same-origin";
 
 type ConversionsEnv = { Bindings: Env; Variables: AccessAuthVariables };
 type ConversionsContext = Context<ConversionsEnv>;
@@ -85,8 +86,8 @@ function errorResponse(c: ConversionsContext, error: unknown): Response {
   return c.json({ error: { code: "unavailable", message: MESSAGES.unavailable } }, 503);
 }
 
-// Flag check, no-store headers, permanent actor and one capability; every
-// failure becomes the router.ts error shape.
+// Flag check, no-store headers, same-site JSON for writes, permanent actor and
+// one capability; every failure becomes the router.ts error shape.
 function guarded(
   capability: CmsConversionsCapability,
   handler: (c: ConversionsContext, authority: PermanentConversionsAuthority) => Promise<Response>,
@@ -96,6 +97,11 @@ function guarded(
     c.header("Cache-Control", "no-store");
     c.header("X-Content-Type-Options", "nosniff");
     try {
+      if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+        const verdict = checkSameOriginJsonWrite(c.req.raw);
+        if (verdict === "cross_origin") throw new NativeRouteError(403, "forbidden");
+        if (verdict === "not_json") throw new NativeRouteError(415, "invalid_request");
+      }
       const authority = await resolvePermanentConversionsActor(c.env, c.get("access"));
       if (!authority.cmsCapabilities.includes(capability)) throw new NativeRouteError(403, "forbidden");
       return await handler(c, authority);
