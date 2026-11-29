@@ -141,12 +141,12 @@ describe("destination click ID choice", () => {
 describe("missing click ID (nothing looks chosen unless saved)", () => {
   const adapters: Record<string, string> = { c_tab: "taboola", c_out: "outbrain", c_nb: "newsbreak", c_g: "google_data_manager", c_meta: "meta", c_http: "generic_https" };
   const adapterOf = (id: unknown) => adapters[String(id)] ?? "";
-  const dest = (connection_id: string, click_id_field: unknown) => ({ connection_id, mapping: { click_id_field } });
+  const dest = (connection_id: string, click_id_field: unknown) => ({ connection_id, enabled: true, mapping: { click_id_field } });
 
   it("lists every Taboola, Outbrain, NewsBreak or Google destination with no click ID, and nothing else", () => {
     const missing = missingClickIdDestinations({ destinations: [
       dest("c_tab", null), dest("c_out", ""), dest("c_nb", "click_id"), dest("c_g", undefined),
-      dest("c_meta", null), dest("c_http", null), { connection_id: "c_nb" },
+      dest("c_meta", null), dest("c_http", null), { connection_id: "c_nb", enabled: true },
     ] }, adapterOf);
     expect(missing.map((item) => [item.index, item.adapterType])).toEqual([
       [0, "taboola"], [1, "outbrain"], [3, "google_data_manager"], [6, "newsbreak"],
@@ -156,6 +156,13 @@ describe("missing click ID (nothing looks chosen unless saved)", () => {
     expect(missingClickIdDestinations({}, adapterOf)).toEqual([]);
     expect(needsClickId("meta")).toBe(false);
     expect(needsClickId("generic_https")).toBe(false);
+  });
+
+  it("skips destinations that are switched off (R4 round 2 N2)", () => {
+    const missing = missingClickIdDestinations({ destinations: [
+      { ...dest("c_tab", null), enabled: false }, { connection_id: "c_out", mapping: {} }, dest("c_g", null),
+    ] }, adapterOf);
+    expect(missing.map((item) => [item.index, item.adapterType])).toEqual([[2, "google_data_manager"]]);
   });
 
   it("the picker starts with an empty Choose a click ID option and the publish step shows the warning", () => {

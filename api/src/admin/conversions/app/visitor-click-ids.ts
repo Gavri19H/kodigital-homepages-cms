@@ -182,13 +182,15 @@ export interface MissingClickId {
 }
 
 /**
- * Destinations on Taboola, Outbrain, NewsBreak or Google whose "Click ID to send" is empty:
- * the platform could not match those conversions to its ad clicks.
+ * Switched-on destinations on Taboola, Outbrain, NewsBreak or Google whose "Click ID to send"
+ * is empty: the platform could not match those conversions to its ad clicks. A switched-off
+ * destination (the same "enabled === true" test as its checkbox) sends nothing, so no warning.
  */
 export function missingClickIdDestinations(draft: Item, adapterOf: (connectionId: unknown) => string): MissingClickId[] {
   const destinations = Array.isArray(draft.destinations) ? draft.destinations.filter(isRecord) : [];
   const missing: MissingClickId[] = [];
   destinations.forEach((destination, index) => {
+    if (destination.enabled !== true) return;
     const adapterType = adapterOf(destination.connection_id);
     if (!needsClickId(adapterType)) return;
     const mapping = isRecord(destination.mapping) ? destination.mapping : {};
