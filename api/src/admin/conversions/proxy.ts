@@ -279,9 +279,16 @@ export type CmsActorIssuer = "permanent" | "denied";
 export const CMS_ACTOR_ISSUER_BY_OPERATION: Readonly<Record<CmsOperation, CmsActorIssuer>> = Object.freeze(
   Object.fromEntries(Object.keys(CMS_BOOTSTRAP_POLICY_BY_OPERATION).map((operation) => [
     operation,
-    operation === "connections.test.production_external" ? "denied" : "permanent",
+    "permanent",
   ])) as Record<CmsOperation, CmsActorIssuer>,
 );
+
+// The live provider key check calls the provider for real (read-only), so only
+// an accountable owner or an administrator may start it. Everyone else is
+// refused here, before Core is contacted.
+export const CMS_ROLE_GATED_OPERATIONS: Readonly<Partial<Record<CmsOperation, ReadonlyArray<string>>>> = Object.freeze({
+  "connections.test.production_external": Object.freeze(["accountable_owner", "administrator"]),
+});
 
 interface OperationSelection {
   readonly operation: CmsOperation;
@@ -570,7 +577,7 @@ function selectOperation(
     }
     if (typeof body.expected_side_effect_mode !== "string") throw new ProxyRequestError(400);
     if (body.expected_side_effect_mode !== "none" && body.expected_side_effect_mode !== "sandbox"
-        && body.expected_side_effect_mode !== "production_external") throw new ProxyRequestError(400);
+        && body.expected_side_effect_mode !== "non_destructive") throw new ProxyRequestError(400);
     const sideEffectMode = body.expected_side_effect_mode;
     const operation: CmsOperation = sideEffectMode === "none"
       ? "connections.test.side_effect_free"
@@ -582,7 +589,7 @@ function selectOperation(
       connection_id: connectionId,
       test_kind: body.test_kind,
       expected_side_effect_mode: sideEffectMode,
-      destination_class: sideEffectMode === "sandbox" ? "sandbox" : sideEffectMode === "none" ? "none" : "external",
+      destination_class: sideEffectMode === "sandbox" ? "sandbox" : sideEffectMode === "none" ? "none" : "production_external",
     } };
   }
   if (route.selector === "replay") {
@@ -733,6 +740,8 @@ async function proxyRequest(c: ProxyContext): Promise<Response> {
     if (issuer === undefined) throw new ProxyRequestError(503);
     if (issuer === "denied") throw new ProxyRequestError(403);
     const authority = await resolvePermanentConversionsActor(c.env, access);
+    const allowedRoles = CMS_ROLE_GATED_OPERATIONS[selection.operation];
+    if (allowedRoles !== undefined && !allowedRoles.includes(authority.role)) throw new ProxyRequestError(403);
     const actor = await issuePermanentActorContext(c.env, authority);
     const operationScope = await deriveOperationScope(selection, actor);
     const actorHeader = JSON.stringify(actor.envelope);

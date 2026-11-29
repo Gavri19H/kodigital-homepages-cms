@@ -724,7 +724,7 @@ export const CONNECTION_CONFIG_SECTIONS: Readonly<Record<ConnectionAdapter, Read
   }],
   google_data_manager: [{
     title: "Google Data Manager destination",
-    description: "Service-account credentials are saved separately and never returned.",
+    description: "Connect the Google account with \"Sign in with Google\" in Authentication. The key is saved separately and never returned.",
     fields: [
       { path: "customer_id", label: "Customer ID", kind: "text", help: "Google customer that owns the destination." },
       { path: "destination_id", label: "Destination ID", kind: "text", help: "Exact Data Manager destination." },
@@ -733,11 +733,11 @@ export const CONNECTION_CONFIG_SECTIONS: Readonly<Record<ConnectionAdapter, Read
       { path: "access_mode", label: "Access mode", kind: "select", options: [{ value: "test", label: "Test" }, { value: "production_disabled", label: "Production configured, disabled" }], help: "Connection creation does not activate delivery." },
     ],
   }],
-  taboola: [{ title: "Taboola destination", description: "The provider token is saved separately.", fields: [{ path: "advertiser_id", label: "Advertiser ID", kind: "text", help: "Exact Taboola advertiser." }] }],
-  outbrain: [{ title: "Outbrain destination", description: "The provider token is saved separately.", fields: [{ path: "marketer_id", label: "Marketer ID", kind: "text", help: "Exact Outbrain marketer." }] }],
+  taboola: [{ title: "Taboola destination", description: "No key is needed: Taboola matches conversions by the click id.", fields: [{ path: "advertiser_id", label: "Advertiser ID", kind: "text", help: "Exact Taboola advertiser." }] }],
+  outbrain: [{ title: "Outbrain destination", description: "No key is needed: Outbrain matches conversions by the click id.", fields: [{ path: "marketer_id", label: "Marketer ID", kind: "text", help: "Exact Outbrain marketer." }] }],
   newsbreak: [{
     title: "NewsBreak destination",
-    description: "The provider token is saved separately.",
+    description: "No key is needed: NewsBreak matches conversions by the callback id.",
     fields: [
       { path: "account_id", label: "NewsBreak account ID", kind: "text", help: "Provider account, not the KODigital account scope." },
       { path: "pixel_id", label: "Pixel ID", kind: "text", help: "Exact conversion pixel." },
@@ -851,8 +851,10 @@ export function adaptersForDirection(direction: ConnectionDirection): ReadonlyAr
 export function credentialTypesForAdapter(adapter: ConnectionAdapter): ReadonlyArray<string> {
   if (adapter === "generic_api") return ["bearer_token", "api_key", "basic"];
   if (adapter === "inbound_webhook") return ["hmac", "bearer_token", "basic"];
-  if (adapter === "google_sheets" || adapter === "google_data_manager") return ["service_account"];
-  if (["meta", "taboola", "outbrain", "newsbreak"].includes(adapter)) return ["provider_token"];
+  if (adapter === "google_sheets") return ["service_account"];
+  // Google Data Manager connects only through "Sign in with Google" (Part B L8).
+  // Taboola, Outbrain and NewsBreak take no credential (their engine credential policy).
+  if (adapter === "meta") return ["provider_token"];
   if (adapter === "generic_https") return ["bearer_token", "api_key", "basic", "hmac"];
   return [];
 }

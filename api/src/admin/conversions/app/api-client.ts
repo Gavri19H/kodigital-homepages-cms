@@ -1,6 +1,7 @@
 const API_PREFIX = "/api/admin/conversions/v1";
 const UI_CONTEXT_PATH = "/api/admin/conversions/ui-context";
-const META_PROVIDER_PATH = /^\/api\/admin\/conversions\/provider-connections\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/meta$/u;
+const META_PROVIDER_PATH = /^\/api\/admin\/conversions\/provider-connections\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(?:meta|platform\/(?:google_data_manager|taboola|outbrain|newsbreak|generic_https))$/u;
+const APPROVAL_HEALTH_PATH = "/api/admin/conversions/provider-approval-health";
 /** Plain-English messages for the service's error reasons (error.reason) on a draft save. */
 export const ERROR_REASON_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
   visitor_lookup_consent_required: "Tick the consent box in 'Find our visitor' to send visitor details to Facebook.",
@@ -38,11 +39,15 @@ function stableKey(action: string): string {
 
 function requirePath(path: string, method: string): string {
   const metaProviderPath = META_PROVIDER_PATH.test(path);
-  // The Meta provider settings path accepts only GET and PUT; PUT is accepted nowhere else.
+  // The provider sending-settings paths accept only GET and PUT; PUT is accepted nowhere else.
   if (metaProviderPath ? method !== "GET" && method !== "PUT" : method === "PUT") {
     throw new ConversionsApiError(0, "invalid_path", "The requested local API path is invalid.");
   }
-  if (!path.startsWith(`${API_PREFIX}/`) && path !== API_PREFIX && path !== UI_CONTEXT_PATH && !metaProviderPath) {
+  if (path === APPROVAL_HEALTH_PATH && method !== "GET") {
+    throw new ConversionsApiError(0, "invalid_path", "The requested local API path is invalid.");
+  }
+  if (!path.startsWith(`${API_PREFIX}/`) && path !== API_PREFIX && path !== UI_CONTEXT_PATH && !metaProviderPath
+      && path !== APPROVAL_HEALTH_PATH) {
     throw new ConversionsApiError(0, "invalid_path", "The requested local API path is invalid.");
   }
   const parsed = new URL(path, "https://local.kodigital.invalid");

@@ -29,11 +29,14 @@ import {
 } from "./product-state";
 import { loadConnectionArchiveImpacts } from "./connection-archive-impact";
 import { POSTBACK_MINIMUM_LINE } from "./flow-draft-helpers";
-import { metaReleaseNotice, type MetaReleaseSummary } from "./meta-release-notice";
+import { approvalNeedsRenewal, metaReleaseNotice, type MetaReleaseSummary } from "./meta-release-notice";
+import { isPlatformSendingAdapter, PlatformSendingPanel } from "./platform-sending-panel";
+import { ManagedEmailRecipientPanel } from "./managed-email-recipient-panel";
+import { UploadsPanel } from "./uploads";
 import { ShellFrame } from "./shell";
 
 type Item = Record<string, unknown>;
-type RouteMode = { readonly kind: "list" | "new" } | { readonly kind: "detail"; readonly id: string };
+type RouteMode = { readonly kind: "list" } | { readonly kind: "new" } | { readonly kind: "oauth_callback" } | { readonly kind: "detail"; readonly id: string };
 
 const CONNECTIONS_PATH = "/api/admin/conversions/v1/connections";
 const UI_CONTEXT_PATH = "/api/admin/conversions/ui-context";
@@ -42,11 +45,20 @@ const PROVIDER_CONNECTIONS_PATH = "/api/admin/conversions/provider-connections";
 const META_STATUSES = ["disabled", "test_only", "live"] as const;
 type MetaStatus = typeof META_STATUSES[number];
 const META_STATUS_LABELS: Readonly<Record<MetaStatus, string>> = { disabled: "Off", test_only: "Testing", live: "Live" };
+// One fixed return address for every sign-in: it must be registered, exactly,
+// with the provider (Google Cloud console), so it cannot carry the connection id.
+// The connection is remembered in this browser tab under the sign-in state.
+const OAUTH_CALLBACK_PATH = "/admin/conversions/oauth/callback";
+const OAUTH_STATE_STORAGE_PREFIX = "ko-conversions-oauth:";
+// Provider sign-in (Connectors OAuth provider): Microsoft Excel and Google Data Manager.
+// Google Sheets uses a service-account key instead.
+const OAUTH_ADAPTERS = new Set<string>(["microsoft_excel", "google_data_manager"]);
 
 function routeMode(): RouteMode {
   if (typeof window === "undefined") return { kind: "list" };
   const path = window.location.pathname;
   if (path === "/admin/conversions/connections/new") return { kind: "new" };
+  if (path === OAUTH_CALLBACK_PATH) return { kind: "oauth_callback" };
   const prefix = "/admin/conversions/connections/";
   if (path.startsWith(prefix)) {
     const id = decodeURIComponent(path.slice(prefix.length));
@@ -353,6 +365,7 @@ function CredentialPanel(props: {
   const [type, setType] = useState(initialType);
   const [first, setFirst] = useState("");
   const [second, setSecond] = useState("");
+  const [headerName, setHeaderName] = useState("");
   const [generated, setGenerated] = useState(false);
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
@@ -360,6 +373,7 @@ function CredentialPanel(props: {
     setType(initialType);
     setFirst("");
     setSecond("");
+    setHeaderName("");
     setGenerated(false);
   }, [props.adapter, props.linkToken]);
   async function save(event: Event) {
@@ -371,6 +385,7 @@ function CredentialPanel(props: {
       if (type === "basic") credentialFields = { credential_type: type, username: first, password: second };
       else if (type === "hmac") credentialFields = { credential_type: type, secret: first };
       else if (type === "service_account") credentialFields = { credential_type: type, client_email: first, private_key: second };
+      else if (type === "api_key" && headerName.trim() !== "") credentialFields = { credential_type: type, token: first, header_name: headerName.trim() };
       else credentialFields = { credential_type: type, token: first };
       await requestConversionsApi(`connection.credentials:${props.id}`, `${CONNECTIONS_PATH}/${props.id}/credentials`, {
         method: "POST",
@@ -395,20 +410,30 @@ function CredentialPanel(props: {
     if (!props.canManageCredentials) return;
     setSaving(true);
     try {
+      const redirectUri = `${window.location.origin}${OAUTH_CALLBACK_PATH}`;
       const payload = await requestConversionsApi<unknown>(
         `connection.oauth:${props.id}`,
         `${CONNECTIONS_PATH}/${props.id}/oauth/start`,
-        { method: "POST", body: { redirect_uri: `${window.location.origin}/admin/conversions/connections/${props.id}` } },
+        { method: "POST", body: { redirect_uri: redirectUri } },
       );
       const result = unwrapCoreResult(payload);
-      if (!isRecord(result) || typeof result.authorization_url !== "string") throw new CoreWireError("invalid_response", "The service returned an invalid OAuth start.");
+      if (!isRecord(result) || typeof result.authorization_url !== "string" || typeof result.state_id !== "string") {
+        throw new CoreWireError("invalid_response", "The service returned an invalid OAuth start.");
+      }
+      try {
+        window.sessionStorage.setItem(`${OAUTH_STATE_STORAGE_PREFIX}${result.state_id}`,
+          JSON.stringify({ connection_id: props.id, redirect_uri: redirectUri }));
+      } catch {
+        throw new CoreWireError("invalid_response", "This browser blocks the storage needed to finish signing in. Allow site data and try again.");
+      }
       window.location.assign(result.authorization_url);
     } catch (error) {
       setMessage(errorMessage(error));
       setSaving(false);
     }
   }
-  const oauthAdapter = props.adapter === "google_sheets" || props.adapter === "microsoft_excel";
+  const oauthAdapter = OAUTH_ADAPTERS.has(props.adapter);
+  const signInLabel = props.adapter === "google_data_manager" ? "Sign in with Google" : "Connect with provider";
   return (
     <section class="ko-config-section" aria-labelledby="connection-credentials-heading">
       <h3 id="connection-credentials-heading">Authentication</h3>
@@ -418,7 +443,8 @@ function CredentialPanel(props: {
           : "No credential is stored. Saving one is separate from the non-secret Connection configuration."}
       </p>
       {!props.canManageCredentials && <p>You do not have the connections.credentials capability.</p>}
-      {oauthAdapter && <button class="ko-button" type="button" disabled={saving || !props.canManageCredentials} onClick={() => void oauth()}>Connect with provider</button>}
+      {oauthAdapter && <button class="ko-button" type="button" disabled={saving || !props.canManageCredentials} onClick={() => void oauth()}>{props.credentialPresent && props.adapter === "google_data_manager" ? "Sign in with Google again" : signInLabel}</button>}
+      {props.adapter === "google_data_manager" && <p>Signing in lets us send conversions to Google for this account. The key is saved encrypted and can never be viewed.</p>}
       {types.length > 0 && (
         <form class="ko-credential-form" onSubmit={save}>
           <label>Credential type<select disabled={!props.canManageCredentials} value={type} onChange={(event) => setType(event.currentTarget.value)}>{types.map((value) => <option value={value}>{value.replaceAll("_", " ")}</option>)}</select></label>
@@ -430,7 +456,8 @@ function CredentialPanel(props: {
             <button class="ko-button ko-button--small" type="button" disabled={!props.canManageCredentials} onClick={() => { setFirst(generatePostbackToken()); setGenerated(true); }}>Generate</button>
             {generated && <p class="ko-disabled-reason">Copy this token now and give it to the partner. It will not be shown again after you save it.</p>}
           </>}
-          {(type === "basic" || type === "service_account") && <label>{type === "basic" ? "Password" : "Private key"}<textarea disabled={!props.canManageCredentials} value={second} onInput={(event) => setSecond(event.currentTarget.value)} required rows={4} autocomplete="off" /></label>}
+          {(type === "basic" || type === "service_account") && <label>{type === "basic" ? "Password" : "Private key"}<textarea disabled={!props.canManageCredentials} value={second} onInput={(event) => setSecond(event.currentTarget.value)} required rows={4} autocomplete="off" />{type === "basic" && props.adapter === "inbound_webhook" && <small>At least 32 characters.</small>}</label>}
+          {type === "api_key" && <label>Header name<input disabled={!props.canManageCredentials} type="text" value={headerName} maxLength={64} pattern="[A-Za-z][A-Za-z0-9-]*" placeholder="x-api-key" onInput={(event) => setHeaderName(event.currentTarget.value)} autocomplete="off" /><small>The header the key is sent in. Leave empty for x-api-key.</small></label>}
           <button class="ko-button" type="submit" disabled={saving || !props.canManageCredentials || first.length < 1 || ((type === "basic" || type === "service_account") && second.length < 1)}>Save credentials</button>
         </form>
       )}
@@ -526,7 +553,24 @@ function parseMetaProviderView(payload: unknown, connectionId: string): MetaProv
   };
 }
 
-function MetaLivePanel(props: { id: string; config: Item; credentialPresent: boolean; canManage: boolean }) {
+// Plain-English result of the logged live key check (engine result codes).
+const KEY_CHECK_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
+  meta_token_valid: "The saved key works and can read this dataset.",
+  meta_token_rejected: "Facebook refused the saved key. Save a new access token in Authentication.",
+  meta_permission_denied: "The saved key cannot use this dataset. Give it access in Facebook, or save another key.",
+  meta_dataset_not_found: "Facebook cannot find this dataset ID. Check the dataset ID.",
+  meta_rate_limited: "Facebook asked us to slow down. Try again in a few minutes.",
+  meta_unreachable: "Facebook could not be reached. Try again.",
+  meta_response_invalid: "Facebook gave an unexpected answer. Try again.",
+  connection_credential_invalid: "The saved key could not be read. Save the access token again.",
+  connection_credential_missing: "No key is saved. Save the access token in Authentication.",
+  provider_configuration_disabled: "Sending is Off. Choose Testing or Live and save first.",
+  provider_configuration_changed: "The sending settings changed. Refresh and try again.",
+  provider_configuration_mismatch: "The sending settings do not match this connection. Save them again.",
+  provider_credential_alias_inactive: "The saved key is switched off.",
+});
+
+function MetaLivePanel(props: { id: string; config: Item; credentialPresent: boolean; canManage: boolean; canCheckKey: boolean }) {
   const path = `${PROVIDER_CONNECTIONS_PATH}/${props.id}/meta`;
   const [view, setView] = useState<MetaProviderView | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
@@ -537,6 +581,7 @@ function MetaLivePanel(props: { id: string; config: Item; credentialPresent: boo
   const [confirmLive, setConfirmLive] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [keyCheck, setKeyCheck] = useState<{ passed: boolean; text: string } | null>(null);
   const show = (next: MetaProviderView) => {
     setView(next);
     setStatus(next.status);
@@ -584,7 +629,33 @@ function MetaLivePanel(props: { id: string; config: Item; credentialPresent: boo
       setSaving(false);
     }
   }
+  // Logged live key check: reads the dataset from Facebook with the saved key
+  // (nothing is sent). Owners and administrators only; each press is audited.
+  async function checkKey() {
+    if (!props.canCheckKey) return;
+    setSaving(true);
+    setKeyCheck(null);
+    try {
+      const payload = await requestConversionsApi<unknown>(`meta.key.check:${props.id}`, `${CONNECTIONS_PATH}/${props.id}/test`, {
+        method: "POST",
+        body: { test_kind: "live_token_check", sample_limit: 1, expected_side_effect_mode: "non_destructive" },
+      });
+      const result = unwrapCoreResult(payload);
+      if (!isRecord(result) || (result.status !== "passed" && result.status !== "failed") || typeof result.code !== "string") {
+        throw new CoreWireError("invalid_response", "The service returned an invalid check result.");
+      }
+      setKeyCheck({
+        passed: result.status === "passed",
+        text: KEY_CHECK_MESSAGES[result.code] ?? (result.status === "passed" ? "The key works." : "The key check did not pass."),
+      });
+    } catch (error) {
+      setKeyCheck({ passed: false, text: errorMessage(error) });
+    } finally {
+      setSaving(false);
+    }
+  }
   const notice = view === null ? null : metaReleaseNotice(view.status, view.release);
+  const renew = view !== null && approvalNeedsRenewal(view.status, view.release);
   const actionSourceWarning = metaActionSourceWarning(actionSource);
   const missing = actionSourceWarning !== null
     ? "Choose Other for Where the conversion happened."
@@ -601,7 +672,9 @@ function MetaLivePanel(props: { id: string; config: Item; credentialPresent: boo
         <dl class="ko-test-result">
           <dt>Now</dt><dd>{notice?.until ?? META_STATUS_LABELS[view.status]}</dd>
         </dl>
-        {notice?.warning != null && <div class="ko-conversions-state ko-conversions-state--warning" role="alert"><p>{notice.warning}</p></div>}
+        {notice?.warning != null && <div class="ko-conversions-state ko-conversions-state--warning" role="alert"><p>{notice.warning}</p>
+          {renew && view.status === status && <button class="ko-button ko-button--small" type="button" disabled={saving || !props.canManage || missing !== ""} onClick={() => void save()}>Renew</button>}
+        </div>}
         <div class="ko-config-grid">
           <label class="ko-config-field"><span>Sending</span><select value={status} disabled={!props.canManage} onChange={(event) => setStatus(event.currentTarget.value as MetaStatus)}>
             <option value="disabled">Off</option>
@@ -620,6 +693,13 @@ function MetaLivePanel(props: { id: string; config: Item; credentialPresent: boo
         {missing !== "" && <p class="ko-disabled-reason">{missing}</p>}
         {!props.canManage && <p class="ko-disabled-reason">You do not have the connections.manage capability.</p>}
         <p role="status" aria-live="polite">{message}</p>
+        {view.status !== "disabled" && props.credentialPresent && <div class="ko-config-field">
+          <button class="ko-button" type="button" disabled={saving || !props.canCheckKey} onClick={() => void checkKey()}>Check the live key</button>
+          <small>{props.canCheckKey
+            ? "Asks Facebook, with the saved key, to read this dataset. Nothing is sent. The check is recorded in the activity log."
+            : "Only the account owner or an administrator can check the live key."}</small>
+          {keyCheck !== null && <p class={keyCheck.passed ? "ko-conversions-state" : "ko-inline-error"} role="status">{keyCheck.text}</p>}
+        </div>}
       </>}
       {confirmLive && (
         <div class="ko-modal-backdrop" role="presentation">
@@ -801,7 +881,7 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
               </div>
               {context.accountScope.length === 0 && <p class="ko-inline-error" role="alert">No authorized KODigital account is available. Creation is blocked.</p>}
             </section>
-            {id !== null && model.adapter === "managed_email" && <section class="ko-generated-endpoint"><h3>Generated recipient</h3><p>The service must return the approved recipient address before this source can be used. The opaque Connection token is <code>{scalar(resource ?? {}, "public_id")}</code>.</p></section>}
+            {id !== null && model.adapter === "managed_email" && <ManagedEmailRecipientPanel publicId={scalar(resource ?? {}, "public_id")} />}
             {id !== null && model.adapter === "inbound_webhook" && savedLinkToken && <PostbackLinkPanel origin={context.postbackOrigin ?? null} publicId={scalar(resource ?? {}, "public_id")} tokenParameter={savedTokenParameter} />}
             {id !== null && model.adapter === "inbound_webhook" && !savedLinkToken && <section class="ko-generated-endpoint"><h3>Generated webhook path</h3><code>/v1/in/{scalar(resource ?? {}, "public_id")}</code><p>Share the full approved public hostname and the separately generated credential only after ingress activation is explicitly authorized.</p></section>}
             <ConfigEditor adapter={model.adapter} config={model.config} onChange={(config) => setModel({ ...model, config })} />
@@ -828,8 +908,18 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
                   config={model.config}
                   credentialPresent={resource.credential_present === true}
                   canManage={canManage}
+                  canCheckKey={canManage && (context.role === "accountable_owner" || context.role === "administrator")}
                 />
               )}
+              {isPlatformSendingAdapter(model.adapter) && model.direction === "destination" && (
+                <PlatformSendingPanel
+                  id={id}
+                  adapter={model.adapter}
+                  credentialPresent={resource.credential_present === true}
+                  canManage={canManage}
+                />
+              )}
+              {model.adapter === "manual_upload" && <UploadsPanel connectionId={id} canManage={context?.capabilities.includes("flows.manage") === true} allowedFormats={Array.isArray(savedConfig?.allowed_formats) ? savedConfig?.allowed_formats as string[] : undefined} />}
               <section class="ko-config-section" aria-labelledby="connection-test-heading">
                 <h3 id="connection-test-heading">Test connection</h3>
                 <p>This reads connectivity and a bounded sample only. It records no live conversion and sends no destination event.</p>
@@ -863,8 +953,65 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
   );
 }
 
+// The provider sends the browser back here with ?code&state (or ?error). The
+// sign-in is finished through the authenticated JSON route, then the browser
+// returns to the connection. The code is removed from the address at once.
+function OAuthCallback(props: { bootstrapActive: boolean }) {
+  const [message, setMessage] = useState("Finishing the sign-in…");
+  const [connectionId, setConnectionId] = useState<string | null>(null);
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const code = query.get("code");
+    const stateId = query.get("state");
+    const providerError = query.get("error");
+    window.history.replaceState(null, "", OAUTH_CALLBACK_PATH);
+    let saved: unknown = null;
+    try {
+      if (stateId !== null) {
+        const key = `${OAUTH_STATE_STORAGE_PREFIX}${stateId}`;
+        saved = JSON.parse(window.sessionStorage.getItem(key) ?? "null");
+        window.sessionStorage.removeItem(key);
+      }
+    } catch { saved = null; }
+    const id = isRecord(saved) && typeof saved.connection_id === "string" && UUID.test(saved.connection_id) ? saved.connection_id : null;
+    const redirectUri = isRecord(saved) && typeof saved.redirect_uri === "string" ? saved.redirect_uri : null;
+    setConnectionId(id);
+    if (providerError !== null) { setMessage("The sign-in was cancelled or refused. Nothing was saved."); return; }
+    if (code === null || stateId === null || id === null || redirectUri === null) {
+      setMessage("This sign-in can't be finished here (it expired or was started in another tab). Start it again from the connection.");
+      return;
+    }
+    void (async () => {
+      try {
+        await requestConversionsApi(`connection.oauth.complete:${id}:${stateId}`, `${CONNECTIONS_PATH}/${id}/oauth/complete`, {
+          method: "POST", body: { state_id: stateId, authorization_code: code, redirect_uri: redirectUri },
+        });
+        setMessage("Signed in. Returning to the connection…");
+        window.location.replace(`/admin/conversions/connections/${encodeURIComponent(id)}`);
+      } catch (error) {
+        setMessage(error instanceof ConversionsApiError && error.status === 412
+          ? "The provider refused the sign-in or it expired. Start it again from the connection. Make sure you allow every permission asked."
+          : error instanceof ConversionsApiError && error.status === 503
+            ? "Sign-in is not available right now. If this keeps happening, the app keys for this provider are not set up yet."
+            : errorMessage(error));
+      }
+    })();
+  }, []);
+  return (
+    <ShellFrame section="connections" bootstrapActive={props.bootstrapActive}>
+      <div class="ko-conversions-state" role="status" aria-live="polite">
+        <h3>Sign in</h3>
+        <p>{message}</p>
+        {connectionId !== null && <a class="ko-button" href={`/admin/conversions/connections/${encodeURIComponent(connectionId)}`}>Back to the connection</a>}
+        {connectionId === null && <a class="ko-button" href="/admin/conversions/connections">All connections</a>}
+      </div>
+    </ShellFrame>
+  );
+}
+
 export function ConnectionsApp(props: { bootstrapActive: boolean }) {
   const mode = routeMode();
+  if (mode.kind === "oauth_callback") return <OAuthCallback bootstrapActive={props.bootstrapActive} />;
   return mode.kind === "list"
     ? <ConnectionsList bootstrapActive={props.bootstrapActive} />
     : <ConnectionEditor bootstrapActive={props.bootstrapActive} mode={mode} />;

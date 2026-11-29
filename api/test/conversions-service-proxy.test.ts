@@ -13,6 +13,7 @@ import {
 import {
   CMS_ACTOR_ISSUER_BY_OPERATION,
   CMS_BOOTSTRAP_POLICY_BY_OPERATION,
+  CMS_ROLE_GATED_OPERATIONS,
   CMS_CANONICAL_TARGET_POLICY,
   CMS_PROXY_ROUTE_POLICIES,
   conversionsProxy,
@@ -173,9 +174,13 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
     expect(CMS_BOOTSTRAP_POLICY_BY_OPERATION).toEqual(Object.fromEntries(
       Object.entries(ADMIN_CONTRACT_FIXTURE.operations).map(([operation, policy]) => [operation, policy.bootstrap_policy]),
     ));
-    expect(Object.values(CMS_ACTOR_ISSUER_BY_OPERATION).filter((issuer) => issuer === "permanent")).toHaveLength(64);
-    expect(Object.values(CMS_ACTOR_ISSUER_BY_OPERATION).filter((issuer) => issuer === "denied")).toHaveLength(1);
+    expect(Object.values(CMS_ACTOR_ISSUER_BY_OPERATION).filter((issuer) => issuer === "permanent")).toHaveLength(65);
+    expect(Object.values(CMS_ACTOR_ISSUER_BY_OPERATION).filter((issuer) => issuer === "denied")).toHaveLength(0);
     expect(Object.values(CMS_ACTOR_ISSUER_BY_OPERATION)).not.toContain("bootstrap");
+    expect(CMS_ROLE_GATED_OPERATIONS).toEqual({
+      "connections.test.production_external": ["accountable_owner", "administrator"],
+    });
+    expect(CMS_BOOTSTRAP_POLICY_BY_OPERATION["connections.test.production_external"]).toBe("permanent_only");
   });
 
   it("keeps the proxy independent of the UI flag and forwards path/query only through the binding", async () => {
@@ -522,7 +527,7 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
     expect(calls).toBe(1);
   });
 
-  it("uses permanent CMS authority for every reachable operation and denies only production-external testing", async () => {
+  it("uses permanent CMS authority for every reachable operation and refuses the retired production_external body mode", async () => {
     let calls = 0;
     const allowedRequests: Request[] = [];
     const binding = core((request) => {
@@ -531,11 +536,12 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
       return Response.json({ ok: true });
     });
     const scheduleId = "0198f0aa-0000-7000-8000-000000000006";
+    // Core's wire value is non_destructive; the old CMS-only spelling is a 400.
     const externalResponse = await app(identity()).request(mutation(
       `/api/admin/conversions/v1/connections/${CONNECTION_ID}/test`,
       { test_kind: "connectivity_probe", sample_limit: 1, expected_side_effect_mode: "production_external" },
     ), undefined, env(binding));
-    expect(externalResponse.status).toBe(403);
+    expect(externalResponse.status).toBe(400);
     expect(calls).toBe(0);
 
     const permanentCases: Array<{ path: string; method?: "POST" | "PATCH"; body: JsonValue }> = [
@@ -591,6 +597,56 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
     expect(disableRequest.url).toBe("https://cms.example/api/admin/conversions/v1/controls/dashboard_conversion_revenue?source=admin");
     expect(disableRequest.headers.get(ACTOR_OPERATION_SCOPE_HEADER)).toBeNull();
     expect(await disableRequest.text()).toBe(disableBody);
+  });
+
+  it("lets only owners and administrators start the live key check, signed with Core's own wire values", async () => {
+    const received: Request[] = [];
+    const binding = core((request) => {
+      received.push(request.clone());
+      return Response.json({ result: { status: "passed", code: "meta_token_valid" } });
+    });
+    const path = `/api/admin/conversions/v1/connections/${CONNECTION_ID}/test`;
+    const body = { test_kind: "live_token_check", sample_limit: 1, expected_side_effect_mode: "non_destructive" };
+    for (const [role, extra] of [
+      ["administrator", {}],
+      ["accountable_owner", { is_accountable_owner: 1, accountable_owner_principal_id: ACTOR_ID }],
+    ] as const) {
+      const response = await app(identity()).request(mutation(path, body), undefined,
+        env(binding, { DB: authorityDb([authorityRow({ role, ...extra })]) }));
+      expect(response.status, role).toBe(200);
+    }
+    expect(received).toHaveLength(2);
+    for (const request of received) {
+      await expect(request.json()).resolves.toEqual(body);
+      const envelope = JSON.parse(request.headers.get(ACTOR_CONTEXT_HEADER)!);
+      const scope = JSON.parse(request.headers.get(ACTOR_OPERATION_SCOPE_HEADER)!);
+      expect(scope.payload).toMatchObject({
+        route: path, method: "POST", connection_id: CONNECTION_ID, test_kind: "live_token_check",
+        expected_side_effect_mode: "non_destructive", destination_class: "production_external",
+        request_id: envelope.payload.request_id,
+      });
+      // Core's real verifier classifies this exact signed scope as the production test.
+      const runtime = await importCore("packages/security/actor-envelope.mjs");
+      const authority = await importCore("packages/security/protected-port-authority.mjs");
+      await expect(runtime.verifyActorEnvelope(envelope,
+        authority.createIsolatedActorVerifierCapability(isolatedRecord({
+          expectedIssuer: "kodigital_cms_authority",
+          expectedAudience: "kodigital-conversions-core",
+          expectedEnvironment: "test",
+          requiredSchemaVersion: "actor_context.v2",
+          operationId: "connections.test.production_external",
+          operationScope: scope,
+          nowSeconds: envelope.payload.issued_at,
+          clockSkewSeconds: 0,
+          replayOutcome: "accept",
+        })))).resolves.toMatchObject({ request_id: envelope.payload.request_id });
+    }
+
+    const reporter = await app(identity()).request(mutation(path, body), undefined, env(binding, {
+      DB: authorityDb([authorityRow({ role: "reporter", capabilities_json: '["conversions.view"]' })]),
+    }));
+    expect(reporter.status).toBe(403);
+    expect(received).toHaveLength(2);
   });
 
   it("forwards the five released local route bodies byte-exact under permanent actor v2", async () => {

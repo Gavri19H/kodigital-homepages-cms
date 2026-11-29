@@ -72,6 +72,9 @@ const PROVIDER_RESPONSE_MAX_SECONDS = 30;
 // live release at most 366 days. Mirrors the 0065 table CHECK exactly.
 export const META_TEST_EVENT_RELEASE_MAX_SECONDS = 3_600;
 export const META_LIVE_RELEASE_MAX_SECONDS = 31_622_400;
+// Every other platform (0077): Testing at most one day, Live at most 366 days.
+export const PROVIDER_TEST_RELEASE_MAX_SECONDS = 86_400;
+export const PROVIDER_LIVE_RELEASE_MAX_SECONDS = 31_622_400;
 const textEncoder = new TextEncoder();
 const MAX_SIGNED_BODY_BYTES = 2_097_152;
 
@@ -131,7 +134,7 @@ interface VerifiedActor {
 interface VerifiedScope {
   sha256: string;
   connectionId: string;
-  sideEffectMode: "none" | "sandbox";
+  sideEffectMode: "none" | "sandbox" | "production_external";
 }
 
 export class ProviderAuthorityError extends Error {
@@ -408,16 +411,19 @@ async function verifyConnectionScope(env: Env, value: unknown, actor: VerifiedAc
   const payload = value.payload;
   const none = payload.expected_side_effect_mode === "none" && payload.destination_class === "none";
   const sandbox = payload.expected_side_effect_mode === "sandbox" && payload.destination_class === "sandbox";
+  // The live provider key check (read-only provider call).
+  const productionExternal = payload.expected_side_effect_mode === "non_destructive"
+    && payload.destination_class === "production_external";
   if (payload.schema_version !== CONNECTION_TEST_SCOPE_VERSION || payload.actor_id !== actor.principalId
       || payload.workspace_id !== actor.workspaceId || payload.request_id !== actor.requestId
       || payload.method !== "POST" || !isUuidV7(payload.connection_id)
       || payload.route !== `/api/admin/conversions/v1/connections/${String(payload.connection_id)}/test`
       || typeof payload.test_kind !== "string" || !SAFE_TEST_KIND.test(payload.test_kind)
-      || (!none && !sandbox)) throw new ProviderAuthorityError(403);
+      || (!none && !sandbox && !productionExternal)) throw new ProviderAuthorityError(403);
   return {
     sha256: await sha256Hex(canonicalJson(value)),
     connectionId: payload.connection_id,
-    sideEffectMode: sandbox ? "sandbox" : "none",
+    sideEffectMode: productionExternal ? "production_external" : sandbox ? "sandbox" : "none",
   };
 }
 
@@ -540,12 +546,18 @@ function validateProviderRelease(
 } | undefined {
   const sourceHash = blobSha256Hex(row.release_source_snapshot_sha256);
   const approvalHash = blobSha256Hex(row.release_approval_packet_sha256);
-  // Each release mode belongs to exactly one head status and window.
-  const maximumSeconds = row.release_mode === "meta_test_event" && provider.status === "test_only"
+  // Each release mode belongs to exactly one platform family, head status and
+  // window: the meta_* modes to Meta, the provider_* modes to every other one.
+  const meta = provider.adapterType === "meta";
+  const maximumSeconds = meta && row.release_mode === "meta_test_event" && provider.status === "test_only"
     ? META_TEST_EVENT_RELEASE_MAX_SECONDS
-    : row.release_mode === "meta_live" && provider.status === "live"
+    : meta && row.release_mode === "meta_live" && provider.status === "live"
       ? META_LIVE_RELEASE_MAX_SECONDS
-      : undefined;
+      : !meta && row.release_mode === "provider_test" && provider.status === "test_only"
+        ? PROVIDER_TEST_RELEASE_MAX_SECONDS
+        : !meta && row.release_mode === "provider_live" && provider.status === "live"
+          ? PROVIDER_LIVE_RELEASE_MAX_SECONDS
+          : undefined;
   if (maximumSeconds === undefined || !isUuidV7(row.release_id)
       || row.release_workspace_id !== provider.workspaceId
       || row.release_destination_connection_id !== provider.destinationConnectionId
@@ -616,6 +628,9 @@ async function prepare(request: Request, env: Env, nowSeconds: number): Promise<
   const scope = await verifyConnectionScope(env, envelope.payload.connection_test_authorization_scope, actor);
   if (actor.workspaceId !== envelope.payload.workspace_id
       || scope.connectionId !== envelope.payload.destination_connection_id) throw new ProviderAuthorityError(403);
+  // Only an accountable owner or administrator may run the live provider key check.
+  if (scope.sideEffectMode === "production_external"
+      && actor.role !== "accountable_owner" && actor.role !== "administrator") throw new ProviderAuthorityError(403);
   let authority: PermanentConversionsAuthority;
   try {
     authority = await resolvePermanentConversionsActorIdentity(env, {
@@ -644,6 +659,10 @@ async function prepare(request: Request, env: Env, nowSeconds: number): Promise<
       aliasInactive ? "credential_alias_inactive" : "identity_mismatch", nowSeconds);
   }
   if (!authority.accountScope.some(({ account_id }) => account_id === provider.accountPublicId)) {
+    return signedDenial(env, "prepare", envelope.payload, "identity_mismatch", nowSeconds);
+  }
+  // The live provider key check exists for Meta only (head live or test_only).
+  if (scope.sideEffectMode === "production_external" && provider.adapterType !== "meta") {
     return signedDenial(env, "prepare", envelope.payload, "identity_mismatch", nowSeconds);
   }
   const config = responseConfig(env, "prepare");

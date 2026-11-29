@@ -1,0 +1,325 @@
+import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { Hono } from "hono";
+import { describe, expect, it } from "vitest";
+import type { AccessAuthVariables } from "../src/auth/access-auth";
+import type { Env } from "../src/env";
+import { canonicalJson } from "../src/admin/conversions/actor-envelope";
+import {
+  PROVIDER_EXECUTE_PATH,
+  PROVIDER_EXECUTE_REQUEST_PURPOSE,
+  handleProviderConfigurationRequest,
+} from "../src/admin/conversions/provider-configuration-authority";
+import { validateProviderConnectionSnapshotJson } from "../src/admin/conversions/provider-credential-aliases";
+import { conversionsUi } from "../src/admin/conversions/router";
+
+// Part B (L8): the generic Off / Testing / Live approval for every ad platform
+// other than Meta, written by the CMS and read by the engine through the same
+// signed provider authority.
+
+type Statement = { run(...values: unknown[]): { changes: number | bigint }; get(...values: unknown[]): unknown; all(...values: unknown[]): unknown[] };
+type Sqlite = { exec(sql: string): void; prepare(sql: string): Statement; close(): void };
+type DatabaseCtor = new (path: string) => Sqlite;
+
+function databaseCtor(): DatabaseCtor | undefined {
+  try {
+    return (createRequire(import.meta.url)("node:sqlite") as { DatabaseSync: DatabaseCtor }).DatabaseSync;
+  } catch {
+    return undefined;
+  }
+}
+
+const DatabaseSync = databaseCtor();
+const describeSqlite = DatabaseSync === undefined ? describe.skip : describe;
+const OPERATOR = "0198f0aa-0000-7000-8000-000000000001";
+const WORKSPACE = "0198f0aa-0000-7000-8000-000000000002";
+const CONNECTION = "0198f0aa-0000-7000-8000-000000000003";
+const REPORTER = "0198f0aa-0000-7000-8000-000000000004";
+const MIGRATION = (name: string) => readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), "utf8");
+const path = (adapter: string, connection = CONNECTION) =>
+  `/api/admin/conversions/provider-connections/${connection}/platform/${adapter}`;
+
+function key(byte: number): string {
+  return Buffer.alloc(32, byte).toString("base64url");
+}
+
+function openDb(): Sqlite {
+  const db = new DatabaseSync!(":memory:");
+  db.exec(MIGRATION("0042_conversions_authority"));
+  const principal = db.prepare(`INSERT INTO conversion_admin_principals(
+    principal_id,canonical_email,access_subject,display_name,status,is_accountable_owner,created_at,updated_at
+  ) VALUES(?,?,?,'Person','active',?,0,0)`);
+  principal.run(OPERATOR, "operator@example.com", "cf-operator", 1);
+  principal.run(REPORTER, "reporter@example.com", "cf-reporter", 0);
+  db.prepare(`INSERT INTO conversion_workspaces(
+    workspace_id,workspace_name,status,reporting_currency,time_zone,accountable_owner_principal_id,created_at,updated_at
+  ) VALUES(?,'Workspace','active','USD','UTC',?,0,0)`).run(WORKSPACE, OPERATOR);
+  const membership = db.prepare(`INSERT INTO conversion_workspace_memberships(
+    principal_id,workspace_id,role,status,capabilities_json,account_scope_json,created_at,updated_at
+  ) VALUES(?,?,?,'active',?,'[{"account_id":"account-1","currency":"USD"}]',0,0)`);
+  membership.run(OPERATOR, WORKSPACE, "accountable_owner", '["conversions.view","connections.manage"]');
+  membership.run(REPORTER, WORKSPACE, "reporter", '["conversions.view"]');
+  db.exec(MIGRATION("0043_conversion_provider_connections"));
+  db.exec(MIGRATION("0044_conversion_provider_execution_releases"));
+  db.exec(MIGRATION("0065_conversion_provider_live"));
+  db.exec(MIGRATION("0077_conversion_provider_all_platforms"));
+  return db;
+}
+
+interface FakeStatement { sql: string; bindings: unknown[] }
+
+function d1(db: Sqlite): D1Database {
+  const statement = (sql: string): FakeStatement & Record<string, unknown> => {
+    const self: FakeStatement & Record<string, unknown> = {
+      sql,
+      bindings: [],
+      bind(...values: unknown[]) { self.bindings = values; return self; },
+      async first<T>() { return (db.prepare(sql).get(...self.bindings) ?? null) as T | null; },
+      async all<T>() { return { results: db.prepare(sql).all(...self.bindings) as T[], success: true, meta: {} }; },
+      async run() { const result = db.prepare(sql).run(...self.bindings); return { success: true, meta: { changes: Number(result.changes) } }; },
+    };
+    return self;
+  };
+  return {
+    prepare: statement,
+    async batch(statements: FakeStatement[]) {
+      db.exec("BEGIN");
+      try {
+        const results = statements.map(({ sql, bindings }) => {
+          const result = db.prepare(sql).run(...bindings);
+          return { success: true, meta: { changes: Number(result.changes) }, results: [] };
+        });
+        db.exec("COMMIT");
+        return results;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+  } as unknown as D1Database;
+}
+
+function env(db: Sqlite): Env {
+  return {
+    DB: d1(db), APP_ENV: "test", CONVERSIONS_UI_ENABLED: "true",
+    CONVERSIONS_ACTOR_AUDIENCE: "kodigital-conversions-core",
+    CMS_PROVIDER_EXECUTE_REQUEST_HMAC_KEY_B64URL: key(4),
+    CMS_PROVIDER_EXECUTE_RESPONSE_HMAC_KEY_B64URL: key(5),
+  } as Env;
+}
+
+function app(email = "operator@example.com", sub = "cf-operator") {
+  const router = new Hono<{ Bindings: Env; Variables: AccessAuthVariables }>();
+  router.use("*", async (c, next) => {
+    c.set("access", { mode: "identity", email, sub, claims: { iat: 1_700_000_000 } });
+    await next();
+  });
+  router.route("/", conversionsUi);
+  return router;
+}
+
+const GOOGLE_SETTINGS = Object.freeze({
+  destination_reference: "purchase_action",
+  operating_account: { account_id: "1234567890", account_type: "GOOGLE_ADS" },
+  login_account: null,
+  linked_account: null,
+  product_destination_id: "987654321",
+});
+
+function body(adapter: string, status: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    schema_version: "cms_provider_platform_config.v1",
+    adapter_type: adapter,
+    status,
+    settings: adapter === "google_data_manager" ? GOOGLE_SETTINGS : {},
+    expected_head_row_version: null,
+    ...overrides,
+  };
+}
+
+async function put(environment: Env, adapter: string, value: unknown, router = app()): Promise<Response> {
+  return router.request(path(adapter), {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value),
+  }, environment);
+}
+
+function count(db: Sqlite, table: string, where = "1=1"): number {
+  return Number((db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`).get() as { n: number }).n);
+}
+
+async function execute(environment: Env, db: Sqlite, adapter: string, version: number): Promise<Response> {
+  const row = db.prepare(
+    "SELECT snapshot_sha256 FROM conversion_provider_connection_versions WHERE config_version=?",
+  ).get(version) as { snapshot_sha256: Uint8Array };
+  const now = Math.floor(Date.now() / 1_000);
+  const payload = {
+    schema_version: "destination_provider_connection_execute_request.v1",
+    workspace_id: WORKSPACE, destination_connection_id: CONNECTION, adapter_type: adapter, account_public_id: CONNECTION,
+    delivery_id: "a12d9e7c-4b31-5a00-8000-000000000006", delivery_generation: 1, attempt_number: 1, native_id: null,
+    first_attempt_at: "2026-07-20T00:00:00.000Z", started_at: "2026-07-20T00:00:01.000Z",
+    lease_token: key(9), lease_generation: 1, dispatch_pointer_sha256: "a".repeat(64),
+    expected_config_version: version, expected_snapshot_sha256: Buffer.from(row.snapshot_sha256).toString("hex"),
+    issued_at: now, expires_at: now + 30, nonce: "abcdefghijklmnop",
+  };
+  const signature = createHmac("sha256", Buffer.from(key(4), "base64url"))
+    .update(`${PROVIDER_EXECUTE_REQUEST_PURPOSE}\n${canonicalJson(payload)}`).digest("base64url");
+  return handleProviderConfigurationRequest(new Request(`https://private.invalid${PROVIDER_EXECUTE_PATH}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: canonicalJson({ payload, signature }),
+  }), environment, now);
+}
+
+describeSqlite("Sending approval for every other ad platform (CMS writer)", () => {
+  it("walks Google from not configured to Testing, Live and Off with one audit row per change", async () => {
+    const db = openDb();
+    const environment = env(db);
+    const before = Math.floor(Date.now() / 1_000);
+    const empty = await app().request(path("google_data_manager"), {}, environment);
+    expect(empty.status).toBe(200);
+    expect(await empty.json()).toEqual({
+      schema_version: "cms_provider_platform_config_view.v1", connection_id: CONNECTION,
+      adapter_type: "google_data_manager", configured: false, status: "disabled",
+      allowed_statuses: ["disabled", "test_only", "live"], settings: null,
+      head_row_version: null, config_version: null, release: null,
+    });
+
+    const testing = await (await put(environment, "google_data_manager", body("google_data_manager", "test_only"))).json<Record<string, unknown>>();
+    expect(testing).toMatchObject({
+      configured: true, status: "test_only", settings: GOOGLE_SETTINGS, head_row_version: 1, config_version: 1,
+      release: { release_mode: "provider_test", ended: false },
+    });
+    const testingEnds = (testing.release as { expires_at: number }).expires_at - before;
+    expect(testingEnds).toBeGreaterThanOrEqual(86_400);
+    expect(testingEnds).toBeLessThanOrEqual(86_402);
+    expect(db.prepare("SELECT adapter_type,purpose,status,secret_present FROM conversion_provider_credential_aliases").get())
+      .toEqual({ adapter_type: "google_data_manager", purpose: "google_oauth_access_token", status: "test_only", secret_present: 1 });
+
+    const live = await (await put(environment, "google_data_manager",
+      body("google_data_manager", "live", { expected_head_row_version: 1 }))).json<Record<string, unknown>>();
+    expect(live).toMatchObject({ status: "live", head_row_version: 2, release: { release_mode: "provider_live" } });
+    const liveEnds = (live.release as { expires_at: number }).expires_at - before;
+    expect(liveEnds).toBeGreaterThanOrEqual(31_536_000);
+    expect(liveEnds).toBeLessThanOrEqual(31_536_002);
+    const version = db.prepare("SELECT snapshot_json FROM conversion_provider_connection_versions WHERE config_version=2")
+      .get() as { snapshot_json: string };
+    expect(validateProviderConnectionSnapshotJson(version.snapshot_json, {
+      adapterType: "google_data_manager", status: "live", accountPublicId: CONNECTION,
+    })?.credentialAlias?.purpose).toBe("google_oauth_access_token");
+
+    const off = await (await put(environment, "google_data_manager",
+      body("google_data_manager", "disabled", { expected_head_row_version: 2 }))).json<Record<string, unknown>>();
+    expect(off).toMatchObject({ status: "disabled", release: null, head_row_version: 3 });
+    expect(count(db, "conversion_provider_execution_releases", "status='active'")).toBe(0);
+    const audit = db.prepare(`SELECT action,from_status,to_status,config_version FROM conversion_provider_change_audit
+      ORDER BY config_version`).all();
+    expect(audit).toEqual([
+      { action: "provider_configure", from_status: null, to_status: "test_only", config_version: 1 },
+      { action: "provider_configure", from_status: "test_only", to_status: "live", config_version: 2 },
+      { action: "provider_configure", from_status: "live", to_status: "disabled", config_version: 3 },
+    ]);
+    expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    db.close();
+  });
+
+  it.each(["google_data_manager", "taboola", "outbrain", "newsbreak"])(
+    "a Live %s approval is handed to the engine as a released snapshot",
+    async (adapter) => {
+      const db = openDb();
+      const environment = env(db);
+      const saved = await put(environment, adapter, body(adapter, "live"));
+      expect(saved.status).toBe(200);
+      const response = await execute(environment, db, adapter, 1);
+      expect(response.status).toBe(200);
+      const wire = await response.json() as { payload: Record<string, unknown> };
+      expect(wire.payload).toMatchObject({
+        schema_version: "destination_provider_connection_execute_capability.v2",
+        status: "live", production_execution_released: true,
+      });
+      expect(JSON.parse(String(wire.payload.snapshot_json))).toMatchObject({
+        schema_version: "destination_provider_connection_snapshot.v2", adapter_type: adapter,
+        connection: { core_connection: { status: "live", credential_present: adapter === "google_data_manager" } },
+      });
+      db.close();
+    },
+  );
+
+  it("a Google Testing approval is released as test_only; an Off one is not released at all", async () => {
+    const db = openDb();
+    const environment = env(db);
+    await put(environment, "google_data_manager", body("google_data_manager", "test_only"));
+    const testing = await (await execute(environment, db, "google_data_manager", 1)).json() as { payload: Record<string, unknown> };
+    expect(testing.payload).toMatchObject({ status: "test_only", production_execution_released: true });
+    await put(environment, "google_data_manager", body("google_data_manager", "disabled", { expected_head_row_version: 1 }));
+    const off = await (await execute(environment, db, "google_data_manager", 2)).json() as { payload: Record<string, unknown> };
+    expect(off.payload).toMatchObject({ schema_version: "destination_provider_connection_execute_denial.v1", code: "disabled" });
+    db.close();
+  });
+
+  it("refuses an expired approval: sending stops when the release window ends", async () => {
+    const db = openDb();
+    const environment = env(db);
+    await put(environment, "taboola", body("taboola", "live"));
+    db.exec("DROP TRIGGER trg_conversion_provider_release_identity_immutable");
+    db.prepare("UPDATE conversion_provider_execution_releases SET activated_at=activated_at-40000000,expires_at=activated_at-40000000+3600").run();
+    const response = await (await execute(environment, db, "taboola", 1)).json() as { payload: Record<string, unknown> };
+    expect(response.payload).toMatchObject({
+      schema_version: "destination_provider_connection_execute_capability.v1", production_execution_released: false,
+    });
+    db.close();
+  });
+
+  it("offers Testing only where the platform has a test mode", async () => {
+    const db = openDb();
+    const environment = env(db);
+    for (const adapter of ["taboola", "outbrain", "newsbreak", "generic_https"]) {
+      const response = await put(environment, adapter, body(adapter, "test_only"));
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: { code: "status_not_offered" } });
+    }
+    expect(count(db, "conversion_provider_connection_versions")).toBe(0);
+    const generic = await put(environment, "generic_https", body("generic_https", "live"));
+    expect(generic.status).toBe(200);
+    expect(await generic.json()).toMatchObject({ adapter_type: "generic_https", status: "live", allowed_statuses: ["disabled", "live"] });
+    db.close();
+  });
+
+  it("refuses bad settings, a mismatched platform, another platform's connection and readers without connections.manage", async () => {
+    const db = openDb();
+    const environment = env(db);
+    expect((await put(environment, "google_data_manager", body("google_data_manager", "live", { settings: {} }))).status).toBe(400);
+    expect((await put(environment, "google_data_manager", body("google_data_manager", "live", {
+      settings: { ...GOOGLE_SETTINGS, operating_account: { account_id: "bad id", account_type: "GOOGLE_ADS" } },
+    }))).status).toBe(400);
+    expect((await put(environment, "taboola", body("taboola", "live", { settings: { extra: 1 } }))).status).toBe(400);
+    expect((await put(environment, "taboola", body("outbrain", "live"))).status).toBe(400);
+    expect((await app().request(path("meta"), {}, environment)).status).toBe(404);
+    expect(count(db, "conversion_provider_connection_versions")).toBe(0);
+    await put(environment, "taboola", body("taboola", "live"));
+    const other = await app().request(path("outbrain"), {}, environment);
+    expect(other.status).toBe(404);
+    const reader = await app("reporter@example.com", "cf-reporter").request(path("taboola"), {}, environment);
+    expect(reader.status).toBe(403);
+    const stale = await put(environment, "taboola", body("taboola", "disabled", { expected_head_row_version: 7 }));
+    expect(stale.status).toBe(409);
+    db.close();
+  });
+
+  it("the Activity health hook lists approvals that end within 30 days or have ended", async () => {
+    const db = openDb();
+    const environment = env(db);
+    await put(environment, "taboola", body("taboola", "live"));
+    const healthy = await (await app().request("/api/admin/conversions/provider-approval-health", {}, environment)).json();
+    expect(healthy).toEqual({ schema_version: "cms_provider_approval_health.v1", items: [] });
+    db.exec("DROP TRIGGER trg_conversion_provider_release_identity_immutable");
+    const soon = Math.floor(Date.now() / 1_000) + 10 * 86_400;
+    db.prepare("UPDATE conversion_provider_execution_releases SET expires_at=?").run(soon);
+    const warned = await (await app().request("/api/admin/conversions/provider-approval-health", {}, environment)).json();
+    expect(warned).toEqual({ schema_version: "cms_provider_approval_health.v1", items: [
+      { connection_id: CONNECTION, adapter_type: "taboola", status: "live", expires_at: soon, state: "ending_soon" },
+    ] });
+    db.prepare("UPDATE conversion_provider_execution_releases SET activated_at=activated_at-100,expires_at=activated_at-50").run();
+    const ended = await (await app().request("/api/admin/conversions/provider-approval-health", {}, environment)).json() as { items: Array<{ state: string }> };
+    expect(ended.items.map((item) => item.state)).toEqual(["ended"]);
+    db.close();
+  });
+});

@@ -15,6 +15,13 @@ import {
   readMetaProviderConfigBody,
 } from "./provider-meta-config";
 import { conversionPeople } from "./people";
+import {
+  PlatformProviderConfigError,
+  getPlatformProviderConfig,
+  getProviderApprovalHealth,
+  putPlatformProviderConfig,
+  readPlatformProviderConfigBody,
+} from "./provider-platform-config";
 
 type ConversionsEnv = { Bindings: Env; Variables: AccessAuthVariables };
 type ConversionsContext = Context<ConversionsEnv>;
@@ -274,6 +281,64 @@ conversionsUi.on(["GET", "PUT"], "/api/admin/conversions/provider-connections/:c
 // members. CMS-local JSON routes, never proxied to Core.
 conversionsUi.route("/", conversionPeople);
 
+const PLATFORM_ERROR_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
+  resource_changed: "This setting changed. Refresh it before trying again.",
+  credential_alias_inactive: "The saved sign-in for this platform is switched off. It must be turned back on first.",
+  not_found: "This connection was not found.",
+  status_not_offered: "This platform has no test mode. Choose Off or Live.",
+  invalid_request: "Some values are missing or not valid.",
+});
+
+// Sending approval for every other ad platform (Part B, L8): the CMS is the
+// only writer, as for Meta. Requires the permanent actor with connections.manage.
+conversionsUi.on(["GET", "PUT"], "/api/admin/conversions/provider-connections/:connection_id/platform/:adapter_type", async (c) => {
+  if (!isEnabled(c)) return notFound(c);
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  try {
+    const authority = await resolvePermanentConversionsActor(c.env, c.get("access"));
+    if (!authority.cmsCapabilities.includes("connections.manage")) {
+      return c.json({ error: { code: "forbidden", message: "This action is unavailable with your access." } }, 403);
+    }
+    const connectionId = c.req.param("connection_id");
+    const adapter = c.req.param("adapter_type");
+    const view = c.req.method === "PUT"
+      ? await putPlatformProviderConfig(c.env, authority, connectionId, adapter, await readPlatformProviderConfigBody(c.req.raw))
+      : await getPlatformProviderConfig(c.env, authority, connectionId, adapter);
+    return c.json(view);
+  } catch (error) {
+    if (error instanceof PermanentAuthorityError) {
+      return c.json(
+        { error: { code: error.kind, message: "Conversions access is unavailable." } },
+        error.kind === "forbidden" ? 403 : 503,
+      );
+    }
+    if (error instanceof PlatformProviderConfigError) {
+      return c.json({ error: { code: error.code, message: PLATFORM_ERROR_MESSAGES[error.code] ?? "The service is unavailable. Try again." } }, error.status);
+    }
+    return c.json({ error: { code: "unavailable", message: "The service is unavailable. Try again." } }, 503);
+  }
+});
+
+// Activity health hook: sending approvals that ended or end within 30 days.
+conversionsUi.get("/api/admin/conversions/provider-approval-health", async (c) => {
+  if (!isEnabled(c)) return notFound(c);
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  try {
+    const authority = await resolvePermanentConversionsActor(c.env, c.get("access"));
+    return c.json(await getProviderApprovalHealth(c.env, authority));
+  } catch (error) {
+    if (error instanceof PermanentAuthorityError) {
+      return c.json(
+        { error: { code: error.kind, message: "Conversions access is unavailable." } },
+        error.kind === "forbidden" ? 403 : 503,
+      );
+    }
+    return c.json({ error: { code: "unavailable", message: "The service is unavailable. Try again." } }, 503);
+  }
+});
+
 function renderPage(c: ConversionsContext, page: ShellPage): Response {
   if (!isEnabled(c)) return notFound(c);
   const reporting = page.key === "reports";
@@ -317,6 +382,9 @@ for (const [path, page] of PAGE_BY_PATH) {
 conversionsUi.get("/admin/conversions/flows/new", (c) => renderPage(c, { key: "flows" }));
 conversionsUi.get("/admin/conversions/flows/:flowId", (c) => renderPage(c, { key: "flows" }));
 conversionsUi.get("/admin/conversions/connections/new", (c) => renderPage(c, { key: "connections" }));
+// Fixed sign-in return address (registered with the provider); the page reads
+// ?code&state and finishes the sign-in through the authenticated JSON route.
+conversionsUi.get("/admin/conversions/oauth/callback", (c) => renderPage(c, { key: "connections" }));
 conversionsUi.get("/admin/conversions/connections/:connectionId", (c) => renderPage(c, { key: "connections" }));
 conversionsUi.get("/admin/conversions/activity/:runId", (c) => renderPage(c, { key: "activity" }));
 conversionsUi.get("/admin/reporting/new", (c) => renderPage(c, { key: "reports" }));

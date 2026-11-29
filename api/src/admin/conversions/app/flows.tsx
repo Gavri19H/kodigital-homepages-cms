@@ -1,3 +1,4 @@
+import { MetaEventPicker } from "./meta-event-picker";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ConversionsApiError, requestConversionsApi } from "./api-client";
 import { collectCorePages } from "./core-pages";
@@ -996,7 +997,9 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
         <label>Value to send<select value={valueSelected} onChange={(event) => setDraft(applyDestinationValueChoice(draft, index, event.currentTarget.value))}>{valueSelected === PICK_AGAIN_VALUE && <option value={PICK_AGAIN_VALUE} disabled>{PICK_AGAIN_LABEL}</option>}{valueOptions.map((field) => <option value={field}>{destinationValueLabel(draft, field)}</option>)}<option value="" disabled={purchase}>{NO_VALUE_LABEL}</option></select>{purchase && <small class="ko-disabled-reason">{PURCHASE_VALUE_HELP}</small>}<small>{VALUE_AMOUNT_NOTE}</small><small>The currency comes from the currency setting in the Map fields step.</small></label>
         {isMeta && <p class="ko-disabled-reason">Where the conversion happened is set on the Facebook connection (Connections → this connection → Sending to the ad platform). This Flow uses that setting.</p>}
         <label class="ko-checkbox"><input type="checkbox" checked={destination.enabled === true} onChange={(event) => setDraft({ ...draft, destinations: destinations.map((item, itemIndex) => itemIndex === index ? { ...item, enabled: event.currentTarget.checked } : item) })} /><span>Eligible after publish and control activation</span></label>
-        <label>Provider event name<input value={String((destination.mapping as Item).event_name)} onInput={(event) => setDraft({ ...draft, destinations: destinations.map((item, itemIndex) => itemIndex === index ? { ...item, mapping: { ...(item.mapping as Item), event_name: event.currentTarget.value } } : item) })} /></label>
+        {isMeta
+          ? <MetaEventPicker id={`meta-event-name-${index}`} value={String((destination.mapping as Item).event_name ?? "")} onChange={(value) => setDraft({ ...draft, destinations: destinations.map((item, itemIndex) => itemIndex === index ? { ...item, mapping: { ...(item.mapping as Item), event_name: value } } : item) })} />
+          : <label>Provider event name<input value={String((destination.mapping as Item).event_name)} onInput={(event) => setDraft({ ...draft, destinations: destinations.map((item, itemIndex) => itemIndex === index ? { ...item, mapping: { ...(item.mapping as Item), event_name: event.currentTarget.value } } : item) })} /></label>}
         <DeliverySettingsEditor destination={destination} onChange={(next) => setDraft({ ...draft, destinations: destinations.map((item, itemIndex) => itemIndex === index ? next : item) })} />
         <button class="ko-button ko-button--small" type="button" onClick={() => setDraft({ ...draft, destinations: destinations.filter((_, itemIndex) => itemIndex !== index) })}>Remove destination</button>
       </fieldset>;

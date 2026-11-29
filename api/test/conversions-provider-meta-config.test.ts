@@ -64,6 +64,8 @@ function openDb(): Sqlite {
   db.exec(MIGRATION("0043_conversion_provider_connections"));
   db.exec(MIGRATION("0044_conversion_provider_execution_releases"));
   db.exec(MIGRATION("0065_conversion_provider_live"));
+  // Part B 0077 widens the tables for every platform; Meta must behave the same.
+  db.exec(MIGRATION("0077_conversion_provider_all_platforms"));
   return db;
 }
 
