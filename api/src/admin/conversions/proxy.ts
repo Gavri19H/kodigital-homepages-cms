@@ -98,6 +98,7 @@ export const CMS_BOOTSTRAP_POLICY_BY_OPERATION = Object.freeze({
   "reports.recipients.verify": "permanent_only",
   "reports.recipients.archive": "allowed",
   "controls.read": "allowed",
+  "audit.read": "allowed",
   "controls.update": "permanent_only",
   "controls.dashboard_conversion_revenue.enable": "permanent_only",
   "controls.dashboard_conversion_revenue.disable": "allowed",
@@ -207,6 +208,7 @@ export const CMS_PROXY_ROUTE_POLICIES = Object.freeze([
   routePolicy("POST", `${API_PREFIX}/report-recipients/:recipient_id/verify`, "report_recipient_verify", "reports.recipients.verify"),
   routePolicy("POST", `${API_PREFIX}/report-recipients/:recipient_id/archive`, "report_recipient_archive", "reports.recipients.archive"),
   routePolicy("GET", `${API_PREFIX}/controls`, "fixed", "controls.read"),
+  routePolicy("GET", `${API_PREFIX}/audit`, "fixed", "audit.read"),
   routePolicy("PATCH", `${API_PREFIX}/controls/:control_key`, "control_update", "controls.update", "controls.dashboard_conversion_revenue.enable", "controls.dashboard_conversion_revenue.disable"),
   routePolicy("POST", `${API_PREFIX}/uploads/init`, "fixed", "uploads.init"),
   routePolicy("POST", `${API_PREFIX}/uploads/:upload_id/complete`, "fixed", "uploads.complete"),
@@ -275,7 +277,12 @@ export const CMS_ACTOR_ISSUER_BY_OPERATION: Readonly<Record<CmsOperation, CmsAct
 interface OperationSelection {
   readonly operation: CmsOperation;
   readonly scope?: JsonRecord;
+  // Legacy recipient creation sends only an id; for the signed-in user the
+  // proxy adds that user's own confirmed CMS email address.
+  readonly legacyRecipientId?: string;
 }
+
+const RECIPIENT_EMAIL_MAX_LENGTH = 320;
 
 class ProxyRequestError extends Error {
   constructor(readonly status: number) {
@@ -441,9 +448,14 @@ function selectOperation(
     return { operation };
   }
   if (route.selector === "report_recipient_create") {
-    body = requireExactBodyKeys(body, ["recipient_id"]);
+    const legacy = !isRecord(body) || !Object.hasOwn(body, "email_address");
+    body = requireExactBodyKeys(body, legacy ? ["recipient_id"] : ["recipient_id", "email_address"]);
     if (!isUuidV7(body.recipient_id)) throw new ProxyRequestError(400);
-    return { operation: "reports.recipients.create", scope: {
+    if (!legacy && (typeof body.email_address !== "string" || body.email_address.length < 3
+        || body.email_address.length > RECIPIENT_EMAIL_MAX_LENGTH || !body.email_address.includes("@"))) {
+      throw new ProxyRequestError(400);
+    }
+    return { operation: "reports.recipients.create", ...(legacy ? { legacyRecipientId: body.recipient_id } : {}), scope: {
       schema_version: REPORT_DELIVERY_SCOPE_VERSION,
       route: pathname,
       method,
@@ -731,10 +743,17 @@ async function proxyRequest(c: ProxyContext): Promise<Response> {
       return safeResponse(503);
     }
     const headers = outboundHeaders(c.req.raw.headers, method, actorHeader, actor.requestId, operationScopeHeader);
+    const outboundBody = selection.legacyRecipientId !== undefined
+        && selection.legacyRecipientId === authority.principalId
+      ? new TextEncoder().encode(JSON.stringify({
+        recipient_id: selection.legacyRecipientId,
+        email_address: authority.canonicalEmail,
+      })).buffer as ArrayBuffer
+      : parsed.bytes;
     const outbound = new Request(canonicalUrl.href, {
       method,
       headers,
-      body: parsed.bytes,
+      body: outboundBody,
       redirect: "manual",
     });
     let upstream: Response;

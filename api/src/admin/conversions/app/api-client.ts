@@ -12,6 +12,12 @@ export const ERROR_REASON_MESSAGES: Readonly<Record<string, string>> = Object.fr
   report_query_too_large: "This report reads too much data. Try a shorter date range or add a filter.",
   report_data_changed: "New data arrived while the report ran. Run it again.",
   report_query_unavailable: "The report service is unavailable. Try again in a few minutes.",
+  recipient_domain_not_allowed: "Reports can only be emailed to approved company addresses (by default @kodigital.io).",
+  recipient_email_invalid: "Enter a valid email address.",
+  recipient_address_mismatch: "This recipient already uses a different email address. Add the new address as a new recipient.",
+  recipient_already_verified: "This address is already confirmed.",
+  recipient_archived: "This recipient was removed. Add the address again as a new recipient.",
+  recipient_code_recently_sent: "A code was sent less than a minute ago. Check your inbox, then try again.",
 });
 const pendingIdempotencyKeys = new Map<string, string>();
 let fallbackSequence = 0;
