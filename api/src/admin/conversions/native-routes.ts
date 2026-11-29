@@ -5,12 +5,16 @@
 //   POST /api/admin/conversions/test-postback       send one test postback to
 //        this engine's own inbound link, from the server
 // Auth, flag and header handling follow router.ts (ui-context / meta routes).
+// Mark reviewed and the test postback each write append-only rows to
+// conversion_admin_action_audit (migration 0083): who, which workspace (and
+// inbound link), when, and the result.
 // Nothing in this file logs: a postback link carries its secret token.
 import { Hono } from "hono";
 import type { Context } from "hono";
 import type { AccessAuthVariables } from "../../auth/access-auth";
 import { isConversionsUiEnabled, type Env } from "../../env";
 import { clickoutMetaEventName } from "../../leadgen/clickout-meta";
+import { createUuidV7 } from "./actor-envelope";
 import {
   PermanentAuthorityError,
   resolvePermanentConversionsActor,
@@ -308,19 +312,29 @@ conversionsNativeRoutes.post("/api/admin/conversions/health-review", guarded("ac
   if (!isRecord(body) || Object.keys(body).length !== 1) throw new NativeRouteError(400, "invalid_request");
   const reviewedThrough = normalizeReviewedThrough(body.reviewed_through, nowMillis);
   if (reviewedThrough === undefined) throw new NativeRouteError(400, "invalid_request");
+  const db = c.env.DB;
+  const reviewedAt = new Date(nowMillis).toISOString();
   let row: Record<string, unknown> | null;
   try {
+    // One batch: the review and its audit row are saved together or not at all.
     // Never moves back: the stored moment is the later of the saved and the given one.
-    row = await c.env.DB.prepare(`INSERT INTO conversion_health_reviews(workspace_id,${HEALTH_REVIEW_COLUMNS})
+    await db.batch([
+      db.prepare(`INSERT INTO conversion_health_reviews(workspace_id,${HEALTH_REVIEW_COLUMNS})
 VALUES(?1,?2,?3,?4,1)
 ON CONFLICT(workspace_id) DO UPDATE SET
   reviewed_through=max(conversion_health_reviews.reviewed_through,excluded.reviewed_through),
   reviewed_by=excluded.reviewed_by,
   reviewed_at=excluded.reviewed_at,
-  row_version=conversion_health_reviews.row_version+1
-RETURNING ${HEALTH_REVIEW_COLUMNS}`)
-      .bind(authority.workspaceId, reviewedThrough, authority.principalId, new Date(nowMillis).toISOString())
-      .first<Record<string, unknown>>();
+  row_version=conversion_health_reviews.row_version+1`)
+        .bind(authority.workspaceId, reviewedThrough, authority.principalId, reviewedAt),
+      db.prepare(`INSERT INTO conversion_admin_action_audit(
+  audit_id,workspace_id,principal_id,action,target_id,result,http_status,detail,created_at)
+VALUES(?1,?2,?3,'health_review',NULL,'saved',NULL,?4,?5)`)
+        .bind(createUuidV7(nowMillis), authority.workspaceId, authority.principalId, reviewedThrough,
+          Math.floor(nowMillis / 1_000)),
+    ]);
+    row = await db.prepare(`SELECT ${HEALTH_REVIEW_COLUMNS} FROM conversion_health_reviews WHERE workspace_id=?1`)
+      .bind(authority.workspaceId).first<Record<string, unknown>>();
   } catch {
     throw new NativeRouteError(503, "unavailable");
   }
@@ -412,8 +426,31 @@ async function readUpstreamText(response: Response): Promise<string> {
   return new TextDecoder("utf-8").decode(bytes.subarray(0, MAX_UPSTREAM_READ_BYTES));
 }
 
-conversionsNativeRoutes.post("/api/admin/conversions/test-postback", guarded("connections.manage", async (c) => {
+type TestPostbackResult = "sending" | "accepted" | "refused" | "unreachable";
+
+function testPostbackAudit(
+  db: D1Database,
+  authority: PermanentConversionsAuthority,
+  request: TestPostbackRequest,
+  result: TestPostbackResult,
+  httpStatus: number | null,
+): D1PreparedStatement {
+  const nowMillis = Date.now();
+  return db.prepare(`INSERT INTO conversion_admin_action_audit(
+  audit_id,workspace_id,principal_id,action,target_id,result,http_status,detail,created_at)
+VALUES(?1,?2,?3,'test_postback',?4,?5,?6,?7,?8)`)
+    .bind(createUuidV7(nowMillis), authority.workspaceId, authority.principalId,
+      request.url.pathname.slice("/v1/in/".length), result, httpStatus, request.method, Math.floor(nowMillis / 1_000));
+}
+
+conversionsNativeRoutes.post("/api/admin/conversions/test-postback", guarded("connections.manage", async (c, authority) => {
   const request = parseTestPostbackRequest(await readJsonBody(c.req.raw, MAX_TEST_POSTBACK_REQUEST_BYTES));
+  // The 'sending' row comes first: if it cannot be written, nothing is sent.
+  try {
+    await testPostbackAudit(c.env.DB, authority, request, "sending", null).run();
+  } catch {
+    throw new NativeRouteError(503, "unavailable");
+  }
   let upstream: Response;
   let text: string;
   try {
@@ -428,8 +465,13 @@ conversionsNativeRoutes.post("/api/admin/conversions/test-postback", guarded("co
     });
     text = await readUpstreamText(upstream);
   } catch {
+    await testPostbackAudit(c.env.DB, authority, request, "unreachable", null).run().catch(() => undefined);
     throw new NativeRouteError(502, "postback_unreachable");
   }
+  // The outcome row is best effort: the postback has already gone out, and the
+  // 'sending' row already records who sent it, where and when.
+  await testPostbackAudit(c.env.DB, authority, request, upstream.ok ? "accepted" : "refused",
+    Math.min(599, Math.max(100, upstream.status))).run().catch(() => undefined);
   // Redact before cutting, so a token split at the cut can never leak a prefix.
   return c.json({
     status: upstream.status,
