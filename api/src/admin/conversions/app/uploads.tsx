@@ -11,6 +11,7 @@ import {
   UPLOAD_MEDIA_TYPES,
 } from "./api-client";
 import { CoreWireError, isRecord, unwrapCorePage, unwrapCoreResult } from "./product-state";
+import { uploadWaitingLabel, uploadWaitingRuns } from "./upload-waiting";
 
 type Item = Record<string, unknown>;
 type Format = keyof typeof UPLOAD_MEDIA_TYPES;
@@ -99,25 +100,10 @@ export function uploadStateLabel(state: unknown): string {
   return typeof state === "string" ? STATE_LABELS[state] ?? humanize(state) : "Unknown";
 }
 
-/**
- * Runs of a sent upload still waiting to go out (a queue send failed after the
- * runs were saved). Read from waiting_runs or pending_runs, as a count or a
- * list; 0 when the service gives neither.
- */
-export function uploadWaitingRuns(item: Item | null | undefined): number {
-  for (const key of ["waiting_runs", "pending_runs"]) {
-    const value = item?.[key];
-    if (Array.isArray(value)) return value.length;
-    if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
-  }
-  return 0;
-}
-
-export const UPLOAD_WAITING_LABEL = "Waiting to be sent — confirm again";
-
 /** The status text for an upload, including runs left waiting after a failed send. */
 export function uploadStatusText(item: Item | null | undefined): string {
-  if (item?.state === "sent" && uploadWaitingRuns(item) > 0) return UPLOAD_WAITING_LABEL;
+  const waitingLabel = uploadWaitingLabel(item);
+  if (waitingLabel !== null) return waitingLabel;
   const label = uploadStateLabel(item?.state);
   return item?.state === "rejected" && item.reject_reason ? `${label}: ${fileReasonLabel(item.reject_reason)}` : label;
 }
