@@ -291,6 +291,9 @@ export const CMS_ACTOR_ISSUER_BY_OPERATION: Readonly<Record<CmsOperation, CmsAct
 // refused here, before Core is contacted.
 export const CMS_ROLE_GATED_OPERATIONS: Readonly<Partial<Record<CmsOperation, ReadonlyArray<string>>>> = Object.freeze({
   "connections.test.production_external": Object.freeze(["accountable_owner", "administrator"]),
+  // The audit log names who changed what across the workspace: owners and administrators only
+  // (and, below, the connections.manage capability Core itself requires).
+  "audit.read": Object.freeze(["accountable_owner", "administrator"]),
 });
 
 // Reads that only some members may see. The audit log names who changed what

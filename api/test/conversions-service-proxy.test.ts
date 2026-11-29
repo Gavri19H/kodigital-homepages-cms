@@ -180,6 +180,7 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
     expect(Object.values(CMS_ACTOR_ISSUER_BY_OPERATION)).not.toContain("bootstrap");
     expect(CMS_ROLE_GATED_OPERATIONS).toEqual({
       "connections.test.production_external": ["accountable_owner", "administrator"],
+      "audit.read": ["accountable_owner", "administrator"],
     });
     expect(CMS_BOOTSTRAP_POLICY_BY_OPERATION["connections.test.production_external"]).toBe("permanent_only");
   });
@@ -666,6 +667,13 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
     const administrator = await app(identity()).request(path, {}, env(binding));
     expect(administrator.status).toBe(200);
     expect(calls).toBe(1);
+    // An accountable owner whose membership holds connections.manage may read it (release check: the
+    // production owner row must list connections.manage, or Core refuses audit.read).
+    const owner = await app(identity()).request(path, {}, env(binding, {
+      DB: authorityDb([authorityRow({ role: "accountable_owner", is_accountable_owner: 1, accountable_owner_principal_id: ACTOR_ID })]),
+    }));
+    expect(owner.status).toBe(200);
+    expect(calls).toBe(2);
   });
 
   it("lets only owners and administrators start the live key check, signed with Core's own wire values", async () => {

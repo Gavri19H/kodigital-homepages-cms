@@ -29,7 +29,12 @@ export const ERROR_REASON_MESSAGES: Readonly<Record<string, string>> = Object.fr
   recipient_already_verified: "This address is already confirmed.",
   recipient_archived: "This recipient was removed. Add the address again as a new recipient.",
   recipient_code_recently_sent: "A code was sent less than a minute ago. Check your inbox, then try again.",
+  recipient_code_locked: "Too many wrong codes. This code is locked: send a new code, then type the newest one.",
 });
+
+/** The confirmation email for a recipient could not be sent (the service answered 503); the code was cancelled. */
+export const RECIPIENT_CODE_EMAIL_FAILED =
+  "The confirmation email could not be sent, so that code was cancelled. Try again in a minute. If it keeps failing, ask an engineer to check the report email sender.";
 const pendingIdempotencyKeys = new Map<string, string>();
 let fallbackSequence = 0;
 
@@ -142,10 +147,12 @@ export async function requestConversionsApi<T>(
     throw new ConversionsApiError(
       response.status,
       code,
-      response.status === 403
-        ? forbiddenMessage(action)
-        : Object.hasOwn(ERROR_REASON_MESSAGES, reason)
-          ? ERROR_REASON_MESSAGES[reason] as string
+      Object.hasOwn(ERROR_REASON_MESSAGES, reason)
+        ? ERROR_REASON_MESSAGES[reason] as string
+        : response.status === 403
+          ? forbiddenMessage(action)
+        : response.status === 503 && action.startsWith("recipient.create:")
+          ? RECIPIENT_CODE_EMAIL_FAILED
         : code === "connection_name_taken"
           ? "A connection with this name already exists. Choose another name."
         : response.status === 409 || response.status === 412 || code === "resource_changed"
