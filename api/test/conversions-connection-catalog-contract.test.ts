@@ -340,7 +340,8 @@ describe("Connections UI/Core closed-contract parity", () => {
     expect(linkMethods.help).not.toContain("POST or PUT");
 
     expect(presentConfigField("inbound_webhook", header, webhook)).toBe(header);
-    expect(presentConfigField("inbound_webhook", methods, webhook).help).toBe("POST or PUT.");
+    expect(presentConfigField("inbound_webhook", methods, webhook).help).toBe("POST for a JSON body. A link postback (query string) uses GET or POST.");
+    expect(presentConfigField("inbound_webhook", methods, webhook).help).not.toContain("PUT");
 
     const metaVersion = CONNECTION_CONFIG_SECTIONS.meta.flatMap((section) => section.fields)
       .find((field) => field.path === "api_version");
