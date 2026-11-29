@@ -11,7 +11,7 @@ import {
   UPLOAD_MEDIA_TYPES,
 } from "./api-client";
 import { CoreWireError, isRecord, unwrapCorePage, unwrapCoreResult } from "./product-state";
-import { uploadWaitingLabel, uploadWaitingRuns } from "./upload-waiting";
+import { uploadIsWaiting, uploadWaitingLabel } from "./upload-waiting";
 
 type Item = Record<string, unknown>;
 type Format = keyof typeof UPLOAD_MEDIA_TYPES;
@@ -366,9 +366,8 @@ export function UploadsPanel(props: { connectionId: string; canManage: boolean; 
       const view = uploadView(await confirmUpload(text(current, "upload_id", ""), text(current, "checksum", ""), validRows));
       setCurrent(view);
       const runs = Array.isArray(view.run_ids) ? view.run_ids.length : 0;
-      const waiting = uploadWaitingRuns(view);
-      setStatus(waiting > 0
-        ? `${plural(waiting, "run is", "runs are")} still waiting to be sent. Press "Confirm again" to retry.`
+      setStatus(uploadIsWaiting(view)
+        ? 'Some rows are still waiting to be sent. Press "Confirm again" to retry.'
         : `Done. ${plural(validRows, "row was", "rows were")} sent for processing in ${plural(runs, "run", "runs")}.`);
       void loadHistory();
     } catch (error) {
@@ -417,7 +416,7 @@ export function UploadsPanel(props: { connectionId: string; canManage: boolean; 
   const canSend = props.canManage && !busy && state === "checked" && validRows > 0 && !sameFileSent;
   // A sent upload with runs left waiting can be confirmed again: the service
   // re-sends only the waiting runs and never creates runs twice.
-  const waiting = state === "sent" ? uploadWaitingRuns(current) : 0;
+  const waiting = uploadIsWaiting(current);
 
   return <section class="ko-config-section" aria-labelledby="uploads-heading">
     <h3 id="uploads-heading">Upload a partner report</h3>
@@ -458,7 +457,7 @@ export function UploadsPanel(props: { connectionId: string; canManage: boolean; 
         {state !== "sent" && <button class="ko-button ko-button--primary" type="button" disabled={!canSend} onClick={() => void send()}>
           {phase === "sending" ? "Sending…" : `Confirm and send ${plural(validRows, "row", "rows")}`}
         </button>}
-        {waiting > 0 && <button class="ko-button ko-button--primary" type="button" disabled={!props.canManage || busy} onClick={() => void send()}>
+        {waiting && <button class="ko-button ko-button--primary" type="button" disabled={!props.canManage || busy} onClick={() => void send()}>
           {phase === "sending" ? "Sending…" : "Confirm again"}
         </button>}
       </div>
