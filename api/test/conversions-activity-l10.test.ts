@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ConversionsApiError, forbiddenMessage, requestConversionsApi } from "../src/admin/conversions/app/api-client";
+import { ConversionsApiError, forbiddenMessage, pendingIdempotencyKeyCount, requestConversionsApi } from "../src/admin/conversions/app/api-client";
 import {
   actionableErrorShown,
   alertText,
@@ -73,6 +73,32 @@ describe("CMS-only routes are reachable from the page, and only those", () => {
       "/api/admin/conversions/double-count-check",
       "/api/admin/conversions/test-postback",
     ]);
+  });
+
+  it("sends the read-only double-count check without an idempotency key, so failed or cancelled checks leave nothing behind", async () => {
+    const before = pendingIdempotencyKeyCount();
+    const seen: Array<string | null> = [];
+    let mode: "fail" | "down" | "abort" | "ok" = "fail";
+    vi.stubGlobal("fetch", vi.fn(async (_input: unknown, init?: RequestInit) => {
+      seen.push(new Headers(init?.headers).get("idempotency-key"));
+      expect(new Headers(init?.headers).get("content-type")).toBe("application/json");
+      if (mode === "down") throw new TypeError("network");
+      if (mode === "abort") throw new DOMException("aborted", "AbortError");
+      return new Response("{}", { status: mode === "fail" ? 503 : 200, headers: { "content-type": "application/json" } });
+    }));
+    for (let edit = 0; edit < 40; edit += 1) {
+      mode = (["fail", "down", "abort", "ok"] as const)[edit % 4]!;
+      await requestConversionsApi(`flows.double-count-check:edit-${edit}`, "/api/admin/conversions/double-count-check", { method: "POST", body: { n: edit } })
+        .catch(() => undefined);
+    }
+    expect(seen).toHaveLength(40);
+    expect(seen.every((key) => key === null)).toBe(true);
+    expect(pendingIdempotencyKeyCount()).toBe(before);
+    // Real writes still keep their key for a safe retry after a failure.
+    mode = "fail";
+    await requestConversionsApi("activity.health-review:x", "/api/admin/conversions/health-review", { method: "POST", body: {} }).catch(() => undefined);
+    expect(pendingIdempotencyKeyCount()).toBe(before + 1);
+    expect(seen.at(-1)).not.toBeNull();
   });
 
   it("refuses other methods and other paths before any request", async () => {
