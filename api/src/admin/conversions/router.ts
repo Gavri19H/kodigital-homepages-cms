@@ -363,6 +363,9 @@ function renderPage(c: ConversionsContext, page: ShellPage): Response {
       "Cache-Control": "no-store",
       "Content-Security-Policy": PAGE_CSP,
       "Content-Type": "text/html; charset=UTF-8",
+      // The OAuth return page carries ?code&state in its address; no admin page
+      // sends its address to another site.
+      "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
       "X-Robots-Tag": "noindex, nofollow",
     },

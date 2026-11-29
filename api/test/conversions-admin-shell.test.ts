@@ -189,6 +189,8 @@ describe("Conversions disabled route shell", () => {
       ["/admin/conversions/activity/run_public_id", "activity", "ko-conversions-root", ADMIN_ASSET_MANIFEST.conversions],
       ["/admin/reporting/new", "reports", "ko-reporting-root", ADMIN_ASSET_MANIFEST.reporting],
       ["/admin/reporting/report_public_id", "reports", "ko-reporting-root", ADMIN_ASSET_MANIFEST.reporting],
+      ["/admin/conversions/oauth/callback?code=secret-code&state=secret-state", "connections", "ko-conversions-root", ADMIN_ASSET_MANIFEST.conversions],
+      ["/admin/conversions/people", "people", "ko-conversions-root", ADMIN_ASSET_MANIFEST.conversions],
     ] as const;
     for (const [path, page, rootId, assets] of cases) {
       const response = await admin.request(path, {}, enabled);
@@ -206,6 +208,9 @@ describe("Conversions disabled route shell", () => {
       expect(response.headers.get("content-security-policy")).toContain("script-src 'self'");
       expect(response.headers.get("content-security-policy")).not.toContain("unsafe-eval");
       expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+      // The sign-in return address carries ?code&state; no page may leak its
+      // address to another site through the Referer header.
+      expect(response.headers.get("referrer-policy"), path).toBe("no-referrer");
     }
     expect((await admin.request("/admin/conversions/unknown", {}, enabled)).status).toBe(404);
   });
