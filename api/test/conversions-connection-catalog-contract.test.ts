@@ -109,6 +109,7 @@ function completedConfig(adapter: ConnectionAdapter): JsonObject {
     config.endpoint_contract_version = "v1";
   } else if (adapter === "generic_https") {
     config.url = "https://destination.example.test/events";
+    config.approved_hosts = ["destination.example.test"];
   }
   return config;
 }
