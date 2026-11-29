@@ -124,8 +124,18 @@ export function visitorLookupBlocker(draft: Item, spec: VisitorLookup): string |
   if (spec.event_types.length < 1) return "Choose at least one visitor action.";
   if (spec.event_types.length > MAX_EVENT_TYPES) return `Choose at most ${MAX_EVENT_TYPES} visitor actions.`;
   if (!spec.event_types.every((type) => EVENT_TYPE_PATTERN.test(type))) return "One of the chosen visitor actions is not valid.";
-  if (spec.fill.length < 1) return "Choose at least one detail to fill in.";
+  // A lookup may fill only ad click IDs (for example a Taboola-only Flow): those are chosen in
+  // the click ID box once the lookup is on, so no Facebook click ID, IP or browser is required here.
   return null;
+}
+
+/** A switched-on lookup must fill something: a visitor detail or an ad click ID. */
+export function visitorLookupFillProblem(draft: Item): string | null {
+  const value = draft.visitor_lookup;
+  if (!isRecord(value)) return null;
+  return Array.isArray(value.fill) && value.fill.length > 0
+    ? null
+    : "Find our visitor: choose at least one detail or ad click ID to fill in.";
 }
 
 /**
@@ -206,6 +216,13 @@ const NON_MONEY_FIELDS = new Set<string>([
   "session_id",
   "attempt_id",
   "funnel_attempt_id",
+  // Ad click ids read from the landing address (Part B L13).
+  "gclid",
+  "wbraid",
+  "gbraid",
+  "tblci",
+  "ob_click_id",
+  "newsbreak_callback",
 ]);
 
 function canHoldMoney(name: string): boolean {

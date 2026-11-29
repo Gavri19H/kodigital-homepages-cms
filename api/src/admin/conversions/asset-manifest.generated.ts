@@ -8,12 +8,12 @@
 export const ADMIN_ASSET_MANIFEST = {
   conversions: {
     js: {
-      fileName: "conversions.ab666cc09d64eb86.js",
-      url: "/assets/admin/conversions/conversions.ab666cc09d64eb86.js",
+      fileName: "conversions.6040b3eb01f772ac.js",
+      url: "/assets/admin/conversions/conversions.6040b3eb01f772ac.js",
       contentType: "text/javascript; charset=utf-8",
-      etag: "\"sha256-ab666cc09d64eb8666048c2c376ec3ae43d798eca7516bb3a7b123aa077f73a0\"",
-      sha256: "ab666cc09d64eb8666048c2c376ec3ae43d798eca7516bb3a7b123aa077f73a0",
-      bytes: 284059,
+      etag: "\"sha256-6040b3eb01f772ac3304c3faaf67791ccc63549026b2c5ba6da22497844fd4c3\"",
+      sha256: "6040b3eb01f772ac3304c3faaf67791ccc63549026b2c5ba6da22497844fd4c3",
+      bytes: 288571,
       gzipBytes: null,
     },
     css: {

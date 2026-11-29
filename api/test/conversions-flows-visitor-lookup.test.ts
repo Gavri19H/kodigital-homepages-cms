@@ -72,7 +72,7 @@ describe("Find our visitor draft logic", () => {
     });
   });
 
-  it("blocks turning on until consent, a key column, an action and a detail are chosen", () => {
+  it("blocks turning on until consent, a key column and an action are chosen; details may be click IDs only", () => {
     expect(visitorLookupBlocker(draft(), SPEC)).toBe("Tick the agreement box first.");
     const consented = applyVisitorConsent(draft(), true);
     expect(visitorLookupBlocker(consented, SPEC)).toBeNull();
@@ -83,7 +83,8 @@ describe("Find our visitor draft logic", () => {
       ...SPEC,
       event_types: Array.from({ length: 21 }, (_, index) => `type_${index}`),
     })).toMatch(/at most 20/u);
-    expect(visitorLookupBlocker(consented, { ...SPEC, fill: [] })).toMatch(/at least one detail/u);
+    // Ad click IDs are chosen once the lookup is on; an empty list is flagged at save instead.
+    expect(visitorLookupBlocker(consented, { ...SPEC, fill: [] })).toBeNull();
   });
 
   it("adds the consent entry when ticked and removes it when unticked", () => {

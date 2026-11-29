@@ -1,4 +1,6 @@
 import { MetaEventPicker } from "./meta-event-picker";
+import { DestinationClickIdPicker, VisitorClickIdsEditor } from "./visitor-click-ids-editor";
+import { keepClickIdFills } from "./visitor-click-ids";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ConversionsApiError, requestConversionsApi } from "./api-client";
 import { collectCorePages } from "./core-pages";
@@ -69,6 +71,7 @@ import {
   usesReceivedTime,
   VALUE_AMOUNT_NOTE,
   visitorLookupBlocker,
+  visitorLookupFillProblem,
   VISITOR_FILLS,
   VISITOR_KEY_KINDS,
   type VisitorLookup,
@@ -118,6 +121,8 @@ const LIFECYCLE_WORDS: Readonly<Record<LifecycleAction, { reason: string; workin
 /** Problems that would make the service refuse a save; shown instead of sending a doomed save. */
 function draftProblems(draft: Item): string[] {
   const problems = [...validateRules(draft).all];
+  const fillProblem = visitorLookupFillProblem(draft);
+  if (fillProblem !== null) problems.push(fillProblem);
   const transformLists: Array<[string, unknown]> = [];
   const mapping = isRecord(draft.mapping) && Array.isArray(draft.mapping.fields) ? draft.mapping.fields : [];
   mapping.forEach((field) => { if (isRecord(field)) transformLists.push([`Map fields → ${String(field.canonical_field || "a field")}`, field.transforms]); });
@@ -940,7 +945,7 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
       <button class="ko-button ko-button--small" type="button" onClick={() => setDraft({ ...draft, normalization: { fields: [...normalization.fields, { source_field: "", transforms: [] }] } })}>Add normalized source field</button>
     </section>;
     if (step === 4) return <QualificationEditor draft={draft} setDraft={setDraft} />;
-    if (step === 5) return <><MappingEditor draft={draft} setDraft={setDraft} /><VisitorLookupEditor draft={draft} setDraft={setDraft} /><TimeEditor draft={draft} setDraft={setDraft} /><section class="ko-wizard-card"><h4>Currency</h4><div class="ko-config-grid">
+    if (step === 5) return <><MappingEditor draft={draft} setDraft={setDraft} /><VisitorLookupEditor draft={draft} setDraft={(next) => setDraft(keepClickIdFills(draft, next))} /><VisitorClickIdsEditor draft={draft} setDraft={setDraft} /><TimeEditor draft={draft} setDraft={setDraft} /><section class="ko-wizard-card"><h4>Currency</h4><div class="ko-config-grid">
       <label class="ko-config-field"><span>Reporting currency</span><output>{String(currency.reporting_currency)}</output><small>Inherited from permanent workspace authority.</small></label>
       <label class="ko-config-field"><span>Source currency column</span><input value={String(currency.source_currency_field ?? "")} onInput={(event) => setDraft({ ...draft, currency: { ...currency, source_currency_field: event.currentTarget.value || null, fixed_source_currency: event.currentTarget.value ? null : context.reportingCurrency } })} /><small>Leave blank to use the fixed workspace currency.</small></label>
       <label class="ko-config-field"><span>Conversion policy</span><select value={String(currency.conversion_policy)} onChange={(event) => setDraft({ ...draft, currency: { ...currency, conversion_policy: event.currentTarget.value } })}><option value="same_currency_only">Reject different currency</option><option value="daily_reporting_date_rate">Convert using reporting-date rate</option></select><small>Money never silently becomes zero. Foreign-currency rows block publish until the required reporting-date rates are available.</small></label>
@@ -995,6 +1000,7 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
           setDraft({ ...draft, destinations: destinations.map((item, itemIndex) => itemIndex === index ? { ...item, connection_id: connectionId, mapping: applyDestinationKind(item.mapping as Item, isMetaConnection(connectionId)) } : item) });
         }}>{destinationConnections.map((connection) => <option value={String(connection.connection_id)}>{text(connection, "name")} · {text(connection, "adapter_type")}</option>)}</select></label>
         <label>Value to send<select value={valueSelected} onChange={(event) => setDraft(applyDestinationValueChoice(draft, index, event.currentTarget.value))}>{valueSelected === PICK_AGAIN_VALUE && <option value={PICK_AGAIN_VALUE} disabled>{PICK_AGAIN_LABEL}</option>}{valueOptions.map((field) => <option value={field}>{destinationValueLabel(draft, field)}</option>)}<option value="" disabled={purchase}>{NO_VALUE_LABEL}</option></select>{purchase && <small class="ko-disabled-reason">{PURCHASE_VALUE_HELP}</small>}<small>{VALUE_AMOUNT_NOTE}</small><small>The currency comes from the currency setting in the Map fields step.</small></label>
+        <DestinationClickIdPicker draft={draft} adapterType={String(destinationConnections.find((connection) => connection.connection_id === destination.connection_id)?.adapter_type ?? "")} mapping={destinationMapping} setMapping={(mapping) => setDraft({ ...draft, destinations: destinations.map((item, itemIndex) => itemIndex === index ? { ...item, mapping } : item) })} />
         {isMeta && <p class="ko-disabled-reason">Where the conversion happened is set on the Facebook connection (Connections → this connection → Sending to the ad platform). This Flow uses that setting.</p>}
         <label class="ko-checkbox"><input type="checkbox" checked={destination.enabled === true} onChange={(event) => setDraft({ ...draft, destinations: destinations.map((item, itemIndex) => itemIndex === index ? { ...item, enabled: event.currentTarget.checked } : item) })} /><span>Eligible after publish and control activation</span></label>
         {isMeta
