@@ -43,7 +43,7 @@ const PAGE_CSP = [
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
-  "connect-src 'self'",
+  "connect-src 'self' https://post.kodigital.app",
   "object-src 'none'",
   "base-uri 'none'",
   "frame-ancestors 'none'",
