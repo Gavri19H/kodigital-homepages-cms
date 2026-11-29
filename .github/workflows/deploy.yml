@@ -288,3 +288,35 @@ jobs:
       - name: Run versioned release
         if: inputs.rollout == 'gradual' || inputs.rollout == 'rehearsal'
         run: bash scripts/perf/rollout.sh "$TARGET_ENV" "$ROLLOUT"
+
+  deploy-d1-warm:
+    name: Deploy D1 replica warmer to ${{ inputs.target_env }}
+    needs: [deploy-production]
+    if: github.event_name == 'workflow_dispatch' && (inputs.target_env == 'production' || inputs.target_env == 'perfstage') && needs.deploy-production.result == 'success'
+    concurrency:
+      group: d1-warm-${{ inputs.target_env }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api
+    env:
+      TARGET_ENV: ${{ inputs.target_env }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.4'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Deploy replica warmer
+        run: npx wrangler deploy -c wrangler.d1-warm.toml --env "$TARGET_ENV"
