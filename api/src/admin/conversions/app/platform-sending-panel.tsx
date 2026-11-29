@@ -131,7 +131,9 @@ export function PlatformSendingPanel(props: {
       setMessage("Sending settings saved.");
     } catch (error) {
       setMessage(error instanceof ConversionsApiError || error instanceof CoreWireError ? error.message : "The service could not complete this request. Try again.");
-      if (error instanceof ConversionsApiError && error.status === 409) void load();
+      // Reload only when the saved settings changed underneath; any other
+      // refusal (for example "sign in first") keeps the user's edits.
+      if (error instanceof ConversionsApiError && error.code === "resource_changed") void load();
     } finally {
       setSaving(false);
     }

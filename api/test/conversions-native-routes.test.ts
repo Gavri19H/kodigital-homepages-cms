@@ -74,6 +74,10 @@ function d1(db: Sqlite, fail?: (sql: string) => boolean): D1Database {
       db.exec("BEGIN");
       try {
         const results = statements.map(({ sql, bindings }) => {
+          // Like D1: a statement with RETURNING gives back its rows.
+          if (/\bRETURNING\b/i.test(sql)) {
+            return { success: true, meta: { changes: 1 }, results: db.prepare(sql).all(...bindings) };
+          }
           const result = db.prepare(sql).run(...bindings);
           return { success: true, meta: { changes: Number(result.changes) }, results: [] };
         });
@@ -458,10 +462,25 @@ describeSqlite("/api/admin/conversions/health-review", () => {
     await call(environment, "POST", REVIEW, { reviewed_through: "2026-11-28T00:00:00.000Z" });
     expect(auditRows(db)).toEqual([
       { workspace_id: WORKSPACE, principal_id: OWNER, action: "health_review", target_id: null, result: "saved", http_status: null, detail: "2026-11-29T09:00:00.000Z", created_at: NOW / 1_000 },
-      { workspace_id: WORKSPACE, principal_id: OWNER, action: "health_review", target_id: null, result: "saved", http_status: null, detail: "2026-11-28T00:00:00.000Z", created_at: NOW / 1_000 },
+      // The stored moment (never moved back), not the older one that was asked for (N4).
+      { workspace_id: WORKSPACE, principal_id: OWNER, action: "health_review", target_id: null, result: "saved", http_status: null, detail: "2026-11-29T09:00:00.000Z", created_at: NOW / 1_000 },
     ]);
     expect(() => db.exec("UPDATE conversion_admin_action_audit SET result='saved'")).toThrow(/append_only/);
     expect(() => db.exec("DELETE FROM conversion_admin_action_audit")).toThrow(/append_only/);
+    db.close();
+  });
+
+  it("answers with the stored row from the save itself: no separate read that could fail after saving (N4)", async () => {
+    const db = await openDb();
+    // Every single read of the review table fails; only the batch works.
+    const environment = env(db, {}, (sql) => /^SELECT\b.*conversion_health_reviews/s.test(sql.trim()));
+    const response = await call(environment, "POST", REVIEW, { reviewed_through: "2026-11-29T09:00:00.000Z" });
+    expect(response.status).toBe(200);
+    expect(response.json).toEqual({
+      review: { reviewed_through: "2026-11-29T09:00:00.000Z", reviewed_by: OWNER, reviewed_at: "2026-11-29T10:00:00.000Z", row_version: 1 },
+      can_review: true,
+    });
+    expect(auditRows(db)).toHaveLength(1);
     db.close();
   });
 
@@ -650,6 +669,23 @@ BEGIN SELECT RAISE(ABORT,'simulated audit outage'); END`);
     const response = await call(env(db), "POST", POSTBACK, { url: GOOD });
     expect(response.json).toEqual({ status: 200, ok: true, summary: "ok" });
     expect(auditRows(db).map((row) => row.result)).toEqual(["sending"]);
+    db.close();
+  });
+
+  it("records accepted or refused with the status when the answer came back but its text cannot be read (N3)", async () => {
+    const db = await openDb();
+    const unreadable = (status: number) => new Response(new ReadableStream({
+      pull(controller) { controller.error(new TypeError("connection reset while reading")); },
+    }), { status });
+    fetchMock.mockResolvedValueOnce(unreadable(202));
+    fetchMock.mockResolvedValueOnce(unreadable(500));
+    const accepted = await call(env(db), "POST", POSTBACK, { url: GOOD });
+    expect(accepted).toMatchObject({ status: 200, json: { status: 202, ok: true, summary: "" } });
+    const refused = await call(env(db), "POST", POSTBACK, { url: GOOD });
+    expect(refused).toMatchObject({ status: 200, json: { status: 500, ok: false, summary: "" } });
+    expect(auditRows(db).map((row) => [row.result, row.http_status])).toEqual([
+      ["sending", null], ["accepted", 202], ["sending", null], ["refused", 500],
+    ]);
     db.close();
   });
 

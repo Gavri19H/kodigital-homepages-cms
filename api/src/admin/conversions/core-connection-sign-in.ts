@@ -12,10 +12,39 @@ import {
 } from "./actor-envelope";
 import type { PermanentConversionsAuthority } from "./permanent-authority";
 
-export type StoredSignIn = "present" | "missing" | "unavailable";
+// "connection_unavailable": Core does not know this connection (404), so
+// signing in again would not help.
+export type StoredSignIn = "present" | "missing" | "connection_unavailable" | "unavailable";
 
 const MAX_RESPONSE_BYTES = 262_144;
 export const CORE_CONNECTION_READ_PATH = "/api/admin/conversions/v1/connections/";
+
+// The reply text, or null when it is longer than the cap (read in bytes as it
+// streams in, never buffered past the cap).
+async function readCappedText(response: Response): Promise<string | null> {
+  if (response.body === null) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_RESPONSE_BYTES) return null;
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -40,10 +69,16 @@ export async function coreConnectionStoredSignIn(
       },
       redirect: "manual",
     }));
-    if (response.status === 404) return "missing";
-    if (response.status !== 200) return "unavailable";
-    const text = await response.text();
-    if (text.length > MAX_RESPONSE_BYTES) return "unavailable";
+    if (response.status === 404) {
+      await response.body?.cancel().catch(() => undefined);
+      return "connection_unavailable";
+    }
+    if (response.status !== 200) {
+      await response.body?.cancel().catch(() => undefined);
+      return "unavailable";
+    }
+    const text = await readCappedText(response);
+    if (text === null) return "unavailable";
     const payload = JSON.parse(text) as unknown;
     const result = isRecord(payload) ? payload.result : undefined;
     if (!isRecord(result) || result.connection_id !== connectionId || result.adapter_type !== adapterType

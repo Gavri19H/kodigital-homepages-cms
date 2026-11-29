@@ -62,7 +62,7 @@ const GOOGLE_PURPOSE = "google_oauth_access_token";
 
 export type PlatformConfigErrorCode =
   | "invalid_request" | "status_not_offered" | "not_found" | "resource_changed"
-  | "credential_alias_inactive" | "sign_in_required" | "unavailable";
+  | "credential_alias_inactive" | "sign_in_required" | "connection_unavailable" | "unavailable";
 
 export class PlatformProviderConfigError extends Error {
   constructor(readonly status: 400 | 404 | 409 | 415 | 503, readonly code: PlatformConfigErrorCode) {
@@ -407,6 +407,7 @@ export async function putPlatformProviderConfig(
   if (keyed) {
     const signIn = await coreConnectionStoredSignIn(env, authority, connectionId, adapter);
     if (signIn === "missing") throw new PlatformProviderConfigError(409, "sign_in_required");
+    if (signIn === "connection_unavailable") throw new PlatformProviderConfigError(503, "connection_unavailable");
     if (signIn !== "present") throw new PlatformProviderConfigError(503, "unavailable");
   }
   const aliasId = keyed ? state.alias?.aliasId ?? createUuidV7(nowMillis) : null;
