@@ -154,10 +154,10 @@ type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string
 // side. Every assertion is unchanged and runs verbatim whenever Core is present
 // (CONVERSIONS_CORE_ROOT=<path to kodigital-conversions>).
 describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () => {
-  it("locks the canonical target, complete 72-route seam and 62-operation authority policy to Core", () => {
+  it("locks the canonical target, complete 74-route seam and 62-operation authority policy to Core", () => {
     expect(CMS_CANONICAL_TARGET_POLICY).toEqual(ADMIN_CONTRACT_FIXTURE.canonical_target_policy);
-    expect(CMS_PROXY_ROUTE_POLICIES).toHaveLength(72);
-    expect(new Set(CMS_PROXY_ROUTE_POLICIES.map(({ method, template }) => `${method} ${template}`)).size).toBe(72);
+    expect(CMS_PROXY_ROUTE_POLICIES).toHaveLength(74);
+    expect(new Set(CMS_PROXY_ROUTE_POLICIES.map(({ method, template }) => `${method} ${template}`)).size).toBe(74);
     expect(CMS_PROXY_ROUTE_POLICIES.map(({ method, template, selector, operations }) => ({
       method,
       template,

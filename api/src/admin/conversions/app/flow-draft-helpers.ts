@@ -109,6 +109,10 @@ export function initialVisitorLookup(draft: Item): VisitorLookup {
   };
 }
 
+/** The consent box label (FIXES #8): the business relies on a legal basis such as its privacy notice. */
+export const CONSENT_LABEL = "We have a legal basis to share visitor data with ad platforms (for example, a privacy notice)";
+export const CONSENT_HELP = "Required for Find our visitor. This is your call as the owner; it is sent to the ad platform with every event from this Flow.";
+
 export function hasVisitorConsent(draft: Item): boolean {
   return mappingFields(draft).some(isConsentEntry);
 }
@@ -160,6 +164,26 @@ export function applyVisitorConsent(draft: Item, consent: boolean): Item {
   if (consent) return withMappingFields(draft, [...fields, consentEntry()]);
   const withoutConsent = withMappingFields(draft, fields);
   return readVisitorLookup(draft) === null ? withoutConsent : applyVisitorLookup(withoutConsent, null);
+}
+
+/**
+ * Changes the source column of one mapping entry (FIXES #7). When that column is the visitor key
+ * and no other entry still reads the old column, the lookup follows the new name, so the lookup
+ * stays on instead of pointing at a column that no longer exists (which the service refuses).
+ */
+export function renameMappingSource(draft: Item, index: number, value: string): Item {
+  const fields = mappingFields(draft);
+  const entry = fields[index];
+  if (entry === undefined) return draft;
+  const before = entry.source_field;
+  const next = fields.map((field, itemIndex) => itemIndex === index
+    ? { ...field, source_field: value === "" ? null : value, fixed_value: value === "" ? field.fixed_value : null }
+    : field);
+  const renamed = withMappingFields(draft, next);
+  const lookup = readVisitorLookup(draft);
+  if (lookup === null || typeof before !== "string" || lookup.key_source_field !== before || value === "") return renamed;
+  if (next.some((field) => field.source_field === before)) return renamed;
+  return { ...renamed, visitor_lookup: { ...(draft.visitor_lookup as Item), key_source_field: value } };
 }
 
 /** Reads the event-type list response {result:{event_types:[...]}}; null when it is not usable. */
@@ -586,4 +610,222 @@ export function publishReviewSentence(code: string, kind: "blocker" | "warning" 
   return kind === "blocker"
     ? `Something blocks publishing (code: ${code}). Contact support with this code.`
     : `Something needs a look (code: ${code}). Contact support with this code.`;
+}
+
+
+// ---- Saving only real changes ----
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (isRecord(value)) {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])]));
+  }
+  return value;
+}
+
+/** True when two draft bodies hold the same settings (key order does not matter). FIXES #1. */
+export function sameDraft(left: unknown, right: unknown): boolean {
+  return JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
+}
+
+/** The step to open from the page address (?step=N, 1-based), or null. FIXES #9. */
+export function stepFromSearch(search: string, stepCount: number): number | null {
+  const raw = new URLSearchParams(search).get("step");
+  if (raw === null || !/^[1-9][0-9]?$/u.test(raw)) return null;
+  const step = Number(raw) - 1;
+  return step < stepCount ? step : null;
+}
+
+export const PREVIEWS_CLEARED_NOTE = "Your changes were saved, so the previews must be run again before publishing.";
+export const UNSAVED_LEAVE_WARNING = "You have changes that are not saved yet.";
+
+// ---- Delivery settings ----
+
+export const DELIVERY_LIMITS = Object.freeze({
+  batchSize: { minimum: 1, maximum: 1000 },
+  maximumAttempts: { minimum: 1, maximum: 12 },
+  maximumAgeSeconds: { minimum: 60, maximum: 2_592_000 },
+});
+
+export const RETRY_PROFILES: ReadonlyArray<{ readonly value: string; readonly label: string }> = Object.freeze([
+  { value: "bounded_24h", label: "Keep retrying for up to 24 hours" },
+  { value: "provider_default", label: "Use the ad platform's own retry timing" },
+]);
+
+export const UNKNOWN_OUTCOME_POLICIES: ReadonlyArray<{ readonly value: string; readonly label: string }> = Object.freeze([
+  { value: "hold_for_review", label: "Hold it for a person to review (safest)" },
+  { value: "retry_same_identity_if_provider_safe", label: "Send it again with the same event ID, if the platform removes repeats" },
+]);
+
+export const DEDUPE_MODES: ReadonlyArray<{ readonly value: string; readonly label: string }> = Object.freeze([
+  { value: "provider_native", label: "The ad platform removes repeats by event ID" },
+  { value: "idempotency_header", label: "Send a repeat-protection header" },
+  { value: "none_with_warning", label: "No repeat protection (not recommended)" },
+]);
+
+export const EVENT_STATUSES: ReadonlyArray<{ readonly value: string; readonly label: string }> = Object.freeze([
+  { value: "qualified", label: "Qualified" },
+  { value: "waiting", label: "Waiting" },
+  { value: "ignored", label: "Ignored" },
+  { value: "invalid", label: "Invalid" },
+]);
+
+const SAFE_FIELD = /^[a-z0-9][a-z0-9_.:-]*$/u;
+
+function intWithin(value: unknown, limits: { minimum: number; maximum: number }): boolean {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= limits.minimum && value <= limits.maximum;
+}
+
+/** Plain-English problems with one destination's delivery settings and event filter (contract limits). */
+export function deliveryProblems(destination: unknown): string[] {
+  const problems: string[] = [];
+  const item = isRecord(destination) ? destination : {};
+  const policy = isRecord(item.delivery_policy) ? item.delivery_policy : {};
+  const filter = isRecord(item.event_filter) ? item.event_filter : {};
+  if (!intWithin(policy.batch_size, DELIVERY_LIMITS.batchSize)) problems.push("Events per send must be a whole number from 1 to 1000.");
+  if (!intWithin(policy.maximum_attempts, DELIVERY_LIMITS.maximumAttempts)) problems.push("Tries must be a whole number from 1 to 12.");
+  if (!intWithin(policy.maximum_age_seconds, DELIVERY_LIMITS.maximumAgeSeconds)) problems.push("Oldest event to send must be from 1 minute to 30 days.");
+  if (!RETRY_PROFILES.some(({ value }) => value === policy.retry_profile)) problems.push("Choose how long to keep retrying.");
+  if (!UNKNOWN_OUTCOME_POLICIES.some(({ value }) => value === policy.unknown_outcome_policy)) problems.push("Choose what to do when we can't tell if a send worked.");
+  if (!DEDUPE_MODES.some(({ value }) => value === policy.dedupe_mode)) problems.push("Choose how repeats are prevented.");
+  const statuses = Array.isArray(filter.qualification_statuses) ? filter.qualification_statuses : [];
+  if (statuses.length < 1) problems.push("Choose at least one kind of event to send.");
+  const required = Array.isArray(filter.required_fields) ? filter.required_fields : [];
+  if (!required.every((field) => typeof field === "string" && SAFE_FIELD.test(field))) {
+    problems.push("Required fields can use only lowercase letters, numbers and _ . : -.");
+  }
+  if (new Set(required).size !== required.length) problems.push("A required field is listed twice.");
+  return problems;
+}
+
+/** Seconds shown as a short plain phrase, for example "7 days" or "90 minutes". */
+export function describeSeconds(seconds: unknown): string {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) return "";
+  if (seconds % 86_400 === 0) return `${seconds / 86_400} day${seconds === 86_400 ? "" : "s"}`;
+  if (seconds % 3_600 === 0) return `${seconds / 3_600} hour${seconds === 3_600 ? "" : "s"}`;
+  if (seconds % 60 === 0) return `${seconds / 60} minute${seconds === 60 ? "" : "s"}`;
+  return `${seconds} seconds`;
+}
+
+// ---- Previews kept on the server (FIXES #3) ----
+
+export type PreviewKind = "source-preview" | "rule-preview" | "destination-preview";
+export const PREVIEW_KINDS: ReadonlyArray<PreviewKind> = Object.freeze(["source-preview", "rule-preview", "destination-preview"]);
+
+export interface DraftEvidence {
+  readonly draftRowVersion: number;
+  readonly previews: Readonly<Record<PreviewKind, Item | null>>;
+  readonly review: Item | null;
+}
+
+/** Reads GET .../drafts/:version/evidence; null when it is not usable. */
+export function parseDraftEvidence(payload: unknown): DraftEvidence | null {
+  if (!isRecord(payload) || !isRecord(payload.result)) return null;
+  const result = payload.result;
+  if (typeof result.draft_row_version !== "number" || !isRecord(result.previews)) return null;
+  const previews = {} as Record<PreviewKind, Item | null>;
+  for (const kind of PREVIEW_KINDS) {
+    const value = result.previews[kind];
+    previews[kind] = isRecord(value) && value.kind === kind && typeof value.preview_hash === "string" ? value : null;
+  }
+  return { draftRowVersion: result.draft_row_version, previews, review: isRecord(result.review) ? result.review : null };
+}
+
+/** A stored preview that can still be used for publish review. */
+export function usablePreview(preview: Item | null | undefined): boolean {
+  return isRecord(preview) && preview.current === true && preview.expired !== true;
+}
+
+export type ChecklistState = "done" | "failed" | "expired" | "outdated" | "missing";
+
+export interface ChecklistItem {
+  readonly kind: PreviewKind;
+  readonly label: string;
+  readonly state: ChecklistState;
+  readonly detail: string;
+}
+
+const CHECKLIST_LABELS: Readonly<Record<PreviewKind, string>> = Object.freeze({
+  "source-preview": "Pick a sample and preview the source",
+  "rule-preview": "Preview the rules",
+  "destination-preview": "Preview the destinations",
+});
+
+function isExpired(preview: Item, now: number): boolean {
+  return preview.expired === true
+    || (typeof preview.expires_at === "string" && Date.parse(preview.expires_at) <= now);
+}
+
+function previewState(preview: Item | undefined, now: number): ChecklistState {
+  if (!isRecord(preview)) return "missing";
+  // A preview run in this page has no current flag: it is current while it is shown.
+  if (preview.current === false) return "outdated";
+  if (isExpired(preview, now)) return "expired";
+  if (preview.preview_ready === false) return "failed";
+  return "done";
+}
+
+const STATE_DETAIL: Readonly<Record<ChecklistState, string>> = Object.freeze({
+  done: "Done.",
+  failed: "Ran, but did not pass. Open the step to see why.",
+  expired: "Ran, but previews last 15 minutes. Run it again.",
+  outdated: "Ran before the latest changes. Run it again.",
+  missing: "Not run yet.",
+});
+
+/** The step-10 checklist, from the previews this page holds (server copies included). */
+export function publishChecklist(previews: Readonly<Record<string, Item | undefined>>, now = Date.now()): ChecklistItem[] {
+  return PREVIEW_KINDS.map((kind) => {
+    const state = previewState(previews[kind], now);
+    return { kind, label: CHECKLIST_LABELS[kind], state, detail: STATE_DETAIL[state] };
+  });
+}
+
+// ---- Run now and schedule (pulled sources) ----
+
+const PULLED_ADAPTERS = new Set<string>(["generic_api", "managed_email", "google_sheets", "microsoft_excel", "internal_clickhouse"]);
+
+/** True for a source we fetch on a schedule (not one the partner pushes to us). */
+export function isPulledSource(connection: Item | undefined): boolean {
+  return isRecord(connection) && typeof connection.adapter_type === "string" && PULLED_ADAPTERS.has(connection.adapter_type);
+}
+
+const SCHEDULE_WORDS: Readonly<Record<string, string>> = Object.freeze({
+  hourly: "every hour",
+  daily: "every day",
+  weekly: "every week",
+  monthly: "every month",
+  interval: "on a custom interval",
+  manual: "only when someone presses Run now",
+});
+
+/** One plain line about when this Flow's source runs, e.g. "Runs every day at 06:00 (UTC)." */
+export function scheduleLine(connection: Item | undefined): string {
+  const config = isRecord(connection) && isRecord(connection.config) ? connection.config : null;
+  const schedule = config !== null && isRecord(config.schedule) ? config.schedule : null;
+  if (schedule === null || typeof schedule.type !== "string") return "Runs on the source's schedule.";
+  const words = SCHEDULE_WORDS[schedule.type] ?? "on a schedule";
+  const interval = schedule.type === "interval" && typeof schedule.interval_minutes === "number"
+    ? `every ${describeSeconds(schedule.interval_minutes * 60)}` : words;
+  const at = typeof schedule.local_time === "string" && schedule.local_time !== "" ? ` at ${schedule.local_time}` : "";
+  const zone = typeof schedule.timezone === "string" && schedule.timezone !== "" ? ` (${schedule.timezone})` : "";
+  return `Runs ${interval}${at}${zone}.`;
+}
+
+/** The newest run of this Flow from the runs list, or null. */
+export function latestFlowRun(runs: ReadonlyArray<Item>, flowId: string): Item | null {
+  let latest: Item | null = null;
+  for (const run of runs) {
+    if (run.flow_id !== flowId || typeof run.started_at !== "string") continue;
+    if (latest === null || String(run.started_at) > String(latest.started_at)) latest = run;
+  }
+  return latest;
+}
+
+/** The next scheduled run time, when the service reports one (next_run_at on the Flow or its source). */
+export function nextRunAt(...items: ReadonlyArray<Item | null | undefined>): string | null {
+  for (const item of items) {
+    if (isRecord(item) && typeof item.next_run_at === "string" && item.next_run_at !== "") return item.next_run_at;
+  }
+  return null;
 }
