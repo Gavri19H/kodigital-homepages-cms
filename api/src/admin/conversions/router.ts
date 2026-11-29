@@ -388,8 +388,10 @@ function renderPage(c: ConversionsContext, page: ShellPage): Response {
       "Content-Security-Policy": PAGE_CSP,
       "Content-Type": "text/html; charset=UTF-8",
       // The OAuth return page carries ?code&state in its address; no admin page
-      // sends its address to another site.
-      "Referrer-Policy": "no-referrer",
+      // sends its address to another site. same-origin (not no-referrer) keeps
+      // the Origin header on this site's own POSTs in older browsers, which the
+      // same-origin check relies on; other sites still get nothing.
+      "Referrer-Policy": "same-origin",
       "X-Content-Type-Options": "nosniff",
       "X-Robots-Tag": "noindex, nofollow",
     },

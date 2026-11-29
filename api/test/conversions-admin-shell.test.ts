@@ -209,8 +209,9 @@ describe("Conversions disabled route shell", () => {
       expect(response.headers.get("content-security-policy")).not.toContain("unsafe-eval");
       expect(response.headers.get("x-content-type-options")).toBe("nosniff");
       // The sign-in return address carries ?code&state; no page may leak its
-      // address to another site through the Referer header.
-      expect(response.headers.get("referrer-policy"), path).toBe("no-referrer");
+      // address to another site through the Referer header. same-origin, not
+      // no-referrer: older browsers then still send Origin on our own POSTs.
+      expect(response.headers.get("referrer-policy"), path).toBe("same-origin");
     }
     expect((await admin.request("/admin/conversions/unknown", {}, enabled)).status).toBe(404);
   });
