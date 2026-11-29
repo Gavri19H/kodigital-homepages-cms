@@ -97,6 +97,50 @@ function schedule(timeZone: string): Record<string, unknown> {
   };
 }
 
+const CLICKHOUSE_CLICK_FIELDS: ReadonlyArray<string> = Object.freeze([
+  "event_id", "occurred_at", "event_type", "session_id", "click_id", "funnel_attempt_id",
+  "site_id", "quote_id", "funnel_id", "funnel_variant_id", "offer_id", "placement_id",
+  "carrier_key", "carrier_name", "provider", "bid_value", "bid_currency", "click_source",
+  "traffic_source", "placement", "utm_source", "utm_medium", "utm_content",
+  "device", "os", "country", "state",
+]);
+
+/**
+ * The closed list of approved LeadGen projections for the "KODigital
+ * ClickHouse" source (owner decision 6). It must match Core's list in
+ * packages/source-internal-clickhouse/projections.mjs (checked by
+ * test/conversions-clickhouse-projections.test.ts). A Connection picks one by
+ * name; it never names a table, a column or SQL.
+ */
+export const APPROVED_CLICKHOUSE_PROJECTIONS: ReadonlyArray<{
+  readonly value: string;
+  readonly label: string;
+  readonly description: string;
+  readonly fields: ReadonlyArray<string>;
+}> = Object.freeze([
+  {
+    value: "leadgen_clicks_v1",
+    label: "LeadGen carrier and offer clicks",
+    description: "One row per clean visitor click on an offer or carrier.",
+    fields: CLICKHOUSE_CLICK_FIELDS,
+  },
+  {
+    value: "leadgen_clicks_session_context_v1",
+    label: "LeadGen clicks with session context",
+    description: "Each clean click plus the visitor session details (Facebook click ID, IP address, browser).",
+    fields: [...CLICKHOUSE_CLICK_FIELDS, "fbc", "fbclid", "client_ip_address", "client_user_agent", "landing_url"],
+  },
+]);
+
+const DEFAULT_CLICKHOUSE_PROJECTION = "leadgen_clicks_v1";
+
+/** Field map that keeps every field of the projection under its own name. */
+export function clickhouseProjectionFieldMap(projectionName: string): Array<{ source_field: string; target_field: string }> {
+  const projection = APPROVED_CLICKHOUSE_PROJECTIONS.find((item) => item.value === projectionName)
+    ?? APPROVED_CLICKHOUSE_PROJECTIONS.find((item) => item.value === DEFAULT_CLICKHOUSE_PROJECTION);
+  return (projection?.fields ?? []).map((field) => ({ source_field: field, target_field: field }));
+}
+
 export function defaultConnectionConfig(
   adapter: ConnectionAdapter,
   timeZone: string,
@@ -214,9 +258,9 @@ export function defaultConnectionConfig(
   };
   if (adapter === "kodigital_clickhouse") return {
     adapter_type: adapter,
-    projection_name: "approved_projection",
-    product: "listicles",
-    field_map: [{ source_field: "event_id", target_field: "event_id" }],
+    projection_name: DEFAULT_CLICKHOUSE_PROJECTION,
+    product: "leadgen",
+    field_map: clickhouseProjectionFieldMap(DEFAULT_CLICKHOUSE_PROJECTION),
     watermark_field: "occurred_at",
     tie_breaker_field: "event_id",
     overlap_seconds: 300,
@@ -307,6 +351,9 @@ export function normalizeConnectionConfigField(
       "body_content_type",
       null,
     );
+  }
+  if (path === "projection_name" && config.adapter_type === "kodigital_clickhouse") {
+    next = writeConfigPath(next, "field_map", clickhouseProjectionFieldMap(String(value)));
   }
   if (path === "pagination.mode") {
     next = writeConfigPath(
@@ -650,17 +697,17 @@ export const CONNECTION_CONFIG_SECTIONS: Readonly<Record<ConnectionAdapter, Read
   }],
   kodigital_clickhouse: [{
     title: "Approved internal projection",
-    description: "This read-only source remains unavailable until the upstream schema and scoped-role evidence gates are green.",
+    description: "Reads our own LeadGen click data, read-only. Pick one of the approved data sets; tables, columns and queries cannot be typed in.",
     fields: [
-      { path: "projection_name", label: "Approved projection", kind: "text", help: "Reviewed projection allowlist name, not arbitrary SQL." },
-      { path: "product", label: "Product", kind: "select", options: [{ value: "listicles", label: "Listicles" }, { value: "leadgen", label: "LeadGen" }], help: "Internal product represented by the projection." },
-      pair("field_map", "Projection field map", "Map approved projection fields to source columns.", "Projection field", "Source column"),
-      { path: "watermark_field", label: "Ingestion watermark field", kind: "text", help: "Monotonic ingestion timestamp." },
-      { path: "tie_breaker_field", label: "Tie-breaker field", kind: "text", help: "Stable event ID used with the watermark." },
-      { path: "overlap_seconds", label: "Overlap seconds", kind: "number", minimum: 0, help: "Safety overlap for late internal rows." },
+      { path: "projection_name", label: "Approved data set", kind: "select", options: APPROVED_CLICKHOUSE_PROJECTIONS.map(({ value, label }) => ({ value, label })), help: "Choosing a data set resets the field map below to all of its fields." },
+      { path: "product", label: "Product", kind: "static", help: "Always LeadGen." },
+      pair("field_map", "Projection field map", "Rename data set fields into this source's column names. Only fields of the chosen data set are accepted; fields left out are not read into KODigital.", "Data set field", "Source column"),
+      { path: "watermark_field", label: "Progress field", kind: "static", help: "Always the click time; each run continues after the last click it read." },
+      { path: "tie_breaker_field", label: "Tie-breaker field", kind: "static", help: "Always the event ID, used when two clicks share the same second." },
+      { path: "overlap_seconds", label: "Wait for late rows (seconds)", kind: "number", minimum: 0, maximum: 86_400, help: "Clicks newer than this are left for the next run, so late rows are not skipped." },
       ...scheduleFields(),
       ...scheduleFields("reconciliation_schedule"),
-      { path: "batch_size", label: "Batch size", kind: "number", minimum: 1, maximum: 10_000, help: "Rows read per batch." },
+      { path: "batch_size", label: "Batch size", kind: "number", minimum: 1, maximum: 10_000, help: "Rows read per step; at most 1,000 are read at a time." },
       { path: "lag_threshold_seconds", label: "Lag alert seconds", kind: "number", minimum: 1, help: "Source is unhealthy above this measured ingestion lag." },
       { path: "timezone", label: "Source time zone", kind: "text", help: "Time zone used for source values." },
       { path: "read_only", label: "Read-only", kind: "static", help: "Always true; this Connection cannot write to ClickHouse." },
