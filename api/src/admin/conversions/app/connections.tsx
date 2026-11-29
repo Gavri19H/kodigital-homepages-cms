@@ -630,7 +630,7 @@ function MetaLivePanel(props: { id: string; config: Item; credentialPresent: boo
       setMessage("Sending settings saved.");
     } catch (error) {
       setMessage(errorMessage(error));
-      if (error instanceof ConversionsApiError && error.status === 409) void load();
+      if (error instanceof ConversionsApiError && error.code === "resource_changed") void load();
     } finally {
       setSaving(false);
     }

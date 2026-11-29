@@ -32,6 +32,12 @@ export const ERROR_REASON_MESSAGES: Readonly<Record<string, string>> = Object.fr
   recipient_code_locked: "Too many wrong codes. This code is locked: send a new code, then type the newest one.",
 });
 
+/** Plain-English text for 409 codes that are not "this item changed": the user's edits stay on screen. */
+export const CONFLICT_CODE_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
+  sign_in_required: "Sign in with Google first, then save again.",
+  credential_alias_inactive: "The saved sign-in or key for this platform is switched off. Turn it back on, then save again.",
+});
+
 /** The confirmation email for a recipient could not be sent (the service answered 503); the code was cancelled. */
 export const RECIPIENT_CODE_EMAIL_FAILED =
   "The confirmation email could not be sent, so that code was cancelled. Try again in a minute. If it keeps failing, ask an engineer to check the report email sender.";
@@ -155,6 +161,8 @@ export async function requestConversionsApi<T>(
           ? RECIPIENT_CODE_EMAIL_FAILED
         : code === "connection_name_taken"
           ? "A connection with this name already exists. Choose another name."
+        : Object.hasOwn(CONFLICT_CODE_MESSAGES, code)
+          ? CONFLICT_CODE_MESSAGES[code] as string
         : response.status === 409 || response.status === 412 || code === "resource_changed"
           ? "This item changed. Refresh it before trying again."
           : code === "precondition_failed"
