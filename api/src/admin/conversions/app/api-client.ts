@@ -250,7 +250,10 @@ const INGRESS_ERROR_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
   origin_not_allowed: "Uploads are not allowed from this page.",
 });
 
-/** Only https upload links of the form …/v1/uploads/<id> are allowed. */
+/** The public upload ingress; the page's connect-src allows only this host. */
+export const UPLOAD_HOST = "post.kodigital.app";
+
+/** Only https://post.kodigital.app/v1/uploads/<id> (no port, credentials, query or fragment) is allowed. */
 export function isAllowedUploadUrl(url: string): boolean {
   let parsed: URL;
   try {
@@ -258,7 +261,8 @@ export function isAllowedUploadUrl(url: string): boolean {
   } catch {
     return false;
   }
-  return parsed.protocol === "https:" && parsed.username === "" && parsed.password === ""
+  return parsed.protocol === "https:" && parsed.hostname === UPLOAD_HOST && parsed.port === ""
+    && parsed.username === "" && parsed.password === ""
     && parsed.search === "" && parsed.hash === "" && UPLOAD_URL_PATH.test(parsed.pathname);
 }
 

@@ -175,6 +175,11 @@ describe("putUploadFile", () => {
     `https://post.kodigital.app/api/admin/conversions/v1/connections/${UPLOAD_ID}/archive`,
     "javascript:alert(1)",
     "/v1/uploads/relative",
+    `https://evil.example/v1/uploads/${UPLOAD_ID}`,
+    `https://post.kodigital.app.evil.example/v1/uploads/${UPLOAD_ID}`,
+    `https://evil.post.kodigital.app/v1/uploads/${UPLOAD_ID}`,
+    `https://post.kodigital.app:8443/v1/uploads/${UPLOAD_ID}`,
+    `https://user@post.kodigital.app/v1/uploads/${UPLOAD_ID}`,
   ])("refuses the upload link %s without sending anything", async (url) => {
     expect(isAllowedUploadUrl(url)).toBe(false);
     await expect(putUploadFile(url, "ticket", new Blob(["a"]), "text/csv")).rejects.toMatchObject({ code: "invalid_upload_url" });
