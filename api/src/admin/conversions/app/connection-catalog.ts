@@ -298,16 +298,37 @@ export function defaultConnectionConfig(
     adapter_type: adapter,
     url: "https://",
     method: "POST",
+    approved_hosts: [],
     success_statuses: [200, 201, 202],
     response_check: { mode: "status_only", value: null },
     timeout_ms: 10_000,
     redirect_policy: "deny",
     rate_limit_per_minute: 600,
     batch_size: 100,
+    auth_mode: "none",
+    auth_header_name: null,
     hmac_header: null,
     idempotency_header: "idempotency-key",
+    header_templates: [],
+    body_template: GENERIC_HTTPS_DEFAULT_BODY_TEMPLATE,
   };
 }
+
+/** Example body for a web-address destination: each "{{name}}" is replaced by that event value. */
+export const GENERIC_HTTPS_DEFAULT_BODY_TEMPLATE = JSON.stringify({
+  event: "{{destination_event_name}}",
+  event_id: "{{event_id}}",
+  occurred_at: "{{occurred_at}}",
+  value: "{{value}}",
+  currency: "{{currency}}",
+  click_id: "{{click_id}}",
+}, null, 2);
+
+/** Values a web-address template may use, written as "{{name}}" for a whole value. */
+export const GENERIC_HTTPS_TEMPLATE_FIELDS: ReadonlyArray<string> = Object.freeze([
+  "click_id", "currency", "delivery_id", "destination_event_name", "event_id", "occurred_at",
+  "offer_id", "order_id", "product_type", "value",
+]);
 
 function isConfigRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -745,23 +766,41 @@ export const CONNECTION_CONFIG_SECTIONS: Readonly<Record<ConnectionAdapter, Read
       { path: "endpoint_contract_version", label: "Endpoint contract version", kind: "text", help: "Pinned reviewed NewsBreak endpoint contract." },
     ],
   }],
-  generic_https: [{
-    title: "HTTPS destination",
-    description: "Define a bounded custom delivery request. Credentials are saved separately.",
-    fields: [
-      { path: "url", label: "HTTPS endpoint", kind: "url", help: "Exact destination URL." },
-      { path: "method", label: "Method", kind: "select", options: ["GET", "POST", "PUT", "PATCH"].map((value) => ({ value, label: value })), help: "HTTP method used for delivery." },
-      { path: "success_statuses", label: "Success statuses", kind: "csv", help: "Comma-separated accepted 2xx statuses." },
-      { path: "response_check.mode", label: "Response check", kind: "select", options: [{ value: "status_only", label: "Status only" }, { value: "body_contains", label: "Body contains text" }, { value: "json_field_equals", label: "JSON field equals" }], help: "Additional bounded confirmation of delivery success." },
-      { path: "response_check.value", label: "Response check value", kind: "text", nullable: true, help: "Blank for status-only checks." },
-      { path: "timeout_ms", label: "Timeout milliseconds", kind: "number", minimum: 100, maximum: 30_000, help: "Hard request timeout." },
-      { path: "redirect_policy", label: "Redirect policy", kind: "select", options: [{ value: "deny", label: "Deny" }, { value: "same_origin", label: "Same origin only" }, { value: "approved_origins", label: "Approved origins" }], help: "Credentials never cross a host-changing redirect." },
-      { path: "rate_limit_per_minute", label: "Rate limit per minute", kind: "number", minimum: 1, maximum: 60_000, help: "Maximum destination requests." },
-      { path: "batch_size", label: "Batch size", kind: "number", minimum: 1, maximum: 1_000, help: "Maximum events in one request." },
-      { path: "hmac_header", label: "HMAC header", kind: "text", nullable: true, help: "Header used when the separate credential type is HMAC." },
-      { path: "idempotency_header", label: "Idempotency header", kind: "text", nullable: true, help: "Header carrying stable delivery identity." },
-    ],
-  }],
+  generic_https: [
+    {
+      title: "Web address",
+      description: "Where each conversion is sent. Only addresses on the allowed list are ever contacted, only over HTTPS, and redirects are never followed.",
+      fields: [
+        { path: "url", label: "Web address (HTTPS)", kind: "url", help: "Exact address that receives each conversion, for example https://hooks.example.com/conversions. No ?query part." },
+        { path: "approved_hosts", label: "Allowed hosts", kind: "csv", help: "Comma-separated host names we may send to, for example hooks.example.com. The web address's host must be on this list." },
+        { path: "method", label: "Method", kind: "select", options: ["POST", "PUT", "PATCH", "GET"].map((value) => ({ value, label: value })), help: "POST is usual. GET sends no body." },
+        { path: "success_statuses", label: "Success codes", kind: "csv", help: "Comma-separated answers that mean the conversion was taken, from 200 to 298." },
+        { path: "response_check.mode", label: "Success check", kind: "select", options: [{ value: "status_only", label: "Answer code only" }], help: "A conversion counts as sent when the answer code is one of the success codes." },
+        { path: "redirect_policy", label: "Redirects", kind: "select", options: [{ value: "deny", label: "Never follow" }], help: "A redirect answer is recorded as failed and never followed." },
+        { path: "timeout_ms", label: "Timeout (milliseconds)", kind: "number", minimum: 1_000, maximum: 30_000, help: "How long to wait for an answer." },
+        { path: "rate_limit_per_minute", label: "Rate limit per minute", kind: "number", minimum: 1, maximum: 60_000, help: "Maximum requests per minute." },
+        { path: "batch_size", label: "Batch size", kind: "number", minimum: 1, maximum: 100, help: "Each conversion is sent as its own request; keep this at or above the Flow's batch size." },
+      ],
+    },
+    {
+      title: "Sign-in",
+      description: "Optional. The secret itself is saved separately as the connection's credential and is never shown again.",
+      fields: [
+        { path: "auth_mode", label: "Sign-in method", kind: "select", options: [{ value: "none", label: "None" }, { value: "bearer", label: "Bearer token (credential: bearer token)" }, { value: "basic", label: "User name and password (credential: basic)" }, { value: "api_key", label: "Key in a header (credential: API key)" }, { value: "hmac", label: "Signature (credential: HMAC secret)" }], help: "Save the matching credential type below." },
+        { path: "auth_header_name", label: "Key header name", kind: "text", nullable: true, visibleWhen: { path: "auth_mode", equals: "api_key" }, help: "Lowercase header that carries the key. Blank means x-api-key." },
+        { path: "hmac_header", label: "Signature header name", kind: "text", nullable: true, visibleWhen: { path: "auth_mode", equals: "hmac" }, help: "Lowercase header that carries the signature. Blank means x-signature. It signs the method, path, body digest and idempotency key." },
+        { path: "idempotency_header", label: "Idempotency header", kind: "text", nullable: true, help: "Lowercase header carrying the same id on every try of one conversion. Blank means idempotency-key." },
+      ],
+    },
+    {
+      title: "What is sent",
+      description: "Write each event value as \"{{name}}\" on its own, for example \"{{event_id}}\". Values: click_id, currency, delivery_id, destination_event_name, event_id, occurred_at, offer_id, order_id, product_type, value. A value is inserted as data, never as text pasted into the request.",
+      fields: [
+        { path: "body_template", label: "Body (JSON)", kind: "textarea", nullable: true, help: "JSON body. A key named value must use \"{{value}}\". Leave blank to send no body." },
+        pair("header_templates", "Extra headers", "Lowercase header names with a fixed value or one \"{{name}}\". Sign-in, cookie and host headers are refused.", "Header", "Value"),
+      ],
+    },
+  ],
 });
 
 export const ACTION_SOURCE_OPTIONS: ReadonlyArray<{ readonly value: string; readonly label: string }> = Object.freeze([
