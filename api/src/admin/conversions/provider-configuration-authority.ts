@@ -72,6 +72,9 @@ const PROVIDER_RESPONSE_MAX_SECONDS = 30;
 // live release at most 366 days. Mirrors the 0065 table CHECK exactly.
 export const META_TEST_EVENT_RELEASE_MAX_SECONDS = 3_600;
 export const META_LIVE_RELEASE_MAX_SECONDS = 31_622_400;
+// Every other platform (0077): Testing at most one day, Live at most 366 days.
+export const PROVIDER_TEST_RELEASE_MAX_SECONDS = 86_400;
+export const PROVIDER_LIVE_RELEASE_MAX_SECONDS = 31_622_400;
 const textEncoder = new TextEncoder();
 const MAX_SIGNED_BODY_BYTES = 2_097_152;
 
@@ -543,12 +546,18 @@ function validateProviderRelease(
 } | undefined {
   const sourceHash = blobSha256Hex(row.release_source_snapshot_sha256);
   const approvalHash = blobSha256Hex(row.release_approval_packet_sha256);
-  // Each release mode belongs to exactly one head status and window.
-  const maximumSeconds = row.release_mode === "meta_test_event" && provider.status === "test_only"
+  // Each release mode belongs to exactly one platform family, head status and
+  // window: the meta_* modes to Meta, the provider_* modes to every other one.
+  const meta = provider.adapterType === "meta";
+  const maximumSeconds = meta && row.release_mode === "meta_test_event" && provider.status === "test_only"
     ? META_TEST_EVENT_RELEASE_MAX_SECONDS
-    : row.release_mode === "meta_live" && provider.status === "live"
+    : meta && row.release_mode === "meta_live" && provider.status === "live"
       ? META_LIVE_RELEASE_MAX_SECONDS
-      : undefined;
+      : !meta && row.release_mode === "provider_test" && provider.status === "test_only"
+        ? PROVIDER_TEST_RELEASE_MAX_SECONDS
+        : !meta && row.release_mode === "provider_live" && provider.status === "live"
+          ? PROVIDER_LIVE_RELEASE_MAX_SECONDS
+          : undefined;
   if (maximumSeconds === undefined || !isUuidV7(row.release_id)
       || row.release_workspace_id !== provider.workspaceId
       || row.release_destination_connection_id !== provider.destinationConnectionId

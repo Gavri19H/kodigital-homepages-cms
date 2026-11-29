@@ -1,13 +1,13 @@
 import { canonicalJson, isUuidV7 } from "./actor-envelope";
 
 export const PROVIDER_ADAPTERS = Object.freeze([
-  "meta", "google_data_manager", "newsbreak", "outbrain", "taboola",
+  "meta", "google_data_manager", "newsbreak", "outbrain", "taboola", "generic_https",
 ] as const);
 export type ProviderAdapter = (typeof PROVIDER_ADAPTERS)[number];
 export type ProviderCredentialPurpose = "meta_access_token" | "google_oauth_access_token";
 
-// "live" exists only for Meta: real events with no test code. Every other
-// provider keeps the original disabled/test_only pair.
+// "live" sends real events (Meta: no test code; Google: validateOnly off).
+// Which statuses each platform may use is decided by its config module.
 export type ProviderConnectionStatus = "disabled" | "test_only" | "live";
 
 export interface ProviderCredentialAlias {
@@ -96,8 +96,7 @@ function validateCoreConnection(value: unknown, adapter: ProviderAdapter): {
       || value.adapter_major_version !== 1 || value.contract_variant !== `${adapter}.v1`
       || !isUuidV7(value.workspace_id) || !isUuidV7(value.destination_connection_id)
       || typeof value.account_public_id !== "string" || !SAFE_PUBLIC_ID.test(value.account_public_id)
-      || (value.status !== "disabled" && value.status !== "test_only"
-        && !(value.status === "live" && adapter === "meta"))
+      || (value.status !== "disabled" && value.status !== "test_only" && value.status !== "live")
       || value.test_verified !== false || typeof value.credential_present !== "boolean") return undefined;
   return {
     workspaceId: value.workspace_id,
@@ -163,7 +162,7 @@ export function validateProviderConnectionSnapshotJson(
         || (connection.linked_account !== null && !productAccount(connection.linked_account))
         || typeof connection.product_destination_id !== "string"
         || !PRODUCT_DESTINATION.test(connection.product_destination_id)) return undefined;
-    const active = core.status === "test_only";
+    const active = core.status !== "disabled";
     if ((alias !== null) !== active || core.credentialPresent !== active) return undefined;
   } else if (alias !== null || core.credentialPresent !== false) {
     return undefined;

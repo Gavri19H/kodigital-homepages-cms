@@ -1025,6 +1025,7 @@ function deliveryPrepareRequest(environment: Env, eventId = E2E_EVENT): Request 
 function liveCmsDatabase(): NodeSqlite {
   const db = realCmsDatabase();
   db.exec(readFileSync(new URL("../migrations/0065_conversion_provider_live.sql", import.meta.url), "utf8"));
+  db.exec(readFileSync(new URL("../migrations/0077_conversion_provider_all_platforms.sql", import.meta.url), "utf8"));
   const raw = liveSnapshot();
   const digest = createHash("sha256").update(raw).digest();
   db.prepare(`INSERT INTO conversion_provider_connection_versions(
