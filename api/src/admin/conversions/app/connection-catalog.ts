@@ -677,7 +677,7 @@ export const CONNECTION_CONFIG_SECTIONS: Readonly<Record<ConnectionAdapter, Read
   }],
   google_data_manager: [{
     title: "Google Data Manager destination",
-    description: "Service-account credentials are saved separately and never returned.",
+    description: "Connect the Google account with \"Sign in with Google\" in Authentication. The key is saved separately and never returned.",
     fields: [
       { path: "customer_id", label: "Customer ID", kind: "text", help: "Google customer that owns the destination." },
       { path: "destination_id", label: "Destination ID", kind: "text", help: "Exact Data Manager destination." },
@@ -804,7 +804,8 @@ export function adaptersForDirection(direction: ConnectionDirection): ReadonlyAr
 export function credentialTypesForAdapter(adapter: ConnectionAdapter): ReadonlyArray<string> {
   if (adapter === "generic_api") return ["bearer_token", "api_key", "basic"];
   if (adapter === "inbound_webhook") return ["hmac", "bearer_token", "basic"];
-  if (adapter === "google_sheets" || adapter === "google_data_manager") return ["service_account"];
+  if (adapter === "google_sheets") return ["service_account"];
+  // Google Data Manager connects only through "Sign in with Google" (Part B L8).
   if (["meta", "taboola", "outbrain", "newsbreak"].includes(adapter)) return ["provider_token"];
   if (adapter === "generic_https") return ["bearer_token", "api_key", "basic", "hmac"];
   return [];
