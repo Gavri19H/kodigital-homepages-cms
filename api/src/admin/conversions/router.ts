@@ -303,6 +303,7 @@ const PLATFORM_ERROR_MESSAGES: Readonly<Record<string, string>> = Object.freeze(
   not_found: "This connection was not found.",
   status_not_offered: "This platform has no test mode. Choose Off or Live.",
   sign_in_required: "Sign in with Google in Authentication first, then save again.",
+  connection_unavailable: "This connection is not available in the sending service right now. Check it on the Connections screen, then try again.",
   invalid_request: "Some values are missing or not valid.",
 });
 

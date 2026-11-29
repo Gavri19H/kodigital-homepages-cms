@@ -110,7 +110,7 @@ const ACTOR_KEY = HAS_CONVERSIONS_CORE
 
 interface CoreStandIn {
   /** What Core says about this connection's stored Google sign-in. */
-  signIn: "present" | "missing" | "not_found" | "down";
+  signIn: "present" | "missing" | "not_found" | "down" | "oversized";
   requests: Request[];
 }
 
@@ -136,7 +136,9 @@ function coreStandIn(state: CoreStandIn): Fetcher {
     if (state.signIn === "not_found") return Response.json({ error: "Not Found" }, { status: 404 });
     return Response.json({ result: {
       connection_id: matched[1], adapter_type: "google_data_manager", status: "active",
-      credential_present: state.signIn === "present", credential_version: state.signIn === "present" ? 1 : null,
+      credential_present: state.signIn !== "missing", credential_version: state.signIn !== "missing" ? 1 : null,
+      // Over the 256 KiB cap in bytes, though under it in characters (2 bytes each).
+      ...(state.signIn === "oversized" ? { note: "é".repeat(200_000) } : {}),
     } });
   } } as unknown as Fetcher;
 }
@@ -369,15 +371,24 @@ describeSqlite("Sending approval for every other ad platform (CMS writer)", () =
   });
 
   it("records a Google key reference only when Core holds a stored sign-in for the connection", async () => {
-    for (const signIn of ["missing", "not_found", "down"] as const) {
+    for (const signIn of ["missing", "not_found", "down", "oversized"] as const) {
       const db = openDb();
       const core: CoreStandIn = { signIn, requests: [] };
       const response = await put(env(db, core), "google_data_manager", body("google_data_manager", "test_only"));
-      expect(response.status, signIn).toBe(signIn === "down" ? 503 : 409);
-      if (signIn !== "down") {
-        expect(await response.json()).toEqual({ error: {
+      expect(response.status, signIn).toBe(signIn === "missing" ? 409 : 503);
+      const json = await response.json();
+      if (signIn === "missing") {
+        expect(json).toEqual({ error: {
           code: "sign_in_required", message: "Sign in with Google in Authentication first, then save again.",
         } });
+      } else if (signIn === "not_found") {
+        // Core does not know the connection: signing in again would not help (N5).
+        expect(json).toEqual({ error: {
+          code: "connection_unavailable",
+          message: "This connection is not available in the sending service right now. Check it on the Connections screen, then try again.",
+        } });
+      } else {
+        expect(json, signIn).toMatchObject({ error: { code: "unavailable" } });
       }
       expect(count(db, "conversion_provider_credential_aliases"), signIn).toBe(0);
       expect(count(db, "conversion_provider_connection_versions"), signIn).toBe(0);
