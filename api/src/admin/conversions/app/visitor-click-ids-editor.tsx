@@ -3,10 +3,13 @@
 import {
   applyClickIdFills,
   applyDestinationClickId,
+  CHOOSE_CLICK_ID_LABEL,
   chosenClickIds,
   CLICK_ID_FILLS,
   clickIdFieldWarning,
   destinationClickIdOptions,
+  missingClickIdDestinations,
+  needsClickId,
 } from "./visitor-click-ids";
 
 type Item = Record<string, unknown>;
@@ -41,8 +44,21 @@ export function DestinationClickIdPicker(props: {
   const selected = typeof props.mapping.click_id_field === "string" ? props.mapping.click_id_field : "";
   const shown = selected === "" || options.some((option) => option.value === selected)
     ? options : [...options, { value: selected, label: `Field: ${selected}` }];
-  const warning = clickIdFieldWarning(props.draft, selected);
+  const warning = selected === "" && needsClickId(props.adapterType)
+    ? "No click ID is chosen, so the ad platform cannot match these conversions to its ad clicks."
+    : clickIdFieldWarning(props.draft, selected);
   return <label>Click ID to send<select value={selected} onChange={(event) => props.setMapping(applyDestinationClickId(props.mapping, event.currentTarget.value))}>
+    <option value="">{CHOOSE_CLICK_ID_LABEL}</option>
     {shown.map((option) => <option value={option.value}>{option.label}</option>)}
   </select>{warning !== null && <small class="ko-disabled-reason">{warning}</small>}<small>The ad platform uses this to match the conversion to its ad click.</small></label>;
+}
+
+/** Publish step warning: a Taboola, Outbrain, NewsBreak or Google destination with no click ID to send. */
+export function MissingClickIdNotice(props: { draft: Item; adapterOf: (connectionId: unknown) => string }) {
+  const missing = missingClickIdDestinations(props.draft, props.adapterOf);
+  if (missing.length === 0) return null;
+  return <div class="ko-conversions-state ko-conversions-state--warning" role="alert" data-missing-click-id>
+    <p><strong>Some destinations have no click ID to send</strong></p>
+    <ul>{missing.map((item) => <li key={String(item.index)}>{item.sentence}</li>)}</ul>
+  </div>;
 }

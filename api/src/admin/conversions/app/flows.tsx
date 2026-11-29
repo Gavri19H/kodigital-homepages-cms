@@ -1,6 +1,6 @@
 import { MetaEventPicker } from "./meta-event-picker";
 import { DoubleCountWarning } from "./double-count-warning";
-import { DestinationClickIdPicker, VisitorClickIdsEditor } from "./visitor-click-ids-editor";
+import { DestinationClickIdPicker, MissingClickIdNotice, VisitorClickIdsEditor } from "./visitor-click-ids-editor";
 import { keepClickIdFills } from "./visitor-click-ids";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ConversionsApiError, requestConversionsApi } from "./api-client";
@@ -472,6 +472,7 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
   const evidenceGeneration = useRef(0);
   const sourceConnections = useMemo(() => connections.filter((item) => item.direction === "source" && item.status !== "archived"), [connections]);
   const destinationConnections = useMemo(() => connections.filter((item) => item.direction === "destination" && item.status !== "archived"), [connections]);
+  const destinationAdapterOf = (connectionId: unknown) => String(destinationConnections.find((connection) => connection.connection_id === connectionId)?.adapter_type ?? "");
   const [actionSourceNote, setActionSourceNote] = useState(false);
   const canManage = context?.capabilities.includes("flows.manage") === true;
   const canReviewPublish = context?.capabilities.includes("flows.publish") === true;
@@ -1026,7 +1027,7 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
     const allPreviews = checklist.every((item) => item.state === "done");
     const canRunPreviews = id !== null && !dirty && UUID.test(sampleReference) && patchSamplesReady && !saving && canManage && draftMutable;
     const storedReview = review === undefined && serverReview !== null && serverReview.current === true && serverReview.expired !== true ? serverReview : null;
-    return <section class="ko-wizard-card"><h4>Ownership review and publish</h4><DoubleCountWarning draft={draft} />
+    return <section class="ko-wizard-card"><h4>Ownership review and publish</h4><DoubleCountWarning draft={draft} /><MissingClickIdNotice draft={draft} adapterOf={destinationAdapterOf} />
       {justPublished && flowState?.status === "paused" && <div class="ko-published-paused" role="status"><p><strong>Published. It is paused:</strong> nothing is sent until you press Resume.</p><button class="ko-button ko-button--primary" type="button" disabled={saving || !canReviewPublish || props.bootstrapActive} onClick={() => openLifecycle("resume")}>Resume</button></div>}
       {draftMutable && <>
       <p>Before publishing, run the three previews on the same sample, then run Review publish. Previews are kept for this draft, so anyone can pick up where you left off; each one lasts 15 minutes.</p>
