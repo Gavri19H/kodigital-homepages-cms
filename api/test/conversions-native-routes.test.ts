@@ -653,6 +653,23 @@ BEGIN SELECT RAISE(ABORT,'simulated audit outage'); END`);
     db.close();
   });
 
+  it("records accepted or refused with the status when the answer came back but its text cannot be read (N3)", async () => {
+    const db = await openDb();
+    const unreadable = (status: number) => new Response(new ReadableStream({
+      pull(controller) { controller.error(new TypeError("connection reset while reading")); },
+    }), { status });
+    fetchMock.mockResolvedValueOnce(unreadable(202));
+    fetchMock.mockResolvedValueOnce(unreadable(500));
+    const accepted = await call(env(db), "POST", POSTBACK, { url: GOOD });
+    expect(accepted).toMatchObject({ status: 200, json: { status: 202, ok: true, summary: "" } });
+    const refused = await call(env(db), "POST", POSTBACK, { url: GOOD });
+    expect(refused).toMatchObject({ status: 200, json: { status: 500, ok: false, summary: "" } });
+    expect(auditRows(db).map((row) => [row.result, row.http_status])).toEqual([
+      ["sending", null], ["accepted", 202], ["sending", null], ["refused", 500],
+    ]);
+    db.close();
+  });
+
   it("answers 502 when the link cannot be reached or times out", async () => {
     const db = await openDb();
     fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));

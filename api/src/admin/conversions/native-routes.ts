@@ -452,7 +452,6 @@ conversionsNativeRoutes.post("/api/admin/conversions/test-postback", guarded("co
     throw new NativeRouteError(503, "unavailable");
   }
   let upstream: Response;
-  let text: string;
   try {
     upstream = await globalThis.fetch(request.url.href, {
       method: request.method,
@@ -463,11 +462,13 @@ conversionsNativeRoutes.post("/api/admin/conversions/test-postback", guarded("co
         body: JSON.stringify(request.body),
       }),
     });
-    text = await readUpstreamText(upstream);
   } catch {
     await testPostbackAudit(c.env.DB, authority, request, "unreachable", null).run().catch(() => undefined);
     throw new NativeRouteError(502, "postback_unreachable");
   }
+  // An answer came back: it is recorded as accepted or refused with its status
+  // even when its text cannot be read (the summary is then empty).
+  const text = await readUpstreamText(upstream).catch(() => "");
   // The outcome row is best effort: the postback has already gone out, and the
   // 'sending' row already records who sent it, where and when.
   await testPostbackAudit(c.env.DB, authority, request, upstream.ok ? "accepted" : "refused",
