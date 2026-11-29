@@ -61,8 +61,9 @@ function layoutHtml() {
   });
 }
 
-async function openPage(browser, width) {
+async function openPage(browser, width, refusals = []) {
   const puts = [];
+  const gets = [];
   const tab = await browser.newPage({ viewport: { width, height: 900 } });
   await tab.route("**/*", async (route) => {
     const request = route.request();
@@ -75,15 +76,20 @@ async function openPage(browser, width) {
     if (p === "/ui-context") return route.fulfill(json(context));
     if (p === `/v1/connections/${CONNECTION}` && method === "GET") return route.fulfill(json({ result: connection }));
     if (p === `/provider-connections/${CONNECTION}/platform/google_data_manager`) {
-      if (method === "GET") return route.fulfill(json(view(SAVED, 4, NOW_SECONDS + 10 * 86_400)));
+      if (method === "GET") {
+        gets.push(url.pathname);
+        return route.fulfill(json(view(SAVED, 4, NOW_SECONDS + 10 * 86_400)));
+      }
       const body = JSON.parse(request.postData() ?? "{}");
       puts.push(body);
+      const refusal = refusals.shift();
+      if (refusal) return route.fulfill(json({ error: { code: refusal, message: "server text" } }, 409));
       return route.fulfill(json(view(body.settings, 5, NOW_SECONDS + 365 * 86_400)));
     }
     return route.fulfill(json({ error: { code: "not_found" } }, 404));
   });
   await tab.goto(`https://cms.test/admin/conversions/connections/${CONNECTION}`);
-  return { tab, puts };
+  return { tab, puts, gets };
 }
 
 const browser = await chromium.launch({ headless: true });
@@ -112,7 +118,35 @@ try {
     assert(scrollWidth <= width + 1, `page scrolls sideways at ${width}px (${scrollWidth})`);
     await tab.close();
   }
-  process.stdout.write(`${JSON.stringify({ result: "PASS", renew: "disabled with unsaved edits, sends the saved settings, at 1280, 770 and 375 px" })}\n`);
+  // R4 round 2 N1: a 409 "sign in first" or "sign-in switched off" shows its own
+  // text and keeps the edits; only "this item changed" reloads the form.
+  for (const width of [1280, 770, 375]) {
+    const { tab, puts, gets } = await openPage(browser, width, ["sign_in_required", "credential_alias_inactive", "resource_changed"]);
+    const panel = tab.locator("section").filter({ has: tab.getByRole("heading", { name: "Sending to the ad platform" }) });
+    const save = panel.getByRole("button", { name: "Save sending settings" });
+    await save.waitFor();
+    const receiving = panel.locator("label.ko-config-field").filter({ has: tab.locator("span", { hasText: /^Receiving account$/u }) }).locator("input");
+    await receiving.fill("5555555555");
+    await save.click();
+    await panel.getByText("Sign in with Google first, then save again.").waitFor();
+    assert.equal(await receiving.inputValue(), "5555555555", `edits kept after sign_in_required (${width}px)`);
+    if (SCREENSHOT_DIR) await tab.screenshot({ path: join(SCREENSHOT_DIR, `platform-sign-in-required-${width}.png`), fullPage: true });
+    await save.click();
+    await panel.getByText("The saved sign-in or key for this platform is switched off. Turn it back on, then save again.").waitFor();
+    assert.equal(await receiving.inputValue(), "5555555555", `edits kept after credential_alias_inactive (${width}px)`);
+    assert.equal(gets.length, 1, "no reload for a sign-in refusal");
+    await save.click();
+    for (let tries = 0; tries < 50 && (gets.length < 2 || await receiving.inputValue().catch(() => "") !== "1234567890"); tries += 1) {
+      await tab.waitForTimeout(100);
+    }
+    assert.equal(gets.length, 2, "resource_changed reloads the saved settings");
+    assert.equal(await receiving.inputValue(), "1234567890", `resource_changed shows the saved value again (${width}px)`);
+    assert.equal(puts.length, 3);
+    const scrollWidth = await tab.evaluate(() => document.scrollingElement.scrollWidth);
+    assert(scrollWidth <= width + 1, `page scrolls sideways at ${width}px (${scrollWidth})`);
+    await tab.close();
+  }
+  process.stdout.write(`${JSON.stringify({ result: "PASS", renew: "disabled with unsaved edits, sends the saved settings, at 1280, 770 and 375 px", conflicts: "sign-in refusals keep edits with their own text; item changed reloads, at 1280, 770 and 375 px" })}\n`);
 } finally {
   await browser.close();
 }

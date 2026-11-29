@@ -274,7 +274,7 @@ try {
     const TABOOLA_ID = "0198f0aa-0000-7000-8000-0000000000ab";
     const state = {
       draft: baseDraft({ destinations: [{
-        connection_id: TABOOLA_ID, enabled: false,
+        connection_id: TABOOLA_ID, enabled: true,
         event_filter: { qualification_statuses: ["qualified"], required_fields: ["event_id", "occurred_at"] },
         mapping: { event_name: "Lead", event_id_field: "event_id", event_time_field: "occurred_at", value_field: null, currency_field: null, click_id_field: null, source_url_field: null, action_source: "other", query_templates: [], header_templates: [], body_template: null },
         delivery_policy: { batch_size: 100, maximum_attempts: 12, maximum_age_seconds: 604800, retry_profile: "bounded_24h", unknown_outcome_policy: "hold_for_review", dedupe_mode: "provider_native" },
@@ -297,6 +297,14 @@ try {
     assert.equal(await picker.inputValue(), "", "nothing is selected while no click ID is saved");
     assert.equal(await picker.locator("option").first().textContent(), "Choose a click ID…");
     await page.getByText("No click ID is chosen, so the ad platform cannot match these conversions to its ad clicks.").waitFor();
+    // R4 round 2 N2: a switched-off destination sends nothing, so no publish warning.
+    const eligible = page.getByLabel("Eligible after publish and control activation");
+    await eligible.uncheck();
+    await page.locator(".ko-step-rail button").nth(9).click();
+    await page.getByRole("heading", { name: "Ownership review and publish" }).waitFor();
+    assert.equal(await page.locator("[data-missing-click-id]").count(), 0, "no warning for a switched-off destination");
+    await page.locator(".ko-step-rail button").nth(7).click();
+    await eligible.check();
     await picker.selectOption("tblci");
     await page.waitForTimeout(1600);
     assert.equal(patches(state).at(-1)?.body.destinations[0].mapping.click_id_field, "tblci");
