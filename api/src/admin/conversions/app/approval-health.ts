@@ -40,3 +40,8 @@ export function approvalHealthRows(payload: unknown): ApprovalHealthRow[] {
   }
   return rows;
 }
+
+/** The renew list is for people who can renew an approval (connections.manage); the route refuses everyone else. */
+export function canSeeApprovalHealth(capabilities: ReadonlyArray<string>): boolean {
+  return capabilities.includes("connections.manage");
+}

@@ -31,6 +31,7 @@ import { loadConnectionArchiveImpacts } from "./connection-archive-impact";
 import { POSTBACK_MINIMUM_LINE } from "./flow-draft-helpers";
 import { approvalNeedsRenewal, metaReleaseNotice, type MetaReleaseSummary } from "./meta-release-notice";
 import { isPlatformSendingAdapter, PlatformSendingPanel } from "./platform-sending-panel";
+import { connectionTestText } from "./connection-test-result";
 import { ManagedEmailRecipientPanel } from "./managed-email-recipient-panel";
 import { UploadsPanel } from "./uploads";
 import { isTokenInLink } from "./connection-credential-default";
@@ -930,7 +931,7 @@ function ConnectionEditor(props: { bootstrapActive: boolean; mode: Extract<Route
                 <p>This reads connectivity and a bounded sample only. It records no live conversion and sends no destination event.</p>
                 <button class="ko-button" type="button" disabled={saving || !canManage} onClick={() => void testConnection()}>Run side-effect-free test</button>
                 {model.adapter === "inbound_webhook" && <p>A passing test turns this connection on, so partners can start sending.</p>}
-                {testResult && <dl class="ko-test-result"><dt>Status</dt><dd>{scalar(testResult, "status")}</dd><dt>Code</dt><dd>{scalar(testResult, "code")}</dd><dt>Message</dt><dd>{scalar(testResult, "message")}</dd></dl>}
+                {testResult && <dl class="ko-test-result"><dt>Status</dt><dd>{scalar(testResult, "status")}</dd><dt>What happened</dt><dd>{connectionTestText(testResult)}</dd><dt>Code</dt><dd><small>{scalar(testResult, "code")}</small></dd></dl>}
               </section>
               <section class="ko-config-section ko-danger-zone" aria-labelledby="connection-archive-heading">
                 <h3 id="connection-archive-heading">Archive Connection</h3>

@@ -206,6 +206,11 @@ async function openDb(): Promise<Sqlite> {
   return db;
 }
 
+function auditRows(db: Sqlite): Array<Record<string, unknown>> {
+  return db.prepare(`SELECT workspace_id,principal_id,action,target_id,result,http_status,detail,created_at
+FROM conversion_admin_action_audit ORDER BY rowid`).all() as Array<Record<string, unknown>>;
+}
+
 const CHECK = "/api/admin/conversions/double-count-check";
 const REVIEW = "/api/admin/conversions/health-review";
 const POSTBACK = "/api/admin/conversions/test-postback";
@@ -242,6 +247,43 @@ describeSqlite("Conversions native routes: shared gates", () => {
       expect(response.headers.get("cache-control")).toBe("no-store");
     }
     db.close();
+  });
+
+  it("refuses a write from another site (Origin or Sec-Fetch-Site) before anything runs, and accepts this site", async () => {
+    const db = await openDb();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const writes = [
+        [CHECK, check()],
+        [REVIEW, { reviewed_through: "2026-11-29T00:00:00.000Z" }],
+        [POSTBACK, { url: "https://post.kodigital.app/v1/in/0198f0aa-0000-7000-8000-000000000999" }],
+      ] as const;
+      for (const [path, body] of writes) {
+        for (const headers of [{ Origin: "https://evil.example" }, { "Sec-Fetch-Site": "cross-site" }, { "Sec-Fetch-Site": "same-site" }] as Array<Record<string, string>>) {
+          const response = await app().request(`http://localhost${path}`, {
+            method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
+          }, env(db));
+          expect(response.status, `${path} ${JSON.stringify(headers)}`).toBe(403);
+          expect(await response.json()).toEqual(FORBIDDEN);
+        }
+        const form = await app().request(`http://localhost${path}`, {
+          method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "a=1",
+        }, env(db));
+        expect(form.status, path).toBe(415);
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(Number((db.prepare("SELECT COUNT(*) AS n FROM conversion_health_reviews").get() as { n: number }).n)).toBe(0);
+      const same = await app().request("http://localhost" + CHECK, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: "http://localhost", "Sec-Fetch-Site": "same-origin" },
+        body: JSON.stringify(check()),
+      }, env(db));
+      expect(same.status).toBe(200);
+    } finally {
+      vi.unstubAllGlobals();
+      db.close();
+    }
   });
 
   it("refuses an unknown person with 403 and a database outage during sign-in with 503", async () => {
@@ -409,12 +451,55 @@ describeSqlite("/api/admin/conversions/health-review", () => {
     db.close();
   });
 
+  it("writes one append-only audit row per Mark reviewed (who, workspace, when, what)", async () => {
+    const db = await openDb();
+    const environment = env(db);
+    await call(environment, "POST", REVIEW, { reviewed_through: "2026-11-29T09:00:00Z" });
+    await call(environment, "POST", REVIEW, { reviewed_through: "2026-11-28T00:00:00.000Z" });
+    expect(auditRows(db)).toEqual([
+      { workspace_id: WORKSPACE, principal_id: OWNER, action: "health_review", target_id: null, result: "saved", http_status: null, detail: "2026-11-29T09:00:00.000Z", created_at: NOW / 1_000 },
+      { workspace_id: WORKSPACE, principal_id: OWNER, action: "health_review", target_id: null, result: "saved", http_status: null, detail: "2026-11-28T00:00:00.000Z", created_at: NOW / 1_000 },
+    ]);
+    expect(() => db.exec("UPDATE conversion_admin_action_audit SET result='saved'")).toThrow(/append_only/);
+    expect(() => db.exec("DELETE FROM conversion_admin_action_audit")).toThrow(/append_only/);
+    db.close();
+  });
+
+  it("saves nothing when the audit row cannot be written (crash after the first write)", async () => {
+    const db = await openDb();
+    db.exec(`CREATE TRIGGER test_audit_down BEFORE INSERT ON conversion_admin_action_audit
+BEGIN SELECT RAISE(ABORT,'simulated audit outage'); END`);
+    const response = await call(env(db), "POST", REVIEW, { reviewed_through: "2026-11-29T09:00:00.000Z" });
+    expect(response.status).toBe(503);
+    expect(Number((db.prepare("SELECT COUNT(*) AS n FROM conversion_health_reviews").get() as { n: number }).n)).toBe(0);
+    db.exec("DROP TRIGGER test_audit_down");
+    expect((await call(env(db), "POST", REVIEW, { reviewed_through: "2026-11-29T09:00:00.000Z" })).status).toBe(200);
+    expect(auditRows(db)).toHaveLength(1);
+    db.close();
+  });
+
+  it("two people marking reviewed at once both get audited and the later time wins", async () => {
+    const db = await openDb();
+    db.prepare("UPDATE conversion_workspace_memberships SET role='administrator',capabilities_json=? WHERE principal_id=?")
+      .run('["conversions.view","activity.replay"]', REPORTER);
+    const environment = env(db);
+    const [first, second] = await Promise.all([
+      call(environment, "POST", REVIEW, { reviewed_through: "2026-11-29T08:00:00.000Z" }),
+      call(environment, "POST", REVIEW, { reviewed_through: "2026-11-29T09:00:00.000Z" }, "reporter"),
+    ]);
+    expect([first.status, second.status]).toEqual([200, 200]);
+    expect((await call(environment, "GET", REVIEW)).json).toMatchObject({ review: { reviewed_through: "2026-11-29T09:00:00.000Z", row_version: 2 } });
+    expect(auditRows(db).map((row) => row.principal_id).sort()).toEqual([OWNER, REPORTER].sort());
+    db.close();
+  });
+
   it("lets only people with activity.replay mark it reviewed", async () => {
     const db = await openDb();
     const response = await call(env(db), "POST", REVIEW, { reviewed_through: "2026-11-29T09:00:00.000Z" }, "reporter");
     expect(response.status).toBe(403);
     expect(response.json).toEqual(FORBIDDEN);
     expect(Number((db.prepare("SELECT COUNT(*) AS n FROM conversion_health_reviews").get() as { n: number }).n)).toBe(0);
+    expect(auditRows(db)).toEqual([]);
     db.close();
   });
 });
@@ -520,6 +605,51 @@ describeSqlite("POST /api/admin/conversions/test-postback", () => {
     expect(summary).toHaveLength(300);
     expect(summary).toBe(`${"x".repeat(296)}[hid`);
     expect(summary).not.toContain(TOKEN.slice(0, 4));
+    db.close();
+  });
+
+  it("audits each test postback: a 'sending' row before the request, then the outcome", async () => {
+    const db = await openDb();
+    fetchMock.mockResolvedValueOnce(new Response("ok", { status: 202 }));
+    fetchMock.mockResolvedValueOnce(new Response("no", { status: 404 }));
+    fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+    await call(env(db), "POST", POSTBACK, { url: GOOD });
+    await call(env(db), "POST", POSTBACK, { url: GOOD, method: "POST", body: { payout: 3 } });
+    expect((await call(env(db), "POST", POSTBACK, { url: GOOD })).status).toBe(502);
+    const rows = auditRows(db);
+    expect(rows.map((row) => [row.result, row.http_status, row.detail])).toEqual([
+      ["sending", null, "GET"], ["accepted", 202, "GET"],
+      ["sending", null, "POST"], ["refused", 404, "POST"],
+      ["sending", null, "GET"], ["unreachable", null, "GET"],
+    ]);
+    for (const row of rows) {
+      expect(row).toMatchObject({ workspace_id: WORKSPACE, principal_id: OWNER, action: "test_postback", target_id: LINK_ID });
+      expect(Math.abs(Number(row.created_at) - Date.now() / 1_000)).toBeLessThan(60);
+      expect(JSON.stringify(row)).not.toContain(TOKEN);
+    }
+    db.close();
+  });
+
+  it("sends nothing when the 'sending' audit row cannot be written", async () => {
+    const db = await openDb();
+    db.exec(`CREATE TRIGGER test_audit_down BEFORE INSERT ON conversion_admin_action_audit
+BEGIN SELECT RAISE(ABORT,'simulated audit outage'); END`);
+    const response = await call(env(db), "POST", POSTBACK, { url: GOOD });
+    expect(response.status).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
+    db.close();
+  });
+
+  it("still answers with the result when only the outcome row fails (the 'sending' row is kept)", async () => {
+    const db = await openDb();
+    fetchMock.mockImplementation(async () => {
+      db.exec(`CREATE TRIGGER test_audit_down BEFORE INSERT ON conversion_admin_action_audit
+BEGIN SELECT RAISE(ABORT,'simulated audit outage'); END`);
+      return new Response("ok", { status: 200 });
+    });
+    const response = await call(env(db), "POST", POSTBACK, { url: GOOD });
+    expect(response.json).toEqual({ status: 200, ok: true, summary: "ok" });
+    expect(auditRows(db).map((row) => row.result)).toEqual(["sending"]);
     db.close();
   });
 

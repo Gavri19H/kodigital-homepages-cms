@@ -55,7 +55,10 @@ function layoutHtml(section) {
   });
 }
 
-async function openPage(browser, { width, height = 900, section, slowMs = 0, clock = false }) {
+const reporterContext = { ...context, role: "reporter", capabilities: ["conversions.view", "reporting.view"] };
+const forbidden = json({ error: "Forbidden" }, 403);
+
+async function openPage(browser, { width, height = 900, section, slowMs = 0, clock = false, reporter = false, manager = false }) {
   const calls = [];
   const tab = await browser.newPage({ viewport: { width, height } });
   if (clock) await tab.clock.install({ time: new Date("2026-11-29T10:00:00.000Z") });
@@ -68,7 +71,12 @@ async function openPage(browser, { width, height = 900, section, slowMs = 0, clo
     if (url.pathname.endsWith(jsName)) return route.fulfill({ status: 200, contentType: "text/javascript", body: js });
     if (url.pathname.endsWith(cssName)) return route.fulfill({ status: 200, contentType: "text/css", body: css });
     const p = url.pathname.replace("/api/admin/conversions", "");
-    if (p === "/ui-context") return route.fulfill(json(context));
+    if (p === "/ui-context") {
+      return route.fulfill(json(reporter ? reporterContext
+        : manager ? { ...context, capabilities: [...context.capabilities, "connections.manage"] } : context));
+    }
+    if (reporter && (p === "/v1/audit" || p === "/v1/dead-letters" || p === "/v1/replays" || p === "/provider-approval-health")) return route.fulfill(forbidden);
+    if (p === "/provider-approval-health") return route.fulfill(json({ schema_version: "cms_provider_approval_health.v1", items: [] }));
     if (["/v1/runs", "/v1/events", "/v1/deliveries"].includes(p)) {
       if (slowMs > 0) await new Promise((resolve) => setTimeout(resolve, slowMs));
       return route.fulfill(json(page([])));
@@ -213,6 +221,38 @@ try {
     await tab.close();
   }
   results.activity = "banner, alerts, Mark reviewed, replay list + 10 s polling + details, re-send with confirm, audit paging at 1280 and 375 px";
+
+  // R4-8 + audit.read: a reporter sees "You don't have permission" (never
+  // "Not available yet"), no misleading count, and no approval list request.
+  for (const width of [1280, 770, 375]) {
+    const { tab, calls } = await openPage(browser, { width, section: "activity", reporter: true });
+    await tab.getByRole("tab", { name: "Audit log" }).click();
+    await tab.getByText("You don't have permission to see the audit log. Only people who can manage connections can see it.").waitFor();
+    assert.equal(await tab.getByText(/Not available yet/u).count(), 0, "a refusal is not 'not available yet'");
+    await shot(tab, `activity-audit-no-permission-${width}`);
+    await assertNoSideScroll(tab, width);
+    const attention = tab.getByRole("tab", { name: /Needs attention/u });
+    assert.equal((await attention.textContent()).trim(), "Needs attention", "no count when the list is refused");
+    await attention.click();
+    await tab.getByText("You don't have permission to see this. Ask the accountable owner if you need it.").waitFor();
+    assert.equal(await tab.getByText("Nothing needs attention.").count(), 0, "a refused list must not claim zero");
+    await tab.getByRole("tab", { name: "Replay" }).click();
+    await tab.getByRole("heading", { name: "Recent replays" }).waitFor();
+    await tab.locator("#activity-recent-replays ~ p").filter({ hasText: "You don't have permission to see this." }).first().waitFor();
+    assert.equal(await tab.getByText(/Not available yet/u).count(), 0);
+    assert.equal(calls.some((call) => call.path === "/api/admin/conversions/provider-approval-health"), false,
+      "people without connections.manage never ask for the approval list");
+    await tab.close();
+  }
+  {
+    const { tab, calls } = await openPage(browser, { width: 1280, section: "activity", manager: true });
+    await tab.getByRole("tab", { name: "Audit log" }).waitFor();
+    for (let attempt = 0; attempt < 40 && !calls.some((call) => call.path === "/api/admin/conversions/provider-approval-health"); attempt += 1) await tab.waitForTimeout(50);
+    assert.equal(calls.some((call) => call.path === "/api/admin/conversions/provider-approval-health"), true,
+      "people with connections.manage get the approval list");
+    await tab.close();
+  }
+  results.permissions = "reporter: audit, Needs attention and replays say no permission (no count, no 'not available yet') and no approval list request at 1280, 770 and 375 px; manager gets the approval list";
 
   // #13 + #18: never-set emergency stop, and the confirm dialog above the menu at 770/1280/375 px.
   for (const width of [770, 1280, 375]) {

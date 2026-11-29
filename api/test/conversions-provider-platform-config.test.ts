@@ -13,6 +13,8 @@ import {
 } from "../src/admin/conversions/provider-configuration-authority";
 import { validateProviderConnectionSnapshotJson } from "../src/admin/conversions/provider-credential-aliases";
 import { conversionsUi } from "../src/admin/conversions/router";
+import { ACTOR_CONTEXT_HEADER, ACTOR_REQUEST_ID_HEADER } from "../src/admin/conversions/actor-envelope";
+import { HAS_CONVERSIONS_CORE, coreUrl, importCore } from "./helpers/conversions-core-root";
 
 // Part B (L8): the generic Off / Testing / Live approval for every ad platform
 // other than Meta, written by the CMS and read by the engine through the same
@@ -100,10 +102,53 @@ function d1(db: Sqlite): D1Database {
   } as unknown as D1Database;
 }
 
-function env(db: Sqlite): Env {
+// Core's real CMS signing fixture when the engine checkout is present, so the
+// signed actor can be checked by Core's own verifier; a local key otherwise.
+const ACTOR_KEY = HAS_CONVERSIONS_CORE
+  ? (JSON.parse(readFileSync(coreUrl("packages/testing/fixtures/cms-core-binding.v1.json"), "utf8")) as { signing_key_b64url: string }).signing_key_b64url
+  : key(7);
+
+interface CoreStandIn {
+  /** What Core says about this connection's stored Google sign-in. */
+  signIn: "present" | "missing" | "not_found" | "down";
+  requests: Request[];
+}
+
+// Stand-in for Core's GET /api/admin/conversions/v1/connections/:id. Like the
+// real route it refuses anything but a GET to that path carrying a signed
+// actor whose request id matches the request id header.
+function coreStandIn(state: CoreStandIn): Fetcher {
+  return { fetch: async (input: RequestInfo, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    state.requests.push(request.clone());
+    const url = new URL(request.url);
+    const matched = url.pathname.match(/^\/api\/admin\/conversions\/v1\/connections\/([0-9a-f-]{36})$/);
+    if (request.method !== "GET" || matched === null) return Response.json({ error: "Bad Request" }, { status: 400 });
+    let envelope: { payload?: Record<string, unknown> };
+    try {
+      envelope = JSON.parse(request.headers.get(ACTOR_CONTEXT_HEADER) ?? "");
+    } catch {
+      return Response.json({ error: "Forbidden" }, { status: 403 });
+    }
+    if (envelope.payload?.request_id !== request.headers.get(ACTOR_REQUEST_ID_HEADER)
+        || envelope.payload?.workspace_id !== WORKSPACE) return Response.json({ error: "Forbidden" }, { status: 403 });
+    if (state.signIn === "down") throw new TypeError("binding unavailable");
+    if (state.signIn === "not_found") return Response.json({ error: "Not Found" }, { status: 404 });
+    return Response.json({ result: {
+      connection_id: matched[1], adapter_type: "google_data_manager", status: "active",
+      credential_present: state.signIn === "present", credential_version: state.signIn === "present" ? 1 : null,
+    } });
+  } } as unknown as Fetcher;
+}
+
+function env(db: Sqlite, core: CoreStandIn = { signIn: "present", requests: [] }): Env {
   return {
     DB: d1(db), APP_ENV: "test", CONVERSIONS_UI_ENABLED: "true",
     CONVERSIONS_ACTOR_AUDIENCE: "kodigital-conversions-core",
+    CONVERSIONS_ACTOR_ENVIRONMENT: "test",
+    CONVERSIONS_ACTOR_SIGNING_KEY_B64URL: ACTOR_KEY,
+    CONVERSIONS_PROXY_ENABLED: "true",
+    CONVERSIONS_CORE: coreStandIn(core),
     CMS_PROVIDER_EXECUTE_REQUEST_HMAC_KEY_B64URL: key(4),
     CMS_PROVIDER_EXECUTE_RESPONSE_HMAC_KEY_B64URL: key(5),
   } as Env;
@@ -320,6 +365,108 @@ describeSqlite("Sending approval for every other ad platform (CMS writer)", () =
     db.prepare("UPDATE conversion_provider_execution_releases SET activated_at=activated_at-100,expires_at=activated_at-50").run();
     const ended = await (await app().request("/api/admin/conversions/provider-approval-health", {}, environment)).json() as { items: Array<{ state: string }> };
     expect(ended.items.map((item) => item.state)).toEqual(["ended"]);
+    db.close();
+  });
+
+  it("records a Google key reference only when Core holds a stored sign-in for the connection", async () => {
+    for (const signIn of ["missing", "not_found", "down"] as const) {
+      const db = openDb();
+      const core: CoreStandIn = { signIn, requests: [] };
+      const response = await put(env(db, core), "google_data_manager", body("google_data_manager", "test_only"));
+      expect(response.status, signIn).toBe(signIn === "down" ? 503 : 409);
+      if (signIn !== "down") {
+        expect(await response.json()).toEqual({ error: {
+          code: "sign_in_required", message: "Sign in with Google in Authentication first, then save again.",
+        } });
+      }
+      expect(count(db, "conversion_provider_credential_aliases"), signIn).toBe(0);
+      expect(count(db, "conversion_provider_connection_versions"), signIn).toBe(0);
+      expect(core.requests, signIn).toHaveLength(1);
+      db.close();
+    }
+    // No Core binding at all: fail closed.
+    const db = openDb();
+    const unbound = { ...env(db), CONVERSIONS_CORE: undefined } as Env;
+    expect((await put(unbound, "google_data_manager", body("google_data_manager", "test_only"))).status).toBe(503);
+    expect(count(db, "conversion_provider_credential_aliases")).toBe(0);
+    // Off needs no sign-in and never asks Core; Taboola has no key and never asks Core.
+    const core: CoreStandIn = { signIn: "missing", requests: [] };
+    expect((await put(env(db, core), "google_data_manager", body("google_data_manager", "disabled"))).status).toBe(200);
+    expect(count(db, "conversion_provider_credential_aliases")).toBe(0);
+    db.close();
+    const other = openDb();
+    expect((await put(env(other, core), "taboola", body("taboola", "live"))).status).toBe(200);
+    expect(core.requests).toHaveLength(0);
+    other.close();
+  });
+
+  it("asks Core with the saving person's signed actor (checked by Core's own verifier when present)", async () => {
+    const db = openDb();
+    const core: CoreStandIn = { signIn: "present", requests: [] };
+    expect((await put(env(db, core), "google_data_manager", body("google_data_manager", "test_only"))).status).toBe(200);
+    expect(core.requests).toHaveLength(1);
+    const request = core.requests[0]!;
+    expect(new URL(request.url).pathname).toBe(`/api/admin/conversions/v1/connections/${CONNECTION}`);
+    expect(request.method).toBe("GET");
+    const envelope = JSON.parse(request.headers.get(ACTOR_CONTEXT_HEADER)!);
+    expect(envelope.payload).toMatchObject({ workspace_id: WORKSPACE, issuer: "kodigital_cms_authority", bootstrap: false });
+    if (HAS_CONVERSIONS_CORE) {
+      const runtime = await importCore("packages/security/actor-envelope.mjs");
+      const authority = await importCore("packages/security/protected-port-authority.mjs");
+      await expect(runtime.verifyActorEnvelope(envelope, authority.createIsolatedActorVerifierCapability(
+        Object.freeze(Object.assign(Object.create(null), {
+          fixtureLabel: "kodigital-isolated-test",
+          fixtureDigest: "32a8e45b65de7251aafd2995c229321faf889edd9525b3d9fcb36f026d1d5538",
+          expectedIssuer: "kodigital_cms_authority",
+          expectedAudience: "kodigital-conversions-core",
+          expectedEnvironment: "test",
+          requiredSchemaVersion: "actor_context.v2",
+          operationId: "connections.read",
+          operationScope: null,
+          nowSeconds: envelope.payload.issued_at,
+          clockSkewSeconds: 0,
+          replayOutcome: "accept",
+        })),
+      ))).resolves.toMatchObject({ request_id: envelope.payload.request_id });
+    }
+    db.close();
+  });
+
+  it("refuses a settings save from another site and a non-JSON save, writing nothing", async () => {
+    const db = openDb();
+    const environment = env(db);
+    for (const headers of [{ Origin: "https://evil.example" }, { "Sec-Fetch-Site": "cross-site" }] as Array<Record<string, string>>) {
+      const response = await app().request(`http://localhost${path("taboola")}`, {
+        method: "PUT", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body("taboola", "live")),
+      }, environment);
+      expect(response.status).toBe(403);
+    }
+    const form = await app().request(`http://localhost${path("taboola")}`, {
+      method: "PUT", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(body("taboola", "live")),
+    }, environment);
+    expect(form.status).toBe(415);
+    const meta = await app().request(`http://localhost/api/admin/conversions/provider-connections/${CONNECTION}/meta`, {
+      method: "PUT", headers: { "Content-Type": "application/json", Origin: "https://evil.example" }, body: "{}",
+    }, environment);
+    expect(meta.status).toBe(403);
+    expect(count(db, "conversion_provider_connection_versions")).toBe(0);
+    const same = await app().request(`http://localhost${path("taboola")}`, {
+      method: "PUT", headers: { "Content-Type": "application/json", Origin: "http://localhost", "Sec-Fetch-Site": "same-origin" },
+      body: JSON.stringify(body("taboola", "live")),
+    }, environment);
+    expect(same.status).toBe(200);
+    db.close();
+  });
+
+  it("the Activity health hook is only for people with connections.manage", async () => {
+    const db = openDb();
+    const environment = env(db);
+    await put(environment, "taboola", body("taboola", "live"));
+    const reader = await app("reporter@example.com", "cf-reporter").request("/api/admin/conversions/provider-approval-health", {}, environment);
+    expect(reader.status).toBe(403);
+    expect(await reader.json()).toEqual({ error: { code: "forbidden", message: "This action is unavailable with your access." } });
+    expect(reader.headers.get("cache-control")).toBe("no-store");
+    expect((await app().request("/api/admin/conversions/provider-approval-health", {}, environment)).status).toBe(200);
     db.close();
   });
 });

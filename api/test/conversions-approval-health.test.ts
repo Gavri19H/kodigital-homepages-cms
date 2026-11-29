@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { approvalHealthRows } from "../src/admin/conversions/app/approval-health";
+import { approvalHealthRows, canSeeApprovalHealth } from "../src/admin/conversions/app/approval-health";
 
 describe("sending approvals to renew (Activity)", () => {
   it("shows live approvals that ended or end soon and hides ended Testing approvals", () => {
@@ -12,5 +13,13 @@ describe("sending approvals to renew (Activity)", () => {
     ] });
     expect(rows.map((row) => [row.connectionId, row.ended])).toEqual([["c1", false], ["c3", true]]);
     expect(approvalHealthRows(null)).toEqual([]);
+  });
+
+  it("shows the renew list only to people who can renew (connections.manage)", () => {
+    expect(canSeeApprovalHealth(["conversions.view", "connections.manage"])).toBe(true);
+    expect(canSeeApprovalHealth(["conversions.view", "reporting.view"])).toBe(false);
+    expect(canSeeApprovalHealth([])).toBe(false);
+    const source = readFileSync(new URL("../src/admin/conversions/app/activity.tsx", import.meta.url), "utf8");
+    expect(source).toContain("canSeeApprovalHealth(capabilities) && <ApprovalHealthPanel />");
   });
 });

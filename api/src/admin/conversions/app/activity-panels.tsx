@@ -8,8 +8,11 @@ import {
   auditNextBefore,
   auditRow,
   hasActiveReplay,
+  AUDIT_NO_PERMISSION_TEXT,
   healthReviewTarget,
+  isForbidden,
   isNotAvailableYet,
+  NO_PERMISSION_TEXT,
   REPLAY_POLL_MS,
   replayHoldText,
   replayModeLabel,
@@ -40,7 +43,7 @@ function text(item: Item, key: string, fallback = "—"): string {
 
 export function RecentReplays(props: { refreshToken: number }) {
   const [replays, setReplays] = useState<ReadonlyArray<Item>>([]);
-  const [state, setState] = useState<"loading" | "ready" | "unavailable" | "error">("loading");
+  const [state, setState] = useState<"loading" | "ready" | "unavailable" | "forbidden" | "error">("loading");
   const [message, setMessage] = useState("");
   const [detail, setDetail] = useState<Item | null>(null);
   const [detailBusy, setDetailBusy] = useState(false);
@@ -57,8 +60,8 @@ export function RecentReplays(props: { refreshToken: number }) {
       setMessage("");
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
-      if (isNotAvailableYet(error)) {
-        setState("unavailable");
+      if (isForbidden(error) || isNotAvailableYet(error)) {
+        setState(isForbidden(error) ? "forbidden" : "unavailable");
         return;
       }
       setState("error");
@@ -99,6 +102,7 @@ export function RecentReplays(props: { refreshToken: number }) {
     {active && <p>A replay is queued or running. This list updates every 10 seconds.</p>}
     {state === "loading" && <p>Loading recent replays…</p>}
     {state === "unavailable" && <p>{NOT_AVAILABLE}</p>}
+    {state === "forbidden" && <p>{NO_PERMISSION_TEXT}</p>}
     {message && <p class="ko-inline-error" role="alert">{message}</p>}
     {state === "ready" && replays.length === 0 && <p>No replays yet.</p>}
     {state === "ready" && replays.length > 0 && <div class="ko-table-scroll"><table class="ko-resource-table">
@@ -212,7 +216,8 @@ export function HealthCard(props: {
 
 export function NeedsAttentionPanel(props: {
   items: ReadonlyArray<Item>;
-  available: boolean | null;
+  /** null while loading; "forbidden" when this person may not see the list. */
+  available: boolean | "forbidden" | null;
   error: string;
   onChanged: () => void;
 }) {
@@ -247,6 +252,7 @@ export function NeedsAttentionPanel(props: {
     <p>Conversions that could not be delivered after every retry. After the cause is fixed, re-send them from here.</p>
     {props.available === null && <p>Loading…</p>}
     {props.available === false && <p>{NOT_AVAILABLE}</p>}
+    {props.available === "forbidden" && <p>{NO_PERMISSION_TEXT}</p>}
     {props.error && <p class="ko-inline-error" role="alert">{props.error}</p>}
     {message && <p role="status">{message}</p>}
     {props.available === true && props.items.length === 0 && <p>Nothing needs attention.</p>}
@@ -278,7 +284,7 @@ export function NeedsAttentionPanel(props: {
 export function AuditPanel() {
   const [rows, setRows] = useState<ReadonlyArray<Item>>([]);
   const [before, setBefore] = useState<string | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "unavailable" | "error">("loading");
+  const [state, setState] = useState<"loading" | "ready" | "unavailable" | "forbidden" | "error">("loading");
   const [message, setMessage] = useState("");
   const [working, setWorking] = useState(false);
 
@@ -299,8 +305,9 @@ export function AuditPanel() {
       setMessage("");
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
-      if (isNotAvailableYet(error)) {
-        setState("unavailable");
+      if (isForbidden(error) || isNotAvailableYet(error)) {
+        setState(isForbidden(error) ? "forbidden" : "unavailable");
+        if (isForbidden(error)) setRows([]);
         return;
       }
       setState(cursor ? "ready" : "error");
@@ -321,6 +328,7 @@ export function AuditPanel() {
     <p>Who changed what, newest first.</p>
     {state === "loading" && <p>Loading the audit log…</p>}
     {state === "unavailable" && <p>{NOT_AVAILABLE}</p>}
+    {state === "forbidden" && <p data-audit-no-permission>{AUDIT_NO_PERMISSION_TEXT}</p>}
     {message && <p class="ko-inline-error" role="alert">{message}</p>}
     {state === "ready" && rows.length === 0 && <p>No changes recorded yet.</p>}
     {state === "ready" && rows.length > 0 && <div class="ko-table-scroll"><table class="ko-resource-table">

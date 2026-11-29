@@ -8,6 +8,10 @@ const NATIVE_PATH_METHODS: Readonly<Record<string, ReadonlyArray<string>>> = Obj
   "/api/admin/conversions/health-review": ["GET", "POST"],
   "/api/admin/conversions/test-postback": ["POST"],
 });
+// POSTs that only read (nothing to repeat safely): sent without an
+// idempotency key, so nothing is remembered per call. The double-count check
+// runs on every Flow edit; a remembered key per edit would pile up forever.
+const READ_ONLY_POST_PATHS: ReadonlySet<string> = new Set(["/api/admin/conversions/double-count-check"]);
 /** Plain-English messages for the service's error reasons (error.reason) on a draft save. */
 export const ERROR_REASON_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
   visitor_lookup_consent_required: "Tick the consent box in 'Find our visitor' to send visitor details to Facebook.",
@@ -97,12 +101,10 @@ export async function requestConversionsApi<T>(
   options: { method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE"; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
   const method = options.method ?? "GET";
-  const mutation = method !== "GET";
+  const mutation = method !== "GET" && !(method === "POST" && READ_ONLY_POST_PATHS.has(path));
   const headers = new Headers({ Accept: "application/json" });
-  if (mutation) {
-    headers.set("Content-Type", "application/json");
-    headers.set("Idempotency-Key", stableKey(action));
-  }
+  if (method !== "GET") headers.set("Content-Type", "application/json");
+  if (mutation) headers.set("Idempotency-Key", stableKey(action));
   let response: Response;
   try {
     response = await fetch(requirePath(path, method), {
@@ -160,6 +162,11 @@ export async function requestConversionsApi<T>(
 
 export function clearCompletedIdempotencyKey(action: string): void {
   pendingIdempotencyKeys.delete(action);
+}
+
+/** How many keys are remembered for retries (for tests). */
+export function pendingIdempotencyKeyCount(): number {
+  return pendingIdempotencyKeys.size;
 }
 
 // ---------------------------------------------------------------------------
@@ -250,7 +257,10 @@ const INGRESS_ERROR_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
   origin_not_allowed: "Uploads are not allowed from this page.",
 });
 
-/** Only https upload links of the form …/v1/uploads/<id> are allowed. */
+/** The public upload ingress; the page's connect-src allows only this host. */
+export const UPLOAD_HOST = "post.kodigital.app";
+
+/** Only an https link on UPLOAD_HOST with the path /v1/uploads/<id> (no port, credentials, query or fragment) is allowed. */
 export function isAllowedUploadUrl(url: string): boolean {
   let parsed: URL;
   try {
@@ -258,7 +268,8 @@ export function isAllowedUploadUrl(url: string): boolean {
   } catch {
     return false;
   }
-  return parsed.protocol === "https:" && parsed.username === "" && parsed.password === ""
+  return parsed.protocol === "https:" && parsed.hostname === UPLOAD_HOST && parsed.port === ""
+    && parsed.username === "" && parsed.password === ""
     && parsed.search === "" && parsed.hash === "" && UPLOAD_URL_PATH.test(parsed.pathname);
 }
 

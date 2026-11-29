@@ -117,10 +117,18 @@ export function resultItems(payload: unknown): { items: ReadonlyArray<Item>; nex
   return { items, nextBefore };
 }
 
-/** A route another lane has not shipped yet answers 404, 403 or 501. */
+/** A route that is not switched on yet answers 404 or 501. A 403 is a refusal, not this. */
 export function isNotAvailableYet(error: unknown): boolean {
-  return error instanceof ConversionsApiError && (error.status === 404 || error.status === 403 || error.status === 501);
+  return error instanceof ConversionsApiError && (error.status === 404 || error.status === 501);
 }
+
+/** The signed-in person may not see this (403). */
+export function isForbidden(error: unknown): boolean {
+  return error instanceof ConversionsApiError && error.status === 403;
+}
+
+export const NO_PERMISSION_TEXT = "You don't have permission to see this. Ask the accountable owner if you need it.";
+export const AUDIT_NO_PERMISSION_TEXT = "You don't have permission to see the audit log. Only people who can manage connections can see it.";
 
 // ---- Health alerts and "Mark reviewed" ----
 

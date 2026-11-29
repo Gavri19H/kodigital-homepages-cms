@@ -3,6 +3,15 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { ConversionsApiError, requestConversionsApi } from "./api-client";
 import { approvalNeedsRenewal, metaReleaseNotice, type MetaReleaseSummary } from "./meta-release-notice";
+import {
+  googleFrom,
+  googleMissing,
+  platformConfigBody,
+  renewConfigBody,
+  sameGoogleSettings,
+  type Account,
+  type GoogleSettings,
+} from "./platform-sending-request";
 import { CoreWireError, isRecord } from "./product-state";
 
 export const PLATFORM_SENDING_ADAPTERS = ["google_data_manager", "taboola", "outbrain", "newsbreak", "generic_https"] as const;
@@ -17,15 +26,6 @@ const PROVIDER_CONNECTIONS_PATH = "/api/admin/conversions/provider-connections";
 
 export function isPlatformSendingAdapter(value: string): value is PlatformSendingAdapter {
   return (PLATFORM_SENDING_ADAPTERS as ReadonlyArray<string>).includes(value);
-}
-
-interface Account { account_id: string; account_type: string }
-interface GoogleSettings {
-  destination_reference: string;
-  operating_account: Account;
-  login_account: Account | null;
-  linked_account: Account | null;
-  product_destination_id: string;
 }
 
 interface PlatformView {
@@ -60,21 +60,6 @@ function parseView(payload: unknown, id: string, adapter: PlatformSendingAdapter
   };
 }
 
-function account(value: unknown): Account | null {
-  return isRecord(value) && typeof value.account_id === "string" && typeof value.account_type === "string"
-    ? { account_id: value.account_id, account_type: value.account_type } : null;
-}
-
-function googleFrom(settings: Record<string, unknown> | null): GoogleSettings {
-  return {
-    destination_reference: typeof settings?.destination_reference === "string" ? settings.destination_reference : "",
-    operating_account: account(settings?.operating_account) ?? { account_id: "", account_type: "GOOGLE_ADS" },
-    login_account: account(settings?.login_account),
-    linked_account: account(settings?.linked_account),
-    product_destination_id: typeof settings?.product_destination_id === "string" ? settings.product_destination_id : "",
-  };
-}
-
 const ACCOUNT_TYPES = [
   { value: "GOOGLE_ADS", label: "Google Ads" },
   { value: "DISPLAY_VIDEO_ADVERTISER", label: "Display & Video 360 advertiser" },
@@ -95,16 +80,6 @@ function AccountFields(props: { prefix: string; label: string; help: string; val
         {ACCOUNT_TYPES.map((option) => <option value={option.value}>{option.label}</option>)}
       </select></label>
   </>;
-}
-
-function googleMissing(settings: GoogleSettings): string {
-  if (!/^[A-Za-z0-9._-]{1,128}$/.test(settings.destination_reference)) return "Enter the destination name (letters, numbers, dots, dashes).";
-  if (!/^[A-Za-z0-9._-]{1,128}$/.test(settings.operating_account.account_id)) return "Enter the Google account that receives the conversions.";
-  if (!/^[A-Za-z0-9._:/-]{1,256}$/.test(settings.product_destination_id)) return "Enter the conversion action ID.";
-  for (const extra of [settings.login_account, settings.linked_account]) {
-    if (extra !== null && !/^[A-Za-z0-9._-]{1,128}$/.test(extra.account_id)) return "Check the optional account IDs.";
-  }
-  return "";
 }
 
 export function PlatformSendingPanel(props: {
@@ -142,7 +117,7 @@ export function PlatformSendingPanel(props: {
     }
   }, [props.id, props.adapter]);
   useEffect(() => { void load(); }, [load]);
-  async function save(nextStatus: Status) {
+  async function save(body: Record<string, unknown>) {
     if (view === null || !props.canManage) return;
     setConfirmLive(false);
     setSaving(true);
@@ -150,13 +125,7 @@ export function PlatformSendingPanel(props: {
     try {
       const payload = await requestConversionsApi<unknown>(`platform.settings.write:${props.id}:${view.headRowVersion ?? "new"}`, path, {
         method: "PUT",
-        body: {
-          schema_version: "cms_provider_platform_config.v1",
-          adapter_type: props.adapter,
-          status: nextStatus,
-          settings: google ? settings : {},
-          expected_head_row_version: view.configured ? view.headRowVersion : null,
-        },
+        body,
       });
       show(parseView(payload, props.id, props.adapter));
       setMessage("Sending settings saved.");
@@ -167,8 +136,16 @@ export function PlatformSendingPanel(props: {
       setSaving(false);
     }
   }
+  const saveForm = (nextStatus: Status) => {
+    if (view !== null) void save(platformConfigBody(props.adapter, nextStatus, settings, view));
+  };
   const notice = view === null ? null : metaReleaseNotice(view.status, view.release);
   const renew = view !== null && approvalNeedsRenewal(view.status, view.release);
+  // Renew re-approves what is saved. While the form has unsaved edits it is
+  // disabled, so nobody renews thinking their edits are included.
+  const unsaved = view !== null && (status !== view.status || (google && !sameGoogleSettings(settings, googleFrom(view.settings))));
+  const renewMissing = view === null ? "" : google && !props.credentialPresent ? "Sign in with Google in Authentication first."
+    : google ? googleMissing(googleFrom(view.settings)) : "";
   const needsKey = google && status !== "disabled" && !props.credentialPresent;
   const missing = needsKey ? "Sign in with Google in Authentication first."
     : google && status !== "disabled" ? googleMissing(settings) : "";
@@ -184,7 +161,8 @@ export function PlatformSendingPanel(props: {
       {state === "ready" && view !== null && <>
         <dl class="ko-test-result"><dt>Now</dt><dd>{notice?.until ?? STATUS_LABELS[view.status]}</dd></dl>
         {notice?.warning != null && <div class="ko-conversions-state ko-conversions-state--warning" role="alert"><p>{notice.warning}</p>
-          {renew && <button class="ko-button ko-button--small" type="button" disabled={saving || !props.canManage || missing !== ""} onClick={() => void save(view.status)}>Renew</button>}
+          {renew && <button class="ko-button ko-button--small" type="button" disabled={saving || !props.canManage || unsaved || renewMissing !== ""} onClick={() => void save(renewConfigBody(props.adapter, view))}>Renew</button>}
+          {renew && unsaved && <p class="ko-disabled-reason">Renew keeps the saved settings. Save or undo your changes first.</p>}
         </div>}
         <div class="ko-config-grid">
           <label class="ko-config-field"><span>Sending</span>
@@ -206,7 +184,7 @@ export function PlatformSendingPanel(props: {
         </div>
         <button class="ko-button ko-button--primary" type="button" disabled={saving || !props.canManage || missing !== ""} onClick={() => {
           if (status === "live" && view.status !== "live") setConfirmLive(true);
-          else void save(status);
+          else saveForm(status);
         }}>Save sending settings</button>
         {missing !== "" && <p class="ko-disabled-reason">{missing}</p>}
         {!props.canManage && <p class="ko-disabled-reason">You do not have the connections.manage capability.</p>}
@@ -218,7 +196,7 @@ export function PlatformSendingPanel(props: {
             <h3 id="platform-live-dialog-title">Switch to Live?</h3>
             <p>Real conversions will be sent to {name} and counted in its reports. The approval lasts one year; you will be warned 30 days before it ends.</p>
             <div class="ko-button-row">
-              <button class="ko-button ko-button--danger" type="button" disabled={saving} onClick={() => void save("live")}>Yes, go live</button>
+              <button class="ko-button ko-button--danger" type="button" disabled={saving} onClick={() => saveForm("live")}>Yes, go live</button>
               <button class="ko-button" type="button" onClick={() => setConfirmLive(false)}>Cancel</button>
             </div>
           </section>

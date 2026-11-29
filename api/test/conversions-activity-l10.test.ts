@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ConversionsApiError, forbiddenMessage, requestConversionsApi } from "../src/admin/conversions/app/api-client";
+import { ConversionsApiError, forbiddenMessage, pendingIdempotencyKeyCount, requestConversionsApi } from "../src/admin/conversions/app/api-client";
 import {
   actionableErrorShown,
   alertText,
@@ -9,8 +9,11 @@ import {
   auditNextBefore,
   auditRow,
   hasActiveReplay,
+  AUDIT_NO_PERMISSION_TEXT,
   healthReviewTarget,
+  isForbidden,
   isNotAvailableYet,
+  NO_PERMISSION_TEXT,
   replayHoldText,
   replayProgressText,
   replayReasonText,
@@ -73,6 +76,32 @@ describe("CMS-only routes are reachable from the page, and only those", () => {
       "/api/admin/conversions/double-count-check",
       "/api/admin/conversions/test-postback",
     ]);
+  });
+
+  it("sends the read-only double-count check without an idempotency key, so failed or cancelled checks leave nothing behind", async () => {
+    const before = pendingIdempotencyKeyCount();
+    const seen: Array<string | null> = [];
+    let mode: "fail" | "down" | "abort" | "ok" = "fail";
+    vi.stubGlobal("fetch", vi.fn(async (_input: unknown, init?: RequestInit) => {
+      seen.push(new Headers(init?.headers).get("idempotency-key"));
+      expect(new Headers(init?.headers).get("content-type")).toBe("application/json");
+      if (mode === "down") throw new TypeError("network");
+      if (mode === "abort") throw new DOMException("aborted", "AbortError");
+      return new Response("{}", { status: mode === "fail" ? 503 : 200, headers: { "content-type": "application/json" } });
+    }));
+    for (let edit = 0; edit < 40; edit += 1) {
+      mode = (["fail", "down", "abort", "ok"] as const)[edit % 4]!;
+      await requestConversionsApi(`flows.double-count-check:edit-${edit}`, "/api/admin/conversions/double-count-check", { method: "POST", body: { n: edit } })
+        .catch(() => undefined);
+    }
+    expect(seen).toHaveLength(40);
+    expect(seen.every((key) => key === null)).toBe(true);
+    expect(pendingIdempotencyKeyCount()).toBe(before);
+    // Real writes still keep their key for a safe retry after a failure.
+    mode = "fail";
+    await requestConversionsApi("activity.health-review:x", "/api/admin/conversions/health-review", { method: "POST", body: {} }).catch(() => undefined);
+    expect(pendingIdempotencyKeyCount()).toBe(before + 1);
+    expect(seen.at(-1)).not.toBeNull();
   });
 
   it("refuses other methods and other paths before any request", async () => {
@@ -172,9 +201,20 @@ describe("health alerts and Mark reviewed (FIXES #16)", () => {
 });
 
 describe("Needs attention and audit log", () => {
-  it("treats 404/403/501 as not available yet", () => {
-    for (const status of [404, 403, 501]) expect(isNotAvailableYet(new ConversionsApiError(status, "x", "y"))).toBe(true);
-    expect(isNotAvailableYet(new ConversionsApiError(500, "x", "y"))).toBe(false);
+  it("treats 404/501 as not available yet and 403 as no permission (never \"not available yet\")", () => {
+    for (const status of [404, 501]) expect(isNotAvailableYet(new ConversionsApiError(status, "x", "y"))).toBe(true);
+    for (const status of [403, 500]) expect(isNotAvailableYet(new ConversionsApiError(status, "x", "y"))).toBe(false);
+    expect(isForbidden(new ConversionsApiError(403, "forbidden", "y"))).toBe(true);
+    for (const status of [401, 404, 500]) expect(isForbidden(new ConversionsApiError(status, "x", "y"))).toBe(false);
+    expect(isForbidden(new Error("x"))).toBe(false);
+    expect(NO_PERMISSION_TEXT).toMatch(/^You don't have permission/u);
+    expect(AUDIT_NO_PERMISSION_TEXT).toMatch(/^You don't have permission to see the audit log/u);
+    // Every panel that reads a list shows the permission text on a 403.
+    const panels = source("conversions/app/activity-panels.tsx");
+    expect(panels.match(/isForbidden\(error\)/gu)?.length).toBeGreaterThanOrEqual(2);
+    expect(panels).toContain('props.available === "forbidden" && <p>{NO_PERMISSION_TEXT}</p>');
+    expect(panels).toContain("{AUDIT_NO_PERMISSION_TEXT}");
+    expect(source("conversions/app/activity.tsx")).toContain('setDeadLettersAvailable(isForbidden(error) ? "forbidden" : false)');
   });
 
   it("renders unknown audit shapes tolerantly and pages by audit id", () => {

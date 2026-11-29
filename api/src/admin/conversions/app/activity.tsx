@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "preact/hooks";
 import { ConversionsApiError, requestConversionsApi } from "./api-client";
 import {
   attentionBannerText,
+  isForbidden,
   isNotAvailableYet,
   resultItems,
   unreviewedAlerts,
@@ -21,6 +22,7 @@ import {
   unwrapCoreResult,
 } from "./product-state";
 import { ApprovalHealthPanel } from "./approval-health-panel";
+import { canSeeApprovalHealth } from "./approval-health";
 import { ShellFrame } from "./shell";
 
 type Item = Record<string, unknown>;
@@ -136,7 +138,7 @@ export function ActivityApp(props: { bootstrapActive: boolean }) {
   const [replayRefresh, setReplayRefresh] = useState(0);
   const [review, setReview] = useState<HealthReviewState>({ reviewedThrough: null, canReview: false });
   const [deadLetters, setDeadLetters] = useState<ReadonlyArray<Item>>([]);
-  const [deadLettersAvailable, setDeadLettersAvailable] = useState<boolean | null>(null);
+  const [deadLettersAvailable, setDeadLettersAvailable] = useState<boolean | "forbidden" | null>(null);
   const [deadLetterError, setDeadLetterError] = useState("");
 
   // Optional extras load on their own, so a route that is not live yet never
@@ -163,8 +165,8 @@ export function ActivityApp(props: { bootstrapActive: boolean }) {
       setDeadLetterError("");
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
-      if (isNotAvailableYet(error)) {
-        setDeadLettersAvailable(false);
+      if (isForbidden(error) || isNotAvailableYet(error)) {
+        setDeadLettersAvailable(isForbidden(error) ? "forbidden" : false);
         setDeadLetters([]);
         return;
       }
@@ -490,7 +492,7 @@ export function ActivityApp(props: { bootstrapActive: boolean }) {
     {loading && <div class="ko-loading" aria-busy="true"><span class="ko-spinner" />Loading complete activity…</div>}
     {!loading && health && <HealthCard health={health} review={review}
       onReviewed={(reviewedThrough) => setReview((current) => ({ ...current, reviewedThrough }))} />}
-    {!loading && <ApprovalHealthPanel />}
+    {!loading && canSeeApprovalHealth(capabilities) && <ApprovalHealthPanel />}
     <div role="tabpanel" id="activity-panel" aria-labelledby={`activity-tab-${view}`}>
 
     {view === "runs" && <section class="ko-config-section" aria-labelledby="activity-runs">

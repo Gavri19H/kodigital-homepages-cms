@@ -293,6 +293,14 @@ export const CMS_ROLE_GATED_OPERATIONS: Readonly<Partial<Record<CmsOperation, Re
   "connections.test.production_external": Object.freeze(["accountable_owner", "administrator"]),
 });
 
+// Reads that only some members may see. The audit log names who changed what
+// across the workspace, so only people who can manage connections may read it
+// (the engine requires the same administrator capability). Everyone else is
+// refused here, before Core is contacted.
+export const CMS_CAPABILITY_GATED_OPERATIONS: Readonly<Partial<Record<CmsOperation, string>>> = Object.freeze({
+  "audit.read": "connections.manage",
+});
+
 interface OperationSelection {
   readonly operation: CmsOperation;
   readonly scope?: JsonRecord;
@@ -755,6 +763,9 @@ async function proxyRequest(c: ProxyContext): Promise<Response> {
     const authority = await resolvePermanentConversionsActor(c.env, access);
     const allowedRoles = CMS_ROLE_GATED_OPERATIONS[selection.operation];
     if (allowedRoles !== undefined && !allowedRoles.includes(authority.role)) throw new ProxyRequestError(403);
+    const requiredCapability = CMS_CAPABILITY_GATED_OPERATIONS[selection.operation];
+    if (requiredCapability !== undefined
+        && !(authority.cmsCapabilities as ReadonlyArray<string>).includes(requiredCapability)) throw new ProxyRequestError(403);
     const actor = await issuePermanentActorContext(c.env, authority);
     const operationScope = await deriveOperationScope(selection, actor);
     const actorHeader = JSON.stringify(actor.envelope);

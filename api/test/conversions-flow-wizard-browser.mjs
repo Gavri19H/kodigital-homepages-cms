@@ -270,6 +270,42 @@ try {
     await page.close();
   });
 
+  for (const width of [1280, 770, 375]) await scenario(`Click ID to send starts empty and the publish step warns at ${width} px (R4-1)`, async () => {
+    const TABOOLA_ID = "0198f0aa-0000-7000-8000-0000000000ab";
+    const state = {
+      draft: baseDraft({ destinations: [{
+        connection_id: TABOOLA_ID, enabled: false,
+        event_filter: { qualification_statuses: ["qualified"], required_fields: ["event_id", "occurred_at"] },
+        mapping: { event_name: "Lead", event_id_field: "event_id", event_time_field: "occurred_at", value_field: null, currency_field: null, click_id_field: null, source_url_field: null, action_source: "other", query_templates: [], header_templates: [], body_template: null },
+        delivery_policy: { batch_size: 100, maximum_attempts: 12, maximum_age_seconds: 604800, retry_profile: "bounded_24h", unknown_outcome_policy: "hold_for_review", dedupe_mode: "provider_native" },
+      }] }),
+      connections: [
+        { connection_id: SOURCE_ID, name: "Example Partner source", direction: "source", adapter_type: "generic_api", status: "active" },
+        { connection_id: TABOOLA_ID, name: "Example Taboola", direction: "destination", adapter_type: "taboola", status: "active" },
+      ],
+    };
+    const page = await openWizard(browser, state, { width, height: 900 });
+    await page.getByRole("heading", { name: "Wizard check Flow" }).waitFor();
+    await page.locator(".ko-step-rail button").nth(9).click();
+    const notice = page.locator("[data-missing-click-id]");
+    await notice.getByText('Destination 1 (Taboola) has no click ID to send, so Taboola cannot match these conversions to its ad clicks. Choose one in "Click ID to send".').waitFor();
+    assert(await noSideScroll(page), `publish step scrolls sideways at ${width}px`);
+    if (shots) await page.screenshot({ path: `${shots}/flow-missing-click-id-${width}.png`, fullPage: true });
+    await page.locator(".ko-step-rail button").nth(7).click();
+    const picker = page.getByLabel("Click ID to send");
+    await picker.waitFor();
+    assert.equal(await picker.inputValue(), "", "nothing is selected while no click ID is saved");
+    assert.equal(await picker.locator("option").first().textContent(), "Choose a click ID…");
+    await page.getByText("No click ID is chosen, so the ad platform cannot match these conversions to its ad clicks.").waitFor();
+    await picker.selectOption("tblci");
+    await page.waitForTimeout(1600);
+    assert.equal(patches(state).at(-1)?.body.destinations[0].mapping.click_id_field, "tblci");
+    await page.locator(".ko-step-rail button").nth(9).click();
+    await page.getByRole("heading", { name: "Ownership review and publish" }).waitFor();
+    assert.equal(await page.locator("[data-missing-click-id]").count(), 0, "the warning goes once a click ID is chosen");
+    await page.close();
+  });
+
   await scenario("Archive Flow for a never-published Flow", async () => {
     const state = {
       draft: baseDraft(),

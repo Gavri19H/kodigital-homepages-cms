@@ -162,3 +162,43 @@ export function clickIdFieldWarning(draft: Item, field: unknown): string | null 
 export function applyDestinationClickId(mapping: Item, field: string): Item {
   return { ...mapping, click_id_field: field === "" ? null : field };
 }
+
+/** The empty first choice: nothing looks chosen unless a click ID is saved. */
+export const CHOOSE_CLICK_ID_LABEL = "Choose a click ID…";
+
+const PLATFORM_NAMES: Readonly<Record<string, string>> = Object.freeze({
+  taboola: "Taboola", outbrain: "Outbrain", newsbreak: "NewsBreak", google_data_manager: "Google",
+});
+
+/** True for the platforms that match a conversion to an ad click by its click ID. */
+export function needsClickId(adapterType: string): boolean {
+  return recommendedClickIdField(adapterType) !== null;
+}
+
+export interface MissingClickId {
+  readonly index: number;
+  readonly adapterType: string;
+  readonly sentence: string;
+}
+
+/**
+ * Destinations on Taboola, Outbrain, NewsBreak or Google whose "Click ID to send" is empty:
+ * the platform could not match those conversions to its ad clicks.
+ */
+export function missingClickIdDestinations(draft: Item, adapterOf: (connectionId: unknown) => string): MissingClickId[] {
+  const destinations = Array.isArray(draft.destinations) ? draft.destinations.filter(isRecord) : [];
+  const missing: MissingClickId[] = [];
+  destinations.forEach((destination, index) => {
+    const adapterType = adapterOf(destination.connection_id);
+    if (!needsClickId(adapterType)) return;
+    const mapping = isRecord(destination.mapping) ? destination.mapping : {};
+    if (typeof mapping.click_id_field === "string" && mapping.click_id_field !== "") return;
+    const name = PLATFORM_NAMES[adapterType] ?? adapterType;
+    missing.push({
+      index,
+      adapterType,
+      sentence: `Destination ${index + 1} (${name}) has no click ID to send, so ${name} cannot match these conversions to its ad clicks. Choose one in "Click ID to send".`,
+    });
+  });
+  return missing;
+}

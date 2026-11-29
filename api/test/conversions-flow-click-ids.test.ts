@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -14,6 +15,8 @@ import {
   clickIdFieldWarning,
   destinationClickIdOptions,
   keepClickIdFills,
+  missingClickIdDestinations,
+  needsClickId,
   recommendedClickIdField,
 } from "../src/admin/conversions/app/visitor-click-ids";
 
@@ -132,5 +135,33 @@ describe("destination click ID choice", () => {
     expect(clickIdFieldWarning(draft(), "click_id")).toBeNull();
     expect(applyDestinationClickId({ click_id_field: "click_id", event_name: "x" }, "tblci"))
       .toEqual({ click_id_field: "tblci", event_name: "x" });
+  });
+});
+
+describe("missing click ID (nothing looks chosen unless saved)", () => {
+  const adapters: Record<string, string> = { c_tab: "taboola", c_out: "outbrain", c_nb: "newsbreak", c_g: "google_data_manager", c_meta: "meta", c_http: "generic_https" };
+  const adapterOf = (id: unknown) => adapters[String(id)] ?? "";
+  const dest = (connection_id: string, click_id_field: unknown) => ({ connection_id, mapping: { click_id_field } });
+
+  it("lists every Taboola, Outbrain, NewsBreak or Google destination with no click ID, and nothing else", () => {
+    const missing = missingClickIdDestinations({ destinations: [
+      dest("c_tab", null), dest("c_out", ""), dest("c_nb", "click_id"), dest("c_g", undefined),
+      dest("c_meta", null), dest("c_http", null), { connection_id: "c_nb" },
+    ] }, adapterOf);
+    expect(missing.map((item) => [item.index, item.adapterType])).toEqual([
+      [0, "taboola"], [1, "outbrain"], [3, "google_data_manager"], [6, "newsbreak"],
+    ]);
+    expect(missing[0]!.sentence).toBe('Destination 1 (Taboola) has no click ID to send, so Taboola cannot match these conversions to its ad clicks. Choose one in "Click ID to send".');
+    expect(missingClickIdDestinations({ destinations: [dest("c_tab", "tblci")] }, adapterOf)).toEqual([]);
+    expect(missingClickIdDestinations({}, adapterOf)).toEqual([]);
+    expect(needsClickId("meta")).toBe(false);
+    expect(needsClickId("generic_https")).toBe(false);
+  });
+
+  it("the picker starts with an empty Choose a click ID option and the publish step shows the warning", () => {
+    const editor = readFileSync(new URL("../src/admin/conversions/app/visitor-click-ids-editor.tsx", import.meta.url), "utf8");
+    expect(editor).toContain('<option value="">{CHOOSE_CLICK_ID_LABEL}</option>');
+    const flows = readFileSync(new URL("../src/admin/conversions/app/flows.tsx", import.meta.url), "utf8");
+    expect(flows).toContain("<h4>Ownership review and publish</h4><DoubleCountWarning draft={draft} /><MissingClickIdNotice draft={draft} adapterOf={destinationAdapterOf} />");
   });
 });

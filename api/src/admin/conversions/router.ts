@@ -23,6 +23,7 @@ import {
   readPlatformProviderConfigBody,
 } from "./provider-platform-config";
 import { conversionsNativeRoutes } from "./native-routes";
+import { checkSameOriginJsonWrite } from "./same-origin";
 
 type ConversionsEnv = { Bindings: Env; Variables: AccessAuthVariables };
 type ConversionsContext = Context<ConversionsEnv>;
@@ -93,6 +94,18 @@ export function postbackOrigin(value: string | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+// PUT on the provider settings routes: same-site JSON only (see same-origin.ts).
+function sameOriginRefusal(c: ConversionsContext): Response | null {
+  if (c.req.method !== "PUT") return null;
+  const verdict = checkSameOriginJsonWrite(c.req.raw);
+  if (verdict === "cross_origin") {
+    return c.json({ error: { code: "forbidden", message: "This action is unavailable with your access." } }, 403);
+  }
+  return verdict === "not_json"
+    ? c.json({ error: { code: "invalid_request", message: "Some values are missing or not valid." } }, 415)
+    : null;
 }
 
 function getUserEmail(c: ConversionsContext): string | undefined {
@@ -245,6 +258,8 @@ conversionsUi.on(["GET", "PUT"], "/api/admin/conversions/provider-connections/:c
   if (!isEnabled(c)) return notFound(c);
   c.header("Cache-Control", "no-store");
   c.header("X-Content-Type-Options", "nosniff");
+  const refusal = sameOriginRefusal(c);
+  if (refusal !== null) return refusal;
   try {
     const authority = await resolvePermanentConversionsActor(c.env, c.get("access"));
     if (!authority.cmsCapabilities.includes("connections.manage")) {
@@ -287,6 +302,7 @@ const PLATFORM_ERROR_MESSAGES: Readonly<Record<string, string>> = Object.freeze(
   credential_alias_inactive: "The saved sign-in for this platform is switched off. It must be turned back on first.",
   not_found: "This connection was not found.",
   status_not_offered: "This platform has no test mode. Choose Off or Live.",
+  sign_in_required: "Sign in with Google in Authentication first, then save again.",
   invalid_request: "Some values are missing or not valid.",
 });
 
@@ -296,6 +312,8 @@ conversionsUi.on(["GET", "PUT"], "/api/admin/conversions/provider-connections/:c
   if (!isEnabled(c)) return notFound(c);
   c.header("Cache-Control", "no-store");
   c.header("X-Content-Type-Options", "nosniff");
+  const refusal = sameOriginRefusal(c);
+  if (refusal !== null) return refusal;
   try {
     const authority = await resolvePermanentConversionsActor(c.env, c.get("access"));
     if (!authority.cmsCapabilities.includes("connections.manage")) {
@@ -322,12 +340,17 @@ conversionsUi.on(["GET", "PUT"], "/api/admin/conversions/provider-connections/:c
 });
 
 // Activity health hook: sending approvals that ended or end within 30 days.
+// Only people who can renew an approval (connections.manage) see the list;
+// the Activity screen hides the panel for everyone else.
 conversionsUi.get("/api/admin/conversions/provider-approval-health", async (c) => {
   if (!isEnabled(c)) return notFound(c);
   c.header("Cache-Control", "no-store");
   c.header("X-Content-Type-Options", "nosniff");
   try {
     const authority = await resolvePermanentConversionsActor(c.env, c.get("access"));
+    if (!authority.cmsCapabilities.includes("connections.manage")) {
+      return c.json({ error: { code: "forbidden", message: "This action is unavailable with your access." } }, 403);
+    }
     return c.json(await getProviderApprovalHealth(c.env, authority));
   } catch (error) {
     if (error instanceof PermanentAuthorityError) {
@@ -363,6 +386,9 @@ function renderPage(c: ConversionsContext, page: ShellPage): Response {
       "Cache-Control": "no-store",
       "Content-Security-Policy": PAGE_CSP,
       "Content-Type": "text/html; charset=UTF-8",
+      // The OAuth return page carries ?code&state in its address; no admin page
+      // sends its address to another site.
+      "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
       "X-Robots-Tag": "noindex, nofollow",
     },
