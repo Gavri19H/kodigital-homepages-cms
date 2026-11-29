@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { requestConversionsApi } from "../src/admin/conversions/app/api-client";
 import { credentialTypesForAdapter } from "../src/admin/conversions/app/connection-catalog";
 import { approvalNeedsRenewal } from "../src/admin/conversions/app/meta-release-notice";
+import { googleFrom, platformConfigBody, renewConfigBody, sameGoogleSettings } from "../src/admin/conversions/app/platform-sending-request";
 import {
   META_STANDARD_EVENTS,
   isMetaStandardEvent,
@@ -28,6 +29,28 @@ describe("sending approval screen helpers", () => {
     expect(approvalNeedsRenewal("test_only", at(0.5), NOW)).toBe(false);
     expect(approvalNeedsRenewal("test_only", at(-0.1), NOW)).toBe(true);
     expect(approvalNeedsRenewal("disabled", null, NOW)).toBe(false);
+  });
+
+  it("Renew sends the saved mode and saved settings, never unsaved form edits", () => {
+    const savedSettings = {
+      destination_reference: "purchase_action",
+      operating_account: { account_id: "1234567890", account_type: "GOOGLE_ADS" },
+      login_account: null, linked_account: null, product_destination_id: "987654321",
+    };
+    const saved = { configured: true, status: "live" as const, settings: savedSettings, headRowVersion: 4 };
+    const edited = { ...googleFrom(savedSettings), operating_account: { account_id: "5555", account_type: "GOOGLE_ADS" } };
+    expect(renewConfigBody("google_data_manager", saved)).toEqual({
+      schema_version: "cms_provider_platform_config.v1", adapter_type: "google_data_manager", status: "live",
+      settings: savedSettings, expected_head_row_version: 4,
+    });
+    // Save (not Renew) sends what is in the form.
+    expect(platformConfigBody("google_data_manager", "test_only", edited, saved)).toMatchObject({ status: "test_only", settings: edited });
+    expect(renewConfigBody("taboola", { ...saved, settings: {} })).toMatchObject({ adapter_type: "taboola", settings: {} });
+    expect(sameGoogleSettings(googleFrom(savedSettings), googleFrom(savedSettings))).toBe(true);
+    expect(sameGoogleSettings(edited, googleFrom(savedSettings))).toBe(false);
+    const panel = readFileSync(new URL("../src/admin/conversions/app/platform-sending-panel.tsx", import.meta.url), "utf8");
+    expect(panel).toContain("onClick={() => void save(renewConfigBody(props.adapter, view))}>Renew</button>");
+    expect(panel).toContain("disabled={saving || !props.canManage || unsaved || renewMissing !== \"\"}");
   });
 
   it("lists the standard Facebook events and still allows a custom one", () => {
