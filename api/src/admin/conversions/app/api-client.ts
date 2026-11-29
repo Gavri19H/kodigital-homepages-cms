@@ -260,7 +260,7 @@ const INGRESS_ERROR_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
 /** The public upload ingress; the page's connect-src allows only this host. */
 export const UPLOAD_HOST = "post.kodigital.app";
 
-/** Only https://post.kodigital.app/v1/uploads/<id> (no port, credentials, query or fragment) is allowed. */
+/** Only an https link on UPLOAD_HOST with the path /v1/uploads/<id> (no port, credentials, query or fragment) is allowed. */
 export function isAllowedUploadUrl(url: string): boolean {
   let parsed: URL;
   try {
