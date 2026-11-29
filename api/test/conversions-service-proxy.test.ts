@@ -13,6 +13,7 @@ import {
 import {
   CMS_ACTOR_ISSUER_BY_OPERATION,
   CMS_BOOTSTRAP_POLICY_BY_OPERATION,
+  CMS_CAPABILITY_GATED_OPERATIONS,
   CMS_ROLE_GATED_OPERATIONS,
   CMS_CANONICAL_TARGET_POLICY,
   CMS_PROXY_ROUTE_POLICIES,
@@ -649,6 +650,22 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
     expect(disableRequest.url).toBe("https://cms.example/api/admin/conversions/v1/controls/dashboard_conversion_revenue?source=admin");
     expect(disableRequest.headers.get(ACTOR_OPERATION_SCOPE_HEADER)).toBeNull();
     expect(await disableRequest.text()).toBe(disableBody);
+  });
+
+  it("lets only people with connections.manage read the audit log; a reporter is refused before Core", async () => {
+    expect(CMS_CAPABILITY_GATED_OPERATIONS).toEqual({ "audit.read": "connections.manage" });
+    let calls = 0;
+    const binding = core(() => { calls += 1; return Response.json({ items: [], next_cursor: null }); });
+    const path = "https://cms.example/api/admin/conversions/v1/audit?limit=50";
+    const reporter = await app(identity()).request(path, {}, env(binding, {
+      DB: authorityDb([authorityRow({ role: "reporter", capabilities_json: '["conversions.view","reporting.view"]' })]),
+    }));
+    expect(reporter.status).toBe(403);
+    expect(await reporter.json()).toEqual({ error: "Forbidden" });
+    expect(calls).toBe(0);
+    const administrator = await app(identity()).request(path, {}, env(binding));
+    expect(administrator.status).toBe(200);
+    expect(calls).toBe(1);
   });
 
   it("lets only owners and administrators start the live key check, signed with Core's own wire values", async () => {
