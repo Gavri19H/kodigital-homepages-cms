@@ -1110,6 +1110,7 @@ const LEADGEN_OFFER_TAP_JS =
   'if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||!window.requestAnimationFrame)return;' +
   'var t=e.target,a=t&&t.closest&&t.closest("a.lg-banner");if(!a)return;' +
   'e.preventDefault();a.setAttribute("data-lg-go","");' +
+  'setTimeout(function(){if(!document.hidden)a.removeAttribute("data-lg-go");},3000);' +
   'window.requestAnimationFrame(function(){setTimeout(function(){location.href=a.href;},0);});});' +
   'window.addEventListener("pageshow",function(){var cards=document.querySelectorAll("[data-lg-go]");' +
   'for(var i=0;i<cards.length;i++)cards[i].removeAttribute("data-lg-go");});';

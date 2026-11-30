@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createContext, runInContext } from "node:vm";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import leadgenRouter from "../src/public/leadgen/runtime-routes";
 import { metaPixelShellScript } from "../src/public/leadgen/serve";
 import { parseHtml } from "./helpers/mini-dom";
@@ -177,6 +177,10 @@ it.each(["answer_click", "quote_complete"])("loads an offer-only pixel once, aft
 function executeOfferTap(html: string) {
   const run = executeHead(html);
   const { window, page } = run;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => { vi.useRealTimers(); });
+  window.setTimeout = setTimeout;
+  window.document.hidden = false;
   const card = parseHtml('<a class="lg-banner" href="/lg/lc/one?slot=1" data-lg-px="987654321" data-lg-px-value="6"><span>View offer</span></a>')
     .querySelector("a")!;
   page.querySelector("[data-lg-banners]")!.appendChild(card);
@@ -204,7 +208,7 @@ function executeOfferTap(html: string) {
     window.document.dispatchEvent(event);
     return event;
   }
-  return { ...run, card, currentUrl, navigate, click };
+  return { ...run, card, currentUrl, navigate, click, timers: (ms = 0) => vi.advanceTimersByTime(ms) };
 }
 
 it("paints the tapped offer, follows its current URL once with the Purchase eid, and clears feedback on pageshow", async () => {
@@ -228,8 +232,27 @@ it("paints the tapped offer, follows its current URL once with the Purchase eid,
   run.frame();
   run.timers();
   expect(run.navigate.mock.calls).toEqual([[`https://${host}/lg/lc/one?slot=1&eid=${eid}&late=1`]]);
+  run.window.document.hidden = true;
+  run.timers(3000);
+  expect(run.card.hasAttribute("data-lg-go")).toBe(true);
+  run.window.document.hidden = false;
   run.pageshow();
   expect(run.card.hasAttribute("data-lg-go")).toBe(false);
+});
+
+it("clears offer feedback at three seconds when the page stays visible and follows the offer only once", async () => {
+  const run = executeOfferTap(await renderShell());
+  expect(run.click().defaultPrevented).toBe(true);
+  run.frame();
+  run.timers();
+  expect(run.navigate.mock.calls).toEqual([[run.currentUrl().href]]);
+  expect(vi.getTimerCount()).toBe(1);
+  run.timers(2999);
+  expect(run.card.hasAttribute("data-lg-go")).toBe(true);
+  run.timers(1);
+  expect(run.card.hasAttribute("data-lg-go")).toBe(false);
+  expect(run.navigate).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 it("preserves native modified, middle, auxiliary and canceled clicks, and handles plain taps without any pixel", async () => {
@@ -267,8 +290,8 @@ it("URL-encodes the measurement id for the SDK and queues its original trimmed v
 
 it("pins the complete shell when neither pixel nor a logo is configured", async () => {
   const html = await renderShell();
-  // Includes the attempt kickoff, v20 runtime retry, in-page picker, offer feedback and inline vitals beacon.
-  expect(createHash("sha256").update(html).digest("hex")).toBe("08c46dce4589c5ebbe9947e87eace28c91efeb8a643fa6ae66658e8366c97338");
+  // Includes the attempt kickoff, v20 runtime retry, touch picker, offer feedback timeout and inline vitals beacon.
+  expect(createHash("sha256").update(html).digest("hex")).toBe("3eda841b2a9f8b557579d36fc32be2927c164d9bec6fbfdfc7518da0f578399e");
 });
 
 it.each(["/media/logo.png", `https://${host}/media/logo.png`])("resizes the same-origin OG logo %s on the funnel host", async logo => {

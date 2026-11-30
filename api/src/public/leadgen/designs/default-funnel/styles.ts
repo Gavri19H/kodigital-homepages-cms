@@ -2180,6 +2180,7 @@ export function funnelChromeCss(
   );
 
   // ---- inputs + fields + dropdown (§14.2 input / dropdown) ----------------
+  const fieldBorderColor = `var(--lg-field-border, ${color.border})`;
   out.push(
     rule(`${scope} .lg-field`, {
       display: "block",
@@ -2220,7 +2221,7 @@ export function funnelChromeCss(
       // color.border — the SAME token presets.ts's border_color:"neutral"
       // resolves to, so "no override" and "explicit neutral" render byte-
       // identically by construction.
-      "border-color": `var(--lg-field-border, ${color.border})`,
+      "border-color": fieldBorderColor,
       "border-radius": input.borderRadius,
       "font-size": input.fontSize,
       "font-family": "inherit",
@@ -2250,16 +2251,6 @@ export function funnelChromeCss(
       "background-position": "right 16px center",
       "padding-right": "40px",
     }),
-    // Keep the native fallback above valid when the browser doesn't recognize ::picker().
-    rule(`${scope} .lg-dropdown,${scope} .lg-dropdown::picker(select)`, { appearance: "base-select" }),
-    rule(`${scope} .lg-dropdown::picker-icon`, { display: "none" }),
-    rule(`${scope} .lg-dropdown::picker(select)`, {
-      border: input.border,
-      "border-radius": input.borderRadius,
-      "margin-top": "4px",
-      padding: "4px 0",
-    }),
-    rule(`${scope} .lg-dropdown option`, { padding: "10px 16px" }),
     // searchable dropdown (08 §8.3): the search input sits above the <select>.
     rule(`${scope} .lg-dropdown-search`, { "margin-bottom": spacing.sm }),
     // currency input (08 §8.10): prefix symbol aligned inside the input box;
@@ -4385,7 +4376,7 @@ export function funnelChromeCss(
     }
   }
 
-  // ---- assemble: [self-hosted @font-face] + base rules + one mobile query --
+  // ---- assemble font faces, base rules and media queries -------------------
   // P6 (deliverable 1): the referenced self-hosted families' @font-face lead
   // the sheet with same-origin, content-hashed WOFF2 URLs. "" for a
   // legacy design (no self-hosted family referenced), and the prepend is
@@ -4396,6 +4387,22 @@ export function funnelChromeCss(
   const mobileCss = mobile.filter((r) => r !== "").join("\n");
   const withMobile =
     mobileCss === "" ? base : `${base}\n@media (max-width: ${breakpoints.mobileMax}){\n${mobileCss}\n}`;
+  // Touch-primary browsers that recognize ::picker(select) open the list inside the page.
+  const select = `${scope} .lg-dropdown`;
+  const touchPicker = [
+    "@media (pointer:coarse){",
+    rule(`${select},${select}::picker(select)`, { appearance: "base-select" }),
+    rule(`${select}::picker-icon`, { display: "none" }),
+    rule(`${select}::picker(select)`, {
+      border: input.border,
+      "border-color": fieldBorderColor,
+      "border-radius": input.borderRadius,
+      "margin-top": "4px",
+      padding: "4px 0",
+    }),
+    rule(`${select} option`, { padding: "10px 16px" }),
+    "}",
+  ].join("\n");
   // OWNER 2026-09-16 — honour the visitor's OS "Reduce Motion" setting for the
   // buffering ring. Under it the ring stops rotating and breathes instead
   // (lg-pulse, opacity only) with an even border, so it still reads as "working"
@@ -4407,7 +4414,7 @@ export function funnelChromeCss(
   // truncate the base sheet — including the terminal `[hidden]{display:none}`
   // guard — and silently gut those checks. An earlier attempt did exactly that.
   const sheet =
-    `${withMobile}\n@media (prefers-reduced-motion: reduce){${scope} .lg-buffering-spinner` +
+    `${withMobile}\n${touchPicker}\n@media (prefers-reduced-motion: reduce){${scope} .lg-buffering-spinner` +
     `{animation:lg-pulse 1.6s ease-in-out infinite;border-color:${color.primary}}}`;
   return fontFaces === "" ? sheet : `${fontFaces}\n${sheet}`;
 }
