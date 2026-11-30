@@ -108,6 +108,22 @@ describe("funnelChromeCss — fully scoped, no leak (§14.3/§14.10)", () => {
     // the only bare selector allowed is inside the scoped rules themselves.
     expect(css).not.toMatch(/(^|\n)body\s*\{/);
   });
+
+  it("keeps the native dropdown rule separate from the scoped in-page picker", () => {
+    const scope = '[data-funnel-design="custom"]';
+    const select = `${scope} .lg-dropdown`;
+    const input = { ...defaultFunnelDesign.input, border: "3px solid #123456", borderRadius: "9px" };
+    const sheet = funnelChromeCss({ ...defaultFunnelDesign, input }, scope);
+    const [fallback, ...picker] = sheet.split("\n").filter(line => /\.lg-dropdown\b(?!-)/.test(line));
+    expect(fallback).toContain(`${select}{-webkit-appearance:none;-moz-appearance:none;appearance:none;`);
+    expect(fallback).toContain("background-image:url(");
+    expect(picker).toEqual([
+      `${select},${select}::picker(select){appearance:base-select}`,
+      `${select}::picker-icon{display:none}`,
+      `${select}::picker(select){border:${input.border};border-radius:${input.borderRadius};margin-top:4px;padding:4px 0}`,
+      `${select} option{padding:10px 16px}`,
+    ]);
+  });
 });
 
 describe("funnelChromeCss — every §14.2 token group is represented", () => {

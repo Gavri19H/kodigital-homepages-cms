@@ -19,6 +19,7 @@
 
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import app from "../src/index";
@@ -33,6 +34,7 @@ import { verifyConfigToken, type ConfigTokenTuple } from "../src/public/leadgen/
 import { assignVariant } from "../src/public/leadgen/ab-hash";
 import { sha256Hex } from "../src/public/leadgen/auction/parse";
 import { parseHtml } from "./helpers/mini-dom";
+import { parseDom, specIfMatches, type ParsedEl } from "./helpers/leadgen-visible-paint";
 
 // The v2 (R9, 05 §5.3) token tuple for a funnel with NO answer maps and NO
 // auction: session_id "" by default — the /lg/attempt route now MINTS + binds
@@ -1306,9 +1308,38 @@ describeDb("v2.4 03 §3.2/§3.11 — server-rendered sections + #lg-config + run
     expect(html).not.toContain('data-lg-ready="1"');
     // the pre-hydration stub only QUEUES clicks (no fetch, no bootstrap).
     expect(html).toContain("__LG_PREHYDRATE_QUEUE__");
-    expect(html).toContain("[data-lg-choice],[data-lg-continue]");
+    expect(html).toContain("[data-lg-choice]:not(option),[data-lg-continue]");
     expect(html).not.toContain("__LG_BOOTSTRAP__");
     expect(html).not.toContain("lg:bootstrap");
+  });
+
+  it("queues choice buttons and Next before hydration and ignores dropdown option taps", async () => {
+    const { sdb, env } = newHarness();
+    await seedActivatedFunnelTwoSections(env, sdb, { quoteName: "Dropdown", slug: "dropdown" });
+    const page = parseHtml(await (await get(env, "/lg/dropdown")).text());
+    const stub = page.querySelectorAll("body script").find(s => s.textContent.includes("__LG_PREHYDRATE_QUEUE__"))!;
+    const root = page.querySelector("#lg-funnel-root")!;
+    const document = Object.assign(new EventTarget(), { getElementById: (id: string) => page.querySelector("#" + id) });
+    const window = { __LG_PREHYDRATE_QUEUE__: [] as { el: ParsedEl }[] };
+    runInNewContext(stub.textContent, { document, window });
+
+    // Use a selector matcher with :not() support on the controls from this shell.
+    const nodes = parseDom(root.innerHTML);
+    const option = nodes.find(el => el.tag === "option" && el.attrs.get("data-lg-choice") === "acme")!;
+    const choice = nodes.find(el => el.tag === "button" && el.attrs.has("data-lg-choice"))!;
+    const next = nodes.find(el => el.tag === "button" && el.attrs.has("data-lg-continue"))!;
+    const select = nodes[option.parent!]!;
+    expect(select.tag).toBe("select");
+    for (const node of [select, option, choice, next]) {
+      const target = { closest(selector: string) {
+        return [node, ...node.ancestors.map(i => nodes[i]!)].find(el =>
+          selector.split(",").some(part => specIfMatches(part, el, nodes) !== null)) ?? null;
+      } };
+      const event = new Event("click");
+      Object.defineProperty(event, "target", { value: target });
+      document.dispatchEvent(event);
+    }
+    expect(window.__LG_PREHYDRATE_QUEUE__.map(({ el }) => el)).toEqual([choice, next]);
   });
 
   it("the KV-cached shell body is BYTE-IDENTICAL across two different visitors (sentinel discipline preserved)", async () => {

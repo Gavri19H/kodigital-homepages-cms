@@ -59,7 +59,7 @@ import {
 } from "./auction-client";
 import { lgSearch, vehicleNames, vehicleQs, vehicleScan } from "./vehicle";
 
-export const LG_ENGINE_VERSION = "19"; // tracks LEADGEN_TEMPLATE_VERSION (cache-keys.ts)
+export const LG_ENGINE_VERSION = "20"; // tracks LEADGEN_TEMPLATE_VERSION (cache-keys.ts)
 
 const LG_ATTEMPT_URL = "/lg/attempt";
 const SESSION_COOKIE = "ko_sid";
@@ -1127,30 +1127,31 @@ export class LgEngine {
       const target = raw.target;
       if (!(target instanceof Element)) return;
       const choice = target.closest(render.CHOICE_SEL);
-      if (choice !== null && this.root.contains(choice)) {
+      // A customizable select exposes the tapped option. Its select records the change.
+      if (choice && choice.localName !== "option" && this.root.contains(choice)) {
         this.handleChoiceActivation(choice);
         return;
       }
       // §6.8 stepper: a −/＋ button steps its sibling range input.
       const step = target.closest("[data-lg-step]");
-      if (step !== null && this.root.contains(step)) {
+      if (step && this.root.contains(step)) {
         this.handleStepper(step);
         return;
       }
       const other = target.closest("[data-lg-other-trigger]");
-      if (other !== null) {
+      if (other) {
         render.openOtherPanel(other);
         return;
       }
       // F18: [data-lg-vgo] = a vehicle typed-answer box's own Continue in a
       // "Go to next" Section (presets.ts vehicleTextInput) — same path.
       const cont = target.closest("[data-lg-continue],[data-lg-vgo]");
-      if (cont !== null) {
+      if (cont) {
         this.handleContinue(cont);
         return;
       }
       const back = target.closest("[data-lg-back]");
-      if (back !== null) {
+      if (back) {
         this.handleBack();
       }
     });

@@ -1097,7 +1097,7 @@ const LEADGEN_PREHYDRATE_JS =
   "(function(){var q=window.__LG_PREHYDRATE_QUEUE__=[];" +
   'document.addEventListener("click",function(e){' +
   'var t=e.target;if(!t||typeof t.closest!=="function")return;' +
-  'var el=t.closest("[data-lg-choice],[data-lg-continue]");if(!el)return;' +
+  'var el=t.closest("[data-lg-choice]:not(option),[data-lg-continue]");if(!el)return;' +
   'var root=document.getElementById("lg-funnel-root");' +
   'if(root&&root.getAttribute("data-lg-ready")==="1")return;' +
   "q.push({el:el,t:Date.now()});" +

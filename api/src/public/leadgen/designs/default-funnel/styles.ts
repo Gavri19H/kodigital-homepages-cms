@@ -2250,6 +2250,16 @@ export function funnelChromeCss(
       "background-position": "right 16px center",
       "padding-right": "40px",
     }),
+    // Keep the native fallback above valid when the browser doesn't recognize ::picker().
+    rule(`${scope} .lg-dropdown,${scope} .lg-dropdown::picker(select)`, { appearance: "base-select" }),
+    rule(`${scope} .lg-dropdown::picker-icon`, { display: "none" }),
+    rule(`${scope} .lg-dropdown::picker(select)`, {
+      border: input.border,
+      "border-radius": input.borderRadius,
+      "margin-top": "4px",
+      padding: "4px 0",
+    }),
+    rule(`${scope} .lg-dropdown option`, { padding: "10px 16px" }),
     // searchable dropdown (08 §8.3): the search input sits above the <select>.
     rule(`${scope} .lg-dropdown-search`, { "margin-bottom": spacing.sm }),
     // currency input (08 §8.10): prefix symbol aligned inside the input box;
@@ -2896,14 +2906,11 @@ export function funnelChromeCss(
     // (not max()) its floor margin-top, so it takes the SAME emulation. A lone
     // `.lg-el` is a normal block (collapses), so it is NOT a follower here.
     const GRID_FOLLOWERS = [".lg-answer-group", ".lg-card-grid", ".lg-el-row"] as const;
-    // Direct-sibling selectors (the live/unwrapped path) PLUS the `:has()`
-    // companion (the studio-canvas selected/wrapped path) for every predecessor
-    // + grid-follower pair.
+    // All three children have the same specificity, so the studio wrappers can
+    // share one :has() selector per predecessor. Live siblings match directly.
+    const wrappedFollower = `*:has(${GRID_FOLLOWERS.map(f => `> ${f}`).join(", ")})`;
     const followerSelectors = (predecessor: string): string =>
-      GRID_FOLLOWERS.flatMap((f) => [
-        `${scope} ${predecessor} + ${f}`,
-        `${scope} ${predecessor} + *:has(> ${f})`,
-      ]).join(", ");
+      [...GRID_FOLLOWERS, wrappedFollower].map(f => `${scope} ${predecessor} + ${f}`).join(", ");
     out.push(
       // Category A — predecessor's own margin-bottom already >= stack: zero
       // the grid follower's margin-top (gap == predecessor's own mb).
