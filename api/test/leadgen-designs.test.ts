@@ -110,20 +110,20 @@ describe("funnelChromeCss — fully scoped, no leak (§14.3/§14.10)", () => {
     expect(css).not.toMatch(/(^|\n)body\s*\{/);
   });
 
-  it("emits all in-page picker rules only for a coarse primary pointer", () => {
+  it.each([false, true])("scopes all in-page picker rules to coarse pointers without the iOS features (frameRegions=%s)", frameRegions => {
     const scope = '[data-funnel-design="custom"]';
     const select = `${scope} .lg-dropdown`;
     const input = { ...defaultFunnelDesign.input, border: "3px solid #123456", borderRadius: "9px" };
     const color = { ...defaultFunnelDesign.color, border: "#526780" };
-    const sheet = funnelChromeCss({ ...defaultFunnelDesign, input, color }, scope);
+    const sheet = funnelChromeCss({ ...defaultFunnelDesign, input, color }, scope, { frameRegions });
     const fieldBorder = `border:${input.border};border-color:var(--lg-field-border, ${color.border})`;
     const picker = [
-      "@media (pointer:coarse){",
+      "@media (pointer:coarse){@supports not ((-webkit-touch-callout:none) or (font:-apple-system-body)){",
       `${select},${select}::picker(select){appearance:base-select}`,
       `${select}::picker-icon{display:none}`,
       `${select}::picker(select){${fieldBorder};border-radius:${input.borderRadius};margin-top:4px;padding:4px 0}`,
       `${select} option{padding:10px 16px}`,
-      "}",
+      "}}",
     ].join("\n");
     expect(sheet).toContain(picker);
     const outside = sheet.replace(picker, "");

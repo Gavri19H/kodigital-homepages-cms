@@ -211,7 +211,7 @@ function executeOfferTap(html: string) {
   return { ...run, card, currentUrl, navigate, click, timers: (ms = 0) => vi.advanceTimersByTime(ms) };
 }
 
-it("paints the tapped offer, follows its current URL once with the Purchase eid, and clears feedback on pageshow", async () => {
+it.each(["pageshow", "visibilitychange"])("paints the tapped offer, follows its current URL once with the Purchase eid, and clears feedback on %s", async returnEvent => {
   const html = await renderShell({ meta: metaId });
   expect(html).toContain('[data-funnel-design="default-funnel"] .lg-banner[data-lg-go]{opacity:.6}');
   const run = executeOfferTap(html);
@@ -232,12 +232,22 @@ it("paints the tapped offer, follows its current URL once with the Purchase eid,
   run.frame();
   run.timers();
   expect(run.navigate.mock.calls).toEqual([[`https://${host}/lg/lc/one?slot=1&eid=${eid}&late=1`]]);
-  run.window.document.hidden = true;
+  const otherCard = run.card.cloneNode(true);
+  run.card.parentNode!.appendChild(otherCard);
+  const doc = run.window.document;
+  doc.hidden = true;
+  doc.dispatchEvent(new Event("visibilitychange"));
   run.timers(3000);
   expect(run.card.hasAttribute("data-lg-go")).toBe(true);
-  run.window.document.hidden = false;
-  run.pageshow();
+  expect(otherCard.hasAttribute("data-lg-go")).toBe(true);
+  doc.hidden = false;
+  if (returnEvent === "pageshow") run.pageshow();
+  else doc.dispatchEvent(new Event("visibilitychange"));
   expect(run.card.hasAttribute("data-lg-go")).toBe(false);
+  expect(otherCard.hasAttribute("data-lg-go")).toBe(false);
+  run.frame();
+  vi.runAllTimers();
+  expect(run.navigate).toHaveBeenCalledTimes(1);
 });
 
 it("clears offer feedback at three seconds when the page stays visible and follows the offer only once", async () => {
@@ -290,8 +300,8 @@ it("URL-encodes the measurement id for the SDK and queues its original trimmed v
 
 it("pins the complete shell when neither pixel nor a logo is configured", async () => {
   const html = await renderShell();
-  // Includes the attempt kickoff, v20 runtime retry, touch picker, offer feedback timeout and inline vitals beacon.
-  expect(createHash("sha256").update(html).digest("hex")).toBe("3eda841b2a9f8b557579d36fc32be2927c164d9bec6fbfdfc7518da0f578399e");
+  // Includes the attempt kickoff, v20 runtime retry, iOS picker guard, offer feedback resets and inline vitals beacon.
+  expect(createHash("sha256").update(html).digest("hex")).toBe("455186531585a020fb4ce17717871bd40326de9e6ddb0bcd33e0cbc9da7465bb");
 });
 
 it.each(["/media/logo.png", `https://${host}/media/logo.png`])("resizes the same-origin OG logo %s on the funnel host", async logo => {

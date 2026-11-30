@@ -381,14 +381,13 @@ describe("DEV-57 §3.3 mobile keys — frameRegions-gated CSS rules (styles.ts)"
   });
 
   it("still exactly ONE MOBILE @media block (the single mobile query contract)", () => {
-    // All width-based rules share the first query. The picker follows the
-    // primary pointer and the buffering ring follows the motion preference.
-    const all = cssFrame.match(/@media[^{]*/g) ?? [];
+    // Include the picker's nested feature test when checking the media headers.
+    const all = cssFrame.match(/@media[^{]*\{(?:@supports[^{]*\{)?/g) ?? [];
     const mobile = all.filter((q) => q.includes("max-width"));
     const reducedMotion = all.filter((q) => q.includes("prefers-reduced-motion"));
     expect(mobile.length).toBe(1);
     expect(all[0]).toBe(mobile[0]);
-    expect(all[1]).toBe("@media (pointer:coarse)");
+    expect(all[1]).toBe("@media (pointer:coarse){@supports not ((-webkit-touch-callout:none) or (font:-apple-system-body)){");
     expect(reducedMotion.length).toBe(1);
     expect(all.length).toBe(3);
     // the reduced-motion query is LAST, so it can never truncate the base sheet

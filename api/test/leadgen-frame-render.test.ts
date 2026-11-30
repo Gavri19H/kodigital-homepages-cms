@@ -569,9 +569,11 @@ describe("frame-plus-unit-composition — funnelChromeCss frame-region extension
     expect(baseOnly.length).toBeGreaterThan(1000);
     expect(cssFrame.startsWith(baseOnly)).toBe(true);
     // The width breakpoint, touch picker and reduced-motion ring each have one query.
-    const queries = cssFrame.match(/@media[^{]*/g) ?? [];
+    const queries = cssFrame.match(/@media[^{]*\{(?:@supports[^{]*\{)?/g) ?? [];
     expect(queries.filter((q) => q.includes("max-width")).length).toBe(1);
-    expect(queries.filter((q) => q === "@media (pointer:coarse)").length).toBe(1);
+    expect(queries.filter((q) =>
+      q === "@media (pointer:coarse){@supports not ((-webkit-touch-callout:none) or (font:-apple-system-body)){"
+    )).toHaveLength(1);
     expect(queries.filter((q) => q.includes("prefers-reduced-motion")).length).toBe(1);
     expect(queries.length).toBe(3);
   });

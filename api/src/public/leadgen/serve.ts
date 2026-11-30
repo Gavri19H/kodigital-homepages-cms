@@ -1112,8 +1112,10 @@ const LEADGEN_OFFER_TAP_JS =
   'e.preventDefault();a.setAttribute("data-lg-go","");' +
   'setTimeout(function(){if(!document.hidden)a.removeAttribute("data-lg-go");},3000);' +
   'window.requestAnimationFrame(function(){setTimeout(function(){location.href=a.href;},0);});});' +
-  'window.addEventListener("pageshow",function(){var cards=document.querySelectorAll("[data-lg-go]");' +
-  'for(var i=0;i<cards.length;i++)cards[i].removeAttribute("data-lg-go");});';
+  '(function(){function clear(){var cards=document.querySelectorAll("[data-lg-go]");' +
+  'for(var i=0;i<cards.length;i++)cards[i].removeAttribute("data-lg-go");}' +
+  'window.addEventListener("pageshow",clear);' +
+  'document.addEventListener("visibilitychange",function(){if(!document.hidden)clear();});})();';
 
 // Build links from the generated face rules so a changed font hash also
 // changes its preload. Theme stacks start with the selected, quoted family.

@@ -4387,10 +4387,10 @@ export function funnelChromeCss(
   const mobileCss = mobile.filter((r) => r !== "").join("\n");
   const withMobile =
     mobileCss === "" ? base : `${base}\n@media (max-width: ${breakpoints.mobileMax}){\n${mobileCss}\n}`;
-  // Touch-primary browsers that recognize ::picker(select) open the list inside the page.
+  // iOS WebKit recognizes at least one of these declarations and keeps its native picker.
   const select = `${scope} .lg-dropdown`;
   const touchPicker = [
-    "@media (pointer:coarse){",
+    "@media (pointer:coarse){@supports not ((-webkit-touch-callout:none) or (font:-apple-system-body)){",
     rule(`${select},${select}::picker(select)`, { appearance: "base-select" }),
     rule(`${select}::picker-icon`, { display: "none" }),
     rule(`${select}::picker(select)`, {
@@ -4401,7 +4401,7 @@ export function funnelChromeCss(
       padding: "4px 0",
     }),
     rule(`${select} option`, { padding: "10px 16px" }),
-    "}",
+    "}}",
   ].join("\n");
   // OWNER 2026-09-16 — honour the visitor's OS "Reduce Motion" setting for the
   // buffering ring. Under it the ring stops rotating and breathes instead

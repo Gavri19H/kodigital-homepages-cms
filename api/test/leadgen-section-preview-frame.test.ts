@@ -840,12 +840,12 @@ const P1_HIDDEN_GUARD_RULE = `\n${DEFAULT_FUNNEL_SCOPE} [hidden]{display:none}`;
 const dropdown = `${DEFAULT_FUNNEL_SCOPE} .lg-dropdown`;
 const DROPDOWN_PICKER_RULES = [
   "",
-  "@media (pointer:coarse){",
+  "@media (pointer:coarse){@supports not ((-webkit-touch-callout:none) or (font:-apple-system-body)){",
   `${dropdown},${dropdown}::picker(select){appearance:base-select}`,
   `${dropdown}::picker-icon{display:none}`,
   `${dropdown}::picker(select){border:2px solid #D2D9E5;border-color:var(--lg-field-border, #D2D9E5);border-radius:12px;margin-top:4px;padding:4px 0}`,
   `${dropdown} option{padding:10px 16px}`,
-  "}",
+  "}}",
 ].join("\n");
 
 // MINOR-1 (adversarial review, register PC): CardPanel/BackgroundPanel are
