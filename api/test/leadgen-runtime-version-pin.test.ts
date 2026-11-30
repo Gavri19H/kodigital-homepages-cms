@@ -45,7 +45,8 @@ const ENGINE_SRC = readFileSync(
 );
 const LG_ENGINE_VERSION = /export const LG_ENGINE_VERSION = "([^"]+)"/.exec(ENGINE_SRC)?.[1];
 
-// v19 gives the synchronous text-entry focus fix its own immutable URL.
+// v20 lets the select's change event record an in-page option tap.
+// v19 gave the synchronous text-entry focus fix its own immutable URL.
 // Perfstage cached v18 (5daee0d1) before f099652e changed its bytes (b008e48e).
 // v17 2026-11-25: new URL for the restore-before-paint engine (v16 bytes had been cached immutably on staging); last v16 digest 4e6e584d…
 // v17 rolls the immutable URL for the returning-visitor restore fix. Staging
@@ -73,8 +74,8 @@ const LG_ENGINE_VERSION = /export const LG_ENGINE_VERSION = "([^"]+)"/.exec(ENGI
 // (the hook call added); v8 was 330356c1…; v7: the shell's no-match block; v6:
 // a shell-CSS bump: the engine differs from v5 only by the version it reports;
 // v5 was b216862a…, v4 53dbaf55…).
-const RUNTIME_BUNDLE_SHA256 = "8961fe36f9bb78347025828c1f4ec67d204b8ba279f5483c952e7ffc48ba5744";
-const RUNTIME_BUNDLE_VERSION = 19;
+const RUNTIME_BUNDLE_SHA256 = "60b5616422ecaee8bea0d4cd1d6c87cd0b85cf09aeb1e5d741a15c0c964a9acc";
+const RUNTIME_BUNDLE_VERSION = 20;
 
 describe("the runtime bundle is pinned to its immutable URL version", () => {
   it("engine bytes unchanged, or the version moved with them", () => {

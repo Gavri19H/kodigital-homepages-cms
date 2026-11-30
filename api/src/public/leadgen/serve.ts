@@ -557,16 +557,26 @@ export function metaMatchFieldMap(resolved: ResolvedActivatedFunnel): Record<str
 export function metaPixelShellScript(cfg: LeadgenMetaPixelShell): string {
   if (cfg.funnel_pixel_id === null && !cfg.click_events) return "";
   const json = JSON.stringify({ p: cfg.funnel_pixel_id ?? "", f: cfg.fields, v: cfg.variant_id ?? "" }).replace(/</g, "\\u003c");
+  const offerOnly = !cfg.funnel_pixel_id;
   return (
     "<script>(function(w,d){var C=" + json + ";" +
     "if(w.__lgPx){return;}w.__lgPx=1;" +
-    "!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};" +
+    (offerOnly ? "var loadOfferPixel=" : "!") +
+    "function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};" +
     "if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];" +
     "function insert(){if(t)return;t=b.createElement(e);t.async=!0;t.src=v;" +
     "s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s);}" +
-    "if(f.requestAnimationFrame)b.addEventListener('DOMContentLoaded',function(){" +
-    "f.requestAnimationFrame(function(){f.setTimeout(insert,0);});},{once:true});" +
-    "f.addEventListener('load',insert,{once:true});}(w,d,'script','https://connect.facebook.net/en_US/fbevents.js');" +
+    // An offer-only pixel can wait for the first answer's paint. A card click
+    // can beat that frame, so let it start the same download immediately.
+    (offerOnly
+      ? "var scheduled;function later(){f.setTimeout(insert,0);}" +
+        "return function(now){if(t||f.fbq!==n||n.callMethod)return;" +
+        "if(now){insert();}else if(!scheduled){scheduled=true;" +
+        "if(f.requestAnimationFrame)f.requestAnimationFrame(later);else later();}};"
+      : "if(f.requestAnimationFrame)b.addEventListener('DOMContentLoaded',function(){" +
+        "f.requestAnimationFrame(function(){f.setTimeout(insert,0);});},{once:true});" +
+        "f.addEventListener('load',insert,{once:true});") +
+    "}(w,d,'script','https://connect.facebook.net/en_US/fbevents.js');" +
     "var I={},A={},M={},H=Object.prototype.hasOwnProperty;" +
     "function rid(){var a='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',s='',i,r=null;" +
     "try{r=w.crypto.getRandomValues(new Uint8Array(20));}catch(x){}" +
@@ -598,6 +608,7 @@ export function metaPixelShellScript(cfg: LeadgenMetaPixelShell): string {
     "try{fromSnap(scan());}catch(x){}" +
     "try{w.fbq('dataProcessingOptions',[]);if(C.p){init(C.p,user());ev(C.p,'PageView',{},'lgp_'+rid());}}catch(x){}" +
     "w.__lgOnEvent=function(e){var t=e&&e.event_type,att=(e&&e.funnel_attempt_id)||'';" +
+    (offerOnly ? "if(loadOfferPixel&&(t==='answer_click'||t==='quote_complete'))loadOfferPixel();" : "") +
     "if(t==='answer_click'||t==='answer_change'){if(e.internal_field){take(e.internal_field,e.answer_value_normalized);}" +
     "if(C.p&&once('lgpx:lead:'+att)){ev(C.p,'Lead',{},'lgl_'+rid());}}" +
     "if(t==='quote_complete'){fromStore(att);if(C.p&&d.querySelector('a.lg-banner')&&once('lgpx:cart:'+att)){ev(C.p,'AddToCart',{},'lga_'+rid());}}};" +
@@ -606,6 +617,7 @@ export function metaPixelShellScript(cfg: LeadgenMetaPixelShell): string {
     "var p=a.getAttribute('data-lg-px')||'';if(!/^[0-9]{5,20}$/.test(p)){return;}" +
     "var id='lgc_'+rid(),h=(a.getAttribute('href')||'').replace(/([?&])eid=[^&#]*&?/g,'$1').replace(/[?&]$/,'');" +
     "a.setAttribute('href',h+(h.indexOf('?')<0?'?':'&')+'eid='+id);" +
+    (offerOnly ? "try{if(loadOfferPixel)loadOfferPixel(true);}catch(x){}" : "") +
     "try{if(!I[p]){init(p,user());}" +
     "var c={currency:a.getAttribute('data-lg-px-currency')||'USD'},v=parseFloat(a.getAttribute('data-lg-px-value')||'');" +
     "if(v>0&&isFinite(v)){c.value=v;}ev(p,a.getAttribute('data-lg-px-event')||'Purchase',c,id);}catch(x){}}" +
@@ -1085,11 +1097,25 @@ const LEADGEN_PREHYDRATE_JS =
   "(function(){var q=window.__LG_PREHYDRATE_QUEUE__=[];" +
   'document.addEventListener("click",function(e){' +
   'var t=e.target;if(!t||typeof t.closest!=="function")return;' +
-  'var el=t.closest("[data-lg-choice],[data-lg-continue]");if(!el)return;' +
+  'var el=t.closest("[data-lg-choice]:not(option),[data-lg-continue]");if(!el)return;' +
   'var root=document.getElementById("lg-funnel-root");' +
   'if(root&&root.getAttribute("data-lg-ready")==="1")return;' +
   "q.push({el:el,t:Date.now()});" +
   "},true);})();";
+
+// Meta's capture listener stamps the offer URL and queues Purchase. Give the
+// card one paint in the bubble phase, then follow its current URL.
+const LEADGEN_OFFER_TAP_JS =
+  'document.addEventListener("click",function(e){' +
+  'if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||!window.requestAnimationFrame)return;' +
+  'var t=e.target,a=t&&t.closest&&t.closest("a.lg-banner");if(!a)return;' +
+  'e.preventDefault();a.setAttribute("data-lg-go","");' +
+  'setTimeout(function(){if(!document.hidden)a.removeAttribute("data-lg-go");},3000);' +
+  'window.requestAnimationFrame(function(){setTimeout(function(){location.href=a.href;},0);});});' +
+  '(function(){function clear(){var cards=document.querySelectorAll("[data-lg-go]");' +
+  'for(var i=0;i<cards.length;i++)cards[i].removeAttribute("data-lg-go");}' +
+  'window.addEventListener("pageshow",clear);' +
+  'document.addEventListener("visibilitychange",function(){if(!document.hidden)clear();});})();';
 
 // Build links from the generated face rules so a changed font hash also
 // changes its preload. Theme stacks start with the selected, quoted family.
@@ -1248,6 +1274,7 @@ function renderFunnelShell(
     // engine initializes.
     ASSIGN_SENTINEL +
     `<script>${LEADGEN_PREHYDRATE_JS}</script>` +
+    `<script>${LEADGEN_OFFER_TAP_JS}</script>` +
     // F11: the small redirect script ("After the offer is shown" rules) —
     // OUTSIDE the visitor bundle and outside #lg-funnel-root, inert on every
     // results page the auction did not turn into a redirect screen

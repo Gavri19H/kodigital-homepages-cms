@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { createContext, runInContext } from "node:vm";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import leadgenRouter from "../src/public/leadgen/runtime-routes";
+import { metaPixelShellScript } from "../src/public/leadgen/serve";
 import { parseHtml } from "./helpers/mini-dom";
 import { addSite, createDb, env } from "./helpers/x06-a2-sqlite";
 
@@ -53,7 +54,8 @@ const expectedLoaders: ScriptTag[] = [
 ];
 
 function executeHead(html: string, dataLayer?: QueuedCall[]) {
-  const head = parseHtml(html).querySelector("head")!;
+  const page = parseHtml(html);
+  const head = page.querySelector("head")!;
   const scripts = head.querySelectorAll("script");
   for (const script of scripts) {
     expect(script.getAttribute("src") ?? "").not.toMatch(/gtag\/js|fbevents\.js/);
@@ -66,6 +68,7 @@ function executeHead(html: string, dataLayer?: QueuedCall[]) {
     createElement: (tag: string): ScriptTag => ({ tag, async: false, src: "" }),
     head: { appendChild: insert },
     getElementsByTagName: () => [{ parentNode: { insertBefore: insert } }],
+    querySelectorAll: page.querySelectorAll.bind(page),
   });
   const windowEvents = new EventTarget();
   const frames: Array<() => void> = [];
@@ -82,9 +85,10 @@ function executeHead(html: string, dataLayer?: QueuedCall[]) {
   window.window = window;
   for (const script of scripts) runInContext(script.textContent, window);
   return {
-    window, inserted,
+    window, inserted, page,
     domReady: () => document.dispatchEvent(new Event("DOMContentLoaded")),
     load: () => windowEvents.dispatchEvent(new Event("load")),
+    pageshow: () => windowEvents.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })),
     frame: () => frames.splice(0).forEach(fn => fn()),
     timers: () => timers.splice(0).forEach(fn => fn()),
   };
@@ -144,6 +148,146 @@ it("uses load when the animation frame is stalled, and the later frame cannot in
   expect(run.inserted).toEqual(expectedLoaders);
 });
 
+it.each(["answer_click", "quote_complete"])("loads an offer-only pixel once, after the first %s paints", event_type => {
+  const meta = metaPixelShellScript({ funnel_pixel_id: null, click_events: true, fields: {} });
+  const run = executeHead(`<head>${meta}</head>`);
+  run.domReady();
+  run.load();
+  run.window.__lgOnEvent({ event_type: "section_view" });
+  run.window.__lgOnEvent({ event_type: "answer_change" });
+  run.frame();
+  run.timers();
+  expect(run.inserted).toEqual([]);
+  expect(calls(run.window.fbq.queue)).toEqual([["dataProcessingOptions", []]]);
+
+  run.window.__lgOnEvent({ event_type });
+  run.window.__lgOnEvent({ event_type: "quote_complete" });
+  run.timers();
+  expect(run.inserted).toEqual([]);
+  run.frame();
+  expect(run.inserted).toEqual([]);
+  run.timers();
+  expect(run.inserted).toEqual([expectedLoaders[1]]);
+  run.window.__lgOnEvent({ event_type: "answer_click" });
+  run.frame();
+  run.timers();
+  expect(run.inserted).toEqual([expectedLoaders[1]]);
+});
+
+function executeOfferTap(html: string) {
+  const run = executeHead(html);
+  const { window, page } = run;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => { vi.useRealTimers(); });
+  window.setTimeout = setTimeout;
+  window.document.hidden = false;
+  const card = parseHtml('<a class="lg-banner" href="/lg/lc/one?slot=1" data-lg-px="987654321" data-lg-px-value="6"><span>View offer</span></a>')
+    .querySelector("a")!;
+  page.querySelector("[data-lg-banners]")!.appendChild(card);
+  const currentUrl = () => new URL(card.getAttribute("href")!, `https://${host}/lg/home`);
+  Object.defineProperty(card, "href", { get: () => currentUrl().href });
+  const navigate = vi.fn();
+  window.location = { set href(url: string) { navigate(url); } };
+
+  const script = page.querySelectorAll("body script").find(s => s.textContent.includes("data-lg-go"))!;
+  expect(script, "offer feedback script in the quote body").toBeDefined();
+  expect(script.textContent).not.toMatch(/=>|\b(?:let|const|async|await)\b|`/);
+  const register = vi.spyOn(window.document as EventTarget, "addEventListener");
+  runInContext(script.textContent, window);
+  expect(register.mock.calls.filter(([type]) => type === "click").map(([, , capture]) => capture ?? false)).toEqual([false]);
+
+  function click(
+    type = "click",
+    init: { button?: number; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; altKey?: boolean } = {},
+    canceled = false,
+    target = card.querySelector("span")!,
+  ) {
+    const event = Object.assign(new Event(type, { cancelable: true }), { button: 0, ...init });
+    Object.defineProperty(event, "target", { value: target });
+    if (canceled) event.preventDefault();
+    window.document.dispatchEvent(event);
+    return event;
+  }
+  return { ...run, card, currentUrl, navigate, click, timers: (ms = 0) => vi.advanceTimersByTime(ms) };
+}
+
+it.each(["pageshow", "visibilitychange"])("paints the tapped offer, follows its current URL once with the Purchase eid, and clears feedback on %s", async returnEvent => {
+  const html = await renderShell({ meta: metaId });
+  expect(html).toContain('[data-funnel-design="default-funnel"] .lg-banner[data-lg-go]{opacity:.6}');
+  const run = executeOfferTap(html);
+  expect(run.click().defaultPrevented).toBe(true);
+  expect(run.card.hasAttribute("data-lg-go")).toBe(true);
+  const eid = run.currentUrl().searchParams.get("eid");
+  expect(eid).toMatch(/^lgc_[A-Za-z0-9]{20}$/);
+  expect(calls(run.window.fbq.queue).filter(args => args[2] === "Purchase")).toEqual([
+    ["trackSingle", "987654321", "Purchase", { currency: "USD", value: 6 }, { eventID: eid }],
+  ]);
+  run.timers();
+  expect(run.navigate).not.toHaveBeenCalled();
+  run.frame();
+  expect(run.navigate).not.toHaveBeenCalled();
+  // A later href update must also survive, even after the frame callback.
+  run.card.setAttribute("href", run.card.getAttribute("href") + "&late=1");
+  run.timers();
+  run.frame();
+  run.timers();
+  expect(run.navigate.mock.calls).toEqual([[`https://${host}/lg/lc/one?slot=1&eid=${eid}&late=1`]]);
+  const otherCard = run.card.cloneNode(true);
+  run.card.parentNode!.appendChild(otherCard);
+  const doc = run.window.document;
+  doc.hidden = true;
+  doc.dispatchEvent(new Event("visibilitychange"));
+  run.timers(3000);
+  expect(run.card.hasAttribute("data-lg-go")).toBe(true);
+  expect(otherCard.hasAttribute("data-lg-go")).toBe(true);
+  doc.hidden = false;
+  if (returnEvent === "pageshow") run.pageshow();
+  else doc.dispatchEvent(new Event("visibilitychange"));
+  expect(run.card.hasAttribute("data-lg-go")).toBe(false);
+  expect(otherCard.hasAttribute("data-lg-go")).toBe(false);
+  run.frame();
+  vi.runAllTimers();
+  expect(run.navigate).toHaveBeenCalledTimes(1);
+});
+
+it("clears offer feedback at three seconds when the page stays visible and follows the offer only once", async () => {
+  const run = executeOfferTap(await renderShell());
+  expect(run.click().defaultPrevented).toBe(true);
+  run.frame();
+  run.timers();
+  expect(run.navigate.mock.calls).toEqual([[run.currentUrl().href]]);
+  expect(vi.getTimerCount()).toBe(1);
+  run.timers(2999);
+  expect(run.card.hasAttribute("data-lg-go")).toBe(true);
+  run.timers(1);
+  expect(run.card.hasAttribute("data-lg-go")).toBe(false);
+  expect(run.navigate).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("preserves native modified, middle, auxiliary and canceled clicks, and handles plain taps without any pixel", async () => {
+  const run = executeOfferTap(await renderShell());
+  for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }, { button: 2 }]) {
+    expect(run.click("click", init).defaultPrevented).toBe(false);
+  }
+  expect(run.click("auxclick", { button: 1 }).defaultPrevented).toBe(false);
+  run.click("click", {}, true);
+  expect(run.click("click", {}, false, run.page.querySelector("body")!).defaultPrevented).toBe(false);
+  const raf = run.window.requestAnimationFrame;
+  delete run.window.requestAnimationFrame;
+  expect(run.click().defaultPrevented).toBe(false);
+  run.window.requestAnimationFrame = raf;
+  expect(run.card.hasAttribute("data-lg-go")).toBe(false);
+  run.frame();
+  run.timers();
+  expect(run.navigate).not.toHaveBeenCalled();
+
+  expect(run.click().defaultPrevented).toBe(true);
+  run.frame();
+  run.timers();
+  expect(run.navigate.mock.calls).toEqual([[`https://${host}/lg/lc/one?slot=1`]]);
+});
+
 it("URL-encodes the measurement id for the SDK and queues its original trimmed value for config", async () => {
   const id = `G-QUOTE'"&</script>`;
   const run = executeHead(await renderShell({ ga4: " " + id + " " }));
@@ -156,8 +300,8 @@ it("URL-encodes the measurement id for the SDK and queues its original trimmed v
 
 it("pins the complete shell when neither pixel nor a logo is configured", async () => {
   const html = await renderShell();
-  // Includes the attempt kickoff, deferred v19 runtime with one retry, and inline vitals beacon.
-  expect(createHash("sha256").update(html).digest("hex")).toBe("87b8ca2eed19b4baadc1a2bfdfa30461dfbc4682c48710e7e907a7a4e09ee00b");
+  // Includes the attempt kickoff, v20 runtime retry, iOS picker guard, offer feedback resets and inline vitals beacon.
+  expect(createHash("sha256").update(html).digest("hex")).toBe("455186531585a020fb4ce17717871bd40326de9e6ddb0bcd33e0cbc9da7465bb");
 });
 
 it.each(["/media/logo.png", `https://${host}/media/logo.png`])("resizes the same-origin OG logo %s on the funnel host", async logo => {

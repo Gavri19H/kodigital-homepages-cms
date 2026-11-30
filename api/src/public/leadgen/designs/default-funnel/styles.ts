@@ -2180,6 +2180,7 @@ export function funnelChromeCss(
   );
 
   // ---- inputs + fields + dropdown (§14.2 input / dropdown) ----------------
+  const fieldBorderColor = `var(--lg-field-border, ${color.border})`;
   out.push(
     rule(`${scope} .lg-field`, {
       display: "block",
@@ -2220,7 +2221,7 @@ export function funnelChromeCss(
       // color.border — the SAME token presets.ts's border_color:"neutral"
       // resolves to, so "no override" and "explicit neutral" render byte-
       // identically by construction.
-      "border-color": `var(--lg-field-border, ${color.border})`,
+      "border-color": fieldBorderColor,
       "border-radius": input.borderRadius,
       "font-size": input.fontSize,
       "font-family": "inherit",
@@ -2445,6 +2446,7 @@ export function funnelChromeCss(
       cursor: "pointer",
       transition: `border-color ${transitions.cardHoverMs}ms ease,box-shadow ${transitions.cardHoverMs}ms ease`,
     }),
+    rule(`${scope} .lg-banner[data-lg-go]`, { opacity: ".6" }),
     // reference `.offer-card:hover` / `:visited` / `:focus-visible`.
     rule(`${scope} .lg-banner:hover`, {
       "border-color": color.primary,
@@ -2895,14 +2897,11 @@ export function funnelChromeCss(
     // (not max()) its floor margin-top, so it takes the SAME emulation. A lone
     // `.lg-el` is a normal block (collapses), so it is NOT a follower here.
     const GRID_FOLLOWERS = [".lg-answer-group", ".lg-card-grid", ".lg-el-row"] as const;
-    // Direct-sibling selectors (the live/unwrapped path) PLUS the `:has()`
-    // companion (the studio-canvas selected/wrapped path) for every predecessor
-    // + grid-follower pair.
+    // All three children have the same specificity, so the studio wrappers can
+    // share one :has() selector per predecessor. Live siblings match directly.
+    const wrappedFollower = `*:has(${GRID_FOLLOWERS.map(f => `> ${f}`).join(", ")})`;
     const followerSelectors = (predecessor: string): string =>
-      GRID_FOLLOWERS.flatMap((f) => [
-        `${scope} ${predecessor} + ${f}`,
-        `${scope} ${predecessor} + *:has(> ${f})`,
-      ]).join(", ");
+      [...GRID_FOLLOWERS, wrappedFollower].map(f => `${scope} ${predecessor} + ${f}`).join(", ");
     out.push(
       // Category A — predecessor's own margin-bottom already >= stack: zero
       // the grid follower's margin-top (gap == predecessor's own mb).
@@ -4377,7 +4376,7 @@ export function funnelChromeCss(
     }
   }
 
-  // ---- assemble: [self-hosted @font-face] + base rules + one mobile query --
+  // ---- assemble font faces, base rules and media queries -------------------
   // P6 (deliverable 1): the referenced self-hosted families' @font-face lead
   // the sheet with same-origin, content-hashed WOFF2 URLs. "" for a
   // legacy design (no self-hosted family referenced), and the prepend is
@@ -4388,6 +4387,22 @@ export function funnelChromeCss(
   const mobileCss = mobile.filter((r) => r !== "").join("\n");
   const withMobile =
     mobileCss === "" ? base : `${base}\n@media (max-width: ${breakpoints.mobileMax}){\n${mobileCss}\n}`;
+  // iOS WebKit recognizes at least one of these declarations and keeps its native picker.
+  const select = `${scope} .lg-dropdown`;
+  const touchPicker = [
+    "@media (pointer:coarse){@supports not ((-webkit-touch-callout:none) or (font:-apple-system-body)){",
+    rule(`${select},${select}::picker(select)`, { appearance: "base-select" }),
+    rule(`${select}::picker-icon`, { display: "none" }),
+    rule(`${select}::picker(select)`, {
+      border: input.border,
+      "border-color": fieldBorderColor,
+      "border-radius": input.borderRadius,
+      "margin-top": "4px",
+      padding: "4px 0",
+    }),
+    rule(`${select} option`, { padding: "10px 16px" }),
+    "}}",
+  ].join("\n");
   // OWNER 2026-09-16 — honour the visitor's OS "Reduce Motion" setting for the
   // buffering ring. Under it the ring stops rotating and breathes instead
   // (lg-pulse, opacity only) with an even border, so it still reads as "working"
@@ -4399,7 +4414,7 @@ export function funnelChromeCss(
   // truncate the base sheet — including the terminal `[hidden]{display:none}`
   // guard — and silently gut those checks. An earlier attempt did exactly that.
   const sheet =
-    `${withMobile}\n@media (prefers-reduced-motion: reduce){${scope} .lg-buffering-spinner` +
+    `${withMobile}\n${touchPicker}\n@media (prefers-reduced-motion: reduce){${scope} .lg-buffering-spinner` +
     `{animation:lg-pulse 1.6s ease-in-out infinite;border-color:${color.primary}}}`;
   return fontFaces === "" ? sheet : `${fontFaces}\n${sheet}`;
 }

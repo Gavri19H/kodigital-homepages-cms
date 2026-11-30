@@ -51,7 +51,7 @@ function matchesSelector(el: FakeElement, selector: string): boolean {
 }
 
 class FakeElement {
-  tag: string;
+  readonly localName: string;
   attrs = new Map<string, string>();
   classSet = new Set<string>();
   children: FakeElement[] = [];
@@ -63,7 +63,7 @@ class FakeElement {
   focusedCount = 0;
 
   constructor(tag = "div", attrs: Record<string, string> = {}) {
-    this.tag = tag;
+    this.localName = tag;
     for (const [k, v] of Object.entries(attrs)) {
       if (k === "class") {
         for (const c of v.split(/\s+/)) if (c !== "") this.classSet.add(c);
@@ -101,7 +101,7 @@ class FakeElement {
   }
 
   get tagName(): string {
-    return this.tag.toUpperCase();
+    return this.localName.toUpperCase();
   }
 
   appendChild<T extends FakeElement>(child: T): T {
@@ -154,7 +154,7 @@ class FakeElement {
   }
 
   dispatch(type: string, target: FakeElement): void {
-    for (const fn of this.listeners.get(type) ?? []) fn({ target });
+    for (const fn of this.listeners.get(type) ?? []) fn({ type, target });
   }
 
   focus(_options?: FocusOptions): void {
@@ -456,7 +456,7 @@ async function bootFrameEngine(opts: {
   barProgressMount?: boolean;
   referrer?: string;
   fetchMock?: (url: string) => Response | null;
-}): Promise<SimHarness> {
+}, config = engineConfig()): Promise<SimHarness> {
   const doc = fakeDocument();
   if (opts.referrer !== undefined) doc.referrer = opts.referrer;
   const win: Record<string, unknown> = {
@@ -479,7 +479,7 @@ async function bootFrameEngine(opts: {
     });
   }
 
-  const engine = new LgEngine(dom.root as unknown as HTMLElement, engineConfig(), opts.preview);
+  const engine = new LgEngine(dom.root as unknown as HTMLElement, config, opts.preview);
   await engine.init();
 
   return {
@@ -497,6 +497,39 @@ async function bootFrameEngine(opts: {
 function activeDotIndexes(dots: readonly FakeElement[]): number[] {
   return dots.flatMap((dot, i) => (dot.getAttribute("data-active") === "true" ? [i] : []));
 }
+
+it.each([false, true])("records one change for an option tap and advances only on Next (input before change: %s)", async firesInput => {
+  vi.useFakeTimers();
+  const config = engineConfig();
+  config.sections[0]!.components = [{
+    type: "DropdownQuestion", question_id: "year", internal_field: "year", answer_type: "enum",
+    props: {}, required: true, choices: [{ label: "1959", value: "1959", analytics_id: "built_1959" }],
+  }];
+  const h = await bootFrameEngine({ preview: true, historyFallback: "false" }, config);
+  const next = h.continues[0]!;
+  const select = Object.assign(new FakeElement("select", {
+    class: "lg-input lg-dropdown", "data-lg-input": "", "data-lg-question": "year", "data-lg-field": "year",
+  }), { value: "" });
+  next.parentElement!.appendChild(select);
+  const option = select.appendChild(new FakeElement("option", { value: "1959", "data-lg-choice": "1959" }));
+  const events: Record<string, unknown>[] = [];
+  vi.stubGlobal("__lgOnEvent", (event: Record<string, unknown>) => events.push(event));
+
+  h.root.dispatch("click", next);
+  expect(h.engineApi().getState().section_index).toBe(0);
+  h.root.dispatch("click", select);
+  h.root.dispatch("click", option);
+  select.value = "1959";
+  if (firesInput) h.root.dispatch("input", select);
+  h.root.dispatch("change", select);
+  vi.advanceTimersByTime(800);
+  expect(events.filter(e => e.event_type === "answer_click" || e.event_type === "answer_change")).toEqual([
+    expect.objectContaining({ event_type: "answer_change", internal_field: "year", answer_value_normalized: "1959" }),
+  ]);
+  expect(h.engineApi().getState().section_index).toBe(0);
+  h.root.dispatch("click", next);
+  expect(h.engineApi().getState()).toMatchObject({ section_index: 1, back_stack: [0] });
+});
 
 describe("focus after a step tap", () => {
   async function prepareSecondSection(input?: FakeElement) {
