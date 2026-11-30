@@ -2445,6 +2445,7 @@ export function funnelChromeCss(
       cursor: "pointer",
       transition: `border-color ${transitions.cardHoverMs}ms ease,box-shadow ${transitions.cardHoverMs}ms ease`,
     }),
+    rule(`${scope} .lg-banner[data-lg-go]`, { opacity: ".6" }),
     // reference `.offer-card:hover` / `:visited` / `:focus-visible`.
     rule(`${scope} .lg-banner:hover`, {
       "border-color": color.primary,

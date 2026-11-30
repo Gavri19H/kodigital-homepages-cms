@@ -560,6 +560,7 @@ const BANNER_NEW_CONTAINER_RULE =
   `${DEFAULT_FUNNEL_SCOPE} .lg-banners{display:flex;flex-direction:column;gap:${defaultFunnelDesign.spacing.md};` +
   `max-width:${defaultFunnelDesign.cardPanel.widthM};margin:${defaultFunnelDesign.spacing.xl} auto 0}\n`;
 const BANNER_NEW_LINK_STATE_RULES =
+  `${DEFAULT_FUNNEL_SCOPE} .lg-banner[data-lg-go]{opacity:.6}\n` +
   `${DEFAULT_FUNNEL_SCOPE} .lg-banner:hover{border-color:${defaultFunnelDesign.color.primary};` +
   `box-shadow:${defaultFunnelDesign.shadow.md};text-decoration:none}\n` +
   `${DEFAULT_FUNNEL_SCOPE} .lg-banner:visited{color:${defaultFunnelDesign.page.textColor};text-decoration:none}\n` +

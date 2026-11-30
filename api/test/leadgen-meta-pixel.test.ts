@@ -638,6 +638,8 @@ describe("2. funnel pixel — PageView on load, Lead once after the first answer
   const cfg: LeadgenMetaPixelShell = { funnel_pixel_id: FUNNEL_PIXEL, click_events: false, fields: { email: "em" } };
 
   it("on load: dataProcessingOptions [] BEFORE init, init with the ko_sid external id (FIX-R1 m8: no hardcoded country), then PageView with its own event id", () => {
+    // A configured funnel pixel keeps the complete pre-P5-AH script, including its load fallback.
+    expect(sha(metaPixelShellScript(cfg))).toBe("d5589c062001fa3a28b610cc91a1d785f30c0e5797ffa4529b6283872212e36d");
     const run = runShellScript(cfg);
     expect(run.fbq[0]!.args).toEqual(["dataProcessingOptions", []]);
     expect(inits(run.fbq)).toEqual([{ pixel: FUNNEL_PIXEL, user: { external_id: SID } }]);
@@ -709,6 +711,45 @@ describe("2. funnel pixel — PageView on load, Lead once after the first answer
       ["init", OFFER_PIXEL, user],
       ["trackSingle", OFFER_PIXEL, "Lead", { currency: "USD", value: 12.5 }, { eventID: eid }],
     ]);
+  });
+
+  it("starts the offer's SDK before queuing Purchase when the visitor clicks before any answer", () => {
+    const run = runShellScript({ funnel_pixel_id: null, click_events: true, fields: {} }, { withFbq: false });
+    const { queue } = run.w["fbq"] as { queue: ArrayLike<unknown>[] };
+    run.load();
+    expect(run.injected).toEqual([]);
+    const enqueue = vi.spyOn(queue, "push");
+    const insert = vi.spyOn(run.injected, "push");
+    const card = stubAnchor({ href: "/lg/lc/one?slot=1", "data-lg-px": OFFER_PIXEL, "data-lg-px-value": "6" });
+    run.click(card);
+    const href = new URL(card.attrs["href"]!, "https://example.test");
+    const eid = href.searchParams.get("eid");
+    expect(eid).toMatch(/^lgc_[A-Za-z0-9]{20}$/);
+    expect(href.searchParams.getAll("eid")).toEqual([eid]);
+    expect(insert).toHaveBeenCalledOnce();
+    expect(insert.mock.invocationCallOrder[0]!).toBeLessThan(enqueue.mock.invocationCallOrder[0]!);
+    expect(run.injected).toEqual([{ src: "https://connect.facebook.net/en_US/fbevents.js", async: true }]);
+    expect(queue.map(args => Array.from(args))).toEqual([
+      ["dataProcessingOptions", []],
+      ["init", OFFER_PIXEL, { external_id: SID }],
+      ["trackSingle", OFFER_PIXEL, "Purchase", { currency: "USD", value: 6 }, { eventID: eid }],
+    ]);
+    run.click(card, "auxclick", 1);
+    expect(insert).toHaveBeenCalledOnce();
+  });
+
+  it("lets an offer click start the download while the first answer is waiting for paint", () => {
+    const run = runShellScript({ funnel_pixel_id: null, click_events: true, fields: {} }, { withFbq: false });
+    const tasks: Array<() => void> = [];
+    const schedule = (fn: () => void) => tasks.push(fn);
+    Object.assign(run.w, { requestAnimationFrame: schedule, setTimeout: schedule });
+    run.hook({ event_type: "answer_click" });
+    expect(tasks).toHaveLength(1);
+    expect(run.injected).toHaveLength(0);
+    run.click(stubAnchor({ href: "/lg/lc/one", "data-lg-px": OFFER_PIXEL }), "auxclick", 1);
+    expect(run.injected).toHaveLength(1);
+    while (tasks.length) tasks.shift()!();
+    expect(run.injected).toHaveLength(1);
   });
 
   it("keeps the click link usable if pixel init throws and initializes the next offer on its own click", () => {
