@@ -118,6 +118,7 @@ async function seedTrivialSharedPage(request: APIRequestContext, quotePublicId: 
 }
 async function passSharedPage(page: Page): Promise<void> {
   await page.locator('[data-lg-continue]:visible').click();
+  await expect(page.locator('[data-lg-section][data-lg-index="1"]')).toBeVisible();
 }
 
 const canvas = (page: Page) => page.frameLocator('#lg-studio-canvas-frame').locator('#lg-studio-canvas-render');

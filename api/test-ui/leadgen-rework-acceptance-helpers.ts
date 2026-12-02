@@ -348,6 +348,7 @@ export async function passSharedPage(page: Page): Promise<void> {
   const cont = page.locator("[data-lg-continue]").first();
   await expect(cont, "the shared page's Continue is reachable").toBeVisible({ timeout: 8_000 });
   await cont.click();
+  await expect(cont, "the tap has advanced past the shared page").toBeHidden();
 }
 
 // Capture every POST /lg/ck response the engine makes (the checkpoint-routing

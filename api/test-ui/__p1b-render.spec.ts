@@ -149,6 +149,7 @@ async function seedTrivialSharedPage(request: APIRequestContext, quotePublicId: 
 async function passSharedPage(page: Page): Promise<void> {
   await expect(page.locator('#lg-funnel-root[data-lg-ready="1"]')).toHaveCount(1, { timeout: 15_000 });
   await page.locator("[data-lg-continue]:visible").click();
+  await expect(page.locator('[data-lg-section][data-lg-index="1"]')).toBeVisible();
 }
 
 function canvas(page: Page) {

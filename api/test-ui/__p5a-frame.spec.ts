@@ -79,6 +79,7 @@ async function seedTrivialSharedPage(request: APIRequestContext, quotePublicId: 
 // content worth asserting on).
 async function passSharedPage(page: Page): Promise<void> {
   await page.locator("[data-lg-continue]:visible").click();
+  await expect(page.locator('[data-lg-section][data-lg-index="1"]')).toBeVisible();
 }
 
 const CONTINUE = { type: "ContinueButton", question_id: "cont", props: { label: "Continue" } };

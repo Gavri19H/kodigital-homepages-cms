@@ -201,6 +201,7 @@ async function passSharedPage(page: Page): Promise<void> {
   const cont = page.locator("[data-lg-continue]").first();
   await expect(cont, "the shared page's Continue is reachable").toBeVisible({ timeout: 8_000 });
   await cont.click();
+  await expect(cont, "the tap has advanced past the shared page").toBeHidden();
 }
 const shellUrl = (s: { host: string; slug: string }) => `http://${s.host}:${PORT}/lg/${s.slug}`;
 
