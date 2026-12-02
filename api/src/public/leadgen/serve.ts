@@ -1084,21 +1084,19 @@ export function renderVariantSectionsHtml(
 // Shell render (pristine, cacheable — visitor-invariant, no secrets)
 // ---------------------------------------------------------------------------
 
-// Outside Apple WebKit, show the Continue spinner or the engine's selected
-// answer style for one paint. Restore only our change immediately before the
-// click reaches the queue or the hydrated engine. The engine owns readiness.
+// Outside Apple WebKit, show the Continue spinner for one paint and restore it
+// before replay. Answer taps go straight to the queue or the hydrated engine.
 // STATIC (no interpolation) so nothing here needs escaping.
 const LEADGEN_PREHYDRATE_JS =
   '(function(d,b){try{if(!CSS.supports("(-webkit-touch-callout:none) or (font:-apple-system-body)")&&requestAnimationFrame)l(function(x,e){' +
+  'var a=x.dataset;if(a.lgContinue==null)return;' +
   // focusSection uses the first input. A textarea's native type is "textarea".
   'var n=x.closest("section[data-lg-section]"),f=n&&(n=n.nextElementSibling)&&n.tagName=="SECTION"&&n.querySelector("[data-lg-input]");' +
   'if(f&&/^(text(area)?|email|tel|number|search|url|password)$/.test(f.type))return;' +
   'e.stopImmediatePropagation();if(b)return;b=1;' +
-  // p and m record ownership of the loading attribute and selection class.
-  'var a=x.dataset,c=x.classList,k="lg-selected",v=a.loading,p=a.lgContinue!=null,m=!p&&!c.contains(k);' +
-  'p=p&&v!="true";if(p)a.loading="true";if(m)c.add(k);' +
+  'var v=a.loading,p=v!="true";if(p)a.loading="true";' +
   'requestAnimationFrame(function(){setTimeout(function(){b=0;' +
-  'if(p){if(v==null)delete a.loading;else a.loading=v}if(m)c.remove(k);x.click()},0)})},1)}catch(_){}' +
+  'if(p){if(v==null)delete a.loading;else a.loading=v}x.click()},0)})},1)}catch(_){}' +
   // A missing or throwing feature probe leaves the pre-hydration queue active.
   'var q=window.__LG_PREHYDRATE_QUEUE__=[];l(function(x){var r=d.getElementById("lg-funnel-root");' +
   'if(!r||r.getAttribute("data-lg-ready")!="1")q.push({el:x,t:Date.now()})});' +

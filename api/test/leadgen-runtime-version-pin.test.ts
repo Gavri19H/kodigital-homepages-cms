@@ -45,7 +45,8 @@ const ENGINE_SRC = readFileSync(
 );
 const LG_ENGINE_VERSION = /export const LG_ENGINE_VERSION = "([^"]+)"/.exec(ENGINE_SRC)?.[1];
 
-// v21 (2026-12-02) lets Continue and answer taps paint before the next step renders outside Apple WebKit.
+// v21 (2026-12-02) serves the engine used with the shell's Continue spinner.
+// The shell defers eligible Continue taps outside Apple WebKit. Answers stay synchronous.
 // The engine differs from v20 only by the version it reports. The v20 digest was 60b56164…
 // v20 lets the select's change event record an in-page option tap.
 // v19 gave the synchronous text-entry focus fix its own immutable URL.

@@ -1325,6 +1325,7 @@ describeDb("v2.4 03 §3.2/§3.11 — server-rendered sections + #lg-config + run
     const window = { __LG_PREHYDRATE_QUEUE__: [] as { el: ParsedEl }[], CSS, requestAnimationFrame };
     const register = vi.spyOn(document, "addEventListener");
     expect(stub.textContent).toMatch(/^\(function\(\w+,\w+\)\{try\{if\(!CSS\.supports\(/);
+    expect(stub.textContent).not.toContain("lg-selected");
     runInNewContext(stub.textContent, { document, window, CSS, requestAnimationFrame });
     expect(CSS.supports).toHaveBeenCalledExactlyOnceWith("(-webkit-touch-callout:none) or (font:-apple-system-body)");
     expect(register.mock.calls.map(([type, , capture]) => [type, capture]))
@@ -1334,28 +1335,31 @@ describeDb("v2.4 03 §3.2/§3.11 — server-rendered sections + #lg-config + run
     const nodes = parseDom(root.innerHTML + '<a class="lg-banner"><span>View offer</span></a>');
     const option = nodes.find(el => el.tag === "option" && el.attrs.get("data-lg-choice") === "acme")!;
     const choice = nodes.find(el => el.tag === "button" && el.attrs.has("data-lg-choice"))!;
+    Object.assign(choice, { dataset: { lgChoice: choice.attrs.get("data-lg-choice") } });
     const next = nodes.find(el => el.tag === "button" && el.attrs.has("data-lg-continue"))!;
     const select = nodes[option.parent!]!;
     expect(select.tag).toBe("select");
     const offerLabel = nodes.at(-1)!;
-    for (const node of [select, option, offerLabel, choice, next]) {
+    // Before hydration both kinds of answer click reach the queue immediately.
+    // Apple WebKit also passes trusted Continue taps. A replay is untrusted.
+    for (const [node, isTrusted] of [
+      [select, true], [option, true], [offerLabel, true], [choice, true], [choice, false], [next, apple],
+    ] as const) {
       const target = { closest(selector: string) {
         return [node, ...node.ancestors.map(i => nodes[i]!)].find(el =>
           selector.split(",").some(part => specIfMatches(part, el, nodes) !== null)) ?? null;
       } };
       const event = new Event("click");
-      // Native controls pass through. Apple WebKit keeps trusted button taps
-      // synchronous. Outside Apple WebKit, a programmatic click also passes through.
       Object.defineProperties(event, {
         target: { value: target },
-        isTrusted: { value: apple || (node !== choice && node !== next) },
+        isTrusted: { value: isTrusted },
       });
       const stop = vi.spyOn(event, "stopImmediatePropagation");
       document.dispatchEvent(event);
       expect(stop).not.toHaveBeenCalled();
     }
     expect(requestAnimationFrame).not.toHaveBeenCalled();
-    expect(window.__LG_PREHYDRATE_QUEUE__.map(({ el }) => el)).toEqual([choice, next]);
+    expect(window.__LG_PREHYDRATE_QUEUE__.map(({ el }) => el)).toEqual([choice, choice, next]);
   });
 
   it("the KV-cached shell body is BYTE-IDENTICAL across two different visitors (sentinel discipline preserved)", async () => {

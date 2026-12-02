@@ -205,13 +205,13 @@ function digest(body: string) {
 }
 
 // Pin the full visitor and edge-selected shells, including the early attempt
-// kickoff, v21 runtime, first-frame tap feedback, iOS picker guard, offer feedback resets and inline vitals beacon.
+// kickoff, v21 runtime, Continue spinner, iOS picker guard, offer feedback resets and inline vitals beacon.
 // At 7dfb84fc the visitor shell took 22 statements / 22 rounds, the edge-selected
 // shell 20 / 20 and the signed attempt 23 / 23.
-const visitorHtmlHash = "e3ac5a53dd722b46fb1311cbbfeaf23a8bb9fa821caef2cfefc563dfa707f99f";
+const visitorHtmlHash = "6699cecb1b074b4f5f09908707bf1f38ee2110b906b7f4bd6f215f727471fe4e";
 it.each([
   { path: "visitor", sha256: visitorHtmlHash, statements: 19, rounds: 8, rules: 1 },
-  { path: "lg:", sha256: "a3097569fc7455edc3b496dcbefa5c3d03e8341d7e6dd663c5b62ba8c1f03145",
+  { path: "lg:", sha256: "ffffc8b079b1dc93c58cbcc2665c314971b27dda1fa1ae9c72596b2e4879404a",
     statements: 4, rounds: 3, rules: 0 },
 ])("serves the pinned cold $path shell", async ({ path, sha256, statements, rounds, rules }) => {
   const res = await request(landing, path === "lg:" ? publicId("lgn", 2) : undefined);
