@@ -192,6 +192,19 @@ describeDb("Quotes list (03 §9.4)", () => {
     expect(idleRow.slice(0, 400)).toContain('data-quote-status="draft"');
   });
 
+  it("quote-status-labels: the editor's header badge follows the same rule (active when on a site)", async () => {
+    const { sdb, env } = newHarness();
+    const live = await createQuote(env, { quote_name: "Live Q" });
+    const idle = await createQuote(env, { quote_name: "Idle Q" });
+    sdb.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('site-1', ?, 1, 'live-q')").run(live.id);
+    const headBadge = (html: string): string => {
+      const head = html.slice(html.indexOf('id="lg-quote-title"'), html.indexOf('data-quote-activity'));
+      return /<span class="badge [^"]*">([a-z]+)<\/span>/.exec(head)?.[1] ?? "(none)";
+    };
+    expect(headBadge(await getHtml(env, `/admin/leadgen/quotes/${live.public_id}/edit`))).toBe("active");
+    expect(headBadge(await getHtml(env, `/admin/leadgen/quotes/${idle.public_id}/edit`))).toBe("draft");
+  });
+
   it("renders an empty-state when there are no quotes", async () => {
     const { env } = newHarness();
     const html = await getHtml(env, "/admin/leadgen/quotes");

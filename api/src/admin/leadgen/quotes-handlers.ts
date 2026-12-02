@@ -6255,7 +6255,13 @@ export async function quoteStructureHandler(c: AdminContext): Promise<Response> 
   attachMappingStatusToPages(allPages, statusMap);
 
   return c.json({
-    quote: { ...quoteRowToApi(quote), quote_id: toQuoteId(quote.public_id) as string },
+    // quote-status-labels: the editor's header badge reads THIS status, so it
+    // carries the worked-out one (active / draft / archived), like the list.
+    quote: {
+      ...quoteRowToApi(quote),
+      status: await effectiveQuoteStatus(c.env.DB, quote),
+      quote_id: toQuoteId(quote.public_id) as string,
+    },
     funnels: funnelTree,
     // P3b (§4.3-1 / §8.2 board): the quote-owned shared first page (or null) —
     // ADDITIVE top-level key the pinned "Shared first page" column renders.
