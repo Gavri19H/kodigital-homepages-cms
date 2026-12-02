@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import type { LgComponentConfig, LgPublicConfig, LgSectionConfig } from "../src/public/leadgen/runtime/state";
 import { miniDocument, MiniNode, parseHtml } from "./helpers/mini-dom";
-import { parseDom, specIfMatches } from "./helpers/leadgen-visible-paint";
+import { computedStyle, parseDom, rulesFor, specIfMatches } from "./helpers/leadgen-visible-paint";
 
 // Like the vehicle runtime suite, load the browser entry without importing DOM
 // types into the Worker TypeScript project. Boot through the real inline config.
@@ -118,15 +118,18 @@ function setup(sections = [section(0, [zip]), section(1)], vehicle?: LgPublicCon
 }
 
 // The legacy pin test compares this script byte-for-byte with the served shell.
-const tapStub = parseHtml(readFileSync(new URL("./fixtures/leadgen-legacy-pin/legacy-shell.html", import.meta.url), "utf8"))
-  .querySelectorAll("body script").find(script => script.textContent.includes("__LG_PREHYDRATE_QUEUE__"))!.textContent;
+const pinnedPage = parseHtml(readFileSync(new URL("./fixtures/leadgen-legacy-pin/legacy-shell.html", import.meta.url), "utf8"));
+const tapStub = pinnedPage.querySelectorAll("body script").find(script => script.textContent.includes("__LG_PREHYDRATE_QUEUE__"))!.textContent;
 
-function installTapStub(h: ReturnType<typeof setup>) {
+function installTapStub(h: ReturnType<typeof setup>, onFrameRequest?: () => void) {
   const document = Object.assign(new EventTarget(), { getElementById: (id: string) => id === h.root.id ? h.root : null });
   const frames: (() => void)[] = [];
   const timers: (() => void)[] = [];
   const CSS = { supports: () => false };
-  const requestAnimationFrame = (fn: () => void) => frames.push(fn);
+  const requestAnimationFrame = (fn: () => void) => {
+    onFrameRequest?.();
+    return frames.push(fn);
+  };
   runInNewContext(tapStub, {
     document, window: Object.assign(h.win, { CSS, requestAnimationFrame }), CSS, requestAnimationFrame,
     setTimeout(fn: () => void, delay: number) { expect(delay).toBe(0); timers.push(fn); },
@@ -147,10 +150,17 @@ function installTapStub(h: ReturnType<typeof setup>) {
   }
   const elements = h.root.all();
   const nodes = parseDom(h.root.innerHTML);
+  const dataAttribute = (key: string) => "data-" + key.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase());
   for (const node of nodes) {
     const el = elements[node.index]!;
     if (node.prev !== null) Object.assign(elements[node.prev]!, { nextElementSibling: el });
     Object.assign(el, {
+      // Reflect dataset writes into the attributes used by the real stylesheet.
+      dataset: new Proxy({}, {
+        get: (_, key: string) => el.getAttribute(dataAttribute(key)) ?? undefined,
+        set: (_, key: string, value: string) => { el.setAttribute(dataAttribute(key), value); return true; },
+        deleteProperty: (_, key: string) => { el.removeAttribute(dataAttribute(key)); return true; },
+      }),
       type: el.getAttribute("type") ?? (node.tag === "input" ? "text" : node.tag),
       click: () => click(el, false),
       closest(selector: string) {
@@ -182,10 +192,122 @@ function returningVisit(savedQuestion = zip) {
 }
 
 describe("quote input while /lg/attempt is in flight", () => {
+  const choice: LgComponentConfig = { type: "TwoButtonYesNo", question_id: "own", internal_field: "own", props: {} };
+
+  it("the served card and Continue styles change in the tap frame outside Apple WebKit", () => {
+    const h = setup([section(0), section(1)]);
+    const source = pinnedPage.querySelector("#lg-funnel-root")!;
+    h.root.setAttribute("data-funnel-design", source.getAttribute("data-funnel-design")!);
+    const step = h.root.querySelector("section")!;
+    step.innerHTML = source.querySelector(".lg-card")!.closest("section")!.innerHTML;
+    const shell = installTapStub(h);
+    const rules = rulesFor(pinnedPage.querySelector("head style")!.textContent, "mobile");
+    function style(className: string, property: string) {
+      const nodes = parseDom(h.root.parentNode!.innerHTML);
+      const target = nodes.find(node => node.classes.has(className))!;
+      return computedStyle(rules, target, nodes).get(property);
+    }
+
+    const border = style("lg-card", "border-color");
+    expect(border?.value).toBeDefined();
+    shell.tap(step.querySelector(".lg-card")!);
+    shell.frames.shift()!();
+    const selectedBorder = style("lg-card", "border-color");
+    expect(selectedBorder?.selector).toContain(".lg-card.lg-selected");
+    expect(selectedBorder?.value).not.toBe(border?.value);
+    shell.timers.shift()!();
+    expect(style("lg-card", "border-color")).toEqual(border);
+
+    expect(style("lg-btn-spinner", "display")?.value).toBe("none");
+    expect(style("lg-btn-label", "visibility")?.value).not.toBe("hidden");
+    shell.tap(step.querySelector("[data-lg-continue]")!);
+    shell.frames.shift()!();
+    expect(style("lg-btn-spinner", "display")?.value).toBe("inline-block");
+    expect(style("lg-btn-label", "visibility")?.value).toBe("hidden");
+    shell.timers.shift()!();
+    expect(style("lg-btn-spinner", "display")?.value).toBe("none");
+    expect(style("lg-btn-label", "visibility")?.value).not.toBe("hidden");
+  });
+
+  it.each([
+    ["Continue", null, false], ["Continue", "false", true], ["Continue", "", false],
+    ["Continue", "pending", false], ["Continue", "true", false],
+    ["answer", "pending", false], ["answer", null, true],
+  ] as const)("paints a trusted %s tap outside Apple WebKit and restores at replay (loading %j, selected %s)", (control, loading, selected) => {
+    const h = setup([section(0, [choice]), section(1)]);
+    const button = h.root.querySelector(control === "Continue" ? "[data-lg-continue]" : "[data-lg-choice]")!;
+    const baseClass = control === "Continue" ? "lg-btn lg-continue" : "lg-card";
+    button.className = baseClass + (selected ? " lg-selected" : "");
+    if (loading !== null) button.setAttribute("data-loading", loading);
+    const feedback = () => ({ loading: button.getAttribute("data-loading"), classes: button.className });
+    const initial = feedback();
+    const painted = control === "Continue" ? { ...initial, loading: "true" } : { ...initial, classes: baseClass + " lg-selected" };
+    const atFrameRequest = vi.fn(feedback);
+    const shell = installTapStub(h, atFrameRequest);
+    const classes = button.classList;
+    vi.spyOn(button, "classList", "get").mockReturnValue(classes);
+    const addClass = vi.spyOn(classes, "add");
+    const removeClass = vi.spyOn(classes, "remove");
+    const setAttribute = vi.spyOn(button, "setAttribute");
+    const removeAttribute = vi.spyOn(button, "removeAttribute");
+
+    button.click();
+    expect(shell.delivered).toEqual([false]);
+    expect(atFrameRequest).not.toHaveBeenCalled();
+    expect(setAttribute).not.toHaveBeenCalled();
+    expect(removeAttribute).not.toHaveBeenCalled();
+    expect(addClass).not.toHaveBeenCalled();
+    expect(removeClass).not.toHaveBeenCalled();
+
+    const click = button.click.bind(button);
+    const atReplay = vi.fn(feedback);
+    vi.spyOn(button, "click").mockImplementation(() => {
+      atReplay();
+      return click();
+    });
+    shell.tap(button);
+    expect(atFrameRequest).toHaveReturnedWith(painted);
+    shell.frames.shift()!();
+    expect(feedback()).toEqual(painted);
+    expect(atReplay).not.toHaveBeenCalled();
+    shell.timers.shift()!();
+    expect(atReplay).toHaveReturnedWith(initial);
+    expect(shell.delivered).toEqual([false, false]);
+    expect(h.win.__LG_PREHYDRATE_QUEUE__?.map(item => item.el)).toEqual([button, button]);
+
+    const classChanges = control === "answer" && !selected ? [["lg-selected"]] : [];
+    expect(addClass.mock.calls).toEqual(classChanges);
+    expect(removeClass.mock.calls).toEqual(classChanges);
+    const loadingWrites = setAttribute.mock.calls.filter(([key]) => key === "data-loading").map(([, value]) => value);
+    if (control === "Continue" && loading !== "true") {
+      expect(loadingWrites).toEqual(loading === null ? ["true"] : ["true", loading]);
+    } else {
+      expect(loadingWrites).toEqual([]);
+    }
+    expect(removeAttribute.mock.calls).toEqual(control === "Continue" && loading === null ? [["data-loading"]] : []);
+  });
+
+  it.each([
+    ["missing CSS", { requestAnimationFrame: vi.fn() }],
+    ["missing CSS.supports", { CSS: {}, requestAnimationFrame: vi.fn() }],
+    ["throwing CSS.supports", { CSS: { supports(): never { throw new Error("unsupported probe"); } }, requestAnimationFrame: vi.fn() }],
+    ["missing requestAnimationFrame", { CSS: { supports: (): boolean => false } }],
+  ] as const)("keeps trusted clicks in the pre-hydration queue with %s", (_feature, globals) => {
+    const document = Object.assign(new EventTarget(), { getElementById: () => null });
+    const window = { ...globals, __LG_PREHYDRATE_QUEUE__: [] as { el: MiniNode }[] };
+    runInNewContext(tapStub, { document, window, ...globals });
+    const button = new MiniNode("button");
+    const event = new Event("click");
+    Object.defineProperties(event, { target: { value: { closest: () => button } }, isTrusted: { value: true } });
+    const stop = vi.spyOn(event, "stopImmediatePropagation");
+    document.dispatchEvent(event);
+    expect(stop).not.toHaveBeenCalled();
+    expect(window.__LG_PREHYDRATE_QUEUE__.map(item => item.el)).toEqual([button]);
+  });
+
   it.each([
     ["Continue", "before the tap"], ["answer", "after the timer"], ["Continue", "between tap and timer"],
   ])("delivers a double %s tap once when the engine hydrates %s", async (control, hydration) => {
-    const choice: LgComponentConfig = { type: "TwoButtonYesNo", question_id: "own", internal_field: "own", props: {} };
     const first = control === "answer" ? { ...section(0, [choice]), continue_mode: "auto_advance" as const } : section(0);
     const h = setup([first, section(1), section(2)]);
     const button = h.root.querySelector(control === "answer" ? "[data-lg-choice]" : "[data-lg-continue]")!;
@@ -212,6 +334,10 @@ describe("quote input while /lg/attempt is in flight", () => {
     }
     expect(h.win.__LG_PREHYDRATE_QUEUE__).toEqual([]);
     expect(h.api().getState()).toMatchObject({ section_index: 1, back_stack: [0] });
+    if (control === "answer") {
+      expect(h.api().getAnswers()).toEqual({ own: "yes" });
+      expect(button.classList.contains("lg-selected")).toBe(true);
+    }
     await vi.advanceTimersByTimeAsync(1000);
     expect(h.events.filter(e => e.event_type === (control === "answer" ? "answer_click" : "continue_click"))).toHaveLength(1);
     expect(h.events.filter(e => e.event_type === "section_continue")).toHaveLength(1);
@@ -223,8 +349,11 @@ describe("quote input while /lg/attempt is in flight", () => {
     expect(h.api().getState().section_index).toBe(2);
   });
 
-  it.each(["text", "email", "tel", "number", "search", "url", "password", "textarea", "select"])(
-    "checks the first focus target in the following section (%s)", type => {
+  it.each([
+    ["text", true], ["email", true], ["tel", true], ["number", true], ["search", true],
+    ["url", true], ["password", true], ["textarea", true], ["select", false], ["range", false], ["date", false],
+  ] as const)(
+    "checks the first focus target in the following section (%s)", (type, keyboard) => {
       const h = setup([section(0), section(1)]);
       const following = h.root.querySelector('[data-lg-index="1"]')!;
       following.innerHTML = (type === "textarea" || type === "select"
@@ -232,10 +361,10 @@ describe("quote input while /lg/attempt is in flight", () => {
       const shell = installTapStub(h);
       const button = h.root.querySelector("[data-lg-continue]")!;
       shell.tap(button);
-      const keyboard = type !== "select";
       expect(shell.delivered).toEqual(keyboard ? [true] : []);
       expect(h.win.__LG_PREHYDRATE_QUEUE__?.map(item => item.el)).toEqual(keyboard ? [button] : []);
       expect(shell.frames).toHaveLength(keyboard ? 0 : 1);
+      expect(button.getAttribute("data-loading")).toBe(keyboard ? null : "true");
     },
   );
 

@@ -1324,7 +1324,7 @@ describeDb("v2.4 03 §3.2/§3.11 — server-rendered sections + #lg-config + run
     const requestAnimationFrame = vi.fn();
     const window = { __LG_PREHYDRATE_QUEUE__: [] as { el: ParsedEl }[], CSS, requestAnimationFrame };
     const register = vi.spyOn(document, "addEventListener");
-    expect(stub.textContent).toMatch(/^\(function\(\w+\)\{if\([^;]+CSS\.supports\(/);
+    expect(stub.textContent).toMatch(/^\(function\(\w+,\w+\)\{try\{if\(!CSS\.supports\(/);
     runInNewContext(stub.textContent, { document, window, CSS, requestAnimationFrame });
     expect(CSS.supports).toHaveBeenCalledExactlyOnceWith("(-webkit-touch-callout:none) or (font:-apple-system-body)");
     expect(register.mock.calls.map(([type, , capture]) => [type, capture]))
@@ -1344,8 +1344,8 @@ describeDb("v2.4 03 §3.2/§3.11 — server-rendered sections + #lg-config + run
           selector.split(",").some(part => specIfMatches(part, el, nodes) !== null)) ?? null;
       } };
       const event = new Event("click");
-      // Native taps pass through on both platforms. Apple also keeps trusted
-      // button taps synchronous, and a programmatic button click always passes.
+      // Native controls pass through. Apple WebKit keeps trusted button taps
+      // synchronous. Outside Apple WebKit, a programmatic click also passes through.
       Object.defineProperties(event, {
         target: { value: target },
         isTrusted: { value: apple || (node !== choice && node !== next) },
