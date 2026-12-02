@@ -179,6 +179,19 @@ describeDb("Quotes list (03 §9.4)", () => {
     expect(html).toContain("data-lg-analytics");
   });
 
+  it("quote-status-labels: a Status column shows active (turned on for a site) vs draft (on none)", async () => {
+    const { sdb, env } = newHarness();
+    const live = await createQuote(env, { quote_name: "Live Q" });
+    await createQuote(env, { quote_name: "Idle Q" });
+    sdb.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled, slug) VALUES ('site-1', ?, 1, 'live-q')").run(live.id);
+    const html = await getHtml(env, "/admin/leadgen/quotes");
+    expect(html).toContain(`<th scope="col">Status</th>`);
+    const liveRow = html.slice(html.indexOf('data-entity-name="Live Q"'));
+    expect(liveRow.slice(0, 400)).toContain('data-quote-status="active"');
+    const idleRow = html.slice(html.indexOf('data-entity-name="Idle Q"'));
+    expect(idleRow.slice(0, 400)).toContain('data-quote-status="draft"');
+  });
+
   it("renders an empty-state when there are no quotes", async () => {
     const { env } = newHarness();
     const html = await getHtml(env, "/admin/leadgen/quotes");

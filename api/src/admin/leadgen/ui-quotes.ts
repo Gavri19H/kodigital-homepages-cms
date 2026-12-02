@@ -220,6 +220,9 @@ function buildPageNodes(pages: readonly ResolvedFunnelPage[]): PageNode[] {
 
 const QUOTE_LIST_COLUMNS: ReadonlyArray<{ label: string; numeric?: boolean; metric?: string }> = [
   { label: "Name" },
+  // quote-status-labels (2 Dec 2026): active = turned on for ≥1 site, draft =
+  // on none, archived = retired (worked out server-side, listQuotesHandler).
+  { label: "Status" },
   { label: "Activity" },
   { label: "Verticals" },
   { label: "Variants", numeric: true },
@@ -258,6 +261,7 @@ function renderQuoteListRow(q: QuoteListItem): string {
       : `<button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-quote-archive="${escapeHtml(q.public_id)}" data-entity-name="${name}">Archive</button>`;
   return `<tr data-entity-id="${escapeHtml(q.public_id)}" data-entity-name="${name}">
   <td>${name}</td>
+  <td data-quote-status="${escapeHtml(q.status)}">${statusBadge(q.status)}</td>
   <td>${escapeHtml(q.activity)}</td>
   <td>${escapeHtml(verticals)}</td>
   <td class="lg-num">${q.variant_count}</td>

@@ -146,7 +146,6 @@ describe("quote writes", () => {
 
   it.each([
     ["edit", { quote_name: "Edited" }],
-    ["archive", { status: "archived" }],
     ["set the quote's template", { default_template_id: 1 }],
     ["clear the quote's template", { default_template_id: null }],
   ] as const)("%s purges only the sites with an enabled activation", async (_action, body) => {
@@ -162,6 +161,13 @@ describe("quote writes", () => {
     END`).run();
     await expectStatus(await write("DELETE", "quotes/" + other.id), 200);
     expectPurges({ [siteB]: [other.publicId] });
+  });
+
+  // quote-status-labels (D2, 2 Dec 2026): archiving a quote that is still on a
+  // site is refused (409) — so it changes nothing and purges no tenant.
+  it("a refused archive of a live quote purges no tenant", async () => {
+    await expectStatus(await write("PATCH", "quotes/" + quote.publicId, { status: "archived" }), 409);
+    expectPurges({});
   });
 
   it("an unused quote and a refused delete of a live quote purge no tenant", async () => {

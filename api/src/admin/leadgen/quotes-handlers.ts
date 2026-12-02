@@ -450,6 +450,51 @@ function quoteRowToApi(row: LeadgenQuoteRow): Record<string, unknown> {
   return { ...row, verticals_json: parseStringArray(row.verticals_json) };
 }
 
+// ---------------------------------------------------------------------------
+// Quote status as the admin shows it (quote-status-labels, 2 Dec 2026).
+// Only "archived" is a stored choice. "active" / "draft" are WORKED OUT from
+// whether the quote is turned on (leadgen_site_quotes.enabled = 1) for at
+// least one site, so the label can never drift from what visitors are served
+// (before this, every live quote kept the "draft" it was created with).
+// Serving never reads leadgen_quotes.status — this is an admin-only view.
+// ---------------------------------------------------------------------------
+
+function effectiveQuoteStatusSql(alias: string): string {
+  return `(CASE WHEN ${alias}.status = 'archived' THEN 'archived'
+    WHEN EXISTS (SELECT 1 FROM leadgen_site_quotes esq WHERE esq.quote_id = ${alias}.id AND esq.enabled = 1) THEN 'active'
+    ELSE 'draft' END)`;
+}
+
+// What gets STORED: only archived vs not. A non-archived quote is stored as
+// "draft"; whether it shows "active" comes from its sites.
+function storedQuoteStatus(status: LeadgenQuoteStatus): LeadgenQuoteStatus {
+  return status === "archived" ? "archived" : "draft";
+}
+
+// The sites a quote is turned on for, by domain (falling back to the site's
+// admin name) — used to name them in the archive refusal.
+async function liveSiteLabels(db: D1Database, quoteId: number): Promise<string[]> {
+  const rows = await db
+    .prepare(
+      `SELECT COALESCE(NULLIF(s.domain, ''), s.name, sq.site_id) AS label
+         FROM leadgen_site_quotes sq LEFT JOIN sites s ON s.id = sq.site_id
+        WHERE sq.quote_id = ? AND sq.enabled = 1
+        ORDER BY label`,
+    )
+    .bind(quoteId)
+    .all<{ label: string }>();
+  return (rows.results ?? []).map((r) => String(r.label));
+}
+
+async function effectiveQuoteStatus(db: D1Database, quote: LeadgenQuoteRow): Promise<LeadgenQuoteStatus> {
+  if (quote.status === "archived") return "archived";
+  const live = await db
+    .prepare("SELECT 1 AS x FROM leadgen_site_quotes WHERE quote_id = ? AND enabled = 1 LIMIT 1")
+    .bind(quote.id)
+    .first<{ x: number }>();
+  return live ? "active" : "draft";
+}
+
 // leadgen_funnels row: scalar columns are API-stable (no INTEGER bools); the
 // 0041 v2.5 columns (frame_config_json / theme_json) parse defensively like
 // every *_json column, and the stable funnel_id (lgf_) is stamped via the
@@ -1577,6 +1622,7 @@ async function quoteDetailJson(
   }
   return {
     ...quoteRowToApi(quote),
+    status: await effectiveQuoteStatus(db, quote),
     funnels: funnelJson,
     default_template_id: await resolveQuoteDefaultTemplatePublicId(db, quote.public_id),
   };
@@ -1587,6 +1633,7 @@ async function quoteDetailJson(
 // ---------------------------------------------------------------------------
 
 type QuoteListRow = LeadgenQuoteRow & {
+  effective_status: LeadgenQuoteStatus;
   variant_count: number;
   active_sites_count: number;
   running_ab_count: number;
@@ -1608,13 +1655,14 @@ export async function listQuotesHandler(c: AdminContext): Promise<Response> {
   const filters: FilterCondition[] = [
     { when: search !== "", clause: "(quote_name LIKE ? ESCAPE '\\' OR activity LIKE ? ESCAPE '\\')", params: [like, like] },
     { when: activity !== "", clause: "activity = ?", params: [activity] },
-    { when: status !== "", clause: "status = ?", params: [status] },
+    { when: status !== "", clause: `${effectiveQuoteStatusSql("q")} = ?`, params: [status] },
   ];
   const { clause, params } = buildWhereClause(filters);
   const { page, pageSize, offset } = parsePaging(c);
 
   const rows = await c.env.DB.prepare(
     `SELECT q.*,
+       ${effectiveQuoteStatusSql("q")} AS effective_status,
        (SELECT COUNT(*) FROM leadgen_funnel_variants v
           JOIN leadgen_funnels f ON f.id = v.funnel_id
           WHERE f.quote_id = q.id AND v.status = 'active') AS variant_count,
@@ -1634,8 +1682,9 @@ export async function listQuotesHandler(c: AdminContext): Promise<Response> {
   const total = Number(totalRow?.n ?? 0);
 
   return c.json({
-    items: (rows.results ?? []).map((row) => ({
+    items: (rows.results ?? []).map(({ effective_status, ...row }) => ({
       ...quoteRowToApi(row),
+      status: effective_status,
       variant_count: Number(row.variant_count ?? 0),
       active_sites_count: Number(row.active_sites_count ?? 0),
       ab_status: Number(row.running_ab_count ?? 0) > 0 ? "running" : "none",
@@ -1733,7 +1782,7 @@ export async function createQuoteHandler(c: AdminContext): Promise<Response> {
     c.env.DB.prepare(
       `INSERT INTO leadgen_quotes (public_id, quote_name, activity, verticals_json, status)
        VALUES (?, ?, ?, ?, ?)`,
-    ).bind(quotePublicId, value.quote_name, value.activity, JSON.stringify(value.verticals), value.status),
+    ).bind(quotePublicId, value.quote_name, value.activity, JSON.stringify(value.verticals), storedQuoteStatus(value.status)),
     c.env.DB.prepare(
       `INSERT INTO leadgen_funnels (public_id, quote_id, funnel_name, status)
        VALUES (?, (SELECT id FROM leadgen_quotes WHERE public_id = ?), ?, 'active')`,
@@ -1835,6 +1884,23 @@ export async function patchQuoteHandler(c: AdminContext): Promise<Response> {
   }
   if (Object.keys(errors).length > 0) return c.json({ error: "Validation failed", fields: errors }, 400);
   if (!touched) return c.json({ error: "No updatable fields provided" }, 400);
+
+  // quote-status-labels (D2, 2 Dec 2026): archiving a quote that is still
+  // turned on for a site is refused — archive alone never stops serving, so it
+  // would hide a live funnel under "archived". Turn it off on its sites first.
+  if (status === "archived" && existing.status !== "archived") {
+    const sites = await liveSiteLabels(c.env.DB, existing.id);
+    if (sites.length > 0) {
+      return c.json(
+        {
+          error: `Can't archive ${existing.quote_name}. It's live on ${sites.join(", ")}. Turn it off there first (Activation tab), then archive it.`,
+          live_sites: sites,
+        },
+        409,
+      );
+    }
+  }
+  status = storedQuoteStatus(status);
 
   let templateWrite: D1PreparedStatement | undefined;
   if (defaultTemplateAction.kind === "set") {
@@ -7968,6 +8034,14 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
   const body = (await readJsonBody(c)) ?? {};
 
   const enabled = asToggle(body["enabled"]) ?? true;
+  // quote-status-labels (D2, 2 Dec 2026): an archived quote can't be turned on
+  // for a site (it would serve while listed as archived). Turning off stays open.
+  if (enabled && quote.status === "archived") {
+    return c.json(
+      { error: `${quote.quote_name} is archived. Reactivate it first (Quotes list → ⋮ → Reactivate), then turn it on.` },
+      409,
+    );
+  }
   const slug = body["slug"] === undefined ? null : trimmedString(body["slug"]);
   // §28 cache-key safety: the slug is a SEGMENT of the lg-shell: cache key
   // (lg-shell:{site}:{slug}:{funnel}:…), so it MUST be URL-safe and colon-free —
