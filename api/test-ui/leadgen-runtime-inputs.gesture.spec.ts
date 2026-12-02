@@ -66,6 +66,7 @@ async function seedTrivialSharedPage(request: APIRequestContext, quotePublicId: 
 }
 async function passSharedPage(page: Page): Promise<void> {
   await page.locator("[data-lg-continue]:visible").click();
+  await expect(sectionAt(page, 1)).toBeVisible();
 }
 
 interface SeededInputsFunnel { host: string; slug: string; variantId: string; }

@@ -273,6 +273,7 @@ test.describe("S5C #3 — standalone Phone tile", () => {
     // invalid -> Continue blocked.
     await phoneInput.fill("123");
     await page.locator("[data-lg-index='1'] [data-lg-continue]").click();
+    await expect(phoneInput, "the invalid tap has been handled (blocked)").toHaveAttribute("aria-invalid", "true");
     await expect(page.locator("[data-lg-index='2']")).toBeHidden();
     // valid US number -> Continue advances (default nanp preset).
     await phoneInput.fill("2125551234");

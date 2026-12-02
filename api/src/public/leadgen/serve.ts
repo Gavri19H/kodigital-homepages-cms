@@ -26,11 +26,10 @@
 //   (d) the Maps browser key rides the MAPS_KEY_SENTINEL response splice ONLY
 //       (below) when the key is configured AND an address/ZIP component with
 //       Maps enabled exists in the variant.
-// LEADGEN_BOOTSTRAP_JS is REPLACED by a minimal inline pre-hydration stub that
-// ONLY queues [data-lg-choice]/[data-lg-continue] clicks into
-// window.__LG_PREHYDRATE_QUEUE__ for the engine to replay. data-lg-mount stays;
-// data-lg-ready="1" is set by the ENGINE after hydration — the shell MUST NOT
-// pre-set it.
+// The inline pre-hydration stub gives eligible taps visual feedback and queues
+// [data-lg-choice]/[data-lg-continue] clicks in window.__LG_PREHYDRATE_QUEUE__
+// for the engine to replay. The shell provides data-lg-mount. The engine sets
+// data-lg-ready="1" after hydration.
 //
 // CACHE DISCIPLINE (unchanged, now with the ab_rev axis): the cached body is
 // deliberately VISITOR-INVARIANT — per-visitor bits ride response-stream
@@ -1085,23 +1084,25 @@ export function renderVariantSectionsHtml(
 // Shell render (pristine, cacheable — visitor-invariant, no secrets)
 // ---------------------------------------------------------------------------
 
-// The minimal inline PRE-HYDRATION stub (v2.4 03 §3.2 — replaces the old
-// LEADGEN_BOOTSTRAP_JS): it ONLY queues clicks on [data-lg-choice] /
-// [data-lg-continue] into window.__LG_PREHYDRATE_QUEUE__ so the engine
-// (/lg/runtime/{version}.js, another module) can replay an eager visitor's
-// first taps after it hydrates. It fetches NOTHING, renders NOTHING, and never
-// touches data-lg-ready — the ENGINE fetches /lg/attempt and sets
-// data-lg-ready="1" (03 §3.5). Queueing stops once the engine marks ready.
+// Outside Apple WebKit, show the Continue spinner for one paint and restore it
+// before replay. Answer taps go straight to the queue or the hydrated engine.
 // STATIC (no interpolation) so nothing here needs escaping.
 const LEADGEN_PREHYDRATE_JS =
-  "(function(){var q=window.__LG_PREHYDRATE_QUEUE__=[];" +
-  'document.addEventListener("click",function(e){' +
-  'var t=e.target;if(!t||typeof t.closest!=="function")return;' +
-  'var el=t.closest("[data-lg-choice]:not(option),[data-lg-continue]");if(!el)return;' +
-  'var root=document.getElementById("lg-funnel-root");' +
-  'if(root&&root.getAttribute("data-lg-ready")==="1")return;' +
-  "q.push({el:el,t:Date.now()});" +
-  "},true);})();";
+  '(function(d,b){try{if(!CSS.supports("(-webkit-touch-callout:none) or (font:-apple-system-body)")&&requestAnimationFrame)l(function(x,e){' +
+  'var a=x.dataset;if(a.lgContinue==null)return;' +
+  // focusSection uses the first input. A textarea's native type is "textarea".
+  'var n=x.closest("section[data-lg-section]"),f=n&&(n=n.nextElementSibling)&&n.tagName=="SECTION"&&n.querySelector("[data-lg-input]");' +
+  'if(f&&/^(text(area)?|email|tel|number|search|url|password)$/.test(f.type))return;' +
+  'e.stopImmediatePropagation();if(b)return;b=1;' +
+  'var v=a.loading,p=v!="true";if(p)a.loading="true";' +
+  'requestAnimationFrame(function(){setTimeout(function(){b=0;' +
+  'if(p){if(v==null)delete a.loading;else a.loading=v}x.click()},0)})},1)}catch(_){}' +
+  // A missing or throwing feature probe leaves the pre-hydration queue active.
+  'var q=window.__LG_PREHYDRATE_QUEUE__=[];l(function(x){var r=d.getElementById("lg-funnel-root");' +
+  'if(!r||r.getAttribute("data-lg-ready")!="1")q.push({el:x,t:Date.now()})});' +
+  // Both listeners capture clicks on the same controls. Only the first requires a trusted event.
+  'function l(f,t){d.addEventListener("click",function(e){var x=e.target;' +
+  'if((!t||e.isTrusted)&&x&&typeof x.closest=="function"&&(x=x.closest("[data-lg-choice]:not(option),[data-lg-continue]")))f(x,e)},true)}})(document);';
 
 // Meta's capture listener stamps the offer URL and queues Purchase. Give the
 // card one paint in the bubble phase, then follow its current URL.
