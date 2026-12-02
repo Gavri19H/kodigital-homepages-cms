@@ -17,7 +17,7 @@
 //     and the per-request Maps key is proven OUTSIDE the cached shell body;
 //   * CP3: an activated funnel renders end-to-end (shell → config → attempt).
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { fileURLToPath } from "node:url";
@@ -1306,39 +1306,55 @@ describeDb("v2.4 03 §3.2/§3.11 — server-rendered sections + #lg-config + run
     expect(runtime?.textContent).toBe("");
     // the shell must NOT pre-set readiness — the ENGINE sets data-lg-ready="1".
     expect(html).not.toContain('data-lg-ready="1"');
-    // the pre-hydration stub only QUEUES clicks (no fetch, no bootstrap).
+    // The pre-hydration queue and option exclusion still ship in the shell.
     expect(html).toContain("__LG_PREHYDRATE_QUEUE__");
     expect(html).toContain("[data-lg-choice]:not(option),[data-lg-continue]");
     expect(html).not.toContain("__LG_BOOTSTRAP__");
     expect(html).not.toContain("lg:bootstrap");
   });
 
-  it("queues choice buttons and Next before hydration and ignores dropdown option taps", async () => {
+  it.each([true, false])("queues choice buttons and Next before hydration and passes through native controls (Apple WebKit %s)", async apple => {
     const { sdb, env } = newHarness();
     await seedActivatedFunnelTwoSections(env, sdb, { quoteName: "Dropdown", slug: "dropdown" });
     const page = parseHtml(await (await get(env, "/lg/dropdown")).text());
     const stub = page.querySelectorAll("body script").find(s => s.textContent.includes("__LG_PREHYDRATE_QUEUE__"))!;
     const root = page.querySelector("#lg-funnel-root")!;
     const document = Object.assign(new EventTarget(), { getElementById: (id: string) => page.querySelector("#" + id) });
-    const window = { __LG_PREHYDRATE_QUEUE__: [] as { el: ParsedEl }[] };
-    runInNewContext(stub.textContent, { document, window });
+    const CSS = { supports: vi.fn(() => apple) };
+    const requestAnimationFrame = vi.fn();
+    const window = { __LG_PREHYDRATE_QUEUE__: [] as { el: ParsedEl }[], CSS, requestAnimationFrame };
+    const register = vi.spyOn(document, "addEventListener");
+    expect(stub.textContent).toMatch(/^\(function\(\w+\)\{if\([^;]+CSS\.supports\(/);
+    runInNewContext(stub.textContent, { document, window, CSS, requestAnimationFrame });
+    expect(CSS.supports).toHaveBeenCalledExactlyOnceWith("(-webkit-touch-callout:none) or (font:-apple-system-body)");
+    expect(register.mock.calls.map(([type, , capture]) => [type, capture]))
+      .toEqual(apple ? [["click", true]] : [["click", true], ["click", true]]);
 
     // Use a selector matcher with :not() support on the controls from this shell.
-    const nodes = parseDom(root.innerHTML);
+    const nodes = parseDom(root.innerHTML + '<a class="lg-banner"><span>View offer</span></a>');
     const option = nodes.find(el => el.tag === "option" && el.attrs.get("data-lg-choice") === "acme")!;
     const choice = nodes.find(el => el.tag === "button" && el.attrs.has("data-lg-choice"))!;
     const next = nodes.find(el => el.tag === "button" && el.attrs.has("data-lg-continue"))!;
     const select = nodes[option.parent!]!;
     expect(select.tag).toBe("select");
-    for (const node of [select, option, choice, next]) {
+    const offerLabel = nodes.at(-1)!;
+    for (const node of [select, option, offerLabel, choice, next]) {
       const target = { closest(selector: string) {
         return [node, ...node.ancestors.map(i => nodes[i]!)].find(el =>
           selector.split(",").some(part => specIfMatches(part, el, nodes) !== null)) ?? null;
       } };
       const event = new Event("click");
-      Object.defineProperty(event, "target", { value: target });
+      // Native taps pass through on both platforms. Apple also keeps trusted
+      // button taps synchronous, and a programmatic button click always passes.
+      Object.defineProperties(event, {
+        target: { value: target },
+        isTrusted: { value: apple || (node !== choice && node !== next) },
+      });
+      const stop = vi.spyOn(event, "stopImmediatePropagation");
       document.dispatchEvent(event);
+      expect(stop).not.toHaveBeenCalled();
     }
+    expect(requestAnimationFrame).not.toHaveBeenCalled();
     expect(window.__LG_PREHYDRATE_QUEUE__.map(({ el }) => el)).toEqual([choice, next]);
   });
 

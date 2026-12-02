@@ -45,6 +45,7 @@ const ENGINE_SRC = readFileSync(
 );
 const LG_ENGINE_VERSION = /export const LG_ENGINE_VERSION = "([^"]+)"/.exec(ENGINE_SRC)?.[1];
 
+// v21 (2026-12-02): shell-only bump — the pre-hydration script lets Continue/answer taps paint before the next step renders (Android); the engine differs from v20 only by the version it reports; v20 was 60b56164…
 // v20 lets the select's change event record an in-page option tap.
 // v19 gave the synchronous text-entry focus fix its own immutable URL.
 // Perfstage cached v18 (5daee0d1) before f099652e changed its bytes (b008e48e).
@@ -74,8 +75,8 @@ const LG_ENGINE_VERSION = /export const LG_ENGINE_VERSION = "([^"]+)"/.exec(ENGI
 // (the hook call added); v8 was 330356c1…; v7: the shell's no-match block; v6:
 // a shell-CSS bump: the engine differs from v5 only by the version it reports;
 // v5 was b216862a…, v4 53dbaf55…).
-const RUNTIME_BUNDLE_SHA256 = "60b5616422ecaee8bea0d4cd1d6c87cd0b85cf09aeb1e5d741a15c0c964a9acc";
-const RUNTIME_BUNDLE_VERSION = 20;
+const RUNTIME_BUNDLE_SHA256 = "0ce719aa6291b099ee18fcd15c3ccd9fa98204f8a18d3a5d054650477b46b106";
+const RUNTIME_BUNDLE_VERSION = 21;
 
 describe("the runtime bundle is pinned to its immutable URL version", () => {
   it("engine bytes unchanged, or the version moved with them", () => {

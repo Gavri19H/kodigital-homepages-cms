@@ -1086,14 +1086,23 @@ export function renderVariantSectionsHtml(
 // ---------------------------------------------------------------------------
 
 // The minimal inline PRE-HYDRATION stub (v2.4 03 §3.2 — replaces the old
-// LEADGEN_BOOTSTRAP_JS): it ONLY queues clicks on [data-lg-choice] /
-// [data-lg-continue] into window.__LG_PREHYDRATE_QUEUE__ so the engine
+// LEADGEN_BOOTSTRAP_JS): let eligible answer/Continue taps paint first, then
+// queue pre-hydration clicks into window.__LG_PREHYDRATE_QUEUE__ so the engine
 // (/lg/runtime/{version}.js, another module) can replay an eager visitor's
 // first taps after it hydrates. It fetches NOTHING, renders NOTHING, and never
 // touches data-lg-ready — the ENGINE fetches /lg/attempt and sets
 // data-lg-ready="1" (03 §3.5). Queueing stops once the engine marks ready.
 // STATIC (no interpolation) so nothing here needs escaping.
 const LEADGEN_PREHYDRATE_JS =
+  '(function(busy){if(!window.CSS||!CSS.supports||CSS.supports("(-webkit-touch-callout:none) or (font:-apple-system-body)")||!window.requestAnimationFrame)return;' +
+  'document.addEventListener("click",function(e){' +
+  'var t=e.target,el=e.isTrusted&&t.closest&&t.closest("[data-lg-continue],[data-lg-choice]:not(option)");if(!el)return;' +
+  // Sections are siblings and focusSection checks the first [data-lg-input], whose native type also identifies a textarea.
+  'var s=el.closest("section[data-lg-section]"),n=s&&s.nextElementSibling;' +
+  'var field=n&&n.tagName==="SECTION"&&n.querySelector("[data-lg-input]");' +
+  'if(field&&/^(text|email|tel|number|search|url|password|textarea)$/.test(field.type))return;' +
+  'e.stopImmediatePropagation();if(busy)return;busy=1;' +
+  'requestAnimationFrame(function(){setTimeout(function(){busy=0;el.click()},0)})},true)})();' +
   "(function(){var q=window.__LG_PREHYDRATE_QUEUE__=[];" +
   'document.addEventListener("click",function(e){' +
   'var t=e.target;if(!t||typeof t.closest!=="function")return;' +

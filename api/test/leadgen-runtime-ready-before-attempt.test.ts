@@ -1,7 +1,10 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import type { LgComponentConfig, LgPublicConfig, LgSectionConfig } from "../src/public/leadgen/runtime/state";
-import { miniDocument, MiniNode } from "./helpers/mini-dom";
+import { miniDocument, MiniNode, parseHtml } from "./helpers/mini-dom";
+import { parseDom, specIfMatches } from "./helpers/leadgen-visible-paint";
 
 // Like the vehicle runtime suite, load the browser entry without importing DOM
 // types into the Worker TypeScript project. Boot through the real inline config.
@@ -114,6 +117,54 @@ function setup(sections = [section(0, [zip]), section(1)], vehicle?: LgPublicCon
   };
 }
 
+// The legacy pin test compares this script byte-for-byte with the served shell.
+const tapStub = parseHtml(readFileSync(new URL("./fixtures/leadgen-legacy-pin/legacy-shell.html", import.meta.url), "utf8"))
+  .querySelectorAll("body script").find(script => script.textContent.includes("__LG_PREHYDRATE_QUEUE__"))!.textContent;
+
+function installTapStub(h: ReturnType<typeof setup>) {
+  const document = Object.assign(new EventTarget(), { getElementById: (id: string) => id === h.root.id ? h.root : null });
+  const frames: (() => void)[] = [];
+  const timers: (() => void)[] = [];
+  const CSS = { supports: () => false };
+  const requestAnimationFrame = (fn: () => void) => frames.push(fn);
+  runInNewContext(tapStub, {
+    document, window: Object.assign(h.win, { CSS, requestAnimationFrame }), CSS, requestAnimationFrame,
+    setTimeout(fn: () => void, delay: number) { expect(delay).toBe(0); timers.push(fn); },
+  });
+
+  // Node delivers the actual document capture listeners in order. Any click
+  // that gets through then bubbles from its element to the engine's root.
+  const delivered: boolean[] = [];
+  document.addEventListener("click", e => {
+    const click = { target: e.target as unknown as MiniNode, isTrusted: e.isTrusted };
+    delivered.push(click.isTrusted);
+    click.target.fire("click", click);
+  });
+  function click(target: MiniNode, isTrusted: boolean) {
+    const event = new Event("click");
+    Object.defineProperties(event, { target: { value: target }, isTrusted: { value: isTrusted } });
+    document.dispatchEvent(event);
+  }
+  const elements = h.root.all();
+  const nodes = parseDom(h.root.innerHTML);
+  for (const node of nodes) {
+    const el = elements[node.index]!;
+    if (node.prev !== null) Object.assign(elements[node.prev]!, { nextElementSibling: el });
+    Object.assign(el, {
+      type: el.getAttribute("type") ?? (node.tag === "input" ? "text" : node.tag),
+      click: () => click(el, false),
+      closest(selector: string) {
+        if (!selector.includes(":not(")) return MiniNode.prototype.closest.call(el, selector);
+        // The paint harness supports :not(option) on real parsed markup.
+        const match = [node.index, ...node.ancestors].find(i =>
+          selector.split(",").some(part => specIfMatches(part, nodes[i]!, nodes) !== null));
+        return match === undefined ? null : elements[match];
+      },
+    });
+  }
+  return { tap: (el: MiniNode) => click(el, true), frames, timers, delivered };
+}
+
 function returningVisit(savedQuestion = zip) {
   const other = { ...zip, type: "FreeTextQuestion", question_id: "other", internal_field: "other" };
   const h = setup([section(0, [other]), section(1, [savedQuestion])]);
@@ -131,6 +182,63 @@ function returningVisit(savedQuestion = zip) {
 }
 
 describe("quote input while /lg/attempt is in flight", () => {
+  it.each([
+    ["Continue", "before the tap"], ["answer", "after the timer"], ["Continue", "between tap and timer"],
+  ])("delivers a double %s tap once when the engine hydrates %s", async (control, hydration) => {
+    const choice: LgComponentConfig = { type: "TwoButtonYesNo", question_id: "own", internal_field: "own", props: {} };
+    const first = control === "answer" ? { ...section(0, [choice]), continue_mode: "auto_advance" as const } : section(0);
+    const h = setup([first, section(1), section(2)]);
+    const button = h.root.querySelector(control === "answer" ? "[data-lg-choice]" : "[data-lg-continue]")!;
+    button.innerHTML = "<span>Next</span>";
+    const shell = installTapStub(h);
+    h.attempt.resolve(Response.json({ ...identity, page_plan: [winner(0), winner(1), winner(2)] }));
+    if (hydration === "before the tap") await boot();
+
+    shell.tap(button.querySelector("span")!);
+    shell.tap(button);
+    expect(shell.delivered).toEqual([]);
+    expect(h.win.__LG_PREHYDRATE_QUEUE__).toEqual([]);
+    expect(shell.frames).toHaveLength(1);
+    expect(shell.timers).toHaveLength(0);
+    shell.frames.shift()!();
+    expect(shell.delivered).toEqual([]);
+    expect(shell.timers).toHaveLength(1);
+    if (hydration === "between tap and timer") await boot();
+    shell.timers.shift()!();
+    expect(shell.delivered).toEqual([false]);
+    if (hydration === "after the timer") {
+      expect(h.win.__LG_PREHYDRATE_QUEUE__?.map(item => item.el)).toEqual([button]);
+      await boot();
+    }
+    expect(h.win.__LG_PREHYDRATE_QUEUE__).toEqual([]);
+    expect(h.api().getState()).toMatchObject({ section_index: 1, back_stack: [0] });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(h.events.filter(e => e.event_type === (control === "answer" ? "answer_click" : "continue_click"))).toHaveLength(1);
+    expect(h.events.filter(e => e.event_type === "section_continue")).toHaveLength(1);
+
+    shell.tap(h.root.querySelector('[data-lg-index="1"] [data-lg-continue]')!);
+    expect(shell.frames).toHaveLength(1);
+    shell.frames.shift()!();
+    shell.timers.shift()!();
+    expect(h.api().getState().section_index).toBe(2);
+  });
+
+  it.each(["text", "email", "tel", "number", "search", "url", "password", "textarea", "select"])(
+    "checks the first focus target in the following section (%s)", type => {
+      const h = setup([section(0), section(1)]);
+      const following = h.root.querySelector('[data-lg-index="1"]')!;
+      following.innerHTML = (type === "textarea" || type === "select"
+        ? `<${type} data-lg-input></${type}>` : `<input type="${type}" data-lg-input>`) + "<input data-lg-input>";
+      const shell = installTapStub(h);
+      const button = h.root.querySelector("[data-lg-continue]")!;
+      shell.tap(button);
+      const keyboard = type !== "select";
+      expect(shell.delivered).toEqual(keyboard ? [true] : []);
+      expect(h.win.__LG_PREHYDRATE_QUEUE__?.map(item => item.el)).toEqual(keyboard ? [button] : []);
+      expect(shell.frames).toHaveLength(keyboard ? 0 : 1);
+    },
+  );
+
   it("accepts typing and validates immediately, then honors a valid first Continue exactly once", async () => {
     const h = setup();
     const bound = boot();

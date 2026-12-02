@@ -300,8 +300,8 @@ it("URL-encodes the measurement id for the SDK and queues its original trimmed v
 
 it("pins the complete shell when neither pixel nor a logo is configured", async () => {
   const html = await renderShell();
-  // Includes the attempt kickoff, v20 runtime retry, iOS picker guard, offer feedback resets and inline vitals beacon.
-  expect(createHash("sha256").update(html).digest("hex")).toBe("455186531585a020fb4ce17717871bd40326de9e6ddb0bcd33e0cbc9da7465bb");
+  // Includes the attempt kickoff, v21 runtime retry, deferred taps, iOS picker guard, offer feedback resets and inline vitals beacon.
+  expect(createHash("sha256").update(html).digest("hex")).toBe("aaad14aa0cc2dc3bb70125f4af88d119c7373d929d61c8268970f231cd4775e1");
 });
 
 it.each(["/media/logo.png", `https://${host}/media/logo.png`])("resizes the same-origin OG logo %s on the funnel host", async logo => {
