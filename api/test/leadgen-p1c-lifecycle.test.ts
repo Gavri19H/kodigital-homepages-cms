@@ -966,7 +966,9 @@ describeDb("Quote archive->reactivate lifecycle + guarded DELETE (D-8)", () => {
     expect((await archived.json() as QuoteJson).status).toBe("archived");
     const reactivated = await admin.request(`${API}/quotes/${quote.public_id}`, jsonInit("PATCH", { status: "active" }), env);
     expect(reactivated.status).toBe(200);
-    expect((await reactivated.json() as QuoteJson).status).toBe("active");
+    // quote-status-labels: reactivated = no longer archived; it shows "draft"
+    // until it is turned on for a site ("active" is worked out from its sites).
+    expect((await reactivated.json() as QuoteJson).status).toBe("draft");
   });
 
   it("DELETE with no live history: 200 archived (unchanged behavior)", async () => {

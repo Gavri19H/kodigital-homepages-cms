@@ -394,7 +394,9 @@ describeDb("§15.1 Quote CRUD + auto-seeded funnel/control-variant", () => {
     expect(patched.status).toBe(200);
     const pj = (await patched.json()) as QuoteDetail;
     expect(pj.quote_name).toBe("Renamed");
-    expect(pj.status).toBe("active");
+    // quote-status-labels: "active" is worked out from the quote's sites — a
+    // quote turned on nowhere shows "draft" whatever was sent (stored as draft).
+    expect(pj.status).toBe("draft");
     const del = await admin.request(`${API}/quotes/${q.public_id}`, { method: "DELETE" }, env);
     expect(del.status).toBe(200);
     expect(((await del.json()) as { status: string }).status).toBe("archived");
@@ -409,6 +411,109 @@ describeDb("§15.1 Quote CRUD + auto-seeded funnel/control-variant", () => {
     expect(body.items[0]!.variant_count).toBe(1);
     expect(body.items[0]!.active_sites_count).toBe(0);
     expect(body.items[0]!.ab_status).toBe("none");
+  });
+});
+
+describeDb("quote-status-labels — status follows the sites; archive guards (2 Dec 2026)", () => {
+  type ListBody = { items: Array<{ public_id: string; status: string; active_sites_count: number }>; paging: { total: number } };
+  async function list(env: Env, qs = ""): Promise<ListBody> {
+    const res = await admin.request(`${API}/quotes${qs}`, {}, env);
+    expect(res.status).toBe(200);
+    return (await res.json()) as ListBody;
+  }
+  function storedStatus(sdb: SqliteDb, id: number): string {
+    return (sdb.prepare("SELECT status FROM leadgen_quotes WHERE id = ?").get(id) as { status: string }).status;
+  }
+
+  it("draft when on no site, active once turned on, back to draft when turned off — list, filter and detail agree", async () => {
+    const { sdb, env } = newHarness();
+    const live = await createQuote(env, { quote_name: "Live" });
+    const idle = await createQuote(env, { quote_name: "Idle" });
+    seedActivationPrereqs(sdb, live);
+    expect((await list(env)).items.every((i) => i.status === "draft")).toBe(true);
+
+    const on = await admin.request(`${API}/quotes/${live.public_id}/activation/site-1`, jsonInit("PUT", { enabled: true, slug: "live" }), env);
+    expect(on.status, await on.clone().text()).toBe(200);
+
+    const all = await list(env);
+    const byId = new Map(all.items.map((i) => [i.public_id, i]));
+    expect(byId.get(live.public_id)!.status).toBe("active");
+    expect(byId.get(live.public_id)!.active_sites_count).toBe(1);
+    expect(byId.get(idle.public_id)!.status).toBe("draft");
+    // status always agrees with the Active sites number
+    for (const i of all.items) expect(i.status).toBe(i.active_sites_count > 0 ? "active" : "draft");
+
+    const active = await list(env, "?status=active");
+    expect(active.items.map((i) => i.public_id)).toEqual([live.public_id]);
+    expect(active.paging.total).toBe(1);
+    const draft = await list(env, "?status=draft");
+    expect(draft.items.map((i) => i.public_id)).toEqual([idle.public_id]);
+    expect(draft.paging.total).toBe(1);
+
+    const detail = await admin.request(`${API}/quotes/${live.public_id}`, {}, env);
+    expect(((await detail.json()) as QuoteDetail).status).toBe("active");
+    expect(storedStatus(sdb, live.id)).toBe("draft"); // nothing stored: worked out on read
+
+    const off = await admin.request(`${API}/quotes/${live.public_id}/activation/site-1`, { method: "DELETE" }, env);
+    expect(off.status).toBe(200);
+    expect((await list(env, "?status=active")).items).toHaveLength(0);
+  });
+
+  it("archiving a live quote is refused with the site named; it works once turned off", async () => {
+    const { sdb, env } = newHarness();
+    const q = await createQuote(env, { quote_name: "Home Insurance" });
+    seedActivationPrereqs(sdb, q);
+    await admin.request(`${API}/quotes/${q.public_id}/activation/site-1`, jsonInit("PUT", { enabled: true, slug: "home" }), env);
+
+    const refused = await admin.request(`${API}/quotes/${q.public_id}`, jsonInit("PATCH", { status: "archived" }), env);
+    expect(refused.status).toBe(409);
+    const rj = (await refused.json()) as { error: string; live_sites: string[] };
+    expect(rj.error).toBe("Can't archive Home Insurance. It's live on one.example.com. Turn it off there first (Activation tab), then archive it.");
+    expect(rj.live_sites).toEqual(["one.example.com"]);
+    expect(storedStatus(sdb, q.id)).toBe("draft");
+
+    // other edits to a live quote still work
+    const renamed = await admin.request(`${API}/quotes/${q.public_id}`, jsonInit("PATCH", { quote_name: "Home Ins" }), env);
+    expect(renamed.status).toBe(200);
+    expect(((await renamed.json()) as QuoteDetail).status).toBe("active");
+
+    await admin.request(`${API}/quotes/${q.public_id}/activation/site-1`, { method: "DELETE" }, env);
+    const archived = await admin.request(`${API}/quotes/${q.public_id}`, jsonInit("PATCH", { status: "archived" }), env);
+    expect(archived.status).toBe(200);
+    expect(((await archived.json()) as QuoteDetail).status).toBe("archived");
+    expect((await list(env, "?status=archived")).items.map((i) => i.public_id)).toEqual([q.public_id]);
+  });
+
+  it("an archived quote can't be turned on for a site; Reactivate returns it to draft", async () => {
+    const { sdb, env } = newHarness();
+    const q = await createQuote(env, { quote_name: "Old Q" });
+    seedActivationPrereqs(sdb, q);
+    await admin.request(`${API}/quotes/${q.public_id}`, jsonInit("PATCH", { status: "archived" }), env);
+
+    const on = await admin.request(`${API}/quotes/${q.public_id}/activation/site-1`, jsonInit("PUT", { enabled: true }), env);
+    expect(on.status).toBe(409);
+    expect(((await on.json()) as { error: string }).error).toMatch(/Old Q is archived\. Reactivate it first/);
+    expect(sdb.prepare("SELECT COUNT(*) AS n FROM leadgen_site_quotes WHERE quote_id = ?").get(q.id)).toEqual({ n: 0 });
+
+    // turning it OFF is never blocked (e.g. an old activation row)
+    const off = await admin.request(`${API}/quotes/${q.public_id}/activation/site-1`, jsonInit("PUT", { enabled: false }), env);
+    expect(off.status, await off.clone().text()).toBe(200);
+
+    // the list's Reactivate sends status:'active' — stored as draft, shown draft (not on a site)
+    const re = await admin.request(`${API}/quotes/${q.public_id}`, jsonInit("PATCH", { status: "active" }), env);
+    expect(re.status).toBe(200);
+    expect(((await re.json()) as QuoteDetail).status).toBe("draft");
+    expect(storedStatus(sdb, q.id)).toBe("draft");
+    const on2 = await admin.request(`${API}/quotes/${q.public_id}/activation/site-1`, jsonInit("PUT", { enabled: true }), env);
+    expect(on2.status, await on2.clone().text()).toBe(200);
+    expect(((await (await admin.request(`${API}/quotes/${q.public_id}`, {}, env)).json()) as QuoteDetail).status).toBe("active");
+  });
+
+  it("create stores only archived-or-draft (a POSTed 'active' is not a stuck label)", async () => {
+    const { sdb, env } = newHarness();
+    const q = await createQuote(env, { status: "active" });
+    expect(q.status).toBe("draft");
+    expect(storedStatus(sdb, q.id)).toBe("draft");
   });
 });
 
