@@ -6,6 +6,7 @@ import { ConnectionsApp } from "./connections";
 import { FlowsApp } from "./flows";
 import { ActivityApp } from "./activity";
 import { ControlsApp } from "./controls";
+import { PeopleApp } from "./people";
 import { defaultConnectionConfig, type ConnectionAdapter } from "./connection-catalog";
 import {
   buildConnectionCreateBody,
@@ -176,6 +177,7 @@ export function ProductApp(props: {
   if (props.section === "controls") {
     return <ControlsApp bootstrapActive={props.bootstrapActive} />;
   }
+  if (props.section === "people") return <PeopleApp bootstrapActive={props.bootstrapActive} />;
   const config = SECTION[props.section];
   const [model, dispatch] = useReducer(productReducer<Item>, initialProductState<Item>());
   const [showCreate, setShowCreate] = useState(false);

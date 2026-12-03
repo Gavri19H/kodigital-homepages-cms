@@ -27,7 +27,9 @@ describe("conversions admin accessibility browser contract", () => {
 
   it("labels disabled activation and sending controls with visible context", () => {
     expect(product).toContain("Activation is unavailable in local mode.");
-    expect(reporting).toContain("Recipient verification sending is unavailable in local-only mode.");
-    expect(reporting).toContain("Schedules remain disabled and sending is unavailable in local-only mode.");
+    expect(reporting).toContain("Scheduled reports are emailed only to addresses that confirmed a six-digit code");
+    expect(reporting).not.toContain("Recipient verification sending is unavailable in local-only mode.");
+    expect(reporting).not.toContain("Schedules remain disabled and sending is unavailable in local-only mode.");
+    expect(reporting).toContain("Turning sending on needs the schedule-sending permission in this environment.");
   });
 });

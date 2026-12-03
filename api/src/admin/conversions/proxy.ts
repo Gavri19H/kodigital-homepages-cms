@@ -25,7 +25,8 @@ type ProxyContext = Context<ProxyEnv>;
 export const conversionsProxy = new Hono<ProxyEnv>();
 
 const API_PREFIX = "/api/admin/conversions/v1";
-const MAX_REQUEST_BODY_BYTES = 32_768;
+// Same bound as Core's request reader: a Flow draft at every contract maximum fits.
+const MAX_REQUEST_BODY_BYTES = 262_144;
 // actor_context.v2 can carry the complete canonical 256-account CMS scope.
 // The bounded authority parser caps its source JSON at 65,536 bytes.
 const MAX_ACTOR_HEADER_BYTES = 65_536;
@@ -72,6 +73,7 @@ export const CMS_BOOTSTRAP_POLICY_BY_OPERATION = Object.freeze({
   "ownership.correct": "permanent_only",
   "activity.read": "allowed",
   "runs.manual.start": "permanent_only",
+  "activity.dead_letter.resend": "permanent_only",
   "activity.replay.reporting_only.preview": "allowed",
   "activity.replay.reporting_only.commit": "allowed",
   "activity.external_generation.preview": "permanent_only",
@@ -98,12 +100,15 @@ export const CMS_BOOTSTRAP_POLICY_BY_OPERATION = Object.freeze({
   "reports.recipients.verify": "permanent_only",
   "reports.recipients.archive": "allowed",
   "controls.read": "allowed",
+  "audit.read": "allowed",
   "controls.update": "permanent_only",
   "controls.dashboard_conversion_revenue.enable": "permanent_only",
   "controls.dashboard_conversion_revenue.disable": "allowed",
   "uploads.read": "allowed",
+  "uploads.list": "allowed",
   "uploads.init": "allowed",
   "uploads.complete": "allowed",
+  "uploads.confirm": "permanent_only",
   "migration.activate": "permanent_only",
 } as const);
 
@@ -152,8 +157,10 @@ export const CMS_PROXY_ROUTE_POLICIES = Object.freeze([
   routePolicy("GET", `${API_PREFIX}/flows`, "fixed", "flows.read"),
   routePolicy("POST", `${API_PREFIX}/flows`, "fixed", "flows.draft.write"),
   routePolicy("GET", `${API_PREFIX}/flows/:flow_id`, "fixed", "flows.read"),
+  routePolicy("GET", `${API_PREFIX}/flows/:flow_id/versions`, "fixed", "flows.read"),
   routePolicy("POST", `${API_PREFIX}/flows/:flow_id/drafts`, "fixed", "flows.draft.write"),
   routePolicy("GET", `${API_PREFIX}/flows/:flow_id/drafts/:version`, "fixed", "flows.read"),
+  routePolicy("GET", `${API_PREFIX}/flows/:flow_id/drafts/:version/evidence`, "fixed", "flows.read"),
   routePolicy("PATCH", `${API_PREFIX}/flows/:flow_id/drafts/:version`, "fixed", "flows.draft.write"),
   routePolicy("POST", `${API_PREFIX}/flows/:flow_id/drafts/:version/source-preview`, "fixed", "flows.preview"),
   routePolicy("POST", `${API_PREFIX}/flows/:flow_id/drafts/:version/rule-preview`, "fixed", "flows.preview"),
@@ -175,8 +182,11 @@ export const CMS_PROXY_ROUTE_POLICIES = Object.freeze([
   routePolicy("GET", `${API_PREFIX}/deliveries`, "fixed", "activity.read"),
   routePolicy("GET", `${API_PREFIX}/deliveries/:delivery_id`, "fixed", "activity.read"),
   routePolicy("POST", `${API_PREFIX}/deliveries/:delivery_id/cancel`, "fixed", "activity.delivery.cancel"),
+  routePolicy("GET", `${API_PREFIX}/dead-letters`, "fixed", "activity.read"),
+  routePolicy("POST", `${API_PREFIX}/dead-letters/:dead_letter_id/resend`, "fixed", "activity.dead_letter.resend"),
   routePolicy("POST", `${API_PREFIX}/replays/preview`, "replay", "activity.replay.reporting_only.preview", "activity.external_generation.preview"),
   routePolicy("POST", `${API_PREFIX}/replays`, "replay", "activity.replay.reporting_only.commit", "activity.external_generation.commit"),
+  routePolicy("GET", `${API_PREFIX}/replays`, "fixed", "activity.read"),
   routePolicy("GET", `${API_PREFIX}/replays/:replay_id`, "fixed", "activity.read"),
   routePolicy("GET", `${API_PREFIX}/ownership`, "fixed", "ownership.read"),
   routePolicy("POST", `${API_PREFIX}/ownership/claim-preview`, "fixed", "ownership.claim.preview"),
@@ -207,9 +217,12 @@ export const CMS_PROXY_ROUTE_POLICIES = Object.freeze([
   routePolicy("POST", `${API_PREFIX}/report-recipients/:recipient_id/verify`, "report_recipient_verify", "reports.recipients.verify"),
   routePolicy("POST", `${API_PREFIX}/report-recipients/:recipient_id/archive`, "report_recipient_archive", "reports.recipients.archive"),
   routePolicy("GET", `${API_PREFIX}/controls`, "fixed", "controls.read"),
+  routePolicy("GET", `${API_PREFIX}/audit`, "fixed", "audit.read"),
   routePolicy("PATCH", `${API_PREFIX}/controls/:control_key`, "control_update", "controls.update", "controls.dashboard_conversion_revenue.enable", "controls.dashboard_conversion_revenue.disable"),
+  routePolicy("GET", `${API_PREFIX}/uploads`, "fixed", "uploads.list"),
   routePolicy("POST", `${API_PREFIX}/uploads/init`, "fixed", "uploads.init"),
   routePolicy("POST", `${API_PREFIX}/uploads/:upload_id/complete`, "fixed", "uploads.complete"),
+  routePolicy("POST", `${API_PREFIX}/uploads/:upload_id/confirm`, "fixed", "uploads.confirm"),
   routePolicy("GET", `${API_PREFIX}/uploads/:upload_id`, "fixed", "uploads.read"),
   routePolicy("POST", `${API_PREFIX}/migration/activate`, "fixed", "migration.activate"),
 ] as const);
@@ -227,6 +240,7 @@ const ROUTE_PARAMETER_PATTERNS = Object.freeze({
   export_id: "[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
   recipient_id: "[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
   upload_id: "[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+  dead_letter_id: "[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
   version: "[1-9][0-9]{0,9}",
   control_key: "[a-z][a-z0-9_]{0,127}",
 });
@@ -268,14 +282,37 @@ export type CmsActorIssuer = "permanent" | "denied";
 export const CMS_ACTOR_ISSUER_BY_OPERATION: Readonly<Record<CmsOperation, CmsActorIssuer>> = Object.freeze(
   Object.fromEntries(Object.keys(CMS_BOOTSTRAP_POLICY_BY_OPERATION).map((operation) => [
     operation,
-    operation === "connections.test.production_external" ? "denied" : "permanent",
+    "permanent",
   ])) as Record<CmsOperation, CmsActorIssuer>,
 );
+
+// The live provider key check calls the provider for real (read-only), so only
+// an accountable owner or an administrator may start it. Everyone else is
+// refused here, before Core is contacted.
+export const CMS_ROLE_GATED_OPERATIONS: Readonly<Partial<Record<CmsOperation, ReadonlyArray<string>>>> = Object.freeze({
+  "connections.test.production_external": Object.freeze(["accountable_owner", "administrator"]),
+  // The audit log names who changed what across the workspace: owners and administrators only
+  // (and, below, the connections.manage capability Core itself requires).
+  "audit.read": Object.freeze(["accountable_owner", "administrator"]),
+});
+
+// Reads that only some members may see. The audit log names who changed what
+// across the workspace, so only people who can manage connections may read it
+// (the engine requires the same administrator capability). Everyone else is
+// refused here, before Core is contacted.
+export const CMS_CAPABILITY_GATED_OPERATIONS: Readonly<Partial<Record<CmsOperation, string>>> = Object.freeze({
+  "audit.read": "connections.manage",
+});
 
 interface OperationSelection {
   readonly operation: CmsOperation;
   readonly scope?: JsonRecord;
+  // Legacy recipient creation sends only an id; for the signed-in user the
+  // proxy adds that user's own confirmed CMS email address.
+  readonly legacyRecipientId?: string;
 }
+
+const RECIPIENT_EMAIL_MAX_LENGTH = 320;
 
 class ProxyRequestError extends Error {
   constructor(readonly status: number) {
@@ -441,9 +478,14 @@ function selectOperation(
     return { operation };
   }
   if (route.selector === "report_recipient_create") {
-    body = requireExactBodyKeys(body, ["recipient_id"]);
+    const legacy = !isRecord(body) || !Object.hasOwn(body, "email_address");
+    body = requireExactBodyKeys(body, legacy ? ["recipient_id"] : ["recipient_id", "email_address"]);
     if (!isUuidV7(body.recipient_id)) throw new ProxyRequestError(400);
-    return { operation: "reports.recipients.create", scope: {
+    if (!legacy && (typeof body.email_address !== "string" || body.email_address.length < 3
+        || body.email_address.length > RECIPIENT_EMAIL_MAX_LENGTH || !body.email_address.includes("@"))) {
+      throw new ProxyRequestError(400);
+    }
+    return { operation: "reports.recipients.create", ...(legacy ? { legacyRecipientId: body.recipient_id } : {}), scope: {
       schema_version: REPORT_DELIVERY_SCOPE_VERSION,
       route: pathname,
       method,
@@ -559,7 +601,7 @@ function selectOperation(
     }
     if (typeof body.expected_side_effect_mode !== "string") throw new ProxyRequestError(400);
     if (body.expected_side_effect_mode !== "none" && body.expected_side_effect_mode !== "sandbox"
-        && body.expected_side_effect_mode !== "production_external") throw new ProxyRequestError(400);
+        && body.expected_side_effect_mode !== "non_destructive") throw new ProxyRequestError(400);
     const sideEffectMode = body.expected_side_effect_mode;
     const operation: CmsOperation = sideEffectMode === "none"
       ? "connections.test.side_effect_free"
@@ -571,7 +613,7 @@ function selectOperation(
       connection_id: connectionId,
       test_kind: body.test_kind,
       expected_side_effect_mode: sideEffectMode,
-      destination_class: sideEffectMode === "sandbox" ? "sandbox" : sideEffectMode === "none" ? "none" : "external",
+      destination_class: sideEffectMode === "sandbox" ? "sandbox" : sideEffectMode === "none" ? "none" : "production_external",
     } };
   }
   if (route.selector === "replay") {
@@ -722,6 +764,11 @@ async function proxyRequest(c: ProxyContext): Promise<Response> {
     if (issuer === undefined) throw new ProxyRequestError(503);
     if (issuer === "denied") throw new ProxyRequestError(403);
     const authority = await resolvePermanentConversionsActor(c.env, access);
+    const allowedRoles = CMS_ROLE_GATED_OPERATIONS[selection.operation];
+    if (allowedRoles !== undefined && !allowedRoles.includes(authority.role)) throw new ProxyRequestError(403);
+    const requiredCapability = CMS_CAPABILITY_GATED_OPERATIONS[selection.operation];
+    if (requiredCapability !== undefined
+        && !(authority.cmsCapabilities as ReadonlyArray<string>).includes(requiredCapability)) throw new ProxyRequestError(403);
     const actor = await issuePermanentActorContext(c.env, authority);
     const operationScope = await deriveOperationScope(selection, actor);
     const actorHeader = JSON.stringify(actor.envelope);
@@ -731,10 +778,17 @@ async function proxyRequest(c: ProxyContext): Promise<Response> {
       return safeResponse(503);
     }
     const headers = outboundHeaders(c.req.raw.headers, method, actorHeader, actor.requestId, operationScopeHeader);
+    const outboundBody = selection.legacyRecipientId !== undefined
+        && selection.legacyRecipientId === authority.principalId
+      ? new TextEncoder().encode(JSON.stringify({
+        recipient_id: selection.legacyRecipientId,
+        email_address: authority.canonicalEmail,
+      })).buffer as ArrayBuffer
+      : parsed.bytes;
     const outbound = new Request(canonicalUrl.href, {
       method,
       headers,
-      body: parsed.bytes,
+      body: outboundBody,
       redirect: "manual",
     });
     let upstream: Response;

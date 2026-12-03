@@ -32,6 +32,8 @@ type Item = Record<string, unknown>;
 const SOURCE = "0198f0aa-0000-7000-8000-000000000001";
 const META = "0198f0aa-0000-7000-8000-0000000000dd";
 const flows = readFileSync(new URL("../src/admin/conversions/app/flows.tsx", import.meta.url), "utf8");
+// The qualification editor moved to its own file (full rule editor).
+const ruleEditor = readFileSync(new URL("../src/admin/conversions/app/flow-rule-editor.tsx", import.meta.url), "utf8");
 
 function entry(canonical: string, source: string, transforms: Item[] = [{ op: "trim" }]): Item {
   return { canonical_field: canonical, source_field: source, fixed_value: null, required: false, transforms };
@@ -169,7 +171,7 @@ describe("Plain messages for amounts", () => {
     expect(flows).toContain('{purchase && <small class="ko-disabled-reason">{PURCHASE_VALUE_HELP}</small>}<small>{VALUE_AMOUNT_NOTE}</small>');
     expect(flows).toContain("const purchase = needsPurchaseValue(destinationMapping, isMeta);");
     expect(flows).toContain("onChange={(event) => setDraft(applyDestinationValueChoice(draft, index, event.currentTarget.value))}");
-    expect(flows).toContain("onChange={(event) => props.setDraft(applyRuleValueField(props.draft, index, event.currentTarget.value))}");
+    expect(ruleEditor).toContain("onChange={(event) => props.setDraft(applyRuleValueField(props.draft, index, event.currentTarget.value))}");
     expect(flows).toContain("{valueOptions.map((field) => <option value={field}>{destinationValueLabel(draft, field)}</option>)}");
   });
 });

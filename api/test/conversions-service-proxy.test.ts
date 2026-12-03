@@ -13,6 +13,8 @@ import {
 import {
   CMS_ACTOR_ISSUER_BY_OPERATION,
   CMS_BOOTSTRAP_POLICY_BY_OPERATION,
+  CMS_CAPABILITY_GATED_OPERATIONS,
+  CMS_ROLE_GATED_OPERATIONS,
   CMS_CANONICAL_TARGET_POLICY,
   CMS_PROXY_ROUTE_POLICIES,
   conversionsProxy,
@@ -154,10 +156,10 @@ type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string
 // side. Every assertion is unchanged and runs verbatim whenever Core is present
 // (CONVERSIONS_CORE_ROOT=<path to kodigital-conversions>).
 describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () => {
-  it("locks the canonical target, complete 72-route seam and 62-operation authority policy to Core", () => {
+  it("locks the canonical target, complete 80-route seam and 66-operation authority policy to Core", () => {
     expect(CMS_CANONICAL_TARGET_POLICY).toEqual(ADMIN_CONTRACT_FIXTURE.canonical_target_policy);
-    expect(CMS_PROXY_ROUTE_POLICIES).toHaveLength(72);
-    expect(new Set(CMS_PROXY_ROUTE_POLICIES.map(({ method, template }) => `${method} ${template}`)).size).toBe(72);
+    expect(CMS_PROXY_ROUTE_POLICIES).toHaveLength(80);
+    expect(new Set(CMS_PROXY_ROUTE_POLICIES.map(({ method, template }) => `${method} ${template}`)).size).toBe(80);
     expect(CMS_PROXY_ROUTE_POLICIES.map(({ method, template, selector, operations }) => ({
       method,
       template,
@@ -169,13 +171,18 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
       selector,
       operations: operation === undefined ? operations : [operation],
     })));
-    expect(Object.keys(CMS_BOOTSTRAP_POLICY_BY_OPERATION)).toHaveLength(62);
+    expect(Object.keys(CMS_BOOTSTRAP_POLICY_BY_OPERATION)).toHaveLength(66);
     expect(CMS_BOOTSTRAP_POLICY_BY_OPERATION).toEqual(Object.fromEntries(
       Object.entries(ADMIN_CONTRACT_FIXTURE.operations).map(([operation, policy]) => [operation, policy.bootstrap_policy]),
     ));
-    expect(Object.values(CMS_ACTOR_ISSUER_BY_OPERATION).filter((issuer) => issuer === "permanent")).toHaveLength(61);
-    expect(Object.values(CMS_ACTOR_ISSUER_BY_OPERATION).filter((issuer) => issuer === "denied")).toHaveLength(1);
+    expect(Object.values(CMS_ACTOR_ISSUER_BY_OPERATION).filter((issuer) => issuer === "permanent")).toHaveLength(66);
+    expect(Object.values(CMS_ACTOR_ISSUER_BY_OPERATION).filter((issuer) => issuer === "denied")).toHaveLength(0);
     expect(Object.values(CMS_ACTOR_ISSUER_BY_OPERATION)).not.toContain("bootstrap");
+    expect(CMS_ROLE_GATED_OPERATIONS).toEqual({
+      "connections.test.production_external": ["accountable_owner", "administrator"],
+      "audit.read": ["accountable_owner", "administrator"],
+    });
+    expect(CMS_BOOTSTRAP_POLICY_BY_OPERATION["connections.test.production_external"]).toBe("permanent_only");
   });
 
   it("keeps the proxy independent of the UI flag and forwards path/query only through the binding", async () => {
@@ -202,6 +209,34 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
     expect(response.headers.get("etag")).toBe('"v1"');
     expect(response.headers.get("cache-control")).toBe("no-store");
     globalFetch.mockRestore();
+  });
+
+  it("routes the audit log read with the audit.read operation and passes its query through", async () => {
+    let received: Request | undefined;
+    let calls = 0;
+    const binding = core((request) => {
+      calls += 1;
+      received = request;
+      return Response.json({ items: [], next_cursor: null });
+    });
+    const response = await app(identity()).request(
+      "https://cms.example/api/admin/conversions/v1/audit?limit=25&resource_type=report&action=report.create",
+      { headers: { Accept: "application/json" } },
+      env(binding),
+    );
+    expect(response.status).toBe(200);
+    expect(received?.url).toBe("https://cms.example/api/admin/conversions/v1/audit?limit=25&resource_type=report&action=report.create");
+    const payload = JSON.parse(received!.headers.get(ACTOR_CONTEXT_HEADER)!).payload as Record<string, JsonValue>;
+    expect(payload.bootstrap).toBe(false);
+    expect(CMS_PROXY_ROUTE_POLICIES.find(({ method, template }) => method === "GET"
+      && template === "/api/admin/conversions/v1/audit")?.operations).toEqual(["audit.read"]);
+    const write = await app(identity()).request(
+      "https://cms.example/api/admin/conversions/v1/audit",
+      { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": "audit-write-attempt" }, body: "{}" },
+      env(binding),
+    );
+    expect([400, 404, 405]).toContain(write.status);
+    expect(calls).toBe(1);
   });
 
   it("forwards the complete canonical 256-account authority scope without truncation", async () => {
@@ -369,6 +404,18 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
     expect(await received!.text()).toBe(body);
   });
 
+  it("forwards a Flow draft up to 256 KiB (Core's own bound) and refuses a larger body", async () => {
+    let received: Request | undefined;
+    const binding = core((request) => { received = request; return new Response(null, { status: 204 }); });
+    const url = "https://cms.example/api/admin/conversions/v1/connections";
+    const headers = { "Content-Type": "application/json", "Idempotency-Key": "idem-large-draft" };
+    const large = JSON.stringify({ name: "x".repeat(200_000) });
+    expect((await app(identity()).request(url, { method: "POST", headers, body: large }, env(binding))).status).toBe(204);
+    expect(await received!.text()).toBe(large);
+    const over = JSON.stringify({ name: "x".repeat(262_144) });
+    expect((await app(identity()).request(url, { method: "POST", headers, body: over }, env(binding))).status).toBe(413);
+  });
+
   it("requires idempotency, strict JSON, bounded bodies, supported methods/routes and unambiguous paths", async () => {
     const binding = core(() => new Response("unexpected"));
     const testApp = app(identity());
@@ -502,6 +549,30 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
     expect(scopes[4]).toMatchObject({ payload: { mutation: "recipient_create", delivery_class: "verification_email", recipient_scope: [RECIPIENT_ID] } });
   });
 
+  it("accepts a recipient email address and fills in the signed-in user's own address for the legacy body", async () => {
+    const bodies: unknown[] = [];
+    const binding = core(async (request) => {
+      bodies.push(await request.json());
+      return Response.json({ ok: true });
+    });
+    const path = "/api/admin/conversions/v1/report-recipients";
+    expect((await app(identity()).request(mutation(path, { recipient_id: RECIPIENT_ID, email_address: "analyst@kodigital.io" }), undefined, env(binding))).status).toBe(200);
+    expect(bodies[0]).toEqual({ recipient_id: RECIPIENT_ID, email_address: "analyst@kodigital.io" });
+    expect((await app(identity()).request(mutation(path, { recipient_id: ACTOR_ID }), undefined, env(binding))).status).toBe(200);
+    expect(bodies[1]).toEqual({ recipient_id: ACTOR_ID, email_address: "operator@example.com" });
+    expect((await app(identity()).request(mutation(path, { recipient_id: RECIPIENT_ID }), undefined, env(binding))).status).toBe(200);
+    expect(bodies[2]).toEqual({ recipient_id: RECIPIENT_ID });
+    for (const body of [
+      { recipient_id: RECIPIENT_ID, email_address: "analyst@kodigital.io", extra: true },
+      { recipient_id: RECIPIENT_ID, email_address: 42 },
+      { recipient_id: RECIPIENT_ID, email_address: "no-at-sign" },
+      { email_address: "analyst@kodigital.io" },
+    ]) {
+      expect((await app(identity()).request(mutation(path, body as JsonValue), undefined, env(binding))).status, JSON.stringify(body)).toBe(400);
+    }
+    expect(bodies).toHaveLength(3);
+  });
+
   it("allows the recipient read route while keeping recipient creation permanent-only", async () => {
     let calls = 0;
     const binding = core(() => { calls += 1; return Response.json({ items: [] }); });
@@ -510,7 +581,7 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
     expect(calls).toBe(1);
   });
 
-  it("uses permanent CMS authority for every reachable operation and denies only production-external testing", async () => {
+  it("uses permanent CMS authority for every reachable operation and refuses the retired production_external body mode", async () => {
     let calls = 0;
     const allowedRequests: Request[] = [];
     const binding = core((request) => {
@@ -519,11 +590,12 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
       return Response.json({ ok: true });
     });
     const scheduleId = "0198f0aa-0000-7000-8000-000000000006";
+    // Core's wire value is non_destructive; the old CMS-only spelling is a 400.
     const externalResponse = await app(identity()).request(mutation(
       `/api/admin/conversions/v1/connections/${CONNECTION_ID}/test`,
       { test_kind: "connectivity_probe", sample_limit: 1, expected_side_effect_mode: "production_external" },
     ), undefined, env(binding));
-    expect(externalResponse.status).toBe(403);
+    expect(externalResponse.status).toBe(400);
     expect(calls).toBe(0);
 
     const permanentCases: Array<{ path: string; method?: "POST" | "PATCH"; body: JsonValue }> = [
@@ -579,6 +651,79 @@ describe.skipIf(!HAS_CONVERSIONS_CORE)("Conversions private service proxy", () =
     expect(disableRequest.url).toBe("https://cms.example/api/admin/conversions/v1/controls/dashboard_conversion_revenue?source=admin");
     expect(disableRequest.headers.get(ACTOR_OPERATION_SCOPE_HEADER)).toBeNull();
     expect(await disableRequest.text()).toBe(disableBody);
+  });
+
+  it("lets only people with connections.manage read the audit log; a reporter is refused before Core", async () => {
+    expect(CMS_CAPABILITY_GATED_OPERATIONS).toEqual({ "audit.read": "connections.manage" });
+    let calls = 0;
+    const binding = core(() => { calls += 1; return Response.json({ items: [], next_cursor: null }); });
+    const path = "https://cms.example/api/admin/conversions/v1/audit?limit=50";
+    const reporter = await app(identity()).request(path, {}, env(binding, {
+      DB: authorityDb([authorityRow({ role: "reporter", capabilities_json: '["conversions.view","reporting.view"]' })]),
+    }));
+    expect(reporter.status).toBe(403);
+    expect(await reporter.json()).toEqual({ error: "Forbidden" });
+    expect(calls).toBe(0);
+    const administrator = await app(identity()).request(path, {}, env(binding));
+    expect(administrator.status).toBe(200);
+    expect(calls).toBe(1);
+    // An accountable owner whose membership holds connections.manage may read it (release check: the
+    // production owner row must list connections.manage, or Core refuses audit.read).
+    const owner = await app(identity()).request(path, {}, env(binding, {
+      DB: authorityDb([authorityRow({ role: "accountable_owner", is_accountable_owner: 1, accountable_owner_principal_id: ACTOR_ID })]),
+    }));
+    expect(owner.status).toBe(200);
+    expect(calls).toBe(2);
+  });
+
+  it("lets only owners and administrators start the live key check, signed with Core's own wire values", async () => {
+    const received: Request[] = [];
+    const binding = core((request) => {
+      received.push(request.clone());
+      return Response.json({ result: { status: "passed", code: "meta_token_valid" } });
+    });
+    const path = `/api/admin/conversions/v1/connections/${CONNECTION_ID}/test`;
+    const body = { test_kind: "live_token_check", sample_limit: 1, expected_side_effect_mode: "non_destructive" };
+    for (const [role, extra] of [
+      ["administrator", {}],
+      ["accountable_owner", { is_accountable_owner: 1, accountable_owner_principal_id: ACTOR_ID }],
+    ] as const) {
+      const response = await app(identity()).request(mutation(path, body), undefined,
+        env(binding, { DB: authorityDb([authorityRow({ role, ...extra })]) }));
+      expect(response.status, role).toBe(200);
+    }
+    expect(received).toHaveLength(2);
+    for (const request of received) {
+      await expect(request.json()).resolves.toEqual(body);
+      const envelope = JSON.parse(request.headers.get(ACTOR_CONTEXT_HEADER)!);
+      const scope = JSON.parse(request.headers.get(ACTOR_OPERATION_SCOPE_HEADER)!);
+      expect(scope.payload).toMatchObject({
+        route: path, method: "POST", connection_id: CONNECTION_ID, test_kind: "live_token_check",
+        expected_side_effect_mode: "non_destructive", destination_class: "production_external",
+        request_id: envelope.payload.request_id,
+      });
+      // Core's real verifier classifies this exact signed scope as the production test.
+      const runtime = await importCore("packages/security/actor-envelope.mjs");
+      const authority = await importCore("packages/security/protected-port-authority.mjs");
+      await expect(runtime.verifyActorEnvelope(envelope,
+        authority.createIsolatedActorVerifierCapability(isolatedRecord({
+          expectedIssuer: "kodigital_cms_authority",
+          expectedAudience: "kodigital-conversions-core",
+          expectedEnvironment: "test",
+          requiredSchemaVersion: "actor_context.v2",
+          operationId: "connections.test.production_external",
+          operationScope: scope,
+          nowSeconds: envelope.payload.issued_at,
+          clockSkewSeconds: 0,
+          replayOutcome: "accept",
+        })))).resolves.toMatchObject({ request_id: envelope.payload.request_id });
+    }
+
+    const reporter = await app(identity()).request(mutation(path, body), undefined, env(binding, {
+      DB: authorityDb([authorityRow({ role: "reporter", capabilities_json: '["conversions.view"]' })]),
+    }));
+    expect(reporter.status).toBe(403);
+    expect(received).toHaveLength(2);
   });
 
   it("forwards the five released local route bodies byte-exact under permanent actor v2", async () => {

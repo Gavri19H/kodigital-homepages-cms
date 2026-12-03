@@ -1,3 +1,7 @@
+import { MetaEventPicker } from "./meta-event-picker";
+import { DoubleCountWarning } from "./double-count-warning";
+import { DestinationClickIdPicker, MissingClickIdNotice, VisitorClickIdsEditor } from "./visitor-click-ids-editor";
+import { keepClickIdFills } from "./visitor-click-ids";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ConversionsApiError, requestConversionsApi } from "./api-client";
 import { collectCorePages } from "./core-pages";
@@ -7,15 +11,36 @@ import {
   applyDestinationValueChoice,
   applyFieldTime,
   applyReceivedTime,
-  applyRuleValueField,
   applyRecommendedTime,
   applyTimeZone,
   applyVisitorConsent,
   applyVisitorLookup,
+  CONSENT_HELP,
+  CONSENT_LABEL,
+  DEDUPE_MODES,
   DEFAULT_TIME_FIELD,
   defaultDestination,
   defaultFlowDraft,
-  defaultOutcome,
+  DELIVERY_LIMITS,
+  deliveryProblems,
+  describeSeconds,
+  EVENT_STATUSES,
+  isPulledSource,
+  latestFlowRun,
+  nextRunAt,
+  parseDraftEvidence,
+  PREVIEW_KINDS,
+  PREVIEWS_CLEARED_NOTE,
+  publishChecklist,
+  renameMappingSource,
+  RETRY_PROFILES,
+  sameDraft,
+  scheduleLine,
+  stepFromSearch,
+  UNKNOWN_OUTCOME_POLICIES,
+  UNSAVED_LEAVE_WARNING,
+  usablePreview,
+  type PreviewKind,
   destinationValueLabel,
   destinationValueOptions,
   destinationValueSelected,
@@ -34,8 +59,6 @@ import {
   publishReviewSentence,
   PURCHASE_VALUE_HELP,
   readVisitorLookup,
-  ruleValueOptions,
-  ruleValueSelected,
   TIME_FIELD_LABEL,
   TIME_FIELD_NOTE,
   TIME_HEADING,
@@ -49,6 +72,7 @@ import {
   usesReceivedTime,
   VALUE_AMOUNT_NOTE,
   visitorLookupBlocker,
+  visitorLookupFillProblem,
   VISITOR_FILLS,
   VISITOR_KEY_KINDS,
   type VisitorLookup,
@@ -62,6 +86,9 @@ import {
   type ConversionsUiContext,
 } from "./product-state";
 import { ShellFrame } from "./shell";
+import { QualificationEditor } from "./flow-rule-editor";
+import { validateRules, validateTransforms } from "./flow-rule-helpers";
+import { TransformListEditor } from "./flow-transform-editor";
 
 type Item = Record<string, unknown>;
 type FlowRoute = { kind: "list" | "new" } | { kind: "detail"; id: string };
@@ -79,8 +106,40 @@ const STEPS = [
   "Patch inputs",
   "Choose outputs",
   "Side-effect-free test",
-  "Ownership and publish",
+  "Offer ownership and publish",
 ] as const;
+
+type LifecycleAction = "pause" | "resume" | "rollback" | "archive" | "run";
+
+const LIFECYCLE_WORDS: Readonly<Record<LifecycleAction, { reason: string; working: string; done: string; title: string; confirm: string }>> = Object.freeze({
+  pause: { reason: "operator_pause", working: "Pausing Flow…", done: "Flow is paused. Deliveries still waiting were cancelled where possible.", title: "Pause this Flow?", confirm: "Confirm pause" },
+  resume: { reason: "operator_resume", working: "Resuming Flow…", done: "Flow is running.", title: "Resume this Flow?", confirm: "Confirm resume" },
+  rollback: { reason: "operator_rollback", working: "Rolling back Flow…", done: "Rolled back. The Flow is paused: press Resume to start.", title: "Roll back to an earlier version?", confirm: "Confirm rollback" },
+  archive: { reason: "operator_archive", working: "Archiving Flow…", done: "Flow archived.", title: "Archive this Flow?", confirm: "Confirm archive" },
+  run: { reason: "operator_manual_run", working: "Starting a run…", done: "Run started. It shows in the run list below when it finishes.", title: "Run this Flow now?", confirm: "Confirm run" },
+});
+
+/** Problems that would make the service refuse a save; shown instead of sending a doomed save. */
+function draftProblems(draft: Item): string[] {
+  const problems = [...validateRules(draft).all];
+  const fillProblem = visitorLookupFillProblem(draft);
+  if (fillProblem !== null) problems.push(fillProblem);
+  const transformLists: Array<[string, unknown]> = [];
+  const mapping = isRecord(draft.mapping) && Array.isArray(draft.mapping.fields) ? draft.mapping.fields : [];
+  mapping.forEach((field) => { if (isRecord(field)) transformLists.push([`Map fields → ${String(field.canonical_field || "a field")}`, field.transforms]); });
+  const normalization = isRecord(draft.normalization) && Array.isArray(draft.normalization.fields) ? draft.normalization.fields : [];
+  normalization.forEach((field) => { if (isRecord(field)) transformLists.push([`Identify events → ${String(field.source_field || "a column")}`, field.transforms]); });
+  for (const [where, transforms] of transformLists) {
+    for (const problem of validateTransforms(Array.isArray(transforms) ? transforms : [])) {
+      problems.push(`${where}: ${problem}`);
+    }
+  }
+  const destinations = Array.isArray(draft.destinations) ? draft.destinations : [];
+  destinations.forEach((destination, index) => {
+    for (const problem of deliveryProblems(destination)) problems.push(`Destination ${index + 1}: ${problem}`);
+  });
+  return problems;
+}
 
 function flowRoute(): FlowRoute {
   if (typeof window === "undefined") return { kind: "list" };
@@ -199,20 +258,17 @@ function MappingEditor(props: { draft: Item; setDraft: (draft: Item) => void }) 
         props.setDraft({ ...props.draft, mapping: { fields: next } });
       }} /></label>
       <label>Source column<input value={String(field.source_field ?? "")} onInput={(event) => {
-        const value = event.currentTarget.value;
-        const next = fields.map((item, itemIndex) => itemIndex === index ? { ...item, source_field: value || null, fixed_value: value ? null : item.fixed_value } : item);
-        props.setDraft({ ...props.draft, mapping: { fields: next } });
+        props.setDraft(renameMappingSource(props.draft, index, event.currentTarget.value));
       }} /></label>
       <label>Fixed value<input value={String(field.fixed_value ?? "")} onInput={(event) => {
         const value = event.currentTarget.value;
         const next = fields.map((item, itemIndex) => itemIndex === index ? { ...item, fixed_value: value || null, source_field: value ? null : item.source_field } : item);
         props.setDraft({ ...props.draft, mapping: { fields: next } });
       }} /></label>
-      <label>Transforms<input value={(Array.isArray(field.transforms) ? field.transforms : []).map((transform) => isRecord(transform) ? String(transform.op ?? "") : "").join(", ")} onInput={(event) => {
-        const transforms = event.currentTarget.value.split(",").map((value) => value.trim()).filter(Boolean).map((op) => ({ op }));
+      <TransformListEditor label={`Steps for ${String(field.canonical_field || "this field")}`} transforms={Array.isArray(field.transforms) ? field.transforms : []} onChange={(transforms) => {
         const next = fields.map((item, itemIndex) => itemIndex === index ? { ...item, transforms } : item);
         props.setDraft({ ...props.draft, mapping: { fields: next } });
-      }} /></label>
+      }} />
       <label class="ko-checkbox"><input type="checkbox" checked={field.required === true} onChange={(event) => {
         const next = fields.map((item, itemIndex) => itemIndex === index ? { ...item, required: event.currentTarget.checked } : item);
         props.setDraft({ ...props.draft, mapping: { fields: next } });
@@ -281,7 +337,7 @@ function VisitorLookupEditor(props: { draft: Item; setDraft: (draft: Item) => vo
     <label class="ko-checkbox"><input type="checkbox" checked={consent} onChange={(event) => {
       if (!event.currentTarget.checked && saved !== null) setPending(saved);
       props.setDraft(applyVisitorConsent(props.draft, event.currentTarget.checked));
-    }} /><span>The visitor agreed to share their data for ads measurement{" "}<small>Required. This is sent to the ad platform with every event from this Flow.</small></span></label>
+    }} /><span>{CONSENT_LABEL}{" "}<small>{CONSENT_HELP}</small></span></label>
     <label class="ko-checkbox"><input type="checkbox" checked={saved !== null} onChange={(event) => toggle(event.currentTarget.checked)} /><span>Find our visitor for each conversion</span></label>
     <div class="ko-config-grid">
       <label class="ko-config-field"><span>Column with the visitor key</span><select value={spec.key_source_field} onChange={(event) => change({ ...spec, key_source_field: event.currentTarget.value })}><option value="">Choose a column</option>{sourceFields.map((field) => <option value={field}>{field}</option>)}</select><small>A column from the field mapping above that the partner sends back to us.</small></label>
@@ -337,50 +393,48 @@ function TimeEditor(props: { draft: Item; setDraft: (draft: Item) => void }) {
   </section>;
 }
 
-function QualificationEditor(props: { draft: Item; setDraft: (draft: Item) => void }) {
-  const rules = props.draft.rules as { ordered: Item[]; default_outcome: Item };
-  function updateRule(index: number, patch: Item) {
-    props.setDraft({ ...props.draft, rules: { ...rules, ordered: rules.ordered.map((rule, itemIndex) => itemIndex === index ? { ...rule, ...patch } : rule) } });
-  }
-  return <section class="ko-wizard-card"><h4>Ordered qualification rules</h4><p>Rules run top to bottom; the first match decides whether a record is qualified, waiting, ignored, or invalid and how its effective value is calculated.</p>
-    {rules.ordered.map((rule, index) => {
-      const predicate = rule.predicate as Item;
-      const outcome = rule.outcome as Item;
-      return <fieldset class="ko-rule-card"><legend>Rule {index + 1}</legend>
-        <label>Rule name<input value={String(rule.id ?? "")} onInput={(event) => updateRule(index, { id: event.currentTarget.value })} /></label>
-        <label>Match<select value={String(predicate.op ?? "always")} onChange={(event) => {
-          const op = event.currentTarget.value;
-          updateRule(index, { predicate: op === "always" ? { op } : op === "is_empty" || op === "is_present" ? { op, field: "" } : { op, field: "", value: "" } });
-        }}><option value="always">Always</option><option value="equals">Field equals</option><option value="not_equals">Field is not</option><option value="contains">Field contains</option><option value="is_empty">Field is empty</option><option value="is_present">Field is present</option><option value="number_gt">Number greater than</option><option value="number_lt">Number less than</option><option value="date_after">Date after</option><option value="date_before">Date before</option></select></label>
-        {predicate.op !== "always" && <label>Canonical field<input value={String(predicate.field ?? "")} onInput={(event) => updateRule(index, { predicate: { ...predicate, field: event.currentTarget.value } })} /></label>}
-        {!["always", "is_empty", "is_present"].includes(String(predicate.op)) && <label>Comparison value<input value={String(predicate.value ?? "")} onInput={(event) => updateRule(index, { predicate: { ...predicate, value: event.currentTarget.value } })} /></label>}
-        <label>Outcome<select value={String(outcome.status ?? "invalid")} onChange={(event) => {
-          const status = event.currentTarget.value;
-          updateRule(index, { outcome: status === "qualified" ? { status, effective_value_rule: "actual_payout", value: { kind: "field", field: "payout_amount" } } : defaultOutcome(status) });
-        }}><option value="qualified">Qualified</option><option value="waiting">Waiting</option><option value="ignored">Ignored</option><option value="invalid">Invalid</option></select></label>
-        {outcome.status === "qualified" && <><label>Value rule<select value={String(outcome.effective_value_rule)} onChange={(event) => {
-          const ruleName = event.currentTarget.value;
-          const value = ruleName === "fixed_amount" ? { kind: "fixed", amount: "0.0000" } : ruleName === "bid_half" ? { kind: "multiply", field: "bid_amount", factor: "0.5" } : { kind: "field", field: ruleName === "actual_payout" ? "payout_amount" : "bid_amount" };
-          updateRule(index, { outcome: { status: "qualified", effective_value_rule: ruleName, value } });
-        }}><option value="actual_payout">Actual payout</option><option value="bid_full">Full bid</option><option value="bid_half">Half bid</option><option value="fixed_amount">Fixed amount</option></select></label>
-        {outcome.effective_value_rule === "actual_payout" && (outcome.value as Item)?.kind === "field" ? (() => {
-          const current = String((outcome.value as Item).field ?? "");
-          const selected = ruleValueSelected(props.draft, current);
-          return <label>Value field<select value={selected} onChange={(event) => props.setDraft(applyRuleValueField(props.draft, index, event.currentTarget.value))}>
-            {selected === PICK_AGAIN_VALUE && <option value={PICK_AGAIN_VALUE} disabled>{PICK_AGAIN_LABEL}</option>}
-            {current === "" && <option value="" disabled>Choose a field</option>}
-            {ruleValueOptions(props.draft, current).map((field) => <option value={field}>{destinationValueLabel(props.draft, field)}</option>)}
-          </select><small>{VALUE_AMOUNT_NOTE}</small></label>;
-        })() : <label>{(outcome.value as Item)?.kind === "fixed" ? "Fixed amount" : "Value field"}<input value={String((outcome.value as Item)?.amount ?? (outcome.value as Item)?.field ?? "")} onInput={(event) => {
-          const value = outcome.value as Item;
-          updateRule(index, { outcome: { ...outcome, value: value.kind === "fixed" ? { ...value, amount: event.currentTarget.value } : { ...value, field: event.currentTarget.value } } });
-        }} /></label>}</>}
-        <button class="ko-button ko-button--small" type="button" disabled={rules.ordered.length <= 1} onClick={() => props.setDraft({ ...props.draft, rules: { ...rules, ordered: rules.ordered.filter((_, itemIndex) => itemIndex !== index) } })}>Remove rule</button>
-      </fieldset>;
-    })}
-    <button class="ko-button ko-button--small" type="button" onClick={() => props.setDraft({ ...props.draft, rules: { ...rules, ordered: [...rules.ordered, { id: `rule_${rules.ordered.length + 1}`, predicate: { op: "always" }, outcome: defaultOutcome(), on_value_error: null }] } })}>Add rule</button>
-    <label class="ko-config-field"><span>Mandatory default outcome</span><select value={String(rules.default_outcome.status)} onChange={(event) => props.setDraft({ ...props.draft, rules: { ...rules, default_outcome: defaultOutcome(event.currentTarget.value) } })}><option value="waiting">Waiting</option><option value="ignored">Ignored</option><option value="invalid">Invalid</option></select><small>Used only when no ordered rule matches.</small></label>
-  </section>;
+function numberOrNaN(text: string): number {
+  return text.trim() === "" ? Number.NaN : Number(text);
+}
+
+/** Delivery settings and event filter for one destination, checked against the contract limits. */
+function DeliverySettingsEditor(props: { destination: Item; onChange: (destination: Item) => void }) {
+  const policy = isRecord(props.destination.delivery_policy) ? props.destination.delivery_policy : {};
+  const filter = isRecord(props.destination.event_filter) ? props.destination.event_filter : {};
+  const statuses = Array.isArray(filter.qualification_statuses) ? filter.qualification_statuses.map(String) : [];
+  const required = Array.isArray(filter.required_fields) ? filter.required_fields.map(String) : [];
+  const problems = deliveryProblems(props.destination);
+  const [open, setOpen] = useState(problems.length > 0);
+  const setPolicy = (patch: Item) => props.onChange({ ...props.destination, delivery_policy: { ...policy, ...patch } });
+  const setFilter = (patch: Item) => props.onChange({ ...props.destination, event_filter: { ...filter, ...patch } });
+  const numberField = (label: string, key: string, limits: { minimum: number; maximum: number }, help: string) => (
+    <label class="ko-config-field"><span>{label}</span><input type="number" inputMode="numeric" min={limits.minimum} max={limits.maximum} step={1}
+      value={typeof policy[key] === "number" && Number.isFinite(policy[key]) ? String(policy[key]) : ""}
+      onInput={(event) => setPolicy({ [key]: numberOrNaN(event.currentTarget.value) })} /><small>{help}</small></label>
+  );
+  return <details class="ko-delivery-settings" open={open || problems.length > 0} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary>Delivery settings{problems.length > 0 ? ` (${problems.length} to fix)` : ""}</summary>
+    <div class="ko-config-grid">
+      {numberField("Events per send", "batch_size", DELIVERY_LIMITS.batchSize, "How many events go in one request, 1 to 1000.")}
+      {numberField("Tries", "maximum_attempts", DELIVERY_LIMITS.maximumAttempts, "How many times we try to send one event, 1 to 12.")}
+      {numberField("Oldest event to send (seconds)", "maximum_age_seconds", DELIVERY_LIMITS.maximumAgeSeconds,
+        `Older events are not sent. 60 (1 minute) to 2592000 (30 days).${describeSeconds(policy.maximum_age_seconds) === "" ? "" : ` Now: ${describeSeconds(policy.maximum_age_seconds)}.`}`)}
+      <label class="ko-config-field"><span>Retrying</span><select value={String(policy.retry_profile ?? "")} onChange={(event) => setPolicy({ retry_profile: event.currentTarget.value })}>{RETRY_PROFILES.map((option) => <option value={option.value}>{option.label}</option>)}</select><small>What happens after a failed send.</small></label>
+      <label class="ko-config-field"><span>When we can't tell if a send worked</span><select value={String(policy.unknown_outcome_policy ?? "")} onChange={(event) => setPolicy({ unknown_outcome_policy: event.currentTarget.value })}>{UNKNOWN_OUTCOME_POLICIES.map((option) => <option value={option.value}>{option.label}</option>)}</select><small>For example when the connection drops before the platform answers.</small></label>
+      <label class="ko-config-field"><span>Preventing repeats</span><select value={String(policy.dedupe_mode ?? "")} onChange={(event) => setPolicy({ dedupe_mode: event.currentTarget.value })}>{DEDUPE_MODES.map((option) => <option value={option.value}>{option.label}</option>)}</select><small>How the platform knows an event was already counted.</small></label>
+    </div>
+    <fieldset class="ko-delivery-filter"><legend>Which events to send</legend>
+      <div class="ko-output-options">{EVENT_STATUSES.map((option) => <label class="ko-checkbox"><input type="checkbox" checked={statuses.includes(option.value)} onChange={(event) => setFilter({
+        qualification_statuses: event.currentTarget.checked
+          ? EVENT_STATUSES.map(({ value }) => value).filter((value) => value === option.value || statuses.includes(value))
+          : statuses.filter((value) => value !== option.value),
+      })} /><span>{option.label}</span></label>)}</div>
+      <label class="ko-config-field"><span>Fields an event must have</span><input value={required.join(", ")} onChange={(event) => setFilter({
+        required_fields: event.currentTarget.value.split(",").map((value) => value.trim()).filter(Boolean),
+      })} /><small>Separate with commas. Events missing any of these are not sent.</small></label>
+    </fieldset>
+    {problems.length > 0 && <ul class="ko-inline-error" role="alert">{problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>}
+  </details>;
 }
 
 function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute, { kind: "new" | "detail" }> }) {
@@ -402,13 +456,23 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
   const [previews, setPreviews] = useState<Record<string, Item>>({});
   const [publishToken, setPublishToken] = useState("");
   const [draftMutable, setDraftMutable] = useState(true);
-  const [lifecycleAction, setLifecycleAction] = useState<"pause" | "resume" | "rollback" | null>(null);
+  const [lifecycleAction, setLifecycleAction] = useState<LifecycleAction | null>(null);
   const [lifecycleReason, setLifecycleReason] = useState("");
-  const [rollbackTarget, setRollbackTarget] = useState("1");
+  const [rollbackTarget, setRollbackTarget] = useState(1);
+  const [serverPreviews, setServerPreviews] = useState<Record<string, Item>>({});
+  const [serverReview, setServerReview] = useState<Item | null>(null);
+  const [versions, setVersions] = useState<ReadonlyArray<Item> | null>(null);
+  const [justPublished, setJustPublished] = useState(false);
+  const [previewNote, setPreviewNote] = useState("");
   const draftRef = useRef<Item | null>(null);
+  // The draft as the service last saved it: only real changes are saved (FIXES #1).
+  const savedRef = useRef<Item | null>(null);
+  const failedRef = useRef<Item | null>(null);
+  const stepFromAddress = useRef(true);
   const evidenceGeneration = useRef(0);
   const sourceConnections = useMemo(() => connections.filter((item) => item.direction === "source" && item.status !== "archived"), [connections]);
   const destinationConnections = useMemo(() => connections.filter((item) => item.direction === "destination" && item.status !== "archived"), [connections]);
+  const destinationAdapterOf = (connectionId: unknown) => String(destinationConnections.find((connection) => connection.connection_id === connectionId)?.adapter_type ?? "");
   const [actionSourceNote, setActionSourceNote] = useState(false);
   const canManage = context?.capabilities.includes("flows.manage") === true;
   const canReviewPublish = context?.capabilities.includes("flows.publish") === true;
@@ -437,10 +501,19 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
   const setDraft = (value: Item) => {
     draftRef.current = value;
     setDraftState(value);
-    setDirty(true);
-    setPatchSampleReferences({});
-    invalidateEvidence();
+    setDirty(id === null || savedRef.current === null || !sameDraft(value, savedRef.current));
   };
+  // Leaving the page with unsaved edits asks first (FIXES #2).
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = UNSAVED_LEAVE_WARNING;
+      return UNSAVED_LEAVE_WARNING;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
   const load = useCallback(async () => {
     evidenceGeneration.current += 1;
@@ -456,9 +529,15 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
       setContext(nextContext);
       setConnections(nextConnections);
       setRuns(nextRuns);
+      let restored: Record<string, Item> = {};
+      let restoredSample = "";
+      let restoredPatchSamples: Record<number, string> = {};
+      let stored: Record<string, Item> = {};
+      let storedReview: Item | null = null;
       if (id === null) {
         const initial = defaultFlowDraft(nextContext, String(nextConnections.find((item) => item.direction === "source")?.connection_id ?? ""));
         draftRef.current = initial;
+        savedRef.current = null;
         setDraftState(initial);
         setDraftMutable(true);
       } else {
@@ -467,7 +546,6 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
         if (!isRecord(flow)) throw new CoreWireError("invalid_response", "The service returned an invalid Flow.");
         setFlowState(flow);
         const latestVersion = typeof flow.latest_version === "number" ? flow.latest_version : 1;
-        setRollbackTarget(String(Math.max(1, latestVersion - 1)));
         const draftPayload = await requestConversionsApi<unknown>(`flow.draft.read:${id}:${latestVersion}`, `${FLOWS_PATH}/${id}/drafts/${latestVersion}`);
         const result = unwrapCoreResult(draftPayload);
         if (!isRecord(result)) throw new CoreWireError("invalid_response", "The service returned an invalid Flow draft.");
@@ -477,14 +555,57 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
         migrated = mutable && fixed.changed;
         const body = migrated ? fixed.draft : loaded;
         draftRef.current = body;
+        savedRef.current = loaded;
         setDraftState(body);
         setVersion(latestVersion);
         setRowVersion(Number(result.row_version));
         setDraftMutable(flow.latest_version_status === "draft");
+        // Previews and the last review are kept on the server (FIXES #3); an older service has no such route.
+        const [evidencePayload, nextVersions] = await Promise.all([
+          mutable
+            ? requestConversionsApi<unknown>(`flow.evidence:${id}:${latestVersion}`, `${FLOWS_PATH}/${id}/drafts/${latestVersion}/evidence`).catch(() => null)
+            : Promise.resolve(null),
+          loadCoreCollection(`flow.versions:${id}`, `${FLOWS_PATH}/${id}/versions`).catch(() => null),
+        ]);
+        setVersions(nextVersions);
+        const evidence = parseDraftEvidence(evidencePayload);
+        if (evidence !== null) {
+          for (const kind of PREVIEW_KINDS) {
+            const preview = evidence.previews[kind];
+            if (preview === null) continue;
+            stored[kind] = preview;
+            if (usablePreview(preview)) restored[kind] = preview;
+          }
+          storedReview = evidence.review;
+          const source = evidence.previews["source-preview"];
+          if (source !== null && typeof source.sample_reference === "string") {
+            restoredSample = source.sample_reference;
+            if (Array.isArray(source.patch_sample_references)) {
+              restoredPatchSamples = Object.fromEntries(source.patch_sample_references
+                .filter((item): item is Item => isRecord(item) && typeof item.input_ordinal === "number" && typeof item.sample_reference === "string")
+                .map((item) => [Number(item.input_ordinal), String(item.sample_reference)]));
+            }
+          }
+        }
       }
-      setPreviews({});
+      // A switched Facebook setting makes the draft differ from the saved one: autosave saves it,
+      // and that save makes the restored previews out of date.
+      if (migrated) { restored = {}; }
+      setPreviews(restored);
+      setServerPreviews(stored);
+      setServerReview(storedReview);
+      setSampleReference(restoredSample);
       setPublishToken("");
-      setPatchSampleReferences({});
+      setPatchSampleReferences(restoredPatchSamples);
+      setPreviewNote("");
+      if (stepFromAddress.current) {
+        stepFromAddress.current = false;
+        const fromAddress = stepFromSearch(window.location.search, STEPS.length);
+        if (fromAddress !== null) {
+          setStep(fromAddress);
+          window.history.replaceState(null, "", window.location.pathname);
+        }
+      }
       // A switched Facebook setting is saved by autosave.
       setDirty(migrated);
       setActionSourceNote(migrated);
@@ -497,9 +618,27 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
   }, [id]);
   useEffect(() => { void load(); }, [load]);
 
-  async function persist({ navigate = false } = {}) {
-    if (draftRef.current === null || saving || !canManage || !draftMutable) return false;
+  // Saves only real changes (FIXES #1). `to` is the step to open after a successful save or when
+  // nothing changed; both "Save and continue" and the step buttons use it (FIXES #2).
+  async function persist({ to }: { to?: number } = {}): Promise<boolean> {
+    if (draftRef.current === null || saving) return false;
+    const changed = id === null || savedRef.current === null || !sameDraft(draftRef.current, savedRef.current);
+    if (!changed) {
+      setDirty(false);
+      if (to !== undefined) setStep(to);
+      return true;
+    }
+    if (!canManage || !draftMutable) return false;
     const current = currentForSave();
+    const problems = draftProblems(current);
+    if (problems.length > 0) {
+      setStatus(`Not saved yet: ${problems[0]}${problems.length > 1 ? ` (and ${problems.length - 1} more on this Flow)` : ""}`);
+      return false;
+    }
+    if (id === null && (String(current.name).trim() === "" || String(current.primary_connection_id) === "")) {
+      setStatus("Not saved yet: give the Flow a name and choose its source first.");
+      return false;
+    }
     setSaving(true);
     setStatus("Saving draft…");
     try {
@@ -510,25 +649,38 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
       );
       const result = unwrapCoreResult(payload);
       if (!isRecord(result) || typeof result.flow_id !== "string") throw new CoreWireError("invalid_response", "The service returned an invalid Flow save.");
+      failedRef.current = null;
       if (id === null) {
         setDirty(false);
         setStatus("Draft saved.");
-        window.location.assign(`/admin/conversions/flows/${result.flow_id}`);
+        // The first save opens the saved Flow on the next step, not back on step 1 (FIXES #9).
+        const next = (to ?? step) + 1;
+        window.location.assign(`/admin/conversions/flows/${result.flow_id}?step=${next}`);
         return true;
       }
       if (typeof result.row_version === "number") setRowVersion(result.row_version);
+      const before = savedRef.current;
+      savedRef.current = current;
+      // Every save makes earlier previews out of date: clear them and say so.
+      const hadPreviews = Object.keys(previews).length > 0 || publishToken !== "";
+      invalidateEvidence();
+      setServerPreviews((value) => Object.fromEntries(Object.entries(value).map(([kind, preview]) => [kind, { ...preview, current: false }])));
+      setServerReview(null);
+      if (!sameDraft(before?.patch_inputs, current.patch_inputs)) setPatchSampleReferences({});
+      setPreviewNote(hadPreviews ? PREVIEWS_CLEARED_NOTE : "");
       const savedCurrentDraft = draftRef.current === current;
       if (savedCurrentDraft) {
         setDirty(false);
         setStatus("Draft saved.");
-        if (navigate) setStep((value) => Math.min(value + 1, STEPS.length - 1));
+        if (to !== undefined) setStep(to);
       } else {
         setDirty(true);
         setStatus("Earlier edits saved; saving your latest changes…");
       }
       return true;
     } catch (error) {
-      setStatus(message(error));
+      failedRef.current = current;
+      setStatus(`Not saved: ${message(error)}`);
       return false;
     } finally {
       setSaving(false);
@@ -536,9 +688,29 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
   }
   useEffect(() => {
     if (id === null || !dirty || saving || !canManage || !draftMutable) return;
+    // A save the service refused is not retried until the draft changes again.
+    if (failedRef.current !== null && failedRef.current === draftRef.current) return;
     const timer = window.setTimeout(() => { void persist(); }, 1_000);
     return () => window.clearTimeout(timer);
-  }, [canManage, dirty, draftMutable, id, saving, rowVersion, version]);
+  }, [canManage, dirty, draftMutable, id, saving, rowVersion, version, draft]);
+
+  /** Moves to another step; real changes are saved first, and unsaved ones are never dropped silently. */
+  async function goToStep(target: number) {
+    if (target < 0 || target >= STEPS.length || target === step && !dirty) return;
+    if (!dirty || !draftMutable || !canManage || saving) {
+      setStep(target);
+      return;
+    }
+    if (id === null && (String(draftRef.current?.name ?? "").trim() === "" || String(draftRef.current?.primary_connection_id ?? "") === "")) {
+      // Nothing can be saved before the Flow has a name and a source; edits stay on this page.
+      setStep(target);
+      return;
+    }
+    const saved = await persist({ to: target });
+    if (!saved && window.confirm(`${UNSAVED_LEAVE_WARNING} Go to "${STEPS[target]}" anyway? Your changes stay on this page until they are saved.`)) {
+      setStep(target);
+    }
+  }
 
   async function createNextDraft() {
     if (id === null || draftRef.current === null || saving || !canManage || draftMutable) return;
@@ -559,6 +731,10 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
       setVersion(result.version);
       setRowVersion(result.row_version);
       setDraftMutable(true);
+      savedRef.current = current;
+      setServerPreviews({});
+      setServerReview(null);
+      setJustPublished(false);
       setDirty(false);
       setPatchSampleReferences({});
       invalidateEvidence();
@@ -570,9 +746,9 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
     }
   }
 
-  async function preview(kind: "source-preview" | "rule-preview" | "destination-preview") {
+  async function preview(kind: PreviewKind): Promise<boolean> {
     if (id === null || !UUID.test(sampleReference) || !patchSamplesReady
-        || dirty || !canManage || !draftMutable) return;
+        || dirty || !canManage || !draftMutable) return false;
     const generation = evidenceGeneration.current;
     setSaving(true);
     try {
@@ -588,19 +764,34 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
           requested_sample_count: 25,
         },
       });
-      if (generation !== evidenceGeneration.current) return;
+      if (generation !== evidenceGeneration.current) return false;
       const result = unwrapCoreResult(payload);
       if (!isRecord(result) || typeof result.preview_hash !== "string"
           || result.evaluation_status !== "evaluated"
           || result.production_effects !== false) {
         throw new CoreWireError("invalid_response", "The service returned an invalid preview.");
       }
-      setPreviews((current) => ({ ...current, [kind]: result }));
+      setPreviews((current) => {
+        const { "publish-preview": ignoredReview, ...rest } = current;
+        void ignoredReview;
+        return { ...rest, [kind]: result };
+      });
+      setPublishToken("");
+      setPreviewNote("");
       setStatus(`${kind.replace("-", " ")} evaluated the archived sample with no production effects.`);
+      return true;
     } catch (error) {
       if (generation === evidenceGeneration.current) setStatus(message(error));
+      return false;
     } finally {
       setSaving(false);
+    }
+  }
+  /** Runs the three previews again with the saved sample, in order, stopping at the first failure. */
+  async function runAllPreviews() {
+    for (const kind of PREVIEW_KINDS) {
+      // eslint-disable-next-line no-await-in-loop
+      if (!await preview(kind)) return;
     }
   }
   async function reviewPublish() {
@@ -644,7 +835,8 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
         method: "POST", body: { preview_token: publishToken, reason: "operator_publish" },
       });
       await load();
-      setStatus("Flow published disabled-first and paused.");
+      setJustPublished(true);
+      setStatus("Published. The Flow is paused, so nothing is sent yet: press Resume to start.");
     } catch (error) {
       setStatus(message(error));
     } finally {
@@ -653,42 +845,54 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
   }
 
   async function applyLifecycleAction() {
-    if (id === null || lifecycleAction === null || saving || !canReviewPublish
-        || !SAFE_REASON.test(lifecycleReason)) return;
-    const targetVersion = Number(rollbackTarget);
-    if (lifecycleAction === "rollback"
-        && (!Number.isSafeInteger(targetVersion) || targetVersion < 1)) return;
+    if (id === null || lifecycleAction === null || saving || !SAFE_REASON.test(lifecycleReason)) return;
+    const action = lifecycleAction;
+    if (action === "run" ? !canManage : !canReviewPublish) return;
+    if (action === "rollback" && (!Number.isSafeInteger(rollbackTarget) || rollbackTarget < 1)) return;
     setSaving(true);
-    setStatus(`${lifecycleAction === "pause" ? "Pausing" : lifecycleAction === "resume" ? "Resuming" : "Rolling back"} Flow…`);
+    setStatus(LIFECYCLE_WORDS[action].working);
     try {
-      const body = lifecycleAction === "rollback"
-        ? { row_version: rowVersion, target_version: targetVersion, reason: lifecycleReason }
-        : { row_version: rowVersion, reason: lifecycleReason };
+      const body = action === "rollback"
+        ? { row_version: rowVersion, target_version: rollbackTarget, reason: lifecycleReason }
+        : action === "run"
+          ? { reason: lifecycleReason }
+          : { row_version: rowVersion, reason: lifecycleReason };
       const payload = await requestConversionsApi<unknown>(
-        `flow.${lifecycleAction}:${id}:${rowVersion}`,
-        `${FLOWS_PATH}/${id}/${lifecycleAction}`,
+        `flow.${action}:${id}:${rowVersion}`,
+        `${FLOWS_PATH}/${id}/${action}`,
         { method: "POST", body },
       );
       const result = unwrapCoreResult(payload);
-      if (!isRecord(result) || !["active", "paused"].includes(String(result.status))
-          || typeof result.row_version !== "number") {
-        throw new CoreWireError("invalid_response", "The service returned an invalid Flow lifecycle result.");
+      const expected = action === "archive" ? ["archived"] : action === "run" ? ["queued", "running"] : ["active", "paused"];
+      if (!isRecord(result) || !expected.includes(String(result.status))
+          || (action !== "run" && typeof result.row_version !== "number")) {
+        throw new CoreWireError("invalid_response", "The service returned an invalid Flow result.");
       }
-      const success = lifecycleAction === "resume"
-        ? "Flow is active after current readiness checks."
-        : lifecycleAction === "rollback"
-          ? "Flow rolled back disabled-first and remains paused."
-          : "Flow is paused and pending deliveries were cancelled where still withdrawable.";
       setLifecycleAction(null);
       setLifecycleReason("");
+      if (action === "archive") {
+        window.location.assign("/admin/conversions/flows");
+        return;
+      }
+      setJustPublished(false);
       await load();
-      setStatus(success);
+      setStatus(LIFECYCLE_WORDS[action].done);
     } catch (error) {
       setStatus(message(error));
     } finally {
       setSaving(false);
     }
   }
+  function openLifecycle(action: LifecycleAction, target?: number) {
+    if (target !== undefined) setRollbackTarget(target);
+    setLifecycleReason(LIFECYCLE_WORDS[action].reason);
+    setLifecycleAction(action);
+  }
+
+  const primaryConnection = connections.find((item) => item.connection_id === draft?.primary_connection_id);
+  const pulledSource = isPulledSource(primaryConnection);
+  const lastRun = id === null ? null : latestFlowRun(runs, id);
+  const nextRun = nextRunAt(flowState, primaryConnection);
 
   function renderStep() {
     if (draft === null || context === null) return null;
@@ -720,7 +924,7 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
           setSampleReference(event.currentTarget.value);
           invalidateEvidence();
           setStatus("Archived sample changed. Run every preview again.");
-        }}><option value="">Select a recent source run</option>{eligibleRuns.map((run) => <option value={String(run.run_id)}>{text(run, "started_at")} · {text(run, "status")}</option>)}</select><small>A recent run is the bounded source-sample reference; changing it invalidates every prior preview and publish review.</small></label>
+        }}><option value="">Select a recent source run</option>{UUID.test(sampleReference) && !eligibleRuns.some((run) => run.run_id === sampleReference) && <option value={sampleReference}>Sample used by the last preview</option>}{eligibleRuns.map((run) => <option value={String(run.run_id)}>{text(run, "started_at")} · {text(run, "status")}</option>)}</select><small>A recent run is the bounded source-sample reference; changing it invalidates every prior preview and publish review.</small></label>
         {patchInputs.map((patch, index) => {
           const patchRuns = runs.filter((run) => run.preview_sample_ready === true
             && run.connection_id === patch.connection_id);
@@ -739,11 +943,11 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
     if (step === 3) return <section class="ko-wizard-card"><h4>Define stable event identity</h4><p>These ordered canonical fields identify one logical conversion across snapshots, patches, and credential replacement. Changing them after publication creates a new identity namespace and requires migration review.</p><div class="ko-config-grid">
       <label class="ko-config-field"><span>Identity namespace</span><input value={String(draft.identity_namespace)} onInput={(event) => setDraft({ ...draft, identity_namespace: event.currentTarget.value })} /><small>Stable namespace for this logical source contract.</small></label>
       <StringListEditor label="Ordered identity fields" help="One to eight canonical fields; order is significant." values={draft.identity_fields as string[]} onChange={(values) => setDraft({ ...draft, identity_fields: values })} />
-    </div><h4>Source normalization</h4>{normalization.fields.map((field, index) => <div class="ko-field-pair"><label>Source column<input value={String(field.source_field)} onInput={(event) => setDraft({ ...draft, normalization: { fields: normalization.fields.map((item, itemIndex) => itemIndex === index ? { ...item, source_field: event.currentTarget.value } : item) } })} /></label><label>Transforms<input value={(field.transforms as Item[]).map((item) => item.op).join(", ")} onInput={(event) => setDraft({ ...draft, normalization: { fields: normalization.fields.map((item, itemIndex) => itemIndex === index ? { ...item, transforms: event.currentTarget.value.split(",").map((value) => value.trim()).filter(Boolean).map((op) => ({ op })) } : item) } })} /></label></div>)}
+    </div><h4>Source normalization</h4>{normalization.fields.map((field, index) => <div class="ko-field-pair"><label>Source column<input value={String(field.source_field)} onInput={(event) => setDraft({ ...draft, normalization: { fields: normalization.fields.map((item, itemIndex) => itemIndex === index ? { ...item, source_field: event.currentTarget.value } : item) } })} /></label><TransformListEditor label="Steps" transforms={Array.isArray(field.transforms) ? field.transforms : []} onChange={(transforms) => setDraft({ ...draft, normalization: { fields: normalization.fields.map((item, itemIndex) => itemIndex === index ? { ...item, transforms } : item) } })} /></div>)}
       <button class="ko-button ko-button--small" type="button" onClick={() => setDraft({ ...draft, normalization: { fields: [...normalization.fields, { source_field: "", transforms: [] }] } })}>Add normalized source field</button>
     </section>;
     if (step === 4) return <QualificationEditor draft={draft} setDraft={setDraft} />;
-    if (step === 5) return <><MappingEditor draft={draft} setDraft={setDraft} /><VisitorLookupEditor draft={draft} setDraft={setDraft} /><TimeEditor draft={draft} setDraft={setDraft} /><section class="ko-wizard-card"><h4>Currency</h4><div class="ko-config-grid">
+    if (step === 5) return <><MappingEditor draft={draft} setDraft={setDraft} /><VisitorLookupEditor draft={draft} setDraft={(next) => setDraft(keepClickIdFills(draft, next))} /><VisitorClickIdsEditor draft={draft} setDraft={setDraft} /><TimeEditor draft={draft} setDraft={setDraft} /><section class="ko-wizard-card"><h4>Currency</h4><div class="ko-config-grid">
       <label class="ko-config-field"><span>Reporting currency</span><output>{String(currency.reporting_currency)}</output><small>Inherited from permanent workspace authority.</small></label>
       <label class="ko-config-field"><span>Source currency column</span><input value={String(currency.source_currency_field ?? "")} onInput={(event) => setDraft({ ...draft, currency: { ...currency, source_currency_field: event.currentTarget.value || null, fixed_source_currency: event.currentTarget.value ? null : context.reportingCurrency } })} /><small>Leave blank to use the fixed workspace currency.</small></label>
       <label class="ko-config-field"><span>Conversion policy</span><select value={String(currency.conversion_policy)} onChange={(event) => setDraft({ ...draft, currency: { ...currency, conversion_policy: event.currentTarget.value } })}><option value="same_currency_only">Reject different currency</option><option value="daily_reporting_date_rate">Convert using reporting-date rate</option></select><small>Money never silently becomes zero. Foreign-currency rows block publish until the required reporting-date rates are available.</small></label>
@@ -761,6 +965,7 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
           <label>Match-key name<input value={String(matching.name)} onInput={(event) => setDraft({ ...draft, patch_inputs: patches.map((item, itemIndex) => itemIndex === index ? { ...item, matching_key: { ...matching, name: event.currentTarget.value } } : item) })} /></label>
           <label>Patch source match column<input value={String(matching.source_field)} onInput={(event) => setDraft({ ...draft, patch_inputs: patches.map((item, itemIndex) => itemIndex === index ? { ...item, matching_key: { ...matching, source_field: event.currentTarget.value } } : item) })} /></label>
           <label>Canonical match field<input value={String(matching.canonical_field)} onInput={(event) => setDraft({ ...draft, patch_inputs: patches.map((item, itemIndex) => itemIndex === index ? { ...item, matching_key: { ...matching, canonical_field: event.currentTarget.value } } : item) })} /></label>
+          <TransformListEditor label="Steps for the match key" transforms={Array.isArray(matching.transforms) ? matching.transforms : []} onChange={(transforms) => setDraft({ ...draft, patch_inputs: patches.map((item, itemIndex) => itemIndex === index ? { ...item, matching_key: { ...matching, transforms } } : item) })} />
           <StringListEditor label="Stable patch-row ID fields" help="Identifies one patch source row." values={sourceIdentity.stable_row_id_fields as string[]} onChange={(values) => setDraft({ ...draft, patch_inputs: patches.map((item, itemIndex) => itemIndex === index ? { ...item, source_identity: { stable_row_id_fields: values } } : item) })} />
           <StringListEditor label="Owned canonical fields" help="Patch cannot change identity, source record ID, or occurred-at." values={patch.owned_fields as string[]} onChange={(values) => setDraft({ ...draft, patch_inputs: patches.map((item, itemIndex) => itemIndex === index ? { ...item, owned_fields: values } : item) })} />
           <StringListEditor label="Explicit-null fields" help="Must be a subset of owned fields." values={patch.explicit_null_fields as string[]} onChange={(values) => setDraft({ ...draft, patch_inputs: patches.map((item, itemIndex) => itemIndex === index ? { ...item, explicit_null_fields: values } : item) })} />
@@ -785,7 +990,7 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
         <label class="ko-checkbox"><input type="checkbox" checked={internal.reporting === true} onChange={(event) => setDraft({ ...draft, internal_outputs: { ...internal, reporting: event.currentTarget.checked } })} /><span>Reporting</span></label>
         <label class="ko-checkbox"><input type="checkbox" checked={internal.dashboard === true} onChange={(event) => setDraft({ ...draft, internal_outputs: { ...internal, dashboard: event.currentTarget.checked, dashboard_revenue: event.currentTarget.checked ? internal.dashboard_revenue : false } })} /><span>Dashboard conversion overlay</span></label>
         <label class="ko-checkbox"><input type="checkbox" checked={internal.dashboard_revenue === true} disabled={internal.dashboard !== true} onChange={(event) => setDraft({ ...draft, internal_outputs: { ...internal, dashboard_revenue: event.currentTarget.checked } })} /><span>Dashboard revenue overlay</span></label>
-      </div><h4>External destinations</h4><p>Each selected destination starts disabled. Preview shows the redacted payload, native identity, age-window decision, fan-out, and retry dedupe safety before publish.</p>
+      </div><h4>External destinations</h4><p>Each selected destination starts disabled. Preview shows the redacted payload, native identity, age-window decision, fan-out, and retry dedupe safety before publish.</p><DoubleCountWarning draft={draft} />
       {destinations.map((destination, index) => {
         const destinationMapping = destination.mapping as Item;
         const isMeta = isMetaConnection(destination.connection_id);
@@ -797,10 +1002,13 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
           setDraft({ ...draft, destinations: destinations.map((item, itemIndex) => itemIndex === index ? { ...item, connection_id: connectionId, mapping: applyDestinationKind(item.mapping as Item, isMetaConnection(connectionId)) } : item) });
         }}>{destinationConnections.map((connection) => <option value={String(connection.connection_id)}>{text(connection, "name")} · {text(connection, "adapter_type")}</option>)}</select></label>
         <label>Value to send<select value={valueSelected} onChange={(event) => setDraft(applyDestinationValueChoice(draft, index, event.currentTarget.value))}>{valueSelected === PICK_AGAIN_VALUE && <option value={PICK_AGAIN_VALUE} disabled>{PICK_AGAIN_LABEL}</option>}{valueOptions.map((field) => <option value={field}>{destinationValueLabel(draft, field)}</option>)}<option value="" disabled={purchase}>{NO_VALUE_LABEL}</option></select>{purchase && <small class="ko-disabled-reason">{PURCHASE_VALUE_HELP}</small>}<small>{VALUE_AMOUNT_NOTE}</small><small>The currency comes from the currency setting in the Map fields step.</small></label>
+        <DestinationClickIdPicker draft={draft} adapterType={String(destinationConnections.find((connection) => connection.connection_id === destination.connection_id)?.adapter_type ?? "")} mapping={destinationMapping} setMapping={(mapping) => setDraft({ ...draft, destinations: destinations.map((item, itemIndex) => itemIndex === index ? { ...item, mapping } : item) })} />
         {isMeta && <p class="ko-disabled-reason">Where the conversion happened is set on the Facebook connection (Connections → this connection → Sending to the ad platform). This Flow uses that setting.</p>}
         <label class="ko-checkbox"><input type="checkbox" checked={destination.enabled === true} onChange={(event) => setDraft({ ...draft, destinations: destinations.map((item, itemIndex) => itemIndex === index ? { ...item, enabled: event.currentTarget.checked } : item) })} /><span>Eligible after publish and control activation</span></label>
-        <label>Provider event name<input value={String((destination.mapping as Item).event_name)} onInput={(event) => setDraft({ ...draft, destinations: destinations.map((item, itemIndex) => itemIndex === index ? { ...item, mapping: { ...(item.mapping as Item), event_name: event.currentTarget.value } } : item) })} /></label>
-        <label>Maximum event age seconds<input type="number" value={String((destination.delivery_policy as Item).maximum_age_seconds)} onInput={(event) => setDraft({ ...draft, destinations: destinations.map((item, itemIndex) => itemIndex === index ? { ...item, delivery_policy: { ...(item.delivery_policy as Item), maximum_age_seconds: Number(event.currentTarget.value) } } : item) })} /></label>
+        {isMeta
+          ? <MetaEventPicker id={`meta-event-name-${index}`} value={String((destination.mapping as Item).event_name ?? "")} onChange={(value) => setDraft({ ...draft, destinations: destinations.map((item, itemIndex) => itemIndex === index ? { ...item, mapping: { ...(item.mapping as Item), event_name: value } } : item) })} />
+          : <label>Provider event name<input value={String((destination.mapping as Item).event_name)} onInput={(event) => setDraft({ ...draft, destinations: destinations.map((item, itemIndex) => itemIndex === index ? { ...item, mapping: { ...(item.mapping as Item), event_name: event.currentTarget.value } } : item) })} /></label>}
+        <DeliverySettingsEditor destination={destination} onChange={(next) => setDraft({ ...draft, destinations: destinations.map((item, itemIndex) => itemIndex === index ? next : item) })} />
         <button class="ko-button ko-button--small" type="button" onClick={() => setDraft({ ...draft, destinations: destinations.filter((_, itemIndex) => itemIndex !== index) })}>Remove destination</button>
       </fieldset>;
       })}
@@ -815,16 +1023,38 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
       {previews["rule-preview"] && <PreviewResult value={previews["rule-preview"]} />}{previews["destination-preview"] && <PreviewResult value={previews["destination-preview"]} />}
     </section>;
     const review = previews["publish-preview"];
-    const allPreviews = ["source-preview", "rule-preview", "destination-preview"].every((key) => typeof previews[key]?.preview_hash === "string");
-    return <section class="ko-wizard-card"><h4>Ownership review and publish</h4><p>An authoritative review must evaluate the exact archived sample, ownership, readiness, count/value arithmetic, suppression, and fan-out before it can issue a publish token.</p>
+    const checklist = publishChecklist(Object.fromEntries(PREVIEW_KINDS.map((kind) => [kind, previews[kind] ?? serverPreviews[kind]])));
+    const allPreviews = checklist.every((item) => item.state === "done");
+    const canRunPreviews = id !== null && !dirty && UUID.test(sampleReference) && patchSamplesReady && !saving && canManage && draftMutable;
+    const storedReview = review === undefined && serverReview !== null && serverReview.current === true && serverReview.expired !== true ? serverReview : null;
+    return <section class="ko-wizard-card"><h4>Ownership review and publish</h4><DoubleCountWarning draft={draft} /><MissingClickIdNotice draft={draft} adapterOf={destinationAdapterOf} />
+      {justPublished && flowState?.status === "paused" && <div class="ko-published-paused" role="status"><p><strong>Published. It is paused:</strong> nothing is sent until you press Resume.</p><button class="ko-button ko-button--primary" type="button" disabled={saving || !canReviewPublish || props.bootstrapActive} onClick={() => openLifecycle("resume")}>Resume</button></div>}
+      {draftMutable && <>
+      <p>Before publishing, run the three previews on the same sample, then run Review publish. Previews are kept for this draft, so anyone can pick up where you left off; each one lasts 15 minutes.</p>
+      <ol class="ko-publish-checklist" aria-label="Before you publish">
+        {checklist.map((item) => <li key={item.kind} data-state={item.state}>
+          <span class="ko-check-mark" aria-hidden="true">{item.state === "done" ? "✓" : "○"}</span>
+          <span><strong>{item.label}</strong>{" "}<span class="ko-check-detail">{item.state === "done" ? "Done" : item.detail}</span></span>
+          {item.state !== "done" && <button class="ko-button ko-button--small" type="button" disabled={!canRunPreviews} onClick={() => void preview(item.kind)}>{item.state === "missing" ? "Run" : "Run again"}</button>}
+        </li>)}
+        <li data-state={publishToken !== "" ? "done" : "missing"}><span class="ko-check-mark" aria-hidden="true">{publishToken !== "" ? "✓" : "○"}</span><span><strong>Review publish</strong>{" "}<span class="ko-check-detail">{publishToken !== "" ? "Ready to publish" : "Run it after the previews pass."}</span></span></li>
+      </ol>
+      {!allPreviews && <div class="ko-button-row"><button class="ko-button" type="button" disabled={!canRunPreviews} onClick={() => void runAllPreviews()}>Run all previews</button></div>}
+      {!allPreviews && !UUID.test(sampleReference) && <p class="ko-disabled-reason">No sample is chosen yet. <button class="ko-button ko-button--small" type="button" onClick={() => void goToStep(2)}>Choose a sample</button></p>}
+      {dirty && <p class="ko-disabled-reason">Save your changes before running previews.</p>}
+      {!canManage && <p class="ko-disabled-reason">Running previews needs the flows.manage capability.</p>}
+      {previewNote !== "" && <p class="ko-disabled-reason" role="status">{previewNote}</p>}
       <button class="ko-button" type="button" disabled={!allPreviews || dirty || saving || id === null || !canReviewPublish || !draftMutable} onClick={() => void reviewPublish()}>Review publish</button>
-      {!allPreviews && <p class="ko-disabled-reason">Complete source, rule, and destination previews first.</p>}
       {!canReviewPublish && <p class="ko-disabled-reason">You do not have the flows.publish capability required for publish review.</p>}
+      {storedReview !== null && <div class="ko-disabled-reason" role="status"><p>A review was run at {text(storedReview, "created_at")}{storedReview.created_by_me === true ? " by you" : ""}: {storedReview.decision === "ready" ? "ready to publish" : "blocked"}. {storedReview.decision === "ready" ? "Press Review publish again to get a fresh approval in this page." : ""}</p>
+        {Array.isArray(storedReview.blockers) && storedReview.blockers.length > 0 && <ul>{storedReview.blockers.map((code) => <li key={String(code)}>{publishReviewSentence(String(code), "blocker", storedReview)}</li>)}</ul>}</div>}
       {review && <><dl class="ko-test-result"><dt>Decision</dt><dd>{text(review, "decision")}</dd><dt>Ownership scopes</dt><dd>{text(review, "ownership_scope_count")}</dd><dt>Ownership conflicts</dt><dd>{text(review, "ownership_conflict_count")}</dd><dt>Blockers</dt><dd>{Array.isArray(review.blockers) ? review.blockers.length : "—"}</dd><dt>Warnings</dt><dd>{Array.isArray(review.warnings) ? review.warnings.length : "—"}</dd><dt>Expires</dt><dd>{text(review, "expires_at")}</dd></dl>
         {Array.isArray(review.blockers) && review.blockers.length > 0 && <div class="ko-inline-error" role="alert"><p>Publishing is blocked. Fix these, then run Review publish again:</p><ul>{review.blockers.map((code) => <li key={String(code)}>{publishReviewSentence(String(code), "blocker", review)}</li>)}</ul></div>}
         {Array.isArray(review.warnings) && review.warnings.length > 0 && <div class="ko-disabled-reason"><p>Good to know:</p><ul>{review.warnings.map((code) => <li key={String(code)}>{publishReviewSentence(String(code), "warning")}</li>)}</ul></div>}</>}
       <button class="ko-button ko-button--primary" type="button" disabled={publishToken === "" || saving || !canCommitPublish || !draftMutable} onClick={() => void publish()}>Publish exact reviewed draft</button>
       {publishToken === "" && <p class="ko-disabled-reason">A current successful publish review is required.</p>}
+      <p class="ko-disabled-reason">A new Flow starts paused after publishing. You then press Resume to start sending.</p>
+      </>}
     </section>;
   }
 
@@ -834,36 +1064,68 @@ function FlowWizard(props: { bootstrapActive: boolean; route: Extract<FlowRoute,
     {state === "error" && <div class="ko-conversions-state ko-conversions-state--error" role="alert"><h3>Unable to load</h3><p>{status}</p><button class="ko-button" type="button" onClick={() => void load()}>Try again</button></div>}
     {state === "ready" && flowState !== null && ["active", "paused"].includes(String(flowState.status)) && <section class="ko-config-section" aria-labelledby="flow-lifecycle-heading">
       <h3 id="flow-lifecycle-heading">Flow lifecycle</h3>
-      <p>Current state: <strong>{text(flowState, "status")}</strong>. Publish and rollback are disabled-first; resume rechecks the emergency stop, exact ownership claims, destination configuration, test status, and dedupe readiness.</p>
-      <dl class="ko-test-result"><dt>Active version ID</dt><dd>{text(flowState, "active_version_id")}</dd><dt>Flow row version</dt><dd>{rowVersion}</dd></dl>
+      <p>Current state: <strong>{text(flowState, "status")}</strong>. {flowState.status === "paused" ? "Nothing is sent while the Flow is paused. Resume checks the emergency stop, offer ownership and every destination before it starts." : "The Flow is running. Pause stops new runs and cancels deliveries that are still waiting."}</p>
+      <dl class="ko-test-result"><dt>Active version</dt><dd>{(versions ?? []).find((item) => item.is_active === true)?.version !== undefined ? `Version ${String((versions ?? []).find((item) => item.is_active === true)?.version)}` : text(flowState, "active_version_id")}</dd></dl>
       <div class="ko-button-row">
-        {flowState.status === "active" && <button class="ko-button ko-button--danger" type="button" disabled={saving || !canReviewPublish} onClick={() => { setLifecycleReason("operator_pause"); setLifecycleAction("pause"); }}>Pause Flow</button>}
-        {flowState.status === "paused" && <button class="ko-button ko-button--primary" type="button" disabled={saving || !canReviewPublish || props.bootstrapActive} onClick={() => { setLifecycleReason("operator_resume"); setLifecycleAction("resume"); }}>Resume Flow</button>}
-        {Number(flowState.latest_version) > 1 && <button class="ko-button" type="button" disabled={saving || !canReviewPublish || props.bootstrapActive} onClick={() => { setLifecycleReason("operator_rollback"); setLifecycleAction("rollback"); }}>Rollback Flow</button>}
+        {flowState.status === "active" && <button class="ko-button ko-button--danger" type="button" disabled={saving || !canReviewPublish} onClick={() => openLifecycle("pause")}>Pause Flow</button>}
+        {flowState.status === "paused" && <button class="ko-button ko-button--primary" type="button" disabled={saving || !canReviewPublish || props.bootstrapActive} onClick={() => openLifecycle("resume")}>Resume Flow</button>}
       </div>
       {!canReviewPublish && <p class="ko-disabled-reason">You do not have the flows.publish capability required for Flow lifecycle actions.</p>}
       {props.bootstrapActive && <p class="ko-disabled-reason">Resume and rollback require permanent operator authority. Safe pause remains available.</p>}
+      {pulledSource && <div class="ko-run-now" aria-labelledby="flow-run-heading">
+        <h4 id="flow-run-heading">Runs</h4>
+        <p data-testid="flow-schedule-line">{scheduleLine(primaryConnection)}{" "}{lastRun !== null ? `Last run: ${text(lastRun, "started_at")} (${text(lastRun, "status")}).` : "No runs yet."}{" "}{nextRun !== null ? `Next run: ${nextRun}.` : ""}</p>
+        <button class="ko-button" type="button" disabled={saving || !canManage || props.bootstrapActive || flowState.status !== "active"} onClick={() => openLifecycle("run")}>Run now</button>
+        {flowState.status !== "active" && <p class="ko-disabled-reason">Run now is available while the Flow is running (not paused).</p>}
+        {!canManage && <p class="ko-disabled-reason">Run now needs the flows.manage capability.</p>}
+      </div>}
     </section>}
     {state === "ready" && draft && <div class="ko-flow-wizard">
-      <nav class="ko-step-rail" aria-label="Flow steps"><ol>{STEPS.map((label, index) => <li><button type="button" aria-current={step === index ? "step" : undefined} onClick={() => setStep(index)}><span>{index + 1}</span>{" "}{label}</button></li>)}</ol></nav>
+      <nav class="ko-step-rail" aria-label="Flow steps"><ol>{STEPS.map((label, index) => <li><button type="button" aria-current={step === index ? "step" : undefined} disabled={saving} onClick={() => void goToStep(index)}><span>{index + 1}</span>{" "}{label}</button></li>)}</ol></nav>
       <main class="ko-step-content"><div class="ko-current-step"><span>Step {step + 1} of {STEPS.length}</span><h3>{STEPS[step]}</h3></div>
         {!draftMutable && <div class="ko-conversions-state"><h3>Published version {version} is immutable</h3><p>Create a new draft version before changing this Flow.</p><button class="ko-button ko-button--primary" type="button" disabled={saving || !canManage} onClick={() => void createNextDraft()}>Create new draft version</button>{!canManage && <p class="ko-disabled-reason">You do not have the flows.manage capability.</p>}</div>}
         {actionSourceNote && <p class="ko-disabled-reason" role="status">{ACTION_SOURCE_CHANGED_NOTE}</p>}
         {draftMutable && !canManage && step !== STEPS.length - 1 && <p class="ko-disabled-reason">This draft is read-only because you do not have the flows.manage capability.</p>}
-        <fieldset class="ko-wizard-step-fieldset" disabled={saving || !draftMutable || (step !== STEPS.length - 1 && !canManage)}>{renderStep()}</fieldset>
-        <div class="ko-wizard-actions"><button class="ko-button" type="button" disabled={step === 0} onClick={() => setStep((value) => Math.max(0, value - 1))}>Back</button><button class="ko-button ko-button--primary" type="button" disabled={saving || !draftMutable || !canManage || String(draft.name).trim() === "" || String(draft.primary_connection_id) === ""} onClick={() => void persist({ navigate: true })}>{saving ? "Saving…" : step === STEPS.length - 1 ? "Save draft" : "Save and continue"}</button><span role="status" aria-live="polite">{status}{dirty ? " Unsaved changes." : ""}</span></div>
+        <fieldset class="ko-wizard-step-fieldset" disabled={saving || (!draftMutable && step !== STEPS.length - 1) || (step !== STEPS.length - 1 && !canManage)}>{renderStep()}</fieldset>
+        <div class="ko-wizard-actions"><button class="ko-button" type="button" disabled={step === 0 || saving} onClick={() => void goToStep(step - 1)}>Back</button><button class="ko-button ko-button--primary" type="button" disabled={saving || !draftMutable || !canManage || String(draft.name).trim() === "" || String(draft.primary_connection_id) === "" || (step === STEPS.length - 1 && !dirty)} onClick={() => void (step === STEPS.length - 1 ? persist() : goToStep(step + 1))}>{saving ? "Saving…" : step === STEPS.length - 1 ? "Save draft" : dirty || id === null ? "Save and continue" : "Continue"}</button><span role="status" aria-live="polite">{status}{dirty ? " Unsaved changes." : ""}</span></div>
       </main>
     </div>}
+    {state === "ready" && id !== null && versions !== null && versions.length > 0 && <section class="ko-config-section" aria-labelledby="flow-versions-heading">
+      <h3 id="flow-versions-heading">Versions</h3>
+      <div class="ko-resource-list"><table class="ko-resource-table ko-versions-table"><thead><tr><th>Version</th><th>State</th><th>Created</th><th>Published</th><th><span class="ko-conversions-sr-only">Actions</span></th></tr></thead><tbody>
+        {versions.map((item) => {
+          const number = Number(item.version);
+          const canRollBack = item.status === "published" && item.is_active !== true && flowState !== null
+            && ["active", "paused"].includes(String(flowState.status));
+          return <tr key={String(item.flow_version_id ?? number)}>
+            <th data-label="Version">Version {text(item, "version")}</th>
+            <td data-label="State">{item.is_active === true ? "Live version" : item.status === "draft" ? "Draft (not published)" : "Published earlier"}</td>
+            <td data-label="Created">{text(item, "created_at")}</td>
+            <td data-label="Published">{typeof item.published_at === "string" ? item.published_at : "—"}</td>
+            <td>{canRollBack && <button class="ko-button ko-button--small" type="button" disabled={saving || !canReviewPublish || props.bootstrapActive} onClick={() => openLifecycle("rollback", number)}>Roll back to version {number}</button>}</td>
+          </tr>;
+        })}
+      </tbody></table></div>
+      <p class="ko-disabled-reason">Rolling back makes an earlier published version live again and leaves the Flow paused until you press Resume.</p>
+    </section>}
+    {state === "ready" && id !== null && flowState !== null && flowState.status !== "archived" && <section class="ko-config-section" aria-labelledby="flow-archive-heading">
+      <h3 id="flow-archive-heading">Archive</h3>
+      {flowState.active_version_id === null || flowState.active_version_id === undefined
+        ? <><p>Archiving hides this Flow from daily use. It was never published, so nothing stops sending.</p><div class="ko-button-row"><button class="ko-button ko-button--danger" type="button" disabled={saving || !canReviewPublish} onClick={() => openLifecycle("archive")}>Archive Flow</button></div>{!canReviewPublish && <p class="ko-disabled-reason">Archiving needs the flows.publish capability.</p>}</>
+        : <p class="ko-disabled-reason">A Flow that has been published can't be archived. Pause it instead.</p>}
+    </section>}
     {lifecycleAction !== null && <div class="ko-modal-backdrop" role="presentation">
       <section class="ko-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="flow-lifecycle-dialog-title">
         <h3 id="flow-lifecycle-dialog-title">Confirm Flow {lifecycleAction}</h3>
-        {lifecycleAction === "pause" && <p>This stops new runs and atomically cancels pending or retry-wait deliveries. Attempts already started and successful side effects remain historical.</p>}
-        {lifecycleAction === "resume" && <p>This can enable production Flow execution only after the server rechecks the global emergency stop, exact active ownership, and every current destination fact.</p>}
-        {lifecycleAction === "rollback" && <><p>This replaces the active version and ownership claims but leaves the Flow paused. Resume is a separate, freshly checked action.</p>
-          <label class="ko-config-field"><span>Published target version</span><input type="number" min={1} max={Math.max(1, Number(flowState?.latest_version ?? 1))} value={rollbackTarget} onInput={(event) => setRollbackTarget(event.currentTarget.value)} /></label></>}
-        <label class="ko-config-field"><span>Audit reason code</span><input value={lifecycleReason} pattern="[a-z][a-z0-9_.:-]{0,127}" onInput={(event) => setLifecycleReason(event.currentTarget.value)} /></label>
+        <p><strong>{LIFECYCLE_WORDS[lifecycleAction].title}</strong></p>
+        {lifecycleAction === "pause" && <p>This stops new runs and cancels deliveries that are still waiting. Sends already made stay as they are.</p>}
+        {lifecycleAction === "resume" && <p>The Flow starts sending only after the service checks the emergency stop, offer ownership and every destination again.</p>}
+        {lifecycleAction === "rollback" && <p>Version {rollbackTarget} becomes the live version again. The Flow stays paused until you press Resume.</p>}
+        {lifecycleAction === "archive" && <p>The Flow is hidden from daily use. This can't be undone from this page.</p>}
+        {lifecycleAction === "run" && <p>We fetch new rows from the source now, instead of waiting for the next scheduled run. Qualified conversions are sent as usual.</p>}
+        <label class="ko-config-field"><span>Reason (short code)</span><input value={lifecycleReason} pattern="[a-z][a-z0-9_.:-]{0,127}" onInput={(event) => setLifecycleReason(event.currentTarget.value)} /><small>Saved in the change history. Lowercase letters, numbers and _ . : -</small></label>
         <div class="ko-button-row">
-          <button class={`ko-button${lifecycleAction === "pause" ? " ko-button--danger" : " ko-button--primary"}`} type="button" disabled={saving || !SAFE_REASON.test(lifecycleReason) || (lifecycleAction === "rollback" && (!Number.isSafeInteger(Number(rollbackTarget)) || Number(rollbackTarget) < 1))} onClick={() => void applyLifecycleAction()}>Confirm {lifecycleAction}</button>
+          <button class={`ko-button${lifecycleAction === "pause" || lifecycleAction === "archive" ? " ko-button--danger" : " ko-button--primary"}`} type="button" disabled={saving || !SAFE_REASON.test(lifecycleReason)} onClick={() => void applyLifecycleAction()}>{LIFECYCLE_WORDS[lifecycleAction].confirm}</button>
           <button class="ko-button" type="button" disabled={saving} onClick={() => { setLifecycleAction(null); setLifecycleReason(""); }}>Cancel</button>
         </div>
       </section>

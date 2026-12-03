@@ -1,11 +1,12 @@
 export type ShellState = "loading" | "empty" | "dependency_unavailable" | "error";
-export type SectionKey = "flows" | "connections" | "activity" | "controls" | "reports";
+export type SectionKey = "flows" | "connections" | "activity" | "controls" | "people" | "reports";
 
 const SECTIONS: ReadonlyArray<{ key: SectionKey; label: string; href: string }> = [
   { key: "flows", label: "Flows", href: "/admin/conversions/flows" },
   { key: "connections", label: "Connections", href: "/admin/conversions/connections" },
   { key: "activity", label: "Activity", href: "/admin/conversions/activity" },
   { key: "controls", label: "Controls", href: "/admin/conversions/controls" },
+  { key: "people", label: "People", href: "/admin/conversions/people" },
   { key: "reports", label: "Reports", href: "/admin/reporting" },
 ];
 
@@ -88,11 +89,6 @@ export function ShellApp(props: {
           <p>{state.detail}</p>
         </div>
       </div>
-      <div class="ko-conversions-sr-only" data-conversions-status-live aria-live="polite">
-        {props.bootstrapActive
-          ? "A temporary capability bootstrap status was supplied by the signer."
-          : "Capability bootstrap is not active."}
-      </div>
     </section>
   );
 }
@@ -133,11 +129,6 @@ export function ShellFrame(props: {
           <span class="ko-conversions-local-badge">{props.bootstrapActive ? "Temporary access" : "Admin"}</span>
         </div>
         {props.children}
-      </div>
-      <div class="ko-conversions-sr-only" data-conversions-status-live aria-live="polite">
-        {props.bootstrapActive
-          ? "A temporary capability bootstrap status was supplied by the signer."
-          : "Capability bootstrap is not active."}
       </div>
     </section>
   );

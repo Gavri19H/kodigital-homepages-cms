@@ -97,6 +97,50 @@ function schedule(timeZone: string): Record<string, unknown> {
   };
 }
 
+const CLICKHOUSE_CLICK_FIELDS: ReadonlyArray<string> = Object.freeze([
+  "event_id", "occurred_at", "event_type", "session_id", "click_id", "funnel_attempt_id",
+  "site_id", "quote_id", "funnel_id", "funnel_variant_id", "offer_id", "placement_id",
+  "carrier_key", "carrier_name", "provider", "bid_value", "bid_currency", "click_source",
+  "traffic_source", "placement", "utm_source", "utm_medium", "utm_content",
+  "device", "os", "country", "state",
+]);
+
+/**
+ * The closed list of approved LeadGen projections for the "KODigital
+ * ClickHouse" source (owner decision 6). It must match Core's list in
+ * packages/source-internal-clickhouse/projections.mjs (checked by
+ * test/conversions-clickhouse-projections.test.ts). A Connection picks one by
+ * name; it never names a table, a column or SQL.
+ */
+export const APPROVED_CLICKHOUSE_PROJECTIONS: ReadonlyArray<{
+  readonly value: string;
+  readonly label: string;
+  readonly description: string;
+  readonly fields: ReadonlyArray<string>;
+}> = Object.freeze([
+  {
+    value: "leadgen_clicks_v1",
+    label: "LeadGen carrier and offer clicks",
+    description: "One row per clean visitor click on an offer or carrier.",
+    fields: CLICKHOUSE_CLICK_FIELDS,
+  },
+  {
+    value: "leadgen_clicks_session_context_v1",
+    label: "LeadGen clicks with session context",
+    description: "Each clean click plus the visitor session details (Facebook click ID, IP address, browser).",
+    fields: [...CLICKHOUSE_CLICK_FIELDS, "fbc", "fbclid", "client_ip_address", "client_user_agent", "landing_url"],
+  },
+]);
+
+const DEFAULT_CLICKHOUSE_PROJECTION = "leadgen_clicks_v1";
+
+/** Field map that keeps every field of the projection under its own name. */
+export function clickhouseProjectionFieldMap(projectionName: string): Array<{ source_field: string; target_field: string }> {
+  const projection = APPROVED_CLICKHOUSE_PROJECTIONS.find((item) => item.value === projectionName)
+    ?? APPROVED_CLICKHOUSE_PROJECTIONS.find((item) => item.value === DEFAULT_CLICKHOUSE_PROJECTION);
+  return (projection?.fields ?? []).map((field) => ({ source_field: field, target_field: field }));
+}
+
 export function defaultConnectionConfig(
   adapter: ConnectionAdapter,
   timeZone: string,
@@ -214,9 +258,9 @@ export function defaultConnectionConfig(
   };
   if (adapter === "kodigital_clickhouse") return {
     adapter_type: adapter,
-    projection_name: "approved_projection",
-    product: "listicles",
-    field_map: [{ source_field: "event_id", target_field: "event_id" }],
+    projection_name: DEFAULT_CLICKHOUSE_PROJECTION,
+    product: "leadgen",
+    field_map: clickhouseProjectionFieldMap(DEFAULT_CLICKHOUSE_PROJECTION),
     watermark_field: "occurred_at",
     tie_breaker_field: "event_id",
     overlap_seconds: 300,
@@ -254,16 +298,37 @@ export function defaultConnectionConfig(
     adapter_type: adapter,
     url: "https://",
     method: "POST",
+    approved_hosts: [],
     success_statuses: [200, 201, 202],
     response_check: { mode: "status_only", value: null },
     timeout_ms: 10_000,
     redirect_policy: "deny",
     rate_limit_per_minute: 600,
     batch_size: 100,
+    auth_mode: "none",
+    auth_header_name: null,
     hmac_header: null,
     idempotency_header: "idempotency-key",
+    header_templates: [],
+    body_template: GENERIC_HTTPS_DEFAULT_BODY_TEMPLATE,
   };
 }
+
+/** Example body for a web-address destination: each "{{name}}" is replaced by that event value. */
+export const GENERIC_HTTPS_DEFAULT_BODY_TEMPLATE = JSON.stringify({
+  event: "{{destination_event_name}}",
+  event_id: "{{event_id}}",
+  occurred_at: "{{occurred_at}}",
+  value: "{{value}}",
+  currency: "{{currency}}",
+  click_id: "{{click_id}}",
+}, null, 2);
+
+/** Values a web-address template may use, written as "{{name}}" for a whole value. */
+export const GENERIC_HTTPS_TEMPLATE_FIELDS: ReadonlyArray<string> = Object.freeze([
+  "click_id", "currency", "delivery_id", "destination_event_name", "event_id", "occurred_at",
+  "offer_id", "order_id", "product_type", "value",
+]);
 
 function isConfigRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -307,6 +372,9 @@ export function normalizeConnectionConfigField(
       "body_content_type",
       null,
     );
+  }
+  if (path === "projection_name" && config.adapter_type === "kodigital_clickhouse") {
+    next = writeConfigPath(next, "field_map", clickhouseProjectionFieldMap(String(value)));
   }
   if (path === "pagination.mode") {
     next = writeConfigPath(
@@ -613,20 +681,20 @@ export const CONNECTION_CONFIG_SECTIONS: Readonly<Record<ConnectionAdapter, Read
     title: "Request, authentication, and response",
     description: "The generated public URL appears after save. The credential is write-only and saved separately.",
     fields: [
-      { path: "allowed_methods", label: "Allowed methods", kind: "csv", help: "POST or PUT." },
-      { path: "allowed_content_types", label: "Allowed content types", kind: "csv", help: "JSON or form-encoded input." },
+      { path: "allowed_methods", label: "Allowed methods", kind: "csv", help: "POST for a JSON body. A link postback (query string) uses GET or POST." },
+      { path: "allowed_content_types", label: "Allowed content types", kind: "csv", help: "application/json for a JSON body; leave blank for a link postback. Other content types are refused." },
       { path: "mode", label: "Payload mode", kind: "select", options: [{ value: "single", label: "One record" }, { value: "batch", label: "Batch of records" }], help: "Whether each request contains one record or a list." },
       { path: "field_location", label: "Read fields from", kind: "select", options: [{ value: "json_body", label: "JSON body" }, { value: "query", label: "Query string" }], help: "Batch mode requires a JSON body." },
       { path: "batch_member_field", label: "Batch array field", kind: "text", nullable: true, help: "Required only for batch mode." },
-      pair("field_mapping", "Inbound field mapping", "Map partner field names into stable source column names.", "Incoming field", "Source column"),
+      pair("field_mapping", "Inbound field mapping", "Adds a second name for a partner field (for example txid also readable as transaction_id). The partner's own name is kept, so a published Flow keeps working.", "Incoming field", "Also readable as"),
       { path: "auth.mode", label: "Authentication", kind: "select", options: [{ value: "hmac", label: "HMAC (recommended)" }, { value: "bearer", label: "Bearer token" }, { value: "basic", label: "Basic authentication" }, { value: "query_token", label: "Token in the link" }], help: "The secret itself is entered in the separate credential section. \"Token in the link\" lets a partner call a simple link that carries the token." },
       { path: "auth.authorization_header", label: "Authorization header", kind: "text", nullable: true, help: "Required for bearer/basic; blank for HMAC. For \"Token in the link\" this is the name of the link part that carries the token." },
       { path: "auth.timestamp_header", label: "HMAC timestamp header", kind: "text", nullable: true, help: "Required for HMAC and checked with five-minute tolerance." },
       { path: "auth.signature_header", label: "HMAC signature header", kind: "text", nullable: true, help: "Required for HMAC." },
       { path: "limits.max_body_bytes", label: "Maximum body bytes", kind: "number", minimum: 1, maximum: 1_048_576, help: "Hard request cap before enqueue." },
       { path: "limits.max_members", label: "Maximum batch members", kind: "number", minimum: 1, maximum: 500, help: "Hard batch cap." },
-      { path: "limits.rate_limit_per_minute", label: "Rate limit per minute", kind: "number", minimum: 1, maximum: 60_000, help: "Requests above this limit are rejected." },
-      { path: "limits.rate_alert_per_minute", label: "Rate alert per minute", kind: "number", minimum: 1, maximum: 60_000, help: "Must not exceed the hard rate limit." },
+      { path: "limits.rate_limit_per_minute", label: "Rate limit per minute", kind: "number", minimum: 1, maximum: 60_000, help: "Postbacks above this number in one minute are refused (once the rate limit is switched on)." },
+      { path: "limits.rate_alert_per_minute", label: "Rate alert per minute", kind: "number", minimum: 1, maximum: 60_000, help: "Going over this in one minute adds a warning to that run. Must not exceed the hard rate limit." },
       { path: "response.status", label: "Durable response status", kind: "select", options: [{ value: "202", label: "202 JSON acceptance" }, { value: "200", label: "200 fixed text" }], help: "Returned only after archive and enqueue are durable." },
       { path: "response.fixed_body", label: "Exact fixed response body", kind: "text", nullable: true, help: "Only for partners that require status 200." },
       { path: "stable_record_id_fields", label: "Stable record ID columns", kind: "csv", help: "Required for replay-safe source command identity." },
@@ -650,17 +718,17 @@ export const CONNECTION_CONFIG_SECTIONS: Readonly<Record<ConnectionAdapter, Read
   }],
   kodigital_clickhouse: [{
     title: "Approved internal projection",
-    description: "This read-only source remains unavailable until the upstream schema and scoped-role evidence gates are green.",
+    description: "Reads our own LeadGen click data, read-only. Pick one of the approved data sets; tables, columns and queries cannot be typed in.",
     fields: [
-      { path: "projection_name", label: "Approved projection", kind: "text", help: "Reviewed projection allowlist name, not arbitrary SQL." },
-      { path: "product", label: "Product", kind: "select", options: [{ value: "listicles", label: "Listicles" }, { value: "leadgen", label: "LeadGen" }], help: "Internal product represented by the projection." },
-      pair("field_map", "Projection field map", "Map approved projection fields to source columns.", "Projection field", "Source column"),
-      { path: "watermark_field", label: "Ingestion watermark field", kind: "text", help: "Monotonic ingestion timestamp." },
-      { path: "tie_breaker_field", label: "Tie-breaker field", kind: "text", help: "Stable event ID used with the watermark." },
-      { path: "overlap_seconds", label: "Overlap seconds", kind: "number", minimum: 0, help: "Safety overlap for late internal rows." },
+      { path: "projection_name", label: "Approved data set", kind: "select", options: APPROVED_CLICKHOUSE_PROJECTIONS.map(({ value, label }) => ({ value, label })), help: "Choosing a data set resets the field map below to all of its fields." },
+      { path: "product", label: "Product", kind: "static", help: "Always LeadGen." },
+      pair("field_map", "Projection field map", "Rename data set fields into this source's column names. Only fields of the chosen data set are accepted; fields left out are not read into KODigital.", "Data set field", "Source column"),
+      { path: "watermark_field", label: "Progress field", kind: "static", help: "Always the click time; each run continues after the last click it read." },
+      { path: "tie_breaker_field", label: "Tie-breaker field", kind: "static", help: "Always the event ID, used when two clicks share the same second." },
+      { path: "overlap_seconds", label: "Wait for late rows (seconds)", kind: "number", minimum: 0, maximum: 86_400, help: "Clicks newer than this are left for the next run, so late rows are not skipped." },
       ...scheduleFields(),
       ...scheduleFields("reconciliation_schedule"),
-      { path: "batch_size", label: "Batch size", kind: "number", minimum: 1, maximum: 10_000, help: "Rows read per batch." },
+      { path: "batch_size", label: "Batch size", kind: "number", minimum: 1, maximum: 10_000, help: "Rows read per step; at most 1,000 are read at a time." },
       { path: "lag_threshold_seconds", label: "Lag alert seconds", kind: "number", minimum: 1, help: "Source is unhealthy above this measured ingestion lag." },
       { path: "timezone", label: "Source time zone", kind: "text", help: "Time zone used for source values." },
       { path: "read_only", label: "Read-only", kind: "static", help: "Always true; this Connection cannot write to ClickHouse." },
@@ -677,7 +745,7 @@ export const CONNECTION_CONFIG_SECTIONS: Readonly<Record<ConnectionAdapter, Read
   }],
   google_data_manager: [{
     title: "Google Data Manager destination",
-    description: "Service-account credentials are saved separately and never returned.",
+    description: "Connect the Google account with \"Sign in with Google\" in Authentication. The key is saved separately and never returned.",
     fields: [
       { path: "customer_id", label: "Customer ID", kind: "text", help: "Google customer that owns the destination." },
       { path: "destination_id", label: "Destination ID", kind: "text", help: "Exact Data Manager destination." },
@@ -686,11 +754,11 @@ export const CONNECTION_CONFIG_SECTIONS: Readonly<Record<ConnectionAdapter, Read
       { path: "access_mode", label: "Access mode", kind: "select", options: [{ value: "test", label: "Test" }, { value: "production_disabled", label: "Production configured, disabled" }], help: "Connection creation does not activate delivery." },
     ],
   }],
-  taboola: [{ title: "Taboola destination", description: "The provider token is saved separately.", fields: [{ path: "advertiser_id", label: "Advertiser ID", kind: "text", help: "Exact Taboola advertiser." }] }],
-  outbrain: [{ title: "Outbrain destination", description: "The provider token is saved separately.", fields: [{ path: "marketer_id", label: "Marketer ID", kind: "text", help: "Exact Outbrain marketer." }] }],
+  taboola: [{ title: "Taboola destination", description: "No key is needed: Taboola matches conversions by the click id.", fields: [{ path: "advertiser_id", label: "Advertiser ID", kind: "text", help: "Exact Taboola advertiser." }] }],
+  outbrain: [{ title: "Outbrain destination", description: "No key is needed: Outbrain matches conversions by the click id.", fields: [{ path: "marketer_id", label: "Marketer ID", kind: "text", help: "Exact Outbrain marketer." }] }],
   newsbreak: [{
     title: "NewsBreak destination",
-    description: "The provider token is saved separately.",
+    description: "No key is needed: NewsBreak matches conversions by the callback id.",
     fields: [
       { path: "account_id", label: "NewsBreak account ID", kind: "text", help: "Provider account, not the KODigital account scope." },
       { path: "pixel_id", label: "Pixel ID", kind: "text", help: "Exact conversion pixel." },
@@ -698,23 +766,41 @@ export const CONNECTION_CONFIG_SECTIONS: Readonly<Record<ConnectionAdapter, Read
       { path: "endpoint_contract_version", label: "Endpoint contract version", kind: "text", help: "Pinned reviewed NewsBreak endpoint contract." },
     ],
   }],
-  generic_https: [{
-    title: "HTTPS destination",
-    description: "Define a bounded custom delivery request. Credentials are saved separately.",
-    fields: [
-      { path: "url", label: "HTTPS endpoint", kind: "url", help: "Exact destination URL." },
-      { path: "method", label: "Method", kind: "select", options: ["GET", "POST", "PUT", "PATCH"].map((value) => ({ value, label: value })), help: "HTTP method used for delivery." },
-      { path: "success_statuses", label: "Success statuses", kind: "csv", help: "Comma-separated accepted 2xx statuses." },
-      { path: "response_check.mode", label: "Response check", kind: "select", options: [{ value: "status_only", label: "Status only" }, { value: "body_contains", label: "Body contains text" }, { value: "json_field_equals", label: "JSON field equals" }], help: "Additional bounded confirmation of delivery success." },
-      { path: "response_check.value", label: "Response check value", kind: "text", nullable: true, help: "Blank for status-only checks." },
-      { path: "timeout_ms", label: "Timeout milliseconds", kind: "number", minimum: 100, maximum: 30_000, help: "Hard request timeout." },
-      { path: "redirect_policy", label: "Redirect policy", kind: "select", options: [{ value: "deny", label: "Deny" }, { value: "same_origin", label: "Same origin only" }, { value: "approved_origins", label: "Approved origins" }], help: "Credentials never cross a host-changing redirect." },
-      { path: "rate_limit_per_minute", label: "Rate limit per minute", kind: "number", minimum: 1, maximum: 60_000, help: "Maximum destination requests." },
-      { path: "batch_size", label: "Batch size", kind: "number", minimum: 1, maximum: 1_000, help: "Maximum events in one request." },
-      { path: "hmac_header", label: "HMAC header", kind: "text", nullable: true, help: "Header used when the separate credential type is HMAC." },
-      { path: "idempotency_header", label: "Idempotency header", kind: "text", nullable: true, help: "Header carrying stable delivery identity." },
-    ],
-  }],
+  generic_https: [
+    {
+      title: "Web address",
+      description: "Where each conversion is sent. Only addresses on the allowed list are ever contacted, only over HTTPS, and redirects are never followed.",
+      fields: [
+        { path: "url", label: "Web address (HTTPS)", kind: "url", help: "Exact address that receives each conversion, for example https://hooks.example.com/conversions. No ?query part." },
+        { path: "approved_hosts", label: "Allowed hosts", kind: "csv", help: "Comma-separated host names we may send to, for example hooks.example.com. The web address's host must be on this list." },
+        { path: "method", label: "Method", kind: "select", options: ["POST", "PUT", "PATCH", "GET"].map((value) => ({ value, label: value })), help: "POST is usual. GET sends no body." },
+        { path: "success_statuses", label: "Success codes", kind: "csv", help: "Comma-separated answers that mean the conversion was taken, from 200 to 298." },
+        { path: "response_check.mode", label: "Success check", kind: "select", options: [{ value: "status_only", label: "Answer code only" }], help: "A conversion counts as sent when the answer code is one of the success codes." },
+        { path: "redirect_policy", label: "Redirects", kind: "select", options: [{ value: "deny", label: "Never follow" }], help: "A redirect answer is recorded as failed and never followed." },
+        { path: "timeout_ms", label: "Timeout (milliseconds)", kind: "number", minimum: 1_000, maximum: 30_000, help: "How long to wait for an answer." },
+        { path: "rate_limit_per_minute", label: "Rate limit per minute", kind: "number", minimum: 1, maximum: 60_000, help: "Maximum requests per minute." },
+        { path: "batch_size", label: "Batch size", kind: "number", minimum: 1, maximum: 100, help: "Each conversion is sent as its own request; keep this at or above the Flow's batch size." },
+      ],
+    },
+    {
+      title: "Sign-in",
+      description: "Optional. The secret itself is saved separately as the connection's credential and is never shown again.",
+      fields: [
+        { path: "auth_mode", label: "Sign-in method", kind: "select", options: [{ value: "none", label: "None" }, { value: "bearer", label: "Bearer token (credential: bearer token)" }, { value: "basic", label: "User name and password (credential: basic)" }, { value: "api_key", label: "Key in a header (credential: API key)" }, { value: "hmac", label: "Signature (credential: HMAC secret)" }], help: "Save the matching credential type below." },
+        { path: "auth_header_name", label: "Key header name", kind: "text", nullable: true, visibleWhen: { path: "auth_mode", equals: "api_key" }, help: "Lowercase header that carries the key. Blank means x-api-key." },
+        { path: "hmac_header", label: "Signature header name", kind: "text", nullable: true, visibleWhen: { path: "auth_mode", equals: "hmac" }, help: "Lowercase header that carries the signature. Blank means x-signature. It signs the method, path, body digest and idempotency key." },
+        { path: "idempotency_header", label: "Idempotency header", kind: "text", nullable: true, help: "Lowercase header carrying the same id on every try of one conversion. Blank means idempotency-key." },
+      ],
+    },
+    {
+      title: "What is sent",
+      description: "Write each event value as \"{{name}}\" on its own, for example \"{{event_id}}\". Values: click_id, currency, delivery_id, destination_event_name, event_id, occurred_at, offer_id, order_id, product_type, value. A value is inserted as data, never as text pasted into the request.",
+      fields: [
+        { path: "body_template", label: "Body (JSON)", kind: "textarea", nullable: true, help: "JSON body. A key named value must use \"{{value}}\". Leave blank to send no body." },
+        pair("header_templates", "Extra headers", "Lowercase header names with a fixed value or one \"{{name}}\". Sign-in, cookie and host headers are refused.", "Header", "Value"),
+      ],
+    },
+  ],
 });
 
 export const ACTION_SOURCE_OPTIONS: ReadonlyArray<{ readonly value: string; readonly label: string }> = Object.freeze([
@@ -804,8 +890,10 @@ export function adaptersForDirection(direction: ConnectionDirection): ReadonlyAr
 export function credentialTypesForAdapter(adapter: ConnectionAdapter): ReadonlyArray<string> {
   if (adapter === "generic_api") return ["bearer_token", "api_key", "basic"];
   if (adapter === "inbound_webhook") return ["hmac", "bearer_token", "basic"];
-  if (adapter === "google_sheets" || adapter === "google_data_manager") return ["service_account"];
-  if (["meta", "taboola", "outbrain", "newsbreak"].includes(adapter)) return ["provider_token"];
+  if (adapter === "google_sheets") return ["service_account"];
+  // Google Data Manager connects only through "Sign in with Google" (Part B L8).
+  // Taboola, Outbrain and NewsBreak take no credential (their engine credential policy).
+  if (adapter === "meta") return ["provider_token"];
   if (adapter === "generic_https") return ["bearer_token", "api_key", "basic", "hmac"];
   return [];
 }

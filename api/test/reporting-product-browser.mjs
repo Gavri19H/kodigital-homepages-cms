@@ -361,7 +361,7 @@ try {
 
   await page.getByRole("tab", { name: "Export & schedule" }).click();
   assert.equal(await page.getByRole("button", { name: "Create export" }).isDisabled(), true);
-  assert.equal(await page.getByRole("button", { name: "Enable schedule" }).isDisabled(), true);
+  assert.equal(await page.getByRole("button", { name: "Save and turn on" }).isDisabled(), true);
   await page.getByRole("tab", { name: "Builder" }).click();
 
   await page.getByRole("button", { name: "Run preview" }).click();
@@ -419,12 +419,12 @@ try {
   await page.getByLabel("Schedule timezone").fill("Asia/Jerusalem");
   await page.getByLabel("Local time").fill("10:30");
   await scheduleSection.locator("label.ko-config-field").filter({ hasText: /^Weekday/ }).locator("select").selectOption("2");
-  const saveSchedule = page.getByRole("button", { name: "Save disabled schedule" });
+  const saveSchedule = page.getByRole("button", { name: "Save schedule (sending off)" });
   assert.equal(await saveSchedule.isDisabled(), false);
   await saveSchedule.click();
-  await page.getByText("Disabled schedule saved with its timezone, recurrence, format, immutable report version, and verified recipients.").waitFor();
+  await page.getByText("Schedule saved with sending off. Turn it on when you are ready.").waitFor();
   await page.getByText("Weekly on day 2 at 10:30 in Asia/Jerusalem").waitFor();
-  assert.equal(await page.getByRole("button", { name: "Enable schedule" }).isDisabled(), true);
+  assert.equal(await page.getByRole("button", { name: "Turn on sending" }).isDisabled(), false);
 
   assert.deepEqual(serverFailures, []);
   assert.deepEqual(browserErrors, []);

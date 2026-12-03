@@ -14,6 +14,16 @@ import {
   putMetaProviderConfig,
   readMetaProviderConfigBody,
 } from "./provider-meta-config";
+import { conversionPeople } from "./people";
+import {
+  PlatformProviderConfigError,
+  getPlatformProviderConfig,
+  getProviderApprovalHealth,
+  putPlatformProviderConfig,
+  readPlatformProviderConfigBody,
+} from "./provider-platform-config";
+import { conversionsNativeRoutes } from "./native-routes";
+import { checkSameOriginJsonWrite } from "./same-origin";
 
 type ConversionsEnv = { Bindings: Env; Variables: AccessAuthVariables };
 type ConversionsContext = Context<ConversionsEnv>;
@@ -26,7 +36,7 @@ type ManifestAsset =
 export const conversionsUi = new Hono<ConversionsEnv>();
 
 interface ShellPage {
-  key: "flows" | "connections" | "activity" | "controls" | "reports";
+  key: "flows" | "connections" | "activity" | "controls" | "people" | "reports";
 }
 
 const PAGE_BY_PATH = new Map<string, ShellPage>([
@@ -35,6 +45,7 @@ const PAGE_BY_PATH = new Map<string, ShellPage>([
   ["/admin/conversions/connections", { key: "connections" }],
   ["/admin/conversions/activity", { key: "activity" }],
   ["/admin/conversions/controls", { key: "controls" }],
+  ["/admin/conversions/people", { key: "people" }],
   ["/admin/reporting", { key: "reports" }],
 ]);
 
@@ -43,7 +54,7 @@ const PAGE_CSP = [
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
-  "connect-src 'self'",
+  "connect-src 'self' https://post.kodigital.app",
   "object-src 'none'",
   "base-uri 'none'",
   "frame-ancestors 'none'",
@@ -83,6 +94,18 @@ export function postbackOrigin(value: string | undefined): string | null {
   } catch {
     return null;
   }
+}
+
+// PUT on the provider settings routes: same-site JSON only (see same-origin.ts).
+function sameOriginRefusal(c: ConversionsContext): Response | null {
+  if (c.req.method !== "PUT") return null;
+  const verdict = checkSameOriginJsonWrite(c.req.raw);
+  if (verdict === "cross_origin") {
+    return c.json({ error: { code: "forbidden", message: "This action is unavailable with your access." } }, 403);
+  }
+  return verdict === "not_json"
+    ? c.json({ error: { code: "invalid_request", message: "Some values are missing or not valid." } }, 415)
+    : null;
 }
 
 function getUserEmail(c: ConversionsContext): string | undefined {
@@ -235,6 +258,8 @@ conversionsUi.on(["GET", "PUT"], "/api/admin/conversions/provider-connections/:c
   if (!isEnabled(c)) return notFound(c);
   c.header("Cache-Control", "no-store");
   c.header("X-Content-Type-Options", "nosniff");
+  const refusal = sameOriginRefusal(c);
+  if (refusal !== null) return refusal;
   try {
     const authority = await resolvePermanentConversionsActor(c.env, c.get("access"));
     if (!authority.cmsCapabilities.includes("connections.manage")) {
@@ -268,6 +293,80 @@ conversionsUi.on(["GET", "PUT"], "/api/admin/conversions/provider-connections/:c
   }
 });
 
+// People (FIXES-NEEDED #14): owner-only list/add/disable of Conversions team
+// members. CMS-local JSON routes, never proxied to Core.
+conversionsUi.route("/", conversionPeople);
+
+const PLATFORM_ERROR_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
+  resource_changed: "This setting changed. Refresh it before trying again.",
+  credential_alias_inactive: "The saved sign-in for this platform is switched off. It must be turned back on first.",
+  not_found: "This connection was not found.",
+  status_not_offered: "This platform has no test mode. Choose Off or Live.",
+  sign_in_required: "Sign in with Google in Authentication first, then save again.",
+  connection_unavailable: "This connection is not available in the sending service right now. Check it on the Connections screen, then try again.",
+  invalid_request: "Some values are missing or not valid.",
+});
+
+// Sending approval for every other ad platform (Part B, L8): the CMS is the
+// only writer, as for Meta. Requires the permanent actor with connections.manage.
+conversionsUi.on(["GET", "PUT"], "/api/admin/conversions/provider-connections/:connection_id/platform/:adapter_type", async (c) => {
+  if (!isEnabled(c)) return notFound(c);
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  const refusal = sameOriginRefusal(c);
+  if (refusal !== null) return refusal;
+  try {
+    const authority = await resolvePermanentConversionsActor(c.env, c.get("access"));
+    if (!authority.cmsCapabilities.includes("connections.manage")) {
+      return c.json({ error: { code: "forbidden", message: "This action is unavailable with your access." } }, 403);
+    }
+    const connectionId = c.req.param("connection_id");
+    const adapter = c.req.param("adapter_type");
+    const view = c.req.method === "PUT"
+      ? await putPlatformProviderConfig(c.env, authority, connectionId, adapter, await readPlatformProviderConfigBody(c.req.raw))
+      : await getPlatformProviderConfig(c.env, authority, connectionId, adapter);
+    return c.json(view);
+  } catch (error) {
+    if (error instanceof PermanentAuthorityError) {
+      return c.json(
+        { error: { code: error.kind, message: "Conversions access is unavailable." } },
+        error.kind === "forbidden" ? 403 : 503,
+      );
+    }
+    if (error instanceof PlatformProviderConfigError) {
+      return c.json({ error: { code: error.code, message: PLATFORM_ERROR_MESSAGES[error.code] ?? "The service is unavailable. Try again." } }, error.status);
+    }
+    return c.json({ error: { code: "unavailable", message: "The service is unavailable. Try again." } }, 503);
+  }
+});
+
+// Activity health hook: sending approvals that ended or end within 30 days.
+// Only people who can renew an approval (connections.manage) see the list;
+// the Activity screen hides the panel for everyone else.
+conversionsUi.get("/api/admin/conversions/provider-approval-health", async (c) => {
+  if (!isEnabled(c)) return notFound(c);
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  try {
+    const authority = await resolvePermanentConversionsActor(c.env, c.get("access"));
+    if (!authority.cmsCapabilities.includes("connections.manage")) {
+      return c.json({ error: { code: "forbidden", message: "This action is unavailable with your access." } }, 403);
+    }
+    return c.json(await getProviderApprovalHealth(c.env, authority));
+  } catch (error) {
+    if (error instanceof PermanentAuthorityError) {
+      return c.json(
+        { error: { code: error.kind, message: "Conversions access is unavailable." } },
+        error.kind === "forbidden" ? 403 : 503,
+      );
+    }
+    return c.json({ error: { code: "unavailable", message: "The service is unavailable. Try again." } }, 503);
+  }
+});
+
+// CMS-only JSON routes (double-count check, health review, test postback).
+conversionsUi.route("/", conversionsNativeRoutes);
+
 function renderPage(c: ConversionsContext, page: ShellPage): Response {
   if (!isEnabled(c)) return notFound(c);
   const reporting = page.key === "reports";
@@ -288,6 +387,11 @@ function renderPage(c: ConversionsContext, page: ShellPage): Response {
       "Cache-Control": "no-store",
       "Content-Security-Policy": PAGE_CSP,
       "Content-Type": "text/html; charset=UTF-8",
+      // The OAuth return page carries ?code&state in its address; no admin page
+      // sends its address to another site. same-origin (not no-referrer) keeps
+      // the Origin header on this site's own POSTs in older browsers, which the
+      // same-origin check relies on; other sites still get nothing.
+      "Referrer-Policy": "same-origin",
       "X-Content-Type-Options": "nosniff",
       "X-Robots-Tag": "noindex, nofollow",
     },
@@ -311,6 +415,9 @@ for (const [path, page] of PAGE_BY_PATH) {
 conversionsUi.get("/admin/conversions/flows/new", (c) => renderPage(c, { key: "flows" }));
 conversionsUi.get("/admin/conversions/flows/:flowId", (c) => renderPage(c, { key: "flows" }));
 conversionsUi.get("/admin/conversions/connections/new", (c) => renderPage(c, { key: "connections" }));
+// Fixed sign-in return address (registered with the provider); the page reads
+// ?code&state and finishes the sign-in through the authenticated JSON route.
+conversionsUi.get("/admin/conversions/oauth/callback", (c) => renderPage(c, { key: "connections" }));
 conversionsUi.get("/admin/conversions/connections/:connectionId", (c) => renderPage(c, { key: "connections" }));
 conversionsUi.get("/admin/conversions/activity/:runId", (c) => renderPage(c, { key: "activity" }));
 conversionsUi.get("/admin/reporting/new", (c) => renderPage(c, { key: "reports" }));
