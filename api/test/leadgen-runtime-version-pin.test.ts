@@ -45,6 +45,8 @@ const ENGINE_SRC = readFileSync(
 );
 const LG_ENGINE_VERSION = /export const LG_ENGINE_VERSION = "([^"]+)"/.exec(ENGINE_SRC)?.[1];
 
+// v22 (2026-12-03) defers blur through the Continue spinner frame. The engine's
+// version string is its only change from v21 (0ce719aa…).
 // v21 (2026-12-02) serves the engine used with the shell's Continue spinner.
 // The shell defers eligible Continue taps outside Apple WebKit. Answers stay synchronous.
 // The engine differs from v20 only by the version it reports. The v20 digest was 60b56164…
@@ -77,8 +79,8 @@ const LG_ENGINE_VERSION = /export const LG_ENGINE_VERSION = "([^"]+)"/.exec(ENGI
 // (the hook call added); v8 was 330356c1…; v7: the shell's no-match block; v6:
 // a shell-CSS bump: the engine differs from v5 only by the version it reports;
 // v5 was b216862a…, v4 53dbaf55…).
-const RUNTIME_BUNDLE_SHA256 = "0ce719aa6291b099ee18fcd15c3ccd9fa98204f8a18d3a5d054650477b46b106";
-const RUNTIME_BUNDLE_VERSION = 21;
+const RUNTIME_BUNDLE_SHA256 = "a66c618da8fd15b181488a22865589cdd439eaefd1eaaa5d1d1804a73104627a";
+const RUNTIME_BUNDLE_VERSION = 22;
 
 describe("the runtime bundle is pinned to its immutable URL version", () => {
   it("engine bytes unchanged, or the version moved with them", () => {

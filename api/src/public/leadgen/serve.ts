@@ -1084,25 +1084,26 @@ export function renderVariantSectionsHtml(
 // Shell render (pristine, cacheable — visitor-invariant, no secrets)
 // ---------------------------------------------------------------------------
 
-// Outside Apple WebKit, show the Continue spinner for one paint and restore it
-// before replay. Answer taps go straight to the queue or the hydrated engine.
+// Outside Apple WebKit, keep focus through the Continue spinner's first paint.
+// Blur before replay so the engine receives the field's change before Continue.
 // STATIC (no interpolation) so nothing here needs escaping.
 const LEADGEN_PREHYDRATE_JS =
-  '(function(d,b){try{if(!CSS.supports("(-webkit-touch-callout:none) or (font:-apple-system-body)")&&requestAnimationFrame)l(function(x,e){' +
-  'var a=x.dataset;if(a.lgContinue==null)return;' +
-  // focusSection uses the first input. A textarea's native type is "textarea".
-  'var n=x.closest("section[data-lg-section]"),f=n&&(n=n.nextElementSibling)&&n.tagName=="SECTION"&&n.querySelector("[data-lg-input]");' +
-  'if(f&&/^(text(area)?|email|tel|number|search|url|password)$/.test(f.type))return;' +
-  'e.stopImmediatePropagation();if(b)return;b=1;' +
-  'var v=a.loading,p=v!="true";if(p)a.loading="true";' +
+  '(function(d,b){try{if(!CSS.supports("(-webkit-touch-callout:none) or (font:-apple-system-body)")&&requestAnimationFrame){' +
+  'l(function(x,e){g(x)&&e.preventDefault()},1,"mousedown");' +
+  'l(function(x,e){if(!g(x))return;e.stopImmediatePropagation();if(b)return;b=1;' +
+  'var a=x.dataset,v=a.loading,p=v!="true";if(p)a.loading="true";' +
   'requestAnimationFrame(function(){setTimeout(function(){b=0;' +
-  'if(p){if(v==null)delete a.loading;else a.loading=v}x.click()},0)})},1)}catch(_){}' +
+  'p&&(v==null?delete a.loading:a.loading=v);(d.activeElement||x).blur();x.click()},0)})},1)}}catch(_){}' +
   // A missing or throwing feature probe leaves the pre-hydration queue active.
   'var q=window.__LG_PREHYDRATE_QUEUE__=[];l(function(x){var r=d.getElementById("lg-funnel-root");' +
   'if(!r||r.getAttribute("data-lg-ready")!="1")q.push({el:x,t:Date.now()})});' +
-  // Both listeners capture clicks on the same controls. Only the first requires a trusted event.
-  'function l(f,t){d.addEventListener("click",function(e){var x=e.target;' +
-  'if((!t||e.isTrusted)&&x&&typeof x.closest=="function"&&(x=x.closest("[data-lg-choice]:not(option),[data-lg-continue]")))f(x,e)},true)}})(document);';
+  // focusSection uses the first input. Keep a following text field's focus synchronous.
+  'function g(x){if(x.dataset.lgContinue==null)return;' +
+  'var n=x.closest("section[data-lg-section]"),f=n&&(n=n.nextElementSibling)&&n.tagName=="SECTION"&&n.querySelector("[data-lg-input]");' +
+  'return !f||!/^(te|em|nu|sea|ur|p)/.test(f.type)}' +
+  // All three listeners capture. The queue also accepts untrusted clicks, including replay.
+  'function l(f,t,y){d.addEventListener(y||"click",function(e){var x=e.target;' +
+  'if((!t||e.isTrusted)&&x&&x.closest&&(x=x.closest("[data-lg-choice]:not(option),[data-lg-continue]")))f(x,e)},!0)}})(document);';
 
 // Meta's capture listener stamps the offer URL and queues Purchase. Give the
 // card one paint in the bubble phase, then follow its current URL.

@@ -1329,7 +1329,7 @@ describeDb("v2.4 03 §3.2/§3.11 — server-rendered sections + #lg-config + run
     runInNewContext(stub.textContent, { document, window, CSS, requestAnimationFrame });
     expect(CSS.supports).toHaveBeenCalledExactlyOnceWith("(-webkit-touch-callout:none) or (font:-apple-system-body)");
     expect(register.mock.calls.map(([type, , capture]) => [type, capture]))
-      .toEqual(apple ? [["click", true]] : [["click", true], ["click", true]]);
+      .toEqual(apple ? [["click", true]] : [["mousedown", true], ["click", true], ["click", true]]);
 
     // Use a selector matcher with :not() support on the controls from this shell.
     const nodes = parseDom(root.innerHTML + '<a class="lg-banner"><span>View offer</span></a>');
