@@ -319,4 +319,14 @@ jobs:
         run: npm ci
 
       - name: Deploy replica warmer
-        run: npx wrangler deploy -c wrangler.d1-warm.toml --env "$TARGET_ENV"
+        run: |
+          for attempt in 1 2 3 4; do
+            echo "Deploy replica warmer attempt $attempt/4"
+            if npx wrangler deploy -c wrangler.d1-warm.toml --env "$TARGET_ENV"; then
+              exit 0
+            fi
+            if (( attempt < 4 )); then
+              sleep "$((attempt * 20))"
+            fi
+          done
+          exit 1

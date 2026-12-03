@@ -79,6 +79,7 @@ async function seedTrivialSharedPage(request: APIRequestContext, quotePublicId: 
 // content worth asserting on).
 async function passSharedPage(page: Page): Promise<void> {
   await page.locator("[data-lg-continue]:visible").click();
+  await expect(page.locator('[data-lg-section][data-lg-index="1"]')).toBeVisible();
 }
 
 const CONTINUE = { type: "ContinueButton", question_id: "cont", props: { label: "Continue" } };
@@ -371,13 +372,9 @@ test.describe("P5a — authorable frame elements v2 on the live funnel", () => {
     const wrap = img.locator(".lg-frame-image-wrap");
     const tip = wrap.locator(".lg-frame-image-tip");
     await expect(tip).toHaveText("Secured & verified");
-    // the passSharedPage() click above can leave the cursor resting over
-    // this image's hover-trigger area (page-position-dependent) — reset it
-    // to a neutral corner first so the CSS-only hover transition genuinely
-    // starts from 0, not mid-flight (reproduced live this phase: 0.0446…
-    // instead of "0" without this reset).
+    // Move the cursor away from the image and wait for the tooltip to finish fading out.
     await page.mouse.move(0, 0);
-    expect(await tip.evaluate((el) => getComputedStyle(el).opacity)).toBe("0");
+    await expect.poll(async () => tip.evaluate((el) => getComputedStyle(el).opacity)).toBe("0");
     await wrap.hover();
     await expect.poll(async () => tip.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
     await page.screenshot({ path: `${SHOT_DIR}/image-tooltip.png` });

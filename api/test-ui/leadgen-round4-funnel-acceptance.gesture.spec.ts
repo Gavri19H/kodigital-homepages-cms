@@ -150,6 +150,7 @@ async function seedTrivialSharedPage(request: APIRequestContext, quotePublicId: 
 }
 async function passSharedPage(page: Page): Promise<void> {
   await page.locator("[data-lg-continue]:visible").click();
+  await expect(page.locator('[data-lg-section][data-lg-index="1"]')).toBeVisible();
 }
 
 function boxesIntersect(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }): boolean {

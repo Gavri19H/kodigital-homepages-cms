@@ -7,6 +7,7 @@
 // real browser).
 
 import { describe, expect, it } from "vitest";
+import { renderComponent } from "../src/public/leadgen/components/presets";
 import {
   getFunnelDesign,
   getBannerDesign,
@@ -107,6 +108,44 @@ describe("funnelChromeCss — fully scoped, no leak (§14.3/§14.10)", () => {
     expect(css).not.toMatch(/(^|\n)html\s*,\s*body\s*\{/);
     // the only bare selector allowed is inside the scoped rules themselves.
     expect(css).not.toMatch(/(^|\n)body\s*\{/);
+  });
+
+  it.each([false, true])("scopes all in-page picker rules to coarse pointers without the iOS features (frameRegions=%s)", frameRegions => {
+    const scope = '[data-funnel-design="custom"]';
+    const select = `${scope} .lg-dropdown`;
+    const input = { ...defaultFunnelDesign.input, border: "3px solid #123456", borderRadius: "9px" };
+    const color = { ...defaultFunnelDesign.color, border: "#526780" };
+    const sheet = funnelChromeCss({ ...defaultFunnelDesign, input, color }, scope, { frameRegions });
+    const fieldBorder = `border:${input.border};border-color:var(--lg-field-border, ${color.border})`;
+    const picker = [
+      "@media (pointer:coarse){@supports not ((-webkit-touch-callout:none) or (font:-apple-system-body)){",
+      `${select},${select}::picker(select){appearance:base-select}`,
+      `${select}::picker-icon{display:none}`,
+      `${select}::picker(select){${fieldBorder};border-radius:${input.borderRadius};margin-top:4px;padding:4px 0}`,
+      `${select} option{padding:10px 16px}`,
+      "}}",
+    ].join("\n");
+    expect(sheet).toContain(picker);
+    const outside = sheet.replace(picker, "");
+    expect(outside).not.toMatch(/base-select|::picker/);
+    const native = outside.split("\n").filter(line => /\.lg-dropdown\b(?!-)/.test(line));
+    expect(native).toHaveLength(1);
+    expect(native[0]).toContain(`${select}{-webkit-appearance:none;-moz-appearance:none;appearance:none;`);
+    expect(native[0]).toContain("background-image:url(");
+    expect(outside.split("\n").find(line => line.startsWith(`${scope} .lg-input{`))).toContain(fieldBorder);
+  });
+
+  it("uses the dropdown's authored field border colour on the picker", () => {
+    const { color, input } = defaultFunnelDesign;
+    const html = renderComponent({
+      type: "DropdownQuestion", question_id: "coverage",
+      choices: [{ value: "home", label: "Home", analytics_id: "coverage_home" }],
+      design_overrides: { border_color: "accent" },
+    }, defaultFunnelDesign);
+    expect(html.match(/<select\b[^>]*>/)?.[0]).toContain(`--lg-field-border:${color.accent}`);
+    expect(css).toContain(
+      `.lg-dropdown::picker(select){border:${input.border};border-color:var(--lg-field-border, ${color.border})`,
+    );
   });
 });
 

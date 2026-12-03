@@ -149,6 +149,14 @@ function settings(config: string, header: string): Record<string, unknown> | und
 }
 
 describe("standalone warmer deployment", () => {
+  it("retries the warmer deploy up to four times for the selected environment", () => {
+    const workflow = readFileSync(new URL("../../.github/workflows/deploy.yml", import.meta.url), "utf8");
+    const step = workflow.match(/^ {6}- name: Deploy replica warmer\n {8}run: \|\n((?: {10}[^\n]*\n?|[ \t]*\n)+)/m)?.[1];
+    expect(step).toMatch(/^\s*for attempt in 1 2 3 4; do$/m);
+    expect(step).toMatch(/^ {12}if npx wrangler deploy -c wrangler\.d1-warm\.toml --env "\$TARGET_ENV"; then\n {14}exit 0\n {12}fi$/m);
+    expect(step?.trimEnd()).toMatch(/\n {10}done\n {10}exit 1$/);
+  });
+
   it.each(["default", "perfstage", "production"])("configures the %s Worker, cron, Durable Object and D1 database", target => {
     const prefix = target === "default" ? "" : `env.${target}.`;
     const env = settings(warmConfig, prefix ? `[env.${target}]` : "");

@@ -17,8 +17,9 @@
 //     and the per-request Maps key is proven OUTSIDE the cached shell body;
 //   * CP3: an activated funnel renders end-to-end (shell → config → attempt).
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import app from "../src/index";
@@ -33,6 +34,7 @@ import { verifyConfigToken, type ConfigTokenTuple } from "../src/public/leadgen/
 import { assignVariant } from "../src/public/leadgen/ab-hash";
 import { sha256Hex } from "../src/public/leadgen/auction/parse";
 import { parseHtml } from "./helpers/mini-dom";
+import { parseDom, specIfMatches, type ParsedEl } from "./helpers/leadgen-visible-paint";
 
 // The v2 (R9, 05 §5.3) token tuple for a funnel with NO answer maps and NO
 // auction: session_id "" by default — the /lg/attempt route now MINTS + binds
@@ -1304,11 +1306,60 @@ describeDb("v2.4 03 §3.2/§3.11 — server-rendered sections + #lg-config + run
     expect(runtime?.textContent).toBe("");
     // the shell must NOT pre-set readiness — the ENGINE sets data-lg-ready="1".
     expect(html).not.toContain('data-lg-ready="1"');
-    // the pre-hydration stub only QUEUES clicks (no fetch, no bootstrap).
+    // The pre-hydration queue and option exclusion still ship in the shell.
     expect(html).toContain("__LG_PREHYDRATE_QUEUE__");
-    expect(html).toContain("[data-lg-choice],[data-lg-continue]");
+    expect(html).toContain("[data-lg-choice]:not(option),[data-lg-continue]");
     expect(html).not.toContain("__LG_BOOTSTRAP__");
     expect(html).not.toContain("lg:bootstrap");
+  });
+
+  it.each([true, false])("queues choice buttons and Next before hydration and passes through native controls (Apple WebKit %s)", async apple => {
+    const { sdb, env } = newHarness();
+    await seedActivatedFunnelTwoSections(env, sdb, { quoteName: "Dropdown", slug: "dropdown" });
+    const page = parseHtml(await (await get(env, "/lg/dropdown")).text());
+    const stub = page.querySelectorAll("body script").find(s => s.textContent.includes("__LG_PREHYDRATE_QUEUE__"))!;
+    const root = page.querySelector("#lg-funnel-root")!;
+    const document = Object.assign(new EventTarget(), { getElementById: (id: string) => page.querySelector("#" + id) });
+    const CSS = { supports: vi.fn(() => apple) };
+    const requestAnimationFrame = vi.fn();
+    const window = { __LG_PREHYDRATE_QUEUE__: [] as { el: ParsedEl }[], CSS, requestAnimationFrame };
+    const register = vi.spyOn(document, "addEventListener");
+    expect(stub.textContent).toMatch(/^\(function\(\w+,\w+\)\{try\{if\(!CSS\.supports\(/);
+    expect(stub.textContent).not.toContain("lg-selected");
+    runInNewContext(stub.textContent, { document, window, CSS, requestAnimationFrame });
+    expect(CSS.supports).toHaveBeenCalledExactlyOnceWith("(-webkit-touch-callout:none) or (font:-apple-system-body)");
+    expect(register.mock.calls.map(([type, , capture]) => [type, capture]))
+      .toEqual(apple ? [["click", true]] : [["click", true], ["click", true]]);
+
+    // Use a selector matcher with :not() support on the controls from this shell.
+    const nodes = parseDom(root.innerHTML + '<a class="lg-banner"><span>View offer</span></a>');
+    const option = nodes.find(el => el.tag === "option" && el.attrs.get("data-lg-choice") === "acme")!;
+    const choice = nodes.find(el => el.tag === "button" && el.attrs.has("data-lg-choice"))!;
+    Object.assign(choice, { dataset: { lgChoice: choice.attrs.get("data-lg-choice") } });
+    const next = nodes.find(el => el.tag === "button" && el.attrs.has("data-lg-continue"))!;
+    const select = nodes[option.parent!]!;
+    expect(select.tag).toBe("select");
+    const offerLabel = nodes.at(-1)!;
+    // Before hydration both kinds of answer click reach the queue immediately.
+    // Apple WebKit also passes trusted Continue taps. A replay is untrusted.
+    for (const [node, isTrusted] of [
+      [select, true], [option, true], [offerLabel, true], [choice, true], [choice, false], [next, apple],
+    ] as const) {
+      const target = { closest(selector: string) {
+        return [node, ...node.ancestors.map(i => nodes[i]!)].find(el =>
+          selector.split(",").some(part => specIfMatches(part, el, nodes) !== null)) ?? null;
+      } };
+      const event = new Event("click");
+      Object.defineProperties(event, {
+        target: { value: target },
+        isTrusted: { value: isTrusted },
+      });
+      const stop = vi.spyOn(event, "stopImmediatePropagation");
+      document.dispatchEvent(event);
+      expect(stop).not.toHaveBeenCalled();
+    }
+    expect(requestAnimationFrame).not.toHaveBeenCalled();
+    expect(window.__LG_PREHYDRATE_QUEUE__.map(({ el }) => el)).toEqual([choice, choice, next]);
   });
 
   it("the KV-cached shell body is BYTE-IDENTICAL across two different visitors (sentinel discipline preserved)", async () => {

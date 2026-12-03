@@ -600,6 +600,7 @@ test.describe("#3 — mark/validate/record across Buttons, Cards, Dropdown, Yes/
 
     // Continue with nothing answered → blocked (no advance).
     await s1.locator("[data-lg-continue]").click();
+    await expect(s1.locator('[data-lg-error-for="m3_yesno"]'), "visible inline error").toBeVisible();
     await expect(sectionAt(page, 2), "blocked — required fields empty").toBeHidden();
 
     // Buttons — mark on click. P5 S5c (ADJ-R8): applySelectionClasses now

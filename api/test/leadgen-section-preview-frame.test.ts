@@ -560,6 +560,7 @@ const BANNER_NEW_CONTAINER_RULE =
   `${DEFAULT_FUNNEL_SCOPE} .lg-banners{display:flex;flex-direction:column;gap:${defaultFunnelDesign.spacing.md};` +
   `max-width:${defaultFunnelDesign.cardPanel.widthM};margin:${defaultFunnelDesign.spacing.xl} auto 0}\n`;
 const BANNER_NEW_LINK_STATE_RULES =
+  `${DEFAULT_FUNNEL_SCOPE} .lg-banner[data-lg-go]{opacity:.6}\n` +
   `${DEFAULT_FUNNEL_SCOPE} .lg-banner:hover{border-color:${defaultFunnelDesign.color.primary};` +
   `box-shadow:${defaultFunnelDesign.shadow.md};text-decoration:none}\n` +
   `${DEFAULT_FUNNEL_SCOPE} .lg-banner:visited{color:${defaultFunnelDesign.page.textColor};text-decoration:none}\n` +
@@ -811,8 +812,8 @@ const P1A_OLD_CARD_MIN_HEIGHT = "96px"; // pre-P1a iconCard.minHeight (the froze
 // grid-follower set in styles.ts, so the emulation table now emits its
 // selectors too — kept in lockstep here (a drift fails the strip below).
 function followerSelectorsFixRound(predecessor: string): string {
-  return [".lg-answer-group", ".lg-card-grid", ".lg-el-row"]
-    .flatMap((f) => [`${DEFAULT_FUNNEL_SCOPE} ${predecessor} + ${f}`, `${DEFAULT_FUNNEL_SCOPE} ${predecessor} + *:has(> ${f})`])
+  return [".lg-answer-group", ".lg-card-grid", ".lg-el-row", "*:has(> .lg-answer-group, > .lg-card-grid, > .lg-el-row)"]
+    .map(follower => `${DEFAULT_FUNNEL_SCOPE} ${predecessor} + ${follower}`)
     .join(", ");
 }
 const P1A_FIX_ROUND_EXCEPTION_TABLE =
@@ -835,6 +836,17 @@ const P1A_FIX_ROUND_EXCEPTION_TABLE =
 // here (the ONLY legal delta this fix adds) so the frozen fixture stays the
 // pre-change shape — a drift in ANY other byte still fails the pin below.
 const P1_HIDDEN_GUARD_RULE = `\n${DEFAULT_FUNNEL_SCOPE} [hidden]{display:none}`;
+
+const dropdown = `${DEFAULT_FUNNEL_SCOPE} .lg-dropdown`;
+const DROPDOWN_PICKER_RULES = [
+  "",
+  "@media (pointer:coarse){@supports not ((-webkit-touch-callout:none) or (font:-apple-system-body)){",
+  `${dropdown},${dropdown}::picker(select){appearance:base-select}`,
+  `${dropdown}::picker-icon{display:none}`,
+  `${dropdown}::picker(select){border:2px solid #D2D9E5;border-color:var(--lg-field-border, #D2D9E5);border-radius:12px;margin-top:4px;padding:4px 0}`,
+  `${dropdown} option{padding:10px 16px}`,
+  "}}",
+].join("\n");
 
 // MINOR-1 (adversarial review, register PC): CardPanel/BackgroundPanel are
 // plain-block §8.5 containers with no gap system — `.lg-question-card > * + *`
@@ -1238,7 +1250,9 @@ function assertPinnedResponse(actualText: string, fixtureText: string): void {
   // full-rule replace, not a bare-substring remove, since the inserted
   // `border-color:var(--lg-field-border, ...)` text also occurs,
   // pre-existing and unrelated, inside the .lg-input rule).
-  const cssMinusMove = (actualPreview["css"] as string)
+  const css = actualPreview["css"] as string;
+  expect(css).toContain(DROPDOWN_PICKER_RULES);
+  const cssMinusMove = css.replace(DROPDOWN_PICKER_RULES, "")
     // P2b FIX-ROUND (adversarial review MINOR-3): strip the two NET-NEW
     // conditional align-items rules first (neither ever matches this legacy/
     // unstyled content — anyChoiceHasHeight is false throughout — so this is
