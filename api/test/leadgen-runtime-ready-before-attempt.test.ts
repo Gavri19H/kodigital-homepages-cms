@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import type { LgComponentConfig, LgPublicConfig, LgSectionConfig } from "../src/public/leadgen/runtime/state";
+import { LEADGEN_PREHYDRATE_JS as tapStub } from "../src/public/leadgen/serve";
 import { miniDocument, MiniNode, parseHtml } from "./helpers/mini-dom";
 import { computedStyle, parseDom, rulesFor, specIfMatches } from "./helpers/leadgen-visible-paint";
 
@@ -117,13 +118,12 @@ function setup(sections = [section(0, [zip]), section(1)], vehicle?: LgPublicCon
   };
 }
 
-// The legacy pin test compares this script byte-for-byte with the served shell.
+// Use the fixture for the card markup and stylesheet in the paint test.
 const pinnedPage = parseHtml(readFileSync(new URL("./fixtures/leadgen-legacy-pin/legacy-shell.html", import.meta.url), "utf8"));
-const tapStub = pinnedPage.querySelectorAll("body script").find(script => script.textContent.includes("__LG_PREHYDRATE_QUEUE__"))!.textContent;
 
 function installTapStub(h: ReturnType<typeof setup>, onFrameRequest?: () => void) {
   const document = Object.assign(new EventTarget(), {
-    getElementById: (id: string) => id === h.root.id ? h.root : null,
+    querySelector: (selector: string) => h.root.parentNode!.querySelector(selector),
     activeElement: { blur() {} }, // The body has focus until a control is focused.
   });
   const frames: (() => void)[] = [];
@@ -134,7 +134,7 @@ function installTapStub(h: ReturnType<typeof setup>, onFrameRequest?: () => void
     return frames.push(fn);
   };
   runInNewContext(tapStub, {
-    document, window: Object.assign(h.win, { CSS, requestAnimationFrame }), CSS, requestAnimationFrame,
+    document, window: Object.assign(h.win, { CSS, requestAnimationFrame }), CSS, requestAnimationFrame, performance, Date,
     setTimeout(fn: () => void, delay: number) { expect(delay).toBe(0); timers.push(fn); },
   });
 
@@ -146,9 +146,10 @@ function installTapStub(h: ReturnType<typeof setup>, onFrameRequest?: () => void
     delivered.push(click.isTrusted);
     click.target.fire("click", click);
   });
-  function dispatch(type: "click" | "mousedown", target: MiniNode, isTrusted: boolean) {
+  function dispatch(type: "click" | "mousedown" | "input", target: MiniNode, isTrusted: boolean, pointer?: "touch" | "mouse") {
     const event = new Event(type, { cancelable: true });
     Object.defineProperties(event, { target: { value: target }, isTrusted: { value: isTrusted } });
+    if (pointer) Object.defineProperty(event, "sourceCapabilities", { value: { firesTouchEvents: pointer === "touch" } });
     document.dispatchEvent(event);
     return event;
   }
@@ -178,7 +179,11 @@ function installTapStub(h: ReturnType<typeof setup>, onFrameRequest?: () => void
   }
   return {
     tap: (el: MiniNode) => dispatch("click", el, true),
-    mousedown: (el: MiniNode, trusted = true) => dispatch("mousedown", el, trusted),
+    mousedown: (el: MiniNode, pointer?: "touch" | "mouse", trusted = true) => dispatch("mousedown", el, trusted, pointer),
+    input(el: MiniNode) {
+      dispatch("input", el, true);
+      el.fire("input"); // Bubble to the engine after document capture.
+    },
     document, frames, timers, delivered,
   };
 }
@@ -242,7 +247,7 @@ describe("quote input while /lg/attempt is in flight", () => {
     expect(h.win.__LG_PREHYDRATE_QUEUE__?.map(item => item.el)).toEqual([card, card, next]);
   });
 
-  it("prevents a trusted mousedown only on a Continue that will be deferred", () => {
+  it("prevents only a trusted touch mousedown on a Continue that will be deferred", () => {
     const h = setup([section(0), section(1)]);
     const step = h.root.querySelector("section")!;
     step.innerHTML = '<button data-lg-continue><span>Next</span></button>' +
@@ -252,15 +257,85 @@ describe("quote input while /lg/attempt is in flight", () => {
     const shell = installTapStub(h);
     const next = step.querySelector("[data-lg-continue]")!;
     const nextLabel = next.querySelector("span")!;
-    expect(shell.mousedown(nextLabel).defaultPrevented).toBe(true);
-    expect(shell.mousedown(nextLabel, false).defaultPrevented).toBe(false);
+    expect(shell.mousedown(nextLabel, "touch").defaultPrevented).toBe(true);
+    expect(shell.mousedown(nextLabel, "touch", false).defaultPrevented).toBe(false);
+    expect(shell.mousedown(nextLabel, "mouse").defaultPrevented).toBe(false);
+    expect(shell.mousedown(nextLabel).defaultPrevented).toBe(false); // No sourceCapabilities.
     for (const selector of [".lg-card", "select", "option", "a.lg-banner"]) {
       const control = step.querySelector(selector)!;
-      expect(shell.mousedown(control.querySelector("span") ?? control).defaultPrevented, selector).toBe(false);
+      expect(shell.mousedown(control.querySelector("span") ?? control, "touch").defaultPrevented, selector).toBe(false);
     }
     expect(next.hasAttribute("data-loading")).toBe(false);
     expect(h.win.__LG_PREHYDRATE_QUEUE__).toEqual([]);
     expect(shell.frames).toHaveLength(0);
+  });
+
+  it.each([[300, false], [449, false], [450, true], [500, true]] as const)(
+    "touch Continue mousedown %i ms after the last input has defaultPrevented=%s", (delay, prevented) => {
+      const h = setup();
+      const shell = installTapStub(h);
+      const field = h.root.querySelector("[data-lg-input]")!;
+      const next = h.root.querySelector("[data-lg-continue]")!;
+      shell.input(field);
+      vi.advanceTimersByTime(500);
+      shell.input(field);
+      vi.advanceTimersByTime(delay);
+      expect(shell.mousedown(next, "touch").defaultPrevented).toBe(prevented);
+    },
+  );
+
+  it("sends one answer_change after Continue when a mouse press spans the 400 ms debounce", async () => {
+    const h = setup();
+    const shell = installTapStub(h);
+    h.attempt.resolve(Response.json({ ...identity, page_plan: [winner(0), winner(1)] }));
+    await boot();
+    const body = shell.document.activeElement;
+    const field = h.root.querySelector("[data-lg-input]")!;
+    const next = Object.assign(h.root.querySelector("[data-lg-continue]")!, {
+      blur() { shell.document.activeElement = body; },
+    });
+    shell.document.activeElement = Object.assign(field, { blur() {
+      field.fire("change");
+      shell.document.activeElement = body;
+    } });
+    field.value = "90210";
+    shell.input(field);
+    await vi.advanceTimersByTimeAsync(300);
+    if (!shell.mousedown(next, "mouse").defaultPrevented) {
+      // The browser commits the edit as the default mousedown focuses Next.
+      shell.document.activeElement.blur();
+      shell.document.activeElement = next;
+    }
+    await vi.advanceTimersByTimeAsync(150);
+    shell.tap(next);
+    shell.frames.shift()!();
+    expect(next.getAttribute("data-loading")).toBe("true");
+    expect(shell.delivered).toEqual([]);
+    shell.timers.shift()!();
+    await vi.advanceTimersByTimeAsync(1200); // 400 ms debounce plus the 800 ms beacon flush.
+    expect(h.events.map(e => e.event_type)).toEqual([
+      "quote_view", "section_view", "continue_click", "section_continue", "section_view", "answer_change",
+    ]);
+    expect(h.api().getAnswers()).toEqual({ zip: "90210" });
+  });
+
+  it("keeps keyboard focus on Next after a replay blocked by validation", async () => {
+    const h = setup();
+    const shell = installTapStub(h);
+    h.attempt.resolve(Response.json({ ...identity, page_plan: [winner(0), winner(1)] }));
+    await boot();
+    const body = shell.document.activeElement;
+    const blur = vi.fn(() => { shell.document.activeElement = body; });
+    const next = Object.assign(h.root.querySelector("[data-lg-continue]")!, { blur });
+    shell.document.activeElement = next;
+    shell.tap(next); // Enter and Space activate a focused button without a mousedown.
+    shell.frames.shift()!();
+    shell.timers.shift()!();
+    expect(shell.delivered).toEqual([false]);
+    expect(h.api().getState().section_index).toBe(0);
+    expect(h.root.querySelector('[data-lg-error-for="zip"]')!.textContent).not.toBe("");
+    expect(blur).not.toHaveBeenCalled();
+    expect(shell.document.activeElement).toBe(next);
   });
 
   it("keeps the ZIP field focused through the spinner frame and commits it before replaying Continue once", async () => {
@@ -284,7 +359,9 @@ describe("quote input while /lg/attempt is in flight", () => {
     input.addEventListener("blur", () => order.push("blur"));
     next.addEventListener("click", () => order.push("click"));
 
-    expect(shell.mousedown(next).defaultPrevented).toBe(true);
+    shell.input(input);
+    vi.advanceTimersByTime(500);
+    expect(shell.mousedown(next, "touch").defaultPrevented).toBe(true);
     shell.tap(next);
     shell.frames.shift()!();
     expect(shell.document.activeElement).toBe(input);
@@ -375,7 +452,7 @@ describe("quote input while /lg/attempt is in flight", () => {
     ["throwing CSS.supports", { CSS: { supports(): never { throw new Error("unsupported probe"); } }, requestAnimationFrame: vi.fn() }],
     ["missing requestAnimationFrame", { CSS: { supports: (): boolean => false } }],
   ] as const)("keeps trusted clicks in the pre-hydration queue with %s", (_feature, globals) => {
-    const document = Object.assign(new EventTarget(), { getElementById: () => null });
+    const document = Object.assign(new EventTarget(), { querySelector: () => null });
     const register = vi.spyOn(document, "addEventListener");
     const window = { ...globals, __LG_PREHYDRATE_QUEUE__: [] as { el: MiniNode }[] };
     runInNewContext(tapStub, { document, window, ...globals });
@@ -469,7 +546,7 @@ describe("quote input while /lg/attempt is in flight", () => {
         ? `<${type} data-lg-input></${type}>` : `<input type="${type}" data-lg-input>`) + "<input data-lg-input>";
       const shell = installTapStub(h);
       const button = h.root.querySelector("[data-lg-continue]")!;
-      expect(shell.mousedown(button).defaultPrevented).toBe(!keyboard);
+      expect(shell.mousedown(button, "touch").defaultPrevented).toBe(!keyboard);
       shell.tap(button);
       expect(shell.delivered).toEqual(keyboard ? [true] : []);
       expect(h.win.__LG_PREHYDRATE_QUEUE__?.map(item => item.el)).toEqual(keyboard ? [button] : []);
@@ -490,7 +567,7 @@ describe("quote input while /lg/attempt is in flight", () => {
       "select-one", "select-multiple", "textarea", undefined, "",
     ]) {
       Object.assign(input, { type });
-      expect(shell.mousedown(next).defaultPrevented, String(type)).toBe(!previous.test(String(type)));
+      expect(shell.mousedown(next, "touch").defaultPrevented, String(type)).toBe(!previous.test(String(type)));
     }
   });
 

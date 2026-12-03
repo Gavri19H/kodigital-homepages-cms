@@ -302,7 +302,7 @@ it("pins the complete shell when neither pixel nor a logo is configured", async 
   const html = await renderShell();
   // Includes the attempt kickoff, v22 runtime retry, Continue spinner and deferred blur,
   // iOS picker guard, offer feedback resets and inline vitals beacon.
-  expect(createHash("sha256").update(html).digest("hex")).toBe("d268ed84dfa4ea6b79a7933a7cd9248cd195671b5c0a93449592e8bb6d7ae730");
+  expect(createHash("sha256").update(html).digest("hex")).toBe("e9898c1906d6abfed114c8c2304e85c411f1e188ea3dd8f98e8bfad523e423c1");
 });
 
 it.each(["/media/logo.png", `https://${host}/media/logo.png`])("resizes the same-origin OG logo %s on the funnel host", async logo => {

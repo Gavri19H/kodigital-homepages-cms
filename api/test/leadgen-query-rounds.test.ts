@@ -209,10 +209,10 @@ function digest(body: string) {
 // offer feedback resets and inline vitals beacon.
 // At 7dfb84fc the visitor shell took 22 statements / 22 rounds, the edge-selected
 // shell 20 / 20 and the signed attempt 23 / 23.
-const visitorHtmlHash = "72826c62cf67c1a5f56a3f03b37c83cc665918e74bc3b5f3db3aa7e539b3c9b1";
+const visitorHtmlHash = "9c86d3d78f85791023ba98a51d1336f187873d9b796de08570f3e17a895b1751";
 it.each([
   { path: "visitor", sha256: visitorHtmlHash, statements: 19, rounds: 8, rules: 1 },
-  { path: "lg:", sha256: "613be2a3b9d3c73b1e23985c10f8612ff1101f8fe0082185524f1981992c5561",
+  { path: "lg:", sha256: "16e1cc8a2149aeee05fb9458cb76c616e1b9b7425d5d861c6fac23b01d4740d6",
     statements: 4, rounds: 3, rules: 0 },
 ])("serves the pinned cold $path shell", async ({ path, sha256, statements, rounds, rules }) => {
   const res = await request(landing, path === "lg:" ? publicId("lgn", 2) : undefined);

@@ -26,6 +26,7 @@ import app from "../src/index";
 // The versioned engine URL is derived, never re-typed: a LEADGEN_TEMPLATE_VERSION
 // bump (required whenever the engine bytes change) must not need a test edit.
 import { LEADGEN_TEMPLATE_VERSION } from "../src/cache/cache-keys";
+import { LEADGEN_PREHYDRATE_JS } from "../src/public/leadgen/serve";
 import { computeEtag } from "../src/cache/edge-cache";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
@@ -1319,17 +1320,18 @@ describeDb("v2.4 03 §3.2/§3.11 — server-rendered sections + #lg-config + run
     const page = parseHtml(await (await get(env, "/lg/dropdown")).text());
     const stub = page.querySelectorAll("body script").find(s => s.textContent.includes("__LG_PREHYDRATE_QUEUE__"))!;
     const root = page.querySelector("#lg-funnel-root")!;
-    const document = Object.assign(new EventTarget(), { getElementById: (id: string) => page.querySelector("#" + id) });
+    const document = Object.assign(new EventTarget(), { querySelector: (selector: string) => page.querySelector(selector) });
     const CSS = { supports: vi.fn(() => apple) };
     const requestAnimationFrame = vi.fn();
     const window = { __LG_PREHYDRATE_QUEUE__: [] as { el: ParsedEl }[], CSS, requestAnimationFrame };
     const register = vi.spyOn(document, "addEventListener");
+    expect(stub.textContent).toBe(LEADGEN_PREHYDRATE_JS);
     expect(stub.textContent).toMatch(/^\(function\(\w+,\w+\)\{try\{if\(!CSS\.supports\(/);
     expect(stub.textContent).not.toContain("lg-selected");
     runInNewContext(stub.textContent, { document, window, CSS, requestAnimationFrame });
     expect(CSS.supports).toHaveBeenCalledExactlyOnceWith("(-webkit-touch-callout:none) or (font:-apple-system-body)");
     expect(register.mock.calls.map(([type, , capture]) => [type, capture]))
-      .toEqual(apple ? [["click", true]] : [["mousedown", true], ["click", true], ["click", true]]);
+      .toEqual(apple ? [["click", true]] : [["input", true], ["mousedown", true], ["click", true], ["click", true]]);
 
     // Use a selector matcher with :not() support on the controls from this shell.
     const nodes = parseDom(root.innerHTML + '<a class="lg-banner"><span>View offer</span></a>');
