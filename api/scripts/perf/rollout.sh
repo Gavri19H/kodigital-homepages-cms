@@ -121,12 +121,25 @@ def worker_request(tenant, url, pin, args, timeout=None):
     return int(status), served.strip(), cache.strip().upper(), colo, body
 
 def checked_request(tenant, url, version, args):
+    transport_failed = False
+    served = None
     for attempt in range(1, 6):
-        status, served, cache, colo, body = worker_request(tenant, url, version, args)
-        # The previous Worker can predate the header. Cloudflare can also return a 5xx
-        # before the new Worker sends headers, so let that status reach the check.
-        if served == version or (not served and (version == previous or status >= 500)):
-            return status, cache, colo, body
+        try:
+            status, served, cache, colo, body = worker_request(tenant, url, version, args)
+        except subprocess.CalledProcessError as error:
+            if error.returncode not in {6, 7, 28, 35, 52, 55, 56, 92}:
+                raise
+            print(f"{tenant}: {url} curl exited {error.returncode} (attempt {attempt}/5)", file=sys.stderr)
+            if transport_failed or attempt == 5:
+                last_version = "" if served is None else f", last x-worker-version={served or '<missing>'}"
+                sys.exit(f"{tenant}: {url} failed after {attempt} tries "
+                         f"(last curl exit code {error.returncode}{last_version})")
+            transport_failed = True
+        else:
+            # The previous Worker can predate the header. Cloudflare can also return a 5xx
+            # before the new Worker sends headers, so let that status reach the check.
+            if served == version or (not served and (version == previous or status >= 500)):
+                return status, cache, colo, body
         if attempt < 5:
             time.sleep(poll_seconds)
     sys.exit(f"{tenant}: {url} expected Worker {version} after 5 tries, "
