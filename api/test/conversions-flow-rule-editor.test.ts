@@ -455,7 +455,8 @@ function engineBodies(): { bodies: Record<string, Item>; uiOk: Record<string, bo
 
 describe.skipIf(!HAS_CONVERSIONS_CORE)("bodies built by these helpers, through Core's real request parser and rule evaluator", () => {
   const { bodies, uiOk } = engineBodies();
-  const engine = runSchemaAndEvaluator(bodies);
+  // Vitest still runs a skipped describe's body while collecting, so only call Core when it is present.
+  const engine: SchemaResult = HAS_CONVERSIONS_CORE ? runSchemaAndEvaluator(bodies) : { accepted: {}, evaluations: {} };
 
   it("Core accepts every filled condition type, all 16 steps, every value rule and the fallback", () => {
     for (const name of Object.keys(bodies)) {
