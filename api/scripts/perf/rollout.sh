@@ -122,11 +122,19 @@ def worker_request(tenant, url, pin, args, timeout=None):
 
 def checked_request(tenant, url, version, args):
     for attempt in range(1, 6):
-        status, served, cache, colo, body = worker_request(tenant, url, version, args)
-        # The previous Worker can predate the header. Cloudflare can also return a 5xx
-        # before the new Worker sends headers, so let that status reach the check.
-        if served == version or (not served and (version == previous or status >= 500)):
-            return status, cache, colo, body
+        try:
+            status, served, cache, colo, body = worker_request(tenant, url, version, args)
+        except subprocess.CalledProcessError as error:
+            if error.returncode not in {6, 7, 28, 35, 52, 55, 56}:
+                raise
+            print(f"{tenant}: {url} curl exited {error.returncode} (attempt {attempt}/5)", file=sys.stderr)
+            if attempt == 5:
+                sys.exit(f"{tenant}: {url} failed after 5 tries (last curl exit code {error.returncode})")
+        else:
+            # The previous Worker can predate the header. Cloudflare can also return a 5xx
+            # before the new Worker sends headers, so let that status reach the check.
+            if served == version or (not served and (version == previous or status >= 500)):
+                return status, cache, colo, body
         if attempt < 5:
             time.sleep(poll_seconds)
     sys.exit(f"{tenant}: {url} expected Worker {version} after 5 tries, "

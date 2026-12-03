@@ -88,6 +88,16 @@ if [[ $url == */__edge/tick ]]; then
   fi
 else
   if [[ $version == old && $host == a.example ]]; then served=; fi  # Legacy baseline.
+  if [[ $host == a.example && $version == new ]]; then
+    case "$SCENARIO" in
+      timeout-once)
+        if [[ ! -e $STATE/timed-out ]]; then
+          touch "$STATE/timed-out"
+          exit 28
+        fi ;;
+      timeout-always) exit 28 ;;
+    esac
+  fi
   if [[ $SCENARIO == delayed && $host == a.example && $version == new && ! -e $STATE/fill-sampled ]]; then
     if [[ -e $STATE/filling ]]; then
       cache=$(python3 -c 'import sys, time
@@ -147,6 +157,19 @@ rolled_back() {
   [[ $(cat "$STATE/deploys") == "$before_rollback"$'\nold@100%' ]] || exit 1
   grep -q '^STAGE rollback ok ' "$STATE/log" || exit 1
 }
+
+run_case timeout-once || { echo 'FAIL one curl exit 28 on a check-page request prevented promotion' >&2; exit 1; }
+[[ -e $STATE/timed-out && $(cat "$STATE/deploys") == $'new@10%\nnew@100%' ]] || exit 1
+[[ $(grep -Fxc 'a.example: https://a.example/ curl exited 28 (attempt 1/5)' "$STATE/log") == 1 ]] || exit 1
+grep -Fxq 'Minute 30: new-version 5xx=0, parity mismatches=0' "$STATE/log" || exit 1
+echo 'PASS one curl exit 28 on a check-page request was retried and the release promoted'
+
+! run_case timeout-always || exit 1
+[[ $(grep -Fc 'a.example: https://a.example/ curl exited 28 (attempt ' "$STATE/log") == 5 ]] || exit 1
+grep -Fxq 'a.example: https://a.example/ failed after 5 tries (last curl exit code 28)' "$STATE/log" || exit 1
+grep -q '^STAGE check fail ' "$STATE/log" || exit 1
+rolled_back || exit 1
+echo 'PASS five curl exit 28 failures on a check-page request reported the last exit code and rolled back'
 
 run_case delayed || exit 1
 echo 'PASS upload used the first 12 hex characters of GITHUB_SHA as its version tag'
