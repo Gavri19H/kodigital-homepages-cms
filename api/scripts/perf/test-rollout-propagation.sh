@@ -80,6 +80,7 @@ if [[ $url == */__edge/tick ]]; then
         delayed:7|delayed:8|delayed:9|delayed:10) status=404 served=old ;;
         broken-tick:7) status=503 ;;
         headerless-check-tick:7|headerless-propagate-tick:4) status=503 served= cache= ;;
+        tick-timeout-once:7) exit 28 ;;
       esac
     fi
   elif [[ $deployment == new@100% && -z $version ]]; then
@@ -88,6 +89,21 @@ if [[ $url == */__edge/tick ]]; then
   fi
 else
   if [[ $version == old && $host == a.example ]]; then served=; fi  # Legacy baseline.
+  if [[ $host == a.example && $version == new ]]; then
+    case "$SCENARIO" in
+      timeout-once|timeout-twice|partial-page|mixed-transport)
+        n=0
+        if [[ -f $STATE/page-attempts ]]; then read -r n < "$STATE/page-attempts"; fi
+        echo "$((++n))" > "$STATE/page-attempts"
+        case "$SCENARIO:$n" in
+          timeout-once:1|timeout-twice:1|timeout-twice:2|mixed-transport:4) exit 28 ;;
+          partial-page:1) exit 18 ;;
+          mixed-transport:1) served=stale ;;
+          mixed-transport:2) exit 92 ;;
+          mixed-transport:3) served=old ;;
+        esac ;;
+    esac
+  fi
   if [[ $SCENARIO == delayed && $host == a.example && $version == new && ! -e $STATE/fill-sampled ]]; then
     if [[ -e $STATE/filling ]]; then
       cache=$(python3 -c 'import sys, time
@@ -147,6 +163,40 @@ rolled_back() {
   [[ $(cat "$STATE/deploys") == "$before_rollback"$'\nold@100%' ]] || exit 1
   grep -q '^STAGE rollback ok ' "$STATE/log" || exit 1
 }
+
+run_case timeout-once || { echo 'FAIL one curl exit 28 on a check-page request prevented promotion' >&2; exit 1; }
+[[ $(cat "$STATE/deploys") == $'new@10%\nnew@100%' ]] || exit 1
+[[ $(grep -Fxc 'a.example: https://a.example/ curl exited 28 (attempt 1/5)' "$STATE/log") == 1 ]] || exit 1
+grep -Fxq 'Minute 30: new-version 5xx=0, parity mismatches=0' "$STATE/log" || exit 1
+echo 'PASS one curl exit 28 on a check-page request was retried and the release promoted'
+
+! run_case timeout-twice || exit 1
+[[ $(<"$STATE/page-attempts") == 2 ]] || exit 1
+grep -Fxq 'a.example: https://a.example/ failed after 2 tries (last curl exit code 28)' "$STATE/log" || exit 1
+grep -q '^STAGE check fail ' "$STATE/log" || exit 1
+rolled_back || exit 1
+echo 'PASS two curl exit 28 failures on one check-page request reported the last exit code and rolled back'
+
+run_case tick-timeout-once || exit 1
+[[ $(cat "$STATE/deploys") == $'new@10%\nnew@100%' ]] || exit 1
+[[ $(grep -Fxc 'a.example: https://a.example/__edge/tick curl exited 28 (attempt 1/5)' "$STATE/log") == 1 ]] || exit 1
+grep -Fxq 'Minute 30: new-version 5xx=0, parity mismatches=0' "$STATE/log" || exit 1
+echo 'PASS one curl exit 28 on a check tick was retried and the release promoted'
+
+! run_case partial-page || exit 1
+[[ $(<"$STATE/page-attempts") == 1 ]] || exit 1
+grep -Fq 'returned non-zero exit status 18.' "$STATE/log" || exit 1
+grep -q '^STAGE check fail ' "$STATE/log" || exit 1
+rolled_back || exit 1
+echo 'PASS curl exit 18 on a check-page request failed immediately and rolled back'
+
+! run_case mixed-transport || exit 1
+[[ $(<"$STATE/page-attempts") == 4 ]] || exit 1
+grep -Fxq 'a.example: https://a.example/ curl exited 92 (attempt 2/5)' "$STATE/log" || exit 1
+grep -Fxq 'a.example: https://a.example/ failed after 4 tries (last curl exit code 28, last x-worker-version=old)' "$STATE/log" || exit 1
+grep -q '^STAGE check fail ' "$STATE/log" || exit 1
+rolled_back || exit 1
+echo 'PASS curl exit 92 used the transport retry and a later timeout reported the latest wrong version and rolled back'
 
 run_case delayed || exit 1
 echo 'PASS upload used the first 12 hex characters of GITHUB_SHA as its version tag'
