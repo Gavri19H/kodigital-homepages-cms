@@ -28,12 +28,12 @@ export const ADMIN_ASSET_MANIFEST = {
   },
   reporting: {
     js: {
-      fileName: "reporting.f749ee5a7b7e0236.js",
-      url: "/assets/admin/reporting/reporting.f749ee5a7b7e0236.js",
+      fileName: "reporting.47431895531b2cad.js",
+      url: "/assets/admin/reporting/reporting.47431895531b2cad.js",
       contentType: "text/javascript; charset=utf-8",
-      etag: "\"sha256-f749ee5a7b7e0236bdf059942c87d99827927480d2e5d4841df0cb8ac0d8d44c\"",
-      sha256: "f749ee5a7b7e0236bdf059942c87d99827927480d2e5d4841df0cb8ac0d8d44c",
-      bytes: 93742,
+      etag: "\"sha256-47431895531b2cadd589734a59a8377a7339b4b52866af86430d0a6716cc33ea\"",
+      sha256: "47431895531b2cadd589734a59a8377a7339b4b52866af86430d0a6716cc33ea",
+      bytes: 93747,
       gzipBytes: null,
     },
     css: {
