@@ -117,13 +117,16 @@ export interface ReportTemplate {
   readonly display: "table" | "line" | "bar";
 }
 
+// Templates open as tables: line and bar charts allow one value measure, and a template
+// that opens in a chart it cannot run leaves Run disabled (found at the 3 Dec go-live).
+// People can still switch any of these to a chart after narrowing the measures.
 export const REPORT_TEMPLATES: ReadonlyArray<ReportTemplate> = [
   {
     id: "conversions_overview", name: "Conversions overview",
     description: "Daily qualified, attributed, waiting, ignored, and invalid conversions.",
     dataset: "conversions", dimensions: ["dimension.day"],
     measures: ["measure.qualified_count", "measure.attributed_count", "measure.waiting_count", "measure.ignored_count", "measure.invalid_count"],
-    display: "line",
+    display: "table",
   },
   {
     id: "revenue_by_business", name: "Revenue by Activity / Vertical / Offer",
@@ -143,19 +146,19 @@ export const REPORT_TEMPLATES: ReadonlyArray<ReportTemplate> = [
     id: "source_freshness", name: "Source freshness and rejection rate",
     description: "Run volume, changed rows, waiting rows, and invalid rows by Connection.",
     dataset: "runs", dimensions: ["dimension.day", "dimension.connection_id"],
-    measures: ["measure.run_records_seen", "measure.run_records_changed", "measure.run_records_waiting", "measure.run_records_invalid"], display: "line",
+    measures: ["measure.run_records_seen", "measure.run_records_changed", "measure.run_records_waiting", "measure.run_records_invalid"], display: "table",
   },
   {
     id: "destination_health", name: "Destination success and retry rate",
     description: "Attempts, successes, retries, failures, and unknown outcomes by destination.",
     dataset: "deliveries", dimensions: ["dimension.destination_type"],
-    measures: ["measure.delivery_attempts", "measure.delivery_successes", "measure.delivery_retries", "measure.delivery_failures", "measure.delivery_unknown"], display: "bar",
+    measures: ["measure.delivery_attempts", "measure.delivery_successes", "measure.delivery_retries", "measure.delivery_failures", "measure.delivery_unknown"], display: "table",
   },
   {
     id: "unattributed_waiting", name: "Unattributed and waiting-for-enrichment events",
     description: "Unattributed and waiting conversion counts by day and platform.",
     dataset: "conversions", dimensions: ["dimension.day", "dimension.media_platform"],
-    measures: ["measure.waiting_count", "measure.unattributed_count"], display: "line",
+    measures: ["measure.waiting_count", "measure.unattributed_count"], display: "table",
   },
 ];
 
