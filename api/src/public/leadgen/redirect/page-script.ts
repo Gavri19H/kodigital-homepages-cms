@@ -22,7 +22,9 @@
 //   * "Stay here" / "Show me all offers" (a real <button>) stops the
 //     countdown, removes the banner or animation and shows the other cards in
 //     order, hiding what the Auction's "Remove clicked offers" says
-//     (data-lg-rd-hides: none / offer / carrier). It counts and writes nothing.
+//     (data-lg-rd-hides: none / offer / carrier) — unless that would leave no
+//     card at all: then nothing is hidden, so the box is never empty (owner,
+//     6 Dec 2026). It counts and writes nothing.
 //   * Back from the partner's site (a page restored from the back/forward
 //     cache) shows today's results page with no countdown, and the card opens
 //     by itself at most once per funnel attempt (sessionStorage, keyed by the
@@ -114,13 +116,13 @@ const REDIRECT_PAGE_SCRIPT_SOURCE = `(function (w, d) {
   }
   function stay(r) {
     stop(r, 'stayed');
-    var cs = r.root.querySelectorAll('a.lg-banner'), first = null, i, a, hide;
+    var cs = r.root.querySelectorAll('a.lg-banner'), k = r.stayKey === '' ? '' : r.stay === 'offer' ? 'data-offer' : r.stay === 'carrier' ? 'data-carrier-key' : '', hs = [], first = null, i, a;
     for (i = 0; i < cs.length; i++) {
-      a = cs[i]; hide = false;
-      if (r.stayKey !== '' && r.stay === 'offer') { hide = a.getAttribute('data-offer') === r.stayKey; }
-      if (r.stayKey !== '' && r.stay === 'carrier') { hide = a.getAttribute('data-carrier-key') === r.stayKey; }
-      if (hide) { a.setAttribute('data-lg-rd-hide', ''); } else if (first === null) { first = a; }
+      a = cs[i];
+      if (k !== '' && a.getAttribute(k) === r.stayKey) { hs.push(a); } else if (first === null) { first = a; }
     }
+    if (first === null) { hs = []; first = cs[0] || null; }
+    for (i = 0; i < hs.length; i++) { hs[i].setAttribute('data-lg-rd-hide', ''); }
     if (first !== null && first.focus) { try { first.focus(); } catch (e) {} }
   }
   function onClick(r, ev) {

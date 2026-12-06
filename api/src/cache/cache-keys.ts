@@ -254,7 +254,12 @@ export function listicleCandidateKey(
 // returning visitors receive the new markup and its matching engine.
 // v17: roll the immutable URL for the engine update that restores returning
 // visitors before first paint. Staging already cached the original v16 bytes.
-export const LEADGEN_TEMPLATE_VERSION = 21 as const;
+// v23 (6 Dec 2026, owner): the SHELL's inline redirect script changes — "Stay
+// here" / "Show me all offers" never leave the results box empty (when hiding
+// would leave no card, nothing is hidden). Shell markup changes, same 304
+// reason as v6; the engine differs only by the version it reports. 22 is
+// skipped: the closed perf/p5-at branch (PR #254) used it on perfstage.
+export const LEADGEN_TEMPLATE_VERSION = 23 as const;
 
 const NS_LG_SHELL = "lg-shell";
 const NS_LG_CONFIG = "lg-config";

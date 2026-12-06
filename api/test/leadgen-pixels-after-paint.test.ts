@@ -300,8 +300,9 @@ it("URL-encodes the measurement id for the SDK and queues its original trimmed v
 
 it("pins the complete shell when neither pixel nor a logo is configured", async () => {
   const html = await renderShell();
-  // Includes the attempt kickoff, v21 runtime retry, Continue spinner, iOS picker guard, offer feedback resets and inline vitals beacon.
-  expect(createHash("sha256").update(html).digest("hex")).toBe("6133029d34718869fc6e648238e0f7e78aed1c9bb01fa11a62b34163f6a4557b");
+  // Includes the attempt kickoff, v23 runtime retry, Continue spinner, iOS picker guard, offer feedback resets, inline vitals beacon
+  // and the redirect script whose "Stay here" never empties the results box.
+  expect(createHash("sha256").update(html).digest("hex")).toBe("6f62cf4507566a0541c3e5a0bc59586eb94ff57ee1568a2530eb0371220b267b");
 });
 
 it.each(["/media/logo.png", `https://${host}/media/logo.png`])("resizes the same-origin OG logo %s on the funnel host", async logo => {
