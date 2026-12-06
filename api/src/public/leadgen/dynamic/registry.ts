@@ -1,0 +1,283 @@
+import type { Context } from "hono";
+import type { RuleBuilderField } from "../../../admin/leadgen/rule-fields";
+import type { Env } from "../../../env";
+import type { LeadgenPublicConfig, PublicSectionComponent, PublicSectionConfig } from "../config-dto";
+
+export type DynLane = "f" | "l1" | "l2" | "l3" | "l4" | "l5" | "l6" | "l7" | "l8" | "l9" | "l10" | "l11" | "l12";
+
+export interface DynIssue {
+  path: string;
+  code: string;
+  message: string;
+}
+
+export interface DynComponentDef {
+  lane: DynLane;
+  type: string;
+  catalog: { category: string; scope: string; produces: string; tokenSlots: readonly string[] };
+  validate(node: Record<string, unknown>): DynIssue[];
+  project(node: Record<string, unknown>): Record<string, unknown>;
+  renderServer?(node: Record<string, unknown>): string;
+  packs: string[];
+}
+
+export interface DynOptionGroupDef {
+  lane: DynLane;
+  key: string;
+  forTypes: readonly string[] | "*";
+  validate(value: unknown, node: Record<string, unknown>): DynIssue[];
+  project(value: unknown, node: Record<string, unknown>): unknown;
+  packs: string[];
+}
+
+export interface DynSectionFieldDef {
+  lane: DynLane;
+  key: string;
+  validate(value: unknown): DynIssue[];
+  project(value: unknown): unknown;
+  packs: string[];
+}
+
+export interface DynQuoteAreaDef {
+  lane: DynLane;
+  area: string;
+  validate(value: unknown): DynIssue[];
+  project(value: unknown): unknown;
+  packs: string[];
+}
+
+export interface DynThemeGroupDef {
+  lane: DynLane;
+  key: "motion" | "popups" | "visuals" | "checkout" | "card_look" | string;
+  defaults: Record<string, unknown>;
+  validate(value: unknown): DynIssue[];
+  cssVars(value: Record<string, unknown>): Record<string, string>;
+}
+
+export interface DynRuleFieldProvider {
+  lane: DynLane;
+  fields(ctx: { db: D1Database; quoteId: number }): Promise<RuleBuilderField[]>;
+}
+
+export interface DynServerRuleEvaluator {
+  lane: DynLane;
+  prefix: string;
+  value(fieldId: string, ctx: { answers: Record<string, unknown>; facts: Record<string, unknown> }): unknown;
+}
+
+export interface DynWinnerLogicDef {
+  lane: DynLane;
+  key: string;
+  label: string;
+  pick<T extends { id: string | number }>(candidates: T[], ctx: { visitorKey: string; settings: unknown }): T | null;
+}
+
+export interface DynCloneStep {
+  lane: DynLane;
+  name: string;
+  onQuoteCopy?(db: D1Database, ids: {
+    fromQuoteId: number;
+    toQuoteId: number;
+    sectionIdMap: Map<number, number>;
+  }): Promise<D1PreparedStatement[]>;
+  onVariantFork?(db: D1Database, ids: { fromVariantId: number; toVariantId: number }): Promise<D1PreparedStatement[]>;
+  onSectionDuplicate?(db: D1Database, ids: { fromSectionId: number; toSectionId: number }): Promise<D1PreparedStatement[]>;
+}
+
+export interface DynPublicRoute {
+  lane: DynLane;
+  method: "GET" | "POST" | "OPTIONS";
+  path: string;
+  handler(c: Context<{ Bindings: Env }>): Promise<Response>;
+}
+
+export interface DynAdminRoute {
+  lane: DynLane;
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  path: string;
+  handler(c: Context<{ Bindings: Env }>): Promise<Response>;
+}
+
+export interface DynScheduledTask {
+  lane: DynLane;
+  name: string;
+  run(env: Env, now: Date): Promise<void>;
+}
+
+export interface DynSiteRootFile {
+  lane: DynLane;
+  path: string;
+  handler(c: Context<{ Bindings: Env }>, siteId: string): Promise<Response>;
+}
+
+export interface DynReadyVariable {
+  lane: DynLane;
+  id: string;
+  label: string;
+  valueType: "number" | "text" | "date" | "bool" | "money";
+  group: string;
+}
+
+export interface DynVariableSource {
+  lane: DynLane;
+  list(ctx: { db: D1Database; quoteId: number }): Promise<Array<{
+    id: string;
+    label: string;
+    valueType: DynReadyVariable["valueType"];
+    group: string;
+    example?: string;
+  }>>;
+}
+
+export interface DynConfigProjector {
+  lane: DynLane;
+  project(ctx: { db: D1Database; quoteId: number; funnelId: number; variantId: number }): Promise<Record<string, unknown> | undefined>;
+}
+
+const registries: unknown[][] = [];
+let lanesRegistered = false;
+
+// Worker extensions and admin slots share the same ordering and duplicate checks.
+export function createDynRegistry<T>(kind: string, keyOf: (entry: T) => string) {
+  const entries: T[] = [];
+  registries.push(entries);
+  return {
+    register(entry: T): void {
+      const key = keyOf(entry);
+      if (entries.some(existing => keyOf(existing) === key)) {
+        throw new Error(`Duplicate dynamic ${kind} "${key}"`);
+      }
+      entries.push(entry);
+    },
+    read(): readonly T[] {
+      return entries;
+    },
+  };
+}
+
+export const { register: registerDynComponent, read: dynComponents } =
+  createDynRegistry<DynComponentDef>("component", def => def.type);
+export const { register: registerDynOptionGroup, read: dynOptionGroups } =
+  createDynRegistry<DynOptionGroupDef>("option group", def => def.key);
+export const { register: registerDynSectionField, read: dynSectionFields } =
+  createDynRegistry<DynSectionFieldDef>("section field", def => def.key);
+export const { register: registerDynQuoteArea, read: dynQuoteAreas } =
+  createDynRegistry<DynQuoteAreaDef>("quote area", def => def.area);
+export const { register: registerDynThemeGroup, read: dynThemeGroups } =
+  createDynRegistry<DynThemeGroupDef>("theme group", def => def.key);
+export const { register: registerDynRuleFieldProvider, read: dynRuleFieldProviders } =
+  createDynRegistry<DynRuleFieldProvider>("rule field provider", def => def.lane);
+export const { register: registerDynServerRuleEvaluator, read: dynServerRuleEvaluators } =
+  createDynRegistry<DynServerRuleEvaluator>("server rule evaluator", def => def.prefix);
+export const { register: registerDynWinnerLogic, read: dynWinnerLogics } =
+  createDynRegistry<DynWinnerLogicDef>("winner logic", def => def.key);
+export const { register: registerDynCloneStep, read: dynCloneSteps } =
+  createDynRegistry<DynCloneStep>("clone step", def => def.name);
+export const { register: registerDynPublicRoute, read: dynPublicRoutes } =
+  createDynRegistry<DynPublicRoute>("public route", def => `${def.method} ${def.path}`);
+export const { register: registerDynAdminRoute, read: dynAdminRoutes } =
+  createDynRegistry<DynAdminRoute>("admin route", def => `${def.method} ${def.path}`);
+export const { register: registerDynScheduledTask, read: dynScheduledTasks } =
+  createDynRegistry<DynScheduledTask>("scheduled task", def => def.name);
+export const { register: registerDynSiteRootFile, read: dynSiteRootFiles } =
+  createDynRegistry<DynSiteRootFile>("site root file", def => def.path);
+export const { register: registerDynReadyVariable, read: dynReadyVariables } =
+  createDynRegistry<DynReadyVariable>("ready variable", def => def.id);
+export const { register: registerDynVariableSource, read: dynVariableSources } =
+  createDynRegistry<DynVariableSource>("variable source", def => def.lane);
+export const { register: registerDynConfigProjector, read: dynConfigProjectors } =
+  createDynRegistry<DynConfigProjector>("config projector", def => def.lane);
+
+export function registerDynamicLanes(lanes: readonly { register(): void }[]): void {
+  if (lanesRegistered) return;
+  const lengths = registries.map(entries => entries.length);
+  lanesRegistered = true;
+  try {
+    for (const lane of lanes) lane.register();
+  } catch (error) {
+    // A duplicate in a later lane must not leave a partially installed registry.
+    registries.forEach((entries, index) => { entries.length = lengths[index] ?? 0; });
+    lanesRegistered = false;
+    throw error;
+  }
+}
+
+export function __resetDynamicRegistryForTests(): void {
+  for (const entries of registries) entries.length = 0;
+  lanesRegistered = false;
+}
+
+function* componentsIn(components: PublicSectionComponent[]): Generator<PublicSectionComponent> {
+  for (const component of components) {
+    yield component;
+    if (component.children) yield* componentsIn(component.children);
+  }
+}
+
+function carriesDynamicKey(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  return Object.hasOwn(value, "dyn") || Object.hasOwn(value, "display_mode") ||
+    Object.hasOwn(value, "continue_timing") || Object.values(value).some(carriesDynamicKey);
+}
+
+export function usesDynamic(config: LeadgenPublicConfig): boolean {
+  if (carriesDynamicKey(config)) return true;
+  const definitions = dynComponents();
+  if (definitions.length === 0) return false;
+  for (const section of config.sections) {
+    for (const component of componentsIn(section.components)) {
+      if (definitions.some(def => def.type === component.type)) return true;
+    }
+  }
+  return false;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function dynFields(node: object): Record<string, unknown> | undefined {
+  return "dyn" in node && isRecord(node.dyn) ? node.dyn : undefined;
+}
+
+function* sectionPacks(section: PublicSectionConfig): Generator<string> {
+  for (const component of componentsIn(section.components)) {
+    const definition = dynComponents().find(def => def.type === component.type);
+    if (definition) yield* definition.packs;
+
+    const options = dynFields(component);
+    if (!options) continue;
+    for (const group of dynOptionGroups()) {
+      if (Object.hasOwn(options, group.key) && (group.forTypes === "*" || group.forTypes.includes(component.type))) {
+        yield* group.packs;
+      }
+    }
+  }
+
+  const settings = dynFields(section);
+  for (const field of dynSectionFields()) {
+    const direct = field.key === "display_mode" || field.key === "continue_timing";
+    if ((settings && Object.hasOwn(settings, field.key)) || (direct && Object.hasOwn(section, field.key))) {
+      yield* field.packs;
+    }
+  }
+}
+
+export function packsFor(config: LeadgenPublicConfig): { first: string[]; later: string[] } {
+  const first = new Set<string>();
+  const later = new Set<string>();
+  for (const [index, section] of config.sections.entries()) {
+    const target = index === 0 ? first : later;
+    for (const pack of sectionPacks(section)) target.add(pack);
+  }
+
+  const quote = dynFields(config)?.quote;
+  if (isRecord(quote)) {
+    for (const area of dynQuoteAreas()) {
+      if (Object.hasOwn(quote, area.area)) {
+        for (const pack of area.packs) later.add(pack);
+      }
+    }
+  }
+  return { first: [...first], later: [...later].filter(pack => !first.has(pack)) };
+}
