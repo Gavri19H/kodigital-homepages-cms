@@ -269,6 +269,18 @@ jobs:
       #   - 0074_vitals_samples.sql
       #   - 0075_speed_meter_hardening.sql
       #   - 0076_vitals_inp_attribution.sql
+      #   - 0084_dynfunnel_foundation.sql
+      #   - 0085_dynfunnel_l1_variables.sql
+      #   - 0086_dynfunnel_l5_motion.sql
+      #   - 0087_dynfunnel_l7_popups.sql
+      #   - 0088_dynfunnel_l8_product_offers.sql
+      #   - 0089_dynfunnel_l8_auction_members.sql
+      #   - 0090_dynfunnel_l10_payments.sql
+      #   - 0091_dynfunnel_l11_connectors.sql
+      #   - 0092_dynfunnel_l11_delivery.sql
+      #   - 0093_dynfunnel_l12_flow.sql
+      #   - 0094_dynfunnel_spare_a.sql
+      #   - 0095_dynfunnel_spare_b.sql
       - name: Apply D1 migrations to production (kodigital-homepages-cms-db)
         if: inputs.target_env == 'production'
         run: npx wrangler d1 migrations apply kodigital-homepages-cms-db --env production --remote
