@@ -77,8 +77,11 @@ const LG_ENGINE_VERSION = /export const LG_ENGINE_VERSION = "([^"]+)"/.exec(ENGI
 // (the hook call added); v8 was 330356c1…; v7: the shell's no-match block; v6:
 // a shell-CSS bump: the engine differs from v5 only by the version it reports;
 // v5 was b216862a…, v4 53dbaf55…).
-const RUNTIME_BUNDLE_SHA256 = "0ce719aa6291b099ee18fcd15c3ccd9fa98204f8a18d3a5d054650477b46b106";
-const RUNTIME_BUNDLE_VERSION = 21;
+// v23 (2026-12-06) moves with the shell's inline redirect script ("Stay here"
+// never empties the results box). The engine's version string is its only change
+// from v21 (0ce719aa…); 22 is skipped (closed perf/p5-at, PR #254).
+const RUNTIME_BUNDLE_SHA256 = "902a37f6c23e221bc53aa1b68a1a0efdd0fbb1930265c2392021fc70548903fc";
+const RUNTIME_BUNDLE_VERSION = 23;
 
 describe("the runtime bundle is pinned to its immutable URL version", () => {
   it("engine bytes unchanged, or the version moved with them", () => {

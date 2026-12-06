@@ -74,7 +74,18 @@ const CARDS = renderBanners(
   { mintId: () => "01JBRIDXYZ" },
 ).html;
 
-function screenHtml(over: Partial<RedirectAfterInstruction> = {}): string {
+// The chosen Offer is the only Offer on the page (every Fundera redirect on
+// moneylantern.com so far: the waterfall tier holds Fundera alone).
+const ONE_OFFER_CARDS = (carriers: Array<[string, string, number]>): string =>
+  renderBanners(
+    carriers.map(([key, name, slot]) => entry(key, name, slot, "lgo_b")),
+    { auction_instance_id: "ai_1", funnel_attempt_id: "fa_1" },
+    { mode: "automatic" },
+    getBannerDesign(null),
+    { mintId: () => "01JBRIDXYZ" },
+  ).html;
+
+function screenHtml(over: Partial<RedirectAfterInstruction> = {}, cards: string = CARDS): string {
   const instruction: RedirectAfterInstruction = {
     rule_public_id: "lfr_1",
     offer_public_id: "lgo_b",
@@ -88,8 +99,8 @@ function screenHtml(over: Partial<RedirectAfterInstruction> = {}): string {
     banner_render_id: "01JBRIDXYZ",
     ...over,
   };
-  const out = renderRedirectScreen({ banners_html: CARDS, instruction, look: null });
-  expect(out).not.toBe(CARDS);
+  const out = renderRedirectScreen({ banners_html: cards, instruction, look: null });
+  expect(out).not.toBe(cards);
   return out;
 }
 
@@ -328,6 +339,70 @@ describe('F11 page script — "Stay here" follows the Auction\'s "Remove clicked
       expect(marksSet(p)).toEqual([]);
     });
   }
+});
+
+describe('F11 page script — "Stay here" never leaves the results box empty (owner, 6 Dec 2026)', () => {
+  const stayOn = (p: Page): void => {
+    (p.root().querySelector("button[data-lg-rd-stay]") as MiniNode).fire("click");
+  };
+  const shownSlots = (p: Page): string[] =>
+    p.root().querySelectorAll("a.lg-banner").filter((a) => !a.hasAttribute("data-lg-rd-hide")).map((a) => a.getAttribute("data-slot") as string);
+  const cases: Array<[string, RedirectAfterInstruction["stay_hides"]]> = [
+    ["offer", { mode: "offer", offer_public_id: "lgo_b" }],
+    ["carrier", { mode: "carrier", carrier_key: "beta" }],
+  ];
+  for (const [name, stay] of cases) {
+    it(`${name}: the chosen card is the only card → nothing is hidden, it stays and takes the focus`, () => {
+      const p = page();
+      p.inject(screenHtml({ slot: 1, stay_hides: stay }, ONE_OFFER_CARDS([["beta", "Beta Co", 1]])));
+      p.advance(2000);
+      stayOn(p);
+      expect(p.run()).toBe("stayed");
+      expect(p.root().getAttribute("data-lg-rd-live"), "the banner is removed").toBeNull();
+      expect(hiddenSlots(p)).toEqual([]);
+      expect(shownSlots(p)).toEqual(["1"]);
+      expect(p.card(1).focused).toBe(true);
+      p.advance(60_000);
+      expect(p.clicks, "Stay here never clicks").toEqual([]);
+      expect(p.cookieWrites, "no redirect mark").toEqual([]);
+      expect([...p.storage.keys()], "Stay here writes nothing").toEqual([]);
+    });
+  }
+
+  it("offer: every card on the page is the chosen Offer's → none is hidden, the first takes the focus", () => {
+    const p = page();
+    p.inject(screenHtml({ slot: 1 }, ONE_OFFER_CARDS([["beta", "Beta Co", 1], ["beta2", "Beta Two", 2]])));
+    p.advance(2000);
+    stayOn(p);
+    expect(hiddenSlots(p)).toEqual([]);
+    expect(shownSlots(p)).toEqual(["1", "2"]);
+    expect(p.card(1).focused).toBe(true);
+  });
+
+  it("carrier: another card of the same Offer is left → today's rule, only the chosen Carrier is hidden", () => {
+    const p = page();
+    p.inject(screenHtml({ slot: 1, stay_hides: { mode: "carrier", carrier_key: "beta" } }, ONE_OFFER_CARDS([["beta", "Beta Co", 1], ["beta2", "Beta Two", 2]])));
+    p.advance(2000);
+    stayOn(p);
+    expect(hiddenSlots(p)).toEqual(["1"]);
+    expect(shownSlots(p)).toEqual(["2"]);
+    expect(p.card(2).focused).toBe(true);
+  });
+
+  it('"Only the animation" with one card: "Show me all offers" shows the chosen card', () => {
+    const p = page();
+    p.inject(screenHtml({ slot: 1, display: "animation" }, ONE_OFFER_CARDS([["beta", "Beta Co", 1]])));
+    p.advance(2000);
+    const btn = p.root().querySelector("button[data-lg-rd-stay]") as MiniNode;
+    expect(btn.textContent).toBe("Show me all offers");
+    btn.fire("click");
+    expect(p.run()).toBe("stayed");
+    expect(p.root().getAttribute("data-lg-rd-live"), "the animation screen is gone").toBeNull();
+    expect(shownSlots(p)).toEqual(["1"]);
+    p.advance(60_000);
+    expect(p.clicks).toEqual([]);
+    expect(p.cookieWrites).toEqual([]);
+  });
 });
 
 describe("F11 page script — at most once per funnel attempt; Back shows today's page", () => {
