@@ -25,9 +25,9 @@ import {
   type Operator,
   type ReportField,
 } from "./catalog";
+import { displayReason, type DisplayMode, type Filter } from "./display-rules";
 
 type Item = Record<string, unknown>;
-import { displayReason, type DisplayMode, type Filter } from "./display-rules";
 type CalculationOperator = "add" | "subtract" | "multiply" | "divide";
 type CalculationOperand = {
   readonly kind: "measure" | "constant";
