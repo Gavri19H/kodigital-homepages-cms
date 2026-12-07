@@ -1,0 +1,17 @@
+export const L2_KEYS = { media: "answer_media", onlyThis: "only_this", afterAnswer: "after_answer", units: "units",
+  numberLook: "number_look", hidden: "hidden_typing", tickBox: "tick_box", linkedWords: "linked_words" } as const;
+export const L2_CHOICE_TYPES = ["ButtonAnswerGroup", "IconCardAnswerGrid", "ImageCardAnswerGrid", "MultiChoiceCardGroup"] as const;
+export type SpanMap = Record<string, { var: string; format?: string }>;          // same shape as comp.dyn.vars.spans (f-design §5)
+export interface SpanText { text: string; spans?: SpanMap }                     // text may hold {{v:<span_key>}} tokens
+export interface AnswerMediaItem { kind: "emoji" | "icon" | "picture"; emoji?: string; icon?: string; media?: string; alt?: string }
+export interface AnswerMedia { place: "left" | "right" | "top" | "background"; size: "s" | "m" | "l" | "xl"; bleed?: true;
+  items?: Record<string, AnswerMediaItem> }                                    // key = String(choice.value)
+export interface OnlyThis { values: string[] }
+export interface AfterAnswer { then: "move_after" | "message_move" | "message_stay" | "popup"; delay_ms?: number;
+  messages?: Record<string, SpanText>; popup?: string; popup_for?: string[] }  // popup = section_public_id
+export interface Units { pair: "kg_lbs" | "cm_ftin" | "custom"; custom?: { a: string; b: string; factor: number };
+  start: "a" | "b" | "country"; b_countries?: string[] }                       // stored unit = a (kg, cm, custom a)
+export interface NumberLook { look: "big" }
+export interface HiddenTyping { show_hide?: true; min_length?: number; must_match?: string; mismatch_text?: string; short_text?: string }
+export interface TickBox { must_tick: boolean; must_tick_text?: string }   // never {} — empty objects are dropped by projection (config-dto.ts:224)
+export interface LinkedWords { links: Array<{ words: string; url?: string; popup?: string }> }
