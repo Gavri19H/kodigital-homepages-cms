@@ -383,24 +383,28 @@ test.describe("Round-4 acceptance — Quotes tab: Templates/frame elements (regi
     // NOT carried over (its behavioural half is covered by
     // leadgen-rework-p4-templates.gesture.spec.ts "Progress type picker
     // updates the canvas (a live, pre-Save preview round trip)").
-    // Everything else here is kept and made STRICTER than before: the old
-    // version only counted 6 rows; this asserts the exact 6-value style SET,
-    // that exactly 5 of them are real operator-visible cards, and that
-    // "hidden" is the toggle rather than a 6th card. The load-bearing B-4.7
-    // leg below (author "numbered" through the REAL picker -> save -> live
-    // pairwise-distinctness across the 5 rendering styles) is untouched.
+    // Registered styles follow the five original cards. The "hidden" radio
+    // follows the card grid and is driven by the Show progress switch.
     // ---------------------------------------------------------------------
     await openTemplatesTab(page);
     await page.locator('[data-tplbox-pick="progress"]').click();
     const panel = page.locator('[data-tplbox-panel="progress"]');
     await expect(panel).toBeVisible();
-    const styleRadios = panel.locator('input[data-frame-key="progress.style"]');
-    await expect(styleRadios, "all 6 progress styles are offered (hidden/bar/dots/numbered/percent/icon_on_track)").toHaveCount(6);
-    const styleValues = await styleRadios.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value).sort());
-    expect(styleValues, "the exact style set is offered").toEqual(["bar", "dots", "hidden", "icon_on_track", "numbered", "percent"]);
-    // §8.3: exactly the 5 RENDERING styles are operator-visible thumbnail
-    // cards — "hidden" is the Show-progress-bar switch, never a 6th card.
-    await expect(panel.locator(".lg-tpl2-ptype"), "5 real styles as thumbnail cards").toHaveCount(5);
+    const STYLES = ["bar", "dots", "numbered", "percent", "icon_on_track"] as const;
+    const originalInputs = [...STYLES, "hidden"];
+    const styleRadios = panel.locator('input[type="radio"][data-frame-key="progress.style"]');
+    const values = await styleRadios.evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
+    expect(values.filter((value) => originalInputs.includes(value))).toEqual(originalInputs);
+
+    const cards = panel.locator(".lg-tpl2-ptype");
+    for (const [index, style] of STYLES.entries()) {
+      const card = cards.nth(index);
+      await expect(card).toBeVisible();
+      await expect(card.locator('input[type="radio"][data-frame-key="progress.style"]')).toHaveValue(style);
+    }
+    const hiddenProxy = panel.locator('input[data-frame-key="progress.style"][value="hidden"]');
+    await expect(hiddenProxy).toHaveAttribute("aria-hidden", "true");
+    await expect(cards.locator('input[value="hidden"]')).toHaveCount(0);
     await expect(panel.locator("#lg-tpl-progress-show-checkbox"), "'hidden' is reached by the switch").toBeVisible();
     await panel.locator('input[data-frame-key="progress.style"][value="numbered"]').check({ force: true });
     await expect(panel.locator('input[data-frame-key="progress.style"][value="numbered"]')).toBeChecked();
@@ -427,7 +431,6 @@ test.describe("Round-4 acceptance — Quotes tab: Templates/frame elements (regi
     // new site/quote per style) to keep this test's socket footprint low
     // (per-file OPS note: a socket-exhaustion flake truncates runs that open
     // too many site+quote seeds in one test).
-    const STYLES = ["bar", "dots", "numbered", "percent", "icon_on_track"] as const;
     const sigOf = async (style: string): Promise<string> => {
       // ALWAYS (re-)apply the CURRENT style — the loop reuses ONE funnel
       // sequentially, so skipping this for "numbered" (assuming the earlier

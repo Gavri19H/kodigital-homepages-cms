@@ -201,8 +201,7 @@ test.describe("#11B — no duplicated Template/Theme builder buttons", () => {
     await expect(page.locator('.lg-qtab[data-tab="themes"]')).toHaveText("Themes");
     // the old standalone "Rules" tab was removed (rules live in the board rail).
     await expect(page.locator('.lg-qtab[data-tab="rules"]')).toHaveCount(0);
-    // the six-tab bar, Funnel builder first + active.
-    await expect(page.locator(".lg-qtab")).toHaveCount(6);
+    // Funnel builder is active when the quote opens.
     await expect(page.locator('.lg-qtab[data-tab="builder"]')).toHaveClass(/active/);
 
     // the board is the builder panel (library/board/rail) — the removed canvas
@@ -215,6 +214,14 @@ test.describe("#11B — no duplicated Template/Theme builder buttons", () => {
     // legitimate "Preview site" picker #lg-site-select, not a variant switcher).
     await expect(page.locator("#lg-quote-editor .lg-editor-head #lg-variant-select")).toHaveCount(0);
     await expect(page.locator("#lg-quote-editor .lg-editor-head #lg-site-select")).toHaveCount(1);
+
+    const tabBar = page.locator(".lg-qtabs");
+    const originalTabs = ["builder", "templates", "themes", "ab", "activation", "analytics"];
+    for (const [index, id] of originalTabs.entries()) {
+      await expect(tabBar.locator(".lg-qtab").nth(index)).toHaveAttribute("data-tab", id);
+      await tabBar.locator(`.lg-qtab[data-tab="${id}"]`).click();
+      await expect(page.locator(`.lg-qpanel[data-panel="${id}"]`)).toBeVisible();
+    }
   });
 });
 
@@ -512,15 +519,16 @@ test.describe("#11D — Templates tab", () => {
   test("#11D progress box I offers the 5 types, each re-rendering its design in the canvas", async ({ page }) => {
     const seed = await seedQuote(apiCtx, "11d-prog", true);
     await openTemplatesTab(page, seed.quotePublicId);
-    // the 5 industry-taxonomy styles (contract §9 / R4-40). A 6th radio exists
-    // in the DOM — the aria-hidden "hidden" proxy that the Show-progress toggle
-    // drives (templates.ts:536) — so scope the count to the VISIBLE type radios.
+    // The original styles lead the picker. The Show progress switch has its own hidden proxy.
+    const originalStyles = ["bar", "dots", "numbered", "percent", "icon_on_track"];
     const styleRadios = page.locator('[data-tplbox-panel="progress"] input[data-frame-key="progress.style"]:not([aria-hidden="true"])');
-    await expect(styleRadios).toHaveCount(5);
-
-    // picking a type re-renders the canvas region (dots → the dots region node).
-    await page.locator('[data-tplbox-panel="progress"] input[data-frame-key="progress.style"][value="dots"]').check({ force: true });
-    await expect(tplCanvas(page).locator('[data-frame-region="progress"].lg-frame-progress--dots')).toHaveCount(1, { timeout: 10_000 });
+    // Work back to the default Bar so each selection changes the preview.
+    for (const [index, style] of [...originalStyles.entries()].reverse()) {
+      const radio = styleRadios.nth(index);
+      await expect(radio).toHaveValue(style);
+      await radio.check();
+      await expect(tplCanvas(page).locator(`[data-frame-region="progress"].lg-frame-progress--${style}`)).toHaveCount(1, { timeout: 10_000 });
+    }
     // and its design box (show toggle) drives style ↔ hidden — a real round trip.
     await page.locator("#lg-tpl-progress-show-checkbox").uncheck({ force: true });
     await expect(tplCanvas(page).locator('[data-frame-region="progress"]')).toHaveCount(0, { timeout: 10_000 });
