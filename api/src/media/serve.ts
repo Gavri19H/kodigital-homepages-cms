@@ -118,12 +118,12 @@ serve.get("/media/*", async (c) => {
 
   const ifNoneMatch = c.req.header("if-none-match");
   const rangeOptions = range ? { range } : undefined;
-  const obj = ifNoneMatch
-    ? await c.env.MEDIA.get(resolvedKey, {
-        ...rangeOptions,
-        onlyIf: { etagDoesNotMatch: stripQuotes(ifNoneMatch) },
-      })
-    : await c.env.MEDIA.get(resolvedKey, rangeOptions);
+  const options = ifNoneMatch
+    ? { ...rangeOptions, onlyIf: { etagDoesNotMatch: stripQuotes(ifNoneMatch) } }
+    : rangeOptions;
+  const obj = options
+    ? await c.env.MEDIA.get(resolvedKey, options)
+    : await c.env.MEDIA.get(resolvedKey);
 
   if (obj === null) return c.json({ error: "Not Found", path: c.req.path }, 404);
 
