@@ -18,6 +18,8 @@
 import type { AdminContext } from "./offers-handlers";
 import { ruleFieldEntriesOfContent } from "./ui-quotes";
 import { LEADGEN_COMPONENT_OPERATOR_NAMES } from "../../public/leadgen/components/content-schema";
+import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { dynRuleFieldProviders, type DynRuleFieldProvider } from "../../public/leadgen/dynamic/registry";
 
 export interface RuleBuilderChoice {
   value: string;
@@ -89,6 +91,28 @@ interface SectionRow {
   content_json: string | null;
 }
 
+type RuleFieldContext = Parameters<DynRuleFieldProvider["fields"]>[0];
+
+async function appendProviderFields(
+  fields: RuleBuilderField[],
+  db: D1Database,
+  quoteIds: ReadonlySet<number>,
+): Promise<RuleBuilderField[]> {
+  ensureDynamicRegistered();
+  for (const provider of dynRuleFieldProviders()) {
+    // A shared auction can see the same lane field in more than one quote.
+    const seen = new Set<string>();
+    for (const quoteId of quoteIds) {
+      for (const field of await provider.fields({ db, quoteId })) {
+        if (seen.has(field.internal_field)) continue;
+        seen.add(field.internal_field);
+        fields.push(field);
+      }
+    }
+  }
+  return fields;
+}
+
 function parseContent(raw: string | null): unknown {
   if (raw === null) return null;
   try {
@@ -103,7 +127,12 @@ function parseContent(raw: string | null): unknown {
 // it is asked under, else its section's name. Words two fields share get their
 // section's name (different sections) or their question type (one section:
 // "… (Yes / No)" vs "… (Buttons)"), then a number.
-export function questionRuleFields(sections: readonly SectionRow[]): RuleBuilderField[] {
+export function questionRuleFields(sections: readonly SectionRow[]): RuleBuilderField[];
+export function questionRuleFields(sections: readonly SectionRow[], ctx: RuleFieldContext): Promise<RuleBuilderField[]>;
+export function questionRuleFields(
+  sections: readonly SectionRow[],
+  ctx?: RuleFieldContext,
+): RuleBuilderField[] | Promise<RuleBuilderField[]> {
   const seen = new Set<string>();
   const raw: Array<{ entry: ReturnType<typeof ruleFieldEntriesOfContent>[number]; section: string }> = [];
   for (const section of sections) {
@@ -126,7 +155,7 @@ export function questionRuleFields(sections: readonly SectionRow[]): RuleBuilder
   const byBase = new Map<string, Array<(typeof raw)[number]>>();
   for (const r of raw) byBase.set(baseOf(r), [...(byBase.get(baseOf(r)) ?? []), r]);
   const used = new Map<string, number>();
-  return raw.map((r) => {
+  const fields = raw.map((r) => {
     const base = baseOf(r);
     const twins = byBase.get(base) ?? [];
     let label = base;
@@ -151,6 +180,7 @@ export function questionRuleFields(sections: readonly SectionRow[]): RuleBuilder
       ...(stored.length > 0 ? { stored_choices: stored } : {}),
     };
   });
+  return ctx ? appendProviderFields(fields, ctx.db, new Set([ctx.quoteId])) : fields;
 }
 
 // The sections a variant's funnel can show: its own (every page and slot
@@ -182,23 +212,27 @@ async function sectionsForVariants(db: D1Database, variantIds: readonly number[]
 // A route param → row id (numeric id or public id). Fixed SQL per table.
 const ID_SQL = {
   variant: {
-    byId: "SELECT id FROM leadgen_funnel_variants WHERE id = ? LIMIT 1",
-    byPublic: "SELECT id FROM leadgen_funnel_variants WHERE public_id = ? LIMIT 1",
+    byId: "SELECT v.id, f.quote_id FROM leadgen_funnel_variants v LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE v.id = ? LIMIT 1",
+    byPublic: "SELECT v.id, f.quote_id FROM leadgen_funnel_variants v LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE v.public_id = ? LIMIT 1",
   },
   auction: {
-    byId: "SELECT id FROM leadgen_auctions WHERE id = ? LIMIT 1",
-    byPublic: "SELECT id FROM leadgen_auctions WHERE public_id = ? LIMIT 1",
+    byId: "SELECT id, quote_id FROM leadgen_auctions WHERE id = ? LIMIT 1",
+    byPublic: "SELECT id, quote_id FROM leadgen_auctions WHERE public_id = ? LIMIT 1",
   },
 } as const;
 
-async function resolveId(db: D1Database, kind: keyof typeof ID_SQL, param: string): Promise<number | null> {
+interface RuleFieldOwner {
+  id: number;
+  quote_id: number | null;
+}
+
+async function resolveOwner(db: D1Database, kind: keyof typeof ID_SQL, param: string): Promise<RuleFieldOwner | null> {
   const p = param.trim();
   const numeric = /^\d+$/.test(p);
-  const row = await db
+  return db
     .prepare(numeric ? ID_SQL[kind].byId : ID_SQL[kind].byPublic)
     .bind(numeric ? Number(p) : p)
-    .first<{ id: number }>();
-  return row?.id ?? null;
+    .first<RuleFieldOwner>();
 }
 
 // The questions, then the visitor facts — minus a fact whose key a question
@@ -211,20 +245,27 @@ function withVisitorFacts(questions: RuleBuilderField[]): RuleBuilderField[] {
 
 // GET /variants/:id/rule-fields — the Funnel eligibility pop-up's fields.
 export async function variantRuleFieldsHandler(c: AdminContext): Promise<Response> {
-  const variantId = await resolveId(c.env.DB, "variant", c.req.param("id") ?? "");
-  if (variantId === null) return c.json({ error: "Not Found" }, 404);
-  const questions = questionRuleFields(await sectionsForVariants(c.env.DB, [variantId]));
-  return c.json({ fields: withVisitorFacts(questions) });
+  const db = c.env.DB;
+  const variant = await resolveOwner(db, "variant", c.req.param("id") ?? "");
+  if (variant === null) return c.json({ error: "Not Found" }, 404);
+  const questions = questionRuleFields(await sectionsForVariants(db, [variant.id]));
+  const quoteIds = new Set(variant.quote_id === null ? [] : [variant.quote_id]);
+  return c.json({ fields: await appendProviderFields(withVisitorFacts(questions), db, quoteIds) });
 }
 
 // GET /auctions/:id/rule-fields — the auction "Add a rule" form's fields: the
 // questions of every funnel variant that runs this auction.
 export async function auctionRuleFieldsHandler(c: AdminContext): Promise<Response> {
-  const auctionId = await resolveId(c.env.DB, "auction", c.req.param("id") ?? "");
-  if (auctionId === null) return c.json({ error: "Not Found" }, 404);
-  const variants = await c.env.DB.prepare("SELECT id FROM leadgen_funnel_variants WHERE auction_id = ? ORDER BY id ASC")
-    .bind(auctionId)
-    .all<{ id: number }>();
-  const questions = questionRuleFields(await sectionsForVariants(c.env.DB, (variants.results ?? []).map((v: { id: number }) => v.id)));
-  return c.json({ fields: withVisitorFacts(questions) });
+  const db = c.env.DB;
+  const auction = await resolveOwner(db, "auction", c.req.param("id") ?? "");
+  if (auction === null) return c.json({ error: "Not Found" }, 404);
+  const variants = await db.prepare(
+    "SELECT v.id, f.quote_id FROM leadgen_funnel_variants v LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE v.auction_id = ? ORDER BY v.id ASC",
+  ).bind(auction.id).all<RuleFieldOwner>();
+  const rows = variants.results ?? [];
+  const questions = questionRuleFields(await sectionsForVariants(db, rows.map((v) => v.id)));
+  const quoteIds = new Set(rows.map((v) => v.quote_id).filter((id): id is number => id !== null));
+  // Before any variant uses an auction, its attribution supplies the quote.
+  if (quoteIds.size === 0 && auction.quote_id !== null) quoteIds.add(auction.quote_id);
+  return c.json({ fields: await appendProviderFields(withVisitorFacts(questions), db, quoteIds) });
 }

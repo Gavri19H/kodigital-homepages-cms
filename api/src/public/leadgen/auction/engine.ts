@@ -47,6 +47,7 @@ import {
 import { computeSectionOrderHash } from "../config-dto";
 import type { ResolvedActivatedFunnel } from "../resolver";
 import { computedForOffer, normalizeAnswers, type LeadgenRawAnswers } from "../../../leadgen/answers";
+import { serverRuleFieldLookup } from "../../../leadgen/dependencies";
 import {
   readAnswerBindings,
   type LeadgenOfferAnswerBindings,
@@ -72,6 +73,7 @@ import {
   applyRemoveClicked,
   carrierIdentity,
   computeFloor,
+  registeredWinnerLogic,
   selectWinner,
   surfaceCarriersExplained,
   toAuctionCarrier,
@@ -1292,6 +1294,7 @@ export async function runAuction(
   const nowMs = input.now ?? Date.now();
   const auction = input.bundle.auction;
   const settings = auctionSettings(auction);
+  const dynWinner = registeredWinnerLogic(auction.dyn_winner_logic);
 
   // Step 2: mint the 1:1 instance + result ids up front (needed by the trace).
   const auctionInstanceId = mintId();
@@ -1446,7 +1449,7 @@ export async function runAuction(
     e.funnel_variant_id = input.resolved.variant.public_id;
     e.fbp = fbp;
     e.auction_type = auction.auction_type;
-    e.winner_logic = auction.winner_logic;
+    e.winner_logic = dynWinner?.key ?? auction.winner_logic;
     e.url = landingUrl;
     e.utm_source = m["utm_source"] ?? "";
     e.utm_medium = m["utm_medium"] ?? "";
@@ -1577,12 +1580,12 @@ export async function runAuction(
     const value = baseContext.traffic[key];
     if (typeof value === "string" && value !== "") visitorFacts[key] = value;
   }
-  const ruleContext: Record<string, unknown> = {
+  const facts = {
     ...visitorFacts,
     ...(input.request_context ?? {}),
     ...(input.location_facet ?? {}),
-    ...normalizedAnswers,
   };
+  const ruleContext = serverRuleFieldLookup({ ...facts, ...normalizedAnswers }, { answers: normalizedAnswers, facts });
   const geo = {
     country: typeof ruleContext["country"] === "string" ? (ruleContext["country"] as string) : null,
     state: typeof ruleContext["state"] === "string" ? (ruleContext["state"] as string) : null,
@@ -1722,6 +1725,9 @@ export async function runAuction(
   const visitorKey =
     input.traffic_visitor_key ??
     (typeof input.session_id === "string" && input.session_id !== "" ? input.session_id : input.binding.funnel_attempt_id ?? "");
+  const dynamicSelection = dynWinner
+    ? { def: dynWinner, visitorKey, settings: parseJson(auction.dyn_settings_json ?? null) }
+    : undefined;
   const offerRulesForVisitor = input.bundle.offer_rules.filter((r) =>
     ruleAppliesToVisitor(r.traffic_share_pct, String(r.rule_id ?? ""), visitorKey),
   );
@@ -2233,7 +2239,7 @@ export async function runAuction(
     const winnerOffers = [...eligibleByOffer.entries()]
       .filter(([offerId]) => cpcOfferIds.has(offerId))
       .map(([offer_public_id, carriers]) => ({ offer_public_id, carriers }));
-    const winner = selectWinner(winnerOffers, settings.winner_logic);
+    const winner = selectWinner(winnerOffers, settings.winner_logic, dynamicSelection);
 
     // Step 11-12: surface (winner + multi_offer + static/CPL merge) + limits.
     const surfaceOffers: SurfaceOffer[] = [...eligibleByOffer.entries()].map(([offer_public_id, carriers]) => ({
@@ -2820,7 +2826,11 @@ export async function runAuction(
     offers_considered: offersConsidered,
     offers_excluded: offersExcluded,
     carriers_shown: carriersShown,
-    winner: winner.winner === null ? null : { offer_id: winner.winner, logic: winner.logic, score: winner.score },
+    winner: winner.winner === null ? null : {
+      // The legacy logic describes the bid score. Record which lane picked this offer.
+      offer_id: winner.winner, logic: winner.logic, score: winner.score,
+      ...(dynWinner ? { dyn_winner_logic: dynWinner.key } : {}),
+    },
     banner_render_ids: bannerRenderIds,
     unfilled_reason: unfilledReason,
     carriers_filtered: carriersFiltered,

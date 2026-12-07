@@ -20,6 +20,7 @@
 
 import { sampleAnswerComputed, sampleAnswerComputedByOffer, sampleVehicleAnswers } from "../../leadgen/sample-computed";
 import { mintPublicId } from "../../leadgen/ids";
+import { registeredWinnerLogic } from "../../leadgen/auction-core";
 import { conditionsHash, orGroupConditionError, parseWaterfallTiers } from "../../leadgen/auction-rules";
 import { ruleClockConditionError } from "../../leadgen/computed";
 import type { LeadgenCarrierMatch } from "../../leadgen/auction-rules";
@@ -208,13 +209,19 @@ export async function resolveAuctionRow(
 
 // 03 §8.5: INTEGER bools → boolean, banner_config_json → parsed. Exported so
 // router.ts maps auction rows through the single canonical mapper.
-export function auctionRowToApi(row: LeadgenAuctionRow): LeadgenAuctionApi {
+export function auctionRowToApi(row: LeadgenAuctionRow): LeadgenAuctionApi & {
+  dyn_winner_logic?: string;
+  dyn_settings_json?: unknown;
+} {
+  const { dyn_winner_logic, dyn_settings_json, ...rest } = row;
   return {
-    ...row,
+    ...rest,
     mixed_payout_warn: row.mixed_payout_warn !== 0,
     surface_static_bid_offers: row.surface_static_bid_offers !== 0,
     remove_clicked_offers: row.remove_clicked_offers !== 0,
     banner_config_json: parseJsonColumn(row.banner_config_json),
+    ...(dyn_winner_logic == null ? {} : { dyn_winner_logic }),
+    ...(dyn_settings_json == null ? {} : { dyn_settings_json: parseJsonColumn(dyn_settings_json) }),
   };
 }
 
@@ -239,6 +246,8 @@ interface AuctionSettings {
   auction_type: LeadgenAuctionType;
   banner_design_id: string;
   winner_logic: LeadgenWinnerLogic;
+  dyn_winner_logic?: string | null;
+  dyn_settings_json?: string;
   floor_type: LeadgenFloorType;
   floor_value: number;
   mixed_payout_warn: number;
@@ -310,6 +319,20 @@ function buildAuctionSettings(
   enumField("removal_scope", REMOVAL_SCOPES, (val) => (v.removal_scope = val));
   enumField("status", AUCTION_STATUSES, (val) => (v.status = val));
 
+  const dynLogic = body["dyn_winner_logic"];
+  if (dynLogic !== undefined) {
+    if (dynLogic === null || (typeof dynLogic === "string" && registeredWinnerLogic(dynLogic))) {
+      v.dyn_winner_logic = dynLogic;
+    } else {
+      errors["dyn_winner_logic"] = "dyn_winner_logic must be a registered winner logic or null";
+    }
+  }
+  const dynSettings = body["dyn_settings_json"];
+  if (dynSettings !== undefined) {
+    if (isRecord(dynSettings)) v.dyn_settings_json = JSON.stringify(dynSettings);
+    else errors["dyn_settings_json"] = "dyn_settings_json must be an object";
+  }
+
   if (body["banner_design_id"] !== undefined) {
     v.banner_design_id = trimmedString(body["banner_design_id"]) ?? "default"; // §14.1 blank → default
   }
@@ -345,6 +368,19 @@ function buildAuctionSettings(
   }
 
   return { errors, value: v };
+}
+
+// Keep requests without dynamic settings usable on pre-0084 databases. When
+// supplied, these fields are written in the same transaction as the auction.
+function dynamicSettingsUpdate(db: D1Database, publicId: string, value: AuctionSettings): D1PreparedStatement | null {
+  const { dyn_winner_logic, dyn_settings_json } = value;
+  if (dyn_winner_logic === undefined && dyn_settings_json === undefined) return null;
+  return db.prepare(
+    `UPDATE leadgen_auctions SET
+       dyn_winner_logic = CASE WHEN ? THEN ? ELSE dyn_winner_logic END,
+       dyn_settings_json = COALESCE(?, dyn_settings_json)
+     WHERE public_id = ?`,
+  ).bind(dyn_winner_logic === undefined ? 0 : 1, dyn_winner_logic ?? null, dyn_settings_json ?? null, publicId);
 }
 
 const DEFAULT_SETTINGS: AuctionSettings = {
@@ -540,7 +576,7 @@ export async function createAuctionHandler(c: AdminContext): Promise<Response> {
   }
 
   const publicId = mintPublicId("auction");
-  await c.env.DB.prepare(
+  const insert = c.env.DB.prepare(
     `INSERT INTO leadgen_auctions
        (public_id, auction_name, quote_id, funnel_id, funnel_variant_id, auction_type, banner_design_id,
         winner_logic, floor_type, floor_value, mixed_payout_warn, multi_offer, surface_static_bid_offers,
@@ -555,8 +591,10 @@ export async function createAuctionHandler(c: AdminContext): Promise<Response> {
       value.banner_slots_count, value.max_carriers_per_offer, value.max_total_carriers, value.render_mode, value.backfill,
       value.backfill_source_offer_id, value.backfill_trigger, value.remove_clicked_offers, value.removal_scope, value.timeout_ms,
       value.carrier_normalization_version, value.banner_config_json, value.status,
-    )
-    .run();
+    );
+  const dynamicUpdate = dynamicSettingsUpdate(c.env.DB, publicId, value);
+  if (dynamicUpdate) await c.env.DB.batch([insert, dynamicUpdate]);
+  else await insert.run();
 
   const row = await c.env.DB.prepare("SELECT * FROM leadgen_auctions WHERE public_id = ? LIMIT 1").bind(publicId).first<LeadgenAuctionRow>();
   if (!row) return c.json({ error: "Insert failed" }, 500);
@@ -649,16 +687,19 @@ export async function patchAuctionHandler(c: AdminContext): Promise<Response> {
       value.backfill_source_offer_id, value.backfill_trigger, value.remove_clicked_offers, value.removal_scope, value.timeout_ms,
       bindingVersion, value.banner_config_json, value.status, row.id,
     );
-  if (bindingVersion === null) {
-    await update.run();
-  } else {
+  const dynamicUpdate = dynamicSettingsUpdate(c.env.DB, row.public_id, value);
+  if (bindingVersion !== null) {
     // The attempt binds the auction selected by the variant. An auction's own
     // attribution fields can name a different quote. Compare at commit time.
     const consumers = c.env.DB.prepare(`SELECT v.id FROM leadgen_auctions a
       JOIN leadgen_funnel_variants v ON v.auction_id = a.id AND v.status = 'active'
       JOIN leadgen_funnels f ON f.id = v.funnel_id AND f.status = 'active'
       WHERE a.id = ? AND a.carrier_normalization_version != ?`).bind(row.id, bindingVersion);
-    await commitLeadgenContentChange(c, [update], consumers, "leadgen.auction.update");
+    await commitLeadgenContentChange(c, dynamicUpdate ? [update, dynamicUpdate] : [update], consumers, "leadgen.auction.update");
+  } else if (dynamicUpdate) {
+    await c.env.DB.batch([update, dynamicUpdate]);
+  } else {
+    await update.run();
   }
 
   const updated = await c.env.DB.prepare("SELECT * FROM leadgen_auctions WHERE id = ? LIMIT 1").bind(row.id).first<LeadgenAuctionRow>();

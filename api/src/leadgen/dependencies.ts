@@ -30,6 +30,8 @@
 // as a user value for evaluation (the caller passes normalized answers).
 
 import { flattenComponents } from "../public/leadgen/components/content-schema";
+import { ensureDynamicRegistered } from "../public/leadgen/dynamic";
+import { dynServerRuleEvaluators, type DynServerRuleEvaluator } from "../public/leadgen/dynamic/registry";
 import type {
   LeadgenComponentNode,
   LeadgenComponentConditional,
@@ -40,6 +42,29 @@ import {
   type LeadgenPayloadConditional,
   type LeadgenPayloadConditionGroup,
 } from "./payload";
+
+// The condition evaluators use indexed field lookups. Read ordinary fields
+// directly from their original map and cache each lane's result for this run.
+export function serverRuleFieldLookup(
+  fields: Readonly<Record<string, unknown>>,
+  ctx: Parameters<DynServerRuleEvaluator["value"]>[1],
+): Readonly<Record<string, unknown>> {
+  return new Proxy<Record<string, unknown>>({}, {
+    get(resolved, field: string | symbol) {
+      if (typeof field !== "string" || !field.startsWith("dyn:")) return Reflect.get(fields, field);
+      if (!Object.hasOwn(resolved, field)) {
+        ensureDynamicRegistered();
+        const evaluator = dynServerRuleEvaluators().find((entry) => field.startsWith(entry.prefix));
+        try {
+          resolved[field] = evaluator?.value(field, ctx);
+        } catch {
+          resolved[field] = undefined;
+        }
+      }
+      return resolved[field];
+    },
+  });
+}
 
 // A component carrying a conditional is visible ONLY while the conditional is
 // met; a component with NO conditional is always visible. (The "hide when X"
@@ -149,13 +174,15 @@ function requiredNow(
 export function evaluateDependencies(
   components: readonly LeadgenComponentNode[],
   answers: Readonly<Record<string, unknown>>,
+  facts: Readonly<Record<string, unknown>> = {},
 ): LeadgenDependencyState {
   const visibility: LeadgenComponentVisibility[] = [];
   const blocking: string[] = [];
+  const ruleValues = serverRuleFieldLookup(answers, { answers, facts });
 
   for (const node of flattenComponents(components)) {
-    const visible = isConditionMet(node.conditional, answers);
-    const required = visible && requiredNow(node, answers);
+    const visible = isConditionMet(node.conditional, ruleValues);
+    const required = visible && requiredNow(node, ruleValues);
     visibility.push({ question_id: node.question_id, visible, required_now: required });
 
     // Only a VISIBLE, required-now component can block continue — a hidden
@@ -179,8 +206,9 @@ export function evaluateDependencies(
 export function visibleQuestionIds(
   components: readonly LeadgenComponentNode[],
   answers: Readonly<Record<string, unknown>>,
+  facts?: Readonly<Record<string, unknown>>,
 ): string[] {
-  return evaluateDependencies(components, answers)
+  return evaluateDependencies(components, answers, facts)
     .components.filter((c) => c.visible)
     .map((c) => c.question_id);
 }
