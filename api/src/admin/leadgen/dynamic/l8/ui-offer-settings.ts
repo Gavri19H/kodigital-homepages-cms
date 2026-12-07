@@ -1,0 +1,152 @@
+import { escapeHtml } from "../../../templates/layout";
+import { PURCHASE_FACTS, type OfferDoc, type OfferLabel, type OfferProduct, type OfferSettings } from "../../../../public/leadgen/dynamic/l8/model";
+import { listProductOffers } from "../../../../public/leadgen/dynamic/l8/store";
+import { apiJsonAll, type UiContext } from "../../ui";
+import { renderVarPickerButton } from "../var-picker";
+import type { Choice, OfferControls } from "./ui-offers";
+
+function rateRow(ui: OfferControls, row?: OfferSettings["currency"]["rates"][number]): string {
+  return `<div class="l8-entry l8-grid" data-l8-rate>
+    ${ui.input("Country", "country", row?.country, 'type="text" maxlength="2"')}
+    ${ui.input("Currency", "currency", row?.currency, 'type="text" maxlength="3"')}
+    ${ui.input("Rate", "rate", row?.rate, 'type="number" step="any" min="0"')}
+    ${ui.input("Decimals", "decimals", row?.decimals, 'type="number" step="1" min="0" max="4"')}
+    ${ui.button("Remove rate", "remove-rate")}
+  </div>`;
+}
+
+function purchaseLabelRow(ui: OfferControls, label?: OfferLabel): string {
+  const source = label?.source ?? { text: "" };
+  const selected = "fact" in source ? source.fact : "text";
+  const options = [{ id: "text", label: "Fixed text" }, ...PURCHASE_FACTS].map(({ id, label: title }) =>
+    `<option value="${id}"${id === selected ? " selected" : ""}>${escapeHtml(title)}</option>`
+  ).join("");
+  const targets = label?.on ?? ["subscription"];
+  return `<tr data-l8-label>
+    <td><input class="form-input" type="text" name="label_name" aria-label="Label name" value="${escapeHtml(label?.name)}"></td>
+    <td><select class="form-select" name="value_from" aria-label="Value from">${options}</select></td>
+    <td><input class="form-input" type="text" name="label_value" aria-label="Value" ${"text" in source ? `value="${escapeHtml(source.text)}"` : "disabled"}></td>
+    <td><div class="l8-choices">
+      ${ui.checkbox("Customer", "customer", targets.includes("customer"))}
+      ${ui.checkbox("Subscription", "subscription", targets.includes("subscription"))}
+      ${ui.checkbox("Payment", "payment", targets.includes("payment"))}
+    </div></td>
+    <td>${ui.button("Remove label", "remove-label")}</td>
+  </tr>`;
+}
+
+export function productLabelRow(ui: OfferControls, label?: OfferProduct["labels"][number]): string {
+  return `<div class="l8-entry l8-grid" data-l8-product-label>
+    ${ui.input("Label name", "label_name", label?.name)}
+    ${ui.input("Value", "label_value", label?.text)}
+    ${ui.button("Remove product label", "remove-product-label")}
+  </div>`;
+}
+
+function staticLabelRow(ui: OfferControls, name = "", value = ""): string {
+  return `<div class="l8-entry l8-grid" data-l8-static-label>
+    ${ui.input("Static label name", "static_name", name)}
+    ${ui.input("Static label value", "static_value", value)}
+    ${ui.button("Remove static label", "remove-static-label")}
+  </div>`;
+}
+
+function variableField(label: string, name: string, ref?: string): string {
+  const id = "l8-" + name;
+  return `<div class="form-group"><label class="form-label" for="${id}">${escapeHtml(label)}</label>
+    <input class="form-input" type="text" id="${id}" name="${name}" readonly data-dyn-pick-only value="${escapeHtml(ref)}">
+    ${renderVarPickerButton(id)}
+  </div>`;
+}
+
+export async function renderPaymentSettings(c: UiContext, ui: OfferControls, doc: OfferDoc): Promise<string> {
+  const payment = doc.payment_settings;
+  const fallback = payment?.fallback_offer_id;
+  const [offers, quoteList] = await Promise.all([
+    listProductOffers(c.env.DB),
+    apiJsonAll<{ id: number; public_id: string; quote_name: string }>(c.env, "/api/admin/leadgen/quotes"),
+  ]);
+  const fallbacks: Choice[] = [["", "None"]];
+  for (const offer of offers) {
+    const unavailable = offer.status === "archived" || offer.id === doc.id;
+    if (!unavailable || offer.id === fallback) fallbacks.push([offer.id, `${offer.name} (${offer.id})`, unavailable]);
+  }
+  if (fallback && !fallbacks.some(([id]) => id === fallback)) fallbacks.push([fallback, `Unavailable offer (${fallback})`, true]);
+  const quotes = quoteList.ok ? quoteList.body.items : [];
+  const query = c.req.query("quote_id");
+  const quoteId = quotes.find(q => q.public_id === query || String(q.id) === query)?.public_id ?? "";
+  const quoteChoices: Choice[] = [["", "Shared variables only"], ...quotes.map((q): Choice => [q.public_id, q.quote_name])];
+  const ltv = payment?.ltv;
+  const paypro = payment?.paypro;
+  return `<div data-lg-quote-id="${escapeHtml(quoteId)}">
+    <section class="card">
+      <h2 class="card-title">Payment settings</h2>
+      <div class="l8-grid">
+        ${ui.select("Plan source", "plan_source", [["offer", "This offer"], ["app_account", "App account"]], payment?.plan_source ?? "offer")}
+        ${ui.select("Buyer identity", "identity", [["email", "Email address"], ["app_account", "App account"]], payment?.identity ?? "email")}
+        ${ui.input("App API base URL", "app_api_base", payment?.app_api_base, 'type="url"')}
+        ${ui.select("Fallback offer", "fallback_offer_id", fallbacks, fallback ?? "")}
+        ${ui.select("PayPro delivery", "paypro_delivery", [["", "Provider default"], ["iframe", "Embedded checkout"], ["redirect", "Redirect to PayPro"]], paypro?.delivery ?? "")}
+        ${ui.paymentText("PayPro page template", "paypro_page_template", paypro?.page_template, !paypro)}
+        ${ui.paymentText("PayPro parent domain", "paypro_parent_domain", paypro?.parent_domain, !paypro)}
+        ${ui.select("Payment value forecast", "payment_forecast", [["", "Use the offer forecast"], ["on", "On"], ["off", "Off"]], ltv ? (ltv.enabled ? "on" : "off") : "")}
+        ${ui.input("Payment forecast address", "payment_forecast_url", ltv?.url, 'type="url"' + (ltv ? "" : " disabled"))}
+      </div>
+      <div class="l8-entry l8-grid">
+        <div>${ui.select("Variables from quote", "variable_quote", quoteChoices, quoteId)}
+          <p class="form-help">${quoteList.ok ? "Choose a quote to include its answers and calculations in the variable pickers." : "Reload to try loading the quote list again."}</p></div>
+        ${variableField("Predicted value variable", "predicted_value_var", payment?.predicted_value_var)}
+      </div>
+    </section>
+    <section class="card">
+      <div class="l8-header"><h2 class="card-title">Static labels</h2>${ui.button("Add static label", "add-static-label")}</div>
+      <p class="form-help">For example, set origin to movetogether-payment.</p>
+      <div id="l8-static-labels">${Object.entries(doc.label_settings?.static ?? {}).map(([name, value]) => staticLabelRow(ui, name, value)).join("")}</div>
+      ${variableField("A/B version variable", "ab_variant_var", doc.label_settings?.ab_variant_var)}
+    </section>
+  </div>`;
+}
+
+export function renderOfferSettings(ui: OfferControls, { wallets, currency, labels, ltv }: OfferSettings): string {
+  return `<div data-l8-settings>
+    <section class="card">
+      <h2 class="card-title">Wallets</h2>
+      <div class="l8-choices">
+        ${ui.checkbox("Apple Pay", "apple_pay", wallets.apple_pay)}
+        ${ui.checkbox("Google Pay", "google_pay", wallets.google_pay)}
+      </div>
+    </section>
+    <section class="card">
+      <div class="l8-header"><h2 class="card-title">Currency display</h2>${ui.button("Add rate", "add-rate")}</div>
+      <div class="l8-grid">
+        ${ui.input("Offer currency", "offer_currency", currency.code, 'type="text" maxlength="3"')}
+        ${ui.radios("Show prices in", "show_prices", { offer: "Offer currency only", visitor: "Visitor's currency" }, currency.show)}
+      </div>
+      <div id="l8-rates">${currency.rates.map(row => rateRow(ui, row)).join("")}</div>
+    </section>
+    <section class="card">
+      <div class="l8-header"><h2 class="card-title" id="l8-labels-title">Purchase labels</h2>${ui.button("Add label", "add-label")}</div>
+      <div class="table-wrapper"><table class="table" aria-labelledby="l8-labels-title">
+        <thead><tr><th scope="col">Label name</th><th scope="col">Value from</th><th scope="col">Value</th>
+          <th scope="col">Apply to</th><th scope="col">Action</th></tr></thead>
+        <tbody id="l8-labels">${labels.map(label => purchaseLabelRow(ui, label)).join("")}</tbody>
+      </table></div>
+    </section>
+    <section class="card">
+      <h2 class="card-title">Value forecast</h2>
+      <div class="form-group">${ui.checkbox("Use the value forecast", "use_forecast", ltv.enabled)}</div>
+      <div class="l8-grid">
+        ${ui.input("Forecast address", "forecast_url", ltv.url, 'type="text" inputmode="url"')}
+        ${ui.input("Cache seconds", "cache_seconds", ltv.cache_seconds, 'type="number" step="1" min="0" max="3600"')}
+        ${ui.input("Wait at most (ms)", "timeout_ms", ltv.timeout_ms, 'type="number" step="1" min="100" max="10000"')}
+      </div>
+    </section>
+  </div>`;
+}
+
+export function offerSettingsTemplates(ui: OfferControls): string {
+  return `<template id="l8-rate-template">${rateRow(ui)}</template>
+    <template id="l8-label-template">${purchaseLabelRow(ui)}</template>
+    <template id="l8-static-label-template">${staticLabelRow(ui)}</template>
+    <template id="l8-product-label-template">${productLabelRow(ui)}</template>`;
+}

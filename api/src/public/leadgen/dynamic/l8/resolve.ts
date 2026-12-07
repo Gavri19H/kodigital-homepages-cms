@@ -1,0 +1,222 @@
+import type { LeadgenRuleConditionGroup } from "../../../../admin/leadgen/db-types";
+import { readEnvSecret, type Env } from "../../../../env";
+import { evaluateOfferRules, type OfferRuleInput } from "../../../../leadgen/auction-rules";
+import { deriveOs } from "../../resolver";
+import type { LinkCodes } from "../shared/attribution";
+import type { TestTokenClaims } from "../shared/test-visit";
+import { verifyTestToken } from "../shared/test-visit-server";
+import type { OfferCode, OfferDoc } from "./model";
+import { quoteHasCheckout, type CheckoutSource } from "./quote-sources";
+import { pickBySplit } from "./split";
+import { loadProductOffer } from "./store";
+import { testVisitSecret } from "./test-link";
+import { mintOfferTicket, OFFER_TICKET_TTL_SECONDS } from "./ticket";
+
+type Arm = "fixed" | "split" | "only_one" | "forced";
+type Choice = { id: string; arm: Arm };
+type CheckoutInput = {
+  quote: string;
+  source: CheckoutSource;
+  visitor: string;
+  test?: string;
+  force?: string;
+  codes?: LinkCodes;
+  cf: { country?: string; regionCode?: string };
+  userAgent?: string;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function validSource(source: unknown): source is CheckoutSource {
+  if (!isRecord(source)) return false;
+  const keys = Object.keys(source);
+  const key = keys[0];
+  return keys.length === 1 && (key === "auction" || key === "offer")
+    && typeof source[key] === "string" && source[key].trim() !== "";
+}
+
+function visitorContext(cf: CheckoutInput["cf"], ua = "") {
+  const country = cf?.country?.trim().toUpperCase() ?? "";
+  const state = cf?.regionCode?.trim().toUpperCase() ?? "";
+  let device: string | undefined;
+  if (ua) {
+    if (/mobi|android|iphone|ipod/i.test(ua)) device = "mobile";
+    else if (/ipad|tablet/i.test(ua)) device = "tablet";
+    else device = "desktop";
+  }
+  return { country, state, region_known: country && state ? "yes" : "no", device, os: deriveOs(ua) };
+}
+
+async function verifiedLinks(env: Env, input: CheckoutInput, quoteId: number, nowSec: number) {
+  const tokens = [input.test, input.force].filter((token): token is string => typeof token === "string" && token !== "");
+  if (!tokens.length) return [];
+  const secret = await testVisitSecret(env);
+  if (secret === null) return [];
+  const claims = await Promise.all(tokens.map(token => verifyTestToken(secret, token, nowSec)));
+  return claims.filter((claim): claim is TestTokenClaims => claim !== null && claim.q === quoteId);
+}
+
+function readableCondition(group: unknown): group is LeadgenRuleConditionGroup {
+  return isRecord(group) && typeof group.field === "string" && typeof group.op === "string";
+}
+
+function parseRules(raw: string): OfferRuleInput[] {
+  type RuleRow = Pick<OfferRuleInput, "target_offer_id" | "rule_id" | "action" | "priority"> & { conditions_json: string };
+  const rows = JSON.parse(raw) as RuleRow[];
+  const rules: OfferRuleInput[] = [];
+  for (const { conditions_json, ...rule } of rows) {
+    let conditions: unknown;
+    try {
+      conditions = JSON.parse(conditions_json);
+    } catch {
+      continue;
+    }
+    if (!isRecord(conditions) || !Array.isArray(conditions.groups) || !conditions.groups.every(readableCondition)) continue;
+    rules.push({ ...rule, conditions: { groups: conditions.groups } });
+  }
+  return rules;
+}
+
+async function chooseAuctionOffer(
+  db: D1Database, auction: string, visitor: string, context: ReturnType<typeof visitorContext>, links: TestTokenClaims[],
+  quoteId: number | null,
+): Promise<Choice | null> {
+  // An auction edit can replace both its members and their rules in the same transaction.
+  const row = await db.prepare(`
+    SELECT
+      (SELECT json_group_array(json_object('id', o.public_id, 'share', m.share) ORDER BY m.position, o.id)
+       FROM leadgen_dyn_auction_members m
+       JOIN leadgen_dyn_product_offers o ON o.id = m.product_offer_id
+       WHERE m.auction_id = a.id AND o.status = 'active') AS members,
+      (SELECT json_group_array(json_object(
+         'target_offer_id', o.public_id, 'rule_id', r.public_id, 'action', r.action,
+         'priority', r.priority, 'conditions_json', r.conditions_json
+       ) ORDER BY r.id)
+       FROM leadgen_dyn_auction_member_rules r
+       JOIN leadgen_dyn_product_offers o ON o.id = r.product_offer_id
+       WHERE r.auction_id = a.id AND r.enabled = 1) AS rules
+    FROM leadgen_auctions a
+    WHERE a.public_id = ?1 AND a.status = 'active' AND (?2 IS NULL OR a.quote_id = ?2)
+  `).bind(auction, quoteId).first<{ members: string; rules: string }>();
+  if (!row) return null;
+  const members = JSON.parse(row.members) as { id: string; share: number }[];
+  if (!members.length) return null;
+  const shares = new Map(members.map(row => [row.id, row.share]));
+  for (const { force_offer } of links) {
+    if (force_offer && shares.has(force_offer)) return { id: force_offer, arm: "forced" };
+  }
+  const rules = parseRules(row.rules);
+  const { participating } = evaluateOfferRules(rules, { context, candidate_offer_ids: [...shares.keys()] });
+  if (!participating.length) return null;
+  if (participating.length === 1) return { id: participating[0]!, arm: "only_one" };
+  const picked = pickBySplit(participating.map(id => ({ id })), shares, visitor);
+  return picked && { id: picked.id, arm: "split" };
+}
+
+// A Date can only reach whole milliseconds. Round a more precise bound up to
+// the first representable instant at or after it, for both inclusive start and exclusive end.
+function boundMillis(iso: string): number {
+  const fraction = iso.match(/\.(\d+)/)?.[1] ?? "";
+  return Date.parse(iso) + (/[1-9]/.test(fraction.slice(3)) ? 1 : 0);
+}
+
+function foldCode(code: string): string {
+  // The catalog's SQLite NOCASE constraint only folds ASCII letters.
+  return code.replace(/[A-Z]/g, letter => letter.toLowerCase());
+}
+
+function matchedCode(codes: OfferDoc["codes"], input?: LinkCodes): OfferCode | undefined {
+  if (!codes.from_link || !input) return;
+  for (const kind of ["discount", "referral"] as const) {
+    const raw = input[kind];
+    if (typeof raw !== "string") continue;
+    const wanted = foldCode(raw);
+    const match = codes.items.find(code => code.kind === kind && foldCode(code.code) === wanted);
+    if (match) return match;
+  }
+}
+
+function publicOffer(doc: OfferDoc, id: string, country: string, codes: LinkCodes | undefined, nowMs: number) {
+  const code = matchedCode(doc.codes, codes);
+  const visibleLists = doc.price_lists.filter(list => {
+    if (list.kind === "extra") return true;
+    if (list.kind === "code") return code?.list !== undefined && code.list === list.key;
+    return (list.starts_at === undefined || nowMs >= boundMillis(list.starts_at))
+      && (list.ends_at === undefined || nowMs < boundMillis(list.ends_at));
+  });
+  const applied: { sale?: string; code?: OfferCode } = {};
+  const sale = visibleLists.find(list => list.kind === "sale");
+  if (sale) applied.sale = sale.key!;
+  if (code) applied.code = { code: code.code, kind: code.kind, ...(code.list !== undefined && { list: code.list }) };
+  const { wallets, currency } = doc.settings;
+  const rate = currency.show === "visitor" ? currency.rates.find(row => row.country === country) : undefined;
+  const display = rate?.currency ?? currency.code;
+  return {
+    offer: {
+      id, name: doc.name, provider: doc.provider, mode: doc.mode,
+      wallets: { apple_pay: wallets.apple_pay, google_pay: wallets.google_pay },
+    },
+    currency: {
+      code: currency.code, display,
+      rate: rate?.currency === currency.code ? 1 : rate?.rate ?? 1,
+      decimals: new Intl.NumberFormat("en", { style: "currency", currency: display }).resolvedOptions().maximumFractionDigits!,
+    },
+    products: doc.products.map(p => ({
+      id: p.id!, key: p.key!, name: p.name, kind: p.kind, addon: p.addon,
+      regular_cents: p.regular_cents,
+      ...(p.first_cents !== undefined && { first_cents: p.first_cents }),
+      interval: { unit: p.interval.unit, count: p.interval.count },
+      ...(p.trial_days !== undefined && { trial_days: p.trial_days }),
+      ...(p.renews_into !== undefined && { renews_into: p.renews_into }),
+    })),
+    price_lists: visibleLists.map(list => ({
+      id: list.id!, key: list.key!, name: list.name, kind: list.kind,
+      ...(list.label !== undefined && { label: list.label }),
+      ...(list.ends_at !== undefined && { ends_at: list.ends_at }),
+      items: list.items.map(({ product, price_cents }) => ({ product, price_cents })),
+    })),
+    applied,
+  };
+}
+
+// The admin auction preview can run before an operator places a Checkout.
+// The public route supplies the audience independently of the request body.
+export async function resolveCheckoutOffer(
+  env: Env, db: D1Database, input: CheckoutInput, now: Date, audience: "public" | "admin-preview" = "admin-preview",
+) {
+  if (readEnvSecret(env, "LEADGEN_CONFIG_SIGNING_KEY") === undefined) {
+    return { status: 503, error: "signing_key_missing" } as const;
+  }
+  if (!input || typeof input.quote !== "string" || typeof input.visitor !== "string"
+      || !/^[A-Za-z0-9_-]{8,64}$/.test(input.visitor) || !validSource(input.source)) {
+    return { status: 400, error: "bad_request" } as const;
+  }
+  const quote = await db.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?")
+    .bind(input.quote).first<{ id: number }>();
+  if (!quote) return { status: 400, error: "bad_request" } as const;
+
+  const nowMs = now.getTime();
+  const nowSec = Math.floor(nowMs / 1000);
+  const links = await verifiedLinks(env, input, quote.id, nowSec);
+  const testVisit = links.some(link => link.test);
+  const source = input.source;
+  const context = visitorContext(input.cf, input.userAgent);
+  const choice: Choice | null = "auction" in source
+    ? await chooseAuctionOffer(db, source.auction, input.visitor, context, links, audience === "public" ? quote.id : null)
+    : { id: source.offer, arm: links.some(link => link.force_offer === source.offer) ? "forced" : "fixed" };
+  if (!choice) return { status: 404, error: "no_offer" } as const;
+  // A test visit is signed for the quote. A forcing link is signed for its chosen offer.
+  if (audience === "public" && !testVisit && choice.arm !== "forced" && !await quoteHasCheckout(db, quote.id, source)) {
+    return { status: 404, error: "no_offer" } as const;
+  }
+  const doc = await loadProductOffer(db, choice.id);
+  if (doc?.status !== "active") return { status: 404, error: "no_offer" } as const;
+  const projection = publicOffer(doc, choice.id, context.country, input.codes, nowMs);
+  const ticket = await mintOfferTicket(env, {
+    o: choice.id, q: input.quote, v: input.visitor, pl: projection.price_lists.map(list => list.id),
+    t: testVisit, exp: nowSec + OFFER_TICKET_TTL_SECONDS,
+  }, nowSec);
+  return { status: 200, body: { ...projection, arm: choice.arm, ticket } } as const;
+}
