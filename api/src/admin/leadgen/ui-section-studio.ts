@@ -85,7 +85,8 @@
 
 import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { STUDIO_DYN_CANVAS_TARGETS, studioDynClient, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
+import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
+import type { RuleBuilderField } from "./rule-fields";
 import {
   COMPONENT_CATALOG,
   COMPONENT_CAPABILITIES,
@@ -758,13 +759,14 @@ export const STUDIO_ROLE_LABELS: Record<(typeof FUNNEL_TOKEN_ROLES)[number], str
 // studio metadata (max depth rides along so the island never hardcodes it).
 // Wave 2 additions: the 14 §9.1 roles with labels + the DEFAULT design's
 // resolved role values (swatch chips; exact-match Convert for legacy hex).
-export function renderStudioSeedData(tileMeta = studioDynTileMeta()): string {
+export function renderStudioSeedData(tileMeta = studioDynTileMeta(), ruleFields: readonly RuleBuilderField[] = []): string {
   const resolved = resolveTokens(getFunnelDesign(null), null, null);
   return (
     jsonBlob("lg-component-seeds", componentSeedTemplates()) +
     jsonBlob("lg-studio-meta", {
       max_depth: LEADGEN_MAX_CONTAINER_DEPTH,
       types: { ...tileMeta, ...studioTypeMeta() },
+      ...(ruleFields.length ? { dyn_rule_fields: ruleFields } : {}),
       roles: resolved.roles,
       role_labels: STUDIO_ROLE_LABELS,
       // v3.1 R3 S2-5/6c: the 12 §8.1 leading-icon options (value+label), so the
@@ -3834,12 +3836,14 @@ export function renderSectionStudio(
   // FIX 8c: whether POST /api/admin/ai/image is usable (OPENAI_API_KEY set).
   // false hides the picker's "Generate with AI" affordance (§8.4).
   aiImageAvailable = false,
+  ruleFields: readonly RuleBuilderField[] = [],
 ): string {
   ensureDynamicRegistered();
   const dyn = studioDynClient();
   const tileMeta = studioDynTileMeta();
   const hasPartTiles = Object.keys(tileMeta).length > 0;
-  studioPageScript = dyn || hasPartTiles ? SECTION_STUDIO_SCRIPT(dyn, hasPartTiles) : BASE_STUDIO_SCRIPT;
+  const hasRuleFields = ruleFields.length > 0;
+  studioPageScript = dyn || hasPartTiles || hasRuleFields ? SECTION_STUDIO_SCRIPT(dyn, hasPartTiles, hasRuleFields) : BASE_STUDIO_SCRIPT;
   const design = getFunnelDesign(null);
   // §8.8 key-missing warning banner: SSR'd hidden; the island shows it ONLY
   // when the tree carries a Maps-enabled component AND no browser key is
@@ -3876,7 +3880,7 @@ ${renderStudioDrawer(summary, answerMapCount, view.public_id)}
 ${renderStudioMediaPicker(aiImageAvailable)}
 ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
-${renderStudioSeedData(tileMeta)}
+${renderStudioSeedData(tileMeta, ruleFields)}
 ${renderThemesOverlay()}</div>`;
 }
 
@@ -4480,7 +4484,7 @@ export const SECTION_STUDIO_STYLES = `
 // renderer; the preview drawer keeps the slice-C wiring byte-compatible.
 // ---------------------------------------------------------------------------
 
-const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPartTiles = false): string => `
+const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPartTiles = false, hasRuleFields = false): string => `
 (function () {
   var dataEl = document.getElementById('lg-section-data');
   if (!dataEl) { return; }
@@ -4498,7 +4502,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   var studioMeta = { max_depth: 4, types: {} };
   var metaEl = document.getElementById('lg-studio-meta');
   if (metaEl) { try { studioMeta = JSON.parse(metaEl.textContent || '{}'); } catch (e3) { studioMeta = { max_depth: 4, types: {} }; } }
-  if (!studioMeta.types) { studioMeta.types = {}; }
+  if (!studioMeta.types) { studioMeta.types = {}; }${hasRuleFields ? STUDIO_DYN_RULE_FIELDS : ""}
   var MAX_DEPTH = studioMeta.max_depth || 4;
   // §9.1/§9.4: role → resolved default-design value (swatch chips + the
   // legacy-hex Convert exact match) and role → operator label.
@@ -6348,7 +6352,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     });
     return fields;
   }
-  function refFieldInfo(fieldName) {
+  function refFieldInfo(fieldName) {${hasRuleFields ? "\n    if (dynRuleInfo[fieldName]) { return dynRuleInfo[fieldName]; }" : ""}
     var info = { type: 'string', choices: null, yesLabel: 'Yes', noLabel: 'No' };
     walkTree(state.content.components, 1, function (n) {
       if (n.internal_field === fieldName) {
@@ -7080,7 +7084,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     // question_key / question_id), SELF-INCLUSIVE — matches the server's
     // collectKnownFields (content-schema.ts), NOT internalFieldsOf()'s
     // self-excluded UI list (that one is for the rules dropdown only).
-    var knownFields = Object.create(null);
+    var knownFields = Object.create(null);${hasRuleFields ? "\n    Object.keys(dynRuleInfo).forEach(function (id) { knownFields[id] = true; });" : ""}
     walkTree(state.content.components, 1, function (n) {
       if (trimStr(n.internal_field) !== '') { knownFields[n.internal_field] = true; }
       if (trimStr(n.question_key) !== '') { knownFields[n.question_key] = true; }
@@ -9389,7 +9393,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   // question, but this works for any Section's content.
   // The question + inspector tab to reopen after a save's reload (?q=&tab=).
   function reopenQuery() {
-    var parts = [];
+    var parts = [];${hasRuleFields ? "\n    if (dynRuleQuoteParam) { parts.push(dynRuleQuoteParam); }" : ""}
     if (selectedQuestionId) { parts.push('q=' + encodeURIComponent(selectedQuestionId)); }
     if (typeof currentInspectorTab === 'string' && currentInspectorTab !== '' && currentInspectorTab !== 'none') { parts.push('tab=' + encodeURIComponent(currentInspectorTab)); }
     return parts.length ? '?' + parts.join('&') : '';
@@ -11053,7 +11057,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     }
     var emptyHint = document.querySelector('[data-continuecond-source-empty-hint]');
     if (emptyHint) { emptyHint.hidden = fields.length > 0; }
-    whenSel.hidden = fields.length === 0;
+    whenSel.hidden = fields.length === 0;${hasRuleFields ? "\n    appendDynRuleFields(whenSel, emptyHint);" : ""}
     var stored = continueVisibleWhen();
     // Round-4 P2c: row 0 shows conditions[0] of a composed group.
     var cond = (stored && stored.conditions && stored.conditions.length > 0) ? stored.conditions[0] : stored;
@@ -12250,7 +12254,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     if (cond.op === 'range') { cond.from = Number(parts.from); cond.to = Number(parts.to); }
     else if (cond.op === 'in' || cond.op === 'not_in') { cond.values = splitTypedList(parts.values, refType); }
     else { cond.value = typedScalar(parts.value, refType); }
-    return cond;
+    return ${hasRuleFields ? "dynTypedCondition(cond)" : "cond"};
   }
 
   // --- Round-4 P2c (A-4 authoring) — the ANY/ALL group-row engine ---------------
@@ -12614,7 +12618,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     // other question yet) — plain words replace the bare dropdown.
     var emptyHint = document.querySelector('[data-rules-source-empty-hint]');
     if (emptyHint) { emptyHint.hidden = eligible > 0; }
-    whenSel.hidden = eligible === 0;
+    whenSel.hidden = eligible === 0;${hasRuleFields ? "\n    appendDynRuleFields(whenSel, emptyHint);" : ""}
     // Round-4 P2c: row 0 shows conditions[0] of a composed group.
     var stored = (node && node.conditional) ? node.conditional : null;
     var cond = (stored && stored.conditions && stored.conditions.length > 0) ? stored.conditions[0] : stored;
@@ -12814,7 +12818,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     // R4a S3-1 (mirrored): same dead-end, same fix.
     var reqEmptyHint = document.querySelector('[data-reqcond-source-empty-hint]');
     if (reqEmptyHint) { reqEmptyHint.hidden = eligible > 0; }
-    whenSel.hidden = eligible === 0;
+    whenSel.hidden = eligible === 0;${hasRuleFields ? "\n    appendDynRuleFields(whenSel, reqEmptyHint);" : ""}
     // Round-4 P2c: row 0 shows conditions[0] of a composed group.
     var stored = nodeRequiredWhen(node);
     var cond = (stored && stored.conditions && stored.conditions.length > 0) ? stored.conditions[0] : stored;
@@ -12912,7 +12916,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     // name) stays fully self-contained — a module-level var would not
     // travel with a function-only slice.
     var CONDITION_OP_LABELS = ${JSON.stringify(CONDITION_OP_LABELS)};
-    var field = fieldLabel || cond.when;
+    var field = ${hasRuleFields ? "(valueInfo && valueInfo.label) || " : ""}fieldLabel || cond.when;
     var op = cond.op || 'eq';
     var label = CONDITION_OP_LABELS[op] || op;
     function fmt(v) { return valueInfo ? conditionValueLabel(valueInfo, v) : String(v); }
@@ -20370,7 +20374,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     btn.setAttribute('data-continue-to-section', '');
     btn.appendChild(document.createTextNode('Continue to the Section \\u2192'));
     btn.addEventListener('click', function () {
-      window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(publicId) + '/edit';
+      window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(publicId) + '/edit'${hasRuleFields ? " + (dynRuleQuoteParam ? '?' + dynRuleQuoteParam : '')" : ""};
     });
     p.appendChild(btn);
     box.appendChild(p);

@@ -21,6 +21,46 @@ export function studioDynTileMeta() {
   }]));
 }
 
+// The three Section condition editors share refFieldInfo and buildConditional.
+// Keep the provider's display labels and its typed comparison values together.
+export const STUDIO_DYN_RULE_FIELDS = `
+  var dynRuleQuote = document.querySelector('#lg-section-editor[data-lg-quote-id]');
+  var dynRuleQuoteParam = dynRuleQuote ? 'quote_id=' + encodeURIComponent(dynRuleQuote.getAttribute('data-lg-quote-id')) : '';
+  var dynRuleInfo = Object.create(null);
+  studioMeta.dyn_rule_fields.forEach(function (field) {
+    var choices = field.choices || [];
+    if (field.stored_choices && field.stored_choices.length) {
+      choices = field.stored_choices.map(function (choice) { return { value: choice.stored, label: choice.label }; });
+    }
+    var numeric = choices.length ? choices.every(function (choice) { return typeof choice.value === 'number'; })
+      : field.input === 'date' || field.input === 'time';
+    dynRuleInfo[field.internal_field] = { label: field.label, type: numeric ? 'number' : 'string', choices: choices.length ? choices : null };
+  });
+
+  function appendDynRuleFields(select, emptyHint) {
+    var group = document.createElement('optgroup');
+    group.setAttribute('label', 'Dynamic');
+    Object.keys(dynRuleInfo).forEach(function (id) { appendOption(group, id, dynRuleInfo[id].label); });
+    select.appendChild(group);
+    select.hidden = false;
+    if (emptyHint) { emptyHint.hidden = true; }
+  }
+
+  function dynTypedCondition(cond) {
+    var info = dynRuleInfo[cond.when];
+    if (!info || !info.choices) { return cond; }
+    function storedValue(raw) {
+      for (var i = 0; i < info.choices.length; i++) {
+        var value = info.choices[i].value;
+        if (String(value) === String(raw)) { return value; }
+      }
+      return raw;
+    }
+    if (cond.values) { cond.values = cond.values.map(storedValue); }
+    else if ('value' in cond) { cond.value = storedValue(cond.value); }
+    return cond;
+  }`;
+
 // The public part wrapper identifies its mount by id. The Studio canvas
 // selects by authored question_id, including when a part supplies its own id.
 export const STUDIO_DYN_CANVAS_TARGETS = `

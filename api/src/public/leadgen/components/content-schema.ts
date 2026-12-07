@@ -15,7 +15,7 @@
 
 import { FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel } from "../designs/theme";
 import { ensureDynamicRegistered } from "../dynamic";
-import { dynComponents, dynOptionGroups, type DynIssue } from "../dynamic/registry";
+import { dynComponents, dynOptionGroups, dynServerRuleEvaluators, type DynIssue } from "../dynamic/registry";
 import { COMPONENT_CATALOG, COMPONENT_CAPABILITIES } from "./registry";
 import type { ComponentType, ComponentScope, ComponentCapabilitySpec } from "./registry";
 import type { LeadgenConditionOp, LeadgenContinueMode } from "../../../admin/leadgen/db-types";
@@ -3883,9 +3883,9 @@ const QUESTION_GRID_FORBIDDEN_PROPS: Readonly<Record<string, string>> = {
 };
 
 // The inner dependency gate (owner: "the user should be able to manage inner
-// dippendancies between of questions inside the component"). A child's
-// `conditional` must point at a SIBLING question inside the SAME grid — never
-// at itself, never out of the grid — and the sibling graph must be acyclic.
+// dippendancies between of questions inside the component"). Answer fields
+// in a child's conditional must belong to a sibling in the same grid.
+// The sibling graph must be acyclic.
 //
 // TYPE-AGNOSTIC on BOTH sides (owner clarification 2026-07-28): the trigger is
 // matched by the sibling's FIELD, never by its component type, and the operator
@@ -3932,6 +3932,9 @@ function validateQuestionGridDependencies(
     if (!isRecord(child) || child["conditional"] === undefined) continue;
     const path = `${childPath(i)}.conditional`;
     for (const ref of conditionalFieldRefs(child["conditional"])) {
+      // A Section rule on a provider field reads no sibling answer, so it
+      // contributes no edge to the question group's dependency graph.
+      if (ref.startsWith("dyn:") && hasDynamicRuleEvaluator(ref)) continue;
       if (ownFields[i]!.has(ref)) {
         push(
           "question_grid_conditional_scope",
@@ -4708,7 +4711,7 @@ export function validateSectionContent(
       }
     }
 
-    // conditional (§12.3): shape + referenced field must exist in the Section.
+    // Conditional shape and its Section answer or registered dynamic source.
     if (raw["conditional"] !== undefined) {
       validateConditional(raw["conditional"], `${base}.conditional`, knownFields, push);
     }
@@ -4798,9 +4801,12 @@ export function validateSectionContent(
   return { ok: errors.length === 0, errors, warnings };
 }
 
-// conditional shape check (mirrors payload.ts validateConditional) + the
-// content-specific rule that `when` must reference a field that EXISTS in the
-// Section (else the dependency can never fire).
+// Providers enumerate choices asynchronously in the editor. On save, the
+// registered evaluator owns this namespace even for browser-only values.
+function hasDynamicRuleEvaluator(field: string): boolean {
+  return dynServerRuleEvaluators().some(({ prefix }) => field.startsWith(prefix));
+}
+
 function validateConditional(
   raw: unknown,
   path: string,
@@ -4838,7 +4844,7 @@ function validateConditional(
       `${path}.when`,
       "The 'Show this component IF' rule needs a field to depend on. Pick a field, or remove the rule.",
     );
-  } else if (!knownFields.has(when)) {
+  } else if (when.startsWith("dyn:") ? !hasDynamicRuleEvaluator(when) : !knownFields.has(when)) {
     push(
       "conditional_unknown_field",
       `${path}.when`,
