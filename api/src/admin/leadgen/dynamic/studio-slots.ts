@@ -182,12 +182,16 @@ ${group.script.replace(/<\/script/gi, "<\\/script")}
   function populateDynGroups(node, tab) {
     dynBlocks.forEach(function (block) {
       var visible = block.tab === tab && matchesDynGroup(block, node) && (!block.section || dynSectionReady);
-      var owner = node || state;
-      // Each static block is shared between selections. Flush its previous
-      // owner before reusing the controls for a different component or tab.
-      if (block.owner && (!visible || block.owner !== owner)) { callDynGroup('collect', block, block.owner); }
+      var owner = visible ? (node || state) : null;
+      if (block.owner !== owner) {
+        // Blur can fire change. Commit it while the outgoing controls and owner still match.
+        var focused = document.activeElement;
+        if (focused && block.root.contains(focused)) { focused.blur(); }
+        if (block.owner) { callDynGroup('collect', block, block.owner); }
+        block.owner = owner;
+      }
       block.root.hidden = !visible;
-      block.owner = visible && callDynGroup('populate', block, owner) ? owner : null;
+      if (visible && !callDynGroup('populate', block, owner)) { block.owner = null; }
     });
   }
   function collectDynGroups(node) {

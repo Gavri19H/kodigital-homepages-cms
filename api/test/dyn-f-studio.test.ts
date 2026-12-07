@@ -5,7 +5,7 @@ import { registerDynInspectorGroup, registerDynLibraryTile, type DynInspectorGro
 import { SECTION_STUDIO_SCRIPT } from "../src/admin/leadgen/ui-section-studio";
 import { __resetDynamicRegistryForTests, registerDynamicLanes, registerDynComponent, registerDynSectionField } from "../src/public/leadgen/dynamic/registry";
 import admin from "../src/admin/router";
-import { miniDocument } from "./helpers/mini-dom";
+import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const newPage = "/admin/leadgen/sections/new";
@@ -214,6 +214,60 @@ it("binds a shared group to the right component across tab and selection changes
   ]);
   for (const key of ["dyn", "display_mode", "continue_timing"]) expect(saved).not.toHaveProperty(key);
   expect(ui.fetch).not.toHaveBeenCalled();
+});
+
+it("commits a focused edit to the outgoing question before rebuilding the shared inspector", async () => {
+  registerDynInspectorGroup({
+    lane: "f", key: "media", target: { kind: "component", forTypes: ["FreeTextQuestion"] },
+    tab: "content", title: "Media", html: () => '<input name="kind"><div data-caption></div>',
+    script: `window.__LG_STUDIO_DYN__.group('media', {
+      populate: function (node, root) {
+        var media = node.props.dyn.media;
+        root.querySelector('[name="kind"]').value = media.kind;
+        var row = root.querySelector('[data-caption]');
+        if (row.firstChild) { row.removeChild(row.firstChild); }
+        var input = document.createElement('input');
+        input.value = media.caption;
+        row.appendChild(input);
+      },
+      collect: function (node, root) {
+        node.props.dyn.media = {
+          kind: root.querySelector('[name="kind"]').value,
+          caption: root.querySelector('[data-caption]').querySelector('input').value
+        };
+      }
+    });`,
+  });
+  const ui = studio(await page(db, newPage));
+  const first = { type: "FreeTextQuestion", question_id: "first", props: { dyn: { media: { kind: "image", caption: "First" } } } };
+  const secondMedia = { kind: "video", caption: "Second" };
+  const second = { type: "FreeTextQuestion", question_id: "second", props: { dyn: { media: secondMedia } } };
+  ui.state.content.components = [first, second];
+  ui.select(first, "content");
+  const root = ui.document.querySelector('[data-dyn-group="media"]')!;
+  const row = root.querySelector("[data-caption]")!;
+  const input = row.querySelector("input")!;
+
+  // Supply the browser's pending change on either explicit blur or removal of the focused input.
+  const doc = Object.assign(ui.document, { activeElement: input as MiniNode | null });
+  Object.assign(root, { contains: (node: MiniNode) => root.all().includes(node) });
+  const blur = () => { doc.activeElement = null; input.fire("change"); };
+  Object.assign(input, { blur });
+  const removeChild = row.removeChild.bind(row);
+  row.removeChild = child => {
+    if (doc.activeElement === child) blur();
+    return removeChild(child);
+  };
+  const committed = vi.fn(() => first.props.dyn.media);
+  root.addEventListener("change", committed);
+  input.value = "Edited";
+  ui.select(second, "content");
+
+  expect(committed).toHaveReturnedWith({ kind: "image", caption: "Edited" });
+  expect(first.props.dyn.media).toEqual({ kind: "image", caption: "Edited" });
+  expect(second.props.dyn.media).toBe(secondMedia);
+  expect(row.querySelector("input")!.value).toBe("Second");
+  expect(ui.error).not.toHaveBeenCalled();
 });
 
 it("exposes section-only Motion separately from a wildcard component group", async () => {
