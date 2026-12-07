@@ -27,7 +27,7 @@
 
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { dynCloneSteps } from "../../public/leadgen/dynamic/registry";
+import { dynCloneSteps, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
 import { CLONE_PUBLIC_ID_SQL, nextCloneId, prepareSectionDuplicate, retryCloneIdConflict } from "./sections-handlers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 // Round-4 P3a (D-3 pages model): the SAME loader the public runtime resolves
@@ -6773,9 +6773,24 @@ async function readSelectedOfferIdsBySection(
   return out;
 }
 
+function createDynamicFieldLookup(db: D1Database, quoteId: number) {
+  // All variants in this preflight share the quote's provider fields. Load them
+  // only if a condition needs a field outside the registered evaluator prefixes.
+  let providerFieldIds: Promise<Set<string>> | undefined;
+  return async (field: string): Promise<boolean> => {
+    ensureDynamicRegistered();
+    if (dynServerRuleEvaluators().some(({ prefix }) => field.startsWith(prefix))) return true;
+
+    providerFieldIds ??= Promise.all(dynRuleFieldProviders().map(provider => provider.fields({ db, quoteId })))
+      .then(lists => new Set(lists.flat().map(entry => entry.internal_field)));
+    return (await providerFieldIds).has(field);
+  };
+}
+
 async function computeVariantPreflightBlocks(
   db: D1Database,
   variant: LeadgenFunnelVariantRow,
+  hasDynamicField: (field: string) => Promise<boolean>,
 ): Promise<QuoteActivationBlock[]> {
   const blocks: QuoteActivationBlock[] = [];
   const sections = await readVariantSections(db, variant.id);
@@ -6847,7 +6862,8 @@ async function computeVariantPreflightBlocks(
       // sailed through unblocked). One block per missing reference — byte-identical
       // shape for the bare single-field case.
       for (const when of conditionalFieldRefs(node["conditional"])) {
-        if (!knownFields.has(when)) {
+        const present = knownFields.has(when) || (when.startsWith("dyn:") && await hasDynamicField(when));
+        if (!present) {
           blocks.push({
             section_id: content.public_id,
             section_name: content.section_name,
@@ -7061,6 +7077,7 @@ export async function computeQuoteActivationPreflight(
   // endpoint's whole JSON body before/after). Nothing about WHAT is checked
   // changes — only how long the page waits for it.
   const activeFunnels = funnels.filter((f) => f.status === "active");
+  const hasDynamicField = createDynamicFieldLookup(db, quote.id);
   const [perFunnel, reworkProblems] = await Promise.all([
     Promise.all(
       activeFunnels.map(async (funnel) => {
@@ -7080,7 +7097,7 @@ export async function computeQuoteActivationPreflight(
           Promise.all(
             variants.map(async (variant) => {
               const [variantBlocks, variantProblems] = await Promise.all([
-                computeVariantPreflightBlocks(db, variant),
+                computeVariantPreflightBlocks(db, variant, hasDynamicField),
                 computeVariantV25Problems(db, quote, funnel, funnelState, variant),
               ]);
               return { variant, variantBlocks, variantProblems };
@@ -8072,7 +8089,7 @@ async function storeVariantPreflight(
   variant: LeadgenFunnelVariantRow,
   quote: LeadgenQuoteRow,
 ): Promise<QuoteActivationPreflight> {
-  const blocks = await computeVariantPreflightBlocks(c.env.DB, variant);
+  const blocks = await computeVariantPreflightBlocks(c.env.DB, variant, createDynamicFieldLookup(c.env.DB, quote.id));
   const funnel = await c.env.DB.prepare("SELECT * FROM leadgen_funnels WHERE id = ? LIMIT 1")
     .bind(variant.funnel_id)
     .first<LeadgenFunnelRow>();
