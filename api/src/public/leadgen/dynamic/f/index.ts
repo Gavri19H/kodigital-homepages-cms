@@ -7,4 +7,8 @@ export function register(): void {
   registerDynAdminRoute({ lane: "f", method: "PUT", path: keyPath, handler: vaultPutHandler });
   registerDynAdminRoute({ lane: "f", method: "GET", path: ownerPath, handler: vaultListHandler });
   registerDynAdminRoute({ lane: "f", method: "DELETE", path: keyPath, handler: vaultDeleteHandler });
+  registerDynAdminRoute({
+    lane: "f", method: "GET", path: "variables",
+    handler: async c => (await import("../../../../admin/leadgen/dynamic/variables-handlers")).listVariablesHandler(c),
+  });
 }
