@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { seedDynSliceQuote, seedPlainQuote, type SeededDynQuote } from "./dyn-f-seed";
-import { fetchSectionDetail } from "./leadgen-e-seed";
+import { seedDynSliceQuote, seedPlainQuote } from "./dyn-f-seed";
+import { activateQuoteOnSite, fetchSectionDetail } from "./leadgen-e-seed";
 import { json, LG_API, ready, shellUrl } from "./leadgen-rework-acceptance-helpers";
 
 test.use({ launchOptions: { args: ["--host-resolver-rules=MAP *.e2e.test 127.0.0.1"] } });
@@ -14,7 +14,11 @@ function runtimeScriptSources(page: Page) {
   );
 }
 
-async function pickAlpha(page: Page, quote: SeededDynQuote, expectedText: string): Promise<void> {
+async function pickAlpha(
+  page: Page,
+  quote: { sectionA: { public_id: string }; sectionB: { public_id: string } },
+  expectedText: string,
+): Promise<void> {
   await ready(page);
   const first = page.locator(`[data-lg-section-id="${quote.sectionA.public_id}"]`);
   await first.getByRole("radio", { name: "Alpha", exact: true }).click();
@@ -57,10 +61,12 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
 }
 
 interface QuotePage {
+  page_id: string;
   slots: Array<{ candidates: Array<{ section_id: string }> }>;
 }
 
 interface QuoteStructure {
+  quote: { public_id: string };
   funnels: Array<{
     variants: Array<{ public_id: string }>;
     active_variant_public_id: string;
@@ -108,13 +114,12 @@ test("CP-01 copy the screens too gives the copy its own sections", async ({ page
   const copiedPages = variantPageSectionIds(copy);
   expect(copiedPages).toEqual([[expect.any(String)]]);
   const copiedBId = copiedPages[0]![0]!;
-  const copiedIds = copiedPages.flat();
-  if (copy.shared_page !== null) {
-    const copiedSharedIds = sectionIdsOnPage(copy.shared_page);
-    expect(copiedSharedIds).toEqual([expect.any(String)]);
-    expect(copiedSharedIds).not.toContain(copiedBId);
-    copiedIds.push(...copiedSharedIds);
-  }
+  expect(copy.shared_page).not.toBeNull();
+  expect(copy.shared_page!.page_id).not.toBe(original.shared_page!.page_id);
+  const copiedSharedIds = sectionIdsOnPage(copy.shared_page!);
+  expect(copiedSharedIds).toEqual([expect.any(String)]);
+  expect(copiedSharedIds).not.toContain(copiedBId);
+  const copiedIds = [...copiedSharedIds, ...copiedPages.flat()];
   for (const originalId of [...sharedIds, ...variantIds.flat()]) {
     expect(copiedIds).not.toContain(originalId);
   }
@@ -139,6 +144,13 @@ test("CP-01 copy the screens too gives the copy its own sections", async ({ page
 
   await page.reload();
   await pickAlpha(page, quote, "You picked Alpha");
+
+  const copySlug = `${quote.slug}-copy`;
+  await activateQuoteOnSite(request, copy.quote.public_id, quote.siteId, copySlug);
+  const response = await page.goto(shellUrl(quote.host, copySlug));
+  expect(response?.status()).toBe(200);
+  await expect(page.locator("#lg-funnel-root")).toHaveAttribute("data-quote-id", copy.quote.public_id);
+  await pickAlpha(page, { sectionA: { public_id: copiedSharedIds[0]! }, sectionB: savedCopy }, "Copy text Alpha");
 });
 
 test("CP-01 default copy still shares sections (today's behaviour)", async ({ request }) => {

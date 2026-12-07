@@ -6,8 +6,8 @@ import {
   registerDynOptionGroup, registerDynSectionField,
 } from "../src/public/leadgen/dynamic/registry";
 import { LEADGEN_RUNTIME_JS } from "../src/public/leadgen/runtime/engine-bundle.generated";
-import { loadVariantPages, sectionsFromPages } from "../src/public/leadgen/resolver";
-import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { loadSharedPages, loadVariantPages, resolveActivatedFunnel, sectionsFromPages } from "../src/public/leadgen/resolver";
+import { addSite, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 // Supply lane assets with identifiable bytes to verify script selection, order
 // and inline escaping even before any production lane ships a client pack.
@@ -182,6 +182,8 @@ describe("dynamic section storage and copy actions", () => {
   it("shares screens by default and copies every quote setting before invoking the quote step", async () => {
     const { quote, a, b } = await quoteWithPages();
     const copy = await json<Quote>("POST", `/quotes/${quote.public_id}/duplicate`, {}, 201);
+    expect(copy).toMatchObject({ quote_name: "Original (copy)", copied: { sections: 5 } });
+    expect(await loadSharedPages(bindings.DB, copy.id)).toEqual([]);
     const pages = await loadVariantPages(bindings.DB, copy.funnels[0]!.variants[0]!.id);
     expect(sectionsFromPages(pages).map(s => s.section.id)).toEqual([a.id, b.id, b.id, a.id]);
     expect(settings(copy.id)).toEqual(settings(quote.id));
@@ -194,29 +196,84 @@ describe("dynamic section storage and copy actions", () => {
     const { quote, variant, a, b, shared } = await quoteWithPages();
     const originals = [a, b, shared].map(s => row(s.id));
     const originalPages = await loadVariantPages(bindings.DB, variant.id);
+    const originalShared = await loadSharedPages(bindings.DB, quote.id);
     const copy = await json<Quote>("POST", `/quotes/${quote.id}/duplicate`, { copy_sections: true }, 201);
+    expect(copy).toMatchObject({ quote_name: "Original (copy, own screens)", copied: { sections: 6 } });
     const pages = await loadVariantPages(bindings.DB, copy.funnels[0]!.variants[0]!.id);
     const [ab, ruled] = pages.map(p => p.slots[0]!);
     const [first, second] = ab!.candidates.map(c => c.section.id) as [number, number];
-    expect(new Set([first, second, a.id, b.id, shared.id]).size).toBe(5);
+    const [entryPage] = await loadSharedPages(bindings.DB, copy.id);
+    expect(entryPage).toMatchObject({ name: "Entry", position: 0, slots: [
+      { position: 0, candidates: [{ section: { section_name: "Entry (copy)" } }] },
+    ] });
+    expect(entryPage!.public_id).not.toBe(originalShared[0]!.public_id);
+    const entry = entryPage!.slots[0]!.candidates[0]!.section;
+    expect(new Set([first, second, entry.id, a.id, b.id, shared.id]).size).toBe(6);
     expect(pages.map(p => p.name)).toEqual(["Choice", "Location"]);
     expect(ab!.ab_allocations).toEqual([{ section_id: first, bp: 3000 }, { section_id: second, bp: 7000 }]);
     expect(ruled!.rules).toEqual({ cases: [{ section_id: second, conditions }], default_section_id: first });
     expect(sectionsFromPages(pages).map(s => s.section.id)).toEqual([first, second, second, first]);
     const otherPages = await loadVariantPages(bindings.DB, copy.funnels[1]!.variants[0]!.id);
     expect(sectionsFromPages(otherPages).map(s => s.section.id)).toEqual([first]);
-    expect((await json("GET", `/quotes/${copy.id}/shared-page`)).shared_page).toBeNull();
     expect(row(first)).toMatchObject({ section_name: "First (copy)", display_mode: "popup", continue_timing_json: '{"seconds":0}', dyn_json: '{"copy_test":3}' });
     expect(hooks("section")).toEqual([
       { src: a.id, dst: first, section_map: null }, { src: b.id, dst: second, section_map: null },
+      { src: shared.id, dst: entry.id, section_map: null },
     ]);
-    expect(hooks("quote")).toEqual([{ src: quote.id, dst: copy.id, section_map: JSON.stringify([[a.id, first], [b.id, second]]) }]);
+    expect(hooks("quote")).toEqual([{ src: quote.id, dst: copy.id, section_map: JSON.stringify([
+      [a.id, first], [b.id, second], [shared.id, entry.id],
+    ]) }]);
     expect(settings(copy.id)).toEqual(settings(quote.id));
 
     await json("PATCH", `/sections/${first}`, { headline_text: "Translated", display_mode: "screen", dyn: {} });
+    await json("PATCH", `/sections/${entry.public_id}`, { headline_text: "Translated entry" });
     expect(row(first)).toMatchObject({ headline_text: "Translated", display_mode: null, dyn_json: null });
+    expect(row(entry.id)).toMatchObject({ headline_text: "Translated entry" });
     expect([a, b, shared].map(s => row(s.id))).toEqual(originals);
+    expect(await loadSharedPages(bindings.DB, quote.id)).toEqual(originalShared);
     expect(await loadVariantPages(bindings.DB, variant.id)).toEqual(originalPages);
+  });
+
+  it("clones shared-page slots with their ordered candidates, A/B weights and rule targets", async () => {
+    const { quote, a, shared } = await quoteWithPages();
+    await json("PUT", `/quotes/${quote.id}/shared-page`, { slots: [
+      { kind: "ab", allocations: [{ section_id: shared.id, bp: 2500 }, { section_id: a.id, bp: 7500 }] },
+      { kind: "ruled", cases: [{ section_id: a.id, conditions }], default_section_id: shared.id },
+    ] });
+    const original = await loadSharedPages(bindings.DB, quote.id);
+    const copy = await json<Quote>("POST", `/quotes/${quote.id}/duplicate`, { copy_sections: true }, 201);
+    const [page] = await loadSharedPages(bindings.DB, copy.id);
+    const [ab, ruled] = page!.slots;
+    const entryId = ab!.candidates[0]!.section.id;
+    const variantPages = await loadVariantPages(bindings.DB, copy.funnels[0]!.variants[0]!.id);
+    const variantSectionId = variantPages[0]!.slots[0]!.candidates[0]!.section.id;
+    expect(row(entryId)).toMatchObject({ section_name: "Entry (copy)" });
+    expect(new Set([entryId, variantSectionId, shared.id, a.id]).size).toBe(4);
+    expect(sectionsFromPages([page!]).map(({ section }) => section.id)).toEqual([entryId, variantSectionId, variantSectionId, entryId]);
+    expect(ab).toMatchObject({ position: 0, ab_allocations: [{ section_id: entryId, bp: 2500 }, { section_id: variantSectionId, bp: 7500 }] });
+    expect(ruled).toMatchObject({ position: 1, rules: { cases: [{ section_id: variantSectionId, conditions }], default_section_id: entryId } });
+    const originalSlotIds = original[0]!.slots.map(slot => slot.id);
+    for (const slot of page!.slots) expect(originalSlotIds).not.toContain(slot.id);
+    expect(await loadSharedPages(bindings.DB, quote.id)).toEqual(original);
+  });
+
+  it("activates the copy at its own slug and resolves its own first screen", async () => {
+    const { quote, shared } = await quoteWithPages();
+    const siteId = "copy-site";
+    addSite(sqlite, siteId, "Copy site", "finance");
+    await json("PUT", `/quotes/${quote.public_id}/activation/${siteId}`, { enabled: true, slug: "original" });
+    const copy = await json<Quote>("POST", `/quotes/${quote.public_id}/duplicate`, { copy_sections: true }, 201);
+    const activation = await json("PUT", `/quotes/${copy.public_id}/activation/${siteId}`, { enabled: true, slug: "own-screens" });
+    expect(activation).toMatchObject({ enabled: true, slug: "own-screens", activation_preflight: { ok: true, blocks: [] } });
+
+    const resolve = (quote_slug: string) => resolveActivatedFunnel(bindings, { site_id: siteId, quote_slug });
+    const original = await resolve("original");
+    const published = await resolve("own-screens");
+    expect(original?.quote.id).toBe(quote.id);
+    expect(original?.sections[0]?.section.public_id).toBe(shared.public_id);
+    expect(published?.quote.id).toBe(copy.id);
+    expect(published?.sections[0]?.section).toMatchObject({ section_name: "Entry (copy)", headline_text: "Entry" });
+    expect(published!.sections[0]!.section.public_id).not.toBe(shared.public_id);
   });
 
   it("remaps a stored rule target even when the slot has no candidate row for that target", async () => {
@@ -260,6 +317,8 @@ describe("dynamic section storage and copy actions", () => {
     }
     expect(sqlite.prepare("SELECT id FROM leadgen_quotes").all()).toEqual([{ id: quote.id }]);
     expect(sqlite.prepare("SELECT id FROM leadgen_sections").all()).toHaveLength(3);
+    expect(sqlite.prepare("SELECT quote_id FROM leadgen_funnel_pages WHERE quote_id IS NOT NULL").all()).toEqual([{ quote_id: quote.id }]);
+    expect(sqlite.prepare("SELECT quote_id FROM leadgen_funnel_variant_sections WHERE quote_id IS NOT NULL").all()).toEqual([{ quote_id: quote.id }]);
     expect(sqlite.prepare("SELECT quote_id FROM leadgen_dyn_quote_settings").all()).toEqual([{ quote_id: quote.id }, { quote_id: quote.id }]);
     expect(sqlite.prepare("SELECT * FROM clone_calls").all()).toEqual([]);
   });

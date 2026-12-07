@@ -2143,18 +2143,20 @@ export async function duplicateQuoteHandler(c: AdminContext): Promise<Response> 
 
   const body = (await readJsonBody(c)) ?? {};
   const rawName = trimmedString(body["quote_name"] ?? body["name"]);
-  const name = rawName ?? `${src.quote_name} (copy)`;
   if (body.copy_sections !== undefined && typeof body.copy_sections !== "boolean") {
     return c.json({ error: "Validation failed", fields: { copy_sections: "Copy the screens too must be true or false." } }, 400);
   }
-  return retryCloneIdConflict(c, () => copyQuote(c, src, name, body.copy_sections === true));
+  const copySections = body.copy_sections === true;
+  const name = rawName ?? `${src.quote_name} ${copySections ? "(copy, own screens)" : "(copy)"}`;
+  return retryCloneIdConflict(c, () => copyQuote(c, src, name, copySections));
 }
 
 async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, copySections: boolean): Promise<Response> {
   ensureDynamicRegistered();
-  const funnels = await readQuoteFunnels(c.env.DB, src.id);
-  // The existing duplicate owns the cloned variants' pages. A quote-owned
-  // shared first page is created separately by the shared-page action.
+  const [funnels, sharedPages] = await Promise.all([
+    readQuoteFunnels(c.env.DB, src.id),
+    copySections ? loadSharedPages(c.env.DB, src.id) : [],
+  ]);
   const sources = await Promise.all(funnels.map(async funnel => {
     const rows = await readActiveFunnelVariants(c.env.DB, funnel.id);
     const variants = await Promise.all(rows.map(async variant => ({
@@ -2174,11 +2176,13 @@ async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, co
     ).bind(newQuotePublicId, toQuoteId, "leadgen_quotes", name, src.activity, src.verticals_json),
   ];
 
+  const counts: QuoteDuplicateCounts = { funnels: 0, variants: 0, sections: 0, rules: 0, routing_rules: 0 };
   const sectionIdMap = new Map<number, number>();
   if (copySections) {
     const sectionIds = new Set<number>();
-    for (const { pages } of sources.flatMap(source => source.variants)) {
-      for (const slot of pages.flatMap(page => page.slots)) {
+    const variantPages = sources.flatMap(({ variants }) => variants.flatMap(({ pages }) => pages));
+    for (const page of [...variantPages, ...sharedPages]) {
+      for (const slot of page.slots) {
         for (const { section } of slot.candidates) sectionIds.add(section.id);
         for (const allocation of slot.ab_allocations ?? []) sectionIds.add(allocation.section_id);
         if (slot.rules) {
@@ -2202,9 +2206,10 @@ async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, co
       return prepareSectionDuplicate(c.env.DB, section, toSectionId);
     }));
     for (const copy of copies) statements.push(...copy.statements);
+    const shared = pushPageCloneStatements(c.env.DB, statements, newQuotePublicId, sharedPages, sectionIdMap, "quote");
+    counts.sections += shared.candidates;
   }
 
-  const counts: QuoteDuplicateCounts = { funnels: 0, variants: 0, sections: 0, rules: 0, routing_rules: 0 };
   // Rework M3/M4: source funnel id -> clone's new funnel public id (for the
   // routing-rule target_funnel_id remap + the default_funnel_id remap below).
   const newFunnelPublicIds = new Map<number, string>();
@@ -4165,32 +4170,37 @@ function pushSectionPageWrapStatements(
 // source's variant_section rows belong to a DIFFERENT variant_id and can
 // never be reused). Subquery-linked into the caller's SAME atomic
 // `statements` array/batch -- the same public-id-subquery idiom this file
-// already uses throughout (forkVariantHandler's own section/rule clones,
-// putVariantHandler's atomic pages insert). `newVariantPublicId` (not yet a
-// real row at statement-BUILD time -- it may be INSERTed earlier in the
-// SAME batch) is threaded through via subquery, never a bound numeric id.
+// already uses throughout. A shared first page and its candidates belong to
+// the new quote directly. Both owner types resolve by public id in the batch.
 function pushPageCloneStatements(
   db: D1Database,
   statements: D1PreparedStatement[],
-  newVariantPublicId: string,
+  newOwnerPublicId: string,
   sourcePages: readonly ResolvedFunnelPage[],
   sectionIdMap?: ReadonlyMap<number, number>,
+  owner: "variant" | "quote" = "variant",
 ): { pages: number; slots: number; candidates: number } {
   const sectionId = (id: number): number => sectionIdMap?.get(id) ?? id;
+  const insertPage = owner === "quote"
+    ? `INSERT INTO leadgen_funnel_pages (public_id, quote_id, position, name)
+       VALUES (?, (SELECT id FROM leadgen_quotes WHERE public_id = ?), ?, ?)`
+    : `INSERT INTO leadgen_funnel_pages (public_id, variant_id, position, name)
+       VALUES (?, (SELECT id FROM leadgen_funnel_variants WHERE public_id = ?), ?, ?)`;
+  const insertCandidate = (owner === "quote"
+    ? `INSERT INTO leadgen_funnel_variant_sections (quote_id, section_id, position, page_id, slot_id)
+       VALUES ((SELECT id FROM leadgen_quotes WHERE public_id = ?), ?, ?, `
+    : `INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position, page_id, slot_id)
+       VALUES ((SELECT id FROM leadgen_funnel_variants WHERE public_id = ?), ?, ?, `) +
+    `(SELECT id FROM leadgen_funnel_pages WHERE public_id = ?),
+     (SELECT s.id FROM leadgen_funnel_page_slots s JOIN leadgen_funnel_pages p ON p.id = s.page_id
+      WHERE p.public_id = ? AND s.position = ?))`;
   let pages = 0;
   let slots = 0;
   let candidates = 0;
   let sectionRowPosition = 0;
   for (const page of sourcePages) {
     const pagePublicId = mintPublicId("funnel_page");
-    statements.push(
-      db
-        .prepare(
-          `INSERT INTO leadgen_funnel_pages (public_id, variant_id, position, name)
-           VALUES (?, (SELECT id FROM leadgen_funnel_variants WHERE public_id = ?), ?, ?)`,
-        )
-        .bind(pagePublicId, newVariantPublicId, page.position, page.name),
-    );
+    statements.push(db.prepare(insertPage).bind(pagePublicId, newOwnerPublicId, page.position, page.name));
     pages += 1;
     for (const slot of page.slots) {
       let rules = slot.rules;
@@ -4218,19 +4228,9 @@ function pushPageCloneStatements(
       );
       slots += 1;
       for (const candidate of slot.candidates) {
-        statements.push(
-          db
-            .prepare(
-              `INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position, page_id, slot_id)
-               VALUES (
-                 (SELECT id FROM leadgen_funnel_variants WHERE public_id = ?), ?, ?,
-                 (SELECT id FROM leadgen_funnel_pages WHERE public_id = ?),
-                 (SELECT s.id FROM leadgen_funnel_page_slots s
-                    JOIN leadgen_funnel_pages p ON p.id = s.page_id
-                   WHERE p.public_id = ? AND s.position = ?))`,
-            )
-            .bind(newVariantPublicId, sectionId(candidate.section.id), sectionRowPosition++, pagePublicId, pagePublicId, slot.position),
-        );
+        statements.push(db.prepare(insertCandidate).bind(
+          newOwnerPublicId, sectionId(candidate.section.id), sectionRowPosition++, pagePublicId, pagePublicId, slot.position,
+        ));
         candidates += 1;
       }
     }
