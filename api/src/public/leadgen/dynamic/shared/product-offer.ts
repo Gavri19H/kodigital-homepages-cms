@@ -27,6 +27,8 @@ export interface Product {
 
 export interface PriceList {
   id: string;
+  // Stable list key chosen by the operator (L8); payment matches a fallback offer's list by it.
+  key?: string;
   name: string;
   sale_label_pattern?: string;
   ends_at?: string;
