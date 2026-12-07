@@ -50,7 +50,8 @@ export const visualInspector: DynInspectorGroup = {
       .lg-l6-segments{flex-wrap:wrap}
       .lg-l6-segments label{position:relative;flex:1;text-align:center;cursor:pointer}
       .lg-l6-segments span{display:block;padding:6px 4px;border-radius:5px;font-size:12px;font-weight:600;color:var(--c-muted)}
-      .lg-l6-segments input,.lg-l6-pick{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%)}
+      .lg-l6-segments input{position:absolute;inset:0;z-index:1;width:100%;height:100%;margin:0;padding:0;opacity:0;cursor:pointer}
+      .lg-l6-pick{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%)}
       .lg-l6-segments input:checked + span{background:var(--c-bg);color:var(--c-primary)}
       .lg-l6-segments input:focus-visible + span,.lg-l6-pick:focus-visible ~ [data-dyn-var-target]{outline:2px solid var(--c-primary)}
       .lg-l6-actions{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:6px}

@@ -724,11 +724,30 @@ async function renderDynQuoteTabs(db: D1Database, quoteId: number) {
     const body = await tab.render({ db, quoteId });
     return `\n  <div class="lg-qpanel" data-panel="dyn-${escapeHtml(tab.key)}">${body}</div>`;
   }));
-  const scripts = new Set(tabs.map(tab => tab.script));
+  const scripts = Array.from(new Set(tabs.map(tab => tab.script)), script => script ? `\n;\n${script}\n` : "").join("");
   return {
     buttons: tabs.map(tab => `\n  <button type="button" class="lg-qtab" data-tab="dyn-${escapeHtml(tab.key)}">${escapeHtml(tab.label)}</button>`).join(""),
     panels: panels.join(""),
-    scripts: Array.from(scripts, script => script ? `\n;\n${script}\n` : "").join(""),
+    // The tab scripts fetch their data as they start. Start them when a
+    // dynamic tab is first shown (a click, a restored #tab=, or a jump), so
+    // opening the editor sends exactly the requests it sent before dynamic
+    // tabs existed and the existing tabs load without competing with them.
+    scripts: scripts ? `\n;(function () {
+  var lgDynTabsStarted = false;
+  function lgDynTabsStart() {
+    if (lgDynTabsStarted) { return; }
+    lgDynTabsStarted = true;${scripts}}
+  function lgDynTabShown() { return document.querySelector('.lg-qpanel.active[data-panel^="dyn-"]') !== null; }
+  function lgDynTabsWatch() {
+    var lgDynPanels = document.querySelectorAll('.lg-qpanel[data-panel^="dyn-"]');
+    if (lgDynTabShown() || lgDynPanels.length === 0 || typeof MutationObserver === 'undefined') { lgDynTabsStart(); return; }
+    var lgDynObserver = new MutationObserver(function () {
+      if (lgDynTabShown()) { lgDynObserver.disconnect(); lgDynTabsStart(); }
+    });
+    for (var i = 0; i < lgDynPanels.length; i++) { lgDynObserver.observe(lgDynPanels[i], { attributes: true, attributeFilter: ['class'] }); }
+  }
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', lgDynTabsWatch); } else { lgDynTabsWatch(); }
+}());\n` : "",
   };
 }
 
