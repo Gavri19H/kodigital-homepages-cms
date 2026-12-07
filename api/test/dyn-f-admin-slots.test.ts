@@ -70,8 +70,8 @@ describe("empty admin registries", () => {
   });
 });
 
-// All IDs in the original rendered .tm-shell, including the Advanced
-// disclosure's body and chevron. Its hex and segmented controls have no IDs.
+// DOM order in .tm-shell at 0b92e92a, before the theme strip. The hex inputs
+// and segmented controls have no IDs, so their groups are checked separately.
 const originalIds = [
   "tm-new-theme", "tm-error", "tm-theme-name", "tm-headline-font", "tm-body-font",
   "tm-adv-toggle", "tm-adv-chevron", "tm-adv-body", "tm-delete-theme",
@@ -105,19 +105,35 @@ function browser(doc: MiniDocument) {
 }
 
 describe("theme editor tabs", () => {
-  it.each([false, true])("keeps every original control once with registered slots = %s", async populated => {
+  it.each([false, true])("preserves the pre-strip editor order and visibility with registered slots = %s", async populated => {
     if (populated) registerThemeSlots();
     const doc = miniDocument(await page("themes?embed=1"));
-    for (const id of originalIds) expect(doc.querySelectorAll("#" + id), id).toHaveLength(1);
+    const [strip, row] = doc.querySelector('[data-pin="8.4-center-pane"]')!.children;
+    expect(strip!.className).toBe("tm-tabs");
+    expect(row!.children.map(column => column.getAttribute("data-pin"))).toEqual(["8.4-editor-controls", "8.4-live-canvas"]);
+    expect(doc.querySelectorAll(".tm-shell [id]")
+      .filter(el => !el.closest(".tm-tabs") && !el.id.startsWith("tm-panel-"))
+      .map(el => el.id)).toEqual(originalIds);
+    const editor = doc.getElementById("tm-panel-editor")!;
+    expect(editor.closest("[hidden]")).toBeNull();
+    // Advanced starts collapsed. The font selects also hide unoffered legacy options.
+    expect(editor.querySelectorAll("[hidden]").filter(el => el.tagName !== "OPTION").map(el => el.id)).toEqual(["tm-adv-body"]);
+
     const tabs = doc.querySelectorAll('[role="tab"]');
     expect(tabs.map(tab => tab.textContent)).toEqual(["Colours", "Type", "Shapes", ...(populated ? Object.values(tabLabels) : [])]);
     expect(tabs.map(tab => tab.getAttribute("aria-selected"))).toEqual(tabs.map((_, index) => String(index === 0)));
-    for (const [index, tab] of tabs.entries()) {
-      expect(doc.getElementById(tab.getAttribute("aria-controls")!)!.hasAttribute("hidden")).toBe(index > 0);
+    expect(strip!.querySelectorAll("a").map(link => link.getAttribute("href"))).toEqual(["#tm-panel-colours", "#tm-panel-type", "#tm-panel-shapes"]);
+    for (const tab of tabs) {
+      const panel = doc.getElementById(tab.getAttribute("aria-controls")!)!;
+      if (tab.tagName === "A") {
+        expect(panel.id).toBe(editor.id);
+        expect(editor.querySelector(tab.getAttribute("href")!)!.closest("[hidden]")).toBeNull();
+      } else {
+        expect(tab.tagName).toBe("BUTTON");
+        expect(panel.hidden).toBe(true);
+      }
     }
-    const colours = doc.getElementById("tm-panel-colours")!;
-    expect(colours.querySelector("#tm-adv-toggle")).toBeTruthy();
-    expect(colours.querySelectorAll("[data-tm-hex]").map(el => el.getAttribute("data-role"))).toEqual([
+    expect(doc.getElementById("tm-adv-body")!.querySelectorAll("[data-tm-hex]").map(el => el.getAttribute("data-role"))).toEqual([
       "brand_primary", "accent", "page_bg", "card", "text", "success", "error", "brand_secondary", "surface_wash",
       "border", "text_muted", "button_primary_bg", "button_primary_text", "button_secondary_bg",
     ]);
@@ -134,6 +150,41 @@ describe("theme editor tabs", () => {
       }
     }
     expect(doc.querySelectorAll("[data-tm-seg]")).toHaveLength(21);
+    const orderedControls = editor.querySelectorAll("[data-tm-seg], #tm-adv-toggle").map(el => el.getAttribute("data-group") ?? el.id);
+    expect([...new Set(orderedControls)]).toEqual(["display_size", "field_height", "button_size", "corners", "fill", "layout", "selected", "tm-adv-toggle"]);
+    const shapeControls = doc.getElementById("tm-panel-shapes")!.children;
+    expect(shapeControls.at(-1)!.getAttribute("data-tm-dyn")).toBe(populated ? "card_look" : null);
+  });
+
+  it("swaps dynamic panels and jumps back to each group in the full editor", async () => {
+    registerThemeSlots();
+    const doc = miniDocument(await page("themes?embed=1"));
+    const ctx = browser(doc);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    runInNewContext(THEME_MGR_SCRIPT, { ...ctx, window: { ...ctx.window, setTimeout, clearTimeout } });
+    const visiblePanels = () => doc.querySelectorAll('[role="tabpanel"]').filter(panel => !panel.closest("[hidden]")).map(panel => panel.id);
+    const jumps = doc.querySelectorAll(".tm-tabs a");
+    const canvas = doc.querySelector('[data-pin="8.4-live-canvas"]')!;
+    doc.getElementById("tm-adv-toggle")!.click();
+    for (const tab of doc.querySelectorAll(".tm-tabs button")) {
+      tab.click();
+      expect(visiblePanels()).toEqual([tab.getAttribute("aria-controls")]);
+      expect(canvas.closest("[hidden]")).toBeNull();
+    }
+    for (const link of jumps) {
+      doc.getElementById("tm-tab-motion")!.click();
+      link.click();
+      expect(visiblePanels()).toEqual(["tm-panel-editor"]);
+      expect(doc.getElementById("tm-adv-body")!.closest("[hidden]")).toBeNull();
+      const target = doc.querySelector(link.getAttribute("href")!)!;
+      expect(target.scrolled).toBe(true);
+      expect(doc.querySelectorAll(".tm-jump-highlight").map(group => group.id)).toEqual([target.id]);
+      for (const jump of jumps) expect(doc.querySelector(jump.getAttribute("href")!)!.closest("[hidden]")).toBeNull();
+    }
+    vi.advanceTimersByTime(1500);
+    expect(doc.querySelectorAll(".tm-jump-highlight")).toHaveLength(0);
+    expect(ctx.fetch).not.toHaveBeenCalled();
+    expect(ctx.window.location.reload).not.toHaveBeenCalled();
   });
 
   it("switches tabs locally and saves each group through the theme PATCH", async () => {
@@ -149,7 +200,7 @@ describe("theme editor tabs", () => {
     const panel = doc.getElementById("tm-panel-motion")!;
     expect(panel).toHaveProperty("hidden", false);
     expect(panel.getAttribute("data-ready")).toBe("yes");
-    expect(doc.getElementById("tm-panel-colours")).toHaveProperty("hidden", true);
+    expect(doc.getElementById("tm-panel-editor")).toHaveProperty("hidden", true);
     motion.fire("keydown", { key: "ArrowLeft" });
     expect(doc.getElementById("tm-tab-shapes")!.getAttribute("aria-selected")).toBe("true");
     expect(ctx.window.location.hash).toBe("#tm-tab-shapes");

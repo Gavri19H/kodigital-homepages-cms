@@ -1022,10 +1022,6 @@ export function advancedHexRow(
   return `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0"><span style="font-size:12px;color:${TM_COLOR.segInactiveText}">${escapeHtml(advancedRoleLabel(topGroup, key))}</span><input data-tm-hex data-top="${topGroup}" data-role="${key}" data-theme-id="${escapeHtml(themeId)}" value="${escapeHtml(hex)}" spellcheck="false" style="font-family:'Roboto Mono',monospace;font-size:11.5px;color:${TM_COLOR.monoTextStrong};background:${TM_COLOR.monoBg};padding:2px 8px;border-radius:5px;border:1px solid transparent;width:88px;text-align:right" /></div>`;
 }
 
-function themePanelAttributes(key: string): string {
-  return `id="tm-panel-${key}" role="tabpanel" aria-labelledby="tm-tab-${key}"${key === "colours" ? "" : " hidden"}`;
-}
-
 const themeTabLabels: Record<DynThemeTab["key"], string> = {
   motion: "Motion", popups: "Pop-ups", visuals: "Visuals", checkout: "Checkout",
 };
@@ -1121,11 +1117,13 @@ function renderCenterEditor(
   theme: ThemeRecord, matches: VariantThemeUsage[], canvasHtml: string,
   tabs: readonly ThemeTabPanel[], shapes: readonly DynThemeShapesOption[],
 ): string {
-  const tabButtons = [
+  const jumpLinks = [
     { key: "colours", label: "Colours" }, { key: "type", label: "Type" }, { key: "shapes", label: "Shapes" },
-    ...tabs,
   ].map(({ key, label }) =>
-    `<button type="button" role="tab" id="tm-tab-${key}" aria-controls="tm-panel-${key}" aria-selected="${key === "colours"}" tabindex="${key === "colours" ? 0 : -1}" data-tm-tab="${key}">${escapeHtml(label)}</button>`,
+    `<a href="#tm-panel-${key}" role="tab" id="tm-tab-${key}" aria-controls="tm-panel-editor" aria-selected="${key === "colours"}" tabindex="${key === "colours" ? 0 : -1}" data-tm-tab="${key}">${label}</a>`,
+  ).join("");
+  const tabButtons = tabs.map(({ key, label }) =>
+    `<button type="button" role="tab" id="tm-tab-${key}" aria-controls="tm-panel-${key}" aria-selected="false" tabindex="-1" data-tm-tab="${key}">${escapeHtml(label)}</button>`,
   ).join("");
   const colorRows = ROLE_META.map(
     (meta) =>
@@ -1240,8 +1238,10 @@ function renderCenterEditor(
   //   so the ?embed=1 standalone shell (no admin nav) degrades on the same
   //   rule — it simply reaches the four-column line sooner.
   return `<div data-pin="8.4-center-pane" style="flex:1 1 680px;overflow-y:auto;padding:24px 28px;min-width:0">
+    <div class="tm-tabs" role="tablist" aria-label="Theme settings">${jumpLinks}${tabButtons}</div>
     <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
     <div style="flex:1 1 240px;min-width:258px" data-pin="8.4-editor-controls">
+    <div id="tm-panel-editor" role="tabpanel" aria-labelledby="tm-tab-colours">
       <div style="display:flex;align-items:center;gap:13px;margin-bottom:5px">
         ${bigSwatch(theme.roles.brand_primary, false)}
         <!-- R4a E3-NEW-6: the server already supports PATCH {name}
@@ -1252,8 +1252,7 @@ function renderCenterEditor(
       </div>
       <div style="font-size:12.5px;color:${TM_COLOR.themeUse};margin-bottom:24px">${escapeHtml(themeUseLine(matches))}</div>
 
-      <div class="tm-tabs" role="tablist" aria-label="Theme settings">${tabButtons}</div>
-      <div ${themePanelAttributes("colours")}>
+      <div id="tm-panel-colours">
       <div style="font-size:11px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:${TM_COLOR.sectionEyebrow};margin-bottom:13px">Colors — semantic roles</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px 22px;margin-bottom:11px">
         ${colorRows}
@@ -1271,21 +1270,9 @@ function renderCenterEditor(
         ${extraColorRows}
       </div>
 
-      <div style="height:1px;background:${TM_COLOR.topbarBorder};margin-bottom:16px"></div>
-      <button type="button" id="tm-adv-toggle" class="tm-adv-toggle" style="display:flex;align-items:center;gap:9px;padding:12px 14px;border:1px solid ${TM_COLOR.advBorder};border-radius:10px;cursor:pointer;width:100%;background:transparent;text-align:left">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 3l7 4v5c0 4-3 7-7 9-4-2-7-5-7-9V7z" stroke="${TM_COLOR.advIcon}" stroke-width="1.7"/></svg>
-        <div style="flex:1"><div style="font-size:12.5px;font-weight:700;color:${TM_COLOR.advTitle}">Advanced — exact hex &amp; tokens</div><div style="font-size:11px;color:${TM_COLOR.advSub}">for developers</div></div>
-        <span style="font-family:'Roboto Mono',monospace;font-size:11px;color:${TM_COLOR.monoText};background:${TM_COLOR.monoBg};padding:2px 8px;border-radius:5px">brand ${escapeHtml(theme.roles.brand_primary)}</span>
-        <svg id="tm-adv-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M9 6l6 6-6 6" stroke="${TM_COLOR.advChevron}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="rotate(0)" transform-origin="12 12"/></svg>
-      </button>
-      <div id="tm-adv-body" hidden style="padding:6px 2px 0">
-        <div style="font-size:11.5px;color:${TM_COLOR.roleSub};line-height:1.5;margin:6px 0 11px">For developers. Renaming these can unlink Offer mappings.</div>
-          ${advRows}
-          ${extraAdvRows}
-      </div>
       </div>
 
-      <div ${themePanelAttributes("type")}>
+      <div id="tm-panel-type">
       <div style="font-size:11px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:${TM_COLOR.sectionEyebrow};margin-bottom:13px">Typography</div>
       <div data-pin="8.4-typography-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-bottom:14px">
         ${fontSelectRow("tm-headline-font", "Headline font", theme.typography.headline_font, theme.id)}
@@ -1298,7 +1285,7 @@ function renderCenterEditor(
       <div style="max-width:50%;margin-bottom:24px"><div style="font-size:12px;font-weight:600;color:${TM_COLOR.fieldLabel};margin-bottom:6px">Display size</div>${segmentedControl("typography", "display_size", DISPLAY_SIZE_OPTS, theme.typography.display_size ?? "m", theme.id)}</div>
       </div>
 
-      <div ${themePanelAttributes("shapes")}>
+      <div id="tm-panel-shapes">
       <div style="font-size:11px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:${TM_COLOR.sectionEyebrow};margin-bottom:6px">Buttons &amp; inputs — the shared size language</div>
       <div style="font-size:11.5px;color:${TM_COLOR.subtitle};line-height:1.45;margin-bottom:13px">Every question inherits these. A section can override a single field on its canvas — that field then shows as <b style="color:${TM_COLOR.footerStrong}">Custom</b>.</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:12px">
@@ -1322,7 +1309,19 @@ function renderCenterEditor(
 
       ${shapes.map(slot => renderThemeSettings(theme, slot)).join("")}
       </div>
-      ${tabs.map(tab => `<div ${themePanelAttributes(tab.key)}>${tab.sections.map(section => renderThemeSettings(theme, section)).join("")}</div>`).join("")}
+
+      <div style="height:1px;background:${TM_COLOR.topbarBorder};margin-bottom:16px"></div>
+      <button type="button" id="tm-adv-toggle" class="tm-adv-toggle" style="display:flex;align-items:center;gap:9px;padding:12px 14px;border:1px solid ${TM_COLOR.advBorder};border-radius:10px;cursor:pointer;width:100%;background:transparent;text-align:left">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 3l7 4v5c0 4-3 7-7 9-4-2-7-5-7-9V7z" stroke="${TM_COLOR.advIcon}" stroke-width="1.7"/></svg>
+        <div style="flex:1"><div style="font-size:12.5px;font-weight:700;color:${TM_COLOR.advTitle}">Advanced — exact hex &amp; tokens</div><div style="font-size:11px;color:${TM_COLOR.advSub}">for developers</div></div>
+        <span style="font-family:'Roboto Mono',monospace;font-size:11px;color:${TM_COLOR.monoText};background:${TM_COLOR.monoBg};padding:2px 8px;border-radius:5px">brand ${escapeHtml(theme.roles.brand_primary)}</span>
+        <svg id="tm-adv-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M9 6l6 6-6 6" stroke="${TM_COLOR.advChevron}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="rotate(0)" transform-origin="12 12"/></svg>
+      </button>
+      <div id="tm-adv-body" hidden style="padding:6px 2px 0">
+        <div style="font-size:11.5px;color:${TM_COLOR.roleSub};line-height:1.5;margin:6px 0 11px">For developers. Renaming these can unlink Offer mappings.</div>
+          ${advRows}
+          ${extraAdvRows}
+      </div>
       <div style="height:1px;background:${TM_COLOR.topbarBorder};margin:20px 0 16px"></div>
       <!-- P6b (deliverable 1 — the operator's explicit demand, no golden line
            ref: DELETE was out of scope for the original v3.1 §10.1 CRUD).
@@ -1336,6 +1335,10 @@ function renderCenterEditor(
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M4 7h16M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2m2 0v13a1 1 0 01-1 1H8a1 1 0 01-1-1V7h10z" stroke="${TM_COLOR.errText}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Delete theme
       </button>
+    </div>
+    ${tabs.map(({ key, sections }) =>
+      `<div id="tm-panel-${key}" role="tabpanel" aria-labelledby="tm-tab-${key}" hidden>${sections.map(section => renderThemeSettings(theme, section)).join("")}</div>`,
+    ).join("")}
     </div>
     <div style="flex:0 1 340px;min-width:0" data-pin="8.4-live-canvas">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
@@ -1454,8 +1457,9 @@ function renderRightPanel(
 // 1280: scrollTop 1470 brings the A/B rail into the viewport).
 export const THEME_MGR_STYLES = `
 .tm-tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:18px;border-bottom:1px solid ${TM_COLOR.divider}}
-.tm-tabs button{border:0;border-bottom:2px solid transparent;background:transparent;color:${TM_COLOR.fieldLabel};padding:7px 9px;cursor:pointer;font:inherit}
-.tm-tabs button[aria-selected="true"]{border-bottom-color:${TM_COLOR.navy};color:${TM_COLOR.navy};font-weight:700}
+.tm-tabs [role="tab"]{border:0;border-bottom:2px solid transparent;background:transparent;color:${TM_COLOR.fieldLabel};padding:7px 9px;cursor:pointer;font:inherit;text-decoration:none}
+.tm-tabs [aria-selected="true"]{border-bottom-color:${TM_COLOR.navy};color:${TM_COLOR.navy};font-weight:700}
+.tm-jump-highlight{outline:2px solid ${TM_COLOR.navy};outline-offset:2px;scroll-margin-top:4px}
 .tm-back:hover{background:${TM_COLOR.backHover};border-color:${TM_COLOR.backHoverBorder}}
 .tm-new-theme:hover{background:${TM_COLOR.navyHover}}
 .tm-font-select-wrap:hover{border-color:${TM_COLOR.backHoverBorder}}
@@ -1756,21 +1760,49 @@ export const THEME_MGR_SCRIPT = `
 
   function wireThemeTabs() {
     var tabs = document.querySelectorAll('[data-tm-tab]');
+    var highlightedGroup;
+    var highlightTimer;
+    function jumpToGroup(group) {
+      if (highlightedGroup) {
+        window.clearTimeout(highlightTimer);
+        highlightedGroup.classList.remove('tm-jump-highlight');
+      }
+      highlightedGroup = group;
+      group.classList.add('tm-jump-highlight');
+      group.scrollIntoView({ block: 'start' });
+      highlightTimer = window.setTimeout(function () {
+        group.classList.remove('tm-jump-highlight');
+        highlightedGroup = null;
+      }, 1000);
+    }
     function activate(tab, remember) {
+      var activePanel = document.getElementById(tab.getAttribute('aria-controls'));
       for (var i = 0; i < tabs.length; i++) {
         var active = tabs[i] === tab;
         tabs[i].setAttribute('aria-selected', String(active));
         tabs[i].setAttribute('tabindex', active ? '0' : '-1');
         var panel = document.getElementById(tabs[i].getAttribute('aria-controls'));
-        panel.hidden = !active;
+        panel.hidden = panel !== activePanel;
       }
+      activePanel.setAttribute('aria-labelledby', tab.id);
+      var href = tab.getAttribute('href');
+      if (href) { jumpToGroup(document.getElementById(href.slice(1))); }
       if (remember && window.history && window.history.replaceState) {
         window.history.replaceState(window.history.state, '', '#' + tab.id);
       }
     }
     for (var i = 0; i < tabs.length; i++) {
-      tabs[i].addEventListener('click', function () { activate(this, true); });
+      tabs[i].addEventListener('click', function (event) {
+        if (this.hasAttribute('href') && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) { return; }
+        event.preventDefault();
+        activate(this, true);
+      });
       tabs[i].addEventListener('keydown', function (event) {
+        if (event.key === ' ' && this.hasAttribute('href')) {
+          event.preventDefault();
+          this.click();
+          return;
+        }
         var index = Array.prototype.indexOf.call(tabs, this);
         if (event.key === 'ArrowRight') { index = (index + 1) % tabs.length; }
         else if (event.key === 'ArrowLeft') { index = (index + tabs.length - 1) % tabs.length; }
@@ -1781,7 +1813,9 @@ export const THEME_MGR_SCRIPT = `
         tabs[index].focus();
         activate(tabs[index], true);
       });
-      if (window.location.hash === '#' + tabs[i].id) { activate(tabs[i], false); }
+      if (window.location.hash === '#' + tabs[i].id || window.location.hash === tabs[i].getAttribute('href')) {
+        activate(tabs[i], false);
+      }
     }
   }
 
