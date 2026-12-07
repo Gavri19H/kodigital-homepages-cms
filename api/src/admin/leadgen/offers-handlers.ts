@@ -2437,7 +2437,15 @@ const LIVE_RULE_FILTER =
   " JOIN leadgen_auction_buckets b ON b.id = s.bucket_id WHERE s.deleted_at IS NULL AND b.deleted_at IS NULL))";
 async function liveRuleFilter(db: D1Database): Promise<string> {
   try {
-    await db.prepare(`SELECT r.id FROM leadgen_auction_rules r WHERE 0${LIVE_RULE_FILTER}`).all();
+    // Names every column the filter uses in the SELECT list: SQLite skips
+    // checking names inside a WHERE it can prove false (e.g. "WHERE 0 AND …"),
+    // so such a probe would pass on a database without the Bucket tables.
+    await db
+      .prepare(
+        "SELECT r.share_id, s.id, s.bucket_id, s.deleted_at, b.id, b.deleted_at" +
+          " FROM leadgen_auction_rules r, leadgen_auction_bucket_shares s, leadgen_auction_buckets b LIMIT 0",
+      )
+      .all();
     return LIVE_RULE_FILTER;
   } catch {
     return "";
