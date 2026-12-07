@@ -23,7 +23,7 @@ it("a completed PayPro checkout blocks both payment routes after the original fi
   async function offer(provider: "stripe" | "paypro") {
     const saved = await createProductOffer(env.DB, {
       name: provider, provider, mode: "test", status: "active",
-      products: [{ name: "Four weeks", kind: "subscription", addon: false, regular_cents: 2400,
+      products: [{ name: "Four weeks", kind: "subscription", addon: false, regular_cents: 2400, app_plan_id: "100000000000000000000002",
         interval: { unit: "week", count: 4 }, provider_ref: provider === "stripe" ? "price_four" : "20001", labels: [] }],
       price_lists: [], codes: { from_link: false, items: [] }, settings: DEFAULT_OFFER_SETTINGS,
       payment_settings: { identity: "app_account", app_api_base: account, plan_source: "offer" },

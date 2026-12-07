@@ -2,7 +2,7 @@ import { escapeHtml } from "../../../templates/layout";
 import { branding, leadgenPageShell, renderLeadgenTabs, type UiContext } from "../../ui";
 import { jsonForScriptTag } from "../../ui-payload-builder";
 import { RULES_BUILDER_SCRIPT } from "../../ui-rules-builder";
-import { AUCTION_RULE_FIELDS, readAuction, type AuctionMember } from "./auction-handlers";
+import { AUCTION_RULE_FIELDS, EMPTY_RULE_LIST_MESSAGE, readAuction, type AuctionMember } from "./auction-handlers";
 
 const offersPath = "/admin/leadgen/dyn/l8/offers/";
 const providers = { stripe: "Stripe", paypro: "PayPro" };
@@ -12,11 +12,12 @@ const proportional = " — visitors are split in proportion";
 
 const styles = `
 #l8-auction fieldset{border:0;margin:0;padding:0;min-width:0}
-#l8-auction .l8-controls,#l8-r-cond-mount .lg-rb-row,#l8-r-cond-mount .lg-rb-val{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
-#l8-auction .l8-controls{margin:12px 0}
+#l8-auction .l8-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:12px 0}
 #l8-auction .l8-controls label{max-width:100%}
 #l8-auction td input{width:6em}
-#l8-r-cond-mount .lg-rb-row>*{width:auto;max-width:100%}
+#l8-r-cond-mount .lg-rb-row,#l8-r-cond-mount .lg-rb-val{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#l8-r-cond-mount .lg-rb-row>*,#l8-r-cond-mount .lg-rb-val>*{width:auto;max-width:100%}
+#l8-r-cond-mount .lg-rb-chips:empty{display:none}
 #l8-auction ul{padding-inline-start:1.5em}
 #l8-auction li{margin-block:8px}
 `;
@@ -91,7 +92,7 @@ function editor(auction: Auction, activeOffers: OfferChoice[]) {
   </div>`;
 }
 
-const auctionScript = `(function () {
+const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
   'use strict';
   function byId(id) { return document.getElementById(id); }
   function all(root, selector) { return Array.prototype.slice.call(root.querySelectorAll(selector)); }
@@ -159,7 +160,7 @@ const auctionScript = `(function () {
     row.setAttribute('data-l8-rule', rule.id);
     row.querySelector('span').textContent = name + ' \\u00b7 ' + actions[rule.action] + '. ' + rule.sentence;
     rules.appendChild(row);
-    byId('l8-no-rules').hidden = false;
+    byId('l8-no-rules').hidden = true;
   }
   function showMembers(data) {
     var names = Object.create(null);
@@ -221,9 +222,16 @@ const auctionScript = `(function () {
     e.preventDefault();
     if (!ruleOffer.value) { return; }
     var hiddenInput = byId('l8-r-conditions');
+    var conditions = JSON.parse(hiddenInput.value);
+    if (conditions.groups.some(function (group) {
+      return (group.op === 'in' || group.op === 'not_in') && (!Array.isArray(group.values) || !group.values.length);
+    })) {
+      message.textContent = ${JSON.stringify(EMPTY_RULE_LIST_MESSAGE)};
+      return;
+    }
     var name = ruleOffer.options[ruleOffer.selectedIndex].textContent;
     request('/rules', 'POST', {
-      offer: ruleOffer.value, action: byId('l8-rule-action').value, conditions: JSON.parse(hiddenInput.value)
+      offer: ruleOffer.value, action: byId('l8-rule-action').value, conditions: conditions
     }, function (rule) {
       appendRule(rule, name);
       hiddenInput.value = '{"groups":[]}';
@@ -250,7 +258,7 @@ const auctionScript = `(function () {
         : 'No offer for this visitor';
     });
   });
-})();`;
+})();`).replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
 
 export async function auctionPage(c: UiContext): Promise<Response> {
   const db = c.env.DB;
@@ -261,6 +269,6 @@ export async function auctionPage(c: UiContext): Promise<Response> {
   const offers = await db.prepare(`SELECT public_id AS id, name FROM leadgen_dyn_product_offers
     WHERE status = ? ORDER BY name COLLATE NOCASE, id`).bind("active").all<OfferChoice>();
   return c.html(leadgenPageShell({
-    ...shell, content: tabs + editor(auction, offers.results), styles, scripts: RULES_BUILDER_SCRIPT + auctionScript,
+    ...shell, content: tabs + editor(auction, offers.results), styles, scripts: auctionScript,
   }));
 }

@@ -280,6 +280,25 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-07T12:
 afterEach(() => { vi.useRealTimers(); });
 
 describe("L10 PayPro checkout", () => {
+  it.each([req, addonReq])("uses the theme's primary button colours for the $mode PayPro controls", async request => {
+    const p = openPage();
+    const m = p.mount({ ...request, texts: { pay: "Pay with PayPro" } });
+    await advance();
+    const styles = [];
+    if (request.mode === "buy") {
+      const pay = button(m.el, /^Pay with PayPro$/);
+      styles.push(pay.style.cssText);
+      pay.click();
+      await advance();
+    }
+    styles.push(button(m.el, /^Checkout not showing\?$/).style.cssText);
+    for (const style of styles) {
+      expect(style).toContain("background:var(--lg-role-button_primary_bg,var(--lg-dyn-role-button_primary_bg))");
+      expect(style).toContain("color:var(--lg-role-button_primary_text,var(--lg-dyn-role-button_primary_text))");
+      expect(style).not.toMatch(/ButtonFace|ButtonText|--lg-dyn-checkout-button-/i);
+    }
+  });
+
   it("P3 #29 accepts the store iframe's purchase_completed once, with a six-second deadline and independent receipt evidence", async () => {
     const p = openPage({ completed: signal => new Promise((_resolve, reject) => {
       signal.addEventListener("abort", () => reject(new Error("timeout")), { once: true });

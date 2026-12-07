@@ -348,6 +348,34 @@ function callsTo(page: ReturnType<typeof paymentPage>, end: string) {
 }
 
 describe("L10 card and wallet PaymentHost", () => {
+  it("uses the theme's primary button colours for Pay and Try again", async () => {
+    const p = paymentPage();
+    const m = p.mount();
+    await vi.waitFor(() => expect(p.sdk.options.payment).toBeDefined());
+    const submit = button(m.el, /^Pay$/);
+    const payStyle = submit.style.cssText;
+    p.sdk.state.outcome = "declined";
+    submit.click();
+    await vi.waitFor(() => expect(m.fail).toHaveBeenCalledWith("declined"));
+    for (const style of [payStyle, button(m.el, /^Try again$/).style.cssText]) {
+      expect(style).toContain("background:var(--lg-role-button_primary_bg,var(--lg-dyn-role-button_primary_bg))");
+      expect(style).toContain("color:var(--lg-role-button_primary_text,var(--lg-dyn-role-button_primary_text))");
+      expect(style).not.toMatch(/ButtonFace|ButtonText|--lg-dyn-checkout-button-/i);
+    }
+  });
+
+  it("leaves theme spacing below the order summary and between the wallet and card fields", async () => {
+    const p = paymentPage();
+    const m = p.mount();
+    await vi.waitFor(() => expect(p.sdk.options.payment).toBeDefined());
+    const form = m.el.querySelector(".lg-dyn-pay-form")!;
+    expect(m.el.querySelector(".lg-dyn-pay-express")?.parentNode).toBe(form);
+    expect(m.el.querySelector(".lg-dyn-pay-card")?.parentNode).toBe(form);
+    expect(form.style.cssText).toContain("display:grid");
+    expect(form.style.cssText).toContain("gap:var(--lg-space-md)");
+    expect(form.style.cssText).toContain("padding-block-start:var(--lg-space-md)");
+  });
+
   it.each([[65_536, "specific"], [65_537, "generic"]] as const)(
     "P3 #56 bounds the worker error response before parsing its code (%i)", async (length, message) => {
       const p = paymentPage({ prepareError: "PLAN_NOT_FOUND", prepareErrorLength: length });

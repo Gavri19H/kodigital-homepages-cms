@@ -9,6 +9,7 @@ declare const window: Window & { [DYN_READY_GLOBAL]?: Record<string, unknown> };
 const PENDING = "lg_dyn_l9_pending";
 const PURCHASE_FIELD = "dyn:l9:has_purchased";
 type Receipt = NonNullable<typeof paymentState.purchase>;
+type Charge = Pick<Receipt, "transactionId" | "amount" | "currency">;
 type Mode = "buy" | "one_tap";
 type Facts = Record<string, unknown>;
 type Pending = {
@@ -17,7 +18,7 @@ type Pending = {
 };
 type Progress = {
   sectionIndex?: number; history: number[]; transactionIds: string[];
-  mode?: Mode; selection?: Facts;
+  mode?: Mode; selection?: Facts; primaryCharge?: Charge;
 };
 export type Purchase = Receipt & Progress;
 export type Returned = PaymentSuccess & { offerId: string; planId: string; mode: Mode; quote?: string; sectionIndex?: number; checkoutSource?: string };
@@ -203,23 +204,32 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     return selection(addon?.answer, product);
   }
 
+  function primaryCharge(): Charge | undefined {
+    return purchase?.mode === "one_tap" ? purchase.primaryCharge : purchase;
+  }
+
   function publish(): void {
     const store = window[DYN_READY_GLOBAL] ??= {};
-    const paidAddon = purchase?.mode === "one_tap" &&
-      (settling?.mode === "one_tap" || !addon?.product || addon.product.key === purchase.planKey);
-    const addonPrice = addon?.answer && addon.product && services.price(addon.answer, addon.product, extra);
-    const addonCurrency = addon?.answer?.currency.code;
+    const {
+      mode, planKey, addonName, amount: latestAmount, planType, firstPurchase, paymentMethod, cardFunding, predictedValue,
+    } = purchase ?? {};
+    const { answer: addonAnswer, product: addonProduct } = addon ?? {};
+    const paidAddon = mode === "one_tap" &&
+      (settling?.mode === "one_tap" || !addonProduct || addonProduct.key === planKey);
+    const addonPrice = addonAnswer && addonProduct && services.price(addonAnswer, addonProduct, extra);
+    const addonCurrency = addonAnswer?.currency.code;
     // A receipt fixes the currency of the charge facts. An uncharged add-on
     // can publish its offer amount here only when that same code describes it.
-    const chargedCurrency = purchase?.currency ?? addonCurrency ?? plan?.answer?.currency.code;
+    const { transactionId, amount, currency } = primaryCharge() ?? {};
+    const chargedCurrency = currency ?? (mode === "one_tap" ? undefined : addonCurrency ?? plan?.answer?.currency.code);
     const values: Facts = {
       ...currentSelection(), has_purchased: primaryPaid || !!purchase,
-      transaction_id: purchase?.transactionId, charged_amount: purchase?.amount, charged_currency: chargedCurrency,
-      addon_name: paidAddon ? purchase?.addonName ?? addon?.product?.name : addon?.product?.name,
-      addon_amount: paidAddon ? purchase?.amount : addonPrice && addonCurrency === chargedCurrency ? addonPrice.cents / 100 : undefined,
-      plan_type: purchase?.planType, first_purchase: purchase?.firstPurchase,
-      payment_method: purchase?.paymentMethod, card_funding: purchase?.cardFunding,
-      predicted_value: purchase?.predictedValue ?? purchase?.amount, payment_error: services.state.lastError,
+      transaction_id: transactionId, charged_amount: amount, charged_currency: chargedCurrency,
+      addon_name: (paidAddon ? addonName : undefined) ?? addonProduct?.name,
+      addon_amount: paidAddon ? latestAmount : addonPrice && addonCurrency === chargedCurrency ? addonPrice.cents / 100 : undefined,
+      plan_type: planType, first_purchase: firstPurchase,
+      payment_method: paymentMethod, card_funding: cardFunding,
+      predicted_value: predictedValue ?? latestAmount, payment_error: services.state.lastError,
     };
     const ids: string[] = [];
     const keys = Object.keys(values);
@@ -315,7 +325,12 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
         selected.chosen_plan ??= pending?.facts?.plan_name ?? receipt.planName;
       }
       selected.payment_provider ??= receipt.provider;
-      purchase = { ...receipt, sectionIndex, history: purchase?.history ?? [], transactionIds, mode, selection: selected };
+      // Carry the plan's charge facts with the latest receipt so reloads keep both.
+      const charge = mode === "one_tap" ? primaryCharge() : undefined;
+      purchase = {
+        ...receipt, sectionIndex, history: purchase?.history ?? [], transactionIds, mode, selection: selected,
+        primaryCharge: charge && { transactionId: charge.transactionId, amount: charge.amount, currency: charge.currency },
+      };
       onReload = undefined;
       persistPurchase(purchase, newCharge);
       if (pending) clearPending(pending);

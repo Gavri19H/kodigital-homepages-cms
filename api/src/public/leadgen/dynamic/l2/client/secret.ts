@@ -1,6 +1,7 @@
 import { SECTION_SEL } from "../../../runtime/render";
-import type { LgComponentConfig } from "../../../runtime/state";
+import { flattenGridChildren, type LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import { answerRefNames } from "../../l1/answer-key";
 import {
   ACTION_SECRET, checkSecret, DEFAULT_MISMATCH_TEXT, defaultShortText, PENDING_SECRET_ATTR, resolveSecretRef, UNAVAILABLE_SECRET,
 } from "../shared/secret-rules";
@@ -18,12 +19,13 @@ type SecretQuestion = {
 };
 
 const questions = new Map<HTMLInputElement, SecretQuestion>();
-const byKey = new Map<string, SecretQuestion>();
+const byKey = new Map<string, SecretQuestion | undefined>();
+const byId = new Map<string, SecretQuestion | undefined>();
 const byField = new Map<string, SecretQuestion>();
 const actions = window.__LG_DYN__.actions;
 if (actions) actions[ACTION_SECRET] = arg => {
   const { ref, use } = arg as { ref: string; use(value: string | undefined): void };
-  use(resolveSecretRef(ref, byKey, byField)?.value);
+  use(resolveSecretRef(ref, byKey, byField, byId)?.value);
 };
 
 function matchValue(question: SecretQuestion): string | undefined {
@@ -124,6 +126,17 @@ function addReveal(input: HTMLInputElement): HTMLButtonElement {
 }
 
 export const hooks: Partial<LgDynHooks> = {
+  boot({ config }) {
+    // Reserve public names too: a private field may have the same spelling.
+    for (const section of config.sections) {
+      for (const part of flattenGridChildren(section.components)) {
+        for (const name of answerRefNames(part)) {
+          const map = name === part.question_key ? byKey : byId;
+          if (!map.has(name)) map.set(name, undefined);
+        }
+      }
+    }
+  },
   decorateComponent(comp: Component, el) {
     const config: HiddenTyping | undefined = comp.dyn?.[L2_KEYS.hidden] ?? (comp.dyn?.secret === true ? {} : undefined);
     if (!config || comp.type !== "FreeTextQuestion") return;
@@ -136,6 +149,7 @@ export const hooks: Partial<LgDynHooks> = {
     input.setAttribute("autocapitalize", "off");
     input.setAttribute("spellcheck", "false");
     const { question_key: key, internal_field: field } = comp;
+    const names = answerRefNames(comp);
     const section = input.closest<HTMLElement>(SECTION_SEL);
     const question: SecretQuestion = {
       config, key, section,
@@ -144,7 +158,10 @@ export const hooks: Partial<LgDynHooks> = {
     questions.set(input, question);
     // Aliases are unique within a section. Another variant can reuse them.
     const index = (entered: boolean) => {
-      if (key && (entered || !byKey.has(key))) byKey.set(key, question);
+      for (const name of names) {
+        const map = name === key ? byKey : byId;
+        if (entered || !map.get(name)) map.set(name, question);
+      }
       if (field && (entered || !byField.has(field))) byField.set(field, question);
     };
     index(false);

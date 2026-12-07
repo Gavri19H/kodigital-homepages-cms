@@ -1,4 +1,5 @@
 import { formattedAmount, majorAmount } from "./money";
+import { stylePaymentButton } from "./ui";
 import {
   cleanPayProReturnUrl, loadAttempt, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, PAYPRO_RETURN, runtime,
   type Checkout, type CheckoutError, type PayProAttempt, type PayProReturn, type ProviderMount,
@@ -116,7 +117,7 @@ export const payProAddon = {
     total.setAttribute("role", "status");
     const pay = el.appendChild(document.createElement("button"));
     pay.type = "button";
-    pay.style.cssText = "font:inherit;color:var(--lg-dyn-checkout-button-text,ButtonText);background:var(--lg-dyn-checkout-button-bg,ButtonFace)";
+    stylePaymentButton(pay);
     return { payment, pay, ...ctx.services.feedback(el, ctx.text("retry")), showTotal(message: string) { total.textContent = message; }, busy(on: boolean) { pay.disabled = on; } };
   },
   confirmed(status: Status, attempt: AddonAttempt, planId: string, expectedOrderId?: string) {

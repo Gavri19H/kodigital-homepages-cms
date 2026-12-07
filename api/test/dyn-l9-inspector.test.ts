@@ -130,9 +130,10 @@ it("serves the Checkout content group, labelled controls and picker targets on a
   expect(root.getAttribute("data-dyn-types")).toBe("Checkout");
   expect(root.getAttribute("data-dyn-target")).toBe("component");
   expect(root.querySelector(".studio-panel-eyebrow")?.textContent).toBe("Checkout");
-  expect(document.querySelectorAll("script").some(el => el.textContent.includes(group().script))).toBe(true);
-  const decodedScript = group().script.replace(/\\u([0-9a-f]{4})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
-  expect(decodedScript.endsWith(VAR_PICKER_SCRIPT)).toBe(true);
+  const { script } = group();
+  expect(document.querySelectorAll("script").some(el => el.textContent.includes(script))).toBe(true);
+  const pickerScript = VAR_PICKER_SCRIPT.replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+  expect(script.split(pickerScript)).toHaveLength(2);
   expect(control(root, "Offer from").tagName).toBe("SELECT");
   for (const [name, options] of [
     ["Mode", [["buy", "Buy"], ["one_tap", "One-tap add-on"]]],
@@ -158,6 +159,15 @@ it("serves the Checkout content group, labelled controls and picker targets on a
   const plans = fields[fields.indexOf(control(root, "Price shown")) + 1]!;
   expect(plans.hasAttribute("data-l9-plans-settings")).toBe(true);
   expect(plans.children).toHaveLength(0);
+
+  const ui = mount(async () => Response.json({ groups: [] }), document);
+  const guarantee = ui.field("Guarantee text");
+  const picker = root.querySelector('[data-dyn-var-target="' + guarantee.id + '"]')!;
+  expect(ui.dialog.hasAttribute("open")).toBe(false);
+  picker.click();
+  expect(ui.dialog.hasAttribute("open")).toBe(true);
+  expect(picker.getAttribute("aria-expanded")).toBe("true");
+  await vi.waitFor(() => expect(ui.dialog.querySelector('[role="status"]')?.textContent).toBe("No matching variables."));
 });
 
 it("emits ASCII ES5 inspector and theme scripts with only contracted Checkout prop names", () => {

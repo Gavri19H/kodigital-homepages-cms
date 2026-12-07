@@ -189,6 +189,23 @@ describe("L11 connector pack", () => {
     expect(b.fetch.mock.calls.every(([url, init]) => url === "/lg/dyn/events" && init.keepalive && init.method === "POST")).toBe(true);
   });
 
+  it("starts a session and posts moments without crypto.randomUUID", async () => {
+    vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    const b = await browser();
+    b.boot({ quote_started: [server("start")], screen_seen: [server("seen")] });
+    b.enter(0);
+    await settle();
+
+    const uuidV4 = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
+    const session = b.win.sessionStorage.getItem("lg-dyn-sid");
+    expect(session).toMatch(uuidV4);
+    expect(b.posts()).toMatchObject([
+      { envelope: { moment: "quote_started", event_id: expect.stringMatching(uuidV4), visitor_id: session }, cells: ["start"] },
+      { envelope: { moment: "screen_seen", event_id: expect.stringMatching(uuidV4), visitor_id: session }, cells: ["seen"] },
+    ]);
+    expect(b.fetch.mock.calls.every(([url, init]) => url === "/lg/dyn/events" && init.method === "POST")).toBe(true);
+  });
+
   it("restores the quote's account and reads L12 identity and first/latest attribution for every delivery", async () => {
     const session = storage();
     const acct = { accessToken: "fixture-access", userId: "user-4", email: "a@example.com", isReturning: true };

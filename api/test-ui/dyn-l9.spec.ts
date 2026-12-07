@@ -678,7 +678,9 @@ test("DR-04 offers, products and versions are picked, never typed", async ({ pag
     await expect(choices).toHaveJSProperty("tagName", "SELECT");
     await choices.selectOption({ label: arm.product.name });
   }
-  await expect(group.getByLabel(/id|key/i).and(group.locator('input:not([type]), input[type="text"], textarea'))).toHaveCount(0);
+  // "Sign in invalid" and the other invalid-payment messages are editable copy.
+  // Keep compound reference labels such as offerId and product_key in the check.
+  await expect(group.getByLabel(/(?<!\binval)id|key/i).and(group.locator('input:not([type]), input[type="text"], textarea'))).toHaveCount(0);
   await saveStudio(page, journey.checkout.public_id);
   await bothWidths(browser, journey, "picked-offer-and-products", async v => {
     await answerGoal(v);
@@ -699,6 +701,8 @@ test("DR-05 Checkout works in a lead-gen quote", async ({ request, browser }) =>
     const root = await readyCheckout(v.page, journey.checkout);
     await expect(plan(root, four)).toBeVisible();
     await expect(root.locator("[data-l9-pay]").getByRole("button", { name: "Fake pay" })).toBeVisible();
+    const paths = (await v.page.requests()).map(request => new URL(request.url()).pathname);
+    expect(paths, "L9 visitor uses the fake PaymentHost").not.toContain("/lg/dyn/pay/prepare");
   });
 });
 

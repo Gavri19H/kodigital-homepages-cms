@@ -756,7 +756,9 @@ it("derives hidden answers from shared questions and registered answer parts and
   cell.op = "set_password";
   expect((await put({ ...settings, secret_answers: ["outside"] })).ok).toBe(true);
   const row = sql.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = 41 AND area = 'connectors'").get() as { json: string };
-  expect((JSON.parse(row.json) as ConnectorsArea).secret_answers?.sort()).toEqual(["other_pin", "private_pin"]);
+  expect((JSON.parse(row.json) as ConnectorsArea).secret_answers?.sort()).toEqual([
+    "other_pin", "private_pin", "q_part_other_pin", "q_part_private_pin",
+  ]);
   expect(await getArea()).toEqual(settings);
   const initial = miniDocument(await render()).querySelector("[data-l11-area]")!;
   expect(JSON.parse(initial.textContent)).toEqual(settings);

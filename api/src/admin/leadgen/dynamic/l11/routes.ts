@@ -1,9 +1,11 @@
-import { flattenComponents, type LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
+import { flattenComponents } from "../../../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG } from "../../../../public/leadgen/components/registry";
 import { parseSectionComponents } from "../../../../public/leadgen/config-dto";
+import { answerRefNames } from "../../../../public/leadgen/dynamic/l1/answer-key";
 import { forgetConnectorsArea } from "../../../../public/leadgen/dynamic/l11/server/area-cache";
 import type { ConnectorsArea } from "../../../../public/leadgen/dynamic/l11/shared/model";
 import { validateConnectorsArea, validateConnectorsForSave } from "../../../../public/leadgen/dynamic/l11/shared/validate";
+import { hiddenAnswerOptions } from "../../../../public/leadgen/dynamic/l2/shared/secret-rules";
 import { dynComponents, type DynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
 import { parseJsonColumn, readJsonBody, type AdminContext } from "../../offers-handlers";
 
@@ -52,14 +54,6 @@ export async function readConnectorSections(db: D1Database, quoteId: number) {
   }));
 }
 
-function hiddenAnswer(node: LeadgenComponentNode, dynamicAnswers: ReadonlySet<string>): boolean {
-  if (COMPONENT_CATALOG[node.type]?.produces == null && !dynamicAnswers.has(node.type)) return false;
-  const options = node.props?.dyn;
-  return options !== null && typeof options === "object" && !Array.isArray(options) &&
-    Object.values(options).some((option: unknown) =>
-      option !== null && typeof option === "object" && "secret" in option && option.secret === true);
-}
-
 async function quoteForRequest(c: AdminContext) {
   return c.env.DB.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?")
     .bind(c.req.param("quote_id") ?? "").first<{ id: number }>();
@@ -79,12 +73,14 @@ async function putConnectors(c: AdminContext, validate: typeof validateConnector
   const [input, sections] = await Promise.all([readJsonBody(c), readConnectorSections(db, quote.id)]);
   const dynamicAnswers = new Set(dynComponents().filter(({ catalog }) =>
     catalog.category === "question" || (catalog.produces !== "" && catalog.produces !== "none")).map(part => part.type));
+  const questions = sections.flatMap(section => section.nodes).filter(node => node &&
+    (COMPONENT_CATALOG[node.type]?.produces != null || dynamicAnswers.has(node.type)));
+  const analyticsKeys = new Set(questions.map(node => node.question_key));
   const hidden = new Set<string>();
-  for (const { nodes } of sections) {
-    for (const node of nodes) {
-      if (typeof node?.question_key === "string" && node.question_key && hiddenAnswer(node, dynamicAnswers)) {
-        hidden.add(node.question_key);
-      }
+  for (const node of questions) {
+    if (!hiddenAnswerOptions(node.props?.dyn)) continue;
+    for (const name of answerRefNames(node)) {
+      if (name === node.question_key || !analyticsKeys.has(name)) hidden.add(name);
     }
   }
   const secretAnswerKeys = [...hidden];

@@ -1,4 +1,6 @@
+import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
+import { buildSync } from "esbuild";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PaymentHost } from "../src/public/leadgen/dynamic/client/hooks";
 import * as l9 from "../src/public/leadgen/dynamic/l9";
@@ -8,6 +10,12 @@ import { dynComponents, registerDynamicLanes } from "../src/public/leadgen/dynam
 import { DYN_READY_GLOBAL } from "../src/public/leadgen/dynamic/shared/actions";
 import { parseSnapshot, storageKeyForAttempt } from "../src/public/leadgen/runtime/state";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
+
+// Compile guards from source in memory so each tab's VM uses the code under test.
+const guardPack = buildSync({
+  entryPoints: [fileURLToPath(new URL("../src/public/leadgen/dynamic/l9/client/pack-guards.ts", import.meta.url))],
+  bundle: true, format: "iife", target: "es2019", write: false,
+}).outputFiles[0]!.text;
 
 const now = Date.UTC(2026, 11, 7, 12);
 const day = 86_400_000;
@@ -121,7 +129,7 @@ async function openTab({ local = storage(), session = storage(), days, quoteId =
   };
   registerDynamicLanes([l9]);
   const packs = dynComponents().find(comp => comp.type === "Checkout")!.packs.filter(name => name.startsWith("l9"));
-  for (const name of ["l12", ...packs]) runInNewContext(LG_DYN_PACKS[name]!.js, context);
+  for (const name of ["l12", ...packs]) runInNewContext(name === "l9-guards" ? guardPack : LG_DYN_PACKS[name]!.js, context);
   let current = parseSnapshot(session.getItem(storageKeyForAttempt("lgd_restore")))?.section_index ?? 1;
   function persist() {
     session.setItem(storageKeyForAttempt("visit"), JSON.stringify({
@@ -216,7 +224,8 @@ it("keeps a second tab's add-on receipt when the older tab saves its progress", 
   first.page.dispatchEvent(new Event("pagehide"));
   expect(JSON.parse(first.local.getItem(memoryKey)!).v.purchase.currency).toBe("USD");
   const reopened = await openTab({ days: 7, local: first.local });
-  expect(reopened.ready()).toMatchObject({ "ready:transaction_id": "tx_guide", "ready:addon_amount": 4.99, "ready:charged_currency": "USD" });
+  expect(reopened.ready()).toMatchObject({ "ready:transaction_id": receipt.transactionId, "ready:charged_amount": receipt.amount,
+    "ready:charged_currency": "USD", "ready:addon_name": "Guide", "ready:addon_amount": 4.99 });
   expect(reopened.runtime.c("back")).toBe(true);
   expect(reopened.current()).toBe(2);
   await reopened.offerLoaded();
@@ -333,6 +342,10 @@ it.each([
   }));
   const old = await openTab({ session });
   await old.offerLoaded();
+  expect(old.ready()["ready:addon_amount"]).toBe(receipt.amount);
+  expect(old.ready()["ready:transaction_id"]).toBeUndefined();
+  expect(old.ready()["ready:charged_amount"]).toBeUndefined();
+  expect(old.ready()["ready:charged_currency"]).toBeUndefined();
   const next = await openTab({ local: old.local });
   expect(next.ready()["ready:has_purchased"]).toBe(expected);
   await next.offerLoaded();
@@ -353,7 +366,7 @@ it("leaves the display currency unknown for a legacy receipt until the offer sup
   expect(reopened.mount).not.toHaveBeenCalled();
 });
 
-it.each([stripePlanReceipt.predictedValue, 0])("publishes the USD add-on price after an L10 Stripe receipt with prediction %s", async predictedValue => {
+it.each([stripePlanReceipt.predictedValue, 0])("keeps the L10 Stripe receipt after the add-on with prediction %s", async predictedValue => {
   const tab = await openTab();
   await tab.offerLoaded();
   expect(tab.ready()).toMatchObject({ "ready:price": 1812, "ready:currency": "JPY", "ready:charged_currency": "USD" });
@@ -365,11 +378,12 @@ it.each([stripePlanReceipt.predictedValue, 0])("publishes the USD add-on price a
     "ready:charged_amount": 11.75, "ready:charged_currency": "USD", "ready:predicted_value": predictedValue, "ready:addon_amount": 4.99 });
   (tab.elements[3]!.querySelector("[data-l9-add]") as Element).onclick!();
   tab.lastMount().cb.success({ ...receipt, transactionId: "tx_addon", amount: 4.99 });
-  expect(tab.ready()).toMatchObject({ "ready:charged_amount": 4.99, "ready:charged_currency": "USD",
-    "ready:addon_amount": 4.99, "ready:predicted_value": 4.99, "ready:currency": "JPY" });
+  expect(tab.ready()).toMatchObject({ "ready:transaction_id": result.transactionId, "ready:charged_amount": result.amount,
+    "ready:charged_currency": "USD", "ready:addon_name": "Guide", "ready:addon_amount": 4.99,
+    "ready:predicted_value": 4.99, "ready:currency": "JPY" });
 });
 
-it("does not label an uncharged add-on in another offer currency with the last receipt's currency", async () => {
+it.each([false, true])("keeps the main charge currency when an add-on in another currency settles (redirect %s)", async redirect => {
   const addonAnswer = { ...offer, offer: { ...offer.offer, id: "lgpo_euro" }, currency: { ...offer.currency, code: "EUR" } };
   const tab = await openTab({ addonAnswer });
   await tab.offerLoaded();
@@ -378,8 +392,20 @@ it("does not label an uncharged add-on in another offer currency with the last r
   expect(tab.ready()).toMatchObject({ "ready:charged_currency": "USD", "ready:charged_amount": 11.69 });
   expect(tab.ready()["ready:addon_amount"]).toBeUndefined();
   (tab.elements[3]!.querySelector("[data-l9-add]") as Element).onclick!();
-  tab.lastMount().cb.success({ ...receipt, transactionId: "tx_euro", currency: "eur", amount: 4.99 });
-  expect(tab.ready()).toMatchObject({ "ready:charged_currency": "EUR", "ready:charged_amount": 4.99, "ready:addon_amount": 4.99 });
+  const addonReceipt = { ...receipt, transactionId: "tx_euro", currency: "eur", amount: 4.99 };
+  const settled = redirect ? await openTab({ addonAnswer, local: tab.local, session: tab.session }) : tab;
+  const purchases: Facts[] = [];
+  settled.page.addEventListener("purchase", event => purchases.push((event as CustomEvent<Facts>).detail));
+  if (redirect) {
+    settled.runtime.actions.purchase_returned!({ ...addonReceipt, quote, mode: "one_tap", offerId: addonAnswer.offer.id, planId: offer.products[1]!.id });
+    await settled.offerLoaded();
+  } else {
+    settled.lastMount().cb.success(addonReceipt);
+  }
+  expect(settled.ready()).toMatchObject({ "ready:transaction_id": receipt.transactionId, "ready:charged_currency": "USD",
+    "ready:charged_amount": receipt.amount, "ready:addon_amount": addonReceipt.amount, "ready:addon_name": "Guide" });
+  expect(purchases).toEqual([expect.objectContaining({ purchase_kind: "addon", transaction_id: addonReceipt.transactionId,
+    currency: "EUR", amount: addonReceipt.amount })]);
 });
 
 it("updates mounted plans, summary, ready prices and the payment request at the sale deadline", async () => {

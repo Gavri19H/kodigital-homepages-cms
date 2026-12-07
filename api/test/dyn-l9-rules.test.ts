@@ -122,10 +122,10 @@ describe("Checkout rule and variable registration", () => {
     const group = dynInspectorGroups().find(g => g.key === "checkout")!;
     const id = checkout.props.source.offer;
     const things = [
-      { id: "lgpi_month", key: "month", name: "Monthly access", addon: false, kind: "subscription",
-        interval: { unit: "month", count: 1 }, regular_cents: 5100, first_cents: 3900 },
+      { id: "lgpi_four", key: "four_weeks", name: "Four-week access", addon: false, kind: "subscription",
+        interval: { unit: "week", count: 4 }, regular_cents: 5100, first_cents: 3900 },
       { id: "lgpi_season", key: "season", name: "Summer pass", addon: false, kind: "subscription",
-        interval: { unit: "week", count: 12 }, regular_cents: 18000, first_cents: 9500 },
+        interval: { unit: "week", count: 12 }, renews_into: "four_weeks", regular_cents: 18000, first_cents: 9500 },
       { id: "lgpi_guide", key: "guide", name: "Summer guide", addon: true, kind: "one_time",
         interval: { unit: "once", count: 1 }, regular_cents: 995 },
     ];
@@ -189,10 +189,10 @@ describe("Checkout rule and variable registration", () => {
     expect(read.mock.calls.some(([path]) => path.includes("/l8/offers/" + id))).toBe(true);
     if (!explicit) return;
     dialog.querySelector("[data-dyn-var-close]")!.click();
-    root.querySelector("#l9-picked-first")!.value = "month";
+    root.querySelector("#l9-picked-first")!.value = "four_weeks";
     open.click();
     await vi.waitFor(() => expect(options()).toContain("Today's price · " + cad(39)));
-    expect(options()).toContain("Chosen plan · Monthly access");
+    expect(options()).toContain("Chosen plan · Four-week access");
     expect(options()).not.toContain("Chosen plan · Summer pass");
   });
 
@@ -254,8 +254,9 @@ const fourWeeks: OfferProduct = {
   id: "lgpi_four", key: "four_weeks", name: "4-Week", kind: "subscription", addon: false,
   interval: { unit: "week", count: 4 }, regular_cents: 2999,
 };
-const monthly: OfferProduct = {
-  ...fourWeeks, id: "lgpi_month", key: "month", name: "Monthly", interval: { unit: "month", count: 1 }, regular_cents: 4900,
+const twelveWeeks: OfferProduct = {
+  ...fourWeeks, id: "lgpi_twelve", key: "twelve_weeks", name: "12-Week", interval: { unit: "week", count: 12 },
+  renews_into: fourWeeks.key, regular_cents: 4900,
 };
 const coaching: OfferProduct = {
   ...fourWeeks, id: "lgpi_coach", key: "coaching", name: "Coaching", addon: true, kind: "one_time",
@@ -263,7 +264,7 @@ const coaching: OfferProduct = {
 };
 const offer: OfferAnswer = {
   offer: { id: "lgpo_walk", name: "Walk", provider: "stripe", mode: "test", wallets: { apple_pay: true, google_pay: false } },
-  currency: { code: "USD", display: "EUR", rate: 1.25, decimals: 2 }, products: [fourWeeks, monthly, coaching],
+  currency: { code: "USD", display: "EUR", rate: 1.25, decimals: 2 }, products: [fourWeeks, twelveWeeks, coaching],
   price_lists: [
     { id: "lgpr_sale", key: "sale", name: "Sale", kind: "sale", items: [{ product: fourWeeks.key, price_cents: 1169 }] },
     { id: "lgpr_exit", key: "exit", name: "Exit discount", kind: "extra", items: [{ product: fourWeeks.key, price_cents: 0 }] },
@@ -306,7 +307,7 @@ describe("Checkout guard values", () => {
     const { priceInList } = await guards();
     expect(priceInList(offer, fourWeeks.key, "sale")).toBe(14.61);
     expect(priceInList(offer, fourWeeks.key, "exit")).toBe(0);
-    expect(priceInList(offer, monthly.key, "exit")).toBeUndefined();
+    expect(priceInList(offer, twelveWeeks.key, "exit")).toBeUndefined();
     expect(priceInList(offer, fourWeeks.key, "missing")).toBeUndefined();
   });
 });
@@ -393,7 +394,7 @@ async function checkoutVisit({ saved = new Map(), start = 1, quoteId = quote, re
       host.dataset.lgDynId = kind;
       el.appendChild(host);
     }
-    const components = kind === "note" ? [{ type: "TextBlock", question_id: kind, props: { text: "Your plan renews monthly." } }] : checkout ? [{
+    const components = kind === "note" ? [{ type: "TextBlock", question_id: kind, props: { text: "Your plan renews every four weeks." } }] : checkout ? [{
       type: "Checkout", question_id: kind, dyn_id: kind,
       ...(hidePaidCheckout && kind === "pay" && { conditional: { when: field, op: "eq" as const, value: "no" } }),
       props: {
@@ -483,8 +484,8 @@ describe("Checkout variables, actions and the visitor's Back button", () => {
     expect(v.variables.slice(before)).toEqual([expect.arrayContaining(["ready:price"])]);
     expect(v.ready()["ready:price"]).toBe(0);
 
-    v.click(1, '[data-l9-plan="month"]');
-    expect(v.ready()).toMatchObject({ "ready:chosen_plan": monthly.name, "ready:price": 61.25, "ready:plan_days": 30 });
+    v.click(1, '[data-l9-plan="twelve_weeks"]');
+    expect(v.ready()).toMatchObject({ "ready:chosen_plan": twelveWeeks.name, "ready:price": 61.25, "ready:plan_days": 84 });
     expect(v.ready()).not.toHaveProperty("ready:price_in_exit");
     expect(v.variables.at(-1)).toContain("ready:price_in_exit");
   });
@@ -520,10 +521,13 @@ describe("Checkout variables, actions and the visitor's Back button", () => {
     v.lastMount().cb.success({ ...receipt, transactionId: "tx_addon", amount: 8.95 });
     const addonMoments = v.moments.filter(m => m.facts.transaction_id === "tx_addon");
     expect(addonMoments.map(m => m.name)).toEqual(["addon_accepted", "purchase"]);
-    for (const { ready } of addonMoments) expect(ready).toMatchObject({
-      "ready:addon_name": coaching.name, "ready:addon_amount": 8.95, "ready:predicted_value": 8.95,
-      "ready:transaction_id": "tx_addon", "ready:plan_id": fourWeeks.id,
-    });
+    for (const { ready, facts } of addonMoments) {
+      expect(facts).toMatchObject({ transaction_id: "tx_addon", amount: 8.95 });
+      expect(ready).toMatchObject({
+        "ready:addon_name": coaching.name, "ready:addon_amount": 8.95, "ready:predicted_value": 8.95,
+        "ready:transaction_id": receipt.transactionId, "ready:charged_amount": receipt.amount, "ready:plan_id": fourWeeks.id,
+      });
+    }
     expect(v.current()).toBe(4);
     const restored = await checkoutVisit({ saved: v.saved, start: 4 });
     for (const index of [3, 2, 2]) {
@@ -637,9 +641,11 @@ describe("Checkout variables, actions and the visitor's Back button", () => {
     expect(moments.map(m => m.name)).toEqual(["addon_accepted", "purchase"]);
     expect(moments[0]!.facts).toMatchObject({ addon_id: returned.addonId, content_name: returned.contentName });
     for (const moment of moments) {
-      expect(moment.facts).toMatchObject({ purchase_kind: "addon", addon_name: returned.addonName, addon_key: coaching.key, currency: "USD" });
+      expect(moment.facts).toMatchObject({ purchase_kind: "addon", addon_name: returned.addonName, addon_key: coaching.key,
+        transaction_id: returned.transactionId, amount: returned.amount, currency: "USD" });
       expect(moment.ready).toMatchObject({ "ready:plan_id": fourWeeks.id, "ready:addon_name": returned.addonName,
-        "ready:addon_amount": returned.amount, "ready:transaction_id": returned.transactionId, "ready:charged_currency": "USD" });
+        "ready:addon_amount": returned.amount, "ready:transaction_id": receipt.transactionId,
+        "ready:charged_amount": receipt.amount, "ready:charged_currency": "USD" });
     }
     expect(resumed.saved.has(pendingKey)).toBe(false);
     await resumed.offerArrives();
@@ -656,7 +662,8 @@ describe("Checkout variables, actions and the visitor's Back button", () => {
     const replay = await checkoutVisit({ saved: redelivery, start: 3, returnedBeforeBoot: returned });
     await vi.waitFor(() => expect(replay.current()).toBe(4));
     expect(replay.moments.filter(m => m.name === "addon_accepted" || m.name === "purchase")).toEqual([]);
-    expect(replay.ready()["ready:transaction_id"]).toBe(returned.transactionId);
+    expect(replay.ready()).toMatchObject({ "ready:transaction_id": receipt.transactionId, "ready:charged_amount": receipt.amount,
+      "ready:addon_name": returned.addonName, "ready:addon_amount": returned.amount });
     expect(replay.saved.has(pendingKey)).toBe(false);
     await replay.offerArrives();
   });
@@ -664,12 +671,12 @@ describe("Checkout variables, actions and the visitor's Back button", () => {
   it("restores the buy plan and the charged add-on from a receipt saved before purchase history existed", async () => {
     const saved = new Map([
       [purchaseKey, JSON.stringify({ ...receipt, amount: 8.95, planKey: coaching.key, addonName: "Personal coaching" })],
-      ["lg_dyn_l9_plan:" + quote, JSON.stringify({ [offer.offer.id]: monthly.key })],
+      ["lg_dyn_l9_plan:" + quote, JSON.stringify({ [offer.offer.id]: twelveWeeks.key })],
     ]);
     const v = await checkoutVisit({ saved, start: 4 });
     await v.offerArrives();
     expect(v.ready()).toMatchObject({
-      "ready:has_purchased": true, "ready:chosen_plan": monthly.name, "ready:plan_id": monthly.id,
+      "ready:has_purchased": true, "ready:chosen_plan": twelveWeeks.name, "ready:plan_id": twelveWeeks.id,
       "ready:addon_name": "Personal coaching", "ready:addon_amount": 8.95,
     });
   });

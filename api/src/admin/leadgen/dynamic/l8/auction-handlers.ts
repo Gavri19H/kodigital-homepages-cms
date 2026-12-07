@@ -18,6 +18,7 @@ export const AUCTION_RULE_FIELDS: readonly RuleBuilderField[] = [
 ];
 const fieldsByKey = new Map(AUCTION_RULE_FIELDS.map(field => [field.internal_field, field]));
 const storageOps = new Set<string>(RULES_BUILDER_OPS.map(op => op.storage));
+export const EMPTY_RULE_LIST_MESSAGE = "Add at least one value to each list before saving the rule.";
 
 export type AuctionMember = Pick<OfferDoc, "name" | "provider" | "mode"> & { offer: string; share: number };
 type Action = "include_only" | "exclude";
@@ -162,6 +163,9 @@ export async function addRule(c: AdminContext): Promise<Response> {
   const { offer, action, conditions } = body;
   if (action !== "include_only" && action !== "exclude") return c.json({ error: "Choose a rule action from the list." }, 400);
   if (!validConditions(conditions)) return c.json({ error: "Use a listed visitor field and a valid condition from the rules builder." }, 400);
+  if (conditions.groups.some(g => (g.op === "in" || g.op === "not_in") && !g.values?.length)) {
+    return c.json({ error: EMPTY_RULE_LIST_MESSAGE }, 400);
+  }
   const id = "lgmr_" + ulid();
   const result = await c.env.DB.prepare(`
     INSERT INTO leadgen_dyn_auction_member_rules (public_id, auction_id, product_offer_id, action, conditions_json, conditions_hash)

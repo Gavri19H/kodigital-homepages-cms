@@ -83,6 +83,9 @@ async function chooseAuctionOffer(
   db: D1Database, auction: string, visitor: string, context: ReturnType<typeof visitorContext>, links: TestTokenClaims[],
   quoteId: number | null,
 ): Promise<Choice | null> {
+  // A copied quote keeps the auction reference in its own Checkout.
+  if (quoteId !== null && !await quoteHasCheckout(db, quoteId, { auction })) return null;
+
   // An auction edit can replace both its members and their rules in the same transaction.
   const row = await db.prepare(`
     SELECT
@@ -98,8 +101,8 @@ async function chooseAuctionOffer(
        JOIN leadgen_dyn_product_offers o ON o.id = r.product_offer_id
        WHERE r.auction_id = a.id AND r.enabled = 1) AS rules
     FROM leadgen_auctions a
-    WHERE a.public_id = ?1 AND a.status = 'active' AND (?2 IS NULL OR a.quote_id = ?2)
-  `).bind(auction, quoteId).first<{ members: string; rules: string }>();
+    WHERE a.public_id = ? AND a.status = 'active'
+  `).bind(auction).first<{ members: string; rules: string }>();
   if (!row) return null;
   const members = JSON.parse(row.members) as { id: string; share: number }[];
   if (!members.length) return null;
@@ -207,8 +210,8 @@ export async function resolveCheckoutOffer(
     ? await chooseAuctionOffer(db, source.auction, input.visitor, context, links, audience === "public" ? quote.id : null)
     : { id: source.offer, arm: links.some(link => link.force_offer === source.offer) ? "forced" : "fixed" };
   if (!choice) return { status: 404, error: "no_offer" } as const;
-  // A test visit is signed for the quote. A forcing link is signed for its chosen offer.
-  if (audience === "public" && !testVisit && choice.arm !== "forced" && !await quoteHasCheckout(db, quote.id, source)) {
+  // Signed test and force links can preview fixed offers before placement.
+  if (audience === "public" && choice.arm === "fixed" && !testVisit && !await quoteHasCheckout(db, quote.id, source)) {
     return { status: 404, error: "no_offer" } as const;
   }
   const doc = await loadProductOffer(db, choice.id);

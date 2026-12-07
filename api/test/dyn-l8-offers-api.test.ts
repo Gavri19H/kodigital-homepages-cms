@@ -31,11 +31,11 @@ function draft(): OfferDoc {
     products: [
       {
         key: "new_1", name: "Café club", kind: "subscription", addon: false, regular_cents: 499,
-        first_cents: 0, interval: { unit: "week", count: 2 }, renews_into: "new_2", trial_days: 0,
+        first_cents: 0, interval: { unit: "week", count: 1 }, renews_into: "new_2", trial_days: 0,
         provider_ref: "price_intro", labels: [{ name: "edition", text: "Trial" }],
       }, {
         key: "new_2", name: "Café club", kind: "subscription", addon: false, regular_cents: 1299,
-        interval: { unit: "month", count: 1 }, renews_into: "new_2", provider_ref: "price_recurring", labels: [],
+        interval: { unit: "week", count: 4 }, renews_into: "new_2", provider_ref: "price_recurring", labels: [],
       }, {
         key: "cafe_club", name: "Walking guide", kind: "one_time", addon: true, regular_cents: 0,
         interval: { unit: "once", count: 1 }, provider_ref: "", labels: [],
@@ -150,7 +150,7 @@ describe("product offer admin API", () => {
     delete edit.products[0]!.key;
     edit.products[0]!.renews_into = "new_renewal";
     edit.products.reverse();
-    edit.products.unshift({ ...saved.products[1]!, id: undefined, key: "new_renewal", name: "Café club" });
+    edit.products.unshift({ ...saved.products[1]!, id: undefined, key: "new_renewal", name: "Café club", renews_into: undefined });
     edit.price_lists[0]!.name = "December prices";
     delete edit.price_lists[0]!.key;
     edit.price_lists.reverse();
@@ -298,6 +298,24 @@ describe("product offer admin API", () => {
     expect(await response.json()).toEqual({ error: refMessage, issues: [
       { path: "price_lists[1].items[1].product", code: "invalid_value", message: refMessage },
     ] });
+    expect(await read(saved)).toStrictEqual(saved);
+  });
+
+  it("M2 rejects unsupported subscriptions on create and update before writing the offer", async () => {
+    const message = "Payments support 4 weeks, 1 week then 4 weeks, or 12 weeks then 4 weeks. Change the billing interval or what it renews into.";
+    const input = draft();
+    input.products[0]!.interval = { unit: "month", count: 1 };
+    const created = await request("POST", "", input);
+    expect(created.status).toBe(400);
+    expect(await created.json()).toMatchObject({ error: message, issues: [{ path: "products[0].interval", message }] });
+    expect(await (await request("GET")).json()).toEqual({ items: [] });
+
+    const saved = await create();
+    const edit = structuredClone(saved);
+    edit.products[1]!.addon = true;
+    const updated = await request("PUT", "/" + saved.id, edit);
+    expect(updated.status).toBe(400);
+    expect(await updated.json()).toMatchObject({ error: message, issues: [{ path: "products[0].renews_into", message }] });
     expect(await read(saved)).toStrictEqual(saved);
   });
 

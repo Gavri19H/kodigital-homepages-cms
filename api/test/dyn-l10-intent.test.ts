@@ -998,7 +998,7 @@ describe("Stripe intent", () => {
     offer.payment_settings = { identity: "email", plan_source: "offer" };
     await createAttempt(env.DB, { attemptId: attempt, buyerKey: profile.email, quoteId, offerId, productId,
       kind: "plan", provider: "stripe", mode: "test", resultJson: JSON.stringify({ priceListId: null }) });
-    const own = { ...subscription, customer: "cus_legacy", metadata: { category: "primary", planId: productId,
+    const own = { ...subscription, customer: "cus_legacy", metadata: { category: "primary", planId: item.app_plan_id,
       pwAttemptId: attempt, plan_type: "4_week" } };
     reply("GET", stripe + "/v1/subscriptions/search", { data: [own], has_more: false });
     reply("GET", stripe + "/v1/subscriptions/" + own.id, own);

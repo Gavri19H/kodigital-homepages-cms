@@ -2,6 +2,7 @@ import { sha256Hex } from "../../../../../leadgen/meta-hash";
 import { isAnswered } from "../../../runtime/dependencies";
 import { flattenGridChildren, type LgPublicConfig } from "../../../runtime/state";
 import type { LgDynRuntime } from "../../client/hooks";
+import { answerRefNames } from "../../l1/answer-key";
 import { ACTION_SECRET } from "../../l2/shared/secret-rules";
 import { DYN_ADS_GLOBAL, DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_ACCOUNT } from "../../shared/actions";
 import type { AdIds } from "../../shared/attribution";
@@ -61,14 +62,12 @@ function passwordValue(ref: string, ctx: Context): unknown {
   window.__LG_DYN__?.actions?.[ACTION_SECRET]?.({ ref, use(value: string | undefined) { secret = value; } });
   if (secret !== undefined) return secret;
   const key = ref.slice(7);
-  let field: string | undefined;
-  for (const section of config.sections) {
-    for (const part of flattenGridChildren(section.components)) {
-      if (part.question_key !== key || !part.internal_field) continue;
-      if (field && field !== part.internal_field) return;
-      field = part.internal_field;
-    }
-  }
+  const matches = config.sections.flatMap(section => flattenGridChildren(section.components))
+    .filter(part => part.internal_field && answerRefNames(part).includes(key));
+  const explicit = matches.filter(part => part.question_key === key);
+  const fields = new Set((explicit.length ? explicit : matches).map(part => part.internal_field));
+  if (fields.size !== 1) return;
+  const [field] = fields;
   if (field) {
     const answers = ctx.answers();
     if (Object.prototype.hasOwnProperty.call(answers, field)) return answers[field];

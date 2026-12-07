@@ -28,7 +28,12 @@ function withQuote(handler: (c: AdminContext, id: number) => Promise<Response>) 
 async function getVariables(c: AdminContext, id: number): Promise<Response> {
   const { readVariableSamples } = await import("../../../../public/leadgen/dynamic/l1/samples");
   const settings = await readL1Settings(c.env.DB, id);
-  const { sections, fields, hiddenRefs, samples, answers, ready, calculation } = await readVariableSamples(c.env.DB, id, settings, Date.now());
+  const { sections, fields, hiddenRefs, samples, answers, answersByRef, ready, calculation } = await readVariableSamples(c.env.DB, id, settings, Date.now());
+  if (c.req.query("answer_refs") === "1") {
+    const items = Array.from(answersByRef, ([id, { variable: { label, valueType }, questionId, units }]) =>
+      ({ id, label, valueType, questionId, units }));
+    return c.json({ groups: [{ group: "Answers", items }] });
+  }
   const publicFields = fields.filter(field => !hiddenRefs.has(`answer:${field.internal_field}`));
   return c.json({
     settings: { ...settings, samples }, answers, ready,
@@ -155,6 +160,13 @@ async function removalIssues(
   }
   const uses = new Map<string, Set<string>>();
   const aliases = new Map<string, Set<string>>();
+  function linkNames(a: string, b: string) {
+    for (const [from, to] of [[a, b], [b, a]] as const) {
+      const refs = aliases.get(from) ?? new Set<string>();
+      refs.add(to);
+      aliases.set(from, refs);
+    }
+  }
   function note(ref: string, place: string) {
     for (const candidate of [ref, ...(aliases.get(ref) ?? [])]) {
       if (!removed.has(candidate)) continue;
@@ -184,23 +196,21 @@ async function removalIssues(
     }
     if (removed.size) {
       ruleAnswers = questions.answerRefsByField;
-      const questionKeys = new Set(questions.answers.map(answer => answer.id));
       for (const [field, refs] of ruleAnswers) {
         const alias = `answer:${field}`;
-        if (questionKeys.has(alias)) continue; // Explicit question keys take precedence in text and calculations.
-        aliases.set(alias, refs);
-        for (const ref of refs) {
-          const fields = aliases.get(ref) ?? new Set<string>();
-          fields.add(alias);
-          aliases.set(ref, fields);
-        }
+        if (questions.answersByRef.has(alias)) continue; // A picked name takes precedence over a storage field.
+        for (const ref of refs) linkNames(alias, ref);
       }
       for (const { internal_field, label } of questions.fields) {
         const alias = `answer:${internal_field}`;
         if (removed.has(alias)) removed.set(alias, label);
       }
-      for (const { id: ref, label } of [...questions.answers, ...dynReadyVariables()]) {
+      for (const { id: ref, label } of dynReadyVariables()) {
         if (removed.has(ref)) removed.set(ref, label);
+      }
+      for (const [ref, { variable }] of questions.answersByRef) {
+        if (ref !== variable.id) linkNames(ref, variable.id);
+        if (removed.has(ref)) removed.set(ref, variable.label);
       }
       await scanStoredUses(db, id, sections, note, ruleUse);
     }

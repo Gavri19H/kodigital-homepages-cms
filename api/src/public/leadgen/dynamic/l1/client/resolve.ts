@@ -2,7 +2,7 @@ import { isAnswered } from "../../../runtime/dependencies";
 import { flattenGridChildren, type LgComponentConfig, type LgPublicConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynRuntime, VarScope } from "../../client/hooks";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS } from "../../shared/actions";
-import { answerVariableKey } from "../answer-key";
+import { answerRefNames } from "../answer-key";
 import { timerDefinitions } from "./timers";
 
 type Question = LgComponentConfig & {
@@ -46,14 +46,14 @@ function indexQuestions(config: LgPublicConfig) {
     for (const component of flattenGridChildren(section.components) as Question[]) {
       const stored = component.internal_field ?? component.question_key;
       if (stored) byField.set(stored, component);
-      const field = component.question_key?.trim() ? stored : primaryAnswerField(component);
-      if (field) {
-        const key = answerVariableKey(component);
-        if (key && (key === component.question_key || !byKey.has(key))) byKey.set(key, { component, field });
-      }
-      if (component.dyn && ("hidden_typing" in component.dyn || component.dyn.secret === true)) {
-        if (stored) secretFields.add(stored);
-        if (field) secretFields.add(field);
+      const secret = component.dyn && ("hidden_typing" in component.dyn || component.dyn.secret === true);
+      if (secret && stored) secretFields.add(stored);
+      for (const name of answerRefNames(component)) {
+        const explicit = name === component.question_key;
+        const field = explicit ? stored : primaryAnswerField(component);
+        if (!field) continue;
+        if (explicit || !byKey.has(name)) byKey.set(name, { component, field });
+        if (secret) secretFields.add(field);
       }
     }
   }

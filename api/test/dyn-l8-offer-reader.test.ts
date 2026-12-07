@@ -198,17 +198,19 @@ describe("L8 payment offers", () => {
     const saved = await createProductOffer(bindings.DB, seedDraft("stripe"));
     const edited = saved.products.map(product => ({ ...product }));
     edited[1]!.key = "new_renewal";
-    edited[1]!.name = "Monthly plan";
-    edited[1]!.interval = { unit: "month", count: 1 };
-    edited[1]!.intro_provider_ref = "price_first_month";
+    delete edited[0]!.key;
+    edited[0]!.name = "Twelve-week plan";
+    edited[0]!.interval = { unit: "week", count: 12 };
+    edited[0]!.plan_type_label = "12_week";
+    edited[0]!.intro_provider_ref = "price_first_twelve_weeks";
     edited[0]!.renews_into = "new_renewal";
     await request("PUT", "/" + saved.id, 200, { ...saved, products: edited.reverse() });
     const loaded = await request("GET", "/" + saved.id, 200);
-    expect(loaded.products[2]).toMatchObject({
-      key: "join_four_weeks", id: saved.products[1]!.id, app_plan_id: "plan-2", intro_provider_ref: "price_first_month",
+    expect(loaded.products[3]).toMatchObject({
+      key: "join_one_week", id: saved.products[0]!.id, app_plan_id: "plan-1", intro_provider_ref: "price_first_twelve_weeks",
     });
     const record = await read(saved.id!);
-    expect(record?.products[2]).toMatchObject({ intro_provider_ref: "price_first_month", period: { unit: "month", count: 1 } });
+    expect(record?.products[3]).toMatchObject({ intro_provider_ref: "price_first_twelve_weeks", period: { unit: "week", count: 12 } });
     expect(record?.products[3]?.renews_into).toBe(saved.products[1]!.id);
   });
 
