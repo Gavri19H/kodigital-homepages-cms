@@ -18,9 +18,18 @@ export function checkSecret({ value, minLength, matchValue }: {
   return null;
 }
 
-export function resolveSecretRef<T>(ref: unknown, byKey: ReadonlyMap<string, T>, byField: ReadonlyMap<string, T>): T | undefined {
+export function hiddenAnswerOptions(options: unknown): boolean {
+  return !!options && typeof options === "object" && !Array.isArray(options) &&
+    ("hidden_typing" in options || ("secret" in options && options.secret === true) ||
+      Object.values(options).some(value => value && typeof value === "object" && value.secret === true));
+}
+
+export function resolveSecretRef<T>(
+  ref: unknown, byKey: ReadonlyMap<string, T>, byField: ReadonlyMap<string, T>, byId?: ReadonlyMap<string, T>,
+): T | undefined {
   if (typeof ref !== "string" || !ref.startsWith("answer:")) return undefined;
   const name = ref.slice("answer:".length);
   if (!name) return undefined;
-  return byKey.has(name) ? byKey.get(name) : byField.get(name);
+  if (byKey.has(name)) return byKey.get(name);
+  return byId?.has(name) ? byId.get(name) : byField.get(name);
 }

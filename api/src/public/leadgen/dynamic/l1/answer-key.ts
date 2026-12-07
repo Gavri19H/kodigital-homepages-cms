@@ -41,9 +41,20 @@ function sha1Prefix(id: string): string {
   return (hash[0] >>> 8).toString(16).padStart(6, "0");
 }
 
-export function answerVariableKey({ question_key, question_id }: { question_key?: string; question_id?: string }): string | undefined {
-  if (typeof question_key === "string" && question_key.trim()) return question_key;
-  if (typeof question_id !== "string" || !question_id.trim()) return;
-  const safe = question_id.replace(/[^A-Za-z0-9_-]/gu, "_");
-  return safe === question_id ? "q_" + safe : "q_" + safe + "_" + sha1Prefix(question_id);
+type QuestionIdentity = { question_key?: string; question_id?: string };
+
+// The first name is offered for new picks. The id remains valid for the
+// lifetime of the question, including picks made before it had a label.
+export function answerRefNames({ question_key, question_id }: QuestionIdentity): string[] {
+  const names = typeof question_key === "string" && question_key.trim() ? [question_key] : [];
+  if (typeof question_id === "string" && question_id.trim()) {
+    const safe = question_id.replace(/[^A-Za-z0-9_-]/gu, "_");
+    const id = "q_" + safe + (safe === question_id ? "" : "_" + sha1Prefix(question_id));
+    if (id !== question_key) names.push(id);
+  }
+  return names;
+}
+
+export function answerVariableKey(component: QuestionIdentity): string | undefined {
+  return answerRefNames(component)[0];
 }

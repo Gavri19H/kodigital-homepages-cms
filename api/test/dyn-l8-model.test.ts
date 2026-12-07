@@ -120,9 +120,9 @@ describe("product offer and auction migrations", () => {
     const db = openDb();
     const offerId = addProductOffer(db);
     const productId = db.prepare(`
-      INSERT INTO leadgen_dyn_products (public_id, product_offer_id, key, name, kind, regular_cents, interval_unit)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run("lgpi_demo", offerId, "walk", "Walking club", "subscription", 1999, "week").lastInsertRowid!;
+      INSERT INTO leadgen_dyn_products (public_id, product_offer_id, key, name, kind, regular_cents, interval_unit, interval_count)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run("lgpi_demo", offerId, "walk", "Walking club", "subscription", 1999, "week", 4).lastInsertRowid!;
     const listId = db.prepare(`
       INSERT INTO leadgen_dyn_price_lists (public_id, product_offer_id, key, name, kind) VALUES (?, ?, ?, ?, ?)
     `).run("lgpr_demo", offerId, "club", "Club price", "code").lastInsertRowid!;
@@ -277,6 +277,75 @@ describe("product offer documents", () => {
     expect(validateOfferDoc(doc)).toEqual({ doc, issues: [] });
   });
 
+  it.each([
+    ["monthly", "month", 1, undefined],
+    ["two weeks", "week", 2, "new_2"],
+    ["eight weeks", "week", 8, undefined],
+    ["one week without renewal", "week", 1, undefined],
+    ["twelve weeks without renewal", "week", 12, undefined],
+    ["one week renewing into itself", "week", 1, "week"],
+    ["four weeks renewing into a different four-week product", "week", 4, "new_2"],
+    ["twelve weeks renewing into a one-time product", "week", 12, "guide"],
+  ] as const)("M2 rejects %s at save time", (_name, unit, count, renewal) => {
+    const doc = walkOffer();
+    doc.products[2]!.key = "guide";
+    doc.products[2]!.addon = false;
+    Object.assign(doc.products[0]!, { interval: { unit, count }, renews_into: renewal });
+    expect(validateOfferDoc(doc)).toEqual({ issues: [{
+      path: expect.stringMatching(/^products\[0\]\.(?:interval|renews_into)$/), code: "invalid_value",
+      message: "Payments support 4 weeks, 1 week then 4 weeks, or 12 weeks then 4 weeks. Change the billing interval or what it renews into.",
+    }] });
+  });
+
+  it("M2 checks the renewal product's billing interval and add-on flag", () => {
+    const doc = walkOffer();
+    const renewal = doc.products[1]!;
+    renewal.interval = { unit: "month", count: 1 };
+    expectIssues(doc, ["products[0].renews_into", "products[1].interval"]);
+    renewal.interval = { unit: "week", count: 4 };
+    renewal.addon = true;
+    expectIssues(doc, ["products[0].renews_into"]);
+  });
+
+  it("M2 rejects a Stripe plan type that the payment step cannot confirm for the selected interval", () => {
+    const doc = walkOffer();
+    doc.products[0]!.plan_type_label = "12_week";
+    doc.products[1]!.plan_type_label = "custom";
+    expectIssues(doc, ["products[0].plan_type_label", "products[1].plan_type_label"]);
+  });
+
+  it("M2 requires a distinct four-week plan when both products use the same app account plan ID", () => {
+    const doc = walkOffer();
+    doc.payment_settings = { plan_source: "app_account", identity: "app_account" };
+    doc.products[0]!.app_plan_id = doc.products[1]!.app_plan_id = "same-plan";
+    expectIssues(doc, ["products[0].renews_into"]);
+  });
+
+  it.each(["offer", "app_account"] as const)("requires an App plan ID for every App account subscription with %s pricing", plan_source => {
+    const doc = walkOffer();
+    doc.payment_settings = { plan_source, identity: "app_account" };
+    doc.products[1]!.app_plan_id = "";
+    doc.products.push({ ...doc.products[2]!, kind: "subscription", addon: true,
+      interval: { unit: "week", count: 4 }, app_plan_id: "   " });
+
+    expect(validateOfferDoc(doc)).toEqual({ issues: [0, 1, 3].map(index => ({
+      path: `products[${index}].app_plan_id`, code: "invalid_value",
+      message: "With App account buyers, every plan needs its App plan ID.",
+    })) });
+    for (const index of [0, 1, 3]) doc.products[index]!.app_plan_id = "plan-" + index;
+    expect(validateOfferDoc(doc)).toEqual({ doc, issues: [] });
+  });
+
+  it.each([1, 12])("M2 accepts %i weeks into four weeks alongside a monthly add-on and a one-time product", count => {
+    const doc = walkOffer();
+    doc.products[0]!.interval.count = count;
+    doc.products[0]!.plan_type_label = count === 1 ? "1_week_trial" : "12_week";
+    delete doc.products[1]!.renews_into;
+    doc.products[2]!.addon = false;
+    doc.products.push({ ...doc.products[2]!, kind: "subscription", addon: true, interval: { unit: "month", count: 1 } });
+    expect(validateOfferDoc(doc)).toEqual({ doc, issues: [] });
+  });
+
   it("provides valid default settings with USD as the offer currency", () => {
     expect(DEFAULT_OFFER_SETTINGS.currency.code).toBe("USD");
     const { doc, issues } = validateOfferDoc({ ...walkOffer(), settings: DEFAULT_OFFER_SETTINGS });
@@ -316,7 +385,7 @@ describe("product offer documents", () => {
     const doc = walkOffer();
     doc.name = "A".repeat(bound.nameSize);
     Object.assign(doc.products[0]!, { regular_cents: 0, first_cents: 0, trial_days: 0 });
-    doc.products[0]!.interval.count = bound.count;
+    Object.assign(doc.products[2]!, { kind: "subscription", interval: { unit: "week", count: bound.count } });
     doc.price_lists[0]!.items[0]!.price_cents = 0;
     Object.assign(doc.settings.currency.rates[0]!, { decimals: bound.decimals, rate: 0.125 });
     doc.settings.labels[0]!.name = "A".repeat(bound.labelSize);

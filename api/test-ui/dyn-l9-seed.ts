@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { activateQuoteOnSite } from "./leadgen-e-seed";
 import { createSection, json, LG_API, type Created } from "./leadgen-rework-acceptance-helpers";
 import { seedSharedFirstPage } from "./leadgen-shared-page-seed";
@@ -121,12 +122,17 @@ interface FakeHost {
 
 export interface ProbeWindow extends Window {
   __LG_DYN__?: { payment?: FakeHost; actions: Record<string, (arg: { list: string }) => void> };
+  __installL9PaymentHost(): void;
   __payReqs: PayRequest[];
   __moments: Array<{ name: string; props: Record<string, unknown> }>;
 }
 
 export async function installVisitorStubs(page: Page, answer: WalkOffer): Promise<OfferRequest[]> {
   const requests: OfferRequest[] = [];
+  // Install the fake when Checkout executes its deferred L10 entry script.
+  await page.route("**/lg/runtime/dyn/" + LG_DYN_PACKS.l10!.file, route => route.fulfill({
+    contentType: "application/javascript", body: "window.__installL9PaymentHost();",
+  }));
   await page.route("**/lg/dyn/l8/offer", async route => {
     expect(route.request().method()).toBe("POST");
     requests.push(route.request().postDataJSON());
@@ -144,11 +150,8 @@ export async function installVisitorStubs(page: Page, answer: WalkOffer): Promis
       });
     }
     let transactions = 0;
-    const poll = window.setInterval(() => {
-      const runtime = visitor.__LG_DYN__;
-      if (!runtime) return;
-      window.clearInterval(poll);
-      runtime.payment = {
+    visitor.__installL9PaymentHost = () => {
+      visitor.__LG_DYN__!.payment = {
         mount(el, req, cb) {
           visitor.__payReqs.push(structuredClone(req));
           const pay = document.createElement("button");
@@ -166,7 +169,7 @@ export async function installVisitorStubs(page: Page, answer: WalkOffer): Promis
         },
       };
       window.dispatchEvent(new Event("lg-dyn:payment"));
-    }, 10);
+    };
   });
   return requests;
 }

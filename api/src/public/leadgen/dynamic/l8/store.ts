@@ -28,7 +28,7 @@ export async function listProductOffers(db: D1Database): Promise<OfferSummary[]>
   return results;
 }
 
-export async function loadProductOffer(db: D1Database, publicId: string): Promise<OfferDoc | null> {
+async function readOfferSnapshot(db: D1Database, publicId: string) {
   // One snapshot keeps prices, provider references and settings from the same save.
   const row = await db.prepare(`
     SELECT json_object(
@@ -60,13 +60,15 @@ export async function loadProductOffer(db: D1Database, publicId: string): Promis
           WHERE c.product_offer_id = o.id)
       ),
       'settings', json_patch(?, CASE WHEN json_valid(o.settings_json) THEN o.settings_json ELSE '{}' END)
-    ) AS document FROM leadgen_dyn_product_offers o WHERE o.public_id = ?
-  `).bind(JSON.stringify(DEFAULT_OFFER_SETTINGS), publicId).first<{ document: string }>();
+    ) AS document, o.settings_json FROM leadgen_dyn_product_offers o WHERE o.public_id = ?
+  `).bind(JSON.stringify(DEFAULT_OFFER_SETTINGS), publicId).first<{ document: string; settings_json: string }>();
   // Optional OfferDoc fields are absent on the wire and NULL in their columns.
   if (!row) return null;
   const doc: OfferDoc & { settings: ReturnType<typeof settingsForStorage> } =
     JSON.parse(row.document, (_key, value) => value === null ? undefined : value);
-  if (!doc.settings?.payment_settings && !doc.settings?.label_settings && !doc.settings?.product_payments) return doc;
+  if (!doc.settings?.payment_settings && !doc.settings?.label_settings && !doc.settings?.product_payments) {
+    return { doc, storedSettings: row.settings_json };
+  }
   const { payment_settings, label_settings, product_payments, ...settings } = doc.settings;
   if (product_payments) {
     for (const product of doc.products) {
@@ -75,11 +77,16 @@ export async function loadProductOffer(db: D1Database, publicId: string): Promis
       }
     }
   }
-  return {
+  const offer: OfferDoc = {
     ...doc, settings,
     ...(payment_settings !== undefined && { payment_settings }),
     ...(label_settings !== undefined && { label_settings }),
   };
+  return { doc: offer, storedSettings: row.settings_json };
+}
+
+export async function loadProductOffer(db: D1Database, publicId: string): Promise<OfferDoc | null> {
+  return (await readOfferSnapshot(db, publicId))?.doc ?? null;
 }
 
 export class InvalidProductOffer extends Error {
@@ -103,6 +110,7 @@ type CatalogRow = { id?: string; key?: string; name: string };
 function validatedEdit(value: unknown, saved: OfferDoc): OfferDoc {
   if (!isRecord(value) || !Array.isArray(value.products) || !Array.isArray(value.price_lists)) return validated(value);
   const savedProducts = new Map(saved.products.map(p => [p.id, p]));
+  const savedProductsByKey = new Map(saved.products.map(p => [p.key, p]));
   const savedLists = new Map(saved.price_lists.map(l => [l.id, l]));
   const removedKeys = new Set(saved.products.map(p => p.key));
   const products = value.products.map((row: unknown) => {
@@ -110,14 +118,26 @@ function validatedEdit(value: unknown, saved: OfferDoc): OfferDoc {
     const previous = typeof row.id === "string" ? savedProducts.get(row.id) : undefined;
     if (previous) removedKeys.delete(previous.key);
     if (typeof row.key === "string") removedKeys.delete(row.key);
-    return previous && row.key === undefined ? { ...row, key: previous.key } : row;
+    // A saved ID keeps its key. A row submitted without an ID can reuse a stable key.
+    const inherited = previous ?? (typeof row.key === "string" && !row.key.startsWith("new_")
+      ? savedProductsByKey.get(row.key) : undefined);
+    const product = { ...row };
+    if (previous && product.key === undefined) product.key = previous.key;
+    for (const [key, field] of Object.entries(productPaymentFields(inherited ?? {}))) {
+      if (product[key] === undefined) product[key] = field;
+    }
+    return product;
   });
   const price_lists = value.price_lists.map((row: unknown) => {
     if (!isRecord(row) || typeof row.id !== "string" || row.key !== undefined) return row;
     const previous = savedLists.get(row.id);
     return previous ? { ...row, key: previous.key } : row;
   });
-  const input = { ...value, products, price_lists };
+  const input = {
+    ...value, products, price_lists,
+    payment_settings: value.payment_settings === undefined ? saved.payment_settings : value.payment_settings,
+    label_settings: value.label_settings === undefined ? saved.label_settings : value.label_settings,
+  };
   const { doc, issues } = validateOfferDoc(input);
   if (doc) return doc;
   if (!removedKeys.size) throw new InvalidProductOffer(issues);
@@ -204,36 +224,24 @@ function clearPricesAndCodes(db: D1Database, publicId: string, scope: string): D
   ];
 }
 
-async function writeOffer(db: D1Database, doc: OfferToWrite, create: boolean): Promise<boolean> {
+async function writeOffer(db: D1Database, doc: OfferToWrite, storedSettings?: string): Promise<boolean> {
   const settings = JSON.stringify(settingsForStorage(doc));
   const fromLink = Number(doc.codes.from_link);
   // Bound JSON arrays keep the number of bindings constant as the catalog grows.
   const products = JSON.stringify(doc.products);
   const lists = JSON.stringify(doc.price_lists);
-  const statements = [create
+  const creating = storedSettings === undefined;
+  const statements = [creating
     ? db.prepare(`INSERT INTO leadgen_dyn_product_offers
         (name, provider, mode, status, settings_json, codes_from_link, public_id) VALUES (?, ?, ?, ?, ?, ?, ?)`)
       .bind(doc.name, doc.provider, doc.mode, doc.status, settings, fromLink, doc.id)
-    // Merge against the row in the write transaction so overlapping edits preserve omitted fields.
+    // A changed snapshot yields NULL for the required settings column and rolls back
+    // the batch. The caller then merges and validates against the newer settings.
     : db.prepare(`UPDATE leadgen_dyn_product_offers SET name = ?, provider = ?, mode = ?, status = ?,
-        settings_json = (
-          WITH settings(stored, submitted) AS (
-            SELECT CASE WHEN json_valid(settings_json) THEN settings_json ELSE '{}' END, ?
-          ), inherited(key, value) AS (
-            SELECT block.key, block.value FROM settings, json_each(stored) AS block
-            WHERE block.key IN ('payment_settings', 'label_settings')
-              AND json_type(submitted, '$.' || block.key) IS NULL
-            UNION ALL
-            SELECT 'product_payments', json_group_object(product.key, json(product.value))
-            FROM settings, json_each(stored, '$.product_payments') AS product
-            WHERE product.key IN (SELECT value ->> 'key' FROM json_each(?))
-            HAVING count(*) > 0
-          )
-          SELECT json_patch((SELECT json_group_object(key, json(value)) FROM inherited), submitted)
-          FROM settings
-        ), codes_from_link = ?, updated_at = datetime('now') WHERE public_id = ?`)
-      .bind(doc.name, doc.provider, doc.mode, doc.status, settings, products, fromLink, doc.id)];
-  if (!create) {
+        settings_json = (SELECT ? WHERE settings_json = ?), codes_from_link = ?, updated_at = datetime('now')
+        WHERE public_id = ?`)
+      .bind(doc.name, doc.provider, doc.mode, doc.status, settings, storedSettings, fromLink, doc.id)];
+  if (!creating) {
     statements.push(...clearPricesAndCodes(db, doc.id, offerIdSql),
       db.prepare(`DELETE FROM leadgen_dyn_price_lists WHERE product_offer_id = (${offerIdSql})
         AND public_id NOT IN (SELECT value ->> 'id' FROM json_each(?))`).bind(doc.id, lists),
@@ -280,15 +288,25 @@ async function writeOffer(db: D1Database, doc: OfferToWrite, create: boolean): P
 
 export async function createProductOffer(db: D1Database, value: unknown): Promise<OfferDoc> {
   const doc = identifyOffer(validated(value));
-  await writeOffer(db, doc, true);
+  await writeOffer(db, doc);
   return doc;
 }
 
 export async function saveProductOffer(db: D1Database, publicId: string, value: unknown): Promise<OfferDoc | null> {
-  const saved = await loadProductOffer(db, publicId);
-  if (!saved) return null;
-  const doc = identifyOffer(validatedEdit(value, saved), saved);
-  return await writeOffer(db, doc, false) ? loadProductOffer(db, publicId) : null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const saved = await readOfferSnapshot(db, publicId);
+    if (!saved) return null;
+    const doc = identifyOffer(validatedEdit(value, saved.doc), saved.doc);
+    try {
+      return await writeOffer(db, doc, saved.storedSettings) ? loadProductOffer(db, publicId) : null;
+    } catch (error) {
+      const message = error instanceof Error ? `${error.message} ${error.cause ?? ""}` : String(error);
+      if (!message.includes("NOT NULL constraint failed: leadgen_dyn_product_offers.settings_json")) throw error;
+    }
+  }
+  throw new InvalidProductOffer([{
+    path: "offer", code: "conflict", message: "The offer settings changed during this save. Please try again.",
+  }]);
 }
 
 export async function duplicateProductOffer(db: D1Database, publicId: string): Promise<OfferDoc | null> {
@@ -300,7 +318,8 @@ export async function duplicateProductOffer(db: D1Database, publicId: string): P
     products: saved.products.map(p => ({ ...p, id: "lgpi_" + ulid() })),
     price_lists: saved.price_lists.map(l => ({ ...l, id: "lgpr_" + ulid() })),
   };
-  await writeOffer(db, copy, true);
+  validated(copy);
+  await writeOffer(db, copy);
   return copy;
 }
 

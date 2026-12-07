@@ -119,11 +119,14 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
   function refreshProducts(aliases) {
     var cards = all(form, '[data-l8-product]');
     var products = cards.map(function (row) {
-      return { key: rowKey(row), name: value(row, 'product_name') || 'Unnamed product' };
+      return { key: rowKey(row), name: value(row, 'product_name') || 'Unnamed product',
+        canRenew: value(row, 'kind') === 'subscription' && !field(row, 'addon').checked };
     });
-    cards.forEach(function (row) { refreshPicker(field(row, 'renews_into'), products, aliases, rowKey(row)); });
+    var renewals = products.filter(function (product) { return product.canRenew; });
+    cards.forEach(function (row) { refreshPicker(field(row, 'renews_into'), renewals, aliases, rowKey(row)); });
     all(form, '.l8-prices').forEach(function (host) { refreshPrices(host, products, aliases); });
   }
+  refreshProducts();
   function refreshCodeLists(aliases) {
     var lists = all(form, '[data-l8-pricelist]').filter(function (row) {
       return value(row, 'list_kind') === 'code';
@@ -194,6 +197,7 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
     var name = event.target.getAttribute('name');
     status.textContent = '';
     if (name === 'provider' || name === 'mode') toggleKeyRows();
+    if (name === 'kind' || name === 'addon') refreshProducts();
     if (name === 'value_from') {
       field(event.target.closest('[data-l8-label]'), 'label_value').disabled = event.target.value !== 'text';
     }

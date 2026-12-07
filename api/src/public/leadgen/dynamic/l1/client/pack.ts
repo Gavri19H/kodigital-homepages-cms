@@ -1,6 +1,7 @@
 import type { LgComponentConfig, LgPublicConfig, LgSectionConfig } from "../../../runtime/state";
 import type { LgDynRuntime, VarScope } from "../../client/hooks";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEXT } from "../../shared/actions";
+import { answerRefNames } from "../answer-key";
 import { fillText, formatForRef, renderInto, type Spans } from "./fill";
 import { createResolver, notifyVars } from "./resolve";
 import { timerDefinitions, timerStorage } from "./timers";
@@ -9,7 +10,7 @@ type VarsComponent = LgComponentConfig & { dyn?: { vars?: { spans: Spans } } };
 type VarsSection = LgSectionConfig & { dyn?: { vars_section?: { spans: Spans } } };
 type TextTemplate = { raw: string; spans: Spans };
 declare const window: Window & {
-  __LG_DYN__: LgDynRuntime;
+  __LG_DYN__: LgDynRuntime & { answerRefNames: typeof answerRefNames };
   [DYN_READY_GLOBAL]?: Record<string, unknown>;
   [GLOBAL_TEXT]?: {
     fill(text: string, spans: Spans): string;
@@ -17,6 +18,8 @@ declare const window: Window & {
   };
 };
 const runtime = window.__LG_DYN__;
+// Connector emitters use the same names without bundling a second SHA-1.
+runtime.answerRefNames = answerRefNames;
 const templates = new Map<Node, TextTemplate>();
 const componentHosts = ["data-component-type", "data-lg-dyn"];
 const sectionHosts = [...componentHosts, "data-question-id", "data-lg-question", "data-lg-node"];

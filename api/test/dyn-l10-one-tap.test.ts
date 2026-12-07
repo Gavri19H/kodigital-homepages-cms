@@ -260,7 +260,7 @@ describe("one-tap charges", () => {
   });
 
   it("recognizes the first CMS discount on the next saved-card purchase while the live profile still says unused", async () => {
-    offer.products = [{ ...product, kind: "subscription" }];
+    offer.products = [{ ...product, kind: "subscription", app_plan_id: "club" }];
     offer.payment_settings = { identity: "app_account", app_api_base: "https://accounts.example.test" };
     const previous = await seedPrevious({ buyerKey: "member_92" });
     reply("GET " + profile, { success: true, data: { user: { id: "member_92", email: buyer, hasUsedSpecialFirstTimeDiscount: false } } });

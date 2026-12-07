@@ -3,15 +3,13 @@ import { flattenGridChildren } from "../../../runtime/state";
 import { isAnswered } from "../../../runtime/dependencies";
 import { formatKindFor } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
+import type { answerRefNames } from "../../l1/answer-key";
+import { hiddenAnswerOptions } from "../../l2/shared/secret-rules";
 import type { PublicConnectorsPlan } from "../shared/project";
 
 type Emit = (moment: Parameters<LgDynRuntime["emit"]>[0], props: Record<string, unknown>, index?: number, partId?: string) => void;
 type Part = LgComponentConfig & { dyn?: Record<string, unknown> };
-
-function hiddenTyping(part: Part): boolean {
-  return part.dyn?.secret === true || Object.values(part.dyn ?? {}).some(option =>
-    option !== null && typeof option === "object" && (option as { secret?: unknown }).secret === true);
-}
+declare const window: Window & { __LG_DYN__?: LgDynRuntime & { answerRefNames?: typeof answerRefNames } };
 
 function answerWords(part: Part | undefined, value: unknown): string {
   const selected = Array.isArray(value) ? value : [value];
@@ -24,15 +22,22 @@ function answerWords(part: Part | undefined, value: unknown): string {
 export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPlan, emit: Emit) {
   const startedAt = Date.now();
   const questions = new Map<string, { part: Part; index: number }[]>();
+  const picked = new Map<string, { part: Part; index: number }>();
   const secretKeys = new Set<string>();
+  const namesFor = window.__LG_DYN__?.answerRefNames;
   let lastQuestion = -1;
   engine.config.sections.forEach((section, index) => {
-    for (const part of flattenGridChildren(section.components)) {
-      const secret = hiddenTyping(part);
+    for (const part of flattenGridChildren(section.components) as Part[]) {
+      const secret = hiddenAnswerOptions(part.dyn);
+      const names = namesFor?.(part) ?? (part.question_key ? [part.question_key] : []);
+      const question = { part, index };
+      for (const name of names) {
+        if (name === part.question_key || !picked.has(name)) picked.set(name, question);
+      }
       for (const key of new Set([part.question_key, part.internal_field])) {
         if (!key) continue;
         const matches = questions.get(key) ?? [];
-        matches.push({ part, index });
+        matches.push(question);
         questions.set(key, matches);
         if (secret) secretKeys.add(key);
       }
@@ -41,6 +46,9 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
     // Grouped questions may have several fields and no component-level field.
     if (engine.sectionEl(index)?.querySelector("[data-lg-question]")) lastQuestion = index;
   });
+  for (const [name, { part }] of picked) {
+    if (hiddenAnswerOptions(part.dyn)) secretKeys.add(name);
+  }
 
   const namedParts = new Set(plan.m.part_seen?.flatMap(cell => cell.r?.parts ?? []));
   const visits = new Map<number, { entered: number; leave: () => void }>();
@@ -50,17 +58,14 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
 
   function questionAt(key: string, index: number) {
     const matches = questions.get(key);
-    return matches?.find(q => q.index === index) ?? matches?.find(q => visits.has(q.index)) ?? matches?.[0];
+    return matches?.find(q => q.index === index) ?? matches?.find(q => visits.has(q.index)) ?? matches?.[0] ?? picked.get(key);
   }
 
   function pickedQuestion(ref: string): Part | undefined {
     if (!ref.startsWith("answer:")) return;
     const key = ref.slice(7);
     const matches = questions.get(key);
-    if (!matches) return;
-    // Match the L1 resolver: a question key wins over an internal field, and
-    // the last component defining that key supplies its choices and units.
-    return (matches.slice().reverse().find(({ part }) => part.question_key === key) ?? matches[matches.length - 1])?.part;
+    return (picked.get(key) ?? matches?.[matches.length - 1])?.part;
   }
 
   function complete() {

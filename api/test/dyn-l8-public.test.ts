@@ -9,7 +9,7 @@ import { dynVariableSources } from "../src/public/leadgen/dynamic/registry";
 import { mintTestToken, testVisitSecret } from "../src/public/leadgen/dynamic/shared/test-visit-server";
 import { parseVarRef } from "../src/public/leadgen/dynamic/shared/variables";
 import { attachCheckout } from "../test-ui/dyn-l8-seed";
-import { addSite, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { addSite, call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const site = "checkout-test";
 const offerUrl = "https://" + site + ".example/lg/dyn/l8/offer";
@@ -167,13 +167,25 @@ describe("visitor checkout offer", () => {
     expect(await forced.json()).toMatchObject({ offer: { id: paypro }, arm: "forced" });
   });
 
-  it("denies a foreign auction even when a Checkout references it", async () => {
-    await placeComponents({ quoteId: 2 }, [checkout({ auction })]);
-    const request = { ...fixed, quote: otherQuote, source: { auction } };
-    const test = await mintTestToken((await testVisitSecret(bindings))!, 2, {}, Math.floor(Date.now() / 1000));
-    for (const extras of [{}, { test }]) {
-      await expectError(await post(JSON.stringify({ ...request, ...extras })), 404, "no_offer");
-    }
+  it("serves the same visitor's auction offer on a quote duplicated with its own screens", async () => {
+    await insert("UPDATE leadgen_dyn_auction_members SET share = ? WHERE auction_id = ? AND product_offer_id IN (?, ?)",
+      50, 1, 1, 2);
+    const { status, json: copy } = await call(sqlite, "POST", `/api/admin/leadgen/quotes/${quote}/duplicate`, { copy_sections: true });
+    expect(status).toBe(201);
+    expect(copy.public_id).not.toBe(quote);
+    const request = { ...fixed, source: { auction } };
+    const original = await post(JSON.stringify(request));
+    expect(original.status).toBe(200);
+    const { offer } = await original.json<{ offer: { id: string } }>();
+    expect([stripe, paypro]).toContain(offer.id);
+
+    const copied = await post(JSON.stringify({ ...request, quote: copy.public_id }));
+    expect(copied.status).toBe(200);
+    const body = await copied.json<{ ticket: string }>();
+    expect(body).toMatchObject({ offer: { id: offer.id }, arm: "split" });
+    expect(await verifyOfferTicket(bindings, body.ticket, Math.floor(Date.now() / 1000))).toMatchObject({
+      q: copy.public_id, o: offer.id, v: fixed.visitor,
+    });
   });
 
   it("ignores Checkout-shaped data inside another component's props", async () => {
@@ -182,26 +194,28 @@ describe("visitor checkout offer", () => {
     await expectError(await post(JSON.stringify({ ...fixed, source })), 404, "no_offer");
   });
 
-  it("requires an unsigned auction to be placed and preserves valid forcing and test links before placement", async () => {
+  it("requires the visiting quote's Checkout to reference the auction, including for signed links", async () => {
     await insert("DELETE FROM leadgen_funnel_variant_sections WHERE variant_id = ?", variantId);
     const request = { ...fixed, source: { auction } };
+    await placeComponents({ quoteId: 2 }, [checkout(request.source)]);
     const nowSec = Math.floor(Date.now() / 1000);
     const secret = (await testVisitSecret(bindings))!;
-    for (const [tokens, id, arm, marked] of [
+    const cases = [
+      [{}, paypro, "split", false],
       [{ force: await mintTestToken(secret, 1, { test: false, forceOffer: stripe }, nowSec) }, stripe, "forced", false],
       [{ test: await mintTestToken(secret, 1, {}, nowSec) }, paypro, "split", true],
-    ] as const) {
-      const signed = await post(JSON.stringify({ ...request, ...tokens }));
-      expect(signed.status).toBe(200);
-      const body = await signed.json<{ ticket: string }>();
+    ] as const;
+    for (const [tokens] of cases) {
+      await expectError(await post(JSON.stringify({ ...request, ...tokens })), 404, "no_offer");
+    }
+    await placeComponents({ variantId }, [checkout(request.source)]);
+    for (const [tokens, id, arm, marked] of cases) {
+      const placed = await post(JSON.stringify({ ...request, ...tokens }));
+      expect(placed.status).toBe(200);
+      const body = await placed.json<{ ticket: string }>();
       expect(body).toMatchObject({ offer: { id }, arm });
       expect(await verifyOfferTicket(bindings, body.ticket, nowSec)).toMatchObject({ q: quote, o: id, t: marked });
     }
-    await expectError(await post(JSON.stringify(request)), 404, "no_offer");
-    await placeComponents({ variantId }, [checkout(request.source)]);
-    const placed = await post(JSON.stringify(request));
-    expect(placed.status).toBe(200);
-    expect(await placed.json()).toMatchObject({ offer: { id: paypro }, arm: "split" });
   });
 
   it("rejects malformed JSON, non-JSON media types and an unknown quote", async () => {

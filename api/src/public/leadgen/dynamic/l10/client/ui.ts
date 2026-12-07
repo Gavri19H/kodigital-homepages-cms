@@ -1,5 +1,13 @@
 import type { PaymentText } from "../shared/texts";
 
+const role = (name: string) => "var(--lg-role-" + name + ",var(--lg-dyn-role-" + name + "))";
+
+export function stylePaymentButton(node: HTMLButtonElement) {
+  node.style.cssText = `font:inherit;color:${role("button_primary_text")};background:${role("button_primary_bg")};` +
+    "border-radius:var(--lg-dyn-checkout-radius,var(--lg-radius-md));" +
+    "padding:var(--lg-dyn-checkout-padding,var(--lg-space-sm)) var(--lg-dyn-checkout-padding-x,var(--lg-space-md))";
+}
+
 function append<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, name: string) {
   const node = document.createElement(tag);
   node.className = "lg-dyn-pay-" + name;
@@ -10,10 +18,7 @@ function button(parent: HTMLElement, name: string, label: string): HTMLButtonEle
   const node = append(parent, "button", name);
   node.type = "button";
   node.textContent = label;
-  node.style.cssText = "font:inherit;color:var(--lg-dyn-checkout-button-text,var(--lg-role-button_primary_text,ButtonText));" +
-    "background:var(--lg-dyn-checkout-button-bg,var(--lg-role-button_primary_bg,ButtonFace));" +
-    "border-radius:var(--lg-dyn-checkout-radius,var(--lg-radius-md));" +
-    "padding:var(--lg-dyn-checkout-padding,var(--lg-space-sm)) var(--lg-dyn-checkout-padding-x,var(--lg-space-md))";
+  stylePaymentButton(node);
   return node;
 }
 
@@ -48,7 +53,7 @@ export function feedback(parent: HTMLElement, retryLabel: string) {
 export function createPayUI(el: HTMLElement, text: PaymentText) {
   el.textContent = "";
   const form = append(el, "div", "form");
-  form.style.cssText = "display:grid;min-width:0;gap:var(--lg-dyn-checkout-gap,var(--lg-space-sm))";
+  form.style.cssText = "display:grid;min-width:0;padding-block-start:var(--lg-space-md);gap:var(--lg-space-md)";
   const express = append(form, "div", "express");
   const payment = append(form, "div", "card");
   const total = append(form, "div", "total");

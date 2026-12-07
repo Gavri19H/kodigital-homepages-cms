@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
-import { RULES_BUILDER_SCRIPT } from "../src/admin/leadgen/ui-rules-builder";
+import { LG_CLIP_REVEAL_SCRIPT } from "../src/admin/leadgen/clip-reveal";
 import type { LeadgenRuleConditions } from "../src/admin/leadgen/db-types";
 import type { RuleBuilderField } from "../src/admin/leadgen/rule-fields";
 import { conditionsHash } from "../src/leadgen/auction-rules";
@@ -76,6 +76,21 @@ async function html() {
   return response.text();
 }
 
+async function mountedEditor() {
+  const doc = miniDocument(await html());
+  const script = doc.querySelectorAll("script").find(el => el.textContent.includes("window.lgRulesBuilder = api;"))!.textContent;
+  const fetch = vi.fn((url: string, init: RequestInit) => admin.request(url, init, bindings));
+  runInNewContext(script.split(LG_CLIP_REVEAL_SCRIPT)[1]!, { document: doc, window: {}, fetch });
+  const el = (id: string) => doc.getElementById(id)!;
+  // The small DOM omits these native select APIs.
+  const ruleOffer = el("l8-rule-offer");
+  Object.defineProperties(ruleOffer, {
+    options: { get: () => ruleOffer.querySelectorAll("option") },
+    selectedIndex: { get: () => ruleOffer.querySelectorAll("option").findIndex(o => o.value === ruleOffer.value) },
+  });
+  return { doc, fetch, el };
+}
+
 describe("product offers in an auction", () => {
   it("replaces and reorders members in a single batch, including fractional and zero shares", async () => {
     const batch = vi.spyOn(bindings.DB, "batch");
@@ -141,6 +156,54 @@ describe("product offers in an auction", () => {
     }, bindings);
     expect(overflow.status).toBe(400);
     expect((await api("GET", "/members"))!.rules).toEqual([]);
+  });
+
+  it.each(["in", "not_in"] as const)("m3 rejects an empty %s list on the API without adding a rule", async op => {
+    await split();
+    const conditions = { groups: [...unknownRegion.groups, { field: "state", op, values: [] }] };
+    const response = await api("POST", "/rules", { offer: paypro.offer, action: "exclude", conditions }, 400);
+    expect(response!.error).toBe("Add at least one value to each list before saving the rule.");
+    expect((await api("GET", "/members"))!.rules).toEqual([]);
+  });
+
+  it.each(["in", "not_in"])("m3 keeps an empty %s list in the editor until a value is added", async op => {
+    await split();
+    const { el, fetch } = await mountedEditor();
+    const mount = el("l8-r-cond-mount");
+    mount.querySelectorAll("button").find(b => b.textContent === "+ Add condition")!.click();
+    const field = mount.querySelector('[aria-label="Field"]')!;
+    field.value = "state";
+    field.fire("change");
+    const condition = mount.querySelector('[aria-label="Condition"]')!;
+    condition.value = op;
+    condition.fire("change");
+    const entry = mount.querySelector(".lg-rb-chip-entry")!;
+    entry.value = "CA";
+    el("l8-rule-form").fire("submit");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(el("l8-message").textContent).toBe("Add at least one value to each list before saving the rule.");
+    expect(entry.value).toBe("CA");
+
+    mount.querySelectorAll("button").find(b => b.textContent === "Add")!.click();
+    el("l8-rule-form").fire("submit");
+    await vi.waitFor(() => expect(el("l8-message").textContent).toBe("Rule added."));
+    expect((await api("GET", "/members"))!.rules).toMatchObject([{ conditions: { groups: [{ field: "state", op, values: ["CA"] }] } }]);
+  });
+
+  it("m3 reports a list condition with missing values without submitting it", async () => {
+    await split();
+    const { el, fetch } = await mountedEditor();
+    el("l8-r-conditions").value = JSON.stringify({ groups: [{ field: "state", op: "in" }] });
+    el("l8-rule-form").fire("submit");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(el("l8-message").textContent).toBe("Add at least one value to each list before saving the rule.");
+  });
+
+  it("m3 sizes nested value controls like the other rule inputs", async () => {
+    const source = await html();
+    const widths = source.match(/#l8-r-cond-mount \.lg-rb-val>\*\s*\{([^}]+)\}/)?.[1] ?? "";
+    expect(widths).toContain("width:auto");
+    expect(widths).toContain("max-width:100%");
   });
 
   it("stores the 18 states and unknown-region rules with their hashes and explains the actual checkout choice", async () => {
@@ -231,7 +294,8 @@ describe("product offers in an auction", () => {
     expect(fields.every(f => f.group === "visitor")).toBe(true);
     expect(fields.find(f => f.internal_field === "region_known")!.stored_choices).toEqual([{ stored: "yes", label: "Yes" }, { stored: "no", label: "No" }]);
     const scripts = doc.querySelectorAll("script").filter(s => !s.hasAttribute("src") && s.getAttribute("type") !== "application/json");
-    expect(scripts.some(s => s.textContent.includes(RULES_BUILDER_SCRIPT))).toBe(true);
+    const editor = scripts.find(s => s.textContent.includes("window.lgRulesBuilder = api;"))!;
+    expect(/[^\x00-\x7f]/.test(editor.textContent.split(LG_CLIP_REVEAL_SCRIPT)[1]!)).toBe(false);
     for (const script of scripts) {
       expect(script.textContent).not.toMatch(/=>|\b(?:let|const|async|await)\b|`/);
       execFileSync(process.execPath, ["--check", "-"], { input: script.textContent, stdio: "pipe" });
@@ -239,11 +303,7 @@ describe("product offers in an auction", () => {
   });
 
   it("submits the mounted editor's shares, conditions and visitor, then removes the rule and member", async () => {
-    const doc = miniDocument(await html());
-    const script = doc.querySelectorAll("script").find(el => el.textContent.includes(RULES_BUILDER_SCRIPT))!.textContent;
-    const fetch = vi.fn((url: string, init: RequestInit) => admin.request(url, init, bindings));
-    runInNewContext(script.slice(script.indexOf(RULES_BUILDER_SCRIPT)), { document: doc, window: {}, fetch });
-    const el = (id: string) => doc.getElementById(id)!;
+    const { doc, el, fetch } = await mountedEditor();
     const select = (input: MiniNode, value: string) => { input.value = value; input.fire("change"); };
     const run = async (action: () => void) => {
       const count = fetch.mock.calls.length;
@@ -251,11 +311,6 @@ describe("product offers in an auction", () => {
       expect(fetch.mock.calls).toHaveLength(count + 1);
       await vi.waitFor(() => expect(doc.querySelector("[data-l8-controls]")?.disabled).toBe(false));
     };
-    // The small DOM omits these native HTML form APIs.
-    Object.defineProperties(el("l8-rule-offer"), {
-      options: { get: () => el("l8-rule-offer").querySelectorAll("option") },
-      selectedIndex: { get: () => el("l8-rule-offer").querySelectorAll("option").findIndex(o => o.value === el("l8-rule-offer").value) },
-    });
     function shareInputs() {
       return doc.querySelectorAll("[data-l8-member] input").map(input => Object.assign(input, { reportValidity: () => true }));
     }
@@ -280,13 +335,19 @@ describe("product offers in an auction", () => {
     const answer = mount.querySelector('[aria-label="Answer"]')!;
     select(answer, answer.querySelectorAll("option").find(o => o.textContent === "No")!.value);
     expect(JSON.parse(el("l8-r-conditions").value)).toEqual(unknownRegion);
+    expect(el("l8-no-rules").hidden).toBe(false);
     await run(() => el("l8-rule-form").fire("submit"));
     expect(doc.querySelector("[data-l8-rule]")?.textContent).toContain('Region known is "No"');
+    expect(el("l8-no-rules").hidden).toBe(true);
+    shareInputs();
+    await run(() => el("l8-members-form").fire("submit"));
+    expect(el("l8-no-rules").hidden).toBe(true);
     el("l8-country").value = "US";
     await run(() => el("l8-try-form").fire("submit"));
     expect(doc.querySelector("[data-l8-try-result]")?.textContent).toBe(stripe.name + " (Stripe) · Only eligible offer");
     await run(() => doc.querySelector("[data-l8-remove-rule]")!.click());
     expect(doc.querySelectorAll("[data-l8-rule]")).toHaveLength(0);
+    expect(el("l8-no-rules").hidden).toBe(false);
     shareInputs();
     await run(() => doc.querySelector("[data-l8-remove-member]")!.click());
     expect(doc.querySelectorAll("[data-l8-member]").map(row => row.getAttribute("data-l8-member"))).toEqual([paypro.offer]);

@@ -116,7 +116,7 @@ class Element extends MiniNode {
 }
 
 type Callbacks = Parameters<PaymentHost["mount"]>[2];
-async function visit(props = settings, withGuards = true) {
+async function visit(props = settings, withGuards = true, primary?: Receipt) {
   vi.resetModules();
   const doc = miniDocument("<html><head></head><body></body></html>");
   doc.createElement = tag => new Element(tag);
@@ -130,6 +130,7 @@ async function visit(props = settings, withGuards = true) {
   host.dataset.lgDynId = "exclusive_offer";
   section.appendChild(host);
   const storage = new Map([["lg_dyn_l9_plan:" + config.quote_id, JSON.stringify({ [walk.offer.id]: plan.key })]]);
+  if (primary) storage.set("lg_dyn_l9_purchase:" + config.quote_id, JSON.stringify({ ...primary, mode: "buy", planKey: plan.key }));
   const order: string[] = [];
   const emit = vi.fn((name: string, _facts: Facts) => { order.push(name); });
   const next = vi.fn(() => { if (runtime.c("beforeNext", 1) !== false) order.push("next"); });
@@ -345,7 +346,9 @@ describe("one-tap Checkout", () => {
   });
 
   it.each([false, true])("passes later successes and failures of mounted one-tap attempts after a retry or Back (guards %s)", async withGuards => {
-    const v = await visit(settings, withGuards);
+    const primary = { ...receipt, transactionId: "tx_membership", amount: 29.99 };
+    const originalAddon = { ...receipt, transactionId: "tx_original", amount: 30 };
+    const v = await visit(settings, withGuards, primary);
     const readyAtPurchase: Facts[] = [];
     v.emit.mockImplementation(name => {
       if (name === "purchase") readyAtPurchase.push({ ...v.page[DYN_READY_GLOBAL] });
@@ -359,8 +362,8 @@ describe("one-tap Checkout", () => {
     v.find("[data-l9-add]").onclick!();
     const current = v.mount.mock.results[1]!.value;
     expect(original.el.isConnected).toBe(false);
-    original.cb.success({ ...receipt, transactionId: "tx_original" });
-    expect(v.paymentState.purchase).toMatchObject({ transactionId: "tx_original", planKey: bundle.key });
+    original.cb.success(originalAddon);
+    expect(v.paymentState.purchase).toMatchObject({ transactionId: originalAddon.transactionId, planKey: bundle.key });
     expect(v.next).not.toHaveBeenCalled();
     v.applyExtraList("extra");
     expect(v.storage.has("lg_dyn_l9_list:" + config.quote_id)).toBe(false);
@@ -372,11 +375,14 @@ describe("one-tap Checkout", () => {
     current.cb.success(receipt);
     current.cb.success(receipt);
     expect(v.paymentState.purchase).toMatchObject({ transactionId: receipt.transactionId, planKey: sleep.key });
-    expect(v.emit.mock.calls.filter(([name]) => name === "purchase").map(([, facts]) => facts.transaction_id))
-      .toEqual(["tx_original", receipt.transactionId]);
+    expect(v.emit.mock.calls.filter(([name]) => name === "purchase").map(([, facts]) => [facts.transaction_id, facts.amount]))
+      .toEqual([[originalAddon.transactionId, originalAddon.amount], [receipt.transactionId, receipt.amount]]);
     if (withGuards) {
-      expect(readyAtPurchase.map(values => [values["ready:has_purchased"], values["ready:transaction_id"]]))
-        .toEqual([[true, "tx_original"], [true, receipt.transactionId]]);
+      for (const values of readyAtPurchase) expect(values).toMatchObject({
+        "ready:has_purchased": true, "ready:transaction_id": primary.transactionId, "ready:charged_amount": primary.amount,
+      });
+      expect(readyAtPurchase.map(values => [values["ready:addon_name"], values["ready:addon_amount"]]))
+        .toEqual([[bundle.name, originalAddon.amount], [sleep.name, receipt.amount]]);
     }
     expect(v.next).not.toHaveBeenCalled();
   });

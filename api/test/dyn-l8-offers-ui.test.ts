@@ -26,13 +26,13 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-async function seed(renewal = "guide", status: OfferDoc["status"] = "archived") {
+async function seed(status: OfferDoc["status"] = "archived") {
   const doc: OfferDoc = {
     name: "Readers & friends", provider: "paypro", mode: "live", status,
     products: [
       {
         key: "monthly", name: "Monthly plan", kind: "subscription", addon: false, regular_cents: 2999,
-        first_cents: 0, interval: { unit: "week", count: 4 }, renews_into: renewal, trial_days: 0,
+        first_cents: 0, interval: { unit: "week", count: 4 }, renews_into: "monthly", trial_days: 0,
         provider_ref: "plan_reference", labels: [{ name: "edition", text: "Pocket" }],
       }, {
         key: "guide", name: "Guide <pocket>", kind: "one_time", addon: true, regular_cents: 500,
@@ -134,15 +134,18 @@ describe("product offer admin pages", () => {
     const product = form.querySelector("[data-l8-product]")!;
     fill(product, "Product name", "Four weeks");
     fill(product, "Regular price", "29.99");
+    fill(product, "Period unit", "week");
+    fill(product, "Billing period", "4");
+    fill(product, "Provider price or product ID", "price_four");
     const values = {
       "Intro price id (Stripe)": "price_four_intro", "App plan ID": "plan-four", "Add-on route": "special",
-      "Plan type label": 'Four "weeks"', "PayPro variant": "four_weeks",
+      "Plan type label": "4_week", "PayPro variant": "four_weeks",
     };
     for (const [label, text] of Object.entries(values)) fill(product, label, text);
     expect(options(product, "Add-on route")).toEqual(["None", "Special add-on", "Feature unlock"]);
     const payment = {
       intro_provider_ref: "price_four_intro", app_plan_id: "plan-four", addon_route: "special",
-      plan_type_label: 'Four "weeks"', paypro_variant: "four_weeks",
+      plan_type_label: "4_week", paypro_variant: "four_weeks",
     };
     form.fire("submit");
     await vi.waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
@@ -194,7 +197,7 @@ describe("product offer admin pages", () => {
   });
 
   it("requires an in-page confirmation to archive an active offer and keeps its record", async () => {
-    const offer = await seed("guide", "active");
+    const offer = await seed("active");
     const before = (await loadProductOffer(bindings.DB, offer.id!))!;
     async function checkoutOfferIds() {
       const response = await admin.request("/api/admin/leadgen/dyn/l8/checkout-sources", {}, bindings);
@@ -235,7 +238,7 @@ describe("product offer admin pages", () => {
   });
 
   it("keeps test-link creation off new and saved product offers", async () => {
-    const offer = await seed("guide", "active");
+    const offer = await seed("active");
     for (const id of ["new", offer.id!]) {
       const { form } = await openEditor(id);
       expect(form.querySelectorAll("[data-l8-test-link]")).toHaveLength(0);
@@ -262,10 +265,10 @@ describe("product offer admin pages", () => {
     const [product, addon] = form.querySelectorAll("[data-l8-product]");
     expect(options(product!, "Kind")).toEqual(["Subscription", "One-time"]);
     expect(options(product!, "Period unit")).toEqual(["Weeks", "Months", "One time"]);
-    expect(options(product!, "Renews into")).toEqual(["None", "Guide <pocket>"]);
+    expect(options(product!, "Renews into")).toEqual(["None", "This product"]);
     for (const [label, value] of Object.entries({
       "Product name": "Monthly plan", Kind: "subscription", "Regular price": "29.99", "First price": "0.00",
-      "Billing period": "4", "Period unit": "week", "Renews into": "guide", "Trial days": "0",
+      "Billing period": "4", "Period unit": "week", "Renews into": "monthly", "Trial days": "0",
       "Provider price or product ID": "plan_reference",
     })) expect(control(product!, label).value, label).toBe(value);
     expect(control(product!, "Regular price").getAttribute("step")).toBe("0.01");
@@ -338,6 +341,33 @@ describe("product offer admin pages", () => {
     });
   });
 
+  it("m4 offers only non-add-on subscriptions as renewals on open and after product edits", async () => {
+    const offer = await seed();
+    const { form } = await openEditor(offer.id!);
+    const [plan, guide] = form.querySelectorAll("[data-l8-product]");
+    const addon = control(guide!, "Add-on");
+    const renewals = () => options(plan!, "Renews into");
+    expect(renewals()).toEqual(["None", "This product"]);
+
+    addon.checked = false;
+    addon.fire("change");
+    expect(renewals()).toEqual(["None", "This product"]);
+    fill(guide!, "Kind", "subscription");
+    expect(renewals()).toContain("Guide <pocket>");
+    fill(plan!, "Renews into", "guide");
+    addon.checked = true;
+    addon.fire("change");
+    expect(renewals()).toEqual(["None"]);
+    expect(control(plan!, "Renews into").value).toBe("");
+    expect(control(form.querySelector("[data-l8-pricelist]")!, "Price for Guide <pocket>")).toBeTruthy();
+
+    addon.checked = false;
+    addon.fire("change");
+    expect(renewals()).toContain("Guide <pocket>");
+    fill(guide!, "Kind", "one_time");
+    expect(renewals()).toEqual(["None"]);
+  });
+
   it("keeps relationships, zero amounts and untouched fields across renames and repeated saves", async () => {
     vi.stubEnv("TZ", "America/Los_Angeles");
     const offer = await seed();
@@ -354,6 +384,10 @@ describe("product offer admin pages", () => {
     const added = form.querySelectorAll("[data-l8-product]").at(-1)!;
     fill(added, "Product name", "New plan");
     fill(added, "Regular price", "2.05");
+    fill(added, "Period unit", "week");
+    fill(added, "Billing period", "4");
+    fill(added, "Provider price or product ID", "renewal_price");
+    fill(first, "Billing period", "1");
     fill(first, "Renews into", added.getAttribute("data-row-key")!);
     fill(sale, "Price for New plan", "0.01");
     fill(sale, "Coupon or price ID for New plan", "intro");
@@ -377,7 +411,7 @@ describe("product offer admin pages", () => {
     expect(saved).toMatchObject({
       id: offer.id, provider: "stripe", mode: "test", status: "archived", settings: offer.settings, codes: { items: [{ list: "members" }] },
     });
-    expect(saved.products[0]).toEqual({ ...offer.products[0], renews_into: "intro_renewal" });
+    expect(saved.products[0]).toEqual({ ...offer.products[0], interval: { unit: "week", count: 1 }, renews_into: "intro_renewal" });
     expect(saved.price_lists[0]).toMatchObject({
       starts_at: offer.price_lists[0]!.starts_at, ends_at: "2027-07-02T19:00:00.000Z",
       items: [offer.price_lists[0]!.items[0], { product: "intro_renewal", price_cents: 1, provider_ref: "intro" }],
@@ -388,6 +422,7 @@ describe("product offer admin pages", () => {
     expect((await save()).products[2]).toEqual({ ...saved.products[2], name: "Next season" });
     button(added, "Remove product").click();
     expect(control(first, "Renews into").value).toBe("");
+    fill(first, "Billing period", "4");
     expect(sale.querySelectorAll("[data-l8-price-for]").map(p => p.getAttribute("data-l8-price-for"))).toEqual(["monthly", "guide"]);
     fill(newList, "List kind", "extra");
     expect(control(code, "Price list").value).toBe("");
@@ -403,11 +438,12 @@ describe("product offer admin pages", () => {
   });
 
   it("reports the server issue, keeps edits for retry, and opens a duplicate through its own route", async () => {
-    const offer = await seed("monthly");
+    const offer = await seed();
     const { form, fetch, status, assign } = await openEditor(offer.id!);
     const renewal = control(form.querySelector("[data-l8-product]")!, "Renews into");
     expect(renewal.value).toBe("monthly");
-    expect(renewal.querySelector('[value="monthly"]')!.hasAttribute("disabled")).toBe(true);
+    const self = renewal.querySelector('[value="monthly"]')!;
+    expect(self.disabled || self.hasAttribute("disabled")).toBe(true);
     const keySlot = form.querySelector("[data-l8-keys]")!;
     keySlot.innerHTML = '<input type="password">';
     Object.defineProperty(keySlot.querySelector("input")!, "value", {

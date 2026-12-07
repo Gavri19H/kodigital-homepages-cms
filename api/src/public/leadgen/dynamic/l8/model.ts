@@ -463,6 +463,23 @@ function referenceTo(
   return text(message, s => keys.has(s));
 }
 
+// Mirror the billing shapes accepted by L10's requireConfirmablePlan.
+function unsupportedBillingField(product: OfferProduct, renewal: OfferProduct | undefined, stripe: boolean) {
+  const { unit, count } = product.interval;
+  if (unit !== "week" || ![1, 4, 12].includes(count)) return "interval";
+  if (count === 4) {
+    // The payment step treats an explicit self-renewal as the same plan.
+    if (renewal && renewal !== product) return "renews_into";
+  } else {
+    if (!renewal || renewal.addon || renewal.kind !== "subscription" ||
+        renewal.interval.unit !== "week" || renewal.interval.count !== 4) return "renews_into";
+    const planId = product.app_plan_id || product.id;
+    if (stripe && planId && planId === (renewal.app_plan_id || renewal.id)) return "renews_into";
+  }
+  const planType = count === 1 ? "1_week_trial" : `${count}_week`;
+  if (stripe && product.plan_type_label !== undefined && product.plan_type_label !== planType) return "plan_type_label";
+}
+
 export function validateOfferDoc(value: unknown): { doc?: OfferDoc; issues: DynIssue[] } {
   const issues: DynIssue[] = [];
   if (!isRecord(value)) {
@@ -496,6 +513,21 @@ export function validateOfferDoc(value: unknown): { doc?: OfferDoc; issues: DynI
     settings,
     payment_settings: optional(paymentSettings),
     label_settings: optional(labelSettings),
+  }, ({ products, provider, payment_settings }, _path, issues) => {
+    // list() omits malformed rows. Wait for the full product list to keep issue paths at the submitted indices.
+    if (!products || !Array.isArray(value.products) || products.length !== value.products.length) return;
+    const byKey = new Map(products.map(product => [product.key, product]));
+    for (const [index, product] of products.entries()) {
+      if (product.kind !== "subscription") continue;
+      if (payment_settings?.identity === "app_account" && !product.app_plan_id?.trim()) {
+        issue(issues, `products[${index}].app_plan_id`, "With App account buyers, every plan needs its App plan ID.");
+      }
+      if (product.addon) continue;
+      const renewal = product.renews_into === undefined ? undefined : byKey.get(product.renews_into);
+      const field = unsupportedBillingField(product, renewal, provider === "stripe");
+      if (field) issue(issues, `products[${index}].${field}`,
+        "Payments support 4 weeks, 1 week then 4 weeks, or 12 weeks then 4 weeks. Change the billing interval or what it renews into.");
+    }
   })(value, "", issues);
   return doc ? { doc, issues } : { issues };
 }

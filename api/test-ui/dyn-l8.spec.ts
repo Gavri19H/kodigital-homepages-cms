@@ -59,7 +59,7 @@ async function offerAnswer(
   options: Partial<Omit<OfferRequest, "quote" | "source">> = {},
 ) {
   const req: OfferRequest = { quote: quote.quotePublicId, source, visitor: randomUUID(), ...options };
-  if (!req.test && !req.force) await attachCheckout(adminRequest, quote, source);
+  if ("auction" in source || (!req.test && !req.force)) await attachCheckout(adminRequest, quote, source);
   const response = await visitorPage.evaluate(async payload => {
     const res = await fetch("/lg/dyn/l8/offer", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
@@ -168,13 +168,13 @@ function trackedEdits() {
   };
 }
 
-function twoProductOffer(): OfferDoc {
+function editorOffer(): OfferDoc {
   const doc = walkLikeOffer("stripe");
   doc.name = "Walk plans";
-  const subscription = doc.products.find(p => p.kind === "subscription" && p.interval.count > 1)!;
+  const trial = doc.products.find(p => p.kind === "subscription" && p.interval.count === 1)!;
+  const renewal = doc.products.find(p => p.key === trial.renews_into)!;
   const addon = doc.products.find(p => p.addon)!;
-  // §L stores a product key. Use the other named product in this two-product editor case.
-  doc.products = [{ ...subscription, renews_into: addon.key }, addon];
+  doc.products = [trial, { ...renewal, renews_into: undefined }, addon];
   for (const list of doc.price_lists) list.items = list.items.filter(item => doc.products.some(p => p.key === item.product));
   return doc;
 }
@@ -300,7 +300,7 @@ function expectTypedOffer(answer: OfferAnswer, typed: OfferDoc, id: string, with
 
 test("CO-01 product offer editor saves every field and the offer answer returns it", async ({ page, request }, testInfo) => {
   const quote = await seedL8Quote(request);
-  const typed = twoProductOffer();
+  const typed = editorOffer();
   await page.goto(`${L8_ADMIN}/offers`);
   await page.getByRole("link", { name: "+ New product offer", exact: true }).click();
   const edits = await enterOffer(page, typed);

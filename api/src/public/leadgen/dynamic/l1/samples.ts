@@ -128,14 +128,15 @@ function answerDefault(
 export function questionSamples(sections: SectionList, samples: L1Settings["samples"], today: string) {
   const groups = sections[questionCatalog];
   const fields = groups.flatMap(section => section.ruleFields);
-  const answers = new Map<string, SampleVariable>();
+  const answers: SampleVariable[] = [];
+  const answersByRef = new Map<string, { variable: SampleVariable; questionId?: string; units?: unknown }>();
   const values = new Map<VarRef, Sample>(Object.entries(samples));
   const ruleValues = new Map<string, Sample>();
   const answerRefsByField = new Map<string, Set<string>>();
   const hiddenFields = new Set<string>();
   for (const section of groups) {
     const { questions } = section;
-    for (const { node, fields: recorded, key } of questions) {
+    for (const { node, fields: recorded, key, alias: idName } of questions) {
       const dyn = record(node.props?.dyn);
       for (const [index, { spec, rule: field }] of recorded.entries()) {
         if (dyn && ("hidden_typing" in dyn || dyn.secret === true)) hiddenFields.add(spec.field);
@@ -144,26 +145,33 @@ export function questionSamples(sections: SectionList, samples: L1Settings["samp
         const defaultSample = answerDefault(node, spec, field, valueType, today);
         const alias = `answer:${spec.field}`;
         const id = index === 0 && key ? `answer:${key}` : undefined;
-        const raw = (id ? samples[id] : undefined) ?? samples[alias] ?? defaultSample;
+        const idAlias = index === 0 && idName ? `answer:${idName}` : undefined;
+        const fallback = (idAlias && samples[idAlias]) ?? (alias !== id ? samples[alias] : undefined) ?? defaultSample;
+        const raw = (id ? samples[id] : undefined) ?? fallback;
         const choiceIndex = field.choices?.findIndex(choice => choice.value === String(raw)) ?? -1;
         const sample = field.stored_choices?.[choiceIndex]?.stored ?? raw;
         if (id) {
+          const ownLabel = node.props?.label;
+          const label = spec.field === node.internal_field ? field.label
+            : (typeof ownLabel === "string" && ownLabel.trim()) || section.section_name;
+          const multiple = spec.answerType === "array" || node.type === "MultiChoiceCardGroup" || node.props?.multiple === true;
+          const variable: SampleVariable = {
+            id, label, group: "Answers", valueType, choices: sampleChoices(field),
+            unit: valueType === "number" ? numberUnit(node.props) : undefined,
+            multiChoice: multiple ? true : undefined, defaultSample: fallback,
+          };
+          // A single picker row, even when two names resolve to this question.
+          if (!answersByRef.has(id)) answers.push(variable);
           const refs = answerRefsByField.get(spec.field) ?? new Set<string>();
-          refs.add(id);
-          answerRefsByField.set(spec.field, refs);
-          if (!answers.has(id)) {
-            const ownLabel = node.props?.label;
-            const label = spec.field === node.internal_field ? field.label
-              : (typeof ownLabel === "string" && ownLabel.trim()) || section.section_name;
-            const multiple = spec.answerType === "array" || node.type === "MultiChoiceCardGroup" || node.props?.multiple === true;
-            answers.set(id, {
-              id, label, group: "Answers", valueType, choices: sampleChoices(field),
-              unit: valueType === "number" ? numberUnit(node.props) : undefined,
-              multiChoice: multiple ? true : undefined,
-              defaultSample: alias !== id ? samples[alias] ?? defaultSample : defaultSample,
-            });
-            values.set(id, sample);
+          for (const ref of [id, idAlias]) {
+            if (!ref) continue;
+            refs.add(ref);
+            if (!answersByRef.has(ref)) {
+              answersByRef.set(ref, { variable, questionId: node.question_id, units: dyn?.units });
+              values.set(ref, sample);
+            }
           }
+          answerRefsByField.set(spec.field, refs);
         }
         if (!ruleValues.has(spec.field)) ruleValues.set(spec.field, sample);
       }
@@ -179,13 +187,13 @@ export function questionSamples(sections: SectionList, samples: L1Settings["samp
   }
   for (const [field, value] of ruleValues) {
     const alias = `answer:${field}`;
-    if (!answers.has(alias)) values.set(alias, value);
+    if (!answersByRef.has(alias)) values.set(alias, value);
   }
   for (const ref of hiddenRefs) {
     values.delete(ref);
     ruleValues.delete(ref.slice("answer:".length));
   }
-  return { fields, answers: [...answers.values()], values, ruleValues, answerRefsByField, hiddenRefs };
+  return { fields, answers, answersByRef, values, ruleValues, answerRefsByField, hiddenRefs };
 }
 
 async function pagePath(db: D1Database, quoteId: number): Promise<string> {
@@ -211,7 +219,7 @@ function sampleExample(variable: SampleVariable, value: Sample): string {
 export async function readVariableSamples(db: D1Database, quoteId: number, settings: L1Settings, now: number) {
   const [sections, path] = await Promise.all([quoteSections(db, quoteId), pagePath(db, quoteId)]);
   const today = new Date(now).toISOString().slice(0, 10);
-  const { fields, answers, values, ruleValues, hiddenRefs, answerRefsByField } = questionSamples(sections, settings.samples, today);
+  const { fields, answers, answersByRef, values, ruleValues, hiddenRefs, answerRefsByField } = questionSamples(sections, settings.samples, today);
   const ready = dynReadyVariables().map(variable => {
     const { id, label, group, valueType } = variable;
     const defaultSample = readyDefault(variable, today, path);
@@ -249,7 +257,8 @@ export async function readVariableSamples(db: D1Database, quoteId: number, setti
   }
   // Keep the result's type alongside its raw value. Text can also look like an ISO date.
   const types = new Map<string, Variable["valueType"]>([["ready:today", "date"]]);
-  for (const item of [...answers, ...ready]) types.set(item.id, item.valueType);
+  for (const item of ready) types.set(item.id, item.valueType);
+  for (const [ref, { variable }] of answersByRef) types.set(ref, variable.valueType);
   for (const [field, refs] of answerRefsByField) {
     const alias = `answer:${field}`;
     const first = refs.values().next().value;
@@ -297,7 +306,7 @@ export async function readVariableSamples(db: D1Database, quoteId: number, setti
     return { ...variable, sample, example: sampleExample(variable, values.get(variable.id) ?? variable.defaultSample) };
   }
   const samples = Object.fromEntries(Object.entries(settings.samples).filter(([ref]) => !hiddenRefs.has(ref)));
-  return { sections, fields, hiddenRefs, samples, answers: answers.map(withExample), ready: ready.map(withExample), resolve, calculation };
+  return { sections, fields, hiddenRefs, samples, answers: answers.map(withExample), answersByRef, ready: ready.map(withExample), resolve, calculation };
 }
 
 export async function sampleScope(db: D1Database, quoteId: number, settings: L1Settings, now: number) {

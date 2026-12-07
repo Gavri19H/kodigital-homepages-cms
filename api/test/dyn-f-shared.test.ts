@@ -148,6 +148,20 @@ describe("shared catalogs", () => {
     expect(newEventId()).not.toBe(id);
   });
 
+  it("generates a v4 event UUID from getRandomValues without randomUUID", () => {
+    const getRandomValues = vi.fn((bytes: Uint8Array) => {
+      bytes.set([0, 1, 2, 3, 4, 5, 0xf6, 7, 0xc8, 9, 10, 11, 12, 13, 14, 15]);
+      return bytes;
+    });
+    vi.stubGlobal("crypto", { getRandomValues });
+    try {
+      expect(newEventId()).toBe("00010203-0405-4607-8809-0a0b0c0d0e0f");
+      expect(getRandomValues).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("defines shared payment offer, product, price-list, and code types", () => {
     expectTypeOf<ProductOffer["provider"]>().toEqualTypeOf<"stripe" | "paypro">();
     expectTypeOf<ProductOffer["mode"]>().toEqualTypeOf<"test" | "live">();

@@ -7,7 +7,7 @@ import admin from "../src/admin/router";
 import { vaultList, vaultPut } from "../src/leadgen/dyn-vault";
 import { mintPublicId } from "../src/leadgen/ids";
 import { PURCHASE_FACTS, type OfferDoc } from "../src/public/leadgen/dynamic/l8/model";
-import { createProductOffer, loadProductOffer } from "../src/public/leadgen/dynamic/l8/store";
+import { createProductOffer, loadProductOffer, saveProductOffer } from "../src/public/leadgen/dynamic/l8/store";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
@@ -25,8 +25,8 @@ async function seed(provider: OfferDoc["provider"] = "stripe", mode: OfferDoc["m
   const offer = await createProductOffer(bindings.DB, {
     name: "Walking club", provider, mode,
     products: [
-      { name: "Membership", kind: "subscription", addon: false, regular_cents: 1000, interval: { count: 1, unit: "month" },
-        provider_ref: "monthly", labels: [{ name: "edition", text: 'Book & "guide"' }] },
+      { name: "Membership", kind: "subscription", addon: false, regular_cents: 1000, interval: { count: 4, unit: "week" },
+        provider_ref: "price_four_weeks", labels: [{ name: "edition", text: 'Book & "guide"' }] },
       { name: "Map", kind: "one_time", addon: true, regular_cents: 500, interval: { count: 1, unit: "once" },
         provider_ref: "map", labels: [] },
     ],
@@ -119,6 +119,7 @@ describe("product offer settings", () => {
       "Fallback offer": fallback.id, "Payment value forecast": "off", "Payment forecast address": "https://value.example.test",
     };
     for (const [field, text] of Object.entries(entries)) fill(form, field, text);
+    fill(form.querySelector("[data-l8-product]")!, "App plan ID", "100000000000000000000001");
     for (const [name, value] of [["origin", "movetogether-payment"], ["funnel_source", "Walk & join"]] as const) {
       button(form, "Add static label").click();
       const row = form.querySelectorAll("[data-l8-static-label]").at(-1)!;
@@ -279,6 +280,23 @@ describe("product offer settings", () => {
     expect(control(settings, "Wait at most (ms)").value).toBe("1250");
   });
 
+  it("renders only non-add-on subscriptions as renewal options before the editor script runs", async () => {
+    const offer = await seed();
+    const membership = offer.products[0]!;
+    await saveProductOffer(bindings.DB, offer.id, { ...offer, products: [
+      { ...membership, renews_into: membership.key },
+      { ...offer.products[1]!, addon: false },
+      { ...membership, id: undefined, key: "coaching", name: "Coaching", addon: true },
+    ] });
+    const form = miniDocument(await page(offer.id)).getElementById("l8-offer")!;
+    const pickers = form.querySelectorAll('[name="renews_into"]');
+    expect(pickers.map(picker => picker.querySelectorAll("option").map(option => option.textContent))).toEqual([
+      ["None", "This product"], ["None", "Membership"], ["None", "Membership"],
+    ]);
+    expect(pickers[0]!.value).toBe(membership.key);
+    expect(pickers[0]!.querySelector("option[selected]")!.hasAttribute("disabled")).toBe(true);
+  });
+
   it("starts a new offer in USD and asks the operator to save before entering keys", async () => {
     const { form, keys } = await openEditor("new");
     expect(control(form, "Offer currency").value).toBe("USD");
@@ -288,6 +306,9 @@ describe("product offer settings", () => {
     expect(keys.querySelectorAll("input,button")).toHaveLength(0);
     button(form, "Add product").click();
     const product = form.querySelector("[data-l8-product]")!;
+    expect(control(product, "Kind").value).toBe("subscription");
+    expect(control(product, "Period unit").value).toBe("week");
+    expect(control(product, "Billing period").value).toBe("4");
     button(product, "Add product label").click();
     expect(control(product.querySelector("[data-l8-product-label]")!, "Value").value).toBe("");
   });

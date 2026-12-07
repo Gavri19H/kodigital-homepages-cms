@@ -207,7 +207,7 @@ describe("PayPro account handlers", () => {
     const saved = await createProductOffer(env.DB, {
       name: "Test member checkout", provider: "paypro", mode: "test", settings: DEFAULT_OFFER_SETTINGS,
       payment_settings: { identity: "app_account", app_api_base: account, test_user_ids: [profile.id] },
-      products: [{ name: "Four weeks", kind: "subscription", addon: false, regular_cents: 2400,
+      products: [{ name: "Four weeks", kind: "subscription", addon: false, regular_cents: 2400, app_plan_id: plan,
         interval: { unit: "week", count: 4 }, provider_ref: "138430", labels: [] }],
       codes: { from_link: false, items: [] }, price_lists: [],
     });

@@ -3,7 +3,7 @@ import { fieldsOf } from "../../../../leadgen/answers";
 import { flattenComponents } from "../../components/content-schema";
 import { collectAnswerKeyClaims, foreignAnswerKeysIn } from "../../components/presets";
 import { parseSectionComponents } from "../../config-dto";
-import { answerVariableKey } from "./answer-key";
+import { answerRefNames } from "./answer-key";
 
 type SectionRow = { id: number; section_name: string; content_json: string | null };
 
@@ -35,16 +35,23 @@ export function answerQuestionsBySection<S extends SectionRow>(sections: readonl
         return { spec, rule };
       });
       if (!fields.length) continue;
-      const key = answerVariableKey(node);
+      const [key, alias] = answerRefNames(node);
       if (key && key === node.question_key) analyticsKeys.add(key);
-      questions.push({ node, fields, key });
+      questions.push({ node, fields, key, alias });
     }
     return { ...section, questions, ruleFields };
   });
   // An already picked analytics key wins even if its question is on a later screen.
+  const claimed = new Set(analyticsKeys);
+  function claimId(name: string | undefined) {
+    if (!name || claimed.has(name)) return;
+    claimed.add(name);
+    return name;
+  }
   for (const { questions } of groups) {
     for (const question of questions) {
-      if (question.key && question.key !== question.node.question_key && analyticsKeys.has(question.key)) question.key = undefined;
+      if (question.key !== question.node.question_key) question.key = claimId(question.key);
+      question.alias = claimId(question.alias);
     }
   }
   return groups;

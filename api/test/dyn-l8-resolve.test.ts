@@ -64,7 +64,7 @@ async function seedOffer(provider: OfferDoc["provider"] = "stripe", overrides: P
     mode: "live",
     products: [{
       key: "plan", name: "Walking plan", kind: "subscription", addon: false, regular_cents: 1200,
-      interval: { unit: "month", count: 1 }, provider_ref: offerRef, labels: [],
+      interval: { unit: "week", count: 4 }, provider_ref: offerRef, labels: [],
     }],
     price_lists: [],
     codes: { from_link: false, items: [] },
@@ -420,7 +420,7 @@ describe("checkout price and product projection", () => {
       mode: "test",
       products: [{
         key: "plan", name: "Walking plan", kind: "subscription", addon: false, regular_cents: 1200, first_cents: 0,
-        interval: { unit: "month", count: 1 }, trial_days: 0, renews_into: "plan", provider_ref: offerRef,
+        interval: { unit: "week", count: 4 }, trial_days: 0, renews_into: "plan", provider_ref: offerRef,
         labels: [{ name: "audience", text: "private-plan-label" }],
       }, {
         key: "guide", name: "Walking guide", kind: "one_time", addon: true, regular_cents: 500,
@@ -438,7 +438,7 @@ describe("checkout price and product projection", () => {
       currency: { code: "USD", display: "JPY", rate: 155, decimals: 0 },
       products: [
         { id: offer.products[0]!.id, key: "plan", name: "Walking plan", kind: "subscription", addon: false,
-          regular_cents: 1200, first_cents: 0, interval: { unit: "month", count: 1 }, trial_days: 0, renews_into: "plan" },
+          regular_cents: 1200, first_cents: 0, interval: { unit: "week", count: 4 }, trial_days: 0, renews_into: "plan" },
         { id: offer.products[1]!.id, key: "guide", name: "Walking guide", kind: "one_time", addon: true,
           regular_cents: 500, interval: { unit: "once", count: 1 } },
       ],

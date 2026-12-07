@@ -94,6 +94,7 @@ export async function resolvePlanFromAppAccount(
 
 export function resolvePlanFromOffer(product: {
   id: string;
+  app_plan_id?: string;
   name: string;
   regular_cents: number;
   first_cents?: number;
@@ -102,7 +103,8 @@ export function resolvePlanFromOffer(product: {
   period?: { unit: ResolvedPlan["interval"]; count: number };
 }, currency: string): ResolvedPlan {
   return {
-    planId: product.id,
+    // The offer editor can save a cleared app plan ID as an empty string.
+    planId: product.app_plan_id || product.id,
     name: product.name,
     category: "",
     price: product.regular_cents,

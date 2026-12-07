@@ -182,10 +182,13 @@ function groupScript(key: "vars" | "vars_section"): string {
     }
   }
 
-  function catalogue(quote) {
-    if (!catalogues.has(quote)) {
+  function catalogue(quote, ref) {
+    var byId = quote && typeof ref === 'string' && ref.indexOf('answer:q_') === 0;
+    var url = '/api/admin/leadgen/dyn/' + (byId ? 'l1/variables?answer_refs=1&quote_id=' + encodeURIComponent(quote)
+      : 'variables' + (quote ? '?quote_id=' + encodeURIComponent(quote) : ''));
+    if (!catalogues.has(url)) {
       var entry = {};
-      entry.ready = fetch('/api/admin/leadgen/dyn/variables' + (quote ? '?quote_id=' + encodeURIComponent(quote) : ''))
+      entry.ready = fetch(url)
         .then(function (response) {
           if (!response.ok) throw new Error('Could not load variable names.');
           return response.json();
@@ -197,12 +200,12 @@ function groupScript(key: "vars" | "vars_section"): string {
           entry.items = items;
           return items;
         }).catch(function (error) {
-          catalogues.delete(quote);
+          catalogues.delete(url);
           throw error;
         });
-      catalogues.set(quote, entry);
+      catalogues.set(url, entry);
     }
-    return catalogues.get(quote);
+    return catalogues.get(url);
   }
 
   function appendTokens(doc, parent, raw) {
@@ -220,12 +223,14 @@ function groupScript(key: "vars" | "vars_section"): string {
     if (end < raw.length) parent.appendChild(doc.createTextNode(raw.slice(end)));
   }
 
-  function chipFormat(span) {
+  function chipFormat(span, item) {
     var def = formats.find(function (format) { return format.id === (span.format || 'as_is'); });
     if (span.format === 'unit_visitor' && span.var.indexOf('answer:') === 0) {
-      var units;
+      var units = item && item.units;
       walkTree(state.content.components, 1, function (node) {
-        if (node.question_key === span.var.slice(7)) units = node.props && node.props.dyn && node.props.dyn.units;
+        if (item && item.questionId ? node.question_id === item.questionId : node.question_key === span.var.slice(7)) {
+          units = node.props && node.props.dyn && node.props.dyn.units;
+        }
       });
       if (units && units.pair === 'kg_lbs') return 'kg or lbs';
       if (units && units.pair === 'cm_ftin') return 'cm or ft + in';
@@ -244,25 +249,25 @@ function groupScript(key: "vars" | "vars_section"): string {
     });
     if (!chips.length) return;
     var hasReady = chips.some(function (chip) { return chip.span && /^ready:/.test(chip.span.var); });
-    var entry = (quote || hasReady) && catalogue(quote || '');
     // A pending request for the previous quote or selection can finish last.
     var binding = {};
     root.l1ChipBinding = binding;
-    function label(items) {
-      if (root.l1ChipBinding !== binding) return;
-      chips.forEach(function (chip) {
-        var span = chip.span;
+    chips.forEach(function (chip) {
+      var span = chip.span;
+      var entry = (quote || hasReady) && catalogue(quote || '', span && span.var);
+      function label(items) {
+        if (root.l1ChipBinding !== binding) return;
         var caption = 'Unavailable variable';
         if (span && typeof span.var === 'string') {
           var item = items && items.get(span.var);
           var name = item ? item.label : items ? caption : 'Variable';
-          caption = name + ' \\u00b7 ' + chipFormat(span);
+          caption = name + ' \\u00b7 ' + chipFormat(span, item);
         }
         if (chip.el.textContent !== caption) chip.el.textContent = caption;
-      });
-    }
-    label(entry && entry.items);
-    if (entry && !entry.items) entry.ready.then(label, function () {});
+      }
+      label(entry && entry.items);
+      if (entry && !entry.items) entry.ready.then(label, function () {});
+    });
   }
 
   function previewField(field, anchor, raw, spans) {
@@ -338,7 +343,7 @@ function groupScript(key: "vars" | "vars_section"): string {
       list.appendChild(row);
       var quote = quoteFor(buttons.get(field));
       if (!quote) { fillRow(row, span); return; }
-      catalogue(quote).ready.then(function (items) {
+      catalogue(quote, span.var).ready.then(function (items) {
         if (row.parentNode === list) fillRow(row, span, items.get(span.var));
       }, function () {
         if (row.parentNode === list) fillRow(row, span);

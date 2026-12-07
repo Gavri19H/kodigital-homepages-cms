@@ -43,7 +43,7 @@ function islandFunction(name: string): string {
 
 type CanvasFixture = { components: LeadgenComponentNode[]; headline: string; subheadline?: string; sectionLoaded?: Promise<void> };
 
-function studio(search = "", savedSection?: Record<string, unknown>, canvas?: CanvasFixture) {
+function studio(search = "", savedSection?: Record<string, unknown>, canvas?: CanvasFixture, answerRefs: object[] = []) {
   const panels = studioDynInspectorPanels();
   const document = miniDocument(`<body><main id="editor">
     <select data-frame-pick-quote><option value="">Pick a quote</option><option value="17">First</option><option value="18">Second</option></select>
@@ -150,6 +150,7 @@ function studio(search = "", savedSection?: Record<string, unknown>, canvas?: Ca
     disconnect() { for (const [node, fn] of observers) if (fn === this.callback) observers.delete(node); }
   }
   const fetch = vi.fn(async (url: string) => {
+    if (url.includes("answer_refs=1")) return new Response(JSON.stringify({ groups: [{ group: "Answers", items: answerRefs }] }));
     if (url === "/api/admin/leadgen/sections/saved") {
       await canvas?.sectionLoaded;
       return new Response(JSON.stringify(savedSection));
@@ -412,6 +413,18 @@ it("registers the section field with the component span validator and projection
 });
 
 const chipText = (el: MiniNode) => el.querySelectorAll("[data-l1-chip]").map(chip => chip.textContent);
+
+it("shows the original id pick's name and units on another screen after its Analytics label changes", async () => {
+  const ref = "answer:q_m6grid__homeowner_39aa48";
+  const spans = { s1: { var: ref, format: "unit_visitor" } };
+  const ui = studio("?quote_id=17", { dyn: { vars_section: { spans } } }, {
+    headline: "Weight {{v:s1}}", components: [{ type: "QuestionHeadline", question_id: "title", bind: "section_headline" }],
+  }, [{ id: ref, label: "Weight", valueType: "number", units: { pair: "kg_lbs" } }]);
+  ui.select(null);
+  await settle();
+  expect(chipText(ui.preview(ui.headline))).toEqual(["Weight · kg or lbs"]);
+  expect(ui.format("vars_section", "s1").getAttribute("aria-label")).toBe("Format for Weight");
+});
 
 it("renders the headline, subheadline and nested parts with their own span maps on every canvas paint", async () => {
   const headline = "You can reach your goal of {{v:s1}} by {{v:s2}}";

@@ -100,11 +100,12 @@ function rowAttrs(row?: OfferProduct | OfferPriceList): string {
 function productCard(products: OfferProduct[], product?: OfferProduct): string {
   const renewals: Choice[] = [["", "None"]];
   for (const other of products) {
+    if (other.addon || other.kind !== "subscription") continue;
     if (other.key !== product?.key) renewals.push([other.key!, other.name]);
     // Older offers can already renew into themselves. Preserve that selection on an unrelated edit.
     else if (other.key === product?.renews_into) renewals.push([other.key!, "This product", true]);
   }
-  const unit = product?.interval.unit ?? "month";
+  const unit = product?.interval.unit ?? "week";
   return `<div class="l8-entry" data-l8-product ${rowAttrs(product)}>
     <div class="l8-grid">
       ${input("Product name", "product_name", product?.name)}
@@ -113,7 +114,7 @@ function productCard(products: OfferProduct[], product?: OfferProduct): string {
       ${money("Regular price", "regular", product?.regular_cents)}
       ${money("First price", "first", product?.first_cents)}
       ${paymentText("Intro price id (Stripe)", "intro_provider_ref", product?.intro_provider_ref)}
-      ${input("Billing period", "count", product?.interval.count ?? 1, 'type="number" min="1" max="52" step="1"' + (unit === "once" ? " disabled" : ""))}
+      ${input("Billing period", "count", product?.interval.count ?? 4, 'type="number" min="1" max="52" step="1"' + (unit === "once" ? " disabled" : ""))}
       ${select("Period unit", "unit", [["week", "Weeks"], ["month", "Months"], ["once", "One time"]], unit)}
       ${select("Renews into", "renews_into", renewals, product?.renews_into ?? "")}
       ${input("Trial days", "trial_days", product?.trial_days, 'type="number" min="0" step="1"')}
