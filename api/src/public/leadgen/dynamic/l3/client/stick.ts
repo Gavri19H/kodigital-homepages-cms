@@ -1,0 +1,211 @@
+import type { LgComponentConfig } from "../../../runtime/state";
+import type { LgDynHooks } from "../../client/hooks";
+
+type Edge = "top" | "bottom";
+type StickComponent = LgComponentConfig & { dyn?: { stick?: { to?: Edge } } };
+const visits = new Map<number, () => void>();
+const inactive = '[hidden],[inert],[aria-hidden="true"],[data-lg-reveal="wait"],[data-lg-dyn-over],[data-lg-limit-empty],[data-lg-motion="pending"]';
+
+export function needsFixedFallback(overflowValues: string[]): boolean {
+  return overflowValues.some(value => value.trim().split(/\s+/).some(axis => axis !== "visible"));
+}
+
+function installStyle(): void {
+  if (document.getElementById("lg-l3-stick")) return;
+  const style = document.createElement("style");
+  style.setAttribute("id", "lg-l3-stick");
+  style.textContent = `
+[data-lg-stick-active]{z-index:20!important}
+[data-lg-stick-active=top]{position:sticky!important;top:0!important}
+:is(.lg-el,.lg-continue-slot):has(>[data-lg-stick-active=top]:not([data-lg-stick-fixed])){position:sticky;top:0;z-index:20}
+[data-lg-stick-fixed]{position:fixed!important;box-sizing:border-box!important;margin:0!important;left:var(--lg-stick-left)!important;width:var(--lg-stick-width)!important;min-width:0!important;max-width:none!important}
+[data-lg-stick-fixed=bottom]{bottom:var(--lg-stick-offset,0px)!important;padding-bottom:calc(var(--lg-stick-pad) + env(safe-area-inset-bottom,0px))!important}
+[data-lg-stick-fixed=top]{top:var(--lg-stick-offset,0px)!important;padding-top:calc(var(--lg-stick-pad) + env(safe-area-inset-top,0px))!important}
+[data-lg-stick-surface]{background-color:var(--lg-dyn-role-page_background, #fff)!important}
+[data-lg-stick-placement]{transform:none!important;position:relative;left:var(--lg-stick-x);top:var(--lg-stick-y)}`;
+  document.head.appendChild(style);
+}
+
+function hasTransparentBackground(css: CSSStyleDeclaration): boolean {
+  if (css.backgroundImage !== "none") return false;
+  const color = css.backgroundColor;
+  return color === "transparent" || /^rgba\([^)]*,\s*0(?:\.0+)?\)$/.test(color) || /\/\s*0(?:\.0+)?%?\)$/.test(color);
+}
+
+function clipped(el: HTMLElement, root: HTMLElement): boolean {
+  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+    const css = getComputedStyle(parent);
+    if (needsFixedFallback([css.overflow, css.overflowX, css.overflowY])) return true;
+    if (parent === root) break;
+  }
+  return false;
+}
+
+function roomAtTop(section: DOMRect, part: DOMRect): boolean {
+  return part.height > 0 && section.top <= 0 && section.bottom >= part.height;
+}
+
+// Placement nudges use translate(x,y). Relative offsets preserve the slot's
+// position and its contents without trapping a fixed descendant.
+function releasePlacementTransforms(el: HTMLElement, root: HTMLElement, placements: Set<HTMLElement>): void {
+  for (let parent = el.parentElement; parent && parent !== root; parent = parent.parentElement) {
+    if (!parent.classList.contains("lg-el") || placements.has(parent)) continue;
+    const transform = getComputedStyle(parent).transform;
+    if (!transform || transform === "none") continue;
+    const matrix = new DOMMatrixReadOnly(transform);
+    if (!matrix.is2D || matrix.a !== 1 || matrix.b !== 0 || matrix.c !== 0 || matrix.d !== 1) continue;
+    parent.style.setProperty("--lg-stick-x", matrix.e + "px");
+    parent.style.setProperty("--lg-stick-y", matrix.f + "px");
+    parent.setAttribute("data-lg-stick-placement", "");
+    placements.add(parent);
+  }
+}
+
+function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
+  const edges = ["top", "bottom"] as const;
+  const fixed: Record<Edge, HTMLElement[]> = { top: [], bottom: [] };
+  // A nested sticky part can reach its parent's end before the section ends.
+  // Keep its native clamp point so scrolling back restores it to that parent.
+  const nested = new Map<HTMLElement, number | undefined>();
+  const placements = new Set<HTMLElement>();
+  const original = { top: root.style.paddingTop, bottom: root.style.paddingBottom };
+  const priority = { top: root.style.getPropertyPriority("padding-top"), bottom: root.style.getPropertyPriority("padding-bottom") };
+  const base = { top: 0, bottom: 0 };
+  let active = true;
+
+  function reset() {
+    for (const edge of edges) root.style.setProperty("padding-" + edge, original[edge], priority[edge]);
+    for (const parent of placements) {
+      parent.removeAttribute("data-lg-stick-placement");
+      parent.style.removeProperty("--lg-stick-x");
+      parent.style.removeProperty("--lg-stick-y");
+    }
+    placements.clear();
+    for (const el of parts) {
+      el.removeAttribute("data-lg-stick-active");
+      el.removeAttribute("data-lg-stick-fixed");
+      el.removeAttribute("data-lg-stick-surface");
+      el.style.removeProperty("--lg-stick-pad");
+      el.style.removeProperty("--lg-stick-offset");
+    }
+  }
+
+  function layout() {
+    if (!active || root.hidden) return;
+    const rect = root.getBoundingClientRect();
+    root.style.setProperty("--lg-stick-left", rect.left + "px");
+    root.style.setProperty("--lg-stick-width", rect.width + "px");
+    for (const edge of edges) {
+      let height = 0;
+      for (const el of fixed[edge]) {
+        el.style.setProperty("--lg-stick-offset", height + "px");
+        height += el.getBoundingClientRect().height;
+      }
+      root.style.setProperty("padding-" + edge, height ? base[edge] + height + "px" : original[edge], priority[edge]);
+    }
+  }
+
+  function checkNested() {
+    if (!active || root.hidden) return;
+    const section = root.getBoundingClientRect();
+    for (const [el, clampAt] of nested) {
+      const rect = el.getBoundingClientRect();
+      const room = roomAtTop(section, rect);
+      if (clampAt === undefined ? room && rect.top < 0 : !room || window.scrollY <= clampAt) {
+        configure();
+        return;
+      }
+    }
+  }
+
+  function configure() {
+    if (!active) return;
+    // Read the theme without our additions. This also picks up media queries
+    // when a desktop visit changes to phone width (or back).
+    reset();
+    fixed.top.length = fixed.bottom.length = 0;
+    nested.clear();
+    if (root.hidden) {
+      window.removeEventListener("scroll", checkNested);
+      return;
+    }
+    const sectionStyle = getComputedStyle(root);
+    base.top = parseFloat(sectionStyle.paddingTop);
+    base.bottom = parseFloat(sectionStyle.paddingBottom);
+    const section = root.getBoundingClientRect();
+    for (const el of parts) {
+      if (el.closest(inactive)) continue;
+      const edge = el.dataset.lgStick as Edge;
+      const css = getComputedStyle(el);
+      if (hasTransparentBackground(css)) el.setAttribute("data-lg-stick-surface", "");
+      el.setAttribute("data-lg-stick-active", edge);
+      if (edge === "top" && !clipped(el, root)) {
+        const parent = el.parentElement;
+        if (parent === root || (parent?.classList.contains("lg-question-card") && parent.parentElement === root)) continue;
+        const rect = el.getBoundingClientRect();
+        const clampAt = roomAtTop(section, rect) && rect.top < 0 ? window.scrollY + rect.top : undefined;
+        nested.set(el, clampAt);
+        if (clampAt === undefined) continue;
+      }
+      const padding = edge === "top" ? css.paddingTop : css.paddingBottom;
+      el.style.setProperty("--lg-stick-pad", padding);
+      el.setAttribute("data-lg-stick-fixed", edge);
+      fixed[edge].push(el);
+      releasePlacementTransforms(el, root, placements);
+    }
+    // The last authored bottom part sits against the viewport edge.
+    fixed.bottom.reverse();
+    layout();
+    if (nested.size) window.addEventListener("scroll", checkNested, { passive: true });
+    else window.removeEventListener("scroll", checkNested);
+  }
+
+  const observer = new ResizeObserver(layout);
+  for (const el of parts) observer.observe(el, { box: "border-box" });
+  observer.observe(root);
+  // Inactive slides and waiting reveals can keep their full size. Their
+  // eligibility changes independently of any ResizeObserver notification.
+  const visibility = new MutationObserver(() => {
+    if (parts.some(el => el.hasAttribute("data-lg-stick-active") !== (el.closest(inactive) === null))) configure();
+  });
+  const attributeFilter = ["hidden", "inert", "aria-hidden", "data-lg-reveal", "data-lg-dyn-over", "data-lg-limit-empty", "data-lg-motion"];
+  visibility.observe(root, { attributes: true, subtree: true, attributeFilter });
+  for (let parent = root.parentElement; parent; parent = parent.parentElement) {
+    visibility.observe(parent, { attributes: true, attributeFilter });
+  }
+  window.addEventListener("resize", configure);
+  if (!root.hidden) configure();
+  // A screen may still be hidden at enter. On the first visible section,
+  // later packs can also wrap a part in a clipped fold during the same boot.
+  const frame = requestAnimationFrame(configure);
+  return () => {
+    active = false;
+    cancelAnimationFrame(frame);
+    observer.disconnect();
+    visibility.disconnect();
+    window.removeEventListener("resize", configure);
+    window.removeEventListener("scroll", checkNested);
+    reset();
+    root.style.removeProperty("--lg-stick-left");
+    root.style.removeProperty("--lg-stick-width");
+  };
+}
+
+export const stickHooks: Partial<LgDynHooks> = {
+  decorateComponent(comp: StickComponent, el) {
+    const edge = comp.dyn?.stick?.to;
+    if (edge !== "top" && edge !== "bottom") return;
+    installStyle();
+    el.dataset.lgStick = edge;
+  },
+  screenEnter(index, _section, root) {
+    visits.get(index)?.();
+    const parts = Array.from(root.querySelectorAll<HTMLElement>("[data-lg-stick]"));
+    if (parts.length) visits.set(index, visit(root, parts));
+    else visits.delete(index);
+  },
+  screenLeave(index) {
+    visits.get(index)?.();
+    visits.delete(index);
+  },
+};

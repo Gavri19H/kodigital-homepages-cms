@@ -449,6 +449,9 @@ export interface LeadgenSectionRow {
   created_by: string | null;
   created_at: number;
   updated_at: number;
+  display_mode?: string | null;
+  continue_timing_json?: string | null;
+  dyn_json?: string | null;
 }
 
 export interface LeadgenSectionApi {
@@ -840,6 +843,8 @@ export interface LeadgenAuctionRow {
   created_by: string | null;
   created_at: number;
   updated_at: number;
+  dyn_winner_logic?: string | null;
+  dyn_settings_json?: string | null;
 }
 
 export interface LeadgenAuctionApi {
@@ -1384,3 +1389,22 @@ export interface LeadgenConversionLogRow {
 }
 
 export type LeadgenConversionLogApi = LeadgenConversionLogRow;
+
+// leadgen_dyn_quote_settings (0084)
+export interface LeadgenDynQuoteSettingsRow {
+  quote_id: number;
+  area: string;
+  json: string;
+  updated_at: string;
+}
+
+// leadgen_dyn_vault (0084)
+export interface LeadgenDynVaultRow {
+  owner_kind: string;
+  owner_id: string;
+  key_name: string;
+  cipher: string;
+  key_id: string;
+  last4: string | null;
+  updated_at: string;
+}

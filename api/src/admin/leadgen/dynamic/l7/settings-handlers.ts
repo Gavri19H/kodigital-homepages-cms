@@ -1,0 +1,237 @@
+import { fieldsOf } from "../../../../leadgen/answers";
+import { readVehicleSource } from "../../../../leadgen/vehicles/props";
+import { flattenComponents, type LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
+import { collectAnswerKeyClaims, foreignAnswerKeysIn } from "../../../../public/leadgen/components/presets";
+import { parseSectionComponents } from "../../../../public/leadgen/config-dto";
+import { projectPopups, validatePopups } from "../../../../public/leadgen/dynamic/l7/popups-model";
+import type { DynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
+import { idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "../../offers-handlers";
+import type { RuleBuilderField } from "../../rule-fields";
+
+interface PlacementRow {
+  id: number;
+  section_public_id: string;
+  section_name: string;
+  content_json: string | null;
+  display_mode: string | null;
+}
+
+interface PopupItem {
+  section_public_id: string;
+  name: string;
+}
+
+interface QuestionItem {
+  question_key: string;
+  label: string;
+  choices?: Array<{ value: string | number | boolean; label: string }>;
+}
+
+async function quoteId(c: AdminContext): Promise<number | null> {
+  const selector = idSelector("quote", c.req.query("quote") ?? "");
+  if (!selector) return null;
+  const quote = await c.env.DB.prepare(selector.column === "id"
+    ? "SELECT id FROM leadgen_quotes WHERE id = ?"
+    : "SELECT id FROM leadgen_quotes WHERE public_id = ?"
+  ).bind(selector.value).first<{ id: number }>();
+  return quote?.id ?? null;
+}
+
+// Include the quote's shared first page and all of its variants' slot candidates.
+const inQuote = `p.quote_id = ? OR p.variant_id IN (
+  SELECT v.id FROM leadgen_funnel_variants v
+  JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.quote_id = ?
+)`;
+
+// The resolver reads a slotless shared page by page_id, even for a variant-owned placement.
+const onSlotlessSharedPage = `p.page_id IN (
+  SELECT shared.id FROM leadgen_funnel_pages shared WHERE shared.quote_id = ?
+    AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_page_slots slot WHERE slot.page_id = shared.id)
+)`;
+
+function answerChoices(node: LeadgenComponentNode, field: RuleBuilderField): QuestionItem["choices"] {
+  if (!field.choices || !Array.isArray(node.choices) ||
+      node.type === "DropdownQuestion" || node.type === "SearchableDropdownQuestion") return field.choices;
+  // Buttons emit the configured primitive. Native selects (including "Other")
+  // and Yes/No buttons without configured choices emit their DOM string.
+  const buttons = node.choices;
+  return field.choices.map(({ label, value }) => ({
+    label, value: buttons.find(choice => choice && String(choice.value) === value)?.value ?? value,
+  }));
+}
+
+function addQuestion(questions: Map<string, QuestionItem>, key: string, label: string, choices: QuestionItem["choices"]) {
+  const question: QuestionItem = questions.get(key) ?? { question_key: key, label };
+  if (choices?.length) {
+    const values = new Set(question.choices?.map(choice => choice.value));
+    const merged = question.choices ??= [];
+    for (const choice of choices) {
+      if (values.has(choice.value)) continue;
+      merged.push(choice);
+      values.add(choice.value);
+    }
+  }
+  questions.set(key, question);
+}
+
+function* screenAnswerNodes(screen: PlacementRow) {
+  const nodes = parseSectionComponents(screen.content_json ?? "");
+  const claims = collectAnswerKeyClaims(nodes);
+  for (const node of flattenComponents(nodes)) {
+    if (!node || typeof node !== "object") continue;
+    yield { node, answers: fieldsOf(node, foreignAnswerKeysIn(claims, node)) };
+  }
+}
+
+async function screenQuestions(screens: PlacementRow[]): Promise<QuestionItem[]> {
+  const { questionRuleFields } = await import("../../rule-fields");
+  const byField = (rows: PlacementRow[]) =>
+    new Map(questionRuleFields(rows).map(field => [field.internal_field, field]));
+  const quoteFields = byField(screens);
+  const questions = new Map<string, QuestionItem>();
+  for (const screen of screens) {
+    let localFields: Map<string, RuleBuilderField> | undefined;
+    for (const { node, answers } of screenAnswerNodes(screen)) {
+      const vehicle = readVehicleSource(node.type, node.props);
+      for (const { field: storedField } of answers) {
+        let field = quoteFields.get(storedField);
+        quoteFields.delete(storedField);
+        // The make snapshot is stored alongside the answer without firing its own hook.
+        if (vehicle && storedField !== node.internal_field) continue;
+        // The answer hook emits each recorded field when a legacy question has no key.
+        const key = node.question_key || storedField;
+        if (typeof key !== "string" || !key.trim()) continue;
+        if (!field) {
+          localFields ??= byField([screen]);
+          field = localFields.get(storedField);
+        }
+        if (!field) continue;
+        const label = node.question_key && storedField !== node.internal_field
+          ? (typeof node.props?.label === "string" && node.props.label.trim()) || screen.section_name
+          : field.label;
+        addQuestion(questions, key, label, vehicle ? undefined : answerChoices(node, field));
+      }
+    }
+  }
+  return [...questions.values()];
+}
+
+async function quoteSections(db: D1Database, id: number) {
+  const { results } = await db.prepare(`
+    SELECT s.id, s.public_id AS section_public_id, s.section_name, s.content_json, s.display_mode
+    FROM leadgen_funnel_variant_sections p
+    JOIN leadgen_sections s ON s.id = p.section_id
+    LEFT JOIN leadgen_funnel_pages page ON page.id = p.page_id
+    LEFT JOIN leadgen_funnel_page_slots slot ON slot.id = p.slot_id
+    WHERE (${inQuote} OR (s.display_mode = ? AND ${onSlotlessSharedPage}))
+      AND (s.display_mode IS NOT ? OR s.status = ?)
+    ORDER BY p.variant_id IS NOT NULL, p.variant_id, COALESCE(page.position, p.position),
+             COALESCE(slot.position, p.position), p.position, s.id
+  `).bind(id, id, "popup", id, "popup", "active").all<PlacementRow>();
+
+  const screens = new Map<string, PlacementRow>();
+  const placedPopups = new Map<string, string>();
+  for (const row of results) {
+    if (row.display_mode === "popup") placedPopups.set(row.section_public_id, row.section_name);
+    else screens.set(row.section_public_id, row);
+  }
+  return { screens: [...screens.values()], placedPopups };
+}
+
+export async function popupConditionFields(db: D1Database, quoteId: number): Promise<RuleBuilderField[]> {
+  const { screens } = await quoteSections(db, quoteId);
+  const { questionRuleFields, VISITOR_RULE_FIELDS } = await import("../../rule-fields");
+  const fields = await questionRuleFields(screens, { db, quoteId });
+  // questionRuleFields uses the first producer of a field and normalizes choices for auctions.
+  // A pop-up compares the actual recorded answer, including the DOM string of a native select.
+  const sources = new Map<string, LeadgenComponentNode>();
+  for (const screen of screens) {
+    for (const { node, answers } of screenAnswerNodes(screen)) {
+      for (const { field } of answers) {
+        if (!sources.has(field)) sources.set(field, node);
+      }
+    }
+  }
+  for (const field of fields) {
+    const source = sources.get(field.internal_field);
+    sources.delete(field.internal_field);
+    if (!source || source.type === "TwoButtonYesNo") continue;
+    const choices = answerChoices(source, field);
+    if (choices?.length) field.stored_choices = choices.map(({ label, value }) => ({ label, stored: value }));
+  }
+  const keys = new Set(fields.map(field => field.internal_field));
+  return [...fields, ...VISITOR_RULE_FIELDS.filter(field => !keys.has(field.internal_field))];
+}
+
+export const getPopupSettingsRoute: DynAdminRoute = {
+  lane: "l7", method: "GET", path: "l7/settings",
+  async handler(c) {
+    const id = await quoteId(c);
+    if (id === null) return c.json({ error: "Quote not found" }, 404);
+    const db = c.env.DB;
+    const [stored, { screens, placedPopups: unlistedPlacements }] = await Promise.all([
+      db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
+        .bind(id, "popups").first<{ json: string }>(),
+      quoteSections(db, id),
+    ]);
+    const { rules } = projectPopups(parseJsonColumn(stored?.json ?? null));
+    const { results: library } = await db.prepare(`
+      SELECT public_id AS section_public_id, section_name AS name FROM leadgen_sections
+      WHERE display_mode = ? AND status = ?
+      ORDER BY (public_id IN (SELECT value FROM json_each(?))) DESC, id DESC
+      LIMIT ?
+    `).bind("popup", "active", JSON.stringify(rules.map(rule => rule.popup)), 200).all<PopupItem>();
+    // Placements outside the picker limit still need removal warnings.
+    const popups = library.map(item => ({ ...item, placed: unlistedPlacements.delete(item.section_public_id) }));
+    return c.json({
+      rules, popups,
+      ...(unlistedPlacements.size ? { otherPlacedPopupNames: [...unlistedPlacements.values()] } : {}),
+      screens: screens.map(row => ({ section_public_id: row.section_public_id, name: row.section_name })),
+      questions: await screenQuestions(screens),
+    });
+  },
+};
+
+export const putPopupSettingsRoute: DynAdminRoute = {
+  lane: "l7", method: "PUT", path: "l7/settings", publicChange: { quoteId },
+  async handler(c) {
+    const id = await quoteId(c);
+    if (id === null) return c.json({ error: "Quote not found" }, 404);
+    const body = await readJsonBody(c);
+    const issues = validatePopups(body);
+    const error = "Check the pop-up rules.";
+    if (issues.length) return c.json({ error, issues }, 400);
+    const settings = projectPopups(body);
+    const db = c.env.DB;
+    if (!settings.rules.length) {
+      await db.prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
+        .bind(id, "popups").run();
+      return c.json({ saved: true });
+    }
+    const { results } = await db.prepare(`
+      SELECT s.public_id, s.display_mode FROM leadgen_sections s
+      WHERE (s.display_mode = ? AND s.status = ? AND s.public_id IN (SELECT value FROM json_each(?)))
+         OR (s.display_mode IS NOT ? AND s.id IN (
+           SELECT p.section_id FROM leadgen_funnel_variant_sections p WHERE ${inQuote} OR ${onSlotlessSharedPage}
+         ))
+    `).bind("popup", "active", JSON.stringify(settings.rules.map(rule => rule.popup)), "popup", id, id, id)
+      .all<{ public_id: string; display_mode: string | null }>();
+    const isPopup = new Map(results.map(row => [row.public_id, row.display_mode === "popup"]));
+    for (const [i, rule] of settings.rules.entries()) {
+      if (isPopup.get(rule.popup) !== true) issues.push({
+        path: `rules[${i}].popup`, code: "invalid_popup", message: `Rule ${i + 1}: Choose a pop-up section.`,
+      });
+      for (const [j, screen] of rule.where.entries()) {
+        if (isPopup.get(screen) !== false) issues.push({
+          path: `rules[${i}].where[${j}]`, code: "invalid_screen", message: `Rule ${i + 1}: Choose a screen from this quote.`,
+        });
+      }
+    }
+    if (issues.length) return c.json({ error, issues }, 400);
+    await db.prepare(`
+      INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
+      ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = datetime('now')
+    `).bind(id, "popups", JSON.stringify(settings)).run();
+    return c.json({ saved: true });
+  },
+};

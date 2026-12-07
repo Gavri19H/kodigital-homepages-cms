@@ -1,0 +1,89 @@
+import type { DynIssue, DynOptionGroupDef } from "../registry";
+import { L2_KEYS, type NumberLook, type Units } from "./shared/types";
+import { alternatePerBase, UNIT_COUNTRIES, unitLabels } from "./shared/units-math";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function invalid(path: string, message: string): DynIssue {
+  return { path, code: "invalid_units", message };
+}
+
+function validLabel(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "" && [...value].length <= 8;
+}
+
+function readUnits(value: unknown): Units | DynIssue {
+  if (!isRecord(value)) return invalid("", "Choose a unit pair and a starting unit.");
+  const { pair, start, custom, b_countries } = value;
+  if (pair !== "kg_lbs" && pair !== "cm_ftin" && pair !== "custom") {
+    return invalid("pair", "Choose kg / lbs, cm / ft + in, or a custom pair.");
+  }
+  if (start !== "a" && start !== "b" && start !== "country") {
+    return invalid("start", "Start in the first unit, the second unit, or choose by country.");
+  }
+  const units: Units = { pair, start };
+  if (pair === "custom" || custom !== undefined) {
+    if (!isRecord(custom)) return invalid("custom", "Enter both unit labels and their conversion factor.");
+    const { a, b, factor } = custom;
+    if (!validLabel(a)) return invalid("custom.a", "Enter 1 to 8 characters for the first unit.");
+    if (!validLabel(b)) return invalid("custom.b", "Enter 1 to 8 characters for the second unit.");
+    if (typeof factor !== "number" || !Number.isFinite(factor) || factor <= 0 || factor > 1_000_000) {
+      return invalid("custom.factor", "Enter how many second units make one first unit, above 0 and up to 1,000,000.");
+    }
+    units.custom = { a, b, factor };
+  }
+  if (b_countries !== undefined) {
+    if (start !== "country" || !Array.isArray(b_countries)) {
+      return invalid("b_countries", "Choose countries from the list when starting by country.");
+    }
+    const countries: string[] = [];
+    for (const [index, code] of b_countries.entries()) {
+      if (!UNIT_COUNTRIES.some(country => country.code === code)) {
+        return invalid(`b_countries[${index}]`, "Choose a country from the list.");
+      }
+      countries.push(code);
+    }
+    units.b_countries = countries;
+  }
+  return units;
+}
+
+function readLook(value: unknown): NumberLook | DynIssue {
+  if (isRecord(value) && value.look === "big" && Object.keys(value).length === 1) return { look: "big" };
+  return { path: "look", code: "invalid_number_look", message: "Choose the big number look or clear the setting." };
+}
+
+export const groups: DynOptionGroupDef[] = [
+  {
+    lane: "l2",
+    key: L2_KEYS.units,
+    forTypes: ["NumberInputQuestion"],
+    packs: ["l1", "l2-units"],
+    validate(value) {
+      const result = readUnits(value);
+      return "code" in result ? [result] : [];
+    },
+    project(value) {
+      const units = readUnits(value);
+      if ("code" in units) return undefined;
+      const { a, b } = unitLabels(units);
+      return { ...units, base: a, alt: units.pair === "cm_ftin" ? "in" : b, factor: alternatePerBase(units) };
+    },
+  },
+  {
+    lane: "l2",
+    key: L2_KEYS.numberLook,
+    forTypes: ["NumberInputQuestion"],
+    packs: ["l2-units"],
+    validate(value) {
+      const result = readLook(value);
+      return "code" in result ? [result] : [];
+    },
+    project(value) {
+      const result = readLook(value);
+      return "code" in result ? undefined : result;
+    },
+  },
+];

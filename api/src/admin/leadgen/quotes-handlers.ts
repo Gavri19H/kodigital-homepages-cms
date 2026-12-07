@@ -26,6 +26,9 @@
 // affordance. Each seam is commented at its handler.
 
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
+import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
+import { CLONE_PUBLIC_ID_SQL, nextCloneId, prepareSectionDuplicate, retryCloneIdConflict } from "./sections-handlers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 // Round-4 P3a (D-3 pages model): the SAME loader the public runtime resolves
 // through (parity by construction — the admin structure panel and the live
@@ -118,7 +121,7 @@ import {
   type LeadgenComponentNode,
 } from "../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG } from "../../public/leadgen/components/registry";
-import { buildPublicConfig, type LeadgenPublicConfig } from "../../public/leadgen/config-dto";
+import { buildPublicConfig, hasPublicDynamicValue, parseDynamicJson, type LeadgenPublicConfig } from "../../public/leadgen/config-dto";
 // Round-4 P4b: the SAME component parser/expander resolver.ts's private
 // fieldToPageIndex uses (config-dto.ts, both EXPORTED) — reused here to mirror
 // that exact field->page derivation locally (see computeFieldToPageIndex
@@ -2140,25 +2143,102 @@ export async function duplicateQuoteHandler(c: AdminContext): Promise<Response> 
 
   const body = (await readJsonBody(c)) ?? {};
   const rawName = trimmedString(body["quote_name"] ?? body["name"]);
-  const name = rawName ?? `${src.quote_name} (copy)`;
+  if (body.copy_sections !== undefined && typeof body.copy_sections !== "boolean") {
+    return c.json({ error: "Validation failed", fields: { copy_sections: "Copy the screens too must be true or false." } }, 400);
+  }
+  const copySections = body.copy_sections === true;
+  const name = rawName ?? `${src.quote_name} ${copySections ? "(copy, own screens)" : "(copy)"}`;
+  return retryCloneIdConflict(c, () => copyQuote(c, src, name, copySections));
+}
 
-  const funnels = await readQuoteFunnels(c.env.DB, src.id);
+async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, copySections: boolean): Promise<Response> {
+  ensureDynamicRegistered();
+  const [funnels, sharedPages, settingsTable] = await Promise.all([
+    readQuoteFunnels(c.env.DB, src.id),
+    copySections ? loadSharedPages(c.env.DB, src.id) : [],
+    c.env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .bind("leadgen_dyn_quote_settings").first(),
+  ]);
+  const sources = await Promise.all(funnels.map(async funnel => {
+    const rows = await readActiveFunnelVariants(c.env.DB, funnel.id);
+    const variants = await Promise.all(rows.map(async variant => ({
+      variant, pages: await loadVariantPages(c.env.DB, variant.id),
+    })));
+    return { funnel, variants };
+  }));
   const newQuotePublicId = mintPublicId("quote");
+  const toQuoteId = dynCloneSteps().some(step => step.onQuoteCopy) ? await nextCloneId(c.env.DB, "leadgen_quotes") : null;
   // §7.3-style one transaction (offers duplicate idiom): the quote AND every
   // funnel/variant/section/rule land in ONE batch via public_id subqueries —
   // a mid-batch failure rolls the WHOLE clone back, never a half-cloned quote.
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
       `INSERT INTO leadgen_quotes (public_id, quote_name, activity, verticals_json, status)
-       VALUES (?, ?, ?, ?, 'draft')`,
-    ).bind(newQuotePublicId, name, src.activity, src.verticals_json),
+       VALUES (` + CLONE_PUBLIC_ID_SQL + `, ?, ?, ?, 'draft')`,
+    ).bind(newQuotePublicId, toQuoteId, "leadgen_quotes", name, src.activity, src.verticals_json),
   ];
 
   const counts: QuoteDuplicateCounts = { funnels: 0, variants: 0, sections: 0, rules: 0, routing_rules: 0 };
+  const sectionIdMap = new Map<number, number>();
+  if (copySections) {
+    const sectionIds = new Set<number>();
+    const variantPages = sources.flatMap(({ variants }) => variants.flatMap(({ pages }) => pages));
+    for (const page of [...variantPages, ...sharedPages]) {
+      for (const slot of page.slots) {
+        for (const { section } of slot.candidates) sectionIds.add(section.id);
+        for (const allocation of slot.ab_allocations ?? []) sectionIds.add(allocation.section_id);
+        if (slot.rules) {
+          for (const entry of slot.rules.cases) sectionIds.add(entry.section_id);
+          sectionIds.add(slot.rules.default_section_id);
+        }
+      }
+    }
+    // A rule-only pop-up has no placement, but its clone still needs an entry in sectionIdMap.
+    const areas = dynQuoteAreas().filter(def => def.sections);
+    if (settingsTable && areas.length > 0) {
+      const settings = await c.env.DB.prepare(`SELECT area, json FROM leadgen_dyn_quote_settings
+        WHERE quote_id = ? AND area IN (SELECT value FROM json_each(?))`)
+        .bind(src.id, JSON.stringify(areas.map(def => def.area))).all<{ area: string; json: string }>();
+      const byArea = new Map(settings.results.map(row => [row.area, row.json]));
+      const publicIds = new Set<string>();
+      for (const def of areas) {
+        const value = parseDynamicJson(byArea.get(def.area));
+        if (value === undefined) continue;
+        const projected = def.project(value);
+        if (!hasPublicDynamicValue(projected)) continue;
+        for (const publicId of def.sections?.(projected) ?? []) publicIds.add(publicId);
+      }
+      if (publicIds.size > 0) {
+        const referenced = await c.env.DB.prepare(`SELECT s.id FROM json_each(?) ref
+          JOIN leadgen_sections s ON s.public_id = ref.value
+          WHERE s.display_mode = 'popup' AND s.status = 'active' ORDER BY ref.key`)
+          .bind(JSON.stringify([...publicIds])).all<{ id: number }>();
+        for (const { id } of referenced.results) sectionIds.add(id);
+      }
+    }
+    // Copy the stored rows, including settings an older page projection can omit.
+    const [firstId, sections] = await Promise.all([
+      nextCloneId(c.env.DB, "leadgen_sections"),
+      c.env.DB.prepare(`SELECT s.* FROM json_each(?) ref JOIN leadgen_sections s ON s.id = ref.value
+        ORDER BY ref.key`).bind(JSON.stringify([...sectionIds])).all<LeadgenSectionRow>(),
+    ]);
+    if (sections.results.length !== sectionIds.size) {
+      return c.json({ error: "A screen referenced by a page no longer exists. Check the page before copying its screens." }, 409);
+    }
+    const copies = await Promise.all(sections.results.map((section, index) => {
+      const toSectionId = firstId + index;
+      sectionIdMap.set(section.id, toSectionId);
+      return prepareSectionDuplicate(c.env.DB, section, toSectionId);
+    }));
+    for (const copy of copies) statements.push(...copy.statements);
+    const shared = pushPageCloneStatements(c.env.DB, statements, newQuotePublicId, sharedPages, sectionIdMap, "quote");
+    counts.sections += shared.candidates;
+  }
+
   // Rework M3/M4: source funnel id -> clone's new funnel public id (for the
   // routing-rule target_funnel_id remap + the default_funnel_id remap below).
   const newFunnelPublicIds = new Map<number, string>();
-  for (const funnel of funnels) {
+  for (const { funnel, variants } of sources) {
     const newFunnelPublicId = mintPublicId("funnel");
     newFunnelPublicIds.set(funnel.id, newFunnelPublicId);
     statements.push(
@@ -2177,12 +2257,11 @@ export async function duplicateQuoteHandler(c: AdminContext): Promise<Response> 
     // so the clone is a fresh no-test draft. Pre-mint each clone's public id
     // BEFORE any INSERT so a rule targeting a SIBLING variant of this SAME funnel
     // remaps regardless of loop order.
-    const variants = await readActiveFunnelVariants(c.env.DB, funnel.id);
     const newControlVariantPublicIds = new Map<number, string>();
-    for (const variant of variants) {
+    for (const { variant } of variants) {
       newControlVariantPublicIds.set(variant.id, mintPublicId("funnel_variant"));
     }
-    for (const variant of variants) {
+    for (const { variant, pages } of variants) {
       const newVariantPublicId = newControlVariantPublicIds.get(variant.id)!;
       statements.push(
         c.env.DB.prepare(
@@ -2210,8 +2289,7 @@ export async function duplicateQuoteHandler(c: AdminContext): Promise<Response> 
       // flattened any A/B or ruled slot into sequential mandatory pages.
       // `counts.sections` keeps its EXISTING response meaning (one count
       // per cloned candidate/variant-section row, not per page/slot).
-      const pages = await loadVariantPages(c.env.DB, variant.id);
-      const cloneCounts = pushPageCloneStatements(c.env.DB, statements, newVariantPublicId, pages);
+      const cloneCounts = pushPageCloneStatements(c.env.DB, statements, newVariantPublicId, pages, sectionIdMap);
       counts.sections += cloneCounts.candidates;
 
       const rules = await readVariantRules(c.env.DB, variant.id);
@@ -2239,7 +2317,7 @@ export async function duplicateQuoteHandler(c: AdminContext): Promise<Response> 
               conditionsJson: r.conditions_json,
               conditionsHash: r.conditions_hash,
               targetOfferId: r.target_offer_id,
-              targetSectionId: r.target_section_id,
+              targetSectionId: r.target_section_id === null ? null : sectionIdMap.get(r.target_section_id) ?? r.target_section_id,
               redirectUrl: r.redirect_url,
               redirectAllowlisted: r.redirect_url_allowlisted,
               priority: r.priority,
@@ -2302,6 +2380,20 @@ export async function duplicateQuoteHandler(c: AdminContext): Promise<Response> 
        WHERE public_id = ?`,
     ).bind(defaultFunnelClonePublicId, newQuotePublicId),
   );
+
+  // On a pre-0084 database there are no settings to copy. On a migrated
+  // database the INSERT reads all areas in the transaction, even for a quote
+  // that shares its sections or has no registered lane hooks.
+  if (settingsTable) {
+    statements.push(c.env.DB.prepare(`INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at)
+      SELECT (SELECT id FROM leadgen_quotes WHERE public_id = ?), area, json, updated_at
+      FROM leadgen_dyn_quote_settings WHERE quote_id = ?`).bind(newQuotePublicId, src.id));
+  }
+  if (toQuoteId !== null) {
+    for (const step of dynCloneSteps()) {
+      if (step.onQuoteCopy) statements.push(...await step.onQuoteCopy(c.env.DB, { fromQuoteId: src.id, toQuoteId, sectionIdMap }));
+    }
+  }
 
   const [insertedQuote] = await c.env.DB.batch(statements);
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [insertedQuote!.meta.last_row_id], reason: "leadgen.quote.duplicate" });
@@ -4095,38 +4187,55 @@ function pushSectionPageWrapStatements(
 // now call instead: fresh page/slot public ids, rules_json/ab_allocations_
 // json copied VERBATIM (their embedded section_id values reference the
 // GLOBAL leadgen_sections catalog, not a per-variant row, so they stay
-// valid with zero remapping across variants), slot_revision RESET to 0 (a
+// valid across variants; a quote that copies screens remaps those ids), slot_revision RESET to 0 (a
 // fresh lineage -- the clone has never been re-bucketed), candidates re-
 // keyed to the NEW variant's OWN leadgen_funnel_variant_sections rows (the
 // source's variant_section rows belong to a DIFFERENT variant_id and can
 // never be reused). Subquery-linked into the caller's SAME atomic
 // `statements` array/batch -- the same public-id-subquery idiom this file
-// already uses throughout (forkVariantHandler's own section/rule clones,
-// putVariantHandler's atomic pages insert). `newVariantPublicId` (not yet a
-// real row at statement-BUILD time -- it may be INSERTed earlier in the
-// SAME batch) is threaded through via subquery, never a bound numeric id.
+// already uses throughout. A shared first page and its candidates belong to
+// the new quote directly. Both owner types resolve by public id in the batch.
 function pushPageCloneStatements(
   db: D1Database,
   statements: D1PreparedStatement[],
-  newVariantPublicId: string,
+  newOwnerPublicId: string,
   sourcePages: readonly ResolvedFunnelPage[],
+  sectionIdMap?: ReadonlyMap<number, number>,
+  owner: "variant" | "quote" = "variant",
 ): { pages: number; slots: number; candidates: number } {
+  const sectionId = (id: number): number => sectionIdMap?.get(id) ?? id;
+  const insertPage = owner === "quote"
+    ? `INSERT INTO leadgen_funnel_pages (public_id, quote_id, position, name)
+       VALUES (?, (SELECT id FROM leadgen_quotes WHERE public_id = ?), ?, ?)`
+    : `INSERT INTO leadgen_funnel_pages (public_id, variant_id, position, name)
+       VALUES (?, (SELECT id FROM leadgen_funnel_variants WHERE public_id = ?), ?, ?)`;
+  const insertCandidate = (owner === "quote"
+    ? `INSERT INTO leadgen_funnel_variant_sections (quote_id, section_id, position, page_id, slot_id)
+       VALUES ((SELECT id FROM leadgen_quotes WHERE public_id = ?), ?, ?, `
+    : `INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position, page_id, slot_id)
+       VALUES ((SELECT id FROM leadgen_funnel_variants WHERE public_id = ?), ?, ?, `) +
+    `(SELECT id FROM leadgen_funnel_pages WHERE public_id = ?),
+     (SELECT s.id FROM leadgen_funnel_page_slots s JOIN leadgen_funnel_pages p ON p.id = s.page_id
+      WHERE p.public_id = ? AND s.position = ?))`;
   let pages = 0;
   let slots = 0;
   let candidates = 0;
   let sectionRowPosition = 0;
   for (const page of sourcePages) {
     const pagePublicId = mintPublicId("funnel_page");
-    statements.push(
-      db
-        .prepare(
-          `INSERT INTO leadgen_funnel_pages (public_id, variant_id, position, name)
-           VALUES (?, (SELECT id FROM leadgen_funnel_variants WHERE public_id = ?), ?, ?)`,
-        )
-        .bind(pagePublicId, newVariantPublicId, page.position, page.name),
-    );
+    statements.push(db.prepare(insertPage).bind(pagePublicId, newOwnerPublicId, page.position, page.name));
     pages += 1;
     for (const slot of page.slots) {
+      let rules = slot.rules;
+      let allocations = slot.ab_allocations;
+      if (sectionIdMap?.size) {
+        if (rules) rules = {
+          ...rules,
+          cases: rules.cases.map(entry => ({ ...entry, section_id: sectionId(entry.section_id) })),
+          default_section_id: sectionId(rules.default_section_id),
+        };
+        if (allocations) allocations = allocations.map(entry => ({ ...entry, section_id: sectionId(entry.section_id) }));
+      }
       statements.push(
         db
           .prepare(
@@ -4136,25 +4245,15 @@ function pushPageCloneStatements(
           .bind(
             pagePublicId,
             slot.position,
-            slot.rules !== null ? JSON.stringify(slot.rules) : null,
-            slot.ab_allocations !== null ? JSON.stringify(slot.ab_allocations) : null,
+            rules !== null ? JSON.stringify(rules) : null,
+            allocations !== null ? JSON.stringify(allocations) : null,
           ),
       );
       slots += 1;
       for (const candidate of slot.candidates) {
-        statements.push(
-          db
-            .prepare(
-              `INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position, page_id, slot_id)
-               VALUES (
-                 (SELECT id FROM leadgen_funnel_variants WHERE public_id = ?), ?, ?,
-                 (SELECT id FROM leadgen_funnel_pages WHERE public_id = ?),
-                 (SELECT s.id FROM leadgen_funnel_page_slots s
-                    JOIN leadgen_funnel_pages p ON p.id = s.page_id
-                   WHERE p.public_id = ? AND s.position = ?))`,
-            )
-            .bind(newVariantPublicId, candidate.section.id, sectionRowPosition++, pagePublicId, pagePublicId, slot.position),
-        );
+        statements.push(db.prepare(insertCandidate).bind(
+          newOwnerPublicId, sectionId(candidate.section.id), sectionRowPosition++, pagePublicId, pagePublicId, slot.position,
+        ));
         candidates += 1;
       }
     }
@@ -4637,6 +4736,10 @@ function jsonStringOrNull(value: unknown): string | null {
 // active variant — see the guard below). The running-allocation lifecycle
 // remains the P8 seam.
 export async function forkVariantHandler(c: AdminContext): Promise<Response> {
+  return retryCloneIdConflict(c, () => forkVariant(c));
+}
+
+async function forkVariant(c: AdminContext): Promise<Response> {
   const source = await resolveVariantRow(c.env.DB, c.req.param("id") ?? "");
   if (source === null) return c.json({ error: "Not Found" }, 404);
 
@@ -4708,6 +4811,9 @@ export async function forkVariantHandler(c: AdminContext): Promise<Response> {
   // legacy statement below stays byte-identical for legacy databases and a
   // NULL source clones to the column's NULL default either way.
   const sourceFrameOverrides: string | null = source.frame_overrides_json ?? null;
+  ensureDynamicRegistered();
+  const toVariantId = dynCloneSteps().some(step => step.onVariantFork)
+    ? await nextCloneId(c.env.DB, "leadgen_funnel_variants") : null;
 
   // ONE atomic batch (mirrors the POST /quotes create idiom): the variant
   // INSERT runs first, then the section + rule clones link to it via a
@@ -4725,9 +4831,9 @@ export async function forkVariantHandler(c: AdminContext): Promise<Response> {
           auction_id, lander_enabled, lander_headline, lander_subheadline, lander_body_json,
           lander_hero_media_id, lander_hero_media_url, lander_cta_json, content_version, status,
           frame_overrides_json, frame_template_id)
-       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'active', ?, ?)`,
+       VALUES (` + CLONE_PUBLIC_ID_SQL + `, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'active', ?, ?)`,
     ).bind(
-      variantPublicId, source.funnel_id, newLabel, newVariantBp, source.funnel_design_id,
+      variantPublicId, toVariantId, "leadgen_funnel_variants", source.funnel_id, newLabel, newVariantBp, source.funnel_design_id,
       source.auction_id, source.lander_enabled, source.lander_headline, source.lander_subheadline, source.lander_body_json,
       source.lander_hero_media_id, source.lander_hero_media_url, source.lander_cta_json,
       sourceFrameOverrides, source.frame_template_id,
@@ -4771,6 +4877,11 @@ export async function forkVariantHandler(c: AdminContext): Promise<Response> {
   // when canBootstrapArm) ride the SAME atomic batch as the new variant's
   // INSERT — the arm-add and the rebalance commit or roll back together.
   statements.push(...rebalanceStatements);
+  if (toVariantId !== null) {
+    for (const step of dynCloneSteps()) {
+      if (step.onVariantFork) statements.push(...await step.onVariantFork(c.env.DB, { fromVariantId: source.id, toVariantId }));
+    }
+  }
   await c.env.DB.batch(statements);
   await leadgenPublicChange(c.env, executionContext(c), { funnelIds: [source.funnel_id], reason: "leadgen.variant.fork" });
 
@@ -6685,9 +6796,24 @@ async function readSelectedOfferIdsBySection(
   return out;
 }
 
+function createDynamicFieldLookup(db: D1Database, quoteId: number) {
+  // All variants in this preflight share the quote's provider fields. Load them
+  // only if a condition needs a field outside the registered evaluator prefixes.
+  let providerFieldIds: Promise<Set<string>> | undefined;
+  return async (field: string): Promise<boolean> => {
+    ensureDynamicRegistered();
+    if (dynServerRuleEvaluators().some(({ prefix }) => field.startsWith(prefix))) return true;
+
+    providerFieldIds ??= Promise.all(dynRuleFieldProviders().map(provider => provider.fields({ db, quoteId })))
+      .then(lists => new Set(lists.flat().map(entry => entry.internal_field)));
+    return (await providerFieldIds).has(field);
+  };
+}
+
 async function computeVariantPreflightBlocks(
   db: D1Database,
   variant: LeadgenFunnelVariantRow,
+  hasDynamicField: (field: string) => Promise<boolean>,
 ): Promise<QuoteActivationBlock[]> {
   const blocks: QuoteActivationBlock[] = [];
   const sections = await readVariantSections(db, variant.id);
@@ -6759,7 +6885,8 @@ async function computeVariantPreflightBlocks(
       // sailed through unblocked). One block per missing reference — byte-identical
       // shape for the bare single-field case.
       for (const when of conditionalFieldRefs(node["conditional"])) {
-        if (!knownFields.has(when)) {
+        const present = knownFields.has(when) || (when.startsWith("dyn:") && await hasDynamicField(when));
+        if (!present) {
           blocks.push({
             section_id: content.public_id,
             section_name: content.section_name,
@@ -6973,6 +7100,7 @@ export async function computeQuoteActivationPreflight(
   // endpoint's whole JSON body before/after). Nothing about WHAT is checked
   // changes — only how long the page waits for it.
   const activeFunnels = funnels.filter((f) => f.status === "active");
+  const hasDynamicField = createDynamicFieldLookup(db, quote.id);
   const [perFunnel, reworkProblems] = await Promise.all([
     Promise.all(
       activeFunnels.map(async (funnel) => {
@@ -6992,7 +7120,7 @@ export async function computeQuoteActivationPreflight(
           Promise.all(
             variants.map(async (variant) => {
               const [variantBlocks, variantProblems] = await Promise.all([
-                computeVariantPreflightBlocks(db, variant),
+                computeVariantPreflightBlocks(db, variant, hasDynamicField),
                 computeVariantV25Problems(db, quote, funnel, funnelState, variant),
               ]);
               return { variant, variantBlocks, variantProblems };
@@ -7929,8 +8057,12 @@ async function computeVariantV25Problems(
       });
     }
 
-    // row 7 — duplicate Continue buttons (11 §11.5 duplicate_continue).
-    const continueCount = nodes.filter((n) => n["type"] === "ContinueButton").length;
+    // row 7 — duplicate plain Continue buttons (11 §11.5 duplicate_continue).
+    const continueCount = nodes.filter((node) => {
+      if (node["type"] !== "ContinueButton") return false;
+      const dyn = isRecord(node["props"]) ? node["props"]["dyn"] : undefined;
+      return !isRecord(dyn) || Object.keys(dyn).length === 0;
+    }).length;
     if (continueCount > 1) {
       problems.push({
         path: `section.${row.public_id}.continue`,
@@ -7984,7 +8116,7 @@ async function storeVariantPreflight(
   variant: LeadgenFunnelVariantRow,
   quote: LeadgenQuoteRow,
 ): Promise<QuoteActivationPreflight> {
-  const blocks = await computeVariantPreflightBlocks(c.env.DB, variant);
+  const blocks = await computeVariantPreflightBlocks(c.env.DB, variant, createDynamicFieldLookup(c.env.DB, quote.id));
   const funnel = await c.env.DB.prepare("SELECT * FROM leadgen_funnels WHERE id = ? LIMIT 1")
     .bind(variant.funnel_id)
     .first<LeadgenFunnelRow>();

@@ -1,0 +1,61 @@
+import { ok } from "node:assert/strict";
+import { runInNewContext } from "node:vm";
+import { afterEach, expect, it } from "vitest";
+import { FUNNEL_TOKEN_ROLES } from "../src/public/leadgen/designs/theme";
+import * as l2 from "../src/public/leadgen/dynamic/l2";
+import { LG_DYN_PACK_MAX_BYTES, LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
+import { __resetDynamicRegistryForTests, dynOptionGroups, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
+
+afterEach(__resetDynamicRegistryForTests);
+
+it("registers the eight L2 options on their supported component types", () => {
+  __resetDynamicRegistryForTests();
+  registerDynamicLanes([l2]);
+
+  const singleChoice = ["ButtonAnswerGroup", "IconCardAnswerGrid", "ImageCardAnswerGrid"];
+  const expectedTypes: Record<string, string[]> = {
+    answer_media: [...singleChoice, "MultiChoiceCardGroup"],
+    only_this: ["MultiChoiceCardGroup"],
+    after_answer: [...singleChoice, "TwoButtonYesNo", "MultiChoiceCardGroup"],
+    units: ["NumberInputQuestion"],
+    number_look: ["NumberInputQuestion"],
+    hidden_typing: ["FreeTextQuestion"],
+    secret: ["FreeTextQuestion"],
+    tick_box: ["TwoButtonYesNo"],
+    linked_words: ["TwoButtonYesNo", "TextBlock"],
+  };
+  const groups = dynOptionGroups();
+  expect(groups.map(group => group.key).sort()).toEqual(Object.keys(expectedTypes).sort());
+  for (const { key, lane, packs, forTypes } of groups) {
+    expect(lane, key).toBe("l2");
+    const expectedPacks = key === "answer_media" ? ["l2-media"]
+      : key === "hidden_typing" || key === "secret" ? ["l2-secret", "l2-secret-guard"]
+      : key === "units" ? ["l1", "l2-units"]
+      : key === "after_answer" ? ["l1", "l2"]
+      : key === "number_look" ? ["l2-units"] : ["l2"];
+    expect(packs, key).toEqual(expectedPacks);
+    expect([...forTypes].sort(), key).toEqual(expectedTypes[key]?.sort());
+  }
+});
+
+it.each(["l2", "l2-media", "l2-secret", "l2-secret-guard", "l2-units"])("loads the generated %s pack within its byte budget and registers it once", name => {
+  const js = LG_DYN_PACKS[name]?.js;
+  ok(typeof js === "string", `Expected a generated ${name} pack`);
+  expect(Buffer.byteLength(js)).toBeLessThanOrEqual(LG_DYN_PACK_MAX_BYTES);
+
+  const calls: [string, string[]][] = [];
+  const styles: { id: string; textContent: string }[] = [];
+  runInNewContext(js, {
+    window: { __LG_DYN__: {
+      register(pack: string, hooks: object) { calls.push([pack, Object.keys(hooks)]); },
+    } },
+    document: { createElement: () => ({}), head: { append: (style: typeof styles[number]) => styles.push(style) } },
+  });
+  expect(calls).toEqual([[name, expect.any(Array)]]);
+  expect(styles.map(style => style.id)).toEqual([`lg-dyn-${name}`]);
+  expect(styles[0]?.textContent.includes("[data-l2-units]")).toBe(name === "l2-units");
+  expect(styles[0]?.textContent.includes("[data-l2-reveal]")).toBe(name === "l2-secret");
+  const css = styles[0]!.textContent;
+  for (const match of css.matchAll(/var\(--lg-dyn-role-([a-z_]+)/g)) expect(FUNNEL_TOKEN_ROLES).toContain(match[1]);
+  expect(css).not.toMatch(/#[a-f0-9]{3,8}\b|rgba?\(|\bopacity\s*:\s*[.\d]/i);
+});

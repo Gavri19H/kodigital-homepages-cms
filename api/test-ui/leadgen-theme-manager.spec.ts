@@ -347,9 +347,11 @@ test.describe.serial('LeadGen Themes manager — §10 browser flows (Phase D)', 
     // funnel's full variant set), live 60%/40%, before any card click.
     await expect(page.getByText('In this quote')).toBeVisible();
     await expect(page.getByText(AUTO_FUNNEL_NAME, { exact: true })).toBeVisible();
-    await expect(page.getByText('A/B test · Theme')).toBeVisible();
-    await expect(page.getByText('60%')).toBeVisible();
-    await expect(page.getByText('40%')).toBeVisible();
+    const abHeading = page.getByText('A/B test · Theme', { exact: true });
+    await expect(abHeading).toBeVisible();
+    const abPanel = abHeading.locator('..');
+    await expect(abPanel.getByText('60%', { exact: true })).toBeVisible();
+    await expect(abPanel.getByText('40%', { exact: true })).toBeVisible();
     await expect(page.getByText('Other funnels using this theme')).toBeVisible();
     await expect(page.getByText(`${HOME_FUNNEL_NAME} · Variant A`)).toBeVisible();
 
@@ -360,8 +362,8 @@ test.describe.serial('LeadGen Themes manager — §10 browser flows (Phase D)', 
     await page.waitForLoadState('domcontentloaded');
     await expect(page.getByText(`Assigned to ${AUTO_FUNNEL_NAME} · Variant B · A/B test`)).toBeVisible();
     // same funnel's A/B box still shows both variants...
-    await expect(page.getByText('60%')).toBeVisible();
-    await expect(page.getByText('40%')).toBeVisible();
+    await expect(abPanel.getByText('60%', { exact: true })).toBeVisible();
+    await expect(abPanel.getByText('40%', { exact: true })).toBeVisible();
     // ...but Bold Yellow has no OTHER funnel usage -> "No others yet."
     await expect(page.getByText('No others yet.')).toBeVisible();
     await expect(page.getByText(`${HOME_FUNNEL_NAME} · Variant A`)).toHaveCount(0);
@@ -423,10 +425,12 @@ test.describe.serial('LeadGen Themes manager — §10 browser flows (Phase D)', 
     await page.request.put(`${LG_API}/variants/${fx.variantBId}`, { data: { traffic_allocation_bp: 2500 } });
 
     await page.goto(`/admin/leadgen/themes?theme=${fx.navy.id}`, { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('75%')).toBeVisible();
-    await expect(page.getByText('25%')).toBeVisible();
-    await expect(page.getByText('60%')).toHaveCount(0);
-    await expect(page.getByText('40%')).toHaveCount(0);
+    const abHeading = page.getByText('A/B test · Theme', { exact: true });
+    const abPanel = abHeading.locator('..');
+    await expect(abPanel.getByText('75%', { exact: true })).toBeVisible();
+    await expect(abPanel.getByText('25%', { exact: true })).toBeVisible();
+    await expect(abPanel.getByText('60%', { exact: true })).toHaveCount(0);
+    await expect(abPanel.getByText('40%', { exact: true })).toHaveCount(0);
   });
 
   test('an unused theme shows DRAFT + "Not assigned to a funnel yet" + "No others yet." (no crash)', async ({ page }) => {

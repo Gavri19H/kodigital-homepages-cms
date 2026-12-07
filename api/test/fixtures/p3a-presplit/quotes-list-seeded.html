@@ -514,6 +514,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
   <td><div class="table-actions">
     <a href="/admin/leadgen/quotes/lgq_01M70PGP68HPW1B7NFN4NHBYTM/edit" class="btn btn-sm btn-secondary">Edit</a>
     <div class="lg-kebab" data-kebab><button type="button" class="btn btn-sm btn-outline lg-kebab-btn" data-kebab-toggle data-kebab-target="lg-kebab-menu-1" aria-haspopup="true" aria-expanded="false" aria-label="More actions for &amp;lt;img src=x onerror=alert(1)&amp;gt;">&#8942;</button><div class="lg-kebab-menu" id="lg-kebab-menu-1" data-kebab-menu hidden role="menu"><button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate="lgq_01M70PGP68HPW1B7NFN4NHBYTM" data-entity-name="&lt;img src=x onerror=alert(1)&gt;">Duplicate</button>
+    <button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate-screens="lgq_01M70PGP68HPW1B7NFN4NHBYTM" title="The copy gets its own screens, so editing it never changes this quote">Duplicate with its own screens</button>
     <button type="button" class="lg-kebab-item" role="menuitem" data-quote-usage="lgq_01M70PGP68HPW1B7NFN4NHBYTM" aria-expanded="false">Usage</button>
     <button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-quote-archive="lgq_01M70PGP68HPW1B7NFN4NHBYTM" data-entity-name="&lt;img src=x onerror=alert(1)&gt;">Archive</button>
     <button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-quote-delete="lgq_01M70PGP68HPW1B7NFN4NHBYTM" data-entity-name="&lt;img src=x onerror=alert(1)&gt;">Delete</button></div></div>
@@ -865,13 +866,14 @@ if (!document.getElementById('toast-animations')) {
   document.addEventListener('click', function (ev) {
     var el = ev.target;
     if (!el || !el.getAttribute) { return; }
-    var dupId = el.getAttribute('data-quote-duplicate');
+    var copyScreensId = el.getAttribute('data-quote-duplicate-screens');
+    var dupId = el.getAttribute('data-quote-duplicate') || copyScreensId;
     if (dupId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
       fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(dupId) + '/duplicate', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({})
+        body: JSON.stringify(copyScreensId ? { copy_sections: true } : {})
       }).then(function (r) {
         return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
       }).then(function (res) {

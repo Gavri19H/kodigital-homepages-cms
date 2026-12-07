@@ -45,6 +45,8 @@ import type { Paging } from "./router";
 import { CANONICAL_CARRIER_FIELDS } from "../../public/leadgen/designs/banner-default/styles";
 import { BANNER_DESIGNS } from "../../public/leadgen/designs/registry";
 import { LEADGEN_ELIGIBILITY_REASON_LABELS } from "./ui-offers";
+import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { dynAdminPages } from "./dynamic/slots";
 import type { LeadgenAuctionApi, LeadgenAuctionRuleApi } from "./db-types";
 import type { AuctionBucketApi, AuctionShareApi } from "./auction-buckets-handlers";
 // Rework §13-D5: the four auction-domain funnel-rule types' editor is RELOCATED
@@ -887,6 +889,11 @@ function bannerDesignOptions(current: string): ReadonlyArray<[string, string]> {
 }
 
 function renderSettingsPanel(a: LeadgenAuctionApi, participating: ParticipatingOffer[], quoteName: string | null, quoteOptions: string): string {
+  ensureDynamicRegistered();
+  const memberPage = dynAdminPages().find(page => page.path === "l8/auctions/:id");
+  const memberLink = memberPage
+    ? `<a class="btn btn-sm btn-secondary" href="/admin/leadgen/dyn/${escapeHtml(memberPage.path.replace(":id", encodeURIComponent(a.public_id)))}">${escapeHtml(memberPage.title)}</a>`
+    : "";
   // mixed_payout_warn (§18.1): the participating set mixes payout types.
   const payoutTypes = Array.from(new Set(participating.map((p) => p.offer_type).filter((t): t is string => typeof t === "string")));
   const mixed = payoutTypes.length > 1;
@@ -912,7 +919,7 @@ function renderSettingsPanel(a: LeadgenAuctionApi, participating: ParticipatingO
     <div class="lg-scalars">
       ${selectField("lg-a-type", "Auction type", a.auction_type, [["static", "Static"], ["dynamic", "Dynamic"]], " data-auction-type")}
       ${selectField("lg-a-winner", "Winner logic", a.winner_logic, [["highest_bid", "Highest bid"], ["average_bid", "Average bid"], ["sum_bids", "Sum of bids"]])}
-    </div>
+    </div>${memberLink}
   </fieldset>
 
   <fieldset class="card">

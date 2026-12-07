@@ -3,6 +3,7 @@ export interface Env {
   CACHE: KVNamespace;
   MEDIA: R2Bucket;
   VITALS_RATE_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  PAY_RATE_LIMIT?: RateLimit;
   CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
   PERFSTAGE?: string;
   ADMIN_ALLOW_IP?: string;
@@ -60,6 +61,10 @@ export interface Env {
   // outbound credential bindings. A stored reference is never resolved unless
   // it is both safe by name and present here (conversions plan section 18.7).
   LEADGEN_ALLOWED_OUTBOUND_SECRET_REFS?: string;
+  LEADGEN_OFFER_TOKEN_KEY?: string;
+  LEADGEN_CONFIG_SIGNING_KEY?: string;
+  /** Optional API base URL read only by test-mode Stripe calls. */
+  DYN_STRIPE_API_BASE?: string;
 
   OPENAI_API_KEY?: string;
   CF_ACCESS_TEAM_DOMAIN?: string;

@@ -84,6 +84,9 @@
 // answer_maps} — answer_maps pass through untouched until the D2 §8.7 panel.
 
 import { escapeHtml } from "../templates/layout";
+import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
+import type { RuleBuilderField } from "./rule-fields";
 import {
   COMPONENT_CATALOG,
   COMPONENT_CAPABILITIES,
@@ -181,10 +184,10 @@ import {
 // they are simply no longer separately PLACEABLE from the palette.
 // ---------------------------------------------------------------------------
 
-interface StudioTile {
+interface StudioTile<T extends string = ComponentType> {
   dataName: string;
   label: string;
-  defaultType: ComponentType;
+  defaultType: T;
   childTypes?: readonly ComponentType[];
   // Rework §4.1: a STARTER tile — one insert seeds a fixed multi-component
   // scaffold (not a single node). "questions_one_screen" inserts 2 independent
@@ -196,7 +199,7 @@ interface StudioTile {
   // needs more than a bare default-typed node — e.g. the Divider tile shares
   // Spacer's defaultType with the Layout group's own Spacer tile, but must
   // insert with variant:"line" so it renders a visible rule, not a bare gap.
-  defaultProps?: Readonly<Record<string, string>>;
+  defaultProps?: Readonly<Record<string, unknown>>;
 }
 
 interface StudioGroup {
@@ -756,13 +759,14 @@ export const STUDIO_ROLE_LABELS: Record<(typeof FUNNEL_TOKEN_ROLES)[number], str
 // studio metadata (max depth rides along so the island never hardcodes it).
 // Wave 2 additions: the 14 §9.1 roles with labels + the DEFAULT design's
 // resolved role values (swatch chips; exact-match Convert for legacy hex).
-export function renderStudioSeedData(): string {
+export function renderStudioSeedData(tileMeta = studioDynTileMeta(), ruleFields: readonly RuleBuilderField[] = []): string {
   const resolved = resolveTokens(getFunnelDesign(null), null, null);
   return (
     jsonBlob("lg-component-seeds", componentSeedTemplates()) +
     jsonBlob("lg-studio-meta", {
       max_depth: LEADGEN_MAX_CONTAINER_DEPTH,
-      types: studioTypeMeta(),
+      types: { ...tileMeta, ...studioTypeMeta() },
+      ...(ruleFields.length ? { dyn_rule_fields: ruleFields } : {}),
       roles: resolved.roles,
       role_labels: STUDIO_ROLE_LABELS,
       // v3.1 R3 S2-5/6c: the 12 §8.1 leading-icon options (value+label), so the
@@ -1100,7 +1104,7 @@ export function renderStudioSettings(view: StudioSectionView, mapsKeyConfigured:
 // inside a real button is invalid HTML, the original D2 regression this
 // idiom fixed; tiles no longer render live preset markup, but the div
 // wrapper is kept for the same drag+keyboard+a11y contract).
-function renderLibraryItem(tile: StudioTile): string {
+function renderLibraryItem(tile: StudioTile<string>): string {
   const childAttr = tile.childTypes ? ` data-add-children="${escapeHtml(tile.childTypes.join(","))}"` : "";
   // additive (m2): a tile whose insert needs starting props beyond a bare
   // default-typed node (the Divider's variant:"line") carries them JSON-
@@ -1148,7 +1152,7 @@ function chevronStyle(open: boolean): string {
 
 export function renderStudioLibrary(design: FunnelDesign, _content: LeadgenSectionContent): string {
   void design; // the tile SVGs are bespoke assets, independent of the active funnel design
-  const groups = STUDIO_LIBRARY_GROUPS.map((group) => {
+  const groups = [...STUDIO_LIBRARY_GROUPS, ...studioDynLibraryGroups()].map((group) => {
     const items = group.tiles.map(renderLibraryItem).join("");
     const callout =
       group.key === "layout" ? renderFrameCallout() : group.key === "content" ? renderContentCallout() : "";
@@ -1222,7 +1226,7 @@ export function renderStudioLibrary(design: FunnelDesign, _content: LeadgenSecti
 function studioCanvasRestingHtml(
   nodes: readonly LeadgenComponentNode[],
   design: FunnelDesign,
-  ctx?: { headline_text: string; subheadline_text: string | null },
+  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean },
 ): string {
   const normalized = normalizeAnswers({ components: nodes as LeadgenComponentNode[] }, {});
   const dependencies = evaluateDependencies(nodes, normalized.answers);
@@ -1242,7 +1246,7 @@ function studioCanvasRestingHtml(
 export function studioCanvasDocument(
   content: LeadgenSectionContent,
   design: FunnelDesign,
-  ctx?: { headline_text: string; subheadline_text: string | null },
+  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean },
 ): string {
   const nodes = (Array.isArray(content.components) ? content.components : []).filter(
     (n): n is LeadgenComponentNode => typeof n === "object" && n !== null && typeof (n as { type?: unknown }).type === "string",
@@ -1371,7 +1375,7 @@ html,body{margin:0;padding:0;background:#fff}
 export function studioCanvasFrameSrcdoc(
   content: LeadgenSectionContent,
   design: FunnelDesign,
-  ctx?: { headline_text: string; subheadline_text: string | null },
+  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean },
 ): string {
   return (
     // U13 fix (2026-07-15): the CSP meta is emitted FIRST-in-head, right after
@@ -1724,7 +1728,7 @@ function renderCanvasToolbar(design: FunnelDesign): string {
 export function renderStudioCanvas(
   content: LeadgenSectionContent,
   design: FunnelDesign,
-  ctx?: { headline_text: string; subheadline_text: string | null },
+  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean },
 ): string {
   const empty = !Array.isArray(content.components) || content.components.length === 0;
   // §2.2/§6.1 (golden: no separate "Canvas" heading row — the center column
@@ -2820,9 +2824,11 @@ export function renderStudioInspector(design: FunnelDesign, sectionPublicId: str
   // show '' server-side default state renders all 5 unhidden — the island's
   // initial populateInspector call (on load) corrects visibility before the
   // first user-visible paint, exactly like the pre-v3.1 9-tab strip did.
+  const dyn = studioDynInspectorPanels();
   const tabs: ReadonlyArray<{ key: string; label: string }> = [
     { key: "content", label: "Content" },
     { key: "style", label: "Style" },
+    ...dyn.tabs,
     { key: "rules", label: "Rules" },
     { key: "maps", label: "Maps" },
     { key: "offers", label: "Offers" },
@@ -2830,7 +2836,7 @@ export function renderStudioInspector(design: FunnelDesign, sectionPublicId: str
   const tabButtons = tabs
     .map(
       (t, i) =>
-        `<button type="button" class="studio-tab${i === 0 ? " active" : ""}" role="tab" data-studio-inspector-tab="${t.key}" aria-selected="${i === 0 ? "true" : "false"}">${escapeHtml(t.label)}</button>`,
+        `<button type="button" class="studio-tab${i === 0 ? " active" : ""}" role="tab" data-studio-inspector-tab="${t.key}" aria-selected="${i === 0 ? "true" : "false"}"${t.key === "motion" ? " hidden" : ""}>${escapeHtml(t.label)}</button>`,
     )
     .join("");
 
@@ -3196,7 +3202,7 @@ export function renderStudioInspector(design: FunnelDesign, sectionPublicId: str
       </div>
     </div>
 
-    <p class="form-help" data-content-empty hidden>This component has no editable copy — see the Style / Advanced disclosures.</p>
+    <p class="form-help" data-content-empty hidden>This component has no editable copy — see the Style / Advanced disclosures.</p>${dyn.content}
   </div>
 
   <!-- ============================================================ -->
@@ -3332,8 +3338,8 @@ export function renderStudioInspector(design: FunnelDesign, sectionPublicId: str
 
     ${renderStyleContinueBlock(opOptions)}
 
-    ${renderStylePlacementBlock()}
-  </div>
+    ${renderStylePlacementBlock()}${dyn.style}
+  </div>${dyn.motion}
 
   <!-- ============================================================ -->
   <!-- RULES tab (§8.6): visual IF/THEN over the existing dependency
@@ -3830,7 +3836,17 @@ export function renderSectionStudio(
   // FIX 8c: whether POST /api/admin/ai/image is usable (OPENAI_API_KEY set).
   // false hides the picker's "Generate with AI" affordance (§8.4).
   aiImageAvailable = false,
+  ruleFields: readonly RuleBuilderField[] = [],
 ): string {
+  ensureDynamicRegistered();
+  const dyn = studioDynClient();
+  const tileMeta = studioDynTileMeta();
+  const hasPartTiles = Object.keys(tileMeta).length > 0;
+  const hasRuleFields = ruleFields.length > 0;
+  // I-F3: buttons visitors don't see are painted (faded) only when a lane can
+  // give a ContinueButton an action — see studioDynEditsButtons.
+  const editsButtons = studioDynEditsButtons();
+  studioPageScript = dyn || hasPartTiles || hasRuleFields ? SECTION_STUDIO_SCRIPT(dyn, hasPartTiles, hasRuleFields, editsButtons) : BASE_STUDIO_SCRIPT;
   const design = getFunnelDesign(null);
   // §8.8 key-missing warning banner: SSR'd hidden; the island shows it ONLY
   // when the tree carries a Maps-enabled component AND no browser key is
@@ -3860,14 +3876,14 @@ ${mapsBanner}
 ${mapsJobRiskBanner}
 <div class="lg-editor-grid studio-grid">
   <div class="card studio-cell-library">${renderStudioLibrary(design, view.content)}</div>
-  <div class="card studio-cell-canvas">${renderStudioCanvas(view.content, design, { headline_text: view.headline_text, subheadline_text: view.subheadline_text })}</div>
+  <div class="card studio-cell-canvas">${renderStudioCanvas(view.content, design, { headline_text: view.headline_text, subheadline_text: view.subheadline_text, ...(editsButtons ? { studio_hidden_buttons: true } : {}) })}</div>
   <div class="card studio-cell-inspector">${renderStudioInspector(design, view.public_id)}</div>
 </div>
 ${renderStudioDrawer(summary, answerMapCount, view.public_id)}
 ${renderStudioMediaPicker(aiImageAvailable)}
 ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
-${renderStudioSeedData()}
+${renderStudioSeedData(tileMeta, ruleFields)}
 ${renderThemesOverlay()}</div>`;
 }
 
@@ -4471,7 +4487,39 @@ export const SECTION_STUDIO_STYLES = `
 // renderer; the preview drawer keeps the slice-C wiring byte-compatible.
 // ---------------------------------------------------------------------------
 
-export const SECTION_STUDIO_SCRIPT = `
+// I-F3: the single-control rule (presets.ts, ContinueButton) shows the FIRST
+// Continue button and hides every later one that has no options of its own.
+// Mirror that walk so each hidden button is an issue the operator can click
+// to select (the canvas paints it faded); giving it an action clears it.
+const STUDIO_HIDDEN_BUTTON_ISSUES = `
+    var firstButtonSeen = false;
+    walkTree(state.content.components, 1, function (n) {
+      if (n.type !== 'ContinueButton') { return; }
+      if (!firstButtonSeen) { firstButtonSeen = true; return; }
+      var opts = n.props && n.props.dyn;
+      if (opts && typeof opts === 'object' && !Array.isArray(opts) && Object.keys(opts).length > 0) { return; }
+      var shown = (n.props && trimStr(n.props.label)) || 'Continue';
+      issues.push({ qid: n.question_id, message: 'Button \\u201c' + shown + '\\u201d is hidden from visitors \\u2014 pick its action, or remove it' });
+    });`;
+
+// I-F3: the canvas re-render (renderCanvasNow) asks POST /sections/preview to
+// paint buttons visitors don't see. Its request is the island's only preview
+// call without "runtime: true" (the Preview drawer shows exactly what visitors
+// see and keeps that flag off). Declared at island scope so it shadows the
+// global fetch for this island only; every other request passes through as is.
+const STUDIO_HIDDEN_BUTTON_CANVAS = `
+  function fetch(url, init) {
+    if (url === '/api/admin/leadgen/sections/preview' && init && typeof init.body === 'string') {
+      var previewBody = JSON.parse(init.body);
+      if (previewBody.runtime !== true) {
+        previewBody.studio_hidden_buttons = true;
+        init = Object.assign({}, init, { body: JSON.stringify(previewBody) });
+      }
+    }
+    return globalThis.fetch(url, init);
+  }`;
+
+const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPartTiles = false, hasRuleFields = false, editsButtons = false): string => `
 (function () {
   var dataEl = document.getElementById('lg-section-data');
   if (!dataEl) { return; }
@@ -4481,7 +4529,7 @@ export const SECTION_STUDIO_SCRIPT = `
   if (!state.answer_maps) { state.answer_maps = []; }
   if (!state.selected_offers) { state.selected_offers = []; }
   if (!state.offer_values) { state.offer_values = []; }
-  if (state.design_overrides === undefined || typeof state.design_overrides !== 'object') { state.design_overrides = state.design_overrides || null; }
+  if (state.design_overrides === undefined || typeof state.design_overrides !== 'object') { state.design_overrides = state.design_overrides || null; }${dyn?.script ?? ""}${hasPartTiles ? STUDIO_DYN_CANVAS_TARGETS : ""}
 
   var componentSeeds = {};
   var seedEl = document.getElementById('lg-component-seeds');
@@ -4489,7 +4537,7 @@ export const SECTION_STUDIO_SCRIPT = `
   var studioMeta = { max_depth: 4, types: {} };
   var metaEl = document.getElementById('lg-studio-meta');
   if (metaEl) { try { studioMeta = JSON.parse(metaEl.textContent || '{}'); } catch (e3) { studioMeta = { max_depth: 4, types: {} }; } }
-  if (!studioMeta.types) { studioMeta.types = {}; }
+  if (!studioMeta.types) { studioMeta.types = {}; }${hasRuleFields ? STUDIO_DYN_RULE_FIELDS : ""}
   var MAX_DEPTH = studioMeta.max_depth || 4;
   // §9.1/§9.4: role → resolved default-design value (swatch chips + the
   // legacy-hex Convert exact match) and role → operator label.
@@ -6339,7 +6387,7 @@ export const SECTION_STUDIO_SCRIPT = `
     });
     return fields;
   }
-  function refFieldInfo(fieldName) {
+  function refFieldInfo(fieldName) {${hasRuleFields ? "\n    if (dynRuleInfo[fieldName]) { return dynRuleInfo[fieldName]; }" : ""}
     var info = { type: 'string', choices: null, yesLabel: 'Yes', noLabel: 'No' };
     walkTree(state.content.components, 1, function (n) {
       if (n.internal_field === fieldName) {
@@ -7071,7 +7119,7 @@ export const SECTION_STUDIO_SCRIPT = `
     // question_key / question_id), SELF-INCLUSIVE — matches the server's
     // collectKnownFields (content-schema.ts), NOT internalFieldsOf()'s
     // self-excluded UI list (that one is for the rules dropdown only).
-    var knownFields = Object.create(null);
+    var knownFields = Object.create(null);${hasRuleFields ? "\n    Object.keys(dynRuleInfo).forEach(function (id) { knownFields[id] = true; });" : ""}
     walkTree(state.content.components, 1, function (n) {
       if (trimStr(n.internal_field) !== '') { knownFields[n.internal_field] = true; }
       if (trimStr(n.question_key) !== '') { knownFields[n.question_key] = true; }
@@ -7079,7 +7127,7 @@ export const SECTION_STUDIO_SCRIPT = `
     });
     if (state.content.components.length === 0) {
       issues.push({ qid: null, message: 'Add at least one component' });
-    }
+    }${editsButtons ? STUDIO_HIDDEN_BUTTON_ISSUES : ""}
     // F18 Vehicle database: a question on Source "Vehicle database" takes its
     // choices from the vehicle list, so its (kept, hidden) typed choices,
     // "Other" values and icons are not checked; its own settings are. Inline
@@ -7846,7 +7894,7 @@ export const SECTION_STUDIO_SCRIPT = `
       if (inlineEditing) { scheduleCanvasRender(); return; }
       renderCanvasNow();
     }, 300);
-  }
+  }${editsButtons ? STUDIO_HIDDEN_BUTTON_CANVAS : ""}
   function renderCanvasNow() {
     var region = canvasRegion();
     // the srcdoc document may not have loaded yet — retry on the debounce
@@ -8913,7 +8961,7 @@ export const SECTION_STUDIO_SCRIPT = `
 
   function applyCanvasDecoration() {
     var region = canvasRegion();
-    if (!region) { return; }
+    if (!region) { return; }${hasPartTiles ? "\n    bindDynCanvasTargets(region);" : ""}
     // §8.8 linked-field chips + §5.4 frame badges REBUILD per pass (the region
     // is server HTML — every re-render wipes them, so decoration re-derives
     // from the model).
@@ -9380,7 +9428,7 @@ export const SECTION_STUDIO_SCRIPT = `
   // question, but this works for any Section's content.
   // The question + inspector tab to reopen after a save's reload (?q=&tab=).
   function reopenQuery() {
-    var parts = [];
+    var parts = [];${hasRuleFields ? "\n    if (dynRuleQuoteParam) { parts.push(dynRuleQuoteParam); }" : ""}
     if (selectedQuestionId) { parts.push('q=' + encodeURIComponent(selectedQuestionId)); }
     if (typeof currentInspectorTab === 'string' && currentInspectorTab !== '' && currentInspectorTab !== 'none') { parts.push('tab=' + encodeURIComponent(currentInspectorTab)); }
     return parts.length ? '?' + parts.join('&') : '';
@@ -9602,7 +9650,7 @@ export const SECTION_STUDIO_SCRIPT = `
   // condition to author (it never gates visibility of anything else).
   var RULES_EXCLUDED_TEXT_TYPES = { TextBlock: 1, CategoryLabel: 1, HelperText: 1, LegalNote: 1 };
   function availableTabsFor(node) {
-    if (!node) { return []; }
+    if (!node) { return ${dyn ? "dynSectionTabs()" : "[]"}; }
     var meta = typeMeta(node.type);
     var tabs = [];
     var isBound = node.bind !== undefined;
@@ -9627,9 +9675,9 @@ export const SECTION_STUDIO_SCRIPT = `
     // tab IS the questions list (data-content-questiongrid-block), and its
     // content_props is [] BY CONTRACT (no shared helper/format/label).
     var hasContent = isBound || (meta.content_props || []).length > 0 || meta.choice === true || node.type === 'ImageBlock' || node.type === 'NameFieldsGroup' || node.type === 'QuestionGrid' || FRAME_SCOPE_STUDIO_TYPES[node.type] === 1;
-    if (hasContent) { tabs.push('content'); }
+    if (hasContent${dyn ? " || hasDynTab(node, 'content')" : ""}) { tabs.push('content'); }
     // Style: any visual selection (§8.5 "any visual selection").
-    tabs.push('style');
+    tabs.push('style');${dyn?.motion ? "\n    if (hasDynTab(node, 'motion')) { tabs.push('motion'); }" : ""}
     // Rules: the contract's table EXCLUDES it for the bound headline/
     // subheadline/Text row and the Continue-button row — both are
     // Content·Style ONLY. Every other selection (fields, choices,
@@ -9655,7 +9703,7 @@ export const SECTION_STUDIO_SCRIPT = `
     if (toggle) { toggle.setAttribute('aria-expanded', open ? 'true' : 'false'); }
     if (body) { body.hidden = !open; }
   }
-  function setInspectorTab(key) {
+  function setInspectorTab(key) {${dyn?.motion ? "\n    if (key === 'motion' && !hasDynTab(selectedNode(), key)) { return; }" : ""}
     // Leaving the Content tab ends the choice scope (§7.2 retarget) — Choices
     // now lives INSIDE Content (folded per §8.2), not its own tab.
     if (key !== 'content' && scopeState === 'choice') { scopeState = selectedQuestionId ? 'component' : 'section'; renderScopeHeader(); }
@@ -9670,7 +9718,7 @@ export const SECTION_STUDIO_SCRIPT = `
     }
     for (i = 0; i < panels.length; i++) {
       panels[i].hidden = panels[i].getAttribute('data-studio-panel') !== key;
-    }
+    }${dyn ? "\n    populateDynGroups(selectedNode(), key);" : ""}
     // OWNER 2026-09-28: the Offers tab always shows the LIVE question (a field
     // renamed on the Content tab is mapped under its new key).
     // typeof-guard: setInspectorTab is vm-probe-sliced standalone.
@@ -9872,7 +9920,7 @@ export const SECTION_STUDIO_SCRIPT = `
     // (unchanged mechanism — now scoped inside data-content-field-block).
     var wraps = document.querySelectorAll('[data-content-prop]');
     var cp = meta.content_props || [];
-    var anyContent = isBound;
+    var anyContent = isBound${dyn ? " || hasDynTab(node, 'content')" : ""};
     for (i = 0; i < wraps.length; i++) {
       k = wraps[i].getAttribute('data-content-prop');
       // v3.1 R3 E1-C4: a native <input type="date"> ignores placeholder
@@ -11044,7 +11092,7 @@ export const SECTION_STUDIO_SCRIPT = `
     }
     var emptyHint = document.querySelector('[data-continuecond-source-empty-hint]');
     if (emptyHint) { emptyHint.hidden = fields.length > 0; }
-    whenSel.hidden = fields.length === 0;
+    whenSel.hidden = fields.length === 0;${hasRuleFields ? "\n    appendDynRuleFields(whenSel, emptyHint);" : ""}
     var stored = continueVisibleWhen();
     // Round-4 P2c: row 0 shows conditions[0] of a composed group.
     var cond = (stored && stored.conditions && stored.conditions.length > 0) ? stored.conditions[0] : stored;
@@ -12241,7 +12289,7 @@ export const SECTION_STUDIO_SCRIPT = `
     if (cond.op === 'range') { cond.from = Number(parts.from); cond.to = Number(parts.to); }
     else if (cond.op === 'in' || cond.op === 'not_in') { cond.values = splitTypedList(parts.values, refType); }
     else { cond.value = typedScalar(parts.value, refType); }
-    return cond;
+    return ${hasRuleFields ? "dynTypedCondition(cond)" : "cond"};
   }
 
   // --- Round-4 P2c (A-4 authoring) — the ANY/ALL group-row engine ---------------
@@ -12605,7 +12653,7 @@ export const SECTION_STUDIO_SCRIPT = `
     // other question yet) — plain words replace the bare dropdown.
     var emptyHint = document.querySelector('[data-rules-source-empty-hint]');
     if (emptyHint) { emptyHint.hidden = eligible > 0; }
-    whenSel.hidden = eligible === 0;
+    whenSel.hidden = eligible === 0;${hasRuleFields ? "\n    appendDynRuleFields(whenSel, emptyHint);" : ""}
     // Round-4 P2c: row 0 shows conditions[0] of a composed group.
     var stored = (node && node.conditional) ? node.conditional : null;
     var cond = (stored && stored.conditions && stored.conditions.length > 0) ? stored.conditions[0] : stored;
@@ -12805,7 +12853,7 @@ export const SECTION_STUDIO_SCRIPT = `
     // R4a S3-1 (mirrored): same dead-end, same fix.
     var reqEmptyHint = document.querySelector('[data-reqcond-source-empty-hint]');
     if (reqEmptyHint) { reqEmptyHint.hidden = eligible > 0; }
-    whenSel.hidden = eligible === 0;
+    whenSel.hidden = eligible === 0;${hasRuleFields ? "\n    appendDynRuleFields(whenSel, reqEmptyHint);" : ""}
     // Round-4 P2c: row 0 shows conditions[0] of a composed group.
     var stored = nodeRequiredWhen(node);
     var cond = (stored && stored.conditions && stored.conditions.length > 0) ? stored.conditions[0] : stored;
@@ -12903,7 +12951,7 @@ export const SECTION_STUDIO_SCRIPT = `
     // name) stays fully self-contained — a module-level var would not
     // travel with a function-only slice.
     var CONDITION_OP_LABELS = ${JSON.stringify(CONDITION_OP_LABELS)};
-    var field = fieldLabel || cond.when;
+    var field = ${hasRuleFields ? "(valueInfo && valueInfo.label) || " : ""}fieldLabel || cond.when;
     var op = cond.op || 'eq';
     var label = CONDITION_OP_LABELS[op] || op;
     function fmt(v) { return valueInfo ? conditionValueLabel(valueInfo, v) : String(v); }
@@ -20053,7 +20101,7 @@ export const SECTION_STUDIO_SCRIPT = `
     return true;
   }
   // --- Save (POST create / PATCH update) — the UNCHANGED old-island body shape ------------
-  function collectSection() {
+  function collectSection() {${dyn ? "\n    var dynFields = collectDynGroups(selectedNode());" : ""}
     // v3.1 audit-round G FIX 3b: §5.3-style save rewrite — migrate the legacy
     // props.helper_text to the canonical props.helper (contract §8.1/§11.3),
     // deleting the legacy key when writing the new one. With the load-fallback
@@ -20146,7 +20194,7 @@ export const SECTION_STUDIO_SCRIPT = `
     var verEl = document.getElementById('lg-section-vertical');
     var headEl = document.getElementById('lg-section-headline');
     var subEl = document.getElementById('lg-section-subheadline');
-    return {
+    return ${dyn ? "Object.assign(dynFields, " : ""}{
       section_name: nameEl ? nameEl.value : '',
       activity: actEl ? actEl.value : '',
       vertical: verEl ? verEl.value : '',
@@ -20161,7 +20209,7 @@ export const SECTION_STUDIO_SCRIPT = `
       selected_offers: state.selected_offers,
       // §9.5: the Section-level role overrides (null clears the column).
       design_overrides: state.design_overrides || null
-    };
+    }${dyn ? ")" : ""};
   }
   // §8.2 save-time warning: the (saved) pair matches zero active Offers —
   // non-blocking, but never silent.
@@ -20361,7 +20409,7 @@ export const SECTION_STUDIO_SCRIPT = `
     btn.setAttribute('data-continue-to-section', '');
     btn.appendChild(document.createTextNode('Continue to the Section \\u2192'));
     btn.addEventListener('click', function () {
-      window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(publicId) + '/edit';
+      window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(publicId) + '/edit'${hasRuleFields ? " + (dynRuleQuoteParam ? '?' + dynRuleQuoteParam : '')" : ""};
     });
     p.appendChild(btn);
     box.appendChild(p);
@@ -20453,7 +20501,7 @@ export const SECTION_STUDIO_SCRIPT = `
           routeSaveFieldErrors(res.body && res.body.fields);
           return;
         }
-        dirty = false;
+        dirty = false;${dyn ? "\n        rememberDynSection(res.body);" : ""}
         renderDirtyIndicator();
         if (typeof resetProviderBaseline === 'function') { resetProviderBaseline(); }
         answerKeyRepairs = {};
@@ -20615,3 +20663,9 @@ export const SECTION_STUDIO_SCRIPT = `
   runPreview();
 }());
 `;
+
+const BASE_STUDIO_SCRIPT = SECTION_STUDIO_SCRIPT();
+// The page shell reads this live string immediately after renderSectionStudio
+// returns. It contains only registry code shared by every section in the isolate.
+let studioPageScript = BASE_STUDIO_SCRIPT;
+export { studioPageScript as SECTION_STUDIO_SCRIPT };

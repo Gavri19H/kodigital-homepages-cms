@@ -1,0 +1,536 @@
+import { formattedAmount, majorAmount } from "./money";
+import type { PaymentHost } from "../../client/hooks";
+import {
+  PAY_RETURN, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, runtime, STRIPE_JS_URL,
+  type Checkout, type PaymentSuccessExtra, type SavedAttempt, type StripeBankReturn, type StripeReceipt, type StripeServices,
+} from "./common";
+
+const provider = "stripe";
+type Method = SavedAttempt["paymentMethod"];
+type Acquisition = "first" | "returning" | "unknown";
+type StripeError = { type?: string; code?: string; message?: string };
+type WalletEvent = {
+  availablePaymentMethods?: { applePay?: boolean; googlePay?: boolean };
+  paymentFailed?(failure: { reason: "fail"; message: string }): void;
+};
+type Element = {
+  mount(target: HTMLElement): void;
+  destroy?(): void;
+  on(event: string, listener: (detail: WalletEvent) => void): void;
+};
+type Options = Record<string, unknown>;
+type Elements = {
+  create(kind: string, options: Options): Element;
+  submit(): Promise<{ error?: StripeError }>;
+  update?(options: Options): void;
+};
+type Confirmation = {
+  error?: StripeError;
+  paymentIntent?: { status: string; id?: string; amount?: number; amount_received?: number; currency?: string };
+  setupIntent?: { status: string; id?: string };
+};
+type PaymentMethod = { id: string; card?: { funding?: string } };
+type Stripe = {
+  elements(options: Options): Elements;
+  createPaymentMethod(options: { elements: Elements }): Promise<{ error?: StripeError; paymentMethod?: PaymentMethod }>;
+  confirmPayment(options: Options): Promise<Confirmation>;
+  confirmSetup(options: Options): Promise<Confirmation>;
+  handleNextAction(options: { clientSecret: string }): Promise<Confirmation>;
+  retrievePaymentIntent(clientSecret: string): Promise<Confirmation>;
+  retrieveSetupIntent(clientSecret: string): Promise<Confirmation>;
+};
+type Factory = (key: string) => Stripe;
+
+const stripeFactory = () => (window as Window & { Stripe?: Factory }).Stripe;
+class StripeScriptError extends Error {}
+
+async function loadAttempts(): Promise<Factory> {
+  const delays = [400, 1200];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await new Promise<void>((resolve, reject) => {
+        document.querySelector('script[src="' + STRIPE_JS_URL + '"]')?.remove();
+        const script = document.createElement("script");
+        script.setAttribute("src", STRIPE_JS_URL);
+        script.async = true;
+        script.addEventListener("error", () => {
+          script.remove();
+          reject(new StripeScriptError("Payment system failed to load."));
+        });
+        script.addEventListener("load", () => resolve());
+        document.head.appendChild(script);
+      });
+      const factory = stripeFactory();
+      if (typeof factory === "function") return factory;
+      throw new StripeScriptError("Stripe did not initialize.");
+    } catch (error) {
+      const failure = error instanceof StripeScriptError ? error : new StripeScriptError("Payment system failed to load.");
+      try {
+        const nav = window.navigator as Navigator & { connection?: { effectiveType?: string } };
+        runtime.emit(PAYMENT_FORM_FAILED, {
+          provider, reason: "load_failure", attempt_number: attempt + 1, total_attempts: 3,
+          user_agent: nav?.userAgent, connection_type: nav?.connection?.effectiveType ?? "unknown", error_message: failure.message,
+        });
+      } catch { /* Reporting must not interrupt a retry. */ }
+      if (attempt === delays.length) throw failure;
+      await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+    }
+  }
+}
+
+export function loadStripe(): Promise<Factory> {
+  const factory = stripeFactory();
+  if (typeof factory === "function") return Promise.resolve(factory);
+  // The card and add-on packs share a document and a single script load.
+  const host = runtime.payment as PaymentHost & { stripeLoading?: Promise<Factory> };
+  return host.stripeLoading ??= loadAttempts().catch(error => {
+    host.stripeLoading = undefined;
+    throw error;
+  });
+}
+
+type Intent = {
+  attemptId: string;
+  subscriptionId: string;
+  clientSecret: string;
+  type: "payment" | "setup";
+  finalize_token: string;
+  amountCents: number;
+  currency: string;
+};
+type Proof = { attempt: SavedAttempt; token: string | null };
+type Draft = {
+  attemptId: string;
+  method: Method;
+  pm: PaymentMethod;
+  intent?: Intent;
+  revisedTotal?: boolean;
+};
+
+function isDecline(problem: StripeError | null | undefined): boolean {
+  return problem?.type === "card_error" || problem?.type === "validation_error" || problem?.type === "validation" ||
+    problem?.code === "card_declined" || problem?.code === "declined";
+}
+
+type AccountStatus = { firstAcquisition?: string; pendingPayproOrder?: { orderId?: string } };
+async function statusData(ctx: Checkout, token: string | undefined, timeout: number, orderId?: string): Promise<AccountStatus | undefined> {
+  const base = ctx.prepared.appApiBase;
+  if (!base || ctx.prepared.identity === "email") return;
+  const url = base.replace(/\/+$/, "") + "/stripe/subscription/status" + (orderId ? "?orderId=" + encodeURIComponent(orderId) : "");
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<undefined>(resolve => {
+    timer = setTimeout(() => { controller.abort(); resolve(undefined); }, timeout);
+  });
+  try {
+    const read = async () => {
+      const res = await fetch(url, {
+        method: "GET", headers: { "Content-Type": "application/json", ...(token && { Authorization: "Bearer " + token }) }, signal: controller.signal,
+        cache: "no-store", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+      });
+      if (!res.ok) return;
+      const json = await ctx.services.readBoundedJson<{ success?: boolean; data?: AccountStatus }>(res);
+      if (json?.success === true && !controller.signal.aborted) return json.data;
+    };
+    return await Promise.race([read(), deadline]);
+  } catch { return undefined; }
+  finally { clearTimeout(timer); }
+}
+
+const reportedConflicts = new Set<string>();
+async function firstPurchase(ctx: Checkout, receipt: StripeReceipt, token?: string): Promise<Acquisition> {
+  const hint = receipt.firstAcquisition;
+  const answer = token && (await statusData(ctx, token, 6000, receipt.transactionId))?.firstAcquisition;
+  if (answer === "first" || answer === "returning") {
+    if ((hint === "first" || hint === "returning") && answer !== hint && !reportedConflicts.has(receipt.transactionId)) {
+      reportedConflicts.add(receipt.transactionId);
+      console.warn("GOOGLE_FIRST_ACQUISITION_CONFLICT", {
+        backend: answer, worker: hint, transactionId: receipt.transactionId, planId: receipt.planId,
+      });
+    }
+    return answer;
+  }
+  return hint === "returning" ? "returning" : "unknown";
+}
+
+export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | undefined, services: StripeServices): Promise<void> {
+  const {
+    accountToken, CheckoutError, clearAttempt, clearBankToken, labels, loadAttempt,
+    newAttemptId, postJson, predictedValue, saveAttempt, saveConfirmation, createPayUI,
+  } = services;
+  const { prepared, req, selection, text } = ctx;
+  const quote = selection.quote_id;
+  const authenticated = prepared.identity !== "email";
+  const emitMoments = !selection.use_fallback || (req as { emit_moments?: boolean }).emit_moments !== false;
+  let uiHost = ctx.el;
+  function showHold(order?: string) {
+    uiHost.textContent = "";
+    ctx.services.feedback(uiHost, text("retry")).showError(order ? text("paypro_hold_order", { order }) : text("paypro_hold"));
+  }
+  const open = !returned && services.openPayPro();
+  if (open) { showHold(open.orderId); return; }
+  let ui = createPayUI(uiHost, text);
+  let stripe: Stripe;
+  let cardGroup: Elements;
+  let walletGroup: Elements;
+  let card: Element | undefined;
+  let wallet: Element | undefined;
+  let draft: Draft | undefined;
+  let proof: Proof | undefined;
+  let busy = false;
+  let awaitingRetry = false;
+  let complete = false;
+  let held = false;
+  function blocked() {
+    if (!held && !returned && !proof) {
+      const open = services.openPayPro();
+      if (open) {
+        held = true;
+        showHold(open.orderId);
+      }
+    }
+    return held;
+  }
+  let amountCents = prepared.amountCents;
+  let currency = prepared.currency.toLowerCase();
+
+  let bootReceipt = returned?.receipt;
+  let walletHint = "";
+  function readReceipt({ attempt, token }: Proof) {
+    const receipt = bootReceipt;
+    bootReceipt = undefined;
+    return receipt ?? services.finalizeReceipt(quote, attempt, token, authenticated);
+  }
+
+  async function bankRefused(): Promise<boolean> {
+    const secret = returned?.refusedSecret;
+    if (!secret || !prepared.publishableKey) return false;
+    try {
+      const sdk = (await loadStripe())(prepared.publishableKey);
+      const intent = secret.startsWith("seti_") ? (await sdk.retrieveSetupIntent(secret)).setupIntent :
+        (await sdk.retrievePaymentIntent(secret)).paymentIntent;
+      return !!intent && intent.id === returned.attempt.stripeIntentId &&
+        (intent.status === "requires_payment_method" || intent.status === "canceled");
+    } catch { return false; }
+  }
+
+  async function settle(confirmed: Proof) {
+    // Activation can lag behind a successful card or wallet confirmation.
+    for (const delay of [0, 500, 1500]) {
+      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+      try { return await finish(confirmed, await readReceipt(confirmed)); }
+      catch (error) {
+        if (!(error instanceof CheckoutError) || error.code !== "FINALIZE_NOT_ACTIVE") throw error;
+        if (!delay && await bankRefused()) throw new CheckoutError("BANK_DECLINED", "");
+        if (delay === 1500) throw error;
+      }
+    }
+  }
+
+  function showRevisedTotal(): string {
+    const total = formattedAmount(amountCents, currency);
+    const message = text("revised_total", { total });
+    ui.showTotal(message);
+    ui.pay.textContent = text("pay_amount", { amount: total });
+    return message;
+  }
+
+  function report(message: string, reason: string, method: Method, retry?: () => void, submitted = false) {
+    if (!returned && !submitted && !ctx.active()) return;
+    awaitingRetry = true;
+    const redraw = () => {
+      if (!awaitingRetry || !ctx.active()) return;
+      // A matching Checkout can replace the return host during or after a failed finalize.
+      if (uiHost !== ctx.el) {
+        uiHost = ctx.el;
+        ui = createPayUI(uiHost, text);
+      }
+      const host = uiHost;
+      ui.pay.hidden = true;
+      ui.express.hidden = true;
+      ui.showError(message, retry && (() => {
+        if (!awaitingRetry || busy || !ctx.active() || host !== ctx.el) return;
+        awaitingRetry = false;
+        ui.clearError();
+        if (emitMoments) runtime.emit(PAYMENT_RETRIED, { provider });
+        retry();
+      }));
+    };
+    redraw();
+    if (emitMoments) runtime.emit(PAYMENT_FAILED, { reason, error_message: message, payment_method: method, provider });
+    ctx.fail(reason, returned && proof && retry ? redraw : undefined);
+  }
+
+  function loadFailed(alreadyReported = false) {
+    if (!ctx.active() || blocked() || awaitingRetry || complete || busy) return;
+    awaitingRetry = true;
+    ui.pay.hidden = true;
+    ui.express.hidden = true;
+    ui.showError(text("load_failed"), () => {
+      if (!awaitingRetry || !ctx.active()) return;
+      awaitingRetry = false;
+      ui.clearError();
+      if (emitMoments) runtime.emit(PAYMENT_RETRIED, { provider });
+      void install();
+    });
+    if (emitMoments && !alreadyReported) runtime.emit(PAYMENT_FORM_FAILED, { provider, reason: "load_failure" });
+    ctx.fail("technical");
+  }
+
+  async function finish(confirmed: Proof, receipt: StripeReceipt) {
+    // History can take several seconds. Keep the proof recoverable until the synchronous receipt handoff.
+    const acquisition = await firstPurchase(ctx, receipt, accountToken());
+    const amount = receipt.amount ?? majorAmount(receipt.amountCents, receipt.currency);
+    const planType = receipt.planType;
+    const r: Parameters<Parameters<PaymentHost["mount"]>[2]["success"]>[0] & PaymentSuccessExtra = {
+      transactionId: receipt.transactionId, amount, currency: receipt.currency, provider,
+      planName: prepared.productName, planType, firstPurchase: acquisition,
+      paymentMethod: confirmed.attempt.paymentMethod, cardFunding: receipt.cardFunding ?? confirmed.attempt.cardFunding,
+      predictedValue: predictedValue(prepared, amount), contentName: "plan_" + planType,
+    };
+    complete = true;
+    proof = undefined;
+    draft = undefined;
+    const saved = loadAttempt(quote);
+    if (saved?.attemptId === confirmed.attempt.attemptId && saved.succeeded) {
+      clearBankToken(quote, saved.attemptId);
+      return;
+    }
+    if (!saved || saved.attemptId === confirmed.attempt.attemptId) saveAttempt(quote, { ...confirmed.attempt, succeeded: true });
+    clearBankToken(quote, confirmed.attempt.attemptId);
+    ctx.success(r, receipt.planId);
+  }
+
+  async function confirm(method: Method, event?: WalletEvent) {
+    const group = method === "card" ? cardGroup : walletGroup;
+    if (draft && draft.method !== method) draft = undefined;
+    if (emitMoments && (!draft || draft.revisedTotal)) {
+      runtime.emit(PAYMENT_INFO_ADDED, {
+        plan_id: prepared.appPlanId ?? req.planId, plan_type: prepared.planType ?? prepared.productKind,
+        amount: majorAmount(amountCents, currency), currency: currency.toUpperCase(), payment_method: method, provider,
+      });
+    }
+    if (!draft || draft.revisedTotal && method === "digital_wallet") {
+      // A wallet sheet authorizes a particular total. Only its new confirm event can supply a replacement PM.
+      if (method === "digital_wallet" && !event) { showMethods(); return; }
+      const submitted = await group.submit();
+      if (submitted.error) throw submitted.error;
+      if (!ctx.active() || blocked()) return;
+      const result = await stripe.createPaymentMethod({ elements: group });
+      if (result.error || !result.paymentMethod?.id) throw result.error;
+      if (!ctx.active() || blocked()) return;
+      if (draft && draft.pm.card?.funding === result.paymentMethod.card?.funding) draft.pm = result.paymentMethod;
+      else draft = { attemptId: newAttemptId(), pm: result.paymentMethod, method };
+    }
+    draft.revisedTotal = false;
+    const attemptId = draft.attemptId;
+    const funding = draft.pm.card?.funding;
+    const intent = draft.intent ??= await postJson<Intent>("stripe/intent", {
+      ...selection, variant_id: ctx.engine.config.funnel_variant_id, attempt_id: attemptId,
+      labels: { ...labels(prepared), ...(funding ? { card_funding: funding } : {}) },
+    }, { auth: authenticated });
+    if (!ctx.active() || blocked()) return;
+    if (intent.attemptId !== attemptId || !intent.subscriptionId || !intent.clientSecret || !intent.finalize_token ||
+        !Number.isSafeInteger(intent.amountCents) || intent.amountCents < 0 || !intent.currency ||
+        (intent.type !== "payment" && intent.type !== "setup")) throw new Error();
+    const attempt: SavedAttempt = {
+      attemptId, section: ctx.section(), offerId: req.offerId, planId: req.planId, priceListId: req.priceListId,
+      subscriptionId: intent.subscriptionId, paymentMethod: method, cardFunding: funding, checkoutSource: req.checkoutSource,
+      stripeIntentId: /^(pi_[A-Za-z0-9_]+?|seti_[A-Za-z0-9_]+?)_secret_/.exec(intent.clientSecret)?.[1],
+      identity: prepared.identity, texts: req.texts, emitMoments: req.emit_moments,
+      ...(selection.use_fallback && { useFallback: true, fallback: ctx.fallback }),
+    };
+    const candidate = { attempt, token: intent.finalize_token };
+    if (intent.amountCents !== amountCents || intent.currency.toLowerCase() !== currency) {
+      amountCents = intent.amountCents;
+      currency = intent.currency.toLowerCase();
+      draft.revisedTotal = true;
+      const message = showRevisedTotal();
+      event?.paymentFailed?.({ reason: "fail", message });
+      cardGroup.update?.({ amount: amountCents, currency });
+      mountWallet();
+      return;
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set(PAY_RETURN, "1");
+    const options = {
+      clientSecret: intent.clientSecret, redirect: "if_required",
+      confirmParams: { return_url: url.href, payment_method: draft.pm.id },
+    };
+    try { saveConfirmation(quote, attempt, candidate.token); }
+    catch { throw new CheckoutError("SESSION_UNAVAILABLE", ""); }
+    proof = candidate;
+    draft = undefined;
+    const setup = intent.type === "setup";
+    let result: Confirmation;
+    try {
+      result = setup ? await stripe.confirmSetup(options) : await stripe.confirmPayment(options);
+    } catch {
+      // The response can be lost after authorization. Finalize the original attempt to find out.
+      return;
+    }
+    if (isDecline(result.error)) throw result.error;
+    const status = (setup ? result.setupIntent : result.paymentIntent)?.status;
+    if (status === "requires_payment_method" || status === "canceled") throw new CheckoutError("declined", "");
+  }
+
+  async function pay(method: Method, event?: WalletEvent) {
+    if (busy || complete || awaitingRetry || !ctx.active() || blocked()) return;
+    ctx.beginSubmission?.();
+    busy = true;
+    ui.busy(true);
+    ui.status(text("processing"));
+    try {
+      if (!proof) await confirm(method, event);
+      if (proof) {
+        // Finish an already confirmed charge even if its old form was detached in the meantime.
+        await settle(proof);
+      }
+    } catch (error) {
+      if (complete) return;
+      const submitted = !!proof;
+      const problem = error as StripeError | null;
+      const code = problem?.code;
+      const expired = code === "FINALIZE_GONE";
+      const bankDeclined = code === "BANK_DECLINED" || expired && returned?.failed;
+      const declined = bankDeclined || isDecline(problem);
+      const reason = code === "PURCHASE_ALREADY_ACTIVE" ? "already_purchased" :
+        code === "ACCOUNT_MISSING" || code === "ACCOUNT_INVALID" ? "account_missing" : declined ? "declined" : "technical";
+      const terminal = reason === "already_purchased" || code === "FINALIZE_NOT_OWNER" || expired;
+      const message = text(bankDeclined ? "bank_declined" : declined ? "declined" :
+        services.paymentErrorKey(code, proof ? "finalize_failed" : "technical"));
+      if (proof && !declined && !expired) {
+        // A missing receipt is not evidence of a failed charge. Only recheck this attempt.
+        awaitingRetry = true;
+        ctx.whenMounted(() => {
+          if (!awaitingRetry) return;
+          if (uiHost !== ctx.el) { uiHost = ctx.el; ui = createPayUI(uiHost, text); }
+          ui.pay.hidden = ui.express.hidden = true;
+          ui.showError(message, () => {
+            if (!ctx.active() || busy || !awaitingRetry) return;
+            awaitingRetry = false;
+            if (emitMoments) runtime.emit(PAYMENT_RETRIED, { provider });
+            void pay(method);
+          });
+        });
+        return;
+      }
+      if (declined || terminal || code === "ATTEMPT_SUPERSEDED") {
+        const id = draft?.attemptId ?? proof?.attempt.attemptId;
+        if (id) { clearAttempt(quote, id); clearBankToken(quote, id); }
+        draft = undefined;
+        proof = undefined;
+      }
+      if (ctx.active()) event?.paymentFailed?.({ reason: "fail", message });
+      report(message, reason, method, bankDeclined ? ctx.remount : terminal ? undefined : () => {
+        if (proof || draft) void pay(method);
+        else showMethods();
+      }, submitted);
+    } finally {
+      busy = false;
+      if (ctx.active() && uiHost === ctx.el) {
+        ui.busy(complete || awaitingRetry);
+        ui.status(complete || awaitingRetry ? "" : walletHint);
+      }
+    }
+  }
+
+  let walletsAvailable = false;
+  function showMethods() {
+    ui.pay.hidden = false;
+    ui.pay.disabled = false;
+    ui.express.hidden = !walletsAvailable;
+    ui.busy(false);
+  }
+
+  function elements(types: string[]) {
+    return stripe.elements({ mode: "subscription", amount: amountCents, currency, paymentMethodCreation: "manual", paymentMethodTypes: types });
+  }
+
+  function mountWallet() {
+    wallet?.destroy?.();
+    ui.express.textContent = "";
+    walletsAvailable = false;
+    ui.express.hidden = true;
+    walletGroup = elements(["card", "link"]);
+    const element = walletGroup.create("expressCheckout", {
+      buttonType: { applePay: "buy", googlePay: "buy" },
+      paymentMethods: {
+        applePay: prepared.wallets.apple_pay ? "auto" : "never", googlePay: prepared.wallets.google_pay ? "auto" : "never",
+        amazonPay: "never", klarna: "never", paypal: "never", link: "never",
+      },
+    });
+    wallet = element;
+    element.on("confirm", event => { if (wallet === element) void pay("digital_wallet", event); });
+    element.on("ready", event => {
+      if (wallet !== element) return;
+      walletsAvailable = !!(event.availablePaymentMethods?.applePay || event.availablePaymentMethods?.googlePay);
+      walletHint = !walletsAvailable && (prepared.wallets.apple_pay || prepared.wallets.google_pay) ? text("wallet_unavailable") : "";
+      if (ctx.active() && !awaitingRetry && !complete) {
+        ui.express.hidden = !walletsAvailable;
+        if (!busy) ui.status(walletHint);
+      }
+    });
+    element.on("loaderror", () => loadFailed());
+    element.mount(ui.express);
+  }
+
+  let checkedHold = false;
+  async function install() {
+    try {
+      if (!prepared.publishableKey) throw new Error();
+      const factory = await loadStripe();
+      if (!ctx.active() || blocked()) return;
+      stripe = factory(prepared.publishableKey);
+      card?.destroy?.();
+      ui.payment.textContent = "";
+      cardGroup = elements(["card"]);
+      mountWallet();
+      card = cardGroup.create("payment", {
+        wallets: { applePay: "never", googlePay: "never" },
+        // Stripe collects billing details inside its iframe. The quote profile is never copied into a PM.
+        fields: { billingDetails: { name: "auto", email: "auto", phone: "auto", address: "if_required" } },
+      });
+      card.on("change", () => {
+        // Before confirmation a changed card requires its own payment method and attempt.
+        if (!busy && draft?.method === "card") draft = undefined;
+      });
+      card.on("loaderror", () => loadFailed());
+      card.mount(ui.payment);
+      if (!awaitingRetry) showMethods();
+      if (!checkedHold && !selection.use_fallback) {
+        checkedHold = true;
+        const section = ctx.engine.current();
+        const token = accountToken();
+        void statusData(ctx, token, 3000).then(data => {
+          const hold = data?.pendingPayproOrder;
+          if (!hold || typeof hold !== "object" || !ctx.active() || ctx.engine.current() !== section ||
+              token !== accountToken() || complete || proof || blocked()) return;
+          held = true;
+          card?.destroy?.();
+          wallet?.destroy?.();
+          showHold(typeof hold.orderId === "string" ? hold.orderId : undefined);
+        });
+      }
+    } catch (error) { loadFailed(error instanceof StripeScriptError); }
+  }
+
+  ui.pay.addEventListener("click", () => { void pay("card"); });
+  ui.pay.hidden = true;
+  ui.express.hidden = true;
+  if (!returned) {
+    ui.pay.textContent = text("pay", { amount: formattedAmount(amountCents, currency) });
+    if (req.amountCents !== undefined && req.amountCents !== amountCents || req.currency && req.currency.toLowerCase() !== currency) {
+      showRevisedTotal();
+    }
+    return install();
+  }
+  const { attempt, token } = returned;
+  if (token === undefined) {
+    clearAttempt(quote, attempt.attemptId);
+    report(text("bank_unverified"), "technical", attempt.paymentMethod);
+  } else {
+    proof = { attempt, token };
+    await pay(attempt.paymentMethod);
+  }
+}

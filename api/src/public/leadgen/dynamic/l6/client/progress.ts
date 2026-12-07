@@ -1,0 +1,139 @@
+import type { LgPublicConfig } from "../../../runtime/state";
+import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import { EVENT_DYN_VARS } from "../../shared/actions";
+import type { ProgressSettings } from "../progress-types";
+import { themeColor } from "./core";
+import type { VisualFormatters } from "./pack-text";
+
+declare const window: Window & {
+  __LG_DYN__: LgDynRuntime & { l6Text: VisualFormatters };
+};
+
+type Screen = { section_public_id: string; display_mode?: "popup" };
+type ProgressConfig = { sections: Screen[]; dyn?: { quote?: { progress?: ProgressSettings } } };
+type Draw = (position: number, screenId: string, reduced: boolean) => void;
+
+function append(parent: HTMLElement, tag: "div" | "span" = "div"): HTMLElement {
+  return parent.appendChild(document.createElement(tag));
+}
+
+function bar(parent: HTMLElement, height: string) {
+  const track = append(parent);
+  Object.assign(track.style, {
+    width: "100%", height, borderRadius: "999px", overflow: "hidden", backgroundColor: themeColor("track"),
+  });
+  const fill = append(track);
+  Object.assign(fill.style, { height: "100%", borderRadius: "inherit", backgroundColor: themeColor("line") });
+  return (done: number, total: number, reduced: boolean) => {
+    fill.style.transition = reduced ? "none" : "width .35s cubic-bezier(.4,0,.2,1)";
+    fill.style.width = `${total ? done / total * 100 : 0}%`;
+  };
+}
+
+function sectionsProgress(
+  host: HTMLElement, region: HTMLElement, screens: Screen[], settings: NonNullable<ProgressSettings["sections"]>,
+  config: LgPublicConfig,
+): Draw {
+  const row = append(host);
+  Object.assign(row.style, { display: "flex", gap: "8px" });
+  const segments = settings.segments.map(segment => {
+    const cell = append(row);
+    cell.setAttribute("data-lg-dyn-seg", "");
+    Object.assign(cell.style, { flex: "1 1 0", minWidth: "0", display: "flex", flexDirection: "column", gap: "4px" });
+    const label = append(cell);
+    Object.assign(label.style, {
+      flexGrow: "1", overflowWrap: "anywhere", fontSize: "10px", textTransform: "uppercase",
+      letterSpacing: ".5px", color: themeColor("labels"),
+    });
+    // Index the live screens in quote order. Removed screens and pop-ups cannot contribute.
+    const positions = screens.flatMap((screen, i) => segment.screens.includes(screen.section_public_id) ? [i] : []);
+    return { positions, segment, label, fill: bar(cell, "5px") };
+  });
+  const total = segments.reduce((sum, segment) => sum + segment.positions.length, 0);
+  host.setAttribute("aria-valuemax", String(total));
+  return (position, screenId, reduced) => {
+    const active = segments.findIndex(segment => segment.positions.includes(position));
+    region.hidden = position < 0 || settings.hide_on.includes(screenId) || (active < 0 && settings.hide_unmapped);
+    if (position < 0) return;
+
+    const end = position + (settings.count_current ? 1 : 0);
+    let done = 0;
+    segments.forEach(({ positions, segment, label, fill }, i) => {
+      const raw = segment.label;
+      const text = segment.spans ? window.__LG_DYN__.l6Text.fill(raw, segment.spans, window.__LG_DYN__, config) : raw;
+      if (label.textContent !== text) label.textContent = text;
+      const completed = positions.filter(p => p < end).length;
+      done += completed;
+      const earlier = active >= 0 ? i < active : completed > 0;
+      label.style.fontWeight = i === active ? "700" : earlier ? "600" : "500";
+      label.style.opacity = i === active || earlier ? "1" : "0.6";
+      fill(completed, positions.length, reduced);
+    });
+    host.setAttribute("aria-label", segments[active]?.label.textContent || "Progress");
+    host.setAttribute("aria-valuenow", String(done));
+  };
+}
+
+function counterProgress(host: HTMLElement, region: HTMLElement, total: number, hideOn: string[]): Draw {
+  const counter = append(host);
+  counter.setAttribute("data-lg-dyn-counter", "");
+  Object.assign(counter.style, { textAlign: "right", marginBottom: "4px" });
+  const current = append(counter, "span");
+  current.style.fontWeight = "700";
+  const suffix = append(counter, "span");
+  suffix.style.color = themeColor("labels");
+  suffix.textContent = ` / ${total}`;
+  const fill = bar(host, "6px");
+  host.setAttribute("aria-valuemax", String(total));
+  return (position, screenId, reduced) => {
+    region.hidden = position < 0 || hideOn.includes(screenId);
+    if (position < 0) return;
+    const n = position + 1;
+    current.textContent = String(n);
+    host.setAttribute("aria-valuenow", String(n));
+    fill(n, total, reduced);
+  };
+}
+
+export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter"> {
+  let draw: (() => void) | undefined;
+  const refresh = () => draw?.();
+  // L1 publishes answers, timer changes and newly resolved ready values here.
+  window.addEventListener?.(EVENT_DYN_VARS, refresh);
+  return {
+    boot(engine) {
+      const config: ProgressConfig = engine.config;
+      const settings = config.dyn?.quote?.progress;
+      const screens = config.sections.filter(section => section.display_mode !== "popup");
+      const updates: Draw[] = [];
+      const selector = '[data-lg-dyn-progress="dyn_sections"],[data-lg-dyn-progress="dyn_counter"]';
+      document.querySelectorAll<HTMLElement>(selector).forEach(host => {
+        const region = host.closest<HTMLElement>('[data-frame-region="progress"]') ?? host;
+        host.textContent = "";
+        if (host.getAttribute("data-lg-dyn-progress") === "dyn_sections") {
+          if (!settings?.sections) {
+            region.hidden = true;
+            return;
+          }
+          updates.push(sectionsProgress(host, region, screens, settings.sections, engine.config));
+        } else {
+          updates.push(counterProgress(host, region, screens.length, settings?.counter?.hide_on ?? []));
+        }
+        // Auto side margins in the reordered mobile frame would otherwise shrink the bars to their labels.
+        region.style.width = "100%";
+        host.setAttribute("role", "progressbar");
+        host.setAttribute("aria-label", "Progress");
+        host.setAttribute("aria-valuemin", "0");
+      });
+      const motion = matchMedia("(prefers-reduced-motion: reduce)");
+      draw = () => {
+        // A page may enter several sections. Only the engine's current one advances progress.
+        const current = config.sections[engine.current()];
+        const position = current ? screens.indexOf(current) : -1;
+        for (const update of updates) update(position, current?.section_public_id ?? "", motion.matches);
+      };
+      draw();
+    },
+    screenEnter: refresh,
+  };
+}

@@ -1,0 +1,107 @@
+import type { LgDynEngineApi, LgDynRuntime, LgDynSectionHost } from "../../client/hooks";
+import type { LgComponentConfig } from "../../../runtime/state";
+import { DYN_READY_GLOBAL, EVENT_DYN_VARS } from "../../shared/actions";
+import { offerUnavailable, type OfferState } from "./offer";
+import { bindPaymentOffers, buildPaymentRequest, buildPurchaseProps, mountPayment, paymentState, recordPurchase } from "./pay";
+import { appendElement } from "./style";
+
+declare const window: Window & { __LG_DYN__: LgDynRuntime; [DYN_READY_GLOBAL]?: Record<string, unknown> };
+const GATE = "data-l9-gate";
+const OFFER_STATUS = "ready:offer_status";
+const OFFER_AVAILABLE = "dyn:l9:offer_available";
+const addonSelector = '[data-l9-mode="one_tap"]';
+
+function watchVisibility(comp: LgComponentConfig, host: LgDynSectionHost, render: (leaving?: boolean) => void, redraw: () => void) {
+  if (!comp.conditional) return render;
+  const id = comp.question_id || host.dataset.lgDynId;
+  if (id) {
+    comp.question_id = id;
+    host.setAttribute("data-lg-node", id);
+  }
+  // The existing visibility hook runs before the frame applies hidden.
+  let queued = false;
+  function afterVisibility(): void {
+    if (queued) return;
+    queued = true;
+    void Promise.resolve().then(() => { queued = false; redraw(); });
+  }
+  host.lgShow = afterVisibility;
+  return (leaving?: boolean) => leaving ? render(true) : afterVisibility();
+}
+
+function paymentServices(engine: LgDynEngineApi) {
+  const resolvedAddons = new WeakSet<HTMLElement>();
+  type OfferView = { host: HTMLElement; index: number; source?: OfferState };
+  const offers: OfferView[] = [];
+  let lastOffer: OfferView | undefined;
+  let status: "available" | "none" | undefined;
+
+  function visible(host: Element, section: HTMLElement | null): boolean {
+    // screenEnter runs immediately before the engine unhides the section.
+    const hidden = host.closest("[hidden]");
+    return !hidden || hidden === section;
+  }
+
+  function publishAvailability(entered: Set<number>): void {
+    const page = offers.filter(({ host, index }) => entered.has(index) && visible(host, engine.sectionEl(index)));
+    // Share one value across the page. A late response on a sibling must not
+    // overwrite the anchor's offer. Later screens retain the last decision.
+    lastOffer = page.find(view => view.index === engine.current()) ?? page[0] ?? lastOffer ?? offers[0];
+    const source = lastOffer?.source;
+    status = source?.answer ? "available" : offerUnavailable(source) ? "none" : undefined;
+    const ready = window[DYN_READY_GLOBAL] ??= {};
+    if (ready[OFFER_STATUS] === status) return;
+    if (status) ready[OFFER_STATUS] = status;
+    else delete ready[OFFER_STATUS];
+    window.dispatchEvent(new CustomEvent(EVENT_DYN_VARS, { detail: { ids: [OFFER_STATUS] } }));
+  }
+
+  function allowAddon(host: HTMLElement): void {
+    resolvedAddons.add(host);
+    host.removeAttribute(GATE);
+  }
+  return {
+    bindOffers: bindPaymentOffers, state: paymentState, request: buildPaymentRequest,
+    props: buildPurchaseProps, record: recordPurchase, mount: mountPayment, allowAddon, publishAvailability, visible, watchVisibility,
+    observeOffer(host: HTMLElement, index: number, source?: OfferState) { offers.push({ host, index, source }); },
+    offerRule(id: string) {
+      if (id === OFFER_AVAILABLE && status) return status === "available" ? "yes" : "no";
+    },
+    gate(host: HTMLElement, showsPayment: boolean, unavailable: boolean) {
+      const resolved = host.dataset.l9Mode === "one_tap" ? resolvedAddons.has(host)
+        : !showsPayment || paymentState.purchase || window[DYN_READY_GLOBAL]?.["ready:has_purchased"] === true;
+      if (resolved || unavailable) host.removeAttribute(GATE);
+      else host.setAttribute(GATE, "");
+    },
+    blocksForward(entered: Set<number>): boolean {
+      for (const index of entered) {
+        const section = engine.sectionEl(index);
+        for (const host of Array.from(section?.querySelectorAll("[" + GATE + "]") ?? [])) {
+          if (visible(host, section)) return true;
+        }
+      }
+      return false;
+    },
+    leave(index: number, entered: Set<number>) {
+      engine.sectionEl(index)?.querySelectorAll<HTMLElement>(addonSelector).forEach(host => resolvedAddons.delete(host));
+      publishAvailability(entered);
+    },
+    nextAfterReturn() {
+      // Only the guard's verified redirect receipt reaches this entry point.
+      engine.sectionEl(engine.current())?.querySelectorAll<HTMLElement>(addonSelector).forEach(allowAddon);
+      engine.next();
+    },
+  };
+}
+
+export type PaymentEngine = LgDynEngineApi & { l9Payment: ReturnType<typeof paymentServices> };
+
+window.__LG_DYN__.register("l9-payment", {
+  boot(api: PaymentEngine) {
+    api.l9Payment = paymentServices(api);
+    // The frame re-applies hidden after our hooks. Its visible Continue may
+    // belong to a sibling of the Checkout on the same page.
+    appendElement(document.head, "style").textContent =
+      "#lg-funnel-root:has([data-l9-gate]:not([hidden],[hidden] *)) [data-lg-continue]{display:none!important}";
+  },
+});

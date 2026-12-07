@@ -1,0 +1,214 @@
+import { MOTION_SPEED_MS, MOTION_THEME_DEFAULTS, MOTION_THEME_OPTIONS } from "../../../../public/leadgen/dynamic/l5/theme-motion";
+import type { DynInspectorGroup } from "../slots";
+
+export const timelineInspectorGroup: DynInspectorGroup = {
+  lane: "l5",
+  key: "motion_timeline",
+  target: { kind: "component", forTypes: "*" },
+  tab: "motion",
+  title: "Screen timeline",
+  html() {
+    return `<style>
+      [data-l5-timeline]{overflow-x:auto;font-size:12px}
+      .lg-l5-strip{padding:2px}
+      [data-l5-timeline-row]{padding:3px 0}
+      [data-l5-timeline-row][aria-current="true"]{color:var(--c-primary);font-weight:700;background:var(--c-surface-alt,var(--c-surface))}
+      .lg-l5-part-label{position:sticky;left:0;display:inline-block}
+      .lg-l5-track{position:relative;height:1em;border-bottom:1px solid var(--c-border)}
+      [data-l5-timeline-bar]{position:absolute;bottom:0;height:.5em;min-width:2px;background:var(--c-primary);border-radius:2px}
+      .lg-l5-scale{position:relative;height:1.5em;color:var(--c-muted);font-size:11px}
+      .lg-l5-scale span{position:absolute;top:0;white-space:nowrap;transform:translateX(-50%)}
+      .lg-l5-scale span:first-child{transform:none}
+      .lg-l5-scale span:last-child{transform:translateX(-100%)}
+    </style><div data-l5-timeline></div><p class="studio-muted-note" data-l5-timeline-speed>Times at Normal speed.</p>`;
+  },
+  script: `
+(function () {
+  'use strict';
+  var speeds = ${JSON.stringify(MOTION_SPEED_MS)};
+  var enterMs = speeds.${MOTION_THEME_DEFAULTS.speed};
+  var selected, group, pending = false, drawn = null;
+
+  function scheduleParts(parts, enterMs) {
+    var previousEnd = 0;
+    return parts.map(function (part, index) {
+      if (part.start === 'scroll') {
+        previousEnd = null;
+        return { id: part.id, start: null, end: null };
+      }
+      var start = part.delay;
+      if (part.start === 'after_prev') {
+        if (previousEnd === null) {
+          return { id: part.id, start: null, end: null, after: parts[index - 1].id };
+        }
+        start += previousEnd;
+      }
+      var enter = part.enter === 'none' ? 0 : enterMs / 1000;
+      previousEnd = start + Math.max(enter, part.countUp == null ? 0 : part.countUp, part.reveal == null ? 0 : part.reveal);
+      return { id: part.id, start: Math.round(start * 100) / 100, end: Math.round(previousEnd * 100) / 100 };
+    });
+  }
+
+  function seconds(value, fallback, max) {
+    return typeof value === 'number' && isFinite(value) ? Math.max(0, Math.min(value, max)) : fallback;
+  }
+
+  function schedulePart(node, index, container) {
+    var dyn = (node.props && node.props.dyn) || {};
+    var motion = dyn.motion;
+    var part = {
+      id: node.id || node.question_id || node.question_key || 'p' + index,
+      enter: motion ? motion.enter || 'theme' : 'none',
+      start: (motion && motion.start) || 'show',
+      delay: seconds(motion && motion.delay_s, 0, 30)
+    };
+    if (dyn.count_up) { part.countUp = seconds(dyn.count_up.seconds, 1.5, 10); }
+    var limit = dyn.limit;
+    if (container && limit && limit.reveal === 'one_by_one') {
+      var children = (node.children || []).length;
+      var count = Math.min(children, limit.max == null ? children : limit.max);
+      var enter = part.enter === 'none' ? 0 : enterMs / 1000;
+      part.reveal = count > 0 ? (count - 1) * seconds(limit.gap_s, 0.4, 5) + enter : 0;
+    }
+    return part;
+  }
+
+  function partLabel(node) {
+    var props = node.props || {};
+    var copy = [props.text, props.label, props.heading, props.message, props.placeholder, props.helper, props.alt, props.html];
+    if (node.bind === 'section_headline' || node.bind === 'section_subheadline') {
+      var input = stripInputFor(node.bind);
+      copy = [input && input.value];
+    }
+    var label = typeLabel(node.type);
+    for (var i = 0; i < copy.length; i++) {
+      if (typeof copy[i] !== 'string') { continue; }
+      var text = copy[i].trim().replace(/\\s+/g, ' ');
+      if (text) {
+        // Count a surrogate pair as one character.
+        return label + ' - ' + text.match(/^(?:[\\uD800-\\uDBFF][\\uDC00-\\uDFFF]|.){1,24}/)[0];
+      }
+    }
+    return label;
+  }
+
+  function draw(node, root) {
+    selected = node;
+    group = root;
+    var host = root.querySelector('[data-l5-timeline]');
+    var parts = [], nodes = [], leafIndex = 0;
+    walkTree(state.content.components, 1, function (item) {
+      var container = isContainerType(item.type) || isQuestionGroupType(item.type);
+      if (container && !(item.props && item.props.dyn)) { return; }
+      parts.push(schedulePart(item, container ? 0 : leafIndex, container));
+      if (!container) { leafIndex++; }
+      nodes.push(item);
+    });
+    var rows = scheduleParts(parts, enterMs);
+    var labels = nodes.map(partLabel);
+    // One edit fires both input and change. Keep the drawn rows when nothing
+    // moved so a reader never holds rows that were just swapped out.
+    var key = JSON.stringify([rows, labels, nodes.indexOf(node)]);
+    if (drawn && drawn.key === key && host.firstChild === drawn.strip) { return; }
+    var total = rows.reduce(function (end, row) {
+      return row.end === null ? end : Math.max(end, Math.ceil(row.end));
+    }, 1);
+    var strip = document.createElement('div');
+    strip.className = 'lg-l5-strip';
+    strip.style.minWidth = total * (String(total).length + 5) + 'ch';
+    rows.forEach(function (timing, index) {
+      var row = document.createElement('div');
+      row.setAttribute('data-l5-timeline-row', '');
+      if (nodes[index] === node) { row.setAttribute('aria-current', 'true'); }
+      var label = document.createElement('span');
+      label.className = 'lg-l5-part-label';
+      label.textContent = labels[index];
+      row.appendChild(label);
+      var track = document.createElement('div');
+      track.className = 'lg-l5-track';
+      var mark = document.createElement('span');
+      if (timing.start === null) {
+        mark.className = 'studio-muted-note';
+        mark.setAttribute('data-start-s', 'scroll');
+        mark.textContent = 'on scroll';
+      } else {
+        mark.setAttribute('data-l5-timeline-bar', '');
+        mark.setAttribute('data-start-s', String(timing.start));
+        mark.setAttribute('data-end-s', String(timing.end));
+        var range = timing.start + ' s to ' + timing.end + ' s';
+        mark.title = range;
+        mark.setAttribute('role', 'img');
+        mark.setAttribute('aria-label', range);
+        mark.style.left = timing.start / total * 100 + '%';
+        mark.style.width = (timing.end - timing.start) / total * 100 + '%';
+        if (timing.start === total) { mark.style.transform = 'translateX(-100%)'; }
+      }
+      track.appendChild(mark);
+      row.appendChild(track);
+      strip.appendChild(row);
+    });
+    var scale = document.createElement('div');
+    scale.className = 'lg-l5-scale';
+    for (var tick = 0; tick <= total; tick++) {
+      var time = document.createElement('span');
+      time.style.left = tick / total * 100 + '%';
+      time.textContent = tick + ' s';
+      scale.appendChild(time);
+    }
+    strip.appendChild(scale);
+    host.textContent = '';
+    host.appendChild(strip);
+    drawn = { key: key, strip: strip };
+  }
+
+  function redraw() {
+    if (!group || group.hidden || pending) { return; }
+    pending = true;
+    setTimeout(function () {
+      pending = false;
+      if (!group.hidden) { draw(selected, group); }
+    }, 0);
+  }
+
+  // Sections can be reused in several quotes. Use the theme selected for this
+  // Studio preview for both the entrance label and the timeline.
+  var picker = document.getElementById('lg-preview-theme');
+  var followTheme = document.querySelector('#lg-l5-motion-enter option[value="theme"]');
+  var speedNote = document.querySelector('[data-l5-timeline-speed]');
+  var requestNumber = 0;
+  function showTheme(motion, status) {
+    var speed = Object.prototype.hasOwnProperty.call(speeds, motion.speed) ? motion.speed : '${MOTION_THEME_DEFAULTS.speed}';
+    var enter = ${JSON.stringify(MOTION_THEME_OPTIONS.enter)}.indexOf(motion.enter) >= 0 ? motion.enter : '${MOTION_THEME_DEFAULTS.enter}';
+    enterMs = speeds[speed];
+    followTheme.textContent = status ? 'Follow theme' : 'Follow theme (' + enter.replace('_', ' ') + ')';
+    speedNote.textContent = (status ? status + ' ' : '') + 'Times at ' + speed.charAt(0).toUpperCase() + speed.slice(1) + ' speed.';
+    redraw();
+  }
+  function readPreviewTheme() {
+    var request = ++requestNumber;
+    if (!picker.value) { showTheme({}); return; }
+    showTheme({}, 'Loading preview theme.');
+    fetch('/api/admin/leadgen/themes/' + encodeURIComponent(picker.value), {
+      credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+    }).then(function (response) {
+      if (!response.ok) { throw new Error('Could not load preview theme.'); }
+      return response.json();
+    }).then(function (body) {
+      if (request === requestNumber) { showTheme((body.item.dyn && body.item.dyn.motion) || {}); }
+    }).catch(function () {
+      if (request === requestNumber) { showTheme({}, 'Preview theme unavailable.'); }
+    });
+  }
+  if (picker && followTheme && speedNote) {
+    picker.addEventListener('change', readPreviewTheme);
+    if (picker.value) { readPreviewTheme(); }
+  }
+
+  window.__LG_STUDIO_DYN__.group('motion_timeline', { populate: draw, collect: function () {} });
+  var inspector = document.getElementById('lg-studio-inspector');
+  if (inspector) {
+    inspector.addEventListener('input', redraw);
+    inspector.addEventListener('change', redraw);
+  }
+}());`,
+};

@@ -1,0 +1,193 @@
+import { DYN_READY_GLOBAL, GLOBAL_TEST_TOKEN } from "../../shared/actions";
+import type { LinkCodes } from "../../shared/attribution";
+import type { OfferAnswer } from "./price";
+
+export type OfferSource = { auction: string } | { offer: string };
+export type OfferState = {
+  key: string;
+  views: Map<HTMLElement, () => void>;
+  onPick?: (key: string) => void;
+  request?: Promise<OfferAnswer>;
+  // Undefined while loading, null after a failed request.
+  answer?: OfferAnswer | null;
+  error?: { status: number; code: string };
+  autoRetries?: number;
+};
+declare const window: Window & {
+  [DYN_READY_GLOBAL]?: Record<string, unknown>;
+  [GLOBAL_TEST_TOKEN]?: string;
+};
+
+let offers: Record<string, OfferState>;
+let quote: string;
+let planStorageKey: string;
+let choices: Record<string, string>;
+let force: string | undefined;
+let pageVisitor: string | undefined;
+export let appliedExtraKey: string | undefined;
+const paymentLocks = new Map<HTMLElement, () => boolean>();
+
+export function setPaymentInFlight(child: HTMLElement, busy: boolean | (() => boolean)): void {
+  if (!busy) paymentLocks.delete(child);
+  else paymentLocks.set(child, typeof busy === "function" ? busy : () => true);
+}
+
+export function paymentInFlight(checkout?: HTMLElement): boolean {
+  for (const [child, pending] of paymentLocks) {
+    if ((!checkout || child.closest("[data-l9-checkout]") === checkout) && pending()) return true;
+  }
+  return false;
+}
+
+// Source and product keys come from the offer, including ordinary words such
+// as "constructor" that also exist on Object.prototype.
+export function keyedValues<T>(saved?: Record<string, T>): Record<string, T> {
+  return Object.assign(Object.create(null), saved);
+}
+
+function stored(key: string, value?: string | null, local = false): string | undefined {
+  try {
+    if (!value) return (local ? localStorage : sessionStorage).getItem(key) || undefined;
+    sessionStorage.setItem(key, value);
+  } catch { /* Page state still works. */ }
+  return value || undefined;
+}
+
+function readJson<T>(key: string, local = false): T | undefined {
+  try {
+    const raw = stored(key, undefined, local);
+    if (raw) return JSON.parse(raw) || undefined;
+  } catch { /* Ignore damaged data. */ }
+}
+
+export function initOfferPage(quoteId: string): void {
+  if (quote === quoteId) return;
+  quote = quoteId;
+  offers = keyedValues();
+  paymentLocks.clear();
+  planStorageKey = "lg_dyn_l9_plan:" + quote;
+  choices = keyedValues(readJson(planStorageKey));
+  appliedExtraKey = stored("lg_dyn_l9_list:" + quote);
+  force = stored("lg_dyn_offer", new URLSearchParams(location.search).get("lg_offer"));
+}
+
+function visitorUuid(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  return Array.from(bytes, (byte, index) => {
+    const separator = [4, 6, 8, 10].includes(index) ? "-" : "";
+    return separator + byte.toString(16).padStart(2, "0");
+  }).join("");
+}
+
+export function visitorKey(): string {
+  const ready = window[DYN_READY_GLOBAL]?.["ready:visitor_id"];
+  if (typeof ready === "string" && ready) return ready;
+  const stored = readJson<{ exp: number; v: string }>("lg_dyn_vid", true);
+  if (stored && stored.exp > Date.now() && typeof stored.v === "string" && stored.v) return stored.v;
+  return pageVisitor ||= "lgv_" + visitorUuid();
+}
+
+const notify = (state: OfferState): void => state.views.forEach(render => render());
+
+export const chosenPlan = (state: OfferState): string | undefined => choices[state.key];
+
+export function choosePlan(state: OfferState, product: string): void {
+  if (paymentInFlight()) return;
+  if (choices[state.key] !== product) {
+    choices[state.key] = product;
+    stored(planStorageKey, JSON.stringify(choices));
+    notify(state);
+  }
+  state.onPick?.(product);
+}
+
+export function applyExtraList(key: string): void {
+  if (paymentInFlight() || appliedExtraKey === key) return;
+  appliedExtraKey = key;
+  stored("lg_dyn_l9_list:" + quote, key);
+  Object.values(offers).forEach(notify);
+}
+
+class OfferError extends Error {
+  // Explicit assignments keep the ES2019 class-field helper out of the pack.
+  declare readonly status: number;
+  declare readonly code: string;
+
+  constructor(status: number, code: string) {
+    super(code);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export function offerUnavailable(state?: OfferState): boolean {
+  return state?.error?.status === 404 && state.error.code === "no_offer";
+}
+
+export function canRetryOffer(state?: OfferState): boolean {
+  const status = state?.error?.status;
+  return state?.answer === null && status !== undefined &&
+    (status === 0 || status >= 500 || status === 408 || status === 429);
+}
+
+async function requestOffer(source: OfferSource): Promise<OfferAnswer> {
+  const link = readJson<LinkCodes>("lg_dyn_link_codes");
+  const response = await fetch("/lg/dyn/l8/offer", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      quote, source, visitor: visitorKey(), test: window[GLOBAL_TEST_TOKEN], force,
+      codes: link && { discount: link.discount, referral: link.referral },
+    }),
+  });
+  const answer: (OfferAnswer & { error?: string }) | null = await response.json().catch(error => {
+    if (response.ok && !(error instanceof SyntaxError)) throw error;
+    return null;
+  });
+  if (!response.ok || !answer?.currency || !answer.applied || !Array.isArray(answer.products) || !Array.isArray(answer.price_lists)) {
+    throw new OfferError(response.status, typeof answer?.error === "string" ? answer.error : "invalid_offer");
+  }
+  return answer;
+}
+
+// Views sharing a source share its request and its automatic retry budget.
+function offerState(source: OfferSource, retry = false): OfferState {
+  const key = "auction" in source ? source.auction : source.offer;
+  const state: OfferState = offers[key] ||= { key, views: new Map() };
+  if (!state.request || (retry && canRetryOffer(state))) {
+    state.answer = undefined;
+    state.error = undefined;
+    const request = state.request = requestOffer(source);
+    request.then(answer => {
+      state.autoRetries = 0;
+      state.answer = answer;
+      notify(state);
+    }, error => {
+      state.error = error instanceof OfferError ? error : { status: 0, code: "network_error" };
+      state.answer = null;
+      const retries = state.autoRetries ?? 0;
+      if (retries < 3 && canRetryOffer(state)) {
+        setTimeout(() => {
+          // A visitor retry or a new quote supersedes this failed request.
+          if (offers[key] !== state || state.request !== request) return;
+          state.autoRetries = retries + 1;
+          offerState(source, true);
+        }, 1000 * 2 ** retries);
+      }
+      notify(state);
+    });
+    if (retry) notify(state);
+  }
+  return state;
+}
+
+export const loadOffer = (source: OfferSource, retry?: boolean): Promise<OfferAnswer> => offerState(source, retry).request!;
+
+export function subscribe(source: OfferSource, host: HTMLElement, render: () => void): OfferState {
+  const state = offerState(source);
+  state.views.set(host, render);
+  return state;
+}

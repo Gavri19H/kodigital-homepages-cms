@@ -63,7 +63,10 @@ import { STUDIO_GEOMETRY } from "./studio-tokens";
 // §30.2 operator-owned browser Maps key — read ONLY to surface the absent-state
 // note in the editor (the key value is NEVER embedded; the live geocode is P7).
 import { resolveBrowserMapsKey } from "../../leadgen/maps";
+import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { dynRuleFieldProviders } from "../../public/leadgen/dynamic/registry";
 import type { LeadgenSectionApi } from "./db-types";
+import { idSelector } from "./offers-handlers";
 
 // ---------------------------------------------------------------------------
 // API shapes (sections-handlers.ts)
@@ -682,7 +685,29 @@ function renderSectionEditorChrome(isNew: boolean): string {
   <div class="alert alert-warning" data-studio-save-problems hidden role="status" aria-live="polite"></div>`;
 }
 
-function sectionEditorHtml(data: EditorData, brand: LeadgenBranding): string {
+async function studioRuleQuoteId(c: UiContext): Promise<number> {
+  let param = c.req.query("quote_id");
+  if (param === undefined) {
+    // Existing links on the quote editor open the bare section edit URL.
+    const from = URL.parse(c.req.header("Referer") ?? "");
+    if (from?.origin === new URL(c.req.url).origin) {
+      param = /^\/admin\/leadgen\/quotes\/([^/]+)\/edit\/?$/.exec(from.pathname)?.[1];
+    }
+  }
+  const selector = idSelector("quote", param ?? "");
+  if (!selector) return 0;
+  if (typeof selector.value === "number") return selector.value;
+  const quote = await c.env.DB.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?")
+    .bind(selector.value).first<{ id: number }>();
+  return quote?.id ?? 0;
+}
+
+async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string> {
+  ensureDynamicRegistered();
+  const providers = dynRuleFieldProviders();
+  const quoteId = providers.length ? await studioRuleQuoteId(c) : 0;
+  const ruleFields = (await Promise.all(providers.map(provider => provider.fields({ db: c.env.DB, quoteId })))).flat();
+  const ruleQuoteAttr = quoteId > 0 && ruleFields.length ? ` data-lg-quote-id="${quoteId}"` : "";
   const s = data.section;
   const isNew = s === null;
   const view = toStudioView(s);
@@ -701,9 +726,9 @@ function sectionEditorHtml(data: EditorData, brand: LeadgenBranding): string {
   // LG_SECTIONS_STYLES, renderSectionEditorChrome above). "← Sections" (the
   // studio's OWN top-bar back link, renderStudioTopBar) is the one working
   // way back to the list, matching golden.
-  const content = `<div id="lg-section-editor"${isNew ? "" : ` data-section-id="${(s as SectionDetail).id}" data-section-public-id="${escapeHtml((s as SectionDetail).public_id)}"`}>
+  const content = `<div id="lg-section-editor"${isNew ? "" : ` data-section-id="${(s as SectionDetail).id}" data-section-public-id="${escapeHtml((s as SectionDetail).public_id)}"`}${ruleQuoteAttr}>
   ${renderSectionEditorChrome(isNew)}
-  ${renderSectionStudio(view, data.summary, statusPillHtml, data.mapsKeyConfigured, s !== null ? (s.answer_maps ?? []).length : 0, data.aiImageAvailable)}
+  ${renderSectionStudio(view, data.summary, statusPillHtml, data.mapsKeyConfigured, s !== null ? (s.answer_maps ?? []).length : 0, data.aiImageAvailable, ruleFields)}
   <script type="application/json" id="lg-section-data">${sectionDataBlob(s)}</script>
 </div>`;
 
@@ -733,14 +758,14 @@ function sectionNotFoundPage(brand: LeadgenBranding): string {
 // /admin/leadgen/sections/new — the studio with an empty Section.
 export async function leadgenSectionsNewPage(c: UiContext): Promise<Response> {
   return c.html(
-    sectionEditorHtml(
+    await sectionEditorHtml(
       {
         section: null,
         summary: EMPTY_SUMMARY,
         mapsKeyConfigured: resolveBrowserMapsKey(c.env) !== null,
         aiImageAvailable: typeof c.env.OPENAI_API_KEY === "string" && c.env.OPENAI_API_KEY !== "",
       },
-      branding(c),
+      c,
     ),
   );
 }
@@ -760,14 +785,14 @@ export async function leadgenSectionEditorPage(c: UiContext): Promise<Response> 
   const section = got.body;
 
   return c.html(
-    sectionEditorHtml(
+    await sectionEditorHtml(
       {
         section,
         summary: mappingSummaryOf(section.available_offers ?? [], section.answer_maps ?? []),
         mapsKeyConfigured: resolveBrowserMapsKey(c.env) !== null,
         aiImageAvailable: typeof c.env.OPENAI_API_KEY === "string" && c.env.OPENAI_API_KEY !== "",
       },
-      branding(c),
+      c,
     ),
   );
 }

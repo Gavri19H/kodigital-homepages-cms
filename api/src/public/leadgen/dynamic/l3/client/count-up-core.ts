@@ -1,0 +1,82 @@
+export interface NumberToken {
+  start: number;
+  end: number;
+  value: number;
+  sign: string;
+  decimal: string;
+  places: number;
+  groups: { mark: string; width: number }[];
+}
+
+export function parseNumberTokens(text: string): NumberToken[] {
+  const tokens: NumberToken[] = [];
+  const numbers = /\d+(?:[.,]\d+)*/g;
+  let match: RegExpExecArray | null;
+  while ((match = numbers.exec(text)) !== null) {
+    let start = match.index;
+    let raw = match[0];
+    // Keep digits in words such as RV1TXT literal. A numeric quantity can
+    // still carry a unit or a compact suffix, as in 500K+.
+    if (/[\p{L}\p{M}_]$/u.test(text.slice(Math.max(0, start - 2), start))) continue;
+    // A leading decimal in ".75" belongs to the number. Punctuation after
+    // a word (as in "total,500") stays with the surrounding text.
+    const before = text.charAt(start - 1);
+    if ((before === "." || before === ",") && (start === 1 || /[\s(+\u2212-]/.test(text.charAt(start - 2)))) {
+      start--;
+      raw = before + raw;
+    }
+    const prefix = text.charAt(start - 1);
+    const sign = /^[+\u2212-]$/.test(prefix) && !/\d/.test(text.charAt(start - 2)) ? prefix : "";
+    const marks: string[] = raw.match(/[.,]/g) ?? [];
+    const digits = raw.split(/[.,]/);
+    const hasDecimal = (marks.includes(",") && marks.includes("."))
+      || (marks.length === 1 && digits[digits.length - 1]!.length !== 3);
+    const decimal = hasDecimal ? marks.pop()! : "";
+    const fraction = hasDecimal ? digits.pop()! : "";
+    const magnitude = Number(digits.join("") + "." + fraction);
+    if (!Number.isFinite(magnitude)) continue;
+
+    // Work from the units end so a shorter intermediate keeps the authored
+    // grouping, including group widths such as those in 12,34,567.
+    const groups = marks.map((mark, i) => ({ mark, width: digits[i + 1]!.length })).reverse();
+    tokens.push({
+      start: start - sign.length, end: numbers.lastIndex, sign,
+      value: sign === "-" || sign === "\u2212" ? -magnitude : magnitude,
+      decimal, places: fraction.length, groups,
+    });
+  }
+  return tokens;
+}
+
+function formatValue(value: number, token: NumberToken): string {
+  const magnitude = Math.abs(value);
+  // toFixed switches to exponent notation at 1e21 and accepts at most 100 places.
+  const fixed = magnitude >= 1e21
+    ? magnitude.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 0 })
+    : magnitude.toFixed(Math.min(token.places, 100));
+  const [integer, fraction = ""] = fixed.split(".");
+  let whole = integer!;
+  let grouped = "";
+  for (let i = 0; token.groups.length; i++) {
+    const { mark, width } = token.groups[Math.min(i, token.groups.length - 1)]!;
+    if (whole.length <= width) break;
+    grouped = mark + whole.slice(-width) + grouped;
+    whole = whole.slice(0, -width);
+  }
+  const sign = value < 0 ? (token.sign === "\u2212" ? "\u2212" : "-") : (token.sign === "+" ? "+" : "");
+  return sign + whole + grouped + token.decimal + fraction.padEnd(token.places, "0");
+}
+
+export function countUpText(text: string, tokens: readonly NumberToken[], from: number, progress: number): string {
+  if (progress >= 1) return text;
+  const remaining = (1 - Math.max(0, progress)) ** 2;
+  let result = "";
+  let cursor = 0;
+  for (const token of tokens) {
+    if (token.value <= from) continue;
+    const value = from * remaining + token.value * (1 - remaining);
+    result += text.slice(cursor, token.start) + formatValue(value, token);
+    cursor = token.end;
+  }
+  return result + text.slice(cursor);
+}

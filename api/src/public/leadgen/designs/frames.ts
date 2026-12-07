@@ -1,5 +1,5 @@
 // LeadGen v2.5 FRAME module (redesign-contract-v2.5 03 §3.3/§3.6, 04 §4.3,
-// 13 §13.2). PURE: no DB, no Hono, no admin imports — shared verbatim by
+// 13 §13.2). Shared verbatim by
 // runtime serve, both preview endpoints, and the Quote Builder's
 // `effective_frame` echo (one merge implementation, §13.2).
 //
@@ -25,6 +25,8 @@
 import { funnelTokenRoleLabelList, isFunnelTokenRole, THEME_RECORD_FONT_NAMES } from "./theme";
 import type { FunnelTokenRole, Problem, ProblemSeverity, VariantThemeOverrides } from "./theme";
 import { sanitizeFrameInlineHtml } from "../../../lib/inline-sanitizer";
+import { dynFrameProgressStyles } from "../../../admin/leadgen/dynamic/slots";
+import { ensureDynamicRegistered } from "../dynamic";
 
 // ---------------------------------------------------------------------------
 // §3.3 enums (closed sets).
@@ -67,6 +69,14 @@ export const FRAME_LOGO_ALIGNS = ["left", "center", "right"] as const;
 // gives every style a distinct rule). ADDITIVE to the enum: pre-P5a stored
 // configs never carry `icon_on_track`, so validation/round-trip are unchanged.
 export const FRAME_PROGRESS_STYLES = ["hidden", "bar", "dots", "numbered", "percent", "icon_on_track"] as const;
+
+// The built-in styles keep their own renderers even if a lane reuses a key.
+export function registeredFrameProgressStyle(key: unknown) {
+  if (inEnum(key, FRAME_PROGRESS_STYLES)) return undefined;
+  ensureDynamicRegistered();
+  return dynFrameProgressStyles().find(style => style.key === key);
+}
+
 // R2 P7 (owner: "I chose 'icon on track' - where is the icon on track??? how do
 // I define it????"). WHICH mark rides the track is now authorable, not implied:
 // five built-in glyphs plus the previewed site's own logo. `dot` is the default
@@ -681,7 +691,11 @@ type SparsePatch<T> = {
       : T[K];
 };
 
-export type FrameConfig = SparsePatch<EffectiveFrameConfig>;
+// The built-in editor has a closed progress vocabulary. Stored patches may
+// also name a lane's style, which validateProgressStyle checks on save.
+export type FrameConfig = SparsePatch<Omit<EffectiveFrameConfig, "progress">> & {
+  progress?: Partial<Omit<FrameProgressConfig, "style">> & { style?: string };
+};
 
 // RAW stored json as read back from `leadgen_funnels.frame_config_json`: the
 // same sparse shape, but `template` is an arbitrary string — a stored id may
@@ -1192,7 +1206,7 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
   progress: {
     label: "progress",
     fields: {
-      style: oneOf(FRAME_PROGRESS_STYLES),
+      style: { kind: "custom", validate: validateProgressStyle },
       position: oneOf(FRAME_PROGRESS_POSITIONS),
       thickness: oneOf(FRAME_SIZES),
       width: oneOf(FRAME_PROGRESS_WIDTHS),
@@ -1520,6 +1534,12 @@ const FRAME_ENUM_LABELS: ReadonlyMap<readonly string[], Readonly<Record<string, 
 function frameEnumList(values: readonly string[]): string {
   const labels = FRAME_ENUM_LABELS.get(values);
   return labels === undefined ? values.join(", ") : labelList(values, labels);
+}
+
+function validateProgressStyle(value: unknown, path: string, label: string, push: FramePush): void {
+  if (inEnum(value, FRAME_PROGRESS_STYLES) || registeredFrameProgressStyle(value)) return;
+  const choices = [frameEnumList(FRAME_PROGRESS_STYLES), ...dynFrameProgressStyles().map(style => style.label)];
+  push("error", path, `The ${label} setting must be one of: ${choices.join(", ")}.`);
 }
 
 // Shared page-target validator (10E/10F/10G).
@@ -2923,7 +2943,8 @@ export function computeTemplateApply(
   }
   const style = changed.get("progress.style");
   if (style !== undefined) {
-    const word = (v: unknown): string => PROGRESS_STYLE_WORDS[String(v)] ?? String(v);
+    const word = (v: unknown): string =>
+      registeredFrameProgressStyle(v)?.label ?? PROGRESS_STYLE_WORDS[String(v)] ?? String(v);
     confirmations.push(`Progress changes from ${word(style.from)} to ${word(style.to)}.`);
   }
   // F-8: the four shape leaves the register used to leave to the count alone.

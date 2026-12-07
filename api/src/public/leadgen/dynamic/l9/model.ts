@@ -1,0 +1,309 @@
+import { escapeHtml } from "../../../../editor/sanitize";
+import { isPublicId } from "../../../../leadgen/ids";
+import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
+import { paymentTextDefaults, type PaymentTextKey } from "../l10/shared/texts";
+import type { DynIssue } from "../registry";
+
+const MODES = ["buy", "one_tap"] as const;
+const PLAN_LOOKS = ["theme", "cards", "list", "tabs"] as const;
+const PRICES_SHOWN = ["per_day", "per_week", "total"] as const;
+const PARTS = [
+  { key: "plans", label: "Plans", height: "--lg-space-xxl" },
+  { key: "summary", label: "Order summary", height: "--lg-space-xl" },
+  { key: "payment", label: "Payment", height: "--lg-space-xxl" },
+  { key: "guarantee", label: "Guarantee line", height: "--lg-space-lg" },
+] as const;
+const ITEM_TEXT_FIELDS = ["name", "note", "summary_name", "badge", "media_alt"] as const;
+export const CHECKOUT_TEXT_DEFAULTS = {
+  unit: "per day",
+  load_error: "Prices could not load. Please try again.",
+  retry: "Retry",
+  no_offer: "This offer isn't available right now.",
+  plans_label: "Plans",
+} as const;
+export const CHECKOUT_PAYMENT_TEXT_FIELDS = (Object.keys(paymentTextDefaults) as PaymentTextKey[]).map(paymentKey => ({
+  // The existing retry field belongs to price loading and has its own wording.
+  key: paymentKey === "retry" ? "payment_retry" as const : paymentKey,
+  paymentKey,
+  placeholder: paymentTextDefaults[paymentKey],
+}));
+const TEXT_FIELDS = [
+  "button", "skip", "guarantee", "discount_line", "total", "save_line",
+  ...Object.keys(CHECKOUT_TEXT_DEFAULTS) as (keyof typeof CHECKOUT_TEXT_DEFAULTS)[],
+  ...CHECKOUT_PAYMENT_TEXT_FIELDS.map(field => field.key),
+] as const;
+const PRODUCT_PICKERS = ["picked_first", "most_popular"] as const;
+const PRODUCT_KEY = /^[a-z0-9_]{1,40}$/;
+// L8 product offers have their own prefix and the same Crockford ULID as auctions.
+const PRODUCT_OFFER_ID = /^lgpo_[0-9A-HJKMNP-TV-Z]{26}$/;
+
+type CheckoutItem = Partial<Record<(typeof ITEM_TEXT_FIELDS)[number] | "media", string>>;
+export interface CheckoutProps {
+  source: { auction: string; offer?: never } | { offer: string; auction?: never };
+  mode: (typeof MODES)[number];
+  show: Record<(typeof PARTS)[number]["key"], boolean>;
+  plans_look: (typeof PLAN_LOOKS)[number];
+  products?: string[];
+  picked_first?: string;
+  picked_first_by_variant?: { label: string; product: string }[];
+  most_popular?: string;
+  popular_text?: string;
+  price_shown: (typeof PRICES_SHOWN)[number];
+  items?: Record<string, CheckoutItem>;
+  texts?: Partial<Record<(typeof TEXT_FIELDS)[number], string>>;
+  show_save_line?: boolean;
+}
+
+export const CHECKOUT_DEFAULTS = {
+  mode: MODES[0],
+  show: { plans: true, summary: true, payment: true, guarantee: true },
+  plans_look: PLAN_LOOKS[0],
+  price_shown: PRICES_SHOWN[0],
+} as const satisfies Pick<CheckoutProps, "mode" | "show" | "plans_look" | "price_shown">;
+
+const PROP_FIELDS = [
+  "source", ...Object.keys(CHECKOUT_DEFAULTS), "products", ...PRODUCT_PICKERS, "picked_first_by_variant",
+  "popular_text", "items", "texts", "show_save_line", "dyn",
+];
+const ITEM_FIELDS = [...ITEM_TEXT_FIELDS, "media"];
+const SHOW_FIELDS = PARTS.map(part => part.key);
+
+// The studio can preview a newly added part before the operator picks a source.
+type ProjectedProps = Omit<CheckoutProps, "source"> & { source?: CheckoutProps["source"] };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function issue(issues: DynIssue[] | undefined, path: string, message: string): void {
+  issues?.push({ path, code: "invalid_checkout_setting", message });
+}
+
+function checkFields(raw: Record<string, unknown>, fields: readonly string[], path: string, issues?: DynIssue[]): void {
+  if (!issues) return;
+  for (const key of Object.keys(raw)) {
+    if (!fields.includes(key)) issue(issues, `${path}.${key}`, "Remove this unrecognized Checkout setting.");
+  }
+}
+
+function readSource(value: unknown, issues?: DynIssue[]): CheckoutProps["source"] | undefined {
+  if (!isRecord(value)) return;
+  checkFields(value, ["auction", "offer"], "props.source", issues);
+  const hasAuction = Object.hasOwn(value, "auction");
+  if (hasAuction === Object.hasOwn(value, "offer")) return;
+  if (hasAuction) {
+    if (typeof value.auction === "string" && isPublicId("auction", value.auction)) return { auction: value.auction };
+  } else if (typeof value.offer === "string" && PRODUCT_OFFER_ID.test(value.offer)) {
+    return { offer: value.offer };
+  }
+}
+
+function readChoice<T extends string>(
+  value: unknown, choices: readonly [T, ...T[]], issues: DynIssue[] | undefined, path: string, message: string,
+): T {
+  const choice = choices.find(candidate => candidate === value);
+  if (value !== undefined && choice === undefined) issue(issues, path, message);
+  return choice ?? choices[0];
+}
+
+function readShow(value: unknown, issues?: DynIssue[]): CheckoutProps["show"] {
+  const show: CheckoutProps["show"] = { ...CHECKOUT_DEFAULTS.show };
+  if (value === undefined) return show;
+  if (!isRecord(value)) {
+    issue(issues, "props.show", "Choose the parts to show in Checkout.");
+    return show;
+  }
+  checkFields(value, SHOW_FIELDS, "props.show", issues);
+  for (const { key, label } of PARTS) {
+    const selected = value[key];
+    if (typeof selected === "boolean") show[key] = selected;
+    else if (selected !== undefined) issue(issues, `props.show.${key}`, `Turn ${label} on or off.`);
+  }
+  if (!Object.values(show).some(Boolean)) issue(issues, "props.show", "Turn on at least one part of Checkout.");
+  return show;
+}
+
+function isProductKey(value: unknown, path: string, issues?: DynIssue[]): value is string {
+  if (typeof value === "string" && PRODUCT_KEY.test(value)) return true;
+  issue(issues, path, "Choose a product from the offer.");
+  return false;
+}
+
+function readVariants(value: unknown[], issues?: DynIssue[]): NonNullable<CheckoutProps["picked_first_by_variant"]> {
+  const variants: NonNullable<CheckoutProps["picked_first_by_variant"]> = [];
+  const labels = new Set<string>();
+  for (const [index, row] of value.entries()) {
+    const path = `props.picked_first_by_variant[${index}]`;
+    if (!isRecord(row)) {
+      issue(issues, path, "Choose a version and its first product.");
+      continue;
+    }
+    checkFields(row, ["label", "product"], path, issues);
+    let label: string | undefined;
+    if (typeof row.label !== "string" || !row.label.trim() || row.label.length > 64) {
+      issue(issues, `${path}.label`, "Choose a version with a name between 1 and 64 characters long.");
+    } else if (labels.has(row.label)) {
+      issue(issues, `${path}.label`, "Choose each version only once.");
+    } else {
+      label = row.label;
+      labels.add(label);
+    }
+    if (isProductKey(row.product, `${path}.product`, issues) && label !== undefined) {
+      variants.push({ label, product: row.product });
+    }
+  }
+  return variants;
+}
+
+function readText(value: unknown, path: string, issues?: DynIssue[], limit = 200): string | undefined {
+  if (value === undefined) return;
+  if (typeof value === "string" && value.length <= limit) return value;
+  issue(issues, path, `Enter text up to ${limit} characters long.`);
+}
+
+function readTextFields<K extends string>(
+  raw: Record<string, unknown>, fields: readonly K[], path: string, issues?: DynIssue[],
+): Partial<Record<K, string>> {
+  const texts: Partial<Record<K, string>> = {};
+  for (const key of fields) {
+    const text = readText(raw[key], `${path}.${key}`, issues, key === "badge" ? 24 : 200);
+    if (text !== undefined) texts[key] = text;
+  }
+  return texts;
+}
+
+function readItems(value: Record<string, unknown>, issues?: DynIssue[]): CheckoutProps["items"] {
+  const items: [string, CheckoutItem][] = [];
+  for (const [key, raw] of Object.entries(value)) {
+    const path = `props.items.${key}`;
+    if (!isProductKey(key, path, issues)) continue;
+    if (!isRecord(raw)) {
+      issue(issues, path, "Choose the text or picture to show for this product.");
+      continue;
+    }
+    checkFields(raw, ITEM_FIELDS, path, issues);
+    const item: CheckoutItem = readTextFields(raw, ITEM_TEXT_FIELDS, path, issues);
+    if (raw.media !== undefined) {
+      if (typeof raw.media !== "string" || !raw.media.trim()) {
+        issue(issues, `${path}.media`, "Choose a picture from the media library.");
+      } else if (!isPendingMediaRef(raw.media)) {
+        const url = mediaUrl(raw.media);
+        if (url !== null) item.media = url;
+      }
+    }
+    if (Object.keys(item).length) items.push([key, item]);
+  }
+  // fromEntries creates an own data property even for a product named "__proto__".
+  return items.length ? Object.fromEntries(items) : undefined;
+}
+
+function readCheckout(node: Record<string, unknown>, issues?: DynIssue[]): ProjectedProps {
+  if (node.props !== undefined && !isRecord(node.props)) {
+    issue(issues, "props", "Choose the Checkout settings in the section editor.");
+    return { ...CHECKOUT_DEFAULTS, show: { ...CHECKOUT_DEFAULTS.show } };
+  }
+  const raw: Record<string, unknown> = node.props ?? {};
+  checkFields(raw, PROP_FIELDS, "props", issues);
+  const props: ProjectedProps = {
+    mode: readChoice(raw.mode, MODES, issues, "props.mode", "Choose Buy or One-tap add-on."),
+    show: readShow(raw.show, issues),
+    plans_look: readChoice(raw.plans_look, PLAN_LOOKS, issues, "props.plans_look", "Choose From theme, Cards, List or Tabs."),
+    price_shown: readChoice(raw.price_shown, PRICES_SHOWN, issues, "props.price_shown", "Choose Per day, Per week or Total."),
+  };
+  const source = readSource(raw.source, issues);
+  if (source) props.source = source;
+  else issue(issues, "props.source", "Choose one auction or product offer for Checkout.");
+
+  if (raw.products !== undefined) {
+    if (Array.isArray(raw.products)) {
+      props.products = raw.products.filter((product, i): product is string => isProductKey(product, `props.products[${i}]`, issues));
+    } else issue(issues, "props.products", "Choose the products to show from the offer.");
+  }
+  for (const key of PRODUCT_PICKERS) {
+    const product = raw[key];
+    if (product !== undefined && isProductKey(product, `props.${key}`, issues)) props[key] = product;
+  }
+  if (raw.picked_first_by_variant !== undefined) {
+    if (Array.isArray(raw.picked_first_by_variant)) {
+      const variants = readVariants(raw.picked_first_by_variant, issues);
+      if (variants.length) props.picked_first_by_variant = variants;
+    } else issue(issues, "props.picked_first_by_variant", "Choose a first product for each version.");
+  }
+  const popularText = readText(raw.popular_text, "props.popular_text", issues);
+  if (popularText !== undefined) props.popular_text = popularText;
+
+  if (raw.items !== undefined) {
+    if (isRecord(raw.items)) {
+      const items = readItems(raw.items, issues);
+      if (items) props.items = items;
+    } else issue(issues, "props.items", "Choose the products whose text or pictures you want to change.");
+  }
+  if (raw.texts !== undefined) {
+    if (isRecord(raw.texts)) {
+      checkFields(raw.texts, TEXT_FIELDS, "props.texts", issues);
+      const texts = readTextFields(raw.texts, TEXT_FIELDS, "props.texts", issues);
+      if (Object.keys(texts).length) props.texts = texts;
+    } else issue(issues, "props.texts", "Enter the text to show in Checkout.");
+  }
+  if (typeof raw.show_save_line === "boolean") props.show_save_line = raw.show_save_line;
+  else if (raw.show_save_line !== undefined) issue(issues, "props.show_save_line", "Turn Show what they save on or off.");
+  return props;
+}
+
+export function validateCheckout(node: Record<string, unknown>): DynIssue[] {
+  const issues: DynIssue[] = [];
+  readCheckout(node, issues);
+  return issues;
+}
+
+export function projectCheckout(node: Record<string, unknown>): { props: ProjectedProps } {
+  return { props: readCheckout(node) };
+}
+
+// Studio uses the server render without running visitor packs or resolving an offer.
+// Show the configured copy there and reserve the original space until a visitor's prices arrive.
+const PREVIEW_CSS = `
+.studio-canvas-render [data-l9-spacer]{display:none}
+.studio-canvas-render [data-l9-preview][hidden]{display:grid;gap:var(--lg-space-md);overflow-wrap:anywhere}
+[data-l9-preview-part]{display:grid;gap:var(--lg-space-xs)}
+[data-l9-preview-plan],.l9-preview-pair{display:flex;justify-content:space-between;align-items:baseline;gap:var(--lg-space-md)}
+[data-l9-preview-plan]{border:1px solid var(--lg-role-border,var(--lg-border));border-radius:var(--lg-radius-md);padding:var(--lg-space-sm);background:var(--lg-role-card_background,var(--lg-card))}
+[data-l9-preview-plan][data-picked]{border-color:var(--lg-role-accent,var(--lg-accent))}
+[data-l9-preview-plan] small{display:block;color:var(--lg-role-text_muted,inherit)}
+`;
+
+function renderCheckoutPreview(props: ProjectedProps): string {
+  const texts = props.texts ?? {};
+  const items = new Map(Object.entries(props.items ?? {}));
+  const knownKeys = [props.picked_first, ...items.keys(), props.most_popular].filter((key): key is string => key !== undefined);
+  const keys = props.products ?? (knownKeys.length ? [...new Set(knownKeys)] : [""]);
+  const picked = props.picked_first && keys.includes(props.picked_first) ? props.picked_first : keys[0] ?? "";
+  const planName = (key: string) => items.get(key)?.name ?? (key ? key.replace(/_/g, " ") : "Plan");
+  const unit = texts.unit ?? (props.price_shown === "per_week" ? "per week" : CHECKOUT_TEXT_DEFAULTS.unit);
+  const oneTap = props.mode === "one_tap";
+  const unitPrice = props.price_shown === "total" || oneTap || !unit ? "—" : "— " + unit;
+  const rows = keys.map(key => {
+    const item = items.get(key);
+    const secondary = [item?.badge, item?.note, key === props.most_popular ? props.popular_text ?? "Most popular" : ""]
+      .filter((copy): copy is string => !!copy)
+      .map(copy => `<small>${escapeHtml(copy)}</small>`).join("");
+    return `<div data-l9-preview-plan${key === picked ? " data-picked" : ""}><span><b>${escapeHtml(planName(key))}</b>${secondary}</span><span>${escapeHtml(unitPrice)}</span></div>`;
+  }).join("");
+  const pair = (label: string) => `<div class="l9-preview-pair"><span>${escapeHtml(label)}</span><span>—</span></div>`;
+  const parts = {
+    plans: `<b>${escapeHtml(texts.plans_label ?? CHECKOUT_TEXT_DEFAULTS.plans_label)}</b>${rows}`,
+    summary: `<b>Order summary</b>${pair(items.get(picked)?.summary_name ?? planName(picked))}${pair(texts.total ?? "Total today:")}`,
+    payment: oneTap ? `<b>${escapeHtml(texts.button ?? "Add to my plan")}</b><span>${escapeHtml(texts.skip ?? "No thanks")}</span>` : "Payment",
+    guarantee: escapeHtml(texts.guarantee ?? "Guarantee line"),
+  };
+  return PARTS.filter(({ key }) => oneTap ? key === "plans" || key === "payment" : props.show[key])
+    .map(({ key }) => `<div data-l9-preview-part="${key}">${parts[key]}</div>`).join("");
+}
+
+export function renderCheckoutSkeleton(node: Record<string, unknown>): string {
+  const props = readCheckout(node);
+  const spacers = PARTS.filter(part => props.show[part.key]).map(part =>
+    `<div data-l9-spacer aria-hidden="true" style="height:var(${part.height})"></div>`,
+  ).join("");
+  return `${spacers}<style>${PREVIEW_CSS}</style><div data-l9-preview hidden>${renderCheckoutPreview(props)}</div>`;
+}

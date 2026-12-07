@@ -346,7 +346,10 @@ test("SRC-11D-N03 — the canvas renders ONE REAL section in the MIDDLE column, 
   await expect(tplCanvas(page).locator("[data-question-id], button, .answer-btn").first(), "the sample is REAL rendered output").toBeVisible({ timeout: 10_000 });
   await shot(page, "n03-empty-funnel-sample-in-real-frame", "#lg-tpl-canvas-iframe");
 
-  await page.locator('[data-tplbox-panel="progress"] input[data-frame-key="progress.style"][value="dots"]').check({ force: true });
+  const dotsRadio = page.locator('[data-tplbox-panel="progress"] input[data-frame-key="progress.style"][value="dots"]');
+  // Center the radio below the sticky header after the screenshot's viewport changes.
+  await dotsRadio.evaluate((radio) => radio.scrollIntoView({ block: "center" }));
+  await dotsRadio.check();
   await expect(tplCanvas(page).locator('[data-frame-region="progress"].lg-frame-progress--dots'), "the operator's frame edit re-renders AROUND the sample section").toHaveCount(1, { timeout: 10_000 });
   await page.locator("#lg-tpl-progress-show-checkbox").uncheck({ force: true });
   await expect(tplCanvas(page).locator('[data-frame-region="progress"]')).toHaveCount(0, { timeout: 10_000 });

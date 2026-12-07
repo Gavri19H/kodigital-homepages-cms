@@ -8,7 +8,7 @@ import type { Env } from "../env";
 import { sha256Hex } from "../leadgen/meta-hash";
 import { genSessionId, readCookie } from "../public/listicle/experiment-pick";
 import { isReservedPath } from "../public/reserved";
-import publicRouter, { acceptPrefersMarkdown } from "../public/router";
+import publicRouter, { acceptPrefersMarkdown, registeredSiteRootFile } from "../public/router";
 import { normalizeHostname } from "../safety/protected-domains";
 import { isAdminHost, resolveSiteByHostname, type SiteContext } from "../site/site-context";
 import { edgeBotVariant } from "./bot";
@@ -74,7 +74,7 @@ const fixedPages = new Set([
   "/llms.txt", "/favicon.ico", "/site-icon.svg",
 ]);
 const otherAppHeads = new Set(["newsletter", "lc", "lst-cand", "v"]);
-const leadgenRuntimeHeads = new Set(["attempt", "ck", "auction", "track", "lc", "pb", "runtime", "config", "px"]);
+const leadgenRuntimeHeads = new Set(["attempt", "ck", "auction", "track", "lc", "pb", "runtime", "config", "px", "dyn"]);
 const edgeMissStatuses = new Set(["MISS", "EXPIRED", "DYNAMIC", "BYPASS", "DIRECT"]);
 const edgeMissTiming = 'edge;desc="MISS"';
 const htmlContentType = /^text\/html(?:\s*;|$)/i;
@@ -98,7 +98,7 @@ function cachedRoute(path: string): CachedRoute | null {
   if (!match) return null;
   const key = decodeURIComponent(match[2]!);
   if (match[1]) return leadgenRuntimeHeads.has(key) ? null : { kind: "leadgen", key };
-  return isReservedPath(key) || otherAppHeads.has(key) ? null : { kind: "slug", key };
+  return isReservedPath(key) || otherAppHeads.has(key) || registeredSiteRootFile(path) ? null : { kind: "slug", key };
 }
 
 function cmsHeaderNames(headers: Headers): string[] {

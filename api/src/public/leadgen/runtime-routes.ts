@@ -23,6 +23,7 @@
 
 import { Hono } from "hono";
 import type { Context, ExecutionContext as HonoExecutionContext } from "hono";
+import { TrieRouter } from "hono/router/trie-router";
 import { decodeBase64 } from "hono/utils/encode";
 import type { Env } from "../../env";
 import { isAdminHost } from "../../site/site-context";
@@ -76,6 +77,10 @@ import { readCfSignals, geoFromCf, parseClientUa, computeTrafficQuality } from "
 import { buildLeadgenRuntimeContext } from "../../leadgen/runtime-context";
 import { LEADGEN_TEMPLATE_VERSION } from "../../cache/cache-keys";
 import { LEADGEN_RUNTIME_JS } from "./runtime/engine-bundle.generated";
+import { ensureDynamicRegistered } from "./dynamic";
+import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "./dynamic/client/dyn-engine.generated";
+import { LG_DYN_PACKS } from "./dynamic/packs.generated";
+import { dynPublicRoutes } from "./dynamic/registry";
 import type { LeadgenCapOffer } from "../../leadgen/caps";
 import type { LeadgenParsedCarrier } from "./auction/parse";
 import type { LeadgenEvent } from "../../analytics/leadgen-events";
@@ -111,6 +116,24 @@ leadgenPublicRouter.get("/lg/attempt", (c, next) => {
   }
   return publicSiteContextMiddleware(c, next);
 }, c => serveLeadgenAttemptV2(c, c.get("siteContext").siteId));
+
+// Hono binds each lane's named parameters on the original request. This mount
+// owns tenant resolution so even an unknown site's response is no-store.
+leadgenPublicRouter.mount("/lg/dyn", async (request, env: Env, ctx?: HonoExecutionContext) => {
+  ensureDynamicRegistered();
+  const api = new Hono<{ Bindings: Env; Variables: PublicSiteVariables }>({ router: new TrieRouter() });
+  api.use("*", publicSiteContextMiddleware);
+  for (const route of dynPublicRoutes()) {
+    if (route.method === request.method) {
+      api.on(route.method, "/lg/dyn/" + route.path.replace(/^\//, ""), route.handler);
+    }
+  }
+  api.notFound(c => c.json({ error: "Not Found" }, 404));
+  const result = await api.fetch(request, env, ctx);
+  const response = new Response(result.body, result);
+  response.headers.set("Cache-Control", "no-store");
+  return response;
+}, { replaceRequest: false });
 
 leadgenPublicRouter.use("/lg", publicSiteContextMiddleware);
 leadgenPublicRouter.use("/lg/*", publicSiteContextMiddleware);
@@ -1129,19 +1152,14 @@ async function serveLeadgenPixel(c: PublicContext): Promise<Response> {
 // redesign (the engine bytes changed three times — frame dots/back-button/
 // history wiring, footer show_on, aria-valuetext re-stamp — so the immutable
 // URL must move or a year-cached pre-v2.5 engine keeps running new shells).
-leadgenPublicRouter.get("/lg/runtime/:version_js", (c) => {
-  const raw = c.req.param("version_js") ?? "";
-  if (!raw.endsWith(".js") || raw.slice(0, -3) !== String(LEADGEN_TEMPLATE_VERSION)) {
+function runtimeScript(js: string | undefined): Response {
+  if (js === undefined) {
     return new Response(JSON.stringify({ error: "Not Found" }), {
       status: 404,
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff",
-      },
+      headers: leadgenNoStoreHeaders(),
     });
   }
-  return new Response(LEADGEN_RUNTIME_JS, {
+  return new Response(js, {
     status: 200,
     headers: {
       "Content-Type": "text/javascript; charset=utf-8",
@@ -1149,6 +1167,14 @@ leadgenPublicRouter.get("/lg/runtime/:version_js", (c) => {
       "X-Content-Type-Options": "nosniff",
     },
   });
+}
+
+leadgenPublicRouter.get("/lg/runtime/:version_js", c =>
+  runtimeScript(c.req.param("version_js") === `${LEADGEN_TEMPLATE_VERSION}.js` ? LEADGEN_RUNTIME_JS : undefined));
+leadgenPublicRouter.get("/lg/runtime/dyn/:file", c => {
+  const file = c.req.param("file");
+  return runtimeScript(file === LG_DYN_ENGINE_FILE ? LG_DYN_ENGINE_JS :
+    Object.values(LG_DYN_PACKS).find(pack => pack.file === file)?.js);
 });
 leadgenPublicRouter.get("/lg/config/:funnel_variant_id", (c) => serveLeadgenConfig(c));
 // P4a (D-2): mid-funnel routing evaluation (POST, no-store). Registered ahead

@@ -1,0 +1,106 @@
+import type { LeadgenAnswerType } from "../../../public/leadgen/components/content-schema";
+import { answerQuestionsBySection } from "../../../public/leadgen/dynamic/l1/answer-questions";
+import { dynReadyVariables, dynVariableSources, type DynReadyVariable } from "../../../public/leadgen/dynamic/registry";
+import { idSelector, type AdminContext } from "../offers-handlers";
+import type { RuleBuilderField } from "../rule-fields";
+
+type ValueType = DynReadyVariable["valueType"];
+type VariableItem = Pick<DynReadyVariable, "id" | "label" | "valueType"> & { example?: string };
+interface SectionRow {
+  id: number;
+  section_name: string;
+  content_json: string | null;
+}
+
+function valueTypeOf(answerType: LeadgenAnswerType | "date", choices: RuleBuilderField["stored_choices"]): ValueType {
+  switch (answerType) {
+    case "date":
+    case "number": return answerType;
+    case "currency": return "money";
+    case "boolean": return "bool";
+    case "enum":
+      if (choices?.length && choices.every(choice => typeof choice.stored === "number")) return "number";
+      if (choices?.length && choices.every(choice => typeof choice.stored === "boolean")) return "bool";
+      return "text";
+    default: return "text";
+  }
+}
+
+function answerVariables(sections: SectionRow[]): VariableItem[] {
+  const answers = new Map<string, VariableItem>();
+  for (const { section_name, questions } of answerQuestionsBySection(sections)) {
+    for (const { node, fields, key } of questions) {
+      const { spec: answer, rule: field } = fields[0]!;
+      if (!key || answers.has(key) || !field) continue;
+      // A multi-field question still has one variable. Its label names the
+      // question as a whole, even when the rules picker names individual bounds.
+      let label = field.label;
+      if (answer.field !== node.internal_field) {
+        const ownLabel = node.props?.label;
+        label = (typeof ownLabel === "string" && ownLabel.trim()) || section_name;
+      }
+      answers.set(key, {
+        id: `answer:${key}`,
+        label,
+        valueType: valueTypeOf(node.type === "DateQuestion" ? "date" : answer.answerType, field.stored_choices),
+        example: field.choices?.[0]?.label,
+      });
+    }
+  }
+  return Array.from(answers.values());
+}
+
+export async function listVariablesHandler(c: AdminContext): Promise<Response> {
+  const db = c.env.DB;
+  const quoteId = c.req.query("quote_id");
+  const groups = new Map<string, VariableItem[]>();
+  function append({ group, id, label, valueType, example }: VariableItem & { group: string }) {
+    const item = { id, label, valueType, example };
+    const items = groups.get(group);
+    if (items) items.push(item);
+    else groups.set(group, [item]);
+  }
+  let quote: { id: number } | null = null;
+  if (quoteId) {
+    const selector = idSelector("quote", quoteId);
+    if (!selector) return c.json({ error: "Quote not found" }, 404);
+    quote = await db.prepare(selector.column === "id"
+      ? "SELECT id FROM leadgen_quotes WHERE id = ?"
+      : "SELECT id FROM leadgen_quotes WHERE public_id = ?"
+    ).bind(selector.value).first<{ id: number }>();
+    if (!quote) return c.json({ error: "Quote not found" }, 404);
+
+    // The first page belongs to the quote directly. Other placements, including
+    // slot candidates, belong to one of its funnels' variants.
+    const sections = await db.prepare(`
+      SELECT s.id, s.section_name, s.content_json
+      FROM leadgen_funnel_variant_sections p
+      JOIN leadgen_sections s ON s.id = p.section_id
+      WHERE p.quote_id = ? OR p.variant_id IN (
+        SELECT v.id FROM leadgen_funnel_variants v
+        JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.quote_id = ?
+      )
+      GROUP BY s.id
+      ORDER BY MIN(p.variant_id IS NOT NULL), MIN(p.variant_id), MIN(p.position), s.id
+    `).bind(quote.id, quote.id).all<SectionRow>();
+    groups.set("Answers", answerVariables(sections.results));
+  }
+  for (const variable of dynReadyVariables()) append(variable);
+  if (quote) {
+    const foundationItemsById = new Map<string, VariableItem>();
+    for (const items of groups.values()) {
+      for (const item of items) foundationItemsById.set(item.id, item);
+    }
+    for (const source of dynVariableSources()) {
+      for (const variable of await source.list({ db, quoteId: quote.id })) {
+        const existing = foundationItemsById.get(variable.id);
+        if (existing) {
+          existing.example = variable.example ?? existing.example;
+        } else {
+          append(variable);
+        }
+      }
+    }
+  }
+  return c.json({ groups: Array.from(groups, ([group, items]) => ({ group, items })) });
+}

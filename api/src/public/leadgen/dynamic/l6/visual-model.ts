@@ -1,0 +1,313 @@
+import { FORMAT_DEFS } from "../l1/formats";
+import { parseVarRef, type VarRef } from "../shared/variables";
+
+const kinds = ["line", "bars", "scale", "ring", "cycle"] as const;
+const operators = ["eq", "neq", "in", "has_any", "gt", "lt"] as const;
+
+export type VisualKind = typeof kinds[number];
+export type ValueRef = { var: VarRef; format?: string } | { num: number };
+type ChoiceValue = string | number | boolean;
+export type VisualCond =
+  | { always: true }
+  | { var: VarRef; op: typeof operators[number]; value: ChoiceValue | ChoiceValue[] };
+
+type Fill = { mode: "value" | "time"; seconds: number; show: "none" | "percent" | "number"; messages?: string[] };
+type Point = "end" | number;
+type AxisTicks = { start_label?: string; goal_label?: string; every_month?: boolean };
+type Line = {
+  from_date?: ValueRef;
+  to_date?: ValueRef;
+  shape: "ease_out" | "straight" | "steps";
+  points: number;
+  labels: "ends" | "every" | "none";
+  area: boolean;
+  gradient: boolean;
+  zone?: { after: Point; label: string };
+  callout?: { point: Point; text: string };
+};
+type Bar = { label: string; value: ValueRef };
+type Bars = { direction: "across" | "up"; items: Bar[]; shares: boolean };
+type Zone = { upto: number; label: string; tone?: "good" | "mid" | "bad" | "highlight" };
+type Scale = { zones: Zone[]; you_label: string };
+type CycleNode = { label: string; lit: VisualCond };
+type Cycle = { nodes: CycleNode[]; reveal: "one_by_one" | "all" };
+
+export type VisualProps = {
+  kind: VisualKind;
+  title?: string;
+  start?: ValueRef;
+  end?: ValueRef;
+  min?: ValueRef;
+  max?: ValueRef;
+  fill: Fill;
+  line?: Line;
+  axis_ticks?: AxisTicks;
+  bars?: Bars;
+  scale?: Scale;
+  cycle?: Cycle;
+};
+
+const defaultFill = (): Fill => ({ mode: "value", seconds: 1, show: "none" });
+const defaultLine = (): Line => ({ shape: "ease_out", points: 4, labels: "ends", area: false, gradient: false });
+const defaultBars = (): Bars => ({
+  direction: "across", shares: false, items: [{ label: "Progress", value: { num: 50 } }],
+});
+const defaultScale = (): Scale => ({
+  zones: [{ upto: 50, label: "Low" }, { upto: 100, label: "High" }], you_label: "You",
+});
+const defaultCycle = (): Cycle => ({
+  nodes: ["Start", "Continue", "Finish"].map(label => ({ label, lit: { always: true } })), reveal: "one_by_one",
+});
+
+export function defaultVisualProps(kind: VisualKind): VisualProps {
+  const fill = defaultFill();
+  switch (kind) {
+    case "line": return { kind, fill, start: { num: 0 }, end: { num: 100 }, line: defaultLine() };
+    case "bars": return { kind, fill, bars: defaultBars() };
+    case "scale": return { kind, fill, start: { num: 50 }, min: { num: 0 }, max: { num: 100 }, scale: defaultScale() };
+    case "ring": return { kind, fill, end: { num: 100 }, max: { num: 100 } };
+    case "cycle": return { kind, fill, cycle: defaultCycle() };
+  }
+}
+
+type Issue = { path: string; code: string; message: string };
+type Reader<T> = (value: unknown, path: string, issues?: Issue[]) => T | undefined;
+type Fields<T> = { [K in keyof T]-?: Reader<NonNullable<T[K]>> };
+
+function invalid(path: string, message: string, issues?: Issue[]): undefined {
+  issues?.push({ path, code: "invalid_visual_field", message });
+  return undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasField(value: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(value, key);
+}
+
+function isNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function checkKeys(value: Record<string, unknown>, keys: readonly string[], path: string, issues?: Issue[]): void {
+  if (!issues) return;
+  for (const key of Object.keys(value)) {
+    // Foundation validates and projects the component's registered option groups.
+    if (path === "props" && key === "dyn") continue;
+    if (!keys.includes(key)) {
+      issues.push({ path: `${path}.${key}`, code: "unknown_visual_field", message: `The Visual has no setting named '${key}' here.` });
+    }
+  }
+}
+
+function readFields<T extends object>(value: unknown, path: string, issues: Issue[] | undefined,
+  name: string, fields: Fields<T>, defaults: T): T | undefined {
+  if (!isRecord(value)) return invalid(path, `${name} must be an object.`, issues);
+  const keys = Object.keys(fields) as Array<keyof T & string>;
+  checkKeys(value, keys, path, issues);
+  for (const key of keys) {
+    const ownValue = hasField(value, key) ? value[key] : undefined;
+    const result = fields[key](ownValue, `${path}.${key}`, issues);
+    if (result !== undefined) defaults[key] = result;
+  }
+  return defaults;
+}
+
+function object<T extends object>(name: string, defaults: () => T, fields: Fields<T>): Reader<T> {
+  return (value, path, issues) => readFields(value, path, issues, name, fields, defaults());
+}
+
+function optional<T>(read: Reader<T>): Reader<T> {
+  return (value, path, issues) => value === undefined ? undefined : read(value, path, issues);
+}
+
+function text(name: string, limit: number): Reader<string> {
+  return (value, path, issues) => typeof value === "string" && value.length <= limit
+    ? value : invalid(path, `${name} must be text of ${limit} characters or fewer.`, issues);
+}
+
+function choice<T extends string>(name: string, choices: readonly T[]): Reader<T> {
+  return (value, path, issues) => choices.find(item => item === value)
+    ?? invalid(path, `Choose a supported ${name}.`, issues);
+}
+
+function flag(name: string): Reader<boolean> {
+  return (value, path, issues) => typeof value === "boolean"
+    ? value : invalid(path, `${name} must be on or off.`, issues);
+}
+
+function list<T>(min: number, max: number, message: string, read: Reader<T>): Reader<T[]> {
+  return (value, path, issues) => {
+    if (!Array.isArray(value) || value.length < min || value.length > max) return invalid(path, message, issues);
+    const result: T[] = [];
+    for (const [index, item] of value.entries()) {
+      const parsed = read(item, `${path}[${index}]`, issues);
+      if (parsed !== undefined) result.push(parsed);
+    }
+    return result.length === value.length ? result : undefined;
+  };
+}
+
+function valueRef(name: string): Reader<ValueRef> {
+  return (value, path, issues) => {
+    if (isRecord(value)) {
+      const hasVariable = hasField(value, "var");
+      const hasNumber = hasField(value, "num");
+      checkKeys(value, hasVariable ? ["var", "num", "format"] : ["var", "num"], path, issues);
+      if (hasVariable && !hasNumber && typeof value.var === "string" && parseVarRef(value.var)) {
+        if (hasField(value, "format")) {
+          const chosen = FORMAT_DEFS.find(format => format.id === value.format);
+          if (chosen) return { var: value.var, format: chosen.id };
+          invalid(`${path}.format`, "Choose a format from the variable picker.", issues);
+        }
+        return { var: value.var };
+      }
+      if (hasNumber && !hasVariable && isNumber(value.num)) return { num: value.num };
+    }
+    return invalid(path, `Choose one variable or enter one number for ${name}.`, issues);
+  };
+}
+
+function point(name: string): Reader<Point> {
+  return (value, path, issues) => value === "end" || (isNumber(value) && Number.isInteger(value))
+    ? value : invalid(path, `Choose the end or a whole point number for ${name}.`, issues);
+}
+
+const readOperator = choice("condition comparison", operators);
+
+const readCondition: Reader<VisualCond> = (value, path, issues) => {
+  if (!isRecord(value)) return invalid(path, "Each cycle node needs a lighting condition.", issues);
+  checkKeys(value, ["always", "var", "op", "value"], path, issues);
+  if (hasField(value, "always")) {
+    if (hasField(value, "var") || hasField(value, "op") || hasField(value, "value")) {
+      return invalid(path, "Choose either an always-lit node or a variable condition.", issues);
+    }
+    return value.always === true ? { always: true } : invalid(`${path}.always`, "Always lit must be true.", issues);
+  }
+  const variable = hasField(value, "var") && typeof value.var === "string" && parseVarRef(value.var)
+    ? value.var : invalid(`${path}.var`, "Choose a variable for the cycle condition.", issues);
+  const op = readOperator(hasField(value, "op") ? value.op : undefined, `${path}.op`, issues);
+  const target = hasField(value, "value") ? value.value : undefined;
+  const scalar = (item: unknown): item is ChoiceValue => typeof item === "string" || typeof item === "boolean" || isNumber(item);
+  let comparison: ChoiceValue | ChoiceValue[] | undefined;
+  if (scalar(target)) comparison = target;
+  else if (Array.isArray(target)) {
+    const entries: ChoiceValue[] = [];
+    for (const [index, item] of target.entries()) {
+      if (scalar(item)) entries.push(item);
+      else invalid(`${path}.value[${index}]`, "Choose an answer value for the cycle condition.", issues);
+    }
+    if (entries.length === target.length) comparison = entries;
+  } else invalid(`${path}.value`, "Choose one or more answer values for the cycle condition.", issues);
+  if (variable !== undefined && op !== undefined && comparison !== undefined) return { var: variable, op, value: comparison };
+};
+
+const readFill = object("Fill settings", defaultFill, {
+  mode: choice("fill mode", ["value", "time"]),
+  seconds: (value, path, issues) => isNumber(value) && value >= 0.2 && value <= 60
+    ? value : invalid(path, "Fill time must be between 0.2 and 60 seconds.", issues),
+  show: choice("fill display", ["none", "percent", "number"]),
+  messages: optional(list(0, 8, "Fill allows up to 8 messages.", text("Each fill message", 120))),
+});
+
+const readLine = object("Line settings", defaultLine, {
+  from_date: optional(valueRef("the starting date")),
+  to_date: optional(valueRef("the ending date")),
+  shape: choice("line shape", ["ease_out", "straight", "steps"]),
+  points: (value, path, issues) => isNumber(value) && Number.isInteger(value) && value >= 2 && value <= 12
+    ? value : invalid(path, "The line needs a whole number of points between 2 and 12.", issues),
+  labels: choice("line label setting", ["ends", "every", "none"]),
+  area: flag("The line area"),
+  gradient: flag("The line gradient"),
+  zone: optional(object<NonNullable<Line["zone"]>>("The line zone", () => ({ after: "end", label: "" }), {
+    after: point("the line zone"), label: text("The line zone label", 60),
+  })),
+  callout: optional(object<NonNullable<Line["callout"]>>("The line callout", () => ({ point: "end", text: "" }), {
+    point: point("the line callout"), text: text("The line callout text", 80),
+  })),
+});
+
+const readBars = object("Bar settings", defaultBars, {
+  direction: choice("bar direction", ["across", "up"]),
+  items: list(1, 8, "Bars need between 1 and 8 items.", object<Bar>("Each bar", () => ({ label: "", value: { num: 0 } }), {
+    label: text("The bar label", 60), value: valueRef("the bar value"),
+  })),
+  shares: flag("Bar shares"),
+});
+
+const readZone = object<Zone>("Each scale zone", () => ({ label: "", upto: 0 }), {
+  upto: (value, path, issues) => isNumber(value) ? value : invalid(path, "The scale zone upper limit must be a number.", issues),
+  label: text("The scale zone label", 40),
+  tone: optional(choice("scale zone tone", ["good", "mid", "bad", "highlight"])),
+});
+
+const readZones: Reader<Zone[]> = (value, path, issues) => {
+  let previous: number | undefined;
+  return list(2, 6, "The scale needs between 2 and 6 zones.", (entry, entryPath) => {
+    const zone = readZone(entry, entryPath, issues);
+    const limit = isRecord(entry) && hasField(entry, "upto") && isNumber(entry.upto) ? entry.upto : undefined;
+    const previousLimit = previous;
+    previous = limit;
+    if (limit === undefined) return undefined;
+    if (previousLimit !== undefined && limit <= previousLimit) {
+      return invalid(`${entryPath}.upto`, "Each scale zone upper limit must be greater than the previous one.", issues);
+    }
+    return zone;
+  })(value, path, issues);
+};
+
+const readScale = object("Scale settings", defaultScale, {
+  zones: readZones,
+  you_label: text("The scale marker label", 40),
+});
+
+const readCycle = object("Cycle settings", defaultCycle, {
+  nodes: list(3, 8, "The cycle needs between 3 and 8 nodes.", object<CycleNode>("Each cycle node", () => ({
+    label: "", lit: { always: true },
+  }), { label: text("The cycle node label", 40), lit: readCondition })),
+  reveal: choice("cycle reveal setting", ["one_by_one", "all"]),
+});
+
+const visualFields: Fields<Omit<VisualProps, "axis_ticks">> = {
+  kind: choice("Visual kind", kinds),
+  title: optional(text("The Visual title", 120)),
+  start: optional(valueRef("the start value")),
+  end: optional(valueRef("the end value")),
+  min: optional(valueRef("the minimum")),
+  max: optional(valueRef("the maximum")),
+  fill: readFill,
+  line: optional(readLine),
+  bars: optional(readBars),
+  scale: optional(readScale),
+  cycle: optional(readCycle),
+};
+
+const lineVisualFields: Fields<VisualProps> = {
+  ...visualFields,
+  axis_ticks: optional(object<AxisTicks>("Axis tick settings", () => ({}), {
+    start_label: optional(text("The start axis label", 40)),
+    goal_label: optional(text("The goal axis label", 40)),
+    every_month: optional(flag("Label every month")),
+  })),
+};
+
+function readVisual(props: unknown, issues?: Issue[]): VisualProps {
+  const kind = isRecord(props) && hasField(props, "kind") ? visualFields.kind(props.kind, "props.kind") : undefined;
+  const defaults = defaultVisualProps(kind ?? "line");
+  if (kind === "line") {
+    return readFields(props, "props", issues, "Visual settings", lineVisualFields, defaults) ?? defaults;
+  }
+  return readFields<Omit<VisualProps, "axis_ticks">>(props, "props", issues, "Visual settings", visualFields, defaults) ?? defaults;
+}
+
+export function validateVisualProps(props: unknown): Issue[] {
+  const issues: Issue[] = [];
+  readVisual(props, issues);
+  return issues;
+}
+
+export function projectVisualProps(props: unknown): VisualProps {
+  return readVisual(props);
+}

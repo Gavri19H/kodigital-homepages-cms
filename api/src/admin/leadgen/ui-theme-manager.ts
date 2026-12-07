@@ -56,6 +56,12 @@ import type { Env } from "../../env";
 import { escapeHtml } from "../templates/layout";
 import { apiJson, leadgenPageShell, leadgenStandalonePageShell, branding, type UiContext } from "./ui";
 import { parseJsonColumn } from "./offers-handlers";
+import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { DYN_THEME_GROUP_KEYS } from "../../public/leadgen/dynamic/shared/theme-groups";
+import {
+  dynThemeShapesOptions, dynThemeTabs, dynThemeTabSections, type DynThemeTab,
+  type DynThemeTabSection, type DynThemeShapesOption,
+} from "./dynamic/slots";
 // §8.4 live canvas: an in-process self-request to the SAME existing
 // POST /sections/preview endpoint apiJson (above) already reaches for GET —
 // leadgenApi.request(path, init, env) is the identical mechanism ui.ts's
@@ -95,6 +101,7 @@ import {
   type ThemeRecordFontName,
   type ThemeRecordRoleKey,
 } from "../../public/leadgen/designs/theme";
+import type { ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
 
 // ---------------------------------------------------------------------------
 // Colour / geometry constants — literal hex copied from the golden (line
@@ -1015,6 +1022,21 @@ export function advancedHexRow(
   return `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0"><span style="font-size:12px;color:${TM_COLOR.segInactiveText}">${escapeHtml(advancedRoleLabel(topGroup, key))}</span><input data-tm-hex data-top="${topGroup}" data-role="${key}" data-theme-id="${escapeHtml(themeId)}" value="${escapeHtml(hex)}" spellcheck="false" style="font-family:'Roboto Mono',monospace;font-size:11.5px;color:${TM_COLOR.monoTextStrong};background:${TM_COLOR.monoBg};padding:2px 8px;border-radius:5px;border:1px solid transparent;width:88px;text-align:right" /></div>`;
 }
 
+const themeTabLabels: Record<DynThemeTab["key"], string> = {
+  motion: "Motion", popups: "Pop-ups", visuals: "Visuals", checkout: "Checkout",
+};
+
+type ThemeTabPanel = Pick<DynThemeTab, "key" | "label"> & { sections: readonly DynThemeTabSection[] };
+
+function renderThemeSettings(theme: ThemeRecord & ThemeRecordDyn, slot: DynThemeTabSection | DynThemeShapesOption): string {
+  const values = theme.dyn?.[slot.key] ?? {};
+  const title = "title" in slot ? `<h3>${escapeHtml(slot.title)}</h3>` : "";
+  return `<form data-tm-dyn="${escapeHtml(slot.key)}" data-theme-id="${escapeHtml(theme.id)}" data-dyn-values="${escapeHtml(JSON.stringify(values))}">${title}
+    ${slot.render(theme)}
+    <button type="submit" class="btn btn-primary">Save</button>
+  </form>`;
+}
+
 // R2 P8-3 FIX ROUND F3 (BLOCKER-1) — THE FONT SELECT'S BOX, NOT ITS LABEL.
 // Two edits below, both in this function's markup (kept out here in TS so the
 // served bytes carry none of it):
@@ -1091,7 +1113,18 @@ export function advancedHexRow(
 //    styles for every option of both selects at every column width from this
 //    column's own min-width floor upward, so a revert to 1fr 1fr (or to
 //    min-width:0, or a narrower floor) fails there.
-function renderCenterEditor(theme: ThemeRecord, matches: VariantThemeUsage[], canvasHtml: string): string {
+function renderCenterEditor(
+  theme: ThemeRecord, matches: VariantThemeUsage[], canvasHtml: string,
+  tabs: readonly ThemeTabPanel[], shapes: readonly DynThemeShapesOption[],
+): string {
+  const jumpLinks = [
+    { key: "colours", label: "Colours" }, { key: "type", label: "Type" }, { key: "shapes", label: "Shapes" },
+  ].map(({ key, label }) =>
+    `<a href="#tm-panel-${key}" role="tab" id="tm-tab-${key}" aria-controls="tm-panel-editor" aria-selected="${key === "colours"}" tabindex="${key === "colours" ? 0 : -1}" data-tm-tab="${key}">${label}</a>`,
+  ).join("");
+  const tabButtons = tabs.map(({ key, label }) =>
+    `<button type="button" role="tab" id="tm-tab-${key}" aria-controls="tm-panel-${key}" aria-selected="false" tabindex="-1" data-tm-tab="${key}">${escapeHtml(label)}</button>`,
+  ).join("");
   const colorRows = ROLE_META.map(
     (meta) =>
       `<div style="display:flex;align-items:center;gap:12px;cursor:pointer">${bigSwatch(theme.roles[meta.key], meta.border)}<div><div style="font-size:13px;font-weight:600;color:${TM_COLOR.roleLabel}">${escapeHtml(meta.label)}</div><div style="font-size:11px;color:${TM_COLOR.roleSub}">${escapeHtml(meta.sub)}</div></div></div>`,
@@ -1205,8 +1238,10 @@ function renderCenterEditor(theme: ThemeRecord, matches: VariantThemeUsage[], ca
   //   so the ?embed=1 standalone shell (no admin nav) degrades on the same
   //   rule — it simply reaches the four-column line sooner.
   return `<div data-pin="8.4-center-pane" style="flex:1 1 680px;overflow-y:auto;padding:24px 28px;min-width:0">
+    <div class="tm-tabs" role="tablist" aria-label="Theme settings">${jumpLinks}${tabButtons}</div>
     <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
     <div style="flex:1 1 240px;min-width:258px" data-pin="8.4-editor-controls">
+    <div id="tm-panel-editor" role="tabpanel" aria-labelledby="tm-tab-colours">
       <div style="display:flex;align-items:center;gap:13px;margin-bottom:5px">
         ${bigSwatch(theme.roles.brand_primary, false)}
         <!-- R4a E3-NEW-6: the server already supports PATCH {name}
@@ -1217,6 +1252,7 @@ function renderCenterEditor(theme: ThemeRecord, matches: VariantThemeUsage[], ca
       </div>
       <div style="font-size:12.5px;color:${TM_COLOR.themeUse};margin-bottom:24px">${escapeHtml(themeUseLine(matches))}</div>
 
+      <div id="tm-panel-colours">
       <div style="font-size:11px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:${TM_COLOR.sectionEyebrow};margin-bottom:13px">Colors — semantic roles</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px 22px;margin-bottom:11px">
         ${colorRows}
@@ -1234,6 +1270,9 @@ function renderCenterEditor(theme: ThemeRecord, matches: VariantThemeUsage[], ca
         ${extraColorRows}
       </div>
 
+      </div>
+
+      <div id="tm-panel-type">
       <div style="font-size:11px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:${TM_COLOR.sectionEyebrow};margin-bottom:13px">Typography</div>
       <div data-pin="8.4-typography-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-bottom:14px">
         ${fontSelectRow("tm-headline-font", "Headline font", theme.typography.headline_font, theme.id)}
@@ -1244,7 +1283,9 @@ function renderCenterEditor(theme: ThemeRecord, matches: VariantThemeUsage[], ca
            inline theme editor's SAME "Display size" control (Round-4 P6b
            round 1, ui-quotes.ts). Absent ⇒ "m" (base) ⇒ identity. -->
       <div style="max-width:50%;margin-bottom:24px"><div style="font-size:12px;font-weight:600;color:${TM_COLOR.fieldLabel};margin-bottom:6px">Display size</div>${segmentedControl("typography", "display_size", DISPLAY_SIZE_OPTS, theme.typography.display_size ?? "m", theme.id)}</div>
+      </div>
 
+      <div id="tm-panel-shapes">
       <div style="font-size:11px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:${TM_COLOR.sectionEyebrow};margin-bottom:6px">Buttons &amp; inputs — the shared size language</div>
       <div style="font-size:11.5px;color:${TM_COLOR.subtitle};line-height:1.45;margin-bottom:13px">Every question inherits these. A section can override a single field on its canvas — that field then shows as <b style="color:${TM_COLOR.footerStrong}">Custom</b>.</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:12px">
@@ -1265,6 +1306,9 @@ function renderCenterEditor(theme: ThemeRecord, matches: VariantThemeUsage[], ca
         <div><div style="font-size:12px;font-weight:600;color:${TM_COLOR.fieldLabel};margin-bottom:6px">Answer layout</div>${segmentedControl("button_style", "layout", BUTTON_LAYOUT_OPTS, buttonStyle.layout ?? "grid", theme.id)}</div>
       </div>
       <div style="max-width:50%;margin-bottom:24px"><div style="font-size:12px;font-weight:600;color:${TM_COLOR.fieldLabel};margin-bottom:6px">Selected style</div>${segmentedControl("button_style", "selected", BUTTON_SELECTED_OPTS, buttonStyle.selected ?? "wash", theme.id)}</div>
+
+      ${shapes.map(slot => renderThemeSettings(theme, slot)).join("")}
+      </div>
 
       <div style="height:1px;background:${TM_COLOR.topbarBorder};margin-bottom:16px"></div>
       <button type="button" id="tm-adv-toggle" class="tm-adv-toggle" style="display:flex;align-items:center;gap:9px;padding:12px 14px;border:1px solid ${TM_COLOR.advBorder};border-radius:10px;cursor:pointer;width:100%;background:transparent;text-align:left">
@@ -1291,6 +1335,10 @@ function renderCenterEditor(theme: ThemeRecord, matches: VariantThemeUsage[], ca
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M4 7h16M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2m2 0v13a1 1 0 01-1 1H8a1 1 0 01-1-1V7h10z" stroke="${TM_COLOR.errText}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Delete theme
       </button>
+    </div>
+    ${tabs.map(({ key, sections }) =>
+      `<div id="tm-panel-${key}" role="tabpanel" aria-labelledby="tm-tab-${key}" hidden>${sections.map(section => renderThemeSettings(theme, section)).join("")}</div>`,
+    ).join("")}
     </div>
     <div style="flex:0 1 340px;min-width:0" data-pin="8.4-live-canvas">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
@@ -1408,6 +1456,10 @@ function renderRightPanel(
 // Every wrapped column is reached by .tm-body's own overflow-y:auto (driven at
 // 1280: scrollTop 1470 brings the A/B rail into the viewport).
 export const THEME_MGR_STYLES = `
+.tm-tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:18px;border-bottom:1px solid ${TM_COLOR.divider}}
+.tm-tabs [role="tab"]{border:0;border-bottom:2px solid transparent;background:transparent;color:${TM_COLOR.fieldLabel};padding:7px 9px;cursor:pointer;font:inherit;text-decoration:none}
+.tm-tabs [aria-selected="true"]{border-bottom-color:${TM_COLOR.navy};color:${TM_COLOR.navy};font-weight:700}
+.tm-jump-highlight{outline:2px solid ${TM_COLOR.navy};outline-offset:2px;scroll-margin-top:4px}
 .tm-back:hover{background:${TM_COLOR.backHover};border-color:${TM_COLOR.backHoverBorder}}
 .tm-new-theme:hover{background:${TM_COLOR.navyHover}}
 .tm-font-select-wrap:hover{border-color:${TM_COLOR.backHoverBorder}}
@@ -1467,6 +1519,28 @@ export const THEME_MGR_STYLES = `
 // a complex island" steer; this script only wires the controls that must
 // PATCH/POST (§10.4) plus the client-only Advanced disclosure toggle.
 // ---------------------------------------------------------------------------
+
+// Theme and auction slots use named form controls. Keep unedited stored keys
+// when the endpoint replaces the group's JSON object.
+export const DYN_SETTINGS_FIELDS_SCRIPT = `
+  function readDynSettings(block) {
+    var settings = JSON.parse(block.getAttribute('data-dyn-values') || '{}');
+    var fields = block.querySelectorAll('input[name], select[name], textarea[name]');
+    for (var i = 0; i < fields.length; i++) {
+      var field = fields[i];
+      var name = field.getAttribute('name');
+      var type = field.getAttribute('type');
+      if (!name || field.disabled || (type === 'radio' && !field.checked)) { continue; }
+      if (type === 'checkbox') { settings[name] = field.checked; }
+      else if (type === 'number' || type === 'range') { settings[name] = field.value === '' ? null : Number(field.value); }
+      else if (field.multiple && field.options) {
+        settings[name] = Array.prototype.filter.call(field.options, function (option) { return option.selected; })
+          .map(function (option) { return option.value; });
+      } else { settings[name] = field.value; }
+    }
+    return settings;
+  }
+`;
 
 export const THEME_MGR_SCRIPT = `
 (function () {
@@ -1684,6 +1758,77 @@ export const THEME_MGR_SCRIPT = `
     });
   }
 
+  function wireThemeTabs() {
+    var tabs = document.querySelectorAll('[data-tm-tab]');
+    var highlightedGroup;
+    var highlightTimer;
+    function jumpToGroup(group) {
+      if (highlightedGroup) {
+        window.clearTimeout(highlightTimer);
+        highlightedGroup.classList.remove('tm-jump-highlight');
+      }
+      highlightedGroup = group;
+      group.classList.add('tm-jump-highlight');
+      group.scrollIntoView({ block: 'start' });
+      highlightTimer = window.setTimeout(function () {
+        group.classList.remove('tm-jump-highlight');
+        highlightedGroup = null;
+      }, 1000);
+    }
+    function activate(tab, remember) {
+      var activePanel = document.getElementById(tab.getAttribute('aria-controls'));
+      for (var i = 0; i < tabs.length; i++) {
+        var active = tabs[i] === tab;
+        tabs[i].setAttribute('aria-selected', String(active));
+        tabs[i].setAttribute('tabindex', active ? '0' : '-1');
+        var panel = document.getElementById(tabs[i].getAttribute('aria-controls'));
+        panel.hidden = panel !== activePanel;
+      }
+      activePanel.setAttribute('aria-labelledby', tab.id);
+      var href = tab.getAttribute('href');
+      if (href) { jumpToGroup(document.getElementById(href.slice(1))); }
+      if (remember && window.history && window.history.replaceState) {
+        window.history.replaceState(window.history.state, '', '#' + tab.id);
+      }
+    }
+    for (var i = 0; i < tabs.length; i++) {
+      tabs[i].addEventListener('click', function (event) {
+        if (this.hasAttribute('href') && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) { return; }
+        event.preventDefault();
+        activate(this, true);
+      });
+      tabs[i].addEventListener('keydown', function (event) {
+        if (event.key === ' ' && this.hasAttribute('href')) {
+          event.preventDefault();
+          this.click();
+          return;
+        }
+        var index = Array.prototype.indexOf.call(tabs, this);
+        if (event.key === 'ArrowRight') { index = (index + 1) % tabs.length; }
+        else if (event.key === 'ArrowLeft') { index = (index + tabs.length - 1) % tabs.length; }
+        else if (event.key === 'Home') { index = 0; }
+        else if (event.key === 'End') { index = tabs.length - 1; }
+        else { return; }
+        event.preventDefault();
+        tabs[index].focus();
+        activate(tabs[index], true);
+      });
+      if (window.location.hash === '#' + tabs[i].id || window.location.hash === tabs[i].getAttribute('href')) {
+        activate(tabs[i], false);
+      }
+    }
+  }
+
+  ${DYN_SETTINGS_FIELDS_SCRIPT}
+  function saveDynSettings(event) {
+    event.preventDefault();
+    var groups = {};
+    groups[this.getAttribute('data-tm-dyn')] = readDynSettings(this);
+    patchTheme(this.getAttribute('data-theme-id'), { dyn: groups });
+  }
+  var forms = document.querySelectorAll('[data-tm-dyn]');
+  for (var i = 0; i < forms.length; i++) { forms[i].addEventListener('submit', saveDynSettings); }
+  wireThemeTabs();
   wireSegments();
   wireFontSelect('tm-headline-font', 'headline_font');
   wireFontSelect('tm-body-font', 'body_font');
@@ -1727,6 +1872,16 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   const themes = listRes.ok ? listRes.body.items : [];
   const selected = pickSelectedTheme(themes, requestedTheme);
   const themesById = new Map(themes.map((t) => [t.id, t]));
+  ensureDynamicRegistered();
+  const sections = dynThemeTabSections();
+  const tabs = DYN_THEME_GROUP_KEYS.flatMap(key => {
+    if (key === "card_look") return [];
+    const inTab = sections.filter(section => section.tab === key);
+    if (inTab.length === 0) return [];
+    const label = dynThemeTabs().find(tab => tab.key === key)?.label ?? themeTabLabels[key];
+    return [{ key, label, sections: inTab }];
+  });
+  const shapes = dynThemeShapesOptions();
 
   // §8.4 live canvas: resolved ONLY for a selected theme (no theme selected
   // ⇒ nothing to preview, same as the pre-existing empty-state leg below).
@@ -1748,7 +1903,7 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   // (list 300 / centre 360 / rail 320 across .tm-body's 980).
   const centerHtml =
     selected !== null
-      ? renderCenterEditor(selected, usageForTheme(usage, selected.id), canvasHtml)
+      ? renderCenterEditor(selected, usageForTheme(usage, selected.id), canvasHtml, tabs, shapes)
       : `<div data-pin="8.4-center-pane" style="flex:1 1 348px;padding:28px;color:${TM_COLOR.footerText};font-size:13px">Create a theme to get started.</div>`;
   const rightHtml =
     selected !== null
@@ -1771,7 +1926,8 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   // and the driven numbers are in clip-reveal.ts's header). Both shells still
   // interpolate `scripts` at the end of <body>, so this page's own island runs
   // after it exactly as before, and neither shell touches templates/layout.ts.
-  const scripts = THEME_MGR_SCRIPT + (embed ? TM_EMBED_SCRIPT : "");
+  const slotScripts = selected ? [...shapes, ...sections].map(slot => slot.script).filter(Boolean).join("\n;\n") : "";
+  const scripts = THEME_MGR_SCRIPT + (embed ? TM_EMBED_SCRIPT : "") + slotScripts;
 
   return c.html(
     embed

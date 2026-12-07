@@ -1,0 +1,232 @@
+import { escapeHtml } from "../../../templates/layout";
+import { branding, leadgenPageShell, renderLeadgenTabs, statusBadge, type UiContext } from "../../ui";
+import {
+  DEFAULT_OFFER_SETTINGS, type OfferCode, type OfferDoc, type OfferPriceItem, type OfferPriceList, type OfferProduct,
+} from "../../../../public/leadgen/dynamic/l8/model";
+import { listProductOffers, loadProductOffer } from "../../../../public/leadgen/dynamic/l8/store";
+import { renderOfferKeys } from "./ui-offer-keys";
+import { OFFER_EDITOR_SCRIPT } from "./ui-offer-script";
+import { offerSettingsTemplates, productLabelRow, renderOfferSettings, renderPaymentSettings } from "./ui-offer-settings";
+
+const offersPath = "/admin/leadgen/dyn/l8/offers";
+const providers = { stripe: "Stripe", paypro: "PayPro" };
+const modes = { test: "Test", live: "Live" };
+
+const styles = `
+.l8-header,.l8-actions,.l8-choices{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.l8-header{justify-content:space-between;margin-bottom:16px}
+.l8-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:14px;align-items:end}
+.l8-entry{border-top:1px solid var(--c-border);padding-top:16px;margin-top:16px}
+.l8-entry .l8-actions,.l8-prices .l8-grid{margin-top:12px}
+.l8-fields,.l8-group{border:0;padding:0;min-width:0}
+.l8-choice{display:inline-flex;align-items:center;gap:6px}
+#l8-offer [role=status]{overflow-wrap:anywhere}
+`;
+
+function shell(c: UiContext, content: string, scripts?: string): string {
+  return leadgenPageShell({
+    ...branding(c), activePath: "/admin/leadgen/offers",
+    content: renderLeadgenTabs("offers") + content, styles, scripts,
+  });
+}
+
+export async function productOffersPage(c: UiContext): Promise<Response> {
+  const offers = await listProductOffers(c.env.DB);
+  const rows = offers.map(offer => `<tr>
+    <td><a href="${offersPath}/${escapeHtml(encodeURIComponent(offer.id))}">${escapeHtml(offer.name)}</a></td>
+    <td>${providers[offer.provider]}</td><td>${modes[offer.mode]}</td><td>${offer.products}</td><td>${statusBadge(offer.status)}</td>
+  </tr>`).join("");
+  return c.html(shell(c, `<section class="card">
+    <div class="l8-header"><h1>Product offers</h1><a class="btn btn-primary" href="${offersPath}/new">+ New product offer</a></div>
+    <div class="table-wrapper"><table class="table"><thead><tr>
+      <th>Name</th><th>Provider</th><th>Mode</th><th>Products</th><th>Status</th>
+    </tr></thead><tbody>${rows || '<tr><td colspan="5">No product offers yet.</td></tr>'}</tbody></table></div>
+  </section>`));
+}
+
+export type Choice = [value: string, label: string, disabled?: boolean];
+
+function field(label: string, control: string): string {
+  return `<label><span class="form-label">${escapeHtml(label)}</span>${control}</label>`;
+}
+
+function input(label: string, name: string, value?: string | number, attrs = 'type="text"'): string {
+  return field(label, `<input class="form-input" name="${name}" ${attrs} value="${escapeHtml(value)}">`);
+}
+
+function paymentText(label: string, name: string, value?: string, disabled = false): string {
+  return input(label, name, value, `type="text" data-l8-payment-text="${value === undefined ? "" : "saved"}"${disabled ? " disabled" : ""}`);
+}
+
+function select(label: string, name: string, choices: Choice[], value?: string): string {
+  const options = choices.map(([key, text, disabled]) =>
+    `<option value="${escapeHtml(key)}"${key === value ? " selected" : ""}${disabled ? " disabled" : ""}>${escapeHtml(text)}</option>`
+  ).join("");
+  return field(label, `<select class="form-select" name="${name}" aria-label="${escapeHtml(label)}">${options}</select>`);
+}
+
+function checkbox(label: string, name: string, checked: boolean): string {
+  return `<label class="l8-choice"><input name="${name}" type="checkbox"${checked ? " checked" : ""}> ${label}</label>`;
+}
+
+function radios(label: string, name: string, choices: Record<string, string>, value: string): string {
+  const inputs = Object.entries(choices).map(([key, text]) =>
+    `<label class="l8-choice"><input type="radio" name="${name}" value="${key}"${key === value ? " checked" : ""}> ${text}</label>`
+  ).join("");
+  return `<fieldset class="l8-group"><legend class="form-label">${label}</legend><div class="l8-choices">${inputs}</div></fieldset>`;
+}
+
+function money(label: string, name: string, cents?: number): string {
+  const digits = String(cents ?? 0).padStart(3, "0");
+  const amount = cents === undefined ? "" : digits.slice(0, -2) + "." + digits.slice(-2);
+  return input(label, name, amount, 'type="number" min="0" step="0.01" inputmode="decimal"');
+}
+
+function dateTime(label: string, name: string, utc?: string): string {
+  return input(label, name, "", `type="datetime-local" step="any" data-utc="${escapeHtml(utc)}"`);
+}
+
+function button(label: string, action: string, disabled = false): string {
+  return `<button type="button" class="btn btn-secondary btn-sm" data-l8-action="${action}"${disabled ? " disabled" : ""}>${label}</button>`;
+}
+
+const controls = { input, paymentText, select, checkbox, radios, button };
+export type OfferControls = typeof controls;
+
+function rowAttrs(row?: OfferProduct | OfferPriceList): string {
+  return `data-row-key="${escapeHtml(row?.key)}" data-row-id="${escapeHtml(row?.id)}"`;
+}
+
+function productCard(products: OfferProduct[], product?: OfferProduct): string {
+  const renewals: Choice[] = [["", "None"]];
+  for (const other of products) {
+    if (other.addon || other.kind !== "subscription") continue;
+    if (other.key !== product?.key) renewals.push([other.key!, other.name]);
+    // Older offers can already renew into themselves. Preserve that selection on an unrelated edit.
+    else if (other.key === product?.renews_into) renewals.push([other.key!, "This product", true]);
+  }
+  const unit = product?.interval.unit ?? "week";
+  return `<div class="l8-entry" data-l8-product ${rowAttrs(product)}>
+    <div class="l8-grid">
+      ${input("Product name", "product_name", product?.name)}
+      ${select("Kind", "kind", [["subscription", "Subscription"], ["one_time", "One-time"]], product?.kind ?? "subscription")}
+      ${checkbox("Add-on", "addon", product?.addon ?? false)}
+      ${money("Regular price", "regular", product?.regular_cents)}
+      ${money("First price", "first", product?.first_cents)}
+      ${paymentText("Intro price id (Stripe)", "intro_provider_ref", product?.intro_provider_ref)}
+      ${input("Billing period", "count", product?.interval.count ?? 4, 'type="number" min="1" max="52" step="1"' + (unit === "once" ? " disabled" : ""))}
+      ${select("Period unit", "unit", [["week", "Weeks"], ["month", "Months"], ["once", "One time"]], unit)}
+      ${select("Renews into", "renews_into", renewals, product?.renews_into ?? "")}
+      ${input("Trial days", "trial_days", product?.trial_days, 'type="number" min="0" step="1"')}
+      ${input("Provider price or product ID", "provider_ref", product?.provider_ref)}
+      ${paymentText("App plan ID", "app_plan_id", product?.app_plan_id)}
+      ${select("Add-on route", "addon_route", [["", "None", !!product?.addon_route], ["special", "Special add-on"], ["feature_unlock", "Feature unlock"]], product?.addon_route ?? "")}
+      ${paymentText("Plan type label", "plan_type_label", product?.plan_type_label)}
+      ${paymentText("PayPro variant", "paypro_variant", product?.paypro_variant)}
+    </div>
+    <div data-l8-product-labels>${(product?.labels ?? []).map(label => productLabelRow(controls, label)).join("")}</div>
+    <div class="l8-actions">${button("Add product label", "add-product-label")}${button("Remove product", "remove-product")}</div>
+  </div>`;
+}
+
+function pricePair(key: string, name: string, item?: OfferPriceItem): string {
+  return `<div class="l8-grid" data-l8-price-for="${escapeHtml(key)}">
+    ${money("Price for " + name, "price", item?.price_cents)}
+    ${input("Coupon or price ID for " + name, "item_ref", item?.provider_ref)}
+  </div>`;
+}
+
+function saleDates(list?: OfferPriceList): string {
+  return `<div><div class="l8-grid">
+    ${dateTime("Starts", "starts_at", list?.starts_at)}
+    ${dateTime("Ends", "ends_at", list?.ends_at)}
+  </div><p class="form-help">Starts and ends use your local time.</p></div>`;
+}
+
+function priceListCard(products: OfferProduct[], list?: OfferPriceList): string {
+  const prices = new Map(list?.items.map(item => [item.product, item]));
+  return `<div class="l8-entry" data-l8-pricelist ${rowAttrs(list)}>
+    <div class="l8-grid">
+      ${input("List name", "list_name", list?.name)}
+      ${select("List kind", "list_kind", [["sale", "Sale until a date"], ["extra", "Extra, applied by a button"], ["code", "Code"]], list?.kind ?? "sale")}
+      ${input("Badge text", "badge", list?.label, 'type="text" aria-describedby="l8-badge-help"')}
+    </div>
+    <div data-l8-sale-dates>${!list || list.kind === "sale" ? saleDates(list) : ""}</div>
+    <div class="l8-prices">${products.map(p => pricePair(p.key!, p.name, prices.get(p.key!))).join("")}</div>
+    <div class="l8-actions">${button("Remove price list", "remove-pricelist")}</div>
+  </div>`;
+}
+
+function codeRow(lists: OfferPriceList[], code?: OfferCode): string {
+  const choices: Choice[] = [["", "None"]];
+  for (const list of lists) if (list.kind === "code") choices.push([list.key!, list.name]);
+  return `<div class="l8-entry" data-l8-code>
+    <div class="l8-grid">
+      ${input("Code", "code", code?.code)}
+      ${select("Code kind", "code_kind", [["discount", "Discount"], ["referral", "Referral"]], code?.kind ?? "discount")}
+      ${select("Price list", "list", choices, code?.list ?? "")}
+    </div>
+    <div class="l8-actions">${button("Remove code", "remove-code")}</div>
+  </div>`;
+}
+
+function editor(doc: OfferDoc, payment: string, keys: string): string {
+  const path = doc.id ? offersPath + "/" + encodeURIComponent(doc.id) : offersPath;
+  const canArchive = doc.id && doc.status !== "archived";
+  return `<a href="${offersPath}">Product offers</a>
+  <h1 class="l8-header" id="l8-offer-title">${doc.id ? "Edit product offer" : "New product offer"}</h1>
+  <form id="l8-offer" aria-labelledby="l8-offer-title" method="post" action="/api${escapeHtml(path)}" data-offer-id="${escapeHtml(doc.id)}"
+        data-list-url="${offersPath}" data-offer-status="${escapeHtml(doc.status ?? "active")}">
+    <fieldset class="l8-fields" id="l8-fields">
+      <div class="card l8-grid">
+        ${input("Offer name", "offer_name", doc.name)}
+        ${radios("Provider", "provider", providers, doc.provider)}
+        ${radios("Mode", "mode", modes, doc.mode)}
+      </div>
+      <section class="card">
+        <div class="l8-header"><h2 class="card-title">Products</h2>${button("Add product", "add-product")}</div>
+        <div id="l8-products">${doc.products.map(product => productCard(doc.products, product)).join("")}</div>
+      </section>
+      <section class="card">
+        <div class="l8-header"><h2 class="card-title">Price lists</h2>${button("Add price list", "add-pricelist")}</div>
+        <p class="form-help" id="l8-badge-help">{%} becomes the saving, e.g. SAVE {%}</p>
+        <div id="l8-pricelists">${doc.price_lists.map(list => priceListCard(doc.products, list)).join("")}</div>
+      </section>
+      <section class="card">
+        <div class="l8-header"><h2 class="card-title">Codes</h2>${button("Add code", "add-code")}</div>
+        ${checkbox("Codes from the link", "from_link", doc.codes.from_link)}
+        <div id="l8-codes">${doc.codes.items.map(code => codeRow(doc.price_lists, code)).join("")}</div>
+      </section>
+      ${renderOfferSettings(controls, doc.settings)}
+      ${payment}
+      ${keys}
+      <div class="l8-actions"><button type="submit" class="btn btn-primary">Save offer</button>
+        ${doc.id ? button("Duplicate offer", "duplicate") : ""}
+        ${canArchive ? button("Archive", "archive") : ""}</div>
+      ${canArchive ? `<div id="l8-archive-confirm" role="group" aria-labelledby="l8-archive-question" hidden>
+        <p id="l8-archive-question">Save any edits and archive this offer? It will be removed from checkout choices.</p>
+        <div class="l8-actions">${button("Cancel", "cancel-archive")}${button("Confirm archive", "confirm-archive")}</div>
+      </div>` : ""}
+    </fieldset>
+    <p id="l8-offer-status" role="status">${doc.id ? "Saved" : ""}</p>
+  </form>
+  <template id="l8-product-template">${productCard([])}</template>
+  <template id="l8-pricelist-template">${priceListCard([])}</template>
+  <template id="l8-sale-dates-template">${saleDates()}</template>
+  <template id="l8-code-template">${codeRow([])}</template>
+  <template id="l8-price-template">${pricePair("", "")}</template>
+  ${offerSettingsTemplates(controls)}`;
+}
+
+export async function productOfferEditorPage(c: UiContext): Promise<Response> {
+  const id = c.req.param("id");
+  const doc: OfferDoc | null = id ? await loadProductOffer(c.env.DB, id) : {
+    name: "", provider: "stripe", mode: "test", products: [], price_lists: [],
+    codes: { from_link: false, items: [] }, settings: DEFAULT_OFFER_SETTINGS,
+  };
+  if (!doc) return c.html(shell(c, `<div class="card"><p>Product offer not found.</p><a href="${offersPath}">Product offers</a></div>`), 404);
+  const [payment, keys] = await Promise.all([
+    renderPaymentSettings(c, controls, doc), renderOfferKeys(c.env.DB, doc, controls),
+  ]);
+  return c.html(shell(c, editor(doc, payment, keys), OFFER_EDITOR_SCRIPT));
+}

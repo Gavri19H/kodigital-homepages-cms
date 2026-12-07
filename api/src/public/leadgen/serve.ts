@@ -78,7 +78,12 @@ import {
   parseSectionComponents,
   parseSectionDesignOverrides,
   loadAnswerMapVersions,
+  type LeadgenPublicConfig,
 } from "./config-dto";
+import { dynThemeCss, type ThemeRecordDyn } from "./designs/theme-dyn";
+import { LG_DYN_ENGINE_FILE } from "./dynamic/client/dyn-engine.generated";
+import { LG_DYN_PACKS } from "./dynamic/packs.generated";
+import { packsFor, usesDynamic } from "./dynamic/registry";
 import { flattenComponents } from "./components/content-schema";
 // R6 SEAM 5 (register F7): the frame-scope check renderVariantSectionsHtml
 // below applies at serve time — same catalog the content-schema save-time
@@ -1126,6 +1131,23 @@ const fontPreloadsByFamily = new Map(Object.entries(LEADGEN_FONT_FACE_CSS).map((
     ([, path]) => `<link rel="preload" as="font" type="font/woff2" crossorigin href="${path}">`).join(""),
 ]));
 
+function dynamicRuntimeTags(
+  config: LeadgenPublicConfig, themeRecord: (ThemeRecord & ThemeRecordDyn) | null, roles: EffectiveTokens["roles"],
+): string {
+  const base = "/lg/runtime/dyn/";
+  const engine = base + LG_DYN_ENGINE_FILE;
+  const { first, later } = packsFor(config, themeRecord?.dyn);
+  const packUrls = (names: string[]) => names
+    .filter(name => Object.hasOwn(LG_DYN_PACKS, name))
+    .map(name => base + LG_DYN_PACKS[name]!.file);
+  // packsFor returns disjoint lists in first-use order.
+  const scripts = [engine, ...packUrls(first), ...packUrls(later)];
+  const css = dynThemeCss(themeRecord, roles);
+  return `<link rel="preload" as="script" href="${engine}">` +
+    scripts.map(url => `<script src="${escapeHtml(url)}" defer></script>`).join("") +
+    (css ? `<style id="lg-dyn-theme">${css.replace(/</g, "\\3c ")}</style>` : "");
+}
+
 // Render the pristine funnel shell (v2.4 03 §3.2): scoped chrome CSS from the
 // resolved design + EVERY Section of the resolved variant server-rendered in
 // order inside the data-lg-mount (first section visible — the first question
@@ -1143,7 +1165,7 @@ function renderFunnelShell(
   resolved: ResolvedActivatedFunnel,
   design: FunnelDesign,
   answerMapVersions: Readonly<Record<string, string>>,
-  themeRecord: ThemeRecord | null,
+  themeRecord: (ThemeRecord & ThemeRecordDyn) | null,
   // Rework M5 (§5, mini-round): pre-resolved by the ONE caller (serveFunnelShell,
   // cold path only) via resolver.ts resolveSavedFrameTemplateDefaultsFor — this
   // function stays synchronous (no DB access of its own), mirroring how
@@ -1190,7 +1212,7 @@ function renderFunnelShell(
   // the 03 §3.4 sectionCtx; the frame path additionally threads the §11.5
   // continue placement fields from the effective frame's section_slot.
   const sectionsHtml = renderVariantSectionsHtml(
-    resolved.sections,
+    [...resolved.sections, ...(resolved.popups ?? [])],
     effectiveDesign,
     composition === null ? null : composition.frame,
     composition === null ? undefined : composition.effectiveTokens.theme_controls,
@@ -1201,9 +1223,10 @@ function renderFunnelShell(
   // (the frame path bakes the EFFECTIVE design tokens — the ones this page
   // renders with, 09 §9.2). `<` → < (the injectAssignment pattern) so an
   // authored value can never forge </script> out of the JSON block.
-  const configJson = JSON.stringify(
-    buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle === null ? null : vehicle.snapshot),
-  ).replace(/</g, "\\u003c");
+  const config = buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null);
+  const configJson = JSON.stringify(config).replace(/</g, "\\u003c");
+  const connectors = config.dyn?.quote?.connectors;
+  const fbOwned = typeof connectors === "object" && connectors !== null && "fb_owned" in connectors && connectors.fb_owned === true;
 
   // The full body inside #lg-funnel-root: legacy = the pinned 1:1 mirror of
   // the historical inline construction; frame = the 13 §13.1 composed page
@@ -1242,10 +1265,12 @@ function renderFunnelShell(
     'const res=await fetch("/lg/attempt?vid="+encodeURIComponent(vid)+"&u="+encodeURIComponent(location.href),' +
     '{method:"GET",headers:{accept:"application/json"},credentials:"same-origin",cache:"no-store"});' +
     'return res.ok?await res.json():null}catch{return null}})()}}</script>' +
-    `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
-    // A request routed to the older Worker can race the gateway's runtime cache fill.
-    `<script src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer onerror="this.onerror=null;` +
-    `setTimeout(()=>{const retry=document.createElement('script');retry.src=this.src;document.head.appendChild(retry)},400)"></script>` +
+    (usesDynamic(config, themeRecord?.dyn)
+      ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles) :
+      `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
+      // A request routed to the older Worker can race the gateway's runtime cache fill.
+      `<script src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer onerror="this.onerror=null;` +
+      `setTimeout(()=>{const retry=document.createElement('script');retry.src=this.src;document.head.appendChild(retry)},400)"></script>`) +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     Array.from(firstScreenFamilies, family => fontPreloadsByFamily.get(family) ?? "").join("") +
     // X06 (owner Q4): funnels are ad landing pages — kept out of Google, and
@@ -1262,7 +1287,7 @@ function renderFunnelShell(
     // §28 GA4: the site's measurement id is baked into this per-site-cached shell
     // (absent id ⇒ nothing). Non-destructive: it never resets an existing dataLayer.
     ga4HeadSnippet(resolved.ga4_measurement_id) +
-    (metaPixel !== null ? metaPixelShellScript(metaPixel) : "") +
+    (metaPixel !== null && !fbOwned ? metaPixelShellScript(metaPixel) : "") +
     `<style>${chromeCss}</style>` +
     MAPS_KEY_SENTINEL +
     "</head>" +

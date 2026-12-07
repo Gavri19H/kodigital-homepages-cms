@@ -1,0 +1,158 @@
+export type PopupTrigger =
+  | { kind: "after_answer"; question?: string; value?: string | number | boolean }
+  | { kind: "leave" }
+  | { kind: "time_on_screen"; seconds: number }
+  | { kind: "timer_end"; timer: string }
+  | { kind: "condition"; condition: unknown }
+  | { kind: "manual" };
+
+export interface PopupRule {
+  id: string;
+  popup: string;
+  trigger: PopupTrigger;
+  where: string[];
+  once: boolean;
+}
+
+export interface PopupsSettings {
+  rules: PopupRule[];
+}
+
+type StoredRule = Omit<PopupRule, "where" | "once"> & { where?: string[]; once?: boolean };
+type Issue = { path: string; code: string; message: string };
+type Report = (path: string, code: string, message: string) => void;
+
+const sectionId = /^[A-Za-z0-9_-]{6,64}$/;
+const maxRules = 20;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function matches(value: unknown, pattern: RegExp): value is string {
+  return typeof value === "string" && pattern.test(value);
+}
+
+function checkKeys(value: Record<string, unknown>, allowed: string[], report: Report, prefix = ""): void {
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) report(prefix + key, "unknown_key", `Unknown pop-up setting "${key}".`);
+  }
+}
+
+function checkTrigger(trigger: unknown, report: Report): void {
+  if (!isRecord(trigger)) {
+    report("trigger", "invalid_trigger", "Choose when this pop-up should open.");
+    return;
+  }
+
+  const keys = ["kind"];
+  switch (trigger.kind) {
+    case "after_answer": {
+      keys.push("question", "value");
+      if (trigger.question !== undefined && !matches(trigger.question, /^[A-Za-z0-9_-]{1,64}$/)) {
+        report("trigger.question", "invalid_question", "Choose a question for this answer.");
+      }
+      const answer = trigger.value;
+      if (answer !== undefined && typeof answer !== "string" && typeof answer !== "boolean" && !Number.isFinite(answer)) {
+        report("trigger.value", "invalid_answer", "Choose a text, number, or yes/no answer.");
+      }
+      break;
+    }
+    case "time_on_screen":
+      keys.push("seconds");
+      if (!(typeof trigger.seconds === "number" && trigger.seconds >= 1 && trigger.seconds <= 600)) {
+        report("trigger.seconds", "invalid_seconds", '"Time on a screen" needs between 1 and 600 seconds.');
+      }
+      break;
+    case "timer_end":
+      keys.push("timer");
+      if (!matches(trigger.timer, /^timer:[A-Za-z0-9_-]+$/)) {
+        report("trigger.timer", "invalid_timer", "Choose the timer that opens this pop-up when it ends.");
+      }
+      break;
+    case "condition": {
+      keys.push("condition");
+      const condition = trigger.condition;
+      // The rules builder owns the contents of both single and grouped conditions.
+      if (!isRecord(condition) || !((Object.prototype.hasOwnProperty.call(condition, "when") &&
+        Object.prototype.hasOwnProperty.call(condition, "op")) ||
+        Array.isArray(condition.conditions))) {
+        report("trigger.condition", "invalid_condition", "Choose a condition or group of conditions for this trigger.");
+      }
+      break;
+    }
+    case "leave":
+    case "manual":
+      break;
+    default:
+      report("trigger.kind", "invalid_trigger_kind", "Choose one of the six pop-up triggers.");
+      return;
+  }
+  checkKeys(trigger, keys, report, "trigger.");
+}
+
+function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue[]): void {
+  const base = `rules[${index}]`;
+  const report: Report = (field, code, message) => issues.push({
+    path: field ? `${base}.${field}` : base, code, message: `Rule ${index + 1}: ${message}`,
+  });
+  if (!isRecord(rule)) {
+    report("", "invalid_rule", "Enter a pop-up rule.");
+    return;
+  }
+  checkKeys(rule, ["id", "popup", "trigger", "where", "once"], report);
+  if (!matches(rule.id, /^[a-z0-9][a-z0-9-]{0,31}$/)) {
+    report("id", "invalid_id", "Use 1 to 32 lowercase letters, numbers, or hyphens for the rule ID. Start with a letter or number.");
+  } else if (ids.has(rule.id)) {
+    report("id", "duplicate_id", "Choose a rule ID that is unique in this quote.");
+  } else {
+    ids.add(rule.id);
+  }
+  if (!matches(rule.popup, sectionId)) report("popup", "invalid_popup", "Choose a pop-up section.");
+  checkTrigger(rule.trigger, report);
+  if (rule.where !== undefined) {
+    if (Array.isArray(rule.where)) {
+      for (const [i, screen] of rule.where.entries()) {
+        if (!matches(screen, sectionId)) report(`where[${i}]`, "invalid_screen", "Choose a screen from the section list.");
+      }
+    } else {
+      report("where", "invalid_where", "Choose the screens where this pop-up can open.");
+    }
+  }
+  if (rule.once !== undefined && typeof rule.once !== "boolean") {
+    report("once", "invalid_once", "Choose whether to show this pop-up at most once per visitor.");
+  }
+}
+
+function checkSettings(value: unknown, issues: Issue[]): value is { rules: StoredRule[] } {
+  const report: Report = (path, code, message) => issues.push({ path, code, message });
+  if (!isRecord(value)) {
+    report("rules", "invalid_settings", "Pop-up settings must contain a list of rules.");
+    return false;
+  }
+  checkKeys(value, ["rules"], report);
+  if (!Array.isArray(value.rules)) {
+    report("rules", "invalid_rules", "Enter a list of pop-up rules.");
+    return false;
+  }
+  if (value.rules.length > maxRules) {
+    report("rules", "too_many_rules", `Use at most ${maxRules} pop-up rules per quote.`);
+    return false;
+  }
+  const ids = new Set<string>();
+  for (const [index, rule] of value.rules.entries()) checkRule(rule, index, ids, issues);
+  return issues.length === 0;
+}
+
+export function validatePopups(value: unknown): Issue[] {
+  const issues: Issue[] = [];
+  checkSettings(value, issues);
+  return issues;
+}
+
+export function projectPopups(value: unknown): PopupsSettings {
+  if (!checkSettings(value, [])) return { rules: [] };
+  return {
+    rules: value.rules.map(({ id, popup, trigger, where = [], once = true }) => ({ id, popup, trigger, where, once })),
+  };
+}

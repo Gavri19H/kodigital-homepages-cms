@@ -34,7 +34,9 @@ import type { Context } from "hono";
 import type { Env } from "../../env";
 import { isConversionsUiEnabled } from "../../env";
 import type { AccessAuthVariables } from "../../auth/access-auth";
-import leadgenApi, { type Paging } from "./router";
+import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { dynAdminPages } from "./dynamic/slots";
+import leadgenApi, { dispatchDynAdmin, type Paging } from "./router";
 import * as data from "../data";
 import {
   adminLayout,
@@ -310,6 +312,12 @@ export const EM_DASH = "—";
 leadgenUi.get("/admin/leadgen", (c) =>
   c.redirect("/admin/leadgen/offers", 302),
 );
+
+leadgenUi.get("/admin/leadgen/dyn/*", c => {
+  ensureDynamicRegistered();
+  const pages = dynAdminPages().map(page => ({ path: page.path, handler: page.render }));
+  return dispatchDynAdmin(c, pages, () => c.notFound());
+});
 
 export interface ListBody<T> {
   items: T[];

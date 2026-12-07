@@ -1,7 +1,7 @@
 {
   "ALL /*": {
     "effect": "none",
-    "reason": "Host gates, request logging and tenant resolution run as middleware (src/index.ts:82, src/index.ts:125, src/public/middleware.ts:51)."
+    "reason": "Host gates, request logging and tenant resolution run as middleware (src/index.ts:86, src/index.ts:130, src/public/middleware.ts:79)."
   },
   "ALL /admin": {
     "effect": "none",
@@ -17,11 +17,11 @@
   },
   "ALL /admin/leadgen": {
     "effect": "none",
-    "reason": "Sets response headers on the LeadGen admin shell (src/admin/leadgen/ui.ts:91)."
+    "reason": "Sets response headers on the LeadGen admin shell (src/admin/leadgen/ui.ts:93)."
   },
   "ALL /admin/leadgen/*": {
     "effect": "none",
-    "reason": "Sets response headers on LeadGen admin pages (src/admin/leadgen/ui.ts:91)."
+    "reason": "Sets response headers on LeadGen admin pages (src/admin/leadgen/ui.ts:93)."
   },
   "ALL /admin/listicles": {
     "effect": "none",
@@ -153,7 +153,7 @@
   },
   "ALL /api/admin/leadgen/*": {
     "effect": "none",
-    "reason": "Sets response headers on the LeadGen admin API (src/admin/leadgen/router.ts:175)."
+    "reason": "Sets response headers on the LeadGen admin API (src/admin/leadgen/router.ts:180)."
   },
   "POST /api/admin/leadgen/analytics/rebuild-range": {
     "effect": "none",
@@ -187,7 +187,7 @@
   "PUT /api/admin/leadgen/auctions/:id/offers": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "The bundle stores whether any enabled auction participant supplies click tracking (src/public/leadgen/serve.ts:429)."
+    "reason": "The bundle stores whether any enabled auction participant supplies click tracking (src/public/leadgen/serve.ts:450)."
   },
   "POST /api/admin/leadgen/auctions/:id/rules": {
     "effect": "none",
@@ -223,11 +223,16 @@
   },
   "POST /api/admin/leadgen/component-presets": {
     "effect": "none",
-    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:3156)."
+    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:3302)."
   },
   "DELETE /api/admin/leadgen/component-presets/:name": {
     "effect": "none",
-    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:3166)."
+    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:3312)."
+  },
+  "ALL /api/admin/leadgen/dyn/*": {
+    "effect": "purges",
+    "proof": "dyn-f-mount.test.ts",
+    "reason": "Successful dynamic routes that declare a public change purge each site where the affected quote is enabled (src/admin/leadgen/router.ts:217)."
   },
   "POST /api/admin/leadgen/experiments/:id/start": {
     "effect": "purges",
@@ -308,7 +313,7 @@
   "DELETE /api/admin/leadgen/offers/:id": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "Archiving the last active tracking offer clears the auction’s click tracking flag in the bundle (src/public/leadgen/serve.ts:429)."
+    "reason": "Archiving the last active tracking offer clears the auction’s click tracking flag in the bundle (src/public/leadgen/serve.ts:450)."
   },
   "PATCH /api/admin/leadgen/offers/:id": {
     "effect": "purges",
@@ -325,7 +330,7 @@
   },
   "POST /api/admin/leadgen/offers/:id/payload-schemas": {
     "effect": "none",
-    "reason": "Updates provider payload mappings in place. Cached shells use mapping row IDs (src/admin/leadgen/offers-handlers.ts:2996, src/public/leadgen/config-dto.ts:760)."
+    "reason": "Updates provider payload mappings in place. Cached shells use mapping row IDs (src/admin/leadgen/offers-handlers.ts:2996, src/public/leadgen/config-dto.ts:871)."
   },
   "POST /api/admin/leadgen/offers/:id/payload-schemas/from-example": {
     "effect": "none",
@@ -417,28 +422,28 @@
   },
   "POST /api/admin/leadgen/sections": {
     "effect": "none",
-    "reason": "Adds a section to the library for later placement in a funnel (src/admin/leadgen/sections-handlers.ts:934)."
+    "reason": "Adds a section to the library for later placement in a funnel (src/admin/leadgen/sections-handlers.ts:1010)."
   },
   "DELETE /api/admin/leadgen/sections/:id": {
     "effect": "none",
-    "reason": "Deletes a library section only when placements and rules do not reference it (src/admin/leadgen/sections-handlers.ts:1280)."
+    "reason": "Deletes a library section only when placements and rules do not reference it (src/admin/leadgen/sections-handlers.ts:1368)."
   },
   "PATCH /api/admin/leadgen/sections/:id": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "Each placed section’s full row and its answer-map version feed the prepared funnel (src/public/leadgen/resolver.ts:2050, src/public/leadgen/config-dto.ts:760)."
+    "reason": "Each placed section’s full row and its answer-map version feed the prepared funnel (src/public/leadgen/resolver.ts:2199, src/public/leadgen/config-dto.ts:871)."
   },
   "POST /api/admin/leadgen/sections/:id/duplicate": {
     "effect": "none",
-    "reason": "Copies a library section and its mappings under a new ID (src/admin/leadgen/sections-handlers.ts:1356)."
+    "reason": "Copies a library section and its mappings under a new ID (src/admin/leadgen/sections-handlers.ts:1457)."
   },
   "POST /api/admin/leadgen/sections/:id/validate-payload": {
     "effect": "none",
-    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:2882)."
+    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:3028)."
   },
   "POST /api/admin/leadgen/sections/preview": {
     "effect": "none",
-    "reason": "Renders draft components with preview settings for the Studio (src/admin/leadgen/sections-handlers.ts:2140)."
+    "reason": "Renders draft components with preview settings for the Studio (src/admin/leadgen/sections-handlers.ts:2173)."
   },
   "POST /api/admin/leadgen/themes": {
     "effect": "purges",
@@ -466,7 +471,7 @@
   },
   "POST /api/admin/leadgen/variants/:id/preview": {
     "effect": "none",
-    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5195)."
+    "reason": "Renders the requested funnel variant for the Studio preview (src/admin/leadgen/quotes-handlers.ts:5368)."
   },
   "POST /api/admin/leadgen/variants/:id/rules": {
     "effect": "purges",
@@ -682,27 +687,31 @@
   },
   "ALL /lg": {
     "effect": "none",
-    "reason": "Resolves the tenant for the quote entry route (src/public/leadgen/runtime-routes.ts:95)."
+    "reason": "Resolves the tenant for the quote entry route (src/public/leadgen/runtime-routes.ts:138)."
   },
   "ALL /lg/*": {
     "effect": "none",
-    "reason": "Resolves the tenant for the quote runtime (src/public/leadgen/runtime-routes.ts:96)."
+    "reason": "Resolves the tenant for the quote runtime (src/public/leadgen/runtime-routes.ts:139)."
   },
   "POST /lg/auction": {
     "effect": "none",
-    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1139)."
+    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1183)."
   },
   "POST /lg/ck": {
     "effect": "none",
-    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1138)."
+    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1182)."
+  },
+  "ALL /lg/dyn/*": {
+    "effect": "none",
+    "reason": "Dispatches visitor requests with no-store. These endpoints never change cached public content (src/public/leadgen/runtime-routes.ts:134)."
   },
   "POST /lg/pb/:provider": {
     "effect": "none",
-    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1143)."
+    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1187)."
   },
   "POST /lg/track": {
     "effect": "none",
-    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1140)."
+    "reason": "visitor write, uncached route (src/public/leadgen/runtime-routes.ts:1184)."
   },
   "QUEUE worker.queue": {
     "effect": "none",

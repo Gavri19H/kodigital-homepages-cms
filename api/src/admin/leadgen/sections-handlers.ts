@@ -92,7 +92,11 @@ import { applyPreviewSimMarkup, parsePreviewSim } from "./preview-sim";
 // INLINED because the admin host has no tenant site context: every /lg/*
 // path (including the bundle URL) rides publicSiteContextMiddleware and 404s
 // on ADMIN_HOST, so a script-src from the studio srcdoc cannot load there.
-import { parseSectionDesignOverrides, projectSectionComponents } from "../../public/leadgen/config-dto";
+import {
+  parseSectionDesignOverrides, projectSectionComponents, type LeadgenPublicConfig, type PublicSectionComponent,
+} from "../../public/leadgen/config-dto";
+import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { dynCloneSteps, dynContinueTimingValidators, dynSectionFields, packsFor, usesDynamic, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { LEADGEN_RUNTIME_JS } from "../../public/leadgen/runtime/engine-bundle.generated";
 import { LEADGEN_TEMPLATE_VERSION } from "../../cache/cache-keys";
 import { escapeHtml } from "../templates/layout";
@@ -208,14 +212,18 @@ export async function resolveSectionRow(
   return row ?? null;
 }
 
-export function sectionRowToApi(row: LeadgenSectionRow): LeadgenSectionApi {
+export function sectionRowToApi(row: LeadgenSectionRow) {
+  const { display_mode, continue_timing_json, dyn_json, ...legacy } = row;
   return {
-    ...row,
+    ...legacy,
     image_json: parseJsonColumn(row.image_json),
     content_json: parseJsonColumn(row.content_json),
     design_overrides_json: parseJsonColumn(row.design_overrides_json),
     address_validation_enabled: row.address_validation_enabled !== 0,
-  };
+    ...(display_mode != null && { display_mode }),
+    ...(continue_timing_json != null && { continue_timing: parseObjectColumn(continue_timing_json) }),
+    ...(dyn_json != null && { dyn: parseObjectColumn(dyn_json) }),
+  } satisfies LeadgenSectionApi;
 }
 
 function availableOfferRowToApi(row: LeadgenSectionAvailableOfferRow): Record<string, unknown> {
@@ -843,10 +851,74 @@ export async function listSectionsHandler(c: AdminContext): Promise<Response> {
 // The shared SAVE core (create + patch)
 // ---------------------------------------------------------------------------
 
+type DynamicSectionColumns = Pick<LeadgenSectionRow, "display_mode" | "continue_timing_json" | "dyn_json">;
+
+function parseDynamicSectionFields(body: Record<string, unknown>, errors: FieldErrors): DynamicSectionColumns {
+  const columns: DynamicSectionColumns = {};
+  function addIssues(base: string, issues: DynIssue[]): void {
+    for (const issue of issues) {
+      const path = issue.path ? `${base}.${issue.path}` : base;
+      errors[path] = errors[path] ? `${errors[path]} ${issue.message}` : issue.message;
+    }
+  }
+  if (body.display_mode !== undefined) {
+    if (body.display_mode === "popup" || body.display_mode === "screen") {
+      columns.display_mode = body.display_mode === "screen" ? null : "popup";
+    } else {
+      errors.display_mode = 'Choose "screen" or "popup" for the display mode.';
+    }
+  }
+  if (body.continue_timing !== undefined) {
+    const timing = body.continue_timing;
+    if (timing === null || isRecord(timing)) {
+      columns.continue_timing_json = timing === null ? null : JSON.stringify(timing);
+    } else {
+      errors.continue_timing = "Continue timing must be an object. Use null to clear it.";
+    }
+    if (timing !== null) {
+      for (const validator of dynContinueTimingValidators()) {
+        addIssues("continue_timing", validator.validate(timing));
+      }
+    }
+  }
+  if (body.dyn !== undefined) {
+    if (!isRecord(body.dyn)) {
+      errors.dyn = "Dynamic section settings must be an object.";
+    } else {
+      for (const [key, value] of Object.entries(body.dyn)) {
+        const field = dynSectionFields().find(def => def.key === key);
+        if (!field) {
+          errors[`dyn.${key}`] = `Unknown dynamic section setting "${key}".`;
+          continue;
+        }
+        addIssues(`dyn.${key}`, field.validate(value));
+      }
+      columns.dyn_json = Object.keys(body.dyn).length ? JSON.stringify(body.dyn) : null;
+    }
+  }
+  return columns;
+}
+
+// Omitted settings keep their stored bytes, including on a concurrent scalar PATCH.
+// Legacy saves do not need to address any of the optional 0084 columns.
+function dynamicSectionWrites(db: D1Database, publicId: string, columns: DynamicSectionColumns): D1PreparedStatement[] {
+  const { display_mode, continue_timing_json, dyn_json } = columns;
+  if (display_mode === undefined && continue_timing_json === undefined && dyn_json === undefined) return [];
+  return [db.prepare(`UPDATE leadgen_sections SET
+    display_mode = CASE WHEN ? THEN ? ELSE display_mode END,
+    continue_timing_json = CASE WHEN ? THEN ? ELSE continue_timing_json END,
+    dyn_json = CASE WHEN ? THEN ? ELSE dyn_json END
+    WHERE public_id = ?`).bind(
+    Number(display_mode !== undefined), display_mode ?? null,
+    Number(continue_timing_json !== undefined), continue_timing_json ?? null,
+    Number(dyn_json !== undefined), dyn_json ?? null, publicId,
+  )];
+}
+
 interface SaveOutcome {
   errors: FieldErrors | null;
   rebuild: RebuildResult | null;
-  value: ReturnType<typeof validateSection>["value"];
+  value: (LeadgenSectionInput & DynamicSectionColumns) | null;
   contentHtml: string;
   // FIX 5 (03 §3.6): the content validator's non-blocking warnings as
   // Problem rows — threaded into the POST/PATCH SUCCESS response so a save
@@ -858,8 +930,12 @@ interface SaveOutcome {
 // archived/mismatched mappings, and rebuild the derived indexes. Pure of any
 // write — the caller commits the batch.
 async function prepareSave(c: AdminContext, body: Record<string, unknown>): Promise<SaveOutcome> {
+  ensureDynamicRegistered();
   const { errors, value, problems } = validateSection(body);
-  if (value === null) return { errors, rebuild: null, value: null, contentHtml: "", problems: [] };
+  const dyn = parseDynamicSectionFields(body, errors);
+  if (value === null || Object.keys(errors).length > 0) {
+    return { errors, rebuild: null, value: null, contentHtml: "", problems: [] };
+  }
 
   const parsed = await parseAnswerMaps(c.env.DB, body, value.content);
   const mergedErrors: FieldErrors = { ...parsed.errors };
@@ -908,7 +984,7 @@ async function prepareSave(c: AdminContext, body: Record<string, unknown>): Prom
   return {
     errors: null,
     rebuild,
-    value,
+    value: { ...value, ...dyn },
     contentHtml: renderContentHtml(value, vehicle),
     problems: [...problems, ...parsed.warnings],
   };
@@ -952,6 +1028,7 @@ export async function createSectionHandler(c: AdminContext): Promise<Response> {
       null,
     ),
     ...derivedStatements(c.env.DB, { publicId }, prepared.rebuild, null),
+    ...dynamicSectionWrites(c.env.DB, publicId, value),
   ];
   await c.env.DB.batch(statements);
 
@@ -1051,10 +1128,19 @@ export async function getSectionHandler(c: AdminContext): Promise<Response> {
 // PATCH /sections/:id — merge-then-revalidate + derived rebuild (§12.1)
 // ---------------------------------------------------------------------------
 
-// A shared-page section belongs to the quote and appears in every active
-// variant under it. The resolver also reads placements by page_id for older
-// shared pages without slots.
-const SECTION_VARIANTS_SQL = `SELECT v.id FROM leadgen_funnel_variants v
+// A quote-level trigger references the section's whole, quoted public ID. All
+// three consumers (cache invalidation, usage and deletion) bind the section ID at ?1.
+const SECTION_SETTINGS_QUOTE_IDS_SQL = `SELECT quote_id FROM leadgen_dyn_quote_settings
+  WHERE instr(json, '"' || (SELECT public_id FROM leadgen_sections WHERE id = ?1) || '"') > 0`;
+
+// Shared pages and rule-only pop-ups belong to every active variant of their quote.
+// Before 0084 only the placement branches apply. SELECT * on the patched section
+// already tells us which schema is in use.
+const SECTION_VARIANTS_SQL = async (db: D1Database, hasQuoteSettings?: boolean): Promise<string> => {
+  const includeSettings = hasQuoteSettings ?? Boolean(await db.prepare(
+    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+  ).bind("leadgen_dyn_quote_settings").first());
+  return `SELECT v.id FROM leadgen_funnel_variants v
   JOIN leadgen_funnels f ON f.id = v.funnel_id
   WHERE v.status = 'active' AND f.status = 'active' AND (
     v.id IN (SELECT variant_id FROM leadgen_funnel_variant_sections WHERE section_id = ?1)
@@ -1063,14 +1149,14 @@ const SECTION_VARIANTS_SQL = `SELECT v.id FROM leadgen_funnel_variants v
       UNION SELECT p.quote_id FROM leadgen_funnel_variant_sections s JOIN leadgen_funnel_pages p ON p.id = s.page_id
         WHERE s.section_id = ?1 AND p.quote_id IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_page_slots slot WHERE slot.page_id = p.id)
-    )
-  )`;
+    )` + (includeSettings ? " OR f.quote_id IN (" + SECTION_SETTINGS_QUOTE_IDS_SQL + ")" : "") + ")";
+};
 
 async function evictSectionKv(c: AdminContext, sectionId: number): Promise<void> {
   const rows = await c.env.DB.prepare(`SELECT DISTINCT sq.site_id, f.public_id
     FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id
     JOIN leadgen_site_quotes sq ON sq.quote_id = f.quote_id
-    WHERE v.id IN (` + SECTION_VARIANTS_SQL + ")")
+    WHERE v.id IN (` + await SECTION_VARIANTS_SQL(c.env.DB) + ")")
     .bind(sectionId).all<{ site_id: string; public_id: string }>();
   await Promise.all(rows.results.map(row => evictVariantPublishKv(c.env, row.site_id, row.public_id)));
 }
@@ -1086,6 +1172,9 @@ const SECTION_PATCH_FIELDS = [
   "content_json",
   "content",
   "continue_mode",
+  "display_mode",
+  "continue_timing",
+  "dyn",
   "design_overrides_json",
   "design_overrides",
   "address_validation_enabled",
@@ -1140,8 +1229,10 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
   const value = prepared.value;
 
   const contentChanged = value.content_json !== existing.content_json;
+  const dynamicChanged = (["display_mode", "continue_timing_json", "dyn_json"] as const)
+    .some(key => value[key] !== undefined && value[key] !== (existing[key] ?? null));
   const mappingProvided = body["answer_maps"] !== undefined || body["selected_offers"] !== undefined;
-  const contentVersion = existing.content_version + (contentChanged ? 1 : 0);
+  const contentVersion = existing.content_version + (contentChanged || dynamicChanged ? 1 : 0);
   const mappingVersion = existing.section_mapping_version + (mappingProvided || contentChanged ? 1 : 0);
 
   const statements: D1PreparedStatement[] = [
@@ -1170,6 +1261,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
       existing.id,
     ),
     ...derivedStatements(c.env.DB, { id: existing.id }, prepared.rebuild, existing.id),
+    ...dynamicSectionWrites(c.env.DB, existing.public_id, value),
   ];
   // The bundle stores the full placed section, including metadata and the save
   // timestamp. Return all its consumers. Advance the shell version only for a
@@ -1181,11 +1273,11 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
       OR headline_text != ?5 OR subheadline_text IS NOT ?6 OR continue_mode != ?7
       OR design_overrides_json IS NOT ?8 OR address_validation_enabled != ?9 OR ?10
       OR EXISTS (SELECT 1 FROM leadgen_section_answer_maps WHERE section_id = ?1)
-    )) WHERE id IN (` + SECTION_VARIANTS_SQL + ") RETURNING id")
+    )) WHERE id IN (` + await SECTION_VARIANTS_SQL(c.env.DB, "dyn_json" in existing) + ") RETURNING id")
     .bind(existing.id, contentVersion, mappingVersion, value.content_json, value.headline_text, value.subheadline_text,
       value.continue_mode, value.design_overrides_json, Number(value.address_validation_enabled), Number(hasNewMaps));
   const consumers = await commitLeadgenContentChange(c, statements, affected, "leadgen.section.update");
-  if (contentChanged && consumers > 0) {
+  if ((contentChanged || dynamicChanged) && consumers > 0) {
     const eviction = evictSectionKv(c, existing.id).catch(err => console.error("leadgen section KV eviction failed", err));
     const ctx = cacheExecutionCtx(c);
     if (ctx) ctx.waitUntil(eviction);
@@ -1231,16 +1323,15 @@ async function storedAnswerMapsAsInput(db: D1Database, sectionId: number): Promi
 // section_id and leadgen_section_answer_maps.section_id are ON DELETE
 // CASCADE (own children); leadgen_funnel_variant_sections.section_id and
 // leadgen_funnel_rules.target_section_id are BOTH plain (non-cascading)
-// REFERENCES — those are the two the guard checks. A section referenced by
-// EITHER (a funnel variant orders it, OR a show_section/skip_section-style
-// rule targets it — the second can exist without the first) is REFUSED
-// (409), fail closed to Archive (PATCH {status:'archived'} stays reachable
+// REFERENCES. Placements, rule targets and quote settings can each keep a
+// section in use. Any such reference blocks hard deletion (409), with Archive
+// available as before (PATCH {status:'archived'} stays reachable
 // regardless of usage — the guard applies to DELETE only, and status has NO
 // bearing on it: an ALREADY-archived-but-still-referenced section is
 // refused exactly like an active one).
 //
 // Adversarial-review finding 5 (race-free): the guard check and the delete
-// are now ONE atomic SQL statement — the two NOT EXISTS subqueries and the
+// are now ONE atomic SQL statement — the NOT EXISTS subqueries and the
 // DELETE run together, so there is no separate read-then-act window a
 // concurrent variant-attach or rule-retarget could land in between. `meta.
 // changes` (the SAME idiom leadgen/retention.ts's pruneTable already uses)
@@ -1265,28 +1356,25 @@ async function storedAnswerMapsAsInput(db: D1Database, sectionId: number): Promi
 //     child tables by FK).
 // ---------------------------------------------------------------------------
 
-// Rework M2 reader sweep (examined, unchanged): the guard's NOT EXISTS below
-// filters by section_id only — it never joins through variant_id — so it
-// already refuses a delete for a Section referenced by EITHER a variant-owned
-// OR a quote-owned (shared-page) leadgen_funnel_variant_sections row, with no
-// change needed. Only the INFORMATIVE usage payload built below on a 409
-// (readSectionUsageRows) needed the owner-axis fix — see that function.
 export async function deleteSectionHandler(c: AdminContext): Promise<Response> {
   const row = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
   if (row === null) return c.json({ error: "Not Found" }, 404);
 
+  const settingsGuard = "dyn_json" in row
+    ? " AND NOT EXISTS (SELECT 1 FROM leadgen_quotes WHERE id IN (" + SECTION_SETTINGS_QUOTE_IDS_SQL + "))"
+    : "";
   const attempt = await c.env.DB
     .prepare(
       `DELETE FROM leadgen_sections
        WHERE id = ?1
          AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_variant_sections WHERE section_id = ?1)
-         AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_rules WHERE target_section_id = ?1)`,
+         AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_rules WHERE target_section_id = ?1)` + settingsGuard,
     )
     .bind(row.id)
     .run();
 
   if (Number(attempt.meta?.changes ?? 0) === 0) {
-    const referencingVariants = await readSectionUsageRows(c.env.DB, row.id);
+    const referencingVariants = await readSectionUsageRows(c.env.DB, row);
     const referencingRules = await readSectionRuleReferences(c.env.DB, row.id);
     return c.json(
       {
@@ -1328,38 +1416,53 @@ export async function deleteSectionHandler(c: AdminContext): Promise<Response> {
 // OLD public_id) is never copied.
 // ---------------------------------------------------------------------------
 
-export async function duplicateSectionHandler(c: AdminContext): Promise<Response> {
-  const src = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
-  if (src === null) return c.json({ error: "Not Found" }, 404);
+// Clone steps take numeric ids before D1 executes their statements. Keep SQLite's
+// AUTOINCREMENT allocation and guard the prediction inside the same INSERT. If
+// another writer advances the sequence, the required public_id is NULL and D1
+// rolls the batch back before any hook can attach data to the wrong row.
+export async function nextCloneId(db: D1Database, table: "leadgen_sections" | "leadgen_quotes" | "leadgen_funnel_variants"): Promise<number> {
+  const row = await db.prepare("SELECT seq FROM sqlite_sequence WHERE name = ?").bind(table).first<{ seq: number }>();
+  return (row?.seq ?? 0) + 1;
+}
 
-  const body = (await readJsonBody(c)) ?? {};
-  const rawName = trimmedString(body["section_name"] ?? body["name"]);
-  const name = rawName ?? `${src.section_name} (copy)`;
+// Binds: public id, expected numeric id (NULL = ordinary insert), table name.
+export const CLONE_PUBLIC_ID_SQL =
+  "(SELECT ?1 WHERE ?2 IS NULL OR ?2 = 1 + COALESCE((SELECT seq FROM sqlite_sequence WHERE name = ?3), 0))";
 
-  // Read the source's own offer-mapping config BEFORE any write (the §7.3
-  // "one transaction" idiom) — RAW rows, copied byte-verbatim (no JSON
-  // parse/re-stringify round-trip that could reformat the stored text).
-  const srcAvailableOffers = await c.env.DB.prepare(
-    "SELECT * FROM leadgen_section_available_offers WHERE section_id = ? ORDER BY offer_id ASC",
-  )
-    .bind(src.id)
-    .all<LeadgenSectionAvailableOfferRow>();
-  const srcAnswerMaps = await c.env.DB.prepare(
-    "SELECT * FROM leadgen_section_answer_maps WHERE section_id = ? ORDER BY id ASC",
-  )
-    .bind(src.id)
-    .all<LeadgenSectionAnswerMapRow>();
+export async function retryCloneIdConflict(c: AdminContext, copy: () => Promise<Response>): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await copy();
+    } catch (error) {
+      const message = error instanceof Error ? `${error.message} ${error.cause ?? ""}` : String(error);
+      if (!/NOT NULL constraint failed: leadgen_(sections|quotes|funnel_variants)\.public_id\b/.test(message)) throw error;
+      if (attempt === 2) return c.json({ error: "Another copy was saved at the same time. Please try again." }, 409);
+    }
+  }
+}
 
+export async function prepareSectionDuplicate(
+  db: D1Database,
+  src: LeadgenSectionRow,
+  toSectionId: number | null,
+  name = `${src.section_name} (copy)`,
+) {
+  const [availableOfferRows, answerMapRows] = await Promise.all([
+    readAvailableOffers(db, src.id),
+    readAnswerMaps(db, src.id),
+  ]);
   const publicId = mintPublicId("section");
   const statements: D1PreparedStatement[] = [
-    c.env.DB.prepare(
+    db.prepare(
       `INSERT INTO leadgen_sections
          (public_id, section_name, activity, vertical, headline_text, subheadline_text, image_json,
           content_json, content_html, continue_mode, design_overrides_json, address_validation_enabled,
           status, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+       VALUES (` + CLONE_PUBLIC_ID_SQL + `, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
     ).bind(
       publicId,
+      toSectionId,
+      "leadgen_sections",
       name,
       src.activity,
       src.vertical,
@@ -1373,12 +1476,12 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
       src.address_validation_enabled,
       null,
     ),
+    ...dynamicSectionWrites(db, publicId, src),
   ];
 
-  const availableOfferRows = srcAvailableOffers.results ?? [];
   for (const offer of availableOfferRows) {
     statements.push(
-      c.env.DB.prepare(
+      db.prepare(
         `INSERT INTO leadgen_section_available_offers
            (section_id, offer_id, selected, mapping_state, required_fields_total, required_fields_mapped)
          VALUES ((SELECT id FROM leadgen_sections WHERE public_id = ?), ?, ?, ?, ?, ?)`,
@@ -1393,14 +1496,13 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
     );
   }
 
-  const answerMapRows = srcAnswerMaps.results ?? [];
   for (const map of answerMapRows) {
     // F18 (0069): copy "Send as" only when the source row set it — a copy of
     // a row without it is the exact pre-0069 statement.
     const sendAs = readAnswerSendAs((map as AnswerMapRowWithSendAs).send_as);
     const withSendAs = sendAs !== undefined && sendAs !== "name";
     statements.push(
-      c.env.DB.prepare(
+      db.prepare(
         `INSERT INTO leadgen_section_answer_maps
            (public_id, section_id, question_id, question_key, internal_field, answer_type, offer_id,
             payload_schema_id, payload_schema_public_id, offer_payload_field_path, provider_expected_type,
@@ -1431,24 +1533,36 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
     );
   }
 
-  // §7.3-style one transaction: the section + every available-offer/
-  // answer-map row land in ONE batch via a public_id subquery — a mid-batch
-  // failure rolls the WHOLE clone back, never a section with a partial copy.
-  await c.env.DB.batch(statements);
+  if (toSectionId !== null) {
+    ensureDynamicRegistered();
+    for (const step of dynCloneSteps()) {
+      if (step.onSectionDuplicate) statements.push(...await step.onSectionDuplicate(db, { fromSectionId: src.id, toSectionId }));
+    }
+  }
+  return { publicId, statements, copied: { available_offers: availableOfferRows.length, answer_maps: answerMapRows.length } };
+}
 
-  const dup = await c.env.DB.prepare("SELECT * FROM leadgen_sections WHERE public_id = ? LIMIT 1")
-    .bind(publicId)
-    .first<LeadgenSectionRow>();
-  if (!dup) return c.json({ error: "Duplicate failed" }, 500);
-  return c.json(
-    {
+export async function duplicateSectionHandler(c: AdminContext): Promise<Response> {
+  const src = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
+  if (src === null) return c.json({ error: "Not Found" }, 404);
+  const body = (await readJsonBody(c)) ?? {};
+  const name = trimmedString(body["section_name"] ?? body["name"]) ?? undefined;
+  ensureDynamicRegistered();
+  return retryCloneIdConflict(c, async () => {
+    const toSectionId = dynCloneSteps().some(step => step.onSectionDuplicate)
+      ? await nextCloneId(c.env.DB, "leadgen_sections") : null;
+    const { publicId, statements, copied } = await prepareSectionDuplicate(c.env.DB, src, toSectionId, name);
+    await c.env.DB.batch(statements);
+
+    const dup = await resolveSectionRow(c.env.DB, publicId);
+    if (!dup) return c.json({ error: "Duplicate failed" }, 500);
+    return c.json({
       ...(await sectionDetailJson(c.env.DB, dup)),
       duplicated_from: { id: src.id, public_id: src.public_id, name: src.section_name },
-      copied: { available_offers: availableOfferRows.length, answer_maps: answerMapRows.length },
+      copied,
       not_copied: ["analytics"],
-    },
-    201,
-  );
+    }, 201);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1801,9 +1915,52 @@ async function resolveSectionPreviewFrame(
     },
   };
 }
+function previewObject(raw: unknown): Record<string, unknown> | null {
+  return typeof raw === "string" ? parseObjectColumn(raw) : isRecord(raw) ? raw : null;
+}
+
+// A draft may use options on a layout container that disappears in the public
+// projection. Give the registry its usual component.dyn shape for pack lookup.
+function draftPackComponents(nodes: LeadgenComponentNode[]): PublicSectionComponent[] {
+  return nodes.map(node => ({
+    type: node.type,
+    question_id: node.question_id,
+    props: {},
+    ...(node.props?.dyn !== undefined && { dyn: isRecord(node.props.dyn) ? node.props.dyn : {} }),
+    ...(Array.isArray(node.children) && { children: draftPackComponents(node.children) }),
+  }));
+}
+
+async function previewRuntimeScripts(
+  config: LeadgenPublicConfig, nodes: LeadgenComponentNode[], draftDyn: Record<string, unknown> | null,
+): Promise<string> {
+  const draftConfig = { ...config, sections: [{
+    ...config.sections[0]!,
+    ...(draftDyn && Object.keys(draftDyn).length > 0 && { dyn: draftDyn }),
+    components: draftPackComponents(nodes),
+  }] };
+  const inlineJs = (js: string) => js.replace(/<\/script/gi, "<\\/script");
+  if (!usesDynamic(config) && !usesDynamic(draftConfig)) {
+    return `<script data-lg-runtime-version="${LEADGEN_TEMPLATE_VERSION}">${inlineJs(LEADGEN_RUNTIME_JS)}</script>`;
+  }
+  const [{ LG_DYN_ENGINE_JS }, { LG_DYN_PACKS }] = await Promise.all([
+    import("../../public/leadgen/dynamic/client/dyn-engine.generated"),
+    import("../../public/leadgen/dynamic/packs.generated"),
+  ]);
+  // A section preview has exactly one screen, so all its packs are first-screen packs.
+  const names = new Set([...packsFor(config).first, ...packsFor(draftConfig).first]);
+  let scripts = `<script data-lg-dyn-engine>${inlineJs(LG_DYN_ENGINE_JS)}</script>`;
+  for (const name of names) {
+    const pack = LG_DYN_PACKS[name];
+    if (pack) scripts += `<script data-lg-dyn-pack="${escapeHtml(name)}">${inlineJs(pack.js)}</script>`;
+  }
+  return scripts;
+}
+
 export async function previewSectionHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+  ensureDynamicRegistered();
 
   const rawContent = body["content_json"] ?? body["content"];
   let content: LeadgenSectionContent = { components: [] };
@@ -1903,6 +2060,10 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   if (ctxContinueRaw === "button" || ctxContinueRaw === "auto_advance") {
     sectionCtx.continue_mode = ctxContinueRaw;
   }
+  // I-F3 (ADDITIVE): the Studio canvas asks to see buttons visitors don't
+  // (a second plain Continue) so the operator can select and finish them.
+  // Only the literal `true` opts in; every other body renders as before.
+  if (body["studio_hidden_buttons"] === true) sectionCtx.studio_hidden_buttons = true;
 
   // --- v2.5 13 §13.4 frame_context (ADDITIVE, Phase C) ----------------------
   // Present → resolve (funnel ⊕ optional variant ⊕ optional site) into the
@@ -2187,10 +2348,19 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const headline = typeof body["headline"] === "string" ? (body["headline"] as string) : "";
     const continueMode = body["continue_mode"] === "auto_advance" ? "auto_advance" : "button";
     const addressValidation = body["address_validation_enabled"] === true;
-    const previewConfig = {
-      quote_id: "lgq_preview",
-      funnel_id: "lgf_preview",
-      funnel_variant_id: "lgn_preview",
+    const timing = previewObject(body.continue_timing ?? body.continue_timing_json);
+    const draftDyn = previewObject(body.dyn ?? body.dyn_json);
+    const dyn: Record<string, unknown> = {};
+    for (const field of dynSectionFields()) {
+      if (draftDyn && Object.hasOwn(draftDyn, field.key)) {
+        const projected = field.project(draftDyn[field.key]);
+        if (projected !== undefined) dyn[field.key] = projected;
+      }
+    }
+    const previewConfig: LeadgenPublicConfig = {
+      quote_id: "lgq_preview" as LeadgenPublicConfig["quote_id"],
+      funnel_id: "lgf_preview" as LeadgenPublicConfig["funnel_id"],
+      funnel_variant_id: "lgn_preview" as LeadgenPublicConfig["funnel_variant_id"],
       funnel_name: "Studio preview",
       content_version: 0,
       funnel_design_id: design.id,
@@ -2211,6 +2381,9 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
           address_validation_enabled: addressValidation,
           section_mapping_version: 0,
           answer_mapping_version: "",
+          ...(body.display_mode === "popup" && { display_mode: "popup" as const }),
+          ...(timing && { continue_timing: timing }),
+          ...(Object.keys(dyn).length > 0 && { dyn }),
           // The FULL component list (the engine applies dependency visibility
           // itself, exactly as on the live shell). R2 P1 §①: projectSection-
           // Components is the SAME projection the LIVE config uses — layout
@@ -2249,14 +2422,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     preview["events_html"] = shellDoc(
       "",
       `<script type="application/json" id="lg-config">${configJson}</script>` +
-        // The BYTE-IDENTICAL bundle /lg/runtime/{LEADGEN_TEMPLATE_VERSION}.js
-        // serves, inlined (see the import note: /lg/* is site-scoped and 404s on
-        // the admin host, so the srcdoc cannot script-src it there). The version
-        // rides as a data attribute for observability; the `</script` escape is
-        // a defensive no-op today (the generated bundle contains none — any
-        // future occurrence must sit inside a JS string/regex where `<\/` is
-        // byte-equivalent).
-        `<script data-lg-runtime-version="${LEADGEN_TEMPLATE_VERSION}">${LEADGEN_RUNTIME_JS.replace(/<\/script/gi, "<\\/script")}</script>`,
+        await previewRuntimeScripts(previewConfig, nodes, draftDyn),
     );
     // §9.2/§14.9: a NON-default sim is a server-rendered STILL. The MAIN
     // preview document must NOT hydrate — engine boot re-applies dependency
@@ -2289,49 +2455,24 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
 // GET /sections/:id/usage — Quotes/variants using it (P7 join)
 // ---------------------------------------------------------------------------
 
-// The §7.3 P7 tables (leadgen_funnel_variant_sections → variants → funnels →
-// quotes) exist in migration 0036, so this is a real join (not a derivable
-// approximation). A Section is "used" when a funnel variant orders it. This
-// is the ONE query both sectionUsageHandler AND deleteSectionHandler's usage
-// guard read — they can never disagree about "in use" (Round-4 P1d gap fix).
 interface SectionUsageRow {
   quote_id: number;
   quote_public_id: string;
   quote_name: string;
   quote_status: string;
-  // Rework M2: NULL for a quote-owned SHARED-PAGE usage row (see
-  // readSectionUsageRows below) — the Section is placed on the quote's
-  // shared first page directly, not on any one funnel variant's own page
-  // order, so there is no single owning funnel/variant to name.
-  // ui-section-studio.ts's usageFunnelsOf()/usageQuotesOf() readers already
-  // guard on a falsy funnel_public_id (pre-existing convention, reused here
-  // rather than adding a new discriminator field).
+  // Shared pages and triggers belong to the quote and have no owning variant.
   funnel_public_id: string | null;
   funnel_name: string | null;
   variant_public_id: string | null;
   variant_label: string | null;
   variant_status: string | null;
-  position: number;
+  position: number | null; // Detached pop-ups have no page position (D5).
 }
 
-// This is the ONE query both sectionUsageHandler AND deleteSectionHandler's
-// usage guard read (comment above `readSectionUsageRows`'s call sites) — so
-// GET /usage and the DELETE 409 payload can never disagree about "in use".
-//
-// Rework M2 (§4.3-1 "one shared first page"): a Section can ALSO be placed
-// directly on its Quote's shared page (quote_id set, variant_id NULL)
-// instead of on any funnel variant. The first branch's join through
-// `fvs.variant_id` naturally excludes those rows (variant_id IS NULL never
-// matches v.id); the second branch surfaces them explicitly, joined straight
-// to leadgen_quotes (there is no owning funnel/variant to resolve). Without
-// this, a Section used ONLY via a shared page would report "not used" here
-// while the DELETE guard (which checks existence, not identity — see
-// deleteSectionHandler) still correctly 409s, leaving the operator with a
-// confusing empty usage list on a blocked delete.
-async function readSectionUsageRows(db: D1Database, sectionId: number): Promise<SectionUsageRow[]> {
-  const usage = await db
-    .prepare(
-      `SELECT DISTINCT q.id AS quote_id, q.public_id AS quote_public_id, q.quote_name, q.status AS quote_status,
+// GET /usage and the DELETE conflict share these rows. Keep each variant and
+// shared-page placement, then add one row per quote used only through settings.
+async function readSectionUsageRows(db: D1Database, section: LeadgenSectionRow): Promise<SectionUsageRow[]> {
+  const placements = `SELECT DISTINCT q.id AS quote_id, q.public_id AS quote_public_id, q.quote_name, q.status AS quote_status,
               f.public_id AS funnel_public_id, f.funnel_name,
               v.public_id AS variant_public_id, v.variant_label, v.status AS variant_status,
               fvs.position
@@ -2347,10 +2488,19 @@ async function readSectionUsageRows(db: D1Database, sectionId: number): Promise<
               fvs.position
        FROM leadgen_funnel_variant_sections fvs
        JOIN leadgen_quotes q ON q.id = fvs.quote_id
-       WHERE fvs.section_id = ?1 AND fvs.quote_id IS NOT NULL
-       ORDER BY quote_name ASC, variant_label ASC, position ASC`,
-    )
-    .bind(sectionId)
+       WHERE fvs.section_id = ?1 AND fvs.quote_id IS NOT NULL`;
+  const usageSql = "dyn_json" in section
+    ? "WITH placements AS (" + placements + `)
+       SELECT * FROM placements
+       UNION ALL
+       SELECT q.id, q.public_id, q.quote_name, q.status,
+              NULL AS funnel_public_id, NULL AS funnel_name,
+              NULL AS variant_public_id, NULL AS variant_label, NULL AS variant_status, NULL AS position
+       FROM leadgen_quotes q
+       WHERE q.id IN (` + SECTION_SETTINGS_QUOTE_IDS_SQL + " EXCEPT SELECT quote_id FROM placements)"
+    : placements;
+  const usage = await db.prepare(usageSql + " ORDER BY quote_name ASC, variant_label ASC, position ASC")
+    .bind(section.id)
     .all<SectionUsageRow>();
   return usage.results ?? [];
 }
@@ -2396,7 +2546,7 @@ async function readSectionRuleReferences(db: D1Database, sectionId: number): Pro
 export async function sectionUsageHandler(c: AdminContext): Promise<Response> {
   const row = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
   if (row === null) return c.json({ error: "Not Found" }, 404);
-  const usage = await readSectionUsageRows(c.env.DB, row.id);
+  const usage = await readSectionUsageRows(c.env.DB, row);
   const rules = await readSectionRuleReferences(c.env.DB, row.id);
   return c.json({ usage: { variants: usage, rules } });
 }

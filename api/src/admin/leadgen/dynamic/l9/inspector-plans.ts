@@ -1,0 +1,338 @@
+import { renderVarPickerButton } from "../var-picker";
+
+const itemCopy = [
+  ["name", "Name shown"],
+  ["note", "Line under the name"],
+  ["summary_name", "Name in the summary"],
+  ["badge", "Badge"],
+] as const;
+
+// The island reuses one inspector across selections. The templates supply
+// labelled controls as the selected Checkout's products and versions arrive.
+export function plansSettingsHtml(): string {
+  return `<div data-l9-plans-settings></div>
+    <template data-l9-plans-form>
+      <div data-l9-products></div>
+      <div class="form-group"><label class="form-label" for="l9-picked-first">Picked first</label>
+        <select class="form-input" id="l9-picked-first"></select></div>
+      <div data-l9-variants></div><p class="form-help" role="status" data-l9-versions-status hidden></p>
+      <div class="form-group"><label class="form-label" for="l9-most-popular">Most popular</label>
+        <select class="form-input" id="l9-most-popular"></select></div>
+      <div data-l9-items></div>
+    </template>
+    <template data-l9-product-row><div class="studio-row-between">
+      <label class="lg-check-label">Show <span></span></label><span class="lg-check"><input type="checkbox"></span>
+    </div></template>
+    <template data-l9-version-row><div class="form-group" data-l9-variant>
+      <label class="form-label">Picked first for <span></span></label><span data-l9-retired hidden> (no longer used)</span>
+      <select class="form-input"></select>
+    </div></template>
+    <template data-l9-item-row><fieldset class="form-group lg-inspector-field" data-l9-item>
+      <legend class="form-label"></legend>
+      ${itemCopy.map(([key, label]) => `<div class="form-group" data-l9-copy="${key}"${key === "summary_name" ? ' data-l9-mode-only="buy"' : ""}>
+        <div class="studio-row-between"><label class="form-label">${label}</label>${renderVarPickerButton("l9-item-" + key)}</div>
+        <textarea rows="1" class="form-input" maxlength="${key === "badge" ? 24 : 200}"></textarea></div>`).join("")}
+      <input type="hidden" data-l9-media>
+      <img class="lg-choice-thumb" alt="" hidden>
+      <button type="button" class="btn btn-secondary btn-sm" data-l9-choose>Choose picture</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-l9-remove hidden>Remove picture</button>
+    </fieldset></template>`;
+}
+
+// Composed inside the Checkout group's closure, with its source cache, span
+// handling and the Studio island's media picker.
+export const PLANS_SETTINGS_SCRIPT = `
+  var itemTextFields = ${JSON.stringify([...itemCopy.map(([key]) => key), "media_alt"])};
+  var planView;
+  var sectionVersions;
+
+  function sourceProducts(value, mode) {
+    function choice(id) {
+      return (sourceOptions || []).find(function (option) { return option.value === id; });
+    }
+    var source = choice(value);
+    if (!source) return null;
+    var offers = value.indexOf('auction:') === 0
+      ? (source.row.offers || []).map(function (id) { return choice('offer:' + id); })
+      : [source];
+    var seen = Object.create(null);
+    var products = [];
+    offers.forEach(function (offer) {
+      (offer && offer.row.products || []).forEach(function (product) {
+        if (seen[product.key]) return;
+        seen[product.key] = true;
+        if (product.addon === (mode === 'one_tap')) products.push(product);
+      });
+    });
+    return products;
+  }
+
+  function loadPlanVersions() {
+    var id = typeof state !== 'undefined' && state.public_id;
+    if (sectionVersions && sectionVersions.id === id) return;
+    var versions = sectionVersions = { id: id, labels: [], complete: !id, failed: false };
+    if (!id) return;
+    function read(url) {
+      return fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(function (res) {
+        if (!res.ok) throw new Error('Could not load versions.');
+        return res.json();
+      });
+    }
+    function add(label) {
+      if (typeof label === 'string' && label && versions.labels.indexOf(label) === -1) versions.labels.push(label);
+    }
+    read('/api/admin/leadgen/sections/' + encodeURIComponent(id) + '/usage').then(function (data) {
+      var quotes = [];
+      data.usage.variants.forEach(function (row) {
+        if (row.variant_label != null) add(row.variant_label);
+        else if (row.quote_public_id && quotes.indexOf(row.quote_public_id) === -1) quotes.push(row.quote_public_id);
+      });
+      return Promise.all(quotes.map(function (quote) {
+        return read('/api/admin/leadgen/quotes/' + encodeURIComponent(quote) + '/variants').then(function (result) {
+          return result.items.map(function (row) { return row.variant_label; });
+        }).catch(function () { versions.failed = true; return []; });
+      }));
+    }).then(function (groups) {
+      groups.forEach(function (labels) { labels.forEach(add); });
+      versions.complete = !versions.failed;
+    }).catch(function () { versions.failed = true; }).then(function () {
+      if (versions === sectionVersions && planView) renderVersions(planView);
+    });
+  }
+
+  function clonePlanRow(view, template) {
+    return view.root.querySelector(template).content.cloneNode(true).children[0];
+  }
+
+  function labelControl(row, input, id) {
+    row.querySelector('label').setAttribute('for', id);
+    input.setAttribute('id', id);
+  }
+
+  function planOptions(select, shown, empty, value) {
+    select.textContent = '';
+    if (empty) appendOption(select, '', empty);
+    shown.forEach(function (product) { appendOption(select, product.key, product.name); });
+    select.value = value;
+    select.l9Initial = select.value;
+    select.l9Edited = false;
+  }
+
+  function planChoiceEdited(select) {
+    var edited = select.l9Edited || select.l9Initial !== select.value;
+    select.l9Initial = select.value;
+    select.l9Edited = false;
+    return edited;
+  }
+
+  function shownProducts(view) {
+    return view.rows.filter(function (row) { return row.check.checked; }).map(function (row) { return row.product; });
+  }
+
+  function renderVersions(view) {
+    var saved = (view.node.props || {}).picked_first_by_variant || [];
+    var labels = sectionVersions.labels.slice();
+    saved.forEach(function (entry) { if (labels.indexOf(entry.label) === -1) labels.push(entry.label); });
+    var shown = shownProducts(view);
+    var list = view.form.querySelector('[data-l9-variants]');
+    list.textContent = '';
+    view.variants = labels.map(function (label, index) {
+      var row = clonePlanRow(view, '[data-l9-version-row]');
+      row.setAttribute('data-l9-variant', label);
+      row.querySelector('label span').textContent = label;
+      row.querySelector('[data-l9-retired]').hidden = !sectionVersions.complete || sectionVersions.labels.indexOf(label) !== -1;
+      var select = row.querySelector('select');
+      labelControl(row, select, 'l9-variant-' + index);
+      var entry = saved.find(function (override) { return override.label === label; });
+      planOptions(select, shown, 'Same as above', entry ? entry.product : '');
+      select.disabled = !shown.length && !entry;
+      list.appendChild(row);
+      return { label: label, select: select };
+    });
+    var status = view.form.querySelector('[data-l9-versions-status]');
+    status.hidden = sectionVersions.complete;
+    status.textContent = sectionVersions.failed ? 'Could not load all versions. Reopen the section to retry.' :
+      sectionVersions.complete ? '' : 'Loading versions\\u2026';
+  }
+
+  function renderPlanChoices(view) {
+    var props = view.node.props || {};
+    var shown = shownProducts(view);
+    var first = shown.find(function (product) { return product.key === props.picked_first; }) || shown[0];
+    var popular = shown.find(function (product) { return product.key === props.most_popular; });
+    planOptions(view.first, shown, '', first ? first.key : '');
+    planOptions(view.popular, shown, 'None', popular ? popular.key : '');
+    view.first.disabled = view.popular.disabled = !shown.length;
+    renderVersions(view);
+  }
+
+  function planPicture(row, alt) {
+    var key = row.media.value;
+    row.preview.hidden = row.remove.hidden = !key;
+    if (key) {
+      var src = mediaSrc(key);
+      if (row.preview.getAttribute('src') !== src) row.preview.setAttribute('src', src);
+    } else row.preview.removeAttribute('src');
+    row.preview.setAttribute('alt', alt || '');
+  }
+
+  function productRow(view, product) {
+    var props = view.node.props || {};
+    var shown = !props.products || props.products.indexOf(product.key) !== -1;
+    var choice = clonePlanRow(view, '[data-l9-product-row]');
+    var check = choice.querySelector('input');
+    labelControl(choice, check, 'l9-show-product-' + product.key);
+    choice.querySelector('label span').textContent = product.name;
+    check.checked = shown;
+    view.form.querySelector('[data-l9-products]').appendChild(choice);
+
+    var item = clonePlanRow(view, '[data-l9-item-row]');
+    item.setAttribute('data-l9-item', product.key);
+    item.hidden = !shown;
+    item.querySelector('legend').textContent = product.name;
+    var saved = props.items && Object.prototype.hasOwnProperty.call(props.items, product.key) ? props.items[product.key] : {};
+    var spans = props.dyn && props.dyn.vars && props.dyn.vars.spans || {};
+    var row = { product: product, check: check, item: item, inputs: [], media: item.querySelector('[data-l9-media]'),
+      preview: item.querySelector('img'), remove: item.querySelector('[data-l9-remove]') };
+    item.querySelectorAll('[data-l9-copy]').forEach(function (group) {
+      var key = group.getAttribute('data-l9-copy');
+      var input = group.querySelector('textarea');
+      var id = 'l9-item-' + product.key + '-' + key;
+      labelControl(group, input, id);
+      group.querySelector('[data-dyn-var-target]').setAttribute('data-dyn-var-target', id);
+      if (key === 'name') input.setAttribute('placeholder', product.name);
+      input.value = saved[key] || '';
+      input.setAttribute('data-dyn-spans', JSON.stringify(matchingSpans(input.value, spans)));
+      row.inputs.push({ key: key, input: input });
+    });
+    row.media.value = saved.media || '';
+    planPicture(row, saved.media_alt || saved.name || product.name);
+    function pictureChanged() {
+      row.media.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    item.querySelector('[data-l9-choose]').addEventListener('click', function () {
+      openMediaPicker({ input: row.media, onpick: pictureChanged });
+    });
+    row.remove.addEventListener('click', function () { row.media.value = ''; pictureChanged(); });
+    view.form.querySelector('[data-l9-items]').appendChild(item);
+    return row;
+  }
+
+  function renderPlanProducts(view) {
+    view.source = view.root.querySelector('#l9-source').value;
+    view.mode = view.root.querySelector('#l9-mode').value;
+    view.form.querySelector('[data-l9-products]').textContent = '';
+    view.form.querySelector('[data-l9-items]').textContent = '';
+    view.rows = (sourceProducts(view.source, view.mode) || []).map(function (product) { return productRow(view, product); });
+    view.root.querySelectorAll('[data-l9-mode-only]').forEach(function (row) {
+      row.hidden = row.getAttribute('data-l9-mode-only') !== view.mode;
+    });
+    renderPlanChoices(view);
+  }
+
+  function populatePlans(node, root) {
+    var form = root.querySelector('[data-l9-plans-settings]');
+    if (!form.firstChild) {
+      form.appendChild(root.querySelector('[data-l9-plans-form]').content.cloneNode(true));
+      var markChoice = function (event) {
+        if (event.target.tagName === 'SELECT') event.target.l9Edited = true;
+      };
+      form.addEventListener('input', markChoice);
+      form.addEventListener('change', markChoice);
+    }
+    loadPlanVersions();
+    planView = { node: node, root: root, form: form, first: form.querySelector('#l9-picked-first'), popular: form.querySelector('#l9-most-popular') };
+    renderPlanProducts(planView);
+  }
+
+  // Unlisted items and custom picture descriptions still own their stored
+  // spans. Editable fields participate in the same merge as the Checkout copy.
+  function preparePlanItems(view, props, fields) {
+    var items = Object.assign(Object.create(null), props.items);
+    view.rows.forEach(function (row) {
+      var key = row.product.key;
+      var saved = items[key] || {};
+      var item = {};
+      if (row.media.value) {
+        item.media = row.media.value;
+        if (saved.media_alt && saved.media_alt !== (saved.name || row.product.name)) item.media_alt = saved.media_alt;
+      } else if (!saved.media && saved.media_alt) item.media_alt = saved.media_alt;
+      items[key] = item;
+      row.inputs.forEach(function (field) {
+        fields.push({ key: field.key, input: field.input, item: item, savedText: saved[field.key],
+          spans: JSON.parse(field.input.getAttribute('data-dyn-spans') || '{}') });
+      });
+    });
+    return items;
+  }
+
+  function collectPlans(view, props, items) {
+    var filterChanged = false;
+    view.rows.forEach(function (row) {
+      var key = row.product.key;
+      var item = items[key];
+      if (item.media && !item.media_alt) item.media_alt = item.name || row.product.name;
+      if (!Object.keys(item).length) delete items[key];
+      planPicture(row, item.media_alt);
+      if (row.item.hidden !== !row.check.checked) filterChanged = true;
+      row.item.hidden = !row.check.checked;
+    });
+    if (Object.keys(items).length) props.items = items;
+    else delete props.items;
+
+    var shown = shownProducts(view).map(function (product) { return product.key; });
+    if (view.rows.length && shown.length === view.rows.length) delete props.products;
+    else if (filterChanged) props.products = shown;
+    if (planChoiceEdited(view.first) && view.first.value) props.picked_first = view.first.value;
+    if (planChoiceEdited(view.popular)) {
+      if (view.popular.value) props.most_popular = view.popular.value;
+      else delete props.most_popular;
+    }
+    var variants = props.picked_first_by_variant || [];
+    var versionsChanged = false;
+    var clearedUnused = false;
+    view.variants.forEach(function (row) {
+      if (!planChoiceEdited(row.select)) return;
+      variants = variants.filter(function (entry) { return entry.label !== row.label; });
+      if (row.select.value) variants.push({ label: row.label, product: row.select.value });
+      else if (sectionVersions.labels.indexOf(row.label) === -1) clearedUnused = true;
+      versionsChanged = true;
+    });
+
+    var source = view.root.querySelector('#l9-source').value;
+    var scopeChanged = view.source !== source || view.mode !== props.mode;
+    if (scopeChanged) {
+      var products = sourceProducts(source, props.mode);
+      if (products) {
+        var eligible = products.map(function (product) { return product.key; });
+        // Related offers can share keys. A different set of products starts with all shown.
+        if (props.products && props.products.length) {
+          var retained = eligible.filter(function (key) { return props.products.indexOf(key) !== -1; });
+          if (retained.length && retained.length < eligible.length) props.products = retained;
+          else delete props.products;
+        }
+        shown = props.products || eligible;
+        filterChanged = true;
+      } else if (view.mode !== props.mode) {
+        // Buy and One-tap use disjoint products even while the source is loading.
+        if (props.products && props.products.length) delete props.products;
+        shown = [];
+        filterChanged = true;
+      }
+    }
+    if (filterChanged) {
+      if (shown.indexOf(props.picked_first) === -1) delete props.picked_first;
+      if (shown.indexOf(props.most_popular) === -1) delete props.most_popular;
+      // A retired version stays editable until its operator chooses Same as above.
+      variants = variants.filter(function (entry) {
+        return shown.indexOf(entry.product) !== -1 || sectionVersions.labels.indexOf(entry.label) === -1;
+      });
+    }
+    if (versionsChanged || filterChanged) {
+      if (variants.length) props.picked_first_by_variant = variants;
+      else delete props.picked_first_by_variant;
+    }
+    if (scopeChanged) renderPlanProducts(view);
+    else if (filterChanged) renderPlanChoices(view);
+    else if (clearedUnused) renderVersions(view);
+  }`;

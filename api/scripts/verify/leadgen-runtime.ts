@@ -23,16 +23,22 @@
  *      modules are excluded from the worker tsconfig (no DOM lib there), so
  *      THIS is their typecheck gate.
  *
+ * The dynamic engine and per-lane packs also get a byte-for-byte freshness
+ * check and their own minified size budgets (dynfunnel D1).
  * Wired into `verify:all` (package.json) per 11 §11.1.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  assertDynamicBudgets,
+  buildDynamicRuntime,
   buildRuntimeBundle,
   readCommittedBundleSource,
   GENERATED_PATH,
+  LG_DYN_ENGINE_MAX_BYTES,
+  LG_DYN_PACK_MAX_BYTES,
   MAX_BUNDLE_BYTES,
 } from "../build-leadgen-runtime";
 
@@ -67,6 +73,17 @@ async function main(): Promise<void> {
   console.log(
     `  size: OK (${fresh.bytes} bytes, ${(100 * (fresh.bytes / MAX_BUNDLE_BYTES)).toFixed(1)}% of budget)`,
   );
+
+  const { engine, packs, modules } = await buildDynamicRuntime();
+  for (const { path, source } of modules) {
+    if (readFileSync(path, "utf8") !== source) {
+      fail(`${path} is STALE. Run: node --import tsx scripts/build-leadgen-runtime.ts`);
+    }
+  }
+  console.log("  dynamic freshness: OK (byte-identical engine and pack manifest)");
+  assertDynamicBudgets(engine, packs);
+  console.log(`  dynamic size: OK (${engine.bytes}/${LG_DYN_ENGINE_MAX_BYTES} engine bytes, ` +
+    `${Object.keys(packs).length} packs within ${LG_DYN_PACK_MAX_BYTES} bytes each)`);
 
   // 3. Browser-lib typecheck of the runtime project.
   const localTsc = resolve(API_ROOT, "node_modules/.bin/tsc");

@@ -29,7 +29,16 @@
 //   * "answered" = not undefined/null, non-blank string, non-empty
 //     array/object; numbers (incl. 0) and booleans (incl. false) count.
 
+/// <reference path="./dyn-globals.d.ts" />
 import type { LgComponentConfig, LgConditional, LgSectionConfig } from "./state";
+/*LG_DYN*/ import type { LgDynRuntime } from "../dynamic/client/hooks";
+
+// The parity suites import these sources directly, without a bundler define.
+// Both browser builds fold this away. The worker typecheck needs no DOM lib.
+declare const window: unknown; /*END_LG_DYN*/
+/*LG_DYN*/ if (typeof __LG_DYN__ === "undefined") {
+  Object.assign(globalThis, { __LG_DYN__: false });
+} /*END_LG_DYN*/
 
 // CONDUCTOR FIX (register PC-12, 2026-07-17): a LIVE TwoButtonYesNo click
 // records the raw string "true"/"false" (engine.ts handleChoiceActivation has
@@ -110,6 +119,12 @@ export function conditionMet(
       ? conditional.conditions.some((c) => conditionMet(c, answers))
       : conditional.conditions.every((c) => conditionMet(c, answers));
   }
+  /*LG_DYN*/ if (__LG_DYN__) {
+    const field = conditional.when;
+    if (/^dyn:/.test(field)) {
+      answers = { [field]: (window as unknown as { __LG_DYN__?: LgDynRuntime }).__LG_DYN__!.c("ruleValue", field) };
+    }
+  } /*END_LG_DYN*/
   const actual = answers[conditional.when];
   if (actual === undefined) return false;
   // Hoisted once (byte trim — 4 call sites below shared 1 computation);

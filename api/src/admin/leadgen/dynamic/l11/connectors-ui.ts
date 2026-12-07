@@ -1,0 +1,605 @@
+import type { Connector, ConnectorKind, PresetKey } from "../../../../public/leadgen/dynamic/l11/shared/model";
+import { PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/presets";
+import { escapeHtml } from "../../../templates/layout";
+
+export const L11_AREA_GLOBAL = "__L11_AREA__";
+
+// Keep inline JSON safe to embed without loading the offer editor during lane registration.
+export function jsonForScriptTag(value: unknown): string {
+  return JSON.stringify(value).replace(/</g, "\\u003c");
+}
+
+type Choice = {
+  key: string;
+  kind: ConnectorKind;
+  preset?: PresetKey;
+  label: string;
+  help?: string;
+  settings: Partial<Pick<Connector, "web" | "facebook" | "google_ads" | "applovin" | "app_account">>;
+  keyFields?: Array<{ name: string; label: string }>;
+};
+
+const choices: Choice[] = [
+  { key: "web", kind: "web", label: "Send to a web address", settings: { web: { method: "POST", url: "", headers: [], body: "json" } } },
+  ...Object.values(PRESETS).map(({ key, kind, label, help, defaults, facebook, keyFields }) => ({
+    key, kind, preset: key, label, help, keyFields,
+    settings: kind === "app_account" ? { app_account: { base_url: defaults.url } } : { web: defaults, facebook },
+  })),
+  { key: "google_ads", kind: "google_ads", label: "Google Ads", settings: { google_ads: { tag_id: "" } } },
+  { key: "applovin", kind: "applovin", label: "AppLovin", settings: { applovin: { event_key: "" } } },
+];
+
+function card(id: string, name: string, kindLabel: string): string {
+  return `<article class="card" data-l11-card="${escapeHtml(id)}">
+    <h3 class="card-title" data-l11-name>${escapeHtml(name)}</h3>
+    <p data-l11-kind>${escapeHtml(kindLabel)}</p>
+    <div class="table-actions"><button type="button" class="btn btn-sm btn-secondary" data-l11-edit>Edit</button>
+    <button type="button" class="btn btn-sm btn-outline" data-l11-remove>Remove</button></div>
+  </article>`;
+}
+
+export function renderConnectorControls(connectors: readonly Connector[]): string {
+  const cards = connectors.map(connector => {
+    const choice = choices.find(item => item.key === (connector.preset ?? connector.kind))
+      ?? choices.find(item => item.kind === connector.kind);
+    return card(connector.id, connector.name, choice?.label ?? "Connector");
+  });
+  const buttons = choices.map(({ key, label, help }) => {
+    const helpId = "l11-help-" + key;
+    return `<div class="form-group"><button type="button" class="btn btn-secondary" data-l11-choice="${escapeHtml(key)}"${help ? ` aria-describedby="${helpId}"` : ""}>${escapeHtml(label)}</button>
+      ${help ? `<p class="form-help" id="${helpId}">${escapeHtml(help)}</p>` : ""}</div>`;
+  });
+  const dialogStyle = "margin:auto;width:min(34rem,92vw);max-height:90vh;overflow:auto";
+  return `<div data-l11-list>${cards.join("")}</div>
+    <template data-l11-card-template>${card("", "", "")}</template>
+    <dialog class="card" style="${dialogStyle}" data-l11-picker aria-labelledby="l11-picker-title">
+      <h3 class="card-title" id="l11-picker-title">Choose a connector</h3>${buttons.join("")}
+      <button type="button" class="btn btn-outline" data-l11-cancel>Cancel</button>
+    </dialog>
+    <dialog class="card" style="${dialogStyle}" data-l11-editor aria-labelledby="l11-connector-title">
+      <h3 class="card-title" id="l11-connector-title"></h3>
+      <div data-l11-fields></div>
+      <p data-l11-editor-status role="status"></p>
+      <div class="table-actions"><button type="button" class="btn btn-primary" data-l11-done>Done</button>
+      <button type="button" class="btn btn-outline" data-l11-cancel>Cancel</button></div>
+    </dialog>`;
+}
+
+export const CONNECTORS_SCRIPT = String.raw`(function () {
+  var panel = document.querySelector('[data-l11-connectors]');
+  if (!panel) return;
+  function find(selector) { return panel.querySelector(selector); }
+  var choices = ${jsonForScriptTag(choices)};
+  var pixelIds = JSON.parse(find('[data-l11-pixel-ids]').textContent);
+  var list = find('[data-l11-list]');
+  var picker = find('[data-l11-picker]');
+  var editor = find('[data-l11-editor]');
+  var fields = find('[data-l11-fields]');
+  var status = find('[data-l11-status]');
+  var editorStatus = find('[data-l11-editor-status]');
+  var areaMessage = status.textContent;
+  var pendingKeyMessage = 'Choose Save key for each entered key before continuing.';
+  var save = find('[data-l11-save]');
+  var listeners = new Set();
+  function clone(value) { return JSON.parse(JSON.stringify(value)); }
+  function vaultPath(id) { return '/api/admin/leadgen/dyn/vault/connector/' + encodeURIComponent(id); }
+  // Track attempted key names while a UUID minted here is known to be local.
+  var freshKeys = new Map();
+  var submitting = new Map();
+  var keyWrites = new Map();
+  var discards = new Map();
+  var area = JSON.parse(find('[data-l11-area]').textContent);
+  var revision = 0;
+  var savedRevision = 0;
+  var fieldNumber = 0;
+  var applyEditor;
+  var cancelEditor;
+
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('beforeunload', function (event) {
+      if (revision !== savedRevision || keyWrites.size || discards.size) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    });
+  }
+
+  function choiceFor(connector) {
+    return choices.find(function (item) { return item.key === (connector.preset || connector.kind); }) ||
+      choices.find(function (item) { return item.kind === connector.kind; });
+  }
+
+  function renderList() {
+    list.textContent = '';
+    var template = find('[data-l11-card-template]');
+    area.connectors.forEach(function (connector) {
+      var row = document.importNode(template.content, true);
+      row.querySelector('[data-l11-card]').setAttribute('data-l11-card', connector.id);
+      row.querySelector('[data-l11-name]').textContent = connector.name;
+      row.querySelector('[data-l11-kind]').textContent = choiceFor(connector).label;
+      list.appendChild(row);
+    });
+  }
+
+  var access = window[${JSON.stringify(L11_AREA_GLOBAL)}] = {
+    get: function () { return area; },
+    set: function (next) {
+      area = next;
+      revision++;
+      renderList();
+      showStatus('Unsaved changes');
+      listeners.forEach(function (fn) { fn(area); });
+    },
+    changed: function (fn) { listeners.add(fn); }
+  };
+
+  function element(parent, tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return parent.appendChild(node);
+  }
+
+  function button(parent, text, action) {
+    var control = element(parent, 'button', 'btn btn-sm btn-secondary', text);
+    control.setAttribute('type', 'button');
+    control.addEventListener('click', action);
+    return control;
+  }
+
+  function field(parent, label, name, type, value, options) {
+    var row = element(parent, 'div', 'form-group');
+    var id = 'l11-connector-field-' + (++fieldNumber);
+    var caption = element(row, 'label', 'form-label', label);
+    caption.setAttribute('for', id);
+    var select = type === 'select';
+    var control = element(row, select ? 'select' : 'input',
+      select ? 'form-select' : type === 'checkbox' ? '' : 'form-input');
+    control.setAttribute('id', id);
+    control.setAttribute('name', name);
+    if (select) {
+      options.forEach(function (option) { element(control, 'option', '', option[1]).value = option[0]; });
+    } else {
+      control.setAttribute('type', type);
+      if (type === 'password') control.setAttribute('autocomplete', 'off');
+    }
+    if (type === 'checkbox') control.checked = Boolean(value);
+    else if (value !== undefined) control.value = value;
+    return control;
+  }
+
+  function openDialog(dialog) {
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+  }
+
+  function closeDialog(dialog) {
+    if (typeof dialog.close === 'function') dialog.close();
+    else dialog.removeAttribute('open');
+    if (dialog === editor) {
+      fields.querySelectorAll('input[type="password"]').forEach(function (input) { input.value = ''; });
+      fields.textContent = '';
+      applyEditor = undefined;
+      cancelEditor = undefined;
+      showStatus();
+    }
+  }
+
+  function pendingKeyInput() {
+    return Array.from(fields.querySelectorAll('input[type="password"]')).find(function (input) { return !!input.value; });
+  }
+
+  function showStatus(message) {
+    if (message !== undefined) areaMessage = message;
+    status.textContent = pendingKeyInput() ? pendingKeyMessage : areaMessage;
+  }
+
+  function keysReady() {
+    var input = pendingKeyInput();
+    if (!input) return true;
+    editorStatus.textContent = pendingKeyMessage;
+    showStatus();
+    input.focus();
+    return false;
+  }
+
+  function pendingWrites(id) {
+    var pending = [];
+    keyWrites.forEach(function (owner, write) { if (owner === id) pending.push(write); });
+    return pending;
+  }
+
+  function listKeys(id) {
+    return fetch(vaultPath(id), { credentials: 'same-origin' }).then(function (response) {
+      if (!response.ok) throw new Error();
+      return response.json();
+    });
+  }
+
+  function putKey(id, name, value) {
+    var keys = freshKeys.get(id);
+    if (keys) keys.add(name);
+    var write = fetch(vaultPath(id) + '/' + encodeURIComponent(name), {
+      method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ value: value })
+    }).then(function (response) { return response.ok; }, function () { return false; });
+    keyWrites.set(write, id);
+    write.then(function () { keyWrites.delete(write); });
+    return write;
+  }
+
+  function discardFresh(id, scope, finish, refresh) {
+    if (discards.has(id)) return;
+    var keys = freshKeys.get(id);
+    var pending = pendingWrites(id);
+    if (submitting.has(id)) pending.push(submitting.get(id));
+    if (!keys || (!keys.size && !pending.length)) {
+      freshKeys.delete(id);
+      finish();
+      return;
+    }
+    var controls = Array.from(scope.querySelectorAll('button')).filter(function (control) { return !control.disabled; });
+    controls.forEach(function (control) { control.disabled = true; });
+    function note(message) {
+      if (scope === editor) editorStatus.textContent = message;
+      else showStatus(message);
+    }
+    note('Removing connector\u2026');
+    var discard = Promise.all(pending).then(function () {
+      if (!freshKeys.has(id) || !keys.size) return;
+      return listKeys(id).then(function (rows) {
+        return rows.reduce(function (previous, row) {
+          if (!keys.has(row.name)) return previous;
+          return previous.then(function () {
+            return fetch(vaultPath(id) + '/' + encodeURIComponent(row.name), { method: 'DELETE', credentials: 'same-origin' });
+          }).then(function (response) {
+            if (!response.ok) throw new Error();
+            keys.delete(row.name);
+          });
+        }, Promise.resolve());
+      });
+    }).then(function () {
+      freshKeys.delete(id);
+      finish();
+      return true;
+    }).catch(function () {
+      note('Could not remove all saved keys. Try again.');
+      if (refresh) refresh();
+      return false;
+    }).finally(function () {
+      controls.forEach(function (control) { control.disabled = false; });
+      discards.delete(id);
+    });
+    discards.set(id, discard);
+  }
+
+  // Each open editor owns its inputs and metadata requests. A late response for
+  // another connector cannot update these labels or put a key into the area.
+  function keyControls(connectorId) {
+    var hints = new Set();
+    var metadata;
+    var metadataError = false;
+    var request = 0;
+    function refresh() {
+      var sequence = ++request;
+      var pending = pendingWrites(connectorId);
+      function read() { return listKeys(connectorId); }
+      return (pending.length ? Promise.all(pending).then(read) : read()).then(function (rows) {
+        if (sequence !== request) return;
+        metadata = rows;
+        metadataError = false;
+        hints.forEach(function (show) { show(); });
+      }).catch(function () {
+        if (sequence !== request) return;
+        metadataError = true;
+        hints.forEach(function (show) { show(); });
+      });
+    }
+    function description(name) {
+      if (!name) return '';
+      if (metadataError) return 'Could not check saved keys.';
+      if (!metadata) return 'Checking saved keys\u2026';
+      var row = metadata.find(function (key) { return key.name === name; });
+      if (!row) return 'Key missing';
+      return row.last4 ? 'Saved \u00b7 ends in ' + row.last4 : 'Saved';
+    }
+    function addKey(parent, label, inputName, readName) {
+      var input = field(parent, label, inputName, 'password');
+      var line = element(parent, 'span', 'form-help');
+      line.setAttribute('role', 'status');
+      var message = '';
+      function show() {
+        line.textContent = message || (input.value ? 'Unsaved key' : description(readName()));
+      }
+      hints.add(show);
+      show();
+      if (!request) refresh();
+      input.addEventListener('input', function () {
+        message = '';
+        show();
+        showStatus();
+      });
+      var submit = button(parent, 'Save key', function () {
+        if (discards.has(connectorId)) return;
+        var keyName = readName();
+        var value = input.value;
+        if (!keyName || !value) {
+          message = keyName ? 'Enter a key value.' : 'Enter a key name.';
+          show();
+          return;
+        }
+        submit.disabled = true;
+        message = 'Saving key\u2026';
+        show();
+        putKey(connectorId, keyName, value).then(function (ok) {
+          if (!ok) throw new Error();
+          if (readName() === keyName && input.value === value) input.value = '';
+          message = '';
+          if (input.closest('[data-l11-editor]') === editor) {
+            if (!pendingKeyInput()) editorStatus.textContent = '';
+            showStatus();
+          }
+          return refresh();
+        }).catch(function () {
+          message = 'Could not save the key. Check the key name and try again.';
+        }).finally(function () {
+          submit.disabled = false;
+          show();
+        });
+      });
+      return {
+        input: input, update: show,
+        remove: function () { input.value = ''; hints.delete(show); }
+      };
+    }
+    return { addKey: addKey, refresh: refresh };
+  }
+
+  function headerRows(parent, headers, presetNames, addKey) {
+    element(parent, 'h4', '', 'Headers');
+    var rows = element(parent, 'div');
+    var readers = new Map();
+    function add(header) {
+      var row = element(rows, 'div', 'card');
+      var name = field(row, 'Header name', 'header_name', 'text', header.name);
+      // A preset may wrap its saved key in fixed text (e.g. the Loops Bearer header).
+      var wrapped = typeof header.value === 'string' &&
+        /^([^{}]*)\{\{vault:([a-z][a-z0-9_]{1,47})\}\}([^{}]*)$/.exec(header.value);
+      var savedName = header.vault || (wrapped && wrapped[2]) || '';
+      var source = field(row, 'Header value source', 'header_source', 'select', savedName ? 'vault' : 'value',
+        [['value', 'Plain value'], ['vault', 'Use a saved key']]);
+      var details = element(row, 'div');
+      var read;
+      var keyControl;
+      function showSource() {
+        if (keyControl && keyControl.input.value) {
+          source.value = 'vault';
+          keysReady();
+          return;
+        }
+        if (keyControl) keyControl.remove();
+        keyControl = undefined;
+        details.textContent = '';
+        if (source.value === 'value') {
+          var plain = field(details, 'Header value', 'header_value', 'text', savedName ? '' : header.value);
+          read = function () { return { name: name.value, value: plain.value }; };
+          return;
+        }
+        var key = field(details, 'Key name', 'key_name', 'text', savedName);
+        var secret = element(details, 'div');
+        function readName() { return key.value; }
+        function bindName() {
+          if (keyControl && (keyControl.input.value || !presetNames.has(key.value))) {
+            keyControl.update();
+          } else if (keyControl) {
+            keyControl.remove();
+            keyControl = undefined;
+            secret.textContent = '';
+          } else if (!presetNames.has(key.value)) {
+            keyControl = addKey(secret, 'Key value', 'header_key', readName);
+          }
+        }
+        bindName();
+        key.addEventListener('input', bindName);
+        key.addEventListener('change', bindName);
+        read = function () {
+          return wrapped ? { name: name.value, value: wrapped[1] + '{{vault:' + key.value + '}}' + wrapped[3] }
+            : { name: name.value, vault: key.value };
+        };
+      }
+      showSource();
+      source.addEventListener('change', showSource);
+      readers.set(row, function () { return read(); });
+      button(row, 'Remove header', function () {
+        if (keyControl) keyControl.remove();
+        readers.delete(row);
+        rows.removeChild(row);
+      });
+    }
+    headers.forEach(add);
+    button(parent, 'Add header', function () { add({ name: '', value: '' }); });
+    return function () { return Array.from(readers.values(), function (read) { return read(); }); };
+  }
+
+  function pixelRows(parent, ids) {
+    var rows = element(parent, 'div');
+    function add(value) {
+      var row = element(rows, 'div', 'form-group');
+      field(row, 'Pixel ID', 'pixel_id', 'text', value);
+      button(row, 'Remove pixel ID', function () { rows.removeChild(row); });
+    }
+    (ids.length ? ids : ['']).forEach(add);
+    button(parent, 'Add pixel ID', function () { add(''); });
+    return function () {
+      return Array.from(rows.querySelectorAll('[name="pixel_id"]'), function (input) { return input.value.trim(); }).filter(Boolean);
+    };
+  }
+
+  function edit(draft, choice, isNew) {
+    fields.textContent = '';
+    editorStatus.textContent = '';
+    editor.querySelector('h3').textContent = choice.label;
+    var name = field(fields, 'Name', 'name', 'text', draft.name);
+    var readers = [];
+    var facebook = draft.kind === 'facebook';
+    var web = facebook ? draft.web || clone(choice.settings.web)
+      : draft.kind === 'web' ? draft.web : undefined;
+    if (draft.preset === 'loops') {
+      var only = field(fields, 'Test mode: only send for test email addresses', 'test_addresses_only', 'checkbox', web.test_addresses_only);
+      var endings = field(fields, 'Test email endings', 'test_address_pattern', 'text', web.test_address_pattern);
+      endings.placeholder = '@example.com, @test.com';
+      var help = element(endings.parentNode, 'p', 'form-help', 'Separate endings with commas, for example @walk.invalid, @example.com.');
+      help.setAttribute('id', endings.id + '-help');
+      endings.setAttribute('aria-describedby', help.id);
+      readers.push(function () {
+        if (only.checked || web.test_addresses_only !== undefined) web.test_addresses_only = only.checked;
+        if (endings.value.trim()) web.test_address_pattern = endings.value.trim();
+        else delete web.test_address_pattern;
+      });
+    }
+
+    var keyFields = choice.keyFields || [];
+    var keys = keyControls(draft.id);
+    keyFields.forEach(function (key) {
+      keys.addKey(fields, key.label, key.name, function () { return key.name; });
+    });
+    if (web) {
+      var url = field(fields, 'Address', 'url', 'url', web.url);
+      if (!facebook) {
+        var method = field(fields, 'Method', 'method', 'select', web.method, [['GET', 'GET'], ['POST', 'POST'], ['PUT', 'PUT']]);
+        var body = field(fields, 'Body type', 'body', 'select', web.body,
+          [['json', 'JSON'], ['query', 'Address parameters'], ['form', 'Form']]);
+        readers.push(function () { web.method = method.value; web.body = body.value; });
+      }
+      var headers = headerRows(fields, web.headers, new Set(keyFields.map(function (key) { return key.name; })), keys.addKey);
+      readers.push(function () { draft.web = Object.assign(web, { url: url.value, headers: headers() }); });
+    }
+    if (draft.kind === 'facebook') {
+      var fb = draft.facebook;
+      var pixels = pixelRows(fields, isNew ? pixelIds : fb.pixel_ids);
+      var browser = field(fields, 'Send from the browser', 'browser', 'checkbox', fb.browser);
+      var server = field(fields, 'Send from the server', 'server', 'checkbox', fb.server);
+      readers.push(function () { Object.assign(fb, { pixel_ids: pixels(), browser: browser.checked, server: server.checked }); });
+    }
+    if (draft.kind === 'google_ads') {
+      var tag = field(fields, 'Tag ID', 'tag_id', 'text', draft.google_ads.tag_id);
+      readers.push(function () { draft.google_ads.tag_id = tag.value; });
+    }
+    if (draft.kind === 'applovin') {
+      var key = field(fields, 'Event key', 'event_key', 'text', draft.applovin.event_key);
+      readers.push(function () { draft.applovin.event_key = key.value; });
+    }
+    if (draft.kind === 'app_account') {
+      var base = field(fields, 'Address of the app account system', 'base_url', 'url', draft.app_account.base_url);
+      readers.push(function () { draft.app_account.base_url = base.value; });
+    }
+    applyEditor = function () {
+      if (discards.has(draft.id) || !keysReady()) return false;
+      draft.name = name.value;
+      readers.forEach(function (read) { read(); });
+      var connectors = isNew ? area.connectors.concat(draft) : area.connectors.map(function (item) {
+        return item.id === draft.id ? draft : item;
+      });
+      access.set(Object.assign({}, area, { connectors: connectors }));
+      closeDialog(editor);
+      return true;
+    };
+    cancelEditor = function () {
+      if (isNew) discardFresh(draft.id, editor, function () { closeDialog(editor); }, keys.refresh);
+      else closeDialog(editor);
+    };
+    openDialog(editor);
+    name.focus();
+  }
+
+  find('[data-l11-add]').addEventListener('click', function () { openDialog(picker); });
+  picker.querySelectorAll('[data-l11-choice]').forEach(function (control) {
+    control.addEventListener('click', function () {
+      var choice = choices.find(function (item) { return item.key === control.getAttribute('data-l11-choice'); });
+      var draft = Object.assign({ id: crypto.randomUUID(), name: choice.label, kind: choice.kind }, clone(choice.settings));
+      freshKeys.set(draft.id, new Set());
+      if (choice.preset) draft.preset = choice.preset;
+      closeDialog(picker);
+      edit(draft, choice, true);
+    });
+  });
+  [picker, editor].forEach(function (dialog) {
+    function cancel() { if (dialog === editor && cancelEditor) cancelEditor(); else closeDialog(dialog); }
+    dialog.querySelector('[data-l11-cancel]').addEventListener('click', cancel);
+    dialog.addEventListener('cancel', function (event) { event.preventDefault(); cancel(); });
+  });
+  editor.querySelector('[data-l11-done]').addEventListener('click', function () { if (applyEditor) applyEditor(); });
+  list.addEventListener('click', function (event) {
+    var action = event.target.closest('button');
+    if (!action) return;
+    var card = action.closest('[data-l11-card]');
+    var id = card.getAttribute('data-l11-card');
+    if (discards.has(id)) return;
+    if (action.hasAttribute('data-l11-edit')) {
+      var connector = area.connectors.find(function (item) { return item.id === id; });
+      if (connector) edit(clone(connector), choiceFor(connector), false);
+    } else if (action.hasAttribute('data-l11-remove')) {
+      discardFresh(id, card, function () {
+        access.set(Object.assign({}, area, {
+          connectors: area.connectors.filter(function (item) { return item.id !== id; }),
+          plan: area.plan.map(function (row) {
+            return Object.assign({}, row, { cells: row.cells.filter(function (cell) { return cell.connector_id !== id; }) });
+          })
+        }));
+      });
+    }
+  });
+
+  function saveArea() {
+    // A removed connector's pending key write must finish before the server
+    // checks shared references and deletes the last owner's keys.
+    if (keyWrites.size || discards.size) {
+      return Promise.all([Promise.all(keyWrites.keys()), Promise.all(discards.values())]).then(function (results) {
+        if (results[1].indexOf(false) < 0) return saveArea();
+        showStatus('Could not remove all saved keys. Try again.');
+      });
+    }
+    if (!keysReady()) return;
+    var sentRevision = revision;
+    var submitted = access.get();
+    var localIds = submitted.connectors.map(function (connector) { return connector.id; }).filter(function (id) { return freshKeys.has(id); });
+    var quote = encodeURIComponent(panel.getAttribute('data-quote-public-id'));
+    var request = fetch('/api/admin/leadgen/dyn/l11/quotes/' + quote + '/connectors', {
+      method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(submitted)
+    });
+    // Input, access and missing-quote rejections precede the write. Every other
+    // outcome, including a lost response, may already have committed.
+    var ownership = request.then(function (response) {
+      return [400, 401, 403, 404].indexOf(response.status) < 0;
+    }, function () { return true; }).then(function (mayBeSaved) {
+      localIds.forEach(function (id) {
+        if (mayBeSaved) freshKeys.delete(id);
+        submitting.delete(id);
+      });
+    });
+    localIds.forEach(function (id) { submitting.set(id, ownership); });
+    return ownership.then(function () { return request; }).then(function (response) {
+      if (response.ok) {
+        savedRevision = sentRevision;
+        showStatus(savedRevision === revision ? 'Saved' : 'Unsaved changes');
+        return;
+      }
+      return response.json().then(function (result) {
+        showStatus(sentRevision === revision
+          ? (result.issues || []).map(function (issue) { return issue.message; }).join(' ') || result.error || 'Could not save the connectors.'
+          : 'Unsaved changes');
+      });
+    });
+  }
+
+  save.addEventListener('click', function () {
+    if (applyEditor && !applyEditor()) return;
+    save.disabled = true;
+    showStatus('Saving\u2026');
+    Promise.resolve().then(saveArea).catch(function () {
+      showStatus('Could not save the connectors. Try again.');
+    }).finally(function () {
+      save.disabled = false;
+    });
+  });
+})();`;

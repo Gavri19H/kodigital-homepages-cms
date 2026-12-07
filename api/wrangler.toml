@@ -114,6 +114,12 @@ name = "VITALS_RATE_LIMITER"
 namespace_id = "4204"
 simple = { limit = 60, period = 60 }
 
+# Payment POSTs (/lg/dyn/pay/*): same as the live payment Worker, 30 per 60 s per cf-connecting-ip.
+[[ratelimits]]
+name = "PAY_RATE_LIMIT"
+namespace_id = "4214"
+simple = { limit = 30, period = 60 }
+
 [[kv_namespaces]]
 binding = "CACHE"
 id = "77bb281de4fb4008a06b0993eb8b1774"
@@ -220,6 +226,12 @@ name = "VITALS_RATE_LIMITER"
 namespace_id = "4202"
 simple = { limit = 60, period = 60 }
 
+# Payment POSTs (/lg/dyn/pay/*): same as the live payment Worker, 30 per 60 s per cf-connecting-ip.
+[[env.staging.ratelimits]]
+name = "PAY_RATE_LIMIT"
+namespace_id = "4212"
+simple = { limit = 30, period = 60 }
+
 [[env.staging.kv_namespaces]]
 binding = "CACHE"
 id = "77bb281de4fb4008a06b0993eb8b1774"
@@ -319,6 +331,12 @@ migrations_dir = "migrations"
 name = "VITALS_RATE_LIMITER"
 namespace_id = "4201"
 simple = { limit = 60, period = 60 }
+
+# Payment POSTs (/lg/dyn/pay/*): same as the live payment Worker, 30 per 60 s per cf-connecting-ip.
+[[env.production.ratelimits]]
+name = "PAY_RATE_LIMIT"
+namespace_id = "4211"
+simple = { limit = 30, period = 60 }
 
 [[env.production.kv_namespaces]]
 binding = "CACHE"
@@ -431,6 +449,12 @@ migrations_dir = "migrations"
 name = "VITALS_RATE_LIMITER"
 namespace_id = "4203"
 simple = { limit = 60, period = 60 }
+
+# Payment POSTs (/lg/dyn/pay/*): same as the live payment Worker, 30 per 60 s per cf-connecting-ip.
+[[env.perfstage.ratelimits]]
+name = "PAY_RATE_LIMIT"
+namespace_id = "4213"
+simple = { limit = 30, period = 60 }
 
 [[env.perfstage.kv_namespaces]]
 binding = "CACHE"

@@ -1,0 +1,309 @@
+import { sha256Hex } from "../../../../../leadgen/meta-hash";
+import { isAnswered } from "../../../runtime/dependencies";
+import { flattenGridChildren, type LgPublicConfig } from "../../../runtime/state";
+import type { LgDynRuntime } from "../../client/hooks";
+import { answerRefNames } from "../../l1/answer-key";
+import { ACTION_SECRET } from "../../l2/shared/secret-rules";
+import { DYN_ADS_GLOBAL, DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_ACCOUNT } from "../../shared/actions";
+import type { AdIds } from "../../shared/attribution";
+import type { ProjectedCell } from "../shared/project";
+import { reportingUrl, type Runners } from "./core";
+import { pickBrowserTemplate } from "./picks";
+
+type Context = Parameters<Runners["account"]>[1];
+type Fields = Record<string, unknown>;
+type Field = NonNullable<ProjectedCell["f"]>[number];
+interface Account {
+  accessToken: string;
+  userId: string;
+  email: string;
+  isReturning: boolean;
+}
+declare const window: Window & {
+  __LG_DYN__?: Partial<LgDynRuntime>;
+  [GLOBAL_ACCOUNT]?: Account;
+  [DYN_READY_GLOBAL]?: Fields;
+  [DYN_ADS_GLOBAL]?: AdIds;
+};
+
+const emailRef = "ready:account_email";
+const userRef = "ready:app_user_id";
+const returningRef = "ready:already_customer";
+const checkoutOpened = new Set<string>();
+const refreshing = new WeakMap<Account, Promise<boolean>>();
+// The core can release its envelope before a slow registration finishes.
+// Its profile cell must still use the account registered for that same moment.
+const registrations = new WeakMap<Fields, Promise<Account | undefined>>();
+let latestRegistration = 0;
+let announcingAccount = false;
+const successMoments = new WeakSet<Fields>();
+
+function publish(values: Fields) {
+  Object.assign(window[DYN_READY_GLOBAL] ??= {}, values);
+  window.dispatchEvent(new CustomEvent(EVENT_DYN_VARS, { detail: { ids: Object.keys(values) } }));
+}
+
+function saveSession(key: string, account: Account, refreshToken?: string) {
+  const { accessToken, userId, email, isReturning } = account;
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify({ accessToken, refreshToken, userId, email, isReturning }));
+  } catch { /* The carrier still works for this page when storage is unavailable. */ }
+}
+
+// Only the password field of set_password receives this resolver. The engine's
+// public variable resolver deliberately hides a hidden-typing answer, and the
+// hidden-typing pack keeps it out of the answer store. Its secret action is the
+// one way to read it, and only this password request asks.
+function passwordValue(ref: string, ctx: Context): unknown {
+  if (!ref.startsWith("answer:")) return ctx.values(ref);
+  const config: LgPublicConfig | null = JSON.parse(document.getElementById("lg-config")?.textContent || "null");
+  if (!config || config.quote_id !== ctx.quotePublicId) return;
+  let secret: string | undefined;
+  window.__LG_DYN__?.actions?.[ACTION_SECRET]?.({ ref, use(value: string | undefined) { secret = value; } });
+  if (secret !== undefined) return secret;
+  const key = ref.slice(7);
+  const matches = config.sections.flatMap(section => flattenGridChildren(section.components))
+    .filter(part => part.internal_field && answerRefNames(part).includes(key));
+  const explicit = matches.filter(part => part.question_key === key);
+  const fields = new Set((explicit.length ? explicit : matches).map(part => part.internal_field));
+  if (fields.size !== 1) return;
+  const [field] = fields;
+  if (field) {
+    const answers = ctx.answers();
+    if (Object.prototype.hasOwnProperty.call(answers, field)) return answers[field];
+  }
+}
+
+function fieldValue(field: Field, cell: ProjectedCell, ctx: Context, now: number): unknown {
+  const source = field.s;
+  if ("const" in source) return source.const;
+  if ("template" in source) {
+    const read = cell.op === "set_password" && field.n === "password"
+      ? (ref: string) => passwordValue(ref, ctx) : ctx.values;
+    return pickBrowserTemplate(source, read);
+  } else if ("event" in source) {
+    switch (source.event) {
+      case "page_url": return reportingUrl(window.location.href);
+      case "referrer": return reportingUrl(document.referrer);
+      case "user_agent": return navigator.userAgent;
+      case "ts_ms": return now;
+      case "ts_s": return Math.floor(now / 1000);
+      case "ts_iso": return new Date(now).toISOString();
+      case "test": return ctx.values("ready:test_visit") === true;
+      case "event_name": return Object.entries(ctx.plan.m).find(([, cells]) => cells?.includes(cell))?.[0];
+      case "event_id": return ctx.props.event_id ?? ctx.props.transaction_id;
+    }
+  }
+}
+
+async function transform(value: unknown, steps: Field["t"]): Promise<unknown> {
+  for (const step of steps ?? []) {
+    if (typeof step === "object") {
+      if (value === undefined || value === "") value = step.default;
+      continue;
+    }
+    if (value === undefined) continue;
+    const text = String(value ?? "");
+    switch (step) {
+      case "trim": if (typeof value === "string") value = value.trim(); break;
+      case "lower": value = text.toLowerCase(); break;
+      case "upper": value = text.toUpperCase(); break;
+      case "text": value = text; break;
+      case "sha256": value = text && await sha256Hex(text); break;
+      case "e164": {
+        const digits = text.replace(/\D/g, "");
+        value = digits && (digits.length === 10 ? "+1" : "+") + digits;
+        break;
+      }
+      case "number": {
+        const n = typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : NaN;
+        value = Number.isFinite(n) ? n : undefined;
+        break;
+      }
+      case "bool":
+        if (typeof value === "object") value = undefined;
+        else if (/^(true|yes|y|1)$/i.test(text.trim())) value = true;
+        else if (/^(false|no|n|0)$/i.test(text.trim())) value = false;
+        else value = undefined;
+        break;
+      case "iso_date":
+      case "unix_s":
+      case "unix_ms": {
+        const date = new Date(typeof value === "string" || typeof value === "number" ? value : NaN);
+        value = !Number.isFinite(date.getTime()) ? undefined : step === "iso_date" ? date.toISOString()
+          : step === "unix_s" ? Math.floor(date.getTime() / 1000) : date.getTime();
+        break;
+      }
+    }
+  }
+  return value;
+}
+
+async function mappedFields(cell: ProjectedCell, ctx: Context): Promise<Fields | undefined> {
+  const fields: Fields = Object.create(null);
+  const now = Date.now();
+  for (const field of cell.f ?? []) {
+    const raw = fieldValue(field, cell, ctx, now);
+    const value = field.t?.length ? await transform(raw, field.t) : raw;
+    if (value !== undefined) fields[field.n] = value;
+  }
+  if (!cell.r?.require?.some(name => !isAnswered(fields[name]))) return fields;
+}
+
+interface Reply {
+  ok: boolean;
+  status: number;
+  data?: {
+    user?: { id?: string; _id?: string; email?: string };
+    accessToken?: string; refreshToken?: string; isReturningUser?: boolean;
+  };
+}
+
+async function request(base: string, path: string, method: "POST" | "PUT", body: Fields, token?: string): Promise<Reply> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = "Bearer " + token;
+    const response = await fetch(base + path, {
+      method, headers, body: JSON.stringify(body), signal: controller.signal,
+      mode: "cors", credentials: "omit", redirect: "error",
+    });
+    const { ok, status } = response;
+    if (!ok || status === 204) return { ok, status };
+    const reply = await response.json();
+    const accepted = reply !== null && typeof reply === "object" && !Array.isArray(reply)
+      && (reply.success === true || (reply.success === undefined && !reply.error));
+    return { ok: accepted, status, data: reply?.data };
+  } catch {
+    return { ok: false, status: 0 };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function register(cell: ProjectedCell, ctx: Context, base: string, key: string, registration: number) {
+  const fields = await mappedFields(cell, ctx);
+  if (!fields || typeof fields.email !== "string" || !fields.email.trim() || registration !== latestRegistration) return;
+  // Editing the email starts a new registration. A duplicate or failed request
+  // must never let its following cells update the previous visitor account.
+  if (window[GLOBAL_ACCOUNT] || window[DYN_READY_GLOBAL]?.[returningRef] !== undefined) {
+    delete window[GLOBAL_ACCOUNT];
+    try { window.sessionStorage.removeItem(key); } catch { /* Storage is optional. */ }
+    publish({ [emailRef]: undefined, [userRef]: undefined, [returningRef]: undefined });
+  }
+  const reply = await request(base, "/auth/register", "POST", { name: "", ...fields });
+  if (registration !== latestRegistration) return;
+  if (reply.status === 401 || reply.status === 409) {
+    publish({ [returningRef]: true });
+    if (cell.r?.on_existing !== "none") await request(base, "/auth/forgot-password", "POST", { email: fields.email });
+    return;
+  }
+  const data = reply.data;
+  const user = data?.user;
+  const userId = user?.id ?? user?._id;
+  if (!reply.ok || typeof data?.accessToken !== "string" || !data.accessToken
+      || typeof userId !== "string" || !userId || typeof user?.email !== "string" || !user.email) return;
+  const account = { accessToken: data.accessToken, userId, email: user.email, isReturning: data.isReturningUser === true };
+  window[GLOBAL_ACCOUNT] = account;
+  saveSession(key, account, typeof data.refreshToken === "string" ? data.refreshToken : undefined);
+  publish({ [emailRef]: account.email, [userRef]: userId, [returningRef]: account.isReturning });
+  return account;
+}
+
+async function refresh(base: string, key: string, account: Account): Promise<boolean> {
+  const saved = JSON.parse(window.sessionStorage.getItem(key) || "null");
+  if (saved?.userId !== account.userId || saved.accessToken !== account.accessToken
+      || typeof saved.refreshToken !== "string" || !saved.refreshToken) return false;
+  const reply = await request(base, "/auth/refresh", "POST", { refreshToken: saved.refreshToken });
+  const token = reply.data?.accessToken;
+  if (!reply.ok || typeof token !== "string" || !token || window[GLOBAL_ACCOUNT] !== account) return false;
+  account.accessToken = token;
+  saveSession(key, account, typeof reply.data?.refreshToken === "string" ? reply.data.refreshToken : saved.refreshToken);
+  return true;
+}
+
+async function updateProfile(base: string, key: string, account: Account, fields: Fields, retry: boolean) {
+  let refreshed = false;
+  const delays = [500, 1500];
+  let failures = 0;
+  const attempts = retry ? 3 : 2;
+  for (let i = 0; i < attempts && window[GLOBAL_ACCOUNT] === account; i++) {
+    const token = account.accessToken;
+    const reply = await request(base, "/users/profile", "PUT", fields, token);
+    if (reply.ok) return window[GLOBAL_ACCOUNT] === account;
+    if (i + 1 === attempts || window[GLOBAL_ACCOUNT] !== account) break;
+    if (reply.status === 401) {
+      if (refreshed) break;
+      refreshed = true;
+      // Another authenticated call may already have refreshed this same token.
+      if (token === account.accessToken) {
+        const pending = refreshing.get(account) ?? refresh(base, key, account).finally(() => refreshing.delete(account));
+        refreshing.set(account, pending);
+        if (!await pending) break;
+      }
+    } else {
+      if (!retry) break;
+      await new Promise(resolve => setTimeout(resolve, delays[failures++]));
+    }
+  }
+  return false;
+}
+
+function visitFields(fields: Fields, ads: AdIds | undefined): Fields {
+  const visit: Fields = {};
+  for (const key of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"]) {
+    const value = ads?.first?.utm?.[key] ?? fields["visit." + key] ?? fields[key];
+    if (typeof value === "string" && value) visit[key] = value;
+  }
+  return visit;
+}
+
+export async function runAccountCell(cell: ProjectedCell, ctx: Context): Promise<void> {
+  if (cell.c !== "app" || !ctx.plan.app?.base_url) return;
+  const base = ctx.plan.app.base_url.replace(/\/+$/, "");
+  const key = "lg-dyn-acct:" + ctx.quotePublicId;
+  try {
+    // A success notification may itself have account cells. The core invokes
+    // the first one synchronously and shares its props with the remaining cells.
+    if (announcingAccount && ctx.plan.m.account_made?.includes(cell)) successMoments.add(ctx.props);
+    if (cell.op === "set_password" && successMoments.has(ctx.props)) return;
+    if (cell.op === "register") {
+      const pending = register(cell, ctx, base, key, ++latestRegistration);
+      registrations.set(ctx.props, pending);
+      await pending;
+      return;
+    }
+    const pending = registrations.get(ctx.props);
+    const account = pending ? await pending : window[GLOBAL_ACCOUNT];
+    if (!account?.accessToken || window[GLOBAL_ACCOUNT] !== account) return;
+    const fields = await mappedFields(cell, ctx);
+    if (!fields || window[GLOBAL_ACCOUNT] !== account) return;
+    const ads = window[DYN_ADS_GLOBAL] ?? window[DYN_READY_GLOBAL]?.["ready:ad_ids"] as AdIds | undefined;
+    switch (cell.op) {
+      case "profile":
+        Object.assign(fields, visitFields(fields, ads));
+        if (ads?.fbp) fields.metaFbp = ads.fbp;
+        if (ads?.fbc) fields.metaFbc = ads.fbc;
+        await updateProfile(base, key, account, fields, true);
+        break;
+      case "checkout_opened": {
+        if (!account.userId || checkoutOpened.has(account.userId)) return;
+        checkoutOpened.add(account.userId);
+        const visit = visitFields(fields, ads);
+        await request(base, "/users/checkout-opened", "POST", Object.keys(visit).length ? { visit } : {}, account.accessToken);
+        break;
+      }
+      case "set_password":
+        if (typeof fields.password !== "string" || !fields.password) return;
+        if (await updateProfile(base, key, account, fields, false)) {
+          const email = typeof fields.email === "string" && fields.email ? fields.email : account.email;
+          const name = fields.firstName ?? ctx.props.first_name;
+          announcingAccount = true;
+          try {
+            ctx.emit("account_made", { email, first_name: typeof name === "string" ? name : "" });
+          } finally { announcingAccount = false; }
+        }
+    }
+  } catch { /* A missing answer, denied storage or failed account operation cannot stop the funnel. */ }
+}

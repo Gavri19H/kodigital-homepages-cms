@@ -1,0 +1,64 @@
+import type { DynIssue, DynOptionGroupDef } from "../registry";
+
+export const MOTION_ENTERS = ["theme", "fade", "slide", "pop", "none"] as const;
+export const MOTION_STARTS = ["show", "delay", "after_prev", "scroll"] as const;
+export const MOTION_LOOPS = ["pulse", "shine", "float"] as const;
+
+const choices = {
+  enter: { options: MOTION_ENTERS, default: "theme", message: "Choose Follow theme, Fade, Slide, Pop or None." },
+  start: { options: MOTION_STARTS, default: "show", message: "Choose when this part starts." },
+  loop: { options: MOTION_LOOPS, default: undefined, message: "Choose Pulse, Shine or Float, or leave the loop off." },
+};
+
+function readPartMotion(value: unknown, issues: DynIssue[]): Record<string, unknown> | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    issues.push({ path: "", code: "invalid_part_motion", message: "Enter motion settings as a group." });
+    return undefined;
+  }
+
+  const start = "start" in value ? value.start : undefined;
+  const motion: Record<string, unknown> = {};
+  for (const [path, setting] of Object.entries(value)) {
+    if (path === "delay_s") {
+      if (typeof setting !== "number" || !Number.isFinite(setting) || setting < 0 || setting > 30) {
+        issues.push({ path, code: "invalid_motion_delay", message: "Enter a delay from 0 to 30 seconds." });
+      } else if (start !== "delay" && start !== "after_prev" && start !== "scroll") {
+        issues.push({ path, code: "invalid_motion_delay", message: "To set a delay, choose After a delay, After the part before it or When scrolled into view." });
+      } else if (setting !== 0) {
+        motion.delay_s = setting;
+      }
+    } else if (path === "enter" || path === "start" || path === "loop") {
+      const field = choices[path];
+      if (!field.options.some(option => option === setting)) {
+        issues.push({ path, code: "invalid_motion_setting", message: field.message });
+      } else if (setting !== field.default) {
+        motion[path] = setting;
+      }
+    } else {
+      issues.push({ path, code: "unknown_motion_setting", message: "Choose Enter, Starts, Delay or Loop for this part." });
+    }
+  }
+  return issues.length === 0 && Object.keys(motion).length > 0 ? motion : undefined;
+}
+
+export function validatePartMotion(value: unknown): DynIssue[] {
+  const issues: DynIssue[] = [];
+  readPartMotion(value, issues);
+  return issues;
+}
+
+export function projectPartMotion(value: unknown): Record<string, unknown> | undefined {
+  return readPartMotion(value, []);
+}
+
+export const motionOptionGroup: DynOptionGroupDef = {
+  lane: "l5",
+  key: "motion",
+  forTypes: "*",
+  packs: ["l5"],
+  validate: validatePartMotion,
+  project: projectPartMotion,
+  serverAttrs(value): Record<string, string> {
+    return projectPartMotion(value) ? { "data-lg-motion": "pending" } : {};
+  },
+};

@@ -1,0 +1,371 @@
+import type { LgComponentConfig } from "../../../runtime/state";
+import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import { EVENT_SLIDES_FINISHED } from "../../shared/actions";
+import { finishDelayMs, nextIndex, swipeDirection } from "./slides-core";
+
+declare const window: Window & { __LG_DYN__: LgDynRuntime };
+
+// The server projects only validated slide options into the browser config.
+interface SlideOptions {
+  mode: string;
+  nav?: "tabs" | "dots" | "arrows" | "swipe";
+  peek?: boolean;
+  autoplay_s?: number;
+  labels?: string[];
+  continue_through?: boolean;
+}
+type SlideComponent = LgComponentConfig & { dyn_id?: string; dyn?: { show_as?: SlideOptions } };
+
+interface Deck {
+  enter(): void;
+  leave(): void;
+  holdContinue(): boolean;
+}
+const decks = new WeakMap<HTMLElement, Deck>();
+const entered = new Map<number, Deck[]>();
+
+function installStyle(): void {
+  if (document.getElementById("lg-l3-slides")) return;
+  const style = document.createElement("style");
+  style.id = "lg-l3-slides";
+  style.textContent = `
+[data-lg-show-as="slides"]:not([hidden]){display:block;min-width:0}
+[data-lg-slide-track]{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;touch-action:pan-y pinch-zoom}
+[data-lg-slide-track=stack]>[data-lg-slide]{grid-area:1/1;min-width:0}
+[data-lg-slide-track=stack]>[aria-hidden=true]{visibility:hidden;opacity:0}
+[data-lg-slide-track=stack]:not([data-lg-motion-reduced])>[data-lg-slide-active]{animation:lg-dyn-enter var(--lg-dyn-motion-ms) var(--lg-dyn-motion-ease) both}
+[data-lg-slide-track=peek]{display:flex;gap:2%;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none}
+[data-lg-slide-track=peek]::-webkit-scrollbar{display:none}
+[data-lg-slide-track=peek]>[data-lg-slide]{flex:0 0 85%;min-width:0;max-width:none!important;box-sizing:border-box;scroll-snap-align:start;margin-inline:0}
+[data-lg-slide-track=peek]::after{content:"";flex:0 0 13%}
+[data-lg-slide-nav]{display:flex;align-items:center;justify-content:center;gap:.25em;margin-block-start:.5em}
+[data-lg-slide-nav] button{border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+[data-lg-slide-nav="tabs"]{border-radius:var(--lg-radius-full,999px);background:var(--lg-dyn-role-card_background,var(--lg-card));border:1px solid var(--lg-dyn-role-border,var(--lg-border));padding:.2em;margin:0 0 .5em}
+[data-lg-slide-nav=tabs] button{flex:1 1 0;min-width:0;overflow-wrap:anywhere;border-radius:inherit;padding:.4em .25em}
+[data-lg-slide-nav=tabs] [aria-selected=true]{background:var(--lg-dyn-role-brand_primary, #1b3a5c);color:var(--lg-dyn-role-button_primary_text, #fff)}
+[data-lg-slide-dot]{padding:.5em .15em}
+[data-lg-slide-dot]::after{content:"";display:block;width:.5em;height:.5em;border-radius:var(--lg-radius-full,999px);background:var(--lg-dyn-role-border, #d8dde6)}
+[data-lg-slide-dot][aria-current=true]::after{width:1.25em;background:var(--lg-dyn-role-brand_primary, #1b3a5c)}
+[data-lg-slide-nav=arrows] button{padding:.3em .75em;color:var(--lg-dyn-role-brand_primary, #1b3a5c)}
+[data-lg-slide-nav=arrows] button:disabled{opacity:.45;cursor:default}`;
+  document.head.appendChild(style);
+}
+
+function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck {
+  const items = Array.from(el.children);
+  const count = items.length;
+  const track = document.createElement("div");
+  const peek = options.peek === true;
+  const nav = options.nav ?? "dots";
+  const delay = finishDelayMs(options.autoplay_s);
+  track.dataset.lgSlideTrack = peek ? "peek" : "stack";
+  el.dataset.lgShowAs = "slides";
+  el.appendChild(track);
+  for (const item of items) {
+    item.setAttribute("data-lg-slide", "");
+    track.appendChild(item);
+  }
+
+  let index = 0;
+  let destination = 0;
+  let visiting = false;
+  let visible = false;
+  let observer: MutationObserver | undefined;
+  let finished = false;
+  let timer: number | undefined;
+  let scrollTimer: number | undefined;
+  let visitorScroll = false;
+  let pointer: PointerEvent | undefined;
+  let swiped = false;
+  const buttons: HTMLButtonElement[] = [];
+  const rtl = window.getComputedStyle(track).direction === "rtl";
+  function reducedMotion(): boolean {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+      window.getComputedStyle(el).getPropertyValue("--lg-dyn-motion-reduce").trim() !== "0";
+  }
+
+  function visibleNow(): boolean {
+    return visiting && !el.closest("[hidden], [inert]");
+  }
+
+  function paint(): void {
+    track.toggleAttribute("data-lg-motion-reduced", reducedMotion());
+    items.forEach((item, i) => {
+      const active = i === index;
+      item.toggleAttribute("data-lg-slide-active", active);
+      item.setAttribute("aria-hidden", String(!active));
+      item.toggleAttribute("inert", !active);
+    });
+    buttons.forEach((button, i) => {
+      if (nav === "arrows") button.disabled = i === 0 ? index === 0 : index === count - 1;
+      else if (nav === "tabs") {
+        button.setAttribute("aria-selected", String(i === index));
+        button.tabIndex = i === index ? 0 : -1;
+      } else button.setAttribute("aria-current", String(i === index));
+    });
+  }
+
+  function finish(): void {
+    if (finished || !visibleNow()) return;
+    finished = true;
+    el.dispatchEvent(new CustomEvent(EVENT_SLIDES_FINISHED, { bubbles: true, detail: { part } }));
+  }
+
+  function schedule(): void {
+    window.clearTimeout(timer);
+    if (!visibleNow() || !count) return;
+    if (index === count - 1) {
+      if (!finished) {
+        if (delay) timer = window.setTimeout(finish, delay);
+        else finish();
+      }
+    } else if (delay) timer = window.setTimeout(() => move(index + 1, false), delay);
+  }
+
+  function show(next: number, visitor: boolean): void {
+    destination = next;
+    if (index !== next) {
+      index = next;
+      paint();
+      if (visitor) window.__LG_DYN__.emit("slide_changed", { part, index });
+    }
+    schedule();
+  }
+
+  function distance(item: Element, edge: number): number {
+    const bounds = item.getBoundingClientRect();
+    return (rtl ? bounds.right : bounds.left) - edge;
+  }
+
+  function viewportEdge(): number {
+    const bounds = track.getBoundingClientRect();
+    return rtl ? bounds.right : bounds.left;
+  }
+
+  function clearTimers(): void {
+    window.clearTimeout(timer);
+    window.clearTimeout(scrollTimer);
+    scrollTimer = undefined;
+  }
+
+  function syncVisibility(): void {
+    const showing = visibleNow();
+    if (showing === visible) return;
+    visible = showing;
+    clearTimers();
+    pointer = undefined;
+    visitorScroll = false;
+    destination = index;
+    if (showing) {
+      const item = items[index];
+      if (peek && item) {
+        track.scrollTo({ left: track.scrollLeft + distance(item, viewportEdge()), behavior: "instant" });
+      }
+      schedule();
+    }
+  }
+
+  // Smooth scrolls can pass several intermediate cards. Commit once, at the
+  // actual snap position, including when a visitor interrupts a pending move.
+  function settled(): void {
+    if (!visibleNow() || scrollTimer === undefined) return;
+    window.clearTimeout(scrollTimer);
+    scrollTimer = undefined;
+    const edge = viewportEdge();
+    let nearest = 0;
+    let shortest = Infinity;
+    items.forEach((item, i) => {
+      const offset = Math.abs(distance(item, edge));
+      if (offset < shortest) { nearest = i; shortest = offset; }
+    });
+    const visitor = visitorScroll;
+    visitorScroll = false;
+    show(nearest, visitor);
+  }
+
+  function scrolling(): void {
+    if (!visible || !visibleNow()) return;
+    window.clearTimeout(timer);
+    window.clearTimeout(scrollTimer);
+    // Also handles browsers without scrollend.
+    scrollTimer = window.setTimeout(settled, 120);
+  }
+
+  function move(next: number, visitor = true): void {
+    const item = items[next];
+    if (!visibleNow() || !item || next === destination) return;
+    if (!visible) syncVisibility();
+    destination = next;
+    if (peek) {
+      const offset = distance(item, viewportEdge());
+      const smooth = Math.abs(offset) >= 1 && !reducedMotion();
+      visitorScroll = visitor;
+      scrolling();
+      track.scrollTo({ left: track.scrollLeft + offset, behavior: smooth ? "smooth" : "instant" });
+      if (!smooth) settled();
+      return;
+    }
+    show(next, visitor);
+  }
+
+  function step(delta: number): void {
+    move(nextIndex(destination, delta, count));
+  }
+
+  if (count && nav !== "swipe") {
+    const bar = document.createElement("div");
+    bar.dataset.lgSlideNav = nav;
+    if (nav === "tabs") {
+      bar.setAttribute("role", "tablist");
+      bar.setAttribute("aria-label", "Slides");
+      el.insertBefore(bar, track);
+    } else el.appendChild(bar);
+    const length = nav === "arrows" ? 2 : count;
+    for (let i = 0; i < length; i++) {
+      const button = document.createElement("button");
+      button.type = "button";
+      if (nav === "arrows") {
+        button.textContent = i === 0 ? "\u2039" : "\u203a";
+        button.setAttribute("aria-label", i === 0 ? "Previous slide" : "Next slide");
+        button.addEventListener("click", () => step(i === 0 ? -1 : 1));
+      } else {
+        if (nav === "tabs") {
+          button.setAttribute("role", "tab");
+          button.textContent = options.labels?.[i] || String(i + 1);
+        } else {
+          button.setAttribute("data-lg-slide-dot", "");
+          button.setAttribute("aria-label", "Slide " + (i + 1));
+        }
+        button.addEventListener("click", () => move(i));
+      }
+      buttons.push(button);
+      bar.appendChild(button);
+    }
+  }
+
+  if (nav === "swipe") el.tabIndex = 0;
+  el.addEventListener("keydown", event => {
+    const target = event.target as Element;
+    if (target !== el && target !== track && !(nav === "tabs" && buttons.includes(target as HTMLButtonElement))) return;
+    let next: number;
+    if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = count - 1;
+    else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      next = nextIndex(destination, (event.key === "ArrowLeft") !== rtl ? -1 : 1, count);
+    } else return;
+    event.preventDefault();
+    move(next);
+    if (nav === "tabs") buttons[next]?.focus();
+  });
+
+  el.addEventListener("pointerdown", event => {
+    const target = event.target as Element;
+    swiped = false;
+    if (event.button !== 0 || event.isPrimary === false || target.closest('[data-lg-show-as="slides"]') !== el ||
+      target.closest('[data-lg-slide-nav], input, [role="slider"]')) return;
+    pointer = event;
+    if (event.isTrusted) target.setPointerCapture(event.pointerId);
+  });
+  el.addEventListener("pointerup", event => {
+    if (!pointer || pointer.pointerId !== event.pointerId) return;
+    const direction = swipeDirection(event.clientX - pointer.clientX, event.clientY - pointer.clientY);
+    pointer = undefined;
+    if (direction) {
+      swiped = true;
+      step(rtl ? -direction : direction);
+    }
+  });
+  el.addEventListener("pointercancel", () => { pointer = undefined; });
+  track.addEventListener("dragstart", event => {
+    if (pointer && (event.target as Element).closest("img, a")) event.preventDefault();
+  });
+  el.addEventListener("click", event => {
+    if (swiped && event.detail) {
+      event.preventDefault();
+      event.stopPropagation();
+      swiped = false;
+    }
+  }, true);
+
+  if (peek) {
+    track.addEventListener("wheel", event => {
+      if (event.deltaX || event.shiftKey) visitorScroll = true;
+    }, { passive: true });
+    track.addEventListener("keydown", event => {
+      if (!event.defaultPrevented) visitorScroll = true;
+    });
+    track.addEventListener("scroll", scrolling, { passive: true });
+    track.addEventListener("scrollend", () => {
+      // An interrupted smooth scroll can report its end just after the next
+      // command starts. Let the scroll fallback settle an interrupted target.
+      const target = items[destination];
+      if (target && (destination === index || Math.abs(distance(target, viewportEdge())) < 1)) settled();
+    });
+  }
+  paint();
+
+  return {
+    enter() {
+      visiting = true;
+      visible = false;
+      finished = false;
+      index = destination = 0;
+      paint();
+      // A conditional or an inactive outer slide can hide a deck within an
+      // entered section. Only changes on its own ancestor chain affect it.
+      observer = new MutationObserver(syncVisibility);
+      for (let ancestor: Element | null = el; ancestor; ancestor = ancestor.parentElement) {
+        observer.observe(ancestor, { attributes: true, attributeFilter: ["hidden", "inert"] });
+      }
+      // screenEnter runs before the engine unhides the section. Its other
+      // listeners must also be attached before a one-card deck can finish.
+      timer = window.setTimeout(syncVisibility, 0);
+    },
+    leave() {
+      visiting = false;
+      visible = false;
+      observer?.disconnect();
+      pointer = undefined;
+      visitorScroll = false;
+      clearTimers();
+      if (peek) track.scrollTo({ left: 0, behavior: "instant" });
+    },
+    holdContinue() {
+      if (!options.continue_through || !count || !visibleNow() ||
+        (index === count - 1 && destination === index)) return false;
+      step(1);
+      return true;
+    },
+  };
+}
+
+export const slidesHooks: Partial<LgDynHooks> = {
+  decorateComponent(comp: SlideComponent, el) {
+    const options = comp.dyn?.show_as;
+    if (options?.mode !== "slides" || decks.has(el)) return;
+    installStyle();
+    decks.set(el, createDeck(el, options, comp.dyn_id || comp.question_id));
+  },
+  screenEnter(index, _section, el) {
+    if (entered.has(index)) return;
+    const visible: Deck[] = [];
+    el.querySelectorAll<HTMLElement>('[data-lg-show-as="slides"]').forEach(root => {
+      const deck = decks.get(root);
+      if (deck) visible.push(deck);
+    });
+    entered.set(index, visible);
+    visible.forEach(deck => deck.enter());
+  },
+  screenLeave(index) {
+    entered.get(index)?.forEach(deck => deck.leave());
+    entered.delete(index);
+  },
+  beforeNext(index) {
+    // The engine passes the page anchor even when several sections share
+    // that screen. They enter and leave together.
+    if (!entered.has(index)) return;
+    for (const visible of entered.values()) {
+      if (visible.some(deck => deck.holdContinue())) return false;
+    }
+  },
+};

@@ -1,0 +1,101 @@
+// The public L8 offer answer. All comparisons use offer-currency cents.
+export type Interval = { unit: "week" | "month" | "once"; count: number };
+export type PriceShown = "per_day" | "per_week" | "total";
+export type OfferCurrency = { code: string; display: string; rate: number; decimals: number };
+export type OfferProduct = {
+  id: string;
+  key: string;
+  name: string;
+  kind: "subscription" | "one_time";
+  addon: boolean;
+  regular_cents: number;
+  first_cents?: number;
+  interval: Interval;
+  trial_days?: number;
+  renews_into?: string;
+};
+
+type ListLabel = { id: string; key: string; name: string; label?: string };
+export type OfferPriceList = ListLabel & {
+  kind: "sale" | "extra" | "code";
+  ends_at?: string;
+  items: { product: string; price_cents: number }[];
+};
+export type OfferAnswer = {
+  offer: {
+    id: string; name: string; provider: "stripe" | "paypro"; mode: "test" | "live";
+    wallets: { apple_pay: boolean; google_pay: boolean };
+  };
+  currency: OfferCurrency;
+  products: OfferProduct[];
+  price_lists: OfferPriceList[];
+  applied: { sale?: string; code?: { code: string; kind: "discount" | "referral"; list?: string } };
+  arm: "fixed" | "split" | "only_one" | "forced";
+  ticket: string;
+};
+
+type TodayPrice = { cents: number; list?: ListLabel; crossed?: number; savingPct: number; badge?: string };
+const formatters: Record<string, Intl.NumberFormat> = Object.create(null);
+
+export function saleEnd(list: OfferPriceList): number {
+  return list.kind === "sale" && list.ends_at ? Date.parse(list.ends_at) : Infinity;
+}
+
+export function formatMoney(cents: number, { display, rate, decimals }: OfferCurrency): string {
+  const key = display + ":" + decimals;
+  const formatter = formatters[key] ||= new Intl.NumberFormat(undefined, {
+    style: "currency", currency: display, minimumFractionDigits: decimals, maximumFractionDigits: decimals,
+  });
+  return formatter.format(cents * rate / 100);
+}
+
+export function fillPattern(pattern: string, values: { list: string; pct: number; amount: string }): string {
+  return pattern.replace(/\{(list|%|amount)\}/g, (_, key: "list" | "%" | "amount") =>
+    key === "%" ? values.pct + "%" : values[key]);
+}
+
+export function todayPrice(answer: OfferAnswer, productKey: string, appliedExtraKey?: string): TodayPrice {
+  const product = answer.products.find(row => row.key === productKey);
+  if (!product) throw new Error("Unknown checkout product");
+  const price = productPrice(answer, product, appliedExtraKey);
+  if (price.list) {
+    const { id, key, name, label } = price.list;
+    price.list = { id, key, name, label };
+  }
+  return price;
+}
+
+// The plan renderer already has the product from the operator-ordered list.
+export function productPrice(answer: OfferAnswer, product: OfferProduct, appliedExtraKey?: string): TodayPrice {
+  const regular = product.regular_cents;
+  const price: TodayPrice = { cents: product.first_cents ?? regular, savingPct: 0 };
+  function apply(key: string | undefined, kind: OfferPriceList["kind"]): void {
+    if (!key) return;
+    const list = answer.price_lists.find(row => row.key === key && row.kind === kind);
+    if (!list || saleEnd(list) <= Date.now()) return;
+    const item = list.items.find(row => row.product === product.key);
+    if (!item || (kind === "code" && price.list && item.price_cents >= price.cents)) return;
+    price.cents = item.price_cents;
+    price.list = list;
+  }
+  apply(answer.applied.sale, "sale");
+  apply(answer.applied.code?.list, "code");
+  apply(appliedExtraKey, "extra");
+  const saved = Math.max(0, regular - price.cents);
+  if (saved) {
+    price.crossed = regular;
+    price.savingPct = Math.floor(saved * 100 / regular);
+  }
+  const list = price.list;
+  if (list?.label) {
+    price.badge = fillPattern(list.label, { list: list.name, pct: price.savingPct, amount: formatMoney(saved, answer.currency) });
+  }
+  return price;
+}
+
+// Return fractional cents. Only the final display-currency amount is rounded.
+export function perUnit(cents: number, { unit, count }: Interval, shown: PriceShown): number {
+  if (unit === "once" || shown === "total") return cents;
+  const periods = shown === "per_day" ? (unit === "week" ? 7 : 30) : (unit === "week" ? 1 : 4.345);
+  return cents / (count * periods);
+}

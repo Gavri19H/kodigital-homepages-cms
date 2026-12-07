@@ -93,7 +93,7 @@ import type {
 // R2 P3 (element J, contract R2 minor-6) — the ONE SAFE_HREF_RE instance
 // (frames.ts's STORE-time gate); every footer href THIS module renders
 // re-checks it too (defense in depth), never a re-declared copy.
-import { FRAME_FOOTER_BLOCK_GAPS, SAFE_HREF_RE } from "./frames";
+import { FRAME_FOOTER_BLOCK_GAPS, registeredFrameProgressStyle, SAFE_HREF_RE } from "./frames";
 import type { FunnelSiteBranding as SiteBranding } from "../resolver";
 
 // ---------------------------------------------------------------------------
@@ -494,9 +494,10 @@ function renderProgressRegion(
 ): string {
   const p = frame.progress;
   if (p.style === "hidden") return "";
+  const styleKey = escapeHtml(p.style);
   const total = Math.max(1, Math.round(sectionCount));
   let classes =
-    `lg-frame-progress lg-frame-progress--${p.style} lg-frame-progress--w-${p.width}` +
+    `lg-frame-progress lg-frame-progress--${styleKey} lg-frame-progress--w-${p.width}` +
     ` lg-frame-progress--th-${p.thickness} lg-frame-progress--role-${p.color_role}`;
   // Round-4 P5a (10D): optional alignment of the unit within its width band.
   if (p.align !== undefined) classes += ` lg-frame-progress--align-${p.align}`;
@@ -517,7 +518,9 @@ function renderProgressRegion(
   // the alignment margins) joins ONE style attribute — two `style=` attributes
   // on one element would silently drop the second.
   const styleDecls: string[] = [];
-  if (p.style === "dots") {
+  if (registeredFrameProgressStyle(p.style)) {
+    inner = `<div class="lg-progress" data-lg-dyn-progress="${styleKey}"></div>`;
+  } else if (p.style === "dots") {
     // Round-4 P5a label honesty: the label sink is hidden ONLY when !show_label
     // (dots stop force-hiding). Default (show_label false) stays byte-identical.
     inner =

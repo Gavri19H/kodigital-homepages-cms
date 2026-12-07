@@ -1,0 +1,200 @@
+import type { ProductOffer } from "../../shared/product-offer";
+
+export type PayAttempt = {
+  attemptId: string;
+  quoteId: number;
+  offerId: string;
+  productId: string;
+  provider: ProductOffer["provider"];
+  mode: ProductOffer["mode"];
+  kind: "plan" | "addon";
+  buyerKey: string;
+  status: "created" | "requires_payment" | "succeeded" | "failed" | "canceled" | "pending" | "completed";
+  completedAt: number | null;
+  providerRef: string | null;
+  amountCents: number | null;
+  currency: string | null;
+  test: number;
+  resultJson: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+// Stripe charge units can differ from the currency's display precision (e.g. ISK and HUF).
+const stripeChargeUnits: Readonly<Record<string, number>> = {
+  BIF: 1, CLP: 1, DJF: 1, GNF: 1, JPY: 1, KMF: 1, KRW: 1, MGA: 1, PYG: 1, RWF: 1,
+  VND: 1, VUV: 1, XAF: 1, XOF: 1, XPF: 1,
+  BHD: 1000, JOD: 1000, KWD: 1000, OMR: 1000, TND: 1000,
+};
+
+export function stripeReceiptAmounts(amountCents: number, currency: string) {
+  const code = currency.toUpperCase();
+  return { amountCents, currency: code, amount: amountCents / (stripeChargeUnits[code] ?? 100) };
+}
+
+const patchColumns = [
+  ["status", "status"],
+  ["providerRef", "provider_ref"],
+  ["amountCents", "amount_cents"],
+  ["currency", "currency"],
+  ["resultJson", "result_json"],
+] as const;
+type AttemptPatch = Partial<Pick<PayAttempt, (typeof patchColumns)[number][0]>>;
+type NewAttempt = Pick<PayAttempt,
+  "attemptId" | "quoteId" | "offerId" | "productId" | "provider" | "mode" | "kind" | "buyerKey"
+> & AttemptPatch & { test?: number };
+
+export function getAttempt(db: D1Database, attemptId: string): Promise<PayAttempt | null> {
+  return db.prepare(`
+    SELECT attempt_id AS attemptId, quote_id AS quoteId, offer_id AS offerId,
+           product_id AS productId, provider, mode, kind, buyer_key AS buyerKey, status,
+           completed_at AS completedAt, provider_ref AS providerRef, amount_cents AS amountCents, currency, test,
+           result_json AS resultJson, created_at AS createdAt, updated_at AS updatedAt
+    FROM leadgen_dyn_pay_attempts WHERE attempt_id = ?
+  `).bind(attemptId).first<PayAttempt>();
+}
+
+export async function createAttempt(
+  db: D1Database, a: NewAttempt,
+): Promise<{ created: boolean; attempt: PayAttempt }> {
+  const insert = await db.prepare(`
+    INSERT INTO leadgen_dyn_pay_attempts
+      (attempt_id, quote_id, offer_id, product_id, provider, mode, kind, buyer_key, status,
+       provider_ref, amount_cents, currency, test, result_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(attempt_id) DO NOTHING
+  `).bind(
+    a.attemptId, a.quoteId, a.offerId, a.productId, a.provider, a.mode, a.kind, a.buyerKey,
+    a.status ?? "created", a.providerRef ?? null, a.amountCents ?? null, a.currency ?? null,
+    a.test ?? 0, a.resultJson ?? null,
+  ).run();
+  const attempt = await getAttempt(db, a.attemptId);
+  if (!attempt) throw new Error("Payment attempt missing after insert");
+  return { created: insert.meta.changes === 1, attempt };
+}
+
+export async function updateAttempt(db: D1Database, attemptId: string, patch: AttemptPatch): Promise<void> {
+  const assignments: string[] = [];
+  const values: (string | number | null)[] = [];
+  for (const [field, column] of patchColumns) {
+    const value = patch[field];
+    if (value !== undefined) {
+      assignments.push(`${column} = ?`);
+      values.push(value);
+    }
+  }
+  if (!assignments.length) return;
+  await db.prepare(`
+    UPDATE leadgen_dyn_pay_attempts SET ${assignments.join(", ")}, updated_at = datetime('now')
+    WHERE attempt_id = ?
+  `).bind(...values, attemptId).run();
+}
+
+export async function claimFinalizeAlert(db: D1Database, attemptId: string): Promise<number | null> {
+  const now = Date.now();
+  const retryAt = now + 120_000;
+  const result = await db.prepare(`
+    UPDATE leadgen_dyn_pay_attempts SET finalize_alert_retry_at = ?
+    WHERE attempt_id = ? AND finalize_alert_retry_at <= ?
+  `).bind(retryAt, attemptId, now).run();
+  return result.meta.changes === 1 ? retryAt : null;
+}
+
+export async function finishFinalizeAlert(db: D1Database, attemptId: string, retryAt: number, delivered: boolean): Promise<void> {
+  await db.prepare(`
+    UPDATE leadgen_dyn_pay_attempts SET finalize_alert_retry_at = ?
+    WHERE attempt_id = ? AND finalize_alert_retry_at = ?
+  `).bind(delivered ? null : 0, attemptId, retryAt).run();
+}
+
+const DEFAULT_TTL_MS = 30_000;
+const MIN_TTL_MS = 1_000;
+const MAX_TTL_MS = 120_000;
+
+export async function acquireLock(
+  db: D1Database, lockKey: string, ttlMs?: number, now = Date.now(),
+): Promise<string | null> {
+  const requested = ttlMs ?? DEFAULT_TTL_MS;
+  const duration = Number.isFinite(requested)
+    ? Math.min(MAX_TTL_MS, Math.max(MIN_TTL_MS, requested))
+    : DEFAULT_TTL_MS;
+  const token = crypto.randomUUID();
+  await db.prepare(`
+    INSERT INTO leadgen_dyn_pay_locks (lock_key, token, expires_at) VALUES (?, ?, ?)
+    ON CONFLICT(lock_key) DO UPDATE SET token = excluded.token, expires_at = excluded.expires_at
+    WHERE leadgen_dyn_pay_locks.expires_at <= ?
+  `).bind(lockKey, token, Math.ceil(now + duration), now).run();
+  const owner = await db.prepare("SELECT token FROM leadgen_dyn_pay_locks WHERE lock_key = ?")
+    .bind(lockKey).first<{ token: string }>();
+  return owner?.token === token ? token : null;
+}
+
+export async function releaseLock(db: D1Database, lockKey: string, token: string): Promise<void> {
+  await db.prepare("DELETE FROM leadgen_dyn_pay_locks WHERE lock_key = ? AND token = ?")
+    .bind(lockKey, token).run();
+}
+
+export class PayLockBusyError extends Error {
+  readonly code = "PURCHASE_IN_PROGRESS";
+
+  constructor() {
+    super("A payment purchase is already in progress");
+    this.name = "PayLockBusyError";
+  }
+}
+
+export async function withVisitorLock<T>(
+  db: D1Database, lockKey: string, fn: (token: string) => Promise<T>, opts?: { ttlMs?: number; now?: () => number },
+): Promise<T> {
+  const token = await acquireLock(db, lockKey, opts?.ttlMs, opts?.now?.());
+  if (token === null) throw new PayLockBusyError();
+
+  let failure: { error: unknown } | undefined;
+  try {
+    return await fn(token);
+  } catch (error) {
+    failure = { error };
+    throw error;
+  } finally {
+    try {
+      await releaseLock(db, lockKey, token);
+    } catch (releaseError) {
+      if (!failure) throw releaseError;
+      // Keep the payment error primary when releasing its lock also fails.
+      if (failure.error !== null && typeof failure.error === "object") {
+        Reflect.defineProperty(failure.error, "suppressed", { configurable: true, enumerable: false, value: releaseError });
+      }
+    }
+  }
+}
+
+export function getSiteFile(db: D1Database, siteId: string, path: string) {
+  return db.prepare(`
+    SELECT body, content_type AS contentType FROM leadgen_dyn_site_files WHERE site_id = ? AND path = ?
+  `).bind(siteId, path).first<{ body: string; contentType: string }>();
+}
+
+export async function putSiteFile(
+  db: D1Database, siteId: string, path: string, body: string, contentType = "text/plain",
+): Promise<void> {
+  await db.prepare(`
+    INSERT INTO leadgen_dyn_site_files (site_id, path, body, content_type) VALUES (?, ?, ?, ?)
+    ON CONFLICT(site_id, path) DO UPDATE
+    SET body = excluded.body, content_type = excluded.content_type, updated_at = datetime('now')
+  `).bind(siteId, path, body, contentType).run();
+}
+
+export async function deleteSiteFile(db: D1Database, siteId: string, path: string): Promise<void> {
+  await db.prepare("DELETE FROM leadgen_dyn_site_files WHERE site_id = ? AND path = ?")
+    .bind(siteId, path).run();
+}
+
+type ListedSiteFile = { siteId: string; updatedAt: string };
+
+export async function listSiteFiles(db: D1Database, path: string): Promise<ListedSiteFile[]> {
+  const { results } = await db.prepare(`
+    SELECT site_id AS siteId, updated_at AS updatedAt FROM leadgen_dyn_site_files WHERE path = ?
+    ORDER BY updated_at DESC, site_id
+  `).bind(path).all<ListedSiteFile>();
+  return results;
+}

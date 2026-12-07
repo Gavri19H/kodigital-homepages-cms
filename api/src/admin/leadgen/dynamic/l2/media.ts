@@ -1,0 +1,223 @@
+import { LEADGEN_ICONS } from "../../../../public/leadgen/components/icons.generated";
+import { L2_CHOICE_TYPES, L2_KEYS } from "../../../../public/leadgen/dynamic/l2/shared/types";
+import { MEDIA_PENDING_REF } from "../../../../public/view-models/media-url";
+import { escapeHtml } from "../../../templates/layout";
+import type { DynInspectorGroup } from "../slots";
+
+function html(): string {
+  const icons = Object.keys(LEADGEN_ICONS).filter(name => name !== "none").map(name => {
+    const label = (name.charAt(0).toUpperCase() + name.slice(1)).replace(/-/g, " ");
+    return `<option value="${escapeHtml(name)}">${escapeHtml(label)}</option>`;
+  }).join("");
+  return `
+    <fieldset class="form-group lg-inspector-conditional">
+      <legend class="form-label">Place</legend>
+      ${["Left", "Right", "Top", "Background"].map(place =>
+        `<label><input type="radio" name="l2-media-place" data-l2="media-place" value="${place.toLowerCase()}"> ${place}</label>`
+      ).join("\n      ")}
+    </fieldset>
+    <label class="form-label">Size
+      <select class="form-select" data-l2="media-size">
+        <option value="s">Small</option><option value="m" selected>Medium</option>
+        <option value="l">Large</option><option value="xl">Extra large</option>
+      </select>
+    </label>
+    <label class="form-label"><input type="checkbox" data-l2="media-bleed"> Picture reaches the card edge</label>
+    <p class="form-help" data-l2="media-note" hidden>These cards use the emoji, icon or picture set in Answers.</p>
+    <div data-l2="media-rows"></div>
+    <template data-l2="media-template">
+      <div class="lg-inspector-field" data-l2="media-row" data-value="">
+        <label class="form-label"><span data-l2="media-label"></span>
+          <select class="form-select" data-l2="media-kind">
+            <option value="">None</option><option value="emoji">Emoji</option>
+            <option value="icon">Icon</option><option value="picture">Picture</option>
+          </select>
+        </label>
+        <div data-media-fields="emoji" hidden>
+          <label class="form-label">Emoji<input type="text" class="form-input" data-l2="media-emoji"></label>
+          <div class="lg-choice-emoji-palette" data-l2="media-palette">
+            <template><button type="button" class="lg-choice-emoji-btn"></button></template>
+          </div>
+        </div>
+        <label class="form-label" data-media-fields="icon" hidden>Icon
+          <select class="form-select" data-l2="media-icon">${icons}</select>
+        </label>
+        <div data-media-fields="picture" hidden>
+          <div class="lg-choice-image-row">
+            <input type="hidden" data-l2="media-key">
+            <img class="lg-choice-thumb" data-l2="media-preview" alt="" hidden>
+            <button type="button" class="btn btn-sm btn-outline" data-l2="media-pick">Choose picture</button>
+          </div>
+          <label class="form-label">Describe the picture<input type="text" class="form-input" data-l2="media-alt" aria-required="true"></label>
+        </div>
+      </div>
+    </template>`;
+}
+
+// The studio scopes each group's script inside its island. Only read the
+// palette when populating, after the island has initialized it.
+const script = String.raw`
+  function control(root, name) {
+    return root.querySelector('[data-l2="media-' + name + '"]');
+  }
+
+  function usesCardMedia(node) {
+    return node.type === 'IconCardAnswerGrid' || node.type === 'ImageCardAnswerGrid';
+  }
+
+  function notifyInput(input) {
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function fillRow(row, choice, item) {
+    row.setAttribute('data-value', String(choice.value));
+    control(row, 'label').textContent = choice.label || 'Answer';
+    var kind = control(row, 'kind');
+    kind.value = item.kind || '';
+    function showKind() {
+      row.querySelectorAll('[data-media-fields]').forEach(function (fields) {
+        fields.hidden = fields.getAttribute('data-media-fields') !== kind.value;
+      });
+    }
+    showKind();
+    kind.addEventListener('change', showKind);
+
+    var emoji = control(row, 'emoji');
+    emoji.value = item.emoji || '';
+    var palette = control(row, 'palette');
+    var sample = palette.querySelector('template').content.querySelector('button');
+    CHOICE_EMOJI_PALETTE.forEach(function (glyph) {
+      var button = sample.cloneNode(false);
+      button.textContent = glyph;
+      button.addEventListener('click', function () {
+        emoji.value = glyph;
+        notifyInput(emoji);
+      });
+      palette.appendChild(button);
+    });
+    if (item.icon) { control(row, 'icon').value = item.icon; }
+
+    var key = control(row, 'key');
+    key.value = item.media || '';
+    control(row, 'alt').value = item.alt || '';
+    function showPreview() {
+      var img = control(row, 'preview');
+      var ref = key.value.trim();
+      img.hidden = !ref || ref === ${JSON.stringify(MEDIA_PENDING_REF)};
+      if (img.hidden) { img.removeAttribute('src'); return; }
+      img.setAttribute('src', /^(?:\/|https?:\/\/|data:)/.test(ref) ? ref : '/media/' + ref);
+    }
+    showPreview();
+    control(row, 'pick').addEventListener('click', function () {
+      openMediaPicker({ input: key, onpick: function () {
+        showPreview();
+        notifyInput(key);
+      } });
+    });
+  }
+
+  function populate(node, root) {
+    // Removing a focused, edited field fires its change event. Commit that
+    // edit to the previous answer group before these controls are reused.
+    var active = root.ownerDocument && root.ownerDocument.activeElement;
+    if (active && root.contains(active)) { active.blur(); }
+    var saved = (node.props && node.props.dyn && node.props.dyn.answer_media) || {};
+    var nativeMedia = usesCardMedia(node);
+    // An existing card grid has its own layout until a place is chosen.
+    // In particular, explicitly placing its native media on the left is an edit.
+    var place = saved.place || (nativeMedia ? '' : 'left');
+    root.querySelectorAll('[data-l2="media-place"]').forEach(function (radio) {
+      radio.checked = radio.value === place;
+      radio.removeAttribute('data-implicit-place');
+    });
+    control(root, 'size').value = saved.size || 'm';
+    control(root, 'bleed').checked = saved.bleed === true;
+    control(root, 'note').hidden = !nativeMedia;
+    var rows = control(root, 'rows');
+    rows.textContent = '';
+    rows.hidden = nativeMedia;
+    if (nativeMedia) { return; }
+    var template = control(root, 'template').content.querySelector('[data-l2="media-row"]');
+    (node.choices || []).forEach(function (choice) {
+      var value = String(choice.value);
+      var item = saved.items && Object.prototype.hasOwnProperty.call(saved.items, value) ? saved.items[value] : null;
+      var row = template.cloneNode(true);
+      fillRow(row, choice, item || {});
+      rows.appendChild(row);
+    });
+  }
+
+  function readItem(row) {
+    var kind = control(row, 'kind').value;
+    if (kind === 'picture') {
+      var key = control(row, 'key').value;
+      var alt = control(row, 'alt').value;
+      return key || alt.trim() ? { kind: kind, media: key, alt: alt } : null;
+    }
+    if (kind === 'emoji' || kind === 'icon') {
+      var value = control(row, kind).value;
+      if (value.trim()) {
+        var item = { kind: kind };
+        item[kind] = value;
+        return item;
+      }
+    }
+    return null;
+  }
+
+  function collect(node, root) {
+    var left = root.querySelector('[data-l2="media-place"][value="left"]');
+    var place = '';
+    root.querySelectorAll('[data-l2="media-place"]').forEach(function (radio) {
+      if (radio.checked) { place = radio.value; }
+    });
+    if (!left.checked) { left.removeAttribute('data-implicit-place'); }
+    var size = control(root, 'size').value;
+    var bleed = control(root, 'bleed').checked;
+    var items = Object.create(null);
+    var nativeMedia = usesCardMedia(node);
+    if (!nativeMedia) {
+      // The Answers editor can remove an answer before this block repopulates.
+      var values = (node.choices || []).map(function (choice) { return String(choice.value); });
+      root.querySelectorAll('[data-l2="media-row"]').forEach(function (row) {
+        var value = row.getAttribute('data-value');
+        if (values.indexOf(value) === -1) { return; }
+        var item = readItem(row);
+        if (item) { items[value] = item; }
+      });
+    }
+    var hasItems = Object.keys(items).length > 0;
+    var placed = place !== '' && (place !== 'left' || (nativeMedia && !left.hasAttribute('data-implicit-place')));
+    if (!hasItems && !placed && size === 'm' && !bleed) {
+      if (nativeMedia) {
+        left.checked = false;
+        left.removeAttribute('data-implicit-place');
+      }
+      if (node.props && node.props.dyn) { delete node.props.dyn.answer_media; }
+      return;
+    }
+    if (!place) {
+      // Undoing a size- or bleed-only edit also releases its default placement.
+      place = 'left';
+      left.checked = true;
+      left.setAttribute('data-implicit-place', '');
+    }
+    var media = { place: place, size: size };
+    if (bleed) { media.bleed = true; }
+    if (hasItems) { media.items = items; }
+    node.props = node.props || {};
+    node.props.dyn = node.props.dyn || {};
+    node.props.dyn.answer_media = media;
+  }
+
+  window.__LG_STUDIO_DYN__.group(${JSON.stringify(L2_KEYS.media)}, { populate: populate, collect: collect });`;
+
+export const groups: DynInspectorGroup[] = [{
+  lane: "l2",
+  key: L2_KEYS.media,
+  target: { kind: "component", forTypes: L2_CHOICE_TYPES },
+  tab: "content",
+  title: "Answer media",
+  html,
+  script,
+}];

@@ -1,0 +1,196 @@
+import type { LgComponentConfig, LgSectionConfig } from "../../../runtime/state";
+import { showRuntimeNotice } from "../../../runtime/render";
+import { groupSubfields } from "../../../runtime/validation";
+import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import { ACTION_APPLY_PRICE_LIST, ACTION_CLOSE_POPUP, ACTION_OPEN_POPUP } from "../../shared/actions";
+import { L4_KEYS, type ButtonAction } from "../shared/types";
+
+type PublishedAction = Omit<ButtonAction, "icon"> & { icon_svg?: string; icon_place?: "left" | "right" };
+type ButtonComponent = LgComponentConfig & { dyn?: { [L4_KEYS.action]?: PublishedAction } };
+type Section = LgSectionConfig & { display_mode?: string };
+
+declare const window: Window & { __LG_DYN__: LgDynRuntime };
+const runtime = window.__LG_DYN__;
+const hosts = new Map<LgSectionConfig, HTMLElement>();
+let engine: LgDynEngineApi;
+let sectionId: string;
+let jump: { from: number; to: number } | undefined;
+
+function pageSections() {
+  return engine.config.sections.flatMap((section: Section, index) => {
+    const el = hosts.get(section);
+    return section.display_mode !== "popup" && el && !el.hidden ? [{ index, el }] : [];
+  });
+}
+
+function pageHasErrors(): boolean {
+  return pageSections().some(({ el }) => el.querySelector('[aria-invalid="true"]') ||
+    Array.from(el.querySelectorAll<HTMLElement>("[data-lg-error-for]")).some(slot => !slot.hidden));
+}
+
+function notice(message: string): void {
+  const el = engine.sectionEl(engine.current());
+  if (el) showRuntimeNotice(el, message);
+}
+
+function writeValue(input: HTMLInputElement, value: string): void {
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  // The input event already records an Other selection. Its change event also
+  // auto-advances, which would compete with the navigation chosen here.
+  if (!input.closest("[data-lg-other-panel]")) input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function inputField(input: HTMLInputElement, section: LgSectionConfig): string | undefined {
+  const field = input.closest("[data-lg-field]")?.getAttribute("data-lg-field");
+  if (field) return field;
+  const question = input.closest("[data-lg-question]")?.getAttribute("data-lg-question");
+  if (!question) return;
+  const component = section.components.find(part => part.question_id === question);
+  const slot = input.getAttribute("data-name-field");
+  if (!component?.internal_field && component?.type === "NameFieldsGroup" && (slot === "first" || slot === "last")) {
+    return groupSubfields(component)?.[slot === "first" ? 0 : 1] ?? slot;
+  }
+  return component?.internal_field;
+}
+
+function skipQuestion(): void {
+  const page = pageSections();
+  const from = engine.current();
+  const after = page[page.length - 1]?.index ?? from;
+  const candidates = engine.config.sections.flatMap((section: Section, i) => i > after && section.display_mode !== "popup" ? [i] : []);
+  const answers = engine.answers();
+  const cleared = new Map<HTMLInputElement, { draft: string; recorded?: string }>();
+  for (const { el, index } of page) el.querySelectorAll<HTMLInputElement>("[data-lg-input]").forEach(input => {
+    // A range cannot represent an empty value. Dispatching its reset would
+    // submit the midpoint as an answer. A checkbox records its checked bit.
+    if (input.type === "range" || input.type === "checkbox" || input.type === "radio") return;
+    const field = inputField(input, engine.config.sections[index]!);
+    const answer = field ? answers[field] : input.value;
+    const recorded = typeof answer === "string" || typeof answer === "number" ? String(answer) : undefined;
+    if (!input.value && !recorded) return;
+    // An Other selector shares its field with the question's main choices.
+    // A separate choice cannot be cleared or restored through this selector.
+    if (input.hasAttribute("data-lg-other-panel") && recorded &&
+        !Array.from(input.querySelectorAll<HTMLOptionElement>("option")).some(option => option.value === recorded)) return;
+    cleared.set(input, { draft: input.value, recorded });
+    if (recorded !== undefined) writeValue(input, "");
+    else input.value = "";
+  });
+  for (const to of candidates) {
+    engine.goTo(to);
+    if (engine.current() !== from) return;
+  }
+  if (!candidates.length) {
+    engine.next();
+    // An accepted Continue can stay on this page while it waits for the server.
+    if (!pageHasErrors()) return;
+  }
+  for (const [input, { draft, recorded }] of cleared) {
+    if (recorded !== undefined) writeValue(input, recorded);
+    // Restored visits can have a stored answer and a still-blank control.
+    if (input.value !== draft) input.value = draft;
+  }
+  notice("There isn't another screen to skip to.");
+}
+
+function perform(action: PublishedAction): void {
+  switch (action.do) {
+    case "go_to": {
+      const from = engine.current();
+      const to = engine.config.sections.findIndex((section: Section) =>
+        section.section_public_id === action.screen && section.display_mode !== "popup");
+      if (to < 0 || to === from) {
+        notice("That screen is unavailable.");
+        break;
+      }
+      jump = { from, to };
+      engine.next();
+      // A valid tap while the attempt is being bound will be replayed by the
+      // engine. A failed tap must never redirect a later ordinary Continue.
+      if (jump && pageHasErrors()) jump = undefined;
+      break;
+    }
+    case "skip":
+      skipQuestion();
+      break;
+    case "popup_open":
+      runtime.actions[ACTION_OPEN_POPUP]?.({ section: action.popup, via: "button" });
+      break;
+    case "popup_close":
+      runtime.actions[ACTION_CLOSE_POPUP]?.({});
+      break;
+    case "price_list":
+      runtime.actions[ACTION_APPLY_PRICE_LIST]?.({ list: action.list });
+      if (action.close_popup !== false) runtime.actions[ACTION_CLOSE_POPUP]?.({});
+      break;
+  }
+}
+
+export const hooks: Partial<LgDynHooks> = {
+  boot(api) {
+    engine = api;
+    jump = undefined;
+    hosts.clear();
+  },
+  decorateSection(section, el) {
+    sectionId = section.section_public_id;
+    hosts.set(section, el);
+    el.addEventListener("click", event => {
+      if (jump && (event.target as Element | null)?.closest?.("[data-lg-continue]")) jump = undefined;
+    });
+  },
+  beforeNext(index) {
+    const requested = jump;
+    if (!requested) return;
+    jump = undefined;
+    if (requested.from !== index) return;
+    // handleContinue has checked every visible section and painted its field
+    // errors before this hook. Consume this one destination instead of advance.
+    if (engine.sectionEl(requested.to)?.hidden) engine.goTo(requested.to);
+    if (engine.current() === index) notice("That screen is unavailable.");
+    return false;
+  },
+  answer() {
+    // A deferred Continue can discover an unanswered sibling when the page
+    // plan arrives. Editing that error starts a fresh navigation intent.
+    if (jump && pageHasErrors()) jump = undefined;
+  },
+  screenLeave(index) {
+    if (jump?.from === index) jump = undefined;
+  },
+  back() {
+    jump = undefined;
+  },
+  decorateComponent(comp: ButtonComponent, el) {
+    const action = comp.dyn?.[L4_KEYS.action];
+    if (!action) return;
+    const label = el.querySelector(".lg-btn-label");
+    if (action.icon_svg) {
+      // The worker resolves every glyph from its icon catalog.
+      const icon = `<span class="lg-l4-icon" aria-hidden="true">${action.icon_svg}</span>`;
+      const right = action.icon_place === "right";
+      if (label) label.insertAdjacentHTML(right ? "afterend" : "beforebegin", icon);
+      else el.insertAdjacentHTML(right ? "beforeend" : "afterbegin", icon);
+    }
+    if (action.do === "continue") return;
+    el.removeAttribute("data-lg-continue");
+    el.setAttribute("type", "button");
+    if (action.do === "link" || action.do === "copy") return;
+
+    // A pop-up button belongs to the decorated section even while the engine
+    // has a different screen selected behind the pop-up.
+    const section = sectionId;
+    const authoredLabel = typeof comp.props?.label === "string" ? comp.props.label : (label ?? el).textContent ?? "";
+    el.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      jump = undefined;
+      runtime.emit("button_tapped", {
+        section, part: comp.question_id, action: action.do, label: authoredLabel,
+      });
+      perform(action);
+    });
+  },
+};
+export const css = "";

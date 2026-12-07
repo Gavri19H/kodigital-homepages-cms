@@ -69,6 +69,8 @@
 //      is gone (B6).
 
 import { escapeHtml } from "../../templates/layout";
+import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
+import { dynFrameProgressStyles, type DynFrameProgressStyle } from "../dynamic/slots";
 import {
   FRAME_BACKGROUND_STYLES,
   FRAME_BRAND_LOGO_LAYOUTS,
@@ -738,8 +740,9 @@ const PROGRESS_TYPE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = F
 // funnel.ts's OWN progress-style radios (a real input, not a hand-rolled
 // role="radio" div), just restyled here into the pack's horizontal thumbnail-
 // card layout instead of a vertical list.
-function renderProgressTypePicker(): string {
-  const cards = PROGRESS_TYPE_OPTIONS.map(
+function renderProgressTypePicker(styles: readonly DynFrameProgressStyle[]): string {
+  const options = [...PROGRESS_TYPE_OPTIONS, ...styles.map(style => ({ value: style.key, label: style.label }))];
+  const cards = options.map(
     (o) => `<label class="lg-tpl2-ptype">
       <input type="radio" name="lg-progress-style" value="${escapeHtml(o.value)}" data-frame-key="progress.style" data-frame-radio="1" />
       <span class="lg-tpl2-ptype-thumb lg-tpl2-ptype-thumb--${escapeHtml(o.value)}" aria-hidden="true"></span>
@@ -751,7 +754,10 @@ function renderProgressTypePicker(): string {
   // native browser mutual-exclusion (and funnel.ts's OTHER 6-option list,
   // which shares this exact `name`) always agrees on which ONE is checked.
   const hiddenProxy = `<input type="radio" id="lg-tpl-progress-hidden-radio" name="lg-progress-style" value="hidden" data-frame-key="progress.style" data-frame-radio="1" class="lg-tpl2-visually-hidden" aria-hidden="true" tabindex="-1" />`;
-  return `<div class="lg-tpl2-ptype-grid" id="lg-tpl-progress-types" role="radiogroup" aria-label="Progress style">${cards}</div>${hiddenProxy}`;
+  const controls = styles.filter(style => style.controlsHtml).map(style =>
+    `<div data-dyn-progress-controls="${escapeHtml(style.key)}" hidden>${style.controlsHtml}</div>`,
+  ).join("");
+  return `<div class="lg-tpl2-ptype-grid" id="lg-tpl-progress-types" role="radiogroup" aria-label="Progress style">${cards}</div>${hiddenProxy}${controls}`;
 }
 
 // A 2–3-way segmented control over a closed enum, `data-frame-key`-wired
@@ -815,14 +821,14 @@ function toggleControl(label: string, key: string, help?: string): string {
 //     test/leadgen-frame-progress-back.test.ts). §4 R3's corollary — "A control
 //     that cannot be honoured must not be offered" — so it is not offered
 //     there, the same treatment "Marker icon" gets on the styles that ignore it.
-function renderTplBoxProgress(): string {
+function renderTplBoxProgress(styles: readonly DynFrameProgressStyle[]): string {
   return `<div class="lg-inspector-panel lg-panel-card active" data-tplbox-panel="progress">
   <h3>I &middot; Progress</h3>
   <p class="form-help">Shows visitors how far through the funnel they are.</p>
 
   <div class="lg-tpl2-eyebrow">Style</div>
-  ${renderProgressTypePicker()}
-  <p class="form-help">5 real styles (Bar/Dots/Numbered/Percent/Icon on track) &mdash; "Hidden" is the toggle below, not a 6th style.</p>
+  ${renderProgressTypePicker(styles)}
+  <p class="form-help">${styles.length ? 'Use "Show progress bar" to hide or restore the selected style.' : '5 real styles (Bar/Dots/Numbered/Percent/Icon on track) &mdash; "Hidden" is the toggle below, not a 6th style.'}</p>
   <div id="lg-tpl-progress-icon-row" class="lg-hidden">${frameSelect("Marker icon", "progress.icon", FRAME_PROGRESS_ICONS, {
     dot: "Plain dot",
     car: "Car",
@@ -1026,7 +1032,7 @@ function renderElementsList(): string {
 }
 
 
-function renderSettingsColumn(answerFields: readonly QuoteRulesRailAnswerField[]): string {
+function renderSettingsColumn(answerFields: readonly QuoteRulesRailAnswerField[], styles: readonly DynFrameProgressStyle[]): string {
   return `<div class="lg-tplbox-editor" id="lg-tplbox-editor">
     <p class="form-help" id="lg-tplbox-hint" hidden>Choose a box above to edit it.</p>
     ${renderTplBoxBackground()}
@@ -1036,7 +1042,7 @@ function renderSettingsColumn(answerFields: readonly QuoteRulesRailAnswerField[]
     ${renderTplBoxFreeText()}
     ${renderTplBoxBrandLogos()}
     ${renderTplBoxImages()}
-    ${renderTplBoxProgress()}
+    ${renderTplBoxProgress(styles)}
     ${renderTplBoxFooter()}
     ${renderTplBoxRedirect()}
   </div>`;
@@ -1300,7 +1306,10 @@ const TPL_STYLES = `
 // either half of that pairing disappears.
 // ---------------------------------------------------------------------------
 
-const TPL_SCRIPT = `
+function templatesScript(styles: readonly DynFrameProgressStyle[]): string {
+  const labels = { ...PROGRESS_STYLE_LABELS, ...Object.fromEntries(styles.map(style => [style.key, style.label])) };
+  const hasControls = styles.some(style => style.controlsHtml);
+  return `
 (function () {
   'use strict';
   var LG_API = '/api/admin/leadgen';
@@ -1311,7 +1320,7 @@ const TPL_SCRIPT = `
   // R2 P8 S4.2 — the SAME operator words the Style tiles show (one vocabulary
   // per thing), interpolated from the one server map so the pill, the
   // apply-confirm sentences and the tiles cannot drift.
-  var PROGRESS_LABELS = ${JSON.stringify(PROGRESS_STYLE_LABELS)};
+  var PROGRESS_LABELS = ${JSON.stringify(labels).replace(/</g, "\\u003c")};
   function progressStyleLabel(v) {
     return (v !== null && v !== undefined && PROGRESS_LABELS[v]) ? PROGRESS_LABELS[v] : String(v);
   }
@@ -2169,7 +2178,11 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
       if (!row) { continue; }
       var base = row.className.replace(/\\s*lg-hidden/g, '');
       row.className = rows[i][1] ? base : base + ' lg-hidden';
-    }
+    }${hasControls ? `
+    var blocks = document.querySelectorAll('[data-dyn-progress-controls]');
+    for (i = 0; i < blocks.length; i++) {
+      blocks[i].hidden = blocks[i].getAttribute('data-dyn-progress-controls') !== style;
+    }` : ""}
   }
   function wireProgressToggle() {
     var toggle = byId('lg-tpl-progress-show-checkbox');
@@ -2959,7 +2972,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
       if (res.ok && res.body) {
         myFrame = deepClone(res.body.frame_config || {}) || {};
         if (boot) { boot.frame = res.body; }
-        announceTargetFunnelFrame(targetFunnel, res.body);
+        announceTargetFunnelFrame(targetFunnel, res.body);${hasControls ? "\n        syncProgressIconRow();" : ""}
       }
       renderCanvasPreview();
     });
@@ -3207,7 +3220,10 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     init();
   }
 }());
-`;
+${styles.map(style => style.script).filter(Boolean).join("\n;\n")}`;
+}
+
+const TPL_SCRIPT = templatesScript([]);
 
 
 // Round-4 P5b: before this rebuild, the Templates tab was the retired v2.x
@@ -3219,17 +3235,19 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
 // unchanged inline toggle into that canvas-embedded card.
 export function renderTemplatesTabPanel(isControl: boolean, answerFields: readonly QuoteRulesRailAnswerField[]): string {
   void isControl; // reserved: no per-arm override switch on the box-picker element groups (funnel-wide only) — see the section header doc comment.
+  ensureDynamicRegistered();
+  const styles = dynFrameProgressStyles().filter(style => !Object.hasOwn(PROGRESS_STYLE_LABELS, style.key));
   return `<div class="lg-qpanel" data-panel="templates">
   <style>${TPL_STYLES}</style>
   ${renderTemplateBar()}
   <div class="lg-tpl2-shell" id="lg-tpl-shell">
     <div class="lg-tpl2-left">${renderElementsList()}</div>
     <div class="lg-tpl2-center">${renderCanvas()}</div>
-    <div class="lg-tpl2-right">${renderSettingsColumn(answerFields)}</div>
+    <div class="lg-tpl2-right">${renderSettingsColumn(answerFields, styles)}</div>
   </div>
   ${renderApplyDialog()}
   ${renderAbTemplatesDialog()}
   ${renderFooterLinkModal()}
-  <script>${TPL_SCRIPT}</script>
+  <script>${styles.length ? templatesScript(styles) : TPL_SCRIPT}</script>
 </div>`;
 }

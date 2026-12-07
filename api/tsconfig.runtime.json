@@ -8,6 +8,8 @@
   },
   "include": [
     "src/public/leadgen/runtime/**/*.ts",
+    "src/public/leadgen/dynamic/client/**/*.ts",
+    "src/public/leadgen/dynamic/*/client/**/*.ts",
     "test/leadgen-runtime-hydration.test.ts",
     "test/leadgen-frame-engine-sim.test.ts",
     "test/leadgen-r1-runtime-recording.test.ts",

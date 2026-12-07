@@ -1,0 +1,275 @@
+import { registerDrawer, visualRoot, type VisualCtx } from "./core";
+import { drawLineExtras, linePointIndex, zoneStart } from "./line-extras";
+
+const width = 340;
+const padding = 16;
+const plotWidth = width - 2 * padding;
+const baseline = 168;
+const zoneHeight = (baseline - padding) * 0.2;
+const plotRight = width - padding;
+const labelObservers = new WeakMap<HTMLElement, ResizeObserver>();
+let drawingId = 0;
+
+export function linePoints(ctx: VisualCtx): Array<{ x: number; y: number; value: number }> {
+  const { start, end, line } = ctx.props;
+  const from = ctx.value(start) ?? 0;
+  const to = ctx.value(end) ?? 0;
+  const count = line?.points ?? 4;
+  const zoneAtEnd = linePointIndex(line?.zone?.after, count) === count - 1;
+  const span = zoneAtEnd ? plotWidth * 0.58 : plotWidth;
+  // Higher values sit higher on screen. Equal endpoints share the midline.
+  const verticalSpan = Math.sign(from - to) * 124;
+  return Array.from({ length: count }, (_, i) => {
+    const x = i / (count - 1);
+    const fraction = (line?.shape ?? "ease_out") === "ease_out" ? 1 - (1 - x) ** 3 : x;
+    return {
+      x: padding + span * x,
+      y: 88 + verticalSpan * (fraction - 0.5),
+      value: from === to ? from : from * (1 - fraction) + to * fraction,
+    };
+  });
+}
+
+function calendarDate(stamp: number | undefined): Date | undefined {
+  if (stamp === undefined) return;
+  const date = new Date(stamp);
+  // An ISO day is UTC midnight. For a time of day use the visitor's calendar
+  // date, then measure the whole axis in UTC days (including across DST).
+  if (stamp % 86400000 !== 0) {
+    date.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+    date.setUTCHours(0, 0, 0, 0);
+  }
+  if (Number.isFinite(date.getTime())) return date;
+}
+
+type TextAnchor = "start" | "middle" | "end";
+type Label = (x: number, y: number, text: string, anchor: TextAnchor) => SVGElement;
+function monthAxis(ctx: VisualCtx, startX: number, endX: number, y: number, label: Label): void {
+  const { from_date, to_date } = ctx.props.line ?? {};
+  const from = calendarDate(ctx.value(from_date));
+  const to = calendarDate(ctx.value(to_date));
+  if (!from || !to) return;
+  const ticks = ctx.props.axis_ticks;
+  const monthly = ticks?.every_month ?? true;
+  const span = endX - startX;
+  const elapsed = to.getTime() - from.getTime();
+  const months = 12 * (to.getUTCFullYear() - from.getUTCFullYear()) + to.getUTCMonth() - from.getUTCMonth();
+  // On very long date ranges, several month boundaries occupy the same plot pixel.
+  const intervals = monthly ? Math.min(plotWidth, Math.max(1, Math.abs(months))) : 1;
+  const now = new Date();
+  const today = from.getUTCFullYear() === now.getFullYear() && from.getUTCMonth() === now.getMonth() && from.getUTCDate() === now.getDate();
+  const month = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { month: "short", timeZone: "UTC" });
+  const tick = new Date(from.getTime());
+  const fromFormat = from_date && "var" in from_date && from_date.format;
+  const toFormat = to_date && "var" in to_date && to_date.format;
+  // A shared endpoint format also describes the interior. When they disagree,
+  // keep the automatic month name between the two independently formatted ends.
+  const monthRef = fromFormat && toFormat && fromFormat !== toFormat ? undefined
+    : fromFormat ? from_date : toFormat ? to_date : undefined;
+  for (let i = 0; i <= intervals; i++) {
+    const first = i === 0;
+    const last = i === intervals;
+    const caption = first ? ticks?.start_label : last ? ticks?.goal_label : undefined;
+    if (!first && !last) tick.setUTCFullYear(from.getUTCFullYear(), from.getUTCMonth() + Math.round(months * i / intervals), 1);
+    const date = first ? from : last ? to : tick;
+    const fraction = first ? 0 : last ? 1 : (date.getTime() - from.getTime()) / elapsed;
+    const ref = first ? from_date : last ? to_date : monthRef;
+    const text = caption ? ctx.text(caption)
+      : ctx.format(date.toISOString().slice(0, 10), ref, "as_is", first && today ? "Now" : month.format(date));
+    label(startX + span * fraction, y, text, first ? "start" : last ? "end" : "middle");
+  }
+}
+
+registerDrawer("line", ctx => {
+  const { svg, color } = ctx;
+  const { shape = "ease_out", area, gradient, labels = "ends", zone, callout } = ctx.props.line ?? {};
+  const points = linePoints(ctx);
+  const first = points[0]!;
+  const last = points[points.length - 1]!;
+  const span = last.x - first.x;
+  const zonePoint = points[linePointIndex(zone?.after, points.length)];
+  const calloutIndex = linePointIndex(callout?.point, points.length);
+  const goalY = calloutIndex === points.length - 1 ? last.y + 14 : last.y - 9;
+  // The callout sits above its dot. A goal label in the maintenance band
+  // gets a separate row below it, with room left for both date-axis rows.
+  const stackedGoalY = zonePoint && zone?.label && labels !== "none" &&
+    goalY + 4 > zonePoint.y && goalY - 14 < zonePoint.y + zoneHeight
+    ? zonePoint.y + zoneHeight + 16 : undefined;
+  const axisBaseline = Math.max(191, (stackedGoalY ?? 0) + 36);
+  const height = axisBaseline + 9;
+  let d = `M${first.x} ${first.y}`;
+  if (shape === "ease_out") {
+    // With equally spaced control x's and both control y's at the end,
+    // this cubic traces exactly the same easing function as the sampled points.
+    d += ` C${first.x + span / 3} ${last.y} ${last.x - span / 3} ${last.y} ${last.x} ${last.y}`;
+  } else if (shape === "steps") {
+    for (const p of points.slice(1)) d += ` H${p.x} V${p.y}`;
+  } else {
+    d += ` L${last.x} ${last.y}`;
+  }
+
+  const root = visualRoot(ctx.host);
+  // The callout's containing block ends with the chart, above shared captions.
+  let frame = root;
+  if (calloutIndex >= 0) {
+    root.style.display = "flow-root"; // Keep the chart's top margin inside the visual.
+    frame = root.appendChild(document.createElement("div"));
+  }
+  frame.style.position = "relative";
+  const chart = frame.appendChild(svg("svg", {
+    width: "100%", height, viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: "none", style: "display:block",
+  }));
+  const plot = chart.appendChild(svg("g", { "data-lg-dyn-plot": "" }));
+  // A separate viewport stretches the text positions with the plot, but keeps
+  // the glyphs at their inherited font size and aspect ratio.
+  const words = frame.appendChild(svg("svg", {
+    width: "100%", height, fill: color("labels"), "font-size": "0.8em",
+    style: "position:absolute;top:0;left:0;pointer-events:none",
+  }));
+  const rtl = getComputedStyle(words).direction === "rtl";
+  const labelsToFit: Array<{ el: SVGTextElement; x: number; axis: boolean; anchor: TextAnchor }> = [];
+  function logicalAnchor(anchor: TextAnchor): TextAnchor {
+    return rtl && anchor !== "middle" ? (anchor === "start" ? "end" : "start") : anchor;
+  }
+  function label(x: number, y: number, text: string, anchor: TextAnchor): SVGElement {
+    const el = words.appendChild(svg("text", { x: `${100 * x / width}%`, y, "text-anchor": logicalAnchor(anchor) })) as SVGTextElement;
+    el.textContent = text;
+    labelsToFit.push({ el, x, axis: y === axisBaseline, anchor });
+    return el;
+  }
+
+  const part = ctx.comp.dyn_id ?? ctx.host.getAttribute("data-lg-dyn-id") ?? "line";
+  // A generated ID such as p0 can recur on a different screen in the same DOM.
+  const prefix = `${part}-line-${++drawingId}`;
+  function localUrl(id: string): string {
+    // Preserve the authored ID and escape URL and CSS delimiters in its references.
+    const fragment = encodeURIComponent(id).replace(/['()]/g, c => "%" + c.charCodeAt(0).toString(16));
+    return `url(#${fragment})`;
+  }
+  const defs = chart.appendChild(svg("defs", {}));
+  function paint(name: string, attrs: Record<string, string | number>, start: string, end: string, fromOpacity = 1, toOpacity = 1) {
+    const id = `${prefix}-${name}`;
+    const grad = defs.appendChild(svg("linearGradient", { id, ...attrs }));
+    grad.appendChild(svg("stop", { offset: 0, "stop-color": start, "stop-opacity": fromOpacity }));
+    grad.appendChild(svg("stop", { offset: 1, "stop-color": end, "stop-opacity": toOpacity }));
+    return localUrl(id);
+  }
+
+  // User-space gradients also paint horizontal lines, whose bounding box has no height.
+  const stroke = gradient ? paint("stroke", {
+    gradientUnits: "userSpaceOnUse", x1: first.x, x2: last.x, y1: 0, y2: 0,
+  }, color("bad"), color("good")) : color("line");
+  let clipRect: SVGElement | undefined;
+  if (area) {
+    const fill = color("fill");
+    const areaPaint = paint("fill", { x1: 0, x2: 0, y1: 0, y2: 1 }, fill, fill, 0.35, 0.02);
+    const id = `${prefix}-clip`;
+    const clip = defs.appendChild(svg("clipPath", { id }));
+    clipRect = clip.appendChild(svg("rect", { x: 0, y: 0, width: 0, height }));
+    plot.appendChild(svg("path", {
+      d: `${d} V${baseline} H${first.x} Z`, fill: areaPaint, "clip-path": localUrl(id),
+    }));
+  }
+  // SVG maps one author unit to the entire measured path, including step risers.
+  const path = plot.appendChild(svg("path", {
+    d, fill: "none", stroke, "stroke-width": 3, "stroke-linejoin": "round",
+    pathLength: 1, "stroke-dasharray": 1,
+  }));
+  const extras = drawLineExtras(ctx, points, { group: plot, frame, width, height, right: plotRight, zoneHeight });
+  const { start, end } = ctx.props;
+  const seriesRef = start && "var" in start ? start : end;
+  const marks = points.map(({ x, y, value }, i) => {
+    const dot = plot.appendChild(svg("circle", { cx: x, cy: y, r: 3.5, fill: stroke }));
+    const labelled = labels === "every" || (labels === "ends" && (i === 0 || i === points.length - 1));
+    const anchor = i === 0 ? "start" : i === points.length - 1 ? "end" : "middle";
+    const valueY = i === points.length - 1 ? stackedGoalY ?? goalY : i === calloutIndex ? y + 14 : y - 9;
+    const endpoint = i === 0 ? start : i === points.length - 1 ? end : undefined;
+    const ref = endpoint && "var" in endpoint ? endpoint : seriesRef;
+    const text = labelled ? label(x, valueY, ctx.nonnumericLabel(endpoint)
+      ?? ctx.format(value, ref, "unit_visitor", String(Number(value.toFixed(1)))), anchor) : undefined;
+    return { x, dot, text };
+  });
+  monthAxis(ctx, first.x, last.x, axisBaseline, label);
+  function fitLabels() {
+    const scale = words.getBoundingClientRect().width / width;
+    if (!scale) return false;
+    extras.fit();
+    // Measure the unclamped glyphs together before positioning either axis row.
+    for (const { el } of labelsToFit) el.removeAttribute("textLength");
+    const lengths = labelsToFit.map(({ el }) => el.getComputedTextLength?.() ?? 0);
+    const available = plotWidth * scale;
+    const ticks: { el: SVGTextElement; left: number; right: number }[] = [];
+    labelsToFit.forEach(({ el, x, axis, anchor }, index) => {
+      const natural = lengths[index]!;
+      const length = Math.min(natural, available);
+      if (natural > available) {
+        el.setAttribute("textLength", String(available));
+        el.setAttribute("lengthAdjust", "spacingAndGlyphs");
+      }
+      const position = (x - padding) * scale;
+      // Turn a near-edge month label inward while retaining its actual date's x.
+      let align = anchor;
+      if (align === "middle") {
+        if (position < length / 2) align = "start";
+        else if (available - position < length / 2) align = "end";
+      }
+      el.setAttribute("text-anchor", logicalAnchor(align));
+      const left = position - (align === "start" ? 0 : align === "middle" ? length / 2 : length);
+      const inside = Math.max(0, Math.min(left, available - length));
+      el.setAttribute("dx", String(inside - left));
+      if (axis) ticks.push({ el, left: inside, right: inside + length });
+    });
+    const start = ticks.shift();
+    const goal = ticks.pop();
+    if (start && goal) {
+      // Reserve both endpoint captions before fitting any month between them.
+      const gap = 2;
+      const goalRow = start.right + gap <= goal.left ? 0 : 1;
+      goal.el.setAttribute("dy", goalRow ? "-1.2em" : "0");
+      const rowEnds = [start.right, -Infinity];
+      for (const { el, left, right } of ticks) {
+        const row = rowEnds.findIndex((end, i) => left >= end + gap && (i !== goalRow || right + gap <= goal.left));
+        el.setAttribute("visibility", row < 0 ? "hidden" : "visible");
+        if (row < 0) continue;
+        el.setAttribute("dy", row ? "-1.2em" : "0");
+        rowEnds[row] = right;
+      }
+    }
+    return true;
+  }
+  // screenEnter prepares the drawing just before the engine unhides its
+  // screen. Refit after that synchronous toggle, also for reduced motion.
+  if (!fitLabels()) void Promise.resolve().then(() => { if (words.isConnected) fitLabels(); });
+  labelObservers.get(ctx.host)?.disconnect();
+  labelObservers.delete(ctx.host);
+  if ((labelsToFit.length || zonePoint || extras.bubble) && typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(() => {
+      if (words.isConnected) fitLabels();
+      else {
+        observer.disconnect();
+        if (labelObservers.get(ctx.host) === observer) labelObservers.delete(ctx.host);
+      }
+    });
+    observer.observe(words);
+    if (extras.bubble) observer.observe(extras.bubble, { box: "border-box" });
+    labelObservers.set(ctx.host, observer);
+  }
+  if (document.fonts?.status === "loading") {
+    void document.fonts.ready.then(() => { if (words.isConnected) fitLabels(); });
+  }
+
+  return {
+    frame(t, refreshing = false) {
+      const progress = zonePoint ? Math.min(1, t / zoneStart) : t;
+      const edge = zonePoint ? first.x + progress * span : progress * width;
+      path.setAttribute("stroke-dashoffset", String(1 - progress));
+      clipRect?.setAttribute("width", String(edge));
+      for (const mark of marks) {
+        const visibility = mark.x <= edge ? "visible" : "hidden";
+        mark.dot.setAttribute("visibility", visibility);
+        mark.text?.setAttribute("visibility", visibility);
+      }
+      extras.frame(t, refreshing);
+    },
+  };
+});

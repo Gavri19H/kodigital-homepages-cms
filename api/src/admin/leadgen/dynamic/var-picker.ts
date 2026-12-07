@@ -1,0 +1,245 @@
+import { SPAN_TOKEN_RE } from "../../../public/leadgen/dynamic/shared/variables";
+import { escapeHtml } from "../../templates/layout";
+
+const dialogId = "lg-dyn-var-picker";
+
+export function renderVarPickerButton(targetInputId: string, quoteId?: string): string {
+  const quote = quoteId === undefined ? "" : ` data-quote-id="${escapeHtml(quoteId)}"`;
+  return `<button type="button" class="btn btn-secondary btn-sm" data-dyn-var-target="${escapeHtml(targetInputId)}"${quote} aria-haspopup="dialog" aria-controls="${dialogId}" aria-expanded="false">+ Variable</button>`;
+}
+
+export const VAR_PICKER_SCRIPT = `(function () {
+  function init() {
+    if (document.getElementById('${dialogId}')) return;
+    var dialog = document.createElement('dialog');
+    dialog.setAttribute('id', '${dialogId}');
+    dialog.setAttribute('aria-label', 'Insert a variable');
+    dialog.innerHTML = '<input class="form-input" type="search" aria-label="Search variables" placeholder="Search variables">' +
+      '<p data-dyn-var-note hidden>Open this section from a quote to pick its answers</p>' +
+      '<p role="status"></p><div data-dyn-var-list></div><button class="btn btn-secondary btn-sm" type="button" data-dyn-var-close>Close</button>';
+    document.body.appendChild(dialog);
+    var search = dialog.querySelector('input');
+    var note = dialog.querySelector('[data-dyn-var-note]');
+    var status = dialog.querySelector('[role="status"]');
+    var list = dialog.querySelector('[data-dyn-var-list]');
+    var spanToken = ${SPAN_TOKEN_RE};
+    var active = null;
+
+    function quoteIdFor(button) {
+      var id = button.getAttribute('data-quote-id');
+      if (id !== null) return id;
+      var owner = button.closest('[data-lg-quote-id]');
+      if (owner) return owner.getAttribute('data-lg-quote-id');
+      var frameQuote = document.querySelector('[data-frame-pick-quote]');
+      return frameQuote ? frameQuote.value : '';
+    }
+
+    function readSpans(field) {
+      try {
+        var saved = field.getAttribute('data-dyn-spans');
+        var spans = JSON.parse(saved === null ? '{}' : saved);
+        return spans && typeof spans === 'object' && !Array.isArray(spans) ? spans : null;
+      } catch (error) { return null; }
+    }
+
+    function eachSpanKey(value, visit) {
+      var match;
+      spanToken.lastIndex = 0;
+      while ((match = spanToken.exec(value)) !== null) visit(match[1]);
+    }
+
+    function isPickOnly(field) {
+      return field.readOnly && field.hasAttribute('data-dyn-pick-only');
+    }
+
+    function notifyEdit(field) {
+      field.focus();
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function renderChips(field, labels) {
+      var preview = field.lgDynVarPreview;
+      if (!preview) {
+        var row = document.createElement('div');
+        row.setAttribute('aria-label', 'Inserted variables');
+        row.setAttribute('role', 'group');
+        field.insertAdjacentElement('afterend', row);
+        preview = { row: row };
+        field.lgDynVarPreview = preview;
+        field.addEventListener('input', function () { renderChips(field); });
+      }
+      if (labels) preview.labels = labels;
+      var spans = readSpans(field);
+      preview.row.textContent = '';
+      eachSpanKey(field.value, function (key) {
+        var ref = spans && spans[key];
+        var label = ref && preview.labels && preview.labels[ref.var];
+        if (typeof label !== 'string') return;
+        var chip = document.createElement('span');
+        chip.className = 'badge';
+        chip.textContent = label;
+        preview.row.appendChild(chip);
+      });
+      if (isPickOnly(field) && !field.disabled && field.value) {
+        var clear = document.createElement('button');
+        clear.setAttribute('type', 'button');
+        clear.setAttribute('aria-label', 'Clear variable');
+        clear.setAttribute('data-dyn-var-clear', '');
+        clear.className = 'btn btn-secondary btn-sm';
+        clear.textContent = '\\u00d7';
+        clear.addEventListener('click', function () {
+          if (field.disabled || !isPickOnly(field)) return;
+          field.value = '';
+          field.setAttribute('data-dyn-spans', '{}');
+          notifyEdit(field);
+        });
+        preview.row.appendChild(clear);
+      }
+      preview.row.hidden = !preview.row.firstChild;
+    }
+
+    function updatePreview(field, groups) {
+      var labels = Object.create(null);
+      groups.forEach(function (group) {
+        group.items.forEach(function (item) { labels[item.id] = item.label; });
+      });
+      renderChips(field, labels);
+    }
+
+    function closePicker() {
+      if (!active) return;
+      var button = active.button;
+      button.setAttribute('aria-expanded', 'false');
+      active = null;
+      dialog.close();
+      button.focus();
+    }
+
+    function insert(item) {
+      var field = active.field;
+      var start = active.start;
+      var end = active.end;
+      var pickOnly = isPickOnly(field);
+      var spans = pickOnly ? {} : readSpans(field);
+      if (!spans) {
+        status.textContent = 'The saved variable references could not be read.';
+        return;
+      }
+      var n = 1;
+      if (!pickOnly) {
+        var used = Object.create(null);
+        Object.keys(spans).forEach(function (key) { used[key] = true; });
+        eachSpanKey(field.value, function (key) { used[key] = true; });
+        while (used['s' + n]) n++;
+      }
+      var key = 's' + n;
+      var token = '{{v:' + key + '}}';
+      spans[key] = { var: item.id };
+      if (pickOnly) field.value = token;
+      else if (start === null) field.value += token;
+      else field.setRangeText(token, start, end, 'end');
+      field.setAttribute('data-dyn-spans', JSON.stringify(spans));
+      closePicker();
+      notifyEdit(field);
+    }
+
+    function renderList() {
+      if (!active || !active.groups) return;
+      var query = search.value.trim().toLowerCase();
+      list.textContent = '';
+      active.groups.forEach(function (group) {
+        if (group.group === 'This moment' && !active.button.closest('[data-l11-plan]')) return;
+        var groupMatches = group.group.toLowerCase().indexOf(query) !== -1;
+        var matches = group.items.filter(function (item) {
+          return groupMatches || item.label.toLowerCase().indexOf(query) !== -1;
+        });
+        if (!matches.length) return;
+        var section = document.createElement('fieldset');
+        var legend = document.createElement('legend');
+        legend.textContent = group.group;
+        section.appendChild(legend);
+        matches.forEach(function (item) {
+          var option = document.createElement('button');
+          option.type = 'button';
+          option.className = 'btn btn-secondary btn-sm';
+          option.textContent = item.example ? item.label + ' \\u00b7 ' + item.example : item.label;
+          option.addEventListener('click', function () { insert(item); });
+          section.appendChild(option);
+        });
+        list.appendChild(section);
+      });
+      status.textContent = list.firstChild ? '' : 'No matching variables.';
+    }
+
+    function loadGroups(quoteId) {
+      var url = '/api/admin/leadgen/dyn/variables';
+      if (quoteId) url += '?quote_id=' + encodeURIComponent(quoteId);
+      return fetch(url).then(function (response) {
+        if (!response.ok) throw new Error('Could not load variables.');
+        return response.json();
+      }).then(function (data) { return data.groups; });
+    }
+
+    // Restore chips for fields that already contain saved spans. Fields in
+    // the same quote share this initial read. Opening the picker reads afresh.
+    var initialLoads = Object.create(null);
+    Array.prototype.forEach.call(document.querySelectorAll('[data-dyn-var-target]'), function (button) {
+      var field = document.getElementById(button.getAttribute('data-dyn-var-target'));
+      if (!field) return;
+      if (isPickOnly(field)) renderChips(field);
+      if (!field.hasAttribute('data-dyn-spans') || !field.value.match(spanToken)) return;
+      var quoteId = quoteIdFor(button);
+      if (!initialLoads[quoteId]) initialLoads[quoteId] = loadGroups(quoteId);
+      initialLoads[quoteId].then(function (groups) {
+        var preview = field.lgDynVarPreview;
+        if ((!preview || !preview.labels) && quoteIdFor(button) === quoteId) updatePreview(field, groups);
+      }, function () {});
+    });
+
+    document.addEventListener('click', function (event) {
+      var button = event.target.closest && event.target.closest('[data-dyn-var-target]');
+      if (!button || active) return;
+      var field = document.getElementById(button.getAttribute('data-dyn-var-target'));
+      if (!field || (field.tagName !== 'INPUT' && field.tagName !== 'TEXTAREA') || field.disabled) return;
+      if (field.readOnly) {
+        if (!isPickOnly(field)) return;
+        renderChips(field);
+      }
+      var quoteId = quoteIdFor(button);
+      var state = { button: button, field: field, start: field.selectionStart, end: field.selectionEnd, groups: null };
+      active = state;
+      search.value = '';
+      list.textContent = '';
+      note.hidden = !!quoteId;
+      status.textContent = 'Loading variables\\u2026';
+      button.setAttribute('aria-expanded', 'true');
+      dialog.showModal();
+      search.focus();
+      loadGroups(quoteId).then(function (groups) {
+        if (active !== state) return;
+        state.groups = groups;
+        updatePreview(field, groups);
+        renderList();
+      }).catch(function () {
+        if (active === state) status.textContent = 'Could not load variables. Close and reopen to retry.';
+      });
+    });
+    search.addEventListener('input', renderList);
+    dialog.querySelector('[data-dyn-var-close]').addEventListener('click', closePicker);
+    dialog.addEventListener('cancel', function (event) { event.preventDefault(); closePicker(); });
+    dialog.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') { event.preventDefault(); closePicker(); return; }
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      var options = list.querySelectorAll('button');
+      if (!options.length) return;
+      var index = Array.prototype.indexOf.call(options, event.target);
+      if (index < 0 && event.target !== search) return;
+      event.preventDefault();
+      var next = event.key === 'ArrowDown' ? Math.min(index + 1, options.length - 1) : Math.max(0, index - 1);
+      options[next].focus();
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();`;

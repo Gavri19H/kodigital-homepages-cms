@@ -1,0 +1,274 @@
+import { escapeHtml } from "../../../templates/layout";
+import { branding, leadgenPageShell, renderLeadgenTabs, type UiContext } from "../../ui";
+import { jsonForScriptTag } from "../../ui-payload-builder";
+import { RULES_BUILDER_SCRIPT } from "../../ui-rules-builder";
+import { AUCTION_RULE_FIELDS, EMPTY_RULE_LIST_MESSAGE, readAuction, type AuctionMember } from "./auction-handlers";
+
+const offersPath = "/admin/leadgen/dyn/l8/offers/";
+const providers = { stripe: "Stripe", paypro: "PayPro" };
+const modes = { test: "Test", live: "Live" };
+const actions = { include_only: "Only for visitors who match", exclude: "Never for visitors who match" };
+const proportional = " — visitors are split in proportion";
+
+const styles = `
+#l8-auction fieldset{border:0;margin:0;padding:0;min-width:0}
+#l8-auction .l8-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:12px 0}
+#l8-auction .l8-controls label{max-width:100%}
+#l8-auction td input{width:6em}
+#l8-r-cond-mount .lg-rb-row,#l8-r-cond-mount .lg-rb-val{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#l8-r-cond-mount .lg-rb-row>*,#l8-r-cond-mount .lg-rb-val>*{width:auto;max-width:100%}
+#l8-r-cond-mount .lg-rb-chips:empty{display:none}
+#l8-auction ul{padding-inline-start:1.5em}
+#l8-auction li{margin-block:8px}
+`;
+
+function option(id: string, label: string): string {
+  return `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`;
+}
+
+function memberRow(member?: AuctionMember): string {
+  return `<tr${member ? ` data-l8-member="${escapeHtml(member.offer)}"` : ""}>
+    <td><a${member ? ` href="${offersPath}${escapeHtml(encodeURIComponent(member.offer))}"` : ""}>${escapeHtml(member?.name)}</a></td>
+    <td data-l8-provider>${member ? providers[member.provider] : ""}</td><td data-l8-mode>${member ? modes[member.mode] : ""}</td>
+    <td><input type="number" class="form-input" aria-label="Share %" min="0" max="100" step="any" required value="${escapeHtml(member?.share)}"></td>
+    <td><button type="button" class="btn btn-sm btn-secondary" data-l8-remove-member>Remove</button></td>
+  </tr>`;
+}
+
+function ruleItem(id = "", description = ""): string {
+  return `<li data-l8-rule="${escapeHtml(id)}"><span>${escapeHtml(description)}</span>
+    <button type="button" class="btn btn-sm btn-secondary" data-l8-remove-rule>Remove rule</button></li>`;
+}
+
+type Auction = NonNullable<Awaited<ReturnType<typeof readAuction>>>;
+type OfferChoice = { id: string; name: string };
+
+function editor(auction: Auction, activeOffers: OfferChoice[]) {
+  const names = new Map(auction.members.map(m => [m.offer, m.name]));
+  const choices = activeOffers.map(({ id, name }) => ({ id, label: `${name} · lgpo_…${id.slice(-6)}` }));
+  const available = choices.filter(o => !names.has(o.id));
+  const sum = Number(auction.members.reduce((total, m) => total + m.share, 0).toPrecision(15));
+  const encodedId = escapeHtml(encodeURIComponent(auction.id));
+  return `<div id="l8-auction" data-api="/api/admin/leadgen/dyn/l8/auctions/${encodedId}">
+    <a href="/admin/leadgen/auction/${encodedId}/edit">Back to auction editor</a>
+    <h1>${escapeHtml(auction.name)} · Product offers</h1>
+    <form class="card" id="l8-members-form"><fieldset data-l8-controls>
+      <div class="l8-controls"><label><span class="form-label">Product offer</span>
+        <select class="form-select" aria-label="Product offer" id="l8-product-offer">${available.map(o => option(o.id, o.label)).join("")}</select>
+      </label><button type="button" class="btn btn-secondary" id="l8-add"${available.length ? "" : " disabled"}>Add</button></div>
+      <div class="table-wrapper"><table class="table"><thead><tr><th>Product offer</th><th>Provider</th><th>Mode</th><th>Share %</th><th></th></tr></thead>
+      <tbody id="l8-members">${auction.members.map(memberRow).join("")}</tbody></table></div>
+      <p id="l8-no-members"${names.size ? " hidden" : ""}>No product offers in this auction.</p>
+      <p id="l8-total">Shares add up to ${sum} %${sum === 100 ? "" : proportional}</p>
+      <button class="btn btn-primary" type="submit">Save shares</button>
+    </fieldset></form>
+    <form class="card" id="l8-rule-form"><fieldset data-l8-controls>
+      <h2>Rules</h2>
+      <ul id="l8-rules">${auction.rules.map(r => ruleItem(r.id,
+        `${names.get(r.offer) ?? "Removed offer"} · ${actions[r.action]}. ${r.sentence}`)).join("")}</ul>
+      <p id="l8-no-rules"${auction.rules.length ? " hidden" : ""}>No rules yet.</p>
+      <div class="l8-controls">
+        <label><span class="form-label">Rule offer</span><select id="l8-rule-offer" class="form-select" aria-label="Rule offer">${auction.members.map(m => option(m.offer, m.name)).join("")}</select></label>
+        <label><span class="form-label">Rule action</span><select id="l8-rule-action" class="form-select" aria-label="Rule action">${Object.entries(actions).map(([id, label]) => option(id, label)).join("")}</select></label>
+      </div>
+      <div id="l8-r-cond-mount"></div><input type="hidden" id="l8-r-conditions" value='{"groups":[]}'>
+      <script type="application/json" id="l8-r-cond-fields">${jsonForScriptTag(AUCTION_RULE_FIELDS)}</script>
+      <button type="submit" class="btn btn-primary" id="l8-add-rule"${names.size ? "" : " disabled"}>Add rule</button>
+    </fieldset></form>
+    <form class="card" id="l8-try-form"><fieldset data-l8-controls>
+      <h2>Try a visitor</h2>
+      <p class="form-help">Device and OS come from this browser. Leave the visitor key blank to try a new visitor.</p>
+      <div class="l8-controls">
+        <label><span class="form-label">Country</span><input class="form-input" id="l8-country" type="text"></label>
+        <label><span class="form-label">State or region</span><input class="form-input" id="l8-state" type="text"></label>
+        <label><span class="form-label">Visitor key</span><input class="form-input" id="l8-visitor" type="text"></label>
+        <button type="submit" class="btn btn-secondary">Try</button>
+      </div><p data-l8-try-result role="status"></p>
+    </fieldset></form>
+    <p id="l8-message" role="status"></p>
+    <template id="l8-member-template">${memberRow()}</template>
+    <template id="l8-rule-template">${ruleItem()}</template>
+    <script type="application/json" id="l8-active-offers">${jsonForScriptTag(choices)}</script>
+  </div>`;
+}
+
+const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
+  'use strict';
+  function byId(id) { return document.getElementById(id); }
+  function all(root, selector) { return Array.prototype.slice.call(root.querySelectorAll(selector)); }
+  var root = byId('l8-auction');
+  var members = byId('l8-members');
+  var rules = byId('l8-rules');
+  var addOffer = byId('l8-product-offer');
+  var ruleOffer = byId('l8-rule-offer');
+  var message = byId('l8-message');
+  var result = root.querySelector('[data-l8-try-result]');
+  var active = JSON.parse(byId('l8-active-offers').textContent);
+  var fields = JSON.parse(byId('l8-r-cond-fields').textContent);
+  var providers = ${JSON.stringify(providers)};
+  var modes = ${JSON.stringify(modes)};
+  var actions = ${JSON.stringify(actions)};
+  var pending = false;
+
+  function mountBuilder() {
+    var mountEl = byId('l8-r-cond-mount');
+    var hiddenInput = byId('l8-r-conditions');
+    mountEl.textContent = '';
+    window.lgRulesBuilder.mount(mountEl, hiddenInput.value, hiddenInput, { fields: fields });
+  }
+  mountBuilder();
+
+  function busy(value) {
+    pending = value;
+    all(root, '[data-l8-controls]').forEach(function (el) { el.disabled = value; });
+  }
+  function request(path, method, body, done) {
+    if (pending) { return; }
+    busy(true);
+    message.textContent = '';
+    result.textContent = '';
+    fetch(root.getAttribute('data-api') + path, {
+      method: method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      if (res.status === 204) { return null; }
+      return res.json().then(function (data) {
+        if (!res.ok) { throw new Error(data.error || 'The request could not be completed.'); }
+        return data;
+      });
+    }).then(done).catch(function (error) {
+      message.textContent = error.message || 'The request could not be completed.';
+    }).then(function () { busy(false); });
+  }
+
+  function updateTotal() {
+    var sum = all(members, 'input').reduce(function (n, input) { return n + Number(input.value); }, 0);
+    sum = Number(sum.toPrecision(15));
+    byId('l8-total').textContent = 'Shares add up to ' + sum + ' %' + (sum === 100 ? '' : ${JSON.stringify(proportional)});
+  }
+  function appendOption(select, id, label) {
+    var opt = document.createElement('option');
+    opt.value = id;
+    opt.textContent = label;
+    select.appendChild(opt);
+  }
+  function cloneRow(template, tag) {
+    return document.importNode(byId(template).content, true).querySelector(tag);
+  }
+  function appendRule(rule, name) {
+    var row = cloneRow('l8-rule-template', 'li');
+    row.setAttribute('data-l8-rule', rule.id);
+    row.querySelector('span').textContent = name + ' \\u00b7 ' + actions[rule.action] + '. ' + rule.sentence;
+    rules.appendChild(row);
+    byId('l8-no-rules').hidden = true;
+  }
+  function showMembers(data) {
+    var names = Object.create(null);
+    var selected = ruleOffer.value;
+    members.textContent = '';
+    ruleOffer.textContent = '';
+    data.members.forEach(function (m) {
+      names[m.offer] = m.name;
+      var row = cloneRow('l8-member-template', 'tr');
+      row.setAttribute('data-l8-member', m.offer);
+      var link = row.querySelector('a');
+      link.setAttribute('href', '${offersPath}' + encodeURIComponent(m.offer));
+      link.textContent = m.name;
+      row.querySelector('[data-l8-provider]').textContent = providers[m.provider];
+      row.querySelector('[data-l8-mode]').textContent = modes[m.mode];
+      row.querySelector('input').value = String(m.share);
+      members.appendChild(row);
+      appendOption(ruleOffer, m.offer, m.name);
+    });
+    if (data.members.length) { ruleOffer.value = selected in names ? selected : data.members[0].offer; }
+    byId('l8-add-rule').disabled = data.members.length === 0;
+    byId('l8-no-members').hidden = data.members.length > 0;
+    addOffer.textContent = '';
+    var available = active.filter(function (o) { return !(o.id in names); });
+    available.forEach(function (o) { appendOption(addOffer, o.id, o.label); });
+    if (available.length) { addOffer.value = available[0].id; }
+    byId('l8-add').disabled = available.length === 0;
+    rules.textContent = '';
+    byId('l8-no-rules').hidden = data.rules.length > 0;
+    data.rules.forEach(function (r) { appendRule(r, names[r.offer] || 'Removed offer'); });
+    updateTotal();
+    message.textContent = 'Saved';
+  }
+  function saveMembers(add, remove) {
+    var items = [];
+    var rows = all(members, '[data-l8-member]');
+    for (var i = 0; i < rows.length; i++) {
+      var id = rows[i].getAttribute('data-l8-member');
+      if (id === remove) { continue; }
+      var input = rows[i].querySelector('input');
+      if (!input.reportValidity()) { return; }
+      items.push({ offer: id, share: Number(input.value) });
+    }
+    if (add) { items.push({ offer: add, share: items.length ? 0 : 100 }); }
+    request('/members', 'PUT', { members: items }, showMembers);
+  }
+  members.addEventListener('input', updateTotal);
+  members.addEventListener('click', function (e) {
+    if (e.target.hasAttribute('data-l8-remove-member')) {
+      saveMembers(null, e.target.closest('[data-l8-member]').getAttribute('data-l8-member'));
+    }
+  });
+  byId('l8-add').addEventListener('click', function () { if (addOffer.value) { saveMembers(addOffer.value, null); } });
+  byId('l8-members-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    saveMembers(null, null);
+  });
+  byId('l8-rule-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!ruleOffer.value) { return; }
+    var hiddenInput = byId('l8-r-conditions');
+    var conditions = JSON.parse(hiddenInput.value);
+    if (conditions.groups.some(function (group) {
+      return (group.op === 'in' || group.op === 'not_in') && (!Array.isArray(group.values) || !group.values.length);
+    })) {
+      message.textContent = ${JSON.stringify(EMPTY_RULE_LIST_MESSAGE)};
+      return;
+    }
+    var name = ruleOffer.options[ruleOffer.selectedIndex].textContent;
+    request('/rules', 'POST', {
+      offer: ruleOffer.value, action: byId('l8-rule-action').value, conditions: conditions
+    }, function (rule) {
+      appendRule(rule, name);
+      hiddenInput.value = '{"groups":[]}';
+      mountBuilder();
+      message.textContent = 'Rule added.';
+    });
+  });
+  rules.addEventListener('click', function (e) {
+    if (!e.target.hasAttribute('data-l8-remove-rule')) { return; }
+    var row = e.target.closest('[data-l8-rule]');
+    request('/rules/' + encodeURIComponent(row.getAttribute('data-l8-rule')), 'DELETE', undefined, function () {
+      rules.removeChild(row);
+      byId('l8-no-rules').hidden = !!rules.querySelector('[data-l8-rule]');
+      message.textContent = 'Rule removed.';
+    });
+  });
+  byId('l8-try-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    request('/try', 'POST', {
+      country: byId('l8-country').value, state: byId('l8-state').value, visitor: byId('l8-visitor').value
+    }, function (answer) {
+      var reasons = { split: 'Selected by share', only_one: 'Only eligible offer', forced: 'Forced offer', fixed: 'Fixed offer' };
+      result.textContent = answer.offer ? answer.offer.name + ' (' + providers[answer.offer.provider] + ') \\u00b7 ' + reasons[answer.arm]
+        : 'No offer for this visitor';
+    });
+  });
+})();`).replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+
+export async function auctionPage(c: UiContext): Promise<Response> {
+  const db = c.env.DB;
+  const auction = await readAuction(db, c.req.param("id")!);
+  const shell = { ...branding(c), activePath: "/admin/leadgen/auction" };
+  const tabs = renderLeadgenTabs("auction");
+  if (!auction) return c.html(leadgenPageShell({ ...shell, content: tabs + '<p class="card">Auction not found.</p>' }), 404);
+  const offers = await db.prepare(`SELECT public_id AS id, name FROM leadgen_dyn_product_offers
+    WHERE status = ? ORDER BY name COLLATE NOCASE, id`).bind("active").all<OfferChoice>();
+  return c.html(leadgenPageShell({
+    ...shell, content: tabs + editor(auction, offers.results), styles, scripts: auctionScript,
+  }));
+}

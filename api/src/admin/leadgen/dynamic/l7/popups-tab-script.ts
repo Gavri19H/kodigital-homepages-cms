@@ -1,0 +1,397 @@
+import { CONDITION_EDITOR_SCRIPT } from "./condition-editor";
+
+export const POPUPS_TAB_SCRIPT = String.raw`(function () {
+  var root = document.querySelector('[data-l7-quote]');
+  if (!root) return;
+  var quote = root.getAttribute('data-l7-quote');
+  var url = '/api/admin/leadgen/dyn/l7/settings?quote=' + encodeURIComponent(quote);
+  var fields = root.querySelector('[data-l7-fields]');
+  var rows = root.querySelector('[data-l7-rows]');
+  var warnings = root.querySelector('[data-l7-warnings]');
+  var empty = root.querySelector('[data-l7-empty]');
+  var add = root.querySelector('[data-l7-add]');
+  var save = root.querySelector('[data-l7-save]');
+  var status = root.querySelector('[data-l7-status]');
+  var data;
+  var kinds = [
+    ['after_answer', 'After an answer'],
+    ['leave', 'Tries to leave or presses back'],
+    ['time_on_screen', 'Time on a screen'],
+    ['timer_end', 'A timer ends'],
+    ['condition', 'A condition becomes true'],
+    ['manual', 'Only from a button or a linked word']
+  ];
+  ${CONDITION_EDITOR_SCRIPT}
+
+  window.__L7_TRIGGER_EDITORS = builder ? { condition: openCondition, timer_end: openTimer } : {};
+
+  function append(parent, tag, text) {
+    var child = document.createElement(tag);
+    if (text !== undefined) child.textContent = text;
+    parent.appendChild(child);
+    return child;
+  }
+
+  function button(parent, text) {
+    var el = append(parent, 'button', text);
+    el.setAttribute('type', 'button');
+    el.className = 'btn btn-secondary btn-sm';
+    return el;
+  }
+
+  function picker(parent, name, label, choices, selected, missing) {
+    var select = append(parent, 'select');
+    select.className = 'form-select';
+    select.setAttribute('name', name);
+    select.setAttribute('aria-label', label);
+    choices.forEach(function (choice) {
+      append(select, 'option', choice[1]).value = choice[0];
+    });
+    if (missing && !choices.some(function (choice) { return choice[0] === selected; })) {
+      var old = append(select, 'option', missing);
+      old.value = selected;
+      old.disabled = true;
+    }
+    select.value = selected;
+    return select;
+  }
+
+  function checkbox(parent, name, value, checked, text) {
+    var label = append(parent, 'label');
+    var input = append(label, 'input');
+    input.setAttribute('type', 'checkbox');
+    input.setAttribute('name', name);
+    input.setAttribute('value', value);
+    input.checked = checked;
+    if (text) label.appendChild(document.createTextNode(' ' + text));
+    else input.setAttribute('aria-label', 'Shown at most once per visitor');
+    return input;
+  }
+
+  function setBusy(busy) {
+    fields.disabled = busy;
+    add.disabled = busy || !data.popups.length;
+    save.disabled = busy;
+  }
+
+  function edited(row) {
+    status.textContent = '';
+    if (row) row.querySelector('[data-l7-issues]').textContent = '';
+  }
+
+  function answerFields(parent, trigger) {
+    var choices = [['', 'Any answer']];
+    var current;
+    data.questions.forEach(function (q) {
+      choices.push([q.question_key, q.label]);
+      if (q.question_key === trigger.question) current = q;
+    });
+    var question = picker(parent, 'question', 'Question', choices, trigger.question || '', 'Question no longer on this quote');
+    question.addEventListener('change', function () {
+      if (question.value) trigger.question = question.value;
+      else delete trigger.question;
+      delete trigger.value;
+      parent.textContent = '';
+      answerFields(parent, trigger);
+      parent.querySelector('[name="question"]').focus();
+    });
+
+    var answers = current && current.choices ? current.choices.slice() : [];
+    var valueOptions = [['', 'Any value']];
+    var selected = '';
+    if (trigger.value !== undefined && !answers.some(function (a) { return a.value === trigger.value; })) {
+      answers.push({ value: trigger.value, label: trigger.value === '' ? 'Empty answer' : String(trigger.value) });
+    }
+    if (!answers.length) return;
+    // Selects return strings. The index keeps 0, false and the empty answer distinct.
+    answers.forEach(function (a, i) {
+      valueOptions.push([String(i), a.label]);
+      if (a.value === trigger.value) selected = String(i);
+    });
+    var value = picker(parent, 'value', 'Answer value', valueOptions, selected);
+    value.addEventListener('change', function () {
+      if (value.value === '') delete trigger.value;
+      else trigger.value = answers[Number(value.value)].value;
+    });
+  }
+
+  function ruleControl(rule, selector) {
+    return rows.querySelector('[data-l7-rule="' + rule.id + '"] ' + selector);
+  }
+
+  var timerLabels;
+  var timerRequest;
+  function timerSummary(id) {
+    if (!id) return '';
+    if (!timerLabels) return 'Loading timer...';
+    return timerLabels[id] ? 'When ' + timerLabels[id] + ' ends' : 'Saved timer is no longer listed.';
+  }
+
+  // Initial summaries share one read. Opening a picker refreshes the quote's
+  // timers, including changes made on its Variables tab.
+  function loadTimers() {
+    if (timerRequest) return timerRequest;
+    timerRequest = fetch('/api/admin/leadgen/dyn/variables?quote_id=' + encodeURIComponent(quote))
+      .then(function (response) {
+        if (!response.ok) throw new Error();
+        return response.json();
+      }).then(function (variables) {
+        var labels = Object.create(null);
+        var groups = [];
+        variables.groups.forEach(function (group) {
+          var items = group.items.filter(function (item) { return item.id.indexOf('timer:') === 0; });
+          if (items.length) groups.push({ group: group.group, items: items });
+          items.forEach(function (item) { labels[item.id] = item.label; });
+        });
+        timerLabels = labels;
+        data.rules.forEach(function (rule) {
+          if (rule.trigger.kind !== 'timer_end') return;
+          var summary = ruleControl(rule, '[data-l7-trigger-summary]');
+          if (summary) summary.textContent = timerSummary(rule.trigger.timer);
+        });
+        timerRequest = null;
+        return groups;
+      }).catch(function (error) { timerRequest = null; throw error; });
+    return timerRequest;
+  }
+
+  function openTimer(rule, done) {
+    closeCondition();
+    var container = ruleControl(rule, '[data-l7-timer-editor]');
+    var trigger = rule.trigger;
+    container.textContent = '';
+    var host = append(container, 'div', 'Loading timers...');
+    function stillOpen() {
+      return data.rules.indexOf(rule) >= 0 && rule.trigger === trigger && host.parentNode === container;
+    }
+    loadTimers().then(function (groups) {
+      if (!stillOpen()) return;
+      if (!groups.length) {
+        host.textContent = 'This quote has no timers yet. Add one in Quote \u203a Variables.';
+        return;
+      }
+      host.textContent = '';
+      var select = picker(host, 'timer', 'Timer', [['', 'Choose a timer']], '');
+      select.firstChild.disabled = true;
+      groups.forEach(function (group) {
+        var options = append(select, 'optgroup');
+        options.setAttribute('label', group.group);
+        group.items.forEach(function (item) { append(options, 'option', item.label).value = item.id; });
+      });
+      select.value = timerLabels[trigger.timer] ? trigger.timer : '';
+      select.addEventListener('change', function () {
+        if (!stillOpen() || !select.value) return;
+        trigger.timer = select.value;
+        done();
+      });
+    }, function () {
+      if (stillOpen()) host.textContent = 'Could not load timers. Choose Set timer to try again.';
+    });
+  }
+
+  function triggerEditor(parent, rule, row, openNow) {
+    var kind = rule.trigger.kind;
+    var editor = window.__L7_TRIGGER_EDITORS[kind];
+    var set = button(parent, 'Set\u2026');
+    var summary = append(parent, 'div');
+    summary.className = 'form-help';
+    set.setAttribute('data-l7-trigger-set', '');
+    set.setAttribute('aria-label', kind === 'timer_end' ? 'Set timer' : 'Set condition');
+    if (kind === 'condition') {
+      set.setAttribute('aria-controls', 'lg-l7-cond');
+      set.setAttribute('aria-expanded', 'false');
+    }
+    summary.setAttribute('data-l7-trigger-summary', '');
+    if (!editor) {
+      set.disabled = true;
+      summary.textContent = 'Available after the next update';
+      return;
+    }
+    function describe() {
+      summary.textContent = kind === 'timer_end' ? timerSummary(rule.trigger.timer) : conditionSummary(rule.trigger.condition);
+    }
+    function open() {
+      editor(rule, function () { describe(); edited(row); });
+    }
+    if (kind === 'timer_end') {
+      append(parent, 'div').setAttribute('data-l7-timer-editor', '');
+      if (rule.trigger.timer) loadTimers().catch(function () { summary.textContent = 'Could not load the saved timer.'; });
+    }
+    describe();
+    set.addEventListener('click', open);
+    if (openNow) open();
+  }
+
+  function parameters(parent, rule, row, openNow) {
+    parent.textContent = '';
+    var trigger = rule.trigger;
+    if (trigger.kind === 'after_answer') {
+      answerFields(parent, trigger);
+    } else if (trigger.kind === 'time_on_screen') {
+      var label = append(parent, 'label', 'Seconds');
+      var seconds = append(label, 'input');
+      seconds.className = 'form-input';
+      seconds.setAttribute('type', 'number');
+      seconds.setAttribute('name', 'seconds');
+      seconds.setAttribute('min', '1');
+      seconds.setAttribute('max', '600');
+      seconds.setAttribute('step', 'any');
+      seconds.value = trigger.seconds === undefined ? '' : String(trigger.seconds);
+      var readSeconds = function () {
+        if (seconds.value === '') delete trigger.seconds;
+        else trigger.seconds = Number(seconds.value);
+      };
+      seconds.addEventListener('input', readSeconds);
+      seconds.addEventListener('change', readSeconds);
+    } else if (trigger.kind === 'condition' || trigger.kind === 'timer_end') {
+      triggerEditor(parent, rule, row, openNow);
+    }
+  }
+
+  function screenChecks(parent, rule) {
+    var every = append(parent, 'span', 'Every screen');
+    every.hidden = !!(rule.where && rule.where.length);
+    function screen(id, name, missing) {
+      var check = checkbox(parent, 'where', id, (rule.where || []).indexOf(id) >= 0, name);
+      check.addEventListener('change', function () {
+        var where = rule.where || [];
+        if (check.checked && where.indexOf(id) < 0) rule.where = where.concat(id);
+        if (!check.checked) {
+          rule.where = where.filter(function (picked) { return picked !== id; });
+          if (missing) parent.removeChild(check.parentNode);
+        }
+        every.hidden = !!(rule.where && rule.where.length);
+      });
+    }
+    var ids = data.screens.map(function (s) {
+      screen(s.section_public_id, s.name, false);
+      return s.section_public_id;
+    });
+    (rule.where || []).forEach(function (id) {
+      if (ids.indexOf(id) < 0) {
+        ids.push(id);
+        screen(id, 'Saved screen no longer listed', true);
+      }
+    });
+  }
+
+  function ruleCell(row, label) {
+    var cell = append(row, 'td');
+    var caption = append(cell, 'span', label);
+    caption.className = 'form-label';
+    caption.setAttribute('data-l7-cell-label', '');
+    caption.setAttribute('aria-hidden', 'true');
+    return cell;
+  }
+
+  function renderRule(rule) {
+    var row = append(rows, 'tr');
+    row.setAttribute('data-l7-rule', rule.id);
+    var openCell = ruleCell(row, 'Open');
+    var choices = [['', 'Choose a pop-up']].concat(data.popups.map(function (p) {
+      return [p.section_public_id, p.name];
+    }));
+    var open = picker(openCell, 'popup', 'Open', choices, rule.popup, 'Pop-up no longer available');
+    open.addEventListener('change', function () { rule.popup = open.value; });
+    var issues = append(openCell, 'div');
+    issues.className = 'form-error';
+    issues.setAttribute('data-l7-issues', '');
+    issues.setAttribute('role', 'alert');
+
+    var when = ruleCell(row, 'When');
+    var kind = picker(when, 'kind', 'When', kinds, rule.trigger.kind);
+    var params = append(when, 'div');
+    params.setAttribute('data-l7-params', '');
+    parameters(params, rule, row);
+    kind.addEventListener('change', function () {
+      closeCondition(rule);
+      rule.trigger = { kind: kind.value };
+      parameters(params, rule, row, kind.value === 'condition');
+    });
+    screenChecks(ruleCell(row, 'Where'), rule);
+    var once = checkbox(ruleCell(row, 'Shown at most once per visitor'), 'once', 'once', rule.once !== false);
+    once.addEventListener('change', function () { rule.once = once.checked; });
+    var remove = button(append(row, 'td'), 'Remove');
+    remove.setAttribute('data-l7-remove', '');
+    remove.addEventListener('click', function () {
+      closeCondition(rule);
+      data.rules.splice(data.rules.indexOf(rule), 1);
+      rows.removeChild(row);
+      empty.hidden = data.rules.length > 0;
+      edited();
+      add.focus();
+    });
+    row.addEventListener('input', function () { edited(row); });
+    row.addEventListener('change', function () { edited(row); });
+    return open;
+  }
+
+  function newId() {
+    var letters = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    var id;
+    do {
+      id = '';
+      for (var i = 0; i < 8; i++) id += letters.charAt(Math.floor(Math.random() * letters.length));
+    } while (data.rules.some(function (rule) { return rule.id === id; }));
+    return id;
+  }
+
+  add.addEventListener('click', function () {
+    if (add.disabled) return;
+    var rule = { id: newId(), popup: '', trigger: { kind: 'after_answer' }, where: [], once: true };
+    data.rules.push(rule);
+    empty.hidden = true;
+    edited();
+    renderRule(rule).focus();
+  });
+
+  function showIssues(body) {
+    status.textContent = body.error || 'Could not save the pop-up rules.';
+    (body.issues || []).forEach(function (issue) {
+      var match = /^rules\[(\d+)\]/.exec(issue.path);
+      var row = match && rows.children[Number(match[1])];
+      append(row ? row.querySelector('[data-l7-issues]') : status, 'div', issue.message);
+    });
+  }
+
+  save.addEventListener('click', function () {
+    if (save.disabled) return;
+    readCondition();
+    setBusy(true);
+    for (var i = 0; i < rows.children.length; i++) rows.children[i].querySelector('[data-l7-issues]').textContent = '';
+    status.textContent = 'Saving...';
+    fetch(url, {
+      method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rules: data.rules })
+    }).then(function (response) {
+      if (response.ok) {
+        closeCondition();
+        status.textContent = 'Saved';
+      } else return response.json().then(showIssues);
+    }).catch(function () {
+      status.textContent = 'Could not save the pop-up rules. Try again.';
+    }).then(function () { setBusy(false); });
+  });
+
+  setBusy(true);
+  fetch(url).then(function (response) {
+    if (!response.ok) throw new Error();
+    return response.json();
+  }).then(function (settings) {
+    data = settings;
+    function warnPlaced(name) {
+      append(warnings, 'p', name + ' is also placed on a page. Remove it from the page; pop-ups open from these rules.').className = 'alert alert-warning';
+    }
+    data.popups.forEach(function (p) {
+      if (p.placed) warnPlaced(p.name);
+    });
+    (data.otherPlacedPopupNames || []).forEach(warnPlaced);
+    data.rules.forEach(renderRule);
+    empty.hidden = data.rules.length > 0;
+    if (!data.popups.length) empty.textContent = 'Set a section to Pop-up in the Studio to add a rule.';
+    status.textContent = '';
+    setBusy(false);
+  }).catch(function () {
+    status.textContent = 'Could not load the pop-up rules. Reload this page to try again.';
+  });
+}());`;
