@@ -27,7 +27,7 @@
 
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { dynCloneSteps, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
+import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
 import { CLONE_PUBLIC_ID_SQL, nextCloneId, prepareSectionDuplicate, retryCloneIdConflict } from "./sections-handlers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 // Round-4 P3a (D-3 pages model): the SAME loader the public runtime resolves
@@ -121,7 +121,7 @@ import {
   type LeadgenComponentNode,
 } from "../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG } from "../../public/leadgen/components/registry";
-import { buildPublicConfig, type LeadgenPublicConfig } from "../../public/leadgen/config-dto";
+import { buildPublicConfig, hasPublicDynamicValue, parseDynamicJson, type LeadgenPublicConfig } from "../../public/leadgen/config-dto";
 // Round-4 P4b: the SAME component parser/expander resolver.ts's private
 // fieldToPageIndex uses (config-dto.ts, both EXPORTED) — reused here to mirror
 // that exact field->page derivation locally (see computeFieldToPageIndex
@@ -2153,9 +2153,11 @@ export async function duplicateQuoteHandler(c: AdminContext): Promise<Response> 
 
 async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, copySections: boolean): Promise<Response> {
   ensureDynamicRegistered();
-  const [funnels, sharedPages] = await Promise.all([
+  const [funnels, sharedPages, settingsTable] = await Promise.all([
     readQuoteFunnels(c.env.DB, src.id),
     copySections ? loadSharedPages(c.env.DB, src.id) : [],
+    c.env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+      .bind("leadgen_dyn_quote_settings").first(),
   ]);
   const sources = await Promise.all(funnels.map(async funnel => {
     const rows = await readActiveFunnelVariants(c.env.DB, funnel.id);
@@ -2189,6 +2191,29 @@ async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, co
           for (const entry of slot.rules.cases) sectionIds.add(entry.section_id);
           sectionIds.add(slot.rules.default_section_id);
         }
+      }
+    }
+    // A rule-only pop-up has no placement, but its clone still needs an entry in sectionIdMap.
+    const areas = dynQuoteAreas().filter(def => def.sections);
+    if (settingsTable && areas.length > 0) {
+      const settings = await c.env.DB.prepare(`SELECT area, json FROM leadgen_dyn_quote_settings
+        WHERE quote_id = ? AND area IN (SELECT value FROM json_each(?))`)
+        .bind(src.id, JSON.stringify(areas.map(def => def.area))).all<{ area: string; json: string }>();
+      const byArea = new Map(settings.results.map(row => [row.area, row.json]));
+      const publicIds = new Set<string>();
+      for (const def of areas) {
+        const value = parseDynamicJson(byArea.get(def.area));
+        if (value === undefined) continue;
+        const projected = def.project(value);
+        if (!hasPublicDynamicValue(projected)) continue;
+        for (const publicId of def.sections?.(projected) ?? []) publicIds.add(publicId);
+      }
+      if (publicIds.size > 0) {
+        const referenced = await c.env.DB.prepare(`SELECT s.id FROM json_each(?) ref
+          JOIN leadgen_sections s ON s.public_id = ref.value
+          WHERE s.display_mode = 'popup' AND s.status = 'active' ORDER BY ref.key`)
+          .bind(JSON.stringify([...publicIds])).all<{ id: number }>();
+        for (const { id } of referenced.results) sectionIds.add(id);
       }
     }
     // Copy the stored rows, including settings an older page projection can omit.
@@ -2359,8 +2384,6 @@ async function copyQuote(c: AdminContext, src: LeadgenQuoteRow, name: string, co
   // On a pre-0084 database there are no settings to copy. On a migrated
   // database the INSERT reads all areas in the transaction, even for a quote
   // that shares its sections or has no registered lane hooks.
-  const settingsTable = await c.env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
-    .bind("leadgen_dyn_quote_settings").first();
   if (settingsTable) {
     statements.push(c.env.DB.prepare(`INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at)
       SELECT (SELECT id FROM leadgen_quotes WHERE public_id = ?), area, json, updated_at

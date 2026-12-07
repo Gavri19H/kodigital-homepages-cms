@@ -3,7 +3,7 @@ import admin from "../src/admin/router";
 import { mintPublicId } from "../src/leadgen/ids";
 import {
   __resetDynamicRegistryForTests, registerDynCloneStep, registerDynComponent, registerDynContinueTimingValidator,
-  registerDynOptionGroup, registerDynSectionField,
+  registerDynOptionGroup, registerDynQuoteArea, registerDynSectionField,
 } from "../src/public/leadgen/dynamic/registry";
 import { LEADGEN_RUNTIME_JS } from "../src/public/leadgen/runtime/engine-bundle.generated";
 import { loadSharedPages, loadVariantPages, resolveActivatedFunnel, sectionsFromPages } from "../src/public/leadgen/resolver";
@@ -190,6 +190,41 @@ describe("dynamic section storage and copy actions", () => {
     expect(hooks("section")).toEqual([]);
     expect(hooks("quote")).toEqual([{ src: quote.id, dst: copy.id, section_map: "[]" }]);
     expect((await json("POST", `/quotes/${quote.id}/duplicate`, { copy_sections: "yes" }, 400)).fields).toHaveProperty("copy_sections");
+  });
+
+  it("adds a rule-only pop-up to the clone step's map only when copying screens", async () => {
+    const { quote, a, b, shared } = await quoteWithPages();
+    const popup = await section("Rule-only", { display_mode: "popup" });
+    const unused = await section("Unused", { display_mode: "popup" });
+    const rules = [popup, a, popup].map(s => ({ popup: s.public_id }));
+    const sections = vi.fn((projected: unknown) => (projected as typeof rules).map(rule => rule.popup));
+    registerDynQuoteArea({
+      lane: "f", area: "copy_popup_rules", packs: [], validate: () => [],
+      project: value => (value as { rules: typeof rules }).rules, sections,
+    });
+    sqlite.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)")
+      .run(quote.id, "copy_popup_rules", JSON.stringify({ rules, draft: unused.public_id }));
+
+    const duplicate = `/quotes/${quote.id}/duplicate`;
+    const sharing = await json<Quote>("POST", duplicate, { copy_sections: false }, 201);
+    expect(sections).not.toHaveBeenCalled();
+    expect(hooks("section")).toEqual([]);
+    expect(hooks("quote")).toEqual([{ src: quote.id, dst: sharing.id, section_map: "[]" }]);
+    expect(settings(sharing.id)).toEqual(settings(quote.id));
+
+    const own = await json<Quote>("POST", duplicate, { copy_sections: true }, 201);
+    expect(sections).toHaveBeenCalledWith(rules);
+    const hook = sqlite.prepare("SELECT section_map FROM clone_calls WHERE kind = ? AND src = ? AND dst = ?")
+      .get("quote", quote.id, own.id) as { section_map: string };
+    const map = new Map<number, number>(JSON.parse(hook.section_map));
+    expect(new Set(map.keys())).toEqual(new Set([a.id, b.id, shared.id, popup.id]));
+    const popupCopy = map.get(popup.id)!;
+    expect(popupCopy).not.toBe(popup.id);
+    expect(row(popupCopy)).toMatchObject({ section_name: "Rule-only (copy)", display_mode: "popup" });
+    expect(hooks("section")).toHaveLength(map.size);
+    expect(hooks("section")).toContainEqual({ src: popup.id, dst: popupCopy, section_map: null });
+    expect(sqlite.prepare("SELECT id FROM leadgen_funnel_variant_sections WHERE section_id IN (?, ?)")
+      .all(popup.id, popupCopy)).toEqual([]);
   });
 
   it("copies each used screen once across funnels and remaps slot candidates, rule targets and A/B weights", async () => {

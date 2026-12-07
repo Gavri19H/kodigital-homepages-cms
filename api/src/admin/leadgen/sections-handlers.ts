@@ -1128,10 +1128,14 @@ export async function getSectionHandler(c: AdminContext): Promise<Response> {
 // PATCH /sections/:id — merge-then-revalidate + derived rebuild (§12.1)
 // ---------------------------------------------------------------------------
 
-// A shared-page section belongs to the quote and appears in every active
-// variant under it. The resolver also reads placements by page_id for older
-// shared pages without slots.
-const SECTION_VARIANTS_SQL = `SELECT v.id FROM leadgen_funnel_variants v
+// Shared pages and rule-only pop-ups belong to every active variant of their quote.
+// Before 0084 only the placement branches apply. SELECT * on the patched section
+// already tells us which schema is in use.
+const SECTION_VARIANTS_SQL = async (db: D1Database, hasQuoteSettings?: boolean): Promise<string> => {
+  const includeSettings = hasQuoteSettings ?? Boolean(await db.prepare(
+    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+  ).bind("leadgen_dyn_quote_settings").first());
+  return `SELECT v.id FROM leadgen_funnel_variants v
   JOIN leadgen_funnels f ON f.id = v.funnel_id
   WHERE v.status = 'active' AND f.status = 'active' AND (
     v.id IN (SELECT variant_id FROM leadgen_funnel_variant_sections WHERE section_id = ?1)
@@ -1140,14 +1144,16 @@ const SECTION_VARIANTS_SQL = `SELECT v.id FROM leadgen_funnel_variants v
       UNION SELECT p.quote_id FROM leadgen_funnel_variant_sections s JOIN leadgen_funnel_pages p ON p.id = s.page_id
         WHERE s.section_id = ?1 AND p.quote_id IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_page_slots slot WHERE slot.page_id = p.id)
-    )
-  )`;
+    )` + (includeSettings ? `
+    OR f.quote_id IN (SELECT quote_id FROM leadgen_dyn_quote_settings
+      WHERE instr(json, '"' || (SELECT public_id FROM leadgen_sections WHERE id = ?1) || '"') > 0)` : "") + ")";
+};
 
 async function evictSectionKv(c: AdminContext, sectionId: number): Promise<void> {
   const rows = await c.env.DB.prepare(`SELECT DISTINCT sq.site_id, f.public_id
     FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id
     JOIN leadgen_site_quotes sq ON sq.quote_id = f.quote_id
-    WHERE v.id IN (` + SECTION_VARIANTS_SQL + ")")
+    WHERE v.id IN (` + await SECTION_VARIANTS_SQL(c.env.DB) + ")")
     .bind(sectionId).all<{ site_id: string; public_id: string }>();
   await Promise.all(rows.results.map(row => evictVariantPublishKv(c.env, row.site_id, row.public_id)));
 }
@@ -1264,7 +1270,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
       OR headline_text != ?5 OR subheadline_text IS NOT ?6 OR continue_mode != ?7
       OR design_overrides_json IS NOT ?8 OR address_validation_enabled != ?9 OR ?10
       OR EXISTS (SELECT 1 FROM leadgen_section_answer_maps WHERE section_id = ?1)
-    )) WHERE id IN (` + SECTION_VARIANTS_SQL + ") RETURNING id")
+    )) WHERE id IN (` + await SECTION_VARIANTS_SQL(c.env.DB, "dyn_json" in existing) + ") RETURNING id")
     .bind(existing.id, contentVersion, mappingVersion, value.content_json, value.headline_text, value.subheadline_text,
       value.continue_mode, value.design_overrides_json, Number(value.address_validation_enabled), Number(hasNewMaps));
   const consumers = await commitLeadgenContentChange(c, statements, affected, "leadgen.section.update");
