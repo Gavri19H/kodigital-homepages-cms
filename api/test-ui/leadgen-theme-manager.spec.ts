@@ -425,10 +425,12 @@ test.describe.serial('LeadGen Themes manager — §10 browser flows (Phase D)', 
     await page.request.put(`${LG_API}/variants/${fx.variantBId}`, { data: { traffic_allocation_bp: 2500 } });
 
     await page.goto(`/admin/leadgen/themes?theme=${fx.navy.id}`, { waitUntil: 'domcontentloaded' });
-    await expect(page.getByText('75%')).toBeVisible();
-    await expect(page.getByText('25%')).toBeVisible();
-    await expect(page.getByText('60%')).toHaveCount(0);
-    await expect(page.getByText('40%')).toHaveCount(0);
+    const abHeading = page.getByText('A/B test · Theme', { exact: true });
+    const abPanel = abHeading.locator('..');
+    await expect(abPanel.getByText('75%', { exact: true })).toBeVisible();
+    await expect(abPanel.getByText('25%', { exact: true })).toBeVisible();
+    await expect(abPanel.getByText('60%', { exact: true })).toHaveCount(0);
+    await expect(abPanel.getByText('40%', { exact: true })).toHaveCount(0);
   });
 
   test('an unused theme shows DRAFT + "Not assigned to a funnel yet" + "No others yet." (no crash)', async ({ page }) => {
