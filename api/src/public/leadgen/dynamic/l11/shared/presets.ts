@@ -211,13 +211,25 @@ function walkAmplitudeProperties(properties: Fields, ctx: EventContext, cell: Ce
   }
 }
 
+// A moment can carry several events, even two $identify cells. Hash both keys
+// with FNV-1a-128 so a retry rebuilds the same UUID for any transaction ID.
+function amplitudeCellId(eventId: string, cellKey: string): string {
+  let hash = 0x6c62272e07bb014262b821756295c58dn;
+  for (const byte of new TextEncoder().encode(JSON.stringify([eventId, cellKey]))) {
+    hash = BigInt.asUintN(128, (hash ^ BigInt(byte)) * 0x1000000000000000000013bn);
+  }
+  const hex = hash.toString(16).padStart(32, "0");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20)}`;
+}
+
 function amplitudeEnvelope(ctx: EventContext, groups: Groups, cell: Cell): object {
   const { device_id, user_id, ...properties } = commonEvent(ctx, groups, cell);
   const identify = cell.op === "identify";
   const entry: Fields = {
     event_type: identify ? "$identify" : cell.event,
     device_id: groups.custom.device_id ?? device_id ?? ctx.values["ready:device_id"] ?? ctx.envelope.visitor_id,
-    insert_id: ctx.envelope.event_id, time: ctx.envelope.ts,
+    insert_id: !identify && cell.event === "purchase" ? ctx.envelope.event_id : amplitudeCellId(ctx.envelope.event_id, cell.key),
+    time: ctx.envelope.ts,
   };
   const userId = groups.custom.user_id ?? user_id ?? ctx.values["ready:app_user_id"] ?? normalizedEmail(identify ? groups.set.email : properties.email);
   if (userId) entry.user_id = userId;
@@ -244,15 +256,19 @@ function markAmplitude(body: Fields): void {
 const customKeys = [
   "value", "currency", "content_name", "order_id", "predicted_ltv", "actual_amount", "ltv_model", "transaction_id", "ecommerce",
 ];
-const metaUserKeys = ["em", "fn", "ln", "external_id", "fbp", "fbc", "client_user_agent", "client_ip_address"];
+export const META_MATCH_KEYS = ["em", "fn", "ln", "ph", "external_id"];
+const metaUserKeys = [...META_MATCH_KEYS, "fbp", "fbc", "client_user_agent", "client_ip_address"];
 function facebookEnvelope(ctx: EventContext, groups: Groups, cell: Cell): object {
-  const custom = Object.fromEntries(customKeys.filter(k => groups.custom[k] !== undefined).map(k => [k, groups.custom[k]]));
+  if (cell.rules.browser_only) return [];
+  const custom = { ...groups.event, ...groups.custom };
+  // Older plans can still have a matching field outside the hashed user_data group.
+  for (const key of META_MATCH_KEYS) delete custom[key];
   if (cell.event === "Purchase") purchaseValue(custom, cell);
   if (cell.event === "ViewContent" && custom.content_name === undefined) custom.content_name = "quiz_v3_results";
   if (cell.event === "CompleteRegistration") {
     if (custom.value === undefined) custom.value = 0;
     if (custom.currency === undefined) custom.currency = "USD";
-    custom.status = true;
+    if (custom.status === undefined) custom.status = true;
   }
   const data: Fields = {
     event_name: cell.event, event_time: Math.floor(ctx.envelope.ts / 1000), event_id: ctx.envelope.event_id,
@@ -260,7 +276,10 @@ function facebookEnvelope(ctx: EventContext, groups: Groups, cell: Cell): object
   };
   const page = httpUrl(ctx.page.url);
   if (page) data.event_source_url = page.href;
-  if (Object.keys(custom).length) data.custom_data = custom;
+  if (Object.keys(custom).length) {
+    const ordered = Object.fromEntries(customKeys.filter(k => Object.hasOwn(custom, k)).map(k => [k, custom[k]]));
+    data.custom_data = { ...ordered, ...custom };
+  }
   return { data: [data] };
 }
 
@@ -440,7 +459,11 @@ function analyticsPlan(partner: "amplitude" | "ga4_server"): WalkPlan {
   const plan: WalkPlan = {};
   for (const [key, cells] of Object.entries(canonicalWalk)) {
     const events = cells.filter(cell => !ga || gaEvents.has(cell.event));
-    if (events.length) plan[key as DynMoment] = events.map(cell => ({ ...cell, fields: [...common, ...cell.fields] }));
+    if (events.length) plan[key as DynMoment] = events.map(cell => {
+      const contextFields = cell.fields.some(field => field.name === "funnel_version")
+        ? common.filter(field => field.name !== "funnel_version") : common;
+      return { ...cell, fields: [...contextFields, ...cell.fields] };
+    });
   }
   return plan;
 }
@@ -468,10 +491,14 @@ amplitudeWalk.email_given!.push(
 amplitudeWalk.purchase!.push(identify([fixed("paid_user", true, "set"), moment("plan_type", "plan_type", "set"),
   moment("purchase_amount", "amount", "set"), fact("purchase_date", "ts_iso", "set")], ready("user_id", "app_user_id", "custom"), planOnly));
 
-const metaContext = [ready("external_id", "visitor_id", "user_data", hashed), ready("fbp", "fbp", "user_data"),
+const metaVisitor = ready("external_id", "visitor_id", "user_data", hashed);
+const metaContext = [metaVisitor, ready("fbp", "fbp", "user_data"),
   ready("fbc", "fbc", "user_data"), fact("client_user_agent", "user_agent", "user_data"), fact("client_ip_address", "client_ip", "user_data")];
 const metaSession: CellRules = { how_often: "session", only_if_browser_fired: true };
 const facebookWalk: WalkPlan = {
+  quote_started: [walkCell("PageView", [], { how_often: "page", browser_only: true })],
+  email_given: [walkCell("Lead", [metaVisitor, moment("em", "email", "user_data", hashed),
+    answer("fn", "first_name", "user_data", hashed)], { how_often: "session", browser_only: true })],
   screen_seen: [walkCell("ViewContent", [...metaContext, fixed("content_name", "quiz_v3_results", "custom")], { ...metaSession, ...resultsScreen })],
   checkout_opened: [walkCell("InitiateCheckout", [...metaContext, moment("value", "price", "custom"), moment("currency", "currency", "custom")],
     { ...metaSession, require: ["value"] })],

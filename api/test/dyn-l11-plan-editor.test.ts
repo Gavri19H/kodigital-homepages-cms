@@ -23,6 +23,8 @@ const ads: Connector = { id: crypto.randomUUID(), kind: "google_ads", name: "Quo
 const axon: Connector = { id: crypto.randomUUID(), kind: "applovin", name: "Quote AppLovin", applovin: { event_key: "fixture" } };
 const amp: Connector = { id: crypto.randomUUID(), kind: "web", preset: "amplitude", name: "Amplitude",
   web: { ...PRESETS.amplitude.defaults, url: "https://amplitude.invalid/events" } };
+const facebook: Connector = { id: crypto.randomUUID(), kind: "facebook", preset: "facebook_server", name: "Facebook",
+  facebook: { ...PRESETS.facebook_server.facebook!, pixel_ids: ["123456"] } };
 let db: SqliteDb;
 let requests: Promise<Response>[];
 
@@ -40,9 +42,9 @@ afterEach(async () => {
   db.close();
 });
 
-async function editorFor(connectors: Connector[], screens: string[] = []) {
+async function editorFor(connectors: Connector[], screens: string[] = [], plan: ConnectorsArea["plan"] = []) {
   const bindings = env(db);
-  const area: ConnectorsArea = { v: 1, connectors, plan: [] };
+  const area: ConnectorsArea = { v: 1, connectors, plan };
   db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (1, 'connectors', ?)").run(JSON.stringify(area));
   screens.forEach((name, index) => {
     const id = index + 1;
@@ -202,7 +204,43 @@ it("offers the live walk mappings on the Google conversion and all four AppLovin
   ]);
 });
 
-it("maps the closest quote screen names across a walk batch and requires a choice for missing or tied names", async () => {
+it("offers browser-only delivery on Facebook cells and restores the saved checkbox", async () => {
+  const ui = await editorFor([facebook, amp]);
+  const checkbox = () => ui.form.querySelector('input[type="checkbox"][name="browser_only"]');
+  ui.open(amp, "email_given");
+  expect(checkbox()).toBeNull();
+  ui.form.querySelector("[data-l11-cancel-cell]")!.click();
+  ui.open(facebook, "email_given");
+  expect(checkbox()?.checked).toBe(false);
+  checkbox()!.checked = true;
+  ui.form.querySelector('[name="event"]')!.value = "Lead";
+  ui.apply();
+  expect((await ui.saveTab()).plan[0]!.cells[0]!.rules).toEqual({ browser_only: true });
+  expect(ui.document.querySelector("[data-l11-grid] .badge")?.textContent).toBe("Browser only");
+  ui.open(facebook, "email_given");
+  expect(checkbox()?.checked).toBe(true);
+  checkbox()!.checked = false;
+  ui.apply();
+  expect((await ui.saveTab()).plan[0]!.cells[0]!.rules).toEqual({ browser_only: false });
+  expect(ui.document.querySelector("[data-l11-grid] .badge")).toBeNull();
+});
+
+it.each([facebook, { ...facebook, name: "Facebook without a preset", preset: undefined }])(
+  "saves the displayed custom group for an older $name field and keeps its picked variable", async connector => {
+    const picked = { name: "locale", source: { template: "{{v:s1}}", spans: { s1: { var: "ready:language" } } } };
+    const userData = { name: "fbp", source: { const: "browser-id" }, group: "user_data" as const };
+    const ui = await editorFor([connector], [], [{ moment: "email_given", cells: [
+      { connector_id: connector.id, key: "existing-lead", event: "Lead", fields: [picked, userData], rules: {} },
+    ] }]);
+    ui.open(connector, "email_given");
+    expect(ui.form.querySelectorAll('[name="group"]').map(group => group.value)).toEqual(["custom", "user_data"]);
+    ui.apply();
+    const saved = await ui.saveTab();
+    expect(saved.plan[0]!.cells[0]!.fields).toEqual([{ ...picked, group: "custom" }, userData]);
+  },
+);
+
+it("keeps matched and selected walk screens and skips the ones marked Not on this quote", async () => {
   const screens = ["Your results", "Metabolism - Interstitial", "Metabolism overview", "Interstitial science A", "Interstitial science B", "Other screen"];
   const ui = await editorFor([amp], screens);
   ui.open(amp, "screen_seen");
@@ -213,27 +251,41 @@ it("maps the closest quote screen names across a walk batch and requires a choic
   expect(unresolved).toContain("plan_loading");
   expect(unresolved).not.toContain("interstitial_metabolism");
   expect(unresolved).not.toContain("results");
-  expect(choices.every(select => select.querySelector('option[value=""]')?.textContent === "Choose a screen")).toBe(true);
-  ui.apply();
-  expect(ui.form.querySelector("[data-l11-cell-status]")!.textContent).toMatch(/choose a screen/i);
-  expect(ui.form.hasAttribute("open")).toBe(true);
+  for (const select of choices) {
+    expect(select.value).toBe("");
+    expect(select.querySelector('option[value=""]')?.textContent).toBe("Not on this quote");
+  }
   ui.form.querySelector("[data-l11-cancel-cell]")!.click();
   expect(ui.document.querySelectorAll("[data-l11-cell-key]")).toHaveLength(0);
   ui.open(amp, "screen_seen");
   ui.form.querySelector("[data-l11-walk]")!.click();
-  for (const select of ui.form.querySelectorAll("select[data-l11-walk-screen]")) {
-    select.value = select.getAttribute("data-l11-walk-screen") === "interstitial_science" ? "lgs_quote_5" : "lgs_quote_6";
-    select.fire("change");
-  }
+  const science = ui.form.querySelector('[data-l11-walk-screen="interstitial_science"]')!;
+  science.value = "lgs_quote_5";
+  science.fire("change");
   ui.apply();
   expect(ui.form.querySelector("[data-l11-cell-status]")!.textContent).toBe("");
   const saved = (await ui.saveTab()).plan[0]!.cells;
+  expect(saved.map(c => c.event)).toEqual(["step_viewed", "interstitial_viewed", "interstitial_viewed", "results_viewed"]);
+  expect(saved[0]!.rules.screens).toBeUndefined();
   expect(saved.find(c => c.event === "results_viewed")!.rules.screens).toEqual(["lgs_quote_1"]);
   for (const [detail, screen] of [["metabolism", "lgs_quote_2"], ["science", "lgs_quote_5"]]) {
     expect(saved.find(c => c.fields.some(f => f.name === "interstitial_id" && "const" in f.source && f.source.const === detail))!.rules.screens).toEqual([screen]);
   }
-  expect(saved.find(c => c.event === "plan_loading_started")!.rules.screens).toEqual(["lgs_quote_6"]);
-  expect(saved.flatMap(c => c.rules.screens ?? []).every(id => /^lgs_quote_[1-6]$/.test(id))).toBe(true);
+});
+
+it("drops a walk cell with no matching screens and keeps a multi-screen cell with one match", async () => {
+  const ui = await editorFor([amp], ["Age"]);
+  for (const moment of ["collapsible_opened", "answer"] as const) {
+    ui.open(amp, moment);
+    ui.form.querySelector("[data-l11-walk]")!.click();
+    ui.apply();
+    expect(ui.form.querySelector("[data-l11-cell-status]")!.textContent).toBe("");
+    expect(ui.form.hasAttribute("open")).toBe(false);
+  }
+  const saved = await ui.saveTab();
+  expect(saved.plan).toEqual([{ moment: "answer", cells: [
+    expect.objectContaining({ event: "quiz_answer", rules: { screens: ["lgs_quote_1"] } }),
+  ] }]);
 });
 
 it("serves an ASCII plan editor with ES5 script syntax", () => {

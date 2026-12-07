@@ -44,6 +44,7 @@ export function renderPlanMount(): string {
       <label class="form-label" data-l11-amplitude>Event or user properties<select class="form-select" name="amplitude_op" aria-label="Event or user properties">
         <option value="event">Event</option><option value="identify">User properties</option>
       </select></label>
+      <label class="form-label"><input type="checkbox" name="browser_only"> Send from the browser only</label>
       <button type="button" class="btn btn-secondary" data-l11-walk>Use the same as the live walk funnel</button>
       <p class="form-help" data-l11-walk-note hidden></p>
       <fieldset data-l11-walk-screens hidden><legend>Match walk screens to this quote</legend></fieldset>

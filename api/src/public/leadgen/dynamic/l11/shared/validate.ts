@@ -2,7 +2,7 @@ import type { DynIssue } from "../../registry";
 import { DYN_MOMENTS } from "../../shared/moments";
 import { parseVarRef, SPAN_TOKEN_RE } from "../../shared/variables";
 import { BROWSER_KINDS, browserDestinationKey, hasVaultReference, isCellEvent, isConnectorUrl, type Connector, type ConnectorKind } from "./model";
-import { pixelFieldIssue } from "./presets";
+import { META_MATCH_KEYS, pixelFieldIssue } from "./presets";
 
 type Fields = Record<string, unknown>;
 type ValidationContext = { secretAnswerKeys?: readonly string[] };
@@ -12,7 +12,7 @@ const OPS = ["event", "identify", "register", "profile", "checkout_opened", "set
 const GROUPS = ["event", "user", "set", "set_once", "unset", "contact", "custom", "user_data"];
 const TRANSFORMS = ["sha256", "lower", "upper", "trim", "e164", "number", "text", "bool", "iso_date", "unix_s", "unix_ms"];
 const EVENT_FACTS = ["event_id", "event_name", "ts_ms", "ts_s", "ts_iso", "page_url", "referrer", "user_agent", "client_ip", "test"];
-const FLAGS = ["first_purchase_only", "plans_only", "new_accounts_only", "only_if_browser_fired"];
+const FLAGS = ["first_purchase_only", "plans_only", "new_accounts_only", "only_if_browser_fired", "browser_only"];
 const FILTERS = ["screens", "parts", "require"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9a-z-]+$/i;
@@ -47,7 +47,7 @@ export function validateConnectorsForSave(value: unknown, ctx?: ValidationContex
   return validateArea(value, ctx, true);
 }
 
-function validateArea(value: unknown, ctx: ValidationContext | undefined, requirePixelFields: boolean): DynIssue[] {
+function validateArea(value: unknown, ctx: ValidationContext | undefined, forSave: boolean): DynIssue[] {
   const issues: DynIssue[] = [];
   function issue(path: string, code: string, message: string): void {
     issues.push({ path, code, message });
@@ -285,6 +285,9 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, requir
     if (input.only_if_browser_fired !== undefined && kind !== "facebook") {
       issue(path + ".only_if_browser_fired", "facebook_rule", "Only Facebook cells can depend on a browser pixel firing.");
     }
+    if (input.browser_only !== undefined && kind !== "facebook") {
+      issue(path + ".browser_only", "facebook_rule", "Only Facebook cells can choose browser-only delivery.");
+    }
     if (input.on_existing !== undefined && (kind !== "app_account" || op !== "register" || !choice(input.on_existing, ["reset_password", "none"]))) {
       issue(path + ".on_existing", "invalid_existing_rule", "When registering an app account, choose whether to send a password reset.");
     }
@@ -306,15 +309,34 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, requir
     noVault(input.event, path + ".event");
     if (input.op !== undefined && !choice(input.op, OPS)) issue(path + ".op", "invalid_action", "Choose a supported action.");
     if (Array.isArray(input.fields) && input.fields.length > 40) issue(path + ".fields", "field_count", "Use at most 40 fields in a cell.");
+    const browserOnlyRule = record(input.rules) && input.rules.browser_only === true;
     const browserOnly = (kind !== undefined && BROWSER_KINDS.has(kind))
-      || (kind === "facebook" && target?.facebook?.browser === true && !target.facebook.server);
+      || (kind === "facebook" && (browserOnlyRule || (target?.facebook?.browser === true && !target.facebook.server)));
     const fieldNames = new Set<string>();
+    const ga4 = forSave && target?.preset === "ga4_server";
+    const tids: Partial<Record<"event" | "custom", boolean>> = {};
     list(input.fields, path + ".fields", (item, p) => {
       field(item, p, kind === "app_account" && input.op === "set_password", browserOnly);
-      if (record(item) && typeof item.name === "string") fieldNames.add(item.name);
+      if (!record(item) || typeof item.name !== "string") return;
+      fieldNames.add(item.name);
+      if (forSave && kind === "facebook" && META_MATCH_KEYS.includes(item.name) && item.group !== "user_data") {
+        issue(p + ".group", "meta_user_group", "Choose User data for the Facebook matching field " + item.name + ".");
+      }
+      if (ga4 && item.name.startsWith("ep.")) {
+        issue(p + ".name", "ga_ep_prefix", "Remove the ep. prefix from the field name. Google Analytics adds it when sending.");
+      }
+      const group = item.group ?? "event";
+      if (ga4 && item.name === "tid" && (group === "event" || group === "custom")) {
+        const literal = record(item.source) ? item.source.const : undefined;
+        const hasDefault = Array.isArray(item.transforms) && item.transforms.some(t => record(t) && populated(t.default));
+        tids[group] = typeof literal !== "string" || populated(literal) || hasDefault;
+      }
     });
-    // A stored plan can have an incomplete pixel cell alongside working mappings.
-    if (requirePixelFields && Array.isArray(input.fields)) {
+    // Stored plans with incomplete partner mappings stay readable for repair.
+    if (forSave && Array.isArray(input.fields)) {
+      if (ga4 && !(tids.custom ?? tids.event)) {
+        issue(path + ".fields", "ga_tid_missing", "Choose a tid field for the Google Analytics measurement ID.");
+      }
       const message = pixelFieldIssue(kind, input.event, input.fields);
       if (message) issue(path + ".fields", "missing_pixel_field", message);
     }

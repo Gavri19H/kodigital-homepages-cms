@@ -83,34 +83,58 @@ describe("L11 event-plan browser pixels", () => {
     expect(b.scripts()).toEqual([fbUrl, adsUrl, axonUrl]);
   });
 
-  it("initializes both Facebook pixels once and sends only mapped custom data with the server event ID", async () => {
+  it("re-initializes every PageView pixel with Lead matching before tracking, on each event with matches", async () => {
+    const b = await browser();
+    const fbq = b.win.fbq = vi.fn<Call>();
+    b.run(cell("fb", "PageView"));
+    expect(fbq.mock.calls.filter(([op]) => op === "init")).toHaveLength(plan.fb!.pixel_ids.length);
+    const email = pick("em", "ready:m_email", ["trim", "lower", "sha256"], "user_data");
+    b.vars["ready:m_email"] = "  WALKER@Example.com ";
+    for (const event of ["Lead", "CompleteRegistration"]) {
+      fbq.mockClear();
+      b.ctx.eventId = "id-" + event;
+      b.run(cell("fb", event, [email]));
+      expect(fbq.mock.calls).toEqual(plan.fb!.pixel_ids.flatMap(id => [
+        ["init", id, { em: "walker@example.com" }],
+        ["trackSingle", id, event, {}, { eventID: "id-" + event }],
+      ]));
+    }
+    fbq.mockClear();
+    b.vars["ready:m_email"] = " ";
+    b.run(cell("fb", "ViewContent", [email]));
+    expect(fbq.mock.calls.map(([op]) => op)).toEqual(["trackSingle", "trackSingle"]);
+  });
+
+  it("passes picked Facebook custom fields after the standard keys and keeps matching in init", async () => {
     const b = await browser();
     const fbq = b.win.fbq = vi.fn<Call>();
     Object.assign(b.vars, { "ready:forecast": " 42.5 ", "answer:plans": ["walk"], "answer:email": "  PERSON@Example.COM ",
-      "answer:given": "  WALKER ", "ready:id": "  EXT-12 ", "ready:label": "WEEKLY" });
+      "answer:given": "  WALKER ", "ready:id": "  EXT-12 ", "ready:label": "WEEKLY", "calc:bmi": 24.5 });
     const purchase = cell("fb", "Purchase", [
+      pick("bmi", "calc:bmi"), fixed("first_ad", "walk", "custom"), fixed("gclid", "click", "event"),
       pick("em", "answer:email", ["trim", "lower", "sha256"], "user_data"), pick("fn", "answer:given", undefined, "user"),
-      fixed("ln", "  LAST ", "user"), pick("external_id", "ready:id", undefined, "user"), fixed("ph", "ignore", "user"),
+      fixed("ln", "  LAST ", "user"), pick("external_id", "ready:id", undefined, "user"),
+      { ...fixed("ph", "15551234567", "user_data"), t: ["sha256"] },
       pick("value", "ready:forecast", ["number"], "custom"), fixed("currency", "USD", "custom"),
       { n: "content_name", s: { template: "Plan {{v:name}}", spans: { name: { var: "ready:label" } } }, t: ["lower"] },
       pick("content_ids", "answer:plans"), fixed("content_type", "product"), { n: "transaction_id", s: { event: "event_id" } },
       fixed("order_id", "order"), fixed("predicted_ltv", 42.5), fixed("actual_amount", 12.75), fixed("ltv_model", "v1"),
-      fixed("email", "ignore"), fixed("fbp", "ignore", "user_data"), fixed("ecommerce", "ignore"),
+      fixed("first_ad", "default group"), fixed("visits", 0), fixed("returning", false),
+      fixed("fbp", "user-only", "user_data"), fixed("em", "wrong group"), pick("absent", "ready:missing"),
     ]);
     expect(b.run(purchase)).toEqual(plan.fb!.pixel_ids);
     const init = fbq.mock.calls.filter(([op]) => op === "init");
-    const matching = { em: "person@example.com", fn: "walker", ln: "last", external_id: "ext-12" };
-    expect(init).toEqual(plan.fb!.pixel_ids.map(id => ["init", id, matching]));
+    const matching = { em: "person@example.com", fn: "walker", ln: "last", external_id: "ext-12", ph: "15551234567" };
     const custom = { value: 42.5, currency: "USD", content_name: "plan weekly", content_ids: ["walk"], content_type: "product",
-      transaction_id: "tx-42", order_id: "order", predicted_ltv: 42.5, actual_amount: 12.75, ltv_model: "v1" };
-    expect(fbq.mock.calls.filter(([op]) => op === "trackSingle")).toEqual(
+      order_id: "order", transaction_id: "tx-42", predicted_ltv: 42.5, actual_amount: 12.75, ltv_model: "v1",
+      bmi: 24.5, gclid: "click", first_ad: "walk", visits: 0, returning: false };
+    const tracks = fbq.mock.calls.filter(([op]) => op === "trackSingle");
+    expect(tracks).toEqual(
       plan.fb!.pixel_ids.map(id => ["trackSingle", id, "Purchase", custom, { eventID: "tx-42" }]),
     );
-    b.ctx.eventId = "tx-next";
-    b.run(purchase);
-    expect(fbq.mock.calls.filter(([op]) => op === "init")).toHaveLength(2);
+    expect(Object.keys(tracks[0]![3] as Fields)).toEqual(Object.keys(custom));
+    expect(init).toEqual(plan.fb!.pixel_ids.map(id => ["init", id, matching]));
     expect(fbq.mock.calls.filter(([op]) => op === "dataProcessingOptions")).toEqual([["dataProcessingOptions", []]]);
-    expect(fbq.mock.calls.at(-1)).toEqual(["trackSingle", "22222", "Purchase", { ...custom, transaction_id: "tx-next" }, { eventID: "tx-next" }]);
   });
 
   it("uses event facts and the closed transforms and reports only successful Facebook copies", async () => {

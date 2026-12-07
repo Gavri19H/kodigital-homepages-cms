@@ -56,6 +56,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
 
   function badgeLabels(rules) {
     var badges = flags.filter(function (flag) { return rules[flag[0]]; }).map(function (flag) { return flag[2]; });
+    if (rules.browser_only) badges.push('Browser only');
     if (rules.how_often === 'page') badges.push('Once per page');
     if (rules.how_often === 'session') badges.push('Once per visit');
     var filter = rules.screens || [];
@@ -251,12 +252,11 @@ export const PLAN_SCRIPT = String.raw`(function () {
     mode.addEventListener('change', showSource);
     change.addEventListener('change', showSource);
 
-    // An omitted group goes to event properties (custom data on Facebook).
-    var implicitGroup = groupKeys.includes('event') ? 'event' : 'custom';
+    var defaultGroup = groupKeys.includes('event') ? 'event' : 'custom';
     if (groupKeys.length) {
       groupKeys.forEach(function (key) { option(group, key, groups[key]); });
       if (field && field.group && !groupKeys.includes(field.group)) option(group, field.group, groups[field.group]);
-      group.value = (field && field.group) || implicitGroup;
+      group.value = (field && field.group) || defaultGroup;
     } else remove(find('[data-l11-group]'));
 
     function read() {
@@ -277,7 +277,8 @@ export const PLAN_SCRIPT = String.raw`(function () {
       }
       if (mode.value === 'fixed') result.source = source && 'const' in source && String(source['const']) === fixed.value
         ? source : { 'const': fixed.value };
-      if (groupKeys.length && (!field || field.group !== undefined || group.value !== implicitGroup)) result.group = group.value;
+      // Only event fields can keep an omitted group in the saved plan.
+      if (groupKeys.length && (!field || field.group !== undefined || group.value !== 'event')) result.group = group.value;
       if (change.value === 'default') result.transforms = [{ default: fallback.value }];
       else if (change.value !== 'pipeline') {
         if (!['none', 'words'].includes(change.value)) result.transforms = [change.value];
@@ -310,8 +311,11 @@ export const PLAN_SCRIPT = String.raw`(function () {
   }
 
   function ruleEditor(form, moment, connector, rules) {
-    if (connector.kind !== 'facebook') remove(named(form, 'only_if_browser_fired').closest('label'));
-    var checks = form.querySelectorAll('[data-l11-flag]');
+    if (connector.kind !== 'facebook') {
+      remove(named(form, 'only_if_browser_fired').closest('label'));
+      remove(named(form, 'browser_only').closest('label'));
+    }
+    var checks = form.querySelectorAll('[data-l11-flag], [name="browser_only"]');
     checks.forEach(function (input) { input.checked = !!rules[input.getAttribute('name')]; });
     var often = named(form, 'how_often');
     often.value = rules.how_often || 'always';
@@ -388,7 +392,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
         target.className = 'form-select';
         target.setAttribute('data-l11-walk-screen', key);
         target.setAttribute('aria-label', 'Choose a screen for ' + title);
-        option(target, '', 'Choose a screen');
+        option(target, '', 'Not on this quote');
         screens.forEach(function (name, id) { option(target, id, name); });
       }
       matches.set(key, target);
@@ -402,19 +406,16 @@ export const PLAN_SCRIPT = String.raw`(function () {
       return withScreens(cell, cell.rules.screens.map(match).filter(function (target) { return typeof target === 'string'; }));
     });
     return { first: mapped[0], complete: function (first) {
-      return mapped.map(function (entry, index) {
+      return mapped.flatMap(function (entry, index) {
         var cell = index === 0 ? first : entry;
         var original = batch[index].rules.screens;
-        if (!original || !original.length) return cell;
+        if (!original || !original.length) return [cell];
         var ids = (cell.rules.screens || []).slice();
         original.forEach(function (key) {
           var target = matches.get(key);
-          if (typeof target === 'string') return;
-          if (!screens.has(target.value)) throw new Error('Choose a screen for ' + key.replace(/_/g, ' ') + '.');
-          ids.push(target.value);
+          if (typeof target !== 'string' && screens.has(target.value)) ids.push(target.value);
         });
-        if (!ids.length) throw new Error('Choose a screen for ' + cell.event + '.');
-        return withScreens(cell, ids);
+        return ids.length ? [withScreens(cell, ids)] : [];
       });
     } };
   }
@@ -422,6 +423,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
   function openCell(moment, connector, original) {
     var choices = pixelFields[connector.kind];
     var preset = presets[connector.preset];
+    var groupKeys = connector.kind === 'facebook' ? presets.facebook_server.groups : (preset && !choices ? preset.groups : []);
     var walk = (choices ? pixelWalk[connector.kind][moment] : preset && preset.defaultCells[moment]) || [];
     function sameConnector(cell) { return cell.connector_id === connector.id; }
     function sameCell(cell) { return original && cell.key === original.key; }
@@ -457,7 +459,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
       var readers = new Map();
       var addButton = find('[data-l11-add-field]');
       function addField(field) {
-        var editor = fieldEditor(find('[data-l11-cell-fields]'), field, preset && !choices ? preset.groups : [], choices);
+        var editor = fieldEditor(find('[data-l11-cell-fields]'), field, groupKeys, choices);
         readers.set(editor.row, { read: editor.read, originalName: field && field.name });
         addButton.disabled = readers.size >= 40;
         editor.row.querySelector('[data-l11-remove-field]').addEventListener('click', function () {
@@ -485,8 +487,8 @@ export const PLAN_SCRIPT = String.raw`(function () {
       if (batch) {
         var note = find('[data-l11-walk-note]');
         note.hidden = false;
-        note.textContent = 'Saving this cell sets the mappings for ' + connector.name + ' at ' +
-          labels[moment] + ' to ' + batch.map(function (cell) { return cellName(connector, cell); }).join(', ') + '.';
+        note.textContent = 'Saving replaces the mappings for ' + connector.name + ' at ' +
+          labels[moment] + '. The walk uses ' + batch.map(function (cell) { return cellName(connector, cell); }).join(', ') + '.';
       }
       find('[data-l11-apply-cell]').addEventListener('click', function () {
         try {

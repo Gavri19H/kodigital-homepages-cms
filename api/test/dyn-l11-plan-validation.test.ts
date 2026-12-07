@@ -12,6 +12,14 @@ const google: Connector = {
 const axon: Connector = {
   id: "00000000-0000-4000-8000-000000000002", name: "AppLovin", kind: "applovin", applovin: { event_key: "test-key" },
 };
+const facebook: Connector = {
+  id: "00000000-0000-4000-8000-000000000003", name: "Facebook", kind: "facebook", preset: "facebook_server",
+  facebook: { pixel_ids: ["123456"], browser: true, server: true, api_version: "v20.0" },
+};
+const ga: Connector = {
+  id: "00000000-0000-4000-8000-000000000004", name: "Google Analytics", kind: "web", preset: "ga4_server",
+  web: { method: "POST", url: "https://analytics.example/g/collect", body: "query", headers: [] },
+};
 
 function pick(name: string, variable: string, group?: CellField["group"]): CellField {
   return { name, source: { template: "{{v:x}}", spans: { x: { var: variable } } }, ...(group && { group }) };
@@ -30,6 +38,73 @@ function fixed(name: string, value: string | number, group?: CellField["group"])
 function area(connector: Connector, event: string, fields: CellField[], moment: DynMoment = "purchase"): ConnectorsArea {
   return { v: 1, connectors: [connector], plan: [{ moment, cells: [{ key: "cell", connector_id: connector.id, event, fields, rules: {} }] }] };
 }
+
+describe("Facebook and Google Analytics cell settings", () => {
+  it("accepts the browser-only flag on Facebook and excludes just that cell from server delivery", () => {
+    const settings = area(facebook, "Lead", []);
+    const cell = settings.plan[0]!.cells[0]!;
+    cell.rules = { browser_only: true };
+    settings.plan[0]!.cells.push({ ...cell, key: "both", rules: { browser_only: false } });
+    expect(validateConnectorsForSave(settings)).toEqual([]);
+    expect(projectConnectorsArea(settings)!.m.purchase?.map(c => [c.k, c.c])).toEqual([
+      ["cell", "fb"], ["both", "fb"], ["both", "s"],
+    ]);
+    Object.assign(cell.rules, { browser_only: "yes" });
+    expect(validateConnectorsArea(settings)).toContainEqual(expect.objectContaining({ path: "plan[0].cells[0].rules.browser_only", code: "invalid_flag" }));
+  });
+
+  it("identifies browser_only as a Facebook-only rule on other connectors", () => {
+    const settings = area(google, "conversion", [transaction]);
+    settings.plan[0]!.cells[0]!.rules = { browser_only: true };
+    expect(validateConnectorsArea(settings)).toContainEqual(expect.objectContaining({ path: "plan[0].cells[0].rules.browser_only", code: "facebook_rule" }));
+  });
+
+  it("requires a browser-only cell's prerequisites to be available in the browser", () => {
+    const settings = area(facebook, "Lead", [{ name: "campaign", source: { vault: "campaign_key" } }]);
+    settings.plan[0]!.cells[0]!.rules = { browser_only: true, require: ["campaign"] };
+    expect(validateConnectorsForSave(settings)).toContainEqual(expect.objectContaining({ code: "browser_vault" }));
+    expect(projectConnectorsArea(settings)!.m.purchase).toBeUndefined();
+  });
+
+  it("explains the Facebook User data group on save while reading older misplaced fields", () => {
+    const fields = ["em", "fn", "ln", "ph", "external_id"].map((name, i) =>
+      pick(name, "ready:visitor_id", i % 2 ? "custom" : undefined));
+    const settings = area(facebook, "Lead", fields);
+    expect(validateConnectorsArea(settings)).toEqual([]);
+    expect(validateConnectorsForSave(settings)).toEqual(fields.map((_, i) => ({
+      path: "plan[0].cells[0].fields[" + i + "].group", code: "meta_user_group", message: expect.stringMatching(/user data/i),
+    })));
+    for (const field of fields) field.group = "user_data";
+    expect(validateConnectorsForSave(settings)).toEqual([]);
+  });
+
+  it("requires a mapped GA4 measurement ID at save and accepts a picked or fixed tid", () => {
+    const settings = area(ga, "lead", [pick("bmi", "calc:bmi")]);
+    const fields = settings.plan[0]!.cells[0]!.fields;
+    expect(validateConnectorsArea(settings)).toEqual([]);
+    const missing = { path: "plan[0].cells[0].fields", code: "ga_tid_missing", message: expect.stringMatching(/tid/i) };
+    expect(validateConnectorsForSave(settings)).toEqual([missing]);
+    fields.push(fixed("tid", "G-INACTIVE", "user"));
+    expect(validateConnectorsForSave(settings)).toEqual([missing]);
+    fields.push(fixed("tid", " ", "custom"));
+    expect(validateConnectorsForSave(settings)).toEqual([missing]);
+    fields.pop();
+    fields.push(pick("tid", "calc:measurement_id"));
+    expect(validateConnectorsForSave(settings)).toEqual([]);
+    fields.push(fixed("tid", "G-TEST1234", "custom"));
+    expect(validateConnectorsForSave(settings)).toEqual([]);
+  });
+
+  it("explains the automatic ep. prefix only when saving a GA4 cell", () => {
+    const fields = [fixed("tid", "G-TEST1234", "custom"), pick("ep.bmi", "calc:bmi")];
+    expect(validateConnectorsArea(area(ga, "lead", fields))).toEqual([]);
+    expect(validateConnectorsForSave(area(ga, "lead", fields))).toEqual([{
+      path: "plan[0].cells[0].fields[1].name", code: "ga_ep_prefix", message: expect.stringMatching(/ep\./),
+    }]);
+    expect(validateConnectorsForSave(area({ ...ga, preset: undefined }, "lead", fields))).toEqual([]);
+    expect(validateConnectorsForSave(area(ga, "lead", [fields[0]!, pick("metrics.bmi", "calc:bmi")]))).toEqual([]);
+  });
+});
 
 describe("browser pixel cells at save", () => {
   it.each([

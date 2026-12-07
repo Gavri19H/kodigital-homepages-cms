@@ -7,7 +7,8 @@ import ts from "typescript";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type { LeadgenPublicConfig } from "../src/public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
-import type { LgDynRuntime } from "../src/public/leadgen/dynamic/client/hooks";
+import { LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
+import type { LgDynEngineApi, LgDynRuntime } from "../src/public/leadgen/dynamic/client/hooks";
 import { buildCellRequests, type EventContext } from "../src/public/leadgen/dynamic/l11/server/build";
 import type { Cell, CellField, Connector } from "../src/public/leadgen/dynamic/l11/shared/model";
 import { PRESETS } from "../src/public/leadgen/dynamic/l11/shared/presets";
@@ -18,7 +19,7 @@ import {
 } from "../src/public/leadgen/dynamic/registry";
 import { DYN_READY_GLOBAL } from "../src/public/leadgen/dynamic/shared/actions";
 import { DYN_MOMENTS } from "../src/public/leadgen/dynamic/shared/moments";
-import { miniDocument } from "./helpers/mini-dom";
+import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
 const golden = new URL("./fixtures/dyn-f-shell-golden/legacy.html", import.meta.url);
 const plainConfig: LeadgenPublicConfig = JSON.parse(
@@ -101,6 +102,49 @@ it("ships the L11 pack and keeps each generated L11 asset ASCII and within its b
     expect(bytes, name).toBeLessThanOrEqual(LG_DYN_PACK_MAX_BYTES);
     expect(js, name).not.toMatch(/[^\x00-\x7f]/);
   }
+});
+
+it.each([0, 1])("reports only the section visible after boot restores index %i, then follows navigation immediately", async initial => {
+  const document = miniDocument("<html><body><section></section><section hidden></section></body></html>");
+  document.readyState = "loading";
+  const elements = document.querySelectorAll("section") as (MiniNode & { lgShow(shown: boolean): void })[];
+  const config = withPlan({ m: {} });
+  config.sections = ["Goal", "Results"].map((name, index) => ({
+    ...plainConfig.sections[0]!, headline: name, section_public_id: name, section_index: index, components: [],
+  }));
+  const context = createContext({ window: new EventTarget(), document, crypto: { randomUUID }, queueMicrotask });
+  const runtime: LgDynRuntime = runInContext(LG_DYN_ENGINE_JS + "\nwindow.__LG_DYN__", context);
+  const emit = runtime.emit = vi.fn<LgDynRuntime["emit"]>();
+  runInContext(LG_DYN_PACKS.l11!.js, context);
+  let current = initial;
+  runtime.c("boot", {
+    config, current: () => current, answers: () => ({}), sectionEl: (i: number) => elements[i],
+    goTo() {}, next() {},
+  } as unknown as LgDynEngineApi);
+
+  // The engine calls lgShow before it updates the element's hidden attribute.
+  function show(index: number) {
+    current = index;
+    elements.forEach((el, i) => {
+      const visible = i === index;
+      if (el.hidden === visible) el.lgShow(visible);
+      el.hidden = !visible;
+    });
+  }
+  const seen = (index: number) => ["screen_seen", {
+    screen_id: config.sections[index]!.section_public_id, screen_name: config.sections[index]!.headline, position: index + 1,
+  }];
+  show(initial);
+  const duringBoot = emit.mock.calls.slice();
+  await Promise.resolve();
+  expect(emit.mock.calls).toEqual([["quote_started", {}], seen(initial)]);
+  expect(duringBoot).toEqual([["quote_started", {}]]);
+
+  emit.mockClear();
+  const next = 1 - initial;
+  show(next);
+  expect(emit.mock.calls.filter(([moment]) => moment === "screen_seen")).toEqual([seen(next)]);
+  expect(emit.mock.calls.filter(([moment]) => moment === "time_on_screen")).toHaveLength(1);
 });
 
 it("uses the L1 formatter for account and pixel picks and sends the same choices and units to the Worker", async () => {

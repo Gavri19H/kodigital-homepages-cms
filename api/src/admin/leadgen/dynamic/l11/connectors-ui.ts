@@ -90,9 +90,19 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
   var discards = new Map();
   var area = JSON.parse(find('[data-l11-area]').textContent);
   var revision = 0;
+  var savedRevision = 0;
   var fieldNumber = 0;
   var applyEditor;
   var cancelEditor;
+
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('beforeunload', function (event) {
+      if (revision !== savedRevision || keyWrites.size || discards.size) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    });
+  }
 
   function choiceFor(connector) {
     return choices.find(function (item) { return item.key === (connector.preset || connector.kind); }) ||
@@ -570,7 +580,8 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     localIds.forEach(function (id) { submitting.set(id, ownership); });
     return ownership.then(function () { return request; }).then(function (response) {
       if (response.ok) {
-        showStatus(sentRevision === revision ? 'Saved' : 'Unsaved changes');
+        savedRevision = sentRevision;
+        showStatus(savedRevision === revision ? 'Saved' : 'Unsaved changes');
         return;
       }
       return response.json().then(function (result) {
