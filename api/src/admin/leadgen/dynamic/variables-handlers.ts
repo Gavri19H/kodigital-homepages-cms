@@ -111,8 +111,19 @@ export async function listVariablesHandler(c: AdminContext): Promise<Response> {
   }
   for (const variable of dynReadyVariables()) append(variable);
   if (quote) {
+    const foundationItemsById = new Map<string, VariableItem>();
+    for (const items of groups.values()) {
+      for (const item of items) foundationItemsById.set(item.id, item);
+    }
     for (const source of dynVariableSources()) {
-      for (const variable of await source.list({ db, quoteId: quote.id })) append(variable);
+      for (const variable of await source.list({ db, quoteId: quote.id })) {
+        const existing = foundationItemsById.get(variable.id);
+        if (existing) {
+          existing.example = variable.example ?? existing.example;
+        } else {
+          append(variable);
+        }
+      }
     }
   }
   return c.json({ groups: Array.from(groups, ([group, items]) => ({ group, items })) });

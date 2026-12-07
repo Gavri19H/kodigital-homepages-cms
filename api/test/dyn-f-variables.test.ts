@@ -135,6 +135,29 @@ describe("GET dynamic variables", () => {
     ] }] });
   });
 
+  it("merges visitor samples by answer ID and keeps the derived example when a source omits it", async () => {
+    await section(1, [
+      { type: "DropdownQuestion", question_key: "walker", internal_field: "walker_type", props: { label: "Walking experience" },
+        choices: [{ value: "young", label: "Young walker" }, { value: "seasoned", label: "Seasoned walker" }] },
+      { type: "TwoButtonYesNo", question_key: "member", internal_field: "is_member", props: { label: "Club member?", yesLabel: "Member" } },
+      { type: "NumberInputQuestion", question_key: "walks", internal_field: "walk_count", props: { label: "Walks per week" } },
+    ]);
+    await place(1, null, quoteId);
+    registerDynVariableSource({
+      lane: "l1",
+      list: async () => [
+        { group: "Answers", id: "answer:walks", label: "Walk count", valueType: "text", example: "0" },
+        { group: "Visitor sample", id: "answer:walker", label: "Walker", valueType: "text", example: "Seasoned walker" },
+        { group: "Answers", id: "answer:member", label: "Membership", valueType: "bool" },
+      ],
+    });
+    expect(await groups(publicId)).toEqual({ groups: [{ group: "Answers", items: [
+      { id: "answer:walker", label: "Walking experience", valueType: "text", example: "Seasoned walker" },
+      { id: "answer:member", label: "Club member?", valueType: "bool", example: "Member" },
+      { id: "answer:walks", label: "Walks per week", valueType: "number", example: "0" },
+    ] }] });
+  });
+
   it("groups ready variables and every source in registration order, passing the resolved quote to each source", async () => {
     const today = { id: "ready:today", label: "Today", valueType: "date" } as const;
     const member = { id: "ready:member", label: "Customer", valueType: "bool" } as const;
@@ -145,12 +168,15 @@ describe("GET dynamic variables", () => {
     registerDynReadyVariable({ ...member, lane: "l2", group: "Customer" });
     registerDynReadyVariable({ ...tomorrow, lane: "l1", group: "Dates" });
     const first = vi.fn(async () => [{ ...total, group: "Calculations" }]);
-    const second = vi.fn(async () => [{ ...due, group: "Dates" }]);
+    const second = vi.fn(async () => [
+      { ...due, group: "Dates" },
+      { ...today, group: "Dates", example: "" },
+    ]);
     registerDynVariableSource({ lane: "l1", list: first });
     registerDynVariableSource({ lane: "l2", list: second });
     expect(await groups(publicId)).toEqual({ groups: [
       { group: "Answers", items: [] },
-      { group: "Dates", items: [today, tomorrow, due] },
+      { group: "Dates", items: [{ ...today, example: "" }, tomorrow, due] },
       { group: "Customer", items: [member] },
       { group: "Calculations", items: [total] },
     ] });
