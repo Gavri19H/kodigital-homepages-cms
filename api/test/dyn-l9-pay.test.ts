@@ -269,6 +269,23 @@ const paymentOnly = { plans: false, summary: true, payment: true, guarantee: tru
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+it("reuses a v4 offer visitor ID on browsers without crypto.randomUUID", async () => {
+  vi.resetModules();
+  vi.stubGlobal("window", {});
+  vi.stubGlobal("localStorage", { getItem: () => null });
+  const getRandomValues = vi.fn((bytes: Uint8Array) => {
+    bytes.set([0, 1, 2, 3, 4, 5, 0xf6, 7, 0xc8, 9, 10, 11, 12, 13, 14, 15]);
+    return bytes;
+  });
+  vi.stubGlobal("crypto", { getRandomValues });
+  const { visitorKey } = await vi.importActual<{ visitorKey(): string }>(client + "offer");
+
+  const id = visitorKey();
+  expect(id).toBe("lgv_00010203-0405-4607-8809-0a0b0c0d0e0f");
+  expect(visitorKey()).toBe(id);
+  expect(getRandomValues).toHaveBeenCalledOnce();
+});
+
 describe("shared offer failures", () => {
   const source = { offer: walk.offer.id };
   async function failedOffer(fetchOffer: () => Promise<Response>) {

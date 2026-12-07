@@ -71,12 +71,23 @@ export function initOfferPage(quoteId: string): void {
   force = stored("lg_dyn_offer", new URLSearchParams(location.search).get("lg_offer"));
 }
 
+function visitorUuid(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  return Array.from(bytes, (byte, index) => {
+    const separator = [4, 6, 8, 10].includes(index) ? "-" : "";
+    return separator + byte.toString(16).padStart(2, "0");
+  }).join("");
+}
+
 export function visitorKey(): string {
   const ready = window[DYN_READY_GLOBAL]?.["ready:visitor_id"];
   if (typeof ready === "string" && ready) return ready;
   const stored = readJson<{ exp: number; v: string }>("lg_dyn_vid", true);
   if (stored && stored.exp > Date.now() && typeof stored.v === "string" && stored.v) return stored.v;
-  return pageVisitor ||= "lgv_" + crypto.randomUUID();
+  return pageVisitor ||= "lgv_" + visitorUuid();
 }
 
 const notify = (state: OfferState): void => state.views.forEach(render => render());
@@ -101,7 +112,15 @@ export function applyExtraList(key: string): void {
 }
 
 class OfferError extends Error {
-  constructor(readonly status: number, readonly code: string) { super(code); }
+  // Explicit assignments keep the ES2019 class-field helper out of the pack.
+  declare readonly status: number;
+  declare readonly code: string;
+
+  constructor(status: number, code: string) {
+    super(code);
+    this.status = status;
+    this.code = code;
+  }
 }
 
 export function offerUnavailable(state?: OfferState): boolean {
