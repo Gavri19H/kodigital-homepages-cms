@@ -15,6 +15,7 @@ import { ATTEMPT_MARKER_KEY, buildOneTimeIntroCoupon, buildSubscriptionParams, t
 import { checkCardAccount, PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
 import { checkoutFunnelSource, customerMetadata, METADATA_VALUE_MAX_CHARS, pickCheckoutLabels, PRIMARY_CATEGORY, SUBSCRIPTION_CHECKOUT_KEYS } from "./labels";
 import { cardFallback, checkTicket, couponFor, findProduct, loadPaymentOffer, OfferError, offerKey, readTestFlag, resolveOfferPlan } from "./offer";
+import { configuredAppPlanId, requirePlanId } from "./plans";
 import { createAttempt, PayLockBusyError, updateAttempt, withVisitorLock, type PayAttempt } from "./store";
 import {
   createStripeApi, StripeApiError, stripeApiBase, stripeCauseAudit, stripeCreateRetryKind, stripeCreateWithLegacyMetadata, stripeReplayWindowOpen,
@@ -213,6 +214,8 @@ export async function prepareHandler(c: PaymentContext): Promise<Response> {
     const { offer, product } = selection;
     const settings = offer.payment_settings;
     if (selection.body.mode !== "one_tap" && product.kind === "one_time") throw new OfferError("PLAN_TYPE_UNSUPPORTED", 400);
+    const appPlanId = selection.body.mode === "one_tap" && offer.provider === "stripe" && product.addon_route
+      ? requirePlanId(product.app_plan_id) : configuredAppPlanId(product.app_plan_id);
     let publishableKey: string | undefined;
     let stripePackUrl: string | undefined;
     if (offer.provider === "stripe") {
@@ -235,7 +238,7 @@ export async function prepareHandler(c: PaymentContext): Promise<Response> {
       addonPackUrl: addonPack && "/lg/runtime/dyn/" + addonPack.file,
       appApiBase: publicAppBase(settings?.app_api_base), fallback: fallback && { offerId: fallback.offer.id, productId: fallback.product.id },
       predictedValueVar: settings?.predicted_value_var, abVariantVar: offer.ab_variant_var,
-      productKind: product.kind, addonRoute: product.addon_route, appPlanId: product.app_plan_id,
+      productKind: product.kind, addonRoute: product.addon_route, appPlanId,
       productName: product.name ?? product.id,
     });
   } catch (error) {
@@ -807,7 +810,7 @@ export async function intentHandler(c: PaymentContext): Promise<Response> {
       throw new OfferError("PLAN_TYPE_UNSUPPORTED", 400);
     }
     const input = intentInput(selection);
-    audit.planId = offer.payment_settings?.plan_source === "app_account" ? product.app_plan_id : product.id;
+    audit.planId = offer.payment_settings?.plan_source === "app_account" ? configuredAppPlanId(product.app_plan_id) : product.id;
     const buyer = await resolveBuyer({
       identity: offer.payment_settings?.identity ?? "email", appApiBase: offer.payment_settings?.app_api_base,
       authorization: c.req.header("Authorization"), email: input.email,

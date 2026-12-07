@@ -216,8 +216,8 @@ describe("one-tap charges", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("creates the subscription add-on with the saved method, the default category and no email-based userId", async () => {
-    offer.products = [{ ...product, kind: "subscription", provider_ref: "price_club" }];
+  it.each([undefined, "", " \t "])("creates the subscription add-on with the saved method and offer product ID for App plan ID %j", async appPlanId => {
+    offer.products = [{ ...product, kind: "subscription", provider_ref: "price_club", app_plan_id: appPlanId }];
     delete offer.label_settings.funnel_source;
     reply(getSaved, { ...saved, customer: { id: saved.customer }, default_payment_method: saved.default_payment_method.id });
     const response = await post({ labels: { userId: "untrusted", planId: "untrusted", origin: "untrusted", category: "primary" } });
@@ -235,6 +235,16 @@ describe("one-tap charges", () => {
       "metadata[discountPercent]": "0", "metadata[isFirstTimePurchase]": "true",
       "metadata[funnel_source]": "join", "metadata[ab_variant]": "unset", "metadata[site_host]": host,
     });
+  });
+
+  it("refuses an App-sourced recurring add-on with a blank plan ID before creating a Stripe subscription", async () => {
+    offer.payment_settings = { identity: "email", plan_source: "app_account", app_api_base: "https://accounts.example.test" };
+    offer.products = [{ ...product, kind: "addon", renews_into: "lgpi_renewal", app_plan_id: " \t " }];
+    const response = await post();
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ error: { code: "PLAN_NOT_FOUND" } });
+    expect(calls).toHaveLength(0);
+    expect(await getAttempt(env.DB, attemptId)).toBeNull();
   });
 
   it.each([false, true])("stamps the live add-on fields and analytics using the verified discount history (used %s)", async used => {
@@ -390,8 +400,10 @@ describe("saved-card authorization", () => {
 });
 
 describe("confirmation and replay", () => {
-  it.each(["subscription", "one_time"] as const)("recovers a pre-upgrade %s without changing its Stripe idempotency parameters", async kind => {
-    offer.products = [{ ...product, kind }];
+  it.each([
+    ["subscription", undefined], ["one_time", undefined], ["subscription", ""], ["subscription", " \t "],
+  ] as const)("recovers a pre-upgrade %s with App plan ID %j using its Stripe idempotency parameters", async (kind, appPlanId) => {
+    offer.products = [{ ...product, kind, app_plan_id: appPlanId }];
     delete offer.label_settings.funnel_source;
     offer.label_settings.addon_category = "resources";
     await createAttempt(env.DB, { ...baseAttempt, attemptId, productId: product.id, kind: "addon", status: "created", providerRef: null });
@@ -412,6 +424,18 @@ describe("confirmation and replay", () => {
     expect(writes).toHaveLength(2);
     expect(writes[0]!.form.get("metadata[funnel_source]")).toBe("join");
     expect(writes.map(call => call.headers.get("Idempotency-Key"))).toEqual(["cms-onetap-" + attemptId, "cms-onetap-" + attemptId]);
+  });
+
+  it("refuses to resend saved subscription metadata with a blank plan ID after a lost response", async () => {
+    offer.products = [{ ...product, kind: "subscription" }];
+    const resultJson = JSON.stringify({ ...reserved, subscriptionMetadata: { ...reserved.analytics, planId: "  " } });
+    await createAttempt(env.DB, { ...baseAttempt, attemptId, productId: product.id, kind: "addon",
+      status: "created", providerRef: null, resultJson });
+    const response = await post();
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ error: { code: "PLAN_NOT_FOUND" } });
+    expect(calls.some(call => call.route.startsWith("POST "))).toBe(false);
+    expect(await getAttempt(env.DB, attemptId)).toMatchObject({ status: "created", resultJson });
   });
 
   it.each(["subscription", "one_time"] as const)("sends all three current labels when an old %s reservation never reached Stripe", async kind => {

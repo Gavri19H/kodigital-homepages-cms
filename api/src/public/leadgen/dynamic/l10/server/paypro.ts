@@ -12,6 +12,7 @@ import { checkoutFunnelSource } from "./labels";
 import { buildPayProLtv13Attribution, ltvEligible, readLtvPublication } from "./ltv";
 import { isLtv13Decimal, isLtv13DeductionRate, LTV13_KEYS } from "./ltv-value";
 import { checkTicket, couponFor, findProduct, loadPaymentOffer, OfferError, offerKey, readTestFlag, resolveOfferPlan } from "./offer";
+import { configuredAppPlanId, requirePlanId } from "./plans";
 import { createAttempt, getAttempt, PayLockBusyError, withVisitorLock, type PayAttempt } from "./store";
 
 type PaymentContext = Context<{ Bindings: Env }>;
@@ -140,6 +141,7 @@ interface CheckoutUrlInput {
 }
 
 export async function buildPayProCheckoutUrl(input: CheckoutUrlInput): Promise<string> {
+  const planId = requirePlanId(input.planId);
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", encoder.encode(input.signingKey),
     { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
@@ -162,7 +164,7 @@ export async function buildPayProCheckoutUrl(input: CheckoutUrlInput): Promise<s
   params.set("x-sig", await sign("v1:" + input.userId));
   params.set("x-attemptId", input.attemptId);
   params.set("x-attemptSig", await sign(JSON.stringify(["paypro-attempt-v1", input.userId.toLowerCase(), input.attemptId])));
-  params.set("x-planId", input.planId);
+  params.set("x-planId", planId);
   if (input.kind === "upsell") {
     params.set("x-kind", "upsell");
     if (input.variant !== undefined) params.set("x-variant", input.variant);
@@ -534,7 +536,8 @@ async function mintCheckout(
     funnel_source: checkoutFunnelSource(offer.label_settings, input.attribution),
   };
   const checkoutUrl = await buildPayProCheckoutUrl({
-    ...input, productId: product.provider_ref, planId: product.app_plan_id ?? product.id, variant: product.paypro_variant,
+    ...input, productId: product.provider_ref, planId: configuredAppPlanId(product.app_plan_id) ?? product.id,
+    variant: product.paypro_variant,
     userId: buyer.userId, email: buyer.email, parentDomain: paypro?.parent_domain, pageTemplate: paypro?.page_template,
     attribution, couponCode, testMode, signingKey, secretKey,
   });

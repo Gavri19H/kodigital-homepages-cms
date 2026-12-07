@@ -227,6 +227,12 @@ function catalog(entries: unknown[] = [plan]): Response {
 describe("app-account plans", () => {
   beforeEach(clearPlanCache);
 
+  it.each(["", " \t "])("rejects a blank plan ID %j before requesting the App catalog", async id => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(catalog([{ ...plan, _id: id }]));
+    await expect(resolvePlanFromAppAccount(appBase, id, fetchImpl)).rejects.toMatchObject({ code: "PLAN_NOT_FOUND", status: 404 });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it("selects the exact catalog ID and projects the provider's prices and billing period", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(catalog([
       { ...plan, _id: "plan_week_extended", price: 4500 }, plan,

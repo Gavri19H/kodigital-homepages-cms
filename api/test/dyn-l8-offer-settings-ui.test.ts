@@ -285,9 +285,11 @@ describe("product offer settings", () => {
     const membership = offer.products[0]!;
     await saveProductOffer(bindings.DB, offer.id, { ...offer, products: [
       { ...membership, renews_into: membership.key },
-      { ...offer.products[1]!, addon: false },
+      offer.products[1]!,
       { ...membership, id: undefined, key: "coaching", name: "Coaching", addon: true },
     ] });
+    // Older offers can contain a one-time main product. It is never a renewal option.
+    db.prepare("UPDATE leadgen_dyn_products SET addon = 0 WHERE public_id = ?").run(offer.products[1]!.id);
     const form = miniDocument(await page(offer.id)).getElementById("l8-offer")!;
     const pickers = form.querySelectorAll('[name="renews_into"]');
     expect(pickers.map(picker => picker.querySelectorAll("option").map(option => option.textContent))).toEqual([

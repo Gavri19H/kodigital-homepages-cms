@@ -294,6 +294,9 @@ describe("product offer documents", () => {
     expect(validateOfferDoc(doc)).toEqual({ issues: [{
       path: expect.stringMatching(/^products\[0\]\.(?:interval|renews_into)$/), code: "invalid_value",
       message: "Payments support 4 weeks, 1 week then 4 weeks, or 12 weeks then 4 weeks. Change the billing interval or what it renews into.",
+    }, {
+      path: "products[2].kind", code: "invalid_value",
+      message: "Payments support one-time products only as add-ons. Turn on Add-on or choose a subscription.",
     }] });
   });
 
@@ -321,6 +324,12 @@ describe("product offer documents", () => {
     expectIssues(doc, ["products[0].renews_into"]);
   });
 
+  it("uses distinct offer products for renewal when both optional App plan IDs are whitespace", () => {
+    const doc = walkOffer();
+    doc.products[0]!.app_plan_id = doc.products[1]!.app_plan_id = " \t ";
+    expect(validateOfferDoc(doc)).toEqual({ doc, issues: [] });
+  });
+
   it.each(["offer", "app_account"] as const)("requires an App plan ID for every App account subscription with %s pricing", plan_source => {
     const doc = walkOffer();
     doc.payment_settings = { plan_source, identity: "app_account" };
@@ -336,12 +345,11 @@ describe("product offer documents", () => {
     expect(validateOfferDoc(doc)).toEqual({ doc, issues: [] });
   });
 
-  it.each([1, 12])("M2 accepts %i weeks into four weeks alongside a monthly add-on and a one-time product", count => {
+  it.each([1, 12])("M2 accepts %i weeks into four weeks alongside monthly and one-time add-ons", count => {
     const doc = walkOffer();
     doc.products[0]!.interval.count = count;
     doc.products[0]!.plan_type_label = count === 1 ? "1_week_trial" : "12_week";
     delete doc.products[1]!.renews_into;
-    doc.products[2]!.addon = false;
     doc.products.push({ ...doc.products[2]!, kind: "subscription", addon: true, interval: { unit: "month", count: 1 } });
     expect(validateOfferDoc(doc)).toEqual({ doc, issues: [] });
   });

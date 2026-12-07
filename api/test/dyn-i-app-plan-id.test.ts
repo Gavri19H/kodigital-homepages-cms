@@ -36,6 +36,7 @@ it.each([
   ["only the renewal linked", "email", undefined, appRenewal, trialId, appRenewal],
   ["neither linked", "email", undefined, undefined, trialId, renewalId],
   ["both IDs cleared in the editor", "email", "", "", trialId, renewalId],
+  ["both IDs whitespace", "email", " \t", "  ", trialId, renewalId],
 ] as const)("sets the Stripe plan labels for offer pricing (%s, %s buyers)", async (
   _case, identity, trialAppId, renewalAppId, expectedPlanId, expectedRenewalId,
 ) => {

@@ -319,6 +319,40 @@ describe("product offer admin API", () => {
     expect(await read(saved)).toStrictEqual(saved);
   });
 
+  it.each(["stripe", "paypro"] as const)("refuses a one-time main product on %s create and update", async provider => {
+    const input = draft();
+    input.provider = provider;
+    Object.assign(input.products[2]!, { addon: false, name: "Lifetime access", regular_cents: 2999,
+      provider_ref: provider === "stripe" ? "price_lifetime" : "138579" });
+    const message = "Payments support one-time products only as add-ons. Turn on Add-on or choose a subscription.";
+    const issue = { error: message, issues: [{ path: "products[2].kind", code: "invalid_value", message }] };
+    const created = await request("POST", "", input);
+    expect(created.status).toBe(400);
+    expect(await created.json()).toEqual(issue);
+    expect(await (await request("GET")).json()).toEqual({ items: [] });
+
+    input.products[2]!.addon = true;
+    const saved = await create(input);
+    const edit = structuredClone(saved);
+    Object.assign(edit.products[2]!, { addon: false, interval: { unit: "week", count: 4 } });
+    const updated = await request("PUT", "/" + saved.id, edit);
+    expect(updated.status).toBe(400);
+    expect(await updated.json()).toEqual(issue);
+    expect(await read(saved)).toStrictEqual(saved);
+  });
+
+  it("reads a legacy one-time main product and returns its field issue when duplicating it", async () => {
+    const saved = await create();
+    db.prepare("UPDATE leadgen_dyn_products SET addon = 0 WHERE public_id = ?").run(saved.products[2]!.id);
+    const legacy = await read(saved);
+    expect(legacy.products[2]).toStrictEqual({ ...saved.products[2], addon: false });
+    const response = await request("POST", "/" + saved.id + "/duplicate");
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ issues: [{ path: "products[2].kind", code: "invalid_value" }] });
+    expect(db.prepare("SELECT public_id FROM leadgen_dyn_product_offers").all()).toEqual([{ public_id: saved.id }]);
+    expect(await read(saved)).toStrictEqual(legacy);
+  });
+
   it("rejects child IDs belonging to another offer and keeps both offers intact", async () => {
     const a = await create();
     const b = await create();

@@ -4,8 +4,7 @@ import { dynProductOfferReader, type DynPaymentOffer } from "../../registry";
 import type { Product } from "../../shared/product-offer";
 import { base64UrlDecode } from "../../shared/test-visit";
 import { testVisitSecret, verifyTestToken } from "../../shared/test-visit-server";
-import { PaymentInputError } from "./identity";
-import { resolvePlanFromAppAccount, resolvePlanFromOffer, type ResolvedPlan } from "./plans";
+import { configuredAppPlanId, requirePlanId, resolvePlanFromAppAccount, resolvePlanFromOffer, type ResolvedPlan } from "./plans";
 
 export class OfferError extends Error {
   constructor(readonly code: string, readonly status: number, options?: ErrorOptions) {
@@ -89,27 +88,26 @@ export async function checkTicket(env: Env, body: {
   return claims;
 }
 
-function requireAppPlanId(product: Product): string {
-  if (!product.app_plan_id?.trim()) throw new PaymentInputError("PLAN_NOT_FOUND");
-  return product.app_plan_id;
-}
-
 export function findProduct(offer: DynPaymentOffer, productId: string): Product {
   const product = offer.products.find(entry => entry.id === productId);
   if (!product) throw new OfferError("PRODUCT_NOT_FOUND", 404);
   // PayPro mint and saved-card add-ons can charge without resolving a pricing plan.
-  const recurring = product.kind === "subscription" || (product.kind === "addon" && product.period !== undefined);
-  if (recurring && offer.payment_settings?.identity === "app_account") requireAppPlanId(product);
+  const recurring = product.kind === "subscription" || (product.kind === "addon" && (product.period || product.renews_into));
+  const settings = offer.payment_settings;
+  if (recurring && (settings?.identity === "app_account" || settings?.plan_source === "app_account")) {
+    requirePlanId(product.app_plan_id);
+  }
   return product;
 }
 
 export async function cardFallback(env: Env, offer: DynPaymentOffer, product: Product) {
   const id = offer.payment_settings?.fallback_offer_id;
-  if (offer.provider !== "paypro" || !id || !product.app_plan_id) return;
+  const planId = configuredAppPlanId(product.app_plan_id);
+  if (offer.provider !== "paypro" || !id || planId === undefined) return;
   try {
     const fallback = await loadPaymentOffer(env, id);
     if (fallback.id !== id || fallback.provider !== "stripe") return;
-    const match = fallback.products.find(entry => entry.app_plan_id === product.app_plan_id);
+    const match = fallback.products.find(entry => entry.app_plan_id === planId);
     if (match) return { offer: fallback, product: match };
   } catch (error) {
     if (!(error instanceof OfferError && error.code === "OFFER_NOT_FOUND")) throw error;
@@ -123,11 +121,9 @@ export function couponFor(offer: DynPaymentOffer, priceListId: string | undefine
 export async function resolveOfferPlan(_env: Env, offer: DynPaymentOffer, product: Product): Promise<ResolvedPlan> {
   const settings = offer.payment_settings;
   if (settings?.plan_source === "app_account") {
-    const planId = requireAppPlanId(product);
-    if (!settings.app_api_base) throw new PaymentInputError("PLANS_UPSTREAM");
-    return resolvePlanFromAppAccount(settings.app_api_base, planId);
+    return resolvePlanFromAppAccount(settings.app_api_base, product.app_plan_id);
   }
-  if (settings?.identity === "app_account") requireAppPlanId(product);
+  if (settings?.identity === "app_account") requirePlanId(product.app_plan_id);
   return resolvePlanFromOffer({ ...product, name: product.name ?? product.id }, offer.currency_display.toLowerCase());
 }
 

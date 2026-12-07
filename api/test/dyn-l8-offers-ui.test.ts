@@ -306,6 +306,7 @@ describe("product offer admin pages", () => {
     fill(product, "Product name", "Guide");
     fill(product, "Regular price", "29.99");
     fill(product, "Kind", "one_time");
+    control(product, "Add-on").checked = true;
     expect(control(product, "Period unit").value).toBe("once");
     expect(control(product, "Billing period").disabled).toBe(true);
     button(form, "Add price list").click();
@@ -335,7 +336,7 @@ describe("product offer admin pages", () => {
     expect((await openEditor(id)).status.textContent).toBe("Saved");
     expect(await loadProductOffer(bindings.DB, id)).toMatchObject({
       name: "Guide offer", provider: "stripe", mode: "test", settings: DEFAULT_OFFER_SETTINGS,
-      products: [{ key: "guide", regular_cents: 2999, interval: { count: 1, unit: "once" } }],
+      products: [{ key: "guide", kind: "one_time", addon: true, regular_cents: 2999, interval: { count: 1, unit: "once" } }],
       price_lists: [{ key: "member_prices", items: [{ product: "guide", price_cents: 0, provider_ref: "member_price" }] }],
       codes: { from_link: true, items: [{ code: "MEMBER", kind: "discount", list: "member_prices" }] },
     });

@@ -282,6 +282,26 @@ describe("prepare", () => {
     expect(data).toHaveProperty("identity", "email");
   });
 
+  it.each(["", " \t "])("omits optional App plan ID %j and cannot match a card fallback on it", async appPlanId => {
+    offer.provider = "paypro";
+    offer.payment_settings = { identity: "email", plan_source: "offer", fallback_offer_id: "lgpo_fallback" };
+    offer.products = [{ ...item, app_plan_id: appPlanId }];
+    offers.set("lgpo_fallback", { ...offer, id: "lgpo_fallback", provider: "stripe",
+      products: [{ ...item, id: "lgpi_fallback", app_plan_id: appPlanId }] });
+    const response = await prepare();
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).not.toHaveProperty("appPlanId");
+    expect(body).not.toHaveProperty("fallback");
+    expect(read.mock.calls.map(([, , id]) => id)).toEqual([offer.id]);
+  });
+
+  it.each(["special", "feature_unlock"] as const)("refuses to prepare the %s App add-on route with a blank plan ID", async route => {
+    offer.products = [{ ...item, kind: "addon", period: undefined, addon_route: route, app_plan_id: " \t " }];
+    await expectError(await prepare({ mode: "one_tap" }), 404, "PLAN_NOT_FOUND");
+    expect(fetchRouter).not.toHaveBeenCalled();
+  });
+
   it("returns the offer, quote, product and vault errors before contacting a processor", async () => {
     await expectError(await prepare({ offer_id: "gone", ticket: ticket({ o: "gone" }) }), 404, "OFFER_NOT_FOUND");
     await expectError(await prepare({ quote_id: "unknown", ticket: ticket({ q: "unknown" }) }), 404, "QUOTE_NOT_FOUND");
