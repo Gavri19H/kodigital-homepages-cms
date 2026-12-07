@@ -43,8 +43,7 @@ import { sanitizeSvgUpload } from "../lib/svg-sanitizer";
 import { cacheExecutionCtx } from "../public/html-pipeline";
 import { siteTagsForPublicRow } from "./pages";
 
-// Upload acceptance set — mirrors the legacy modal help text
-// ("Supports: JPEG, PNG, GIF, WebP, AVIF, SVG (max 10MB)").
+// Keep the upload modal's type and size checks in sync with these limits.
 const SUPPORTED_UPLOAD_TYPES: ReadonlySet<string> = new Set([
   "image/jpeg",
   "image/jpg",
@@ -53,8 +52,11 @@ const SUPPORTED_UPLOAD_TYPES: ReadonlySet<string> = new Set([
   "image/webp",
   "image/avif",
   "image/svg+xml",
+  "video/mp4",
+  "video/webm",
 ]);
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const MAX_VIDEO_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 // Static column list shared by INSERT...RETURNING and the :id re-reads.
 const MEDIA_COLUMNS =
@@ -145,12 +147,14 @@ export async function uploadMediaHandler(
   const mimeType = file.type;
   if (!SUPPORTED_UPLOAD_TYPES.has(mimeType)) {
     return c.json(
-      { error: "Invalid file type. Please select an image file." },
+      { error: "Invalid file type. Please select a supported image, MP4, or WebM file." },
       400,
     );
   }
-  if (file.size > MAX_UPLOAD_BYTES) {
-    return c.json({ error: "File too large. Maximum size is 10MB." }, 400);
+  const isVideo = mimeType.startsWith("video/");
+  const maxBytes = isVideo ? MAX_VIDEO_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
+  if (file.size > maxBytes) {
+    return c.json({ error: `File too large. Maximum size is ${maxBytes / (1024 * 1024)}MB.` }, 400);
   }
   if (!file.name || file.name.trim() === "") {
     return c.json({ error: "Invalid filename" }, 400);
@@ -187,12 +191,17 @@ export async function uploadMediaHandler(
   // original bytes) — size_bytes reflects the sanitized length, not
   // file.size, so the library's displayed size matches what is actually
   // served.
-  const buf = svgOutcome.isSvg ? svgOutcome.bytes : await file.arrayBuffer();
+  // R2 accepts a File directly. A video needs neither image dimensions nor
+  // a second in-memory copy of its bytes.
+  let imageBytes: ArrayBuffer | undefined;
+  if (!isVideo) {
+    imageBytes = svgOutcome.isSvg ? svgOutcome.bytes : await file.arrayBuffer();
+  }
   const sizeBytes = svgOutcome.isSvg ? svgOutcome.bytes.byteLength : file.size;
-  const dimensions = parseImageSize(buf);
+  const dimensions = imageBytes ? parseImageSize(imageBytes) : null;
 
   try {
-    await c.env.MEDIA.put(storageKey, buf, {
+    await c.env.MEDIA.put(storageKey, imageBytes ?? file, {
       httpMetadata: {
         contentType: mimeType,
         cacheControl: "public, max-age=31536000, immutable",

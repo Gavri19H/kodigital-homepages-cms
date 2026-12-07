@@ -38,6 +38,26 @@ function hasBody(
   return obj !== null && "body" in obj && (obj as R2ObjectBody).body !== undefined;
 }
 
+interface ByteRange {
+  offset: number;
+  length: number;
+}
+
+function parseByteRange(header: string, size: number): ByteRange | null {
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(header);
+  if (!match) return null;
+  const [, first, last] = match;
+
+  if (first === "") {
+    const length = Math.min(Number(last), size);
+    return length > 0 ? { offset: size - length, length } : null;
+  }
+
+  const offset = Number(first);
+  const end = last === "" ? size - 1 : Math.min(Number(last), size - 1);
+  return offset <= end ? { offset, length: end - offset + 1 } : null;
+}
+
 const serve = new Hono<{ Bindings: Env }>();
 
 // Route: GET /media/* — public asset delivery.
@@ -78,12 +98,32 @@ serve.get("/media/*", async (c) => {
     }
   }
 
+  const rangeHeader = c.req.header("range");
+  let range: ByteRange | null = null;
+  if (rangeHeader !== undefined) {
+    const meta = await c.env.MEDIA.head(resolvedKey);
+    if (meta === null) return c.json({ error: "Not Found", path: c.req.path }, 404);
+    range = parseByteRange(rangeHeader, meta.size);
+    if (range === null) {
+      return new Response(null, {
+        status: 416,
+        headers: {
+          "Content-Range": `bytes */${meta.size}`,
+          "Accept-Ranges": "bytes",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+  }
+
   const ifNoneMatch = c.req.header("if-none-match");
+  const rangeOptions = range ? { range } : undefined;
   const obj = ifNoneMatch
     ? await c.env.MEDIA.get(resolvedKey, {
+        ...rangeOptions,
         onlyIf: { etagDoesNotMatch: stripQuotes(ifNoneMatch) },
       })
-    : await c.env.MEDIA.get(resolvedKey);
+    : await c.env.MEDIA.get(resolvedKey, rangeOptions);
 
   if (obj === null) return c.json({ error: "Not Found", path: c.req.path }, 404);
 
@@ -99,14 +139,20 @@ serve.get("/media/*", async (c) => {
     return new Response(null, { status: 304, headers });
   }
 
-  headers.set(
-    "Content-Type",
-    obj.httpMetadata?.contentType ?? FALLBACK_CONTENT_TYPE,
-  );
-  if (typeof obj.size === "number") {
-    headers.set("Content-Length", String(obj.size));
+  const contentType = obj.httpMetadata?.contentType ?? FALLBACK_CONTENT_TYPE;
+  headers.set("Content-Type", contentType);
+  if (range || /^video\//i.test(contentType)) {
+    headers.set("Accept-Ranges", "bytes");
   }
-  return new Response(obj.body, { status: 200, headers });
+  if (range) {
+    const end = range.offset + range.length - 1;
+    headers.set("Content-Range", `bytes ${range.offset}-${end}/${obj.size}`);
+  }
+  const length = range?.length ?? obj.size;
+  if (typeof length === "number") {
+    headers.set("Content-Length", String(length));
+  }
+  return new Response(obj.body, { status: range ? 206 : 200, headers });
 });
 
 export default serve;

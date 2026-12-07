@@ -116,7 +116,7 @@ function renderMediaGrid(items: ReadonlyArray<MediaListEntry>): string {
   if (items.length === 0) {
     return `<div class="card"><div class="empty-state" data-empty="No media yet">
   <p>No media files yet</p>
-  <button type="button" class="btn btn-primary" onclick="openUploadModal()">Upload Your First Image</button>
+  <button type="button" class="btn btn-primary" onclick="openUploadModal()">Upload Your First File</button>
 </div></div>`;
   }
   return `<div class="card">
@@ -134,8 +134,8 @@ function renderUploadModal(sites: ReadonlyArray<SiteOption>): string {
     <form id="uploadForm" enctype="multipart/form-data">
       <div class="upload-dropzone" id="dropzone">
         <p>Drag and drop a file here, or click to select</p>
-        <p class="form-help">Supports: JPEG, PNG, GIF, WebP, AVIF, SVG (max 10MB)</p>
-        <input type="file" id="fileInput" name="file" accept="image/*" style="display: none;" />
+        <p class="form-help">JPEG, PNG, GIF, WebP, AVIF, and SVG up to 10 MB. MP4 and WebM up to 50 MB.</p>
+        <input type="file" id="fileInput" name="file" accept="image/*,video/mp4,video/webm" style="display: none;" />
       </div>
       <div id="uploadPreview" class="upload-preview" style="display: none;">
         <img id="previewImage" src="" alt="Preview" />
@@ -149,11 +149,11 @@ function renderUploadModal(sites: ReadonlyArray<SiteOption>): string {
       </div>
       <div class="form-group">
         <label class="form-label" for="altText">Alt Text</label>
-        <input type="text" id="altText" name="alt_text" class="form-input" placeholder="Describe the image for accessibility..." />
+        <input type="text" id="altText" name="alt_text" class="form-input" placeholder="Describe the media for accessibility..." />
       </div>
       <div class="form-group">
         <label class="form-label" for="caption">Caption</label>
-        <input type="text" id="caption" name="caption" class="form-input" placeholder="Optional caption to display with the image..." />
+        <input type="text" id="caption" name="caption" class="form-input" placeholder="Optional caption to display with the media..." />
       </div>
       <div id="uploadProgress" class="upload-progress" style="display: none;">
         <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
@@ -284,19 +284,22 @@ fileInput.addEventListener('change', function (e) {
 });
 
 function handleFileSelect(file) {
-  var validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp', 'image/avif', 'image/svg+xml'];
+  var validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp', 'image/avif', 'image/svg+xml', 'video/mp4', 'video/webm'];
   if (validTypes.indexOf(file.type) === -1) {
-    showUploadError('Invalid file type. Please select an image file.');
+    showUploadError('Invalid file type. Please select a supported image, MP4, or WebM file.');
     return;
   }
-  if (file.size > 10 * 1024 * 1024) {
-    showUploadError('File too large. Maximum size is 10MB.');
+  var isVideo = file.type.indexOf('video/') === 0;
+  var maxSizeMB = isVideo ? 50 : 10;
+  if (file.size > maxSizeMB * 1024 * 1024) {
+    showUploadError('File too large. Maximum size is ' + maxSizeMB + 'MB.');
     return;
   }
   selectedFile = file;
   document.getElementById('uploadError').style.display = 'none';
   var preview = document.getElementById('uploadPreview');
   var previewImage = document.getElementById('previewImage');
+  previewImage.hidden = isVideo;
   if (file.type.indexOf('image/') === 0 && file.type !== 'image/svg+xml') {
     var reader = new FileReader();
     reader.onload = function (e) {
