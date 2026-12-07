@@ -14,7 +14,8 @@ export interface LgDynHooks {
   renderComponent(comp: LgComponentConfig, host: HTMLElement): boolean;
   decorateComponent(comp: LgComponentConfig, el: HTMLElement): void;
   decorateSection(section: LgSectionConfig, el: HTMLElement): void;
-  formatText(text: string, comp: LgComponentConfig): string;
+  /** Receives the text from the previous hook in registration order. Return undefined to keep it. */
+  formatText(text: string, comp: LgComponentConfig): string | undefined;
   answer(key: string, value: unknown): void;
   screenEnter(index: number, section: LgSectionConfig, el: HTMLElement): void;
   screenLeave(index: number, section: LgSectionConfig): void;

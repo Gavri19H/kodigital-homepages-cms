@@ -5,9 +5,11 @@ import { renderSectionComponents } from "../src/public/leadgen/components/preset
 import { projectSectionComponents } from "../src/public/leadgen/config-dto";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
+import type { LgDynRuntime } from "../src/public/leadgen/dynamic/client/hooks";
 import { varsOption } from "../src/public/leadgen/dynamic/l1/vars-option";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { dynOptionGroups } from "../src/public/leadgen/dynamic/registry";
+import { ACTION_UNIT, EVENT_UNIT_CHOSEN } from "../src/public/leadgen/dynamic/shared/actions";
 import { MiniNode, parseHtml } from "./helpers/mini-dom";
 
 const vars = { spans: { s1: { var: "answer:dyn_pick" } } };
@@ -67,6 +69,33 @@ describe("L1 variable spans", () => {
   ])("rejects %s at the affected field", (_reason, value, path) => {
     expect(varsOption.validate(value, resultText)).toMatchObject([{ path, message: expect.any(String) }]);
     expect(varsOption.project(value, resultText)).toBeUndefined();
+  });
+});
+
+describe("L1 and L2 unit hand-off", () => {
+  it("exports the shared unit action and event names", () => {
+    expect(ACTION_UNIT).toBe("l2.unit");
+    expect(EVENT_UNIT_CHOSEN).toBe("lg-dyn:unit-chosen");
+  });
+
+  it("chains formatText hooks in registration order when formatting a validation message", () => {
+    const sandbox = createContext({ window: {} });
+    const runtime: LgDynRuntime = runInContext(LG_DYN_ENGINE_JS + "\nwindow.__LG_DYN__", sandbox);
+    const component = { type: "TextBlock", question_id: "height", props: {}, dyn: { vars } };
+    const message = "Enter at most {{v:s1}} cm.";
+    expect(runtime.c("formatText", message, component)).toBe(message);
+
+    runInContext(LG_DYN_PACKS.l1!.js, sandbox);
+    vi.spyOn(runtime, "vars").mockReturnValue(100);
+    const convert = vi.fn((text: string) => text.replace("100 cm", "1 m"));
+    runtime.register("skip", { formatText: () => undefined });
+    runtime.register("l2", { formatText: convert });
+
+    expect(runtime.c("formatText", message, component)).toBe("Enter at most 1 m.");
+    expect(convert).toHaveBeenCalledExactlyOnceWith("Enter at most 100 cm.", component);
+
+    runtime.register("clear", { formatText: () => "" });
+    expect(runtime.c("formatText", message, component)).toBe("");
   });
 });
 

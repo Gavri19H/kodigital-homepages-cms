@@ -11,6 +11,7 @@ import {
   LG_DYN_ENGINE_JS,
   LG_DYN_ENGINE_MAX_BYTES,
 } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
+import type { LgDynRuntime } from "../src/public/leadgen/dynamic/client/hooks";
 import { LG_DYN_PACK_MAX_BYTES, LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { LEADGEN_RUNTIME_JS, LEADGEN_RUNTIME_JS_BYTES } from "../src/public/leadgen/runtime/engine-bundle.generated";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
@@ -59,6 +60,17 @@ describe("dynfunnel runtime build", () => {
     expect(LG_DYN_ENGINE_BYTES).toBe(Buffer.byteLength(LG_DYN_ENGINE_JS));
     expect(LG_DYN_ENGINE_BYTES).toBe(LG_DYN_ENGINE_JS.length);
     expect(LG_DYN_ENGINE_BYTES).toBeLessThanOrEqual(LG_DYN_ENGINE_MAX_BYTES);
+  });
+
+  it("calls every ruleValue hook and keeps the first defined result", () => {
+    const runtime: LgDynRuntime = runInNewContext(LG_DYN_ENGINE_JS + "\nwindow.__LG_DYN__", { window: {} });
+    const later = vi.fn(() => 1);
+    runtime.register("skip", { ruleValue: () => undefined });
+    runtime.register("first", { ruleValue: () => null });
+    runtime.register("later", { ruleValue: later });
+
+    expect(runtime.c("ruleValue", "dyn:unit")).toBeNull();
+    expect(later).toHaveBeenCalledExactlyOnceWith("dyn:unit");
   });
 
   it("names the dynamic engine after the SHA-256 of its served bytes", () => {
