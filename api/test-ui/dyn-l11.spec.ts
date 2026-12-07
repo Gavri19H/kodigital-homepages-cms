@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect, test as base, type APIRequestContext, type Locator, type Page, type Request } from "@playwright/test";
 import { DYN_ADS_GLOBAL, DYN_READY_GLOBAL } from "../src/public/leadgen/dynamic/shared/actions";
 import { DYN_MOMENTS, DYN_MOMENT_LABELS, type DynEventEnvelope, type DynMoment } from "../src/public/leadgen/dynamic/shared/moments";
+import { l1SettingsUrl } from "./dyn-l1-seed";
 import {
   installPixelStubs, MOCK_ACCOUNT_EMAIL, MOCK_TEST_EVENT_CODE, MOCK_URL, startPartnerMock, watchMockSecret, type MockRequest, type PixelCall,
 } from "./dyn-l11-mock";
@@ -234,10 +235,6 @@ async function addConnector(page: Page, label: string, name: string, addressOrId
   else {
     await formField(/^(web address|address|url|endpoint|server address|base url|app account address|address of the app account system)(\s*\(.*\))?$/i).fill(addressOrId);
   }
-  if (label === GOOGLE) {
-    const measurement = formField(/measurement id/i);
-    if (await measurement.count()) await measurement.fill(GA4_MEASUREMENT_ID);
-  }
   if (label === "Facebook") {
     const id = formField(/pixel id/i).first();
     if (await id.count() === 0) await page.getByRole("button", { name: /add pixel/i }).click();
@@ -333,8 +330,8 @@ function mappedMoment(raw: string): DynMoment {
   if (!moment) throw new Error(`event-map.md names an unregistered moment: ${raw}`);
   return moment;
 }
-const cellPartners = new Map<string, PresetKey | "google_ads" | "applovin" | "facebook">([
-  ["Amplitude", "amplitude"], ["Amplitude identify", "amplitude"], ["Facebook browser", "facebook"],
+const cellPartners = new Map<string, PresetKey | "google_ads" | "applovin">([
+  ["Amplitude", "amplitude"], ["Amplitude identify", "amplitude"], ["Facebook browser", "facebook_server"],
   ["Facebook server", "facebook_server"], ["GA4", "ga4_server"], ["Google Ads", "google_ads"],
   ["AppLovin", "applovin"], ["Loops", "loops"], ["App account", "app_account"],
 ]);
@@ -388,17 +385,27 @@ test("CN-08 every live event maps to a moment and a cell", async () => {
       for (const name of destinations) {
         const key = cellPartners.get(name);
         expect(key, `Unknown partner on ${id}: ${name}`).toBeDefined();
-        if (key === "google_ads" || key === "applovin") expect(BROWSER_KINDS.has(key)).toBe(true);
-        else {
-          const preset = definitions[key === "facebook" ? "facebook_server" : key as PresetKey];
-          expect(preset, `${id} ${name}`).toBeDefined();
-          // Facebook browser and server share a connector. A5 is the register error branch.
-          if (key !== "facebook") {
-            const defaults = preset.defaultCells[moment] ?? [];
-            expect(defaults.length, `${id} ${moment} × ${name}`).toBeGreaterThan(0);
-            if (name === "Amplitude identify") expect(defaults.some(c => c.op === "identify")).toBe(true);
-            if (id === "A5") expect(defaults.some(c => c.op === "register")).toBe(true);
-          }
+        if (key === "google_ads" || key === "applovin") {
+          expect(BROWSER_KINDS.has(key)).toBe(true);
+          continue;
+        }
+        if (key === "app_account" && (id === "A6" || id === "A7")) {
+          // Contract D9 assigns these two add-on payments to L10's one-tap checkout.
+          expect(moment, id).toBe("addon_accepted");
+          continue;
+        }
+        const defaults = definitions[key!].defaultCells[moment] ?? [];
+        const label = `${id} ${moment} × ${name}`;
+        if (key === "facebook_server") {
+          const event = mapEvent(cells[3]!, name === "Facebook browser" ? "FBB" : "CAPI");
+          const matching = defaults.filter(c => c.event === event);
+          expect(matching.length, `${label} ${event}`).toBeGreaterThan(0);
+          const sendsFromServer = matching.some(c => !c.rules.browser_only);
+          expect(sendsFromServer, `${id} ${event} server delivery`).toBe(destinations.includes("Facebook server"));
+        } else {
+          expect(defaults.length, label).toBeGreaterThan(0);
+          if (name === "Amplitude identify") expect(defaults.some(c => c.op === "identify"), label).toBe(true);
+          if (id === "A5") expect(defaults.some(c => c.op === "register"), label).toBe(true);
         }
       }
     }
@@ -489,12 +496,19 @@ async function vault(request: APIRequestContext, id: string): Promise<Array<{ na
   return response.json();
 }
 async function testLink(page: Page, quote: L11Quote) {
-  await openTab(page, quote);
-  const links = panel(page).locator("[data-l11-test-link]");
-  await links.getByRole("button", { name: /(?:make a )?test link/i }).click();
-  const anchor = links.locator('a[href*="lg_test="]').first();
-  await expect(anchor).toBeVisible();
-  const url = new URL((await anchor.getAttribute("href"))!);
+  await page.goto(`/admin/leadgen/quotes/${quote.quotePublicId}/edit`);
+  await page.getByRole("button", { name: "Flow", exact: true }).click();
+  const flow = page.locator('[data-panel="dyn-flow"]');
+  await expect(flow.getByLabel("Mark as a test visit", { exact: true })).toBeChecked();
+  await expect(flow.getByLabel("Force a product offer", { exact: true })).toHaveValue("");
+  const signed = page.waitForResponse(r =>
+    r.request().method() === "POST" && new URL(r.url()).pathname === `${LG_API}/dyn/l8/test-link`);
+  await flow.getByRole("button", { name: "Make a test link", exact: true }).click();
+  expect((await signed).ok()).toBe(true);
+  const result = flow.getByLabel("Test link", { exact: true });
+  await expect(result).toHaveJSProperty("readOnly", true);
+  await expect(result).toHaveValue(/[?&]lg_test=[^&#]+/);
+  const url = new URL(await result.inputValue());
   expect(url.hostname).toBe(quote.host);
   expect(url.pathname).toBe(`/lg/${quote.slug}`);
   expect(Boolean(url.searchParams.get("lg_test"))).toBe(true);
@@ -509,6 +523,14 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
 
     test(at("CN-01 web connector and the five presets send to their addresses"), async ({ page, request }) => {
       const quote = await seedQuote(request);
+      const bmi = 25.9;
+      const variables = await request.put(l1SettingsUrl(quote.quotePublicId), { data: {
+        v: 1, calcs: [
+          { id: "c1", label: "BMI", tree: { num: bmi } },
+          { id: "c2", label: "GA measurement ID", tree: { text: GA4_MEASUREMENT_ID } },
+        ], timers: [], samples: {},
+      } });
+      await expect(variables).toBeOK();
       await openTab(page, quote);
       const defs = await presets();
       const configured: Array<[string, string, string]> = [
@@ -522,7 +544,10 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
       for (const [kind, name] of configured) {
         const fields: Array<[string, string, string?]> = kind === "Loops" ? [["email", QUESTION_LABELS.email, "Contact field"]]
           : kind === "App account" ? register!.fields.map(f => [f.name, f.name === "name" ? QUESTION_LABELS.firstName : QUESTION_LABELS.email])
-          : kind === "Facebook" ? [["content_name", QUESTION_LABELS.goal, "Custom data"]]
+          : kind === "Facebook" ? [
+              ["content_name", QUESTION_LABELS.goal, "Custom data"], ["em", QUESTION_LABELS.email, "User data"], ["bmi", "BMI"],
+            ]
+          : kind === GOOGLE ? [["screen", QUESTION_LABELS.goal], ["tid", "GA measurement ID"]]
           : [["screen", QUESTION_LABELS.goal]];
         const event = kind === "App account" ? { action: "Create the account" } : "screen_arrival";
         await mapCell(page, "screen_seen", name, event, fields, quote.sectionB);
@@ -559,8 +584,11 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
           const goal = GOAL_CHOICES[0].value;
           switch (c.preset) {
             case "amplitude": expect(received!.body.events[0].event_properties.screen).toBe(goal); break;
-            case "facebook_server": expect(received!.body.data[0].custom_data.content_name).toBe(goal); break;
-            case "ga4_server": expect(received!.query["ep.screen"]).toBe(goal); break;
+            case "facebook_server":
+              expect(received!.body.data[0].user_data.em).toBe(createHash("sha256").update(email).digest("hex"));
+              expect(received!.body.data[0].custom_data).toEqual({ content_name: goal, bmi });
+              break;
+            case "ga4_server": expect(received!.query).toMatchObject({ tid: GA4_MEASUREMENT_ID, "ep.screen": goal }); break;
             case "loops": expect(received!.body.email).toBe(email); break;
             default: expect(received!.body).toEqual({ screen: goal });
           }
@@ -722,7 +750,11 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
       const al = connector("applovin"), loops = connector("loops");
       await configure(request, quote, area([fb, amp, g, al, loops], {
         purchase: [fbPurchase(fb), cell(amp, "purchase"), adsPurchase(g), axonPurchase(al)],
-        email_given: [loopsLead(loops), cell(amp, "email_observed", [field("email", "ready:m_email", "event")])],
+        email_given: [
+          loopsLead(loops), cell(amp, "email_observed", [field("email", "ready:m_email", "event")]),
+          cell(amp, "$identify", [field("email", "ready:m_email", "set")], { op: "identify" }),
+          cell(amp, "$identify", [field("first_name", answer("firstName"), "set")], { op: "identify" }),
+        ],
       }));
       const url = await testLink(page, quote);
       const sdkRequests: string[] = [];
@@ -732,7 +764,7 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
       });
       await visit(page, quote, url);
       await enterAnswers(page, quote, nonTestEmail);
-      await receipts(request, "POST", AMP);
+      await receipts(request, "POST", AMP, 3);
       await enterAnswers(page, quote, email);
       await receipts(request, "POST", LOOPS);
       const tx = await purchase(page);
@@ -742,8 +774,17 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
         expect(post!.matchesTestEventCode).toBe(true);
         expect(post!.body.data[0].event_id).toBe(tx);
       }
-      const events = (await receipts(request, "POST", AMP, 3)).flatMap(r => r.body.events);
-      expect(events.every(e => e.event_properties.test === true)).toBe(true);
+      const events = (await receipts(request, "POST", AMP, 7)).flatMap(r => r.body.events);
+      expect(events).toHaveLength(7);
+      expect(events.filter(e => e.event_type === "$identify")).toHaveLength(4);
+      const deviceId = await readyValue(page, "ready:device_id");
+      expect(deviceId).toMatch(/\S/);
+      for (const event of events) {
+        expect(event.event_properties.test).toBe(true);
+        expect(event.device_id).toBe(deviceId);
+        expect(event.insert_id).toMatch(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
+      }
+      expect(new Set(events.map(e => JSON.stringify([e.device_id, e.insert_id]))).size).toBe(events.length);
       expect(events.find(e => e.event_type === "purchase")?.insert_id).toBe(tx);
       expect(events.filter(e => e.event_type === "email_observed").map(e => e.event_properties.email).sort()).toEqual([email, nonTestEmail].sort());
       expect((await journal(request)).filter(r => r.method === "POST" && r.path === LOOPS).map(r => r.body.email)).toEqual([email]);
@@ -1034,7 +1075,8 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
     test(at("CP-01-d copy carries connectors and the event plan"), async ({ page, request }) => {
       const quote = await seedQuote(request), loops = connector("loops"), amp = connector("amplitude");
       await configure(request, quote, area([loops, amp], {
-        email_given: [loopsLead(loops)], screen_seen: [cell(amp, "seen", [field("screen_id", "ready:m_screen_id")])],
+        email_given: [cell(amp, "email_given"), loopsLead(loops)],
+        screen_seen: [cell(amp, "seen", [field("screen_id", "ready:m_screen_id")])],
       }));
       const original = await savedArea(request, quote);
       const before = await Promise.all(original.connectors.map(c => vault(request, c.id)));
@@ -1045,9 +1087,20 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
       await expect(await gridCell(page, "email_given", loops.name)).toContainText("lead_captured");
       await expect(await gridCell(page, "screen_seen", amp.name)).toContainText("seen");
       const copied = await savedArea(request, copy);
-      expect(copied.connectors).toEqual(original.connectors);
-      expect(copied.plan).toEqual(original.plan);
-      expect(await Promise.all(copied.connectors.map(c => vault(request, c.id)))).toEqual(before);
+      expect(copied.connectors).toEqual(original.connectors.map(c => ({ ...c, id: expect.stringMatching(/\S/) })));
+      const originalIds = original.connectors.map(c => c.id);
+      const copiedIds = copied.connectors.map(c => c.id);
+      expect(new Set([...originalIds, ...copiedIds]).size).toBe(originalIds.length + copiedIds.length);
+      const newIdByOld = new Map(originalIds.map((id, index) => [id, copiedIds[index]!]));
+      for (const cell of copied.plan.flatMap(row => row.cells)) expect(copiedIds).toContain(cell.connector_id);
+      expect(copied.plan).toEqual(original.plan.map(row => ({
+        ...row,
+        cells: row.cells.map(cell => ({ ...cell, connector_id: newIdByOld.get(cell.connector_id) })),
+      })));
+      const copiedVault = await Promise.all(copied.connectors.map(c => vault(request, c.id)));
+      const keyMetadata = (rows: (typeof before)[number]) => rows.map(({ name, last4 }) => ({ name, last4 }));
+      expect(copiedVault.map(keyMetadata)).toEqual(before.map(keyMetadata));
+      for (const row of copiedVault.flat()) expect(row.updated_at).toMatch(/\S/);
     });
     test(at("SEC-01 a secret answer never leaves the page except to set the password"), async ({ page, request }) => {
       let quote: L11Quote;

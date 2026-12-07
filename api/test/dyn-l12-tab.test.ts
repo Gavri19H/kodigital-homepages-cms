@@ -9,13 +9,15 @@ import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
 const flowUrl = "/api/admin/leadgen/dyn/l12/flow?quote_id=41";
 const offersUrl = "/api/admin/leadgen/dyn/l8/offers";
-const testLinkUrl = "/api/admin/leadgen/dyn/l12/test-link?quote_id=41";
+const testLinkUrl = "/api/admin/leadgen/dyn/l8/test-link";
+const quote = "lgq_walk";
 const remember = "Remember progress — a returning visitor continues where they stopped";
 const days = "Keep progress for (days)";
 const ads = "Keep ad details for 90 days (first and latest ad, Facebook, Google, TikTok and AppLovin click ids)";
 const extraIds = "Extra click id names";
 const codes = "Apply codes from the link (promo, coupon, ref)";
 const testAll = "Treat every visit as a test";
+const markVisit = "Mark as a test visit";
 const forceOffer = "Force a product offer";
 const audienceHelp = "A returning visitor = someone with saved progress on this device. Anyone = opens this screen even without earlier answers.";
 const screens = [
@@ -23,11 +25,13 @@ const screens = [
   { public_id: "lgs_paywall", name: "<b>Paywall</b>" },
 ];
 const sites = [{ domain: "walk.example", slug: "daily-walk" }, { domain: "root.example", slug: null }];
-const items = [{ id: "lgpo_walk", name: "<b>Walk</b>" }, { id: "lgpo_run", name: "Run" }];
-const testLinks = [
-  { ...sites[0], url: "https://walk.example/lg/daily-walk?lg_test=first-fixture" },
-  { ...sites[1], url: "https://root.example/lg?lg_test=second-fixture" },
+const items = [
+  { id: "lgpo_walk", name: "<b>Walk</b>", status: "active" },
+  { id: "lgpo_retired", name: "Retired", status: "archived" },
+  { id: "lgpo_run", name: "Run", status: "active" },
 ];
+const markedUrl = "https://walk.example/lg/daily-walk?lg_test=marked-fixture";
+const forcedUrl = "https://walk.example/lg/daily-walk?lg_offer=forced-fixture";
 
 let tab: DynQuoteTab;
 beforeAll(() => {
@@ -71,7 +75,7 @@ async function openTab(fixtures: {
   offers?: Response | Error;
   initialRead?: Promise<Response>;
 } = {}) {
-  const document = miniDocument(await render());
+  const document = miniDocument(`<div id="lg-quote-editor" data-quote-public-id="${quote}">${await render()}</div>`);
   const panel = document.querySelector("section[data-l12-flow]")!;
   const status = panel.querySelector("[data-l12-status]")!;
   const writeText = vi.fn(async (_value: string) => {});
@@ -87,7 +91,9 @@ async function openTab(fixtures: {
       return fixtures.offers ?? Response.json({ items });
     }
     if (url === flowUrl && method === "PUT") return Response.json({ settings: JSON.parse(String(init.body)) });
-    if (url === testLinkUrl && method === "POST") return Response.json({ links: testLinks });
+    if (url === testLinkUrl && method === "POST") return Response.json({
+      url: JSON.parse(String(init.body)).mark ? markedUrl : forcedUrl, expires_at: "2026-12-14T10:11:12.000Z",
+    });
     throw new Error(`Unexpected request ${method} ${url}`);
   });
   runInNewContext(tab.script!, { document, fetch, navigator: { clipboard: { writeText } } });
@@ -113,6 +119,8 @@ it("registers Flow and renders the labelled controls, empty link list and status
     expect(input.getAttribute("type")).toBe("checkbox");
     expect(input.checked).toBe(false);
   }
+  expect(field(panel, markVisit).getAttribute("type")).toBe("checkbox");
+  expect(field(panel, markVisit).checked).toBe(true);
   const duration = field(panel, days);
   expect(["type", "min", "max", "step", "value"].map(key => duration.getAttribute(key)))
     .toEqual(["number", "1", "365", "1", "30"]);
@@ -124,20 +132,20 @@ it("registers Flow and renders the labelled controls, empty link list and status
     .toEqual(["Add a link", "Make a test link", "Save flow settings"]);
 });
 
-it("escapes the quote id as a single attribute and supplies a script without template literal syntax", async () => {
+it("escapes the quote id as a single attribute and supplies an ES5 ASCII script", async () => {
   const unusualId = '41" data-extra="<b>&\'';
   const html = await render(unusualId as unknown as number);
   expect(html).toContain('data-quote-id="41&quot; data-extra=&quot;&lt;b&gt;&amp;&#39;"');
   const panel = miniDocument(html).querySelector("[data-l12-flow]")!;
   expect(panel.getAttribute("data-quote-id")).toBe(unusualId);
   expect(panel.hasAttribute("data-extra")).toBe(false);
-  expect(tab.script).not.toContain("`");
+  expect(tab.script).not.toMatch(/=>|\b(?:let|const|async|await)\b|`|[^\x00-\x7f]/);
   expect(tab.script).not.toContain("${");
 });
 
 it("fills all controls from the quote's GET and keeps the saved link id on PUT", async () => {
   const settings: L12Settings = {
-    v: 1, remember: { days: 73 }, links: [{ id: "email", section: "lgs_paywall", who: "returning" }],
+    v: 1, remember: { days: 73 }, links: [{ id: "email", section: "lgs_paywall", who: "anyone" }],
     ads: { extra_click_ids: ["msclkid", "Partner_Id"] }, codes: true, test_all: true,
   };
   const { panel, fetch, writes, status } = await openTab({ settings });
@@ -148,7 +156,7 @@ it("fills all controls from the quote's GET and keeps the saved link id on PUT",
   expect(field(panel, extraIds).value).toBe("msclkid, Partner_Id");
   const row = panel.querySelector("[data-l12-link]")!;
   expect(field(row, "Screen").value).toBe("lgs_paywall");
-  expect(field(row, "Who can open it").value).toBe("returning");
+  expect(field(row, "Who can open it").value).toBe("anyone");
   button(panel, "Save flow settings").click();
   await settleRequests();
   expect(writes("PUT")).toEqual([{ url: flowUrl, body: settings }]);
@@ -163,7 +171,8 @@ it("adds screen and audience picks, updates each site's read-only link, copies i
   const who = field(row, "Who can open it");
   expect(options(screen)).toEqual([["lgs_goal", "Goal"], ["lgs_paywall", "<b>Paywall</b>"]]);
   expect(screen.querySelector("b")).toBeNull();
-  expect(options(who)).toEqual([["anyone", "Anyone"], ["returning", "A returning visitor"]]);
+  expect(options(who)).toEqual([["returning", "A returning visitor"], ["anyone", "Anyone"]]);
+  expect(who.value).toBe("returning");
   expect(row.querySelector("#" + who.getAttribute("aria-describedby"))?.textContent).toBe(audienceHelp);
   const links = namedFields(row, "Link");
   expect(links.map(input => input.hasAttribute("readonly"))).toEqual([true, true]);
@@ -203,7 +212,6 @@ it("saves all enabled settings and trimmed click ids, independently of the force
   button(panel, "Add a link").click();
   const row = panel.querySelector("[data-l12-link]")!;
   field(row, "Screen").value = "lgs_paywall";
-  field(row, "Who can open it").value = "returning";
   button(panel, "Save flow settings").click();
   await settleRequests();
   expect(writes("PUT")).toEqual([{ url: flowUrl, body: {
@@ -226,7 +234,7 @@ it("allocates distinct link ids around saved and removed rows and can save ad tr
   button(panel, "Save flow settings").click();
   await settleRequests();
   expect(writes("PUT")).toEqual([{ url: flowUrl, body: {
-    v: 1, links: [{ id: "k2", section: "lgs_goal", who: "anyone" }], ads: {},
+    v: 1, links: [{ id: "k2", section: "lgs_goal", who: "returning" }], ads: {},
   } }]);
 });
 
@@ -239,21 +247,44 @@ it.each([
   expect(options(field(panel, forceOffer))).toEqual([["", "Use the auction"]]);
   button(panel, "Make a test link").click();
   await settleRequests();
-  expect(writes("POST")).toEqual([{ url: testLinkUrl, body: {} }]);
-  expect(field(panel, "Test link").value).toBe(testLinks[0]!.url);
+  expect(writes("POST")).toEqual([{ url: testLinkUrl, body: { quote, mark: true } }]);
+  expect(field(panel, "Test link").value).toBe(markedUrl);
 });
 
-it("lists offer names as text, posts the selected id and displays the first signed URL", async () => {
-  const { panel, writes } = await openTab();
+it("picks an active offer by name and can force it with or without marking the visit", async () => {
+  const { panel, writes, fetch, status } = await openTab();
   const offer = field(panel, forceOffer);
   expect(options(offer)).toEqual([["", "Use the auction"], ["lgpo_walk", "<b>Walk</b>"], ["lgpo_run", "Run"]]);
   expect(offer.querySelector("b")).toBeNull();
+  const mark = field(panel, markVisit);
+  const output = field(panel, "Test link");
+  const make = button(panel, "Make a test link");
   offer.value = "lgpo_run";
   offer.fire("change");
-  button(panel, "Make a test link").click();
+  make.click();
   await settleRequests();
-  expect(writes("POST")).toEqual([{ url: testLinkUrl, body: { force_offer: "lgpo_run" } }]);
-  expect(field(panel, "Test link").value).toBe(testLinks[0]!.url);
+  expect(output.value).toBe(markedUrl);
+  mark.checked = false;
+  mark.fire("change");
+  expect(output.value).toBe("");
+  make.click();
+  await settleRequests();
+  expect(output.value).toBe(forcedUrl);
+  offer.value = "";
+  offer.fire("change");
+  expect(output.value).toBe("");
+  const error = "Mark the visit as a test or choose an offer to force.";
+  fetch.mockResolvedValueOnce(Response.json({ error }, { status: 400 }));
+  make.click();
+  await settleRequests();
+  expect(output.value).toBe("");
+  expect(status.textContent).toBe(error);
+  expect(writes("POST")).toEqual([
+    { url: testLinkUrl, body: { quote, mark: true, force: "lgpo_run" } },
+    { url: testLinkUrl, body: { quote, mark: false, force: "lgpo_run" } },
+    { url: testLinkUrl, body: { quote, mark: false } },
+  ]);
+  expect(writes("PUT")).toEqual([]);
 });
 
 it("shows the activation instructions for screen and test links when the quote has no active site", async () => {
@@ -263,11 +294,12 @@ it("shows the activation instructions for screen and test links when the quote h
   const notice = panel.querySelector("[data-l12-no-sites]")!;
   expect(notice.hidden).toBe(false);
   expect(notice.textContent).toBe("Turn the quote on for a site to get its link.");
-  fetch.mockResolvedValueOnce(Response.json({ links: [] }));
+  const error = "This quote has no enabled activation on a matching site.";
+  fetch.mockResolvedValueOnce(Response.json({ error }, { status: 404 }));
   button(panel, "Make a test link").click();
   await settleRequests();
   expect(field(panel, "Test link").value).toBe("");
-  expect(status.textContent).toBe("Turn the quote on for a site first.");
+  expect(status.textContent).toBe(error);
 });
 
 it("clears an earlier test link and shows the signing error from a 503", async () => {
@@ -275,7 +307,7 @@ it("clears an earlier test link and shows the signing error from a 503", async (
   const make = button(panel, "Make a test link");
   make.click();
   await settleRequests();
-  expect(field(panel, "Test link").value).toBe(testLinks[0]!.url);
+  expect(field(panel, "Test link").value).toBe(markedUrl);
   fetch.mockResolvedValueOnce(Response.json({ error: "Test links need the signing key." }, { status: 503 }));
   make.click();
   await settleRequests();

@@ -485,17 +485,20 @@ test("PAY-01 forcing link reaches the PayPro offer while the split stays Stripe 
   const { quote, auction, stripe, paypro } = await productAuction(request);
   const members = [{ offer: stripe.id, share: 100 }, { offer: paypro.id, share: 0 }];
   await putMembers(request, auction.public_id, members);
-  await page.goto(editorUrl(paypro.id));
-  await pickRecord(field(page, "Quote"), quote.quoteName);
-  await expect(field(page, "Force this offer")).toBeChecked();
-  const mark = field(page, "Mark as a test visit");
+  await page.goto(`/admin/leadgen/quotes/${quote.quotePublicId}/edit`);
+  await button(page, "Flow").click();
+  const flow = page.locator('[data-panel="dyn-flow"]');
+  await pickRecord(field(flow, "Force a product offer"), paypro.name);
+  const mark = field(flow, "Mark as a test visit");
   await expect(mark).toBeChecked();
-  const link = field(page, "Test link");
+  const link = field(flow, "Test link");
+  await expect(link).toHaveJSProperty("readOnly", true);
   const source = { auction: auction.public_id };
 
   for (const [param, otherParam, requestField] of [["lg_test", "lg_offer", "test"], ["lg_offer", "lg_test", "force"]] as const) {
     if (requestField === "force") await mark.uncheck();
-    await submit(page, button(page, "Make link"), "POST", `${L8_API}/test-link`, 200);
+    const response = await submit(page, button(flow, "Make a test link"), "POST", `${L8_API}/test-link`, 200);
+    expect(response.request().postDataJSON()).toEqual({ quote: quote.quotePublicId, mark: requestField === "test", force: paypro.id });
     await expect.poll(async () => {
       const value = await link.inputValue();
       return value !== "" && new URL(value).searchParams.has(param);

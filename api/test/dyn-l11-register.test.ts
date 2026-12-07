@@ -1,7 +1,8 @@
+import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CONNECTORS_SCRIPT } from "../src/admin/leadgen/dynamic/l11/connectors-ui";
 import { PLAN_SCRIPT } from "../src/admin/leadgen/dynamic/l11/plan-script";
-import { TEST_LINK_SCRIPT } from "../src/admin/leadgen/dynamic/l11/test-link";
+import { dynQuoteTabs } from "../src/admin/leadgen/dynamic/slots";
 import { VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
@@ -10,9 +11,10 @@ import { validateSectionContent } from "../src/public/leadgen/components/content
 import { buildPublicConfig } from "../src/public/leadgen/config-dto";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { L11_READY } from "../src/public/leadgen/dynamic/l11/server/ready";
 import type { Connector, ConnectorsArea } from "../src/public/leadgen/dynamic/l11/shared/model";
 import {
-  __resetDynamicRegistryForTests, dynQuoteAreas, dynScheduledTasks, dynServerRuleEvaluators, packsFor,
+  __resetDynamicRegistryForTests, dynAdminRoutes, dynQuoteAreas, dynScheduledTasks, dynServerRuleEvaluators, packsFor,
 } from "../src/public/leadgen/dynamic/registry";
 import * as invalidation from "../src/public/leadgen/invalidate";
 import { resolveActivatedFunnelByVariant } from "../src/public/leadgen/resolver";
@@ -139,15 +141,32 @@ it.each([
   expect(packsFor(await publicConfig()).first.filter(pack => pack.startsWith("l11"))).toEqual(connectorPacks);
 });
 
-it("mounts the Connectors tab with the event plan, variable picker and test-link controls", async () => {
+it("mounts the Connectors event plan and picker, and signs test links only from the Flow control", async () => {
   const html = await page(sql, "/admin/leadgen/quotes/" + quote + "/edit");
   const doc = miniDocument(html);
   expect(doc.querySelector('[data-tab="dyn-connectors"]')?.textContent).toBe("Connectors");
   const panel = doc.querySelector('[data-panel="dyn-connectors"]');
   expect(panel?.querySelector("[data-l11-connectors]")?.getAttribute("data-quote-public-id")).toBe(quote);
   expect(panel?.querySelector("[data-l11-grid] caption")?.textContent).toBe("Event plan");
-  expect(panel?.querySelector("[data-l11-make-link]")?.textContent).toBe("Make a test link");
-  expect(html.includes([CONNECTORS_SCRIPT, PLAN_SCRIPT, VAR_PICKER_SCRIPT, TEST_LINK_SCRIPT].join("\n;\n"))).toBe(true);
+  expect(panel?.querySelector("[data-l11-make-link]")).toBeNull();
+  expect(html.includes([CONNECTORS_SCRIPT, PLAN_SCRIPT, VAR_PICKER_SCRIPT].join("\n;\n"))).toBe(true);
+  const make = doc.querySelectorAll("button").filter(node => node.textContent === "Make a test link");
+  const flow = doc.querySelector('[data-panel="dyn-flow"]')!;
+  expect(make).toHaveLength(1);
+  expect(make[0]!.closest("[data-panel]")).toBe(flow);
+
+  const fetch = vi.fn((url: string, init?: RequestInit) => admin.request(url, init, env, ctx));
+  const script = dynQuoteTabs().find(tab => tab.key === "flow")!.script!;
+  runInNewContext(script, { document: doc, fetch });
+  await vi.waitFor(() => expect(flow.querySelector("fieldset")!.hasAttribute("disabled")).toBe(false));
+  make[0]!.click();
+  const output = flow.querySelector('input[name="test_link"][readonly]')!;
+  await vi.waitFor(() => expect(output.value).toContain("?lg_test="));
+  const url = new URL(output.value);
+  expect(url.origin + url.pathname).toBe(origin + "/lg/registration");
+  const [endpoint, options] = fetch.mock.lastCall!;
+  expect([endpoint, options?.method]).toEqual([adminPath + "/dyn/l8/test-link", "POST"]);
+  expect(JSON.parse(String(options?.body))).toEqual({ quote, mark: true });
 });
 
 it("dispatches the public events route uncached and registers delivery retries", async () => {
@@ -164,7 +183,7 @@ it("dispatches the public events route uncached and registers delivery retries",
   expect(dynScheduledTasks()).toContainEqual(expect.objectContaining({ lane: "l11", name: "l11-delivery-retries" }));
 });
 
-it("purges on a connector save, reads it back and makes a test link for that publication", async () => {
+it("purges on a connector save and leaves test-link requests to the sole L8 route", async () => {
   const settings = area(web);
   await save(settings);
   expect(invalidation.invalidateOnQuoteActivation).toHaveBeenCalledExactlyOnceWith(env, site, quote, ctx);
@@ -172,12 +191,9 @@ it("purges on a connector save, reads it back and makes a test link for that pub
   expect(stored.status).toBe(200);
   expect(await stored.json()).toEqual(settings);
   const res = await admin.request(quotePath + "/test-link", { method: "POST" }, env, ctx);
-  expect(res.status).toBe(200);
-  const { links } = await res.json() as { links: Array<{ site: string; url: string }> };
-  expect(links.map(link => link.site)).toEqual([site]);
-  const url = new URL(links[0]!.url);
-  expect(url.origin + url.pathname).toBe(origin + "/lg/registration");
-  expect(url.searchParams.has("lg_test")).toBe(true);
+  expect(res.status).toBe(404);
+  const routes = dynAdminRoutes().filter(route => route.path.endsWith("/test-link"));
+  expect(routes.map(({ method, path }) => [method, path])).toEqual([["POST", "l8/test-link"]]);
   expect(invalidation.invalidateOnQuoteActivation).toHaveBeenCalledTimes(1);
 });
 
@@ -187,14 +203,16 @@ it("lists the account, visitor and emitter properties in the quote's variable pi
   type Item = { id: string; label: string; valueType: string };
   const { groups } = await res.json() as { groups: Array<{ group: string; items: Item[] }> };
   const items = (group: string) => groups.find(entry => entry.group === group)?.items ?? [];
+  const registered: readonly { id: string; example?: string }[] = L11_READY;
+  const example = (key: string, fallback = "Example") => registered.find(row => row.id === "ready:" + key)?.example ?? fallback;
   expect(items("App account")).toEqual([
     { id: "ready:account_email", label: "Account email", valueType: "text", example: "alex@example.com" },
     { id: "ready:already_customer", label: "Already a customer", valueType: "bool", example: "false" },
-    { id: "ready:app_user_id", label: "App user ID", valueType: "text", example: "Example" },
+    { id: "ready:app_user_id", label: "App user ID", valueType: "text", example: example("app_user_id") },
   ]);
   expect(items("Visitor")).toEqual(expect.arrayContaining([
-    { id: "ready:session_id", label: "Session ID", valueType: "text", example: "Example" },
-    { id: "ready:device_id", label: "Device ID", valueType: "text", example: "Example" },
+    { id: "ready:session_id", label: "Session ID", valueType: "text", example: example("session_id") },
+    { id: "ready:device_id", label: "Device ID", valueType: "text", example: example("device_id") },
   ]));
   expect(items("Ready-made")).toEqual(expect.arrayContaining([
     { id: "ready:page_url", label: "Page address", valueType: "text", example: "/lg/registration" },
@@ -212,7 +230,7 @@ it("lists the account, visitor and emitter properties in the quote's variable pi
   const moment = items("This moment");
   const expected = Object.entries(types).flatMap(([valueType, keys]) => keys.map(key => ({
     id: `ready:m_${key}`, label: "This moment: " + key.replaceAll("_", " "), valueType,
-    example: valueType === "text" ? "Example" : "1",
+    example: example("m_" + key, valueType === "text" ? "Example" : "1"),
   })));
   expect(moment).toHaveLength(expected.length);
   expect(moment).toEqual(expect.arrayContaining(expected));

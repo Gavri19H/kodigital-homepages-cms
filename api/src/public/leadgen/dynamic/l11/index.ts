@@ -3,7 +3,6 @@ import { PLAN_SCRIPT } from "../../../../admin/leadgen/dynamic/l11/plan-script";
 import { renderPlanMount } from "../../../../admin/leadgen/dynamic/l11/plan-ui";
 import { ROUTES } from "../../../../admin/leadgen/dynamic/l11/routes";
 import { renderConnectorsPanel } from "../../../../admin/leadgen/dynamic/l11/tab";
-import { renderTestLink, TEST_LINK_ROUTE, TEST_LINK_SCRIPT } from "../../../../admin/leadgen/dynamic/l11/test-link";
 import { registerDynQuoteTab } from "../../../../admin/leadgen/dynamic/slots";
 import { VAR_PICKER_SCRIPT } from "../../../../admin/leadgen/dynamic/var-picker";
 import {
@@ -26,15 +25,14 @@ export function register(): void {
   });
   registerDynQuoteTab({
     lane: "l11", key: "connectors", label: "Connectors",
-    render: ctx => renderConnectorsPanel(ctx, { planHtml: renderPlanMount(), testLinkHtml: renderTestLink() }),
-    script: [CONNECTORS_SCRIPT, PLAN_SCRIPT, VAR_PICKER_SCRIPT, TEST_LINK_SCRIPT].join("\n;\n"),
+    render: ctx => renderConnectorsPanel(ctx, { planHtml: renderPlanMount() }),
+    script: [CONNECTORS_SCRIPT, PLAN_SCRIPT, VAR_PICKER_SCRIPT].join("\n;\n"),
   });
   registerDynPublicRoute({
     lane: "l11", method: "POST", path: "events",
     handler: async c => (await import("./server/events")).eventsHandler(c),
   });
   for (const route of ROUTES) registerDynAdminRoute(route);
-  registerDynAdminRoute(TEST_LINK_ROUTE);
   registerDynScheduledTask(RETRY_TASK);
   for (const variable of L11_READY) registerDynReadyVariable(variable);
   registerDynRuleFieldProvider({

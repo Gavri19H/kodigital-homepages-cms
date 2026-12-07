@@ -10,35 +10,55 @@ export function registerL1VariablesTab(): void {
     key: "variables",
     label: "Variables",
     async render({ quoteId }) {
-      return `<section data-l1-vars data-quote-id="${escapeHtml(quoteId)}">
-  <h3>Answers</h3>
-  <ul data-l1-answers></ul>
-  <h3>Ready-made</h3>
-  <ul data-l1-ready></ul>
-  <h3>Calculations</h3>
-  <ul data-l1-calcs></ul>
+      return `<section class="card" data-l1-vars data-quote-id="${escapeHtml(quoteId)}">
+  <style>
+    [data-l1-vars] .table { list-style:none; padding:0; margin:0 0 1rem }
+    [data-l1-vars] .card-title { margin:1.25rem 0 .5rem }
+    [data-l1-vars] .card-title:first-of-type { margin-top:0 }
+    [data-l1-vars] [data-l1-row], [data-l1-vars] .l1-columns {
+      display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.75rem; align-items:center;
+      padding:.5rem .75rem; border-bottom:1px solid var(--c-border); overflow-wrap:anywhere
+    }
+    [data-l1-vars] .l1-columns { background:var(--c-bg-alt); font-weight:600 }
+    [data-l1-vars] .table-actions { flex-wrap:wrap }
+    [data-l1-calc-body] :is(input,select):not([class]) {
+      max-width:100%; padding:.5rem .75rem; border:1px solid var(--c-border); border-radius:6px;
+      background:var(--c-bg); color:var(--c-text); font:inherit
+    }
+    @media (max-width:600px) {
+      [data-l1-vars] [data-l1-row] { grid-template-columns:repeat(2,minmax(0,1fr)) }
+      [data-l1-vars] [data-l1-row] > :nth-child(3) { grid-column:1 / -1 }
+      [data-l1-vars] .l1-columns { display:none }
+    }
+  </style>
+  <h3 class="card-title">Answers</h3>
+  <ul class="table" data-l1-answers></ul>
+  <h3 class="card-title">Ready-made</h3>
+  <ul class="table" data-l1-ready></ul>
+  <h3 class="card-title">Calculations</h3>
+  <ul class="table" data-l1-calcs></ul>
   <button type="button" class="btn btn-outline" data-l1-new-calc disabled>New calculation</button>
-  <div data-l1-calc-editor hidden>
-    <label>Calculation name <input type="text" aria-label="Calculation name" maxlength="60"></label>
+  <div class="card" data-l1-calc-editor hidden>
+    <label class="form-label">Calculation name <input class="form-input" type="text" aria-label="Calculation name" maxlength="60"></label>
     <button type="button" class="btn btn-outline" data-l1-kind="arith">Arithmetic</button>
     <button type="button" class="btn btn-outline" data-l1-kind="ifelse">If \u2026 then \u2026 else</button>
     <div data-l1-calc-body></div>
     <p data-l1-calc-example>Example with this visitor: \u2014</p>
-    <label>Round to <select aria-label="Round to">
+    <label class="form-label">Round to <select class="form-select" aria-label="Round to">
       <option value="">Don't round</option><option value="0">Whole</option>
       <option value="1">1 decimal</option><option value="2">2 decimals</option>
     </select></label>
     <button type="button" class="btn btn-primary" data-l1-save-calc>Save calculation</button>
     <button type="button" class="btn btn-outline" data-l1-cancel>Cancel</button>
   </div>
-  <h3>Timers</h3>
-  <ul data-l1-timers></ul>
+  <h3 class="card-title">Timers</h3>
+  <ul class="table" data-l1-timers></ul>
   <button type="button" class="btn btn-outline" data-l1-new-timer disabled>New timer</button>
-  <div data-l1-timer-editor hidden>
-    <label>Timer name <input type="text" aria-label="Timer name" maxlength="60"></label>
-    <label>Starts when this screen first shows <select aria-label="Starts when this screen first shows"></select></label>
-    <label>Minutes <input type="number" aria-label="Minutes" min="0"></label>
-    <label>Seconds <input type="number" aria-label="Seconds" min="0"></label>
+  <div class="card" data-l1-timer-editor hidden>
+    <label class="form-label">Timer name <input class="form-input" type="text" aria-label="Timer name" maxlength="60"></label>
+    <label class="form-label">Starts when this screen first shows <select class="form-select" aria-label="Starts when this screen first shows"></select></label>
+    <label class="form-label">Minutes <input class="form-input" type="number" aria-label="Minutes" min="0"></label>
+    <label class="form-label">Seconds <input class="form-input" type="number" aria-label="Seconds" min="0"></label>
     <button type="button" class="btn btn-primary" data-l1-save-timer>Save timer</button>
     <button type="button" class="btn btn-outline" data-l1-cancel>Cancel</button>
   </div>
@@ -149,9 +169,14 @@ export const L1_TAB_SCRIPT = `
     };
   }
 
-  function row(list, id, label) {
+  function row(list, id, label, lastColumn) {
+    if (!list.firstChild) {
+      var header = element('li');
+      header.className = 'l1-columns';
+      ['Variable', 'Example', lastColumn].forEach(function (name) { header.appendChild(element('span', name)); });
+      list.appendChild(header);
+    }
     var item = element('li');
-    item.className = 'lg-list-row';
     item.setAttribute('data-l1-row', id);
     item.appendChild(element('span', label));
     var output = element('span');
@@ -165,7 +190,7 @@ export const L1_TAB_SCRIPT = `
     var id = variable.id;
     var valueType = variable.valueType;
     var choices = variable.choices || [];
-    var parts = row(list, id, variable.label);
+    var parts = row(list, id, variable.label, 'Sample value');
     var output = parts.output;
     var readOnly = variable.readOnly || id === 'ready:today' || id === 'ready:current_year';
     var samples = vars.settings.samples;
@@ -201,6 +226,7 @@ export const L1_TAB_SCRIPT = `
     }
     var numeric = valueType === 'number' || valueType === 'money';
     var control = element(choices.length ? 'select' : 'input');
+    control.className = choices.length ? 'form-select' : 'form-input';
     control.setAttribute('data-l1-sample', '');
     control.setAttribute('aria-label', 'Sample value for ' + variable.label);
     if (choices.length) {
@@ -247,8 +273,11 @@ export const L1_TAB_SCRIPT = `
   }
 
   function variableActions(item, variable, list, open) {
-    action(item, 'Edit', function () { open(variable); });
-    action(item, 'Remove', function () {
+    var actions = element('div');
+    actions.className = 'table-actions';
+    item.appendChild(actions);
+    action(actions, 'Edit', function () { open(variable); });
+    action(actions, 'Remove', function () {
       var index = list.indexOf(variable);
       if (index < 0) return;
       list.splice(index, 1);
@@ -281,6 +310,7 @@ export const L1_TAB_SCRIPT = `
         var heading = element('li');
         heading.appendChild(element('strong', group));
         list = element('ul');
+        list.className = 'table';
         list.setAttribute('aria-label', group);
         heading.appendChild(list);
         ready.appendChild(heading);
@@ -288,7 +318,7 @@ export const L1_TAB_SCRIPT = `
       variables.forEach(function (variable) { sampleRow(list, variable); });
     });
     vars.settings.calcs.forEach(function (calc) {
-      var parts = row(calcs, 'calc:' + calc.id, calc.label);
+      var parts = row(calcs, 'calc:' + calc.id, calc.label, 'Actions');
       var update = previewLine(parts.output, '', 'Example unavailable');
       listPreviews.set(calc, update);
       var saved = initial && vars.data.calculationExamples && vars.data.calculationExamples[calc.id];
@@ -300,7 +330,7 @@ export const L1_TAB_SCRIPT = `
       variableActions(parts.item, calc, vars.settings.calcs, openCalc);
     });
     vars.settings.timers.forEach(function (timer) {
-      var parts = row(timers, 'timer:' + timer.id, timer.label);
+      var parts = row(timers, 'timer:' + timer.id, timer.label, 'Actions');
       parts.output.textContent = String(Math.floor(timer.seconds / 60)).padStart(2, '0') + ':' +
         String(timer.seconds % 60).padStart(2, '0');
       variableActions(parts.item, timer, vars.settings.timers, openTimer);
@@ -517,6 +547,7 @@ export const L1_TAB_SCRIPT = `
     if (!response.ok) throw new Error('Variables unavailable');
     return response.json();
   }).then(function (data) {
+    data.ready = data.ready.filter(function (variable) { return variable.group !== 'This moment'; });
     vars.data = data;
     vars.settings = JSON.parse(JSON.stringify(data.settings));
     vars.refresh(true);

@@ -212,8 +212,9 @@ export async function readVariableSamples(db: D1Database, quoteId: number, setti
   const [sections, path] = await Promise.all([quoteSections(db, quoteId), pagePath(db, quoteId)]);
   const today = new Date(now).toISOString().slice(0, 10);
   const { fields, answers, values, ruleValues, hiddenRefs, answerRefsByField } = questionSamples(sections, settings.samples, today);
-  const ready = dynReadyVariables().map(({ id, label, group, valueType }) => {
-    const defaultSample = readyDefault({ id, valueType }, today, path);
+  const ready = dynReadyVariables().map(variable => {
+    const { id, label, group, valueType } = variable;
+    const defaultSample = readyDefault(variable, today, path);
     values.set(id, settings.samples[id] ?? defaultSample);
     return { id, label, group, valueType, defaultSample };
   });
@@ -296,7 +297,7 @@ export async function readVariableSamples(db: D1Database, quoteId: number, setti
     return { ...variable, sample, example: sampleExample(variable, values.get(variable.id) ?? variable.defaultSample) };
   }
   const samples = Object.fromEntries(Object.entries(settings.samples).filter(([ref]) => !hiddenRefs.has(ref)));
-  return { sections, fields, samples, answers: answers.map(withExample), ready: ready.map(withExample), resolve, calculation };
+  return { sections, fields, hiddenRefs, samples, answers: answers.map(withExample), ready: ready.map(withExample), resolve, calculation };
 }
 
 export async function sampleScope(db: D1Database, quoteId: number, settings: L1Settings, now: number) {

@@ -1,4 +1,5 @@
 import { registerDynReadyVariable, type DynReadyVariable } from "../registry";
+import { finiteNumber, isoDateMillis } from "./calc";
 
 function ready(id: string, label: string, valueType: DynReadyVariable["valueType"]): DynReadyVariable {
   return { lane: "l1", group: "Ready-made", id, label, valueType };
@@ -37,18 +38,42 @@ const readyDefaults: Record<string, Sample> = {
   test_visit: false, link_discount_code: "WELCOME10", link_referral_code: "WALK2026",
   has_purchased: true, chosen_plan: "Weekly walking plan", price: 29, plan_weeks: 4,
   currency: "USD", account_email: "alex@example.com",
+  plan_id: "lgpi_01J9W5TBHJ2WVSVKBK3X9W3N9A", plan_key: "four", plan_days: 28, plan_type: "4_week",
+  regular_price: 36.25, discount_pct: 20, offer_status: "available", offer_arm: "fixed",
+  link_code: "SOURCE20", link_code_kind: "discount", payment_provider: "stripe",
+  transaction_id: "sub_plan", charged_amount: 29, charged_currency: "USD", first_purchase: "first",
+  addon_name: "Move Club Coaching", addon_amount: 14.95, predicted_value: 93,
+  payment_method: "card", payment_error: "Card declined", card_funding: "credit",
 };
 const adExamples: Record<string, string> = {
   source: "Instagram", medium: "Social", campaign: "Spring walking plan", content: "Walking video", term: "walking",
 };
 
 export function readyDefault(
-  variable: Pick<DynReadyVariable, "id" | "valueType">, today: string, pagePath: string,
+  variable: Pick<DynReadyVariable, "id" | "valueType"> & { example?: string }, today: string, pagePath: string,
 ): Sample {
   const name = variable.id.slice("ready:".length);
   if (name === "today") return today;
   if (name === "current_year") return Number(today.slice(0, 4));
   if (name === "page_url") return pagePath;
+  const example = variable.example;
+  if (example !== undefined) {
+    switch (variable.valueType) {
+      case "text": return example;
+      case "date":
+        if (isoDateMillis(example) !== undefined) return example;
+        break;
+      case "bool":
+        if (/^(yes|true|1)$/i.test(example.trim())) return true;
+        if (/^(no|false|0)$/i.test(example.trim())) return false;
+        break;
+      case "number": case "money": {
+        const value = finiteNumber(example);
+        if (value !== undefined) return value;
+        break;
+      }
+    }
+  }
   if (Object.hasOwn(readyDefaults, name)) return readyDefaults[name]!;
   const ad = /^ad_(?:first|latest)_(source|medium|campaign|content|term)$/.exec(name);
   if (ad) return adExamples[ad[1]!]!;

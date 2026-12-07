@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OFFER_EDITOR_SCRIPT } from "../src/admin/leadgen/dynamic/l8/ui-offer-script";
 import admin from "../src/admin/router";
@@ -154,77 +153,7 @@ async function editor(id: string) {
   return miniDocument(await response.text());
 }
 
-describe("test link controls in the product offer editor", () => {
-  it("lists each enabled quote by name on saved offers and labels the controls", async () => {
-    expect((await editor("new")).querySelector("[data-l8-test-link]")).toBeNull();
-    const block = (await editor(paypro)).querySelector("[data-l8-test-link]")!;
-    const picker = block.querySelector('select[aria-label="Quote"]')!;
-    expect(picker.querySelectorAll("option").map(option => [option.value, option.textContent])).toEqual([
-      ["lgq_another", "Another <quote> & guide"], [quote, "Walk quote"],
-    ]);
-    expect(block.querySelectorAll('input[type="checkbox"]').map(el => [el.closest("label")!.textContent.trim(), el.checked]))
-      .toEqual([["Mark as a test visit", true], ["Force this offer", true]]);
-    const output = block.querySelector("input[readonly]")!;
-    expect(output.closest("label")!.textContent).toBe("Test link");
-    expect(output.value).toBe("");
-    expect(block.querySelectorAll('button[type="button"]').map(el => el.textContent)).toEqual(["Make link", "Copy"]);
-    expect(block.textContent).toContain("Works for 7 days. Opening it does not change the auction's shares.");
-  });
-
-  it("mints from the selected options, copies the returned URL and clears stale links", async () => {
-    const document = await editor(paypro);
-    const block = document.querySelector("[data-l8-test-link]")!;
-    const picker = block.querySelector("select")!;
-    const mark = block.querySelector('[name="mark"]')!;
-    const force = block.querySelector('[name="force"]')!;
-    const output = block.querySelector("input[readonly]")!;
-    const make = block.querySelector('[data-l8-action="make-link"]')!;
-    const copy = block.querySelector('[data-l8-action="copy-link"]')!;
-    const status = block.querySelector('[role="status"]')!;
-    const fetch = vi.fn((url: string, init: RequestInit) => admin.request(url, init, bindings));
-    const writeText = vi.fn<(url: string) => Promise<void>>().mockResolvedValue(undefined);
-    const navigator: { clipboard?: { writeText: typeof writeText } } = { clipboard: { writeText } };
-    const select = vi.fn();
-    Object.assign(output, { select });
-    runInNewContext(OFFER_EDITOR_SCRIPT, { document, fetch, navigator, window: { addEventListener: vi.fn() } });
-
-    picker.value = quote;
-    picker.fire("change");
-    for (const [marked, forced] of [[true, true], [false, true], [true, false]] as const) {
-      mark.checked = marked;
-      mark.fire("change");
-      force.checked = forced;
-      force.fire("change");
-      expect(output.value).toBe("");
-      expect(copy.disabled).toBe(true);
-      make.click();
-      await vi.waitFor(() => expect(copy.disabled).toBe(false));
-      const [url, request] = fetch.mock.lastCall!;
-      expect([url, request.method]).toEqual([endpoint, "POST"]);
-      expect(JSON.parse(String(request.body))).toEqual({ quote, mark: marked, ...(forced && { force: paypro }) });
-      const link = new URL(output.value);
-      expect(link.pathname).toBe("/lg/walking-plan");
-      expect([...link.searchParams.keys()]).toEqual([marked ? TEST_VISIT_PARAM : OFFER_FORCE_PARAM]);
-    }
-    copy.click();
-    await vi.waitFor(() => expect(status.textContent).toBe("Copied."));
-    expect(writeText.mock.lastCall?.[0] === output.value).toBe(true);
-    writeText.mockRejectedValueOnce(new Error("Clipboard unavailable"));
-    copy.click();
-    await vi.waitFor(() => expect(select).toHaveBeenCalledTimes(1));
-    delete navigator.clipboard;
-    copy.click();
-    expect(select).toHaveBeenCalledTimes(2);
-    expect(output.focused).toBe(true);
-
-    mark.checked = false;
-    mark.fire("change");
-    make.click();
-    await vi.waitFor(() => expect(status.textContent).toContain("choose an offer to force"));
-    expect(output.value).toBe("");
-    expect(copy.disabled).toBe(true);
-  });
-
+describe("product offer editor scripts", () => {
   it("parses all inline scripts with node --check and enforces the ES5 token scan", async () => {
     for (const id of ["new", paypro]) {
       const document = await editor(id);

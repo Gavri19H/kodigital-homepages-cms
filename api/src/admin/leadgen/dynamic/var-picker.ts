@@ -87,7 +87,7 @@ export const VAR_PICKER_SCRIPT = `(function () {
         clear.setAttribute('aria-label', 'Clear variable');
         clear.setAttribute('data-dyn-var-clear', '');
         clear.className = 'btn btn-secondary btn-sm';
-        clear.textContent = '×';
+        clear.textContent = '\\u00d7';
         clear.addEventListener('click', function () {
           if (field.disabled || !isPickOnly(field)) return;
           field.value = '';
@@ -149,6 +149,7 @@ export const VAR_PICKER_SCRIPT = `(function () {
       var query = search.value.trim().toLowerCase();
       list.textContent = '';
       active.groups.forEach(function (group) {
+        if (group.group === 'This moment' && !active.button.closest('[data-l11-plan]')) return;
         var groupMatches = group.group.toLowerCase().indexOf(query) !== -1;
         var matches = group.items.filter(function (item) {
           return groupMatches || item.label.toLowerCase().indexOf(query) !== -1;
@@ -162,7 +163,7 @@ export const VAR_PICKER_SCRIPT = `(function () {
           var option = document.createElement('button');
           option.type = 'button';
           option.className = 'btn btn-secondary btn-sm';
-          option.textContent = item.example ? item.label + ' · ' + item.example : item.label;
+          option.textContent = item.example ? item.label + ' \\u00b7 ' + item.example : item.label;
           option.addEventListener('click', function () { insert(item); });
           section.appendChild(option);
         });
@@ -211,7 +212,7 @@ export const VAR_PICKER_SCRIPT = `(function () {
       search.value = '';
       list.textContent = '';
       note.hidden = !!quoteId;
-      status.textContent = 'Loading variables…';
+      status.textContent = 'Loading variables\\u2026';
       button.setAttribute('aria-expanded', 'true');
       dialog.showModal();
       search.focus();

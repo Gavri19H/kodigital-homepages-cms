@@ -175,61 +175,8 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
     });
   }
 
-  function initTestLink(block) {
-    var link = field(block, 'test_link');
-    var copy = block.querySelector('[data-l8-action="copy-link"]');
-    var message = block.querySelector('[role="status"]');
-    function clearLink() {
-      link.value = '';
-      copy.disabled = true;
-      message.textContent = '';
-    }
-    block.addEventListener('change', clearLink);
-    block.querySelector('[data-l8-action="make-link"]').addEventListener('click', function () {
-      if (fields.disabled || block.disabled) return;
-      clearLink();
-      var body = { quote: value(block, 'quote'), mark: field(block, 'mark').checked };
-      if (field(block, 'force').checked) body.force = offerId;
-      block.disabled = true;
-      message.textContent = 'Making link...';
-      var retry = 'Could not make the link. Try again.';
-      fetch('/api/admin/leadgen/dyn/l8/test-link', {
-        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      }).then(function (response) {
-        return response.json().then(function (result) {
-          block.disabled = false;
-          if (!response.ok) {
-            message.textContent = result.error || retry;
-            return;
-          }
-          link.value = result.url;
-          copy.disabled = false;
-          message.textContent = 'Link ready.';
-        });
-      }).catch(function () {
-        block.disabled = false;
-        message.textContent = retry;
-      });
-    });
-    function selectLink() {
-      link.focus();
-      link.select();
-      message.textContent = 'Link selected. Use your copy command.';
-    }
-    copy.addEventListener('click', function () {
-      if (typeof navigator === 'undefined' || !navigator.clipboard || !navigator.clipboard.writeText) {
-        selectLink();
-        return;
-      }
-      navigator.clipboard.writeText(link.value).then(function () { message.textContent = 'Copied.'; }, selectLink);
-    });
-  }
-  var linkBlock = form.querySelector('[data-l8-test-link]');
-  if (linkBlock) initTestLink(linkBlock);
-
   form.addEventListener('input', function (event) {
-    if (event.target.closest('[data-l8-keys],[data-l8-test-link]')) return;
+    if (event.target.closest('[data-l8-keys]')) return;
     if (event.target.hasAttribute('data-dyn-pick-only') && event.target.hasAttribute('data-dyn-spans')) {
       // A single pick carries its reference in the span map. This model
       // stores the reference itself, which also stays readable after reload.
@@ -243,7 +190,7 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
     if (name === 'list_name') refreshCodeLists();
   });
   form.addEventListener('change', function (event) {
-    if (event.target.closest('[data-l8-keys],[data-l8-test-link]')) return;
+    if (event.target.closest('[data-l8-keys]')) return;
     var name = event.target.getAttribute('name');
     status.textContent = '';
     if (name === 'provider' || name === 'mode') toggleKeyRows();
