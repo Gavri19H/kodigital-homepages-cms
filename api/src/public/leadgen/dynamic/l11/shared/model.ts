@@ -1,0 +1,139 @@
+import type { DynMoment } from "../../shared/moments";
+import type { VarSpan } from "../../shared/variables";
+
+export type ConnectorKind = "web" | "facebook" | "google_ads" | "applovin" | "app_account";
+export type PresetKey = "amplitude" | "facebook_server" | "ga4_server" | "loops" | "app_account";
+
+export interface WebSpec {
+  method: "GET" | "POST" | "PUT";
+  url: string;
+  headers: Array<{ name: string; value?: string; vault?: string }>;
+  body: "json" | "query" | "form";
+  test_addresses_only?: boolean;
+  /** Regular expression source. Defaults to `@(example|test)\.com$`. */
+  test_address_pattern?: string;
+}
+
+export interface FacebookSpec {
+  pixel_ids: string[];
+  browser: boolean;
+  server: boolean;
+  api_version: string;
+}
+
+export interface Connector {
+  id: string;
+  name: string;
+  kind: ConnectorKind;
+  preset?: PresetKey;
+  web?: WebSpec;
+  facebook?: FacebookSpec;
+  google_ads?: { tag_id: string };
+  applovin?: { event_key: string };
+  app_account?: { base_url: string };
+}
+
+export type Transform =
+  | "sha256" | "lower" | "upper" | "trim" | "e164" | "number" | "text" | "bool"
+  | "iso_date" | "unix_s" | "unix_ms" | { default: string };
+
+export type FieldSource =
+  | { template: string; spans: Record<string, VarSpan> }
+  | { const: string | number | boolean }
+  | { vault: string }
+  | { event: "event_id" | "event_name" | "ts_ms" | "ts_s" | "ts_iso" | "page_url"
+      | "referrer" | "user_agent" | "client_ip" | "test" };
+
+export interface CellField {
+  name: string;
+  source: FieldSource;
+  transforms?: Transform[];
+  group?: "event" | "user" | "set" | "set_once" | "unset" | "contact" | "custom" | "user_data";
+}
+
+export interface CellRules {
+  how_often?: "always" | "page" | "session";
+  first_purchase_only?: boolean;
+  plans_only?: boolean;
+  new_accounts_only?: boolean;
+  only_if_browser_fired?: boolean;
+  screens?: string[];
+  parts?: string[];
+  require?: string[];
+  /** App-account registration defaults to sending a password reset for an existing account. */
+  on_existing?: "reset_password" | "none";
+}
+
+export interface Cell {
+  key: string;
+  connector_id: string;
+  event: string;
+  op?: "event" | "identify" | "register" | "profile" | "checkout_opened" | "set_password";
+  fields: CellField[];
+  rules: CellRules;
+}
+
+export interface PlanRow {
+  moment: DynMoment;
+  cells: Cell[];
+}
+
+export interface ConnectorsArea {
+  v: 1;
+  connectors: Connector[];
+  plan: PlanRow[];
+  /** Server-only question keys collected from hidden-typing components when the quote is saved. */
+  secret_answers?: string[];
+}
+
+// Facebook has a browser leg only when its connector enables it.
+export const BROWSER_KINDS: ReadonlySet<ConnectorKind> = new Set(["google_ads", "applovin", "app_account"]);
+
+export function hasVaultReference(value: unknown): boolean {
+  return typeof value === "string" && value.includes("{{vault:");
+}
+
+export function isConnectorUrl(value: unknown, publicAccount = false): boolean {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    if (publicAccount && (url.username || url.password || hasVaultReference(value))) return false;
+    return url.protocol === "https:"
+      || (url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1"));
+  } catch {
+    return false;
+  }
+}
+
+export function isCellEvent(value: unknown, kind: unknown, op: unknown): boolean {
+  if (value === "" && kind === "app_account") {
+    return op === "register" || op === "profile" || op === "checkout_opened" || op === "set_password";
+  }
+  return typeof value === "string" && value.trim().length > 0 && value.length <= 60;
+}
+
+// The public plan carries one destination per browser kind. Compare Facebook's
+// pixel set independently of the order the editor happened to save it in.
+export function browserDestinationKey(connector: Connector): string | undefined {
+  let destination: unknown;
+  switch (connector.kind) {
+    case "facebook": {
+      const fb = connector.facebook;
+      if (fb?.browser === true && Array.isArray(fb.pixel_ids) && fb.pixel_ids.every(id => typeof id === "string" && !hasVaultReference(id))) {
+        return JSON.stringify([...new Set(fb.pixel_ids)].sort());
+      }
+      return undefined;
+    }
+    case "google_ads":
+      destination = connector.google_ads?.tag_id;
+      break;
+    case "applovin":
+      destination = connector.applovin?.event_key;
+      break;
+    case "app_account":
+      destination = connector.app_account?.base_url;
+      if (!isConnectorUrl(destination, true)) return undefined;
+      break;
+  }
+  return typeof destination === "string" && destination.length > 0 && !hasVaultReference(destination) ? destination : undefined;
+}

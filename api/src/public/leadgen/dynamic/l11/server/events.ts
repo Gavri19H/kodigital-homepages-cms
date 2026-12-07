@@ -1,0 +1,315 @@
+import type { Context } from "hono";
+import { postDynAlert } from "../../../../../admin/leadgen/dynamic/slack";
+import type { Env } from "../../../../../env";
+import { isPublicId } from "../../../../../leadgen/ids";
+import { normalizeMetaValue } from "../../../../../leadgen/meta-hash";
+import { DYN_MOMENTS, type DynEventEnvelope } from "../../shared/moments";
+import { testVisitSecret, verifyTestToken } from "../../shared/test-visit-server";
+import { parseVarRef } from "../../shared/variables";
+import { hasVaultReference, type Cell, type CellField, type Connector } from "../shared/model";
+import { PRESETS } from "../shared/presets";
+import { loadConnectorsArea } from "./area-cache";
+import { buildCellRequests, resolveSource, setPath, type BuiltRequest, type EventContext } from "./build";
+import { markSeen, recordFailure } from "./outbox";
+import { sendBuilt } from "./send";
+import { applyTransforms } from "./transforms";
+
+interface EventBody {
+  envelope: Omit<DynEventEnvelope, "test">;
+  cells: string[];
+  values: Record<string, unknown>;
+  formatContexts?: EventContext["formatContexts"];
+  fb_fired?: string[];
+  page: { url: string; referrer: string };
+  test_token?: string;
+}
+
+const BODY_LIMIT = 64 * 1024;
+const moments: ReadonlySet<string> = new Set(DYN_MOMENTS);
+const defaultTestEndings = ["@example.com", "@test.com"];
+const permanentFailureMessage = "A partner send failed and cannot be retried";
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function strings(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(item => typeof item === "string");
+}
+
+function validFormatContexts(contexts: unknown): boolean {
+  return record(contexts) && Object.entries(contexts).every(([ref, context]) => {
+    if (!parseVarRef(ref) || !record(context) || typeof context.locale !== "string"
+        || (context.currency !== undefined && typeof context.currency !== "string")) return false;
+    const { choices, unit } = context;
+    if (!ref.startsWith("answer:") && (choices !== undefined || unit !== undefined)) return false;
+    if (choices !== undefined && !(Array.isArray(choices) && choices.every(choice => record(choice)
+        && typeof choice.label === "string" && ["string", "number", "boolean"].includes(typeof choice.value)))) return false;
+    return unit === undefined || (record(unit) && typeof unit.base === "string" && typeof unit.alt === "string"
+      && Number.isFinite(unit.factor) && (unit.pair === undefined || typeof unit.pair === "string")
+      && (unit.chosen === "base" || unit.chosen === "alt"));
+  });
+}
+
+function validBody(value: unknown): value is EventBody {
+  if (!record(value) || !record(value.envelope) || !record(value.page)) return false;
+  const { envelope, page } = value;
+  return typeof envelope.moment === "string" && moments.has(envelope.moment)
+    && typeof envelope.event_id === "string" && envelope.event_id.trim() !== "" && envelope.event_id.length <= 80
+    && typeof envelope.quote_id === "string" && isPublicId("quote", envelope.quote_id)
+    && typeof envelope.variant_id === "string" && typeof envelope.visitor_id === "string"
+    && typeof envelope.ts === "number" && Number.isFinite(new Date(envelope.ts).getTime())
+    && record(envelope.props) && strings(value.cells) && record(value.values)
+    && Object.keys(value.values).every(ref => parseVarRef(ref) !== null)
+    && (value.formatContexts === undefined || validFormatContexts(value.formatContexts))
+    && (value.fb_fired === undefined || strings(value.fb_fired))
+    && typeof page.url === "string" && typeof page.referrer === "string"
+    && (value.test_token === undefined || typeof value.test_token === "string");
+}
+
+async function readEvent(request: Request): Promise<EventBody | 400 | 413> {
+  if (Number(request.headers.get("content-length")) > BODY_LIMIT) return 413;
+  if (!request.body) return 400;
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
+  let bytes = 0;
+  let text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > BODY_LIMIT) {
+        void reader.cancel().catch(() => {});
+        return 413;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    const parsed: unknown = JSON.parse(text + decoder.decode());
+    return validBody(parsed) ? parsed : 400;
+  } catch {
+    return 400;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function dropPrivateValues(body: EventBody, secretAnswers: string[]): void {
+  for (const key of secretAnswers) delete body.values["answer:" + key];
+  delete body.values["ready:test_token"];
+  const { moment, props } = body.envelope;
+  if (moment === "answer" && typeof props.question_key === "string" && secretAnswers.includes(props.question_key)) {
+    delete props.answer;
+    delete props.answer_words;
+    delete body.values["ready:m_answer"];
+    delete body.values["ready:m_answer_words"];
+  }
+}
+
+function serverConnector(connector: Connector, cell: Cell, fired: ReadonlySet<string>, test: boolean): Connector | null {
+  if (connector.kind === "web") return connector;
+  const fb = connector.facebook;
+  if (connector.kind !== "facebook" || !fb?.server) return null;
+  if (test || !cell.rules.only_if_browser_fired) return connector;
+  const pixels = fb.pixel_ids.filter(id => fired.has(id));
+  return pixels.length ? { ...connector, facebook: { ...fb, pixel_ids: pixels } } : null;
+}
+
+function populated(value: unknown): boolean {
+  if (typeof value === "string") return value.trim() !== "";
+  if (value !== null && typeof value === "object") return Object.keys(value).length > 0;
+  return value !== undefined && value !== null;
+}
+
+// setPath accepts dotted fields and bracketed array indexes. Both can be
+// selected by name in a required-field rule.
+function fieldPath(name: string): string[] {
+  return Array.from(name.matchAll(/([^.[\]]+)|\[(\d+)\]/g), match => match[1] ?? String(Number(match[2])));
+}
+
+function readField(fields: Record<string, unknown>, path: string[]): unknown {
+  let value: unknown = fields;
+  for (const key of path) {
+    if (!value || typeof value !== "object" || !Object.hasOwn(value, key)) return undefined;
+    value = Reflect.get(value, key);
+  }
+  return path.length ? value : undefined;
+}
+
+async function metaRuleValue(connector: Connector, cell: Cell, ctx: EventContext, field: CellField, value: unknown) {
+  const { name } = field;
+  if (name !== "em" && name !== "ph" && name !== "fn" && name !== "ln" && name !== "external_id") return value;
+  if (value === undefined || field.transforms?.includes("sha256")) return value;
+  if (hasVaultReference(value)) {
+    if ("vault" in field.source) return value;
+    // T3 distinguishes a configured vault reference from literal visitor text.
+    const [probe] = await buildCellRequests(connector, { ...cell, fields: [field] }, ctx);
+    const body = JSON.parse(probe!.body!) as { data: [{ user_data: Record<string, unknown> }] };
+    return body.data[0].user_data[name];
+  }
+  const normalized = name === "external_id" ? String(value ?? "").trim() : normalizeMetaValue(name, value);
+  // T3 omits an empty normalization and hashes a populated one. Only its
+  // presence matters to the gate.
+  return normalized === "" ? undefined : normalized;
+}
+
+// The existing setting stores comma-separated text. Old quotes can also hold
+// the original default or a single anchored domain with escaped dots.
+export function loopsTestEndings(setting: string | undefined): string[] {
+  if (setting === undefined || setting === "@(example|test)\\.com$") return defaultTestEndings;
+  return setting.split(",").map(entry => {
+    const ending = entry.trim().toLowerCase();
+    if (ending.startsWith("@") && ending.endsWith("$")) {
+      return ending.slice(0, -1).split("\\.").join(".");
+    }
+    return ending;
+  }).filter(Boolean);
+}
+
+async function checkLoopsAddress(
+  connector: Connector, cell: Cell, ctx: EventContext, email: unknown,
+): Promise<boolean> {
+  if (typeof email !== "string") return false;
+  const endings = loopsTestEndings(connector.web?.test_address_pattern);
+  const matches = (address: string) => {
+    const lower = address.toLowerCase();
+    return endings.some(ending => lower.endsWith(ending));
+  };
+  if (!hasVaultReference(email)) return matches(email);
+
+  // Retries use the same placeholder request. Its gated mailbox must stay
+  // fixed across attempts. T3 escapes literal vault syntax from picked text.
+  const fields = cell.fields.filter(f =>
+    (f.group === undefined || f.group === "event" || f.group === "contact") && fieldPath(f.name)[0] === "email");
+  try {
+    const [probe] = await buildCellRequests(
+      { ...connector, kind: "web", web: { ...PRESETS.loops.defaults, headers: [] } },
+      { ...cell, fields }, ctx,
+      { ...PRESETS.loops, envelope: (_, groups) => ({ email: groups.contact.email ?? groups.event.email }) },
+    );
+    if (!probe?.body || hasVaultReference(probe.body)) return false;
+    const recipient: unknown = JSON.parse(probe.body).email;
+    return typeof recipient === "string" && matches(recipient);
+  } catch {
+    return false;
+  }
+}
+
+async function passesRules(connector: Connector, cell: Cell, ctx: EventContext): Promise<boolean> {
+  const { rules } = cell;
+  const { props, test } = ctx.envelope;
+  if (rules.first_purchase_only && props.first_purchase !== "first") return false;
+  if (rules.plans_only && props.kind !== "plan") return false;
+  if (rules.new_accounts_only && ctx.values["ready:already_customer"] === true) return false;
+
+  const checkAddress = connector.preset === "loops" && (test || connector.web?.test_addresses_only);
+  const required = new Map((rules.require ?? []).map(name => [name, fieldPath(name)]));
+  if (checkAddress) required.set("email", ["email"]);
+  if (!required.size) return true;
+  const roots = new Set(Array.from(required.values(), path => path[0]));
+  const groups: Partial<Record<NonNullable<CellField["group"]>, Record<string, unknown>>> = {};
+  try {
+    // Only resolve fields that can write a gated path. Replay them in builder
+    // order so a later mapping can replace an earlier value or its parent.
+    for (const field of cell.fields) {
+      if (!roots.has(fieldPath(field.name)[0])) continue;
+      const group = connector.preset || connector.kind === "facebook" ? field.group ?? "event" : "event";
+      let value = await applyTransforms(resolveSource(field.source, ctx), field.transforms);
+      if (connector.kind === "facebook" && group === "user_data") value = await metaRuleValue(connector, cell, ctx, field, value);
+      setPath(groups[group] ??= {}, field.name, value);
+    }
+  } catch {
+    return false;
+  }
+  const email = groups.contact?.email ?? groups.event?.email;
+  for (const [name, path] of required) {
+    if (name === "email" && connector.preset === "loops") {
+      if (!populated(email)) return false;
+    } else if (!Object.values(groups).some(fields => populated(readField(fields, path)))) {
+      return false;
+    }
+  }
+  return checkAddress ? checkLoopsAddress(connector, cell, ctx, email) : true;
+}
+
+function alertFailure(env: Env, connector: Connector, envelope: DynEventEnvelope, status: number | undefined, error: string) {
+  return postDynAlert(env, permanentFailureMessage, {
+    quote: envelope.quote_id, connector: connector.name, moment: envelope.moment,
+    event_id: envelope.event_id, status: status ?? null, error, test: envelope.test,
+  });
+}
+
+async function deliverRequest(
+  env: Env, quoteId: number, connector: Connector, envelope: DynEventEnvelope, request: BuiltRequest,
+) {
+  const result = await sendBuilt(env, request, { connectorId: connector.id });
+  if (result.ok) return;
+  const error = result.error ?? "Partner request failed";
+  if (result.permanent) {
+    // An HTTP response can echo picked values. Only send local diagnostics to Slack.
+    await alertFailure(env, connector, envelope, result.status,
+      result.status === undefined ? error : "Partner rejected the request with HTTP " + result.status);
+    return;
+  }
+  await recordFailure(env.DB, {
+    quoteId, connectorId: connector.id, connectorName: connector.name, moment: envelope.moment,
+    eventId: envelope.event_id, reqKey: request.key, request, status: result.status, error, test: envelope.test,
+  }, Date.now());
+}
+
+// A failed outbox write must not shorten the lifetime of its sibling sends.
+async function finishAll(work: Promise<void>[]): Promise<void> {
+  const results = await Promise.allSettled(work);
+  if (results.some(result => result.status === "rejected")) throw new Error("Partner delivery did not finish");
+}
+
+async function deliverCell(env: Env, quoteId: number, connector: Connector, cell: Cell, ctx: EventContext): Promise<void> {
+  const preset = connector.preset && PRESETS[connector.preset];
+  let requests: BuiltRequest[];
+  try {
+    requests = await buildCellRequests(connector, cell, ctx, preset);
+  } catch {
+    await alertFailure(env, connector, ctx.envelope, undefined, "Could not build the partner request");
+    return;
+  }
+  await finishAll(requests.map(request => deliverRequest(env, quoteId, connector, ctx.envelope, request)));
+}
+
+export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Response> {
+  const body = await readEvent(c.req.raw);
+  if (body === 413) return c.json({ error: "Event body too large" }, 413);
+  if (body === 400) return c.json({ error: "Invalid event" }, 400);
+  const loaded = await loadConnectorsArea(c.env.DB, body.envelope.quote_id);
+  if (!loaded) return c.json({ accepted: 0 }, 202);
+
+  const { quoteId, area } = loaded;
+  const now = Date.now();
+  const token = c.req.header("x-lg-test") ?? body.test_token;
+  const secret = token && await testVisitSecret(c.env);
+  const claims = secret && token ? await verifyTestToken(secret, token, Math.floor(now / 1000)) : null;
+  const test = claims?.q === quoteId && claims.test === true;
+  if (!await markSeen(c.env.DB, body.envelope.event_id, quoteId, now)) return c.json({ duplicate: true }, 202);
+  dropPrivateValues(body, area.secret_answers ?? []);
+  body.values["ready:test_visit"] = test;
+  const ctx: EventContext = {
+    envelope: { ...body.envelope, test }, values: body.values, formatContexts: body.formatContexts,
+    page: { url: body.page.url, referrer: body.page.referrer, clientIp: c.req.header("cf-connecting-ip"), userAgent: c.req.header("user-agent") },
+  };
+  const allowed = new Set(body.cells);
+  const fired = new Set(body.fb_fired);
+  const connectors = new Map(area.connectors.map(connector => [connector.id, connector]));
+  const queued: Array<{ cell: Cell; connector: Connector }> = [];
+  for (const row of area.plan) {
+    if (row.moment !== ctx.envelope.moment) continue;
+    for (const cell of row.cells) {
+      const connector = connectors.get(cell.connector_id);
+      if (!connector || !allowed.has(cell.key)) continue;
+      const target = serverConnector(connector, cell, fired, test);
+      if (target && await passesRules(target, cell, ctx)) queued.push({ connector: target, cell });
+    }
+  }
+  if (queued.length) {
+    c.executionCtx.waitUntil(finishAll(queued.map(({ connector, cell }) => deliverCell(c.env, quoteId, connector, cell, ctx))));
+  }
+  return c.json({ accepted: queued.length }, 202);
+}

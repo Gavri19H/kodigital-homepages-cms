@@ -1,0 +1,244 @@
+import { isAnswered } from "../../../runtime/dependencies";
+import type { ProjectedCell } from "../shared/project";
+import { reportingUrl, type Runners } from "./core";
+import { pickBrowserTemplate } from "./picks";
+
+type Context = Parameters<Runners["pixel"]>[1];
+type Field = NonNullable<ProjectedCell["f"]>[number];
+type Fields = Record<string, unknown>;
+type VendorCall = (...args: unknown[]) => void;
+type Bootstrap = VendorCall & { callMethod?: VendorCall; performOperation?: VendorCall };
+type PixelWindow = Window & {
+  fbq?: Bootstrap;
+  _fbq?: Bootstrap;
+  gtag?: VendorCall;
+  dataLayer?: unknown[];
+  axon?: Bootstrap;
+};
+
+const matchingKeys = ["em", "fn", "ln", "external_id"];
+const customKeys = [
+  "value", "currency", "content_name", "content_ids", "content_type", "order_id",
+  "transaction_id", "predicted_ltv", "actual_amount", "ltv_model",
+];
+
+function trimmed(value: unknown): string | undefined {
+  return typeof value === "string" ? value.trim() || undefined : undefined;
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  if (typeof value !== "number" && !trimmed(value)) return;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : undefined;
+}
+
+function resolveField(field: Field, ctx: Context, fbMatching: boolean): unknown {
+  const source = field.s;
+  let value: unknown;
+  if ("template" in source) {
+    value = pickBrowserTemplate(source, ctx.values);
+  } else if ("const" in source) {
+    value = source.const;
+  } else if ("event" in source) {
+    switch (source.event) {
+      case "event_id": value = ctx.eventId; break;
+      case "ts_ms": value = Date.now(); break;
+      case "page_url": value = reportingUrl(window.location.href); break;
+    }
+  }
+  for (const transform of field.t ?? []) {
+    if (value === undefined) return undefined;
+    switch (transform) {
+      case "lower": value = String(value ?? "").toLowerCase(); break;
+      case "upper": value = String(value ?? "").toUpperCase(); break;
+      case "trim": if (typeof value === "string") value = value.trim(); break;
+      case "text": value = String(value ?? ""); break;
+      case "number": value = finiteNumber(value); break;
+      case "sha256": if (fbMatching) break; return undefined;
+      default: return undefined;
+    }
+  }
+  return value;
+}
+
+function loadScript(src: string) {
+  if (document.querySelector('script[src="' + src + '"]')) return;
+  const script = document.createElement("script");
+  script.async = true;
+  script.setAttribute("src", src);
+  document.head.appendChild(script);
+}
+
+// Both SDKs drain real arguments objects, then install their dispatch method
+// on the bootstrap function so callers holding it can continue to use it.
+function bootstrap(method: "callMethod" | "performOperation", queue: IArguments[]): Bootstrap {
+  const call: Bootstrap = function (...args) {
+    if (call[method]) call[method]!(...args);
+    else queue.push(arguments);
+  };
+  return call;
+}
+
+const facebookIds = new Set<string>();
+let processingOptionsSet = false;
+function facebook(win: PixelWindow, ids: string[], event: string, eventId: string, fields: Fields, user: Fields) {
+  if (!win.fbq) {
+    const queue: IArguments[] = [];
+    const fbq = bootstrap("callMethod", queue);
+    Object.assign(fbq, { push: fbq, loaded: true, version: "2.0", queue });
+    loadScript("https://connect.facebook.net/en_US/fbevents.js");
+    win.fbq = fbq;
+    win._fbq ??= fbq;
+  }
+  if (!processingOptionsSet) {
+    win.fbq("dataProcessingOptions", []);
+    processingOptionsSet = true;
+  }
+  const matching: Fields = {};
+  for (const key of matchingKeys) {
+    const value = trimmed(user[key]);
+    if (value) matching[key] = value.toLowerCase();
+  }
+  const custom: Fields = {};
+  for (const key of customKeys) if (fields[key] !== undefined) custom[key] = fields[key];
+  const fired: string[] = [];
+  for (const id of new Set(ids)) {
+    try {
+      if (!facebookIds.has(id)) {
+        win.fbq("set", "autoConfig", false, id);
+        win.fbq("init", id, matching);
+        facebookIds.add(id);
+      }
+      win.fbq("trackSingle", id, event, custom, { eventID: eventId });
+      fired.push(id);
+    } catch { /* Other pixels can still receive their copy of this event. */ }
+  }
+  return fired;
+}
+
+// Whole-list picks and individual cart fields can be combined in the same cell.
+function commerceItems(fields: Fields, axonValue?: number): Fields[] | undefined {
+  const rows: Record<string, Fields> = Object.create(null);
+  if (Array.isArray(fields.items)) fields.items.forEach((item, i) => { rows[i] = { ...item }; });
+  for (const [name, value] of Object.entries(fields)) {
+    const path = /^items\[(\d+)\]\.(item_id|item_name|price|quantity)$/.exec(name);
+    if (path) (rows[path[1]!] ??= {})[path[2]!] = value;
+  }
+  const items: Fields[] = [];
+  for (const row of Object.values(rows)) {
+    const itemId = trimmed(row.item_id);
+    if (!itemId) return;
+    const item: Fields = { item_id: itemId };
+    const name = trimmed(row.item_name);
+    if (name) item.item_name = name;
+    const price = finiteNumber(row.price) ?? axonValue;
+    const quantity = finiteNumber(row.quantity) ?? (axonValue === undefined ? undefined : 1);
+    if (price !== undefined) item.price = price;
+    if (quantity !== undefined) item.quantity = quantity;
+    items.push(item);
+  }
+  return items.length ? items : undefined;
+}
+
+const googleTags = new Set<string>();
+function googleAds(win: PixelWindow, tag: string, label: string, fields: Fields, user: Fields, props: Fields) {
+  const transaction = trimmed(fields.transaction_id);
+  if (!transaction) return;
+  win.dataLayer ??= [];
+  win.gtag ??= function () { win.dataLayer!.push(arguments); };
+  if (!googleTags.has(tag)) {
+    loadScript("https://www.googletagmanager.com/gtag/js?id=" + encodeURIComponent(tag));
+    win.gtag("js", new Date());
+    win.gtag("config", tag, { send_page_view: false });
+    googleTags.add(tag);
+  }
+  const payload: Fields = { send_to: tag + "/" + label, transaction_id: transaction };
+  const amount = finiteNumber(fields.value);
+  if (amount !== undefined) payload.value = amount;
+  const items = commerceItems(fields);
+  if (items) payload.items = items;
+  const currency = trimmed(fields.currency);
+  if (currency) payload.currency = currency.toUpperCase();
+  const email = trimmed(user.email_address);
+  if (email) payload.user_data = { email_address: email.toLowerCase() };
+  win.gtag("event", "conversion", payload);
+  if (props.google_conversion === "withheld_unknown") props.google_conversion = "sent";
+}
+
+// The live Axon connector's accepted ISO 4217 currencies, including funds.
+const currencies = new Set((
+  "AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF BMD BND BOB BOV BRL BSD BTN BWP BYN BZD " +
+  "CAD CDF CHE CHF CHW CLF CLP CNY COP COU CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP " +
+  "GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS " +
+  "KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR " +
+  "MWK MXN MXV MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB " +
+  "RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD " +
+  "TWD TZS UAH UGX USD USN UYI UYU UYW UZS VED VES VND VUV WST XAD XAF XAG XAU XBA XBB XBC XBD " +
+  "XCD XCG XDR XOF XPD XPF XPT XSU XUA YER ZAR ZMW ZWG"
+).split(" "));
+
+const axonKeys = new Set<string>();
+function appLovin(win: PixelWindow, key: string, event: string, fields: Fields, user: Fields) {
+  const code = trimmed(fields.currency);
+  if (!code || !/^[A-Za-z]{3}$/.test(code)) return;
+  const currency = code.toUpperCase();
+  const value = finiteNumber(fields.value);
+  if (!currencies.has(currency) || value === undefined || value < 0) return;
+  const payload: Fields = { value, currency };
+  if (event !== "page_view") {
+    const items = commerceItems(fields, value);
+    if (!items) return;
+    payload.items = items;
+  }
+  if (event === "purchase") {
+    const transaction = trimmed(fields.transaction_id);
+    if (!transaction) return;
+    const flag = trimmed(fields.is_new_customer)?.toLowerCase();
+    const newCustomer = flag === "false" || flag === "true" ? flag === "true" : fields.is_new_customer;
+    Object.assign(payload, {
+      transaction_id: transaction, shipping: finiteNumber(fields.shipping) ?? 0, tax: finiteNumber(fields.tax) ?? 0,
+      is_new_customer: newCustomer ?? true,
+    });
+    const email = trimmed(user.email)?.toLowerCase();
+    const userId = trimmed(user.user_id);
+    const userData: Fields = {};
+    if (email) userData.email = email;
+    if (userId && userId.length >= 6) userData.user_id = userId;
+    if (Object.keys(userData).length) payload.user_data = userData;
+  }
+  if (!win.axon) {
+    const operationQueue: IArguments[] = [];
+    const axon = bootstrap("performOperation", operationQueue);
+    Object.assign(axon, { operationQueue, ts: Date.now(), eventKey: key });
+    loadScript("https://s.axon.ai/pixel.js");
+    win.axon = axon;
+  }
+  if (!axonKeys.has(key)) {
+    win.axon("init", key);
+    axonKeys.add(key);
+  }
+  win.axon("track", event, payload);
+}
+
+export function runPixelCell(cell: ProjectedCell, ctx: Context): string[] {
+  if (ctx.test || !cell.e || cell.c === "s" || cell.c === "app") return [];
+  const { plan } = ctx;
+  const win = window as PixelWindow;
+  const fields: Fields = Object.create(null);
+  const user: Fields = Object.create(null);
+  try {
+    for (const field of cell.f ?? []) {
+      const groupedUser = field.g === "user" || field.g === "user_data";
+      const value = resolveField(field, ctx, cell.c === "fb" && groupedUser && matchingKeys.includes(field.n));
+      if (value === undefined) continue;
+      if (cell.c !== "fb" && field.n.startsWith("user_data.")) user[field.n.slice(10)] = value;
+      else if (groupedUser) user[field.n] = value;
+      else fields[field.n] = value;
+    }
+    if (cell.r?.require?.some(name => !isAnswered(fields[name]) && !isAnswered(user[name.replace(/^user_data\./, "")]))) return [];
+    if (cell.c === "fb" && plan.fb?.pixel_ids.length) return facebook(win, plan.fb.pixel_ids, cell.e, ctx.eventId, fields, user);
+    if (cell.c === "gads" && plan.gads) googleAds(win, plan.gads.tag_id, cell.e, fields, user, ctx.props);
+    if (cell.c === "al" && plan.al) appLovin(win, plan.al.event_key, cell.e, fields, user);
+  } catch { /* A refused SDK load or call leaves the purchase's delivery status intact. */ }
+  return [];
+}
