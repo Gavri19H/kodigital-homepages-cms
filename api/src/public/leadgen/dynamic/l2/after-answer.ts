@@ -107,7 +107,7 @@ export const groups: DynOptionGroupDef[] = [
     forTypes: [
       "ButtonAnswerGroup", "IconCardAnswerGrid", "ImageCardAnswerGrid", "TwoButtonYesNo", "MultiChoiceCardGroup",
     ],
-    packs: ["l2"],
+    packs: ["l1", "l2"],
     validate(value, node) {
       const result = readAfterAnswer(value, node);
       return "code" in result ? [result] : [];

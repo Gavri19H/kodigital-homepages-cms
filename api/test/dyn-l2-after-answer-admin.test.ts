@@ -113,8 +113,10 @@ it("renders every action and delay, plus labelled message and pop-up controls", 
 it("compiles and registers the inspector with exactly one copy of the shared variable picker at the end", () => {
   const script = group().script;
   expect(() => new Script(script)).not.toThrow();
-  expect(script.split(VAR_PICKER_SCRIPT)).toHaveLength(2);
-  expect(script.endsWith(VAR_PICKER_SCRIPT)).toBe(true);
+  expect(script).not.toMatch(/[^\x00-\x7f]/);
+  const picker = VAR_PICKER_SCRIPT.replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+  expect(script.split(picker)).toHaveLength(2);
+  expect(script.endsWith(picker)).toBe(true);
   expect(editor().document.getElementById("lg-dyn-var-picker")).toBeTruthy();
 });
 
@@ -293,11 +295,84 @@ it("uses the shared picker to insert a quote variable at the caret in just the c
     text: "Walk with {{v:s1}} {{v:s2}}.", spans: { s1: { var: "answer:companion" }, s2: { var: "answer:day" } },
   });
   expect(parts.querySelectorAll("[data-l2-ref]").map(chip => chip.textContent)).toEqual(["Walking companion", "Walking day"]);
+  const dayFormat = message.parentNode!.querySelector('select[data-l2-message-format="s2"]');
+  ok(dayFormat, "the picked occurrence has a format control");
+  choose(dayFormat, "words");
+  expect(node.props!.dyn!.after_answer!.messages!.false!.spans!.s2).toEqual({ var: "answer:day", format: "words" });
   parts.querySelector('[data-l2-ref="answer:companion"]')!.click();
-  expect(node.props!.dyn!.after_answer!.messages!.false).toEqual({ text: "Walk with  {{v:s2}}.", spans: { s2: { var: "answer:day" } } });
+  expect(node.props!.dyn!.after_answer!.messages!.false).toEqual({
+    text: "Walk with  {{v:s2}}.", spans: { s2: { var: "answer:day", format: "words" } },
+  });
   parts.querySelector('[data-l2-ref="answer:day"]')!.click();
   expect(message.hidden).toBe(false);
   expect(node.props!.dyn!.after_answer!.messages!.false).toEqual({ text: "Walk with  ." });
+});
+
+it("previews readable message chips and round-trips formats per occurrence and per answer", async () => {
+  const ui = editor();
+  ui.location.search = "?quote_id=walk";
+  const items = [
+    { id: "answer:goal", label: "Walking goal", valueType: "text" },
+    { id: "answer:weight", label: "Weight", valueType: "number" },
+  ];
+  ui.fetch.mockImplementation(async () => Response.json({ groups: [{ group: "Answers", items }] }));
+  const node: Question = { type: "TwoButtonYesNo", props: { dyn: { after_answer: {
+    then: "message_stay", messages: {
+      true: { text: "For {{v:s1}}: {{v:s2}} / {{v:s3}}.", spans: {
+        s1: { var: "answer:goal" }, s2: { var: "answer:weight", format: "whole" },
+        s3: { var: "answer:weight", format: "dec1" },
+      } },
+      false: { text: "Later {{v:s1}}", spans: { s1: { var: "answer:goal", format: "as_is" } } },
+    },
+  } } } };
+  ui.open(node);
+  const row = (value: string) => field(ui.root, "message", value).parentNode!;
+  const format = (row: MiniNode, key: string) => {
+    const select = row.querySelector('select[data-l2-message-format="' + key + '"]');
+    ok(select, "expected a format choice for " + key);
+    return select;
+  };
+  const yes = row("true");
+  await vi.waitFor(() => expect(yes.querySelector("[data-l2-message-preview]")?.textContent)
+    .toContain("Weight · Whole number / Weight · 1 decimal."));
+  expect(yes.querySelector("[data-l2-message-preview]")!.textContent).toMatch(/^Shows as: For Walking goal/);
+  expect(yes.querySelector("[data-l2-message-preview]")!.textContent).not.toContain("{{");
+  expect(field(ui.root, "message", "true").hidden).toBe(true);
+  expect(yes.querySelector(".l2-message-parts")!.querySelectorAll("textarea").map(el => el.value))
+    .toEqual(["For ", ": ", " / ", "."]);
+  expect(format(yes, "s2").getAttribute("aria-label")).toBe("Format for Weight");
+  expect(options(format(yes, "s2")).map(([id]) => id)).toContain("kg_lbs");
+  expect(options(format(yes, "s1")).map(([id]) => id)).not.toContain("kg_lbs");
+  choose(format(yes, "s3"), "kg_lbs");
+  choose(format(yes, "s1"), "as_is");
+  const messages = node.props!.dyn!.after_answer!.messages!;
+  expect(messages.true!.spans).toEqual({
+    s1: { var: "answer:goal", format: "as_is" }, s2: { var: "answer:weight", format: "whole" },
+    s3: { var: "answer:weight", format: "kg_lbs" },
+  });
+  expect(messages.false!.spans!.s1).toEqual({ var: "answer:goal", format: "as_is" });
+  expect(yes.querySelector("[data-l2-message-preview]")!.textContent)
+    .toBe("Shows as: For Walking goal · As is: Weight · Whole number / Weight · kg shown in lbs.");
+  ui.open(node);
+  expect(format(row("true"), "s3").value).toBe("kg_lbs");
+  choose(format(row("true"), "s1"), "");
+  expect(node.props!.dyn!.after_answer!.messages!.true!.spans!.s1).toEqual({ var: "answer:goal" });
+  expect(format(row("false"), "s1").value).toBe("as_is");
+
+  // An edit after switching preview quotes must keep the new catalogue.
+  ui.fetch.mockImplementation(async () => Response.json({ groups: [{ group: "Answers",
+    items: [{ id: "answer:goal", label: "New goal", valueType: "number" }] }] }));
+  choose(ui.frame, "second");
+  await vi.waitFor(() => expect(format(row("true"), "s1").getAttribute("aria-label")).toBe("Format for New goal"));
+  const savedField = field(ui.root, "message", "true");
+  Object.assign(savedField, {
+    setSelectionRange(start: number, end: number) { Object.assign(savedField, { selectionStart: start, selectionEnd: end }); },
+    dispatchEvent: (event: Event) => savedField.fire(event.type),
+  });
+  row("true").querySelector('[data-l2-ref="answer:weight"]')!.click();
+  expect(node.props!.dyn!.after_answer!.messages!.true!.spans).not.toHaveProperty("s2");
+  expect(ui.fetch.mock.lastCall).toEqual(["/api/admin/leadgen/dyn/variables?quote_id=second"]);
+  expect(options(format(row("true"), "s1")).map(([id]) => id)).toContain("dec1");
 });
 
 it("shows only stationary choices on multi-choice questions and restores all actions and default Yes/No labels on reuse", () => {

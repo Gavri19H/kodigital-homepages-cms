@@ -1,10 +1,9 @@
-import { questionRuleFields, type RuleBuilderField } from "../../../../admin/leadgen/rule-fields";
-import { fieldsOf, type FieldSpec } from "../../../../leadgen/answers";
-import { flattenComponents, type LeadgenComponentNode } from "../../components/content-schema";
-import { collectAnswerKeyClaims, foreignAnswerKeysIn } from "../../components/presets";
-import { parseSectionComponents } from "../../config-dto";
+import type { RuleBuilderField } from "../../../../admin/leadgen/rule-fields";
+import type { FieldSpec } from "../../../../leadgen/answers";
+import type { LeadgenComponentNode } from "../../components/content-schema";
 import { dynReadyVariables, type DynReadyVariable } from "../registry";
 import { parseVarRef, type CalcNode, type VarRef } from "../shared/variables";
+import type { answerQuestionsBySection } from "./answer-questions";
 import type { L1Settings } from "./area";
 import { evaluateTree, isoDateMillis } from "./calc";
 import { matchRuleGroups } from "./cond";
@@ -22,11 +21,22 @@ interface QuoteSection {
   continue_timing_json?: string | null;
 }
 
+const questionCatalog = Symbol("L1 question catalog");
+type QuestionCatalog = ReturnType<typeof answerQuestionsBySection<QuoteSection>>;
+type SectionList = QuoteSection[] & { readonly [questionCatalog]: QuestionCatalog };
+
+async function prepareSections(rows: QuoteSection[]): Promise<SectionList> {
+  // Keep the DB rows intact for usage scans. Only the sample reader needs
+  // the quote-wide field labels and keys, and a plain preview may have no sections.
+  const groups = rows.length ? (await import("./answer-questions")).answerQuestionsBySection(rows) : [];
+  return Object.defineProperty(rows, questionCatalog, { value: groups }) as SectionList;
+}
+
 function missingTable(error: unknown): boolean {
   return /no such table/i.test(String(error)) || (error instanceof Error && /no such table/i.test(String(error.cause)));
 }
 
-export async function quoteSections(db: D1Database, quoteId: number, withUsage = false): Promise<QuoteSection[]> {
+export async function quoteSections(db: D1Database, quoteId: number, withUsage = false): Promise<SectionList> {
   const usageColumns = withUsage ? ", s.headline_text, s.subheadline_text, s.dyn_json, s.continue_timing_json" : "";
   try {
     const rows = await db.prepare(`
@@ -40,9 +50,9 @@ export async function quoteSections(db: D1Database, quoteId: number, withUsage =
       GROUP BY s.id
       ORDER BY MIN(p.variant_id IS NOT NULL), MIN(p.variant_id), MIN(p.position), s.id
     `).bind(quoteId, quoteId).all<QuoteSection>();
-    return rows.results;
+    return prepareSections(rows.results);
   } catch (error) {
-    if (!withUsage && missingTable(error)) return [];
+    if (!withUsage && missingTable(error)) return prepareSections([]);
     throw error;
   }
 }
@@ -115,31 +125,25 @@ function answerDefault(
   return typeof placeholder === "string" && placeholder.trim() ? placeholder : "Example answer";
 }
 
-export function questionSamples(sections: QuoteSection[], samples: L1Settings["samples"], today: string) {
-  const fields = questionRuleFields(sections);
-  const firstFields = new Map(fields.map(field => [field.internal_field, field]));
+export function questionSamples(sections: SectionList, samples: L1Settings["samples"], today: string) {
+  const groups = sections[questionCatalog];
+  const fields = groups.flatMap(section => section.ruleFields);
   const answers = new Map<string, SampleVariable>();
   const values = new Map<VarRef, Sample>(Object.entries(samples));
   const ruleValues = new Map<string, Sample>();
   const answerRefsByField = new Map<string, Set<string>>();
   const hiddenFields = new Set<string>();
-  for (const section of sections) {
-    const localFields = new Map(questionRuleFields([section]).map(field => [field.internal_field, field]));
-    const nodes = parseSectionComponents(section.content_json ?? "");
-    const claims = collectAnswerKeyClaims(nodes);
-    for (const node of flattenComponents(nodes)) {
-      if (!node || typeof node !== "object") continue;
-      const key = node.question_key;
+  for (const section of groups) {
+    const { questions } = section;
+    for (const { node, fields: recorded, key } of questions) {
       const dyn = record(node.props?.dyn);
-      for (const [index, spec] of fieldsOf(node, foreignAnswerKeysIn(claims, node)).entries()) {
+      for (const [index, { spec, rule: field }] of recorded.entries()) {
         if (dyn && ("hidden_typing" in dyn || dyn.secret === true)) hiddenFields.add(spec.field);
-        const field = firstFields.get(spec.field) ?? localFields.get(spec.field);
-        firstFields.delete(spec.field);
         if (!field) continue;
         const valueType = valueTypeOf(node, spec, field);
         const defaultSample = answerDefault(node, spec, field, valueType, today);
         const alias = `answer:${spec.field}`;
-        const id = index === 0 && typeof key === "string" && key.trim() ? `answer:${key}` : undefined;
+        const id = index === 0 && key ? `answer:${key}` : undefined;
         const raw = (id ? samples[id] : undefined) ?? samples[alias] ?? defaultSample;
         const choiceIndex = field.choices?.findIndex(choice => choice.value === String(raw)) ?? -1;
         const sample = field.stored_choices?.[choiceIndex]?.stored ?? raw;
@@ -222,6 +226,7 @@ export async function readVariableSamples(db: D1Database, quoteId: number, setti
   const calcRulePrefix = "dyn:l1:calc_";
   function condValue(field: string): unknown {
     if (field.startsWith(calcRulePrefix)) return resolve(`calc:${field.slice(calcRulePrefix.length)}`);
+    if (field.startsWith("answer:")) return resolve(field);
     return ruleValues.has(field) ? ruleValues.get(field) : values.get(`answer:${field}`);
   }
   function resolve(ref: VarRef): unknown {

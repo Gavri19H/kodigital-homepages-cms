@@ -15,6 +15,9 @@ export function parseNumberTokens(text: string): NumberToken[] {
   while ((match = numbers.exec(text)) !== null) {
     let start = match.index;
     let raw = match[0];
+    // Keep digits in words such as RV1TXT literal. A numeric quantity can
+    // still carry a unit or a compact suffix, as in 500K+.
+    if (/[\p{L}\p{M}_]$/u.test(text.slice(Math.max(0, start - 2), start))) continue;
     // A leading decimal in ".75" belongs to the number. Punctuation after
     // a word (as in "total,500") stays with the surrounding text.
     const before = text.charAt(start - 1);

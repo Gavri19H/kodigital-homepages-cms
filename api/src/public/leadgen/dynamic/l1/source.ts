@@ -1,14 +1,13 @@
 import { registerDynVariableSource, type DynVariableSource } from "../registry";
 import { readL1Settings } from "./area";
 import { formatValue } from "./formats";
+import { readVariableSamples } from "./samples";
 
 const exampleFormat = { locale: "en-US" };
 
 export const l1VariableSource: DynVariableSource = {
   lane: "l1",
   async list({ db, quoteId }) {
-    // The sample reader imports admin question fields, which in turn load the lane registry.
-    const { readVariableSamples } = await import("./samples");
     const settings = await readL1Settings(db, quoteId);
     const { answers, ready, calculation } = await readVariableSamples(db, quoteId, settings, Date.now());
     const timers = settings.timers.map(timer => ({

@@ -1,7 +1,7 @@
 import { CHOICE_SEL } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
-import { ACTION_OPEN_POPUP } from "../../shared/actions";
+import { ACTION_OPEN_POPUP, GLOBAL_TEXT } from "../../shared/actions";
 import { fillSpans } from "../../shared/variables";
 import { planAfterAnswer } from "../shared/after-answer-plan";
 import { L2_KEYS, type AfterAnswer, type SpanText } from "../shared/types";
@@ -15,6 +15,7 @@ let engine: LgDynEngineApi;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let pending = false;
 let toast: HTMLElement | undefined;
+const openSheet = ".lg-dyn-popup--sheet[data-lg-dyn-popup-open]";
 
 function clearFeedback(): void {
   if (timer !== undefined) clearTimeout(timer);
@@ -44,6 +45,15 @@ function captureChoice(this: HTMLElement, event: MouseEvent): void {
   }
 }
 
+function liftInlineMessage(): void {
+  if (toast?.getAttribute("data-l2-toast") !== "inline" || toast.closest(openSheet)) return;
+  const root = toast.closest("#lg-funnel-root");
+  if (root?.querySelector(openSheet)) {
+    toast.setAttribute("data-l2-toast", "top");
+    root.appendChild(toast);
+  }
+}
+
 function showToast(comp: Component, group: HTMLElement, { text, spans = {} }: SpanText): void {
   const runtime = window.__LG_DYN__;
   const context = { ...comp, dyn: { vars: { spans } } };
@@ -59,15 +69,16 @@ function showToast(comp: Component, group: HTMLElement, { text, spans = {} }: Sp
     toast.setAttribute("data-l2-toast", "inline");
     toast.style.maxWidth = "";
     group.after(toast);
+    liftInlineMessage();
   } else {
     toast.setAttribute("data-l2-toast", place === "top" ? "top" : "bottom");
     const column = group.closest(".lg-content") ?? group;
     toast.style.maxWidth = `min(${column.getBoundingClientRect().width}px, calc(100% - 2rem))`;
     root.appendChild(toast);
   }
-  // formatText chains every pack and returns the text unchanged when none
-  // formats it, for example when no pack that resolves variables is loaded.
-  toast.textContent = fillSpans(typeof formatted === "string" ? formatted : text, spans, ref => runtime.vars(ref));
+  // A resolved answer label can itself contain token-shaped text.
+  toast.textContent = typeof formatted === "string" && (GLOBAL_TEXT in window || formatted !== text)
+    ? formatted : fillSpans(text, spans, ref => runtime.vars(ref));
 }
 
 export const hooks: Partial<LgDynHooks> = {
@@ -110,6 +121,8 @@ export const hooks: Partial<LgDynHooks> = {
   beforeNext() {
     if (pending) return false;
   },
+  // Opening a pop-up enters its section, even when L2 showed the message first.
+  screenEnter: liftInlineMessage,
   screenLeave: clearFeedback,
 };
 
@@ -129,14 +142,17 @@ export const css = `
 }
 [data-l2-toast=inline] {margin:.5rem auto 0}
 [data-l2-toast=top],[data-l2-toast=bottom] {
-  position:fixed;z-index:100;inset-inline:1rem;margin-inline:auto;
+  position:fixed;z-index:101;inset-inline:1rem;margin-inline:auto;
   background-color:Canvas;
   background-image:linear-gradient(var(--lg-l2-toast-fill),var(--lg-l2-toast-fill)),
     linear-gradient(var(--lg-dyn-role-card_background,var(--lg-card,Canvas)),var(--lg-dyn-role-card_background,var(--lg-card,Canvas))),
     linear-gradient(var(--lg-dyn-role-page_background,Canvas),var(--lg-dyn-role-page_background,Canvas))
 }
-[data-l2-toast=top] {top:max(1rem,env(safe-area-inset-top))}
 [data-l2-toast=bottom] {bottom:max(1rem,env(safe-area-inset-bottom))}
+[data-l2-toast=top],
+#lg-funnel-root:has(> ${openSheet}) > [data-l2-toast=bottom] {
+  top:max(1rem,env(safe-area-inset-top));bottom:auto
+}
 @media (prefers-reduced-motion:no-preference) {
   [data-l2-toast] {animation:lg-l2-toast-in var(--lg-dyn-motion-ms,var(--lg-transition-step)) ease-out}
   @keyframes lg-l2-toast-in {from {transform:translateY(.5rem);opacity:var(--lg-dyn-motion-from-opacity,inherit)}}

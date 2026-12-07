@@ -75,6 +75,26 @@ function attr(el: MiniNode, name: string): number {
 const month = (year: number, m: number) => new Date(year, m, 1).toLocaleString(undefined, { month: "short" });
 const url = (node: MiniNode) => `url(#${node.id})`;
 
+function expectSeparateAxisLabels(ticks: MiniNode[], width: number) {
+  const visible = ticks.filter(tick => tick.getAttribute("visibility") !== "hidden");
+  const boxes = visible.map(tick => {
+    const anchor = tick.getAttribute("text-anchor");
+    const length = Number(tick.getAttribute("textLength") ?? tick.textContent.length * 8);
+    const x = parseFloat(tick.getAttribute("x")!) * width / 100 + Number(tick.getAttribute("dx") ?? 0);
+    const left = x - (anchor === "end" ? length : anchor === "middle" ? length / 2 : 0);
+    const dy = tick.getAttribute("dy") ?? "0";
+    const baseline = attr(tick, "y") + parseFloat(dy) * (dy.endsWith("em") ? 14 : 1);
+    return { left, right: left + length, top: baseline - 11, bottom: baseline + 3, text: tick.textContent };
+  });
+  boxes.forEach((a, i) => {
+    for (const b of boxes.slice(i + 1)) {
+      expect(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top,
+        `${a.text} overlaps ${b.text} in the ${width}px chart`).toBe(true);
+    }
+  });
+  return visible.map(tick => tick.textContent);
+}
+
 beforeEach(() => vi.useFakeTimers({ now: new Date(2026, 11, 31, 17, 30) }));
 afterEach(() => vi.useRealTimers());
 
@@ -241,6 +261,25 @@ describe("the Line in the visitor's L6 pack", () => {
     });
   });
 
+  it.each([
+    // The narrow widths match the cards in the mobile and desktop review screenshots.
+    { viewport: 375, width: 317, months: ["Feb"] }, { viewport: 1280, width: 326, months: ["Feb"] },
+    { viewport: 375, width: 375, months: ["Feb"] }, { viewport: 1280, width: 1280, months: ["Jan", "Feb"] },
+  ])("keeps the walk chart's start and March 1 goal clear at $viewport px with a $width px chart", ({ width, months }) => {
+    vi.setSystemTime(new Date(2026, 11, 7, 12));
+    const p = page({ width });
+    const start = "Now 92 kg";
+    const goal = "RV1GOAL Goal 70 kg";
+    p.values.set("ready:today", "2026-12-07");
+    const host = p.add("walk", {
+      from_date: { var: "ready:today" }, to_date: { num: Date.UTC(2027, 2, 1) },
+      labels: "every", zone: { after: "end", label: "Maintain" }, callout: { point: "end", text: "Your goal" },
+    }, { start: { num: 92 }, end: { num: 70 }, axis_ticks: { start_label: start, goal_label: goal, every_month: true } });
+    const axisY = host.querySelectorAll("text").find(tick => tick.textContent === start)!.getAttribute("y");
+    const visible = expectSeparateAxisLabels(host.querySelectorAll(`text[y="${axisY}"]`), width);
+    expect(visible).toEqual([start, ...months, goal]);
+  });
+
   it("places only the chosen NOW and MAR ticks at the start and goal dots before the maintenance zone", () => {
     const goal = { var: "ready:goal_date" };
     const formatText = vi.fn((raw: string) => raw === "{{v:month}}" ? "MAR" : raw);
@@ -361,6 +400,9 @@ describe("the Line in the visitor's L6 pack", () => {
     const ticks = texts(host);
     expect(ticks.length).toBeLessThanOrEqual(309);
     expect([ticks[0], ticks.at(-1)]).toEqual([month(1826, 1), month(2226, 10)]);
+    const visible = expectSeparateAxisLabels(host.querySelectorAll("text"), 375);
+    expect([visible[0], visible.at(-1)]).toEqual([ticks[0], ticks.at(-1)]);
+    expect(visible.length).toBeGreaterThan(2);
   });
 
   it("uses the theme's horizontal stroke and vertical area gradient even when both values are equal", () => {

@@ -2,6 +2,7 @@ import { escapeHtml } from "../../../templates/layout";
 import { LEADGEN_ICONS } from "../../../../public/leadgen/components/icons.generated";
 import { L4_EXTRA_ICONS } from "../../../../public/leadgen/dynamic/l4/icons";
 import { BUTTON_DOS, L4_KEYS, type ButtonDo } from "../../../../public/leadgen/dynamic/l4/shared/types";
+import { ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "../l2/popup-notes";
 import type { DynInspectorGroup } from "../slots";
 import { renderVarPickerButton, VAR_PICKER_SCRIPT } from "../var-picker";
 
@@ -72,7 +73,7 @@ function html(): string {
 const script = String.raw`(function () {
   var key = '${L4_KEYS.action}';
   var devices = ['ios', 'android', 'other'];
-  var noPrices = 'No price lists found — add an extra price list to the product offer first.';
+  var noPrices = 'No price lists found \u2014 add an extra price list to the product offer first.';
 
   function message(note, text) {
     note.textContent = text;
@@ -93,7 +94,7 @@ const script = String.raw`(function () {
     choices.forEach(function (choice) { appendOption(select, choice.value, choice.label); });
     if (selected && !choices.some(function (choice) { return choice.value === selected; })) {
       var saved = appendOption(select, selected, 'Saved ' + pick.noun + (missingInPreview ? ' (unavailable in this preview)' : ''));
-      if (pick.prop === 'screen') saved.disabled = true;
+      if (pick.prop === 'screen' || pick.prop === 'popup') saved.disabled = true;
     }
     select.value = selected;
     select.disabled = !selected && !choices.length;
@@ -130,9 +131,11 @@ const script = String.raw`(function () {
     var frameQuote = document.querySelector('[data-frame-pick-quote]');
     var note = root.querySelector('[data-l4-list-note]');
     var picks = {
-      go_to: { select: field('screen'), noun: 'screen', prop: 'screen' },
-      popup_open: { select: field('popup'), noun: 'pop-up', prop: 'popup' },
-      price_list: { select: field('price-list'), noun: 'price list', prop: 'list' }
+      go_to: { select: field('screen'), noun: 'screen', prop: 'screen',
+        empty: 'No screens found in this quote.', error: 'Could not load the screens for this quote.' },
+      popup_open: { select: field('popup'), noun: 'pop-up', prop: 'popup',
+        empty: ${JSON.stringify(ATTACH_POPUP_NOTE)}, error: ${JSON.stringify(POPUP_LOAD_ERROR)} },
+      price_list: { select: field('price-list'), noun: 'price list', prop: 'list', empty: noPrices, error: noPrices }
     };
     var revision = 0;
 
@@ -169,10 +172,10 @@ const script = String.raw`(function () {
       fillChoices(pick, [], pick.select.value);
       var prices = kind === 'price_list';
       if (!prices && !quote.id) {
-        message(note, 'Pick the quote in the preview bar to list its screens.');
+        message(note, kind === 'popup_open' ? ${JSON.stringify(PICK_QUOTE_NOTE)} : 'Pick the quote in the preview bar to list its screens.');
         return;
       }
-      message(note, 'Loading ' + pick.noun + 's…');
+      message(note, 'Loading ' + pick.noun + 's\u2026');
       var url = prices ? '/api/admin/leadgen/dyn/l8/checkout-sources'
         : '/api/admin/leadgen/dyn/screens?quote_id=' + encodeURIComponent(quote.id);
       fetch(url).then(function (response) {
@@ -193,10 +196,10 @@ const script = String.raw`(function () {
             : 'The saved screen is unavailable in this preview. Choose a different screen to change the destination.');
         } else {
           fillChoices(pick, choices, selected);
-          message(note, choices.length ? '' : prices ? noPrices : 'No ' + pick.noun + 's found in this quote.');
+          message(note, choices.length ? '' : pick.empty);
         }
       }).catch(function () {
-        if (request === revision) message(note, prices ? noPrices : 'Could not load the screens for this quote.');
+        if (request === revision) message(note, pick.error);
       });
     }
 
@@ -295,7 +298,7 @@ const script = String.raw`(function () {
     collect: function (node, root) { controls(root).collect(node); }
   });
 }());
-${VAR_PICKER_SCRIPT}`;
+${VAR_PICKER_SCRIPT}`.replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
 
 export const groups: DynInspectorGroup[] = [{
   lane: "l4", key: L4_KEYS.action, target: { kind: "component", forTypes: ["ContinueButton"] },

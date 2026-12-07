@@ -2,9 +2,8 @@ import type { LgComponentConfig, LgPublicConfig, LgSectionConfig } from "../../.
 import type { LgDynRuntime, VarScope } from "../../client/hooks";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEXT } from "../../shared/actions";
 import { fillText, formatForRef, renderInto, type Spans } from "./fill";
-import { createResolver, notifyVars, setTimerSource } from "./resolve";
-import { createRuleValue } from "./rules";
-import { createTimers } from "./timers";
+import { createResolver, notifyVars } from "./resolve";
+import { timerDefinitions, timerStorage } from "./timers";
 
 type VarsComponent = LgComponentConfig & { dyn?: { vars?: { spans: Spans } } };
 type VarsSection = LgSectionConfig & { dyn?: { vars_section?: { spans: Spans } } };
@@ -24,11 +23,7 @@ const sectionHosts = [...componentHosts, "data-question-id", "data-lg-question",
 let config: LgPublicConfig | undefined;
 let base: VarScope | undefined;
 let resolver: ReturnType<typeof createResolver> | undefined;
-let timers: ReturnType<typeof createTimers> | undefined;
-
-function visitorStorage(): Storage | undefined {
-  try { return window.localStorage; } catch { return undefined; }
-}
+let hasTimers = false;
 
 function remember(target: Node, raw: string | null, spans: Spans): void {
   if (!raw?.includes("{{v:")) return;
@@ -63,8 +58,8 @@ runtime.register("l1", {
     base ??= runtime.vars;
     resolver = createResolver(engine, base);
     runtime.vars = resolver;
-    timers = createTimers(engine, Date.now, visitorStorage());
-    setTimerSource(timers.value);
+    hasTimers = timerDefinitions(config).length > 0;
+    if (!hasTimers) timerStorage(Date.now);
     window[DYN_READY_GLOBAL] ??= {};
     window[GLOBAL_TEXT] = {
       fill: (text, spans) => fillText(text, spans, runtime.vars, config),
@@ -90,9 +85,10 @@ runtime.register("l1", {
     if (typeof window.dispatchEvent === "function") notifyVars(["answer:" + key]);
     else refill();
   },
-  ruleValue: createRuleValue({ ended: id => timers?.ended(id) }),
-  screenEnter(_index, section) {
-    timers?.enter(section);
+  ruleValue(field) {
+    if (!hasTimers && /^dyn:l1:timer_.+_ended$/.test(field)) return false;
+  },
+  screenEnter() {
     resolver?.screenEnter();
     refill();
   },

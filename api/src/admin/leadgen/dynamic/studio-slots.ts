@@ -21,6 +21,16 @@ export function studioDynTileMeta() {
   }]));
 }
 
+// I-F3: a lane that edits ContinueButton options (an action, stick) can turn
+// a second plain Continue — hidden from visitors by the single-control rule —
+// into a visible button. Only then does the Studio canvas paint those hidden
+// buttons (faded, labelled) and list them as issues, so the operator can
+// select and finish one. No such lane → the Studio is byte-identical.
+export function studioDynEditsButtons(): boolean {
+  return dynInspectorGroups().some(({ target }) =>
+    target.kind === "component" && target.forTypes !== "*" && target.forTypes.includes("ContinueButton"));
+}
+
 // The three Section condition editors share refFieldInfo and buildConditional.
 // Keep the provider's display labels and its typed comparison values together.
 export const STUDIO_DYN_RULE_FIELDS = `

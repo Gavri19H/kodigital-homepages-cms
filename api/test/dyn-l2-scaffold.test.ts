@@ -31,6 +31,7 @@ it("registers the eight L2 options on their supported component types", () => {
     const expectedPacks = key === "answer_media" ? ["l2-media"]
       : key === "hidden_typing" || key === "secret" ? ["l2-secret", "l2-secret-guard"]
       : key === "units" ? ["l1", "l2-units"]
+      : key === "after_answer" ? ["l1", "l2"]
       : key === "number_look" ? ["l2-units"] : ["l2"];
     expect(packs, key).toEqual(expectedPacks);
     expect([...forTypes].sort(), key).toEqual(expectedTypes[key]?.sort());

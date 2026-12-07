@@ -26,6 +26,7 @@ const prefix = "lg-l6-detail-";
 const kinds: VisualKind[] = ["line", "bars", "scale", "ring", "cycle"];
 const variables = [
   { id: "answer:route", label: "Walking route", valueType: "text" },
+  { id: "answer:weight", label: "Current weight", valueType: "number" },
   { id: "ready:today", label: "Today", valueType: "date" },
   { id: "calc:goal", label: "Weekly goal", valueType: "number" },
 ];
@@ -71,13 +72,19 @@ function nativeInput(el: MiniNode) {
 class NoopObserver { observe() {} disconnect() {} takeRecords() { return []; } }
 
 function studio(props: Props = defaultVisualProps("line"), load: (url: string) => Promise<Response> = loadPickerData,
-  withNativeText = false) {
+  withNativeText = false, openingQuote?: string) {
   ensureDynamicRegistered();
   const document = miniDocument(`<body><main data-lg-quote-id="17">
     <select data-frame-pick-quote><option value="42">Walking</option><option value="17">Cycling</option></select>
     <aside id="lg-studio-inspector"><div data-studio-panel="content">
     ${withNativeText ? '<input id="native-label" type="text" data-inspector-field="label">' : ""}${studioDynInspectorPanels().content}</div></aside>
     </main></body>`);
+  const location = new URL("https://studio.example/admin/leadgen/sections/walk/edit");
+  if (openingQuote) {
+    location.searchParams.set("quote_id", openingQuote);
+    document.querySelector("main")!.removeAttribute("data-lg-quote-id");
+    document.querySelector("[data-frame-pick-quote]")!.value = "";
+  }
   const root = document.querySelector('[data-dyn-group="l6_visual_kind"]')!;
   const controls = new Map(document.querySelectorAll("input,select").map(el => [el.id, nativeInput(el)]));
   const native = controls.get("native-label");
@@ -97,7 +104,7 @@ function studio(props: Props = defaultVisualProps("line"), load: (url: string) =
     return { populate: populateDynGroups, collect: collectDynGroups };
   }())`, {
     // The merged variables group watches the inspector; the mini DOM has no observer of its own.
-    document, window: {}, Event, fetch, state: {}, afterModelChange: vi.fn(), cloneJson: structuredClone, MutationObserver: NoopObserver,
+    document, window: { location }, URLSearchParams, Event, fetch, state: {}, afterModelChange: vi.fn(), cloneJson: structuredClone, MutationObserver: NoopObserver,
     cleanupEmpty: (target: Record<string, object>, key: string) => {
       if (target[key] && !Object.keys(target[key]!).length) delete target[key];
     },
@@ -189,6 +196,30 @@ it("registers Visual details immediately after Visual and gives every picker its
   expect(ui.field("zone-1-tone").querySelectorAll("option").map(el => el.textContent)).toEqual(["Automatic", "Good", "Middle", "Bad", "Highlight"]);
   expect(ui.field("node-1-op").querySelectorAll("option").map(el => el.textContent)).toEqual(
     ["is", "is not", "is one of", "includes any of", "more than", "less than"]);
+});
+
+it.each([
+  { id: "lg-l6-start-var", label: "Current weight", ref: "answer:weight" },
+  { id: "lg-l6-detail-from-date-var", label: "Today", ref: "ready:today" },
+])("uses the opening quote for $id when the preview is clear", async ({ id, label, ref }) => {
+  const ui = studio(defaultVisualProps("line"), loadPickerData, true, "17");
+  ui.document.querySelector('[data-dyn-var-target="native-label"]')!.click();
+  const dialog = ui.document.querySelector("dialog")!;
+  await vi.waitFor(() => expect(dialog.querySelector("[data-dyn-var-list]")!.textContent).toContain("Cycling " + label));
+  dialog.querySelector("[data-dyn-var-close]")!.click();
+  const input = ui.document.getElementById(id)!;
+  const preview = ui.document.querySelector("[data-frame-pick-quote]")!;
+  for (const selection of ["", "42", ""]) {
+    preview.value = selection;
+    preview.fire("change");
+    ui.fetch.mockClear();
+    await ui.pickInput(input, selection ? label : "Cycling " + label);
+    expect(ui.fetch).toHaveBeenCalledWith("/api/admin/leadgen/dyn/variables?quote_id=" + (selection || "17"));
+    expect(ui.document.querySelector("[data-dyn-var-note]")!.hidden).toBe(true);
+  }
+  ui.save();
+  const value = id === "lg-l6-start-var" ? ui.node.props.start : ui.node.props.line!.from_date;
+  expect(value).toMatchObject({ var: ref });
 });
 
 it("saves only the newly selected kind's settings and keeps shared values that still apply", () => {

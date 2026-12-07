@@ -1,5 +1,12 @@
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
+import { renderButtonAnswerGroup } from "../src/public/leadgen/components/presets";
+import { projectSectionComponents } from "../src/public/leadgen/config-dto";
+import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import { LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import { FORMAT_DEFS, formatValue } from "../src/public/leadgen/dynamic/l1/formats";
+import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
+import { miniDocument, MiniNode } from "./helpers/mini-dom";
 
 const english = { locale: "en-US" };
 const labels = [
@@ -80,6 +87,16 @@ describe("formatValue", () => {
     expect(formatValue([], "words", ctx)).toBe("");
   });
 
+  it("uses the tapped labels for unformatted choices and preserves an explicit As is", () => {
+    const ctx = { ...english, choices: [
+      { value: "lose_weight", label: "Lose weight" }, { value: 0, label: "Never" }, { value: false, label: "Skip" },
+    ] };
+    expect(formatValue("lose_weight", undefined, ctx)).toBe("Lose weight");
+    expect(formatValue([false, "removed", 0], undefined, ctx)).toBe("Skip, removed, Never");
+    expect(formatValue("lose_weight", "as_is", ctx)).toBe("lose_weight");
+    expect(formatValue(0, "dec2", ctx)).toBe("0.00");
+  });
+
   it("renders the yes/no labels for boolean, number and text answers", () => {
     for (const no of [false, 0, "", "false", "0"]) expect(formatValue(no, "yesno", english)).toBe("No");
     for (const yes of [true, 1, "true", "1", "walk"]) expect(formatValue(yes, "yesno", english)).toBe("Yes");
@@ -94,6 +111,62 @@ describe("formatValue", () => {
     expect(formatValue({ amount: 1, currency: "?" }, "money", english)).toBe("");
     expect(formatValue(123, "compact", { locale: "invalid_locale" })).toBe("");
   });
+});
+
+function visitorFormatter(html = "") {
+  return runInNewContext(LG_DYN_ENGINE_JS + "\n" + LG_DYN_PACKS.l1!.js + "\nwindow.__LG_DYN__", {
+    window: {}, document: miniDocument(`<html><body>${html}</body></html>`), HTMLElement: MiniNode, CSS: { escape: String },
+  });
+}
+
+it("fills visitor text with the selected labels, including Yes/No and native dropdown answers", () => {
+  const runtime = visitorFormatter();
+  const answers = { goal: ["sleep_better", "lose_weight"], opt_in: "false", days: "2", extra: "later" };
+  const components = [
+    { type: "MultiChoiceCardGroup", internal_field: "goal", question_key: "goal", props: {},
+      choices: [{ value: "lose_weight", label: "Lose weight" }, { value: "sleep_better", label: "Sleep better" }] },
+    { type: "TwoButtonYesNo", internal_field: "opt_in", props: { yesLabel: "Join", noLabel: "Maybe later" } },
+    { type: "DropdownQuestion", internal_field: "days", props: {}, choices: [{ value: 2, label: "Two days" }] },
+    { type: "ButtonAnswerGroup", internal_field: "extra", props: {
+      other: { enabled: true, choices: [{ value: "later", label: "Another day" }] },
+    } },
+  ];
+  runtime.c("boot", { config: { sections: [{ components }] }, answers: () => answers, sectionEl: () => null });
+  const spans = {
+    goal: { var: "answer:goal" }, raw: { var: "answer:goal", format: "as_is" },
+    opt: { var: "answer:opt_in" }, yesno: { var: "answer:opt_in", format: "yesno" },
+    days: { var: "answer:days" }, extra: { var: "answer:extra" },
+  };
+  const context = { dyn: { vars: { spans } } };
+  expect(runtime.c("formatText", "{{v:goal}} / {{v:raw}}", context))
+    .toBe("Sleep better, Lose weight / sleep_better, lose_weight");
+  expect(runtime.c("formatText", "{{v:opt}} / {{v:yesno}}", context)).toBe("Maybe later / No");
+  expect(runtime.c("formatText", "{{v:days}} / {{v:extra}}", context)).toBe("Two days / Another day");
+  const restored = { ...answers, opt_in: true };
+  runtime.c("boot", { config: { sections: [{ components }] }, answers: () => restored, sectionEl: () => null });
+  expect(runtime.c("formatText", "{{v:opt}} / {{v:yesno}}", context)).toBe("Join / Yes");
+});
+
+it("uses the rendered label for a vehicle choice whose public config carries only the source", () => {
+  const node = { type: "ButtonAnswerGroup", question_id: "make", question_key: "make", internal_field: "make_id",
+    props: { choice_source: "vehicle", vehicle_asks: "make" } } as const;
+  const html = renderButtonAnswerGroup(node, getFunnelDesign(), {
+    headline_text: "", subheadline_text: null,
+    vehicle: { snapshot: "sample", default_featured: [448], logos: {}, sample: null, makes: [
+      { make_id: 448, slug: "toyota", name: "Toyota" }, { make_id: 474, slug: "honda", name: "Honda" },
+    ] },
+  });
+  const runtime = visitorFormatter(html);
+  const answers = { make_id: "448" };
+  runtime.c("boot", { config: { sections: [{ components: projectSectionComponents([node]) }] },
+    answers: () => answers, sectionEl: () => null });
+  const context = { dyn: { vars: { spans: { name: { var: "answer:make" }, raw: { var: "answer:make", format: "as_is" } } } } };
+  const text = () => runtime.c("formatText", "{{v:name}} / {{v:raw}}", context);
+  expect(text()).toBe("Toyota / 448");
+  answers.make_id = "474";
+  expect(text()).toBe("Honda / 474");
+  answers.make_id = "Typed make";
+  expect(text()).toBe("Typed make / Typed make");
 });
 
 const dateCases: Array<[string, Intl.DateTimeFormatOptions]> = [

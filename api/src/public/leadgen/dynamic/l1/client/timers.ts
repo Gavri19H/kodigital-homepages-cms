@@ -12,14 +12,16 @@ type QuoteConfig = LgDynEngineApi["config"] & {
   dyn?: { quote?: { variables?: { timers?: TimerDefinition[] } } };
 };
 
-export function createTimers(engine: LgDynEngineApi, now: () => number, storage: Storage | undefined) {
-  const config: QuoteConfig = engine.config;
-  const prefix = STORAGE_PREFIX + config.quote_id + ":";
-  const timers = new Map<string, Timer>();
-  let interval: number | undefined;
+export function timerDefinitions(config: QuoteConfig): TimerDefinition[] {
+  return config.dyn?.quote?.variables?.timers ?? [];
+}
 
+export function timerStorage(now: () => number, configuredKeys: string[] = []) {
+  // A page without timer definitions still expires old timer envelopes.
+  // The getter itself can throw in private browsing.
   function withStorage<T>(operation: (store: Storage) => T): T | undefined {
     try {
+      const storage = window.localStorage;
       if (storage) return operation(storage);
     } catch {
       // Private browsing and quota failures still allow a page-local timer.
@@ -45,12 +47,21 @@ export function createTimers(engine: LgDynEngineApi, now: () => number, storage:
     const key = withStorage(store => store.key(i));
     if (key?.startsWith(STORAGE_PREFIX)) storedKeys.add(key);
   }
-  for (const definition of config.dyn?.quote?.variables?.timers ?? []) {
+  for (const key of configuredKeys) storedKeys.delete(key);
+  for (const key of storedKeys) readStart(key);
+  return { readStart, withStorage };
+}
+
+export function createTimers(engine: LgDynEngineApi, now: () => number) {
+  const prefix = STORAGE_PREFIX + engine.config.quote_id + ":";
+  const timers = new Map<string, Timer>();
+  let interval: number | undefined;
+  const definitions = timerDefinitions(engine.config);
+  const { readStart, withStorage } = timerStorage(now, definitions.map(timer => prefix + timer.id));
+  for (const definition of definitions) {
     const key = prefix + definition.id;
     timers.set(key, { ...definition, started: readStart(key), announced: false });
-    storedKeys.delete(key);
   }
-  for (const key of storedKeys) readStart(key);
 
   function remaining(timer: Timer): number {
     if (timer.started === undefined) return timer.seconds;

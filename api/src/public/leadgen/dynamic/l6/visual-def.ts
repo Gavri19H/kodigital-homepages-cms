@@ -8,7 +8,7 @@ const fixedHeights = { line: 200, scale: 84, ring: 220, cycle: 300 };
 export const visualDef: DynComponentDef = {
   lane: "l6",
   type: "Visual",
-  catalog: { category: "affordance", scope: "unit", produces: "none", tokenSlots: ["visual"] },
+  catalog: { category: "affordance", scope: "unit", produces: "", tokenSlots: ["visual"] },
   // When the engine is already running, registering l6 renders immediately.
   packs: ["l1", "l6-text", "l6-bars", "l6-charts", "l6"],
   validate(node) {

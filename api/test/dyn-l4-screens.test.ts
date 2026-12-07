@@ -81,9 +81,68 @@ describe("GET dynamic screens through the admin router", () => {
     }
   });
 
-  it("returns an empty list for a quote with no placements", async () => {
+  it("returns an empty list for a quote with no placements or pop-up rules", async () => {
     expect(await call(sqlite, "GET", `${endpoint}?quote_id=${quotePublicId}`))
       .toEqual({ status: 200, json: { screens: [] } });
+  });
+
+  it("adds exactly the L7 rule targets to the existing placements, once and in rule order", async () => {
+    const screen = await addSection(1, "Start", "", null);
+    const placed = await addSection(2, "Placed", "", "popup");
+    const both = await addSection(3, "Placed and attached", "", "popup");
+    const manual = await addSection(4, "Terms", "Read the terms", "popup");
+    const timed = await addSection(5, "Offer", "", "popup");
+    const archived = await addSection(6, "Archived", "", "popup");
+    await db.prepare("UPDATE leadgen_sections SET status = ? WHERE public_id = ?").bind("archived", archived).run();
+    const elsewhere = await addSection(7, "Other quote only", "", "popup");
+    await addQuote(18, mintPublicId("quote"));
+    const place = db.prepare("INSERT INTO leadgen_funnel_variant_sections (quote_id, section_id, position) VALUES (?, ?, ?)");
+    for (const id of [1, 2, 3]) await place.bind(quoteId, id, id).run();
+    const store = db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)");
+    const manualRule = (popup: string, i: number) => ({ id: "manual-" + i, popup, trigger: { kind: "manual" } });
+    await store.bind(18, "popups", JSON.stringify({ rules: [manualRule(elsewhere, 0)] })).run();
+    await store.bind(quoteId, "popups", JSON.stringify({ rules: [
+      { id: "offer", popup: timed, trigger: { kind: "time_on_screen", seconds: 5 } },
+      ...[both, manual, manual, archived, screen, mintPublicId("section")].map(manualRule),
+    ] })).run();
+
+    for (const quote of [quoteId, quotePublicId]) {
+      const l7 = await call(sqlite, "GET", "/api/admin/leadgen/dyn/l7/popups?quote=" + quote);
+      expect(l7.json.items).toEqual([
+        { section_public_id: timed, name: "Offer" }, { section_public_id: both, name: "Placed and attached" },
+        { section_public_id: manual, name: "Terms" },
+      ]);
+      expect(await call(sqlite, "GET", endpoint + "?quote_id=" + quote)).toEqual({ status: 200, json: { screens: [
+        { id: screen, name: "Start", headline: "", popup: false },
+        { id: placed, name: "Placed", headline: "", popup: true },
+        { id: both, name: "Placed and attached", headline: "", popup: true },
+        { id: timed, name: "Offer", headline: "", popup: true },
+        { id: manual, name: "Terms", headline: "Read the terms", popup: true },
+      ] } });
+    }
+
+    for (const invalid of ["{", JSON.stringify({ rules: [{ popup: manual }] })]) {
+      await db.prepare("UPDATE leadgen_dyn_quote_settings SET json = ? WHERE quote_id = ? AND area = ?")
+        .bind(invalid, quoteId, "popups").run();
+      const list = await call(sqlite, "GET", endpoint + "?quote_id=" + quoteId);
+      expect((list.json.screens as { id: string }[]).map(item => item.id)).toEqual([screen, placed, both]);
+    }
+  });
+
+  it("includes a pop-up placed directly on a slotless shared page of this quote", async () => {
+    await addQuote(18, mintPublicId("quote"));
+    const variant = await addVariant(18);
+    const popup = await addSection(1, "Shared notice", "", "popup");
+    await addSection(2, "Other screen", "", "screen");
+    const page = await db.prepare("INSERT INTO leadgen_funnel_pages (public_id, quote_id, position) VALUES (?, ?, ?)")
+      .bind(mintPublicId("funnel_page"), quoteId, 0).run();
+    const pageId = page.meta.last_row_id;
+    const direct = db.prepare("INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position, page_id) VALUES (?, ?, ?, ?)");
+    for (const id of [1, 2]) await direct.bind(variant, id, id, pageId).run();
+    const list = () => call(sqlite, "GET", endpoint + "?quote_id=" + quoteId);
+    expect((await list()).json.screens).toEqual([{ id: popup, name: "Shared notice", headline: "", popup: true }]);
+    await db.prepare("INSERT INTO leadgen_funnel_page_slots (page_id, position) VALUES (?, ?)").bind(pageId, 0).run();
+    expect((await list()).json.screens).toEqual([]);
   });
 
   it("returns the quote 404 for missing, malformed and unknown identifiers", async () => {

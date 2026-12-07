@@ -1,8 +1,8 @@
 import { L2_KEYS, type AfterAnswer } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import type { DynInspectorGroup } from "../slots";
 import { renderVarPickerButton, VAR_PICKER_SCRIPT } from "../var-picker";
-import { MESSAGE_CHIPS_SCRIPT } from "./message-chips";
-import { PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "./popup-notes";
+import { MESSAGE_CHIPS_SCRIPT } from "./after-answer-message";
+import { ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "./popup-notes";
 
 const modes: Record<"" | "at_once" | AfterAnswer["then"], string> = {
   "": "Nothing more (today)",
@@ -33,7 +33,7 @@ function html(): string {
           <option value="custom">Custom duration</option>
         </select>
       </label>
-      <label class="form-label" data-l2="after-custom-field" hidden>Seconds (0.1–10)
+      <label class="form-label" data-l2="after-custom-field" hidden>Seconds (0.1\u201310)
         <input class="form-input" data-l2="after-seconds" type="number" min="0.1" max="10" step="0.001">
       </label>
     </div>
@@ -136,6 +136,10 @@ ${MESSAGE_CHIPS_SCRIPT}
       if (select.l2PopupRequest !== request) { return; }
       var popups = data.screens.filter(function (screen) { return screen.popup === true; });
       popupOptions(select, popups, select.value);
+      if (!popups.length) {
+        note.textContent = ${JSON.stringify(ATTACH_POPUP_NOTE)};
+        note.hidden = false;
+      }
     }).catch(function () {
       if (select.l2PopupRequest === request) { note.hidden = false; }
     });
@@ -264,7 +268,7 @@ ${MESSAGE_CHIPS_SCRIPT}
   }
 
   window.__LG_STUDIO_DYN__.group(${JSON.stringify(L2_KEYS.afterAnswer)}, { populate: populate, collect: collect });
-${VAR_PICKER_SCRIPT}`;
+${VAR_PICKER_SCRIPT}`.replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
 
 export const groups: DynInspectorGroup[] = [{
   lane: "l2",

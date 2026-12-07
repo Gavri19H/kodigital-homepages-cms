@@ -2,8 +2,8 @@ import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import type { CalcNode } from "../../shared/variables";
 import { evaluateTree } from "../calc";
 import { CALC_RULE_PREFIX, notifyVars, readAnswerField } from "./resolve";
-import { createRuleValue, reapplyTimerRules } from "./rules";
-import { EVENT_TIMER_END } from "./timers";
+import { reapplyTimerRules } from "./rules";
+import { createTimers, EVENT_TIMER_END, timerDefinitions } from "./timers";
 
 type QuoteConfig = LgDynEngineApi["config"] & {
   dyn?: { quote?: { variables?: { calcs?: { id: string; tree: CalcNode }[] } } };
@@ -13,7 +13,8 @@ declare const window: Window & { __LG_DYN__: LgDynRuntime };
 const runtime = window.__LG_DYN__;
 type Calculation = { tree: CalcNode; inputs?: Map<string, unknown>; value?: unknown };
 const calculations = new Map<string, Calculation>();
-let engine: LgDynEngineApi;
+let engine: LgDynEngineApi | undefined;
+let timers: ReturnType<typeof createTimers> | undefined;
 let currentRead: Map<string, unknown> | undefined;
 
 function sameInput(previous: unknown, value: unknown): boolean {
@@ -60,7 +61,8 @@ function readValue(key: string): unknown {
   }
   if (key.startsWith("field:")) {
     const field = key.slice(6);
-    return field.startsWith("dyn:") ? runtime.c("ruleValue", field) : readAnswerField(engine, field);
+    if (field.startsWith("answer:")) return runtime.vars(field);
+    return field.startsWith("dyn:") ? runtime.c("ruleValue", field) : engine && readAnswerField(engine, field);
   }
   return runtime.vars(key);
 }
@@ -82,7 +84,6 @@ function resolveCalc(ref: string): unknown {
   finally { currentRead = undefined; }
 }
 
-const ruleValue = createRuleValue({ resolve: resolveCalc });
 // The variables area loads this pack for timer definitions as well as calculations.
 window.addEventListener?.(EVENT_TIMER_END, () => {
   if (engine) reapplyTimerRules(engine, engine.current());
@@ -92,13 +93,23 @@ runtime.register("l1-calc", {
     engine = api;
     calculations.clear();
     const config: QuoteConfig = api.config;
+    timers = timerDefinitions(api.config).length ? createTimers(api, Date.now) : undefined;
     for (const { id, tree } of config.dyn?.quote?.variables?.calcs ?? []) calculations.set("calc:" + id, { tree });
   },
-  ruleValue,
-  screenEnter(index) {
-    reapplyTimerRules(engine, index);
+  ruleValue(field) {
+    if (field.startsWith(CALC_RULE_PREFIX)) return resolveCalc("calc:" + field.slice(CALC_RULE_PREFIX.length));
+    if (field.startsWith("timer:")) return timers?.value(field.slice(6));
+    const timer = /^dyn:l1:timer_(.+)_ended$/.exec(field);
+    if (timer) return timers?.ended(timer[1]!);
+  },
+  screenEnter(index, section) {
+    timers?.enter(section);
+    if (engine) reapplyTimerRules(engine, index);
   },
 });
 
 // register replays boot synchronously if this pack arrives on an already displayed quote.
-if (calculations.size) notifyVars(Array.from(calculations.keys()));
+if (engine) {
+  const refs = [...calculations.keys(), ...timerDefinitions(engine.config).map(timer => "timer:" + timer.id)];
+  if (refs.length) notifyVars(refs);
+}

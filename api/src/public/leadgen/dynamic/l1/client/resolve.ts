@@ -2,6 +2,8 @@ import { isAnswered } from "../../../runtime/dependencies";
 import { flattenGridChildren, type LgComponentConfig, type LgPublicConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynRuntime, VarScope } from "../../client/hooks";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS } from "../../shared/actions";
+import { answerVariableKey } from "../answer-key";
+import { timerDefinitions } from "./timers";
 
 type Question = LgComponentConfig & {
   dyn?: {
@@ -17,24 +19,48 @@ declare const window: Window & {
   [DYN_READY_GLOBAL]?: Record<string, unknown>;
 };
 
+// The picker uses the first recorded field of a multi-field question.
+// Address fill names in the public config already reflect sibling field claims.
+function primaryAnswerField({ type, internal_field, question_id, props = {} }: Question): string | undefined {
+  if (type === "NumberRangeQuestion" && (props.slider_type === "dual_range" || props.slider_type === "from_to")) {
+    return internal_field && internal_field + "_min";
+  }
+  const fields = Array.isArray(props.fields) ? props.fields : [];
+  if (type === "NameFieldsGroup") return internal_field || fields.find(field => typeof field === "string" && field.trim()) || "first";
+  if (type === "AddressAutocompleteQuestion") {
+    const base = (internal_field || question_id).trim();
+    const kind = fields[0]?.field || "street";
+    if (kind === "full_address") return base;
+    const maps = props.maps as { fills?: Record<string, unknown> } | undefined;
+    const fill = maps?.fills?.[kind];
+    return typeof fill === "string" && fill.trim() ? fill.trim() : base + "_" + kind;
+  }
+  return internal_field;
+}
+
 function indexQuestions(config: LgPublicConfig) {
-  const byKey = new Map<string, Question>();
+  const byKey = new Map<string, { component: Question; field: string }>();
   const byField = new Map<string, Question>();
   const secretFields = new Set<string>();
   for (const section of config.sections) {
     for (const component of flattenGridChildren(section.components) as Question[]) {
-      const field = component.internal_field ?? component.question_key;
-      if (!field) continue;
-      if (component.question_key) byKey.set(component.question_key, component);
-      byField.set(field, component);
-      if (component.dyn && ("hidden_typing" in component.dyn || component.dyn.secret === true)) secretFields.add(field);
+      const stored = component.internal_field ?? component.question_key;
+      if (stored) byField.set(stored, component);
+      const field = component.question_key?.trim() ? stored : primaryAnswerField(component);
+      if (field) {
+        const key = answerVariableKey(component);
+        if (key && (key === component.question_key || !byKey.has(key))) byKey.set(key, { component, field });
+      }
+      if (component.dyn && ("hidden_typing" in component.dyn || component.dyn.secret === true)) {
+        if (stored) secretFields.add(stored);
+        if (field) secretFields.add(field);
+      }
     }
   }
   return {
     secretFields,
     find(name: string) {
-      const component = byKey.get(name) ?? byField.get(name);
-      const field = component?.internal_field ?? name;
+      const { component, field } = byKey.get(name) ?? { component: byField.get(name), field: name };
       return { component, field, secret: secretFields.has(field) };
     },
   };
@@ -81,11 +107,6 @@ export function notifyVars(ids: string[]): void {
   window.dispatchEvent?.(new CustomEvent(EVENT_DYN_VARS, { detail: { ids } }));
 }
 
-let timerSource: ((id: string) => unknown) | undefined;
-export function setTimerSource(source: (id: string) => unknown): void {
-  timerSource = source;
-}
-
 export const CALC_RULE_PREFIX = "dyn:l1:calc_";
 
 // Rule conditions already carry an internal field, even when another question uses it as its key.
@@ -115,39 +136,40 @@ export function createResolver(engine: LgDynEngineApi, base: VarScope) {
   }
 
   function ready(ref: string): unknown {
-    switch (ref) {
-      case "ready:today": {
+    const name = ref.slice(6);
+    switch (name) {
+      case "today": {
         const date = new Date();
-        return [String(date.getFullYear()).padStart(4, "0"), String(date.getMonth() + 1).padStart(2, "0"),
-          String(date.getDate()).padStart(2, "0")].join("-");
+        return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
+          .map((part, index) => String(part).padStart(index === 0 ? 4 : 2, "0")).join("-");
       }
-      case "ready:current_year": return new Date().getFullYear();
-      case "ready:device": return parseDeviceOs(navigator.userAgent).device;
-      case "ready:os": return parseDeviceOs(navigator.userAgent).os;
-      case "ready:language": return navigator.language;
-      case "ready:user_agent": return navigator.userAgent;
-      case "ready:page_url": {
+      case "current_year": return new Date().getFullYear();
+      case "device":
+      case "os": return parseDeviceOs(navigator.userAgent)[name];
+      case "language": return navigator.language;
+      case "user_agent": return navigator.userAgent;
+      case "page_url": {
         const url = new URL(location.href);
         url.searchParams.delete("lg_test");
         url.searchParams.delete("lg_screen");
         return url.href;
       }
-      case "ready:referrer": return document.referrer;
-      case "ready:ab_variant": return window.__LG_ASSIGNMENT__?.variant_label ?? config.variant_label;
-      case "ready:screen_number": return engine.current() + 1;
-      case "ready:screen_id": return config.sections[engine.current()]?.section_public_id;
-      case "ready:questions_answered":
+      case "referrer": return document.referrer;
+      case "ab_variant": return window.__LG_ASSIGNMENT__?.variant_label ?? config.variant_label;
+      case "screen_number": return engine.current() + 1;
+      case "screen_id": return config.sections[engine.current()]?.section_public_id;
+      case "questions_answered":
         return Object.entries(engine.answers()).filter(([field, value]) =>
           !questions.secretFields.has(field) && isAnswered(value)).length;
-      case "ready:seconds_on_screen": return Math.max(0, Math.floor((Date.now() - screenAt) / 1000));
-      case "ready:seconds_in_quote": return Math.max(0, Math.floor((Date.now() - bootAt) / 1000));
-      case "ready:visitor_country":
-      case "ready:visitor_region":
+      case "seconds_on_screen":
+      case "seconds_in_quote": return Math.max(0, Math.floor((Date.now() - (name === "seconds_on_screen" ? screenAt : bootAt)) / 1000));
+      case "visitor_country":
+      case "visitor_region":
         if (!visitorRequested) {
           visitorRequested = true;
           void loadVisitor();
         }
-        return ref === "ready:visitor_country" ? visitor?.country : visitor?.region;
+        return name === "visitor_country" ? visitor?.country : visitor?.region;
       default: return window[DYN_READY_GLOBAL]?.[ref];
     }
   }
@@ -156,7 +178,10 @@ export function createResolver(engine: LgDynEngineApi, base: VarScope) {
     if (ref.startsWith("answer:")) return readAnswerField(engine, questions.find(ref.slice(7)).field);
     if (ref.startsWith("ready:")) return ready(ref);
     if (ref.startsWith("calc:")) return window.__LG_DYN__.c("ruleValue", CALC_RULE_PREFIX + ref.slice(5));
-    if (ref.startsWith("timer:")) return timerSource?.(ref.slice(6));
+    if (ref.startsWith("timer:")) {
+      // Standalone editor previews have the definitions before the clock pack boots.
+      return window.__LG_DYN__.c("ruleValue", ref) ?? timerDefinitions(config).find(timer => timer.id === ref.slice(6))?.seconds;
+    }
     return base(ref);
   }
   return Object.assign(resolve, { screenEnter() { screenAt = Date.now(); } });

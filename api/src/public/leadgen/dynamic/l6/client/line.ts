@@ -198,7 +198,7 @@ registerDrawer("line", ctx => {
     for (const { el } of labelsToFit) el.removeAttribute("textLength");
     const lengths = labelsToFit.map(({ el }) => el.getComputedTextLength?.() ?? 0);
     const available = plotWidth * scale;
-    const rowEnds = [-Infinity, -Infinity];
+    const ticks: { el: SVGTextElement; left: number; right: number }[] = [];
     labelsToFit.forEach(({ el, x, axis, anchor }, index) => {
       const natural = lengths[index]!;
       const length = Math.min(natural, available);
@@ -217,13 +217,24 @@ registerDrawer("line", ctx => {
       const left = position - (align === "start" ? 0 : align === "middle" ? length / 2 : length);
       const inside = Math.max(0, Math.min(left, available - length));
       el.setAttribute("dx", String(inside - left));
-      if (axis) {
-        // Dec 31 and Jan 1 can be only a few pixels apart on a multi-month axis.
-        const row = inside < rowEnds[0]! + 2 && rowEnds[1]! < rowEnds[0]! ? 1 : 0;
-        el.setAttribute("dy", row === 1 ? "-1.2em" : "0");
-        rowEnds[row] = Math.max(rowEnds[row]!, inside + length);
-      }
+      if (axis) ticks.push({ el, left: inside, right: inside + length });
     });
+    const start = ticks.shift();
+    const goal = ticks.pop();
+    if (start && goal) {
+      // Reserve both endpoint captions before fitting any month between them.
+      const gap = 2;
+      const goalRow = start.right + gap <= goal.left ? 0 : 1;
+      goal.el.setAttribute("dy", goalRow ? "-1.2em" : "0");
+      const rowEnds = [start.right, -Infinity];
+      for (const { el, left, right } of ticks) {
+        const row = rowEnds.findIndex((end, i) => left >= end + gap && (i !== goalRow || right + gap <= goal.left));
+        el.setAttribute("visibility", row < 0 ? "hidden" : "visible");
+        if (row < 0) continue;
+        el.setAttribute("dy", row ? "-1.2em" : "0");
+        rowEnds[row] = right;
+      }
+    }
     return true;
   }
   // screenEnter prepares the drawing just before the engine unhides its

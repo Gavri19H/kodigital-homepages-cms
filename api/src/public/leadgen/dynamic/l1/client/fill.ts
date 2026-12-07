@@ -11,6 +11,27 @@ export function formatForRef(
 ): string {
   const answer = config && ref?.startsWith("answer:") ? questionsFor(config).find(ref.slice(7)) : undefined;
   if (answer?.secret) return "";
+  const component = answer?.component;
+  let choices = component?.choices;
+  if (component && (!format || format === "words")) {
+    const props = component.props ?? {};
+    if (component.type === "TwoButtonYesNo") {
+      const yes = value === true || value === "true";
+      if (yes || value === false || value === "false") {
+        const label = props[yes ? "yesLabel" : "noLabel"];
+        return typeof label === "string" ? label : yes ? "Yes" : "No";
+      }
+    }
+    // Vehicle lists live in the rendered question instead of the public config.
+    if (props.choice_source === "vehicle" && value != null && value !== "") {
+      const group = document.querySelector(`[data-lg-question="${CSS.escape(component.question_id)}"]`);
+      const id = CSS.escape(String(value));
+      const picked = group?.querySelector(`[data-lg-choice="${id}"],option[value="${id}"]`);
+      if (picked?.textContent) return picked.textContent.trim();
+    }
+    const other = props.other as { enabled?: boolean; choices?: typeof choices } | undefined;
+    if (other?.enabled === true && Array.isArray(other.choices)) choices = [...(choices ?? []), ...other.choices];
+  }
   const units = answer?.component?.dyn?.units;
   const chosen = units && resolver("ready:unit_" + answer.field) === "alt" ? "alt" : "base";
   const currency = resolver("ready:currency");
@@ -18,7 +39,7 @@ export function formatForRef(
   return formatValue(value, feetAndInches ? "cm_ftin" : format, {
     locale: globalThis.document?.documentElement.lang || globalThis.navigator?.language || "en-US",
     currency: typeof currency === "string" ? currency : undefined,
-    choices: answer?.component?.choices,
+    choices,
     unit: units && { ...units, chosen },
   });
 }

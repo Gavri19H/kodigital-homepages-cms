@@ -2060,6 +2060,10 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   if (ctxContinueRaw === "button" || ctxContinueRaw === "auto_advance") {
     sectionCtx.continue_mode = ctxContinueRaw;
   }
+  // I-F3 (ADDITIVE): the Studio canvas asks to see buttons visitors don't
+  // (a second plain Continue) so the operator can select and finish them.
+  // Only the literal `true` opts in; every other body renders as before.
+  if (body["studio_hidden_buttons"] === true) sectionCtx.studio_hidden_buttons = true;
 
   // --- v2.5 13 §13.4 frame_context (ADDITIVE, Phase C) ----------------------
   // Present → resolve (funnel ⊕ optional variant ⊕ optional site) into the
