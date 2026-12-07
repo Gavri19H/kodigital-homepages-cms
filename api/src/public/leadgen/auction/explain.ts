@@ -88,6 +88,28 @@ export interface AuctionWaterfallTrace {
   tiers: Array<{ tier: number; offer_ids: string[]; outcome: "shown" | "no_result" | "no_qualifying_offer" | "not_reached" }>;
 }
 
+// F27 (0084) Buckets: which Bucket the visitor's answers placed them in, which
+// share they were given and how. Present ONLY for an Auction that has
+// Buckets, so every other trace keeps its exact shape. matched=false: no
+// Bucket matched, so the visitor got the Auction with no rules.
+export interface AuctionBucketTrace {
+  matched: boolean;
+  bucket_id: string | null;
+  bucket_name: string | null;
+  bucket_revision: number | null;
+  share_id: string | null;
+  share_name: string | null;
+  share_pct: number | null;
+  // memory (a reload: same share, not counted again) | turns | fallback (the
+  // counts could not be read: %-weighted pick) | forced (Simulator)
+  source: "memory" | "turns" | "fallback" | "forced" | null;
+  // The chosen share's count before this visitor (null when unread).
+  share_count_before: number | null;
+  // Every Bucket in order and whether the answers matched it (the Simulator's
+  // "why this Bucket"); first match wins.
+  buckets_checked: Array<{ bucket_id: string; name: string; enabled: boolean; matched: boolean }>;
+}
+
 // Send-only Offers (plan "Send-only Offers", migration 0068): what the
 // Provider's reply decided for each lead a send-only Offer posted — one entry
 // per Provider call (every tier tried). The Simulator reads it; NOT a
@@ -136,6 +158,9 @@ export interface AuctionExplainTrace {
   providers_responded: ExplainProviderResponded[];
   // 0062 (result-log column waterfall_json); null when no waterfall applied.
   waterfall: AuctionWaterfallTrace | null;
+  // F27 (result-log column bucket_json). Present ONLY for an Auction with
+  // Buckets.
+  bucket?: AuctionBucketTrace;
   // Send-only Offers (0068). Present ONLY when the auction posted at least
   // one send-only Offer, so every other trace keeps its exact shape.
   send_only?: ExplainSendOnlyOutcome[];
@@ -167,6 +192,7 @@ export interface ExplainTraceInput {
   providers_requested?: readonly ExplainProviderRequested[];
   providers_responded?: readonly ExplainProviderResponded[];
   waterfall?: AuctionWaterfallTrace | null;
+  bucket?: AuctionBucketTrace | null;
   send_only?: readonly ExplainSendOnlyOutcome[];
   // Both or neither: a lead_sent fill always names its Offer.
   fill_reason?: "lead_sent" | null;
@@ -196,6 +222,7 @@ export function buildExplainTrace(input: ExplainTraceInput): AuctionExplainTrace
     providers_requested: [...(input.providers_requested ?? [])],
     providers_responded: [...(input.providers_responded ?? [])],
     waterfall: input.waterfall ?? null,
+    ...(input.bucket !== undefined && input.bucket !== null ? { bucket: { ...input.bucket } } : {}),
     ...(input.send_only !== undefined && input.send_only.length > 0 ? { send_only: [...input.send_only] } : {}),
     ...(input.fill_reason === "lead_sent" && input.lead_sent !== undefined && input.lead_sent !== null
       ? { fill_reason: "lead_sent" as const, lead_sent: { ...input.lead_sent } }
@@ -227,6 +254,12 @@ export interface AuctionResultLogRowInsert {
   // matched first; absent otherwise, and the column is then not written (a
   // database without 0066 keeps logging every auction).
   redirect_json?: string;
+  // F27 (0084): the Bucket trace, only for an Auction with Buckets (absent →
+  // the column is not written).
+  bucket_json?: string;
+  // F27 (0084): this results request's own timings (set by the live route,
+  // serve-auction.ts, after the run; absent → not written).
+  timing_json?: string;
 }
 
 // Serialize a trace to the EXACT leadgen_auction_result_log DDL columns (only
@@ -264,5 +297,6 @@ export function toResultLogRow(trace: AuctionExplainTrace): AuctionResultLogRowI
           : JSON.stringify(trace.winner),
     unfilled_reason: trace.unfilled_reason,
     waterfall_json: trace.waterfall === null ? null : JSON.stringify(trace.waterfall),
+    ...(trace.bucket !== undefined ? { bucket_json: JSON.stringify(trace.bucket) } : {}),
   };
 }

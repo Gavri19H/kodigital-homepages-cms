@@ -163,6 +163,13 @@ import {
   putAuctionBannerHandler,
   putAuctionOffersHandler,
 } from "./auctions-handlers";
+import {
+  createAuctionBucketHandler,
+  deleteAuctionBucketHandler,
+  listAuctionBucketsHandler,
+  orderAuctionBucketsHandler,
+  patchAuctionBucketHandler,
+} from "./auction-buckets-handlers";
 
 // ui.ts + the admin-shell tests consume the 03 §8.4 paging shape from here.
 export type { Paging } from "./offers-handlers";
@@ -391,6 +398,13 @@ routes.get("/auctions/:id/rule-fields", auctionRuleFieldsHandler);
 routes.post("/auctions/:id/rules", createAuctionRuleHandler);
 routes.patch("/auctions/:id/rules/:rule_id", patchAuctionRuleHandler);
 routes.delete("/auctions/:id/rules/:rule_id", deleteAuctionRuleHandler);
+// F27 (0084) Auction Buckets. The static /buckets/order before the
+// /buckets/:bucket_id param route (03 §8.1).
+routes.get("/auctions/:id/buckets", listAuctionBucketsHandler);
+routes.post("/auctions/:id/buckets", createAuctionBucketHandler);
+routes.put("/auctions/:id/buckets/order", orderAuctionBucketsHandler);
+routes.patch("/auctions/:id/buckets/:bucket_id", patchAuctionBucketHandler);
+routes.delete("/auctions/:id/buckets/:bucket_id", deleteAuctionBucketHandler);
 routes.get("/auctions/:id/banner", getAuctionBannerHandler);
 routes.put("/auctions/:id/banner", putAuctionBannerHandler);
 routes.get("/auctions/:id/analytics", auctionAnalyticsHandler);

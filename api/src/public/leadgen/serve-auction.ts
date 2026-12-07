@@ -23,6 +23,7 @@
 
 import type { Context } from "hono";
 import { readEnvSecret, type Env } from "../../env";
+import { D1Timing, elapsedMs, sessionReadDb, timingNow } from "../../db/read-session";
 import type { PublicSiteVariables } from "../middleware";
 import { readCookie } from "../listicle/experiment-pick";
 import { resolveActivatedFunnelByVariant, type ResolvedActivatedFunnel } from "./resolver";
@@ -319,6 +320,15 @@ export async function applyVehicleAnswerCheck(
 // ctx.waitUntil (§28). Never throws into the router.
 export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
   const siteContext = c.get("siteContext");
+  // F27 speed guard: every results request records how long it took, how much
+  // of it was the database (the same D1 timer the page builds use) and how
+  // long the slowest partner took — saved with the result after the response
+  // (leadgen_auction_result_log.timing_json). `env` is the request's view of
+  // the bindings with the timed database; the after-response writes use
+  // c.env, so they never count.
+  const startedAt = timingNow();
+  const dbTiming = new D1Timing();
+  const env: Env = { ...c.env, DB: sessionReadDb(c.env.DB, undefined, dbTiming) };
 
   let body: unknown;
   try {
@@ -333,13 +343,13 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
 
   // P7 anti-leak reverse lookup: a foreign / non-activated variant → 404 (never
   // a cross-tenant config oracle).
-  const resolved = await resolveActivatedFunnelByVariant(c.env, siteContext.siteId, variantId);
+  const resolved = await resolveActivatedFunnelByVariant(env, siteContext.siteId, variantId);
   if (resolved === null) return jsonNoStore({ error: "Not Found" }, 404);
 
   // The variant's auction config. No auction → nothing to run (200, empty).
   const auctionId = resolved.variant.auction_id;
   if (auctionId === null) return jsonNoStore({ status: "no_auction", banners: [], banners_html: "" }, 200);
-  const auction = await loadAuctionRow(c.env.DB, auctionId);
+  const auction = await loadAuctionRow(env.DB, auctionId);
   if (auction === null) return jsonNoStore({ status: "no_auction", banners: [], banners_html: "" }, 200);
 
   // The signed anti-tamper binding + the UNTRUSTED raw answers. session_id /
@@ -369,9 +379,14 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
   };
   const rawAnswers = isRecord(body["answers"]) ? unwrapAnswers(body["answers"]) : {};
 
-  const bundle = await loadAuctionBundle(c.env.DB, auction, resolved.variant.id);
-  const clicked = await loadClickedOffers(c.env.DB, funnelAttemptId);
-  const presentOnlyOfferId = await loadPresentOnlyOfferId(c.env.DB, funnelAttemptId);
+  // F27: the visitor key the engine places the visitor by (session, else the
+  // funnel attempt — runAuction's own order), so the visitor's earlier share
+  // rides the rules' round trip.
+  const bundle = await loadAuctionBundle(env.DB, auction, resolved.variant.id, {
+    visitorKey: sessionId !== null && sessionId !== "" ? sessionId : funnelAttemptId,
+  });
+  const clicked = await loadClickedOffers(env.DB, funnelAttemptId);
+  const presentOnlyOfferId = await loadPresentOnlyOfferId(env.DB, funnelAttemptId);
   const requestContext = buildRequestContext(c);
   // Send-only Offers (0068, T8 / D2): the visitor's traffic quality, computed
   // EXACTLY as the click route computes it (runtime-routes.ts /lg/lc): the CF
@@ -391,12 +406,12 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
   // the auction runs — the (possibly filtered) answers feed the engine's
   // re-normalization/payload build, the facet feeds the middle tier of the eval
   // context (declared answer > facet > CF geo).
-  const maps = await applyMapsAuctionLegs(c.env, resolved, rawAnswers);
+  const maps = await applyMapsAuctionLegs(env, resolved, rawAnswers);
   // F18: drop vehicle answers whose id isn't in the visitor's vehicle list.
-  const checkedAnswers = await applyVehicleAnswerCheck(c.env, resolved, maps.rawAnswers);
+  const checkedAnswers = await applyVehicleAnswerCheck(env, resolved, maps.rawAnswers);
 
   const result = await runAuction(
-    c.env,
+    env,
     {
       resolved,
       bundle,
@@ -440,7 +455,7 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
   if (result.redirect_after !== undefined) {
     let look: RedirectLook | null = null;
     try {
-      look = await loadRedirectLook(c.env, resolved);
+      look = await loadRedirectLook(env, resolved);
     } catch (err) {
       console.warn(
         JSON.stringify({ event: "leadgen_redirect_look_read_failed", error: err instanceof Error ? err.message : String(err) }),
@@ -479,7 +494,7 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
   let leadSentEvents: LeadgenEvent[] = [];
   if (result.send_only_accepted !== undefined && result.send_only_accepted.length > 0) {
     try {
-      const settled = await settleSendOnlyLeads(c.env.DB, result.send_only_accepted, {
+      const settled = await settleSendOnlyLeads(env.DB, result.send_only_accepted, {
         funnel_attempt_id: funnelAttemptId,
         traffic_quality: trafficQuality,
         now: new Date(),
@@ -494,6 +509,32 @@ export async function serveLeadgenAuction(c: PublicContext): Promise<Response> {
           error: err instanceof Error ? err.message : String(err),
         }),
       );
+    }
+  }
+
+  // F27 speed guard: the request's timings, saved with the result. total_ms
+  // runs to here (everything after is the reply itself and after-response
+  // work); partner_ms is the slowest partner's answer.
+  if (result.result_log_row !== null) {
+    try {
+      let partnerMs: number | null = null;
+      for (const row of result.provider_log_rows) {
+        if (typeof row.latency_ms === "number" && Number.isFinite(row.latency_ms)) {
+          partnerMs = Math.max(partnerMs ?? 0, row.latency_ms);
+        }
+      }
+      result.result_log_row.timing_json = JSON.stringify({
+        total_ms: Math.round(elapsedMs(startedAt)),
+        db_ms: Math.round(dbTiming.wallMs),
+        db_round_trips: dbTiming.rounds,
+        db_calls: dbTiming.calls,
+        partner_ms: partnerMs,
+        partners: result.provider_log_rows.length,
+        buckets: bundle.buckets !== undefined,
+        buckets_db_ms: bundle.buckets !== undefined ? Math.round(bundle.buckets.db_ms * 100) / 100 : null,
+      });
+    } catch {
+      // a timing record never breaks the response
     }
   }
 
