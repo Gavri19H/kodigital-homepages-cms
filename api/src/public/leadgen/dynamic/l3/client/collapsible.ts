@@ -1,0 +1,154 @@
+import type { LgComponentConfig } from "../../../runtime/state";
+import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
+
+declare const window: Window & { __LG_DYN__: LgDynRuntime };
+
+type FoldComponent = LgComponentConfig & {
+  dyn_id?: string;
+  dyn?: { show_as?: { mode: string; first_open?: boolean; single_open?: boolean } };
+};
+type SetExpanded = (expanded: boolean, animate: boolean) => void;
+
+const textTypes = ["TextBlock", "QuestionHeadline", "Subheadline"];
+const resets = new WeakMap<HTMLElement, () => void>();
+let nextBodyId = 0;
+
+export function pickTitleIndex(childTypes: string[]): number {
+  return childTypes.findIndex(type => textTypes.includes(type));
+}
+
+export function nextOpenSet(open: number[], clicked: number, single: boolean): number[] {
+  if (open.includes(clicked)) return single ? [] : open.filter(index => index !== clicked);
+  return single ? [clicked] : [...open, clicked];
+}
+
+function installStyle(): void {
+  if (document.getElementById("lg-l3-fold")) return;
+  const style = document.createElement("style");
+  style.setAttribute("id", "lg-l3-fold");
+  style.textContent = `
+[data-lg-fold-toggle]{display:flex;align-items:center;justify-content:space-between;gap:var(--lg-space-sm, .75em);width:100%;padding:var(--lg-space-md, .75em) 0;border:0;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}
+[data-lg-show-as="collapsible"]>*+*>[data-lg-fold-toggle]{border-block-start:1px solid var(--lg-dyn-role-border, #d8dde6)}
+[data-lg-fold-toggle]>svg{flex:none;width:1.25em;height:1.25em}
+[data-lg-fold-toggle][aria-expanded="true"]>svg{transform:rotate(180deg)}
+[data-lg-fold-body]:not([hidden]){display:grid;grid-template-rows:0fr}
+[data-lg-fold-toggle][aria-expanded="true"]+[data-lg-fold-body]{grid-template-rows:1fr}
+[data-lg-fold-body]>div{min-height:0;overflow:hidden}
+[data-lg-fold-motion="true"]>*>[data-lg-fold-toggle]>svg{transition:transform var(--lg-dyn-motion-ms, 300ms) var(--lg-dyn-motion-ease, ease)}
+[data-lg-fold-motion="true"]>*>[data-lg-fold-body]{transition:grid-template-rows var(--lg-dyn-motion-ms, 300ms) var(--lg-dyn-motion-ease, ease)}`;
+  document.head.appendChild(style);
+}
+
+// A title may sit inside wrappers. Whitespace alongside that path alone
+// doesn't make an answer, and an element such as an image needs no text.
+function hasBody(item: Element, title: Element): boolean {
+  let child: Node = title;
+  while (child !== item && child.parentNode) {
+    const siblings = Array.from(child.parentNode.childNodes);
+    const hasContent = siblings.some(node => node !== child &&
+      (node.nodeType === 1 || (node.nodeType === 3 && node.textContent?.trim())));
+    if (hasContent) return true;
+    child = child.parentNode;
+  }
+  return false;
+}
+
+function buildFold(item: Element, title: Element, onToggle: () => void): SetExpanded {
+  const id = "lg-l3-fold-" + ++nextBodyId;
+  const toggle = document.createElement("button");
+  toggle.setAttribute("type", "button");
+  toggle.setAttribute("data-lg-fold-toggle", "");
+  toggle.setAttribute("id", id + "-toggle");
+  toggle.setAttribute("aria-controls", id);
+  toggle.appendChild(title);
+
+  const svgNS = "http://www.w3.org/2000/svg";
+  const chevron = document.createElementNS(svgNS, "svg");
+  chevron.setAttribute("aria-hidden", "true");
+  chevron.setAttribute("focusable", "false");
+  chevron.setAttribute("viewBox", "0 0 24 24");
+  chevron.setAttribute("fill", "none");
+  chevron.setAttribute("stroke", "currentColor");
+  chevron.setAttribute("stroke-width", "2");
+  const path = document.createElementNS(svgNS, "path");
+  path.setAttribute("d", "m6 9 6 6 6-6");
+  chevron.appendChild(path);
+  toggle.appendChild(chevron);
+
+  const body = document.createElement("div");
+  body.setAttribute("data-lg-fold-body", "");
+  body.setAttribute("id", id);
+  body.setAttribute("role", "region");
+  body.setAttribute("aria-labelledby", toggle.id);
+  // One clipped grid child lets any number of original nodes fold together.
+  const content = document.createElement("div");
+  while (item.firstChild) content.appendChild(item.firstChild);
+  body.appendChild(content);
+  item.appendChild(toggle);
+  item.appendChild(body);
+  toggle.addEventListener("click", onToggle);
+
+  let revision = 0;
+  return (expanded, animate) => {
+    const change = ++revision;
+    if (expanded && body.hidden) {
+      body.hidden = false;
+      // Commit the collapsed row before starting its opening transition.
+      if (animate) body.getBoundingClientRect();
+    }
+    toggle.setAttribute("aria-expanded", String(expanded));
+    body.inert = !expanded;
+    if (expanded) return;
+
+    const transition = animate ? body.getAnimations?.().find(animation =>
+      "transitionProperty" in animation && animation.transitionProperty === "grid-template-rows") : undefined;
+    if (transition) {
+      // Hiding a section can cancel the transition. Reopening the item while
+      // it closes supersedes it, so only the current close may hide the body.
+      const hide = () => { if (change === revision) body.hidden = true; };
+      void transition.finished.then(hide, hide);
+    } else body.hidden = true;
+  };
+}
+
+export const collapsibleHooks: Partial<LgDynHooks> = {
+  decorateComponent(comp: FoldComponent, el) {
+    const options = comp.dyn?.show_as;
+    if (options?.mode !== "collapsible" || resets.has(el)) return;
+    installStyle();
+    el.setAttribute("data-lg-show-as", "collapsible");
+    const part = comp.dyn_id || comp.question_id;
+    const folds = new Map<number, SetExpanded>();
+    let open: number[] = [];
+
+    function show(next: number[], visitor: boolean): void {
+      const animate = visitor && !(window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+        window.getComputedStyle(el).getPropertyValue("--lg-dyn-motion-reduce").trim() !== "0");
+      el.setAttribute("data-lg-fold-motion", String(animate));
+      folds.forEach((setExpanded, index) => {
+        const expanded = next.includes(index);
+        if (!visitor || expanded !== open.includes(index)) setExpanded(expanded, animate);
+      });
+      open = next;
+    }
+
+    Array.from(el.children).forEach((item, index) => {
+      const parts = Array.from(item.querySelectorAll("[data-component-type]"));
+      const title = parts[pickTitleIndex(parts.map(node => node.getAttribute("data-component-type")!))];
+      if (!title || !hasBody(item, title)) return;
+      folds.set(index, buildFold(item, title, () => {
+        show(nextOpenSet(open, index, options.single_open === true), true);
+        if (open.includes(index)) {
+          window.__LG_DYN__.emit("collapsible_opened", { part, index, text: (title.textContent ?? "").trim().slice(0, 100) });
+        }
+      }));
+    });
+
+    const reset = () => show(options.first_open && folds.has(0) ? [0] : [], false);
+    resets.set(el, reset);
+    reset();
+  },
+  screenEnter(_index, _section, el) {
+    el.querySelectorAll<HTMLElement>('[data-lg-show-as="collapsible"]').forEach(root => resets.get(root)?.());
+  },
+};

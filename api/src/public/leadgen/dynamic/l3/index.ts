@@ -1,2 +1,11 @@
-// L3 Text/image/container options
-export function register(): void {}
+import { containerGroups } from "../../../../admin/leadgen/dynamic/l3/container";
+import { textImageGroups } from "../../../../admin/leadgen/dynamic/l3/text-image";
+import { registerDynInspectorGroup } from "../../../../admin/leadgen/dynamic/slots";
+import { registerDynAlwaysPack, registerDynOptionGroup } from "../registry";
+import { l3OptionGroups } from "./options";
+
+export function register(): void {
+  registerDynAlwaysPack({ lane: "l3", pack: "l3-prefetch" });
+  for (const option of l3OptionGroups) registerDynOptionGroup(option);
+  for (const group of [...textImageGroups, ...containerGroups]) registerDynInspectorGroup(group);
+}
