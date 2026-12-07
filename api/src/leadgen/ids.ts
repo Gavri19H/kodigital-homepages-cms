@@ -40,6 +40,9 @@ export const PUBLIC_ID_PREFIXES = {
   // (leadgen_frame_templates). Both mint <prefix>+ULID like every other kind.
   quote_routing_rule: "lgqr_",
   frame_template: "lgft_",
+  // F27 (0084): an Auction's Buckets and their shares.
+  auction_bucket: "lgab_",
+  auction_share: "lgas_",
 } as const;
 
 export type PublicIdKind = keyof typeof PUBLIC_ID_PREFIXES;

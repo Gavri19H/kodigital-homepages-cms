@@ -912,6 +912,9 @@ export interface LeadgenAuctionRuleRow {
   // 0062 — absent on a database that predates the migration.
   traffic_share_pct?: number | null;
   tiers_json?: string | null;
+  // F27 (0084) — the share the rule belongs to; NULL = an Auction-level rule
+  // (used only while the Auction has no Buckets). Absent before 0084.
+  share_id?: number | null;
 }
 
 export interface LeadgenAuctionRuleApi {
@@ -932,6 +935,9 @@ export interface LeadgenAuctionRuleApi {
   traffic_share_pct: number | null;
   // 0062: the waterfall's tiers (null for include/exclude rules).
   tiers: LeadgenWaterfallTier[] | null;
+  // F27 (0084): the share's internal id (passed through from the row); NULL =
+  // an Auction-level rule. Absent on a database without 0084.
+  share_id?: number | null;
 }
 
 // leadgen_auction_banners

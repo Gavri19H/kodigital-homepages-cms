@@ -2428,6 +2428,30 @@ async function countRefs(
   return res.results ?? [];
 }
 
+// F27 (0084): a rule of a deleted Bucket or share never runs and the Admin no
+// longer shows it, so it is not a use of the Offer (else the Offer could never
+// be deleted). "" on a database without the Bucket tables: every rule counts,
+// exactly as before.
+const LIVE_RULE_FILTER =
+  " AND (r.share_id IS NULL OR r.share_id IN (SELECT s.id FROM leadgen_auction_bucket_shares s" +
+  " JOIN leadgen_auction_buckets b ON b.id = s.bucket_id WHERE s.deleted_at IS NULL AND b.deleted_at IS NULL))";
+async function liveRuleFilter(db: D1Database): Promise<string> {
+  try {
+    // Names every column the filter uses in the SELECT list: SQLite skips
+    // checking names inside a WHERE it can prove false (e.g. "WHERE 0 AND …"),
+    // so such a probe would pass on a database without the Bucket tables.
+    await db
+      .prepare(
+        "SELECT r.share_id, s.id, s.bucket_id, s.deleted_at, b.id, b.deleted_at" +
+          " FROM leadgen_auction_rules r, leadgen_auction_bucket_shares s, leadgen_auction_buckets b LIMIT 0",
+      )
+      .all();
+    return LIVE_RULE_FILTER;
+  } catch {
+    return "";
+  }
+}
+
 export async function buildOfferUsageReport(db: D1Database, offerId: number): Promise<OfferUsageReport> {
   // Blocking reference kinds (any → hard-delete refused). Provider logs,
   // revenue, and analytics mirrors are WARNING-ONLY (historical rows; their
@@ -2477,11 +2501,12 @@ export async function buildOfferUsageReport(db: D1Database, offerId: number): Pr
       offerId,
     ),
   );
+  const liveRules = await liveRuleFilter(db);
   const rulesTargeting = await countRefs(
     db,
     `SELECT a.id, a.public_id, a.auction_name AS name, '/admin/leadgen/auction/' || a.public_id || '/edit#rules' AS link
      FROM leadgen_auction_rules r JOIN leadgen_auctions a ON a.id = r.auction_id
-     WHERE r.target_offer_id = ? GROUP BY a.id ORDER BY a.auction_name`,
+     WHERE r.target_offer_id = ?${liveRules} GROUP BY a.id ORDER BY a.auction_name`,
     offerId,
   );
   // 0062/0063: a waterfall or a Tier-level rule names its offers inside
@@ -2491,7 +2516,7 @@ export async function buildOfferUsageReport(db: D1Database, offerId: number): Pr
     .prepare(
       `SELECT r.*, a.public_id AS auction_public_id, a.auction_name AS auction_name
        FROM leadgen_auction_rules r JOIN leadgen_auctions a ON a.id = r.auction_id
-       WHERE r.action = 'waterfall' OR r.rule_level = 'tier'`,
+       WHERE (r.action = 'waterfall' OR r.rule_level = 'tier')${liveRules}`,
     )
     .all<{ auction_id: number; tiers_json?: string | null; auction_public_id: string; auction_name: string }>();
   for (const w of waterfallRows.results ?? []) {

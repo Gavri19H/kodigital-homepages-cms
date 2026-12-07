@@ -17,6 +17,10 @@ import type { Env } from "../env";
 
 export const PROVIDER_LOG_RETENTION_SECONDS = 7 * 24 * 3600; // §30.3: 7 days
 export const CLICKED_OFFERS_RETENTION_SECONDS = 24 * 3600; // §30.3: 24 h
+// F27 (0084): a visitor's remembered Bucket share only has to outlive a
+// reload of the results page; a week is plenty. (The turn counts are one row
+// per share and Bucket edit, so they need no prune.)
+export const SHARE_PICKS_RETENTION_SECONDS = 7 * 24 * 3600;
 
 const DEFAULT_BATCH_SIZE = 500;
 const DEFAULT_MAX_ITERATIONS = 10;
@@ -24,6 +28,7 @@ const DEFAULT_MAX_ITERATIONS = 10;
 export interface LeadgenRetentionResult {
   provider_request_log_deleted: number;
   session_clicked_offers_deleted: number;
+  share_picks_deleted: number;
 }
 
 // One bounded per-table prune loop. `table` / `tsColumn` are fixed literals
@@ -33,7 +38,7 @@ export interface LeadgenRetentionResult {
 // guarantee).
 async function pruneTable(
   db: D1Database,
-  table: "leadgen_provider_request_log" | "leadgen_session_clicked_offers",
+  table: "leadgen_provider_request_log" | "leadgen_session_clicked_offers" | "leadgen_auction_share_picks",
   tsColumn: "created_at" | "clicked_at",
   cutoff: number,
   batchSize: number,
@@ -71,6 +76,7 @@ export async function pruneLeadgenRetention(
   const result: LeadgenRetentionResult = {
     provider_request_log_deleted: 0,
     session_clicked_offers_deleted: 0,
+    share_picks_deleted: 0,
   };
   try {
     result.provider_request_log_deleted = await pruneTable(
@@ -97,6 +103,19 @@ export async function pruneLeadgenRetention(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`[lg-retention] session_clicked_offers prune failed: ${msg.slice(0, 200)}`);
+  }
+  try {
+    result.share_picks_deleted = await pruneTable(
+      env.DB,
+      "leadgen_auction_share_picks",
+      "created_at",
+      nowEpoch - SHARE_PICKS_RETENTION_SECONDS,
+      batchSize,
+      maxIterations,
+    );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[lg-retention] share_picks prune failed: ${msg.slice(0, 200)}`);
   }
   return result;
 }
