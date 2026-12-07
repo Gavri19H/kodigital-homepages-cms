@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import admin from "../src/admin/router";
-import { registeredWinnerLogic } from "../src/leadgen/auction-core";
 import * as l8 from "../src/public/leadgen/dynamic/l8";
 import { pickBySplit } from "../src/public/leadgen/dynamic/l8/split";
 import { __resetDynamicRegistryForTests, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
@@ -52,12 +53,13 @@ describe("Split by percentage picker", () => {
       .toEqual(pickAll(candidates, shares(50, 50)));
   });
 
-  it("excludes negative and nonfinite shares and falls back in input order", () => {
+  it("returns no offer when none of the candidates has a positive finite share", () => {
     const weights = new Map([["a", -5], ["b", NaN], ["c", Infinity], ["d", -Infinity], ["e", 1]]);
     const offers = [...weights.keys()].map(id => ({ id }));
     expect(pickBySplit(offers, weights, "visitor")).toBe(offers[4]);
-    expect(pickBySplit(offers.slice(0, 4), weights, "visitor")).toBe(offers[0]);
-    expect(pickBySplit([second, first], shares(0, 0), "visitor")).toBe(second);
+    expect(pickBySplit([second, first], shares(0, 0), "visitor")).toBeNull();
+    expect(pickBySplit(offers.slice(0, 4), weights, "visitor")).toBeNull();
+    expect(pickBySplit(candidates, new Map(), "")).toBeNull();
     expect(pickBySplit([], weights, "visitor")).toBeNull();
   });
 
@@ -68,6 +70,12 @@ describe("Split by percentage picker", () => {
     const tied = new Map([["2", 50], ["10", 50]]);
     expect(pickBySplit([two, ten], tied, "")).toBe(ten);
   });
+});
+
+it("keeps the lead-gen auction core byte-identical to production 1e0c8da1", () => {
+  const core = readFileSync(new URL("../src/leadgen/auction-core.ts", import.meta.url));
+  expect(createHash("sha256").update(core).digest("hex"))
+    .toBe("b2fd8e33cff072636c1ea8c24d60b6762a9fdc876530fa3a11af64b5c4817a94");
 });
 
 describe("product-offer shares in the auction editor", () => {
@@ -85,10 +93,6 @@ describe("product-offer shares in the auction editor", () => {
     __resetDynamicRegistryForTests();
   });
 
-  it("registers no lead-gen Split winner", () => {
-    expect(registeredWinnerLogic("split_pct")).toBeUndefined();
-  });
-
   it("serves member shares and has no lead-gen split settings endpoint", async () => {
     const auction = seedAuction(db);
     const path = "/api/admin/leadgen/dyn/l8/auctions/" + auction.public_id;
@@ -102,6 +106,8 @@ describe("product-offer shares in the auction editor", () => {
     expect(response.status).toBe(200);
     const document = miniDocument(await response.text());
     expect(document.getElementById("lg-a-winner")?.value).toBe("highest_bid");
+    expect(document.querySelectorAll("#lg-a-winner option").map(option => option.textContent))
+      .toEqual(["Highest bid", "Average bid", "Sum of bids"]);
     const link = document.querySelectorAll('[data-panel="settings"] a')
       .find(el => el.textContent === "Product offers in this auction");
     const href = link?.getAttribute("href");

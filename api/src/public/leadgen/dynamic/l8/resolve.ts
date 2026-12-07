@@ -113,7 +113,10 @@ async function chooseAuctionOffer(
   const rules = parseRules(row.rules);
   const { participating } = evaluateOfferRules(rules, { context, candidate_offer_ids: [...shares.keys()] });
   if (!participating.length) return null;
-  if (participating.length === 1) return { id: participating[0]!, arm: "only_one" };
+  if (participating.length === 1) {
+    const id = participating[0]!;
+    return (shares.get(id) ?? 0) > 0 ? { id, arm: "only_one" } : null;
+  }
   const picked = pickBySplit(participating.map(id => ({ id })), shares, visitor);
   return picked && { id: picked.id, arm: "split" };
 }

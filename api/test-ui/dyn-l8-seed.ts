@@ -216,10 +216,10 @@ export async function putMembers(request: APIRequestContext, auctionId: string, 
 
 export async function seedLeadgenParticipants(rawRequest: APIRequestContext, auctionId: string) {
   const request = retryingRequest(rawRequest);
-  const offers = [];
-  for (const share of [35, 65]) {
+  const placements = [];
+  for (let i = 0; i < 2; i++) {
     const tag = randomUUID();
-    const offer = await json<Created & { offer_name: string; placements: Array<{ id: number }> }>(
+    const offer = await json<{ placements: Array<{ id: number }> }>(
       await request.post(`${LG_API}/offers`, {
         data: {
           offer_name: `Lead-gen ${tag}`, provider: "l8seed", activity: "quote_funnel", vertical: "life",
@@ -229,10 +229,9 @@ export async function seedLeadgenParticipants(rawRequest: APIRequestContext, auc
         },
       }), "create participating lead-gen offer",
     );
-    offers.push({ name: offer.offer_name, placement: offer.placements[0]!.id, share });
+    placements.push({ offer_placement_id: offer.placements[0]!.id, static_order: i });
   }
   await json(await request.put(`${LG_API}/auctions/${auctionId}/offers`, {
-    data: { offers: offers.map((offer, i) => ({ offer_placement_id: offer.placement, static_order: i })) },
+    data: { offers: placements },
   }), "attach lead-gen offer placements");
-  return offers;
 }

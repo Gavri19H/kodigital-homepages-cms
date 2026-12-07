@@ -103,13 +103,6 @@ export interface DynServerRuleEvaluator {
   value(fieldId: string, ctx: { answers: Record<string, unknown>; facts: Record<string, unknown> }): unknown;
 }
 
-export interface DynWinnerLogicDef {
-  lane: DynLane;
-  key: string;
-  label: string;
-  pick<T extends { id: string | number }>(candidates: T[], ctx: { visitorKey: string; settings: unknown }): T | null;
-}
-
 export interface DynCloneStep {
   lane: DynLane;
   name: string;
@@ -218,8 +211,6 @@ export const { register: registerDynRuleFieldProvider, read: dynRuleFieldProvide
   createDynRegistry<DynRuleFieldProvider>("rule field provider", def => def.lane);
 export const { register: registerDynServerRuleEvaluator, read: dynServerRuleEvaluators } =
   createDynRegistry<DynServerRuleEvaluator>("server rule evaluator", def => def.prefix);
-export const { register: registerDynWinnerLogic, read: dynWinnerLogics } =
-  createDynRegistry<DynWinnerLogicDef>("winner logic", def => def.key);
 export const { register: registerDynCloneStep, read: dynCloneSteps } =
   createDynRegistry<DynCloneStep>("clone step", def => def.name);
 export const { register: registerDynPublicRoute, read: dynPublicRoutes } =

@@ -218,10 +218,10 @@ describe("product offers in an auction", () => {
     expect(saved.results).toEqual([statesRule, unknownRegion].map(conditions => ({
       conditions_json: JSON.stringify(conditions), conditions_hash: conditionsHash(conditions),
     })));
-    const stripeChoice = { offer: { id: stripe.offer, name: stripe.name, provider: stripe.provider }, arm: "only_one",
+    const noOffer = { offer: null, arm: null,
       excluded: [{ offer: paypro.offer, reason: "rule_exclude" }] };
     const payproChoice = { offer: { id: paypro.offer, name: paypro.name, provider: paypro.provider }, arm: "split", excluded: [] };
-    for (const state of [...states, ""]) expect(await api("POST", "/try", { country: "us", state })).toEqual(stripeChoice);
+    for (const state of [...states, ""]) expect(await api("POST", "/try", { country: "us", state })).toEqual(noOffer);
     for (const [country, state] of [["JP", "13"], ["JP", "CA"], ["US", "NY"]]) {
       expect(await api("POST", "/try", { country, state, visitor: "same_visitor" })).toEqual(payproChoice);
     }
@@ -233,7 +233,7 @@ describe("product offers in an auction", () => {
     await rule(stripe.offer, { groups: [{ field: "device", op: "eq", value: "mobile" }, { field: "os", op: "eq", value: "ios" }] },
       "include_only", other);
     const test = (ua: string) => api("POST", "/try", { country: "JP", state: "13" }, 200, other, ua);
-    expect(await test("iPhone")).toMatchObject({ offer: { id: stripe.offer }, arm: "only_one",
+    expect(await test("iPhone")).toEqual({ offer: null, arm: null,
       excluded: [{ offer: paypro.offer, reason: "rule_include_only_restriction" }] });
     expect(await test("Windows NT")).toMatchObject({ offer: { id: paypro.offer }, excluded: [] });
     await rule(stripe.offer, { groups: [] }, "exclude", other);
@@ -254,7 +254,7 @@ describe("product offers in an auction", () => {
     });
     try {
       expect((await api("POST", "/try", {}, 409))!.error).toContain("auction changed");
-      expect(await api("POST", "/try", {})).toMatchObject({ offer: { id: stripe.offer },
+      expect(await api("POST", "/try", {})).toEqual({ offer: null, arm: null,
         excluded: [{ offer: paypro.offer, reason: "rule_exclude" }] });
     } finally {
       spy.mockRestore();
@@ -344,7 +344,7 @@ describe("product offers in an auction", () => {
     expect(el("l8-no-rules").hidden).toBe(true);
     el("l8-country").value = "US";
     await run(() => el("l8-try-form").fire("submit"));
-    expect(doc.querySelector("[data-l8-try-result]")?.textContent).toBe(stripe.name + " (Stripe) · Only eligible offer");
+    expect(doc.querySelector("[data-l8-try-result]")?.textContent).toBe("No offer for this visitor");
     await run(() => doc.querySelector("[data-l8-remove-rule]")!.click());
     expect(doc.querySelectorAll("[data-l8-rule]")).toHaveLength(0);
     expect(el("l8-no-rules").hidden).toBe(false);

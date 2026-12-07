@@ -30,8 +30,6 @@ const codeKinds = { discount: "Discount", referral: "Referral" };
 const providers = { stripe: "Stripe", paypro: "PayPro" };
 const modes = { test: "Test", live: "Live" };
 const currencyModes = { offer: "Offer currency only", visitor: "Visitor's currency" };
-const splitLogic = "Split by percentage";
-const highestBid = "Highest bid";
 
 interface OfferRequest {
   quote: string;
@@ -437,48 +435,26 @@ test("CO-07 split by percentage, region rules and a returning visitor keeps the 
     expect(returning).toEqual(first);
   }, { evidence: testInfo });
 
-  await setShares(page, id, [{ offer: stripe.id, share: 0 }, { offer: paypro.id, share: 100 }]);
+  await setShares(page, id, [{ offer: stripe.id, share: 100 }, { offer: paypro.id, share: 0 }]);
   await addRegionRules(page, id, paypro);
   const regions = [
-    ...PAYPRO_EXCLUDED_US_STATES.map(state => ({ country: "US", state, winner: stripe })),
-    { country: "US", state: "", winner: stripe },
-    { country: "JP", state: "13", winner: paypro },
-    { country: "US", state: "NY", winner: paypro },
-    { country: "JP", state: "CA", winner: paypro },
+    ...PAYPRO_EXCLUDED_US_STATES.map(state => ({ country: "US", state, excludesPaypro: true })),
+    { country: "US", state: "", excludesPaypro: true },
+    { country: "", state: "NY", excludesPaypro: true },
+    { country: "JP", state: "13", excludesPaypro: false },
+    { country: "US", state: "NY", excludesPaypro: false },
+    { country: "JP", state: "CA", excludesPaypro: false },
   ];
-  for (const { country, state, winner } of regions) {
+  for (const { country, state, excludesPaypro } of regions) {
     await field(page, "Country").fill(country);
     await field(page, "State or region").fill(state);
     await field(page, "Visitor key").fill(randomUUID());
     const result = await submit(page, button(page, "Try"), "POST", `${L8_API}/auctions/${id}/try`, 200);
-    expect((await result.json()).offer).toMatchObject({ id: winner.id, provider: winner.provider });
-    await expect(page.locator("[data-l8-try-result]")).toContainText(winner.name);
+    const preview = await result.json();
+    expect(preview.offer).toMatchObject({ id: stripe.id, provider: stripe.provider });
+    expect(preview.excluded).toEqual(excludesPaypro ? [{ offer: paypro.id, reason: "rule_exclude" }] : []);
+    await expect(page.locator("[data-l8-try-result]")).toContainText(stripe.name);
   }
-
-  const participants = await seedLeadgenParticipants(request, id);
-  await page.goto(auctionUrl(id));
-  const logic = field(page, "Winner logic");
-  const [splitValue] = await logic.selectOption({ label: splitLogic });
-  for (const offer of participants) {
-    const share = field(page, `${offer.name} share %`);
-    await expect(share).toBeVisible();
-    await share.fill(String(offer.share));
-  }
-  const path = `${LG_API}/auctions/${id}`;
-  await submit(page, button(page, "Save settings"), "PATCH", path, 200);
-  await page.reload();
-  await expect(logic).toHaveValue(splitValue!);
-  for (const offer of participants) await expect(field(page, `${offer.name} share %`)).toHaveValue(String(offer.share));
-  type AuctionSettings = { winner_logic: string; dyn_winner_logic?: string | null };
-  const saved = await json<AuctionSettings>(await request.get(path), "read saved lead-gen split");
-  expect(saved.dyn_winner_logic).toBe(splitValue);
-  const [builtinValue] = await logic.selectOption({ label: highestBid });
-  const cleared = await submit(page, button(page, "Save settings"), "PATCH", path, 200);
-  expect(cleared.request().postDataJSON()).toHaveProperty("dyn_winner_logic", null);
-  const builtin = await json<AuctionSettings>(await request.get(path), "read restored lead-gen winner logic");
-  expect(builtin.winner_logic).toBe(builtinValue);
-  // The existing GET omits SQL NULL fields (auctionRowToApi).
-  expect(builtin.dyn_winner_logic ?? null).toBeNull();
 });
 
 test("PAY-01 forcing link reaches the PayPro offer while the split stays Stripe 100", async ({ page, request }, testInfo) => {
@@ -776,13 +752,25 @@ test("DR-03 every option offers its whole range", async ({ page }, testInfo) => 
   await adminScreenshots(page, testInfo);
 });
 
-test("DR-05 split is offered on a lead-gen auction", async ({ page, request }, testInfo) => {
-  const quote = await seedL8Quote(request);
-  const auction = await createAuction(request, quote.quoteId);
-  await seedLeadgenParticipants(request, auction.public_id);
-  await page.goto(auctionUrl(auction.public_id));
-  await expectOptions(field(page, "Winner logic"), [highestBid, "Average bid", "Sum of bids", splitLogic]);
+test("DR-05 lead-gen settings have only the built-in winners and product offers have editable split shares", async ({ page, request }, testInfo) => {
+  const { auction, stripe, paypro } = await productAuction(request);
+  const id = auction.public_id;
+  await seedLeadgenParticipants(request, id);
+  const members = [{ offer: stripe.id, share: 100 }, { offer: paypro.id, share: 0 }];
+  await putMembers(request, id, members);
+  await page.goto(auctionUrl(id));
+  const logic = field(page, "Winner logic");
+  await expectOptions(logic, ["Highest bid", "Average bid", "Sum of bids"]);
+  await expect(logic.locator("option")).toHaveCount(3);
   await adminScreenshots(page, testInfo);
+  await page.getByRole("link", { name: "Product offers in this auction", exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === `${L8_ADMIN}/auctions/${id}`);
+  for (const { offer, share } of members) {
+    const input = field(page.locator(`[data-l8-member="${offer}"]`), "Share %");
+    await expect(input).toBeEditable();
+    await expect(input).toHaveValue(String(share));
+  }
+  await expect(button(page, "Save shares")).toBeEnabled();
 });
 
 test("DR-01 L8 ships no visitor styling", async ({ page, request }, testInfo) => {

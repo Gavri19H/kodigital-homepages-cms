@@ -69,8 +69,10 @@ describe("worker registry", () => {
     "l1", { lane: "l1", fields: async () => [] }, { lane: "l10" });
   checkKind("server rule evaluator", registry.registerDynServerRuleEvaluator, registry.dynServerRuleEvaluators,
     "dyn:l1:", { lane: "l1", prefix: "dyn:l1:", value: () => false }, { prefix: "dyn:l10:" });
-  checkKind("winner logic", registry.registerDynWinnerLogic, registry.dynWinnerLogics,
-    "split", { lane: "l8", key: "split", label: "Split", pick: candidates => candidates[0] ?? null }, { key: "weighted" });
+  it("exposes no registration API for lead-gen auction winner logic", () => {
+    expect(registry).not.toHaveProperty("registerDynWinnerLogic");
+    expect(registry).not.toHaveProperty("dynWinnerLogics");
+  });
   checkKind("clone step", registry.registerDynCloneStep, registry.dynCloneSteps,
     "popups", { lane: "l7", name: "popups", onQuoteCopy: async () => [] }, { name: "popup_links" });
   checkKind("public route", registry.registerDynPublicRoute, registry.dynPublicRoutes,

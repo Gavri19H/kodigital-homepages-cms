@@ -177,15 +177,9 @@ describe("checkout offer resolution", () => {
     });
   });
 
-  it("sends the walk states and unknown regions to Stripe while honoring the split for other regions", async () => {
+  it("serves Stripe across regions at 100/0 and PayPro through the signed forcing link", async () => {
     const { stripe, paypro } = await seedMembers(100, 0);
     await addWalkRules(paypro);
-    expect(await answer()).toMatchObject({ offer: { id: stripe }, arm: "split" });
-    await bindings.DB.prepare("UPDATE leadgen_dyn_auction_members SET share = ? WHERE auction_id = ? AND position = ?")
-      .bind(0, auctionId, 0).run();
-    await bindings.DB.prepare("UPDATE leadgen_dyn_auction_members SET share = ? WHERE auction_id = ? AND position = ?")
-      .bind(100, auctionId, 1).run();
-
     for (const state of stripeOnlyStates) {
       const cf = { country: "us", regionCode: state.toLowerCase() };
       expect(await answer({ cf }), state).toMatchObject({ offer: { id: stripe }, arm: "only_one" });
@@ -193,34 +187,34 @@ describe("checkout offer resolution", () => {
     for (const cf of [{ country: "US" }, { regionCode: "NY" }, {}]) {
       expect(await answer({ cf }), JSON.stringify(cf)).toMatchObject({ offer: { id: stripe }, arm: "only_one" });
     }
-    expect(await answer()).toMatchObject({ offer: { id: paypro }, arm: "split" });
+    expect(await answer()).toMatchObject({ offer: { id: stripe }, arm: "split" });
     for (const regionCode of ["13", "CA"]) {
       expect(await answer({ cf: { country: "JP", regionCode } }), regionCode).toMatchObject({
-        offer: { id: paypro }, arm: "split",
+        offer: { id: stripe }, arm: "split",
       });
     }
+    const force = await markToken({ test: false, forceOffer: paypro });
+    expect(await answer({ cf: {}, force })).toMatchObject({ offer: { id: paypro }, arm: "forced" });
   });
 
   it("ignores disabled rules and malformed JSON while matching an explicit empty state", async () => {
-    const { stripe, paypro } = await seedMembers(0, 100);
+    const { paypro } = await seedMembers(0, 100);
     await addRule(paypro, { groups: [] }, "exclude", 0);
     await addRule(paypro, "{broken JSON");
     await addRule(paypro, '{"groups":[null]}');
     await addRule(paypro, { groups: [{ field: "state", op: "eq", value: "" }] });
     expect(await answer()).toMatchObject({ offer: { id: paypro }, arm: "split" });
-    expect(await answer({ cf: { country: "US" } })).toMatchObject({ offer: { id: stripe }, arm: "only_one" });
+    expect(await resolve({ cf: { country: "US" } })).toEqual(noOffer);
   });
 
   it("evaluates an OR group when a field has no value in the checkout context", async () => {
-    const { stripe, paypro } = await seedMembers(0, 100);
+    const { paypro } = await seedMembers(0, 100);
     await addRule(paypro, { groups: [
       { field: "country", op: "eq", value: "JP", or_group: "location" },
       { field: "city", op: "eq", value: "Tokyo", or_group: "location" },
     ] });
     expect(await answer()).toMatchObject({ offer: { id: paypro }, arm: "split" });
-    expect(await answer({ cf: { country: "JP", regionCode: "13" } })).toMatchObject({
-      offer: { id: stripe }, arm: "only_one",
-    });
+    expect(await resolve({ cf: { country: "JP", regionCode: "13" } })).toEqual(noOffer);
   });
 
   it("uses server-derived device and OS when evaluating include-only rules", async () => {
@@ -231,9 +225,9 @@ describe("checkout offer resolution", () => {
     await addRule(paypro, { groups: [
       { field: "device", op: "eq", value: "mobile" }, { field: "os", op: "eq", value: "android" },
     ] }, "include_only");
-    const eligible = ["Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)", "Mozilla/5.0 (Linux; Android 13; Tablet)"];
-    for (const userAgent of eligible) {
-      expect(await answer({ userAgent }), userAgent).toMatchObject({ offer: { id: paypro }, arm: "only_one" });
+    const payproOnly = ["Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)", "Mozilla/5.0 (Linux; Android 13; Tablet)"];
+    for (const userAgent of payproOnly) {
+      expect(await resolve({ userAgent }), userAgent).toEqual(noOffer);
     }
     for (const userAgent of ["Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", undefined]) {
       expect(await answer({ userAgent }), userAgent).toMatchObject({ offer: { id: stripe }, arm: "split" });

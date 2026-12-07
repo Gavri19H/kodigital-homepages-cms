@@ -31,8 +31,6 @@ import type {
   LeadgenWinnerLogic,
 } from "../admin/leadgen/db-types";
 import type { LeadgenParsedCarrier } from "../public/leadgen/auction/parse";
-import { ensureDynamicRegistered } from "../public/leadgen/dynamic";
-import { dynWinnerLogics, type DynWinnerLogicDef } from "../public/leadgen/dynamic/registry";
 
 // ---------------------------------------------------------------------------
 // Carrier + settings types (mirror the parse.ts Carrier + the 0036
@@ -198,12 +196,6 @@ export interface WinnerSelection {
   offer_scores: OfferScore[];
 }
 
-export function registeredWinnerLogic(key: string | null | undefined): DynWinnerLogicDef | undefined {
-  if (key == null) return undefined;
-  ensureDynamicRegistered();
-  return dynWinnerLogics().find((def) => def.key === key);
-}
-
 // Eligible bids for avg/sum: positive finite bids only (07 §18.4
 // "zero/invalid/missing bids parse to 0 and are excluded from avg/sum").
 function eligibleBids(offer: AuctionOffer): number[] {
@@ -246,18 +238,12 @@ function beats(b: OfferScore, a: OfferScore): boolean {
 export function selectWinner(
   offers: readonly AuctionOffer[],
   winnerLogic: LeadgenWinnerLogic,
-  dynamic?: { def: DynWinnerLogicDef; visitorKey: string; settings: unknown },
 ): WinnerSelection {
   const offer_scores = offers.map((offer) => scoreOffer(offer, winnerLogic));
   let best: OfferScore | null = null;
-  if (dynamic) {
-    const candidates = offer_scores.filter((offer) => !offer.no_bid).map((offer) => ({ ...offer, id: offer.offer_public_id }));
-    best = dynamic.def.pick(candidates, { visitorKey: dynamic.visitorKey, settings: dynamic.settings });
-  } else {
-    for (const candidate of offer_scores) {
-      if (candidate.no_bid) continue;
-      if (best === null || beats(candidate, best)) best = candidate;
-    }
+  for (const candidate of offer_scores) {
+    if (candidate.no_bid) continue;
+    if (best === null || beats(candidate, best)) best = candidate;
   }
   return {
     winner: best === null ? null : best.offer_public_id,

@@ -256,6 +256,11 @@ describe("visitor checkout offer", () => {
     await expectError(await post(JSON.stringify({ ...fixed, source: { auction } })), 404, "no_offer");
   });
 
+  it("returns no_offer when every active product offer has a zero share", async () => {
+    await insert("UPDATE leadgen_dyn_auction_members SET share = 0 WHERE auction_id = ?", 1);
+    await expectError(await post(JSON.stringify({ ...fixed, source: { auction } })), 404, "no_offer");
+  });
+
   it("returns signing_key_missing when checkout signing is unavailable", async () => {
     delete bindings.LEADGEN_CONFIG_SIGNING_KEY;
     await expectError(await post(JSON.stringify(fixed)), 503, "signing_key_missing");
@@ -270,16 +275,14 @@ describe("visitor checkout offer", () => {
     ] }));
     await insert(excludePaypro, "lgmr_device", JSON.stringify({ groups: [{ field: "device", op: "eq", value: "mobile" }] }));
     const raw = JSON.stringify({ ...fixed, source: { auction }, cf: { country: "US", regionCode: "CA" }, userAgent: "iPhone" });
-    for (const [regionCode, ua, id, provider, arm] of [
-      ["CA", "Desktop", stripe, "stripe", "only_one"],
-      ["NY", "Desktop", paypro, "paypro", "split"],
-      ["NY", "iPhone", stripe, "stripe", "only_one"],
-    ] as const) {
-      const response = await post(raw, { cf: { country: "US", regionCode }, headers: { "Content-Type": "application/json", "User-Agent": ua } });
-      expect(response.status).toBe(200);
-      const result = await response.json<{ offer: { id: string; provider: string }; arm: string }>();
-      expect([result.offer.id, result.offer.provider, result.arm]).toEqual([id, provider, arm]);
-    }
+    const fromEdge = (regionCode: string, ua: string) => post(raw, {
+      cf: { country: "US", regionCode }, headers: { "Content-Type": "application/json", "User-Agent": ua },
+    });
+    await expectError(await fromEdge("CA", "Desktop"), 404, "no_offer");
+    await expectError(await fromEdge("NY", "iPhone"), 404, "no_offer");
+    const allowed = await fromEdge("NY", "Desktop");
+    expect(allowed.status).toBe(200);
+    expect(await allowed.json()).toMatchObject({ offer: { id: paypro, provider: "paypro" }, arm: "split" });
   });
 });
 

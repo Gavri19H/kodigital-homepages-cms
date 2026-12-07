@@ -16,7 +16,7 @@ export function pickBySplit<T extends { id: string | number }>(
   }
   eligible.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const [first] = eligible;
-  if (!first) return candidates[0] ?? null;
+  if (!first) return null;
 
   if (visitorKey === "") {
     return eligible.find(({ share }) => share === highestShare)?.candidate ?? first.candidate;
