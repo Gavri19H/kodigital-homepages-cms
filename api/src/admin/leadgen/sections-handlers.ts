@@ -1128,6 +1128,11 @@ export async function getSectionHandler(c: AdminContext): Promise<Response> {
 // PATCH /sections/:id — merge-then-revalidate + derived rebuild (§12.1)
 // ---------------------------------------------------------------------------
 
+// A quote-level trigger references the section's whole, quoted public ID. All
+// three consumers (cache invalidation, usage and deletion) bind the section ID at ?1.
+const SECTION_SETTINGS_QUOTE_IDS_SQL = `SELECT quote_id FROM leadgen_dyn_quote_settings
+  WHERE instr(json, '"' || (SELECT public_id FROM leadgen_sections WHERE id = ?1) || '"') > 0`;
+
 // Shared pages and rule-only pop-ups belong to every active variant of their quote.
 // Before 0084 only the placement branches apply. SELECT * on the patched section
 // already tells us which schema is in use.
@@ -1144,9 +1149,7 @@ const SECTION_VARIANTS_SQL = async (db: D1Database, hasQuoteSettings?: boolean):
       UNION SELECT p.quote_id FROM leadgen_funnel_variant_sections s JOIN leadgen_funnel_pages p ON p.id = s.page_id
         WHERE s.section_id = ?1 AND p.quote_id IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_page_slots slot WHERE slot.page_id = p.id)
-    )` + (includeSettings ? `
-    OR f.quote_id IN (SELECT quote_id FROM leadgen_dyn_quote_settings
-      WHERE instr(json, '"' || (SELECT public_id FROM leadgen_sections WHERE id = ?1) || '"') > 0)` : "") + ")";
+    )` + (includeSettings ? " OR f.quote_id IN (" + SECTION_SETTINGS_QUOTE_IDS_SQL + ")" : "") + ")";
 };
 
 async function evictSectionKv(c: AdminContext, sectionId: number): Promise<void> {
@@ -1320,16 +1323,15 @@ async function storedAnswerMapsAsInput(db: D1Database, sectionId: number): Promi
 // section_id and leadgen_section_answer_maps.section_id are ON DELETE
 // CASCADE (own children); leadgen_funnel_variant_sections.section_id and
 // leadgen_funnel_rules.target_section_id are BOTH plain (non-cascading)
-// REFERENCES — those are the two the guard checks. A section referenced by
-// EITHER (a funnel variant orders it, OR a show_section/skip_section-style
-// rule targets it — the second can exist without the first) is REFUSED
-// (409), fail closed to Archive (PATCH {status:'archived'} stays reachable
+// REFERENCES. Placements, rule targets and quote settings can each keep a
+// section in use. Any such reference blocks hard deletion (409), with Archive
+// available as before (PATCH {status:'archived'} stays reachable
 // regardless of usage — the guard applies to DELETE only, and status has NO
 // bearing on it: an ALREADY-archived-but-still-referenced section is
 // refused exactly like an active one).
 //
 // Adversarial-review finding 5 (race-free): the guard check and the delete
-// are now ONE atomic SQL statement — the two NOT EXISTS subqueries and the
+// are now ONE atomic SQL statement — the NOT EXISTS subqueries and the
 // DELETE run together, so there is no separate read-then-act window a
 // concurrent variant-attach or rule-retarget could land in between. `meta.
 // changes` (the SAME idiom leadgen/retention.ts's pruneTable already uses)
@@ -1354,28 +1356,25 @@ async function storedAnswerMapsAsInput(db: D1Database, sectionId: number): Promi
 //     child tables by FK).
 // ---------------------------------------------------------------------------
 
-// Rework M2 reader sweep (examined, unchanged): the guard's NOT EXISTS below
-// filters by section_id only — it never joins through variant_id — so it
-// already refuses a delete for a Section referenced by EITHER a variant-owned
-// OR a quote-owned (shared-page) leadgen_funnel_variant_sections row, with no
-// change needed. Only the INFORMATIVE usage payload built below on a 409
-// (readSectionUsageRows) needed the owner-axis fix — see that function.
 export async function deleteSectionHandler(c: AdminContext): Promise<Response> {
   const row = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
   if (row === null) return c.json({ error: "Not Found" }, 404);
 
+  const settingsGuard = "dyn_json" in row
+    ? " AND NOT EXISTS (SELECT 1 FROM leadgen_quotes WHERE id IN (" + SECTION_SETTINGS_QUOTE_IDS_SQL + "))"
+    : "";
   const attempt = await c.env.DB
     .prepare(
       `DELETE FROM leadgen_sections
        WHERE id = ?1
          AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_variant_sections WHERE section_id = ?1)
-         AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_rules WHERE target_section_id = ?1)`,
+         AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_rules WHERE target_section_id = ?1)` + settingsGuard,
     )
     .bind(row.id)
     .run();
 
   if (Number(attempt.meta?.changes ?? 0) === 0) {
-    const referencingVariants = await readSectionUsageRows(c.env.DB, row.id);
+    const referencingVariants = await readSectionUsageRows(c.env.DB, row);
     const referencingRules = await readSectionRuleReferences(c.env.DB, row.id);
     return c.json(
       {
@@ -2452,49 +2451,24 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
 // GET /sections/:id/usage — Quotes/variants using it (P7 join)
 // ---------------------------------------------------------------------------
 
-// The §7.3 P7 tables (leadgen_funnel_variant_sections → variants → funnels →
-// quotes) exist in migration 0036, so this is a real join (not a derivable
-// approximation). A Section is "used" when a funnel variant orders it. This
-// is the ONE query both sectionUsageHandler AND deleteSectionHandler's usage
-// guard read — they can never disagree about "in use" (Round-4 P1d gap fix).
 interface SectionUsageRow {
   quote_id: number;
   quote_public_id: string;
   quote_name: string;
   quote_status: string;
-  // Rework M2: NULL for a quote-owned SHARED-PAGE usage row (see
-  // readSectionUsageRows below) — the Section is placed on the quote's
-  // shared first page directly, not on any one funnel variant's own page
-  // order, so there is no single owning funnel/variant to name.
-  // ui-section-studio.ts's usageFunnelsOf()/usageQuotesOf() readers already
-  // guard on a falsy funnel_public_id (pre-existing convention, reused here
-  // rather than adding a new discriminator field).
+  // Shared pages and triggers belong to the quote and have no owning variant.
   funnel_public_id: string | null;
   funnel_name: string | null;
   variant_public_id: string | null;
   variant_label: string | null;
   variant_status: string | null;
-  position: number;
+  position: number | null; // Detached pop-ups have no page position (D5).
 }
 
-// This is the ONE query both sectionUsageHandler AND deleteSectionHandler's
-// usage guard read (comment above `readSectionUsageRows`'s call sites) — so
-// GET /usage and the DELETE 409 payload can never disagree about "in use".
-//
-// Rework M2 (§4.3-1 "one shared first page"): a Section can ALSO be placed
-// directly on its Quote's shared page (quote_id set, variant_id NULL)
-// instead of on any funnel variant. The first branch's join through
-// `fvs.variant_id` naturally excludes those rows (variant_id IS NULL never
-// matches v.id); the second branch surfaces them explicitly, joined straight
-// to leadgen_quotes (there is no owning funnel/variant to resolve). Without
-// this, a Section used ONLY via a shared page would report "not used" here
-// while the DELETE guard (which checks existence, not identity — see
-// deleteSectionHandler) still correctly 409s, leaving the operator with a
-// confusing empty usage list on a blocked delete.
-async function readSectionUsageRows(db: D1Database, sectionId: number): Promise<SectionUsageRow[]> {
-  const usage = await db
-    .prepare(
-      `SELECT DISTINCT q.id AS quote_id, q.public_id AS quote_public_id, q.quote_name, q.status AS quote_status,
+// GET /usage and the DELETE conflict share these rows. Keep each variant and
+// shared-page placement, then add one row per quote used only through settings.
+async function readSectionUsageRows(db: D1Database, section: LeadgenSectionRow): Promise<SectionUsageRow[]> {
+  const placements = `SELECT DISTINCT q.id AS quote_id, q.public_id AS quote_public_id, q.quote_name, q.status AS quote_status,
               f.public_id AS funnel_public_id, f.funnel_name,
               v.public_id AS variant_public_id, v.variant_label, v.status AS variant_status,
               fvs.position
@@ -2510,10 +2484,19 @@ async function readSectionUsageRows(db: D1Database, sectionId: number): Promise<
               fvs.position
        FROM leadgen_funnel_variant_sections fvs
        JOIN leadgen_quotes q ON q.id = fvs.quote_id
-       WHERE fvs.section_id = ?1 AND fvs.quote_id IS NOT NULL
-       ORDER BY quote_name ASC, variant_label ASC, position ASC`,
-    )
-    .bind(sectionId)
+       WHERE fvs.section_id = ?1 AND fvs.quote_id IS NOT NULL`;
+  const usageSql = "dyn_json" in section
+    ? "WITH placements AS (" + placements + `)
+       SELECT * FROM placements
+       UNION ALL
+       SELECT q.id, q.public_id, q.quote_name, q.status,
+              NULL AS funnel_public_id, NULL AS funnel_name,
+              NULL AS variant_public_id, NULL AS variant_label, NULL AS variant_status, NULL AS position
+       FROM leadgen_quotes q
+       WHERE q.id IN (` + SECTION_SETTINGS_QUOTE_IDS_SQL + " EXCEPT SELECT quote_id FROM placements)"
+    : placements;
+  const usage = await db.prepare(usageSql + " ORDER BY quote_name ASC, variant_label ASC, position ASC")
+    .bind(section.id)
     .all<SectionUsageRow>();
   return usage.results ?? [];
 }
@@ -2559,7 +2542,7 @@ async function readSectionRuleReferences(db: D1Database, sectionId: number): Pro
 export async function sectionUsageHandler(c: AdminContext): Promise<Response> {
   const row = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
   if (row === null) return c.json({ error: "Not Found" }, 404);
-  const usage = await readSectionUsageRows(c.env.DB, row.id);
+  const usage = await readSectionUsageRows(c.env.DB, row);
   const rules = await readSectionRuleReferences(c.env.DB, row.id);
   return c.json({ usage: { variants: usage, rules } });
 }
