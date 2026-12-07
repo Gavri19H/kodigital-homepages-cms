@@ -110,7 +110,7 @@ import {
   type RenderedBannerSlot,
 } from "./banner";
 import { getBannerDesign } from "../designs/registry";
-import { SPLIT_LOGIC_KEY, surfaceSplitWinner } from "../dynamic/l8/split";
+import { SPLIT_LOGIC_KEY, splitShare, surfaceSplitWinner } from "../dynamic/l8/split";
 import {
   buildExplainTrace,
   toResultLogRow,
@@ -1966,6 +1966,7 @@ export async function runAuction(
   const dynamicSelection = dynWinner
     ? { def: dynWinner, visitorKey, settings: parseJson(auction.dyn_settings_json ?? null) }
     : undefined;
+  const split = dynWinner?.key === SPLIT_LOGIC_KEY;
 
   // F27 Buckets: an Auction with Buckets places the visitor in the first
   // Bucket their answers match, then in one of its shares by taking turns,
@@ -2012,6 +2013,10 @@ export async function runAuction(
           : null;
   const candidates: AuctionBundleOffer[] = [];
   for (const b of ruleSurvivors) {
+    if (split && splitShare(dynamicSelection?.settings, b.offer.public_id) === 0) {
+      offersExcluded.push({ offer_id: b.offer.public_id, reason: "no_split_share" });
+      continue;
+    }
     if (!callsProvider(b.offer)) {
       candidates.push(b);
       continue;
@@ -2496,24 +2501,16 @@ export async function runAuction(
       carriers,
       bid_source: cpcOfferIds.has(offer_public_id) ? "cpc" : "static",
     }));
-    const split = dynWinner?.key === SPLIT_LOGIC_KEY;
-    const cpcOffers = surfaceOffers.filter(offer => offer.bid_source === "cpc");
-    const winnerOffers = split && settings.surface_static_bid_offers ? surfaceOffers : cpcOffers;
-    const winner = selectWinner(winnerOffers, settings.winner_logic, dynamicSelection);
-
     // Step 11-12: surface (winner + multi_offer + static/CPL merge) + limits.
     // 0061: a present-only attempt's one offer is presented even when this
     // auction does not surface static-bid offers (it is the only participant, so
     // this can only let THAT offer show — "forced presentation").
     const surfaceSettings = presentOnly !== null ? { ...sliceSettings, surface_static_bid_offers: true } : sliceSettings;
-    let surfacing;
-    if (split && winner.winner !== null) {
-      surfacing = surfaceSplitWinner(surfaceOffers, winner.winner, surfaceSettings);
-    } else {
-      // When Split has no pick, use the ordinary CPC bid winner to order the cards.
-      const bidWinnerId = split ? selectWinner(cpcOffers, settings.winner_logic).winner : winner.winner;
-      surfacing = surfaceCarriersExplained(surfaceOffers, bidWinnerId, surfaceSettings);
-    }
+    const winnerOffers = split && surfaceSettings.surface_static_bid_offers ? surfaceOffers : surfaceOffers.filter(o => o.bid_source === "cpc");
+    const winner = selectWinner(winnerOffers, settings.winner_logic, dynamicSelection);
+    const surfacing = split
+      ? surfaceSplitWinner(surfaceOffers, winner.winner, surfaceSettings)
+      : surfaceCarriersExplained(surfaceOffers, winner.winner, surfaceSettings);
     let surfaced = surfacing.surfaced;
     // X10 decision 4: each copy dropped as "the same Carrier" becomes one
     // Simulator line (names from the parsed carrier + the Offer).
@@ -2644,7 +2641,7 @@ export async function runAuction(
     return {
       auctionRequestId, providersRequested, providersResponded, parsedByOffer, parseErrorsByOffer,
       carrierMeta, bundleByPublicId, metaKey, includeSurviving, afterExclude, belowFloorKeys, surfaced,
-      winner, toRenderCarrier, bannerCtx, bannerConfig, design, bannerRenderIds, impressions, cssOut,
+      winner, surfaceSettings, toRenderCarrier, bannerCtx, bannerConfig, design, bannerRenderIds, impressions, cssOut,
       htmlOut, renderedSlots, bannerDroppedKeys, carriersFiltered, providerLogRows, carriersDeduplicated,
       sendOnlyOutcomes,
     };
@@ -2762,8 +2759,11 @@ export async function runAuction(
     const renderedKeys = new Set(renderedSlots.map((s) => `${s.offer_public_id} ${s.carrier_key}`));
     // Remaining pool = qualified-not-rendered, then below-floor (S18.3
     // "below-floor available only for backfill"), excluding clicked.
-    const remainingWorking = [...includeSurviving, ...afterExclude.filter((w) => belowFloorKeys.has(metaKey(w.offer.offer.public_id, w.parsed.carrier_key)))]
-      .filter((w) => !renderedKeys.has(`${w.offer.offer.public_id} ${w.parsed.carrier_key}`));
+    const remainingWorking = split && winner.winner === null ? [] : [
+      ...includeSurviving,
+      ...afterExclude.filter((w) => belowFloorKeys.has(metaKey(w.offer.offer.public_id, w.parsed.carrier_key))),
+    ].filter((w) => !renderedKeys.has(metaKey(w.offer.offer.public_id, w.parsed.carrier_key)) &&
+      (!split || slice.surfaceSettings.surface_static_bid_offers || w.offer.offer.bid_source === "response"));
     let remaining: AuctionCarrier[] = remainingWorking.map((w) => toAuctionCarrier({ carrier_key: w.parsed.carrier_key, carrier_name: w.parsed.carrier_name }, w.offer.offer.public_id, w.usd_bid));
     if (auction.remove_clicked_offers === 1 && input.clicked.length > 0) {
       remaining = applyRemoveClicked(remaining, input.clicked, settings.removal_scope);

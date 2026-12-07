@@ -143,6 +143,22 @@ describe("Split by percentage auction settings", () => {
   const apiBase = "/api/admin/leadgen";
   const splitPath = (id: string) => apiBase + "/dyn/l8/auctions/" + id + "/split";
 
+  function addStatic(auctionId: number, name: string, bid: number) {
+    const offer = seedAuctionOffer(db);
+    db.prepare(`UPDATE leadgen_offers SET offer_type = 'cpl', calls_provider_api = 0, bid_source = 'static',
+      static_bid_value = ?, provider = ? WHERE id = ?`).run(bid, name, offer.offer_id);
+    attachOffer(db, auctionId, offer);
+    return offer;
+  }
+
+  async function visitAuction(id: string) {
+    const row = (await resolveAuctionRow(bindings.DB, id))!;
+    return runAuction(bindings, {
+      resolved: makeResolved(), bundle: await loadAuctionBundle(bindings.DB, row, null), environment: "production",
+      binding: NO_BINDING, session_id: "split-visitor", traffic_visitor_key: "", raw_answers: {}, clicked: [],
+    }, { dryRun: true });
+  }
+
   async function saveShares(id: string, settings: Record<string, number>) {
     const res = await admin.request(apiBase + "/auctions/" + id, {
       method: "PATCH", headers: { "content-type": "application/json" },
@@ -240,7 +256,10 @@ describe("Split by percentage auction settings", () => {
     expect(winner.querySelector('option[value="' + SPLIT_LOGIC_KEY + '"]')?.textContent).toBe("Split by percentage");
     const block = document.querySelector('[data-dyn-winner="' + SPLIT_LOGIC_KEY + '"]')!;
     expect(block.closest("[hidden]")).toBeNull();
-    expect(block.textContent).toContain("A returning visitor keeps the same offer.");
+    expect.soft(block.querySelector(".form-help")?.textContent).toBe(
+      "Offers at 0% don't take part. The split picks among the rest; how many offers show follows this auction's display settings.",
+    );
+    expect.soft(block.querySelector("script")!.textContent).not.toMatch(/[^\x00-\x7f]/);
     const rows = block.querySelector("[data-l8-split-rows]")!;
     const queryRows = rows.querySelector.bind(rows);
     rows.querySelector = selector => {
@@ -349,9 +368,15 @@ describe("Split by percentage auction settings", () => {
       responses.set(endpoint, carrierBody(offerBids.map((bid, i) => ({ name: `Carrier ${index}-${i}`, bid }))));
       return offer.offer_public_id;
     });
-    const { providerCalls } = stubLeadgenFetch(url => new Response(responses.get(url), { status: 200 }));
+    const excluded = seedAuctionOffer(db);
+    attachOffer(db, auction.id, excluded, ids.length);
+    const { providerCalls } = stubLeadgenFetch(url =>
+      new Response(responses.get(url) ?? carrierBody([{ name: "Zero-share offer", bid: 500 }]), { status: 200 }));
     const orderedIds = [...ids].sort();
-    await saveShares(auction.public_id, Object.fromEntries(orderedIds.map((id, i) => [id, [20, 30, 50][i]!])));
+    await saveShares(auction.public_id, {
+      ...Object.fromEntries(orderedIds.map((id, i) => [id, [20, 30, 50][i]!])),
+      [excluded.offer_public_id]: 0,
+    });
     const row = await resolveAuctionRow(bindings.DB, auction.public_id);
     const bundle = await loadAuctionBundle(bindings.DB, row!, null);
     async function winner(session: string, trafficKey?: string) {
@@ -381,41 +406,31 @@ describe("Split by percentage auction settings", () => {
   it.each([
     ["disabled", false, 4, ["CPC shared", "CPC next"]],
     ["disabled", true, 4, ["Shared", "Other static"]],
+    ["disabled", true, 1, ["Shared"]],
     ["enabled", false, 4, ["CPC shared", "CPC next"]],
-    ["enabled_unique", true, 4, ["Shared", "CPC next", "Other static"]],
-    ["enabled", true, 1, ["Shared"]],
+    ["enabled_unique", true, 4, ["CPC shared", "CPC next", "Other static"]],
+    ["enabled", true, 1, ["CPC shared"]],
   ] as const)("respects split winner eligibility with multi-offer %s, static merge %s and %i slots", async (
     multi_offer, mergeStatic, slots, expected,
   ) => {
     const auction = seedAuction(db, { multi_offer, banner_slots_count: slots, floor_type: "absolute_bid", floor_value: 2 });
     db.prepare("UPDATE leadgen_auctions SET surface_static_bid_offers = ? WHERE id = ?").run(Number(mergeStatic), auction.id);
-    function addStatic(name: string, bid: number) {
-      const offer = seedAuctionOffer(db);
-      db.prepare(`UPDATE leadgen_offers SET offer_type = 'cpl', calls_provider_api = 0, bid_source = 'static',
-        static_bid_value = ?, provider = ? WHERE id = ?`).run(bid, name, offer.offer_id);
-      attachOffer(db, auction.id, offer);
-      return offer.offer_public_id;
-    }
-    const chosen = addStatic("Shared", 3);
-    const other = addStatic("Other static", 20);
-    const belowFloor = addStatic("Below floor", 1);
+    const chosen = addStatic(auction.id, "Shared", 3).offer_public_id;
+    const other = addStatic(auction.id, "Other static", 20).offer_public_id;
+    const zero = addStatic(auction.id, "Zero static", 212).offer_public_id;
+    const belowFloor = addStatic(auction.id, "Below floor", 1).offer_public_id;
     const cpc = seedAuctionOffer(db);
     attachOffer(db, auction.id, cpc);
     stubLeadgenFetch(() => new Response(carrierBody([{ name: "Shared", bid: 90 }, { name: "CPC next", bid: 40 }])));
-    await saveShares(auction.public_id, { [chosen]: 100, [other]: 0, [cpc.offer_public_id]: 1, [belowFloor]: 100 });
-    const row = await resolveAuctionRow(bindings.DB, auction.public_id);
-    const result = await runAuction(bindings, {
-      resolved: makeResolved(), bundle: await loadAuctionBundle(bindings.DB, row!, null), environment: "production",
-      // The empty visitor key deterministically picks the largest eligible share.
-      binding: NO_BINDING, session_id: "mixed-visitor", traffic_visitor_key: "", raw_answers: {}, clicked: [],
-    }, { dryRun: true });
+    await saveShares(auction.public_id, { [chosen]: 100, [other]: 1, [zero]: 0, [cpc.offer_public_id]: 1, [belowFloor]: 100 });
+    const result = await visitAuction(auction.public_id);
     expect(result.explain.winner).toEqual({
       offer_id: mergeStatic ? chosen : cpc.offer_public_id,
       logic: "highest_bid", score: mergeStatic ? 3 : 90, dyn_winner_logic: SPLIT_LOGIC_KEY,
     });
     const cards = {
       "Shared": [chosen, "winner", 3],
-      "CPC shared": [cpc.offer_public_id, "winner", 90],
+      "CPC shared": [cpc.offer_public_id, mergeStatic ? "multi_offer" : "winner", 90],
       "CPC next": [cpc.offer_public_id, mergeStatic ? "multi_offer" : "winner", 40],
       "Other static": [other, "static_bid", 20],
     };
@@ -425,13 +440,13 @@ describe("Split by percentage auction settings", () => {
     );
     if (mergeStatic && multi_offer !== "disabled" && slots > 1) {
       expect(result.explain.carriers_deduplicated).toContainEqual(expect.objectContaining({
-        kept: expect.objectContaining({ offer_id: chosen, bid: 3 }),
-        dropped: expect.objectContaining({ offer_id: cpc.offer_public_id, bid: 90 }),
+        kept: expect.objectContaining({ offer_id: cpc.offer_public_id, bid: 90 }),
+        dropped: expect.objectContaining({ offer_id: chosen, bid: 3 }),
       }));
     }
   });
 
-  it.each(["disabled", "enabled"] as const)("uses the ordinary CPC card order with multi-offer %s when Split has no shares", async multi_offer => {
+  it.each(["disabled", "enabled"] as const)("returns the normal empty auction for zero and missing shares with multi-offer %s", async multi_offer => {
     const auction = seedAuction(db, { multi_offer, winner_logic: "sum_bids" });
     const single = seedAuctionOffer(db);
     const pair = seedAuctionOffer(db);
@@ -443,43 +458,90 @@ describe("Split by percentage auction settings", () => {
       ? [{ name: "First of pair", bid: 60 }, { name: "Second of pair", bid: 50 }]
       : [{ name: "Single", bid: 90 }])));
 
-    async function visit() {
-      const row = (await resolveAuctionRow(bindings.DB, auction.public_id))!;
-      const result = await runAuction(bindings, {
-        resolved: makeResolved(), bundle: await loadAuctionBundle(bindings.DB, row, null), environment: "production",
-        binding: NO_BINDING, session_id: "no-share-visitor", raw_answers: {}, clicked: [],
-      }, { dryRun: true });
-      return { winner: result.explain.winner, cards: result.banners.map(b => [b.offer_public_id, b.slot, b.source, b.bid]) };
-    }
-    const ordinary = await visit();
-    expect(ordinary.winner).toEqual({ offer_id: pair.offer_public_id, logic: "sum_bids", score: 110 });
-    expect(ordinary.cards).toHaveLength(multi_offer === "disabled" ? 2 : 3);
-    await saveShares(auction.public_id, { [single.offer_public_id]: 0, [pair.offer_public_id]: 0 });
-    const split = await visit();
-    expect(split.cards).toEqual(ordinary.cards);
-    expect(split.winner).toBeNull();
+    const ordinary = await visitAuction(auction.public_id);
+    expect(ordinary.explain.winner).toEqual({ offer_id: pair.offer_public_id, logic: "sum_bids", score: 110 });
+    expect(ordinary.banners).toHaveLength(multi_offer === "disabled" ? 2 : 3);
+    await saveShares(auction.public_id, { [single.offer_public_id]: 0 });
+    const split = await visitAuction(auction.public_id);
+    expect(split).toMatchObject({
+      status: "no_bid", banners: [], carrier_impressions: [],
+      explain: { winner: null, unfilled_reason: "no_carriers_returned", providers_requested: [] },
+    });
+    db.prepare("UPDATE leadgen_auctions SET dyn_winner_logic = NULL WHERE id = ?").run(auction.id);
+    const restored = await visitAuction(auction.public_id);
+    expect(restored.explain.winner).toEqual(ordinary.explain.winner);
+    expect(restored.explain.carriers_shown).toEqual(ordinary.explain.carriers_shown);
   });
 
-  it("reserves the first slot for a lower-bidding split CPC winner and ranks its other carriers normally", async () => {
-    const auction = seedAuction(db, { multi_offer: "enabled", banner_slots_count: 2 });
+  it.each([
+    ["disabled", 1, 2, 4, [12]],
+    ["enabled", 4, 1, 4, [90, 12]],
+    ["enabled", 4, 2, 3, [90, 80, 12]],
+    ["enabled", 2, 2, 4, [90, 80]],
+  ] as const)("uses %s display with %i slots, a per-offer limit of %i and a total limit of %i", async (
+    multi_offer, slots, perOffer, total, expectedBids,
+  ) => {
+    const auction = seedAuction(db, { multi_offer, banner_slots_count: slots });
+    db.prepare("UPDATE leadgen_auctions SET max_carriers_per_offer = ?, max_total_carriers = ? WHERE id = ?")
+      .run(perOffer, total, auction.id);
     const high = seedAuctionOffer(db);
     const low = seedAuctionOffer(db);
     attachOffer(db, auction.id, high);
     attachOffer(db, auction.id, low);
+    const zero = seedAuctionOffer(db);
+    attachOffer(db, auction.id, zero);
+    db.prepare("UPDATE leadgen_offers SET endpoint_production = ? WHERE id = ?").run("https://provider.example/zero", zero.offer_id);
     const endpoint = "https://provider.example/low";
     db.prepare("UPDATE leadgen_offers SET endpoint_production = ? WHERE id = ?").run(endpoint, low.offer_id);
-    stubLeadgenFetch(url => new Response(carrierBody(url === endpoint
+    const { providerCalls } = stubLeadgenFetch(url => new Response(carrierBody(url === endpoint
       ? [{ name: "Low first", bid: 12 }, { name: "Low next", bid: 11 }]
       : [{ name: "High first", bid: 90 }, { name: "High next", bid: 80 }])));
-    await saveShares(auction.public_id, { [low.offer_public_id]: 100, [high.offer_public_id]: 0 });
-    const row = await resolveAuctionRow(bindings.DB, auction.public_id);
-    const result = await runAuction(bindings, {
-      resolved: makeResolved(), bundle: await loadAuctionBundle(bindings.DB, row!, null), environment: "production",
-      binding: NO_BINDING, session_id: "multi-offer-visitor", raw_answers: {}, clicked: [],
-    }, { dryRun: true });
+    await saveShares(auction.public_id, { [low.offer_public_id]: 99, [high.offer_public_id]: 1, [zero.offer_public_id]: 0 });
+    const result = await visitAuction(auction.public_id);
     expect(result.explain.winner?.offer_id).toBe(low.offer_public_id);
-    expect(result.banners.map(b => [b.offer_public_id, b.slot, b.source, b.bid])).toEqual([
-      [low.offer_public_id, 1, "winner", 12], [high.offer_public_id, 2, "multi_offer", 90],
+    expect(result.banners.map(b => [b.offer_public_id, b.slot, b.source, b.bid])).toEqual(expectedBids.map((bid, i) =>
+      bid === 12 ? [low.offer_public_id, i + 1, "winner", bid] : [high.offer_public_id, i + 1, "multi_offer", bid]));
+    expect(providerCalls.map(call => call.url)).not.toContain("https://provider.example/zero");
+  });
+
+  it("sorts a tier's static offerwall by price, even when the Split winner has the lower bid", async () => {
+    const auction = seedAuction(db, { multi_offer: "disabled" });
+    db.prepare("UPDATE leadgen_auctions SET surface_static_bid_offers = 0 WHERE id = ?").run(auction.id);
+    const low = addStatic(auction.id, "Low", 30);
+    const high = addStatic(auction.id, "High", 200);
+    const zero = addStatic(auction.id, "Zero", 212);
+    db.prepare(`INSERT INTO leadgen_auction_rules
+      (public_id, auction_id, rule_level, action, conditions_json, conditions_hash, priority, enabled, tiers_json)
+      VALUES (?, ?, 'tier', 'include_only', '{"groups":[]}', 'h', 100, 1, ?)`)
+      .run(mintPublicId("auction_rule"), auction.id, JSON.stringify({ tiers: [{ offer_ids: [low.offer_id, high.offer_id, zero.offer_id] }] }));
+    await saveShares(auction.public_id, { [low.offer_public_id]: 99, [high.offer_public_id]: 1, [zero.offer_public_id]: 0 });
+    const result = await visitAuction(auction.public_id);
+    expect(result.explain.winner?.offer_id).toBe(low.offer_public_id);
+    expect(result.banners.map(b => [b.offer_public_id, b.source, b.bid])).toEqual([
+      [high.offer_public_id, "static_bid", 200], [low.offer_public_id, "winner", 30],
     ]);
+  });
+
+  it.each([10, 100])("respects Split participation and static visibility during backfill with a floor of %i", async floor => {
+    const auction = seedAuction(db, { multi_offer: "enabled", floor_type: "absolute_bid", floor_value: floor });
+    db.prepare("UPDATE leadgen_auctions SET surface_static_bid_offers = 0, backfill = 'enabled' WHERE id = ?").run(auction.id);
+    const hidden = addStatic(auction.id, "Hidden", 80);
+    const cpc = seedAuctionOffer(db);
+    const missing = seedAuctionOffer(db);
+    attachOffer(db, auction.id, cpc);
+    attachOffer(db, auction.id, missing);
+    db.prepare("UPDATE leadgen_offers SET endpoint_production = ? WHERE id = ?").run("https://provider.example/missing", missing.offer_id);
+    stubLeadgenFetch(url => new Response(carrierBody(url.endsWith("/missing")
+      ? [{ name: "No share", bid: 200 }]
+      : [{ name: "Primary", bid: 20 }, { name: "Below floor", bid: 3 }])));
+    await saveShares(auction.public_id, { [hidden.offer_public_id]: 99, [cpc.offer_public_id]: 1 });
+    const result = await visitAuction(auction.public_id);
+    if (floor === 100) {
+      expect(result).toMatchObject({ status: "no_bid", banners: [], explain: { winner: null } });
+    } else {
+      expect(result.banners.map(b => [b.offer_public_id, b.source, b.bid])).toEqual([
+        [cpc.offer_public_id, "winner", 20], [cpc.offer_public_id, "backfill", 3],
+      ]);
+    }
   });
 });

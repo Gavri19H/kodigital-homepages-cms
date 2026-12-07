@@ -1,7 +1,7 @@
 import type { AdminContext } from "../../offers-handlers";
 
 export const settingsHtml = `
-  <p class="form-help">A returning visitor keeps the same offer.</p>
+  <p class="form-help">Offers at 0% don't take part. The split picks among the rest; how many offers show follows this auction's display settings.</p>
   <div class="lg-scalars" data-l8-split-rows></div>
   <ul data-l8-split-members hidden></ul>
   <p class="alert alert-error" data-l8-split-error role="alert" hidden>Could not load auction offers. Reload the page to try again.</p>
@@ -75,7 +75,7 @@ export const settingsHtml = `
           members.textContent = '';
           data.members.forEach(function (member) {
             var item = document.createElement('li');
-            item.textContent = member.name + ' · ' + member.share + ' %';
+            item.textContent = member.name + ' \\u00b7 ' + member.share + ' %';
             members.appendChild(item);
           });
           members.hidden = data.members.length === 0;
