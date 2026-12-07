@@ -5739,9 +5739,15 @@ function renderComponentMarkup(
       if (state === undefined) return renderContinueButton(node, design);
       // auto_advance → ZERO continue controls in either placement.
       if (state.suppressContinue) return "";
-      // Duplicate ContinueButton nodes: the FIRST provides props; later ones
-      // render NOTHING (save emits the duplicate_continue warning upstream).
-      if (state.continueSeen) return "";
+      if (state.continueSeen) {
+        // A later button with dynamic options stays at its authored position
+        // so the action pack can bind it. Plain duplicates render nothing.
+        const dyn = node.props?.dyn;
+        if (typeof dyn !== "object" || dyn === null || Array.isArray(dyn) || Object.keys(dyn).length === 0) {
+          return "";
+        }
+        return renderContinueButton(node, design, state.ctx).replace(/^<button\b/, "<button data-lg-dyn-button");
+      }
       state.continueSeen = true;
       if (state.deferContinue) {
         // below_unit: suppress the in-node visual; the captured node feeds the
