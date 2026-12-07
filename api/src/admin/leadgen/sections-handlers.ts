@@ -96,7 +96,7 @@ import {
   parseSectionDesignOverrides, projectSectionComponents, type LeadgenPublicConfig, type PublicSectionComponent,
 } from "../../public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { dynCloneSteps, dynSectionFields, packsFor, usesDynamic } from "../../public/leadgen/dynamic/registry";
+import { dynCloneSteps, dynContinueTimingValidators, dynSectionFields, packsFor, usesDynamic, type DynIssue } from "../../public/leadgen/dynamic/registry";
 import { LEADGEN_RUNTIME_JS } from "../../public/leadgen/runtime/engine-bundle.generated";
 import { LEADGEN_TEMPLATE_VERSION } from "../../cache/cache-keys";
 import { escapeHtml } from "../templates/layout";
@@ -855,6 +855,12 @@ type DynamicSectionColumns = Pick<LeadgenSectionRow, "display_mode" | "continue_
 
 function parseDynamicSectionFields(body: Record<string, unknown>, errors: FieldErrors): DynamicSectionColumns {
   const columns: DynamicSectionColumns = {};
+  function addIssues(base: string, issues: DynIssue[]): void {
+    for (const issue of issues) {
+      const path = issue.path ? `${base}.${issue.path}` : base;
+      errors[path] = errors[path] ? `${errors[path]} ${issue.message}` : issue.message;
+    }
+  }
   if (body.display_mode !== undefined) {
     if (body.display_mode === "popup" || body.display_mode === "screen") {
       columns.display_mode = body.display_mode === "screen" ? null : "popup";
@@ -863,10 +869,16 @@ function parseDynamicSectionFields(body: Record<string, unknown>, errors: FieldE
     }
   }
   if (body.continue_timing !== undefined) {
-    if (body.continue_timing === null || isRecord(body.continue_timing)) {
-      columns.continue_timing_json = body.continue_timing === null ? null : JSON.stringify(body.continue_timing);
+    const timing = body.continue_timing;
+    if (timing === null || isRecord(timing)) {
+      columns.continue_timing_json = timing === null ? null : JSON.stringify(timing);
     } else {
       errors.continue_timing = "Continue timing must be an object. Use null to clear it.";
+    }
+    if (timing !== null) {
+      for (const validator of dynContinueTimingValidators()) {
+        addIssues("continue_timing", validator.validate(timing));
+      }
     }
   }
   if (body.dyn !== undefined) {
@@ -879,10 +891,7 @@ function parseDynamicSectionFields(body: Record<string, unknown>, errors: FieldE
           errors[`dyn.${key}`] = `Unknown dynamic section setting "${key}".`;
           continue;
         }
-        for (const issue of field.validate(value)) {
-          const path = [`dyn.${key}`, issue.path].filter(Boolean).join(".");
-          errors[path] = errors[path] ? `${errors[path]} ${issue.message}` : issue.message;
-        }
+        addIssues(`dyn.${key}`, field.validate(value));
       }
       columns.dyn_json = Object.keys(body.dyn).length ? JSON.stringify(body.dyn) : null;
     }

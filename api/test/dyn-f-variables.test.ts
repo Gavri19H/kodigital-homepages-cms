@@ -1,6 +1,7 @@
-import { runInNewContext } from "node:vm";
+import { runInNewContext, Script } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
+import { registerDynInspectorGroup } from "../src/admin/leadgen/dynamic/slots";
 import { renderVarPickerButton, VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
 import { mintPublicId } from "../src/leadgen/ids";
 import * as foundation from "../src/public/leadgen/dynamic/f";
@@ -9,7 +10,7 @@ import {
 } from "../src/public/leadgen/dynamic/registry";
 import { fillSpans } from "../src/public/leadgen/dynamic/shared/variables";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
-import { createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const endpoint = "/api/admin/leadgen/dyn/variables";
 
@@ -34,10 +35,10 @@ describe("GET dynamic variables", () => {
     sqlite.close();
   });
 
-  function section(id: number, components: unknown[]) {
+  function section(id: number, components: unknown[], name = "Details") {
     return db.prepare(`INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json)
-      VALUES (?, ?, 'Details', 'quote_funnel', 'life', 'Details', ?)`)
-      .bind(id, mintPublicId("section"), JSON.stringify({ components })).run();
+      VALUES (?, ?, ?, 'quote_funnel', 'life', 'Details', ?)`)
+      .bind(id, mintPublicId("section"), name, JSON.stringify({ components })).run();
   }
 
   function place(sectionId: number, variantId: number | null, ownerQuoteId: number | null, position = 0) {
@@ -62,13 +63,15 @@ describe("GET dynamic variables", () => {
       await db.prepare("INSERT INTO leadgen_funnel_variants (id, public_id, funnel_id, variant_label) VALUES (?, ?, ?, ?)")
         .bind(id, mintPublicId("funnel_variant"), funnel, label).run();
     }
-    await section(1, [{ type: "DropdownQuestion", internal_field: "plan", props: { label: "Which plan?" },
+    await section(1, [{ type: "DropdownQuestion", question_key: "dyn_pick", internal_field: "picked_choice", props: { label: "Which plan?" },
       choices: [{ value: "basic", label: "Basic cover" }, { value: "full", label: "Full cover" }] }]);
-    await section(2, [{ type: "NumberInputQuestion", internal_field: "count", props: { label: "How many?" } },
-      { type: "FreeTextQuestion", internal_field: "plan", props: { label: "A second wording" } }]);
-    await section(3, [{ type: "DateQuestion", internal_field: "start", props: { label: "When do you start?" } }]);
-    await section(4, [{ type: "TwoButtonYesNo", internal_field: "member", props: { label: "Are you a member?", yesLabel: "I am" } }]);
-    await section(5, [{ type: "FreeTextQuestion", internal_field: "other", props: { label: "Other quote only" } }]);
+    await section(2, [{ type: "NumberInputQuestion", question_key: "count", internal_field: "stored_count", props: { label: "How many?" } },
+      { type: "FreeTextQuestion", question_key: "dyn_pick", internal_field: "other_plan", props: { label: "A second wording" } },
+      { type: "FreeTextQuestion", internal_field: "unkeyed", props: { label: "No question key" } },
+      { type: "FreeTextQuestion", question_key: " ", internal_field: "blank", props: { label: "Blank question key" } }]);
+    await section(3, [{ type: "DateQuestion", question_key: "start", internal_field: "stored_start", props: { label: "When do you start?" } }]);
+    await section(4, [{ type: "TwoButtonYesNo", question_key: "member", internal_field: "picked_choice", props: { label: "Are you a member?", yesLabel: "I am" } }]);
+    await section(5, [{ type: "FreeTextQuestion", question_key: "other", internal_field: "other", props: { label: "Other quote only" } }]);
     await place(1, null, quoteId);
     await place(2, 11, null);
     await place(2, 12, null);
@@ -78,7 +81,7 @@ describe("GET dynamic variables", () => {
     await place(5, null, 18);
 
     const expected = { groups: [{ group: "Answers", items: [
-      { id: "answer:plan", label: "Which plan?", valueType: "text", example: "Basic cover" },
+      { id: "answer:dyn_pick", label: "Which plan?", valueType: "text", example: "Basic cover" },
       { id: "answer:count", label: "How many?", valueType: "number" },
       { id: "answer:start", label: "When do you start?", valueType: "date" },
       { id: "answer:member", label: "Are you a member?", valueType: "bool", example: "I am" },
@@ -87,22 +90,39 @@ describe("GET dynamic variables", () => {
     expect(await groups(quoteId)).toEqual(expected);
   });
 
-  it("keeps nested monetary answers and both numeric slider answers on a shared page with no variants", async () => {
+  it("keeps section-qualified labels and the keyed question's own example after an unkeyed use of its field", async () => {
+    await section(1, [
+      { type: "FreeTextQuestion", question_key: "applicant_name", internal_field: "name_a", props: { label: "Name" } },
+      { type: "NumberInputQuestion", internal_field: "member", props: { label: "Household size" } },
+    ], "Applicant");
+    await section(2, [
+      { type: "FreeTextQuestion", question_key: "partner_name", internal_field: "name_b", props: { label: "Name" } },
+      { type: "TwoButtonYesNo", question_key: "has_cover", internal_field: "member", props: { label: "Covered?", yesLabel: "Covered" } },
+    ], "Partner");
+    await place(1, null, quoteId);
+    await place(2, null, quoteId, 1);
+    expect(await groups(publicId)).toEqual({ groups: [{ group: "Answers", items: [
+      { id: "answer:applicant_name", label: "Name (Applicant)", valueType: "text" },
+      { id: "answer:partner_name", label: "Name (Partner)", valueType: "text" },
+      { id: "answer:has_cover", label: "Covered?", valueType: "bool", example: "Covered" },
+    ] }] });
+  });
+
+  it("lists a nested monetary question and a two-bound slider once each by question key", async () => {
     await section(1, [{ type: "Stack", children: [
-      { type: "CurrencyInputQuestion", internal_field: "deposit", props: { label: "Deposit" } },
-      { type: "NumberRangeQuestion", internal_field: "range", props: { label: "Budget", slider_type: "dual_range" } },
+      { type: "CurrencyInputQuestion", question_key: "deposit", internal_field: "deposit_amount", props: { label: "Deposit" } },
+      { type: "NumberRangeQuestion", question_key: "budget", internal_field: "range", props: { label: "Budget", slider_type: "dual_range" } },
     ] }]);
     await place(1, null, quoteId);
     expect(await groups(publicId)).toEqual({ groups: [{ group: "Answers", items: [
       { id: "answer:deposit", label: "Deposit", valueType: "money" },
-      { id: "answer:range_min", label: expect.stringContaining("Budget"), valueType: "number" },
-      { id: "answer:range_max", label: expect.stringContaining("Budget"), valueType: "number" },
+      { id: "answer:budget", label: "Budget", valueType: "number" },
     ] }] });
   });
 
   it("reports the stored primitive type of choices while keeping the first human-readable example", async () => {
     const choice = (key: string, values: Array<number | boolean | string>) => ({
-      type: "ButtonAnswerGroup", internal_field: key, props: { label: key },
+      type: "ButtonAnswerGroup", question_key: key, internal_field: "stored_" + key, props: { label: key },
       choices: values.map((value, i) => ({ value, label: i === 0 ? "First option" : "Second option" })),
     });
     await section(1, [choice("score", [0, 1]), choice("eligible", [false, true]), choice("code", ["01", "02"]), choice("mixed", [0, "other"])]);
@@ -139,15 +159,60 @@ describe("GET dynamic variables", () => {
     }
   });
 
-  it("returns a JSON 404 for missing and unknown quote IDs before listing any source", async () => {
+  it("offers only ready-made variables and explains how to pick answers when the section has no quote", async () => {
+    const today = { id: "ready:today", label: "Today", valueType: "date", group: "Dates" } as const;
+    registerDynReadyVariable({ lane: "l1", ...today });
+    const source = vi.fn(async () => [{ ...today, id: "calc:days", label: "Days remaining" }]);
+    registerDynVariableSource({ lane: "l1", list: source });
+    await section(1, [{ type: "FreeTextQuestion", question_key: "name", internal_field: "first_name" }]);
+    await place(1, null, quoteId);
+
+    const { button, field, dialog, search, list, fetch } = mountPicker("input");
+    button.parentNode!.removeAttribute("data-lg-quote-id");
+    button.parentNode!.setAttribute("data-quote-id", publicId);
+    fetch.mockImplementation(async url => admin.request(url, {}, bindings));
+    button.click();
+    await vi.waitFor(() => expect(list.querySelectorAll("button").map(option => option.textContent)).toEqual(["Today"]));
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(endpoint);
+    expect(source).not.toHaveBeenCalled();
+    const note = dialog.querySelector("[data-dyn-var-note]")!;
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toBe("Open this section from a quote to pick its answers");
+    search.value = "name";
+    search.fire("input");
+    expect(list.querySelectorAll("button")).toHaveLength(0);
+    expect(note.hidden).toBe(false);
+    search.value = "";
+    search.fire("input");
+    list.querySelector("button")!.click();
+    expect(field.value).toBe("{{v:s1}}");
+    expect(JSON.parse(field.getAttribute("data-dyn-spans")!)).toEqual({ s1: { var: today.id } });
+  });
+
+  it("returns a JSON 404 for invalid and unknown quote IDs before listing any source", async () => {
     const list = vi.fn(async () => []);
     registerDynVariableSource({ lane: "l1", list });
-    for (const suffix of ["", "?quote_id=garbage", "?quote_id=1234", "?quote_id=" + mintPublicId("quote")]) {
+    for (const suffix of ["?quote_id=garbage", "?quote_id=1234", "?quote_id=" + mintPublicId("quote")]) {
       const response = await admin.request(endpoint + suffix, {}, bindings);
       expect(response.status).toBe(404);
       expect(await response.json()).toEqual({ error: expect.any(String) });
     }
     expect(list).not.toHaveBeenCalled();
+  });
+
+  it("passes the Section Studio ES5 check with the picker included in a registered inspector group", async () => {
+    registerDynInspectorGroup({
+      lane: "f", key: "copy", target: { kind: "section" }, tab: "content", title: "Copy",
+      html: () => '<input id="copy">' + renderVarPickerButton("copy"), script: VAR_PICKER_SCRIPT,
+    });
+    const html = await page(sqlite, "/admin/leadgen/sections/new");
+    const scripts = Array.from(html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi))
+      .filter(match => !match[0].includes('type="application/json"')).map(match => match[1]!);
+    expect(scripts.some(script => script.includes(VAR_PICKER_SCRIPT))).toBe(true);
+    for (const script of scripts) {
+      expect(script).not.toMatch(/=>|\b(?:const|let|async|await)\b|`/);
+      expect(() => new Script(script)).not.toThrow();
+    }
   });
 });
 
@@ -163,7 +228,7 @@ const pickerGroups = [
 function mountPicker(tag: "input" | "textarea", saved = false) {
   const oldSpans = { s1: { var: timerVariable.id, format: "date" } };
   const attr = saved ? ` data-dyn-spans='${JSON.stringify(oldSpans)}'` : "";
-  const document = miniDocument(`<body><div data-quote-id="17"><${tag} id="copy"${attr}>${tag === "textarea" ? "</textarea>" : ""}
+  const document = miniDocument(`<body><div data-lg-quote-id="17"><${tag} id="copy"${attr}>${tag === "textarea" ? "</textarea>" : ""}
     ${renderVarPickerButton("copy")}</div></body>`);
   const field = Object.assign(document.getElementById("copy")!, {
     selectionStart: 0,
@@ -191,8 +256,8 @@ function mountPicker(tag: "input" | "textarea", saved = false) {
     });
     return el;
   };
-  const fetch = vi.fn(async () => new Response(JSON.stringify({ groups: pickerGroups })));
-  runInNewContext(VAR_PICKER_SCRIPT, { document, fetch, Event, URLSearchParams, location: { search: "" } });
+  const fetch = vi.fn(async (_url: string) => new Response(JSON.stringify({ groups: pickerGroups })));
+  runInNewContext(VAR_PICKER_SCRIPT, { document, fetch, Event });
   const button = document.querySelector("[data-dyn-var-target]")!;
   const dialog = document.getElementById(button.getAttribute("aria-controls")!)!;
   return { document, field, button, dialog, search: dialog.querySelector("input")!, list: dialog.querySelector("[data-dyn-var-list]")!, fetch };
@@ -205,7 +270,7 @@ describe("shared variable picker", () => {
     expect(button.textContent).toBe("+ Variable");
     expect(button.getAttribute("type")).toBe("button");
     expect(button.getAttribute("data-dyn-var-target")).toBe(target);
-    expect(button.getAttribute("data-dyn-quote-id")).toBe("17");
+    expect(button.getAttribute("data-quote-id")).toBe("17");
     expect(button.getAttribute("aria-haspopup")).toBe("dialog");
     expect(button.getAttribute("aria-expanded")).toBe("false");
     expect(button.getAttribute("aria-controls")).toBeTruthy();
@@ -279,16 +344,18 @@ describe("shared variable picker", () => {
   });
 
   it("ignores a late response after the picker closes and reopens for another quote", async () => {
-    const { button, search, list, fetch } = mountPicker("input");
+    const { document, dialog, button, search, list, fetch } = mountPicker("input");
+    document.body!.setAttribute("data-lg-quote-id", "99");
     let finishFirst!: (response: Response) => void;
     fetch.mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve; }));
     button.click();
     search.fire("keydown", { key: "Escape" });
     const nextQuote = mintPublicId("quote");
-    button.setAttribute("data-dyn-quote-id", nextQuote);
+    button.setAttribute("data-quote-id", nextQuote);
     button.click();
     await vi.waitFor(() => expect(list.querySelectorAll("button")).toHaveLength(2));
     expect(fetch.mock.calls).toEqual([[endpoint + "?quote_id=17"], [endpoint + "?quote_id=" + nextQuote]]);
+    expect(dialog.querySelector("[data-dyn-var-note]")!.hidden).toBe(true);
     finishFirst(new Response(JSON.stringify({ groups: [] })));
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(list.querySelectorAll("legend").map(legend => legend.textContent)).toEqual(["Answers", "Timers"]);

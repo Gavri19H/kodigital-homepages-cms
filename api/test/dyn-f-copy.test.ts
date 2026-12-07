@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
 import { mintPublicId } from "../src/leadgen/ids";
 import {
-  __resetDynamicRegistryForTests, registerDynCloneStep, registerDynComponent,
+  __resetDynamicRegistryForTests, registerDynCloneStep, registerDynComponent, registerDynContinueTimingValidator,
   registerDynOptionGroup, registerDynSectionField,
 } from "../src/public/leadgen/dynamic/registry";
 import { LEADGEN_RUNTIME_JS } from "../src/public/leadgen/runtime/engine-bundle.generated";
@@ -128,6 +128,45 @@ describe("dynamic section storage and copy actions", () => {
     });
     expect((await json("PATCH", `/sections/${src.id}`, { dyn: [] }, 400)).fields).toHaveProperty("dyn");
     expect(row(src.id)).toEqual(before);
+  });
+
+  it("returns every registered timing issue on create and patch before storing any changes", async () => {
+    const src = await section("Existing", authored);
+    const before = row(src.id);
+    const first = vi.fn(() => [{ path: "seconds", code: "range", message: "Choose zero or more seconds." }]);
+    const second = vi.fn(() => [
+      { path: "", code: "mode", message: "Choose when to continue." },
+      { path: "seconds", code: "whole", message: "Use a whole number of seconds." },
+    ]);
+    registerDynContinueTimingValidator({ lane: "l4", validate: first });
+    registerDynContinueTimingValidator({ lane: "l7", validate: second });
+    const invalid = { seconds: -0.5 };
+    const path = `/sections/${src.id}`;
+    const create = await json("POST", "/sections", {
+      section_name: "New", activity: "quote_funnel", vertical: "life", headline_text: "New",
+      content_json: content, continue_timing: invalid,
+    }, 400);
+    const patch = await json("PATCH", path, { section_name: "Changed", continue_timing: invalid }, 400);
+    for (const result of [create, patch]) {
+      expect(result.fields).toEqual({
+        continue_timing: "Choose when to continue.",
+        "continue_timing.seconds": "Choose zero or more seconds. Use a whole number of seconds.",
+      });
+    }
+    expect(sqlite.prepare("SELECT id FROM leadgen_sections").all()).toEqual([{ id: src.id }]);
+    expect(row(src.id)).toEqual(before);
+
+    expect((await json("PATCH", path, { headline_text: "Updated" })).continue_timing).toEqual(authored.continue_timing);
+    expect(await json("PATCH", path, { continue_timing: null })).not.toHaveProperty("continue_timing");
+    for (const validator of [first, second]) {
+      expect(validator.mock.calls).toEqual([[invalid], [invalid]]);
+      validator.mockReturnValue([]);
+    }
+    expect(await section("Valid", { continue_timing: { seconds: 0 } })).toMatchObject({ continue_timing: { seconds: 0 } });
+    expect(await json("PATCH", path, { continue_timing: { seconds: 2 } })).toMatchObject({ continue_timing: { seconds: 2 } });
+    for (const validator of [first, second]) {
+      expect(validator.mock.calls.slice(2)).toEqual([[{ seconds: 0 }], [{ seconds: 2 }]]);
+    }
   });
 
   it("duplicates a section with fresh identity, verbatim stored settings and lane data", async () => {

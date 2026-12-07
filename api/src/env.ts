@@ -62,6 +62,8 @@ export interface Env {
   LEADGEN_ALLOWED_OUTBOUND_SECRET_REFS?: string;
   LEADGEN_OFFER_TOKEN_KEY?: string;
   LEADGEN_CONFIG_SIGNING_KEY?: string;
+  /** Optional API base URL read only by test-mode Stripe calls. */
+  DYN_STRIPE_API_BASE?: string;
 
   OPENAI_API_KEY?: string;
   CF_ACCESS_TEAM_DOMAIN?: string;

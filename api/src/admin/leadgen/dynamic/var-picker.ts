@@ -1,88 +1,88 @@
-import { isPublicId } from "../../../leadgen/ids";
 import { SPAN_TOKEN_RE } from "../../../public/leadgen/dynamic/shared/variables";
 import { escapeHtml } from "../../templates/layout";
 
 const dialogId = "lg-dyn-var-picker";
 
-// A lane can pass a quote ID directly or a lane-authored JS expression that
-// reads its current quote on click. Operator-authored values belong in data.
-export function renderVarPickerButton(targetInputId: string, quoteIdExpr?: string): string {
-  let quote = "";
-  if (quoteIdExpr) {
-    quote = isPublicId("quote", quoteIdExpr) || /^\d+$/.test(quoteIdExpr)
-      ? ` data-dyn-quote-id="${escapeHtml(quoteIdExpr)}"`
-      : ` onclick="this.dataset.dynQuoteId = (${escapeHtml(quoteIdExpr)}) ?? ''"`;
-  }
+export function renderVarPickerButton(targetInputId: string, quoteId?: string): string {
+  const quote = quoteId === undefined ? "" : ` data-quote-id="${escapeHtml(quoteId)}"`;
   return `<button type="button" class="btn btn-secondary btn-sm" data-dyn-var-target="${escapeHtml(targetInputId)}"${quote} aria-haspopup="dialog" aria-controls="${dialogId}" aria-expanded="false">+ Variable</button>`;
 }
 
 export const VAR_PICKER_SCRIPT = `(function () {
   function init() {
     if (document.getElementById('${dialogId}')) return;
-    const dialog = document.createElement('dialog');
+    var dialog = document.createElement('dialog');
     dialog.setAttribute('id', '${dialogId}');
     dialog.setAttribute('aria-label', 'Insert a variable');
     dialog.innerHTML = '<input class="form-input" type="search" aria-label="Search variables" placeholder="Search variables">' +
+      '<p data-dyn-var-note hidden>Open this section from a quote to pick its answers</p>' +
       '<p role="status"></p><div data-dyn-var-list></div><button class="btn btn-secondary btn-sm" type="button" data-dyn-var-close>Close</button>';
     document.body.appendChild(dialog);
-    const search = dialog.querySelector('input');
-    const status = dialog.querySelector('[role="status"]');
-    const list = dialog.querySelector('[data-dyn-var-list]');
-    const spanToken = ${SPAN_TOKEN_RE};
-    const previews = new WeakMap();
-    let active = null;
+    var search = dialog.querySelector('input');
+    var note = dialog.querySelector('[data-dyn-var-note]');
+    var status = dialog.querySelector('[role="status"]');
+    var list = dialog.querySelector('[data-dyn-var-list]');
+    var spanToken = ${SPAN_TOKEN_RE};
+    var active = null;
 
     function quoteIdFor(button) {
-      const owner = button.closest('[data-quote-public-id], [data-quote-id]');
-      return button.getAttribute('data-dyn-quote-id') || owner?.getAttribute('data-quote-public-id') ||
-        owner?.getAttribute('data-quote-id') || document.querySelector('[data-frame-pick-quote]')?.value ||
-        new URLSearchParams(location.search).get('quote_id');
+      var id = button.getAttribute('data-quote-id');
+      if (id !== null) return id;
+      var owner = button.closest('[data-lg-quote-id]');
+      return owner ? owner.getAttribute('data-lg-quote-id') : '';
     }
 
     function readSpans(field) {
       try {
-        const spans = JSON.parse(field.getAttribute('data-dyn-spans') ?? '{}');
+        var saved = field.getAttribute('data-dyn-spans');
+        var spans = JSON.parse(saved === null ? '{}' : saved);
         return spans && typeof spans === 'object' && !Array.isArray(spans) ? spans : null;
-      } catch { return null; }
+      } catch (error) { return null; }
+    }
+
+    function eachSpanKey(value, visit) {
+      var match;
+      spanToken.lastIndex = 0;
+      while ((match = spanToken.exec(value)) !== null) visit(match[1]);
     }
 
     function renderChips(field) {
-      const preview = previews.get(field);
-      if (!preview) return;
-      const spans = readSpans(field);
+      var preview = field.lgDynVarPreview;
+      var spans = readSpans(field);
       preview.row.textContent = '';
-      for (const match of field.value.matchAll(spanToken)) {
-        const label = preview.labels.get(spans?.[match[1]]?.var);
-        if (label === undefined) continue;
-        const chip = document.createElement('span');
+      eachSpanKey(field.value, function (key) {
+        var ref = spans && spans[key];
+        var label = ref && preview.labels[ref.var];
+        if (typeof label !== 'string') return;
+        var chip = document.createElement('span');
         chip.className = 'badge';
         chip.textContent = label;
         preview.row.appendChild(chip);
-      }
+      });
       preview.row.hidden = !preview.row.firstChild;
     }
 
     function updatePreview(field, groups) {
-      let preview = previews.get(field);
+      var preview = field.lgDynVarPreview;
       if (!preview) {
-        const row = document.createElement('div');
+        var row = document.createElement('div');
         row.setAttribute('aria-label', 'Inserted variables');
         row.setAttribute('role', 'group');
         field.insertAdjacentElement('afterend', row);
-        preview = { row, labels: new Map() };
-        previews.set(field, preview);
-        field.addEventListener('input', () => renderChips(field));
+        preview = { row: row };
+        field.lgDynVarPreview = preview;
+        field.addEventListener('input', function () { renderChips(field); });
       }
-      preview.labels.clear();
-      for (const group of groups) {
-        for (const item of group.items) preview.labels.set(item.id, item.label);
-      }
+      preview.labels = Object.create(null);
+      groups.forEach(function (group) {
+        group.items.forEach(function (item) { preview.labels[item.id] = item.label; });
+      });
       renderChips(field);
     }
 
     function closePicker() {
       if (!active) return;
-      const button = active.button;
+      var button = active.button;
       button.setAttribute('aria-expanded', 'false');
       active = null;
       dialog.close();
@@ -90,18 +90,21 @@ export const VAR_PICKER_SCRIPT = `(function () {
     }
 
     function insert(item) {
-      const { field, start, end } = active;
-      const spans = readSpans(field);
+      var field = active.field;
+      var start = active.start;
+      var end = active.end;
+      var spans = readSpans(field);
       if (!spans) {
         status.textContent = 'The saved variable references could not be read.';
         return;
       }
-      const used = new Set(Object.keys(spans));
-      for (const match of field.value.matchAll(spanToken)) used.add(match[1]);
-      let n = 1;
-      while (used.has('s' + n)) n++;
-      const key = 's' + n;
-      const token = '{{v:' + key + '}}';
+      var used = Object.create(null);
+      Object.keys(spans).forEach(function (key) { used[key] = true; });
+      eachSpanKey(field.value, function (key) { used[key] = true; });
+      var n = 1;
+      while (used['s' + n]) n++;
+      var key = 's' + n;
+      var token = '{{v:' + key + '}}';
       spans[key] = { var: item.id };
       if (start === null) field.value += token;
       else field.setRangeText(token, start, end, 'end');
@@ -113,87 +116,90 @@ export const VAR_PICKER_SCRIPT = `(function () {
     }
 
     function renderList() {
-      if (!active?.groups) return;
-      const query = search.value.trim().toLowerCase();
+      if (!active || !active.groups) return;
+      var query = search.value.trim().toLowerCase();
       list.textContent = '';
-      for (const group of active.groups) {
-        const matches = group.items.filter(item =>
-          item.label.toLowerCase().includes(query) || group.group.toLowerCase().includes(query));
-        if (!matches.length) continue;
-        const section = document.createElement('fieldset');
-        const legend = document.createElement('legend');
+      active.groups.forEach(function (group) {
+        var groupMatches = group.group.toLowerCase().indexOf(query) !== -1;
+        var matches = group.items.filter(function (item) {
+          return groupMatches || item.label.toLowerCase().indexOf(query) !== -1;
+        });
+        if (!matches.length) return;
+        var section = document.createElement('fieldset');
+        var legend = document.createElement('legend');
         legend.textContent = group.group;
         section.appendChild(legend);
-        for (const item of matches) {
-          const option = document.createElement('button');
+        matches.forEach(function (item) {
+          var option = document.createElement('button');
           option.type = 'button';
           option.className = 'btn btn-secondary btn-sm';
           option.textContent = item.example ? item.label + ' · ' + item.example : item.label;
-          option.addEventListener('click', () => insert(item));
+          option.addEventListener('click', function () { insert(item); });
           section.appendChild(option);
-        }
+        });
         list.appendChild(section);
-      }
+      });
       status.textContent = list.firstChild ? '' : 'No matching variables.';
     }
 
-    async function loadGroups(quoteId) {
-      const response = await fetch('/api/admin/leadgen/dyn/variables?quote_id=' + encodeURIComponent(quoteId));
-      if (!response.ok) throw new Error('Could not load variables.');
-      return (await response.json()).groups;
+    function loadGroups(quoteId) {
+      var url = '/api/admin/leadgen/dyn/variables';
+      if (quoteId) url += '?quote_id=' + encodeURIComponent(quoteId);
+      return fetch(url).then(function (response) {
+        if (!response.ok) throw new Error('Could not load variables.');
+        return response.json();
+      }).then(function (data) { return data.groups; });
     }
 
     // Restore chips for fields that already contain saved spans. Fields in
     // the same quote share this initial read. Opening the picker reads afresh.
-    const initialLoads = new Map();
-    for (const button of document.querySelectorAll('[data-dyn-var-target]')) {
-      const field = document.getElementById(button.getAttribute('data-dyn-var-target'));
-      if (!field?.hasAttribute('data-dyn-spans') || !field.value.match(spanToken)) continue;
-      const quoteId = quoteIdFor(button);
-      if (!quoteId) continue;
-      if (!initialLoads.has(quoteId)) initialLoads.set(quoteId, loadGroups(quoteId));
-      initialLoads.get(quoteId).then(groups => {
-        if (!previews.has(field) && quoteIdFor(button) === quoteId) updatePreview(field, groups);
-      }, () => {});
-    }
+    var initialLoads = Object.create(null);
+    Array.prototype.forEach.call(document.querySelectorAll('[data-dyn-var-target]'), function (button) {
+      var field = document.getElementById(button.getAttribute('data-dyn-var-target'));
+      if (!field || !field.hasAttribute('data-dyn-spans') || !field.value.match(spanToken)) return;
+      var quoteId = quoteIdFor(button);
+      if (!initialLoads[quoteId]) initialLoads[quoteId] = loadGroups(quoteId);
+      initialLoads[quoteId].then(function (groups) {
+        if (!field.lgDynVarPreview && quoteIdFor(button) === quoteId) updatePreview(field, groups);
+      }, function () {});
+    });
 
-    document.addEventListener('click', async event => {
-      const button = event.target.closest?.('[data-dyn-var-target]');
+    document.addEventListener('click', function (event) {
+      var button = event.target.closest && event.target.closest('[data-dyn-var-target]');
       if (!button || active) return;
-      const field = document.getElementById(button.getAttribute('data-dyn-var-target'));
+      var field = document.getElementById(button.getAttribute('data-dyn-var-target'));
       if (!field || (field.tagName !== 'INPUT' && field.tagName !== 'TEXTAREA') || field.disabled || field.readOnly) return;
-      const quoteId = quoteIdFor(button);
-      const state = { button, field, start: field.selectionStart, end: field.selectionEnd, groups: null };
+      var quoteId = quoteIdFor(button);
+      var state = { button: button, field: field, start: field.selectionStart, end: field.selectionEnd, groups: null };
       active = state;
       search.value = '';
       list.textContent = '';
-      status.textContent = quoteId ? 'Loading variables…' : 'Select a quote to see its variables.';
+      note.hidden = !!quoteId;
+      status.textContent = 'Loading variables…';
       button.setAttribute('aria-expanded', 'true');
       dialog.showModal();
       search.focus();
-      if (!quoteId) return;
-      try {
-        const groups = await loadGroups(quoteId);
+      loadGroups(quoteId).then(function (groups) {
         if (active !== state) return;
         state.groups = groups;
         updatePreview(field, groups);
         renderList();
-      } catch {
+      }).catch(function () {
         if (active === state) status.textContent = 'Could not load variables. Close and reopen to retry.';
-      }
+      });
     });
     search.addEventListener('input', renderList);
     dialog.querySelector('[data-dyn-var-close]').addEventListener('click', closePicker);
-    dialog.addEventListener('cancel', event => { event.preventDefault(); closePicker(); });
-    dialog.addEventListener('keydown', event => {
+    dialog.addEventListener('cancel', function (event) { event.preventDefault(); closePicker(); });
+    dialog.addEventListener('keydown', function (event) {
       if (event.key === 'Escape') { event.preventDefault(); closePicker(); return; }
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-      const options = Array.from(list.querySelectorAll('button'));
+      var options = list.querySelectorAll('button');
       if (!options.length) return;
-      const index = options.indexOf(event.target);
+      var index = Array.prototype.indexOf.call(options, event.target);
       if (index < 0 && event.target !== search) return;
       event.preventDefault();
-      const next = event.key === 'ArrowDown' ? Math.min(index + 1, options.length - 1) : Math.max(0, index - 1);
+      var next = event.key === 'ArrowDown' ? Math.min(index + 1, options.length - 1) : Math.max(0, index - 1);
       options[next].focus();
     });
   }

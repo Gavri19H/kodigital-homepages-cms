@@ -14,7 +14,7 @@ interface SectionRow {
   content_json: string | null;
 }
 
-function valueTypeOf(answerType: LeadgenAnswerType | "date" | undefined, choices: RuleBuilderField["stored_choices"]): ValueType {
+function valueTypeOf(answerType: LeadgenAnswerType | "date", choices: RuleBuilderField["stored_choices"]): ValueType {
   switch (answerType) {
     case "date":
     case "number": return answerType;
@@ -28,61 +28,92 @@ function valueTypeOf(answerType: LeadgenAnswerType | "date" | undefined, choices
   }
 }
 
+function ruleFieldsByName(sections: SectionRow[]): Map<string, RuleBuilderField> {
+  return new Map(questionRuleFields(sections).map(field => [field.internal_field, field]));
+}
+
 function answerVariables(sections: SectionRow[]): VariableItem[] {
-  // Rule fields supply the operator's labels and choices. The answer normalizer
-  // supplies the recorded type, including sub-fields such as a dual slider's bounds.
-  const types = new Map<string, LeadgenAnswerType | "date">();
+  const answers = new Map<string, VariableItem>();
+  // The rules picker qualifies repeated labels across the quote and keeps the
+  // first occurrence of each internal field. Use its wording for that occurrence.
+  const firstFields = ruleFieldsByName(sections);
   for (const section of sections) {
     const nodes = parseSectionComponents(section.content_json ?? "");
     const claims = collectAnswerKeyClaims(nodes);
+    let localFields: Map<string, RuleBuilderField> | undefined;
     for (const node of flattenComponents(nodes)) {
       if (!node || typeof node !== "object") continue;
-      for (const { field, answerType } of fieldsOf(node, foreignAnswerKeysIn(claims, node))) {
-        if (!types.has(field)) types.set(field, node.type === "DateQuestion" ? "date" : answerType);
+      const recorded = fieldsOf(node, foreignAnswerKeysIn(claims, node));
+      const [answer] = recorded;
+      if (!answer) continue;
+      let field = firstFields.get(answer.field);
+      for (const spec of recorded) firstFields.delete(spec.field);
+      const key = node.question_key;
+      if (typeof key !== "string" || !key.trim() || answers.has(key)) continue;
+      // A different question can reuse this storage field in another section.
+      if (!field) {
+        localFields ??= ruleFieldsByName([section]);
+        field = localFields.get(answer.field);
       }
+      if (!field) continue;
+      // A multi-field question still has one variable. Its label names the
+      // question as a whole, even when the rules picker names individual bounds.
+      let label = field.label;
+      if (answer.field !== node.internal_field) {
+        const ownLabel = node.props?.label;
+        label = (typeof ownLabel === "string" && ownLabel.trim()) || section.section_name;
+      }
+      answers.set(key, {
+        id: `answer:${key}`,
+        label,
+        valueType: valueTypeOf(node.type === "DateQuestion" ? "date" : answer.answerType, field.stored_choices),
+        example: field.choices?.[0]?.label,
+      });
     }
   }
-  return questionRuleFields(sections).map(field => ({
-    id: `answer:${field.internal_field}`,
-    label: field.label,
-    valueType: valueTypeOf(types.get(field.internal_field), field.stored_choices),
-    example: field.choices?.[0]?.label,
-  }));
+  return Array.from(answers.values());
 }
 
 export async function listVariablesHandler(c: AdminContext): Promise<Response> {
   const db = c.env.DB;
-  const selector = idSelector("quote", c.req.query("quote_id") ?? "");
-  if (!selector) return c.json({ error: "Quote not found" }, 404);
-  const quote = await db.prepare(selector.column === "id"
-    ? "SELECT id FROM leadgen_quotes WHERE id = ?"
-    : "SELECT id FROM leadgen_quotes WHERE public_id = ?"
-  ).bind(selector.value).first<{ id: number }>();
-  if (!quote) return c.json({ error: "Quote not found" }, 404);
-
-  // The shared first page belongs to the quote directly. Other placements,
-  // including slot candidates, belong to one of its funnels' variants.
-  const sections = await db.prepare(`
-    SELECT s.id, s.section_name, s.content_json
-    FROM leadgen_funnel_variant_sections p
-    JOIN leadgen_sections s ON s.id = p.section_id
-    WHERE p.quote_id = ? OR p.variant_id IN (
-      SELECT v.id FROM leadgen_funnel_variants v
-      JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.quote_id = ?
-    )
-    GROUP BY s.id
-    ORDER BY MIN(p.variant_id IS NOT NULL), MIN(p.variant_id), MIN(p.position), s.id
-  `).bind(quote.id, quote.id).all<SectionRow>();
-  const groups = new Map<string, VariableItem[]>([["Answers", answerVariables(sections.results)]]);
+  const quoteId = c.req.query("quote_id");
+  const groups = new Map<string, VariableItem[]>();
   function append({ group, id, label, valueType, example }: VariableItem & { group: string }) {
     const item = { id, label, valueType, example };
     const items = groups.get(group);
     if (items) items.push(item);
     else groups.set(group, [item]);
   }
+  let quote: { id: number } | null = null;
+  if (quoteId) {
+    const selector = idSelector("quote", quoteId);
+    if (!selector) return c.json({ error: "Quote not found" }, 404);
+    quote = await db.prepare(selector.column === "id"
+      ? "SELECT id FROM leadgen_quotes WHERE id = ?"
+      : "SELECT id FROM leadgen_quotes WHERE public_id = ?"
+    ).bind(selector.value).first<{ id: number }>();
+    if (!quote) return c.json({ error: "Quote not found" }, 404);
+
+    // The first page belongs to the quote directly. Other placements, including
+    // slot candidates, belong to one of its funnels' variants.
+    const sections = await db.prepare(`
+      SELECT s.id, s.section_name, s.content_json
+      FROM leadgen_funnel_variant_sections p
+      JOIN leadgen_sections s ON s.id = p.section_id
+      WHERE p.quote_id = ? OR p.variant_id IN (
+        SELECT v.id FROM leadgen_funnel_variants v
+        JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.quote_id = ?
+      )
+      GROUP BY s.id
+      ORDER BY MIN(p.variant_id IS NOT NULL), MIN(p.variant_id), MIN(p.position), s.id
+    `).bind(quote.id, quote.id).all<SectionRow>();
+    groups.set("Answers", answerVariables(sections.results));
+  }
   for (const variable of dynReadyVariables()) append(variable);
-  for (const source of dynVariableSources()) {
-    for (const variable of await source.list({ db, quoteId: quote.id })) append(variable);
+  if (quote) {
+    for (const source of dynVariableSources()) {
+      for (const variable of await source.list({ db, quoteId: quote.id })) append(variable);
+    }
   }
   return c.json({ groups: Array.from(groups, ([group, items]) => ({ group, items })) });
 }
