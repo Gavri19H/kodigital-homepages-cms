@@ -45,6 +45,10 @@ import type { Paging } from "./router";
 import { CANONICAL_CARRIER_FIELDS } from "../../public/leadgen/designs/banner-default/styles";
 import { BANNER_DESIGNS } from "../../public/leadgen/designs/registry";
 import { LEADGEN_ELIGIBILITY_REASON_LABELS } from "./ui-offers";
+import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import type { auctionRowToApi } from "./auctions-handlers";
+import { dynWinnerLogicOptions, type DynWinnerLogicOption } from "./dynamic/slots";
+import { DYN_SETTINGS_FIELDS_SCRIPT } from "./ui-theme-manager";
 import type { LeadgenAuctionApi, LeadgenAuctionRuleApi } from "./db-types";
 // Rework §13-D5: the four auction-domain funnel-rule types' editor is RELOCATED
 // to the Auction tab via the NEW self-contained, REST-driven
@@ -75,7 +79,9 @@ import type { RuleBuilderField } from "./rule-fields";
 // Shared shapes (the API responses this UI consumes)
 // ---------------------------------------------------------------------------
 
-interface AuctionListItem extends LeadgenAuctionApi {
+type Auction = ReturnType<typeof auctionRowToApi>;
+
+interface AuctionListItem extends Auction {
   quote_name: string | null;
   quote_public_id: string | null;
   participating_count: number;
@@ -210,7 +216,16 @@ const AUCTION_LIST_COLUMNS: ReadonlyArray<ListColumn> = [
 
 const EM_DASH = "—";
 
-function renderAuctionListRow(a: AuctionListItem): string {
+const BUILTIN_WINNER_OPTIONS: Array<[string, string]> = [
+  ["highest_bid", "Highest bid"], ["average_bid", "Average bid"], ["sum_bids", "Sum of bids"],
+];
+
+function additionalWinnerOptions(): readonly DynWinnerLogicOption[] {
+  ensureDynamicRegistered();
+  return dynWinnerLogicOptions().filter(option => !BUILTIN_WINNER_OPTIONS.some(([key]) => key === option.key));
+}
+
+function renderAuctionListRow(a: AuctionListItem, options: readonly DynWinnerLogicOption[]): string {
   const quoteLabel = a.quote_name ?? EM_DASH;
   const name = escapeHtml(a.auction_name);
   const analyticsCells = AUCTION_LIST_COLUMNS.filter((col) => col.metric !== undefined)
@@ -233,7 +248,7 @@ function renderAuctionListRow(a: AuctionListItem): string {
   <td>${name}</td>
   <td>${escapeHtml(quoteLabel)}</td>
   <td>${escapeHtml(a.auction_type)}</td>
-  <td>${escapeHtml(a.winner_logic)}</td>
+  <td>${escapeHtml(options.find(option => option.key === a.dyn_winner_logic)?.label ?? a.winner_logic)}</td>
   <td class="lg-num">${a.participating_count}</td>
   <td>${escapeHtml(a.multi_offer)} / ${escapeHtml(a.backfill)}</td>
   <td>${statusBadge(a.status)}</td>
@@ -336,12 +351,13 @@ export async function leadgenAuctionsListPage(c: UiContext): Promise<Response> {
     const archived = await apiJson<ListBody<AuctionListItem>>(c.env, "/api/admin/leadgen/auctions?status=archived&page_size=1");
     archivedHidden = archived.ok && archived.body.paging.total > 0;
   }
+  const winnerOptions = additionalWinnerOptions();
   const rows =
     items.length === 0
       ? archivedHidden
         ? `<tr><td colspan="${AUCTION_LIST_COLUMNS.length}"><div class="empty-state"><p>No active or paused Auctions.</p><p class="form-help">Archived Auctions are hidden. Pick "All statuses" or "Archived" in the Status filter to see them, or create an Auction.</p></div></td></tr>`
         : `<tr><td colspan="${AUCTION_LIST_COLUMNS.length}"><div class="empty-state"><p>No auctions yet.</p><p class="form-help">Create an Auction to configure winner logic, participating offers, rules, and banners.</p></div></td></tr>`
-      : items.map(renderAuctionListRow).join("");
+      : items.map(a => renderAuctionListRow(a, winnerOptions)).join("");
 
   const headerCells = AUCTION_LIST_COLUMNS.map((col) => {
     const cls = col.numeric === true ? ' class="lg-num"' : "";
@@ -831,7 +847,17 @@ function bannerDesignOptions(current: string): ReadonlyArray<[string, string]> {
   return opts;
 }
 
-function renderSettingsPanel(a: LeadgenAuctionApi, participating: ParticipatingOffer[], quoteName: string | null, quoteOptions: string): string {
+function renderSettingsPanel(
+  a: Auction, participating: ParticipatingOffer[], quoteName: string | null, quoteOptions: string,
+  winnerOptions: readonly DynWinnerLogicOption[],
+): string {
+  const activeWinner = winnerOptions.find(option => option.key === a.dyn_winner_logic);
+  const choices = [...BUILTIN_WINNER_OPTIONS, ...winnerOptions.map<[string, string]>(option => [option.key, option.label])];
+  const settingsBlocks = winnerOptions.map(option => {
+    const active = option === activeWinner;
+    const values = active ? a.dyn_settings_json ?? {} : {};
+    return `<div data-dyn-winner="${escapeHtml(option.key)}" data-dyn-values="${escapeHtml(JSON.stringify(values))}"${active ? "" : " hidden"}>${option.settingsHtml ?? ""}</div>`;
+  }).join("");
   // mixed_payout_warn (§18.1): the participating set mixes payout types.
   const payoutTypes = Array.from(new Set(participating.map((p) => p.offer_type).filter((t): t is string => typeof t === "string")));
   const mixed = payoutTypes.length > 1;
@@ -856,8 +882,8 @@ function renderSettingsPanel(a: LeadgenAuctionApi, participating: ParticipatingO
     </div>
     <div class="lg-scalars">
       ${selectField("lg-a-type", "Auction type", a.auction_type, [["static", "Static"], ["dynamic", "Dynamic"]], " data-auction-type")}
-      ${selectField("lg-a-winner", "Winner logic", a.winner_logic, [["highest_bid", "Highest bid"], ["average_bid", "Average bid"], ["sum_bids", "Sum of bids"]])}
-    </div>
+      ${selectField("lg-a-winner", "Winner logic", activeWinner?.key ?? a.winner_logic, choices, a.dyn_winner_logic ? " data-saved-dyn-winner" : "")}
+    </div>${settingsBlocks}
   </fieldset>
 
   <fieldset class="card">
@@ -1372,7 +1398,7 @@ function auctionDataBlob(a: LeadgenAuctionApi): string {
 }
 
 function auctionEditorHtml(
-  a: LeadgenAuctionApi,
+  a: Auction,
   participating: ParticipatingOffer[],
   rules: LeadgenAuctionRuleApi[],
   banner: BannerConfig,
@@ -1386,6 +1412,7 @@ function auctionEditorHtml(
   ruleFields: RuleBuilderField[] | null = [],
   simFunnels: readonly SimFunnel[] = [],
 ): string {
+  const winnerOptions = additionalWinnerOptions();
   const head = `<div class="lg-editor-head">
     <a href="/admin/leadgen/auction" class="btn btn-outline">&#8592; Auctions</a>
     <h2 class="lg-editor-title">${escapeHtml(a.auction_name)}</h2>
@@ -1409,7 +1436,7 @@ function auctionEditorHtml(
   <p id="lg-auction-error" class="alert alert-error" hidden role="alert"></p>
   <p id="lg-auction-ok" class="alert alert-success" hidden role="status"></p>
   ${subtabs}
-  ${renderSettingsPanel(a, participating, quoteName, quoteOptions)}
+  ${renderSettingsPanel(a, participating, quoteName, quoteOptions, winnerOptions)}
   ${renderParticipatingPanel(a, participating, activity, verticals)}
   ${renderRulesPanel(rules, participating, ruleFields ?? [], ruleFields === null)}
   ${renderRelocatedFunnelRulesPanel(relocatedQuotes, defaultQuotePublicId)}
@@ -1428,7 +1455,7 @@ function auctionEditorHtml(
     // §13-D5: RULES_BUILDER_SCRIPT (window.lgRulesBuilder, the shared §21.4
     // condition builder) + RELOCATED_RULES_SCRIPT (the relocated editor's OWN
     // picker + REST-driven CRUD) power the panel mounted above.
-    scripts: AUCTION_EDITOR_SCRIPT + RULES_BUILDER_SCRIPT + RELOCATED_RULES_SCRIPT,
+    scripts: auctionEditorScript(winnerOptions.length > 0 || a.dyn_winner_logic != null) + RULES_BUILDER_SCRIPT + RELOCATED_RULES_SCRIPT,
   });
 }
 
@@ -1454,7 +1481,7 @@ function parseVerticals(raw: unknown): string[] {
 
 export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> {
   const idParam = c.req.param("id") ?? "";
-  const auctionRes = await apiJson<LeadgenAuctionApi>(c.env, `/api/admin/leadgen/auctions/${encodeURIComponent(idParam)}`);
+  const auctionRes = await apiJson<Auction>(c.env, `/api/admin/leadgen/auctions/${encodeURIComponent(idParam)}`);
   if (!auctionRes.ok) return c.html(auctionNotFoundPage(branding(c)), 404);
   const a = auctionRes.body;
 
@@ -1514,7 +1541,55 @@ export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> 
 // analytics load, unsaved-changes guard.
 // ---------------------------------------------------------------------------
 
-const AUCTION_EDITOR_SCRIPT = `
+const DYN_WINNER_SCRIPT = `
+  var winnerPicker = byId('lg-a-winner');
+  var winnerBlocks = root.querySelectorAll('[data-dyn-winner]');
+  function syncWinnerSettings() {
+    var selected = null;
+    for (var i = 0; i < winnerBlocks.length; i++) {
+      var block = winnerBlocks[i];
+      block.hidden = block.getAttribute('data-dyn-winner') !== winnerPicker.value;
+      if (!block.hidden) { selected = block; }
+    }
+    return selected;
+  }
+  var currentBlock = syncWinnerSettings();
+  var clearDynOnBuiltin = !!currentBlock;
+  if (currentBlock) {
+    var stored = JSON.parse(currentBlock.getAttribute('data-dyn-values'));
+    var fields = currentBlock.querySelectorAll('input[name], select[name], textarea[name]');
+    for (var fi = 0; fi < fields.length; fi++) {
+      var field = fields[fi];
+      var name = field.getAttribute('name');
+      if (!Object.prototype.hasOwnProperty.call(stored, name)) { continue; }
+      var value = stored[name];
+      var type = field.getAttribute('type');
+      if (type === 'checkbox') { field.checked = value === true; }
+      else if (type === 'radio') { field.checked = field.value === String(value); }
+      else if (field.multiple && field.options && Array.isArray(value)) {
+        for (var oi = 0; oi < field.options.length; oi++) {
+          field.options[oi].selected = value.indexOf(field.options[oi].value) !== -1;
+        }
+      } else { field.value = value == null ? '' : String(value); }
+    }
+  }
+  winnerPicker.addEventListener('change', function () {
+    if (syncWinnerSettings() || winnerPicker.hasAttribute('data-saved-dyn-winner')) { clearDynOnBuiltin = true; }
+  });
+  function applyWinnerSettings(payload) {
+    var block = syncWinnerSettings();
+    if (block) {
+      delete payload.winner_logic;
+      payload.dyn_winner_logic = winnerPicker.value;
+      payload.dyn_settings_json = readDynSettings(block);
+    } else if (clearDynOnBuiltin) {
+      payload.dyn_winner_logic = null;
+    }
+  }
+`;
+
+function auctionEditorScript(hasDynWinners: boolean): string {
+  return `
 (function () {
   var root = document.getElementById('lg-auction-editor');
   if (!root) { return; }
@@ -1572,7 +1647,7 @@ const AUCTION_EDITOR_SCRIPT = `
   root.addEventListener('input', markDirty);
   root.addEventListener('change', markDirty);
 
-  // --- Settings save (PATCH every §18.1 field) ------------------------------
+  // --- Settings save (PATCH every §18.1 field) ------------------------------${hasDynWinners ? DYN_SETTINGS_FIELDS_SCRIPT + DYN_WINNER_SCRIPT : ""}
   function saveSettings() {
     var payload = {
       auction_name: val('lg-a-name').trim(),
@@ -1596,7 +1671,7 @@ const AUCTION_EDITOR_SCRIPT = `
       banner_design_id: val('lg-a-banner-design'),
       mixed_payout_warn: isChecked('lg-a-mixed-warn')
     };
-    var bs = numVal('lg-a-backfill-source');
+    ${hasDynWinners ? "applyWinnerSettings(payload);\n    " : ""}var bs = numVal('lg-a-backfill-source');
     payload.backfill_source_offer_id = (bs && bs > 0) ? bs : null;
     hide('lg-auction-error'); hide('lg-auction-ok');
     fetch(apiBase, {
@@ -2439,7 +2514,7 @@ const AUCTION_EDITOR_SCRIPT = `
   });
 }());
 `;
-
+}
 
 
 // ---------------------------------------------------------------------------

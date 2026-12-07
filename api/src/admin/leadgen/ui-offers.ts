@@ -73,6 +73,8 @@ import type {
   LeadgenOfferRegionRuleApi,
 } from "./db-types";
 import type { Paging } from "./router";
+import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { dynOfferKinds } from "./dynamic/slots";
 import {
   apiJson,
   branding,
@@ -401,10 +403,14 @@ const OFFER_COLUMN_COUNT = 10 + OFFER_ANALYTICS_COLUMNS.length + 1;
 // search, then the 6 filters + the timeframe select (all reload via the
 // layout's shared listFilterScript).
 function renderOffersToolbar(props: OffersPageProps): string {
+  ensureDynamicRegistered();
+  const kindLinks = dynOfferKinds().map(kind =>
+    `<a class="btn btn-secondary" href="${escapeHtml(kind.href)}">${escapeHtml(kind.label)}</a>`,
+  ).join("");
   const f = props.filters;
   const o = props.filterOptions;
   return `<div class="toolbar">
-  <button type="button" class="btn btn-primary" data-open-offer-modal>+ Create an Offer</button>
+  <button type="button" class="btn btn-primary" data-open-offer-modal>+ Create an Offer</button>${kindLinks}
   <div class="toolbar-search"><input type="search" name="search" class="form-input" placeholder="Search offers…" value="${escapeHtml(f.search)}" aria-label="Search offers" /></div>
   <div class="toolbar-filters">
     <select name="provider" class="form-select" aria-label="Provider filter">${options(o.providers, null, f.provider, "All providers")}</select>
