@@ -47,7 +47,6 @@ import {
 import { computeSectionOrderHash } from "../config-dto";
 import type { ResolvedActivatedFunnel } from "../resolver";
 import { computedForOffer, normalizeAnswers, type LeadgenRawAnswers } from "../../../leadgen/answers";
-import { serverRuleFieldLookup } from "../../../leadgen/dependencies";
 import {
   readAnswerBindings,
   type LeadgenOfferAnswerBindings,
@@ -83,7 +82,6 @@ import {
   applyRemoveClicked,
   carrierIdentity,
   computeFloor,
-  registeredWinnerLogic,
   selectWinner,
   surfaceCarriersExplained,
   toAuctionCarrier,
@@ -110,7 +108,6 @@ import {
   type RenderedBannerSlot,
 } from "./banner";
 import { getBannerDesign } from "../designs/registry";
-import { SPLIT_LOGIC_KEY, splitShare, surfaceSplitWinner } from "../dynamic/l8/split";
 import {
   buildExplainTrace,
   toResultLogRow,
@@ -1532,7 +1529,6 @@ export async function runAuction(
   const nowMs = input.now ?? Date.now();
   const auction = input.bundle.auction;
   const settings = auctionSettings(auction);
-  const dynWinner = registeredWinnerLogic(auction.dyn_winner_logic);
 
   // Step 2: mint the 1:1 instance + result ids up front (needed by the trace).
   const auctionInstanceId = mintId();
@@ -1687,7 +1683,7 @@ export async function runAuction(
     e.funnel_variant_id = input.resolved.variant.public_id;
     e.fbp = fbp;
     e.auction_type = auction.auction_type;
-    e.winner_logic = dynWinner?.key ?? auction.winner_logic;
+    e.winner_logic = auction.winner_logic;
     e.url = landingUrl;
     e.utm_source = m["utm_source"] ?? "";
     e.utm_medium = m["utm_medium"] ?? "";
@@ -1818,12 +1814,12 @@ export async function runAuction(
     const value = baseContext.traffic[key];
     if (typeof value === "string" && value !== "") visitorFacts[key] = value;
   }
-  const facts = {
+  const ruleContext: Record<string, unknown> = {
     ...visitorFacts,
     ...(input.request_context ?? {}),
     ...(input.location_facet ?? {}),
+    ...normalizedAnswers,
   };
-  const ruleContext = serverRuleFieldLookup({ ...facts, ...normalizedAnswers }, { answers: normalizedAnswers, facts });
   const geo = {
     country: typeof ruleContext["country"] === "string" ? (ruleContext["country"] as string) : null,
     state: typeof ruleContext["state"] === "string" ? (ruleContext["state"] as string) : null,
@@ -1963,10 +1959,6 @@ export async function runAuction(
   const visitorKey =
     input.traffic_visitor_key ??
     (typeof input.session_id === "string" && input.session_id !== "" ? input.session_id : input.binding.funnel_attempt_id ?? "");
-  const dynamicSelection = dynWinner
-    ? { def: dynWinner, visitorKey, settings: parseJson(auction.dyn_settings_json ?? null) }
-    : undefined;
-  const split = dynWinner?.key === SPLIT_LOGIC_KEY;
 
   // F27 Buckets: an Auction with Buckets places the visitor in the first
   // Bucket their answers match, then in one of its shares by taking turns,
@@ -2013,10 +2005,6 @@ export async function runAuction(
           : null;
   const candidates: AuctionBundleOffer[] = [];
   for (const b of ruleSurvivors) {
-    if (split && splitShare(dynamicSelection?.settings, b.offer.public_id) === 0) {
-      offersExcluded.push({ offer_id: b.offer.public_id, reason: "no_split_share" });
-      continue;
-    }
     if (!callsProvider(b.offer)) {
       candidates.push(b);
       continue;
@@ -2495,22 +2483,24 @@ export async function runAuction(
       list.push(toAuctionCarrier({ carrier_key: w.parsed.carrier_key, carrier_name: w.parsed.carrier_name }, w.offer.offer.public_id, w.usd_bid));
       eligibleByOffer.set(w.offer.offer.public_id, list);
     }
+    // CPC Offers (bid_source=response) are the winner-logic sliceCandidates.
     const cpcOfferIds = new Set(sliceCandidates.filter((b) => b.offer.bid_source === "response").map((b) => b.offer.public_id));
+    const winnerOffers = [...eligibleByOffer.entries()]
+      .filter(([offerId]) => cpcOfferIds.has(offerId))
+      .map(([offer_public_id, carriers]) => ({ offer_public_id, carriers }));
+    const winner = selectWinner(winnerOffers, settings.winner_logic);
+
+    // Step 11-12: surface (winner + multi_offer + static/CPL merge) + limits.
     const surfaceOffers: SurfaceOffer[] = [...eligibleByOffer.entries()].map(([offer_public_id, carriers]) => ({
       offer_public_id,
       carriers,
       bid_source: cpcOfferIds.has(offer_public_id) ? "cpc" : "static",
     }));
-    // Step 11-12: surface (winner + multi_offer + static/CPL merge) + limits.
     // 0061: a present-only attempt's one offer is presented even when this
     // auction does not surface static-bid offers (it is the only participant, so
     // this can only let THAT offer show — "forced presentation").
     const surfaceSettings = presentOnly !== null ? { ...sliceSettings, surface_static_bid_offers: true } : sliceSettings;
-    const winnerOffers = split && surfaceSettings.surface_static_bid_offers ? surfaceOffers : surfaceOffers.filter(o => o.bid_source === "cpc");
-    const winner = selectWinner(winnerOffers, settings.winner_logic, dynamicSelection);
-    const surfacing = split
-      ? surfaceSplitWinner(surfaceOffers, winner.winner, surfaceSettings)
-      : surfaceCarriersExplained(surfaceOffers, winner.winner, surfaceSettings);
+    const surfacing = surfaceCarriersExplained(surfaceOffers, winner.winner, surfaceSettings);
     let surfaced = surfacing.surfaced;
     // X10 decision 4: each copy dropped as "the same Carrier" becomes one
     // Simulator line (names from the parsed carrier + the Offer).
@@ -2641,7 +2631,7 @@ export async function runAuction(
     return {
       auctionRequestId, providersRequested, providersResponded, parsedByOffer, parseErrorsByOffer,
       carrierMeta, bundleByPublicId, metaKey, includeSurviving, afterExclude, belowFloorKeys, surfaced,
-      winner, surfaceSettings, toRenderCarrier, bannerCtx, bannerConfig, design, bannerRenderIds, impressions, cssOut,
+      winner, toRenderCarrier, bannerCtx, bannerConfig, design, bannerRenderIds, impressions, cssOut,
       htmlOut, renderedSlots, bannerDroppedKeys, carriersFiltered, providerLogRows, carriersDeduplicated,
       sendOnlyOutcomes,
     };
@@ -2759,11 +2749,8 @@ export async function runAuction(
     const renderedKeys = new Set(renderedSlots.map((s) => `${s.offer_public_id} ${s.carrier_key}`));
     // Remaining pool = qualified-not-rendered, then below-floor (S18.3
     // "below-floor available only for backfill"), excluding clicked.
-    const remainingWorking = split && winner.winner === null ? [] : [
-      ...includeSurviving,
-      ...afterExclude.filter((w) => belowFloorKeys.has(metaKey(w.offer.offer.public_id, w.parsed.carrier_key))),
-    ].filter((w) => !renderedKeys.has(metaKey(w.offer.offer.public_id, w.parsed.carrier_key)) &&
-      (!split || slice.surfaceSettings.surface_static_bid_offers || w.offer.offer.bid_source === "response"));
+    const remainingWorking = [...includeSurviving, ...afterExclude.filter((w) => belowFloorKeys.has(metaKey(w.offer.offer.public_id, w.parsed.carrier_key)))]
+      .filter((w) => !renderedKeys.has(`${w.offer.offer.public_id} ${w.parsed.carrier_key}`));
     let remaining: AuctionCarrier[] = remainingWorking.map((w) => toAuctionCarrier({ carrier_key: w.parsed.carrier_key, carrier_name: w.parsed.carrier_name }, w.offer.offer.public_id, w.usd_bid));
     if (auction.remove_clicked_offers === 1 && input.clicked.length > 0) {
       remaining = applyRemoveClicked(remaining, input.clicked, settings.removal_scope);
@@ -3088,11 +3075,7 @@ export async function runAuction(
     offers_considered: offersConsidered,
     offers_excluded: offersExcluded,
     carriers_shown: carriersShown,
-    winner: winner.winner === null ? null : {
-      // The legacy logic describes the bid score. Record which lane picked this offer.
-      offer_id: winner.winner, logic: winner.logic, score: winner.score,
-      ...(dynWinner ? { dyn_winner_logic: dynWinner.key } : {}),
-    },
+    winner: winner.winner === null ? null : { offer_id: winner.winner, logic: winner.logic, score: winner.score },
     banner_render_ids: bannerRenderIds,
     unfilled_reason: unfilledReason,
     carriers_filtered: carriersFiltered,

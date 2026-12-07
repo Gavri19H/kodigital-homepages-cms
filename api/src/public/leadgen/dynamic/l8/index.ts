@@ -1,7 +1,5 @@
-import { getAuctionSplit, settingsHtml } from "../../../../admin/leadgen/dynamic/l8/split-settings";
-import { registerDynAdminPage, registerDynOfferKind, registerDynWinnerLogicOption } from "../../../../admin/leadgen/dynamic/slots";
-import { registerDynAdminRoute, registerDynProductOfferReader, registerDynPublicRoute, registerDynVariableSource, registerDynWinnerLogic } from "../registry";
-import { splitWinnerLogic } from "./split";
+import { registerDynAdminPage, registerDynOfferKind } from "../../../../admin/leadgen/dynamic/slots";
+import { registerDynAdminRoute, registerDynProductOfferReader, registerDynPublicRoute, registerDynVariableSource } from "../registry";
 import { priceListVariables } from "./variables";
 
 const handlers = () => import("../../../../admin/leadgen/dynamic/l8/offers-handlers");
@@ -29,11 +27,8 @@ export function register(): void {
     handler: async c => (await import("../../../../admin/leadgen/dynamic/l8/test-link-handler")).testLinkHandler(c),
   });
 
-  const { lane, key, label } = splitWinnerLogic;
+  const lane = "l8";
   const auction = "l8/auctions/:id";
-  registerDynWinnerLogic(splitWinnerLogic);
-  registerDynWinnerLogicOption({ lane, key, label, settingsHtml });
-  registerDynAdminRoute({ lane, method: "GET", path: auction + "/split", handler: getAuctionSplit });
   registerDynAdminPage({ lane, path: auction, title: "Product offers in this auction",
     render: async c => (await import("../../../../admin/leadgen/dynamic/l8/ui-auction")).auctionPage(c),
   });

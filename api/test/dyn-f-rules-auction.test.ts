@@ -5,11 +5,13 @@ import { questionRuleFields, VISITOR_RULE_FIELDS, type RuleBuilderField } from "
 import type { LeadgenWinnerLogic } from "../src/admin/leadgen/db-types";
 import { evaluateDependencies } from "../src/leadgen/dependencies";
 import { mintPublicId } from "../src/leadgen/ids";
-import { loadAuctionBundle, runAuction, type RunAuctionInput } from "../src/public/leadgen/auction/engine";
+import { loadAuctionBundle, runAuction } from "../src/public/leadgen/auction/engine";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
+import * as l8 from "../src/public/leadgen/dynamic/l8";
+import { checkoutRuleEvaluator, OFFER_AVAILABLE_FIELD } from "../src/public/leadgen/dynamic/l9/rules";
 import {
   __resetDynamicRegistryForTests, registerDynamicLanes, registerDynRuleFieldProvider,
-  registerDynServerRuleEvaluator, registerDynWinnerLogic,
+  registerDynServerRuleEvaluator,
 } from "../src/public/leadgen/dynamic/registry";
 import {
   attachOffer, carrierBody, makeResolved, NO_BINDING, seedAuction, seedAuctionOffer, stubLeadgenFetch,
@@ -96,7 +98,7 @@ describe("quote-scoped rule fields and auction settings", () => {
     return JSON.parse(text) as Record<string, unknown>;
   }
 
-  it("preserves the response bytes and appends providers after all existing fields in registration order", async () => {
+  it("keeps the auction picker at production fields and appends providers to quote and variant fields in order", async () => {
     const auction = await json("POST", "/auctions", auctionBody, 201);
     const variant = mintPublicId("funnel_variant");
     sqlite.prepare("INSERT INTO leadgen_funnels (id, public_id, quote_id, funnel_name) VALUES (23, ?, ?, 'Funnel')")
@@ -111,8 +113,11 @@ describe("quote-scoped rule fields and auction settings", () => {
     sqlite.prepare("INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position) VALUES (31, ?, 0)").run(section.id);
     const question = { internal_field: "state", label: section.section_name, group: "question" };
     const legacy = [question, ...VISITOR_RULE_FIELDS.filter((f) => f.internal_field !== "state")];
-    const paths = [`/variants/${variant}/rule-fields`, `/auctions/${auction.id}/rule-fields`];
-    for (const path of paths) expect(await (await request("GET", path)).text()).toBe(JSON.stringify({ fields: legacy }));
+    const variantPath = `/variants/${variant}/rule-fields`;
+    const auctionPath = `/auctions/${auction.id}/rule-fields`;
+    for (const path of [variantPath, auctionPath]) {
+      expect(await (await request("GET", path)).text()).toBe(JSON.stringify({ fields: legacy }));
+    }
     expect(questionRuleFields([section])).toEqual([question]);
 
     const customer: RuleBuilderField = { internal_field: "dyn:l10:customer", label: "Email is already a customer", group: "visitor" };
@@ -123,23 +128,19 @@ describe("quote-scoped rule fields and auction settings", () => {
       return [customer];
     } });
     registerDynRuleFieldProvider({ lane: "l1", fields: async () => [total] });
-    for (const path of paths) {
-      expect(await (await request("GET", path)).text()).toBe(JSON.stringify({ fields: [...legacy, customer, total] }));
-    }
+    expect(await (await request("GET", variantPath)).text()).toBe(JSON.stringify({ fields: [...legacy, customer, total] }));
+    expect(await (await request("GET", auctionPath)).text()).toBe(JSON.stringify({ fields: legacy }));
     expect(await questionRuleFields([section], { db: bindings.DB, quoteId })).toEqual([question, customer, total]);
   });
 
-  it("offers fields from each consuming quote once, using attribution while an auction has no variants", async () => {
+  it("skips quote providers for attributed auctions with zero or multiple consuming quotes", async () => {
     const auction = await json("POST", "/auctions", auctionBody, 201);
-    registerDynRuleFieldProvider({ lane: "l1", fields: async (ctx) => [
-      { internal_field: "dyn:l1:common", label: "Common", group: "visitor" },
-      { internal_field: "dyn:l1:total-" + ctx.quoteId, label: "Total", group: "question" },
-    ] });
-    const fieldIds = async () => {
-      const data = await json("GET", "/auctions/" + auction.public_id + "/rule-fields");
-      return (data.fields as RuleBuilderField[]).map((f) => f.internal_field).filter((id) => id.startsWith("dyn:"));
-    };
-    expect(await fieldIds()).toEqual(["dyn:l1:common", "dyn:l1:total-17"]);
+    const fields = vi.fn(async (): Promise<RuleBuilderField[]> => [
+      { internal_field: "dyn:l1:total", label: "Total", group: "question" },
+    ]);
+    registerDynRuleFieldProvider({ lane: "l1", fields });
+    const path = "/auctions/" + auction.public_id + "/rule-fields";
+    expect(await json("GET", path)).toEqual({ fields: VISITOR_RULE_FIELDS });
     for (const id of [18, 19]) {
       sqlite.prepare("INSERT INTO leadgen_quotes (id, public_id, quote_name, activity, verticals_json) VALUES (?, ?, 'Consumer', 'quote_funnel', '[]')")
         .run(id, mintPublicId("quote"));
@@ -148,56 +149,29 @@ describe("quote-scoped rule fields and auction settings", () => {
       sqlite.prepare("INSERT INTO leadgen_funnel_variants (public_id, funnel_id, auction_id) VALUES (?, ?, ?)")
         .run(mintPublicId("funnel_variant"), id, auction.id);
     }
-    expect(await fieldIds()).toEqual(["dyn:l1:common", "dyn:l1:total-18", "dyn:l1:total-19"]);
+    expect(await json("GET", path)).toEqual({ fields: VISITOR_RULE_FIELDS });
+    expect(fields).not.toHaveBeenCalled();
   });
 
-  it("round-trips object settings, preserves omitted values on PATCH and omits each NULL column on GET", async () => {
-    registerDynWinnerLogic({ lane: "l8", key: "split", label: "Split", pick: (offers) => offers[0] ?? null });
-    const legacy = await json("POST", "/auctions", auctionBody, 201);
-    const legacyGet = await json("GET", "/auctions/" + legacy.public_id);
-    expect(legacyGet).not.toHaveProperty("dyn_winner_logic");
-    expect(legacyGet).not.toHaveProperty("dyn_settings_json");
+  it("ignores retired Split inputs on create and patch without rewriting saved settings", async () => {
+    l8.register();
+    const split = { dyn_winner_logic: "split_pct", dyn_settings_json: { low: 100 } };
+    const auction = await json("POST", "/auctions", { ...auctionBody, ...split }, 201);
+    const stored = () => sqlite.prepare("SELECT winner_logic, dyn_winner_logic, dyn_settings_json FROM leadgen_auctions WHERE id = ?").get(auction.id);
+    expect(stored()).toEqual({ winner_logic: "highest_bid", dyn_winner_logic: null, dyn_settings_json: null });
 
-    const settings = { shares: { a: 0, b: 100 } };
-    const configured = await json("POST", "/auctions", { ...auctionBody, dyn_winner_logic: "split", dyn_settings_json: settings }, 201);
-    const path = "/auctions/" + configured.public_id;
-    expect(configured).toMatchObject({ winner_logic: "highest_bid", dyn_winner_logic: "split", dyn_settings_json: settings });
-    expect(sqlite.prepare("SELECT dyn_settings_json FROM leadgen_auctions WHERE id = ?").get(configured.id))
-      .toEqual({ dyn_settings_json: JSON.stringify(settings) });
-    expect(await json("PATCH", path, { winner_logic: "sum_bids" })).toMatchObject({ dyn_winner_logic: "split", dyn_settings_json: settings });
-    expect(await json("PATCH", path, { dyn_settings_json: {} })).toMatchObject({ dyn_winner_logic: "split", dyn_settings_json: {} });
-    await json("PATCH", path, { dyn_winner_logic: null });
-    const cleared = await json("GET", path);
-    expect(cleared).not.toHaveProperty("dyn_winner_logic");
-    expect(cleared).toMatchObject({ winner_logic: "sum_bids", dyn_settings_json: {} });
-    const logicOnly = await json("PATCH", "/auctions/" + legacy.id, { dyn_winner_logic: "split" });
-    expect(logicOnly.dyn_winner_logic).toBe("split");
-    expect(logicOnly).not.toHaveProperty("dyn_settings_json");
+    const oldSettings = JSON.stringify(split.dyn_settings_json);
+    sqlite.prepare("UPDATE leadgen_auctions SET dyn_winner_logic = ?, dyn_settings_json = ? WHERE id = ?")
+      .run(split.dyn_winner_logic, oldSettings, auction.id);
+    await json("PATCH", "/auctions/" + auction.public_id, { winner_logic: "sum_bids", dyn_winner_logic: null, dyn_settings_json: {} });
+    expect(stored()).toEqual({ winner_logic: "sum_bids", dyn_winner_logic: split.dyn_winner_logic, dyn_settings_json: oldSettings });
   });
 
-  it("rejects unregistered keys, non-object settings and dynamic keys in the CHECK-backed winner_logic", async () => {
-    registerDynWinnerLogic({ lane: "l8", key: "split", label: "Split", pick: () => null });
-    const original = await json("POST", "/auctions", { ...auctionBody, dyn_winner_logic: null }, 201);
-    const path = "/auctions/" + original.id;
-    for (const invalid of [
-      { dyn_winner_logic: "unknown" }, { dyn_winner_logic: 3 }, { dyn_settings_json: [] },
-      { dyn_settings_json: "{}" }, { dyn_settings_json: null }, { winner_logic: "split" },
-    ]) {
-      const key = Object.keys(invalid)[0]!;
-      expect((await json("POST", "/auctions", { ...auctionBody, ...invalid }, 400)).fields).toHaveProperty(key);
-      expect((await json("PATCH", path, { auction_name: "Invalid edit", ...invalid }, 400)).fields).toHaveProperty(key);
-    }
-    expect(await json("GET", path)).toEqual(original);
-    expect(sqlite.prepare("SELECT COUNT(*) AS n FROM leadgen_auctions").get()).toEqual({ n: 1 });
-  });
-
-  it("rolls back the entire create or patch when the dynamic settings write fails", async () => {
+  it("rejects Split in the built-in winner_logic field on create and patch", async () => {
     const original = await json("POST", "/auctions", auctionBody, 201);
     const path = "/auctions/" + original.id;
-    sqlite.prepare(`CREATE TRIGGER fail_settings BEFORE UPDATE OF dyn_settings_json ON leadgen_auctions
-      BEGIN SELECT RAISE(ABORT, 'settings write failed'); END`).run();
-    expect((await request("POST", "/auctions", { ...auctionBody, dyn_settings_json: {} })).status).toBe(500);
-    expect((await request("PATCH", path, { auction_name: "Partial edit", dyn_settings_json: {} })).status).toBe(500);
+    expect((await json("POST", "/auctions", { ...auctionBody, winner_logic: "split_pct" }, 400)).fields).toHaveProperty("winner_logic");
+    expect((await json("PATCH", path, { auction_name: "Invalid edit", winner_logic: "split_pct" }, 400)).fields).toHaveProperty("winner_logic");
     expect(await json("GET", path)).toEqual(original);
     expect(sqlite.prepare("SELECT COUNT(*) AS n FROM leadgen_auctions").get()).toEqual({ n: 1 });
   });
@@ -216,14 +190,12 @@ describe("quote-scoped rule fields and auction settings", () => {
       return offer.offer_public_id;
     });
     stubLeadgenFetch((url) => new Response(responses.get(url), { status: 200 }));
-    async function run(input: Partial<Pick<RunAuctionInput,
-      "traffic_visitor_key" | "session_id" | "request_context" | "normalizedAnswersOverride"
-    >> = {}) {
+    async function run() {
       const row = await resolveAuctionRow(bindings.DB, auction.public_id);
       const bundle = await loadAuctionBundle(bindings.DB, row!, null);
       return runAuction(bindings, {
         resolved: makeResolved(), bundle, environment: "production", binding: NO_BINDING,
-        session_id: "visitor-session", raw_answers: {}, clicked: [], ...input,
+        session_id: "visitor-session", raw_answers: {}, clicked: [],
       }, { dryRun: true });
     }
     return { auction, ids, run };
@@ -231,46 +203,35 @@ describe("quote-scoped rule fields and auction settings", () => {
 
   it.each([
     ["highest_bid", 0, 12], ["average_bid", 2, 11], ["sum_bids", 1, 24.5],
-  ] as const)("preserves the %s winner and score byte-for-byte for NULL and unknown keys", async (logic, index, score) => {
+  ] as const)("preserves the %s winner and score byte-for-byte with empty, unknown or saved Split settings", async (logic, index, score) => {
+    l8.register();
     const { auction, ids, run } = workedAuction(logic);
     const expected = JSON.stringify({ offer_id: ids[index], logic, score });
-    for (const key of [null, "retired"]) {
-      sqlite.prepare("UPDATE leadgen_auctions SET dyn_winner_logic = ? WHERE id = ?").run(key, auction.id);
+    const other = ids.find(id => id !== ids[index])!;
+    for (const key of [null, "retired", "split_pct"]) {
+      sqlite.prepare("UPDATE leadgen_auctions SET dyn_winner_logic = ?, dyn_settings_json = ? WHERE id = ?")
+        .run(key, JSON.stringify({ [other]: 100 }), auction.id);
       const result = await run();
       expect(result.result_log_row?.winner_json).toBe(expected);
       expect(result.explain.carriers_shown[0]?.offer_id).toBe(ids[index]);
     }
   });
 
-  it("passes the existing visitor key and parsed settings to the picker and honors a null pick", async () => {
-    const { auction, ids, run } = workedAuction();
-    const settings = { share: 0 };
-    const observed = vi.fn();
-    registerDynWinnerLogic({ lane: "l8", key: "split", label: "Split", pick(candidates, ctx) {
-      observed(candidates.map((offer) => offer.id), ctx);
-      return ctx.visitorKey === NO_BINDING.funnel_attempt_id ? null : candidates.find((offer) => offer.id === ids[1]) ?? null;
-    } });
-    await json("PATCH", "/auctions/" + auction.id, { dyn_winner_logic: "split", dyn_settings_json: settings });
-    for (const trafficKey of [undefined, "simulated-visitor"]) {
-      const result = await run({ traffic_visitor_key: trafficKey });
-      expect(observed).toHaveBeenLastCalledWith(ids, { visitorKey: trafficKey ?? "visitor-session", settings });
-      expect(result.explain.winner).toMatchObject({ offer_id: ids[1], dyn_winner_logic: "split" });
-      expect(result.explain.carriers_shown[0]?.offer_id).toBe(ids[1]);
-    }
-    expect((await run({ session_id: null })).explain.winner).toBeNull();
-    expect(observed).toHaveBeenLastCalledWith(ids, { visitorKey: NO_BINDING.funnel_attempt_id, settings });
-  });
-
-  it("evaluates a saved auction rule using separate normalized answers and visitor facts", async () => {
-    const { auction, ids, run } = workedAuction();
-    const field = "dyn:l10:customer";
-    await json("POST", "/auctions/" + auction.id + "/rules", {
-      rule_level: "offer", action: "exclude", target_offer_id: ids[0],
-      conditions_json: { groups: [{ field, op: "eq", value: true }] },
+  it("simulates saved rules with the supplied context and never derives Checkout availability", async () => {
+    const auction = seedAuction(sqlite);
+    const offer = seedAuctionOffer(sqlite);
+    attachOffer(sqlite, auction.id, offer);
+    stubLeadgenFetch(() => new Response(carrierBody([{ name: "Carrier", bid: 12 }])));
+    registerDynServerRuleEvaluator(checkoutRuleEvaluator);
+    const path = "/auctions/" + auction.public_id;
+    await json("POST", path + "/rules", {
+      rule_level: "offer", action: "exclude", target_offer_id: offer.offer_public_id,
+      conditions_json: { groups: [{ field: OFFER_AVAILABLE_FIELD, op: "eq", value: "yes" }] },
     }, 201);
-    const input = { request_context: { state: "CA" }, normalizedAnswersOverride: { state: "NY", [field]: true } };
-    expect((await run(input)).explain.winner?.offer_id).toBe(ids[0]);
-    registerDynServerRuleEvaluator({ lane: "l10", prefix: "dyn:l10:", value: (_, ctx) => ctx.answers.state === "NY" && ctx.facts.state === "CA" });
-    expect((await run(input)).explain.winner?.offer_id).toBe(ids[2]);
+    const explicit = await json("POST", path + "/simulate", { context: { [OFFER_AVAILABLE_FIELD]: "yes" } });
+    expect(explicit.winner).toBeNull();
+    expect(explicit.offers_excluded).toContainEqual(expect.objectContaining({ offer_id: offer.offer_public_id, reason: "rule_exclude" }));
+    const derived = await json("POST", path + "/simulate", { context: { "ready:offer_status": "available" } });
+    expect(derived.winner).toMatchObject({ offer_id: offer.offer_public_id });
   });
 });

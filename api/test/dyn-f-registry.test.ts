@@ -149,8 +149,6 @@ describe("admin slots", () => {
     numberLookKey, { lane: "l5", key: numberLookKey, render: () => "" }, { key: "card_look" });
   checkKind("offer kind", slots.registerDynOfferKind, slots.dynOfferKinds,
     "product", { lane: "l8", key: "product", label: "Product offer", href: "/admin/leadgen/dyn/products" }, { key: "subscription" });
-  checkKind("winner logic option", slots.registerDynWinnerLogicOption, slots.dynWinnerLogicOptions,
-    "split", { lane: "l8", key: "split", label: "Split" }, { key: "weighted" });
   checkKind("frame progress style", slots.registerDynFrameProgressStyle, slots.dynFrameProgressStyles,
     "steps", { lane: "l6", key: "steps", label: "Steps" }, { key: "milestones" });
   checkKind("admin page", slots.registerDynAdminPage, slots.dynAdminPages,

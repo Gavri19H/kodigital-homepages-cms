@@ -4,12 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
 import {
   registerDynFrameProgressStyle, registerDynOfferKind, registerDynThemeShapesOption,
-  registerDynThemeTab, registerDynWinnerLogicOption, type DynThemeTab,
+  registerDynThemeTab, type DynThemeTab,
 } from "../src/admin/leadgen/dynamic/slots";
 import { renderTemplatesTabPanel } from "../src/admin/leadgen/quotes-tabs/templates";
 import { THEME_MGR_SCRIPT } from "../src/admin/leadgen/ui-theme-manager";
+import * as l8 from "../src/public/leadgen/dynamic/l8";
 import {
-  __resetDynamicRegistryForTests, registerDynamicLanes, registerDynThemeGroup, registerDynWinnerLogic,
+  __resetDynamicRegistryForTests, registerDynamicLanes, registerDynThemeGroup,
 } from "../src/public/leadgen/dynamic/registry";
 import type { ThemeRecord } from "../src/public/leadgen/designs/theme";
 import type { ThemeRecordDyn } from "../src/public/leadgen/designs/theme-dyn";
@@ -252,58 +253,28 @@ async function auctionEditor() {
   return { ...ctx, winner: doc.getElementById("lg-a-winner")!, save: doc.getElementById("lg-a-save")! };
 }
 
-it("persists and reopens a winner's own settings, then clears the dynamic logic for a built-in", async () => {
-  registerDynWinnerLogic({ lane: "f", key: "rotation", label: "Rotation", pick: offers => offers[0] ?? null });
-  registerDynWinnerLogicOption({ lane: "f", key: "rotation", label: "Rotation",
-    settingsHtml: '<input type="number" name="weight" value="6"><input type="checkbox" name="enabled" checked>' });
-  registerDynWinnerLogicOption({ lane: "f", key: "other", label: "Other", settingsHtml: '<input name="private" value="other">' });
+it("offers and saves only built-in winner logic for an auction with old Split settings", async () => {
+  l8.register();
+  const oldSettings = JSON.stringify({ oldOffer: 100 });
+  db.prepare("UPDATE leadgen_auctions SET dyn_winner_logic = ?, dyn_settings_json = ? WHERE public_id = ?")
+    .run("split_pct", oldSettings, auctionId);
   const editor = await auctionEditor();
-  expect(editor.winner.querySelectorAll("option").map(el => el.value)).toEqual(["highest_bid", "average_bid", "sum_bids", "rotation", "other"]);
+  expect(editor.winner.querySelectorAll("option").map(el => el.value)).toEqual(["highest_bid", "average_bid", "sum_bids"]);
   expect(editor.winner.value).toBe("average_bid");
-  editor.winner.value = "rotation";
+  expect(editor.document.querySelector("[data-dyn-winner]")).toBeNull();
+  expect(await page("auction")).toContain("<td>average_bid</td>");
+  editor.winner.value = "sum_bids";
   editor.winner.fire("change");
-  const block = editor.document.querySelector('[data-dyn-winner="rotation"]')!;
-  expect(block).toHaveProperty("hidden", false);
-  expect(editor.document.querySelector('[data-dyn-winner="other"]')).toHaveProperty("hidden", true);
-  block.querySelector('[name="weight"]')!.value = "0";
-  block.querySelector('[name="enabled"]')!.checked = false;
   editor.save.click();
   await vi.waitFor(() => expect(editor.document.getElementById("lg-auction-ok")!.textContent).toBe("Settings saved."));
   const [url, init] = editor.fetch.mock.calls[0]!;
   expect([url, init.method]).toEqual(["/api/admin/leadgen/auctions/" + auctionId, "PATCH"]);
   const payload = JSON.parse(String(init.body));
-  expect(payload).not.toHaveProperty("winner_logic");
-  expect(payload.dyn_settings_json).toEqual({ weight: 0, enabled: false });
-  expect(payload.dyn_winner_logic).toBe("rotation");
-  const row = () => db.prepare("SELECT winner_logic, dyn_winner_logic, dyn_settings_json FROM leadgen_auctions WHERE public_id = ?").get(auctionId);
-  expect(row()).toMatchObject({ winner_logic: "average_bid", dyn_winner_logic: "rotation", dyn_settings_json: JSON.stringify(payload.dyn_settings_json) });
-  expect(await page("auction")).toContain("<td>Rotation</td>");
-  const reopened = await auctionEditor();
-  expect(reopened.winner.value).toBe("rotation");
-  expect(reopened.document.querySelector('[name="weight"]')!.value).toBe("0");
-  expect(reopened.document.querySelector('[name="enabled"]')!.checked).toBe(false);
-  reopened.winner.value = "sum_bids";
-  reopened.winner.fire("change");
-  reopened.save.click();
-  await vi.waitFor(() => expect(reopened.document.getElementById("lg-auction-ok")!.textContent).toBe("Settings saved."));
-  expect(JSON.parse(String(reopened.fetch.mock.calls[0]![1].body))).toMatchObject({ winner_logic: "sum_bids", dyn_winner_logic: null });
-  expect(row()).toMatchObject({ winner_logic: "sum_bids", dyn_winner_logic: null });
-});
-
-it("preserves an unavailable winner on unrelated saves and clears it on an explicit built-in choice", async () => {
-  db.prepare("UPDATE leadgen_auctions SET dyn_winner_logic = ? WHERE public_id = ?").run("retired", auctionId);
-  const editor = await auctionEditor();
-  editor.document.getElementById("lg-a-name")!.value = "Renamed";
-  editor.save.click();
-  await vi.waitFor(() => expect(editor.document.getElementById("lg-auction-ok")!.textContent).toBe("Settings saved."));
-  expect(JSON.parse(String(editor.fetch.mock.calls[0]![1].body))).not.toHaveProperty("dyn_winner_logic");
-  expect(db.prepare("SELECT dyn_winner_logic FROM leadgen_auctions WHERE public_id = ?").get(auctionId))
-    .toMatchObject({ dyn_winner_logic: "retired" });
-  editor.winner.value = "highest_bid";
-  editor.winner.fire("change");
-  editor.save.click();
-  await vi.waitFor(() => expect(db.prepare("SELECT winner_logic, dyn_winner_logic FROM leadgen_auctions WHERE public_id = ?").get(auctionId))
-    .toMatchObject({ winner_logic: "highest_bid", dyn_winner_logic: null }));
+  expect(payload.winner_logic).toBe("sum_bids");
+  expect(payload).not.toHaveProperty("dyn_winner_logic");
+  expect(payload).not.toHaveProperty("dyn_settings_json");
+  expect(db.prepare("SELECT winner_logic, dyn_winner_logic, dyn_settings_json FROM leadgen_auctions WHERE public_id = ?").get(auctionId))
+    .toEqual({ winner_logic: "sum_bids", dyn_winner_logic: "split_pct", dyn_settings_json: oldSettings });
 });
 
 it("appends registered progress radios and runs their controls and script on the existing frame picker", () => {

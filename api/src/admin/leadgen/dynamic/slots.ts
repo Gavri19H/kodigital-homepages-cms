@@ -61,13 +61,6 @@ export interface DynOfferKind {
   href: string;
 }
 
-export interface DynWinnerLogicOption {
-  lane: DynLane;
-  key: string;
-  label: string;
-  settingsHtml?: string;
-}
-
 export interface DynFrameProgressStyle {
   lane: DynLane;
   key: string;
@@ -110,8 +103,6 @@ export const { register: registerDynThemeShapesOption, read: dynThemeShapesOptio
   createDynRegistry<DynThemeShapesOption>("theme shapes option", option => option.key);
 export const { register: registerDynOfferKind, read: dynOfferKinds } =
   createDynRegistry<DynOfferKind>("offer kind", kind => kind.key);
-export const { register: registerDynWinnerLogicOption, read: dynWinnerLogicOptions } =
-  createDynRegistry<DynWinnerLogicOption>("winner logic option", option => option.key);
 export const { register: registerDynFrameProgressStyle, read: dynFrameProgressStyles } =
   createDynRegistry<DynFrameProgressStyle>("frame progress style", style => style.key);
 export const { register: registerDynAdminPage, read: dynAdminPages } =
