@@ -2490,7 +2490,6 @@ export async function runAuction(
       list.push(toAuctionCarrier({ carrier_key: w.parsed.carrier_key, carrier_name: w.parsed.carrier_name }, w.offer.offer.public_id, w.usd_bid));
       eligibleByOffer.set(w.offer.offer.public_id, list);
     }
-    // The percentage split includes eligible static offers. Bid-based logic considers CPC offers only.
     const cpcOfferIds = new Set(sliceCandidates.filter((b) => b.offer.bid_source === "response").map((b) => b.offer.public_id));
     const surfaceOffers: SurfaceOffer[] = [...eligibleByOffer.entries()].map(([offer_public_id, carriers]) => ({
       offer_public_id,
@@ -2498,7 +2497,8 @@ export async function runAuction(
       bid_source: cpcOfferIds.has(offer_public_id) ? "cpc" : "static",
     }));
     const split = dynWinner?.key === SPLIT_LOGIC_KEY;
-    const winnerOffers = split ? surfaceOffers : surfaceOffers.filter(offer => offer.bid_source === "cpc");
+    const cpcOffers = surfaceOffers.filter(offer => offer.bid_source === "cpc");
+    const winnerOffers = split && settings.surface_static_bid_offers ? surfaceOffers : cpcOffers;
     const winner = selectWinner(winnerOffers, settings.winner_logic, dynamicSelection);
 
     // Step 11-12: surface (winner + multi_offer + static/CPL merge) + limits.
@@ -2506,9 +2506,14 @@ export async function runAuction(
     // auction does not surface static-bid offers (it is the only participant, so
     // this can only let THAT offer show — "forced presentation").
     const surfaceSettings = presentOnly !== null ? { ...sliceSettings, surface_static_bid_offers: true } : sliceSettings;
-    const surfacing = split && winner.winner !== null
-      ? surfaceSplitWinner(surfaceOffers, winner.winner, surfaceSettings)
-      : surfaceCarriersExplained(surfaceOffers, winner.winner, surfaceSettings);
+    let surfacing;
+    if (split && winner.winner !== null) {
+      surfacing = surfaceSplitWinner(surfaceOffers, winner.winner, surfaceSettings);
+    } else {
+      // When Split has no pick, use the ordinary CPC bid winner to order the cards.
+      const bidWinnerId = split ? selectWinner(cpcOffers, settings.winner_logic).winner : winner.winner;
+      surfacing = surfaceCarriersExplained(surfaceOffers, bidWinnerId, surfaceSettings);
+    }
     let surfaced = surfacing.surfaced;
     // X10 decision 4: each copy dropped as "the same Carrier" becomes one
     // Simulator line (names from the parsed carrier + the Offer).

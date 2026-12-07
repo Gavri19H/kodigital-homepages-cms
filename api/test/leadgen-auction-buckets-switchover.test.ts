@@ -470,6 +470,40 @@ async function simulate(env: Env, auction: string, answers: Record<string, strin
 const NAMES: Record<string, string> = Object.fromEntries(LIVE_OFFERS.map((o) => [o.public_id, o.offer_name]));
 
 describeDb("F27 switch-over on a copy of the two live Business Loans Auctions", () => {
+  it("keeps Honest above AmOne by bid when the visitor's bucket excludes both offers with Split shares", async () => {
+    const { sdb, env } = liveCopy();
+    try {
+      switchOver(sdb);
+      registerDynWinnerLogic(splitWinnerLogic);
+      const [fundera, amOne, fora, honest] = LIVE_OFFERS;
+      const setBid = sdb.prepare("UPDATE leadgen_offers SET static_bid_value = ? WHERE id = ?");
+      setBid.run(30, amOne.id);
+      setBid.run(212, honest.id);
+
+      async function visit() {
+        const auction = (await resolveAuctionRow(env.DB, AUCTION.B))!;
+        const result = await runAuction(env, {
+          resolved: makeResolved(), bundle: await loadAuctionBundle(env.DB, auction, null), environment: "production",
+          binding: NO_BINDING, session_id: "unqualified", raw_answers: {}, clicked: [],
+          normalizedAnswersOverride: FAILS["revenue under $30k"],
+        }, { dryRun: true });
+        expect(result.explain.bucket).toMatchObject({ share_id: SHARES.B.not });
+        return { winner: result.explain.winner, cards: result.banners.map(b => [b.offer_public_id, b.slot, b.source, b.bid]) };
+      }
+      const ordinary = await visit();
+      expect(ordinary).toEqual({
+        winner: null, cards: [[honest.public_id, 1, "static_bid", 212], [amOne.public_id, 2, "static_bid", 30]],
+      });
+      const weights = { [fundera.public_id]: 50, [fora.public_id]: 50, [amOne.public_id]: 0, [honest.public_id]: 0 };
+      sdb.prepare("UPDATE leadgen_auctions SET dyn_winner_logic = ?, dyn_settings_json = ? WHERE public_id = ?")
+        .run(SPLIT_LOGIC_KEY, JSON.stringify(weights), AUCTION.B);
+      expect(await visit()).toEqual(ordinary);
+    } finally {
+      __resetDynamicRegistryForTests();
+      sdb.close();
+    }
+  });
+
   it("splits only between the eligible static offers in the visitor's Business Loans share", async () => {
     const { sdb, env } = liveCopy();
     try {

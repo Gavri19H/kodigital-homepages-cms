@@ -53,6 +53,7 @@ export function pickBySplit<T extends { id: string | number }>(
   candidates: readonly T[],
   shares: Map<string, number>,
   visitorKey: string,
+  onNoShare: "first" | "none" = "first",
 ): T | null {
   const eligible: Array<{ candidate: T; id: string; share: number }> = [];
   let highestShare = 0;
@@ -65,7 +66,7 @@ export function pickBySplit<T extends { id: string | number }>(
   }
   eligible.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const [first] = eligible;
-  if (!first) return candidates[0] ?? null;
+  if (!first) return onNoShare === "none" ? null : candidates[0] ?? null;
 
   if (visitorKey === "") {
     return eligible.find(({ share }) => share === highestShare)?.candidate ?? first.candidate;
@@ -101,6 +102,6 @@ export const splitWinnerLogic: DynWinnerLogicDef = {
         if (typeof share === "number") shares.set(id, share);
       }
     }
-    return pickBySplit(candidates, shares, visitorKey);
+    return pickBySplit(candidates, shares, visitorKey, "none");
   },
 };
