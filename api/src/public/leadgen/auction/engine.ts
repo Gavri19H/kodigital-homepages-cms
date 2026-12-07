@@ -65,6 +65,16 @@ import {
   type OfferRuleInput,
   type WaterfallRuleInput,
 } from "../../../leadgen/auction-rules";
+import {
+  bucketLogRecord,
+  decideBucket,
+  sortBuckets,
+  type AuctionBucket,
+  type AuctionShare,
+  type BucketDecision,
+  type BucketLogRecord,
+  type StoredSharePick,
+} from "../../../leadgen/auction-buckets";
 import { evaluateRegionRules, type LeadgenRegionRuleInput } from "../../../leadgen/rules";
 import { capExceeded, readCapStatus } from "../../../leadgen/caps";
 import { normalizeCarrierBidsToUsd, normalizeToUsd, type CarrierBidInput } from "../../../leadgen/fx";
@@ -103,6 +113,7 @@ import { getBannerDesign } from "../designs/registry";
 import {
   buildExplainTrace,
   toResultLogRow,
+  type AuctionBucketTrace,
   type AuctionExplainTrace,
   type AuctionResultLogRowInsert,
   type AuctionWaterfallTrace,
@@ -272,6 +283,37 @@ export interface AuctionBundle {
   banner: { mode: "manual" | "automatic"; field_map_json: unknown } | null;
   banner_config_json: unknown;
   funnel_rules: AuctionFunnelRule[];
+  // F27 (0084) Buckets. Absent = the Auction has no Bucket: its rules above
+  // run for every visitor, exactly as before. Present = the visitor is placed
+  // in the first Bucket whose conditions match, then in a share by taking
+  // turns, and ONLY that share's rules run (the Auction-level rules above are
+  // not used — owner ruling: in an Auction with Buckets every rule sits
+  // inside a share).
+  buckets?: AuctionBundleBuckets;
+}
+
+// One share's rules, in the same runtime shape as the Auction's own rules.
+export interface AuctionRuleSet {
+  offer_rules: OfferRuleInput[];
+  carrier_rules: CarrierRuleInput[];
+  waterfalls: WaterfallRuleInput[];
+  tier_show_rules: NonNullable<AuctionBundle["tier_show_rules"]>;
+}
+
+export interface AuctionBundleBuckets {
+  buckets: AuctionBucket[];
+  // Rules per share id (String(share.id)).
+  share_rules: Record<string, AuctionRuleSet>;
+  // Visitors per share id in each Bucket's current revision; null when the
+  // counts could not be read (the visitor then gets the %-weighted fallback).
+  counts: Record<string, number> | null;
+  // The share this visitor was given before (a reload), if any.
+  stored_pick: StoredSharePick | null;
+  // The visitor key the stored pick was read for.
+  visitor_key: string;
+  // D1's own execution time of the Bucket statements (they ride the rules'
+  // one round trip, so this is all the time Buckets add to the lookup).
+  db_ms: number;
 }
 
 function parseJson(raw: string | null): unknown {
@@ -302,12 +344,235 @@ function parseConditions(raw: string | null): LeadgenRuleConditions | null {
   return Array.isArray(groups) ? (parsed as LeadgenRuleConditions) : null;
 }
 
+// The rule rows → the runtime rule shapes (one Auction's, or one share's).
+// `inShare` (F27): inside a share a waterfall covers the whole share — the
+// split is set on the shares — so its stored "Share of traffic" is not used
+// (a waterfall moved into a share by the switch-over keeps its old value,
+// untouched, for a rollback) and it is never skipped for having none.
+function buildRuleSet(
+  rows: readonly LeadgenAuctionRuleRow[],
+  offerIdToPublic: ReadonlyMap<number, string>,
+  inShare: boolean,
+): AuctionRuleSet {
+  const offer_rules: OfferRuleInput[] = [];
+  const carrier_rules: CarrierRuleInput[] = [];
+  const waterfalls: WaterfallRuleInput[] = [];
+  const tier_show_rules: NonNullable<AuctionBundle["tier_show_rules"]> = [];
+  for (const r of rows) {
+    const conditions = parseConditions(r.conditions_json);
+    const trafficSharePct = typeof r.traffic_share_pct === "number" ? r.traffic_share_pct : null;
+    if (r.action === "waterfall") {
+      // A tier keeps only the offers that take part in THIS auction (enabled
+      // and active). A tier left with none stays in place (so Tier N in the
+      // trace is Tier N on the Rules tab) and is skipped at run time. A
+      // waterfall with no offer left in any tier keeps its share, so every
+      // other waterfall's visitors stay where they are, and its own visitors
+      // get the normal auction (runAuction).
+      const tiers = parseWaterfallTiers(r.tiers_json).map((t) => ({
+        offer_ids: t.offer_ids.map((id) => offerIdToPublic.get(id)).filter((id): id is string => id !== undefined),
+      }));
+      if (inShare) {
+        waterfalls.push({ rule_id: r.public_id, traffic_share_pct: 100, conditions, tiers, priority: r.priority });
+      } else if (trafficSharePct !== null) {
+        waterfalls.push({ rule_id: r.public_id, traffic_share_pct: trafficSharePct, conditions, tiers, priority: r.priority });
+      }
+      continue;
+    }
+    if (r.rule_level === "tier") {
+      // 0063: one include/exclude per offer of the group — the offer-rule
+      // evaluator's include union then shows exactly these offers. An offer
+      // that no longer takes part in the auction is skipped.
+      const tierOffers = (parseWaterfallTiers(r.tiers_json)[0]?.offer_ids ?? [])
+        .map((id) => offerIdToPublic.get(id))
+        .filter((id): id is string => id !== undefined);
+      for (const target of tierOffers) {
+        offer_rules.push({
+          rule_id: r.public_id,
+          target_offer_id: target,
+          action: r.action,
+          conditions,
+          strictly_override: r.strictly_override,
+          priority: r.priority,
+          enabled: r.enabled,
+          traffic_share_pct: trafficSharePct,
+        });
+      }
+      if ((r.action === "include_only" || r.action === "allow_list") && tierOffers.length > 0) {
+        tier_show_rules.push({ rule_id: r.public_id, conditions, traffic_share_pct: trafficSharePct, offer_ids: tierOffers, priority: r.priority });
+      }
+      continue;
+    }
+    if (r.rule_level === "offer") {
+      const targetPublic = r.target_offer_id === null ? "" : offerIdToPublic.get(r.target_offer_id) ?? "";
+      offer_rules.push({
+        rule_id: r.public_id,
+        target_offer_id: targetPublic,
+        action: r.action,
+        conditions,
+        strictly_override: r.strictly_override,
+        priority: r.priority,
+        enabled: r.enabled,
+        traffic_share_pct: trafficSharePct,
+      });
+    } else {
+      const carrierMatch = parseJson(r.carrier_match_json);
+      carrier_rules.push({
+        rule_id: r.public_id,
+        action: r.action,
+        conditions,
+        carrier_match: (carrierMatch as LeadgenCarrierMatch | null) ?? null,
+        priority: r.priority,
+        enabled: r.enabled,
+        traffic_share_pct: trafficSharePct,
+      });
+    }
+  }
+  return { offer_rules, carrier_rules, waterfalls, tier_show_rules };
+}
+
+// F27: the statements that ride the rules' round trip.
+const RULES_SQL = "SELECT * FROM leadgen_auction_rules WHERE auction_id = ? AND enabled = 1 ORDER BY priority ASC, id ASC";
+const BUCKETS_SQL =
+  "SELECT id, public_id, name, conditions_json, position, enabled, revision FROM leadgen_auction_buckets WHERE auction_id = ? AND deleted_at IS NULL ORDER BY position ASC, id ASC";
+const SHARES_SQL =
+  `SELECT s.id, s.public_id, s.bucket_id, s.name, s.share_pct, s.position
+     FROM leadgen_auction_bucket_shares s JOIN leadgen_auction_buckets b ON b.id = s.bucket_id
+    WHERE b.auction_id = ? AND b.deleted_at IS NULL AND s.deleted_at IS NULL
+    ORDER BY s.position ASC, s.id ASC`;
+const TURNS_SQL =
+  `SELECT t.share_id, t.visitors
+     FROM leadgen_auction_share_turns t
+     JOIN leadgen_auction_bucket_shares s ON s.id = t.share_id
+     JOIN leadgen_auction_buckets b ON b.id = s.bucket_id
+    WHERE b.auction_id = ? AND t.bucket_revision = b.revision AND b.deleted_at IS NULL AND s.deleted_at IS NULL`;
+const PICK_SQL =
+  "SELECT bucket_id, bucket_revision, share_id FROM leadgen_auction_share_picks WHERE auction_id = ? AND visitor_key = ? LIMIT 1";
+
+type BucketRowRaw = { id: number; public_id: string; name: string; conditions_json: string | null; position: number; enabled: number; revision: number };
+type ShareRowRaw = { id: number; public_id: string; bucket_id: number; name: string; share_pct: number; position: number };
+
+interface LoadedRulesAndBuckets {
+  rules: LeadgenAuctionRuleRow[];
+  // null = the Bucket tables could not be read (a database without 0084):
+  // the Auction runs exactly as before.
+  buckets: Omit<AuctionBundleBuckets, "share_rules"> | null;
+}
+
+function assembleBuckets(
+  bucketRows: readonly BucketRowRaw[],
+  shareRows: readonly ShareRowRaw[],
+  turnRows: ReadonlyArray<{ share_id: number; visitors: number }> | null,
+  pickRow: StoredSharePick | null,
+  visitorKey: string,
+  dbMs: number,
+): Omit<AuctionBundleBuckets, "share_rules"> {
+  const sharesByBucket = new Map<number, AuctionShare[]>();
+  for (const s of shareRows) {
+    const list = sharesByBucket.get(s.bucket_id) ?? [];
+    list.push({ id: s.id, public_id: s.public_id, name: s.name, share_pct: Number(s.share_pct), position: s.position });
+    sharesByBucket.set(s.bucket_id, list);
+  }
+  const buckets: AuctionBucket[] = sortBuckets(
+    bucketRows.map((b) => ({
+      id: b.id,
+      public_id: b.public_id,
+      name: b.name,
+      conditions: parseConditions(b.conditions_json),
+      position: b.position,
+      enabled: b.enabled === 1,
+      revision: b.revision,
+      shares: sharesByBucket.get(b.id) ?? [],
+    })),
+  );
+  let counts: Record<string, number> | null = null;
+  if (turnRows !== null) {
+    counts = {};
+    for (const t of turnRows) counts[String(t.share_id)] = Number(t.visitors) || 0;
+  }
+  return { buckets, counts, stored_pick: pickRow, visitor_key: visitorKey, db_ms: dbMs };
+}
+
+function d1Duration(res: unknown): number {
+  const d = (res as { meta?: { duration?: unknown } } | null)?.meta?.duration;
+  return typeof d === "number" && Number.isFinite(d) ? d : 0;
+}
+
+// The rules exactly as before + the Auction's Buckets, in ONE D1 batch (one
+// round trip). A database that predates 0084 (or a test double without a
+// D1-shaped batch) falls back to the statements one by one: the rules first,
+// exactly as before; a Bucket table that can't be read means "no Buckets";
+// turn counts that can't be read mean the %-weighted fallback.
+async function loadRuleRowsAndBuckets(db: D1Database, auctionId: number, visitorKey: string): Promise<LoadedRulesAndBuckets> {
+  const statements = [
+    db.prepare(RULES_SQL).bind(auctionId),
+    db.prepare(BUCKETS_SQL).bind(auctionId),
+    db.prepare(SHARES_SQL).bind(auctionId),
+    db.prepare(TURNS_SQL).bind(auctionId),
+    db.prepare(PICK_SQL).bind(auctionId, visitorKey),
+  ];
+  if (typeof (db as { batch?: unknown }).batch === "function") {
+    try {
+      const res = (await db.batch(statements)) as unknown[];
+      const results = res.map((r) => (r as { results?: unknown } | null)?.results);
+      if (res.length === statements.length && results.every((r) => Array.isArray(r))) {
+        const [rules, bucketRows, shareRows, turnRows, pickRows] = results as [
+          LeadgenAuctionRuleRow[],
+          BucketRowRaw[],
+          ShareRowRaw[],
+          Array<{ share_id: number; visitors: number }>,
+          StoredSharePick[],
+        ];
+        const dbMs = d1Duration(res[1]) + d1Duration(res[2]) + d1Duration(res[3]) + d1Duration(res[4]);
+        return {
+          rules,
+          buckets: assembleBuckets(bucketRows, shareRows, turnRows, visitorKey === "" ? null : pickRows[0] ?? null, visitorKey, dbMs),
+        };
+      }
+    } catch {
+      // fall through: one by one (a database without 0084 fails the batch)
+    }
+  }
+  const ruleRows = await db.prepare(RULES_SQL).bind(auctionId).all<LeadgenAuctionRuleRow>();
+  const rules = ruleRows.results ?? [];
+  let bucketRows: BucketRowRaw[];
+  try {
+    bucketRows = (await db.prepare(BUCKETS_SQL).bind(auctionId).all<BucketRowRaw>()).results ?? [];
+  } catch {
+    return { rules, buckets: null };
+  }
+  if (bucketRows.length === 0) return { rules, buckets: null };
+  let shareRows: ShareRowRaw[] = [];
+  try {
+    shareRows = (await db.prepare(SHARES_SQL).bind(auctionId).all<ShareRowRaw>()).results ?? [];
+  } catch {
+    shareRows = [];
+  }
+  let turnRows: Array<{ share_id: number; visitors: number }> | null;
+  try {
+    turnRows = (await db.prepare(TURNS_SQL).bind(auctionId).all<{ share_id: number; visitors: number }>()).results ?? [];
+  } catch {
+    turnRows = null;
+  }
+  let pick: StoredSharePick | null = null;
+  if (visitorKey !== "") {
+    try {
+      pick = await db.prepare(PICK_SQL).bind(auctionId, visitorKey).first<StoredSharePick>();
+    } catch {
+      pick = null;
+    }
+  }
+  return { rules, buckets: assembleBuckets(bucketRows, shareRows, turnRows, pick, visitorKey, 0) };
+}
+
 // Load the full S19 bundle for an auction (READ-ONLY). `variantId` scopes the
 // funnel rules (step 4). Every query is .bind()-parameterized over fixed tables.
 export async function loadAuctionBundle(
   db: D1Database,
   auction: LeadgenAuctionRow,
   variantId: number | null,
+  // F27: the visitor key (session, else attempt) the visitor's earlier share
+  // is looked up by. Absent/"" = no earlier share (the Simulator, a new run).
+  opts?: { visitorKey?: string },
 ): Promise<AuctionBundle> {
   // --- participating offers (enabled) + placement -------------------------
   // last_test_status: the DURABLE verdict on the Offer row (migration 0057).
@@ -420,89 +685,38 @@ export async function loadAuctionBundle(
     });
   }
 
-  // --- S21 auction rules (offer + carrier) --------------------------------
-  // SELECT * so a database without 0062 (traffic_share_pct / tiers_json)
-  // loads its rules exactly as before.
-  const ruleRows = await db
-    .prepare("SELECT * FROM leadgen_auction_rules WHERE auction_id = ? AND enabled = 1 ORDER BY priority ASC, id ASC")
-    .bind(auction.id)
-    .all<LeadgenAuctionRuleRow>();
+  // --- S21 auction rules (offer + carrier) + F27 Buckets --------------------
+  // ONE round trip: the rules query exactly as before, with the Buckets,
+  // their shares, the turn counts and this visitor's earlier share riding the
+  // same D1 batch (F27 speed rule: Buckets add no lookup).
+  const loaded = await loadRuleRowsAndBuckets(db, auction.id, opts?.visitorKey ?? "");
 
   // Map numeric target_offer_id -> the offer public_id the S21 offer-rule
   // evaluator keys on (its candidate ids are public_ids).
   const offerIdToPublic = new Map<number, string>();
   for (const b of offers) offerIdToPublic.set(b.offer.id, b.offer.public_id);
 
-  const offer_rules: OfferRuleInput[] = [];
-  const carrier_rules: CarrierRuleInput[] = [];
-  const waterfalls: WaterfallRuleInput[] = [];
-  const tier_show_rules: NonNullable<AuctionBundle["tier_show_rules"]> = [];
-  for (const r of ruleRows.results ?? []) {
-    const conditions = parseConditions(r.conditions_json);
-    const trafficSharePct = typeof r.traffic_share_pct === "number" ? r.traffic_share_pct : null;
-    if (r.action === "waterfall") {
-      // A tier keeps only the offers that take part in THIS auction (enabled
-      // and active). A tier left with none stays in place (so Tier N in the
-      // trace is Tier N on the Rules tab) and is skipped at run time. A
-      // waterfall with no offer left in any tier keeps its share, so every
-      // other waterfall's visitors stay where they are, and its own visitors
-      // get the normal auction (runAuction).
-      const tiers = parseWaterfallTiers(r.tiers_json).map((t) => ({
-        offer_ids: t.offer_ids.map((id) => offerIdToPublic.get(id)).filter((id): id is string => id !== undefined),
-      }));
-      if (trafficSharePct !== null) {
-        waterfalls.push({ rule_id: r.public_id, traffic_share_pct: trafficSharePct, conditions, tiers, priority: r.priority });
-      }
-      continue;
+  // Auction-level rules (share_id NULL) — every rule before F27.
+  const auctionRules = buildRuleSet(
+    loaded.rules.filter((r) => r.share_id === null || r.share_id === undefined),
+    offerIdToPublic,
+    false,
+  );
+  const { offer_rules, carrier_rules, waterfalls, tier_show_rules } = auctionRules;
+
+  let buckets: AuctionBundleBuckets | undefined;
+  if (loaded.buckets !== null && loaded.buckets.buckets.length > 0) {
+    const shareIds = new Set<number>();
+    for (const b of loaded.buckets.buckets) for (const sh of b.shares) shareIds.add(sh.id);
+    const share_rules: Record<string, AuctionRuleSet> = {};
+    for (const id of shareIds) {
+      share_rules[String(id)] = buildRuleSet(
+        loaded.rules.filter((r) => r.share_id === id),
+        offerIdToPublic,
+        true,
+      );
     }
-    if (r.rule_level === "tier") {
-      // 0063: one include/exclude per offer of the group — the offer-rule
-      // evaluator's include union then shows exactly these offers. An offer
-      // that no longer takes part in the auction is skipped.
-      const tierOffers = (parseWaterfallTiers(r.tiers_json)[0]?.offer_ids ?? [])
-        .map((id) => offerIdToPublic.get(id))
-        .filter((id): id is string => id !== undefined);
-      for (const target of tierOffers) {
-        offer_rules.push({
-          rule_id: r.public_id,
-          target_offer_id: target,
-          action: r.action,
-          conditions,
-          strictly_override: r.strictly_override,
-          priority: r.priority,
-          enabled: r.enabled,
-          traffic_share_pct: trafficSharePct,
-        });
-      }
-      if ((r.action === "include_only" || r.action === "allow_list") && tierOffers.length > 0) {
-        tier_show_rules.push({ rule_id: r.public_id, conditions, traffic_share_pct: trafficSharePct, offer_ids: tierOffers, priority: r.priority });
-      }
-      continue;
-    }
-    if (r.rule_level === "offer") {
-      const targetPublic = r.target_offer_id === null ? "" : offerIdToPublic.get(r.target_offer_id) ?? "";
-      offer_rules.push({
-        rule_id: r.public_id,
-        target_offer_id: targetPublic,
-        action: r.action,
-        conditions,
-        strictly_override: r.strictly_override,
-        priority: r.priority,
-        enabled: r.enabled,
-        traffic_share_pct: trafficSharePct,
-      });
-    } else {
-      const carrierMatch = parseJson(r.carrier_match_json);
-      carrier_rules.push({
-        rule_id: r.public_id,
-        action: r.action,
-        conditions,
-        carrier_match: (carrierMatch as LeadgenCarrierMatch | null) ?? null,
-        priority: r.priority,
-        enabled: r.enabled,
-        traffic_share_pct: trafficSharePct,
-      });
-    }
+    buckets = { ...loaded.buckets, share_rules };
   }
 
   // --- banner (mode + field_map) ------------------------------------------
@@ -709,7 +923,11 @@ export async function loadAuctionBundle(
     }
   }
 
-  return { auction, offers, offer_rules, carrier_rules, waterfalls, tier_show_rules, banner, banner_config_json: parseJson(auction.banner_config_json), funnel_rules };
+  return {
+    auction, offers, offer_rules, carrier_rules, waterfalls, tier_show_rules, banner,
+    banner_config_json: parseJson(auction.banner_config_json), funnel_rules,
+    ...(buckets !== undefined ? { buckets } : {}),
+  };
 }
 
 // Whether a funnel redirect rule has a destination a browser can be sent to
@@ -932,6 +1150,10 @@ export interface RunAuctionInput {
   // Admin dry-run only: the visitor identity used to place this run in the
   // traffic (the Simulator mints a fresh one per run, like a new visitor).
   traffic_visitor_key?: string;
+  // Admin dry-run (/simulate) only — F27: force a Bucket and/or one of its
+  // shares by public id. Absent/"" = placed by the answers and taking turns,
+  // exactly as live. The live route never sets it.
+  bucket_choice?: { bucket?: string | null; share?: string | null };
   // Injectables for deterministic tests.
   mintId?: () => string;
   now?: number;
@@ -1106,6 +1328,21 @@ export interface RunAuctionResult {
   // result is the accepted Offer's non-clickable banner and the auction
   // counts as filled (explain.fill_reason / explain.lead_sent say which).
   fill_reason?: "lead_sent";
+  // F27: what persistAuctionResult saves AFTER the response for an Auction
+  // with Buckets — the visitor's share (so a reload keeps it) and +1 on the
+  // share's turn count. Absent when nothing is to be saved (no Bucket
+  // matched, a reload of the same share, a forced Simulator path).
+  bucket_write?: BucketWrite;
+}
+
+export interface BucketWrite {
+  auction_id: number;
+  visitor_key: string;
+  bucket_id: number;
+  bucket_revision: number;
+  share_id: number;
+  // +1 on the share's count (a new placement).
+  count: boolean;
 }
 
 // Send-only Offers (0068): one accepted lead, as the live route needs it to
@@ -1728,10 +1965,19 @@ export async function runAuction(
   const dynamicSelection = dynWinner
     ? { def: dynWinner, visitorKey, settings: parseJson(auction.dyn_settings_json ?? null) }
     : undefined;
-  const offerRulesForVisitor = input.bundle.offer_rules.filter((r) =>
+
+  // F27 Buckets: an Auction with Buckets places the visitor in the first
+  // Bucket their answers match, then in one of its shares by taking turns,
+  // and runs ONLY that share's rules from here on. No Bucket matched → the
+  // Auction with no rules. An Auction without Buckets keeps its own rules,
+  // exactly as before.
+  const bucketing = placeInBucket(input, ruleContext, visitorKey);
+  const activeRules = bucketing.rules;
+
+  const offerRulesForVisitor = activeRules.offer_rules.filter((r) =>
     ruleAppliesToVisitor(r.traffic_share_pct, String(r.rule_id ?? ""), visitorKey),
   );
-  const carrierRulesForVisitor = input.bundle.carrier_rules.filter((r) =>
+  const carrierRulesForVisitor = activeRules.carrier_rules.filter((r) =>
     ruleAppliesToVisitor(r.traffic_share_pct, String(r.rule_id ?? ""), visitorKey),
   );
 
@@ -1806,11 +2052,20 @@ export async function runAuction(
   // 0062 offer waterfall: the waterfall owning this visitor's share of the
   // traffic (the auction's waterfalls split it like an A/B test). A "Present
   // only this offer" attempt is shown that one offer, never a waterfall.
-  const waterfalls = input.bundle.waterfalls ?? [];
+  const waterfalls = activeRules.waterfalls;
   let waterfall: { rule: WaterfallRuleInput; bucket: number | null; forced: boolean } | null = null;
   if (presentOnly === null && waterfalls.length > 0) {
     const choice = input.waterfall_choice ?? "auto";
-    if (choice === "auto") {
+    if (choice === "auto" && bucketing.in_share) {
+      // F27: inside a share a waterfall covers the whole share — the first
+      // one (by priority) whose IF conditions match; none matching → the
+      // first, so the trace shows its conditions did not match.
+      const ordered = [...waterfalls].sort(
+        (a, b) => (a.priority ?? 100) - (b.priority ?? 100) || (a.rule_id < b.rule_id ? -1 : a.rule_id > b.rule_id ? 1 : 0),
+      );
+      const hit = ordered.find((w) => conditionsMatch(w.conditions, ruleContext)) ?? ordered[0];
+      if (hit !== undefined) waterfall = { rule: hit, bucket: null, forced: false };
+    } else if (choice === "auto") {
       const pick = pickWaterfall(waterfalls, auction.public_id, visitorKey);
       if (pick !== null) waterfall = { rule: pick.rule, bucket: pick.bucket, forced: false };
     } else if (choice !== "none") {
@@ -2402,7 +2657,7 @@ export async function runAuction(
   // offer another include rule let in is not added to the group; with several
   // matching show rules the first by priority wins.
   const tierShown =
-    (input.bundle.tier_show_rules ?? [])
+    activeRules.tier_show_rules
       .filter((r) => ruleAppliesToVisitor(r.traffic_share_pct, r.rule_id, visitorKey) && conditionsMatch(r.conditions, ruleContext))
       .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0) || (a.rule_id < b.rule_id ? -1 : a.rule_id > b.rule_id ? 1 : 0))[0] ?? null;
   const tierGroup = tierShown?.offer_ids === undefined ? null : new Set(tierShown.offer_ids);
@@ -2838,6 +3093,7 @@ export async function runAuction(
     providers_requested: providersRequested,
     providers_responded: providersResponded,
     waterfall: waterfallTrace,
+    bucket: bucketing.trace,
     send_only: sendOnlyOutcomes.map(
       (so): ExplainSendOnlyOutcome => ({
         offer_id: so.b.offer.public_id,
@@ -2899,6 +3155,98 @@ export async function runAuction(
     carriers_filtered: carriersFiltered,
     ...(sendOnlyAccepted.length > 0 ? { send_only_accepted: sendOnlyAccepted } : {}),
     ...(leadSent !== null ? { fill_reason: "lead_sent" as const } : {}),
+    ...(bucketing.write !== null ? { bucket_write: bucketing.write } : {}),
+  };
+}
+
+const EMPTY_RULE_SET: AuctionRuleSet = { offer_rules: [], carrier_rules: [], waterfalls: [], tier_show_rules: [] };
+
+// F27: the Bucket placement of one run (see runAuction). PURE apart from the
+// bundle it reads; the turn count and the visitor's share are saved by
+// persistAuctionResult after the response (bucket_write), never here.
+function placeInBucket(
+  input: RunAuctionInput,
+  ruleContext: Readonly<Record<string, unknown>>,
+  visitorKey: string,
+): { rules: AuctionRuleSet; in_share: boolean; trace: AuctionBucketTrace | null; write: BucketWrite | null } {
+  const bb = input.bundle.buckets;
+  if (bb === undefined || bb.buckets.length === 0) {
+    return {
+      rules: {
+        offer_rules: input.bundle.offer_rules,
+        carrier_rules: input.bundle.carrier_rules,
+        waterfalls: input.bundle.waterfalls ?? [],
+        tier_show_rules: input.bundle.tier_show_rules ?? [],
+      },
+      in_share: false,
+      trace: null,
+      write: null,
+    };
+  }
+  // The earlier share is only this visitor's when it was read for this key.
+  const stored = bb.visitor_key !== "" && bb.visitor_key === visitorKey ? bb.stored_pick : null;
+  const decision: BucketDecision | null = decideBucket({
+    buckets: bb.buckets,
+    context: ruleContext,
+    visitorKey,
+    counts: bb.counts,
+    stored,
+    forcedBucketPublicId: input.bucket_choice?.bucket ?? null,
+    forcedSharePublicId: input.bucket_choice?.share ?? null,
+  });
+  const checked = sortBuckets(bb.buckets).map((b) => ({
+    bucket_id: b.public_id,
+    name: b.name,
+    enabled: b.enabled,
+    matched: b.enabled && b.shares.length > 0 && conditionsMatch(b.conditions, ruleContext),
+  }));
+  if (decision === null) {
+    return {
+      rules: EMPTY_RULE_SET,
+      in_share: true,
+      trace: {
+        matched: false,
+        bucket_id: null,
+        bucket_name: null,
+        bucket_revision: null,
+        share_id: null,
+        share_name: null,
+        share_pct: null,
+        source: null,
+        share_count_before: null,
+        buckets_checked: checked,
+      },
+      write: null,
+    };
+  }
+  const record: BucketLogRecord = bucketLogRecord(decision);
+  const write: BucketWrite | null =
+    decision.source === "forced" || decision.source === "memory"
+      ? null
+      : {
+          auction_id: input.bundle.auction.id,
+          visitor_key: visitorKey,
+          bucket_id: decision.bucket.id,
+          bucket_revision: decision.bucket.revision,
+          share_id: decision.share.id,
+          count: decision.counted,
+        };
+  return {
+    rules: bb.share_rules[String(decision.share.id)] ?? EMPTY_RULE_SET,
+    in_share: true,
+    trace: {
+      matched: true,
+      bucket_id: record.bucket_id,
+      bucket_name: record.bucket_name,
+      bucket_revision: record.bucket_revision,
+      share_id: record.share_id,
+      share_name: record.share_name,
+      share_pct: record.share_pct,
+      source: record.source,
+      share_count_before: record.share_count_before,
+      buckets_checked: checked,
+    },
+    write,
   };
 }
 
@@ -2922,6 +3270,47 @@ export async function persistAuctionResult(
   result: RunAuctionResult,
 ): Promise<void> {
   const encryptionSecret = readEnvSecret(env, DEBUG_ENCRYPTION_SECRET_NAME);
+
+  // F27 Buckets: count this visitor in their share and remember the share for
+  // a reload — FIRST, so the next visitor's turn sees it as soon as possible.
+  // After the response (ctx.waitUntil), never on the visitor's wait; one
+  // round trip; fail-open like every write here (a lost count only makes the
+  // next visitor's turn slightly less exact).
+  const bw = result.bucket_write;
+  if (bw !== undefined) {
+    const now = Math.floor(Date.now() / 1000);
+    const writes: D1PreparedStatement[] = [];
+    if (bw.visitor_key !== "") {
+      writes.push(
+        env.DB.prepare(
+          `INSERT INTO leadgen_auction_share_picks
+             (auction_id, visitor_key, bucket_id, bucket_revision, share_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(auction_id, visitor_key) DO UPDATE SET
+             bucket_id = excluded.bucket_id,
+             bucket_revision = excluded.bucket_revision,
+             share_id = excluded.share_id,
+             created_at = excluded.created_at`,
+        ).bind(bw.auction_id, bw.visitor_key, bw.bucket_id, bw.bucket_revision, bw.share_id, now),
+      );
+    }
+    if (bw.count) {
+      writes.push(
+        env.DB.prepare(
+          `INSERT INTO leadgen_auction_share_turns (share_id, bucket_revision, visitors)
+           VALUES (?, ?, 1)
+           ON CONFLICT(share_id, bucket_revision) DO UPDATE SET visitors = visitors + 1`,
+        ).bind(bw.share_id, bw.bucket_revision),
+      );
+    }
+    if (writes.length > 0) {
+      try {
+        await env.DB.batch(writes);
+      } catch {
+        // fail-open (S28).
+      }
+    }
+  }
 
   // Provider request log rows + encrypted debug blob.
   for (const row of result.provider_log_rows) {
@@ -3023,14 +3412,30 @@ export async function persistAuctionResult(
     const redirectCol = log.redirect_json !== undefined ? ", redirect_json" : "";
     const redirectMark = log.redirect_json !== undefined ? ", ?" : "";
     const redirectBind = log.redirect_json !== undefined ? [log.redirect_json] : [];
-    try {
-      await env.DB.prepare(
+    // F27 (0084): bucket_json (an Auction with Buckets) and timing_json (set
+    // by every results request) — written only when present. timing_json is
+    // on every row, so if the row can't be written with them (a database
+    // that predates 0084, e.g. code live a moment before its migration) it is
+    // written again without them: the log row itself is never lost to F27.
+    const f27Cols: string[] = [];
+    const f27Bind: unknown[] = [];
+    if (log.bucket_json !== undefined) {
+      f27Cols.push("bucket_json");
+      f27Bind.push(log.bucket_json);
+    }
+    if (log.timing_json !== undefined) {
+      f27Cols.push("timing_json");
+      f27Bind.push(log.timing_json);
+    }
+    const insertLog = (withF27: boolean) => {
+      const cols = withF27 ? f27Cols : [];
+      return env.DB.prepare(
         `INSERT INTO leadgen_auction_result_log
            (auction_instance_id, auction_result_id, auction_config_id, session_id,
             funnel_attempt_id, funnel_id, funnel_variant_id, banner_render_ids_json,
             offers_considered_json, offers_excluded_json, carriers_shown_json, winner_json, unfilled_reason,
-            macro_context_json${waterfallCol}${redirectCol})
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${waterfallMark}${redirectMark})`,
+            macro_context_json${waterfallCol}${redirectCol}${cols.map((c) => `, ${c}`).join("")})
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${waterfallMark}${redirectMark}${cols.map(() => ", ?").join("")})`,
       )
         .bind(
           log.auction_instance_id,
@@ -3056,8 +3461,17 @@ export async function persistAuctionResult(
           }),
           ...waterfallBind,
           ...redirectBind,
+          ...(withF27 ? f27Bind : []),
         )
         .run();
+    };
+    try {
+      try {
+        await insertLog(true);
+      } catch (err) {
+        if (f27Cols.length === 0) throw err;
+        await insertLog(false);
+      }
     } catch {
       // fail-open (S28).
     }

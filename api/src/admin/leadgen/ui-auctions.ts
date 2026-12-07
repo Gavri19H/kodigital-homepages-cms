@@ -50,6 +50,7 @@ import type { auctionRowToApi } from "./auctions-handlers";
 import { dynWinnerLogicOptions, type DynWinnerLogicOption } from "./dynamic/slots";
 import { DYN_SETTINGS_FIELDS_SCRIPT } from "./ui-theme-manager";
 import type { LeadgenAuctionApi, LeadgenAuctionRuleApi } from "./db-types";
+import type { AuctionBucketApi, AuctionShareApi } from "./auction-buckets-handlers";
 // Rework §13-D5: the four auction-domain funnel-rule types' editor is RELOCATED
 // to the Auction tab via the NEW self-contained, REST-driven
 // renderRelocatedRulesEditor/RELOCATED_RULES_SCRIPT (ui-rules-builder.ts) — its
@@ -183,6 +184,60 @@ const LG_AUCTIONS_STYLES = `
 .lg-adel-content .modal-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:16px}
 .lg-adel-content [data-adel-blocked]{margin:0}
 .lg-adel-content [data-adel-blocked] a{color:inherit;text-decoration:underline}
+/* F27 Auction Buckets (plan Section 3): the Buckets list, the Bucket form, a
+   share's rules and the Simulator's Bucket lines. Same tokens as the rest of
+   the editor; share colours 4 and up repeat the set. */
+.lg-bk-card h3{margin:0 0 4px}
+.lg-bk-card>.form-help{margin:0 0 8px}
+.lg-bk-row{border:1px solid var(--c-border);border-radius:6px;padding:12px;margin:10px 0;display:flex;flex-direction:column;gap:8px;background:var(--c-bg);min-width:0}
+.lg-bk-row.lg-bk-off{background:var(--c-bg-alt)}
+.lg-bk-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lg-bk-num{width:24px;height:24px;border-radius:50%;background:var(--c-primary-light);color:var(--c-primary);font-weight:600;font-size:12px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.lg-bk-name{flex:1;min-width:120px;overflow-wrap:anywhere}
+.lg-bk-if{margin:0;overflow-wrap:anywhere}
+.lg-bk-bar{display:flex;height:30px;border-radius:6px;overflow:hidden;border:1px solid var(--c-border)}
+.lg-bk-bar span{display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px;min-width:0}
+.lg-bk-c0{background:#2563eb}.lg-bk-c1{background:#7c3aed}.lg-bk-c2{background:#0891b2}
+.lg-bk-shares{display:flex;flex-direction:column;gap:6px}
+.lg-bk-share{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
+.lg-bk-dot{width:10px;height:10px;border-radius:3px;flex:none}
+.lg-bk-share-text{flex:1;min-width:120px;overflow-wrap:anywhere}
+.lg-bk-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.lg-bk-actions .btn{gap:0}
+.lg-bk-del{background:var(--c-bg);color:#b91c1c;border-color:#fecaca}
+.lg-bk-del:hover{background:#fef2f2}
+.lg-bk-info{background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:6px;padding:8px 10px;font-size:13px;margin:8px 0}
+.lg-bk-err{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:6px;padding:8px 10px;font-size:13px;margin:6px 0}
+.lg-bk-err[hidden],.lg-bk-info[hidden]{display:none}
+.lg-bk-empty{border:1px dashed var(--c-border);border-radius:8px;padding:22px;text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center}
+.lg-bk-empty .form-help{margin:0;max-width:560px}
+.lg-bk-crumb{font-size:13px;color:var(--c-muted);margin:0 0 6px;overflow-wrap:anywhere}
+.lg-bk-crumb b{color:var(--c-text)}
+.lg-bk-sharerow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}
+.lg-bk-sharerow [data-bk-share-name]{flex:1 1 220px;min-width:0;width:auto}
+.lg-bk-pct{display:inline-flex;align-items:center;gap:4px;flex:none}
+.lg-bk-pct .form-input{width:96px}
+.lg-bk-sharerow .lg-bk-err{flex:1 1 100%;margin:0}
+.lg-bk-total{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}
+.lg-bk-total-ok{background:#d1fae5;color:#065f46}
+.lg-bk-total-bad{background:#fee2e2;color:#991b1b}
+.form-input.lg-bk-invalid{border-color:var(--c-error);box-shadow:0 0 0 3px #fee2e2}
+/* The IF builder's rows in the Bucket form (mockup 2): one line per condition
+   (the builder's own structural layout, scoped here; the rule form is as before). */
+#lg-bk-cond-mount .lg-rb-sentence{font-style:italic;color:var(--c-muted);margin:0 0 8px}
+#lg-bk-cond-mount .lg-rb-cluster{border:1px solid var(--c-border);border-radius:6px;padding:8px;margin:4px 0}
+#lg-bk-cond-mount .lg-rb-andsep,#lg-bk-cond-mount .lg-rb-orsep{font-weight:600;text-transform:uppercase;font-size:11px;letter-spacing:.06em;color:var(--c-muted);margin:6px 4px}
+#lg-bk-cond-mount .lg-rb-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0}
+#lg-bk-cond-mount .lg-rb-row .form-select,#lg-bk-cond-mount .lg-rb-row .form-input{width:auto;min-width:96px;flex:1 1 150px}
+#lg-bk-cond-mount .lg-rb-val{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;flex:1 1 150px;min-width:0}
+#lg-bk-cond-mount .lg-rb-cardactions{margin-top:8px}
+.lg-bk-trace{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:var(--c-bg);border:1px solid var(--c-border);border-radius:6px;padding:10px;display:flex;flex-direction:column;gap:3px;margin:8px 0;overflow-wrap:anywhere}
+@media (max-width:640px){
+  .lg-bk-wide{display:none}
+  .lg-bk-sharerow [data-bk-share-name]{flex-basis:100%}
+  #lg-bk-cond-mount .lg-rb-row .form-select,#lg-bk-cond-mount .lg-rb-row .form-input,#lg-bk-cond-mount .lg-rb-val{flex-basis:100%}
+  .lg-bk-share .btn,.lg-bk-actions .btn{min-height:32px}
+}
 `;
 
 // ---------------------------------------------------------------------------
@@ -1064,7 +1119,15 @@ function rulesEditData(rules: LeadgenAuctionRuleApi[]): string {
   return JSON.stringify(data).replace(/</g, "\\u003c");
 }
 
-function renderWaterfallRow(r: LeadgenAuctionRuleApi, names: Map<number, string>, live: Set<number>, fields: readonly RuleBuilderField[]): string {
+// F27: inside a Bucket share a waterfall covers the whole share (the split is
+// set on the shares), so the row says "whole share" instead of a traffic %.
+function renderWaterfallRow(
+  r: LeadgenAuctionRuleApi,
+  names: Map<number, string>,
+  live: Set<number>,
+  fields: readonly RuleBuilderField[],
+  inShare = false,
+): string {
   const conditions = JSON.stringify(r.conditions_json ?? {});
   const tiers = r.tiers ?? [];
   const tierItems = tiers
@@ -1077,7 +1140,7 @@ function renderWaterfallRow(r: LeadgenAuctionRuleApi, names: Map<number, string>
   return `<div class="lg-rule-row" data-rule-id="${escapeHtml(r.public_id)}" data-rule-level="offer" data-rule-action="waterfall">
   <div class="lg-rule-grid">
     <span><strong>Waterfall</strong></span>
-    <span data-rule-share>${escapeHtml(shareLabel(r.traffic_share_pct))}</span>
+    <span data-rule-share>${inShare ? "whole share" : escapeHtml(shareLabel(r.traffic_share_pct))}</span>
     <span>priority ${r.priority}${r.enabled ? "" : " · disabled"}</span>
   </div>
   <ol class="lg-waterfall-tiers" data-waterfall-tiers>${tierItems}</ol>
@@ -1157,7 +1220,246 @@ function liveOfferOptions(participating: ParticipatingOffer[]): Array<[number, s
   return [...offerNamesById(participating)].filter(([id]) => live.has(id));
 }
 
-function renderRulesPanel(rules: LeadgenAuctionRuleApi[], participating: ParticipatingOffer[], fields: readonly RuleBuilderField[] = [], fieldsFailed = false): string {
+// ---------------------------------------------------------------------------
+// F27 Auction Buckets (migration 0084, plan "Auction Buckets" Section 3).
+//
+// The Rules tab has three modes:
+//   - no Buckets: a "Buckets" card (empty state, mockup 4) above today's
+//     rules, which stay exactly as they are;
+//   - Buckets (mockup 1): the Buckets list replaces today's flat rules list
+//     (in an Auction with Buckets every rule sits in a share);
+//   - a share's rules (?share=lgas_…, mockup 3): today's rules screen for that
+//     one share, with a breadcrumb and "← Back to Buckets".
+// Bucket and share names are operator input: every one is escapeHtml-escaped
+// here and set with textContent in the script. They appear only in the Admin.
+// ---------------------------------------------------------------------------
+
+export interface BucketsView {
+  // GET /auctions/:id/buckets answered (false on a load error).
+  loaded: boolean;
+  buckets: AuctionBucketApi[];
+  // Rules that sit in no share (they don't run while the Auction has Buckets).
+  auctionRuleCount: number;
+  // /admin/leadgen/auction/:id/edit
+  editorPath: string;
+  // The share whose rules are open (?share=…), or null.
+  share: { bucket: AuctionBucketApi; share: AuctionShareApi } | null;
+  // ?share=… named a share that no longer exists.
+  shareMissing: boolean;
+}
+
+function pctText(pct: number): string {
+  return String(Number(Number(pct).toFixed(2)));
+}
+
+function countWords(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+function bucketHasConditions(b: AuctionBucketApi): boolean {
+  const groups = b.conditions_json?.groups;
+  return Array.isArray(groups) && groups.length > 0;
+}
+
+function shareColorClass(i: number): string {
+  return `lg-bk-c${i % 3}`;
+}
+
+function shareRulesHref(editorPath: string, sharePublicId: string): string {
+  return `${editorPath}?share=${encodeURIComponent(sharePublicId)}`;
+}
+
+function bucketsTabHref(editorPath: string): string {
+  return `${editorPath}?tab=rules`;
+}
+
+// The data the script needs to fill the Bucket form, move Buckets and fill the
+// Simulator's share list. `<` is escaped so the JSON can never close its tag.
+function bucketsDataBlob(buckets: readonly AuctionBucketApi[]): string {
+  const data = {
+    buckets: buckets.map((b) => ({
+      public_id: b.public_id,
+      name: b.name,
+      enabled: b.enabled,
+      conditions_json: b.conditions_json ?? { groups: [] },
+      shares: b.shares.map((s) => ({ public_id: s.public_id, name: s.name, share_pct: s.share_pct })),
+    })),
+  };
+  return JSON.stringify(data).replace(/</g, "\\u003c");
+}
+
+function renderBucketRow(
+  b: AuctionBucketApi,
+  index: number,
+  total: number,
+  lastEnabledIndex: number,
+  fields: readonly RuleBuilderField[],
+  editorPath: string,
+): string {
+  const id = escapeHtml(b.public_id);
+  const name = escapeHtml(b.name);
+  const hasConditions = bucketHasConditions(b);
+  const ifLine = hasConditions
+    ? `IF: ${ifSentence(b.conditions_json, fields)}`
+    : index === 0
+      ? "No conditions: every visitor."
+      : "No conditions: every visitor who didn't match a Bucket above.";
+  const bar = b.shares
+    .map((s, j) => {
+      const label = escapeHtml(`${s.name} · ${pctText(s.share_pct)}%`);
+      return `<span class="${shareColorClass(j)}" style="width:${pctText(s.share_pct)}%" title="${label}">${label}</span>`;
+    })
+    .join("");
+  const shareLines = b.shares
+    .map(
+      (s, j) => `<div class="lg-bk-share" data-share-row="${escapeHtml(s.public_id)}">
+        <i class="lg-bk-dot ${shareColorClass(j)}" aria-hidden="true"></i>
+        <span class="lg-bk-share-text">${escapeHtml(s.name)}<span class="lg-bk-wide"> · ${pctText(s.share_pct)}% · ${countWords(s.rule_count, "rule", "rules")}</span> · <b>${s.visitors_since_edit}</b> ${s.visitors_since_edit === 1 ? "visitor" : "visitors"}<span class="lg-bk-wide"> since last edit</span></span>
+        <a class="btn btn-sm btn-secondary" href="${escapeHtml(shareRulesHref(editorPath, s.public_id))}" data-open-share-rules="${escapeHtml(s.public_id)}">Open rules</a>
+      </div>`,
+    )
+    .join("");
+  // Plan Section 3 mockup 4: a catch-all above other turned-on Buckets hides them.
+  const unreachable =
+    b.enabled && !hasConditions && index < lastEnabledIndex
+      ? `<p class="lg-bk-info" data-bucket-warning="unreachable">This Bucket has no conditions, so no Bucket below it can ever be reached. Move it to the end of the list.</p>`
+      : "";
+  const upDisabled = index === 0 ? " disabled" : "";
+  const downDisabled = index === total - 1 ? " disabled" : "";
+  return `<div class="lg-bk-row${b.enabled ? "" : " lg-bk-off"}" data-bucket-row="${id}">
+    <div class="lg-bk-head"><span class="lg-bk-num">${index + 1}</span><strong class="lg-bk-name">${name}</strong>${
+      b.enabled
+        ? `<span class="badge badge-published" data-bucket-state="on">On</span>`
+        : `<span class="badge badge-draft" data-bucket-state="off">Off</span>`
+    }</div>
+    <p class="form-help lg-bk-if" data-bucket-if>${ifLine}</p>
+    ${unreachable}
+    <div class="lg-bk-bar" data-bucket-bar>${bar}</div>
+    <div class="lg-bk-shares">${shareLines}</div>
+    <div class="lg-bk-actions">
+      <button type="button" class="btn btn-sm btn-secondary" data-bucket-edit="${id}">Edit<span class="lg-bk-wide">&nbsp;bucket</span></button>
+      <button type="button" class="btn btn-sm btn-secondary" data-bucket-move="up" data-bucket-id="${id}" aria-label="Move ${name} up"${upDisabled}>&#8593;</button>
+      <button type="button" class="btn btn-sm btn-secondary" data-bucket-move="down" data-bucket-id="${id}" aria-label="Move ${name} down"${downDisabled}>&#8595;</button>
+      <button type="button" class="btn btn-sm btn-secondary" data-bucket-toggle="${id}" data-bucket-enabled="${b.enabled ? "1" : "0"}">${b.enabled ? "Turn off" : "Turn on"}</button>
+      <button type="button" class="btn btn-sm lg-bk-del" data-bucket-delete="${id}" data-bucket-name="${name}">Delete</button>
+    </div>
+  </div>`;
+}
+
+// The Buckets card at the top of the Rules tab: the list (mockup 1), the empty
+// state (mockup 4) or a load error. Not shown while a share's rules are open.
+function renderBucketsCard(view: BucketsView, fields: readonly RuleBuilderField[]): string {
+  const missing = view.shareMissing
+    ? `<p class="alert alert-warning" data-share-missing>That share wasn't found. It may have been deleted. Here are the Buckets.</p>`
+    : "";
+  const msg = `<p id="lg-bk-msg" class="lg-bk-err" role="alert" hidden></p>`;
+  if (!view.loaded) {
+    return `<div class="card lg-bk-card" data-buckets-error>
+    <h3>Buckets</h3>
+    ${missing}
+    <p class="alert alert-error" role="alert">Couldn't load the Buckets. Reload the page to try again.</p>
+  </div>`;
+  }
+  if (view.buckets.length === 0) {
+    return `<div class="card lg-bk-card" data-buckets-empty>
+    <h3>Buckets</h3>
+    ${missing}
+    <div class="lg-bk-empty">
+      <strong>No Buckets yet</strong>
+      <p class="form-help">This Auction runs its rules below for every visitor, as today. Add a Bucket to place visitors by their answers. Its rules will move into the Bucket's first share.</p>
+      <button type="button" class="btn btn-sm btn-primary" data-bucket-add>+ Add first bucket</button>
+    </div>
+    ${msg}
+  </div>`;
+  }
+  const buckets = view.buckets;
+  let lastEnabledIndex = -1;
+  buckets.forEach((b, i) => {
+    if (b.enabled) lastEnabledIndex = i;
+  });
+  const rows = buckets.map((b, i) => renderBucketRow(b, i, buckets.length, lastEnabledIndex, fields, view.editorPath)).join("");
+  const notes: string[] = [];
+  if (lastEnabledIndex === -1) {
+    notes.push(`<p class="lg-bk-info" data-bucket-warning="all-off">Every Bucket is turned off, so every visitor gets this Auction with no rules.</p>`);
+  } else if (bucketHasConditions(buckets[lastEnabledIndex]!)) {
+    notes.push(
+      `<p class="lg-bk-info" data-bucket-warning="no-catch-all">Visitors who match no Bucket get this Auction with no rules. To give them rules, add a last Bucket with no conditions.</p>`,
+    );
+  }
+  if (view.auctionRuleCount > 0) {
+    notes.push(
+      `<p class="lg-bk-info" data-bucket-warning="outside-rules">${countWords(view.auctionRuleCount, "rule", "rules")} of this Auction ${view.auctionRuleCount === 1 ? "sits" : "sit"} outside its Buckets. ${view.auctionRuleCount === 1 ? "It doesn't" : "They don't"} run while the Auction has Buckets.</p>`,
+    );
+  }
+  return `<div class="card lg-bk-card" data-buckets-list>
+    <h3>Buckets</h3>
+    ${missing}
+    <p class="form-help">After the funnel is finished, each visitor goes to the first Bucket their answers match. Inside a Bucket, visitors take turns between its shares.</p>
+    ${rows}
+    ${notes.join("\n    ")}
+    <div class="lg-bk-actions"><button type="button" class="btn btn-sm btn-primary" data-bucket-add>+ Add bucket</button></div>
+    ${msg}
+  </div>`;
+}
+
+// Add / edit a Bucket (mockup 2). Hidden until "+ Add bucket" or "Edit bucket";
+// the script fills it from the #lg-bk-data blob and mounts the same IF builder
+// the rule form uses (window.lgRulesBuilder). `fieldsBlob` carries the IF
+// builder's fields when the rule form (which normally holds them) is absent.
+function renderBucketForm(fieldsFailed: boolean, fieldsBlob: string): string {
+  return `<div class="card lg-bk-card" id="lg-bk-form" data-bucket-form hidden>
+    <p class="lg-bk-crumb">Rules › <b data-bk-form-title>Add bucket</b></p>
+    <div class="form-group">
+      <label class="form-label" for="lg-bk-name">Bucket name</label>
+      <input id="lg-bk-name" class="form-input" maxlength="80" autocomplete="off" />
+      <p class="lg-bk-err" data-bk-error="name" role="alert" hidden></p>
+    </div>
+    <div class="form-group">
+      <label class="form-label">IF the visitor's answers match (all of these)</label>
+      ${fieldsFailed ? `<p class="alert alert-error" data-rule-fields-error>Could not load this auction's funnel questions — reload the page to try again.</p>` : ""}
+      <div id="lg-bk-cond-mount" data-bk-cond-mount></div>
+      <input type="hidden" id="lg-bk-conditions" value='{"groups":[]}' />
+      ${fieldsBlob}
+      <p class="form-help">The same condition builder as today's rules. Leave empty to take every visitor who reaches this Bucket.</p>
+      <p class="lg-bk-err" data-bk-error="conditions_json" role="alert" hidden></p>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Shares (must add up to 100%)</label>
+      <div id="lg-bk-shares" data-bk-shares></div>
+      <div class="lg-bk-total">
+        <button type="button" class="btn btn-sm btn-secondary" id="lg-bk-share-add">+ Add share</button>
+        <span class="lg-editor-spacer"></span>
+        <span class="badge lg-bk-total-ok" id="lg-bk-total" data-bk-total>Total 100%</span>
+      </div>
+      <p class="lg-bk-err" data-bk-error="shares" role="alert" hidden></p>
+      <template id="lg-bk-share-template"><div class="lg-bk-sharerow" data-bk-share-row>
+        <input class="form-input" data-bk-share-name maxlength="80" autocomplete="off" aria-label="Share name" />
+        <span class="lg-bk-pct"><input type="number" class="form-input" data-bk-share-pct min="0.01" max="100" step="0.01" aria-label="Share of the Bucket (%)" /><span class="lg-affix">%</span></span>
+        <button type="button" class="btn btn-sm btn-secondary" data-bk-share-up aria-label="Move share up">&#8593;</button>
+        <button type="button" class="btn btn-sm btn-secondary" data-bk-share-down aria-label="Move share down">&#8595;</button>
+        <button type="button" class="btn btn-sm lg-bk-del" data-bk-share-remove aria-label="Remove share">&#10005;</button>
+        <p class="lg-bk-err" data-bk-share-error role="alert" hidden></p>
+      </div></template>
+    </div>
+    <p class="lg-bk-err" data-bk-error="form" role="alert" hidden></p>
+    <div class="lg-bk-actions">
+      <button type="button" class="btn btn-primary" id="lg-bk-save">Save bucket</button>
+      <button type="button" class="btn btn-outline" id="lg-bk-cancel">Cancel</button>
+    </div>
+    <p class="form-help" data-bk-note><span data-bk-note-restart>Saving restarts this Bucket's turn count. </span>Changes are live as soon as they're saved, as with rules today. Try them in the Simulator first.</p>
+  </div>`;
+}
+
+function renderRulesPanel(
+  rules: LeadgenAuctionRuleApi[],
+  participating: ParticipatingOffer[],
+  fields: readonly RuleBuilderField[] = [],
+  fieldsFailed = false,
+  // F27: null = the Rules tab exactly as before Buckets.
+  view: BucketsView | null = null,
+): string {
+  const inShare = view !== null && view.share !== null;
+  const listMode = view !== null && !inShare && view.loaded && view.buckets.length > 0;
   const names = offerNamesById(participating);
   const live = liveOfferIds(participating);
   const waterfalls = rules.filter((r) => r.action === "waterfall");
@@ -1172,21 +1474,52 @@ function renderRulesPanel(rules: LeadgenAuctionRuleApi[], participating: Partici
     .join("");
   // `<` can never close the carrier script tag.
   const fieldsJson = JSON.stringify(fields).replace(/</g, "\\u003c");
+  const fieldsBlob = `<script type="application/json" id="lg-r-cond-fields">${fieldsJson}</script>`;
   const rulesHtml =
     rules.length === 0
       ? `<p class="form-help" data-rules-empty>No rules yet.</p>`
-      : `${waterfalls.length > 0 ? `<h4>Waterfalls</h4>${renderWaterfallCoverage(waterfalls)}${waterfalls.map((w) => renderWaterfallRow(w, names, live, fields)).join("")}` : ""}
+      : `${waterfalls.length > 0 ? `<h4>Waterfalls</h4>${inShare ? "" : renderWaterfallCoverage(waterfalls)}${waterfalls.map((w) => renderWaterfallRow(w, names, live, fields, inShare)).join("")}` : ""}
 ${tierRules.length > 0 ? `<h4>Tier-level</h4>${tierRules.map(row).join("")}` : ""}
 <h4>Offer-level</h4>${offerRules.map(row).join("") || `<p class="form-help">None.</p>`}
 <h4>Carrier-level</h4>${carrierRules.map(row).join("") || `<p class="form-help">None.</p>`}`;
-  return `<div class="lg-apanel" data-panel="rules">
-  <div class="card">
+
+  // Buckets list mode: no flat rules list and no rule form (every rule sits in
+  // a share; "Open rules" opens one).
+  if (listMode && view !== null) {
+    return `<div class="lg-apanel" data-panel="rules">
+  ${renderBucketsCard(view, fields)}
+  ${renderBucketForm(fieldsFailed, fieldsBlob)}
+</div>`;
+  }
+
+  const bucketsTop = view !== null && !inShare ? `${renderBucketsCard(view, fields)}\n  ${view.loaded ? renderBucketForm(fieldsFailed, "") : ""}` : "";
+  const rulesCard =
+    inShare && view !== null && view.share !== null
+      ? `<div class="card" data-share-rules>
+    <p class="lg-bk-crumb" data-share-crumb><a href="${escapeHtml(bucketsTabHref(view.editorPath))}">Rules</a> › ${escapeHtml(view.share.bucket.name)} › <b>${escapeHtml(view.share.share.name)} · ${pctText(view.share.share.share_pct)}%</b></p>
+    <h3>Rules for ${escapeHtml(view.share.share.name)}</h3>
+    <p class="form-help">These run only for visitors in this share. They work exactly like the Auction's rules today.</p>
+    <div id="lg-a-rules-list">${rulesHtml}</div>
+    <script type="application/json" id="lg-a-rules-data">${rulesEditData(rules)}</script>
+    <p id="lg-a-rules-msg" class="form-help" hidden></p>
+    <div class="lg-bk-actions">
+      <button type="button" class="btn btn-sm btn-primary" id="lg-a-share-add-rule">+ Add a rule</button>
+      <a class="btn btn-sm btn-secondary" href="${escapeHtml(bucketsTabHref(view.editorPath))}" data-back-to-buckets>&#8592; Back to Buckets</a>
+    </div>
+  </div>`
+      : `<div class="card">
     <h3>Rules — IF/THEN for offers, tiers and carriers</h3>
     <div id="lg-a-rules-list">${rulesHtml}</div>
     <script type="application/json" id="lg-a-rules-data">${rulesEditData(rules)}</script>
     <p id="lg-a-rules-msg" class="form-help" hidden></p>
-  </div>
-  <div class="card" id="lg-a-rule-builder">
+  </div>`;
+  const waterfallHelp = inShare
+    ? "Inside a share, a waterfall covers the whole share, because the split is set on the shares."
+    : "The waterfalls of an auction split its traffic: together they cover at most 100%.";
+  return `<div class="lg-apanel" data-panel="rules">
+  ${bucketsTop}
+  ${rulesCard}
+  <div class="card" id="lg-a-rule-builder"${inShare ? " hidden" : ""}>
     <h4 id="lg-a-rule-heading">Add a rule</h4>
     <div class="lg-rule-grid">
       <div class="form-group" data-rule-level-field>
@@ -1202,14 +1535,14 @@ ${tierRules.length > 0 ? `<h4>Tier-level</h4>${tierRules.map(row).join("")}` : "
         <input id="lg-r-priority" type="number" class="form-input" step="1" value="100" />
       </div>
     </div>
-    <div class="form-group">
+    <div class="form-group" data-rule-share-field>
       <label class="form-label" for="lg-r-share">Share of traffic (%)</label>
       <input id="lg-r-share" type="number" class="form-input" min="0.01" max="100" step="0.01" placeholder="all traffic" />
       <p class="form-help" data-rule-share-help>Leave blank to apply to all traffic. Each visitor keeps the same share for their whole session.</p>
     </div>
     <div class="form-group" data-rule-waterfall-field hidden>
       <label class="form-label">Tiers — the visitor sees the first tier that shows a result</label>
-      <p class="form-help">Tier 2 is only called if Tier 1 shows nothing, and so on. An offer counts only if the visitor meets its own rules (regions, cap, the rules above). A tier with several offers shows them together, like an offerwall. The waterfalls of an auction split its traffic: together they cover at most 100%.</p>
+      <p class="form-help">Tier 2 is only called if Tier 1 shows nothing, and so on. An offer counts only if the visitor meets its own rules (regions, cap, the rules above). A tier with several offers shows them together, like an offerwall. ${waterfallHelp}</p>
       <div id="lg-r-tiers" data-waterfall-tiers-editor></div>
       <button type="button" class="btn btn-sm btn-secondary" id="lg-r-tier-add">+ Add tier</button>
       ${renderTierTemplate(participating)}
@@ -1233,7 +1566,7 @@ ${tierRules.length > 0 ? `<h4>Tier-level</h4>${tierRules.map(row).join("")}` : "
       ${fieldsFailed ? `<p class="alert alert-error" data-rule-fields-error>Could not load this auction's funnel questions — reload the page to try again.</p>` : ""}
       <div id="lg-r-cond-mount" data-rule-cond-mount></div>
       <input type="hidden" id="lg-r-conditions" value='{"groups":[]}' />
-      <script type="application/json" id="lg-r-cond-fields">${fieldsJson}</script>
+      ${fieldsBlob}
     </div>
     <label class="lg-check" data-rule-strictly-field><input type="checkbox" id="lg-r-strictly" /> Overrides other rules</label>
     <label class="lg-check"><input type="checkbox" id="lg-r-enabled" checked /> enabled</label>
@@ -1312,7 +1645,13 @@ interface SimFunnel {
   quote_name: string | null;
 }
 
-function renderSimulatorPanel(rules: LeadgenAuctionRuleApi[], participating: ParticipatingOffer[], funnels: readonly SimFunnel[] = []): string {
+function renderSimulatorPanel(
+  rules: LeadgenAuctionRuleApi[],
+  participating: ParticipatingOffer[],
+  funnels: readonly SimFunnel[] = [],
+  // F27: the Auction's Buckets (empty = no Buckets: the Simulator as before).
+  buckets: readonly AuctionBucketApi[] = [],
+): string {
   const funnelPicker =
     funnels.length === 0
       ? ""
@@ -1334,7 +1673,10 @@ function renderSimulatorPanel(rules: LeadgenAuctionRuleApi[], participating: Par
     </div>`;
   // 0062: pick the waterfall path to simulate (only shown when there is one).
   const names = offerNamesById(participating);
-  const waterfalls = rules.filter((r) => r.action === "waterfall" && r.enabled);
+  // F27: with Buckets the waterfall comes from the share the run is placed in
+  // (its first waterfall whose IF matches), so the old by-share picker is
+  // replaced by the Bucket / share pickers below.
+  const waterfalls = buckets.length > 0 ? [] : rules.filter((r) => r.action === "waterfall" && r.enabled);
   const waterfallPicker =
     waterfalls.length === 0
       ? ""
@@ -1351,11 +1693,35 @@ function renderSimulatorPanel(rules: LeadgenAuctionRuleApi[], participating: Par
         <option value="none">Normal auction (no waterfall)</option>
       </select>
     </div>`;
+  // F27 (mockup 5): force a Bucket and share, or let the run be placed like
+  // the next visitor. The share list follows the chosen Bucket (script).
+  const bucketPicker =
+    buckets.length === 0
+      ? ""
+      : `<div class="lg-scalars" data-sim-buckets>
+      <div class="form-group">
+        <label class="form-label" for="lg-sim-bucket">Bucket</label>
+        <select id="lg-sim-bucket" class="form-select" data-sim-bucket>
+          <option value="">Automatic: first match</option>
+          ${buckets
+            .map((b) => `<option value="${escapeHtml(b.public_id)}">${escapeHtml(b.enabled ? b.name : `${b.name} (turned off)`)}</option>`)
+            .join("")}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="lg-sim-share">Share</label>
+        <select id="lg-sim-share" class="form-select" data-sim-share disabled>
+          <option value="">Automatic: next in turn</option>
+        </select>
+      </div>
+    </div>
+    <p class="form-help" data-sim-buckets-help>You can also force a Bucket and share, to test a path that isn't next in turn.</p>`;
   return `<div class="lg-apanel" data-panel="simulator">
   <div class="card">
     <h3>Simulator (dry-run)</h3>
     <p class="form-help" data-simulator-dryrun>Dry-run explainability trace against sample answers. No writes; staging-only carrier resolve.</p>
     ${funnelPicker}
+    ${bucketPicker}
     ${waterfallPicker}
     <div class="form-group">
       <label class="form-label" for="lg-sim-answers">Sample answers (JSON, optional)</label>
@@ -1392,6 +1758,28 @@ function renderAnalyticsPanel(): string {
 </div>`;
 }
 
+// F27: the tab the editor opens on. Analytics loads on click only, so it is
+// not a starting tab.
+type EditorTab = "settings" | "participating" | "rules" | "banner" | "simulator" | "analytics";
+const START_TABS: readonly EditorTab[] = ["settings", "participating", "rules", "banner", "simulator"];
+
+function parseStartTab(raw: string | undefined): EditorTab {
+  const t = (raw ?? "").trim();
+  return (START_TABS as readonly string[]).includes(t) ? (t as EditorTab) : "settings";
+}
+
+// Every panel is rendered as `<div class="lg-apanel" data-panel="…"` (Settings
+// with " active"); move "active" to the starting tab's panels. Author text is
+// escaped, so it can never contain this markup.
+function openOnTab(panelsHtml: string, tab: EditorTab): string {
+  if (tab === "settings") return panelsHtml;
+  return panelsHtml
+    .split('<div class="lg-apanel active" data-panel="settings"')
+    .join('<div class="lg-apanel" data-panel="settings"')
+    .split(`<div class="lg-apanel" data-panel="${tab}"`)
+    .join(`<div class="lg-apanel active" data-panel="${tab}"`);
+}
+
 function auctionDataBlob(a: LeadgenAuctionApi): string {
   const data = { auction_public_id: a.public_id, auction_id: a.id, auction_type: a.auction_type };
   return JSON.stringify(data).replace(/</g, "\\u003c");
@@ -1411,8 +1799,13 @@ function auctionEditorHtml(
   defaultQuotePublicId: string | null,
   ruleFields: RuleBuilderField[] | null = [],
   simFunnels: readonly SimFunnel[] = [],
+  // F27: the Buckets view of the Rules tab (null = as before) and the tab the
+  // page opens on (?tab=…, or Rules when a share's rules are open).
+  extra: { buckets?: BucketsView | null; startTab?: EditorTab } = {},
 ): string {
   const winnerOptions = additionalWinnerOptions();
+  const bucketsView = extra.buckets ?? null;
+  const startTab: EditorTab = extra.startTab ?? "settings";
   const head = `<div class="lg-editor-head">
     <a href="/admin/leadgen/auction" class="btn btn-outline">&#8592; Auctions</a>
     <h2 class="lg-editor-title">${escapeHtml(a.auction_name)}</h2>
@@ -1421,29 +1814,38 @@ function auctionEditorHtml(
     <button type="button" id="lg-a-save" class="btn btn-primary">Save settings</button>
   </div>`;
 
+  const tabButton = (tab: EditorTab, label: string): string =>
+    `<button type="button" class="lg-atab${tab === startTab ? " active" : ""}" data-tab="${tab}">${label}</button>`;
   const subtabs = `<nav class="lg-atabs" aria-label="Auction editor tabs">
-  <button type="button" class="lg-atab active" data-tab="settings">Settings</button>
-  <button type="button" class="lg-atab" data-tab="participating">Participating Offers</button>
-  <button type="button" class="lg-atab" data-tab="rules">Rules</button>
-  <button type="button" class="lg-atab" data-tab="banner">Banner builder</button>
-  <button type="button" class="lg-atab" data-tab="simulator">Simulator</button>
-  <button type="button" class="lg-atab" data-tab="analytics">Analytics</button>
+  ${tabButton("settings", "Settings")}
+  ${tabButton("participating", "Participating Offers")}
+  ${tabButton("rules", "Rules")}
+  ${tabButton("banner", "Banner builder")}
+  ${tabButton("simulator", "Simulator")}
+  ${tabButton("analytics", "Analytics")}
 </nav>`;
 
+  const simBuckets = bucketsView !== null && bucketsView.loaded ? bucketsView.buckets : [];
+  const sharePublicId = bucketsView?.share?.share.public_id ?? "";
+  const panels = openOnTab(
+    `${renderSettingsPanel(a, participating, quoteName, quoteOptions, winnerOptions)}
+  ${renderParticipatingPanel(a, participating, activity, verticals)}
+  ${renderRulesPanel(rules, participating, ruleFields ?? [], ruleFields === null, bucketsView)}
+  ${renderRelocatedFunnelRulesPanel(relocatedQuotes, defaultQuotePublicId)}
+  ${renderBannerPanel(banner)}
+  ${renderSimulatorPanel(rules, participating, simFunnels, simBuckets)}
+  ${renderAnalyticsPanel()}`,
+    startTab,
+  );
   const content = `${renderLeadgenTabs("auction")}
-<div id="lg-auction-editor" data-auction-id="${a.id}" data-auction-public-id="${escapeHtml(a.public_id)}" data-auction-type="${escapeHtml(a.auction_type)}">
+<div id="lg-auction-editor" data-auction-id="${a.id}" data-auction-public-id="${escapeHtml(a.public_id)}" data-auction-type="${escapeHtml(a.auction_type)}"${sharePublicId !== "" ? ` data-share-id="${escapeHtml(sharePublicId)}"` : ""}>
   ${head}
   <p id="lg-auction-error" class="alert alert-error" hidden role="alert"></p>
   <p id="lg-auction-ok" class="alert alert-success" hidden role="status"></p>
   ${subtabs}
-  ${renderSettingsPanel(a, participating, quoteName, quoteOptions, winnerOptions)}
-  ${renderParticipatingPanel(a, participating, activity, verticals)}
-  ${renderRulesPanel(rules, participating, ruleFields ?? [], ruleFields === null)}
-  ${renderRelocatedFunnelRulesPanel(relocatedQuotes, defaultQuotePublicId)}
-  ${renderBannerPanel(banner)}
-  ${renderSimulatorPanel(rules, participating, simFunnels)}
-  ${renderAnalyticsPanel()}
+  ${panels}
   <script type="application/json" id="lg-auction-data">${auctionDataBlob(a)}</script>
+  ${simBuckets.length > 0 ? `<script type="application/json" id="lg-bk-data">${bucketsDataBlob(simBuckets)}</script>` : ""}
 </div>`;
 
   return leadgenPageShell({
@@ -1487,7 +1889,34 @@ export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> 
 
   const encoded = encodeURIComponent(a.public_id);
   const offersRes = await apiJson<{ items: ParticipatingOffer[] }>(c.env, `/api/admin/leadgen/auctions/${encoded}/offers`);
-  const rulesRes = await apiJson<{ items: LeadgenAuctionRuleApi[] }>(c.env, `/api/admin/leadgen/auctions/${encoded}/rules`);
+  // F27 Buckets. ?share=<lgas_…> opens that share's rules (the Rules tab);
+  // without it the rules listed are the ones in no share — every rule of an
+  // Auction without Buckets, exactly as before.
+  const bucketsRes = await apiJson<{ items: AuctionBucketApi[]; auction_rule_count: number }>(
+    c.env,
+    `/api/admin/leadgen/auctions/${encoded}/buckets`,
+  );
+  const buckets = bucketsRes.ok && Array.isArray(bucketsRes.body.items) ? bucketsRes.body.items : [];
+  const shareParam = c.req.query("share")?.trim() ?? "";
+  let openShare: BucketsView["share"] = null;
+  for (const bucket of buckets) {
+    const share = bucket.shares.find((s) => s.public_id === shareParam);
+    if (shareParam !== "" && share !== undefined) openShare = { bucket, share };
+  }
+  const rulesPath =
+    openShare !== null
+      ? `/api/admin/leadgen/auctions/${encoded}/rules?share=${encodeURIComponent(openShare.share.public_id)}`
+      : `/api/admin/leadgen/auctions/${encoded}/rules`;
+  const rulesRes = await apiJson<{ items: LeadgenAuctionRuleApi[] }>(c.env, rulesPath);
+  const bucketsView: BucketsView = {
+    loaded: bucketsRes.ok,
+    buckets,
+    auctionRuleCount: bucketsRes.ok ? Number(bucketsRes.body.auction_rule_count) || 0 : 0,
+    editorPath: `/admin/leadgen/auction/${encoded}/edit`,
+    share: openShare,
+    shareMissing: bucketsRes.ok && shareParam !== "" && openShare === null,
+  };
+  const startTab: EditorTab = shareParam !== "" ? "rules" : parseStartTab(c.req.query("tab"));
   const bannerRes = await apiJson<BannerConfig>(c.env, `/api/admin/leadgen/auctions/${encoded}/banner`);
   // OWNER 2026-10-01: the IF builder's fields — the questions of the funnels
   // that run this auction + the visitor facts (rule-fields.ts).
@@ -1531,6 +1960,7 @@ export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> 
       defaultQuotePublicId,
       ruleFieldsRes.ok ? ruleFieldsRes.body.fields : null,
       funnelsRes.ok ? funnelsRes.body.items : [],
+      { buckets: bucketsView, startTab },
     ),
   );
 }
@@ -1605,6 +2035,18 @@ function auctionEditorScript(hasDynWinners: boolean): string {
   function isChecked(id) { var el = byId(id); return el ? !!el.checked : false; }
   function setHidden(sel, hidden) { var el = root.querySelector(sel); if (el) { if (hidden) { el.setAttribute('hidden', 'hidden'); } else { el.removeAttribute('hidden'); } } }
   function makeEl(tag, cls) { var e = document.createElement(tag); if (cls) { e.className = cls; } return e; }
+  // F27: the share whose rules are open (?share=lgas_\u2026), or ''.
+  var shareId = root.getAttribute('data-share-id') || '';
+  var editorPath = '/admin/leadgen/auction/' + encodeURIComponent(auctionId) + '/edit';
+  // The nearest element (the target or a parent inside the editor) carrying attr.
+  function closestWith(el, attr) {
+    var node = el;
+    while (node && node !== root && node.getAttribute) {
+      if (node.getAttribute(attr) !== null) { return node; }
+      node = node.parentNode;
+    }
+    return null;
+  }
 
   // --- sub-tab switching ----------------------------------------------------
   var tabs = root.querySelectorAll('.lg-atab');
@@ -1957,6 +2399,8 @@ function auctionEditorScript(hasDynWinners: boolean): string {
     setHidden('[data-rule-carrier-field]', isWaterfall || lvl !== 'carrier');
     setHidden('[data-rule-strictly-field]', isWaterfall);
     setHidden('[data-rule-waterfall-field]', !isWaterfall);
+    // F27: inside a share a waterfall covers the whole share (no share box).
+    setHidden('[data-rule-share-field]', isWaterfall && shareId !== '');
     var shareHelp = root.querySelector('[data-rule-share-help]');
     if (shareHelp) {
       shareHelp.textContent = isWaterfall
@@ -2074,9 +2518,14 @@ function auctionEditorScript(hasDynWinners: boolean): string {
     hideMsg('lg-a-rule-msg');
     setRuleMode(false);
   }
+  // F27: in a share's rules the form stays closed until "+ Add a rule" or
+  // "Edit rule" (plan mockup 3).
+  var ruleBuilderCard = byId('lg-a-rule-builder');
+  function showRuleBuilder() { if (ruleBuilderCard) { ruleBuilderCard.hidden = false; } }
   function startEditRule(ruleId) {
     var rule = rulesData[ruleId];
     if (!rule) { showMsg('lg-a-rules-msg', 'This rule could not be loaded. Reload the page and try again.', false); return; }
+    showRuleBuilder();
     resetRuleForm(true);
     editingRuleId = ruleId;
     var isWaterfall = rule.action === 'waterfall';
@@ -2170,6 +2619,11 @@ function auctionEditorScript(hasDynWinners: boolean): string {
         payload.carrier_match_json = cm;
       }
     }
+    // F27: a rule added in a share's rules is saved in that share; a waterfall
+    // there covers the whole share, so it sends no share of traffic (an edit
+    // keeps the value it had, untouched).
+    if (shareId !== '' && payload.action === 'waterfall') { delete payload.traffic_share_pct; }
+    if (shareId !== '' && !editing) { payload.share_id = shareId; }
     if (editing && editingMissing.length > 0 && !window.confirm('Offer ' + editingMissing.join(', ') + ' no longer runs in this auction. Save without it?')) { return; }
     var url = editing ? apiBase + '/rules/' + encodeURIComponent(editingRuleId) : apiBase + '/rules';
     if (ruleAddBtn) { ruleAddBtn.disabled = true; }
@@ -2220,6 +2674,336 @@ function auctionEditorScript(hasDynWinners: boolean): string {
       fetch(apiBase + '/rules/' + encodeURIComponent(delId), {
         method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
       }).then(function () { dirty = false; window.location.reload(); });
+    }
+  });
+
+  // --- F27 Buckets: "+ Add a rule" in a share, the Buckets list, the form ---
+  var shareAddRuleBtn = byId('lg-a-share-add-rule');
+  if (shareAddRuleBtn) {
+    shareAddRuleBtn.addEventListener('click', function () {
+      if (editingRuleId !== null) { resetRuleForm(false); }
+      showRuleBuilder();
+      if (ruleBuilderCard && ruleBuilderCard.scrollIntoView) { ruleBuilderCard.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+      if (ruleActionSel && ruleActionSel.focus) { ruleActionSel.focus({ preventScroll: true }); }
+    });
+  }
+
+  // The Auction's Buckets in Admin order (#lg-bk-data): the form's values,
+  // the new order on a move and the Simulator's share list.
+  var bkBuckets = [];
+  (function () {
+    var el = byId('lg-bk-data');
+    var parsed = null;
+    try { parsed = JSON.parse(el ? el.textContent : 'null'); } catch (e) { parsed = null; }
+    bkBuckets = parsed && parsed.buckets && parsed.buckets.length ? parsed.buckets : [];
+  }());
+  function findBucket(id) {
+    var i;
+    for (i = 0; i < bkBuckets.length; i++) { if (bkBuckets[i].public_id === id) { return bkBuckets[i]; } }
+    return null;
+  }
+  // After a change: back to the Buckets list, on the Rules tab.
+  function goToBuckets() { dirty = false; window.location.assign(editorPath + '?tab=rules'); }
+  function bkListMsg(text) {
+    var el = byId('lg-bk-msg');
+    if (!el) { if (text) { window.alert(text); } return; }
+    el.textContent = text || '';
+    el.hidden = !text;
+  }
+  function bkSend(method, path, body) {
+    var init = { method: method, credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
+    if (body !== undefined) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
+    return fetch(apiBase + path, init).then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
+    });
+  }
+  function bkAction(btn, method, path, body, failText) {
+    if (btn) { btn.disabled = true; }
+    bkListMsg('');
+    bkSend(method, path, body).then(function (res) {
+      if (res.ok) { goToBuckets(); return; }
+      if (btn) { btn.disabled = false; }
+      bkListMsg(errorText(res.body, failText));
+    }, function () {
+      if (btn) { btn.disabled = false; }
+      bkListMsg(failText);
+    });
+  }
+
+  var bkForm = byId('lg-bk-form');
+  var bkSharesHost = byId('lg-bk-shares');
+  var bkEditing = null;
+  var bkLastPct = null;
+  var BK_MAX_SHARES = 10;
+  function bkPart(sel) { return bkForm ? bkForm.querySelector(sel) : null; }
+  function bkError(key, text) {
+    var el = bkPart('[data-bk-error="' + key + '"]');
+    if (!el) { return; }
+    el.textContent = text || '';
+    el.hidden = !text;
+  }
+  function bkMarkInvalid(el, on) {
+    if (!el || !el.classList) { return; }
+    if (on) { el.classList.add('lg-bk-invalid'); } else { el.classList.remove('lg-bk-invalid'); }
+  }
+  function bkRows() { return bkSharesHost ? bkSharesHost.querySelectorAll('[data-bk-share-row]') : []; }
+  function bkClearErrors() {
+    if (!bkForm) { return; }
+    var errs = bkForm.querySelectorAll('[data-bk-error], [data-bk-share-error]');
+    var bad = bkForm.querySelectorAll('.lg-bk-invalid');
+    var i;
+    for (i = 0; i < errs.length; i++) { errs[i].textContent = ''; errs[i].hidden = true; }
+    for (i = 0; i < bad.length; i++) { bkMarkInvalid(bad[i], false); }
+  }
+  function bkPctOf(row) {
+    var input = row.querySelector('[data-bk-share-pct]');
+    var raw = input ? String(input.value || '').trim() : '';
+    if (raw === '') { return null; }
+    var n = Number(raw);
+    return isFinite(n) ? n : null;
+  }
+  function bkTotalText(bp) { return String(Math.round(bp) / 100); }
+  // Live total: the badge, the red message (the server's own words) and the
+  // last edited % box in red while the shares don't add up to 100%.
+  function bkSync() {
+    var rows = bkRows();
+    var totalBp = 0;
+    var i;
+    for (i = 0; i < rows.length; i++) {
+      var pct = bkPctOf(rows[i]);
+      if (pct !== null && pct > 0) { totalBp += Math.round(pct * 100); }
+      var up = rows[i].querySelector('[data-bk-share-up]');
+      var down = rows[i].querySelector('[data-bk-share-down]');
+      var rm = rows[i].querySelector('[data-bk-share-remove]');
+      if (up) { up.disabled = i === 0; }
+      if (down) { down.disabled = i === rows.length - 1; }
+      if (rm) { rm.disabled = rows.length <= 1; }
+    }
+    var addBtn = byId('lg-bk-share-add');
+    if (addBtn) { addBtn.disabled = rows.length >= BK_MAX_SHARES; }
+    var ok = totalBp === 10000;
+    var totalEl = byId('lg-bk-total');
+    if (totalEl) {
+      totalEl.textContent = 'Total ' + bkTotalText(totalBp) + '%';
+      totalEl.className = 'badge ' + (ok ? 'lg-bk-total-ok' : 'lg-bk-total-bad');
+    }
+    bkError('shares', ok ? '' : 'Shares must add up to 100%. They add up to ' + bkTotalText(totalBp) + '% now.');
+    for (i = 0; i < rows.length; i++) {
+      var pin = rows[i].querySelector('[data-bk-share-pct]');
+      if (pin === bkLastPct) { bkMarkInvalid(pin, !ok); }
+    }
+    return totalBp;
+  }
+  function bkNextName() {
+    var rows = bkRows();
+    var used = {};
+    var letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    var i;
+    for (i = 0; i < rows.length; i++) {
+      var n = rows[i].querySelector('[data-bk-share-name]');
+      if (n) { used[String(n.value || '').trim()] = true; }
+    }
+    for (i = 0; i < letters.length; i++) { if (!used['Share ' + letters.charAt(i)]) { return 'Share ' + letters.charAt(i); } }
+    return 'Share';
+  }
+  function bkAddRow(share) {
+    var tpl = byId('lg-bk-share-template');
+    if (!tpl || !tpl.content || !bkSharesHost) { return null; }
+    bkSharesHost.appendChild(document.importNode(tpl.content, true));
+    var rows = bkRows();
+    var row = rows[rows.length - 1];
+    var nameEl = row.querySelector('[data-bk-share-name]');
+    var pctEl = row.querySelector('[data-bk-share-pct]');
+    if (share && share.public_id) { row.setAttribute('data-public-id', share.public_id); }
+    if (nameEl) { nameEl.value = share && share.name ? String(share.name) : ''; }
+    if (pctEl) { pctEl.value = share && share.share_pct !== null && share.share_pct !== undefined ? String(share.share_pct) : ''; }
+    return row;
+  }
+  // The IF builder: the same one (and the same fields) as the rule form.
+  function bkMountConditions(conditions) {
+    var mount = byId('lg-bk-cond-mount');
+    var out = byId('lg-bk-conditions');
+    if (!out) { return; }
+    out.value = JSON.stringify(conditions || { groups: [] });
+    if (!mount || !window.lgRulesBuilder) { return; }
+    var fields = [];
+    var fieldsEl = byId('lg-r-cond-fields');
+    try { fields = JSON.parse(fieldsEl ? fieldsEl.textContent : '[]') || []; } catch (e) { fields = []; }
+    while (mount.firstChild) { mount.removeChild(mount.firstChild); }
+    try { window.lgRulesBuilder.mount(mount, out.value, out, { fields: fields }); } catch (e2) { /* the hidden JSON still saves */ }
+  }
+  function bkSetListHidden(on) {
+    var cards = root.querySelectorAll('[data-buckets-list], [data-buckets-empty]');
+    var i;
+    for (i = 0; i < cards.length; i++) { cards[i].hidden = on; }
+  }
+  // "+ Add bucket" (bucketId null) or "Edit bucket".
+  function bkOpen(bucketId) {
+    if (!bkForm) { return; }
+    var b = bucketId ? findBucket(bucketId) : null;
+    if (bucketId && !b) { bkListMsg('This Bucket could not be loaded. Reload the page and try again.'); return; }
+    bkEditing = b ? b.public_id : null;
+    bkLastPct = null;
+    bkClearErrors();
+    bkListMsg('');
+    var title = bkPart('[data-bk-form-title]');
+    if (title) { title.textContent = b ? 'Edit bucket' : 'Add bucket'; }
+    var restart = bkPart('[data-bk-note-restart]');
+    if (restart) { restart.hidden = !b; }
+    var nameEl = byId('lg-bk-name');
+    if (nameEl) { nameEl.value = b ? String(b.name || '') : ''; }
+    while (bkSharesHost && bkSharesHost.firstChild) { bkSharesHost.removeChild(bkSharesHost.firstChild); }
+    var shares = b && b.shares && b.shares.length ? b.shares : [{ name: 'Share A', share_pct: 100 }];
+    var i;
+    for (i = 0; i < shares.length; i++) { bkAddRow(shares[i]); }
+    bkSync();
+    bkMountConditions(b ? b.conditions_json : { groups: [] });
+    var saveBtn2 = byId('lg-bk-save');
+    if (saveBtn2) { saveBtn2.disabled = false; }
+    bkSetListHidden(true);
+    bkForm.hidden = false;
+    if (bkForm.scrollIntoView) { bkForm.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    if (nameEl && nameEl.focus) { nameEl.focus({ preventScroll: true }); }
+  }
+  function bkClose() {
+    if (!bkForm) { return; }
+    bkForm.hidden = true;
+    bkEditing = null;
+    bkSetListHidden(false);
+  }
+  // A 400's field messages go next to their fields; anything else (a 500's
+  // "Couldn't save. Nothing was changed. Try again.") under the form.
+  function bkShowErrors(body) {
+    var fields = body && body.fields ? body.fields : null;
+    var rows = bkRows();
+    var rest = [];
+    var shown = false;
+    var k, m, text, row, slot;
+    if (fields) {
+      for (k in fields) {
+        if (!Object.prototype.hasOwnProperty.call(fields, k)) { continue; }
+        text = String(fields[k]);
+        m = /^shares\\[(\\d+)\\](?:\\.(\\w+))?$/.exec(k);
+        row = m ? rows[Number(m[1])] : null;
+        if (row) {
+          slot = row.querySelector('[data-bk-share-error]');
+          if (slot) { slot.textContent = slot.textContent ? slot.textContent + ' ' + text : text; slot.hidden = false; shown = true; }
+          if (m[2] === 'name') { bkMarkInvalid(row.querySelector('[data-bk-share-name]'), true); }
+          if (m[2] === 'share_pct') { bkMarkInvalid(row.querySelector('[data-bk-share-pct]'), true); }
+        } else if (k === 'name' || k === 'conditions_json' || k === 'shares') {
+          bkError(k, text);
+          shown = true;
+          if (k === 'name') { bkMarkInvalid(byId('lg-bk-name'), true); }
+          if (k === 'shares' && bkLastPct) { bkMarkInvalid(bkLastPct, true); }
+        } else {
+          rest.push(text);
+        }
+      }
+    }
+    if (rest.length > 0 || !shown) {
+      bkError('form', rest.length > 0 ? rest.join(' ') : ((body && body.error) || "Couldn't save. Nothing was changed. Try again."));
+    }
+  }
+  function bkSave() {
+    if (!bkForm) { return; }
+    bkClearErrors();
+    var conditions = null;
+    try { conditions = JSON.parse(val('lg-bk-conditions') || '{"groups":[]}'); } catch (e) { conditions = null; }
+    if (conditions === null || typeof conditions !== 'object') {
+      bkError('conditions_json', 'These conditions could not be read. Remove them and add them again.');
+      return;
+    }
+    var shares = [];
+    var rows = bkRows();
+    var i;
+    for (i = 0; i < rows.length; i++) {
+      var nameIn = rows[i].querySelector('[data-bk-share-name]');
+      var entry = { name: nameIn ? String(nameIn.value || '').trim() : '', share_pct: bkPctOf(rows[i]) };
+      var pid = rows[i].getAttribute('data-public-id');
+      if (pid) { entry.public_id = pid; }
+      shares.push(entry);
+    }
+    var payload = { name: val('lg-bk-name').trim(), conditions_json: conditions, shares: shares };
+    var btn = byId('lg-bk-save');
+    if (btn) { btn.disabled = true; }
+    bkSend(bkEditing ? 'PATCH' : 'POST', bkEditing ? '/buckets/' + encodeURIComponent(bkEditing) : '/buckets', payload).then(function (res) {
+      if (res.ok) { goToBuckets(); return; }
+      if (btn) { btn.disabled = false; }
+      bkShowErrors(res.body);
+    }, function () {
+      if (btn) { btn.disabled = false; }
+      bkError('form', "Couldn't save. Check your connection and try again.");
+    });
+  }
+  var bkSaveBtn = byId('lg-bk-save');
+  if (bkSaveBtn) { bkSaveBtn.addEventListener('click', bkSave); }
+  var bkCancelBtn = byId('lg-bk-cancel');
+  if (bkCancelBtn) { bkCancelBtn.addEventListener('click', bkClose); }
+  var bkAddShareBtn = byId('lg-bk-share-add');
+  if (bkAddShareBtn) {
+    bkAddShareBtn.addEventListener('click', function () {
+      if (bkRows().length >= BK_MAX_SHARES) { return; }
+      var rest = 10000 - bkSync();
+      var row = bkAddRow({ name: bkNextName(), share_pct: rest > 0 ? rest / 100 : null });
+      bkSync();
+      var nameEl = row ? row.querySelector('[data-bk-share-name]') : null;
+      if (nameEl && nameEl.focus) { nameEl.focus(); }
+    });
+  }
+  if (bkSharesHost) {
+    bkSharesHost.addEventListener('click', function (ev) {
+      var t = ev.target;
+      var row = closestWith(t, 'data-bk-share-row');
+      if (!row) { return; }
+      if (closestWith(t, 'data-bk-share-up')) {
+        if (row.previousElementSibling) { bkSharesHost.insertBefore(row, row.previousElementSibling); }
+      } else if (closestWith(t, 'data-bk-share-down')) {
+        if (row.nextElementSibling) { bkSharesHost.insertBefore(row.nextElementSibling, row); }
+      } else if (closestWith(t, 'data-bk-share-remove')) {
+        if (bkRows().length > 1) { bkSharesHost.removeChild(row); }
+      } else {
+        return;
+      }
+      markDirty();
+      bkSync();
+    });
+    bkSharesHost.addEventListener('input', function (ev) {
+      var t = ev.target;
+      if (t && t.getAttribute && t.getAttribute('data-bk-share-pct') !== null) { bkLastPct = t; }
+      bkSync();
+    });
+  }
+  // The Buckets list: add, edit, move up / down, turn off / on, delete.
+  root.addEventListener('click', function (ev) {
+    var t = ev.target;
+    if (!t) { return; }
+    if (closestWith(t, 'data-bucket-add')) { bkOpen(null); return; }
+    var edit = closestWith(t, 'data-bucket-edit');
+    if (edit) { bkOpen(edit.getAttribute('data-bucket-edit')); return; }
+    var move = closestWith(t, 'data-bucket-move');
+    if (move) {
+      var id = move.getAttribute('data-bucket-id') || '';
+      var order = [];
+      var at = -1;
+      var i;
+      for (i = 0; i < bkBuckets.length; i++) { order.push(bkBuckets[i].public_id); if (bkBuckets[i].public_id === id) { at = i; } }
+      var to = move.getAttribute('data-bucket-move') === 'up' ? at - 1 : at + 1;
+      if (at < 0 || to < 0 || to >= order.length) { return; }
+      order[at] = order[to];
+      order[to] = id;
+      bkAction(move, 'PUT', '/buckets/order', { order: order }, "Couldn't move the Bucket. Nothing was changed. Try again.");
+      return;
+    }
+    var toggle = closestWith(t, 'data-bucket-toggle');
+    if (toggle) {
+      bkAction(toggle, 'PATCH', '/buckets/' + encodeURIComponent(toggle.getAttribute('data-bucket-toggle') || ''),
+        { enabled: toggle.getAttribute('data-bucket-enabled') !== '1' }, "Couldn't change the Bucket. Nothing was changed. Try again.");
+      return;
+    }
+    var del = closestWith(t, 'data-bucket-delete');
+    if (del) {
+      if (!window.confirm('Delete the Bucket "' + (del.getAttribute('data-bucket-name') || '') + '"? Its shares and their rules stop running. The rules stay saved, but no visitor gets them.')) { return; }
+      bkAction(del, 'DELETE', '/buckets/' + encodeURIComponent(del.getAttribute('data-bucket-delete') || ''), undefined, "Couldn't delete the Bucket. Nothing was changed. Try again.");
     }
   });
 
@@ -2399,6 +3183,54 @@ function auctionEditorScript(hasDynWinners: boolean): string {
   }
   // X10 decision 4: "<carrier> from <hidden offer>: same carrier as <kept offer>".
   function simDuplicateLine(dup) { var d = dup || {}; var dr = d.dropped || {}; var kp = d.kept || {}; return (d.carrier_name || dr.carrier_key || 'carrier') + ' from ' + (dr.offer_name || dr.offer_id || 'an offer') + ': same carrier as ' + (kp.offer_name || kp.offer_id || 'another offer'); }
+  // F27 (plan mockup 5): where the run was placed. The Bucket picked is always
+  // the first in the list whose conditions match; "#N" is its place in the
+  // list. A forced Bucket or share reads "chosen by you".
+  function simPct(n) { var x = Number(n); return isFinite(x) ? String(Math.round(x * 100) / 100) : '?'; }
+  function simBucketLines(bk, forcedBucketId) {
+    var b = bk || {};
+    if (!b.matched) { return ["No Bucket matched these answers, so none of this Auction's rules ran."]; }
+    var checked = b.buckets_checked || [];
+    var pos = 0;
+    var i;
+    for (i = 0; i < checked.length; i++) { if (checked[i] && checked[i].bucket_id === b.bucket_id) { pos = i + 1; break; } }
+    var bucketHow = forcedBucketId && forcedBucketId === b.bucket_id ? 'chosen by you' : (pos > 0 ? '#' + pos + ' in the list, the first one these answers match' : 'the first one these answers match');
+    var shareHow = b.source === 'forced' ? 'chosen by you'
+      : b.source === 'memory' ? 'the share this visitor had before'
+      : b.source === 'fallback' ? "picked by chance, because the turn counts couldn't be read (the test doesn't count as a turn)"
+      : "next in turn (the test doesn't count as a turn)";
+    var lines = [
+      'Bucket: ' + (b.bucket_name || b.bucket_id || '') + ' (' + bucketHow + ')',
+      'Share: ' + (b.share_name || b.share_id || '') + ' \\u00b7 ' + simPct(b.share_pct) + '%, ' + shareHow
+    ];
+    if (b.share_count_before !== null && b.share_count_before !== undefined) {
+      lines.push('Visitors in this share since its Bucket was last edited: ' + b.share_count_before + '.');
+    }
+    return lines;
+  }
+  // The Share list follows the chosen Bucket ("Automatic" = next in turn).
+  var simBucketSel = byId('lg-sim-bucket');
+  var simShareSel = byId('lg-sim-share');
+  var lastSimBucket = '';
+  function simFillShares() {
+    if (!simShareSel) { return; }
+    while (simShareSel.firstChild) { simShareSel.removeChild(simShareSel.firstChild); }
+    var auto = document.createElement('option');
+    auto.value = '';
+    auto.textContent = 'Automatic: next in turn';
+    simShareSel.appendChild(auto);
+    var b = simBucketSel ? findBucket(simBucketSel.value) : null;
+    var shares = b && b.shares ? b.shares : [];
+    var i;
+    for (i = 0; i < shares.length; i++) {
+      var opt = document.createElement('option');
+      opt.value = shares[i].public_id;
+      opt.textContent = shares[i].name + ' \\u00b7 ' + simPct(shares[i].share_pct) + '%';
+      simShareSel.appendChild(opt);
+    }
+    simShareSel.disabled = !b;
+  }
+  if (simBucketSel) { simBucketSel.addEventListener('change', simFillShares); }
   function renderSimulate(body) {
     var host = byId('lg-sim-results');
     if (!host) { return; }
@@ -2410,6 +3242,19 @@ function auctionEditorScript(hasDynWinners: boolean): string {
       (body.fill_reason === 'lead_sent' ? ' \\u00b7 lead sent' + (body.lead_sent && body.lead_sent.offer_id ? ' (' + body.lead_sent.offer_id + ', no card)' : ' (no card)') : '') +
       (body.unfilled_reason ? ' \\u00b7 unfilled: ' + body.unfilled_reason : '')));
     host.appendChild(summary);
+    // F27: the Bucket and share this run was placed in (only with Buckets).
+    if (body.bucket) {
+      var bkBox = makeEl('div', 'lg-bk-trace');
+      bkBox.setAttribute('data-sim-bucket-result', '');
+      var bkLines = simBucketLines(body.bucket, lastSimBucket);
+      var bli;
+      for (bli = 0; bli < bkLines.length; bli++) {
+        var bkSpan = makeEl('span');
+        bkSpan.appendChild(document.createTextNode(bkLines[bli]));
+        bkBox.appendChild(bkSpan);
+      }
+      host.appendChild(bkBox);
+    }
     // 0062: which waterfall path ran and what each tier did.
     var wf = body.waterfall;
     var wfLine = makeEl('p', 'form-help');
@@ -2423,15 +3268,20 @@ function auctionEditorScript(hasDynWinners: boolean): string {
       redirect: 'a funnel Redirect rule sends the visitor away'
     };
     var endedReason = (body.status === 'disqualified' || body.status === 'redirect') ? endedBy[body.unfilled_reason] : undefined;
+    // F27: inside a Bucket share a waterfall covers the whole share.
+    var inShareRun = !!(body.bucket && body.bucket.matched);
+    var wfShareText = wf ? (inShareRun ? 'whole share' : wf.traffic_share_pct + '% of traffic') : '';
     if (endedReason) {
       wfLine.setAttribute('data-sim-ended-by-funnel', '');
       wfLine.appendChild(document.createTextNode('Ended before the auction: ' + endedReason + '. No offer was asked and no waterfall ran.'));
     } else if (!wf) {
       wfLine.appendChild(document.createTextNode('Waterfall: none for this visitor \\u2014 the normal auction ran.'));
     } else if (wf.no_offers_left) {
-      wfLine.appendChild(document.createTextNode('Waterfall (' + wf.traffic_share_pct + '% of traffic): none of its offers takes part in this auction any more \\u2014 the normal auction ran.'));
+      wfLine.appendChild(document.createTextNode('Waterfall (' + wfShareText + '): none of its offers takes part in this auction any more \\u2014 the normal auction ran.'));
     } else if (!wf.conditions_matched) {
-      wfLine.appendChild(document.createTextNode('Waterfall: this visitor is in its ' + wf.traffic_share_pct + '% share but does not match its IF conditions \\u2014 the normal auction ran.'));
+      wfLine.appendChild(document.createTextNode(inShareRun
+        ? 'Waterfall: this visitor does not match its IF conditions \\u2014 the normal auction ran.'
+        : 'Waterfall: this visitor is in its ' + wf.traffic_share_pct + '% share but does not match its IF conditions \\u2014 the normal auction ran.'));
     } else {
       var outcomes = { shown: 'shown', no_result: 'showed nothing', no_qualifying_offer: 'no offer qualified (not called)', not_reached: 'not called' };
       var parts = [];
@@ -2439,7 +3289,7 @@ function auctionEditorScript(hasDynWinners: boolean): string {
       for (ti2 = 0; ti2 < wf.tiers.length; ti2++) {
         parts.push('Tier ' + wf.tiers[ti2].tier + ': ' + (outcomes[wf.tiers[ti2].outcome] || wf.tiers[ti2].outcome));
       }
-      wfLine.appendChild(document.createTextNode('Waterfall (' + wf.traffic_share_pct + '% of traffic' + (wf.forced ? ', chosen here' : '') + '): ' +
+      wfLine.appendChild(document.createTextNode('Waterfall (' + wfShareText + (wf.forced ? ', chosen here' : '') + '): ' +
         parts.join(' \\u2192 ') + (wf.served_tier ? '' : ' \\u2014 no tier showed a result.')));
     }
     host.appendChild(wfLine);
@@ -2489,12 +3339,14 @@ function auctionEditorScript(hasDynWinners: boolean): string {
     if (answers === null) { showMsg('lg-sim-msg', 'Sample answers must be valid JSON.', false); return; }
     if (context === null) { showMsg('lg-sim-msg', 'Request context must be valid JSON.', false); return; }
     hide('lg-sim-msg');
+    lastSimBucket = simBucketSel ? val('lg-sim-bucket') : '';
     var btn = byId('lg-a-simulate');
     if (btn) { btn.disabled = true; }
     fetch(apiBase + '/simulate', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify({ sample_answers: answers, context: context, waterfall: byId('lg-sim-waterfall') ? val('lg-sim-waterfall') : 'auto', funnel_variant_id: byId('lg-sim-funnel') ? val('lg-sim-funnel') : undefined })
+      body: JSON.stringify({ sample_answers: answers, context: context, waterfall: byId('lg-sim-waterfall') ? val('lg-sim-waterfall') : 'auto', funnel_variant_id: byId('lg-sim-funnel') ? val('lg-sim-funnel') : undefined,
+        bucket_id: simBucketSel ? lastSimBucket : undefined, share_id: simShareSel ? val('lg-sim-share') : undefined })
     }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); })
       .then(function (res) {
         if (btn) { btn.disabled = false; }

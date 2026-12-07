@@ -229,11 +229,14 @@ describe("leadgen ids — the seventeen entity prefixes (02 §6.1 + §6.3; lgpg_
     funnel_page: "lgpg_",
     quote_routing_rule: "lgqr_",
     frame_template: "lgft_",
+    // F27 (0084) Auction Buckets.
+    auction_bucket: "lgab_",
+    auction_share: "lgas_",
   };
 
-  it("exposes exactly the seventeen contract prefixes", () => {
+  it("exposes exactly the nineteen contract prefixes", () => {
     expect(PUBLIC_ID_PREFIXES).toEqual(expected);
-    expect(Object.keys(PUBLIC_ID_PREFIXES)).toHaveLength(17);
+    expect(Object.keys(PUBLIC_ID_PREFIXES)).toHaveLength(19);
   });
 
   for (const [kind, prefix] of Object.entries(expected) as Array<[PublicIdKind, string]>) {

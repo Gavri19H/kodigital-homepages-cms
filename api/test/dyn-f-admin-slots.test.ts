@@ -55,12 +55,12 @@ async function page(path: string): Promise<string> {
 }
 
 // Captured from the unmodified renderers with the fixtures above and a fixed
-// UTC date. Each digest covers the entire HTML response, including scripts.
+// UTC date. The auction digests use 1e0c8da1. Each digest covers the entire HTML response, including scripts.
 describe("empty admin registries", () => {
   it.each([
     ["offers", "f74061c934a00d79321d9c79f5d26b1153d3dca60392aae6254cff391fe0aaaf"],
-    ["auction", "7177f2ff522561bc88763a8c5a48f13362f793599e3a91c62381a31eb7ac06ee"],
-    [auctionPath, "b71debc290fb6424f8aef5e57b690a257a100d0af269ac7ba2f461ca6f988ccf"],
+    ["auction", "c91368dbd9369aa05db4520cdf5cda39d2c0b768a53d55fc8f278b0c50355828"],
+    [auctionPath, "c8cca23c8c268352c9333363db4e29b361747e6f5a7ff663265c627a20dea342"],
     ["templates", "96f9f1fc8a2d1595cfa579c8f788806d40062880f3ee849d571992e969ad649d"],
   ])("preserves the pre-slot bytes for %s", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });

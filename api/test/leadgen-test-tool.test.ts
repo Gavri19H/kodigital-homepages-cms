@@ -1247,7 +1247,7 @@ describeDb("pruneLeadgenRetention — §30.3 bounded prune", () => {
     seedClicked(sdb, nowEpoch - 3600, 1, "new"); // fresh → kept
 
     const result = await pruneLeadgenRetention(env, now);
-    expect(result).toEqual({ provider_request_log_deleted: 3, session_clicked_offers_deleted: 2 });
+    expect(result).toEqual({ provider_request_log_deleted: 3, session_clicked_offers_deleted: 2, share_picks_deleted: 0 });
 
     const logs = sdb.prepare("SELECT COUNT(*) AS n FROM leadgen_provider_request_log").get() as { n: number };
     expect(logs.n).toBe(2);

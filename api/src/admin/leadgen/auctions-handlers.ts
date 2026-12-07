@@ -1164,7 +1164,7 @@ export async function putAuctionOffersHandler(c: AdminContext): Promise<Response
 // §21.4 conditions validation
 // ---------------------------------------------------------------------------
 
-function validateConditions(raw: unknown): { conditions: LeadgenRuleConditions; error: string | null } {
+export function validateConditions(raw: unknown): { conditions: LeadgenRuleConditions; error: string | null } {
   let parsed: unknown = raw;
   if (typeof raw === "string") {
     if (raw.trim() === "") return { conditions: { groups: [] }, error: null };
@@ -1312,12 +1312,19 @@ function detectRuleConflicts(rules: readonly RuleForConflict[]): { hard: Conflic
   return { hard, warnings };
 }
 
-async function readRulesForConflict(db: D1Database, auctionId: number): Promise<RuleForConflict[]> {
+// F27: only rules that run together can clash — the same share (or, for an
+// Auction without Buckets, no share).
+async function readRulesForConflict(
+  db: D1Database,
+  auctionId: number,
+  shareId: number | null,
+  hasShares: boolean,
+): Promise<RuleForConflict[]> {
   const res = await db
     .prepare(
-      "SELECT * FROM leadgen_auction_rules WHERE auction_id = ? AND action != 'waterfall'",
+      `SELECT * FROM leadgen_auction_rules WHERE auction_id = ? AND action != 'waterfall'${hasShares ? " AND share_id IS ?" : ""}`,
     )
-    .bind(auctionId)
+    .bind(...(hasShares ? [auctionId, shareId] : [auctionId]))
     .all<LeadgenAuctionRuleRow & { action: LeadgenRuleAction }>();
   return (res.results ?? []).flatMap((r) =>
     conflictEntries(
@@ -1378,6 +1385,57 @@ function conflictEntries(
   ];
 }
 
+// F27 (0084) Buckets — shared with auction-buckets-handlers.ts.
+
+// Does the rules table have the 0084 share link? False on a database that
+// predates 0084 (a deploy that lands before its migration, or an older test
+// fixture): the rule routes then work exactly as before.
+async function rulesHaveShares(db: D1Database): Promise<boolean> {
+  try {
+    await db.prepare("SELECT share_id FROM leadgen_auction_rules LIMIT 0").all();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// A live share of a live Bucket of this Auction, by its lgas_ id or row id.
+// Exported for the rule routes (a rule is saved inside one share).
+export async function resolveLiveShare(
+  db: D1Database,
+  auctionId: number,
+  param: unknown,
+): Promise<{ id: number; public_id: string; bucket_id: number } | null> {
+  const raw = typeof param === "number" ? String(param) : typeof param === "string" ? param : "";
+  const selector = idSelector("auction_share", raw);
+  if (selector === null) return null;
+  const column = selector.column === "id" ? "s.id" : "s.public_id";
+  const row = await db
+    .prepare(
+      `SELECT s.id, s.public_id, s.bucket_id
+         FROM leadgen_auction_bucket_shares s JOIN leadgen_auction_buckets b ON b.id = s.bucket_id
+        WHERE ${column} = ? AND b.auction_id = ? AND b.deleted_at IS NULL AND s.deleted_at IS NULL
+        LIMIT 1`,
+    )
+    .bind(selector.value, auctionId)
+    .first<{ id: number; public_id: string; bucket_id: number }>();
+  return row ?? null;
+}
+
+// Does this Auction have at least one live Bucket? (Then every rule lives in a
+// share.) Fail-closed to false on a database without 0084.
+export async function auctionHasBuckets(db: D1Database, auctionId: number): Promise<boolean> {
+  try {
+    const row = await db
+      .prepare("SELECT 1 AS x FROM leadgen_auction_buckets WHERE auction_id = ? AND deleted_at IS NULL LIMIT 1")
+      .bind(auctionId)
+      .first<{ x: number }>();
+    return row !== null && row !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // GET/POST/PATCH/DELETE /auctions/:id/rules — §21 offer + carrier rules
 // ---------------------------------------------------------------------------
@@ -1389,9 +1447,22 @@ export async function listAuctionRulesHandler(c: AdminContext): Promise<Response
   if (level !== "" && !(RULE_LEVELS as readonly string[]).includes(level)) {
     return c.json({ error: "Validation failed", fields: { rule_level: `rule_level must be one of ${RULE_LEVELS.join("|")}` } }, 400);
   }
+  // F27: ?share=<lgas_ id> lists that share's rules; without it, the rules
+  // that sit in no share (every rule of an Auction without Buckets).
+  const shareParam = c.req.query("share")?.trim() ?? "";
+  const hasShares = await rulesHaveShares(c.env.DB);
+  let shareId: number | null = null;
+  if (shareParam !== "") {
+    if (!hasShares) return c.json({ error: "Not Found" }, 404);
+    const share = await resolveLiveShare(c.env.DB, auction.id, shareParam);
+    if (share === null) return c.json({ error: "Not Found" }, 404);
+    shareId = share.id;
+  }
   const filters: FilterCondition[] = [
     { when: true, clause: "auction_id = ?", params: [auction.id] },
     { when: level !== "", clause: "rule_level = ?", params: [level] },
+    { when: hasShares && shareId !== null, clause: "share_id = ?", params: [shareId ?? 0] },
+    { when: hasShares && shareId === null, clause: "share_id IS NULL", params: [] },
   ];
   const { clause, params } = buildWhereClause(filters);
   const res = await c.env.DB.prepare(
@@ -1462,9 +1533,17 @@ function validateWaterfallTiers(raw: unknown): { value: LeadgenWaterfallTier[] |
 
 // 0062: the enabled waterfalls of an auction split its traffic, so their
 // shares may add up to 100% at most. Basis points of the OTHER waterfalls.
-async function otherWaterfallShareBp(db: D1Database, auctionId: number, excludeRuleId: number | null): Promise<number> {
+async function otherWaterfallShareBp(
+  db: D1Database,
+  auctionId: number,
+  excludeRuleId: number | null,
+  hasShares: boolean,
+): Promise<number> {
   const res = await db
-    .prepare("SELECT id, traffic_share_pct FROM leadgen_auction_rules WHERE auction_id = ? AND action = 'waterfall' AND enabled = 1")
+    // F27: only the waterfalls that sit in no share split the Auction's traffic.
+    .prepare(
+      `SELECT id, traffic_share_pct FROM leadgen_auction_rules WHERE auction_id = ? AND action = 'waterfall' AND enabled = 1${hasShares ? " AND share_id IS NULL" : ""}`,
+    )
     .bind(auctionId)
     .all<{ id: number; traffic_share_pct: number | null }>();
   let total = 0;
@@ -1487,6 +1566,9 @@ async function prepareRule(
   auctionId: number,
   body: Record<string, unknown>,
   base: Partial<PreparedRule> | null,
+  // F27: a rule inside a Bucket share. A waterfall there covers the whole
+  // share (the split is set on the shares), so it needs no share of traffic.
+  inShare = false,
 ): Promise<{ errors: FieldErrors; value: PreparedRule | null }> {
   const errors: FieldErrors = {};
 
@@ -1604,7 +1686,7 @@ async function prepareRule(
     }
   } else if (action === "waterfall") {
     if (ruleLevel === "carrier") errors["rule_level"] = "a waterfall is an offer-level rule";
-    if (trafficSharePct === null && errors["traffic_share_pct"] === undefined) {
+    if (!inShare && trafficSharePct === null && errors["traffic_share_pct"] === undefined) {
       errors["traffic_share_pct"] = "a waterfall needs the share of traffic it applies to";
     }
     if ((tiers === null || tiers.length === 0) && errors["tiers"] === undefined) {
@@ -1664,14 +1746,33 @@ export async function createAuctionRuleHandler(c: AdminContext): Promise<Respons
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
-  const { errors, value } = await prepareRule(c.env.DB, auction.id, body, null);
+  // F27: in an Auction with Buckets every rule sits in a share.
+  const hasShares = await rulesHaveShares(c.env.DB);
+  let shareId: number | null = null;
+  if (!hasShares) {
+    // a database before 0084: no Buckets, every rule as before
+  } else if (body["share_id"] !== undefined && body["share_id"] !== null && body["share_id"] !== "") {
+    const share = await resolveLiveShare(c.env.DB, auction.id, body["share_id"]);
+    if (share === null) {
+      return c.json({ error: "Validation failed", fields: { share_id: "That share is not part of this Auction's Buckets." } }, 400);
+    }
+    shareId = share.id;
+  } else if (await auctionHasBuckets(c.env.DB, auction.id)) {
+    return c.json(
+      { error: "Validation failed", fields: { share_id: "This Auction has Buckets: add the rule inside one of their shares." } },
+      400,
+    );
+  }
+
+  const { errors, value } = await prepareRule(c.env.DB, auction.id, body, null, shareId !== null);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
-  const shareError = waterfallShareError(value, await otherWaterfallShareBp(c.env.DB, auction.id, null));
+  const shareError =
+    shareId !== null ? null : waterfallShareError(value, await otherWaterfallShareBp(c.env.DB, auction.id, null, hasShares));
   if (shareError !== null) return c.json({ error: shareError, fields: { traffic_share_pct: shareError } }, 400);
 
   // Conflict check against the resulting rule set (existing + this new rule).
   // A waterfall never includes/excludes, so it cannot conflict with one.
-  const existing = await readRulesForConflict(c.env.DB, auction.id);
+  const existing = await readRulesForConflict(c.env.DB, auction.id, shareId, hasShares);
   const { hard, warnings } =
     value.action === "waterfall"
       ? { hard: [], warnings: [] }
@@ -1681,15 +1782,21 @@ export async function createAuctionRuleHandler(c: AdminContext): Promise<Respons
   }
 
   const publicId = mintPublicId("auction_rule");
+  // F27: share_id is written only for a rule in a share, so a database that
+  // predates 0084 keeps saving every rule of an Auction without Buckets.
+  const shareCol = shareId !== null ? ", share_id" : "";
+  const shareMark = shareId !== null ? ", ?" : "";
+  const shareBind = shareId !== null ? [shareId] : [];
   await c.env.DB.prepare(
     `INSERT INTO leadgen_auction_rules
        (public_id, auction_id, rule_level, target_offer_id, action, conditions_json, conditions_hash,
-        carrier_match_json, strictly_override, priority, enabled, traffic_share_pct, tiers_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        carrier_match_json, strictly_override, priority, enabled, traffic_share_pct, tiers_json${shareCol})
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${shareMark})`,
   )
     .bind(
       publicId, auction.id, value.rule_level, value.target_offer_id, value.action, value.conditions_json, value.conditions_hash,
       value.carrier_match_json, value.strictly_override, value.priority, value.enabled, value.traffic_share_pct, value.tiers_json,
+      ...shareBind,
     )
     .run();
 
@@ -1730,13 +1837,21 @@ export async function patchAuctionRuleHandler(c: AdminContext): Promise<Response
     traffic_share_pct: typeof existingRow.traffic_share_pct === "number" ? existingRow.traffic_share_pct : null,
     tiers_json: typeof existingRow.tiers_json === "string" ? existingRow.tiers_json : null,
   };
-  const { errors, value } = await prepareRule(c.env.DB, auction.id, body, base);
+  // F27: a rule stays in its share (a PATCH never moves it).
+  const ruleShareId = typeof existingRow.share_id === "number" ? existingRow.share_id : null;
+  const hasShares = await rulesHaveShares(c.env.DB);
+  const { errors, value } = await prepareRule(c.env.DB, auction.id, body, base, ruleShareId !== null);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
-  const shareError = waterfallShareError(value, await otherWaterfallShareBp(c.env.DB, auction.id, existingRow.id));
+  const shareError =
+    ruleShareId !== null
+      ? null
+      : waterfallShareError(value, await otherWaterfallShareBp(c.env.DB, auction.id, existingRow.id, hasShares));
   if (shareError !== null) return c.json({ error: shareError, fields: { traffic_share_pct: shareError } }, 400);
 
   // Conflict check against the rule set with THIS rule updated in place.
-  const others = (await readRulesForConflict(c.env.DB, auction.id)).filter((r) => r.key !== existingRow.public_id);
+  const others = (await readRulesForConflict(c.env.DB, auction.id, ruleShareId, hasShares)).filter(
+    (r) => r.key !== existingRow.public_id,
+  );
   const { hard, warnings } =
     value.action === "waterfall"
       ? { hard: [], warnings: [] }
@@ -2124,6 +2239,15 @@ export async function auctionSimulateHandler(c: AdminContext): Promise<Response>
   const waterfallChoice =
     body !== null && typeof body["waterfall"] === "string" && body["waterfall"].trim() !== "" ? body["waterfall"].trim() : "auto";
 
+  // F27 Buckets: by default the run is placed like the next visitor (the
+  // first Bucket the answers match, the share next in turn — read from the
+  // live counts; a dry run never counts as a turn). bucket_id / share_id
+  // (lgab_ / lgas_) force a Bucket and share, to test a path that isn't next.
+  const bucketChoice = {
+    bucket: body !== null && typeof body["bucket_id"] === "string" && body["bucket_id"].trim() !== "" ? body["bucket_id"].trim() : null,
+    share: body !== null && typeof body["share_id"] === "string" && body["share_id"].trim() !== "" ? body["share_id"].trim() : null,
+  };
+
   const funnelChoice =
     body !== null && typeof body["funnel_variant_id"] === "string" && body["funnel_variant_id"].trim() !== "" ? body["funnel_variant_id"].trim() : null;
   const chosen = await simulateVariant(c.env.DB, auction, funnelChoice);
@@ -2172,6 +2296,7 @@ export async function auctionSimulateHandler(c: AdminContext): Promise<Response>
       runtime: { source: c.req.raw },
       clicked: [],
       waterfall_choice: waterfallChoice,
+      bucket_choice: bucketChoice,
       traffic_visitor_key: `sim_${crypto.randomUUID()}`,
       // Send-only Offers (plan "Send-only Offers", 0068, D2): the Simulator
       // makes REAL Provider calls and is team traffic, so it never posts a
@@ -2386,6 +2511,9 @@ export async function auctionSimulateHandler(c: AdminContext): Promise<Response>
     ...(result.explain.fill_reason !== undefined ? { fill_reason: result.explain.fill_reason, lead_sent: result.explain.lead_sent ?? null } : {}),
     ...(result.explain.send_only !== undefined ? { send_only: result.explain.send_only } : {}),
     waterfall: result.explain.waterfall,
+    // F27: the Bucket and share this run was placed in (null = the Auction
+    // has no Buckets). Admin-only: Bucket and share names never leave the Admin.
+    bucket: result.explain.bucket ?? null,
     offers_considered: result.explain.offers_considered,
     offers_payload_explain: payloadExplain, // S1 (07 §7.6)
     offers_excluded: result.explain.offers_excluded,

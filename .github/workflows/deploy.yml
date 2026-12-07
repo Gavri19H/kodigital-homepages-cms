@@ -270,6 +270,7 @@ jobs:
       #   - 0075_speed_meter_hardening.sql
       #   - 0076_vitals_inp_attribution.sql
       #   - 0084_dynfunnel_foundation.sql
+      #   - 0084_leadgen_auction_buckets.sql
       #   - 0085_dynfunnel_l1_variables.sql
       #   - 0086_dynfunnel_l5_motion.sql
       #   - 0087_dynfunnel_l7_popups.sql
