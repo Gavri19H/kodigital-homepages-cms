@@ -3,14 +3,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LEADGEN_TEMPLATE_VERSION } from "../src/cache/cache-keys";
 import { gatewayFetch } from "../src/edge/gateway";
 import type { Env } from "../src/env";
+import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
+import { renderSectionComponents, renderSectionComponentsVisible } from "../src/public/leadgen/components/presets";
+import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import type { ThemeRecordDyn } from "../src/public/leadgen/designs/theme-dyn";
 import { LEADGEN_THEMES_KV_KEY } from "../src/public/leadgen/designs/theme-store";
 import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import {
-  __resetDynamicRegistryForTests, registerDynamicLanes, registerDynPublicRoute, registerDynSectionField,
-  registerDynSiteRootFile, registerDynThemeGroup,
+  __resetDynamicRegistryForTests, registerDynamicLanes, registerDynAlwaysPack, registerDynComponent, registerDynOptionGroup,
+  registerDynPublicRoute, registerDynQuoteArea, registerDynSectionField, registerDynSiteRootFile, registerDynThemeGroup,
 } from "../src/public/leadgen/dynamic/registry";
 import { LEADGEN_RUNTIME_JS } from "../src/public/leadgen/runtime/engine-bundle.generated";
 import { leadgenPublicRouter } from "../src/public/leadgen/runtime-routes";
+import { metaPixelShellScript } from "../src/public/leadgen/serve";
 import publicRouter from "../src/public/router";
 import { ctxCapture, makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { parseHtml } from "./helpers/mini-dom";
@@ -104,13 +109,27 @@ async function pristineShell(name: ShellName): Promise<string> {
   return shells[0]![1];
 }
 
+async function assignTheme(dyn?: ThemeRecordDyn["dyn"]) {
+  const theme = {
+    id: "thm_motion", name: "Motion",
+    roles: { brand_primary: "#1B3A5C", accent: "#123456", page_bg: "#F0F0F0", card: "#FFFFFF",
+      text: "#101010", success: "#0E7C3A", error: "#B23A2C" },
+    typography: { headline_font: "Newsreader", body_font: "Inter", base_px: 16 },
+    controls: { field_height: "medium", button_size: "m", corners: "rounded" },
+    dyn,
+  };
+  db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE id = 1").run(JSON.stringify({ theme_id: theme.id }));
+  await env.CACHE.put(LEADGEN_THEMES_KV_KEY, JSON.stringify({ [theme.id]: theme }));
+}
+
 function registerFeatures() {
   const fields = { intro: ["first", "shared", "missing", "constructor"], details: ["later", "shared", "absent"] };
   for (const [key, packs] of Object.entries(fields)) {
     registerDynSectionField({ lane: "f", key, packs, project: value => value, validate: () => [] });
   }
   registerDynThemeGroup({ lane: "f", key: "motion", defaults: { duration: 160 }, validate: () => [],
-    cssVars: ({ duration }) => ({ "--lg-motion-duration": duration + "ms" }) });
+    cssVars: ({ duration }) => ({ "--lg-motion-duration": duration + "ms" }),
+    css: ({ duration }) => `.lg-motion{animation-duration:${duration}ms}` });
 }
 
 describe.each(["empty", "populated"])("%s registry", registry => {
@@ -130,16 +149,7 @@ it("defers the engine, first-screen packs and later packs in order, emitting eac
   const field = db.prepare("UPDATE leadgen_sections SET dyn_json = ? WHERE id = ?");
   field.run('{"intro":true}', 1);
   field.run('{"details":true}', 2);
-  db.prepare("UPDATE leadgen_funnels SET theme_json = ? WHERE id = 1").run('{"theme_id":"thm_motion"}');
-  const theme = {
-    id: "thm_motion", name: "Motion",
-    roles: { brand_primary: "#1B3A5C", accent: "#123456", page_bg: "#F0F0F0", card: "#FFFFFF",
-      text: "#101010", success: "#0E7C3A", error: "#B23A2C" },
-    typography: { headline_font: "Newsreader", body_font: "Inter", base_px: 16 },
-    controls: { field_height: "medium", button_size: "m", corners: "rounded" },
-    dyn: { motion: { duration: 0 } },
-  };
-  await env.CACHE.put(LEADGEN_THEMES_KV_KEY, JSON.stringify({ [theme.id]: theme }));
+  await assignTheme({ motion: { duration: 0 } });
   const reads = vi.spyOn(env.CACHE, "get");
   const html = await pristineShell("full-background");
   const doc = parseHtml(html);
@@ -154,9 +164,121 @@ it("defers the engine, first-screen packs and later packs in order, emitting eac
   expect(scripts.some(script => script.hasAttribute("async"))).toBe(false);
   expect(JSON.parse(doc.querySelector('script[id="lg-dyn"][type="application/json"]')!.textContent))
     .toEqual({ later: [dynBase + "later.33333333.js"] });
-  expect(doc.querySelector('style[id="lg-dyn-theme"]')!.textContent).toBe(":root{--lg-motion-duration:0ms}");
+  const styles = doc.querySelectorAll("head style#lg-dyn-theme");
+  expect(styles).toHaveLength(1);
+  expect(styles[0]!.textContent).toContain(":root{--lg-motion-duration:0ms}.lg-motion{animation-duration:0ms}");
+  expect(styles[0]!.textContent).toContain("--lg-dyn-role-accent:#123456");
   expect(reads.mock.calls.filter(([key]) => Object.is(key, LEADGEN_THEMES_KV_KEY))).toHaveLength(1);
   expect(html).not.toContain("unused.44444444.js");
+});
+
+it("selects the dynamic shell and first-screen packs from a theme alone, using the variant's resolved palette", async () => {
+  seedShell("centered");
+  registerDynThemeGroup({ lane: "f", key: "motion", defaults: {}, validate: () => [], cssVars: () => ({}),
+    css: () => '.lg-note::before{content:"<"}', packs: ["first"] });
+  registerDynAlwaysPack({ lane: "f", pack: "shared" });
+  await assignTheme({ motion: {} });
+  db.prepare("UPDATE leadgen_funnel_variants SET frame_overrides_json = ? WHERE id = 1")
+    .run(JSON.stringify({ theme: { palette: { accent: "#456789", text_muted: "success" } } }));
+
+  const doc = parseHtml(await pristineShell("centered"));
+  const config = JSON.parse(doc.querySelector("#lg-config")!.textContent);
+  expect(config.dyn).toBeUndefined();
+  expect(doc.querySelectorAll("head script[src][defer]").map(script => script.getAttribute("src")))
+    .toEqual([dynBase + LG_DYN_ENGINE_FILE, dynBase + "first.11111111.js", dynBase + "shared.22222222.js"]);
+  expect(doc.querySelector("#lg-dyn")!.textContent).toBe('{"later":[]}');
+  const css = doc.querySelector("head #lg-dyn-theme")!.textContent;
+  expect(css).toContain('.lg-note::before{content:"\\3c "}');
+  expect(css).toContain("--lg-dyn-role-accent:#456789");
+  expect(css).toContain(`--lg-dyn-role-text_muted:${getFunnelDesign().color.success}`);
+  expect(css).toContain("--lg-dyn-role-page_background:#F0F0F0");
+});
+
+it.each([undefined, { retired: {} }])("keeps the plain head for a theme without a registered setting (%j)", async dyn => {
+  seedShell("centered");
+  registerFeatures();
+  await assignTheme(dyn);
+  const html = await pristineShell("centered");
+  expect(html).not.toContain("lg-dyn-theme");
+  expect(html).not.toContain("--lg-dyn-role-");
+  expect(html).not.toContain(".lg-motion{");
+  expect(html).toContain(`src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js"`);
+});
+
+it.each([true, false, "true", undefined])("suppresses the legacy Facebook script only for boolean ownership (%j)", async owned => {
+  seedShell("legacy");
+  registerDynQuoteArea({ lane: "f", area: "connectors", validate: () => [], project: value => value, packs: ["first"] });
+  const pixel = "1234567890";
+  db.prepare("UPDATE leadgen_funnels SET meta_pixel_id = ? WHERE id = 1").run(pixel);
+  db.prepare("UPDATE leadgen_site_quotes SET settings_overrides_json = ? WHERE site_id = ?")
+    .run('{"ga4_measurement_id":"G-TEST"}', siteId);
+  if (owned !== undefined) {
+    db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)")
+      .run(1, "connectors", JSON.stringify({ fb_owned: owned }));
+  }
+  const html = await pristineShell("legacy");
+  const pixelScript = metaPixelShellScript({ funnel_pixel_id: pixel, fields: {}, click_events: false, variant_id: publicId("lgn") });
+  expect(html.includes(pixelScript)).toBe(owned !== true);
+  expect(html.includes("connect.facebook.net")).toBe(owned !== true);
+  expect(html).toContain("googletagmanager.com/gtag/js?id=G-TEST");
+  expect(html.includes(dynBase + "first.11111111.js")).toBe(owned !== undefined);
+});
+
+it("merges escaped, allowlisted attributes on the part itself before the first paint", async () => {
+  seedShell("legacy");
+  const base = { lane: "f" as const, validate: () => [], project: (value: unknown) => value, packs: [] };
+  const note = 'A & "B" <C>';
+  registerDynOptionGroup({ ...base, key: "motion", forTypes: ["TwoButtonYesNo"],
+    serverAttrs: (value, node) => ({
+      class: "moving", style: "--delay:0ms", "data-note": String(value), "data-part": String(node.question_id),
+      onclick: "unused", href: "unused", "data-bad other": "unused",
+    }) });
+  registerDynOptionGroup({ ...base, key: "look", forTypes: "*",
+    serverAttrs: () => ({ class: "outlined", style: "outline-color:var(--lg-dyn-role-border)", "data-present": "" }) });
+  const wrongType = vi.fn(() => ({ "data-wrong-type": "yes" }));
+  registerDynOptionGroup({ ...base, key: "other", forTypes: ["Stack"], serverAttrs: wrongType });
+  const node = { ...yesNo, props: { label: "Answer", columns: 1, dyn: { other: true, look: true, motion: note } } };
+  db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = 1").run(JSON.stringify({ components: [node, age] }));
+
+  const html = await pristineShell("legacy");
+  const doc = parseHtml(html);
+  const root = doc.querySelector('[data-question-id="q1"]')!;
+  expect(root.className).toBe("lg-answer-group lg-yesno moving outlined");
+  expect(root.getAttribute("style")).toContain("--lg-cols:1");
+  expect(root.getAttribute("style")).toContain(";--delay:0ms;outline-color:var(--lg-dyn-role-border)");
+  expect(root.getAttribute("data-note")).toBe(note);
+  expect(root.getAttribute("data-part")).toBe("q1");
+  expect(root.getAttribute("data-present")).toBe("");
+  expect(html).toContain('data-note="A &amp; &quot;B&quot; &lt;C&gt;"');
+  for (const name of ["onclick", "href", "data-bad", "other", "data-wrong-type"]) expect(root.hasAttribute(name)).toBe(false);
+  expect(wrongType).not.toHaveBeenCalled();
+  expect(doc.querySelectorAll(".moving")).toEqual([root]);
+  expect(doc.querySelectorAll("[data-present]")).toEqual([root]);
+});
+
+it("applies options to a registered part's wrapper and preserves the original nodes for preview and deferred Continue", () => {
+  registerDynComponent({ lane: "f", type: "TestVisual", packs: [], validate: () => [], project: () => ({}),
+    catalog: { category: "content", scope: "section", produces: "none", tokenSlots: [] }, renderServer: () => "<span>Preview</span>" });
+  registerDynOptionGroup({ lane: "f", key: "motion", forTypes: "*", packs: [], validate: () => [], project: value => value,
+    serverAttrs: (value, node) => ({ "data-motion": String(value),
+      "data-child-count": String(Array.isArray(node.children) ? node.children.length : 0) }) });
+  const props = { dyn: { motion: false } };
+  const nodes = [{ type: "Stack", question_id: "stack", props, children: [
+    { type: "TestVisual", question_id: "visual", props }, { type: "ContinueButton", question_id: "continue", props },
+  ] }];
+  // The stored tree can include a registered type beyond the static catalog.
+  const stored = nodes as LeadgenComponentNode[];
+  const ctx = { headline_text: "", subheadline_text: null, continue_placement: "below_unit" } as const;
+  const design = getFunnelDesign();
+  const live = renderSectionComponents(stored, design, ctx);
+  const preview = renderSectionComponentsVisible(stored, design, new Set(["visual", "continue"]), ctx);
+  for (const html of [live, preview]) {
+    const doc = parseHtml(html);
+    expect(doc.querySelector(".lg-stack")!.getAttribute("data-child-count")).toBe("2");
+    expect(doc.querySelector('[data-lg-dyn="TestVisual"]')!.getAttribute("data-motion")).toBe("false");
+    expect(doc.querySelector(".lg-continue-slot button")!.getAttribute("data-motion")).toBe("false");
+    expect(doc.querySelectorAll("[data-motion]")).toHaveLength(3);
+  }
 });
 
 it("defers packs used only on the second screen even when the first screen needs none", async () => {

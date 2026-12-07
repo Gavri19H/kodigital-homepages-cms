@@ -58,7 +58,10 @@ import { apiJson, leadgenPageShell, leadgenStandalonePageShell, branding, type U
 import { parseJsonColumn } from "./offers-handlers";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { DYN_THEME_GROUP_KEYS } from "../../public/leadgen/dynamic/shared/theme-groups";
-import { dynThemeShapesOptions, dynThemeTabs, type DynThemeTab, type DynThemeShapesOption } from "./dynamic/slots";
+import {
+  dynThemeShapesOptions, dynThemeTabs, dynThemeTabSections, type DynThemeTab,
+  type DynThemeTabSection, type DynThemeShapesOption,
+} from "./dynamic/slots";
 // §8.4 live canvas: an in-process self-request to the SAME existing
 // POST /sections/preview endpoint apiJson (above) already reaches for GET —
 // leadgenApi.request(path, init, env) is the identical mechanism ui.ts's
@@ -1023,9 +1026,16 @@ function themePanelAttributes(key: string): string {
   return `id="tm-panel-${key}" role="tabpanel" aria-labelledby="tm-tab-${key}"${key === "colours" ? "" : " hidden"}`;
 }
 
-function renderThemeSettings(theme: ThemeRecord & ThemeRecordDyn, slot: DynThemeTab | DynThemeShapesOption): string {
+const themeTabLabels: Record<DynThemeTab["key"], string> = {
+  motion: "Motion", popups: "Pop-ups", visuals: "Visuals", checkout: "Checkout",
+};
+
+type ThemeTabPanel = Pick<DynThemeTab, "key" | "label"> & { sections: readonly DynThemeTabSection[] };
+
+function renderThemeSettings(theme: ThemeRecord & ThemeRecordDyn, slot: DynThemeTabSection | DynThemeShapesOption): string {
   const values = theme.dyn?.[slot.key] ?? {};
-  return `<form data-tm-dyn="${slot.key}" data-theme-id="${escapeHtml(theme.id)}" data-dyn-values="${escapeHtml(JSON.stringify(values))}">
+  const title = "title" in slot ? `<h3>${escapeHtml(slot.title)}</h3>` : "";
+  return `<form data-tm-dyn="${escapeHtml(slot.key)}" data-theme-id="${escapeHtml(theme.id)}" data-dyn-values="${escapeHtml(JSON.stringify(values))}">${title}
     ${slot.render(theme)}
     <button type="submit" class="btn btn-primary">Save</button>
   </form>`;
@@ -1109,7 +1119,7 @@ function renderThemeSettings(theme: ThemeRecord & ThemeRecordDyn, slot: DynTheme
 //    min-width:0, or a narrower floor) fails there.
 function renderCenterEditor(
   theme: ThemeRecord, matches: VariantThemeUsage[], canvasHtml: string,
-  tabs: readonly DynThemeTab[], shapes: readonly DynThemeShapesOption[],
+  tabs: readonly ThemeTabPanel[], shapes: readonly DynThemeShapesOption[],
 ): string {
   const tabButtons = [
     { key: "colours", label: "Colours" }, { key: "type", label: "Type" }, { key: "shapes", label: "Shapes" },
@@ -1312,7 +1322,7 @@ function renderCenterEditor(
 
       ${shapes.map(slot => renderThemeSettings(theme, slot)).join("")}
       </div>
-      ${tabs.map(tab => `<div ${themePanelAttributes(tab.key)}>${renderThemeSettings(theme, tab)}</div>`).join("")}
+      ${tabs.map(tab => `<div ${themePanelAttributes(tab.key)}>${tab.sections.map(section => renderThemeSettings(theme, section)).join("")}</div>`).join("")}
       <div style="height:1px;background:${TM_COLOR.topbarBorder};margin:20px 0 16px"></div>
       <!-- P6b (deliverable 1 — the operator's explicit demand, no golden line
            ref: DELETE was out of scope for the original v3.1 §10.1 CRUD).
@@ -1829,7 +1839,14 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   const selected = pickSelectedTheme(themes, requestedTheme);
   const themesById = new Map(themes.map((t) => [t.id, t]));
   ensureDynamicRegistered();
-  const tabs = [...dynThemeTabs()].sort((a, b) => DYN_THEME_GROUP_KEYS.indexOf(a.key) - DYN_THEME_GROUP_KEYS.indexOf(b.key));
+  const sections = dynThemeTabSections();
+  const tabs = DYN_THEME_GROUP_KEYS.flatMap(key => {
+    if (key === "card_look") return [];
+    const inTab = sections.filter(section => section.tab === key);
+    if (inTab.length === 0) return [];
+    const label = dynThemeTabs().find(tab => tab.key === key)?.label ?? themeTabLabels[key];
+    return [{ key, label, sections: inTab }];
+  });
   const shapes = dynThemeShapesOptions();
 
   // §8.4 live canvas: resolved ONLY for a selected theme (no theme selected
@@ -1875,7 +1892,7 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   // and the driven numbers are in clip-reveal.ts's header). Both shells still
   // interpolate `scripts` at the end of <body>, so this page's own island runs
   // after it exactly as before, and neither shell touches templates/layout.ts.
-  const slotScripts = selected ? [...shapes, ...tabs].map(slot => slot.script).filter(Boolean).join("\n;\n") : "";
+  const slotScripts = selected ? [...shapes, ...sections].map(slot => slot.script).filter(Boolean).join("\n;\n") : "";
   const scripts = THEME_MGR_SCRIPT + (embed ? TM_EMBED_SCRIPT : "") + slotScripts;
 
   return c.html(

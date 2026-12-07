@@ -80,7 +80,7 @@ import {
   loadAnswerMapVersions,
   type LeadgenPublicConfig,
 } from "./config-dto";
-import { dynThemeCss } from "./designs/theme-dyn";
+import { dynThemeCss, type ThemeRecordDyn } from "./designs/theme-dyn";
 import { LG_DYN_ENGINE_FILE } from "./dynamic/client/dyn-engine.generated";
 import { LG_DYN_PACKS } from "./dynamic/packs.generated";
 import { packsFor, usesDynamic } from "./dynamic/registry";
@@ -1131,17 +1131,19 @@ const fontPreloadsByFamily = new Map(Object.entries(LEADGEN_FONT_FACE_CSS).map((
     ([, path]) => `<link rel="preload" as="font" type="font/woff2" crossorigin href="${path}">`).join(""),
 ]));
 
-function dynamicRuntimeTags(config: LeadgenPublicConfig, themeRecord: ThemeRecord | null): string {
+function dynamicRuntimeTags(
+  config: LeadgenPublicConfig, themeRecord: (ThemeRecord & ThemeRecordDyn) | null, roles: EffectiveTokens["roles"],
+): string {
   const base = "/lg/runtime/dyn/";
   const engine = base + LG_DYN_ENGINE_FILE;
-  const { first, later } = packsFor(config);
+  const { first, later } = packsFor(config, themeRecord?.dyn);
   const packUrls = (names: string[]) => names
     .filter(name => Object.hasOwn(LG_DYN_PACKS, name))
     .map(name => base + LG_DYN_PACKS[name]!.file);
   // packsFor returns disjoint lists in first-use order.
   const laterUrls = packUrls(later);
   const scripts = [engine, ...packUrls(first), ...laterUrls];
-  const css = dynThemeCss(themeRecord);
+  const css = dynThemeCss(themeRecord, roles);
   return `<link rel="preload" as="script" href="${engine}">` +
     scripts.map(url => `<script src="${escapeHtml(url)}" defer></script>`).join("") +
     `<script id="lg-dyn" type="application/json">${JSON.stringify({ later: laterUrls }).replace(/</g, "\\u003c")}</script>` +
@@ -1165,7 +1167,7 @@ function renderFunnelShell(
   resolved: ResolvedActivatedFunnel,
   design: FunnelDesign,
   answerMapVersions: Readonly<Record<string, string>>,
-  themeRecord: ThemeRecord | null,
+  themeRecord: (ThemeRecord & ThemeRecordDyn) | null,
   // Rework M5 (§5, mini-round): pre-resolved by the ONE caller (serveFunnelShell,
   // cold path only) via resolver.ts resolveSavedFrameTemplateDefaultsFor — this
   // function stays synchronous (no DB access of its own), mirroring how
@@ -1225,6 +1227,8 @@ function renderFunnelShell(
   // authored value can never forge </script> out of the JSON block.
   const config = buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null);
   const configJson = JSON.stringify(config).replace(/</g, "\\u003c");
+  const connectors = config.dyn?.quote?.connectors;
+  const fbOwned = typeof connectors === "object" && connectors !== null && "fb_owned" in connectors && connectors.fb_owned === true;
 
   // The full body inside #lg-funnel-root: legacy = the pinned 1:1 mirror of
   // the historical inline construction; frame = the 13 §13.1 composed page
@@ -1263,7 +1267,8 @@ function renderFunnelShell(
     'const res=await fetch("/lg/attempt?vid="+encodeURIComponent(vid)+"&u="+encodeURIComponent(location.href),' +
     '{method:"GET",headers:{accept:"application/json"},credentials:"same-origin",cache:"no-store"});' +
     'return res.ok?await res.json():null}catch{return null}})()}}</script>' +
-    (usesDynamic(config) ? dynamicRuntimeTags(config, themeRecord) :
+    (usesDynamic(config, themeRecord?.dyn)
+      ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.
       `<script src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer onerror="this.onerror=null;` +
@@ -1284,7 +1289,7 @@ function renderFunnelShell(
     // §28 GA4: the site's measurement id is baked into this per-site-cached shell
     // (absent id ⇒ nothing). Non-destructive: it never resets an existing dataLayer.
     ga4HeadSnippet(resolved.ga4_measurement_id) +
-    (metaPixel !== null ? metaPixelShellScript(metaPixel) : "") +
+    (metaPixel !== null && !fbOwned ? metaPixelShellScript(metaPixel) : "") +
     `<style>${chromeCss}</style>` +
     MAPS_KEY_SENTINEL +
     "</head>" +

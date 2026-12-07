@@ -1,6 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { runInNewContext } from "node:vm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
-import { registerDynFrameProgressStyle } from "../src/admin/leadgen/dynamic/slots";
+import { registerDynFrameProgressStyle, registerDynThemeTabSection } from "../src/admin/leadgen/dynamic/slots";
+import { THEME_MGR_SCRIPT } from "../src/admin/leadgen/ui-theme-manager";
 import { funnelChromeCss } from "../src/public/leadgen/designs/default-funnel/styles";
 import { renderQuoteFrame } from "../src/public/leadgen/designs/frame";
 import {
@@ -8,7 +10,7 @@ import {
   parseSavedFrameTemplateDefaults, validateFrameConfig, type EffectiveFrameConfig, type FrameConfig,
 } from "../src/public/leadgen/designs/frames";
 import { FUNNEL_DESIGNS, getFunnelDesign, type FunnelDesign } from "../src/public/leadgen/designs/registry";
-import { resolveTokens, type ThemeJson, type ThemeRecord } from "../src/public/leadgen/designs/theme";
+import { FUNNEL_TOKEN_ROLES, resolveTokens, type ThemeJson, type ThemeRecord } from "../src/public/leadgen/designs/theme";
 import { dynThemeCss, dynThemeCssVars, type ThemeRecordDyn } from "../src/public/leadgen/designs/theme-dyn";
 import { getThemeRecord, LEADGEN_THEMES_KV_KEY } from "../src/public/leadgen/designs/theme-store";
 import {
@@ -18,6 +20,7 @@ import { DYN_THEME_GROUP_KEYS } from "../src/public/leadgen/dynamic/shared/theme
 import prodTheme from "./fixtures/banner-copy/prod-funnel-12-theme.json";
 import { buildEnv, makeFakeDb } from "./helpers/admin-test-kit";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
+import { miniDocument } from "./helpers/mini-dom";
 
 beforeEach(() => {
   __resetDynamicRegistryForTests();
@@ -119,10 +122,18 @@ describe("existing theme unchanged", () => {
 });
 
 describe("dynamic theme CSS", () => {
-  it("emits no CSS for an empty registry, including for a record with saved groups", () => {
-    const record = { ...navy, dyn: { motion: { duration: 0 } } };
+  it("emits nothing without a record or theme groups and exposes every resolved palette role for a record", () => {
+    expect(dynThemeCss()).toBe("");
+    const record = { ...navy, extra_roles: { button_primary_bg: "#123abc", text_muted: "invalid" },
+      dyn: { retired: { duration: 0 } } };
     expect(dynThemeCssVars(record)).toEqual({});
-    expect(dynThemeCss(record)).toBe("");
+    const css = dynThemeCss(record);
+    const { roles } = resolveTokens(getFunnelDesign(), { theme_id: record.id }, null, record);
+    for (const role of FUNNEL_TOKEN_ROLES) expect(css).toContain(`--lg-dyn-role-${role}:${roles[role]}`);
+    expect(css).toContain("--lg-dyn-role-button_primary_bg:#123abc");
+    expect(css).toContain(`--lg-dyn-role-page_background:${navy.roles.page_bg}`);
+    expect(css).not.toContain("retired");
+    expect(css).not.toContain("invalid");
   });
 
   it("applies defaults and authored overrides for each registered group and sorts variable names", () => {
@@ -130,12 +141,22 @@ describe("dynamic theme CSS", () => {
     expect(dynThemeCssVars(null)).toEqual(dynThemeCssVars(navy));
     expect(dynThemeCssVars(navy)["--lg-dyn-motion-duration"]).toBe("160ms");
     const record = { ...navy, dyn: { motion: { duration: 0 }, popups: { radius: "1rem" }, retired: { size: 6 } } };
-    expect(dynThemeCss(record)).toBe(
+    expect(dynThemeCss(record).split("}", 1)[0] + "}").toBe(
       ":root{--lg-dyn-card_look-radius:var(--lg-radius-md);--lg-dyn-checkout-radius:var(--lg-radius-md);" +
       "--lg-dyn-motion-duration:0ms;--lg-dyn-motion-easing:ease-out;--lg-dyn-popups-radius:1rem;" +
       "--lg-dyn-visuals-radius:var(--lg-radius-md)}",
     );
     expect(motion.defaults).toEqual({ duration: 160, easing: "ease-out" });
+  });
+
+  it("appends group rules in registration order with the same settings as their variables", () => {
+    registerDynThemeGroup({ ...motion, key: "reveal", cssVars: () => ({}),
+      css: value => `@keyframes reveal{to{animation-timing-function:${value.easing}}}` });
+    registerDynThemeGroup({ ...motion, css: value =>
+      `@media (prefers-reduced-motion:reduce){.moving{transition-duration:${value.duration}ms}}` });
+    const css = dynThemeCss({ ...navy, dyn: { motion: { duration: 0 } } });
+    expect(css).toContain("--lg-dyn-motion-easing:ease-out}@keyframes reveal{to{animation-timing-function:ease-out}}" +
+      "@media (prefers-reduced-motion:reduce){.moving{transition-duration:0ms}}:root{--lg-dyn-role-");
   });
 });
 
@@ -147,8 +168,44 @@ function themesApi() {
       method, headers: { "content-type": "application/json" }, body: JSON.stringify(body),
     }, env);
   }
-  return { request, kv };
+  return { request, kv, env };
 }
+
+it("renders and initializes both registered sections of a theme tab in order and saves their settings independently", async () => {
+  const { request, kv, env } = themesApi();
+  const keys = ["toast", "popup"] as const;
+  const titles = ["Toast <timing>", "Pop-up timing"];
+  for (const [index, key] of keys.entries()) {
+    registerDynThemeGroup({ ...motion, key });
+    registerDynThemeTabSection({ lane: "f", tab: "popups", key, title: titles[index]!,
+      render: (record: ThemeRecord & ThemeRecordDyn) =>
+        `<input type="number" name="duration" value="${Number(record.dyn?.[key]?.duration)}">`,
+      script: `window.sectionOrder.push('${key}');` });
+  }
+  const dyn = { toast: { duration: 20 }, popup: { duration: 30, easing: "linear" } };
+  expect((await request("POST", { ...navy, dyn })).status).toBe(201);
+  const page = await admin.request("/admin/leadgen/themes?theme=" + navy.id, {}, env);
+  expect(page.status).toBe(200);
+  const doc = miniDocument(await page.text());
+  expect(doc.querySelectorAll('[role="tab"]').map(tab => tab.textContent)).toEqual(["Colours", "Type", "Shapes", "Pop-ups"]);
+  const panel = doc.getElementById("tm-panel-popups")!;
+  expect(panel.querySelectorAll("h3").map(title => title.textContent)).toEqual(titles);
+  const forms = panel.querySelectorAll("form");
+  expect(forms.map(form => form.getAttribute("data-tm-dyn"))).toEqual(keys);
+  expect(forms.map(form => form.querySelector("input")!.value)).toEqual(["20", "30"]);
+  expect(doc.getElementById("tm-panel-motion")).toBeNull();
+  const script = doc.querySelectorAll("script").map(node => node.textContent).find(body => body.includes(THEME_MGR_SCRIPT))!;
+  const reload = vi.fn();
+  const window = { sectionOrder: [], location: { hash: "", reload }, addEventListener: vi.fn() };
+  runInNewContext(script.slice(script.indexOf(THEME_MGR_SCRIPT)), {
+    document: doc, window, fetch: (url: string, init: RequestInit) => admin.request(url, init, env),
+  });
+  expect(window.sectionOrder).toEqual(keys);
+  forms[1]!.querySelector("input")!.value = "0";
+  forms[1]!.fire("submit");
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  expect(await getThemeRecord(kv, navy.id)).toEqual({ ...navy, dyn: { ...dyn, popup: { duration: 0, easing: "linear" } } });
+});
 
 describe("theme groups in the existing theme store", () => {
   it("keeps the stored JSON and GET shape of a theme with no dynamic settings", async () => {

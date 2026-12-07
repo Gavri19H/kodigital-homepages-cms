@@ -36,7 +36,7 @@
 import { escapeHtml } from "../../../editor/sanitize";
 import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
-import { dynComponents } from "../dynamic/registry";
+import { dynComponents, dynOptionGroups } from "../dynamic/registry";
 import { COMPONENT_CATALOG } from "./registry";
 import type { ComponentType } from "./registry";
 import {
@@ -4658,7 +4658,8 @@ function renderContinueSlot(
   ctx: LeadgenSectionRenderCtx | undefined,
 ): string {
   // ctx threads through so the slot control honours the §9.5 Section palette.
-  const control = renderContinueButton(node ?? { type: "ContinueButton", question_id: "" }, design, ctx);
+  const button: LeadgenComponentNode = node ?? { type: "ContinueButton", question_id: "" };
+  const control = withServerAttrs(button, renderContinueButton(button, design, ctx));
   return (
     `<div class="lg-continue-slot"` +
     attr("data-continue-style-role", ctx?.continue_style_role) +
@@ -5589,6 +5590,42 @@ export function renderFooterBar(node: LeadgenComponentNode, _design: DefaultFunn
 // dispatcher
 // ---------------------------------------------------------------------------
 
+function mergePartAttr(name: string, current: string | undefined, value: string): string {
+  if (!current || (name !== "class" && name !== "style")) return value;
+  if (!value) return current;
+  return current + (name === "class" ? " " : ";") + value;
+}
+
+function withServerAttrs(node: DynamicComponentNode, html: string): string {
+  const options = node.props?.dyn;
+  if (!html || typeof options !== "object" || options === null || Array.isArray(options)) return html;
+
+  const attrs = new Map<string, string>();
+  for (const group of dynOptionGroups()) {
+    if (!group.serverAttrs || !Object.hasOwn(options, group.key)) continue;
+    if (group.forTypes !== "*" && !group.forTypes.includes(node.type)) continue;
+    const value = (options as Record<string, unknown>)[group.key];
+    for (const [key, raw] of Object.entries(group.serverAttrs(value, node))) {
+      const name = key.toLowerCase();
+      if (!/^(?:class|style|data-[a-z0-9_.:-]+)$/.test(name)) continue;
+      attrs.set(name, mergePartAttr(name, attrs.get(name), esc(raw)));
+    }
+  }
+  if (attrs.size === 0) return html;
+
+  // Presets can place a label or field wrapper before their hydration root.
+  // Its opening tag uses double-quoted, HTML-escaped values or bare flags.
+  return html.replace(/<[a-z][^<>]* data-(?:component-type|lg-dyn)="[^"]+"[^<>]*>/, tag => {
+    const opening = tag.slice(0, -1).replace(/ ([\w.:-]+)(?:="([^"]*)")?/g, (original, name, current) => {
+      const addition = attrs.get(name);
+      if (addition === undefined) return original;
+      attrs.delete(name);
+      return ` ${name}="${mergePartAttr(name, current, addition)}"`;
+    });
+    return opening + Array.from(attrs, ([name, value]) => ` ${name}="${value}"`).join("") + ">";
+  });
+}
+
 // Map a component node → its preset markup under the active design. The switch
 // is exhaustive over ComponentType (a new catalog type without a preset fails
 // typecheck at the `never` guard); unknown types are unreachable given
@@ -5601,6 +5638,16 @@ export function renderComponent(
   raw: DynamicComponentNode,
   design: DefaultFunnelDesign,
   depth = 1,
+  state?: SectionRenderState,
+  partId?: SectionPartId,
+): string {
+  return withServerAttrs(raw, renderComponentMarkup(raw, design, depth, state, partId));
+}
+
+function renderComponentMarkup(
+  raw: DynamicComponentNode,
+  design: DefaultFunnelDesign,
+  depth: number,
   state?: SectionRenderState,
   partId?: SectionPartId,
 ): string {
@@ -6209,7 +6256,7 @@ function renderContainerWrapper(
   depth: number,
   inner: string,
 ): string {
-  const empty = renderComponent({ ...node, children: [] }, design, depth);
+  const empty = withServerAttrs(node, renderComponentMarkup({ ...node, children: [] }, design, depth));
   if (empty === "") return "";
   const closer = node.type === "BackgroundPanel" ? "</div></div>" : "</div>";
   if (!empty.endsWith(closer)) return empty; // defensive: unexpected shape
