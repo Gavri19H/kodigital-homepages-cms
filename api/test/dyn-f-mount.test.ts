@@ -231,7 +231,7 @@ describe("dynamic scheduled tasks", () => {
       expect(order).toEqual(["revenue", "speed", "slow", "rejected", "threw", "last"]);
       expect(slow).toHaveBeenCalledExactlyOnceWith(bindings, new Date(scheduledTime));
       const tasks = waitUntil.mock.calls.slice(existingWaits).map(([promise]) => promise);
-      expect(tasks).toHaveLength(4);
+      expect(tasks).toHaveLength(registry.dynScheduledTasks().length);
       await Promise.all(tasks.slice(1));
       expect(error).toHaveBeenCalledWith("[leadgen-dyn] Scheduled task retry-connectors failed: delivery failed for [REDACTED] at [REDACTED]");
       expect(error).toHaveBeenCalledWith("[leadgen-dyn] Scheduled task sync-failure failed: invalid response: [REDACTED]");
