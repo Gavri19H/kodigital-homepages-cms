@@ -16,6 +16,8 @@ export interface Product {
   renews_into?: string;
   trial_days?: number;
   provider_ref: string;
+  /** Provider ID for a separate introductory price (Stripe Price ID). */
+  intro_provider_ref?: string;
   app_plan_id?: string;
   period?: { unit: "day" | "week" | "month"; count: number };
   addon_route?: "special" | "feature_unlock";
