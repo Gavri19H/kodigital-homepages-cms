@@ -842,13 +842,14 @@ if (!document.getElementById('toast-animations')) {
   document.addEventListener('click', function (ev) {
     var el = ev.target;
     if (!el || !el.getAttribute) { return; }
-    var dupId = el.getAttribute('data-quote-duplicate');
+    var copyScreensId = el.getAttribute('data-quote-duplicate-screens');
+    var dupId = el.getAttribute('data-quote-duplicate') || copyScreensId;
     if (dupId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
       fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(dupId) + '/duplicate', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({})
+        body: JSON.stringify(copyScreensId ? { copy_sections: true } : {})
       }).then(function (r) {
         return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
       }).then(function (res) {

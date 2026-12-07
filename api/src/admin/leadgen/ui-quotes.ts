@@ -43,6 +43,8 @@ import {
   type UiContext,
 } from "./ui";
 import { listFunnelDesignOptions } from "./quotes-handlers";
+import { dynQuoteTabs } from "./dynamic/slots";
+import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { type Paging } from "./router";
 import { loadVariantPages, type ResolvedFunnelPage } from "../../public/leadgen/resolver";
 // R2 P8-6 FIX-FIRST S1 — the rules rail's answer-field universe is derived, not
@@ -275,6 +277,7 @@ function renderQuoteListRow(q: QuoteListItem): string {
   <td><div class="table-actions">
     <a href="/admin/leadgen/quotes/${escapeHtml(q.public_id)}/edit" class="btn btn-sm btn-secondary">Edit</a>
     ${renderKebabOpen(name)}<button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate="${escapeHtml(q.public_id)}" data-entity-name="${name}">Duplicate</button>
+    <button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate-screens="${escapeHtml(q.public_id)}" title="The copy gets its own screens, so editing it never changes this quote">Duplicate with its own screens</button>
     <button type="button" class="lg-kebab-item" role="menuitem" data-quote-usage="${escapeHtml(q.public_id)}" aria-expanded="false">Usage</button>
     ${archiveOrReactivate}
     <button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-quote-delete="${escapeHtml(q.public_id)}" data-entity-name="${name}">Delete</button>${KEBAB_CLOSE}
@@ -379,13 +382,14 @@ const QUOTE_LIST_SCRIPT = `
   document.addEventListener('click', function (ev) {
     var el = ev.target;
     if (!el || !el.getAttribute) { return; }
-    var dupId = el.getAttribute('data-quote-duplicate');
+    var copyScreensId = el.getAttribute('data-quote-duplicate-screens');
+    var dupId = el.getAttribute('data-quote-duplicate') || copyScreensId;
     if (dupId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
       fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(dupId) + '/duplicate', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({})
+        body: JSON.stringify(copyScreensId ? { copy_sections: true } : {})
       }).then(function (r) {
         return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, body: j }; });
       }).then(function (res) {
@@ -709,6 +713,25 @@ export async function leadgenQuotesNewPage(c: UiContext): Promise<Response> {
 }
 
 
+const DYN_QUOTE_TAB_ORDER = new Map([["variables", 0], ["popups", 1], ["connectors", 2], ["flow", 3]]);
+
+async function renderDynQuoteTabs(db: D1Database, quoteId: number) {
+  ensureDynamicRegistered();
+  const tabs = [...dynQuoteTabs()].sort((a, b) =>
+    (DYN_QUOTE_TAB_ORDER.get(a.key) ?? DYN_QUOTE_TAB_ORDER.size) -
+    (DYN_QUOTE_TAB_ORDER.get(b.key) ?? DYN_QUOTE_TAB_ORDER.size));
+  const panels = await Promise.all(tabs.map(async tab => {
+    const body = await tab.render({ db, quoteId });
+    return `\n  <div class="lg-qpanel" data-panel="dyn-${escapeHtml(tab.key)}">${body}</div>`;
+  }));
+  const scripts = new Set(tabs.map(tab => tab.script));
+  return {
+    buttons: tabs.map(tab => `\n  <button type="button" class="lg-qtab" data-tab="dyn-${escapeHtml(tab.key)}">${escapeHtml(tab.label)}</button>`).join(""),
+    panels: panels.join(""),
+    scripts: Array.from(scripts, script => script ? `\n;\n${script}\n` : "").join(""),
+  };
+}
+
 function quoteEditorHtml(
   structure: StructureBody,
   selected: VariantNode,
@@ -730,6 +753,7 @@ function quoteEditorHtml(
   // assembled by leadgenQuoteEditorPage (the SAME "tab payload" function that
   // already builds answerFields/quoteDataBlob) and threaded to the board.
   railData: QuoteRulesRailData,
+  dynamicTabs: Awaited<ReturnType<typeof renderDynQuoteTabs>>,
   brand: LeadgenBranding,
   // FIX 8c: whether POST /api/admin/ai/image is usable — false hides the
   // picker's "Generate with AI" affordance (§8.4).
@@ -796,7 +820,7 @@ function quoteEditorHtml(
   <button type="button" class="lg-qtab" data-tab="themes">Themes</button>
   <button type="button" class="lg-qtab" data-tab="ab">A/B</button>
   <button type="button" class="lg-qtab" data-tab="activation">Activation</button>
-  <button type="button" class="lg-qtab" data-tab="analytics">Analytics</button>
+  <button type="button" class="lg-qtab" data-tab="analytics">Analytics</button>${dynamicTabs.buttons}
 </nav>`;
 
   const content = `${renderLeadgenTabs("quotes")}
@@ -810,7 +834,7 @@ function quoteEditorHtml(
   ${renderThemesTabPanel(selectedIsControl, sites)}
   ${renderAbPanel(structure, selected)}
   ${renderActivationPanel(activation)}
-  ${renderAnalyticsPanel()}
+  ${renderAnalyticsPanel()}${dynamicTabs.panels}
   ${renderMediaPickerModal(aiImageAvailable)}
   <script type="application/json" id="lg-quote-data">${quoteDataBlob(structure, selected, funnelPublicId, frame, theme, templates, sites, activation)}</script>
 </div>`;
@@ -830,7 +854,7 @@ function quoteEditorHtml(
     // with the board rewrite) were CONFIRMED unreachable dead code bound to
     // absent DOM (0 real call sites anywhere) and DELETED entirely, including
     // this concatenation.
-    scripts: QUOTE_EDITOR_SCRIPT + RULES_BUILDER_SCRIPT + QUOTE_RULES_SCRIPT,
+    scripts: QUOTE_EDITOR_SCRIPT + RULES_BUILDER_SCRIPT + QUOTE_RULES_SCRIPT + dynamicTabs.scripts,
   });
 }
 
@@ -947,7 +971,7 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
   // binding in a Proxy broke `db.batch()` on the save path with
   // "batch is not a function" — the native binding does not tolerate a facade.
   // Deduping belongs in the loaders themselves, not around the binding.
-  const [variantPages, sectionsRes, activationRes, frameRes, themeRes] = await Promise.all([
+  const [variantPages, sectionsRes, activationRes, frameRes, themeRes, dynamicTabs] = await Promise.all([
     // Round-4 P3b: the FULL page/slot tree for the SELECTED variant (the one the
     // structure panel renders). loadVariantPages is the canonical loader — real
     // pages when the variant has any, else its own synthetic
@@ -959,6 +983,7 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
     timed("activation", () => apiJson<ActivationBody>(c.env, `/api/admin/leadgen/quotes/${encodedQuote}/activation?preflight=stored&variant=${encodeURIComponent(selected.public_id)}`)),
     timed("frame", () => apiJson<FrameGetBody>(c.env, `/api/admin/leadgen/funnels/${encodedFunnel}/frame`)),
     timed("theme", () => apiJson<ThemeGetBody>(c.env, `/api/admin/leadgen/funnels/${encodedFunnel}/theme`)),
+    renderDynQuoteTabs(c.env.DB, structure.quote.id),
   ]);
   selected.pages = buildPageNodes(variantPages);
   const [auctionsRes, templatesRes, offersRes, routingRulesRes] = await Promise.all([
@@ -1068,6 +1093,7 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
       templatesRes.ok ? templatesRes.body.items : [],
       answerFields,
       railData,
+      dynamicTabs,
       branding(c),
       typeof c.env.OPENAI_API_KEY === "string" && c.env.OPENAI_API_KEY !== "",
   );
