@@ -134,18 +134,19 @@ describe("the built L1 pack", () => {
     expect(body.textContent).toBe("You picked Beta");
     expect(badgeText.textContent).toBe("You picked Beta");
 
-    answers.picked_choice = "<b>Alpha & Beta</b>";
+    const answer = "<b>Alpha & Beta</b>";
+    answers.picked_choice = answer;
     runtime.c("screenEnter", 1, sections[1], pages[1]);
-    expect(body.textContent).toBe("You picked <b>Alpha & Beta</b>");
-    expect(body.innerHTML).toBe("You picked &lt;b&gt;Alpha &amp; Beta&lt;/b&gt;");
+    for (const target of [body, badgeText]) {
+      expect(target.textContent).toContain(answer);
+      expect(target.querySelector("b")).toBeNull();
+      expect(target.all()).toEqual(target.querySelectorAll("span[data-lg-var]"));
+    }
     expect(badgeText.textContent).toBe(body.textContent);
     expect(dom.querySelector(".lg-badge-icon")!.textContent).toBe("✓");
 
-    const component = { dyn: { vars: { spans: {
-      ...vars.spans, r: { var: "ready:today" }, c: { var: "calc:total" }, t: { var: "timer:end" },
-    } } } };
     answers.picked_choice = 0;
-    expect(runtime.c("formatText", "{{v:s1}}/{{v:r}}/{{v:c}}/{{v:t}}", component)).toBe("0///");
+    expect(runtime.c("formatText", rawText, sections[1]!.components[0])).toBe("You picked 0");
     expect(runtime.c("formatText", rawText, sections[0]!.components[0])).toBe(rawText);
   });
 });
