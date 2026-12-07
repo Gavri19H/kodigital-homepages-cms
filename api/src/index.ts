@@ -56,12 +56,13 @@ import previewRouter from "./preview";
 import { analyticsRouter } from "./analytics/router";
 import { leadgenPublicRouter } from "./public/leadgen/runtime-routes";
 import { ensureDynamicRegistered } from "./public/leadgen/dynamic";
-import { dynScheduledTasks } from "./public/leadgen/dynamic/registry";
+import { dynScheduledTasks, type DynScheduledTask } from "./public/leadgen/dynamic/registry";
 import { vehiclesPublicRouter } from "./public/vehicles/routes";
 import { listicleDailyReconciliation } from "./analytics/listicle-reconciliation";
 import { syncListicleAnalytics } from "./listicles/mirror-sync";
 import { runListicleRevenueCron } from "./listicles/revenue-recon";
 import { pruneLeadgenRetention } from "./leadgen/retention";
+import { redactSecretText, REDACTED_VALUE } from "./leadgen/redact";
 import { syncLeadgenAnalytics } from "./leadgen/mirror-sync";
 import { runEventLoader } from "./analytics/event-loader";
 import { runLeadgenRevenueCron } from "./leadgen/revenue-recon";
@@ -229,6 +230,23 @@ app.onError((err, c) => {
   return c.json({ error: "Internal Server Error" }, 500);
 });
 
+async function runDynScheduledTask(task: DynScheduledTask, env: Env, scheduledTime: number): Promise<void> {
+  try {
+    await task.run(env, new Date(scheduledTime));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : typeof err === "string" ? err : "Unknown error";
+    const secrets = Object.entries(env).flatMap(([name, value]) =>
+      typeof value === "string" && /key|token|secret|password|webhook|^ch_(?:url|user)$/i.test(name) ? [value] : []);
+    // Redact whole binding values before truncating. Keep the diagnostic ahead
+    // of any appended request URL, headers or provider payload.
+    const summary = redactSecretText(message, secrets).slice(0, 256)
+      .replace(/(?:[\r\n{]|\[(?!REDACTED\])|https?:\/\/|\b(?:basic|bearer)\s+).*/is, REDACTED_VALUE)
+      .replace(/\b[\w-]*(?:authorization|cookie|token|secret|password|key)[\w-]*\s*[:=].*/i, REDACTED_VALUE)
+      .replace(/\b(?:[sr]k_(?:live|test)_|whsec_|xox[baprs]-|sk-)[\w-]+/gi, REDACTED_VALUE);
+    console.error(`[leadgen-dyn] Scheduled task ${task.name} failed: ${summary}`);
+  }
+}
+
 // T42 [BCL-080] — Scheduled cron. wrangler.toml [triggers] crons fires the
 // Workers `scheduled` handler every minute. Its first two tasks are:
 //   1. processScheduledArticles — finds every article whose scheduled_at has
@@ -335,18 +353,6 @@ const scheduled = async (
       } catch {
         // revenue maintenance must never break the publish/provisioning cron.
       }
-      try {
-        ensureDynamicRegistered();
-        for (const task of dynScheduledTasks()) {
-          try {
-            await task.run(env, new Date(controller.scheduledTime));
-          } catch {
-            console.error(`[leadgen-dyn] Scheduled task ${task.name} failed`);
-          }
-        }
-      } catch {
-        console.error("[leadgen-dyn] Scheduled task registration failed");
-      }
       const tick = new Date(controller.scheduledTime);
       try {
         if (tick.getUTCHours() === 3 && tick.getUTCMinutes() >= 10) {
@@ -393,6 +399,15 @@ const scheduled = async (
   })();
   ctx.waitUntil(work);
   await work;
+  if (env.PERFSTAGE === "true") return;
+  try {
+    ensureDynamicRegistered();
+    for (const task of dynScheduledTasks()) {
+      ctx.waitUntil(runDynScheduledTask(task, env, controller.scheduledTime));
+    }
+  } catch {
+    console.error("[leadgen-dyn] Scheduled task registration failed");
+  }
 };
 
 // rescue-4 v3 — Queue consumer. Each provisioning unit is one message;

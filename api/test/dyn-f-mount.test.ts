@@ -6,6 +6,7 @@ import { registerDynAdminPage } from "../src/admin/leadgen/dynamic/slots";
 import { branding, leadgenPageShell, type AdminEnv } from "../src/admin/leadgen/ui";
 import * as fingerprints from "../src/edge/fingerprint-cron";
 import * as edge from "../src/edge/public-change";
+import * as speed from "../src/edge/speed-alarms";
 import worker from "../src/index";
 import { mintPublicId } from "../src/leadgen/ids";
 import * as revenue from "../src/leadgen/revenue-recon";
@@ -180,8 +181,8 @@ describe("dynamic admin mounts", () => {
 });
 
 const scheduledTime = Date.UTC(2026, 11, 7, 12, 1);
-function tick(bindings = env) {
-  return worker.scheduled({ scheduledTime, cron: "* * * * *", noRetry() {} }, bindings, ctxCapture().ctx);
+function tick(bindings = env, ctx = ctxCapture().ctx) {
+  return worker.scheduled({ scheduledTime, cron: "* * * * *", noRetry() {} }, bindings, ctx);
 }
 
 describe("dynamic scheduled tasks", () => {
@@ -189,31 +190,57 @@ describe("dynamic scheduled tasks", () => {
     vi.spyOn(fingerprints, "runFingerprintCron").mockResolvedValue(undefined);
   });
 
-  it("awaits tasks in order after revenue and continues past a failed task", async () => {
+  it("gives each task its own waitUntil after existing cron work and logs redacted failures", async () => {
+    const bindings = { ...env, LEADGEN_CONFIG_SIGNING_KEY: "fixture-signing-secret" };
+    const { ctx } = ctxCapture();
+    const waitUntil = vi.spyOn(ctx, "waitUntil");
     const order: string[] = [];
     vi.spyOn(revenue, "runLeadgenRevenueCron").mockImplementation(async () => {
       order.push("revenue");
       return { ship: null, sweep: null, daily_ran: false };
     });
+    let existingWaits = 0;
+    vi.spyOn(speed, "runSpeedAlarms").mockImplementation(async () => {
+      order.push("speed");
+      existingWaits = waitUntil.mock.calls.length;
+    });
+    let finishSlow!: () => void;
+    const gate = new Promise<void>(resolve => { finishSlow = resolve; });
+    const slow = vi.fn(async () => {
+      order.push("slow");
+      await gate;
+      order.push("finished");
+    });
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(foundation, "register").mockImplementation(() => {
-      registry.registerDynScheduledTask({ lane: "f", name: "first", async run() {
-        await Promise.resolve();
-        order.push("first");
-      } });
+      registry.registerDynScheduledTask({ lane: "f", name: "slow", run: slow });
       registry.registerDynScheduledTask({ lane: "f", name: "retry-connectors", async run() {
-        order.push("failed");
-        throw new Error("delivery failed");
+        order.push("rejected");
+        throw new Error(`delivery failed for ${bindings.LEADGEN_CONFIG_SIGNING_KEY} at https://example.test/?token=private`);
       } });
-      registry.registerDynScheduledTask({ lane: "f", name: "last", async run(bindings, now) {
-        expect(bindings).toBe(env);
-        expect(now).toEqual(new Date(scheduledTime));
+      registry.registerDynScheduledTask({ lane: "f", name: "sync-failure", run() {
+        order.push("threw");
+        throw new Error("invalid response: Bearer private");
+      } });
+      registry.registerDynScheduledTask({ lane: "f", name: "last", async run() {
         order.push("last");
       } });
     });
-    await tick();
-    expect(order).toEqual(["revenue", "first", "failed", "last"]);
-    expect(error).toHaveBeenCalledWith(expect.stringContaining("retry-connectors"));
+    try {
+      await tick(bindings, ctx);
+      expect(order).toEqual(["revenue", "speed", "slow", "rejected", "threw", "last"]);
+      expect(slow).toHaveBeenCalledExactlyOnceWith(bindings, new Date(scheduledTime));
+      const tasks = waitUntil.mock.calls.slice(existingWaits).map(([promise]) => promise);
+      expect(tasks).toHaveLength(4);
+      await Promise.all(tasks.slice(1));
+      expect(error).toHaveBeenCalledWith("[leadgen-dyn] Scheduled task retry-connectors failed: delivery failed for [REDACTED] at [REDACTED]");
+      expect(error).toHaveBeenCalledWith("[leadgen-dyn] Scheduled task sync-failure failed: invalid response: [REDACTED]");
+      expect(JSON.stringify(error.mock.calls)).not.toMatch(/fixture-signing-secret|private/);
+    } finally {
+      finishSlow();
+      await Promise.all(waitUntil.mock.calls.map(([promise]) => promise));
+    }
+    expect(order.at(-1)).toBe("finished");
   });
 
   it("makes no task calls with an empty registry and continues the scheduled handler", async () => {

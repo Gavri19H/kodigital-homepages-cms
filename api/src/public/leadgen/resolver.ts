@@ -478,6 +478,23 @@ export async function getQuoteById(db: D1Database, quoteId: number): Promise<Lea
   return row ?? null;
 }
 
+interface BundleQuoteSettings {
+  quote_settings_json?: string | null;
+}
+
+function hasRegisteredQuoteAreas(): boolean {
+  ensureDynamicRegistered();
+  return dynQuoteAreas().length > 0;
+}
+
+function getBundleQuote(db: D1Database, quoteId: number): Promise<(LeadgenQuoteRow & BundleQuoteSettings) | null> {
+  if (!hasRegisteredQuoteAreas()) return getQuoteById(db, quoteId);
+  return db.prepare(`SELECT q.*, (
+      SELECT json_group_object(area, json) FROM leadgen_dyn_quote_settings WHERE quote_id = q.id
+    ) AS quote_settings_json FROM leadgen_quotes q WHERE q.id = ? LIMIT 1`)
+    .bind(quoteId).first<LeadgenQuoteRow & BundleQuoteSettings>();
+}
+
 // LeadGen Rework §4.3-1/§5-M4: a Quote may own MULTIPLE active funnels. This is
 // the set-returning replacement for the old single-funnel getActiveFunnelForQuote
 // (a Quote → ONE active funnel). §4.3 governs SELECTION among them (entry rules
@@ -1902,12 +1919,13 @@ async function composeResolvedBundle(
   db: D1Database,
   siteId: string,
   siteQuote: LeadgenSiteQuoteRow,
-  quote: LeadgenQuoteRow,
+  quoteRow: LeadgenQuoteRow & BundleQuoteSettings,
   funnel: LeadgenFunnelRow,
   variant: LeadgenFunnelVariantRow,
   assignment: FunnelAssignment,
   routingRules?: readonly ParsedQuoteRule[],
 ): Promise<ResolvedActivatedFunnel> {
+  const { quote_settings_json, ...quote } = quoteRow;
   // The serving site's footer links depend on the effective template. Both
   // page trees can load while we resolve that template and its branding.
   const defaults = resolveSavedFrameTemplateDefaultsFor(db, { funnel, variant, quote }).catch(() => null);
@@ -1926,7 +1944,7 @@ async function composeResolvedBundle(
     }),
   ]);
   return resolvedBundle(db, siteQuote, quote, funnel, variant, assignment, [...sharedPages, ...variantPages],
-    siteBranding, savedTemplateDefaults, routingRules);
+    siteBranding, savedTemplateDefaults, quote_settings_json, routingRules);
 }
 
 async function resolvedBundle(
@@ -1939,6 +1957,7 @@ async function resolvedBundle(
   pages: ResolvedFunnelPage[],
   siteBranding: SiteBranding,
   savedTemplateDefaults: EffectiveFrameConfig | null,
+  quoteSettingsJson: string | null | undefined,
   routingRules?: readonly ParsedQuoteRule[],
 ): Promise<ResolvedActivatedFunnel> {
   const resolved: ResolvedActivatedFunnel = {
@@ -1959,12 +1978,11 @@ async function resolvedBundle(
   const projectors = dynConfigProjectors();
   if (areas.length === 0 && projectors.length === 0) return resolved;
 
-  const { results } = await db.prepare("SELECT area, json FROM leadgen_dyn_quote_settings WHERE quote_id = ?")
-    .bind(quote.id).all<{ area: string; json: string }>();
-  const stored = new Map(results.map(row => [row.area, row.json]));
+  // SQLite encoded the map. Each authored value still goes through its own safe parser.
+  const stored: Record<string, string> | undefined = quoteSettingsJson == null ? undefined : JSON.parse(quoteSettingsJson);
   const quoteFields: [string, unknown][] = [];
   for (const def of areas) {
-    const value = parseDynamicJson(stored.get(def.area));
+    const value = parseDynamicJson(stored?.[def.area]);
     if (value === undefined) continue;
     const projected = def.project(value);
     if (hasPublicDynamicValue(projected)) quoteFields.push([def.area, projected]);
@@ -2025,7 +2043,7 @@ export async function resolveActivatedFunnel(
   if (siteQuote === null) return null;
 
   const [quote, funnels, rules] = await Promise.all([
-    getQuoteById(db, siteQuote.quote_id),
+    getBundleQuote(db, siteQuote.quote_id),
     getActiveFunnelsForQuote(db, siteQuote.quote_id),
     args.entry_ctx === undefined ? undefined : loadQuoteRoutingRules(db, siteQuote.quote_id),
   ]);
@@ -2175,6 +2193,12 @@ const VARIANT_BUNDLE_SQL = `WITH served AS (
   SELECT records.payload AS bundle_row, f.*
   FROM records LEFT JOIN leadgen_funnels f ON f.id = records.funnel_id`;
 
+// Only the header has a funnel id. Read the served quote's settings once, even
+// for a large page tree. The plain query also works on schemas before 0084.
+const VARIANT_BUNDLE_WITH_QUOTE_SETTINGS_SQL = `SELECT bundle.*, CASE WHEN bundle.id IS NOT NULL THEN (
+    SELECT json_group_object(area, json) FROM leadgen_dyn_quote_settings WHERE quote_id = bundle.quote_id
+  ) END AS quote_settings_json FROM (` + VARIANT_BUNDLE_SQL + `) AS bundle`;
+
 function pagesFromBundleRows(header: VariantBundleHeader, placements: BundlePlacement[]): ResolvedFunnelPage[] {
   const slotsByPage = new Map<number, VariantPageSlotRow[]>();
   for (const slot of header.slots) {
@@ -2217,14 +2241,15 @@ async function readVariantBundle(
   quoteSlug: string | null | undefined,
   includeRoutingRules: boolean,
 ): Promise<ResolvedActivatedFunnel | null> {
-  const { results } = await db.prepare(VARIANT_BUNDLE_SQL)
+  const query = hasRegisteredQuoteAreas() ? VARIANT_BUNDLE_WITH_QUOTE_SETTINGS_SQL : VARIANT_BUNDLE_SQL;
+  const { results } = await db.prepare(query)
     .bind(publicId, siteId, Number(quoteSlug !== undefined), quoteSlug ?? null,
       JSON.stringify([...LEADGEN_BRANDING_SETTINGS_KEYS]), Number(includeRoutingRules))
-    .all<(LeadgenFunnelRow | { id: null }) & { bundle_row: string }>();
+    .all<(LeadgenFunnelRow | { id: null }) & { bundle_row: string } & BundleQuoteSettings>();
   if (results.length === 0) return null;
-  const head = results.find((row): row is LeadgenFunnelRow & { bundle_row: string } => row.id !== null);
+  const head = results.find((row): row is typeof row & LeadgenFunnelRow => row.id !== null);
   if (!head) throw new Error("Missing funnel in variant bundle");
-  const { bundle_row, ...funnel } = head;
+  const { bundle_row, quote_settings_json, ...funnel } = head;
   // The caller guards this decode and retries the individual readers. Authored
   // JSON is carried as text and still goes through the original safe parsers.
   const header: VariantBundleHeader = JSON.parse(bundle_row);
@@ -2244,7 +2269,7 @@ async function readVariantBundle(
   });
   const branding = await siteBrandingFromSettings(db, siteId, header.settings, header.domain, footerLegalPagePicks(frame));
   return resolvedBundle(db, siteQuote, quote, funnel, variant, assignment, pagesFromBundleRows(header, placements),
-    branding, saved, header.rules?.map(parseQuoteRoutingRule));
+    branding, saved, quote_settings_json, header.rules?.map(parseQuoteRoutingRule));
 }
 
 // Reverse resolution for /lg/config + /lg/attempt: a specific funnel_variant_id
@@ -2300,7 +2325,7 @@ export async function resolveActivatedFunnelByVariant(
   if (siteQuote === null || (options.quoteSlug !== undefined && siteQuote.slug !== options.quoteSlug)) return null;
 
   const [quote, abTest, rules] = await Promise.all([
-    getQuoteById(db, funnel.quote_id),
+    getBundleQuote(db, funnel.quote_id),
     getRunningAbTestForFunnel(db, funnel.id),
     options.includeRoutingRules ? loadQuoteRoutingRules(db, funnel.quote_id) : undefined,
   ]);

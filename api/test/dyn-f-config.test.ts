@@ -236,36 +236,50 @@ describe("resolved public config", () => {
   });
   afterEach(() => sql.close());
 
-  async function config(entry: "variant" | "quote" = "variant") {
+  async function resolve(entry: "variant" | "quote") {
     const env = buildLeadgenEnv(db, makeKvStub().kv);
     const resolved = entry === "quote"
       ? await resolveActivatedFunnel(env, { site_id: "site-1", quote_slug: null })
       : await resolveActivatedFunnelByVariant(env, "site-1", variantId);
     if (!resolved) throw new Error("Fixture did not resolve");
-    return buildPublicConfig(resolved, design);
+    return resolved;
   }
 
-  it("keeps the plain fixture byte-identical and omits dynamic keys at every level", async () => {
+  async function config(entry: "variant" | "quote" = "variant") {
+    return buildPublicConfig(await resolve(entry), design);
+  }
+
+  it.each(["variant", "quote", "variant fallback"] as const)("quote areas preserve plain %s bytes and D1 call counts", async entry => {
+    if (entry === "variant fallback") sql.prepare("DROP TABLE leadgen_quote_default_template").run();
     const prepare = vi.spyOn(db, "prepare");
-    const settingsReads = () => prepare.mock.calls.filter(([query]) => query.includes("FROM leadgen_dyn_quote_settings"));
-    const empty = await config();
-    expect(empty.sections).toHaveLength(2);
-    expect(empty.sections[0]?.components[0]?.default_answer?.value).toBe(false);
-    expect(settingsReads()).toHaveLength(0);
+    const batch = vi.spyOn(db, "batch");
+    async function measure() {
+      prepare.mockClear();
+      batch.mockClear();
+      const dto = await config(entry === "quote" ? "quote" : "variant");
+      return { dto, calls: { prepare: prepare.mock.calls.length, batch: batch.mock.calls.length } };
+    }
+    const before = await measure();
+    expect(before.dto.sections).toHaveLength(2);
+    expect(before.dto.sections[0]?.components[0]?.default_answer?.value).toBe(false);
+    expect(before.calls.prepare).toBeGreaterThan(0);
+    if (entry === "variant") expect(before.calls).toEqual({ prepare: 1, batch: 0 });
     registerDynComponent(visual);
     registerDynOptionGroup(delay);
     registerDynSectionField(reveal);
-    expect(await config()).toStrictEqual(empty);
-    expect(settingsReads()).toHaveLength(0);
+    expect(await measure()).toStrictEqual(before);
     registerDynQuoteArea({ lane: "f", area: "flow", packs: [], validate: () => [], project: value => value });
-    registerDynConfigProjector({ lane: "f", project: async () => undefined });
-    const populated = await config();
-    expect(settingsReads()).toHaveLength(1);
-    expect(populated).toStrictEqual(empty);
-    expect(JSON.stringify(populated)).toBe(JSON.stringify(empty));
+    const after = await measure();
+    expect(after.calls).toEqual(before.calls);
+    expect(JSON.stringify(after.dto)).toBe(JSON.stringify(before.dto));
     const keys = new Set<string>();
-    JSON.stringify(populated, (key, value: unknown) => { keys.add(key); return value; });
+    JSON.stringify(after.dto, (key, value: unknown) => { keys.add(key); return value; });
     expect(["dyn", "dyn_id", "display_mode", "continue_timing"].filter(key => keys.has(key))).toEqual([]);
+
+    sql.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)").run(5, "flow", "0");
+    const dynamic = await measure();
+    expect(dynamic.calls).toEqual(before.calls);
+    expect(dynamic.dto.dyn).toStrictEqual({ quote: { flow: 0 } });
   });
 
   it("omits NULL dynamic columns from legacy section records in the flat list and page tree", async () => {
@@ -378,7 +392,9 @@ describe("resolved public config", () => {
     registerDynConfigProjector({ lane: "f", project });
     registerDynConfigProjector({ lane: "l1", project: async () => ({ count: 0 }) });
     for (const entry of ["quote", "variant"] as const) {
-      const result = await config(entry);
+      const resolved = await resolve(entry);
+      expect(JSON.stringify(resolved)).not.toContain("author-only");
+      const result = buildPublicConfig(resolved, design);
       expect(result.dyn).toStrictEqual({ quote: { flow: false }, ready: ["ready:test"], count: 0 });
       expect(project).toHaveBeenCalledWith({ db, quoteId: 5, funnelId: 7, variantId: 9 });
     }
@@ -386,10 +402,10 @@ describe("resolved public config", () => {
     expect(broken).not.toHaveBeenCalled();
   });
 
-  it("loads quote settings for a config projector alone and omits an empty result", async () => {
+  it("skips quote settings for a config projector alone and omits an empty result", async () => {
     const prepare = vi.spyOn(db, "prepare");
     registerDynConfigProjector({ lane: "f", project: async () => ({}) });
     expect(await config()).not.toHaveProperty("dyn");
-    expect(prepare.mock.calls.filter(([query]) => query.includes("FROM leadgen_dyn_quote_settings"))).toHaveLength(1);
+    expect(prepare.mock.calls.filter(([query]) => query.includes("FROM leadgen_dyn_quote_settings"))).toHaveLength(0);
   });
 });
