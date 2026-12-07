@@ -273,11 +273,11 @@ describe("checkout offer resolution", () => {
     for (const [tokens, marked] of [[{ test }, true], [{ force }, false], [{ test: await markToken(), force }, true]] as const) {
       const body = await answer({ cf, ...tokens });
       expect(body).toMatchObject({ offer: { id: paypro }, arm: "forced" });
-      expect(await verifyOfferTicket(bindings, body.ticket, nowSec)).toMatchObject({ o: paypro, t: marked });
+      expect(await verifyOfferTicket(bindings, body.ticket, nowSec)).toMatchObject({ o: paypro, t: marked, f: true });
     }
     const conflict = await answer({ cf, test: await markToken({ forceOffer: stripe }), force });
     expect(conflict).toMatchObject({ offer: { id: stripe }, arm: "forced" });
-    expect(await verifyOfferTicket(bindings, conflict.ticket, nowSec)).toMatchObject({ o: stripe, t: true });
+    expect(await verifyOfferTicket(bindings, conflict.ticket, nowSec)).toMatchObject({ o: stripe, t: true, f: true });
     expect(await answer({ cf })).toMatchObject({ offer: { id: stripe }, arm: "only_one" });
   });
 
@@ -293,7 +293,7 @@ describe("checkout offer resolution", () => {
     ] as const) {
       const body = await answer({ test });
       expect(body).toMatchObject({ offer: { id: stripe }, arm: "split" });
-      expect(await verifyOfferTicket(bindings, body.ticket, nowSec)).toMatchObject({ t: marked });
+      expect(await verifyOfferTicket(bindings, body.ticket, nowSec)).toMatchObject({ t: marked, f: false });
     }
   });
 });
@@ -428,7 +428,7 @@ describe("checkout price and product projection", () => {
       }],
       price_lists: [priceList("winter", "sale"), priceList("exit", "extra"), priceList("walk", "code"), priceList("other", "code")],
       codes: { from_link: true, items: [{ code: "WALK20", kind: "discount", list: "walk" }] },
-      settings,
+      settings, payment_settings: { test_user_ids: ["private-paypro-test-buyer"] },
     });
     const source = { offer: offer.id! };
     const cf = { country: "jp", regionCode: "13" };
@@ -452,13 +452,13 @@ describe("checkout price and product projection", () => {
       ticket: expect.any(String),
     });
     const claims = {
-      o: offer.id!, q: quote, v: visitor, pl: body.price_lists.map(list => list.id), t: false, exp: nowSec + 7200,
+      o: offer.id!, q: quote, v: visitor, pl: body.price_lists.map(list => list.id), t: false, f: false, exp: nowSec + 7200,
     };
     expect(await verifyOfferTicket(bindings, body.ticket, nowSec)).toEqual(claims);
     const payload = Buffer.from(body.ticket.split(".")[0]!, "base64url").toString("utf8");
     expect(JSON.parse(payload)).toEqual(claims);
     for (const value of [offerRef, addonRef, listRef, providerLabel, "private-plan-label", forecastUrl,
-      "stripe_secret_key", "stripe_publishable_key", "app_internal_key"]) {
+      "stripe_secret_key", "stripe_publishable_key", "app_internal_key", "private-paypro-test-buyer"]) {
       expect(JSON.stringify(body) + payload).not.toContain(value);
     }
 
@@ -470,7 +470,7 @@ describe("checkout price and product projection", () => {
 });
 
 const ticketClaims: OfferTicketClaims = {
-  o: "lgpo_fixture", q: quote, v: visitor, pl: ["lgpr_fixture"], t: true, exp: nowSec + 7200,
+  o: "lgpo_fixture", q: quote, v: visitor, pl: ["lgpr_fixture"], t: true, f: true, exp: nowSec + 7200,
 };
 
 function mac(payload: string) {
@@ -519,6 +519,7 @@ describe("offer tickets", () => {
     for (const invalid of [null, [],
       { ...ticketClaims, o: "" }, { ...ticketClaims, q: quoteId }, { ...ticketClaims, v: undefined },
       { ...ticketClaims, pl: "lgpr_fixture" }, { ...ticketClaims, pl: [123] }, { ...ticketClaims, t: "true" },
+      { ...ticketClaims, f: "false" }, { ...ticketClaims, f: null },
       { ...ticketClaims, exp: nowSec + 7201 }, { ...ticketClaims, exp: nowSec + 0.5 },
     ]) {
       expect(await verifyOfferTicket(bindings, signedJson(JSON.stringify(invalid)), nowSec)).toBeNull();

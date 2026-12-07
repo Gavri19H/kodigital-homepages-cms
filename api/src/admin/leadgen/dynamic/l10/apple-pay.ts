@@ -1,0 +1,131 @@
+import { APPLE_PAY_FILE_PATH, FILE_CONTENT_TYPE } from "../../../../public/leadgen/dynamic/l10/server/site-file";
+import { escapeHtml } from "../../../templates/layout";
+import type { AdminContext } from "../../offers-handlers";
+import { branding, leadgenPageShell, type UiContext } from "../../ui";
+
+const maxFileLength = 20_000;
+type Site = { siteId: string; name: string; hosts: string[]; enabled: boolean };
+
+async function readSiteFiles(db: D1Database) {
+  const [directory, file] = await Promise.all([
+    db.prepare(`
+      SELECT s.id AS siteId, s.name, COALESCE(d.hostname, s.domain) AS host
+      FROM sites s LEFT JOIN domains d ON d.site_id = s.id
+      ORDER BY s.name, s.id, d.is_primary DESC, (d.kind = 'canonical') DESC, d.hostname
+    `).bind().all<{ siteId: string; name: string; host: string }>(),
+    // Read the selection and its newest body together, even during a concurrent save.
+    db.prepare(`
+      SELECT body, (SELECT json_group_array(site_id) FROM leadgen_dyn_site_files WHERE path = ?) AS siteIds
+      FROM leadgen_dyn_site_files WHERE path = ? ORDER BY updated_at DESC, site_id LIMIT 1
+    `).bind(APPLE_PAY_FILE_PATH, APPLE_PAY_FILE_PATH).first<{ body: string; siteIds: string }>(),
+  ]);
+  const enabled = new Set<string>(file ? JSON.parse(file.siteIds) : []);
+  const sites = new Map<string, Site>();
+  for (const { siteId, name, host } of directory.results) {
+    let site = sites.get(siteId);
+    if (!site) {
+      site = { siteId, name, hosts: [], enabled: enabled.has(siteId) };
+      sites.set(siteId, site);
+    }
+    site.hosts.push(host);
+  }
+  return { path: APPLE_PAY_FILE_PATH, body: file?.body ?? "", sites: Array.from(sites.values()) };
+}
+
+export async function getSiteFiles(c: AdminContext): Promise<Response> {
+  return c.json(await readSiteFiles(c.env.DB));
+}
+
+export async function saveSiteFiles(c: AdminContext): Promise<Response> {
+  const input = await c.req.json<{ body?: unknown; site_ids?: unknown }>().catch(() => null);
+  if (typeof input?.body !== "string" || !input.body.trim() || input.body.length > maxFileLength) {
+    return c.json({ error: "Paste the file text from Stripe, up to 20,000 characters." }, 400);
+  }
+  if (!Array.isArray(input.site_ids) || !input.site_ids.every(id => typeof id === "string")) {
+    return c.json({ error: "Pick the sites that should serve the file." }, 400);
+  }
+  const selection = JSON.stringify(input.site_ids);
+  const db = c.env.DB;
+  // Check the site directory in the same transaction as both writes. If any
+  // selection has disappeared, neither the upsert nor the deletion may run.
+  const selectedSites = `
+    WITH picked(site_id) AS (SELECT DISTINCT value FROM json_each(?)),
+         missing AS (SELECT 1 FROM picked WHERE NOT EXISTS (SELECT 1 FROM sites WHERE id = picked.site_id))`;
+  const [upsert] = await db.batch([
+    db.prepare(`${selectedSites}
+      INSERT INTO leadgen_dyn_site_files (site_id, path, body, content_type)
+      SELECT site_id, ?, ?, ? FROM picked WHERE NOT EXISTS (SELECT 1 FROM missing)
+      ON CONFLICT(site_id, path) DO UPDATE SET
+        body = excluded.body, content_type = excluded.content_type, updated_at = excluded.updated_at
+    `).bind(selection, APPLE_PAY_FILE_PATH, input.body, FILE_CONTENT_TYPE),
+    db.prepare(`${selectedSites}
+      DELETE FROM leadgen_dyn_site_files WHERE path = ? AND site_id NOT IN (SELECT site_id FROM picked)
+        AND NOT EXISTS (SELECT 1 FROM missing)
+    `).bind(selection, APPLE_PAY_FILE_PATH),
+  ]);
+  if (input.site_ids.length > 0 && upsert!.meta.changes === 0) {
+    return c.json({ error: "A selected site no longer exists. Refresh the page and try again." }, 400);
+  }
+  return c.json({ saved: true });
+}
+
+const scripts = String.raw`
+(function () {
+  var form = document.getElementById('l10-apple-pay');
+  var text = document.getElementById('l10-file-text');
+  var savedBody = text.textContent;
+  var save = form.querySelector('button');
+  var status = form.querySelector('[role="status"]');
+  var failed = 'The file could not be saved. Try again.';
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (save.disabled) return;
+    if (!text.value.trim()) {
+      status.textContent = 'Paste the file text from Stripe.';
+      text.focus();
+      return;
+    }
+    var selected = Array.prototype.filter.call(form.querySelectorAll('input[name="site_ids"]'), function (box) {
+      return box.checked;
+    }).map(function (box) { return box.value; });
+    var body = text.value === savedBody.replace(/\r\n?/g, '\n') ? savedBody : text.value;
+    save.disabled = true;
+    status.textContent = 'Saving...';
+    fetch(form.getAttribute('action'), {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body: body, site_ids: selected })
+    }).then(function (res) {
+      if (res.ok) { savedBody = body; status.textContent = 'Saved'; return; }
+      return res.json().then(function (reply) {
+        status.textContent = typeof reply.error === 'string' ? reply.error : failed;
+      });
+    }).catch(function () {
+      status.textContent = failed;
+    }).then(function () { save.disabled = false; });
+  });
+})();
+`;
+
+export async function applePayPage(c: UiContext): Promise<Response> {
+  const { body, sites } = await readSiteFiles(c.env.DB);
+  const choices = sites.map(site => {
+    const aliases = site.hosts.slice(1).map(host => escapeHtml(host));
+    return `<div><label><input type="checkbox" name="site_ids" value="${escapeHtml(site.siteId)}"${site.enabled ? " checked" : ""}> Serve on ${escapeHtml(site.hosts[0])}</label>${aliases.length ? ` <small>Also serves ${aliases.join(", ")}</small>` : ""}</div>`;
+  }).join("");
+  // Character references keep CR and CRLF intact in the text node. HTML strips
+  // the first newline after the opening textarea tag, so provide one of our own.
+  const textareaBody = escapeHtml(body).replace(/\r/g, "&#13;");
+  const content = `<section class="card">
+    <h1>Apple Pay domain file</h1>
+    <p>Stripe gives this file when you add a domain for Apple Pay. Paste it here and pick the sites that should serve it.</p>
+    <form id="l10-apple-pay" method="post" action="/api/admin/leadgen/dyn/l10/site-files">
+      <div class="form-group"><label class="form-label" for="l10-file-text">File text from Stripe</label>
+        <textarea class="form-textarea" id="l10-file-text" name="body" maxlength="${maxFileLength}" required>
+${textareaBody}</textarea></div>
+      <fieldset class="form-group"><legend class="form-label">Sites</legend>${choices}</fieldset>
+      <button class="btn btn-primary" type="submit">Save</button>
+      <p role="status"></p>
+    </form>
+  </section>`;
+  return c.html(leadgenPageShell({ ...branding(c), activePath: c.req.path, content, scripts }));
+}

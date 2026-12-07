@@ -1,6 +1,7 @@
 import { escapeHtml } from "../../../../editor/sanitize";
 import { isPublicId } from "../../../../leadgen/ids";
 import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
+import { paymentTextDefaults, type PaymentTextKey } from "../l10/shared/texts";
 import type { DynIssue } from "../registry";
 
 const MODES = ["buy", "one_tap"] as const;
@@ -20,9 +21,16 @@ export const CHECKOUT_TEXT_DEFAULTS = {
   no_offer: "This offer isn't available right now.",
   plans_label: "Plans",
 } as const;
+export const CHECKOUT_PAYMENT_TEXT_FIELDS = (Object.keys(paymentTextDefaults) as PaymentTextKey[]).map(paymentKey => ({
+  // The existing retry field belongs to price loading and has its own wording.
+  key: paymentKey === "retry" ? "payment_retry" as const : paymentKey,
+  paymentKey,
+  placeholder: paymentTextDefaults[paymentKey],
+}));
 const TEXT_FIELDS = [
   "button", "skip", "guarantee", "discount_line", "total", "save_line",
   ...Object.keys(CHECKOUT_TEXT_DEFAULTS) as (keyof typeof CHECKOUT_TEXT_DEFAULTS)[],
+  ...CHECKOUT_PAYMENT_TEXT_FIELDS.map(field => field.key),
 ] as const;
 const PRODUCT_PICKERS = ["picked_first", "most_popular"] as const;
 const PRODUCT_KEY = /^[a-z0-9_]{1,40}$/;

@@ -87,6 +87,7 @@ export async function renderPaymentSettings(c: UiContext, ui: OfferControls, doc
         ${ui.input("App API base URL", "app_api_base", payment?.app_api_base, 'type="url"')}
         ${ui.select("Fallback offer", "fallback_offer_id", fallbacks, fallback ?? "")}
         ${ui.select("PayPro delivery", "paypro_delivery", [["", "Provider default"], ["iframe", "Embedded checkout"], ["redirect", "Redirect to PayPro"]], paypro?.delivery ?? "")}
+        ${ui.input("Test user IDs (PayPro test mode)", "test_user_ids", payment?.test_user_ids?.join(", "), 'type="text" placeholder="Comma-separated IDs"')}
         ${ui.paymentText("PayPro page template", "paypro_page_template", paypro?.page_template, !paypro)}
         ${ui.paymentText("PayPro parent domain", "paypro_parent_domain", paypro?.parent_domain, !paypro)}
         ${ui.select("Payment value forecast", "payment_forecast", [["", "Use the offer forecast"], ["on", "On"], ["off", "Off"]], ltv ? (ltv.enabled ? "on" : "off") : "")}

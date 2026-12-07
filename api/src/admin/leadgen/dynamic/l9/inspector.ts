@@ -1,4 +1,4 @@
-import { CHECKOUT_DEFAULTS, CHECKOUT_TEXT_DEFAULTS, type CheckoutProps } from "../../../../public/leadgen/dynamic/l9/model";
+import { CHECKOUT_DEFAULTS, CHECKOUT_PAYMENT_TEXT_FIELDS, CHECKOUT_TEXT_DEFAULTS, type CheckoutProps } from "../../../../public/leadgen/dynamic/l9/model";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
 import type { DynInspectorGroup } from "../slots";
 import { renderVarPickerButton } from "../var-picker";
@@ -39,6 +39,13 @@ const textFields: readonly TextField[] = [
   { key: "no_offer", id: "l9-no-offer", label: "Text when no offer is available", placeholder: CHECKOUT_TEXT_DEFAULTS.no_offer },
 ];
 
+const paymentFields: TextField[] = CHECKOUT_PAYMENT_TEXT_FIELDS.map(({ key, paymentKey, placeholder }) => {
+  const words = paymentKey.replace(/_/g, " ").replace(/\bpaypro\b/g, "PayPro").replace(/\baddon\b/g, "add-on");
+  const label = paymentKey === "pay" ? "Pay button" : paymentKey === "pay_amount" ? "Pay button with amount"
+    : paymentKey === "retry" ? "Retry payment button" : words.charAt(0).toUpperCase() + words.slice(1);
+  return { key, id: "l9-payment-" + paymentKey.replace(/_/g, "-"), label, placeholder };
+});
+
 function select(id: string, label: string, options: readonly (readonly [string, string])[]): string {
   return `<div class="form-group"><label class="form-label" for="${id}">${label}</label>
     <select class="form-input" id="${id}">${options.map(([value, name]) => `<option value="${value}">${name}</option>`).join("")}</select></div>`;
@@ -62,7 +69,7 @@ function textInput({ id, label, placeholder, help, mode }: TextField): string {
 const script = `(function () {
   var defaults = ${JSON.stringify(CHECKOUT_DEFAULTS)};
   var parts = ${JSON.stringify(parts.map(([key]) => key))};
-  var textFields = ${JSON.stringify(textFields.map(({ key, id }) => ({ key, id })))};
+  var textFields = ${JSON.stringify([...textFields, ...paymentFields].map(({ key, id }) => ({ key, id })))};
   var spanToken = ${SPAN_TOKEN_RE};
   var sourceRequest;
   var sourceOptions;
@@ -319,7 +326,9 @@ export const checkoutInspector: DynInspectorGroup = {
       ${select("l9-plans-look", "Plans look", [["theme", "From theme"], ["cards", "Cards"], ["list", "List"], ["tabs", "Tabs"]])}
       ${select("l9-price-shown", "Price shown", [["per_day", "Per day"], ["per_week", "Per week"], ["total", "Total"]])}
       ${plansSettingsHtml()}
-      ${textFields.map(field => (field.key === "save_line" ? checkbox("l9-show-save-line", "Show what they save", field.mode) : "") + textInput(field)).join("")}`;
+      ${textFields.map(field => (field.key === "save_line" ? checkbox("l9-show-save-line", "Show what they save", field.mode) : "") + textInput(field)).join("")}
+      <details class="form-group"><summary class="form-label">Payment wording</summary>
+        ${paymentFields.map(textInput).join("")}</details>`;
   },
   script,
 };

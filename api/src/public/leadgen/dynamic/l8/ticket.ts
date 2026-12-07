@@ -9,6 +9,7 @@ export type OfferTicketClaims = {
   v: string;
   pl: string[];
   t: boolean;
+  f?: boolean;
   exp: number;
 };
 
@@ -28,9 +29,10 @@ function importTicketKey(env: Env, usage: "sign" | "verify"): Promise<CryptoKey>
 
 function readClaims(value: unknown, nowSec: number): OfferTicketClaims | null {
   if (value === null || typeof value !== "object") return null;
-  const { o, q, v, pl, t, exp } = value as Record<string, unknown>;
+  const { o, q, v, pl, t, f, exp } = value as Record<string, unknown>;
   if (typeof o !== "string" || !o || typeof q !== "string" || !q || typeof v !== "string" || !v) return null;
   if (typeof t !== "boolean" || typeof exp !== "number" || !Number.isSafeInteger(exp)) return null;
+  if (f !== undefined && typeof f !== "boolean") return null;
   if (!Number.isSafeInteger(nowSec) || exp <= nowSec || exp - nowSec > OFFER_TICKET_TTL_SECONDS) return null;
   if (!Array.isArray(pl)) return null;
   const listIds: string[] = [];
@@ -38,7 +40,7 @@ function readClaims(value: unknown, nowSec: number): OfferTicketClaims | null {
     if (typeof id !== "string" || !id) return null;
     listIds.push(id);
   }
-  return { o, q, v, pl: listIds, t, exp };
+  return { o, q, v, pl: listIds, t, ...(f !== undefined && { f }), exp };
 }
 
 export async function mintOfferTicket(env: Env, claims: OfferTicketClaims, nowSec: number): Promise<string> {

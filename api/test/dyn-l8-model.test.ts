@@ -1,11 +1,17 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { runInNewContext } from "node:vm";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { OFFER_EDITOR_SCRIPT } from "../src/admin/leadgen/dynamic/l8/ui-offer-script";
+import admin from "../src/admin/router";
 import { mintPublicId } from "../src/leadgen/ids";
 import {
   DEFAULT_OFFER_SETTINGS, keyFromName, PRODUCT_OFFER_KEY_SLOTS, productOfferKeyName,
   PURCHASE_FACTS, validateOfferDoc, type OfferDoc,
 } from "../src/public/leadgen/dynamic/l8/model";
-import { call, createDb, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { readPaymentOffer } from "../src/public/leadgen/dynamic/l8/payment-offer";
+import { createProductOffer, loadProductOffer } from "../src/public/leadgen/dynamic/l8/store";
+import { miniDocument } from "./helpers/mini-dom";
+import { call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 function migration(filename: string, keys: Record<string, string[]>) {
   const sql = readFileSync(new URL("../migrations/" + filename, import.meta.url), "utf8");
@@ -216,6 +222,44 @@ function expectIssues(input: unknown, paths: string[]) {
 }
 
 describe("product offer documents", () => {
+  it("F6 saves, reopens and clears PayPro test user IDs through the offer editor", async () => {
+    const bindings = env(openDb());
+    const offer = await createProductOffer(bindings.DB, { ...walkOffer(), provider: "paypro" });
+    const id = offer.id!;
+    const editor = async () => {
+      const response = await admin.request("/admin/leadgen/dyn/l8/offers/" + id, {}, bindings);
+      expect(response.status).toBe(200);
+      const document = miniDocument(await response.text());
+      const form = document.getElementById("l8-offer")!;
+      const input = form.querySelector('[name="test_user_ids"]');
+      expect(input?.closest("label")?.querySelector(".form-label")?.textContent).toBe("Test user IDs (PayPro test mode)");
+      const fetch = (url: string, init: RequestInit & { credentials: string }) => admin.request(url, init, bindings);
+      runInNewContext(OFFER_EDITOR_SCRIPT, { document, fetch, window: { addEventListener: vi.fn() } });
+      return { input: input!, save: async () => {
+        form.fire("submit");
+        await vi.waitFor(() => expect(document.getElementById("l8-offer-status")!.textContent).toBe("Saved"));
+      } };
+    };
+    const first = await editor();
+    expect(first.input.value).toBe("");
+    first.input.value = "buyer_1, , Buyer-2 ";
+    await first.save();
+    const stored = { payment_settings: { test_user_ids: ["buyer_1", "Buyer-2"] } };
+    expect(await loadProductOffer(bindings.DB, id)).toMatchObject(stored);
+    expect(await readPaymentOffer(bindings.DB, bindings, id)).toMatchObject(stored);
+    const second = await editor();
+    expect(second.input.value).toBe("buyer_1, Buyer-2");
+    second.input.value = "";
+    await second.save();
+    expect((await readPaymentOffer(bindings.DB, bindings, id))?.payment_settings).not.toHaveProperty("test_user_ids");
+  });
+
+  it("F6 rejects malformed PayPro test user ID lists at the offer settings boundary", () => {
+    const doc = walkOffer();
+    expectIssues({ ...doc, payment_settings: { test_user_ids: "buyer" } }, ["payment_settings.test_user_ids"]);
+    expectIssues({ ...doc, payment_settings: { test_user_ids: ["buyer", 5] } }, ["payment_settings.test_user_ids[1]"]);
+  });
+
   it("accepts a walk-like offer with temporary and saved keys, a self-renewal, and keyless new rows", () => {
     const doc = walkOffer();
     expect(validateOfferDoc(doc)).toEqual({ doc, issues: [] });

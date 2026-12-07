@@ -1,0 +1,116 @@
+import { PaymentInputError } from "./identity";
+
+export interface ResolvedPlan {
+  planId: string;
+  name: string;
+  category: string;
+  price: number;
+  firstChargePrice?: number;
+  currency: string;
+  stripePriceId: string;
+  introStripePriceId?: string;
+  interval: "day" | "week" | "month";
+  intervalCount: number;
+}
+
+interface RuntimePlan extends Omit<ResolvedPlan, "planId" | "firstChargePrice" | "introStripePriceId"> {
+  _id: string;
+  type: string;
+  firstChargePrice?: number | null;
+  metadata?: { intro_stripe_price_id?: string };
+  transitionsTo?: string;
+  trialDays?: number;
+}
+
+const CACHE_TTL_MS = 60_000;
+const planCache = new Map<string, { expiresAt: number; plans: RuntimePlan[] }>();
+
+export function clearPlanCache(): void {
+  planCache.clear();
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isRuntimePlan(value: unknown): value is RuntimePlan {
+  if (!isRecord(value)) return false;
+  const { interval, intervalCount, firstChargePrice, metadata } = value;
+  return typeof value._id === "string" && typeof value.name === "string" &&
+    typeof value.type === "string" && typeof value.category === "string" &&
+    (interval === "day" || interval === "week" || interval === "month") &&
+    isFiniteNumber(intervalCount) && Number.isInteger(intervalCount) && intervalCount >= 1 &&
+    typeof value.currency === "string" && isFiniteNumber(value.price) &&
+    (firstChargePrice == null || isFiniteNumber(firstChargePrice)) &&
+    typeof value.stripePriceId === "string" &&
+    (value.transitionsTo === undefined || typeof value.transitionsTo === "string") &&
+    (value.trialDays === undefined || isFiniteNumber(value.trialDays)) &&
+    (metadata === undefined || (isRecord(metadata) &&
+      (metadata.intro_stripe_price_id === undefined || typeof metadata.intro_stripe_price_id === "string")));
+}
+
+async function fetchPlans(base: string, fetchImpl: typeof fetch): Promise<RuntimePlan[]> {
+  const cached = planCache.get(base);
+  if (cached && cached.expiresAt > Date.now()) return cached.plans;
+
+  let payload: unknown;
+  try {
+    const response = await fetchImpl(`${base}/stripe/plans`, { method: "GET", redirect: "manual" });
+    if (response.ok) payload = await response.json();
+  } catch (cause) {
+    throw new PaymentInputError("PLANS_UPSTREAM", { cause });
+  }
+  if (!isRecord(payload) || payload.success !== true || !Array.isArray(payload.data)) {
+    throw new PaymentInputError("PLANS_UPSTREAM");
+  }
+  const plans = payload.data.filter(isRuntimePlan);
+  planCache.set(base, { expiresAt: Date.now() + CACHE_TTL_MS, plans });
+  return plans;
+}
+
+export async function resolvePlanFromAppAccount(
+  appApiBase: string, planId: string, fetchImpl: typeof fetch = fetch,
+): Promise<ResolvedPlan> {
+  const plans = await fetchPlans(appApiBase.replace(/\/+$/u, ""), fetchImpl);
+  const plan = plans.find(entry => entry._id === planId);
+  if (!plan) throw new PaymentInputError("PLAN_NOT_FOUND");
+  return {
+    planId: plan._id,
+    name: plan.name,
+    category: plan.category,
+    price: plan.price,
+    firstChargePrice: plan.firstChargePrice ?? undefined,
+    currency: plan.currency,
+    stripePriceId: plan.stripePriceId,
+    introStripePriceId: plan.metadata?.intro_stripe_price_id,
+    interval: plan.interval,
+    intervalCount: plan.intervalCount,
+  };
+}
+
+export function resolvePlanFromOffer(product: {
+  id: string;
+  name: string;
+  regular_cents: number;
+  first_cents?: number;
+  provider_ref: string;
+  intro_provider_ref?: string;
+  period?: { unit: ResolvedPlan["interval"]; count: number };
+}, currency: string): ResolvedPlan {
+  return {
+    planId: product.id,
+    name: product.name,
+    category: "",
+    price: product.regular_cents,
+    firstChargePrice: product.first_cents,
+    currency,
+    stripePriceId: product.provider_ref,
+    ...(product.intro_provider_ref === undefined ? {} : { introStripePriceId: product.intro_provider_ref }),
+    interval: product.period?.unit ?? "week",
+    intervalCount: product.period?.count ?? 4,
+  };
+}

@@ -1,0 +1,219 @@
+import type { LgDynEngineApi, PaymentHost } from "../../client/hooks";
+import {
+  captureStripeReturn, checkoutSection, CheckoutError, checkoutServices, finalizeReceipt, loadAttempt, mountOneTap as oneTapExtension, mountPayPro as payProExtension,
+  otherConfirmations, PAY_RETURN, postJson, readBankToken, runtime, setOneTapMount, setPayProMount, setRefreshRejected, STRIPE_JS_URL,
+  type BankReturn, type PaymentRequest, type PayProReturn, type Prepared, type Selection,
+  type ProviderMount, type StripeHost, type StripeMount,
+} from "./common";
+import { consumeStripeAddonReturn, mountOneTap, type StripeAddonReturn } from "./addons";
+import { consumePayProReturn } from "./paypro";
+import { feedback } from "./ui";
+import { hostTextDefaults, type PaymentTexts } from "../shared/texts";
+import type { CheckoutForm } from "./pack-form";
+import type { CheckoutTools } from "./pack-checkout";
+
+function hostText(texts: PaymentTexts | undefined, key: keyof typeof hostTextDefaults): string {
+  return typeof texts?.[key] === "string" ? texts[key]! : hostTextDefaults[key];
+}
+
+const PAYMENT_EVENT = "lg-dyn:payment";
+const PAYMENT_READY_EVENT = "lg-dyn-payment-ready";
+const PURCHASE_RETURNED = "purchase_returned";
+const PAYWALL_SEEN = "paywall_seen";
+const arrival = captureStripeReturn();
+setOneTapMount(mountOneTap);
+
+export type View = {
+  el: HTMLElement;
+  req: PaymentRequest;
+  cb: Parameters<PaymentHost["mount"]>[2];
+  fallback?: Prepared["fallback"];
+  active(): boolean;
+};
+export type Returning = (BankReturn | PayProReturn | StripeAddonReturn) & { view?: View; started?: boolean; redrawRetry?: () => void };
+const recoveryState: { pending?: Returning } = {};
+let start: (engine: LgDynEngineApi) => void;
+const booted = new Promise<LgDynEngineApi>(resolve => { start = resolve; });
+const views = new WeakMap<HTMLElement, View>();
+type Extension = StripeMount | ProviderMount | CheckoutTools | CheckoutForm;
+const providerPacks = new Map<string, Promise<Extension>>();
+
+export async function loadProviderPack<T extends Extension>(
+  name: string, url: string | undefined, getMount: () => T | undefined,
+): Promise<T> {
+  const unavailable = () => new CheckoutError("PACK_LOAD", "");
+  if (!url || /^\/lg\/runtime\/dyn\/l10-([a-z-]+)\.[a-f0-9]{8}\.js$/.exec(url)?.[1] !== name) throw unavailable();
+  // The validated filename pins both the provider and the version in this cache.
+  const existing = providerPacks.get(url);
+  if (existing) return existing as Promise<T>;
+  const previous = getMount();
+  const loading = runtime.loadPack(url).then(() => {
+    const mount = getMount();
+    if (!mount || mount === previous) throw new Error();
+    return mount;
+  }).catch(() => {
+    providerPacks.delete(url);
+    throw unavailable();
+  });
+  providerPacks.set(url, loading);
+  return loading;
+}
+
+function loadForm(response: Response) {
+  return loadProviderPack("form", response.headers.get("X-Lg-Form-Pack") ?? undefined, () => host.checkoutForm);
+}
+
+function restoreBankReturn(quote: string, attempt: ReturnType<typeof loadAttempt>, token: BankReturn["token"], fromBank = true): BankReturn | undefined {
+  if (!attempt || attempt.succeeded || attempt.paymentMethod === "paypro") return;
+  if (fromBank && arrival.searchParams.get(PAY_RETURN) === "1") {
+    return { attempt, token, bankSearch: arrival.search };
+  }
+  if (token === undefined) return;
+  // Resume once per document, even if the offer or its Checkout takes longer to mount.
+  // Waiting one microtask lets all boot hooks restore the account bearer first.
+  const receipt = Promise.resolve().then(() => finalizeReceipt(quote, attempt, token, attempt.identity !== "email"));
+  void receipt.catch(() => {}); // The matching Checkout consumes the same outcome.
+  return { attempt, token, receipt };
+}
+
+async function mount(view: View, recovery?: Returning): Promise<void> {
+  const engine = await booted;
+  if (!view.active()) return;
+  const { req } = view;
+  const quote = req.quote ?? engine.config.quote_id;
+  const returning = recovery ?? recoveryState.pending;
+  if (req.receiptOnly && !returning) return;
+  if (returning) {
+    const saved = returning.attempt;
+    const mode = "mode" in saved ? saved.mode ?? "buy" : "buy";
+    if (quote !== engine.config.quote_id || req.mode !== mode || req.offerId !== saved.offerId || req.planId !== saved.planId ||
+        (!("token" in returning) && (checkoutSection(view.el, engine) !== saved.section || req.priceListId !== saved.priceListId))) {
+      const texts = req.texts ?? saved.texts;
+      feedback(view.el, hostText(texts, "retry")).showError(hostText(texts, "outcome" in returning ? "choose_paypro_plan" : "choose_bank_plan"));
+      return;
+    }
+    returning.view = view;
+    // A matching remount can redraw the existing checkout while confirmation is in flight.
+    if (returning.started) {
+      returning.redrawRetry?.();
+      return;
+    }
+  }
+  const selection: Selection = { quote_id: quote, offer_id: req.offerId, product_id: req.planId };
+  const cardReturn = returning && !("outcome" in returning) ? returning : undefined;
+  const useFallback = req.use_fallback || cardReturn?.attempt.useFallback;
+  const fallback = view.fallback ?? cardReturn?.attempt.fallback;
+  if (!returning) {
+    selection.price_list_id = req.priceListId;
+    selection.ticket = req.ticket;
+  }
+  if (useFallback) selection.use_fallback = true;
+  const texts = req.texts ?? returning?.attempt.texts;
+  let tools: CheckoutTools | undefined;
+  let form: CheckoutForm | undefined;
+  const prepare = (input: Selection = selection) => postJson<Prepared>("prepare", req.mode === "one_tap" ? { ...input, mode: req.mode } : input, {
+    async onResponse(response) {
+      tools = await loadProviderPack("checkout", response.headers.get("X-Lg-Checkout-Pack") ?? undefined, () => host.checkoutTools);
+      if (response.ok) form = await loadForm(response);
+    },
+  });
+  const current = () => returning?.view ?? view;
+  const preparing = () => view.active() && current() === view;
+  let prepared: Prepared | undefined;
+  try {
+    prepared = await prepare(cardReturn?.attempt.useFallback ? { quote_id: quote,
+      offer_id: fallback?.offerId ?? req.offerId, product_id: fallback?.productId ?? req.planId } : selection);
+    if (!preparing()) return;
+    await form!.renderForm({ view, returning, selection, prepared, fallback, prepare, engine, tools: tools!, core: checkoutServices,
+      state: recoveryState, host, loadProviderPack, oneTap: oneTapExtension! });
+  } catch (error) {
+    if (!preparing()) return;
+    if (returning) returning.started = false;
+    const code = error instanceof CheckoutError ? error.code : undefined;
+    const retry = () => { if (view.active()) void mount(view, recovery); };
+    view.el.textContent = "";
+    if (tools) tools.setupFailure(view, code, texts, prepared?.provider, !!useFallback, retry);
+    else {
+      feedback(view.el, hostText(texts, "retry")).showError(hostText(texts, code === "PACK_LOAD" ? "load_failed" : "open_failed"), retry);
+      view.cb.fail("technical");
+    }
+  }
+}
+
+function mountView(el: HTMLElement, req: PaymentRequest, cb: View["cb"], fallback?: Prepared["fallback"], returning?: Returning) {
+  const view: View = { el, req, cb, fallback, active: () => el.isConnected && views.get(el) === view };
+  views.set(el, view);
+  void mount(view, returning);
+}
+const host: StripeHost = {
+  mount: mountView,
+  get mountPayPro() { return payProExtension; },
+  set mountPayPro(provider) { setPayProMount(provider); },
+};
+
+window.addEventListener(PAYWALL_SEEN, () => {
+  const link = document.createElement("link");
+  link.rel = "preload";
+  link.as = "script";
+  link.href = STRIPE_JS_URL;
+  document.head.appendChild(link);
+}, { once: true });
+runtime.register("l10", { boot(engine) {
+  const quote = engine.config.quote_id;
+  setRefreshRejected(async (response, account, signal) => {
+    try {
+      const form = host.checkoutForm ?? await loadForm(response);
+      return await form.refreshAccount(engine.config, account, signal);
+    } catch { return false; }
+  });
+  const confirmations = otherConfirmations(quote);
+  let selected = loadAttempt(quote);
+  const bankId = arrival.searchParams.get("payment_intent") ?? arrival.searchParams.get("setup_intent");
+  const bank = bankId && arrival.searchParams.get(PAY_RETURN) === "1" ?
+    confirmations.find(({ attempt }) => attempt.stripeIntentId === bankId) : undefined;
+  if (bank) selected = bank.attempt;
+  const token = selected ? readBankToken(selected.attemptId) ?? confirmations.find(({ attempt }) => attempt.attemptId === selected.attemptId)?.token : undefined;
+  const returned = consumeStripeAddonReturn(quote, arrival) ?? consumePayProReturn(quote) ?? restoreBankReturn(quote, selected, token);
+  arrival.search = "";
+  if (returned === "frame") return;
+  function resumeCheckout(returned: Returning, background = false) {
+    if (!background) {
+      recoveryState.pending = returned;
+      engine.goTo(returned.attempt.section);
+    }
+    const addon = "mode" in returned.attempt && returned.attempt.mode === "one_tap";
+    const reload = "receipt" in returned;
+    if (addon || reload) void booted.then(() => {
+      const resume = runtime.actions[PURCHASE_RETURNED];
+      const emit = reload && returned.attempt.emitMoments !== false;
+      if ((!resume && !emit) || !background && recoveryState.pending !== returned || returned.view) return;
+      const { section, offerId, planId, priceListId } = returned.attempt;
+      const parent = engine.sectionEl(section);
+      if (!parent) return;
+      const el = parent.appendChild(document.createElement("div"));
+      const req: PaymentRequest = { offerId, planId, priceListId, texts: returned.attempt.texts, mode: addon ? "one_tap" : "buy", emit_moments: emit };
+      const cb: View["cb"] = {
+        success(result) {
+          el.remove();
+          if (!emit) resume!({ ...result, offerId, planId, mode: req.mode, quote, sectionIndex: section,
+            checkoutSource: reload ? returned.attempt.checkoutSource : undefined });
+        },
+        fail(reason) {
+          // On a decline, the Checkout's Add button can submit its current signed selection again.
+          if (reason === "declined" && recoveryState.pending === returned) recoveryState.pending = undefined;
+        },
+      };
+      mountView(el, req, cb, undefined, returned);
+    });
+  }
+  if (returned) resumeCheckout(returned);
+  for (const { attempt, token } of confirmations) {
+    if (attempt.attemptId === returned?.attempt.attemptId) continue;
+    const other = restoreBankReturn(quote, attempt, token, false);
+    if (other) resumeCheckout(other, !!recoveryState.pending);
+  }
+  start(engine);
+} });
+runtime.payment = host;
+const detail = { payment: host };
+for (const name of [PAYMENT_EVENT, PAYMENT_READY_EVENT]) window.dispatchEvent(new CustomEvent(name, { detail }));

@@ -92,7 +92,7 @@ export interface OfferCode {
   list?: string;
 }
 
-type PaymentSettings = NonNullable<DynPaymentOffer["payment_settings"]>;
+type PaymentSettings = NonNullable<DynPaymentOffer["payment_settings"]> & { test_user_ids?: string[] };
 
 export interface OfferDoc extends Pick<ProductOffer, "provider" | "mode"> {
   id?: string;
@@ -347,6 +347,7 @@ const paymentSettings = record<PaymentSettings>("Complete the payment settings."
   plan_source: defaulted(choice(["app_account", "offer"], "Choose plans from the app account or this offer."), "offer"),
   identity: defaulted(choice(["app_account", "email"], "Identify the buyer by app account or email."), "email"),
   app_api_base: optional(text("Enter an absolute HTTP or HTTPS address for the app API.", isAbsoluteHttpUrl)),
+  test_user_ids: optional(list("Enter the PayPro test user IDs as a list.", text("Enter the test user ID as text."))),
   ltv: optional(record<NonNullable<PaymentSettings["ltv"]>>("Complete the lifetime value settings for payments.", {
     enabled: toggle("Turn payment lifetime value lookup on or off."),
     url: optional(text("Enter an absolute HTTP or HTTPS address for lifetime value lookup.", isAbsoluteHttpUrl)),

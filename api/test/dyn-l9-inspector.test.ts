@@ -8,6 +8,7 @@ import { dynInspectorGroups, dynThemeTabSections } from "../src/admin/leadgen/dy
 import { studioDynInspectorPanels } from "../src/admin/leadgen/dynamic/studio-slots";
 import { VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
 import * as l1 from "../src/public/leadgen/dynamic/l1";
+import { paymentTextDefaults } from "../src/public/leadgen/dynamic/l10/shared/texts";
 import * as l9 from "../src/public/leadgen/dynamic/l9";
 import type { CheckoutProps } from "../src/public/leadgen/dynamic/l9/model";
 import { __resetDynamicRegistryForTests, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
@@ -263,6 +264,43 @@ it("keeps a saved empty no-offer override when another control changes", () => {
   ui.field("Plans look").value = "list";
   ui.collect(node);
   expect(node.props.texts).toEqual({ no_offer: "" });
+});
+
+it("offers every English payment placeholder and saves only the wording edited in Studio", async () => {
+  const { db, id, document } = await savedStudio();
+  const ui = mount(async () => Response.json(sources), document);
+  const node = checkout({ source: { offer }, texts: { retry: "Recargar precios" } });
+  ui.populate(node);
+  const wording = ui.root.querySelectorAll("details").find(el => el.querySelector("summary")?.textContent === "Payment wording")!;
+  const defaults = Object.entries(paymentTextDefaults);
+  expect(wording.querySelectorAll("textarea")).toHaveLength(defaults.length);
+  for (const [key, placeholder] of defaults) {
+    const field = wording.querySelector("#l9-payment-" + key.replace(/_/g, "-"))!;
+    expect(field.value).toBe("");
+    expect(field.getAttribute("placeholder")).toBe(placeholder);
+    expect(wording.querySelector('label[for="' + field.id + '"]')?.textContent).toMatch(/\S/);
+  }
+  ui.collect(node);
+  expect(node.props.texts).toEqual({ retry: "Recargar precios" });
+  ui.field("Pay button").value = "Pagar";
+  ui.field("Retry payment button").value = "Reintentar el pago";
+  ui.field("Pay button with amount").value = "{amount}を支払う";
+  ui.collect(node);
+  const expected = { retry: "Recargar precios", pay: "Pagar", payment_retry: "Reintentar el pago", pay_amount: "{amount}を支払う" };
+  const path = sectionsPath + "/" + id;
+  const patched = await call(db, "PATCH", path, { content_json: JSON.stringify({ components: [node] }) });
+  expect(patched.status, JSON.stringify(patched.json)).toBe(200);
+  const read = await call(db, "GET", path);
+  expect(read.status).toBe(200);
+  const [saved] = (read.json.content_json as { components: [Node] }).components;
+  expect(saved.props.texts).toEqual(expected);
+  ui.populate(saved);
+  expect(ui.field("Pay button with amount").value).toBe(expected.pay_amount);
+  ui.field("Pay button").value = "";
+  ui.collect(saved);
+  expect(saved.props.texts).not.toHaveProperty("pay");
+  expect(saved.props.texts?.retry).toBe(expected.retry);
+  expect(saved.props.texts?.payment_retry).toBe(expected.payment_retry);
 });
 
 function expectControlVisible(root: MiniNode, label: string, visible: boolean) {

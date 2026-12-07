@@ -110,8 +110,8 @@ export function renderOneTap(
     const addonRuntime: LgDynRuntime = {
       ...runtime,
       payment: {
-        mount(child, _request, callbacks) {
-          provider.mount(child, req, {
+        mount(child, request, callbacks) {
+          provider.mount(child, request, {
             success(result: PaymentSuccess) {
               receipt = { ...result, addonName: result.addonName ?? product!.name };
               callbacks.success(receipt);

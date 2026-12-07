@@ -61,16 +61,17 @@ type Callbacks = Parameters<PaymentHost["mount"]>[2];
 type Runtime = {
   c(hook: string, ...args: unknown[]): unknown;
   emit(moment: string, facts: Facts): void;
+  actions: Record<string, (value: Facts) => void>;
   payment?: { mount(el: Element, req: Facts, cb: Callbacks): void };
 };
 type TabOptions = {
   local?: ReturnType<typeof storage>; session?: ReturnType<typeof storage>; days?: number;
-  quoteId?: string; version?: number; answer?: OfferAnswer; addonAnswer?: OfferAnswer;
+  quoteId?: string; version?: number; answer?: OfferAnswer; addonAnswer?: OfferAnswer; auction?: string;
 };
 
 // Run the registered visitor packs per tab. Only localStorage is shared across
 // tabs. L12 itself mirrors the engine snapshot and restores its section index.
-async function openTab({ local = storage(), session = storage(), days, quoteId = quote, version = 1, answer = offer, addonAnswer = answer }: TabOptions = {}) {
+async function openTab({ local = storage(), session = storage(), days, quoteId = quote, version = 1, answer = offer, addonAnswer = answer, auction }: TabOptions = {}) {
   vi.resetModules();
   const document = miniDocument('<html><head></head><body><script id="lg-config"></script></body></html>');
   document.createElement = tag => new Element(tag);
@@ -98,7 +99,7 @@ async function openTab({ local = storage(), session = storage(), days, quoteId =
       host.dataset.lgDynId = name;
       section.appendChild(host);
       components.push({ type: "Checkout", question_id: name, dyn_id: name, props: {
-        source: { offer: (name === "buy" ? answer : addonAnswer).offer.id }, mode: name, plans_look: "cards",
+        source: auction && name === "buy" ? { auction } : { offer: (name === "buy" ? answer : addonAnswer).offer.id }, mode: name, plans_look: "cards",
         price_shown: "total", show: { plans: true, summary: true, payment: true, guarantee: false },
       } });
     }
@@ -143,7 +144,7 @@ async function openTab({ local = storage(), session = storage(), days, quoteId =
   return {
     page, local, session, runtime, goTo, elements, current: () => current, ready: () => page[DYN_READY_GLOBAL],
     offerLoaded: async () => { supply(); await new Promise<void>(resolve => setImmediate(resolve)); },
-    lastMount: () => mount.mock.results.at(-1)!.value,
+    mount, lastMount: () => mount.mock.results.at(-1)!.value,
   };
 }
 
@@ -171,7 +172,7 @@ it("restores the receipt and the visited path above the paywall before rules run
   await next.offerLoaded();
 });
 
-it("renews purchase memory with remembered progress and expires it at the configured boundary", async () => {
+it("expires remembered progress at its configured boundary and keeps the paid marker", async () => {
   const first = await openTab({ days: 2 });
   await first.offerLoaded();
   first.lastMount().cb.success(receipt);
@@ -189,7 +190,8 @@ it("renews purchase memory with remembered progress and expires it at the config
   await live.offerLoaded();
   vi.setSystemTime(end);
   const expired = await openTab({ days: 2, local: first.local });
-  expect(expired.runtime.c("ruleValue", field)).toBe("no");
+  expect(expired.runtime.c("ruleValue", field)).toBe("yes");
+  expect(expired.ready()["ready:transaction_id"]).toBeUndefined();
   expect(expired.runtime.c("back")).toBeUndefined();
   await expired.offerLoaded();
 });
@@ -227,7 +229,8 @@ it("scopes the remembered floor to the quote and the progress content version", 
   first.page.dispatchEvent(new Event("pagehide"));
   for (const changed of [{ quoteId: "lgq_other" }, { version: 2 }]) {
     const other = await openTab({ days: 7, local: first.local, ...changed });
-    expect(other.runtime.c("ruleValue", field)).toBe("no");
+    expect(other.runtime.c("ruleValue", field)).toBe("quoteId" in changed ? "no" : "yes");
+    expect(other.ready()["ready:transaction_id"]).toBeUndefined();
     expect(other.runtime.c("back")).toBeUndefined();
     await other.offerLoaded();
   }
@@ -246,21 +249,94 @@ it("recovers from a damaged local purchase without losing the next receipt", asy
   expect(tab.ready()["ready:transaction_id"]).toBe(receipt.transactionId);
 });
 
-it("keeps session-only purchases out of other tabs and ignores remembered purchases when disabled", async () => {
+it("blocks a repeat primary checkout across tabs with remember off and leaves add-ons available", async () => {
   const first = await openTab();
   await first.offerLoaded();
+  expect(first.runtime.c("beforeNext", first.current())).toBe(false);
   first.lastMount().cb.success(receipt);
   expect(first.session.getItem("lg_dyn_l9_purchase:" + quote)).toContain(receipt.transactionId);
   expect([...first.local.data.values()].join("")).not.toContain(receipt.transactionId);
   const fresh = await openTab({ local: first.local });
-  expect(fresh.runtime.c("ruleValue", field)).toBe("no");
+  expect(fresh.runtime.c("ruleValue", field)).toBe("yes");
+  expect(fresh.ready()["ready:has_purchased"]).toBe(true);
+  expect(fresh.ready()["ready:transaction_id"]).toBeUndefined();
   await fresh.offerLoaded();
-  const remembered = await openTab({ local: first.local, days: 7 });
+  expect(fresh.mount).not.toHaveBeenCalled();
+  expect(fresh.elements[fresh.current()]!.querySelector("[data-l9-gate]")).toBeNull();
+  const mayContinue = fresh.runtime.c("beforeNext", fresh.current());
+  expect(mayContinue).not.toBe(false);
+  if (mayContinue !== false) fresh.goTo(fresh.current() + 1);
+  expect(fresh.current()).toBe(2);
+  fresh.goTo(3);
+  (fresh.elements[3]!.querySelector("[data-l9-add]") as Element).onclick!();
+  expect(fresh.lastMount().req.mode).toBe("one_tap");
+  const remembered = await openTab({ days: 7 });
   await remembered.offerLoaded();
   remembered.lastMount().cb.success(receipt);
-  const off = await openTab({ local: first.local });
-  expect(off.runtime.c("ruleValue", field)).toBe("no");
+  const off = await openTab({ local: remembered.local });
+  expect(off.runtime.c("ruleValue", field)).toBe("yes");
+  expect(off.ready()["ready:transaction_id"]).toBeUndefined();
   await off.offerLoaded();
+});
+
+it.each([undefined, "lga_walk"])("records a verified primary returned in a new tab before its offer loads, only for the matching quote and checkout (auction %s)", async auction => {
+  const original = await openTab({ auction });
+  await original.offerLoaded();
+  const checkoutSource = original.lastMount().req.checkoutSource;
+  expect(checkoutSource).toBe(auction ?? offer.offer.id);
+  const next = await openTab({ auction });
+  const returned = { ...receipt, mode: "buy", quote, sectionIndex: 1, offerId: offer.offer.id, planId: offer.products[0]!.id, checkoutSource };
+  for (const mismatch of [{ quote: "lgq_other" }, { sectionIndex: 0 }, { sectionIndex: 3 }, { checkoutSource: "another-source" },
+    ...(auction ? [] : [{ offerId: "lgpo_other" }])]) {
+    next.runtime.actions.purchase_returned!({ ...returned, ...mismatch });
+    expect(next.runtime.c("ruleValue", field)).toBe("no");
+  }
+  next.runtime.actions.purchase_returned!(returned);
+  expect(next.ready()).toMatchObject({ "ready:has_purchased": true, "ready:transaction_id": receipt.transactionId });
+  await next.offerLoaded();
+  const reopened = await openTab({ local: next.local, auction });
+  expect(reopened.runtime.c("ruleValue", field)).toBe("yes");
+  await reopened.offerLoaded();
+  expect(reopened.mount).not.toHaveBeenCalled();
+});
+
+it("restores only the paid marker for a legacy primary confirmed in this quote with an unknown auction arm", async () => {
+  const tab = await openTab({ auction: "lga_walk" });
+  tab.runtime.actions.purchase_returned!({ ...receipt, mode: "buy", quote, sectionIndex: 1, offerId: offer.offer.id, planId: offer.products[0]!.id });
+  expect(tab.ready()["ready:has_purchased"]).toBe(true);
+  expect(tab.ready()["ready:transaction_id"]).toBeUndefined();
+  expect(tab.current()).toBe(1);
+  await tab.offerLoaded();
+  expect(tab.mount).not.toHaveBeenCalled();
+});
+
+it("allows a same-tab receipt to be redelivered without authorizing a new charge", async () => {
+  const first = await openTab();
+  await first.offerLoaded();
+  first.lastMount().cb.success(receipt);
+  const reload = await openTab({ local: first.local, session: first.session });
+  await reload.offerLoaded();
+  expect(reload.lastMount().req.receiptOnly).toBe(true);
+  reload.lastMount().cb.success({ ...receipt, transactionId: "unexpected" });
+  expect(reload.ready()["ready:transaction_id"]).toBe(receipt.transactionId);
+});
+
+it.each([
+  [1, ["tx_primary", "tx_guide"], true],
+  [3, ["tx_other_guide", "tx_guide"], false],
+  [1, ["tx_guide"], false],
+] as const)("migrates a legacy add-on receipt at section %i with history %j only with evidence of a prior primary", async (sectionIndex, transactionIds, expected) => {
+  const session = storage();
+  session.setItem("lg_dyn_l9_purchase:" + quote, JSON.stringify({
+    ...receipt, transactionId: "tx_guide", planKey: "guide", mode: "one_tap", sectionIndex, transactionIds,
+    history: [], selection: { plan_key: "plan" },
+  }));
+  const old = await openTab({ session });
+  await old.offerLoaded();
+  const next = await openTab({ local: old.local });
+  expect(next.ready()["ready:has_purchased"]).toBe(expected);
+  await next.offerLoaded();
+  expect(next.mount).toHaveBeenCalledTimes(expected ? 0 : 1);
 });
 
 it("leaves the display currency unknown for a legacy receipt until the offer supplies it", async () => {
@@ -271,6 +347,10 @@ it("leaves the display currency unknown for a legacy receipt until the offer sup
   expect(tab.ready()["ready:currency"]).toBeUndefined();
   await tab.offerLoaded();
   expect(tab.ready()).toMatchObject({ "ready:currency": "JPY", "ready:price": 1812, "ready:charged_currency": "USD" });
+  const reopened = await openTab({ local: tab.local });
+  expect(reopened.runtime.c("ruleValue", field)).toBe("yes");
+  await reopened.offerLoaded();
+  expect(reopened.mount).not.toHaveBeenCalled();
 });
 
 it.each([stripePlanReceipt.predictedValue, 0])("publishes the USD add-on price after an L10 Stripe receipt with prediction %s", async predictedValue => {

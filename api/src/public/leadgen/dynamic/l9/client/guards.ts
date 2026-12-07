@@ -20,7 +20,7 @@ type Progress = {
   mode?: Mode; selection?: Facts;
 };
 export type Purchase = Receipt & Progress;
-type Returned = PaymentSuccess & { offerId: string; planId: string; mode: Mode };
+export type Returned = PaymentSuccess & { offerId: string; planId: string; mode: Mode; quote?: string; sectionIndex?: number; checkoutSource?: string };
 type Checkout = { answer?: OfferAnswer | null; product?: OfferProduct | null };
 type View = Checkout & { index: number; active: () => boolean; isAddon: boolean; buyKey?: string; deadline?: number; timer?: number };
 type Services = {
@@ -29,19 +29,6 @@ type Services = {
   once(index: number, moment: "addon_accepted", facts: Facts): void;
   pageEnd(index: number): number | undefined;
 };
-const PLAN_FIELDS = [
-  "chosen_plan", "plan_id", "plan_key", "price", "regular_price", "plan_days", "discount_pct", "currency",
-  "payment_provider", "offer_arm", "link_code", "link_code_kind",
-];
-
-function storedSelection(facts?: Facts): Facts {
-  const saved: Facts = {};
-  for (const [key, value] of Object.entries(facts ?? {})) {
-    if ((PLAN_FIELDS.includes(key) || key.startsWith("price_in_")) && (typeof value === "string" || typeof value === "number")) saved[key] = value;
-  }
-  return saved;
-}
-
 export function hasReceipt(value: unknown): value is { transactionId: string } {
   const id = (value as Partial<Receipt> | null)?.transactionId;
   return typeof id === "string" && !!id;
@@ -54,8 +41,8 @@ export function storedPurchase(saved: Purchase | undefined): Purchase | undefine
   return saved;
 }
 
-export function purchaseRuleValue(id: string, purchase: unknown): "yes" | "no" | undefined {
-  if (id === PURCHASE_FIELD) return hasReceipt(purchase) ? "yes" : "no";
+export function purchaseRuleValue(id: string, purchase: unknown, completed = false): "yes" | "no" | undefined {
+  if (id === PURCHASE_FIELD) return completed || hasReceipt(purchase) ? "yes" : "no";
 }
 
 // goTo pushes its source onto the engine stack. Use the path since purchase
@@ -131,15 +118,22 @@ function isReturn(arg: unknown): arg is Returned {
 
 export type GuardEngine = LgDynEngineApi & {
   l9Guards?: ReturnType<typeof createCheckoutGuards>;
-  l9PurchaseMemory?: { restored?: Purchase; save(purchase: Purchase, newCharge: boolean): void };
+  l9PurchaseMemory?: {
+    completed: boolean; markPaid(): void; recovered(result: Returned): Pending | "paid" | undefined;
+    hadPrimaryBeforeAddon(saved: Purchase): boolean;
+    selection(facts?: Facts): Facts;
+    restored?: Purchase; save?(purchase: Purchase, newCharge: boolean): void;
+  };
 };
 
 export function createCheckoutGuards(runtime: LgDynRuntime) {
   let services: Services;
   let engine: GuardEngine;
+  let memory: GuardEngine["l9PurchaseMemory"];
   let quote: string;
   let purchaseKey: string;
   let purchase: Purchase | undefined;
+  let primaryPaid = false;
   let onReload: Pending | undefined;
   let mounted: Pending | undefined;
   let paintQueued = false;
@@ -160,9 +154,15 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
   let registering = true;
   const heldViews = new Set<() => void>();
 
+  function rememberPaid(): void {
+    primaryPaid = true;
+    memory?.markPaid();
+  }
+
   function persistPurchase(record: Purchase, newCharge = false): void {
+    if (!primaryPaid && record.mode === "buy") rememberPaid();
     save(purchaseKey, record);
-    engine.l9PurchaseMemory?.save(record, newCharge);
+    memory?.save?.(record, newCharge);
   }
 
   function selection(answer?: OfferAnswer | null, product?: OfferProduct | null): Facts {
@@ -213,7 +213,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     // can publish its offer amount here only when that same code describes it.
     const chargedCurrency = purchase?.currency ?? addonCurrency ?? plan?.answer?.currency.code;
     const values: Facts = {
-      ...currentSelection(), has_purchased: !!purchase,
+      ...currentSelection(), has_purchased: primaryPaid || !!purchase,
       transaction_id: purchase?.transactionId, charged_amount: purchase?.amount, charged_currency: chargedCurrency,
       addon_name: paidAddon ? purchase?.addonName ?? addon?.product?.name : addon?.product?.name,
       addon_amount: paidAddon ? purchase?.amount : addonPrice && addonCurrency === chargedCurrency ? addonPrice.cents / 100 : undefined,
@@ -327,13 +327,16 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
   function boot(api: GuardEngine, checkout: Services): void {
     services = checkout;
     engine = api;
+    memory = api.l9PurchaseMemory;
     quote = api.config.quote_id;
     purchaseKey = "lg_dyn_l9_purchase:" + quote;
-    const saved = storedPurchase(read<Purchase>(purchaseKey)) ?? api.l9PurchaseMemory?.restored;
+    primaryPaid = !!memory?.completed;
+    const saved = storedPurchase(read<Purchase>(purchaseKey)) ?? memory?.restored;
     const pending = read<Pending>(PENDING);
     onReload = pendingHere(pending) ? pending : undefined;
     if (saved) {
-      const selection = storedSelection(saved.selection);
+      if (!primaryPaid && (saved.mode === "buy" || memory?.hadPrimaryBeforeAddon(saved))) rememberPaid();
+      const selection = memory?.selection(saved.selection) ?? {};
       if (saved.mode === "buy" || (!saved.mode && !saved.addonName)) {
         selection.plan_key ??= saved.planKey;
         selection.chosen_plan ??= saved.planName;
@@ -345,7 +348,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
         transactionIds: Array.isArray(saved.transactionIds) ? saved.transactionIds : [saved.transactionId],
         selection,
       };
-      if (api.l9PurchaseMemory) persistPurchase(purchase);
+      if (memory?.save) persistPurchase(purchase);
     }
     services.state.subscribers.add(paid);
     publish();
@@ -489,6 +492,8 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
   // identifiers and moment facts survive a redirect; the ticket stays here.
   const mount: typeof mountPayment = (...args) => {
     const [, hostRuntime, , state, , req, , sectionIndex, active, , facts] = args;
+    const receiptOnly = primaryPaid && req.mode === "buy";
+    if (receiptOnly && !purchase) return;
     const provider = hostRuntime.payment;
     if (provider) {
       const product = state.answer?.products.find(p => p.id === req.planId);
@@ -499,7 +504,9 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
         if (engine.sectionEl(sectionIndex)?.hidden === false) pending.pageEnd = services.pageEnd(sectionIndex);
         save(PENDING, pending);
         rememberPaymentPage();
-        provider.mount(el, request, { ...callbacks, success(result) {
+        const paymentRequest = { ...request, checkoutSource: state.key, ...(receiptOnly && { receiptOnly: true }) };
+        provider.mount(el, paymentRequest, { ...callbacks, success(result) {
+          if (receiptOnly && !purchase?.transactionIds.includes(result.transactionId)) return;
           if (purchase?.transactionIds.includes(result.transactionId) && purchase.transactionId !== result.transactionId) return;
           // A sale expiry can replace the form during confirmation. Settle
           // against the submitted selection, then republish the visible price.
@@ -534,11 +541,13 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
   }
 
   function handleReturn(result: Returned): void {
-    if (returning) return;
+    if (returning || result.quote !== undefined && result.quote !== quote) return;
     const matches = (p?: Pending): p is Pending => pendingHere(p) && (!p.planId || p.planId === result.planId) &&
       (!p.offerId || p.offerId === result.offerId) && (!p.mode || p.mode === result.mode);
-    const pending = matches(onReload) ? onReload : read<Pending>(PENDING);
-    if (!matches(pending)) return;
+    const stored = matches(onReload) ? onReload : read<Pending>(PENDING);
+    const pending = matches(stored) ? stored : memory?.recovered(result);
+    if (!pending) return;
+    if (pending === "paid") { rememberPaid(); publish(); return; }
     if (purchase?.transactionIds.includes(result.transactionId) && purchase.transactionId !== result.transactionId) return;
     onReload = undefined;
     const view = Array.from(checkouts.values()).find(v => v.answer?.offer.id === result.offerId);
@@ -552,7 +561,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     if (product) facts.plan_name ??= product.name;
     const addon = result.mode === "one_tap";
     if (addon && result.addonName === undefined && typeof facts.plan_name === "string") result = { ...result, addonName: facts.plan_name };
-    const selected = pending.selection ? storedSelection(pending.selection) :
+    const selected = pending.selection ? memory?.selection(pending.selection) ?? {} :
       addon ? currentSelection() : selection(view?.answer, product);
     returning = true;
     settling = { ...pending, planId: result.planId, mode: result.mode, facts, selection: selected };
@@ -601,6 +610,6 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
       }
       publish();
     },
-    ruleValue(id: string) { return purchaseRuleValue(id, purchase); },
+    ruleValue(id: string) { return purchaseRuleValue(id, purchase, primaryPaid); },
   };
 }

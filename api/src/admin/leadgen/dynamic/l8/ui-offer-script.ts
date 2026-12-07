@@ -375,8 +375,10 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
   function readPaymentSettings() {
     var forecast = value(form, 'payment_forecast');
     var delivery = value(form, 'paypro_delivery');
+    var testUserIds = value(form, 'test_user_ids').split(',').map(function (id) { return id.trim(); }).filter(Boolean);
     return {
       plan_source: value(form, 'plan_source'), identity: value(form, 'identity'),
+      test_user_ids: testUserIds.length ? testUserIds : undefined,
       app_api_base: value(form, 'app_api_base') || undefined, fallback_offer_id: value(form, 'fallback_offer_id') || undefined,
       predicted_value_var: value(form, 'predicted_value_var') || undefined,
       ltv: forecast ? { enabled: forecast === 'on', url: value(form, 'payment_forecast_url') || undefined } : undefined,

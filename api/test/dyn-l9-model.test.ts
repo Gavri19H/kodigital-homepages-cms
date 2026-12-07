@@ -8,6 +8,7 @@ import { COMPONENT_CATALOG } from "../src/public/leadgen/components/registry";
 import { buildPublicConfig, toPublicComponent } from "../src/public/leadgen/config-dto";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import * as l1 from "../src/public/leadgen/dynamic/l1";
+import { paymentTextDefaults } from "../src/public/leadgen/dynamic/l10/shared/texts";
 import * as l9 from "../src/public/leadgen/dynamic/l9";
 import { CHECKOUT_DEFAULTS, projectCheckout, validateCheckout } from "../src/public/leadgen/dynamic/l9/model";
 import { __resetDynamicRegistryForTests, dynComponents, packsFor, registerDynamicLanes, usesDynamic } from "../src/public/leadgen/dynamic/registry";
@@ -125,6 +126,20 @@ describe("Checkout settings", () => {
 });
 
 describe("Checkout public projection", () => {
+  it("validates and projects every payment wording override with the Checkout text limit", () => {
+    const keys = Object.keys(paymentTextDefaults).map(key => key === "retry" ? "payment_retry" : key);
+    const texts = Object.fromEntries(keys.map(key => [key, "あ".repeat(200)]));
+    expectIssues({ source: offer, texts }, []);
+    expect(toPublicComponent(checkout({ source: offer, texts })).props?.texts).toEqual(texts);
+    const invalid = Object.fromEntries(keys.map(key => [key, "あ".repeat(201)]));
+    expectIssues({ source: offer, texts: invalid }, keys.map(key => "texts." + key));
+
+    const partial = { pay: "Pagar {amount}", retry: "Recargar precios", payment_retry: "Reintentar el pago", processing: "" };
+    const node = checkout({ source: offer, texts: { ...partial, declined: 1 } });
+    expectIssues(node.props, ["texts.declined"]);
+    expect(projectCheckout(node).props.texts).toEqual(partial);
+  });
+
   it("validates and publishes all editable plan and offer-status texts, including empty and variable values", () => {
     const texts = {
       unit: "por día", load_error: "No se pudo cargar {{v:offer}}.", retry: "Reintentar",

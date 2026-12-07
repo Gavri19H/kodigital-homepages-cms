@@ -1,8 +1,11 @@
 // @vitest-environment node
+import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { checkoutInspector } from "../src/admin/leadgen/dynamic/l9/inspector";
 import type { PaymentHost } from "../src/public/leadgen/dynamic/client/hooks";
-import type { CheckoutProps } from "../src/public/leadgen/dynamic/l9/model";
+import { projectCheckout, type CheckoutProps } from "../src/public/leadgen/dynamic/l9/model";
 import { productPrice, type OfferAnswer, type OfferPriceList, type OfferProduct } from "../src/public/leadgen/dynamic/l9/client/price";
+import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { ACTION_APPLY_PRICE_LIST, DYN_READY_GLOBAL } from "../src/public/leadgen/dynamic/shared/actions";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
 
@@ -169,6 +172,7 @@ class VisitorElement extends MiniNode {
 type PaymentCallbacks = Parameters<PaymentHost["mount"]>[2];
 type TestRuntime = {
   c(hook: string, ...args: unknown[]): unknown;
+  loadPack(url: string): Promise<void>;
   emit(name: string, props: Record<string, unknown>): void;
   actions: Record<string, (arg: unknown) => void>;
   register(name: string, hooks: { formatText?(text: string): string; boot?(api: { l9Guards: { mount?: unknown } }): void }): void;
@@ -362,6 +366,51 @@ describe("shared offer failures", () => {
 });
 
 describe("Checkout screen hooks", () => {
+  it("renders the Studio-edited Spanish pay button in L10 and the English button for the unedited Checkout", async () => {
+    const source = { offer: "lgpo_01ARZ3NDEKTSV4RRFFQ69G5FAV" };
+    const node = { type: "Checkout", props: { source, show: paymentOnly, picked_first: four.key, texts: { retry: "Recargar precios" } } };
+    const unedited = projectCheckout(node).props;
+    const document = miniDocument("<body>" + checkoutInspector.html() + "</body>");
+    type Handler = (checkout: typeof node, root: MiniNode) => void;
+    const group = vi.fn<(_name: string, handlers: { populate: Handler; collect: Handler }) => void>();
+    runInNewContext(checkoutInspector.script, {
+      document, window: { __LG_STUDIO_DYN__: { group } }, fetch: async () => Response.json({ offers: [], auctions: [] }),
+    });
+    const inspector = group.mock.calls[0]![1];
+    inspector.populate(node, document.body!);
+    document.getElementById("l9-payment-pay")!.value = "Pagar";
+    inspector.collect(node, document.body!);
+    const v = await visit([projectCheckout(node).props, unedited], {
+      ...walk, offer: { ...walk.offer, id: source.offer, provider: "paypro" },
+    });
+
+    // Use the real L10 host, form and PayPro renderer. Only the prepare response and script transport are local fixtures.
+    Object.assign(v.page, { location: new URL("https://example.invalid/walking") });
+    const packUrl = (name: string) => "/lg/runtime/dyn/" + LG_DYN_PACKS["l10-" + name]!.file;
+    const names = ["checkout", "form", "paypro"];
+    v.runtime.loadPack = async url => {
+      const name = names.find(name => packUrl(name) === url);
+      if (!name) throw new Error("Unexpected payment pack " + url);
+      await vi.importActual("../src/public/leadgen/dynamic/l10/client/pack-" + name);
+    };
+    const prepare = vi.fn(async (url: string) => {
+      if (url !== "/lg/dyn/pay/prepare") throw new Error("Unexpected request " + url);
+      return Response.json({
+        provider: "paypro", identity: "app_account", amountCents: sale.items[0]!.price_cents, currency: "USD",
+        payproPackUrl: packUrl("paypro"),
+      }, { headers: { "X-Lg-Checkout-Pack": packUrl("checkout"), "X-Lg-Form-Pack": packUrl("form") } });
+    });
+    vi.stubGlobal("fetch", prepare);
+    await vi.importActual("../src/public/leadgen/dynamic/l10/client/pack");
+    for (const [section, expected] of [[1, "Pagar"], [2, "Pay"]] as const) {
+      v.enter(section);
+      const el = v.sections[section]!.el;
+      await vi.waitFor(() => expect(el.querySelector('[data-lg-pay-confirm="true"]')?.textContent).toBe(expected));
+      expect(el.querySelector(".lg-dyn-pay-retry")?.textContent).toBe("Try again");
+    }
+    expect(prepare).toHaveBeenCalledTimes(2);
+  });
+
   it("uses the paywall pick on the payment screen and emits its section moments once", async () => {
     const v = await visit([
       { show: plansOnly, picked_first_by_variant: [{ label: config.variant_label, product: four.key }] },
@@ -463,14 +512,15 @@ describe("Checkout screen hooks", () => {
     expect(v.mount.mock.results[1]!.value.req.priceListId).toBe(exit.id);
   });
 
-  it("releases the submitted selection when the provider asks for consent to a revised total", async () => {
+  it.each([["Pay", "Pay $12"], ["Pagar", "Confirmar $12"]])("releases %s when the provider asks for consent to a revised total", async (label, revised) => {
     const v = await visit([{ show: { ...paymentOnly, plans: true }, picked_first: four.key }]);
     v.provideHost();
     v.enter(1);
     const original = v.mount.mock.results[0]!.value;
     const pay = original.el.appendChild(new VisitorElement("button"));
     pay.className = "lg-dyn-pay-submit";
-    pay.textContent = "Pay";
+    pay.setAttribute("data-lg-pay-confirm", "true");
+    pay.textContent = label;
     pay.click();
     pay.setAttribute("aria-busy", "true");
     v.runtime.actions[ACTION_APPLY_PRICE_LIST]!({ list: exit.key });
@@ -480,7 +530,7 @@ describe("Checkout screen hooks", () => {
     total.className = "lg-dyn-pay-total";
     total.setAttribute("role", "status");
     total.textContent = "Your total is now $12. Confirm this amount to pay.";
-    pay.textContent = "Pay $12";
+    pay.textContent = revised;
     pay.setAttribute("aria-busy", "false");
     v.runtime.actions[ACTION_APPLY_PRICE_LIST]!({ list: exit.key });
     expect(v.mount).toHaveBeenCalledTimes(2);
@@ -501,10 +551,12 @@ describe("Checkout screen hooks", () => {
     total.className = "lg-dyn-pay-total";
     total.setAttribute("role", "status");
     total.textContent = "Your total is now $12. Confirm this amount to pay.";
+    pay.setAttribute("data-lg-pay-confirm", "true");
     pay.textContent = "Pay $12";
     pay.click();
     await flush();
     pay.textContent = recovery;
+    pay.setAttribute("data-lg-pay-confirm", "false");
     pay.setAttribute("aria-busy", "false");
     if (recovery === "Check again") total.textContent = "We're checking the payment status of this order.";
     else original.el.appendChild(new VisitorElement("iframe"));

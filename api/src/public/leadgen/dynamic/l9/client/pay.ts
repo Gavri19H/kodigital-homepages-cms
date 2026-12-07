@@ -1,4 +1,5 @@
 import type { LgDynEngineApi, LgDynRuntime, PaymentHost } from "../../client/hooks";
+import { paymentTextDefaults, type PaymentTextKey, type PaymentTexts } from "../../l10/shared/texts";
 import type { OfferSource, OfferState } from "./offer";
 import type { productPrice, OfferAnswer, OfferProduct } from "./price";
 import { appendElement } from "./style";
@@ -59,6 +60,20 @@ export function buildPaymentRequest(
     variantLabel: config.variant_label, quote: config.quote_id, emit_moments: false,
   };
   return req;
+}
+
+function checkoutPaymentTexts(slot: HTMLElement, sectionIndex: number, engine: LgDynEngineApi, runtime: LgDynRuntime): PaymentTexts | undefined {
+  // Two Checkouts can share an offer and still have different wording and variable bindings.
+  const id = slot.closest<HTMLElement>("[data-lg-dyn-id]")?.dataset.lgDynId;
+  const component = engine.config.sections[sectionIndex]?.components.find(part => "dyn_id" in part && part.dyn_id === id);
+  if (!component?.props.texts) return;
+  const texts = component.props.texts as PaymentTexts & { payment_retry?: string };
+  const overrides: PaymentTexts = {};
+  for (const key of Object.keys(paymentTextDefaults) as PaymentTextKey[]) {
+    const value = key === "retry" ? texts.payment_retry : texts[key];
+    if (typeof value === "string") overrides[key] = runtime.c("formatText", value, component) ?? value;
+  }
+  return Object.keys(overrides).length ? overrides : undefined;
 }
 
 // L10 may carry provider-internal data alongside the documented receipt.
@@ -124,11 +139,11 @@ function trackBuyForm(child: HTMLElement, planId: string, current: () => boolean
       // A fresh fallback form or a revised total needs new consent. Neither
       // concludes a transaction. PayPro also reuses this button and status
       // while an accepted order is open or polling for confirmation.
-      const asksForAmount = pay.textContent?.startsWith("Pay ");
-      const reopened = controlAtSubmit !== null && pay !== controlAtSubmit && (pay.textContent === "Pay" || asksForAmount);
-      const total = totalPrompt();
-      const revised = asksForAmount && pay.getAttribute("aria-busy") === "false" && total && total !== totalAtSubmit;
-      if (submitted && !starting && !pay.disabled && (reopened || revised)) submitted = false;
+      if (submitted && !starting && !pay.disabled && pay.getAttribute("data-lg-pay-confirm") === "true") {
+        const reopened = controlAtSubmit !== null && pay !== controlAtSubmit;
+        const total = totalPrompt();
+        if (reopened || (pay.getAttribute("aria-busy") === "false" && total && total !== totalAtSubmit)) submitted = false;
+      }
     }
     return submitted;
   }
@@ -198,7 +213,9 @@ export function mountPayment(
   }
   save(STORAGE + "pending", { quote: req.quote, sectionIndex });
   try {
-    runtime.payment.mount(child, req, {
+    const texts = checkoutPaymentTexts(slot, sectionIndex, engine, runtime);
+    const request = texts ? { ...req, texts } : req;
+    runtime.payment.mount(child, request, {
       success(result) {
         settle();
         buyForms.delete(child);

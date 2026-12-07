@@ -235,6 +235,25 @@ describe("one-tap Checkout", () => {
     expect(v.order).toEqual(["addon_viewed", "addon_declined", "next"]);
   });
 
+  it("forwards this add-on's edited payment wording when the payment host arrives", async () => {
+    const v = await visit({ ...settings, texts: {
+      button: "Añadir", retry: "Recargar precios", payment_retry: "Reintentar el pago",
+      addon_failed: "No pudimos añadir {{v:goal}}.", addon_revised_total: "El nuevo total es {total}.",
+    } });
+    v.hooks.screenEnter(1);
+    const add = v.find("[data-l9-add]");
+    expect(add.textContent).toBe("Añadir");
+    add.onclick!();
+    v.runtime.payment = { mount: v.mount };
+    v.page.dispatchEvent(new Event("lg-dyn:payment"));
+    expect(v.mount).toHaveBeenCalledTimes(1);
+    const { req } = v.mount.mock.results[0]!.value;
+    expect(req.mode).toBe("one_tap");
+    expect(req.texts).toEqual({
+      retry: "Reintentar el pago", addon_failed: "No pudimos añadir walking.", addon_revised_total: "El nuevo total es {total}.",
+    });
+  });
+
   it("shows the editable error after ten seconds and requires a new Add after a host timeout", async () => {
     vi.useFakeTimers();
     const v = await visit({ ...settings, texts: { load_error: "Could not open payment for {{v:goal}}." } });
@@ -271,7 +290,7 @@ describe("one-tap Checkout", () => {
     add.onclick!();
     expect(v.mount).toHaveBeenCalledTimes(1);
     const first = v.mount.mock.results[0]!.value;
-    expect(first.req).toEqual(oneTapRequest(walk, sleep, productPrice(walk, sleep), config));
+    expect(first.req).toEqual({ ...oneTapRequest(walk, sleep, productPrice(walk, sleep), config), checkoutSource: walk.offer.id });
     first.cb.fail("declined");
     expect(add.disabled).toBe(false);
     expect(v.paymentState.lastError).toBe("declined");

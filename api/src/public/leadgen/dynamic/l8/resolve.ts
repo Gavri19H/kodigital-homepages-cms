@@ -216,7 +216,7 @@ export async function resolveCheckoutOffer(
   const projection = publicOffer(doc, choice.id, context.country, input.codes, nowMs);
   const ticket = await mintOfferTicket(env, {
     o: choice.id, q: input.quote, v: input.visitor, pl: projection.price_lists.map(list => list.id),
-    t: testVisit, exp: nowSec + OFFER_TICKET_TTL_SECONDS,
+    t: testVisit, f: choice.arm === "forced", exp: nowSec + OFFER_TICKET_TTL_SECONDS,
   }, nowSec);
   return { status: 200, body: { ...projection, arm: choice.arm, ticket } } as const;
 }
