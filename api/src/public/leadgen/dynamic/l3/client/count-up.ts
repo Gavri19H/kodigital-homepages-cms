@@ -26,13 +26,18 @@ function enterCounter(el: HTMLElement, { from, seconds }: Counter): () => void {
   }
 
   function start(started: number) {
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    let current: Node | null;
-    while ((current = walker.nextNode())) {
-      const node = current as Text;
-      const original = node.data;
-      const tokens = parseNumberTokens(original);
-      if (tokens.some(token => token.value > from)) texts.push({ node, original, tokens });
+    // L1 has marked the filled values by this frame. Leave their surrounding
+    // copy intact, including standalone digits such as the day of a plan.
+    const picked = el.querySelectorAll("[data-lg-var]");
+    for (const source of picked.length ? Array.from(picked) : [el]) {
+      const walker = document.createTreeWalker(source, NodeFilter.SHOW_TEXT);
+      let current: Node | null;
+      while ((current = walker.nextNode())) {
+        const node = current as Text;
+        const original = node.data;
+        const tokens = parseNumberTokens(original);
+        if (tokens.some(token => token.value > from)) texts.push({ node, original, tokens });
+      }
     }
     if (!texts.length || reducedMotion()) {
       texts.length = 0;

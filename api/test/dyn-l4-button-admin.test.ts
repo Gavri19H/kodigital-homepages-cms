@@ -123,8 +123,10 @@ it("compiles the served script and registers its handlers with a single shared p
     populate: expect.any(Function), collect: expect.any(Function),
   });
   const { script } = definition();
-  expect(script.endsWith(VAR_PICKER_SCRIPT)).toBe(true);
-  expect(script.indexOf(VAR_PICKER_SCRIPT)).toBe(script.lastIndexOf(VAR_PICKER_SCRIPT));
+  expect(script).not.toMatch(/[^\x00-\x7f]/);
+  const picker = VAR_PICKER_SCRIPT.replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+  expect(script.endsWith(picker)).toBe(true);
+  expect(script.indexOf(picker)).toBe(script.lastIndexOf(picker));
 });
 
 it("shows only the selected action's fields and removes plain Continue without disturbing other settings", () => {
@@ -318,10 +320,24 @@ it("filters screens and pop-ups and shares the closest, URL or preview quote wit
   ui.frame.fire("change");
   await setImmediate();
   expect(ui.fetch).toHaveBeenCalledTimes(3);
-  expect(ui.note.textContent).toBe("Pick the quote in the preview bar to list its screens.");
+  expect(ui.note.textContent).toBe("Pick the quote in the preview bar to list its pop-ups.");
   expect(options(ui.field("popup"))).toContainEqual(["two", "Saved pop-up"]);
   expect(ui.field("popup").value).toBe("two");
   expect(ui.picker.getAttribute("data-quote-id")).toBe("");
+});
+
+it("preserves an unavailable saved pop-up and distinguishes a failed lookup from an empty list", async () => {
+  const ui = studio("?quote_id=17");
+  const button: Button = { props: { dyn: { button_action: { do: "popup_open", popup: "terms" } } } };
+  ui.fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  ui.populate(button);
+  await setImmediate();
+  expect(ui.note.textContent).toBe("Could not load pop-ups for this quote.");
+  const popup = ui.field("popup");
+  expect(popup.value).toBe("terms");
+  expect(popup.querySelector('option[value="terms"]')!.disabled).toBe(true);
+  ui.collect(button);
+  expect(button.props!.dyn!.button_action!.popup).toBe("terms");
 });
 
 it("keeps the current screen selectable and retains a different saved screen on a failed lookup", async () => {

@@ -1,6 +1,6 @@
 import { defaultVisualProps } from "../../../../public/leadgen/dynamic/l6/visual-model";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
-import { cycleChoicesPath, visualFormatScript } from "./inspector-formats";
+import { cycleChoicesPath, visualFormatScript, visualQuoteContextScript } from "./inspector-formats";
 
 const defaults = Object.fromEntries((["line", "bars", "scale", "ring", "cycle"] as const)
   .map(kind => [kind, defaultVisualProps(kind)]));
@@ -11,6 +11,7 @@ export const visualKindsInspectorScript = `(function () {
   var defaults = ${JSON.stringify(defaults).replace(/</g, "\\u003c")};
   var valueToken = ${new RegExp(`^${SPAN_TOKEN_RE.source}$`)};
   var tokens = ${SPAN_TOKEN_RE};
+  ${visualQuoteContextScript}
   ${visualFormatScript}
 
   function own(object, key) {
@@ -363,14 +364,6 @@ export const visualKindsInspectorScript = `(function () {
 
   function repaint(input) {
     if (input.lgDynVarPreview) input.dispatchEvent(new Event('input', { bubbles: false }));
-  }
-
-  function quoteContext(root) {
-    var select = document.querySelector('[data-frame-pick-quote]');
-    if (select && select.value) root.setAttribute('data-lg-quote-id', select.value);
-    else root.removeAttribute('data-lg-quote-id');
-    var owner = root.closest('[data-lg-quote-id]');
-    return owner ? owner.getAttribute('data-lg-quote-id') : '';
   }
 
   // The shared picker initializes text previews for fields bound at page load.

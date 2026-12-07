@@ -16,6 +16,19 @@ export function visualTextField(id: string, label: string, limit: number, automa
 
 const definitions = JSON.stringify(FORMAT_DEFS).replace(/[^\x00-\x7f]/g, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
 
+// The picker reads the nearest data-lg-quote-id. Keep it in sync for both
+// the common Visual fields and the fields specific to each kind.
+export const visualQuoteContextScript = `
+  var openingQuote = window.location && new URLSearchParams(window.location.search).get('quote_id');
+  function quoteContext(root) {
+    var select = document.querySelector('[data-frame-pick-quote]');
+    root.removeAttribute('data-lg-quote-id');
+    var owner = root.closest('[data-lg-quote-id]');
+    var quote = (select && select.value) || (owner && owner.getAttribute('data-lg-quote-id')) || openingQuote || '';
+    if (quote) root.setAttribute('data-lg-quote-id', quote);
+    return quote;
+  }`;
+
 // Both Visual inspector groups and the quote's frame editor author the same
 // span shape as the shared picker. Each input keeps its own list of occurrences.
 export const visualFormatScript = `

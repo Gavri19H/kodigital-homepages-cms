@@ -1,6 +1,6 @@
 import { L2_KEYS } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import type { DynInspectorGroup } from "../slots";
-import { PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "./popup-notes";
+import { ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "./popup-notes";
 
 const studioGlobal = "__LG_STUDIO_DYN__";
 const controls = `
@@ -107,7 +107,8 @@ const linkedScript = String.raw`${controls}
     var owner = root.closest('[data-lg-quote-id]');
     if (owner) { return owner.getAttribute('data-lg-quote-id'); }
     var frame = document.querySelector('[data-frame-pick-quote]');
-    return frame ? frame.value : '';
+    if (frame && frame.value) { return frame.value; }
+    return (window.location && new URLSearchParams(window.location.search).get('quote_id')) || '';
   }
 
   function popupOptions(select, screens, selected) {
@@ -151,6 +152,10 @@ const linkedScript = String.raw`${controls}
       if (root.l2PopupList !== list) { return; }
       list.screens = data.screens.filter(function (screen) { return screen.popup === true; });
       fill();
+      if (!list.screens.length) {
+        note.textContent = ${JSON.stringify(ATTACH_POPUP_NOTE)};
+        note.hidden = false;
+      }
     }).catch(function () {
       if (root.l2PopupList === list) { note.hidden = false; }
     });

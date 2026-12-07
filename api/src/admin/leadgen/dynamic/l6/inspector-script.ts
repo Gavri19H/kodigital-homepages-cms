@@ -1,7 +1,7 @@
 import { defaultVisualProps } from "../../../../public/leadgen/dynamic/l6/visual-model";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
 import { VAR_PICKER_SCRIPT } from "../var-picker";
-import { visualFormatScript } from "./inspector-formats";
+import { visualFormatScript, visualQuoteContextScript } from "./inspector-formats";
 
 const defaults = Object.fromEntries((["line", "bars", "scale", "ring", "cycle"] as const)
   .map(kind => [kind, defaultVisualProps(kind)]));
@@ -15,6 +15,7 @@ export const visualInspectorScript = `${pickerScript}
   var valueKeys = ['start', 'end', 'min', 'max'];
   var valueToken = ${new RegExp(`^${SPAN_TOKEN_RE.source}$`)};
   var tokens = ${SPAN_TOKEN_RE};
+  ${visualQuoteContextScript}
   ${visualFormatScript}
 
   function own(object, key) {
@@ -155,14 +156,6 @@ export const visualInspectorScript = `${pickerScript}
       });
     });
     syncSpans(root, stored);
-  }
-
-  function quoteContext(root) {
-    var select = document.querySelector('[data-frame-pick-quote]');
-    if (select && select.value) root.setAttribute('data-lg-quote-id', select.value);
-    else root.removeAttribute('data-lg-quote-id');
-    var owner = root.closest('[data-lg-quote-id]');
-    return owner ? owner.getAttribute('data-lg-quote-id') : '';
   }
 
   function repaint(input) {

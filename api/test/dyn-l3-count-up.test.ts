@@ -19,6 +19,7 @@ describe("counting numbers in authored text", () => {
     { text: "1,250 steps", from: 0, targets: [1250], half: "938 steps" },
     { text: "7.500 Schritte", from: 0, targets: [7500], half: "5.625 Schritte" },
     { text: "Save 61%", from: 0, targets: [61], half: "Save 46%" },
+    { text: "RV1TXT Caf\u00e92 B12: 92 kg / 500K+", from: 0, targets: [92, 500], half: "RV1TXT Caf\u00e92 B12: 69 kg / 375K+" },
     { text: "2,500.80 / 2.500,80", from: 0, targets: [2500.8, 2500.8], half: "1,875.60 / 1.875,60" },
     { text: "1,234,567–1.234.567", from: 0, targets: [1234567, 1234567], half: "925,925–925.925" },
   ])("eases each eligible value and restores $text exactly", ({ text, from, targets, half }) => {
@@ -114,7 +115,7 @@ describe("Motion inspector", () => {
 // Exercise the registered browser hook with the public projection and a
 // deterministic frame clock. Supply the text nodes that a SHOW_TEXT walk visits.
 interface VisitorHooks {
-  decorateComponent(component: PublicSectionComponent, element: EventTarget): void;
+  decorateComponent(component: PublicSectionComponent, element: MiniNode): void;
   screenEnter(index: number, section: object, root: { contains(el: unknown): boolean }): void;
   screenLeave(index: number, section: object): void;
 }
@@ -123,15 +124,21 @@ async function visitor(copy: string[], saved: CountUpOptions = {}, reduce = fals
   const { countUpHooks } = await vi.importActual<{ countUpHooks: VisitorHooks }>("../src/public/leadgen/dynamic/l3/client/count-up");
   const { partHooks } = await vi.importActual<{ partHooks: VisitorHooks[] }>("../src/public/leadgen/dynamic/l3/client/parts");
   expect(partHooks).toContain(countUpHooks);
-  const el = Object.assign(new EventTarget(), { dataset: {} as Record<string, string> });
-  const texts = copy.map(data => ({ data }));
+  const doc = miniDocument("<html><body><p></p></body></html>");
+  const el = Object.assign(doc.querySelector("p")!, { dataset: {} as Record<string, string> });
+  for (const text of copy) el.appendChild(doc.createTextNode(text));
+  function textNodes(root: MiniNode): { data: string }[] {
+    return root.childNodes.flatMap(child => child.nodeType === 3 ? [{
+      get data() { return child.text; }, set data(value: string) { child.text = value; },
+    }] : textNodes(child));
+  }
   const screen = { contains: (part: unknown) => el === part };
-  const documentElement = {};
+  const { documentElement } = doc;
+  vi.stubGlobal("Node", { TEXT_NODE: 3 });
   vi.stubGlobal("NodeFilter", { SHOW_TEXT: 4 });
-  vi.stubGlobal("document", { documentElement, createTreeWalker(root: unknown, mask: number) {
-    expect(root).toBe(el);
+  vi.stubGlobal("document", { ...doc, createTreeWalker(root: MiniNode, mask: number) {
     expect(mask).toBe(4);
-    const nodes = texts.values();
+    const nodes = textNodes(root).values();
     return { nextNode: () => nodes.next().value ?? null };
   } });
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: reduce && query === "(prefers-reduced-motion: reduce)" }));
@@ -149,9 +156,9 @@ async function visitor(copy: string[], saved: CountUpOptions = {}, reduce = fals
     type: "TextBlock", question_id: "estimate", props: { text: copy.join(""), dyn: { count_up: saved } },
   }), el);
   return {
-    el, texts, frames, text: () => texts.map(node => node.data).join(""),
+    el, get texts() { return textNodes(el); }, frames, text: () => el.textContent,
     enter: () => countUpHooks.screenEnter(0, {}, screen), leave: () => countUpHooks.screenLeave(0, {}),
-    motionStart: () => el.dispatchEvent(new CustomEvent(EVENT_PART_ENTER)),
+    motionStart: () => el.fire(EVENT_PART_ENTER),
     frame(time: number) {
       now = time;
       for (const [key, draw] of [...frames]) if (frames.delete(key)) draw(time);
@@ -160,6 +167,23 @@ async function visitor(copy: string[], saved: CountUpOptions = {}, reduce = fals
 }
 
 describe("visitor screen visits", () => {
+  it("counts the picked weight while the digits in the surrounding copy stay literal", async () => {
+    const raw = "RV1TXT Day 2: You weigh {{v:w}} kg";
+    const ui = await visitor([raw]);
+    const { renderInto } = await vi.importActual<{
+      renderInto(target: MiniNode, raw: string, spans: Record<string, { var: string }>, resolve: () => number): void;
+    }>("../src/public/leadgen/dynamic/l1/client/fill");
+    ui.enter();
+    renderInto(ui.el, raw, { w: { var: "answer:weight" } }, () => 85);
+    ui.frame(100);
+    expect(ui.text()).toBe("RV1TXT Day 2: You weigh 0 kg");
+    ui.frame(850);
+    expect(ui.text()).toBe("RV1TXT Day 2: You weigh 64 kg");
+    ui.frame(1600);
+    expect(ui.text()).toBe("RV1TXT Day 2: You weigh 85 kg");
+    ui.leave();
+  });
+
   it("reads filled text on the first frame and restores it on leave and completion", async () => {
     const ui = await visitor(["150–", "{{v:estimate}} fewer calories"], { from: 150, seconds: 2 });
     ui.enter();

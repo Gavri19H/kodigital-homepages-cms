@@ -1,8 +1,11 @@
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
+import { renderStudioSeedData, SECTION_STUDIO_SCRIPT } from "../src/admin/leadgen/ui-section-studio";
 import { validateSectionContent } from "../src/public/leadgen/components/content-schema";
 import { renderComponent } from "../src/public/leadgen/components/presets";
 import { toPublicComponent } from "../src/public/leadgen/config-dto";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { FORMAT_DEFS } from "../src/public/leadgen/dynamic/l1/formats";
 import { visualDef } from "../src/public/leadgen/dynamic/l6/visual-def";
 import {
@@ -314,6 +317,24 @@ describe("Visual registration and first paint", () => {
     expect(validateSectionContent({ components: [badPoints] }).errors).toMatchObject([{ path: "components[0].props.line.points" }]);
   });
 
+  it("keeps answer controls off a Visual and Go to next available beside a single choice", () => {
+    ensureDynamicRegistered();
+    const seed = miniDocument(renderStudioSeedData()).getElementById("lg-studio-meta")!;
+    const studioMeta = JSON.parse(seed.textContent);
+    const choice = { type: "ButtonAnswerGroup", question_id: "walk" };
+    const visual = { type: "Visual", question_id: "forecast", props: defaultVisualProps("line") };
+    const functions = ["typeMeta", "isContainerType", "walkTree", "sectionAutoAdvanceEligibility"].map(name => {
+      const declaration = new RegExp(`^  function ${name}\\([^\\n]*\\) \\{(?:[^\\n]*\\}$|[\\s\\S]*?^  \\})`, "m");
+      return SECTION_STUDIO_SCRIPT.match(declaration)![0];
+    });
+    const eligibility = runInNewContext(functions.join("\n") + "\nsectionAutoAdvanceEligibility()", {
+      studioMeta, state: { content: { components: [choice, visual] } },
+    });
+    expect(eligibility).toMatchObject({ eligible: true, producers: [choice] });
+    // Studio uses this same flag for both Required and the validation error message.
+    expect(studioMeta.types.Visual.produces).toBeFalsy();
+  });
+
   it("offers one Visual tile in the Studio Dynamic group with valid Line insert data", async () => {
     const db = createDb("0084");
     try {
@@ -328,7 +349,7 @@ describe("Visual registration and first paint", () => {
       expect(icon?.getAttribute("aria-hidden")).toBe("true");
       expect(icon?.getAttribute("viewBox")).toBe("0 0 24 24");
       expect(dynComponents().filter(def => def.lane === "l6")).toMatchObject([{
-        type: "Visual", catalog: { category: "affordance", scope: "unit", produces: "none", tokenSlots: ["visual"] },
+        type: "Visual", catalog: { category: "affordance", scope: "unit", produces: "", tokenSlots: ["visual"] },
         packs: ["l1", "l6-text", "l6-bars", "l6-charts", "l6"],
       }]);
     } finally {

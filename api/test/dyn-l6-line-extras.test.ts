@@ -314,13 +314,18 @@ describe("VI-06 Line zone and callout", () => {
     const y = attr(dots(host)[0]!, "cy");
     expect(parseFloat(bubble.parentNode!.style.marginTop!) + y).toBeGreaterThanOrEqual(109);
     expect(words.querySelectorAll("text").map(el => el.textContent)).toEqual(["80", "65", "Dec", "Jan", "Feb", "Mar"]);
+    const visibleDates = () => words.querySelectorAll('text[y="191"]').filter(el => el.getAttribute("visibility") !== "hidden")
+      .map(el => el.textContent);
+    expect(visibleDates()).toEqual(["Dec", "Mar"]);
     for (const el of words.querySelectorAll("text")) expect(attr(el, "textLength")).toBeCloseTo(375 * 308 / 340);
 
     p.resize(words, { width: 800, textWidth: 100, bubbleHeight: 36 });
+    expect(visibleDates()).toEqual(["Dec", "Jan", "Feb", "Mar"]);
     for (const el of [label, ...words.querySelectorAll("text")]) expect(el.getAttribute("textLength")).toBeNull();
     expect(parseFloat(bubble.parentNode!.style.marginTop!) + y).toBe(46);
 
     p.resize(words, { width: 320, textWidth: 390, bubbleHeight: 124 });
+    expect(visibleDates()).toEqual(["Dec", "Mar"]);
     expect(attr(label, "textLength")).toBeCloseTo(available);
     for (const el of words.querySelectorAll("text")) expect(attr(el, "textLength")).toBeCloseTo(320 * 308 / 340);
     expect(parseFloat(bubble.parentNode!.style.marginTop!) + y).toBeGreaterThanOrEqual(133);
