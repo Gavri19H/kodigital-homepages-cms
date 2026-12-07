@@ -1,8 +1,9 @@
+import { createHmac } from "node:crypto";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { CLICK_ID_PARAMS } from "../src/public/leadgen/dynamic/shared/attribution";
 import { DYN_MOMENTS, DYN_MOMENT_LABELS, newEventId } from "../src/public/leadgen/dynamic/shared/moments";
 import type { Code, PriceList, PriceListItem, Product, ProductOffer } from "../src/public/leadgen/dynamic/shared/product-offer";
-import { base64UrlDecode, base64UrlEncode } from "../src/public/leadgen/dynamic/shared/test-visit";
+import { base64UrlDecode, base64UrlEncode, type TestTokenClaims } from "../src/public/leadgen/dynamic/shared/test-visit";
 import { mintTestToken, verifyTestToken } from "../src/public/leadgen/dynamic/shared/test-visit-server";
 import { DYN_THEME_GROUP_KEYS, EMPTY_THEME_GROUP_DEFAULTS } from "../src/public/leadgen/dynamic/shared/theme-groups";
 import {
@@ -167,9 +168,10 @@ describe("signed test visits", () => {
   const secret = "test-visit-fixture";
   const now = 1_800_000_000;
   const week = 7 * 24 * 60 * 60;
-  const claims = { q: 42, exp: now + 60 };
+  const claims = { q: 42, exp: now + 60, test: true };
   // Generated independently with HMAC-SHA256 over the ASCII payload segment.
-  const fixture = "eyJxIjo0MiwiZXhwIjoxODAwMDAwMDYwfQ.DFKk3XFn7BlYEGanr_8iA7s64P4mY31TLkCb0EVT2LY";
+  const fixture = "eyJxIjo0MiwiZXhwIjoxODAwMDAwMDYwLCJ0ZXN0Ijp0cnVlfQ.KNXRAt1F1jXWld3NJzDgaf3jhlS0KIcQsLU0Q2QM1jk";
+  const legacyFixture = "eyJxIjo0MiwiZXhwIjoxODAwMDAwMDYwfQ.DFKk3XFn7BlYEGanr_8iA7s64P4mY31TLkCb0EVT2LY";
 
   it("round-trips bytes as canonical unpadded base64url", () => {
     const bytes = Uint8Array.from([0xfb, 0xff]);
@@ -179,22 +181,39 @@ describe("signed test visits", () => {
   });
 
   it("matches the signed wire fixture and verifies the original claims", async () => {
+    expectTypeOf<TestTokenClaims["test"]>().toEqualTypeOf<boolean>();
+    expect(await mintTestToken(secret, { q: claims.q, exp: claims.exp })).toBe(fixture);
     expect(await mintTestToken(secret, claims)).toBe(fixture);
     expect(await verifyTestToken(secret, fixture, now)).toStrictEqual(claims);
   });
 
+  it("keeps unexpired links minted before the test flag marked as test visits", async () => {
+    expect(await verifyTestToken(secret, legacyFixture, now)).toStrictEqual(claims);
+    expect(await verifyTestToken(secret, legacyFixture, claims.exp)).toBeNull();
+  });
+
   it("mints equivalent claims from quote options, including a forced offer", async () => {
-    const forced = { q: 42, exp: now + week, force_offer: "offre-été" };
+    const forced = { q: 42, exp: now + week, test: true, force_offer: "offre-été" };
     const token = await mintTestToken(secret, forced.q, { forceOffer: forced.force_offer }, now);
     expect(token).toBe(await mintTestToken(secret, forced));
     expect(await verifyTestToken(secret, token, now)).toStrictEqual(forced);
     const unforced = await mintTestToken(secret, forced.q, {}, now);
-    expect(await verifyTestToken(secret, unforced, now)).toStrictEqual({ q: 42, exp: now + week });
+    expect(await verifyTestToken(secret, unforced, now)).toStrictEqual({ q: 42, exp: now + week, test: true });
+  });
+
+  it("signs an unmarked real-purchase visit and forces an offer only when supplied", async () => {
+    const unmarked = { q: 42, exp: now + week, test: false };
+    const token = await mintTestToken(secret, 42, { test: false }, now);
+    expect(token).toBe(await mintTestToken(secret, unmarked));
+    expect(await verifyTestToken(secret, token, now)).toStrictEqual(unmarked);
+
+    const forced = await mintTestToken(secret, 42, { test: false, forceOffer: "offer-b" }, now);
+    expect(await verifyTestToken(secret, forced, now)).toStrictEqual({ ...unmarked, force_offer: "offer-b" });
   });
 
   it("rejects payload edits, signature edits, and a different secret", async () => {
     const [payload, signature] = fixture.split(".");
-    const changedPayload = base64UrlEncode(new TextEncoder().encode(JSON.stringify({ ...claims, q: 43 })));
+    const changedPayload = base64UrlEncode(new TextEncoder().encode(JSON.stringify({ ...claims, test: false })));
     expect(await verifyTestToken(secret, `${changedPayload}.${signature}`, now)).toBeNull();
     expect(await verifyTestToken(secret, `${payload}.A${signature!.slice(1)}`, now)).toBeNull();
     expect(await verifyTestToken("other-test-key", fixture, now)).toBeNull();
@@ -215,6 +234,14 @@ describe("signed test visits", () => {
     for (const invalid of [{ ...claims, q: -1 }, { ...claims, exp: now + 1.5 }]) {
       const token = await mintTestToken(secret, invalid);
       expect(await verifyTestToken(secret, token, now)).toBeNull();
+    }
+  });
+
+  it("rejects a signed test flag of the wrong type", async () => {
+    for (const test of ["false", 0, null]) {
+      const payload = Buffer.from(JSON.stringify({ ...claims, test })).toString("base64url");
+      const signature = createHmac("sha256", secret).update(payload).digest("base64url");
+      expect(await verifyTestToken(secret, `${payload}.${signature}`, now)).toBeNull();
     }
   });
 });

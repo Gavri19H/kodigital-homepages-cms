@@ -21,13 +21,30 @@ export function dynThemeCssVars(record: DynamicTheme | null = null): Record<stri
   return vars;
 }
 
+let warnedInvalidCssValue = false;
+
+function cssVarBlock(names: readonly string[], values: Record<string, string>, prefix = ""): string {
+  const declarations: string[] = [];
+  for (const name of names) {
+    const value = values[name]!;
+    if (/[;{}<\r\n\f\u2028\u2029]/.test(value)) {
+      if (!warnedInvalidCssValue) {
+        warnedInvalidCssValue = true;
+        console.warn("Dropped an invalid dynamic theme CSS value for", prefix + name);
+      }
+      continue;
+    }
+    declarations.push(`${prefix}${name}:${value}`);
+  }
+  return declarations.length ? `:root{${declarations.join(";")}}` : "";
+}
+
 export function dynThemeCss(record: DynamicTheme | null = null, resolvedRoles?: EffectiveTokens["roles"]): string {
   const vars = dynThemeCssVars(record);
   const groups = dynThemeGroups();
   if (groups.length === 0 && record === null) return "";
-  const declarations = Object.keys(vars).sort().map(name => `${name}:${vars[name]}`);
+  const declarations = cssVarBlock(Object.keys(vars).sort(), vars);
   const rules = groups.map(group => group.css?.(groupValue(group, record)) ?? "").join("");
   const roles = resolvedRoles ?? resolveTokens(getFunnelDesign(), null, null, record).roles;
-  const palette = FUNNEL_TOKEN_ROLES.map(role => `--lg-dyn-role-${role}:${roles[role]}`);
-  return (declarations.length ? `:root{${declarations.join(";")}}` : "") + rules + `:root{${palette.join(";")}}`;
+  return declarations + rules + cssVarBlock(FUNNEL_TOKEN_ROLES, roles, "--lg-dyn-role-");
 }

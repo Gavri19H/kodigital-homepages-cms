@@ -44,6 +44,15 @@ describe("L1 variable spans", () => {
     expect(varsOption.project(value, resultText)).toEqual({ spans });
   });
 
+  it("accepts an empty spans map and omits the option from the public component", () => {
+    const empty = { spans: {} };
+    const props = { role: "body", text: rawText };
+    const cleared = { ...resultText, props: { ...props, dyn: { vars: empty } } };
+    expect(varsOption.validate(empty, cleared)).toEqual([]);
+    expect(varsOption.project(empty, cleared)).toBeUndefined();
+    expect(projectSectionComponents([cleared])).toStrictEqual(projectSectionComponents([{ ...resultText, props }]));
+  });
+
   it.each<[string, unknown, string]>([
     ["missing spans", {}, "spans"],
     ["a null group", null, "spans"],

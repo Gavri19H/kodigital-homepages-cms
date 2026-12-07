@@ -1,6 +1,7 @@
 export type TestTokenClaims = {
   q: number;
   exp: number;
+  test: boolean;
   force_offer?: string;
 };
 

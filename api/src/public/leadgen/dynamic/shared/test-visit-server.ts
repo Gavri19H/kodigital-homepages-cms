@@ -21,29 +21,31 @@ function importTestKey(secret: string, usage: "sign" | "verify"): Promise<Crypto
   return crypto.subtle.importKey("raw", utf8.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [usage]);
 }
 
-type MintOptions = { forceOffer?: string };
+type MintOptions = { test?: boolean; forceOffer?: string };
+type TestTokenPayload = Omit<TestTokenClaims, "test"> & { test?: boolean };
 
 export function mintTestToken(secret: string, quoteId: number, opts: MintOptions, nowSec: number): Promise<string>;
-export function mintTestToken(secret: string, claims: TestTokenClaims): Promise<string>;
+export function mintTestToken(secret: string, claims: TestTokenPayload): Promise<string>;
 export async function mintTestToken(
   secret: string,
-  ...input: [TestTokenClaims] | [number, MintOptions, number]
+  ...input: [TestTokenPayload] | [number, MintOptions, number]
 ): Promise<string> {
-  const { q, exp, force_offer } = input.length === 1
+  const { q, exp, test = true, force_offer } = input.length === 1
     ? input[0]
-    : { q: input[0], exp: input[2] + MAX_TEST_VISIT_SECONDS, force_offer: input[1].forceOffer };
-  const payload = base64UrlEncode(utf8.encode(JSON.stringify({ q, exp, force_offer })));
+    : { q: input[0], exp: input[2] + MAX_TEST_VISIT_SECONDS, test: input[1].test, force_offer: input[1].forceOffer };
+  const payload = base64UrlEncode(utf8.encode(JSON.stringify({ q, exp, test, force_offer })));
   const key = await importTestKey(secret, "sign");
   const signature = await crypto.subtle.sign("HMAC", key, utf8.encode(payload));
   return `${payload}.${base64UrlEncode(new Uint8Array(signature))}`;
 }
 
-function validClaims(value: unknown, nowSec: number): value is TestTokenClaims {
+function validClaims(value: unknown, nowSec: number): value is TestTokenPayload {
   if (value === null || typeof value !== "object") return false;
-  const { q, exp, force_offer } = value as Record<string, unknown>;
+  const { q, exp, test, force_offer } = value as Record<string, unknown>;
   return typeof q === "number" && Number.isSafeInteger(q) && q > 0
     && typeof exp === "number" && Number.isSafeInteger(exp)
     && exp > nowSec && exp - nowSec <= MAX_TEST_VISIT_SECONDS
+    && (test === undefined || typeof test === "boolean")
     && (force_offer === undefined || typeof force_offer === "string");
 }
 
@@ -57,7 +59,8 @@ export async function verifyTestToken(secret: string, token: string, nowSec: num
     if (!verified) return null;
     const json = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(base64UrlDecode(payload));
     const claims: unknown = JSON.parse(json);
-    return validClaims(claims, nowSec) ? claims : null;
+    // Signed links minted before the test flag existed always marked a test visit.
+    return validClaims(claims, nowSec) ? { ...claims, test: claims.test ?? true } : null;
   } catch {
     return null;
   }

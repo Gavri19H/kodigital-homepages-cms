@@ -5608,6 +5608,7 @@ function withServerAttrs(node: DynamicComponentNode, html: string): string {
     for (const [key, raw] of Object.entries(group.serverAttrs(value, node))) {
       const name = key.toLowerCase();
       if (!/^(?:class|style|data-[a-z0-9_.:-]+)$/.test(name)) continue;
+      if (name === "style" && /[{}<]|url\(/i.test(raw)) continue;
       attrs.set(name, mergePartAttr(name, attrs.get(name), esc(raw)));
     }
   }

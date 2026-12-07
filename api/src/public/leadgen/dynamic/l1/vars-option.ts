@@ -13,8 +13,10 @@ function readVars(value: unknown, issues: DynIssue[]): { spans: Record<string, V
     return undefined;
   }
 
+  const entries = Object.entries(value.spans);
+  if (entries.length === 0) return undefined;
   const spans: Record<string, VarSpan> = Object.create(null);
-  for (const [key, span] of Object.entries(value.spans)) {
+  for (const [key, span] of entries) {
     const path = `spans.${key}`;
     if (!SPAN_KEY.test(key)) {
       issues.push({ path, code: "invalid_span_key", message: "Use 1 to 32 lowercase letters, digits or underscores for a span key." });

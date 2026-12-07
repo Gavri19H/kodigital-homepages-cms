@@ -1141,12 +1141,10 @@ function dynamicRuntimeTags(
     .filter(name => Object.hasOwn(LG_DYN_PACKS, name))
     .map(name => base + LG_DYN_PACKS[name]!.file);
   // packsFor returns disjoint lists in first-use order.
-  const laterUrls = packUrls(later);
-  const scripts = [engine, ...packUrls(first), ...laterUrls];
+  const scripts = [engine, ...packUrls(first), ...packUrls(later)];
   const css = dynThemeCss(themeRecord, roles);
   return `<link rel="preload" as="script" href="${engine}">` +
     scripts.map(url => `<script src="${escapeHtml(url)}" defer></script>`).join("") +
-    `<script id="lg-dyn" type="application/json">${JSON.stringify({ later: laterUrls }).replace(/</g, "\\u003c")}</script>` +
     (css ? `<style id="lg-dyn-theme">${css.replace(/</g, "\\3c ")}</style>` : "");
 }
 

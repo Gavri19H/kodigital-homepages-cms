@@ -1,14 +1,16 @@
 import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { LEADGEN_TEMPLATE_VERSION } from "../src/cache/cache-keys";
 import { gatewayFetch } from "../src/edge/gateway";
 import type { Env } from "../src/env";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { renderSectionComponents, renderSectionComponentsVisible } from "../src/public/leadgen/components/presets";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
-import type { ThemeRecordDyn } from "../src/public/leadgen/designs/theme-dyn";
+import { resolveTokens } from "../src/public/leadgen/designs/theme";
+import { dynThemeCss, type ThemeRecordDyn } from "../src/public/leadgen/designs/theme-dyn";
 import { LEADGEN_THEMES_KV_KEY } from "../src/public/leadgen/designs/theme-store";
 import { LG_DYN_ENGINE_FILE, LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
+import { varsOption } from "../src/public/leadgen/dynamic/l1/vars-option";
 import {
   __resetDynamicRegistryForTests, registerDynamicLanes, registerDynAlwaysPack, registerDynComponent, registerDynOptionGroup,
   registerDynPublicRoute, registerDynQuoteArea, registerDynSectionField, registerDynSiteRootFile, registerDynThemeGroup,
@@ -143,6 +145,15 @@ describe.each(["empty", "populated"])("%s registry", registry => {
   });
 });
 
+it("preserves every byte of the legacy shell when the last variable span is cleared", async () => {
+  seedShell("legacy");
+  registerDynOptionGroup(varsOption);
+  const question = { ...yesNo, props: { dyn: { vars: { spans: {} } } } };
+  db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = 1").run(JSON.stringify({ components: [question] }));
+  const html = await pristineShell("legacy");
+  expect(Buffer.from(html).equals(readFileSync(new URL("legacy.html", goldenDir)))).toBe(true);
+});
+
 it("defers the engine, first-screen packs and later packs in order, emitting each used pack once", async () => {
   seedShell("full-background");
   registerFeatures();
@@ -162,8 +173,7 @@ it("defers the engine, first-screen packs and later packs in order, emitting eac
   ]);
   expect(scripts.every(script => script.hasAttribute("defer"))).toBe(true);
   expect(scripts.some(script => script.hasAttribute("async"))).toBe(false);
-  expect(JSON.parse(doc.querySelector('script[id="lg-dyn"][type="application/json"]')!.textContent))
-    .toEqual({ later: [dynBase + "later.33333333.js"] });
+  expect(doc.querySelector("#lg-dyn")).toBeNull();
   const styles = doc.querySelectorAll("head style#lg-dyn-theme");
   expect(styles).toHaveLength(1);
   expect(styles[0]!.textContent).toContain(":root{--lg-motion-duration:0ms}.lg-motion{animation-duration:0ms}");
@@ -186,12 +196,33 @@ it("selects the dynamic shell and first-screen packs from a theme alone, using t
   expect(config.dyn).toBeUndefined();
   expect(doc.querySelectorAll("head script[src][defer]").map(script => script.getAttribute("src")))
     .toEqual([dynBase + LG_DYN_ENGINE_FILE, dynBase + "first.11111111.js", dynBase + "shared.22222222.js"]);
-  expect(doc.querySelector("#lg-dyn")!.textContent).toBe('{"later":[]}');
+  expect(doc.querySelector("#lg-dyn")).toBeNull();
   const css = doc.querySelector("head #lg-dyn-theme")!.textContent;
   expect(css).toContain('.lg-note::before{content:"\\3c "}');
   expect(css).toContain("--lg-dyn-role-accent:#456789");
   expect(css).toContain(`--lg-dyn-role-text_muted:${getFunnelDesign().color.success}`);
   expect(css).toContain("--lg-dyn-role-page_background:#F0F0F0");
+});
+
+it("drops invalid theme variable values and logs once across renders", () => {
+  const invalid = {
+    "--lg-dyn-semicolon": "1ms;", "--lg-dyn-open": "1{", "--lg-dyn-close": "1}", "--lg-dyn-angle": "<1",
+    "--lg-dyn-lf": "1\n2", "--lg-dyn-cr": "1\r2", "--lg-dyn-ff": "1\f2",
+    "--lg-dyn-line-separator": "1\u20282", "--lg-dyn-paragraph-separator": "1\u20292",
+  };
+  registerDynThemeGroup({ lane: "f", key: "motion", defaults: {}, validate: () => [],
+    cssVars: () => ({ ...invalid, "--lg-dyn-safe": "var(--lg-dyn-role-border)" }) });
+  const roles = { ...resolveTokens(getFunnelDesign()).roles, accent: "1;" };
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  onTestFinished(() => warn.mockRestore());
+
+  const css = dynThemeCss(null, roles);
+  for (const name of Object.keys(invalid)) expect(css).not.toContain(name + ":");
+  expect(css).not.toContain("--lg-dyn-role-accent:");
+  expect(css).toContain(":root{--lg-dyn-safe:var(--lg-dyn-role-border)}");
+  expect(css).toContain(`--lg-dyn-role-border:${roles.border}`);
+  expect(dynThemeCss(null, roles)).toBe(css);
+  expect(warn).toHaveBeenCalledTimes(1);
 });
 
 it.each([undefined, { retired: {} }])("keeps the plain head for a theme without a registered setting (%j)", async dyn => {
@@ -256,6 +287,21 @@ it("merges escaped, allowlisted attributes on the part itself before the first p
   expect(doc.querySelectorAll("[data-present]")).toEqual([root]);
 });
 
+it("drops an invalid option style while preserving other attributes and valid style declarations", () => {
+  const base = { lane: "f" as const, forTypes: "*" as const, packs: [], validate: () => [], project: (v: unknown) => v };
+  const safeStyle = "--delay:0ms;outline-color:var(--lg-dyn-role-border)";
+  registerDynOptionGroup({ ...base, key: "motion", serverAttrs: () => ({ style: safeStyle }) });
+  registerDynOptionGroup({ ...base, key: "look", serverAttrs: value => ({ STYLE: String(value), "data-look": "set" }) });
+  for (const fragment of ["{", "}", "<", "url(", "URL("]) {
+    const node: LeadgenComponentNode = {
+      type: "TextBlock", question_id: "note", props: { role: "body", text: "Note", dyn: { motion: true, look: "--label:" + fragment } },
+    };
+    const root = parseHtml(renderSectionComponents([node], getFunnelDesign())).querySelector('[data-question-id="note"]')!;
+    expect(root.getAttribute("style"), fragment).toBe(safeStyle);
+    expect(root.getAttribute("data-look")).toBe("set");
+  }
+});
+
 it("applies options to a registered part's wrapper and preserves the original nodes for preview and deferred Continue", () => {
   registerDynComponent({ lane: "f", type: "TestVisual", packs: [], validate: () => [], project: () => ({}),
     catalog: { category: "content", scope: "section", produces: "none", tokenSlots: [] }, renderServer: () => "<span>Preview</span>" });
@@ -289,7 +335,7 @@ it("defers packs used only on the second screen even when the first screen needs
   const later = [dynBase + "later.33333333.js", dynBase + "shared.22222222.js"];
   expect(doc.querySelectorAll("script[src][defer]").map(script => script.getAttribute("src")))
     .toEqual([dynBase + LG_DYN_ENGINE_FILE, ...later]);
-  expect(JSON.parse(doc.querySelector("#lg-dyn")!.textContent)).toEqual({ later });
+  expect(doc.querySelector("#lg-dyn")).toBeNull();
 });
 
 it("serves a dynamic section with empty pack lists and no theme groups", async () => {
@@ -298,7 +344,7 @@ it("serves a dynamic section with empty pack lists and no theme groups", async (
   const doc = parseHtml(await pristineShell("legacy"));
   expect(doc.querySelectorAll("script[src]").map(script => script.getAttribute("src")))
     .toEqual([dynBase + LG_DYN_ENGINE_FILE]);
-  expect(doc.querySelector("#lg-dyn")!.textContent).toBe('{"later":[]}');
+  expect(doc.querySelector("#lg-dyn")).toBeNull();
   expect(doc.querySelector("#lg-dyn-theme")).toBeNull();
 });
 
