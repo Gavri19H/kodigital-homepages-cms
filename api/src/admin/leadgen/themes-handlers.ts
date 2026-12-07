@@ -29,6 +29,7 @@ import {
   type ThemeDisplaySizeScale,
   type ThemeRecord,
   type ThemeRecordButtonStyle,
+  type ThemeRecordDyn,
   type ThemeRecordExtraRoleKey,
   type ThemeRecordExtraRoles,
   type ThemeRecordRoleKey,
@@ -40,6 +41,8 @@ import {
   themeRecordExists,
   writeThemeRecords,
 } from "../../public/leadgen/designs/theme-store";
+import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { dynThemeGroups } from "../../public/leadgen/dynamic/registry";
 import { leadgenPublicChange } from "../../edge/leadgen-change";
 import { cacheExecutionCtx } from "../../public/html-pipeline";
 import { evictVariantPublishKv } from "../../public/leadgen/invalidate";
@@ -157,16 +160,53 @@ function mustBeOneOf(
 
 const HEX_ACTION = "Pick a colour, or type a hex value like #1B3A5C.";
 
+function mergeThemeDyn(
+  patch: unknown,
+  current: (ThemeRecord & ThemeRecordDyn) | undefined,
+  errors: FieldErrors,
+): ThemeRecordDyn["dyn"] {
+  if (patch === undefined) return current?.dyn;
+  if (!isRecord(patch)) {
+    errors.dyn = "Dynamic theme settings must be grouped by name.";
+    return;
+  }
+
+  ensureDynamicRegistered();
+  const groups = dynThemeGroups();
+  const merged = new Map(Object.entries(current?.dyn ?? {}));
+  for (const [key, value] of Object.entries(patch)) {
+    const path = `dyn.${key}`;
+    const group = groups.find(def => def.key === key);
+    if (!group) {
+      errors[path] = `"${key}" isn't a recognised theme group. Choose an available group.`;
+    } else if (value === null && current !== undefined) {
+      merged.delete(key);
+    } else if (!isRecord(value)) {
+      errors[path] = `Enter the settings for "${key}" as a group.`;
+    } else {
+      for (const issue of group.validate(value)) {
+        const field = issue.path === "" || issue.path.startsWith("[") ? path + issue.path : `${path}.${issue.path}`;
+        errors[field] = errors[field] ? `${errors[field]} ${issue.message}` : issue.message;
+      }
+      merged.set(key, value);
+    }
+  }
+  return merged.size > 0 ? Object.fromEntries(merged) : undefined;
+}
+
 // Validate a create/update BODY (id is assigned/kept separately — never part
-// of the body). Every recognised group is REQUIRED on create; updateThemeHandler
-// pre-merges the current record's groups first (mergeThemeBody) so a caller
-// may PATCH only the changed group (§10.4 — Colors / Typography / Controls
-// save independently in the Themes manager).
-function validateThemeBody(raw: unknown): { value: Omit<ThemeRecord, "id"> | null; errors: FieldErrors } {
+// of the body). On update, validate the merged base theme and only the dynamic
+// groups supplied by this caller. Other groups keep their stored values.
+function validateThemeBody(
+  body: unknown,
+  current?: ThemeRecord & ThemeRecordDyn,
+): { value: (Omit<ThemeRecord, "id"> & ThemeRecordDyn) | null; errors: FieldErrors } {
   const errors: FieldErrors = {};
-  if (!isRecord(raw)) {
+  if (!isRecord(body)) {
     return { value: null, errors: { theme: "body must be a JSON object" } };
   }
+  const raw = current ? mergeThemeBody(current, body) : body;
+  const dyn = mergeThemeDyn(body.dyn, current, errors);
 
   const name = raw["name"];
   if (typeof name !== "string" || name.trim() === "") {
@@ -406,7 +446,7 @@ function validateThemeBody(raw: unknown): { value: Omit<ThemeRecord, "id"> | nul
   if (Object.keys(errors).length > 0 || outTypography === null || outControls === null) {
     return { value: null, errors };
   }
-  const value: Omit<ThemeRecord, "id"> = {
+  const value: Omit<ThemeRecord, "id"> & ThemeRecordDyn = {
     name: (name as string).trim(),
     roles: outRoles,
     typography: outTypography,
@@ -418,6 +458,7 @@ function validateThemeBody(raw: unknown): { value: Omit<ThemeRecord, "id"> | nul
   // key is ever set on the stored record ⇒ byte-identical to a pre-P6 save.
   if (outExtraRoles !== undefined) value.extra_roles = outExtraRoles;
   if (outButtonStyle !== undefined) value.button_style = outButtonStyle;
+  if (dyn !== undefined) value.dyn = dyn;
   return { value, errors };
 }
 
@@ -597,8 +638,7 @@ export async function updateThemeHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
-  const merged = mergeThemeBody(current, body);
-  const { value, errors } = validateThemeBody(merged);
+  const { value, errors } = validateThemeBody(body, current);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
 
   const record: ThemeRecord = { id, ...value };
