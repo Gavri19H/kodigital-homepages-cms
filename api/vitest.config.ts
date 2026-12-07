@@ -12,6 +12,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["test/**/*.test.ts"],
+    setupFiles: ["./test/setup-dyn-lanes.ts"],
     globals: false,
     // T40: "verbose" prints one ✓ line PER TEST (default collapses a
     // passing file to a single summary line), so the evidence runner's
