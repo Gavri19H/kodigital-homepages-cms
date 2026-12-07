@@ -1,0 +1,22 @@
+import type { DynSectionFieldDef } from "../registry";
+import { checkTiming, parseTiming } from "./shared/timing-plan";
+import { L4_KEYS } from "./shared/types";
+
+const problems = {
+  mode: { path: "mode", message: "Choose when this screen moves on." },
+  fields: { path: "mode", message: "Use only the settings for the selected timing mode." },
+  seconds: { path: "seconds", message: "Move on after must be between 0.5 and 120 seconds." },
+  precision: { path: "seconds", message: "Use at most one decimal place for the number of seconds." },
+  fill: { path: "mode", message: "Choose whether the button fills while the screen waits." },
+};
+
+export const field: DynSectionFieldDef = {
+  lane: "l4",
+  key: L4_KEYS.timing,
+  packs: ["l4"],
+  validate(value) {
+    const result = checkTiming(value);
+    return typeof result === "string" ? [{ ...problems[result], code: "invalid_continue_timing" }] : [];
+  },
+  project: value => parseTiming(value) ?? undefined,
+};

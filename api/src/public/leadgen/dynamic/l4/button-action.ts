@@ -1,0 +1,147 @@
+import type { DynIssue, DynOptionGroupDef } from "../registry";
+import { parseVarRef, SPAN_TOKEN_RE } from "../shared/variables";
+import { buttonIconSvg } from "./icons";
+import { BUTTON_DOS, L4_KEYS, type ButtonAction, type ButtonDo } from "./shared/types";
+
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+const FIELDS: Record<ButtonDo, readonly (keyof ButtonAction)[]> = {
+  continue: [],
+  go_to: ["screen"],
+  skip: [],
+  link: ["links", "new_tab"],
+  copy: ["copy", "copied_label", "hide_when_empty"],
+  popup_open: ["popup"],
+  popup_close: [],
+  price_list: ["list", "close_popup"],
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function issue(path: string, message: string): DynIssue {
+  return { path, code: "invalid_button_action", message };
+}
+
+function unexpectedFields(obj: Record<string, unknown>, allowed: readonly string[], parent = ""): DynIssue[] {
+  return Object.keys(obj).filter(key => !allowed.includes(key)).map(key =>
+    issue(parent ? `${parent}.${key}` : key, "This setting does not apply to this button action."));
+}
+
+function isLink(value: unknown): boolean {
+  if (typeof value !== "string" || /[\\\u0000-\u001f\u007f]/.test(value)) return false;
+  if (value.startsWith("/")) return !value.startsWith("//");
+  if (!/^https:\/\/[^/]/i.test(value)) return false;
+  try {
+    return new URL(value).hostname !== "";
+  } catch {
+    return false;
+  }
+}
+
+function validateLinks(links: unknown): DynIssue[] {
+  if (!isRecord(links)) return [issue("links.other", "Enter the link to open on other devices.")];
+  const issues = unexpectedFields(links, ["other", "ios", "android"], "links");
+  for (const key of ["other", "ios", "android"] as const) {
+    if ((key === "other" || key in links) && !isLink(links[key])) {
+      issues.push(issue(`links.${key}`, "Enter an HTTPS address or a site path starting with a single slash."));
+    }
+  }
+  return issues;
+}
+
+function validateCopy(copy: unknown): DynIssue[] {
+  if (!isRecord(copy)) return [issue("copy.text", "Enter text or choose a variable to copy.")];
+  const issues = unexpectedFields(copy, ["text", "spans"], "copy");
+  const { text, spans = {} } = copy;
+  if (typeof text !== "string" || text.length < 1 || text.length > 500) {
+    issues.push(issue("copy.text", "Enter 1 to 500 characters to copy."));
+  }
+  if (!isRecord(spans)) return [...issues, issue("copy.spans", "Use the variable picker to add variables.")];
+  for (const [key, span] of Object.entries(spans)) {
+    const path = `copy.spans.${key}`;
+    if (!/^[a-z0-9_]{1,32}$/.test(key)) {
+      issues.push(issue(path, "Use 1 to 32 lowercase letters, digits or underscores for a span key."));
+    }
+    if (!isRecord(span) || !parseVarRef(span.var)) {
+      issues.push(issue(`${path}.var`, "Choose a variable for this part of the text."));
+      continue;
+    }
+    issues.push(...unexpectedFields(span, ["var", "format"], path));
+    if (span.format !== undefined && typeof span.format !== "string") {
+      issues.push(issue(`${path}.format`, "The variable format must be text."));
+    }
+  }
+  if (typeof text === "string" && text.length <= 500) {
+    for (const match of text.matchAll(SPAN_TOKEN_RE)) {
+      const key = match[1]!;
+      if (!Object.hasOwn(spans, key)) {
+        issues.push(issue(`copy.spans.${key}`, "Choose a variable for this part of the text."));
+      }
+    }
+  }
+  return issues;
+}
+
+function validate(value: unknown): DynIssue[] {
+  if (!isRecord(value)) return [issue("", "Choose a button action.")];
+  const action = BUTTON_DOS.find(name => name === value.do);
+  if (!action) return [issue("do", "Choose a supported button action.")];
+  const fields = FIELDS[action];
+  const issues = unexpectedFields(value, ["do", "icon", ...fields]);
+  for (const key of fields) {
+    const entry = value[key];
+    switch (key) {
+      case "screen":
+      case "popup":
+      case "list":
+        if (typeof entry !== "string" || !ID.test(entry)) {
+          const label = { screen: "screen", popup: "pop-up", list: "price list" }[key];
+          issues.push(issue(key, `Choose a ${label} for this button.`));
+        }
+        break;
+      case "links":
+        issues.push(...validateLinks(entry));
+        break;
+      case "copy":
+        issues.push(...validateCopy(entry));
+        break;
+      case "copied_label":
+        if (entry !== undefined && (typeof entry !== "string" || entry.length > 40)) {
+          issues.push(issue(key, "Use up to 40 characters for the label shown after copying."));
+        }
+        break;
+      case "new_tab":
+      case "close_popup":
+      case "hide_when_empty":
+        if (entry !== undefined && typeof entry !== "boolean") {
+          issues.push(issue(key, "Choose whether to turn this option on or off."));
+        }
+        break;
+    }
+  }
+  if (value.icon !== undefined) {
+    const { icon } = value;
+    if (!isRecord(icon)) return [...issues, issue("icon", "Choose an icon and its position.")];
+    issues.push(...unexpectedFields(icon, ["name", "place"], "icon"));
+    if (!buttonIconSvg(icon.name)) issues.push(issue("icon.name", "Choose an icon from the list."));
+    if (icon.place !== "left" && icon.place !== "right") {
+      issues.push(issue("icon.place", "Place the icon to the left or right of the label."));
+    }
+  }
+  return issues;
+}
+
+export const group: DynOptionGroupDef = {
+  lane: "l4",
+  key: L4_KEYS.action,
+  forTypes: ["ContinueButton"],
+  packs: ["l4"],
+  validate,
+  project(value) {
+    if (validate(value).length > 0) return undefined;
+    const { icon, ...action } = value as ButtonAction;
+    if (icon) return { ...action, icon_svg: buttonIconSvg(icon.name), icon_place: icon.place };
+    return action.do === "continue" ? undefined : action;
+  },
+};
