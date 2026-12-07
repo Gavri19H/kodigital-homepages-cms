@@ -18,7 +18,7 @@ export interface Product {
   provider_ref: string;
   app_plan_id?: string;
   period?: { unit: "day" | "week" | "month"; count: number };
-  addon_route?: "special" | "feature_unlock" | "paypro";
+  addon_route?: "special" | "feature_unlock";
   paypro_variant?: string;
   plan_type_label?: string;
 }

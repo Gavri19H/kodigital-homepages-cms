@@ -148,10 +148,24 @@ describe("shared catalogs", () => {
     expect(newEventId()).not.toBe(id);
   });
 
-  it("defines provider, mode, product, price-list item, and code types", () => {
+  it("defines shared payment offer, product, price-list, and code types", () => {
     expectTypeOf<ProductOffer["provider"]>().toEqualTypeOf<"stripe" | "paypro">();
     expectTypeOf<ProductOffer["mode"]>().toEqualTypeOf<"test" | "live">();
     expectTypeOf<Product["kind"]>().toEqualTypeOf<"subscription" | "one_time" | "addon">();
+    expectTypeOf<Pick<Product, "addon_route">>().toEqualTypeOf<{ addon_route?: "special" | "feature_unlock" }>();
+    expectTypeOf<Pick<DynPaymentOffer, "wallets" | "ab_variant_var" | "payment_settings">>().toEqualTypeOf<{
+      wallets?: { apple_pay: boolean; google_pay: boolean };
+      ab_variant_var?: string;
+      payment_settings?: {
+        plan_source?: "app_account" | "offer";
+        identity?: "app_account" | "email";
+        app_api_base?: string;
+        ltv?: { enabled: boolean; url?: string };
+        predicted_value_var?: string;
+        paypro?: { delivery: "iframe" | "redirect"; page_template?: string; parent_domain?: string };
+        fallback_offer_id?: string;
+      };
+    }>();
     expectTypeOf<PriceList["items"]>().toEqualTypeOf<PriceListItem[]>();
     expectTypeOf<PriceListItem["product_id"]>().toEqualTypeOf<Product["id"]>();
     expectTypeOf<Code["kind"]>().toEqualTypeOf<"discount" | "referral">();
@@ -175,7 +189,7 @@ describe("shared catalogs", () => {
         provider_ref: "price-monthly",
         app_plan_id: "plan-monthly",
         period: { unit: "month", count: 1 },
-        addon_route: "paypro",
+        addon_route: "special",
         paypro_variant: "monthly-variant",
         plan_type_label: "Monthly",
       }],
@@ -187,21 +201,15 @@ describe("shared catalogs", () => {
         items: [{ product_id: "monthly", provider_ref: "price-promotion", price_cents: 0 }],
       }],
       label_settings: { checkout: "Subscribe" },
-      wallets: { apple_pay: true, google_pay: true, link: false },
+      wallets: { apple_pay: true, google_pay: true },
       ab_variant_var: "ready:offer_variant",
       payment_settings: {
-        plan_source: "offer",
-        identity: {
-          site_host: "checkout.example",
-          origin: "movetogether-payment",
-          funnel_source: "leadgen",
-          category: "subscription",
-          app_platform: "web",
-        },
+        plan_source: "app_account",
+        identity: "app_account",
         app_api_base: "https://app.example/api",
-        ltv: { segments_url: "https://app.example/segments", lookup: { standard: "segment-standard" } },
+        ltv: { enabled: true, url: "https://app.example/segments" },
         predicted_value_var: "calc:predicted_value",
-        paypro: { checkout_base: "https://pay.example/checkout", return_path: "/complete", template_id: "monthly" },
+        paypro: { delivery: "iframe", page_template: "monthly", parent_domain: "checkout.example" },
         fallback_offer_id: "offer-fallback",
       },
     };

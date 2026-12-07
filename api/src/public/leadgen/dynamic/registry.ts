@@ -73,21 +73,15 @@ export interface DynPaymentOffer extends Pick<ProductOffer, "id" | "provider" | 
   products: Product[];
   price_lists: PriceList[];
   label_settings: Record<string, string>;
-  wallets?: { apple_pay?: boolean; google_pay?: boolean; link?: boolean };
+  wallets?: { apple_pay: boolean; google_pay: boolean };
   ab_variant_var?: string;
   payment_settings?: {
-    plan_source?: "backend" | "offer";
-    identity?: {
-      site_host?: string;
-      origin?: string;
-      funnel_source?: string;
-      category?: string;
-      app_platform?: string;
-    };
+    plan_source?: "app_account" | "offer";
+    identity?: "app_account" | "email";
     app_api_base?: string;
-    ltv?: { segments_url?: string; lookup?: Record<string, string> };
+    ltv?: { enabled: boolean; url?: string };
     predicted_value_var?: string;
-    paypro?: { checkout_base?: string; return_path?: string; template_id?: string };
+    paypro?: { delivery: "iframe" | "redirect"; page_template?: string; parent_domain?: string };
     fallback_offer_id?: string;
   };
 }
