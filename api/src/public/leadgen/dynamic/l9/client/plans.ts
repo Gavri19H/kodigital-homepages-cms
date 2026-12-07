@@ -1,0 +1,153 @@
+import { appliedExtraKey, choosePlan, chosenPlan, keyedValues, type OfferSource, type OfferState } from "./offer";
+import { formatMoney, perUnit, productPrice, type OfferProduct, type PriceShown } from "./price";
+import { appendElement } from "./style";
+
+// Browser projection of the Checkout settings used by the plan picker.
+export type CheckoutProps = {
+  source?: OfferSource;
+  mode: "buy" | "one_tap";
+  show: { plans: boolean; summary: boolean; payment: boolean; guarantee: boolean };
+  plans_look: "theme" | "cards" | "list" | "tabs";
+  products?: string[];
+  picked_first?: string;
+  picked_first_by_variant?: { label: string; product: string }[];
+  most_popular?: string;
+  popular_text?: string;
+  price_shown: PriceShown;
+  texts?: { unit?: string; plans_label?: string; load_error?: string; retry?: string; no_offer?: string };
+  items?: Record<string, { name?: string; note?: string; badge?: string; media?: string; media_alt?: string }>;
+};
+
+export function pickedProduct(
+  products: OfferProduct[], props: CheckoutProps, variantLabel: string, chosen: string | undefined,
+): OfferProduct | undefined {
+  const variant = props.picked_first_by_variant?.find(row => row.label === variantLabel);
+  for (const key of [chosen, variant?.product, props.picked_first]) {
+    const match = products.find(product => product.key === key);
+    if (match) return match;
+  }
+  return products[0];
+}
+
+let tabGroupCount = 0;
+
+function span(parent: HTMLElement, className: string): HTMLElement {
+  const el = appendElement(parent, "span");
+  el.className = className;
+  return el;
+}
+
+export function renderPlans(
+  host: HTMLElement, props: CheckoutProps, state: OfferState, variantLabel: string, format: (text: string) => string,
+): void {
+  const answer = state.answer!;
+  const products = answer.products.filter(product => !product.addon && (!props.products || props.products.includes(product.key)));
+  const picked = pickedProduct(products, props, variantLabel, chosenPlan(state));
+  const items = keyedValues(props.items);
+  const money = (cents: number) => formatMoney(cents, answer.currency);
+  const look = host.dataset.l9Look;
+  const tabs = look === "tabs";
+  const addon = props.mode === "one_tap";
+  const selectedAttr = tabs ? "aria-selected" : "aria-checked";
+  const group = appendElement(host, "div");
+  group.className = "l9-plans l9-" + look;
+  group.setAttribute("role", tabs ? "tablist" : "radiogroup");
+  group.setAttribute("aria-label", format(props.texts?.plans_label ?? "Plans"));
+  const panel = tabs && picked ? appendElement(host, "div") : undefined;
+  if (panel) {
+    // A product can occur in several Checkouts on the same page.
+    const id = host.dataset.l9PanelId ||= "l9-plan-panel-" + ++tabGroupCount;
+    panel.setAttribute("id", id);
+    panel.className = "l9-panel";
+    panel.setAttribute("role", "tabpanel");
+    panel.tabIndex = 0;
+  }
+
+  function select(product: OfferProduct): void {
+    choosePlan(state, product.key);
+    // All views redraw together. Keep focus in the picker the visitor used.
+    host.querySelector<HTMLElement>("[" + selectedAttr + "=true]")?.focus();
+  }
+
+  function part(parent: HTMLElement, name: string, text?: string, tag: "b" | "s" | "span" = "span"): void {
+    if (!text) return;
+    const el = appendElement(parent, tag);
+    el.setAttribute("data-l9-" + name, "");
+    el.textContent = format(text);
+  }
+
+  products.forEach((product, index) => {
+    const { key, interval } = product;
+    const item = items[key] || {};
+    const name = item.name ?? product.name;
+    const selected = product === picked;
+    const button = appendElement(group, "button");
+    button.type = "button";
+    button.dataset.l9Plan = key;
+    button.setAttribute("role", tabs ? "tab" : "radio");
+    button.setAttribute(selectedAttr, String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    button.onclick = () => select(product);
+    button.onkeydown = event => {
+      const moves: Record<string, number> = {
+        ArrowLeft: index - 1, ArrowRight: index + 1,
+        ...(tabs ? { Home: 0, End: products.length - 1 } : { ArrowUp: index - 1, ArrowDown: index + 1 }),
+      };
+      const next = moves[event.key];
+      if (typeof next !== "number") return;
+      event.preventDefault();
+      select(products[(next + products.length) % products.length]!);
+    };
+
+    if (panel) {
+      button.textContent = format(name);
+      button.setAttribute("id", panel.id + "-" + key);
+      button.setAttribute("aria-controls", panel.id);
+      if (!selected) return;
+      panel.setAttribute("aria-labelledby", button.id);
+    }
+    const details = panel ?? button;
+    const price = productPrice(answer, product, appliedExtraKey);
+    const badge = addon ? item.badge || price.badge : price.badge || item.badge;
+    const popular = props.most_popular === key ? props.popular_text ?? "Most popular" : undefined;
+    const ribbons = addon && (popular || badge) ? span(details, "l9-ribbons") : details;
+    part(ribbons, "popular", popular, "b");
+    if (addon) part(ribbons, "badge", badge);
+
+    const row = span(details, "l9-row");
+    if (!tabs && (look === "list" || addon)) span(row, "l9-dot").setAttribute("aria-hidden", "true");
+    if (item.media) {
+      const image = appendElement(row, "img");
+      image.loading = "lazy";
+      image.decoding = "async";
+      image.alt = format(item.media_alt ?? "");
+      image.src = item.media;
+    }
+    const info = span(row, "l9-info");
+    part(info, "name", name, "b");
+    if (!addon) part(info, "badge", badge);
+    part(info, "note", item.note);
+
+    const amount = span(row, "l9-amount");
+    const shown = props.price_shown;
+    const hasUnit = shown !== "total" && interval.unit !== "once";
+    const prices = span(hasUnit && !addon ? info : amount, "l9-prices");
+    const today = money(price.cents);
+    if (addon) part(prices, "price", today);
+    if (price.crossed !== undefined) {
+      part(prices, "crossed", money(price.crossed), "s");
+      if (!addon) {
+        const arrow = span(prices, "l9-arrow");
+        arrow.setAttribute("aria-hidden", "true");
+        arrow.textContent = "\u2192";
+      }
+    }
+    if (!addon) part(prices, "price", today);
+    if (hasUnit) {
+      const unit = appendElement(amount, "span");
+      unit.setAttribute("data-l9-unit", "");
+      appendElement(unit, "b").textContent = money(perUnit(price.cents, interval, shown));
+      appendElement(unit, "small").textContent = format(props.texts?.unit ?? (shown === "per_week" ? "per week" : "per day"));
+    }
+  });
+}
