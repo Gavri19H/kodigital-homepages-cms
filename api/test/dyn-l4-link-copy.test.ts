@@ -72,7 +72,13 @@ function mount(action: ButtonAction, label: string, options: {
   };
   const component = projectSectionComponents([node])[0]!;
   const document = miniDocument(`<head></head><body><section></section><section>${renderContinueButton(node, defaultFunnelDesign)}</section><section></section></body>`);
-  const sections = [{ section_public_id: "intro" }, { section_public_id: "app-download" }, { section_public_id: "next" }];
+  const sections = [
+    { section_public_id: "intro", components: projectSectionComponents([
+      { type: "FreeTextQuestion", question_id: "name", question_key: "name", internal_field: "name", props: { label: "Name" } },
+    ]) },
+    { section_public_id: "app-download", components: [component] },
+    { section_public_id: "next", components: [] },
+  ];
   const elements = document.querySelectorAll("section");
   const button = document.querySelector("button")!;
   if (options.textOnly) button.textContent = label;
@@ -100,9 +106,12 @@ function mount(action: ButtonAction, label: string, options: {
     userAgent: options.ua ?? iPhoneUA, platform: options.platform ?? "iPhone", maxTouchPoints: 5,
     clipboard: { writeText } as { writeText: typeof writeText } | undefined,
   };
-  const window = { __LG_DYN__: runtime, document, navigator, open, location: { assign }, setTimeout, clearTimeout, queueMicrotask };
-  const browser = { ...window, window, Element: MiniNode, Node: { TEXT_NODE: 3 } };
-  const engine = { config: { sections }, current: () => 0, sectionEl: (i: number) => elements[i] };
+  const window = Object.assign(new EventTarget(), {
+    __LG_DYN__: runtime, document, navigator, open, location: { assign }, setTimeout, clearTimeout, queueMicrotask,
+  });
+  const browser = { ...window, window, CustomEvent, Element: MiniNode, Node: { TEXT_NODE: 3 } };
+  const answers: Record<string, unknown> = {};
+  const engine = { config: { sections }, answers: () => answers, current: () => 0, sectionEl: (i: number) => elements[i] };
   let variableHooks: PackHooks | undefined;
   if (options.labelSpans) {
     runInNewContext(LG_DYN_PACKS.l1!.js, browser);
@@ -134,6 +143,7 @@ function mount(action: ButtonAction, label: string, options: {
     hooks.screenEnter(1, sections[1], elements[1]!);
   }
   function answer(key: string, value: unknown) {
+    answers[key] = value;
     variableHooks?.answer(key, value);
     hooks.answer(key, value);
   }
@@ -213,14 +223,13 @@ describe("generated L4 link and copy buttons", () => {
     const label = "Copy password for {{v:name}}";
     const view = mount(passwordCopy, label, { labelSpans: { name: { var: "answer:name" } } });
     view.actions["l2.secret"] = ({ ref, use }) => use(ref === passwordRef ? "pw-123" : undefined);
-    view.vars.mockReturnValue("Alex");
+    view.answer("name", "Alex");
     view.enter();
     expect(view.visibleLabel().textContent).toBe("Copy password for Alex");
     view.tap();
     await vi.advanceTimersByTimeAsync(1000);
     expect(view.button.querySelectorAll(".lg-btn-label")).toHaveLength(1);
     expect(view.visibleLabel().textContent).toBe("Copied");
-    view.vars.mockReturnValue("Sam");
     view.answer("name", "Sam");
     await vi.advanceTimersByTimeAsync(999);
     expect(view.visibleLabel().textContent).toBe("Copied");

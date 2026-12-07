@@ -170,7 +170,10 @@ describe("product offer settings", () => {
     const quote = mintPublicId("quote");
     await bindings.DB.prepare("INSERT INTO leadgen_quotes (id, public_id, quote_name, activity, verticals_json) VALUES (11, ?, 'Draft walk', 'quote_funnel', '[]')")
       .bind(quote).run();
-    const components = [{ type: "NumberInputQuestion", question_key: "walk_count", internal_field: "count", props: { label: "How many walks?" } }];
+    const components = [{
+      type: "NumberInputQuestion", question_key: "walk_count", internal_field: "count",
+      props: { label: "How many walks?", placeholder: "3" },
+    }];
     await bindings.DB.prepare("INSERT INTO leadgen_sections (id, public_id, section_name, activity, vertical, headline_text, content_json) VALUES (12, ?, 'Walks', 'quote_funnel', 'life', 'Walks', ?)")
       .bind(mintPublicId("section"), JSON.stringify({ components })).run();
     await bindings.DB.prepare("INSERT INTO leadgen_funnel_variant_sections (quote_id, section_id, position) VALUES (?, ?, 0)").bind(11, 12).run();
@@ -185,8 +188,9 @@ describe("product offer settings", () => {
       expect(picker.textContent).toBe("+ Variable");
       picker.click();
       const dialog = document.getElementById(picker.getAttribute("aria-controls")!)!;
-      await vi.waitFor(() => expect(dialog.querySelector("[data-dyn-var-list]")!.textContent).toContain("How many walks?"));
-      button(dialog, "How many walks?").click();
+      const list = dialog.querySelector("[data-dyn-var-list]")!;
+      const choice = await vi.waitFor(() => button(list, "How many walks? · 3"));
+      choice.click();
       expect(target.value).toBe("answer:walk_count");
     }
     expect(fetch.mock.calls.filter(([url]) => url.endsWith("?quote_id=" + quote))).toHaveLength(2);

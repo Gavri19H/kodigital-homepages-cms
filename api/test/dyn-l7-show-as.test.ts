@@ -1,7 +1,7 @@
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
-import { miniDocument } from "./helpers/mini-dom";
+import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const sections = "/api/admin/leadgen/sections";
@@ -15,6 +15,19 @@ afterEach(() => sqlite.close());
 // Run the served Studio bootstrap and its catalog helpers against the rendered controls.
 async function studio(path = "new") {
   const document = miniDocument(await page(sqlite, "/admin/leadgen/sections/" + path));
+  for (const field of document.querySelectorAll("#lg-section-headline, #lg-section-subheadline")) {
+    Object.assign(field, {
+      insertAdjacentElement(position: string, element: MiniNode) {
+        expect(position).toBe("afterend");
+        const parent = field.parentNode!;
+        element.parentNode?.removeChild(element);
+        parent.childNodes.splice(parent.childNodes.indexOf(field) + 1, 0, element);
+        element.parentNode = parent;
+        return element;
+      },
+    });
+  }
+  const bootstrapError = vi.fn(console.error);
   const script = document.querySelectorAll("script").at(-1)!.textContent;
   const start = script.indexOf("  var dataEl = document.getElementById('lg-section-data')");
   const end = script.indexOf("  var MAX_DEPTH =", start);
@@ -29,13 +42,16 @@ async function studio(path = "new") {
       collect: function () { return collectDynGroups(null); }
     };
   }())`, {
-    window: {}, document, console, fetch: (url: string) => admin.request(url, {}, env(sqlite)),
+    window: {}, document, console: { ...console, error: bootstrapError }, fetch: (url: string) => admin.request(url, {}, env(sqlite)),
+    // These tests stay in the section inspector, so the component-field observer is idle.
+    MutationObserver: class { observe() {} },
     selectedNode: () => null, currentInspectorTab: "content", markDirty: vi.fn(),
   }) as {
     state: { display_mode?: string; content: { components: unknown[] } };
     populate(): void;
     collect(): { display_mode?: string };
   };
+  expect(bootstrapError).not.toHaveBeenCalled();
   const root = document.querySelector('#lg-studio-inspector [data-dyn-group="l7_show_as"]')!;
   const screen = root.querySelector('input[type="radio"][value="screen"]')!;
   const popup = root.querySelector('input[type="radio"][value="popup"]')!;
