@@ -239,7 +239,7 @@ async function addConnector(page: Page, label: string, name: string, addressOrId
     const id = formField(/pixel id/i).first();
     if (await id.count() === 0) await page.getByRole("button", { name: /add pixel/i }).click();
     await id.fill(PIXEL_IDS[0]);
-    await page.getByLabel("Send from the browser").uncheck();
+    await page.getByLabel("Send from the browser", { exact: true }).uncheck();
     await page.getByLabel("Send from the server").check();
   }
   const editing = page.locator("dialog:visible");
