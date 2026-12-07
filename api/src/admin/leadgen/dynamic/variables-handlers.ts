@@ -1,10 +1,8 @@
-import { fieldsOf } from "../../../leadgen/answers";
-import { flattenComponents, type LeadgenAnswerType } from "../../../public/leadgen/components/content-schema";
-import { collectAnswerKeyClaims, foreignAnswerKeysIn } from "../../../public/leadgen/components/presets";
-import { parseSectionComponents } from "../../../public/leadgen/config-dto";
+import type { LeadgenAnswerType } from "../../../public/leadgen/components/content-schema";
+import { answerQuestionsBySection } from "../../../public/leadgen/dynamic/l1/answer-questions";
 import { dynReadyVariables, dynVariableSources, type DynReadyVariable } from "../../../public/leadgen/dynamic/registry";
 import { idSelector, type AdminContext } from "../offers-handlers";
-import { questionRuleFields, type RuleBuilderField } from "../rule-fields";
+import type { RuleBuilderField } from "../rule-fields";
 
 type ValueType = DynReadyVariable["valueType"];
 type VariableItem = Pick<DynReadyVariable, "id" | "label" | "valueType"> & { example?: string };
@@ -28,40 +26,18 @@ function valueTypeOf(answerType: LeadgenAnswerType | "date", choices: RuleBuilde
   }
 }
 
-function ruleFieldsByName(sections: SectionRow[]): Map<string, RuleBuilderField> {
-  return new Map(questionRuleFields(sections).map(field => [field.internal_field, field]));
-}
-
 function answerVariables(sections: SectionRow[]): VariableItem[] {
   const answers = new Map<string, VariableItem>();
-  // The rules picker qualifies repeated labels across the quote and keeps the
-  // first occurrence of each internal field. Use its wording for that occurrence.
-  const firstFields = ruleFieldsByName(sections);
-  for (const section of sections) {
-    const nodes = parseSectionComponents(section.content_json ?? "");
-    const claims = collectAnswerKeyClaims(nodes);
-    let localFields: Map<string, RuleBuilderField> | undefined;
-    for (const node of flattenComponents(nodes)) {
-      if (!node || typeof node !== "object") continue;
-      const recorded = fieldsOf(node, foreignAnswerKeysIn(claims, node));
-      const [answer] = recorded;
-      if (!answer) continue;
-      let field = firstFields.get(answer.field);
-      for (const spec of recorded) firstFields.delete(spec.field);
-      const key = node.question_key;
-      if (typeof key !== "string" || !key.trim() || answers.has(key)) continue;
-      // A different question can reuse this storage field in another section.
-      if (!field) {
-        localFields ??= ruleFieldsByName([section]);
-        field = localFields.get(answer.field);
-      }
-      if (!field) continue;
+  for (const { section_name, questions } of answerQuestionsBySection(sections)) {
+    for (const { node, fields, key } of questions) {
+      const { spec: answer, rule: field } = fields[0]!;
+      if (!key || answers.has(key) || !field) continue;
       // A multi-field question still has one variable. Its label names the
       // question as a whole, even when the rules picker names individual bounds.
       let label = field.label;
       if (answer.field !== node.internal_field) {
         const ownLabel = node.props?.label;
-        label = (typeof ownLabel === "string" && ownLabel.trim()) || section.section_name;
+        label = (typeof ownLabel === "string" && ownLabel.trim()) || section_name;
       }
       answers.set(key, {
         id: `answer:${key}`,

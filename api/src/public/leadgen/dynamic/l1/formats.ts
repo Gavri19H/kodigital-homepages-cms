@@ -13,7 +13,7 @@ export const FORMAT_DEFS: ReadonlyArray<{ id: string; label: string; for: Readon
   { id: "whole", label: "Whole number", for: ["number"] },
   { id: "dec1", label: "1 decimal", for: ["number"] },
   { id: "dec2", label: "2 decimals", for: ["number"] },
-  { id: "percent", label: "Percent (0.15 → 15%)", for: ["number"] },
+  { id: "percent", label: "Percent (0.15 \u2192 15%)", for: ["number"] },
   { id: "thousands", label: "12,345", for: ["number"] },
   { id: "compact", label: "Short (500K)", for: ["number"] },
   { id: "kg_lbs", label: "kg shown in lbs", for: ["number"] },
@@ -109,11 +109,17 @@ function formatMoney(value: unknown, whole: boolean, ctx: FormatContext): string
 
 export function formatValue(value: unknown, formatId: string | undefined, ctx: FormatContext): string {
   if (value === undefined || value === null) return "";
-  if (!formatId || formatId === "as_is") return asText(value);
-  if (formatId === "words") {
-    const label = (item: unknown) => asText(ctx.choices?.find(choice => choice.value === item)?.label ?? item);
+  const choices = ctx.choices;
+  if (choices && (!formatId || formatId === "words")) {
+    const label = (item: unknown) => {
+      // Native selects record strings even for numeric or boolean choices.
+      const choice = choices.find(option => option.value === item)
+        ?? (typeof item === "string" && choices.find(option => String(option.value) === item));
+      return choice ? choice.label : asText(item);
+    };
     return Array.isArray(value) ? value.map(label).join(", ") : label(value);
   }
+  if (!formatId || formatId === "as_is") return asText(value);
   if (formatId === "yesno") return value && value !== "false" && value !== "0" ? "Yes" : "No";
   try {
     const options = dateOptions.get(formatId);

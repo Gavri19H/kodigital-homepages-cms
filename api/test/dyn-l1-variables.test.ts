@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
 import { mintPublicId } from "../src/leadgen/ids";
@@ -64,6 +65,55 @@ async function examples() {
   const entries = await l1VariableSource.list({ db, quoteId });
   return Object.fromEntries(entries.map(({ id, example }) => [id, example]));
 }
+
+it.each([
+  ["q_ma1_8b", "answer:q_q_ma1_8b"],
+  ["m6grid::homeowner", "answer:q_m6grid__homeowner_39aa48"],
+])("uses keyless question %s for sample formats, calculation operands and picked rules", async (questionId, ref) => {
+  await section("Profile", { components: [
+    { type: "NumberInputQuestion", question_id: questionId, internal_field: "field_ma1_8b",
+      props: { label: "Weight", defaultValue: 85, dyn: { units: { pair: "kg_lbs" } } } },
+  ] });
+  const tree = { op: "if", cond: { groups: [
+    { field: ref, op: "gte", value: 70 }, { field: "field_ma1_8b", op: "gte", value: 70 },
+  ] }, args: [{ op: "sub", args: [{ var: ref }, { num: 70 }] }, { num: 0 }] };
+  expect(await examples()).toMatchObject({ [ref]: "85 kg" });
+  expect(await (await request("POST", { tree, settings: empty })).json()).toEqual({ value: 15, text: "15" });
+
+  const settings = { ...empty, samples: { [ref]: 0 } };
+  expect((await request("PUT", settings)).status).toBe(200);
+  expect(await examples()).toMatchObject({ [ref]: "0 kg" });
+  expect(await (await request("POST", { tree, settings })).json()).toEqual({ value: 0, text: "0" });
+});
+
+it("keeps an existing analytics key when a keyless question would generate the same variable ID", async () => {
+  await section("Profile", { components: [
+    { type: "NumberInputQuestion", question_id: "count", internal_field: "size", props: { label: "Size", min: 2 } },
+    { type: "NumberInputQuestion", question_id: "original", question_key: "q_count", internal_field: "limit",
+      props: { label: "Limit", min: 8 } },
+  ] });
+  const picker = await admin.request("/api/admin/leadgen/dyn/variables?quote_id=" + quoteId, {}, bindings);
+  expect(await picker.json()).toMatchObject({ groups: expect.arrayContaining([{ group: "Answers", items: [
+    { id: "answer:q_count", label: "Limit", valueType: "number", example: "8" },
+  ] }]) });
+  expect(await (await request("POST", { tree: { var: "answer:q_count" }, settings: empty })).json()).toEqual({ value: 8, text: "8" });
+});
+
+it("distinguishes question IDs with the same sanitized spelling and hashes multi-block UTF-8 IDs", async () => {
+  const longId = "a".repeat(54) + "\u00e9";
+  const questions = [
+    ["m6grid::homeowner", "q_m6grid__homeowner_39aa48"],
+    ["m6grid//homeowner", "q_m6grid__homeowner_598796"],
+    ["m6grid__homeowner", "q_m6grid__homeowner"],
+    [longId, "q_" + "a".repeat(54) + "__" + createHash("sha1").update(longId).digest("hex").slice(0, 6)],
+  ] as const;
+  await section("Profile", { components: questions.map(([question_id], index) => ({
+    type: "NumberInputQuestion", question_id, internal_field: "field_" + index,
+    props: { label: "Question " + index, defaultValue: index },
+  })) });
+  const listed = await examples();
+  for (const [index, [, key]] of questions.entries()) expect(listed["answer:" + key]).toBe(String(index));
+});
 
 it("lists saved answer examples by question key with choice labels, base units and formatted dates", async () => {
   await section("Profile", { components: [{ type: "Stack", children: [

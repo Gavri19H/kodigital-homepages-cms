@@ -108,6 +108,32 @@ describe("GET dynamic variables", () => {
     ] }] });
   });
 
+  it.each([
+    ["q_ma1_8b", "answer:q_q_ma1_8b"],
+    ["m6grid::homeowner", "answer:q_m6grid__homeowner_39aa48"],
+  ])("picks keyless question %s by label and stores a valid variable ID in the span", async (questionId, variableId) => {
+    const components = [{ type: "QuestionGrid", question_id: "grid", children: [
+      { type: "NumberInputQuestion", question_id: questionId, internal_field: "field_ma1_8b", props: { label: "Weight" } },
+      { type: "FreeTextQuestion", question_id: "q_ma2_9c", question_key: "first_name", internal_field: "given", props: { label: "First name" } },
+    ] }, { type: "ValidationError", question_id: "hint", internal_field: "field_ma1_8b" }];
+    await section(1, components);
+    await place(1, null, quoteId);
+
+    const { button, field, list, fetch } = mountPicker("textarea");
+    fetch.mockImplementation(async url => admin.request(url, {}, bindings));
+    button.click();
+    await vi.waitFor(() => expect(list.querySelectorAll("button").map(option => option.textContent)).toEqual(["Weight", "First name"]));
+    list.querySelector("button")!.click();
+    expect(field.value).toBe("{{v:s1}}");
+    expect(JSON.parse(field.getAttribute("data-dyn-spans")!)).toEqual({ s1: { var: variableId } });
+    expect(await groups(publicId)).toEqual({ groups: [{ group: "Answers", items: [
+      { id: variableId, label: "Weight", valueType: "number" },
+      { id: "answer:first_name", label: "First name", valueType: "text" },
+    ] }] });
+    expect(await db.prepare("SELECT content_json FROM leadgen_sections WHERE id = ?").bind(1).first())
+      .toEqual({ content_json: JSON.stringify({ components }) });
+  });
+
   it("lists a nested monetary question and a two-bound slider once each by question key", async () => {
     await section(1, [{ type: "Stack", children: [
       { type: "CurrencyInputQuestion", question_key: "deposit", internal_field: "deposit_amount", props: { label: "Deposit" } },

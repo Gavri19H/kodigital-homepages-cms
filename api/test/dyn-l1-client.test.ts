@@ -64,7 +64,7 @@ async function openQuote(
   onTestFinished(() => { expect(warn).not.toHaveBeenCalled(); });
   const navigator = { language: "en-GB", userAgent: "Mozilla/5.0 (iPad; CPU OS 17 like Mac OS X) Mobile" };
   const sandbox = createContext({
-    window, document, navigator, fetch, Date, URL, CustomEvent, Element: MiniNode, HTMLElement: MiniNode,
+    window, document, navigator, fetch, Date, URL, CustomEvent, TextEncoder, Element: MiniNode, HTMLElement: MiniNode,
     queueMicrotask,
     CSS: { escape: String }, Node: { TEXT_NODE: 3 }, console: { warn },
     location: { href: "https://example.test/quote?lg_test=fixture&keep=one&lg_screen=2&keep=two&lg_test=again#end" },
@@ -112,6 +112,42 @@ const height = question("height", "height_cm", {
 });
 
 describe("the built visitor variable pack", () => {
+  it.each([
+    ["q_ma1_8b", "answer:q_q_ma1_8b"],
+    ["m6grid::homeowner", "answer:q_m6grid__homeowner_39aa48"],
+  ])("renders a picked keyless answer for %s and reevaluates its rule after an edit", async (questionId, ref) => {
+    const stored = "field_ma1_8b";
+    const input = { type: "NumberInputQuestion", question_id: questionId, internal_field: stored, props: {} };
+    const spans = { s1: { var: ref, format: "dec1" }, s2: { var: "answer:goal" } };
+    const answers = { [stored]: 85, target: 70 };
+    const { runtime, document } = await openQuote([{
+      html: '<p data-question-id="result">{{v:s1}} / {{v:s2}}</p>',
+      components: [{ type: "QuestionGrid", question_id: "grid", props: {}, children: [input, question("goal", "target")] },
+        textPart("result", spans)],
+    }], answers, [{ id: "c1", tree: { op: "if", cond: { groups: [{ field: ref, op: "gt", value: 70 }] },
+      args: [{ op: "sub", args: [{ var: ref }, { var: "answer:goal" }] }, { num: 0 }] } }]);
+    expect(document.querySelector("p")!.textContent).toBe("85.0 / 70");
+    expect(runtime.c("ruleValue", "dyn:l1:calc_c1")).toBe(15);
+    answers[stored] = 0;
+    runtime.c("answer", stored, 0);
+    expect(document.querySelector("p")!.textContent).toBe("0.0 / 70");
+    expect(runtime.vars("calc:c1")).toBe(0);
+  });
+
+  it("reads the first recorded field of each keyless multi-field question, as the picker does", async () => {
+    const components = [
+      { type: "NumberRangeQuestion", question_id: "range", internal_field: "budget", props: { slider_type: "from_to" } },
+      { type: "NameFieldsGroup", question_id: "name", props: { fields: ["given", "family"] } },
+      { type: "AddressAutocompleteQuestion", question_id: "addr", internal_field: "home",
+        props: { fields: [{ field: "zip" }], maps: { fills: { zip: "postal" } } } },
+    ];
+    const spans = { low: { var: "answer:q_range" }, name: { var: "answer:q_name" }, zip: { var: "answer:q_addr" } };
+    const { document } = await openQuote([{
+      html: '<p data-question-id="result">{{v:low}} / {{v:name}} / {{v:zip}}</p>', components: [...components, textPart("result", spans)],
+    }], { budget_min: 0, budget_max: 100, given: "Ada", family: "Stone", postal: "01234" });
+    expect(document.querySelector("p")!.textContent).toBe("0 / Ada / 01234");
+  });
+
   it("fills a restored part and its screen headline with separate span maps and formatted text nodes", async () => {
     const spans: Spans = {
       mass: { var: "answer:weight", format: "kg_lbs" }, decimal: { var: "answer:weight", format: "dec1" },

@@ -358,6 +358,21 @@ it("previews readable message chips and round-trips formats per occurrence and p
   choose(format(row("true"), "s1"), "");
   expect(node.props!.dyn!.after_answer!.messages!.true!.spans!.s1).toEqual({ var: "answer:goal" });
   expect(format(row("false"), "s1").value).toBe("as_is");
+
+  // An edit after switching preview quotes must keep the new catalogue.
+  ui.fetch.mockImplementation(async () => Response.json({ groups: [{ group: "Answers",
+    items: [{ id: "answer:goal", label: "New goal", valueType: "number" }] }] }));
+  choose(ui.frame, "second");
+  await vi.waitFor(() => expect(format(row("true"), "s1").getAttribute("aria-label")).toBe("Format for New goal"));
+  const savedField = field(ui.root, "message", "true");
+  Object.assign(savedField, {
+    setSelectionRange(start: number, end: number) { Object.assign(savedField, { selectionStart: start, selectionEnd: end }); },
+    dispatchEvent: (event: Event) => savedField.fire(event.type),
+  });
+  row("true").querySelector('[data-l2-ref="answer:weight"]')!.click();
+  expect(node.props!.dyn!.after_answer!.messages!.true!.spans).not.toHaveProperty("s2");
+  expect(ui.fetch.mock.lastCall).toEqual(["/api/admin/leadgen/dyn/variables?quote_id=second"]);
+  expect(options(format(row("true"), "s1")).map(([id]) => id)).toContain("dec1");
 });
 
 it("shows only stationary choices on multi-choice questions and restores all actions and default Yes/No labels on reuse", () => {

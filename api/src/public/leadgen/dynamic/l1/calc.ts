@@ -65,7 +65,7 @@ export function evaluateTree(
     const { op, args } = current;
     // validateCalc has checked the arity of every node, including both branches.
     if (op === "if") {
-      const valueOf = opts.condValue ?? ((field: string) => scope(`answer:${field}`));
+      const valueOf = opts.condValue ?? ((field: string) => scope(field.startsWith("answer:") ? field : `answer:${field}`));
       return evaluate(args[matchRuleGroups(current.cond, valueOf) ? 0 : 1]!);
     }
     const left = evaluate(args[0]!);

@@ -120,6 +120,15 @@ describe("evaluateTree", () => {
     expect(otherScope.mock.calls).toEqual([["calc:other_plan"]]);
   });
 
+  it("passes a picked keyless answer ID to the same scope in conditions and operands", () => {
+    const id = "answer:q_q_ma1_8b";
+    const scope = vi.fn(lookup({ [id]: 85 }));
+    const tree: CalcNode = { op: "if", cond: { groups: [{ field: id, op: "gt", value: 70 }] },
+      args: [ref(id), num(0)] };
+    expect(evaluateTree(tree, scope, { now })).toBe(85);
+    expect(scope.mock.calls).toEqual([[id], [id]]);
+  });
+
   it("validates the entire tree before resolving a reference or evaluating a condition", () => {
     const read = vi.fn(() => 1);
     const badTrees = [
