@@ -1,0 +1,133 @@
+import { registerDrawer, visualRoot } from "./core";
+
+const tones = ["good", "mid", "bad", "line", "highlight"] as const;
+
+function percentLabels(fractions: number[], shares: boolean): number[] {
+  const exact = fractions.map(fraction => fraction * 100);
+  if (!shares) return exact.map(Math.round);
+
+  // Give the leftover percentage points to the largest remainders. Bar lengths
+  // keep their full precision while the displayed whole shares add up to 100.
+  const labels = exact.map(Math.floor);
+  const remaining = 100 - labels.reduce((sum, label) => sum + label, 0);
+  const remainders = exact.map((value, index) => ({ index, remainder: value - labels[index]! }));
+  remainders.sort((a, b) => b.remainder - a.remainder);
+  for (const { index } of remainders.slice(0, remaining)) labels[index] = labels[index]! + 1;
+  return labels;
+}
+
+function div(parent: HTMLElement): HTMLDivElement {
+  return parent.appendChild(document.createElement("div"));
+}
+
+registerDrawer("bars", ctx => {
+  const { bars, fill, max } = ctx.props;
+  const up = bars?.direction === "up";
+  const shares = bars?.shares ?? false;
+  const items = (bars?.items ?? []).flatMap(item => {
+    const label = ctx.text(item.label);
+    const value = ctx.value(item.value);
+    const nonnumeric = value === undefined && fill.show === "number" ? ctx.nonnumericLabel(item.value) : undefined;
+    if (value === undefined && !label.trim() && !nonnumeric) return [];
+    return [{ label, value, ref: item.value, nonnumeric }];
+  });
+
+  const count = items.length;
+  const loading = count === 1 && fill.mode === "time";
+  const maximum = Math.max(0, ...items.map(item => item.value ?? 0), shares ? 0 : ctx.value(max) ?? 0);
+  // Scaling first also keeps the sum finite for very large picked values.
+  const relative = items.map(item => maximum > 0 ? Math.max(0, item.value ?? 0) / maximum : 0);
+  const total = relative.reduce((sum, value) => sum + value, 0);
+  const shareCount = items.filter(item => item.nonnumeric === undefined).length;
+  const fractions = relative.map((value, index) => {
+    if (loading) return 1;
+    if (!shares) return value;
+    return total > 0 ? value / total : items[index]!.nonnumeric === undefined ? 1 / shareCount : 0;
+  });
+
+  const root = visualRoot(ctx.host);
+  const showPercent = fill.show === "percent";
+  const showTip = fill.show !== "none";
+  const numbers = fill.show === "number" ? new Intl.NumberFormat(document.documentElement.lang || undefined) : undefined;
+  const percents = showPercent ? percentLabels(fractions, shares) : [];
+  // Bar tips display each item's value. Keep a separate, explicitly authored end counter.
+  if (showPercent || (showTip && !ctx.props.end)) root.querySelector("[data-lg-dyn-count]")?.setAttribute("hidden", "");
+  const chart = div(root);
+  chart.setAttribute("data-lg-dyn-bars", "");
+  Object.assign(chart.style, {
+    display: "flex", flexDirection: up ? "row" : "column", gap: "var(--lg-space-sm)", color: ctx.color("labels"),
+  });
+  const trackColor = ctx.color("track");
+  const rtl = numbers && !up && getComputedStyle(chart).direction === "rtl";
+  const length = up ? "height" : "width";
+  const rows = items.map(({ label, nonnumeric }, i) => {
+    const item = div(chart);
+    item.style.minWidth = "0";
+    const name = div(item);
+    name.textContent = label;
+    name.style.overflowWrap = "anywhere";
+
+    const track = div(item);
+    Object.assign(track.style, {
+      display: "flex", flexDirection: up ? "column-reverse" : "row", alignItems: "center",
+      backgroundColor: trackColor, borderRadius: "var(--lg-radius-full)",
+    });
+    if (up) {
+      item.style.flex = "1";
+      item.style.textAlign = "center";
+      item.appendChild(name); // Keep all tracks on one baseline above their wrapping labels.
+      Object.assign(track.style, { width: "min(100%, var(--lg-space-xl))", height: "8em", marginInline: "auto" });
+      if (showPercent) track.style.marginTop = "1.5em";
+    } else {
+      track.style.height = "var(--lg-space-sm)";
+      if (showPercent) Object.assign(track.style, { marginBlock: "var(--lg-space-sm)", marginInlineEnd: "5ch" });
+    }
+
+    const bar = div(track);
+    Object.assign(bar.style, {
+      flex: "none", [up ? "width" : "height"]: "100%", borderRadius: "inherit",
+      backgroundColor: ctx.color(count === 1 ? "fill" : tones[i % tones.length]!),
+    });
+    const tip = showTip ? div(numbers ? item : track) : undefined;
+    if (tip && numbers) {
+      // A chosen unit, date or choice label can wrap over several lines. Give
+      // it its own row so the next bar moves down with its actual text height.
+      tip.setAttribute("data-lg-dyn-bar-value", "");
+      if (nonnumeric !== undefined) tip.textContent = nonnumeric;
+      Object.assign(tip.style, {
+        position: "relative", width: "max-content", maxWidth: "100%", overflowWrap: "anywhere",
+        marginBlock: "var(--lg-space-xs)", marginInline: up ? "auto" : "0",
+      });
+      if (up) item.appendChild(name);
+    } else if (tip) {
+      // This sibling follows the tip even while the fill is moving.
+      tip.style.flex = "none";
+      tip.style[up ? "marginBottom" : "marginInlineStart"] = "var(--lg-space-xs)";
+    }
+    return { bar, tip, lastShown: undefined as number | undefined };
+  });
+
+  return {
+    frame(t) {
+      rows.forEach((row, i) => {
+        const { bar, tip } = row;
+        const progress = Math.min(1, Math.max(0, (t * (count + 1) - i) / 2));
+        const filledPercent = fractions[i]! * progress * 100;
+        bar.style[length] = `${filledPercent}%`;
+        if (!tip) return;
+        if (numbers && !up) {
+          tip.style.insetInlineStart = bar.style[length];
+          tip.style.transform = `translateX(${rtl ? "" : "-"}${filledPercent}%)`;
+        }
+        const { value, ref } = items[i]!;
+        // Cap each moving percentage at its apportioned final share.
+        const shown = showPercent ? (progress === 1 ? percents[i]! : Math.min(percents[i]!, Math.round(filledPercent)))
+          : value === undefined ? undefined : value * progress;
+        if (shown === undefined || shown === row.lastShown) return;
+        tip.textContent = showPercent ? ctx.format(shown / 100, undefined, "percent", `${shown}%`)
+          : ctx.format(shown, ref, undefined, numbers!.format(Number.isInteger(value) ? Math.round(shown) : shown));
+        row.lastShown = shown;
+      });
+    },
+  };
+});
