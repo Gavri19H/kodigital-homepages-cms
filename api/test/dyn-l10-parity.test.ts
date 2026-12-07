@@ -13,12 +13,9 @@ import {
 import type { ResolvedPlan } from "../src/public/leadgen/dynamic/l10/server/plans";
 
 const referenceSrc = resolve(
-  process.env.DYN_L10_REF || "/Users/guyhaikov/a2z-workspaces/funnel-cms-plan/scout/funnel",
+  process.env.DYN_L10_REF ?? "/Users/guyhaikov/a2z-workspaces/funnel-cms-plan/scout/funnel",
   "payment-worker/src",
 );
-if (!existsSync(referenceSrc + "/flows.ts")) {
-  throw new Error(`Missing live payment worker at ${referenceSrc}. Set DYN_L10_REF to the directory containing payment-worker.`);
-}
 
 const settings = { origin: "movetogether-payment", category: "primary", brand: "Move Together" };
 const fourWeekPlan: ResolvedPlan = {
@@ -65,7 +62,7 @@ const matrix = scenarios.flatMap(scenario =>
   [true, false].flatMap(isFirstTime => labelSets.map(set => ({ ...scenario, isFirstTime, ...set }))),
 );
 
-describe("live payment worker parity", () => {
+describe.skipIf(!existsSync(referenceSrc + "/flows.ts"))("live payment worker parity", () => {
   it.each(matrix)("$scenario, first time $isFirstTime, $labels checkout labels", async row => {
     const flows = await import(/* @vite-ignore */ referenceSrc + "/flows.ts");
     const shared = { plan: row.plan, couponId: row.couponId, isFirstTime: row.isFirstTime, userId: "parity_member" };

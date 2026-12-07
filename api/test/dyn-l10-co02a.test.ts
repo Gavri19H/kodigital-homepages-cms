@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { Hono } from "hono";
@@ -13,6 +14,13 @@ import { diffObjects, normalizeStripeSubscription } from "../src/public/leadgen/
 import { resolvePlanFromOffer, type ResolvedPlan } from "../src/public/leadgen/dynamic/l10/server/plans";
 import { createStripeApi, type StripeApi } from "../src/public/leadgen/dynamic/l10/server/stripe-api";
 import { createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
+
+const referenceRoot = process.env.DYN_L10_REF;
+const referenceClient = resolve(
+  referenceRoot ?? "/Users/guyhaikov/a2z-workspaces/funnel-cms-plan/scout/funnel",
+  "src/client/api.ts",
+);
+const hasReferenceClient = existsSync(referenceClient);
 
 describe("CO-02-a field comparison", () => {
   it("compares every metadata key independently of insertion order", () => {
@@ -134,7 +142,7 @@ describe("CO-02-a field comparison", () => {
     });
   });
 
-  it("compares an unconfigured offer against the source the live checkout sends by default", async () => {
+  it.skipIf(!hasReferenceClient)("compares an unconfigured offer against the source the live checkout sends by default", async () => {
     const price = { id: "price_week", unit_amount: 1200, currency: "usd", livemode: false };
     const plans = plansFor({ oneWeek: price, fourWeek: price, twelveWeek: price }, undefined);
     const offer = testOffer(plans);
@@ -176,9 +184,7 @@ type Reference = {
 };
 
 async function liveDefaultSource(): Promise<string> {
-  const client = await import(/* @vite-ignore */ resolve(
-    process.env.DYN_L10_REF ?? "/Users/guyhaikov/a2z-workspaces/funnel-cms-plan/scout/funnel", "src/client/api.ts",
-  ));
+  const client = await import(/* @vite-ignore */ referenceClient);
   // Both live providers use workerCheckoutMetadata(), without a plan no LTV request is made.
   return (await client.buildPayproAttribution()).funnel_source;
 }
@@ -351,7 +357,7 @@ async function cleanUp(api: StripeApi, resources: ReturnType<typeof recordStripe
   if (failures.length) throw new Error("Stripe test cleanup failed for " + failures.join(", "));
 }
 
-describe.skipIf(!process.env.DYN_L10_STRIPE_TEST_KEY || !process.env.DYN_L10_REF)("CO-02-a Stripe TEST vs payment worker", () => {
+describe.skipIf(!process.env.DYN_L10_STRIPE_TEST_KEY || !referenceRoot || !hasReferenceClient)("CO-02-a Stripe TEST vs payment worker", () => {
   let api: StripeApi;
   let reference: Reference;
   let catalog: Catalog;
@@ -365,7 +371,7 @@ describe.skipIf(!process.env.DYN_L10_STRIPE_TEST_KEY || !process.env.DYN_L10_REF
   beforeAll(async () => {
     const key = process.env.DYN_L10_STRIPE_TEST_KEY ?? "";
     if (!/^(sk|rk)_test_/.test(key)) throw new Error("CO-02-a requires a Stripe TEST secret starting with sk_test_");
-    reference = await import(/* @vite-ignore */ resolve(process.env.DYN_L10_REF!, "payment-worker/src/flows.ts"));
+    reference = await import(/* @vite-ignore */ resolve(referenceRoot!, "payment-worker/src/flows.ts"));
     api = createStripeApi(key, {});
     catalog = await loadCatalog(api);
     db = createDb("0090");

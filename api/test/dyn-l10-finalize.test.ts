@@ -1,4 +1,5 @@
 import { createHmac, hkdfSync } from "node:crypto";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -166,15 +167,19 @@ afterEach(async () => {
   sqlite.close();
 });
 
+const reference = resolve(
+  process.env.DYN_L10_REF ?? "/Users/guyhaikov/a2z-workspaces/funnel-cms-plan/scout/funnel",
+  "payment-worker/src",
+);
+
 describe("renewal schedules", () => {
-  it.each([true, false])("sends exactly the live renewal phases for the same subscription (saved method %s)", async hasMethod => {
+  it.skipIf(!existsSync(reference + "/finalize.ts")).each([true, false])("sends exactly the live renewal phases for the same subscription (saved method %s)", async hasMethod => {
     transition(12);
     if (!hasMethod) sub.default_payment_method = null;
     expect((await post()).status).toBe(200);
     const cms = stripeCalls("POST", schedules + "/sched_new");
     expect(cms).toHaveLength(1);
 
-    const reference = resolve(process.env.DYN_L10_REF ?? "/Users/guyhaikov/a2z-workspaces/funnel-cms-plan/scout/funnel", "payment-worker/src");
     // The reference handler injects its provider client. Stub its unrelated auth and SDK entry points locally.
     vi.doMock(reference + "/auth.ts", () => ({ requireAuth: async () => ({ userId: buyer.id }), AuthError: Error }));
     vi.doMock(reference + "/stripeClient.ts", () => ({ makeStripe: () => { throw new Error("Unexpected provider"); } }));

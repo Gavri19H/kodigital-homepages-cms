@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -272,9 +273,10 @@ describe("public segments publication", () => {
   });
 });
 
-describe.skipIf(!process.env.DYN_L10_REF)("live LTV parity", () => {
+const referenceRoot = process.env.DYN_L10_REF;
+describe.skipIf(!referenceRoot || !existsSync(referenceRoot))("live LTV parity", () => {
   it.each(stores)("matches %s evaluation and invoice arithmetic across plans, days, amounts and currencies", async (provider) => {
-    const root = process.env.DYN_L10_REF!;
+    const root = referenceRoot!;
     const value = await import(/* @vite-ignore */ resolve(root, "src/ltv/value.ts"));
     const schema = await import(/* @vite-ignore */ resolve(root, "payment-worker/src/schema.ts"));
     const json = publication();

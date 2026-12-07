@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1105,7 +1106,8 @@ describe("PayPro account handlers", () => {
     expect(halts()).toHaveLength(1);
   });
 
-  describe.skipIf(!process.env.DYN_L10_REF)("reference parity", () => {
+  const referenceRoot = process.env.DYN_L10_REF;
+  describe.skipIf(!referenceRoot || !existsSync(referenceRoot))("reference parity", () => {
     it("matches every checkout URL parameter in reference order using independently computed WebCrypto signatures", async () => {
       // checkoutUrl is private in payment-worker/src/paypro.ts. The two signed messages and the wire order are its contract.
       const id = 'addon-"q"';
@@ -1131,7 +1133,7 @@ describe("PayPro account handlers", () => {
     });
 
     it("makes the reference's active, inactive and indeterminate primary decisions through mint", async () => {
-      const reference = await import(/* @vite-ignore */ resolve(process.env.DYN_L10_REF!, "payment-worker/src/paypro.ts"));
+      const reference = await import(/* @vite-ignore */ resolve(referenceRoot!, "payment-worker/src/paypro.ts"));
       for (const [i, payload] of [
         { success: true, data: { primary: null } }, { success: false }, { isPremium: false, data: { hasPrimarySubscription: false } },
         { hasPrimarySubscription: false, isPremium: false, primary: { status: "active" } },

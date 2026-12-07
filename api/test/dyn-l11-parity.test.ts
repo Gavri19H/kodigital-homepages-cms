@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { DynMoment } from "../src/public/leadgen/dynamic/shared/moments";
@@ -172,11 +173,12 @@ async function compareRequest(actual: Request, expected: Request, preset: Preset
   expect(body).toEqual(referenceBody);
 }
 
-describe.skipIf(!process.env.DYN_L11_REF)("walk preset parity with the funnel's own request builders", () => {
+const referenceRoot = process.env.DYN_L11_REF;
+describe.skipIf(!referenceRoot || !existsSync(referenceRoot))("walk preset parity with the funnel's own request builders", () => {
   let builders: DestinationBuilders;
   let events: LiveEnvelope[];
   beforeAll(async () => {
-    const root = process.env.DYN_L11_REF!;
+    const root = referenceRoot!;
     builders = await import(/* @vite-ignore */ join(root, "src/events/destinations.ts"));
     events = await referenceWalk(root);
   });
