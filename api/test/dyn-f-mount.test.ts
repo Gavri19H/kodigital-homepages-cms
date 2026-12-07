@@ -7,12 +7,15 @@ import { branding, leadgenPageShell, type AdminEnv } from "../src/admin/leadgen/
 import * as fingerprints from "../src/edge/fingerprint-cron";
 import * as edge from "../src/edge/public-change";
 import worker from "../src/index";
+import { mintPublicId } from "../src/leadgen/ids";
 import * as revenue from "../src/leadgen/revenue-recon";
 import * as dynamic from "../src/public/leadgen/dynamic";
 import * as foundation from "../src/public/leadgen/dynamic/f";
 import * as registry from "../src/public/leadgen/dynamic/registry";
+import * as invalidation from "../src/public/leadgen/invalidate";
 import { buildEnv, makeFakeDb } from "./helpers/admin-test-kit";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
+import { createDb, env as sqliteEnv } from "./helpers/x06-a2-sqlite";
 
 const env = buildEnv(makeFakeDb().db);
 const api = "/api/admin/leadgen/dyn";
@@ -60,6 +63,71 @@ describe("dynamic admin mounts", () => {
       const res = await admin.request(`${api}/offers/new`, { method }, env);
       expect(await res.text()).toBe(method);
     }
+  });
+
+  it("awaits one purge per enabled site for the quote returned by publicChange", async () => {
+    const db = createDb();
+    try {
+      const bindings = sqliteEnv(db);
+      const { ctx } = ctxCapture();
+      const publicId = mintPublicId("quote");
+      const quote = db.prepare(`INSERT INTO leadgen_quotes (id, public_id, quote_name, activity, verticals_json, status)
+        VALUES (?, ?, 'Life quote', 'quote_funnel', '["life"]', 'active')`);
+      quote.run(27, publicId);
+      quote.run(28, mintPublicId("quote"));
+      const activation = db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES (?, ?, ?)");
+      activation.run("site-a", 27, 1);
+      activation.run("site-b", 27, 1);
+      activation.run("disabled", 27, 0);
+      activation.run("other-quote", 28, 1);
+
+      const completed: string[] = [];
+      const purge = vi.spyOn(invalidation, "invalidateOnQuoteActivation").mockImplementation(async (_, siteId) => {
+        await new Promise<void>(resolve => setImmediate(resolve));
+        completed.push(siteId);
+        return { site_id: siteId, cache_keys_deleted: 0 };
+      });
+      registry.registerDynAdminRoute({
+        lane: "f", method: "POST", path: "quotes/:id/settings",
+        handler: async c => c.json({ saved: true }, 201),
+        publicChange: { quoteId: async c => Number(c.req.param("id")) },
+      });
+
+      const res = await admin.request(`${api}/quotes/27/settings`, { method: "POST" }, bindings, ctx);
+      expect(res.status).toBe(201);
+      expect(await res.json()).toEqual({ saved: true });
+      expect(purge).toHaveBeenCalledTimes(2);
+      expect(completed.sort()).toEqual(["site-a", "site-b"]);
+      for (const siteId of completed) expect(purge).toHaveBeenCalledWith(bindings, siteId, publicId, ctx);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("skips quote lookup and purging for a write without publicChange", async () => {
+    const lookup = vi.spyOn(env.DB, "prepare");
+    const purge = vi.spyOn(invalidation, "invalidateOnQuoteActivation");
+    registry.registerDynAdminRoute({
+      lane: "f", method: "POST", path: "preview", handler: async c => c.text("preview"),
+    });
+    const res = await admin.request(`${api}/preview`, { method: "POST" }, env);
+    expect(res.status).toBe(200);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(purge).not.toHaveBeenCalled();
+  });
+
+  it("returns a route's 4xx without resolving its public change or purging", async () => {
+    const quoteId = vi.fn(async () => 27);
+    const purge = vi.spyOn(invalidation, "invalidateOnQuoteActivation");
+    registry.registerDynAdminRoute({
+      lane: "f", method: "PATCH", path: "quotes/:id/settings", publicChange: { quoteId },
+      handler: async c => c.json({ error: "Invalid settings" }, 422),
+    });
+    const res = await admin.request(`${api}/quotes/27/settings`, { method: "PATCH" }, env);
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({ error: "Invalid settings" });
+    expect(quoteId).not.toHaveBeenCalled();
+    expect(purge).not.toHaveBeenCalled();
   });
 
   it("returns the API's JSON 404 for an unknown path or method", async () => {

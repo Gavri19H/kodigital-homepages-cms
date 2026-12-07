@@ -153,7 +153,7 @@
   },
   "ALL /api/admin/leadgen/*": {
     "effect": "none",
-    "reason": "Sets response headers on the LeadGen admin API (src/admin/leadgen/router.ts:175)."
+    "reason": "Sets response headers on the LeadGen admin API (src/admin/leadgen/router.ts:180)."
   },
   "POST /api/admin/leadgen/analytics/rebuild-range": {
     "effect": "none",
@@ -212,6 +212,11 @@
   "DELETE /api/admin/leadgen/component-presets/:name": {
     "effect": "none",
     "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:3166)."
+  },
+  "ALL /api/admin/leadgen/dyn/*": {
+    "effect": "purges",
+    "proof": "dyn-f-mount.test.ts",
+    "reason": "Successful dynamic routes that declare a public change purge each site where the affected quote is enabled (src/admin/leadgen/router.ts:217)."
   },
   "POST /api/admin/leadgen/experiments/:id/start": {
     "effect": "purges",

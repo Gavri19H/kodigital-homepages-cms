@@ -96,6 +96,7 @@ export interface DynAdminRoute {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
   handler(c: Context<{ Bindings: Env }>): Promise<Response>;
+  publicChange?: { quoteId(c: Context<{ Bindings: Env }>): Promise<number | null> };
 }
 
 export interface DynScheduledTask {
