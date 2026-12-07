@@ -91,7 +91,6 @@ import {
   type ThemeButtonStyle,
   type ThemeDisplaySizeScale,
   type ThemeRecord,
-  type ThemeRecordDyn,
   type ThemeRecordButtonSize,
   type ThemeRecordCorners,
   type ThemeRecordExtraRoleKey,
@@ -99,6 +98,7 @@ import {
   type ThemeRecordFontName,
   type ThemeRecordRoleKey,
 } from "../../public/leadgen/designs/theme";
+import type { ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
 
 // ---------------------------------------------------------------------------
 // Colour / geometry constants — literal hex copied from the golden (line

@@ -11,7 +11,8 @@ import { THEME_MGR_SCRIPT } from "../src/admin/leadgen/ui-theme-manager";
 import {
   __resetDynamicRegistryForTests, registerDynamicLanes, registerDynThemeGroup, registerDynWinnerLogic,
 } from "../src/public/leadgen/dynamic/registry";
-import type { ThemeRecord, ThemeRecordDyn } from "../src/public/leadgen/designs/theme";
+import type { ThemeRecord } from "../src/public/leadgen/designs/theme";
+import type { ThemeRecordDyn } from "../src/public/leadgen/designs/theme-dyn";
 import { LEADGEN_THEMES_KV_KEY } from "../src/public/leadgen/designs/theme-store";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { miniDocument, type MiniDocument } from "./helpers/mini-dom";
