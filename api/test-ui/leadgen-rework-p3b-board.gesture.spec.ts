@@ -187,9 +187,20 @@ test.describe("P3b Funnel-builder board — live journeys (§8.2)", () => {
     await openEditor(page, quote.public_id);
 
     const firstCol = page.locator(".lg-col-funnel").first();
+    // Set-as-default ends in the island's refreshBoard(): it re-fetches the
+    // editor and SWAPS the whole [data-panel="builder"] node (menus + guard
+    // live inside it). The first column is already the default, so the chip
+    // assertion below holds BEFORE that swap lands — without waiting for the
+    // swap, the next kebab opens the OLD menu, the swap detaches it, and the
+    // Delete click waits on a hidden replacement until the test times out
+    // (reproduced on the production base too). Tag the pre-click panel and
+    // require it to be replaced: the board must actually refresh.
+    await page.locator('[data-panel="builder"]').evaluate((el) => el.setAttribute("data-pw-pre-set-default", ""));
     // open its kebab, click Set as default
     await firstCol.locator("[data-funnel-kebab]").click();
     await page.locator('[data-board-menu="funnel"]').locator('[data-menu-action="set-default"]').click();
+    await expect(page.locator('[data-panel="builder"][data-pw-pre-set-default]')).toHaveCount(0, { timeout: 20_000 });
+    await expect(page.locator('[data-panel="builder"]')).toHaveCount(1);
     await expect(page.locator(".lg-col-funnel").first().locator("[data-default-chip]")).toBeVisible({ timeout: 20_000 });
 
     // now delete the DEFAULT funnel -> A-5 guard dialog, verbatim
