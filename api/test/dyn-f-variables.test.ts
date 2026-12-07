@@ -225,12 +225,15 @@ const pickerGroups = [
 
 // mini-dom supplies markup, events and form values. Supply the native dialog
 // and text-selection methods that the picker calls on those elements.
-function mountPicker(tag: "input" | "textarea", saved = false) {
+function mountPicker(tag: "input" | "textarea", { saved = false, attributes = "" } = {}) {
   const oldSpans = { s1: { var: timerVariable.id, format: "date" } };
   const attr = saved ? ` data-dyn-spans='${JSON.stringify(oldSpans)}'` : "";
-  const document = miniDocument(`<body><div data-lg-quote-id="17"><${tag} id="copy"${attr}>${tag === "textarea" ? "</textarea>" : ""}
+  const document = miniDocument(`<body><div data-lg-quote-id="17"><${tag} id="copy" ${attributes}${attr}>${tag === "textarea" ? "</textarea>" : ""}
     ${renderVarPickerButton("copy")}</div></body>`);
-  const field = Object.assign(document.getElementById("copy")!, {
+  const element = document.getElementById("copy")!;
+  const field = Object.assign(element, {
+    readOnly: element.hasAttribute("readonly"),
+    disabled: element.hasAttribute("disabled"),
     selectionStart: 0,
     selectionEnd: 0,
     setRangeText: vi.fn((token: string, start: number, end: number, mode: string) => {
@@ -284,8 +287,10 @@ describe("shared variable picker", () => {
     expect(VAR_PICKER_SCRIPT).not.toMatch(/\bprompt\s*\(|\beval\s*\(|new Function\s*\(|var:\s*(?:search|field)\.value/);
   });
 
-  it.each(["input", "textarea"] as const)("inserts into the selected range of the %s and preserves existing span keys and formats", async tag => {
-    const { document, field, button, dialog, search, list, fetch } = mountPicker(tag);
+  it.each([
+    ["input", ""], ["textarea", ""], ["input", "data-dyn-pick-only"],
+  ] as const)("inserts into the selected range of an editable %s (%s) and preserves span keys and formats", async (tag, attributes) => {
+    const { document, field, button, dialog, search, list, fetch } = mountPicker(tag, { attributes });
     field.value = "Hi NAME {{v:s2}}.";
     field.setAttribute("data-dyn-spans", JSON.stringify({ s1: { var: timerVariable.id, format: "date" } }));
     field.selectionStart = 3;
@@ -318,6 +323,7 @@ describe("shared variable picker", () => {
     expect(observed.mock.results[0]?.value).toBe(JSON.stringify(spans));
     expect(fillSpans(field.value, spans, id => id === "answer:plan" ? "Premium" : undefined)).toBe("Hi Premium .");
     expect(document.querySelector(".badge")?.textContent).toBe(planVariable.label);
+    expect(document.querySelector("[data-dyn-var-clear]")).toBeNull();
     expect(dialog.hasAttribute("open")).toBe(false);
     expect(field.focused).toBe(true);
     field.value = "";
@@ -325,8 +331,59 @@ describe("shared variable picker", () => {
     expect(document.querySelector(".badge")).toBeNull();
   });
 
+  it("replaces a pick-only field and its spans, then clears both through the × button", async () => {
+    const { document, field, button, dialog, list } = mountPicker("input", { attributes: "readonly data-dyn-pick-only" });
+    field.value = "From {{v:old}} to {{v:end}}";
+    field.setAttribute("data-dyn-spans", JSON.stringify({ old: { var: timerVariable.id, format: "date" }, end: { var: planVariable.id } }));
+    field.selectionStart = 5;
+    field.selectionEnd = 8;
+    const edits = vi.fn(() => [field.value, JSON.parse(field.getAttribute("data-dyn-spans")!)]);
+    field.parentNode!.addEventListener("input", edits);
+
+    button.click();
+    expect(dialog.hasAttribute("open")).toBe(true);
+    await vi.waitFor(() => expect(list.querySelectorAll("button")).toHaveLength(2));
+    list.querySelector("button")!.click();
+    expect(edits.mock.results.map(result => result.value)).toEqual([["{{v:s1}}", { s1: { var: planVariable.id } }]]);
+    expect(field.readOnly).toBe(true);
+    expect(field.setRangeText).not.toHaveBeenCalled();
+    expect(document.querySelector(".badge")?.textContent).toBe(planVariable.label);
+    expect(dialog.hasAttribute("open")).toBe(false);
+
+    const clear = document.querySelector("button[data-dyn-var-clear]")!;
+    expect(clear.textContent).toBe("×");
+    expect(clear.getAttribute("aria-label")).toBe("Clear variable");
+    expect(clear.getAttribute("type")).toBe("button");
+    clear.click();
+    expect(edits).toHaveBeenCalledTimes(2);
+    expect(edits.mock.results[1]?.value).toEqual(["", {}]);
+    expect(document.querySelector(".badge")).toBeNull();
+  });
+
+  it("shows a clear control for a saved pick-only value before its label loads", async () => {
+    const { document, field, dialog } = mountPicker("textarea", { saved: true, attributes: "readonly data-dyn-pick-only" });
+    expect(document.querySelector("[data-dyn-var-clear]")?.textContent).toBe("×");
+    await vi.waitFor(() => expect(document.querySelector(".badge")?.textContent).toBe(timerVariable.label));
+    expect(document.querySelectorAll("[data-dyn-var-clear]")).toHaveLength(1);
+    document.querySelector("[data-dyn-var-clear]")!.click();
+    expect(field.value).toBe("");
+    expect(JSON.parse(field.getAttribute("data-dyn-spans")!)).toEqual({});
+    expect(dialog.hasAttribute("open")).toBe(false);
+  });
+
+  it.each(["readonly", "readonly disabled data-dyn-pick-only"])("keeps the picker closed for a target with %s", attributes => {
+    const { document, field, button, dialog, fetch } = mountPicker("input", { attributes });
+    field.value = "Locked";
+    button.click();
+    expect(dialog.hasAttribute("open")).toBe(false);
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(document.querySelector("[data-dyn-var-clear]")).toBeNull();
+    expect(field.value).toBe("Locked");
+  });
+
   it("restores a saved chip, refreshes its renamed label and closes on Escape without editing the stored span", async () => {
-    const { document, field, button, dialog, search, list, fetch } = mountPicker("textarea", true);
+    const { document, field, button, dialog, search, list, fetch } = mountPicker("textarea", { saved: true });
     await vi.waitFor(() => expect(document.querySelector(".badge")?.textContent).toBe(timerVariable.label));
     const original = field.getAttribute("data-dyn-spans");
     fetch.mockResolvedValueOnce(new Response(JSON.stringify({ groups: [

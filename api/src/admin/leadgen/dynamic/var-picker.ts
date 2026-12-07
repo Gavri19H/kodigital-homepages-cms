@@ -46,23 +46,17 @@ export const VAR_PICKER_SCRIPT = `(function () {
       while ((match = spanToken.exec(value)) !== null) visit(match[1]);
     }
 
-    function renderChips(field) {
-      var preview = field.lgDynVarPreview;
-      var spans = readSpans(field);
-      preview.row.textContent = '';
-      eachSpanKey(field.value, function (key) {
-        var ref = spans && spans[key];
-        var label = ref && preview.labels[ref.var];
-        if (typeof label !== 'string') return;
-        var chip = document.createElement('span');
-        chip.className = 'badge';
-        chip.textContent = label;
-        preview.row.appendChild(chip);
-      });
-      preview.row.hidden = !preview.row.firstChild;
+    function isPickOnly(field) {
+      return field.readOnly && field.hasAttribute('data-dyn-pick-only');
     }
 
-    function updatePreview(field, groups) {
+    function notifyEdit(field) {
+      field.focus();
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function renderChips(field, labels) {
       var preview = field.lgDynVarPreview;
       if (!preview) {
         var row = document.createElement('div');
@@ -73,11 +67,42 @@ export const VAR_PICKER_SCRIPT = `(function () {
         field.lgDynVarPreview = preview;
         field.addEventListener('input', function () { renderChips(field); });
       }
-      preview.labels = Object.create(null);
-      groups.forEach(function (group) {
-        group.items.forEach(function (item) { preview.labels[item.id] = item.label; });
+      if (labels) preview.labels = labels;
+      var spans = readSpans(field);
+      preview.row.textContent = '';
+      eachSpanKey(field.value, function (key) {
+        var ref = spans && spans[key];
+        var label = ref && preview.labels && preview.labels[ref.var];
+        if (typeof label !== 'string') return;
+        var chip = document.createElement('span');
+        chip.className = 'badge';
+        chip.textContent = label;
+        preview.row.appendChild(chip);
       });
-      renderChips(field);
+      if (isPickOnly(field) && !field.disabled && field.value) {
+        var clear = document.createElement('button');
+        clear.setAttribute('type', 'button');
+        clear.setAttribute('aria-label', 'Clear variable');
+        clear.setAttribute('data-dyn-var-clear', '');
+        clear.className = 'btn btn-secondary btn-sm';
+        clear.textContent = '×';
+        clear.addEventListener('click', function () {
+          if (field.disabled || !isPickOnly(field)) return;
+          field.value = '';
+          field.setAttribute('data-dyn-spans', '{}');
+          notifyEdit(field);
+        });
+        preview.row.appendChild(clear);
+      }
+      preview.row.hidden = !preview.row.firstChild;
+    }
+
+    function updatePreview(field, groups) {
+      var labels = Object.create(null);
+      groups.forEach(function (group) {
+        group.items.forEach(function (item) { labels[item.id] = item.label; });
+      });
+      renderChips(field, labels);
     }
 
     function closePicker() {
@@ -93,26 +118,28 @@ export const VAR_PICKER_SCRIPT = `(function () {
       var field = active.field;
       var start = active.start;
       var end = active.end;
-      var spans = readSpans(field);
+      var pickOnly = isPickOnly(field);
+      var spans = pickOnly ? {} : readSpans(field);
       if (!spans) {
         status.textContent = 'The saved variable references could not be read.';
         return;
       }
-      var used = Object.create(null);
-      Object.keys(spans).forEach(function (key) { used[key] = true; });
-      eachSpanKey(field.value, function (key) { used[key] = true; });
       var n = 1;
-      while (used['s' + n]) n++;
+      if (!pickOnly) {
+        var used = Object.create(null);
+        Object.keys(spans).forEach(function (key) { used[key] = true; });
+        eachSpanKey(field.value, function (key) { used[key] = true; });
+        while (used['s' + n]) n++;
+      }
       var key = 's' + n;
       var token = '{{v:' + key + '}}';
       spans[key] = { var: item.id };
-      if (start === null) field.value += token;
+      if (pickOnly) field.value = token;
+      else if (start === null) field.value += token;
       else field.setRangeText(token, start, end, 'end');
       field.setAttribute('data-dyn-spans', JSON.stringify(spans));
       closePicker();
-      field.focus();
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-      field.dispatchEvent(new Event('change', { bubbles: true }));
+      notifyEdit(field);
     }
 
     function renderList() {
@@ -156,11 +183,14 @@ export const VAR_PICKER_SCRIPT = `(function () {
     var initialLoads = Object.create(null);
     Array.prototype.forEach.call(document.querySelectorAll('[data-dyn-var-target]'), function (button) {
       var field = document.getElementById(button.getAttribute('data-dyn-var-target'));
-      if (!field || !field.hasAttribute('data-dyn-spans') || !field.value.match(spanToken)) return;
+      if (!field) return;
+      if (isPickOnly(field)) renderChips(field);
+      if (!field.hasAttribute('data-dyn-spans') || !field.value.match(spanToken)) return;
       var quoteId = quoteIdFor(button);
       if (!initialLoads[quoteId]) initialLoads[quoteId] = loadGroups(quoteId);
       initialLoads[quoteId].then(function (groups) {
-        if (!field.lgDynVarPreview && quoteIdFor(button) === quoteId) updatePreview(field, groups);
+        var preview = field.lgDynVarPreview;
+        if ((!preview || !preview.labels) && quoteIdFor(button) === quoteId) updatePreview(field, groups);
       }, function () {});
     });
 
@@ -168,7 +198,11 @@ export const VAR_PICKER_SCRIPT = `(function () {
       var button = event.target.closest && event.target.closest('[data-dyn-var-target]');
       if (!button || active) return;
       var field = document.getElementById(button.getAttribute('data-dyn-var-target'));
-      if (!field || (field.tagName !== 'INPUT' && field.tagName !== 'TEXTAREA') || field.disabled || field.readOnly) return;
+      if (!field || (field.tagName !== 'INPUT' && field.tagName !== 'TEXTAREA') || field.disabled) return;
+      if (field.readOnly) {
+        if (!isPickOnly(field)) return;
+        renderChips(field);
+      }
       var quoteId = quoteIdFor(button);
       var state = { button: button, field: field, start: field.selectionStart, end: field.selectionEnd, groups: null };
       active = state;
