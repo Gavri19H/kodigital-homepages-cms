@@ -69,9 +69,27 @@ export interface DynAlwaysPack {
 }
 
 export interface DynPaymentOffer extends Pick<ProductOffer, "id" | "provider" | "mode" | "currency_display"> {
+  name?: string;
   products: Product[];
   price_lists: PriceList[];
   label_settings: Record<string, string>;
+  wallets?: { apple_pay?: boolean; google_pay?: boolean; link?: boolean };
+  ab_variant_var?: string;
+  payment_settings?: {
+    plan_source?: "backend" | "offer";
+    identity?: {
+      site_host?: string;
+      origin?: string;
+      funnel_source?: string;
+      category?: string;
+      app_platform?: string;
+    };
+    app_api_base?: string;
+    ltv?: { segments_url?: string; lookup?: Record<string, string> };
+    predicted_value_var?: string;
+    paypro?: { checkout_base?: string; return_path?: string; template_id?: string };
+    fallback_offer_id?: string;
+  };
 }
 
 export interface DynProductOfferReader {

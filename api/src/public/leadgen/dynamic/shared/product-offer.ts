@@ -9,12 +9,18 @@ export interface ProductOffer {
 
 export interface Product {
   id: string;
+  name?: string;
   kind: "subscription" | "one_time" | "addon";
   regular_cents: number;
   first_cents?: number;
   renews_into?: string;
   trial_days?: number;
   provider_ref: string;
+  app_plan_id?: string;
+  period?: { unit: "day" | "week" | "month"; count: number };
+  addon_route?: "special" | "feature_unlock" | "paypro";
+  paypro_variant?: string;
+  plan_type_label?: string;
 }
 
 export interface PriceList {
@@ -29,6 +35,7 @@ export interface PriceListItem {
   product_id: string;
   // Stripe price or coupon ID, or PayPro product or coupon ID.
   provider_ref: string;
+  price_cents?: number;
 }
 
 export interface Code {

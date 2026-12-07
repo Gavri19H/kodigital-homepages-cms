@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
+import type { DynPaymentOffer } from "../src/public/leadgen/dynamic/registry";
 import { CLICK_ID_PARAMS } from "../src/public/leadgen/dynamic/shared/attribution";
 import { DYN_MOMENTS, DYN_MOMENT_LABELS, newEventId } from "../src/public/leadgen/dynamic/shared/moments";
 import type { Code, PriceList, PriceListItem, Product, ProductOffer } from "../src/public/leadgen/dynamic/shared/product-offer";
@@ -154,6 +155,58 @@ describe("shared catalogs", () => {
     expectTypeOf<PriceList["items"]>().toEqualTypeOf<PriceListItem[]>();
     expectTypeOf<PriceListItem["product_id"]>().toEqualTypeOf<Product["id"]>();
     expectTypeOf<Code["kind"]>().toEqualTypeOf<"discount" | "referral">();
+  });
+
+  it("round-trips a fully populated payment offer through JSON", () => {
+    const offer: DynPaymentOffer = {
+      id: "offer-monthly",
+      name: "Monthly offer",
+      provider: "stripe",
+      mode: "test",
+      currency_display: "USD",
+      products: [{
+        id: "monthly",
+        name: "Monthly plan",
+        kind: "subscription",
+        regular_cents: 1200,
+        first_cents: 600,
+        renews_into: "monthly",
+        trial_days: 7,
+        provider_ref: "price-monthly",
+        app_plan_id: "plan-monthly",
+        period: { unit: "month", count: 1 },
+        addon_route: "paypro",
+        paypro_variant: "monthly-variant",
+        plan_type_label: "Monthly",
+      }],
+      price_lists: [{
+        id: "promotion",
+        name: "Promotion",
+        sale_label_pattern: "First month free",
+        ends_at: "2026-12-31T00:00:00Z",
+        items: [{ product_id: "monthly", provider_ref: "price-promotion", price_cents: 0 }],
+      }],
+      label_settings: { checkout: "Subscribe" },
+      wallets: { apple_pay: true, google_pay: true, link: false },
+      ab_variant_var: "ready:offer_variant",
+      payment_settings: {
+        plan_source: "offer",
+        identity: {
+          site_host: "checkout.example",
+          origin: "movetogether-payment",
+          funnel_source: "leadgen",
+          category: "subscription",
+          app_platform: "web",
+        },
+        app_api_base: "https://app.example/api",
+        ltv: { segments_url: "https://app.example/segments", lookup: { standard: "segment-standard" } },
+        predicted_value_var: "calc:predicted_value",
+        paypro: { checkout_base: "https://pay.example/checkout", return_path: "/complete", template_id: "monthly" },
+        fallback_offer_id: "offer-fallback",
+      },
+    };
+
+    expect(JSON.parse(JSON.stringify(offer))).toStrictEqual(offer);
   });
 
   it("defines the five click parameters and five empty theme groups", () => {
