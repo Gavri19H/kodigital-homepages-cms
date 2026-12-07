@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import type { RuleBuilderField } from "../../../admin/leadgen/rule-fields";
 import type { Env } from "../../../env";
 import type { LeadgenPublicConfig, PublicSectionComponent, PublicSectionConfig } from "../config-dto";
+import type { PriceList, Product, ProductOffer } from "./shared/product-offer";
 
 export type DynLane = "f" | "l1" | "l2" | "l3" | "l4" | "l5" | "l6" | "l7" | "l8" | "l9" | "l10" | "l11" | "l12";
 
@@ -27,6 +28,7 @@ export interface DynOptionGroupDef {
   forTypes: readonly string[] | "*";
   validate(value: unknown, node: Record<string, unknown>): DynIssue[];
   project(value: unknown, node: Record<string, unknown>): unknown;
+  serverAttrs?(value: unknown, node: Record<string, unknown>): Record<string, string>;
   packs: string[];
 }
 
@@ -36,6 +38,11 @@ export interface DynSectionFieldDef {
   validate(value: unknown): DynIssue[];
   project(value: unknown): unknown;
   packs: string[];
+}
+
+export interface DynContinueTimingDef {
+  lane: DynLane;
+  validate(value: unknown): DynIssue[];
 }
 
 export interface DynQuoteAreaDef {
@@ -52,6 +59,24 @@ export interface DynThemeGroupDef {
   defaults: Record<string, unknown>;
   validate(value: unknown): DynIssue[];
   cssVars(value: Record<string, unknown>): Record<string, string>;
+  css?(value: Record<string, unknown>): string;
+  packs?: string[];
+}
+
+export interface DynAlwaysPack {
+  lane: DynLane;
+  pack: string;
+}
+
+export interface DynPaymentOffer extends Pick<ProductOffer, "id" | "provider" | "mode" | "currency_display"> {
+  products: Product[];
+  price_lists: PriceList[];
+  label_settings: Record<string, string>;
+}
+
+export interface DynProductOfferReader {
+  lane: DynLane;
+  read(db: D1Database, env: Env, offerId: string): Promise<DynPaymentOffer | null>;
 }
 
 export interface DynRuleFieldProvider {
@@ -162,10 +187,20 @@ export const { register: registerDynOptionGroup, read: dynOptionGroups } =
   createDynRegistry<DynOptionGroupDef>("option group", def => def.key);
 export const { register: registerDynSectionField, read: dynSectionFields } =
   createDynRegistry<DynSectionFieldDef>("section field", def => def.key);
+export const { register: registerDynContinueTimingValidator, read: dynContinueTimingValidators } =
+  createDynRegistry<DynContinueTimingDef>("continue timing validator", def => def.lane);
 export const { register: registerDynQuoteArea, read: dynQuoteAreas } =
   createDynRegistry<DynQuoteAreaDef>("quote area", def => def.area);
 export const { register: registerDynThemeGroup, read: dynThemeGroups } =
   createDynRegistry<DynThemeGroupDef>("theme group", def => def.key);
+export const { register: registerDynAlwaysPack, read: dynAlwaysPacks } =
+  createDynRegistry<DynAlwaysPack>("always pack", def => def.pack);
+const productOfferReaders = createDynRegistry<DynProductOfferReader>("product offer reader", () => "payments");
+export const registerDynProductOfferReader = productOfferReaders.register;
+export function dynProductOfferReader(): DynProductOfferReader | undefined {
+  return productOfferReaders.read()[0];
+}
+
 export const { register: registerDynRuleFieldProvider, read: dynRuleFieldProviders } =
   createDynRegistry<DynRuleFieldProvider>("rule field provider", def => def.lane);
 export const { register: registerDynServerRuleEvaluator, read: dynServerRuleEvaluators } =
@@ -221,7 +256,8 @@ function carriesDynamicKey(value: unknown): boolean {
     Object.hasOwn(value, "continue_timing") || Object.values(value).some(carriesDynamicKey);
 }
 
-export function usesDynamic(config: LeadgenPublicConfig): boolean {
+export function usesDynamic(config: LeadgenPublicConfig, themeDyn?: Record<string, unknown> | null): boolean {
+  if (themeDyn && dynThemeGroups().some(group => Object.hasOwn(themeDyn, group.key))) return true;
   if (carriesDynamicKey(config)) return true;
   const definitions = dynComponents();
   if (definitions.length === 0) return false;
@@ -264,7 +300,10 @@ function* sectionPacks(section: PublicSectionConfig): Generator<string> {
   }
 }
 
-export function packsFor(config: LeadgenPublicConfig): { first: string[]; later: string[] } {
+export function packsFor(
+  config: LeadgenPublicConfig,
+  themeDyn?: Record<string, unknown> | null,
+): { first: string[]; later: string[] } {
   const first = new Set<string>();
   const later = new Set<string>();
   for (const [index, section] of config.sections.entries()) {
@@ -276,9 +315,20 @@ export function packsFor(config: LeadgenPublicConfig): { first: string[]; later:
   if (isRecord(quote)) {
     for (const area of dynQuoteAreas()) {
       if (Object.hasOwn(quote, area.area)) {
-        for (const pack of area.packs) later.add(pack);
+        for (const pack of area.packs) first.add(pack);
       }
     }
+  }
+  if (themeDyn) {
+    for (const group of dynThemeGroups()) {
+      if (group.packs && Object.hasOwn(themeDyn, group.key)) {
+        for (const pack of group.packs) first.add(pack);
+      }
+    }
+  }
+  const always = dynAlwaysPacks();
+  if (always.length > 0 && usesDynamic(config, themeDyn)) {
+    for (const { pack } of always) first.add(pack);
   }
   return { first: [...first], later: [...later].filter(pack => !first.has(pack)) };
 }

@@ -38,6 +38,15 @@ export interface DynThemeTab {
   script?: string;
 }
 
+export interface DynThemeTabSection {
+  lane: DynLane;
+  tab: DynThemeTab["key"];
+  key: string;
+  title: string;
+  render(theme: ThemeRecord): string;
+  script?: string;
+}
+
 export interface DynThemeShapesOption {
   lane: DynLane;
   key: "card_look";
@@ -80,8 +89,23 @@ export const { register: registerDynInspectorGroup, read: dynInspectorGroups } =
   createDynRegistry<DynInspectorGroup>("inspector group", group => group.key);
 export const { register: registerDynQuoteTab, read: dynQuoteTabs } =
   createDynRegistry<DynQuoteTab>("quote tab", tab => tab.key);
-export const { register: registerDynThemeTab, read: dynThemeTabs } =
-  createDynRegistry<DynThemeTab>("theme tab", tab => tab.key);
+export const { register: registerDynThemeTabSection, read: dynThemeTabSections } =
+  createDynRegistry<DynThemeTabSection>("theme tab section", section => `${section.tab}:${section.key}`);
+const themeTabs = createDynRegistry<DynThemeTab>("theme tab", tab => tab.key);
+export const dynThemeTabs = themeTabs.read;
+
+export function registerDynThemeTab(tab: DynThemeTab): void {
+  if (dynThemeTabs().some(existing => existing.key === tab.key)) {
+    throw new Error(`Duplicate dynamic theme tab "${tab.key}"`);
+  }
+  // A section collision must leave the legacy tab list untouched.
+  registerDynThemeTabSection({
+    lane: tab.lane, tab: tab.key, key: tab.key, title: tab.label, render: theme => tab.render(theme),
+    ...(tab.script !== undefined && { script: tab.script }),
+  });
+  themeTabs.register(tab);
+}
+
 export const { register: registerDynThemeShapesOption, read: dynThemeShapesOptions } =
   createDynRegistry<DynThemeShapesOption>("theme shapes option", option => option.key);
 export const { register: registerDynOfferKind, read: dynOfferKinds } =

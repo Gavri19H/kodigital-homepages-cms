@@ -1,7 +1,21 @@
+import { readEnvSecret, type Env } from "../../../../env";
 import { base64UrlDecode, base64UrlEncode, type TestTokenClaims } from "./test-visit";
 
 const MAX_TEST_VISIT_SECONDS = 7 * 24 * 60 * 60;
 const utf8 = new TextEncoder();
+
+export async function testVisitSecret(env: Env): Promise<string | null> {
+  const secret = readEnvSecret(env, "LEADGEN_CONFIG_SIGNING_KEY");
+  if (secret === undefined) return null;
+  const key = await crypto.subtle.importKey("raw", utf8.encode(secret), "HKDF", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({
+    name: "HKDF",
+    hash: "SHA-256",
+    salt: utf8.encode("dynfunnel.test_visit.salt.v1"),
+    info: utf8.encode("dynfunnel.test_visit.hmac.v1"),
+  }, key, 256);
+  return base64UrlEncode(new Uint8Array(bits));
+}
 
 function importTestKey(secret: string, usage: "sign" | "verify"): Promise<CryptoKey> {
   return crypto.subtle.importKey("raw", utf8.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [usage]);
