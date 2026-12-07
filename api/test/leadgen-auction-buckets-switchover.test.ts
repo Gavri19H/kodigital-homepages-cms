@@ -17,12 +17,19 @@
 // known rules, so a later edit in production can't be half-converted.
 
 import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import admin from "../src/admin/router";
+import { resolveAuctionRow } from "../src/admin/leadgen/auctions-handlers";
 import type { Env } from "../src/env";
+import { loadAuctionBundle, runAuction } from "../src/public/leadgen/auction/engine";
+import { SPLIT_LOGIC_KEY, splitWinnerLogic } from "../src/public/leadgen/dynamic/l8/split";
+import { __resetDynamicRegistryForTests, registerDynWinnerLogic } from "../src/public/leadgen/dynamic/registry";
+import { trafficBucket } from "../src/leadgen/auction-rules";
+import { makeResolved, NO_BINDING } from "./helpers/leadgen-analytics-harness";
 
 // --- the live rows (production, 7 Dec 2026) ----------------------------------
 
@@ -463,6 +470,67 @@ async function simulate(env: Env, auction: string, answers: Record<string, strin
 const NAMES: Record<string, string> = Object.fromEntries(LIVE_OFFERS.map((o) => [o.public_id, o.offer_name]));
 
 describeDb("F27 switch-over on a copy of the two live Business Loans Auctions", () => {
+  it("splits only between the eligible static offers in the visitor's Business Loans share", async () => {
+    const { sdb, env } = liveCopy();
+    try {
+      // Existing auction suites run with automatic dynamic lane registration disabled.
+      registerDynWinnerLogic(splitWinnerLogic);
+      switchOver(sdb);
+      const [fundera, amOne, fora, honest] = LIVE_OFFERS;
+      const weights = { [fundera.public_id]: 100, [amOne.public_id]: 25, [fora.public_id]: 100, [honest.public_id]: 75 };
+      sdb.prepare("UPDATE leadgen_auctions SET dyn_winner_logic = ?, dyn_settings_json = ? WHERE public_id = ?")
+        .run(SPLIT_LOGIC_KEY, JSON.stringify(weights), AUCTION.B);
+      const auction = (await resolveAuctionRow(env.DB, AUCTION.B))!;
+      const bundle = await loadAuctionBundle(env.DB, auction, null);
+      async function pick(visitor: string, session: string, first: string, second: string) {
+        const result = await runAuction(env, {
+          resolved: makeResolved(), bundle, environment: "production", binding: NO_BINDING, session_id: session,
+          traffic_visitor_key: visitor, normalizedAnswersOverride: FAILS["revenue under $30k"], raw_answers: {}, clicked: [],
+        }, { dryRun: true });
+        expect(result.explain.bucket).toMatchObject({ share_id: SHARES.B.not });
+        expect(result.explain.winner).toMatchObject({ offer_id: first, dyn_winner_logic: SPLIT_LOGIC_KEY });
+        expect(result.banners.map(b => [b.offer_public_id, b.slot, b.source]))
+          .toEqual([[first, 1, "winner"], [second, 2, "static_bid"]]);
+      }
+      const visitors = Array.from({ length: 100 }, (_, i) => "visitor-" + i);
+      const firstQuarter = visitors.find(key => trafficBucket("lgsplit", key) < 2500)!;
+      const other = visitors.find(key => trafficBucket("lgsplit", key) >= 2500)!;
+      await pick(firstQuarter, "session-1", amOne.public_id, honest.public_id);
+      await pick(firstQuarter, "returning-session", amOne.public_id, honest.public_id);
+      await pick(other, "session-2", honest.public_id, amOne.public_id);
+    } finally {
+      __resetDynamicRegistryForTests();
+      sdb.close();
+    }
+  });
+
+  it.each([
+    ["Qualified", PASS, "572c6afbf7b39449579b48c973baeb634d1373c3c5acbafecd8c51353139f59b"],
+    ["Not qualified", FAILS["revenue under $30k"]!, "05285e1245843a2f265a6727fd8f9d356604593f0b8bd551a5ab3a03df2530d5"],
+  ] as const)("preserves the complete null-logic %s Buckets result byte for byte", async (name, answers, digest) => {
+    const { sdb, env } = liveCopy();
+    try {
+      switchOver(sdb);
+      const auction = (await resolveAuctionRow(env.DB, AUCTION.B))!;
+      expect(auction.dyn_winner_logic).toBeNull();
+      const visitorKey = "business-loans-visitor";
+      const bundle = await loadAuctionBundle(env.DB, auction, null, { visitorKey });
+      let nextId = 0;
+      const result = await runAuction(env, {
+        resolved: makeResolved(), bundle, environment: "production", binding: NO_BINDING, session_id: visitorKey,
+        raw_answers: {}, normalizedAnswersOverride: answers, clicked: [], now: Date.UTC(2026, 11, 7),
+        mintId: () => String(++nextId).padStart(26, "0"),
+      }, { dryRun: true });
+      expect(result.explain.bucket).toMatchObject({ bucket_name: name, source: "turns" });
+      expect(result.explain.winner).toBeNull();
+      expect(result.banners.length).toBeGreaterThan(0);
+      // SHA-256 of the entire serialized runAuction result on 5b7051d2, including HTML, events and log rows.
+      expect(createHash("sha256").update(JSON.stringify(result)).digest("hex")).toBe(digest);
+    } finally {
+      sdb.close();
+    }
+  });
+
   it("every rule is accounted for: two Buckets per Auction, the rules moved into the right shares, no other rule value changed", () => {
     const { sdb } = liveCopy();
     const before = sdb.prepare("SELECT * FROM leadgen_auction_rules ORDER BY id").all() as Array<Record<string, unknown>>;

@@ -163,9 +163,13 @@ describe("product offer admin pages", () => {
     fill(savedProduct, "App plan ID", "");
     fill(savedProduct, "Add-on route", "feature_unlock");
     reopened.form.fire("submit");
+    await vi.waitFor(() => expect(reopened.status.textContent).toBe("Enter an App plan ID for this Stripe add-on route."));
+    expect((await loadProductOffer(bindings.DB, id))!.products[0]).toMatchObject({ ...payment, regular_cents: 2499 });
+    fill(savedProduct, "App plan ID", "plan-unlock");
+    reopened.form.fire("submit");
     await vi.waitFor(() => expect(reopened.status.textContent).toBe("Saved"));
     const edited = (await openEditor(id)).form.querySelector("[data-l8-product]")!;
-    expect(control(edited, "App plan ID").value).toBe("");
+    expect(control(edited, "App plan ID").value).toBe("plan-unlock");
     expect(control(edited, "Add-on route").value).toBe("feature_unlock");
   });
 

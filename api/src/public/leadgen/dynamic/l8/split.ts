@@ -1,7 +1,53 @@
+import type { SurfaceOffer, SurfaceResult, SurfaceSettings } from "../../../../leadgen/auction-core";
 import { trafficBucket } from "../../../../leadgen/auction-rules";
 import type { DynWinnerLogicDef } from "../registry";
 
 export const SPLIT_LOGIC_KEY = "split_pct";
+
+// Reserve one slot for the picked offer before applying the usual CPC/static
+// merge. Moving a card after surfacing would lose winners to caps or deduplication.
+export function surfaceSplitWinner(offers: readonly SurfaceOffer[], winnerId: string, settings: SurfaceSettings): SurfaceResult {
+  const ranked = offers.flatMap(offer => offer.carriers.map(carrier => ({ carrier, offer })));
+  ranked.sort(({ carrier: a }, { carrier: b }) => {
+    if (a.bid !== b.bid) return b.bid - a.bid;
+    if (a.offer_public_id !== b.offer_public_id) return a.offer_public_id < b.offer_public_id ? -1 : 1;
+    if (a.carrier_key !== b.carrier_key) return a.carrier_key < b.carrier_key ? -1 : 1;
+    return 0;
+  });
+  const first = ranked.find(({ offer }) => offer.offer_public_id === winnerId);
+  const result: SurfaceResult = { surfaced: [], duplicates: [] };
+  if (!first) return result;
+
+  const cpc = ranked.filter(row => row !== first && row.offer.bid_source === "cpc" &&
+    (settings.multi_offer !== "disabled" || row.offer.offer_public_id === winnerId));
+  const statics = ranked.filter(row => row !== first && row.offer.bid_source === "static" && settings.surface_static_bid_offers);
+  const limit = (value: number) => Number.isFinite(value) ? Math.floor(value) : 0;
+  const slots = Math.min(limit(settings.banner_slots_count), limit(settings.max_total_carriers));
+  const perOffer = limit(settings.max_carriers_per_offer);
+  const used = new Map<string, number>();
+  const seen = new Map<string, (typeof ranked)[number]>();
+  for (const row of [first, ...cpc, ...statics]) {
+    if (result.surfaced.length >= slots) break;
+    const { carrier, offer } = row;
+    const count = used.get(offer.offer_public_id) ?? 0;
+    if (count >= perOffer) continue;
+    const identity = carrier.carrier_identity ?? carrier.carrier_key;
+    const kept = seen.get(identity);
+    // A static copy and a CPC copy of the same brand share one place, even
+    // when ordinary multi-offer allows repeats between two CPC providers.
+    const isStatic = offer.bid_source === "static";
+    if (kept && (isStatic || kept.offer.bid_source === "static" || settings.multi_offer === "enabled_unique")) {
+      result.duplicates.push({ carrier_identity: identity, dropped: carrier, kept: kept.carrier });
+      continue;
+    }
+    const isWinner = row === first || (!isStatic && offer.offer_public_id === winnerId);
+    const source = isWinner ? "winner" : isStatic ? "static_bid" : "multi_offer";
+    result.surfaced.push({ ...carrier, source, slot: result.surfaced.length + 1 });
+    used.set(offer.offer_public_id, count + 1);
+    if (!kept) seen.set(identity, row);
+  }
+  return result;
+}
 
 export function pickBySplit<T extends { id: string | number }>(
   candidates: readonly T[],

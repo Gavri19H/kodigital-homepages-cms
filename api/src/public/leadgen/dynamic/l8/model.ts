@@ -519,15 +519,19 @@ export function validateOfferDoc(value: unknown): { doc?: OfferDoc; issues: DynI
     if (!products || !Array.isArray(value.products) || products.length !== value.products.length) return;
     const byKey = new Map(products.map(product => [product.key, product]));
     for (const [index, product] of products.entries()) {
-      if (product.kind === "one_time") {
-        if (!product.addon) issue(issues, `products[${index}].kind`,
+      const oneTime = product.kind === "one_time";
+      if (oneTime && !product.addon) {
+        issue(issues, `products[${index}].kind`,
           "Payments support one-time products only as add-ons. Turn on Add-on or choose a subscription.");
-        continue;
       }
-      if (payment_settings?.identity === "app_account" && !product.app_plan_id?.trim()) {
-        issue(issues, `products[${index}].app_plan_id`, "With App account buyers, every plan needs its App plan ID.");
+      if (!product.app_plan_id?.trim()) {
+        if (!oneTime && payment_settings?.identity === "app_account") {
+          issue(issues, `products[${index}].app_plan_id`, "With App account buyers, every plan needs its App plan ID.");
+        } else if (provider === "stripe" && product.addon_route) {
+          issue(issues, `products[${index}].app_plan_id`, "Enter an App plan ID for this Stripe add-on route.");
+        }
       }
-      if (product.addon) continue;
+      if (oneTime || product.addon) continue;
       const renewal = product.renews_into === undefined ? undefined : byKey.get(product.renews_into);
       const field = unsupportedBillingField(product, renewal, provider === "stripe");
       if (field) issue(issues, `products[${index}].${field}`,

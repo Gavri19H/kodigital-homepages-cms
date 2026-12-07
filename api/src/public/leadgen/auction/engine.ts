@@ -110,6 +110,7 @@ import {
   type RenderedBannerSlot,
 } from "./banner";
 import { getBannerDesign } from "../designs/registry";
+import { SPLIT_LOGIC_KEY, surfaceSplitWinner } from "../dynamic/l8/split";
 import {
   buildExplainTrace,
   toResultLogRow,
@@ -2489,24 +2490,25 @@ export async function runAuction(
       list.push(toAuctionCarrier({ carrier_key: w.parsed.carrier_key, carrier_name: w.parsed.carrier_name }, w.offer.offer.public_id, w.usd_bid));
       eligibleByOffer.set(w.offer.offer.public_id, list);
     }
-    // CPC Offers (bid_source=response) are the winner-logic sliceCandidates.
+    // The percentage split includes eligible static offers. Bid-based logic considers CPC offers only.
     const cpcOfferIds = new Set(sliceCandidates.filter((b) => b.offer.bid_source === "response").map((b) => b.offer.public_id));
-    const winnerOffers = [...eligibleByOffer.entries()]
-      .filter(([offerId]) => cpcOfferIds.has(offerId))
-      .map(([offer_public_id, carriers]) => ({ offer_public_id, carriers }));
-    const winner = selectWinner(winnerOffers, settings.winner_logic, dynamicSelection);
-
-    // Step 11-12: surface (winner + multi_offer + static/CPL merge) + limits.
     const surfaceOffers: SurfaceOffer[] = [...eligibleByOffer.entries()].map(([offer_public_id, carriers]) => ({
       offer_public_id,
       carriers,
       bid_source: cpcOfferIds.has(offer_public_id) ? "cpc" : "static",
     }));
+    const split = dynWinner?.key === SPLIT_LOGIC_KEY;
+    const winnerOffers = split ? surfaceOffers : surfaceOffers.filter(offer => offer.bid_source === "cpc");
+    const winner = selectWinner(winnerOffers, settings.winner_logic, dynamicSelection);
+
+    // Step 11-12: surface (winner + multi_offer + static/CPL merge) + limits.
     // 0061: a present-only attempt's one offer is presented even when this
     // auction does not surface static-bid offers (it is the only participant, so
     // this can only let THAT offer show — "forced presentation").
     const surfaceSettings = presentOnly !== null ? { ...sliceSettings, surface_static_bid_offers: true } : sliceSettings;
-    const surfacing = surfaceCarriersExplained(surfaceOffers, winner.winner, surfaceSettings);
+    const surfacing = split && winner.winner !== null
+      ? surfaceSplitWinner(surfaceOffers, winner.winner, surfaceSettings)
+      : surfaceCarriersExplained(surfaceOffers, winner.winner, surfaceSettings);
     let surfaced = surfacing.surfaced;
     // X10 decision 4: each copy dropped as "the same Carrier" becomes one
     // Simulator line (names from the parsed carrier + the Offer).

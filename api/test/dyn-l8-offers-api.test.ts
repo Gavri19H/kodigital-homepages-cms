@@ -341,6 +341,45 @@ describe("product offer admin API", () => {
     expect(await read(saved)).toStrictEqual(saved);
   });
 
+  it.each(["special", "feature_unlock"] as const)("requires the Stripe %s route's App plan ID on create and update", async route => {
+    const input = draft();
+    const product = input.products[2]!;
+    product.addon_route = route;
+    if (route === "special") {
+      product.kind = "subscription";
+      product.interval = { unit: "month", count: 1 };
+    }
+    const message = "Enter an App plan ID for this Stripe add-on route.";
+    const issue = { error: message, issues: [{ path: "products[2].app_plan_id", code: "invalid_value", message }] };
+    const missing = await request("POST", "", input);
+    expect(missing.status).toBe(400);
+    expect(await missing.json()).toEqual(issue);
+    expect(await (await request("GET")).json()).toEqual({ items: [] });
+
+    product.app_plan_id = "100000000000000000000001";
+    const saved = await create(input);
+    for (const blank of ["", " \t "]) {
+      const edit = structuredClone(saved);
+      edit.products[2]!.app_plan_id = blank;
+      const cleared = await request("PUT", "/" + saved.id, edit);
+      expect(cleared.status).toBe(400);
+      expect(await cleared.json()).toEqual(issue);
+      expect(await read(saved)).toEqual(saved);
+    }
+  });
+
+  it("allows PayPro add-on routes and an unrouted Stripe add-on to use their catalog product ID", async () => {
+    const input = draft();
+    expect((await create(input)).products[2]).not.toHaveProperty("app_plan_id");
+    input.provider = "paypro";
+    for (const route of ["special", "feature_unlock"] as const) {
+      input.products[2]!.addon_route = route;
+      const saved = await create(input);
+      expect(saved.products[2]?.addon_route).toBe(route);
+      expect(saved.products[2]).not.toHaveProperty("app_plan_id");
+    }
+  });
+
   it("reads a legacy one-time main product and returns its field issue when duplicating it", async () => {
     const saved = await create();
     db.prepare("UPDATE leadgen_dyn_products SET addon = 0 WHERE public_id = ?").run(saved.products[2]!.id);

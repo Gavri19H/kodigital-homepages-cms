@@ -377,4 +377,75 @@ describe("Split by percentage auction settings", () => {
       Array.from({ length: 4 }, () => [...responses.keys()]).flat().sort(),
     );
   });
+
+  it.each([
+    ["disabled", false, 4, ["Shared"]],
+    ["disabled", true, 4, ["Shared", "Other static"]],
+    ["enabled", false, 4, ["Shared", "CPC next"]],
+    ["enabled_unique", true, 4, ["Shared", "CPC next", "Other static"]],
+    ["enabled", true, 1, ["Shared"]],
+  ] as const)("surfaces a split static winner first with multi-offer %s, static merge %s and %i slots", async (
+    multi_offer, mergeStatic, slots, expected,
+  ) => {
+    const auction = seedAuction(db, { multi_offer, banner_slots_count: slots, floor_type: "absolute_bid", floor_value: 2 });
+    db.prepare("UPDATE leadgen_auctions SET surface_static_bid_offers = ? WHERE id = ?").run(Number(mergeStatic), auction.id);
+    function addStatic(name: string, bid: number) {
+      const offer = seedAuctionOffer(db);
+      db.prepare(`UPDATE leadgen_offers SET offer_type = 'cpl', calls_provider_api = 0, bid_source = 'static',
+        static_bid_value = ?, provider = ? WHERE id = ?`).run(bid, name, offer.offer_id);
+      attachOffer(db, auction.id, offer);
+      return offer.offer_public_id;
+    }
+    const chosen = addStatic("Shared", 3);
+    const other = addStatic("Other static", 20);
+    const belowFloor = addStatic("Below floor", 1);
+    const cpc = seedAuctionOffer(db);
+    attachOffer(db, auction.id, cpc);
+    stubLeadgenFetch(() => new Response(carrierBody([{ name: "Shared", bid: 90 }, { name: "CPC next", bid: 40 }])));
+    await saveShares(auction.public_id, { [chosen]: 100, [other]: 0, [cpc.offer_public_id]: 0, [belowFloor]: 100 });
+    const row = await resolveAuctionRow(bindings.DB, auction.public_id);
+    const result = await runAuction(bindings, {
+      resolved: makeResolved(), bundle: await loadAuctionBundle(bindings.DB, row!, null), environment: "production",
+      binding: NO_BINDING, session_id: "mixed-visitor", raw_answers: {}, clicked: [],
+    }, { dryRun: true });
+    expect(result.explain.winner).toEqual({ offer_id: chosen, logic: "highest_bid", score: 3, dyn_winner_logic: SPLIT_LOGIC_KEY });
+    const cards = {
+      "Shared": [chosen, "winner", 3],
+      "CPC next": [cpc.offer_public_id, "multi_offer", 40],
+      "Other static": [other, "static_bid", 20],
+    };
+    expect(result.banners.map(b => [b.offer_public_id, b.source, b.bid])).toEqual(expected.map(name => cards[name]));
+    expect(result.carrier_impressions.map(i => [i.slot, i.offer_public_id, i.bid])).toEqual(
+      result.banners.map((b, i) => [i + 1, b.offer_public_id, b.bid]),
+    );
+    if (multi_offer !== "disabled" && slots > 1) {
+      expect(result.explain.carriers_deduplicated).toContainEqual(expect.objectContaining({
+        kept: expect.objectContaining({ offer_id: chosen, bid: 3 }),
+        dropped: expect.objectContaining({ offer_id: cpc.offer_public_id, bid: 90 }),
+      }));
+    }
+  });
+
+  it("reserves the first slot for a lower-bidding split CPC winner and ranks its other carriers normally", async () => {
+    const auction = seedAuction(db, { multi_offer: "enabled", banner_slots_count: 2 });
+    const high = seedAuctionOffer(db);
+    const low = seedAuctionOffer(db);
+    attachOffer(db, auction.id, high);
+    attachOffer(db, auction.id, low);
+    const endpoint = "https://provider.example/low";
+    db.prepare("UPDATE leadgen_offers SET endpoint_production = ? WHERE id = ?").run(endpoint, low.offer_id);
+    stubLeadgenFetch(url => new Response(carrierBody(url === endpoint
+      ? [{ name: "Low first", bid: 12 }, { name: "Low next", bid: 11 }]
+      : [{ name: "High first", bid: 90 }, { name: "High next", bid: 80 }])));
+    await saveShares(auction.public_id, { [low.offer_public_id]: 100, [high.offer_public_id]: 0 });
+    const row = await resolveAuctionRow(bindings.DB, auction.public_id);
+    const result = await runAuction(bindings, {
+      resolved: makeResolved(), bundle: await loadAuctionBundle(bindings.DB, row!, null), environment: "production",
+      binding: NO_BINDING, session_id: "multi-offer-visitor", raw_answers: {}, clicked: [],
+    }, { dryRun: true });
+    expect(result.explain.winner?.offer_id).toBe(low.offer_public_id);
+    expect(result.banners.map(b => [b.offer_public_id, b.slot, b.source, b.bid])).toEqual([
+      [low.offer_public_id, 1, "winner", 12], [high.offer_public_id, 2, "multi_offer", 90],
+    ]);
+  });
 });
