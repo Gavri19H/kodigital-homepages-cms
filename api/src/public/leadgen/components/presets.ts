@@ -5737,11 +5737,9 @@ function renderComponentMarkup(
       // 11 §11.5 single-control rule (C3) — active only inside a
       // renderSectionComponents call (state present):
       if (state === undefined) return renderContinueButton(node, design);
-      // auto_advance → ZERO continue controls in either placement.
-      if (state.suppressContinue) return "";
-      if (state.continueSeen) {
-        // A later button with dynamic options stays at its authored position
-        // so the action pack can bind it. Plain duplicates render nothing.
+      if (state.suppressContinue || state.continueSeen) {
+        // Action buttons stay at their authored position even when the section
+        // advances on an answer or already has a primary Continue.
         const dyn = node.props?.dyn;
         if (typeof dyn !== "object" || dyn === null || Array.isArray(dyn) || Object.keys(dyn).length === 0) {
           return "";

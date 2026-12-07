@@ -8034,8 +8034,12 @@ async function computeVariantV25Problems(
       });
     }
 
-    // row 7 — duplicate Continue buttons (11 §11.5 duplicate_continue).
-    const continueCount = nodes.filter((n) => n["type"] === "ContinueButton").length;
+    // row 7 — duplicate plain Continue buttons (11 §11.5 duplicate_continue).
+    const continueCount = nodes.filter((node) => {
+      if (node["type"] !== "ContinueButton") return false;
+      const dyn = isRecord(node["props"]) ? node["props"]["dyn"] : undefined;
+      return !isRecord(dyn) || Object.keys(dyn).length === 0;
+    }).length;
     if (continueCount > 1) {
       problems.push({
         path: `section.${row.public_id}.continue`,

@@ -4071,7 +4071,7 @@ export function validateSectionContent(
   const seenInternalFields = new Set<string>();
   // §3.4: each bind VALUE may be claimed at most once per Section, whole tree.
   const seenBinds = new Set<string>();
-  // 11 §11.5: ContinueButton nodes counted across the whole tree (warning).
+  // 11 §11.5: plain ContinueButton nodes counted across the whole tree (warning).
   let continueCount = 0;
 
   // Pass 2: per-node validation, recursive over container children.
@@ -4185,14 +4185,14 @@ export function validateSectionContent(
       );
     }
 
-    // 11 §11.5 duplicate Continue buttons: the SECOND+ ContinueButton anywhere
+    // 11 §11.5 duplicate Continue buttons: the SECOND+ plain ContinueButton anywhere
     // in the tree gets a path-precise save-time WARNING (§11.5 mandates the
     // save-time surface; only the first Continue renders/wires). `ok` is
     // unaffected. The activation-PREFLIGHT row stays frame-gated per 14 §14.4
     // (activating untouched legacy quotes yields zero new problems) — a SAVE
     // is an operator action on this Section, so warning here is
     // §14.4-compatible.
-    if (type === "ContinueButton") {
+    if (type === "ContinueButton" && (!isRecord(props["dyn"]) || Object.keys(props["dyn"]).length === 0)) {
       continueCount += 1;
       if (continueCount > 1) {
         warn(
