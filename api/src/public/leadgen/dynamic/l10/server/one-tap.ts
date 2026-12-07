@@ -7,6 +7,7 @@ import { PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
 import { resolveCardFallback } from "./intent";
 import { checkoutAbVariant, checkoutFunnelSource, PAYMENT_INTENT_KEYS, pickCheckoutLabels } from "./labels";
 import { checkTicket, couponFor, findProduct, loadPaymentOffer, OfferError, offerKey, readTestFlag } from "./offer";
+import { configuredAppPlanId, requirePlanId } from "./plans";
 import { createAttempt, getAttempt, PayLockBusyError, stripeReceiptAmounts, updateAttempt, withVisitorLock, type PayAttempt } from "./store";
 import { createStripeApi, StripeApiError, stripeApiBase, stripeCauseAudit, stripeCreateWithLegacyMetadata, stripeReplayWindowOpen, type StripeApi } from "./stripe-api";
 
@@ -178,7 +179,10 @@ async function addonSubscriptionMetadata(
   pending: ReturnType<typeof pendingLabels>, attemptId: string,
 ) {
   // Stripe may already have charged a request whose response was lost. Replay the metadata sent on that attempt.
-  if (pending.subscriptionMetadata) return pending.subscriptionMetadata;
+  if (pending.subscriptionMetadata) {
+    requirePlanId(pending.subscriptionMetadata.planId);
+    return pending.subscriptionMetadata;
+  }
   let used = buyer.hasUsedSpecialFirstTimeDiscount === true;
   if (!used) {
     const history = await listCustomerSubscriptions(api, customer).catch(error => { throw upstream(error.cause ?? error); });
@@ -194,7 +198,8 @@ async function addonSubscriptionMetadata(
   const discountPercent = !used && coupon && (product.trial_days ?? 0) === 0 && amount < regular
     ? Math.round((regular - amount) / regular * 100) : 0;
   const metadata = {
-    ...pending.analytics, ...(buyer.userId && { userId: buyer.userId }), planId: product.app_plan_id ?? product.id, category: "special",
+    ...pending.analytics, ...(buyer.userId && { userId: buyer.userId }),
+    planId: configuredAppPlanId(product.app_plan_id) ?? product.id, category: "special",
     discountPercent: String(discountPercent), isFirstTimePurchase: String(!used),
   };
   await updateAttempt(db, attemptId, { resultJson: JSON.stringify({ ...pending, subscriptionMetadata: metadata }) });
@@ -241,7 +246,7 @@ async function charge(
           metadata,
         },
       }, pending.legacy ? { createdAt: attempt.createdAt, alternatives: [
-        { userId: buyer.userId, planId: product.app_plan_id ?? product.id, category: settings.addon_category ?? "special", origin: settings.origin },
+        { userId: buyer.userId, planId: metadata.planId, category: settings.addon_category ?? "special", origin: settings.origin },
       ] } : undefined);
       if (sub?.status !== "active" && sub?.status !== "trialing") throw upstream();
       return receipt(sub.id, sub.latest_invoice?.amount_paid ?? amount, sub.latest_invoice?.currency ?? currency);

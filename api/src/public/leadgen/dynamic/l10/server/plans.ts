@@ -72,9 +72,22 @@ async function fetchPlans(base: string, fetchImpl: typeof fetch): Promise<Runtim
   return plans;
 }
 
+// A cleared editor field has no App ID. Preserve the exact catalog key when one is set.
+export function configuredAppPlanId(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+export function requirePlanId(value: unknown): string {
+  const id = configuredAppPlanId(value);
+  if (id === undefined) throw new PaymentInputError("PLAN_NOT_FOUND");
+  return id;
+}
+
 export async function resolvePlanFromAppAccount(
-  appApiBase: string, planId: string, fetchImpl: typeof fetch = fetch,
+  appApiBase: string | undefined, appPlanId: string | undefined, fetchImpl: typeof fetch = fetch,
 ): Promise<ResolvedPlan> {
+  const planId = requirePlanId(appPlanId);
+  if (!appApiBase) throw new PaymentInputError("PLANS_UPSTREAM");
   const plans = await fetchPlans(appApiBase.replace(/\/+$/u, ""), fetchImpl);
   const plan = plans.find(entry => entry._id === planId);
   if (!plan) throw new PaymentInputError("PLAN_NOT_FOUND");
@@ -103,8 +116,7 @@ export function resolvePlanFromOffer(product: {
   period?: { unit: ResolvedPlan["interval"]; count: number };
 }, currency: string): ResolvedPlan {
   return {
-    // The offer editor can save a cleared app plan ID as an empty string.
-    planId: product.app_plan_id || product.id,
+    planId: configuredAppPlanId(product.app_plan_id) ?? product.id,
     name: product.name,
     category: "",
     price: product.regular_cents,

@@ -51,8 +51,8 @@ export async function seedExitOffer(request: APIRequestContext): Promise<TestOff
     data: {
       name: `L4 offer ${suffix}`, provider: "stripe", mode: "test", status: "active",
       products: [{
-        key: "new_1", name: "Walking plan", kind: "one_time", addon: false,
-        regular_cents: 4999, interval: { unit: "once", count: 1 }, provider_ref: "price_l4_test_plan", labels: [],
+        key: "new_1", name: "Walking plan", kind: "subscription", addon: false,
+        regular_cents: 4999, interval: { unit: "week", count: 4 }, provider_ref: "price_l4_test_plan", labels: [],
       }],
       price_lists: [{
         key: "new_2", name: `Exit discount ${suffix}`, kind: "extra",

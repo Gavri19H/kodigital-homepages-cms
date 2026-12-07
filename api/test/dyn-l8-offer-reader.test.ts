@@ -274,7 +274,7 @@ describe("L8 payment offers", () => {
   it("keeps legacy documents intact and derives their payment defaults from the offer", async () => {
     const legacy: OfferDoc = {
       name: "Guide", provider: "stripe", mode: "live", price_lists: [], codes: { from_link: false, items: [] },
-      products: [{ key: "guide", name: "Guide", kind: "one_time", addon: false, regular_cents: 0,
+      products: [{ key: "guide", name: "Guide", kind: "one_time", addon: true, regular_cents: 0,
         interval: { unit: "once", count: 1 }, provider_ref: "price_guide", labels: [] }],
       settings: {
         ...DEFAULT_OFFER_SETTINGS, currency: { code: "CAD", show: "visitor", rates: [] },
@@ -288,7 +288,7 @@ describe("L8 payment offers", () => {
     expect(loaded).not.toHaveProperty("label_settings");
     expect(await read(saved.id!)).toStrictEqual({
       id: saved.id, name: "Guide", provider: "stripe", mode: "live", currency_display: "CAD", wallets: legacy.settings.wallets,
-      products: [{ id: saved.products[0]!.id, name: "Guide", kind: "one_time", regular_cents: 0, provider_ref: "price_guide" }],
+      products: [{ id: saved.products[0]!.id, name: "Guide", kind: "addon", regular_cents: 0, provider_ref: "price_guide" }],
       price_lists: [], label_settings: {},
       payment_settings: { plan_source: "offer", identity: "email", ltv: { enabled: true, url: legacy.settings.ltv.url } },
     });

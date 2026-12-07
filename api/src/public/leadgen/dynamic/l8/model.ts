@@ -473,8 +473,9 @@ function unsupportedBillingField(product: OfferProduct, renewal: OfferProduct | 
   } else {
     if (!renewal || renewal.addon || renewal.kind !== "subscription" ||
         renewal.interval.unit !== "week" || renewal.interval.count !== 4) return "renews_into";
-    const planId = product.app_plan_id || product.id;
-    if (stripe && planId && planId === (renewal.app_plan_id || renewal.id)) return "renews_into";
+    const planId = product.app_plan_id?.trim() ? product.app_plan_id : product.id;
+    const renewalId = renewal.app_plan_id?.trim() ? renewal.app_plan_id : renewal.id;
+    if (stripe && planId && planId === renewalId) return "renews_into";
   }
   const planType = count === 1 ? "1_week_trial" : `${count}_week`;
   if (stripe && product.plan_type_label !== undefined && product.plan_type_label !== planType) return "plan_type_label";
@@ -518,7 +519,11 @@ export function validateOfferDoc(value: unknown): { doc?: OfferDoc; issues: DynI
     if (!products || !Array.isArray(value.products) || products.length !== value.products.length) return;
     const byKey = new Map(products.map(product => [product.key, product]));
     for (const [index, product] of products.entries()) {
-      if (product.kind !== "subscription") continue;
+      if (product.kind === "one_time") {
+        if (!product.addon) issue(issues, `products[${index}].kind`,
+          "Payments support one-time products only as add-ons. Turn on Add-on or choose a subscription.");
+        continue;
+      }
       if (payment_settings?.identity === "app_account" && !product.app_plan_id?.trim()) {
         issue(issues, `products[${index}].app_plan_id`, "With App account buyers, every plan needs its App plan ID.");
       }

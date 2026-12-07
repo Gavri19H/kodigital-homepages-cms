@@ -74,6 +74,13 @@ async function error(response: Response, status: number, code: string) {
   expect(await response.json()).toMatchObject({ error: { code } });
 }
 
+it.each(["", " \t "])("rejects a blank plan ID %j before signing a PayPro URL", async planId => {
+  await expect(buildPayProCheckoutUrl({
+    userId: profile.id, email: profile.email, attemptId: attempt, kind: "primary", productId: "138430",
+    planId, signingKey, testMode: false,
+  })).rejects.toMatchObject({ code: "PLAN_NOT_FOUND", status: 404 });
+});
+
 describe("PayPro account handlers", () => {
   let sqlite: SqliteDb;
   let env: Env;
@@ -297,7 +304,8 @@ describe("PayPro account handlers", () => {
     ]);
   });
 
-  it("uses the add-on product, offer variant and fallback plan ID after the backend confirms the primary", async () => {
+  it.each([undefined, "", " \t "])("uses the add-on product and variant with optional App plan ID %j after the backend confirms the primary", async appPlanId => {
+    offer.products[1]!.app_plan_id = appPlanId;
     await checkout();
     status({ data: {
       primarySubscription: { status: "active", provider: "payproglobal", providerOrderId: "order-42" },
@@ -311,6 +319,22 @@ describe("PayPro account handlers", () => {
     expect(await getAttempt(env.DB, "addon-1")).toMatchObject({ buyerKey: profile.id, kind: "addon", providerRef: null, status: "pending" });
     expect(await getAttempt(env.DB, attempt)).toMatchObject({ status: "succeeded", providerRef: "order-42" });
     await error(await mint({ kind: "upsell" }), 400, "PAYPRO_INELIGIBLE");
+  });
+
+  it.each(["", " \t "])("uses the email offer's product ID for a cleared PayPro plan ID %j", async appPlanId => {
+    offer.payment_settings!.identity = "email";
+    offer.products[0]!.app_plan_id = appPlanId;
+    const { url } = await checkout();
+    expect(url.searchParams.get("x-planId")).toBe(primary);
+  });
+
+  it.each(["offer", "app_account"] as const)("refuses a missing required PayPro App plan ID with %s pricing before minting", async source => {
+    offer.payment_settings!.plan_source = source;
+    offer.payment_settings!.identity = source === "offer" ? "app_account" : "email";
+    offer.products[0]!.app_plan_id = " \t ";
+    await error(await mint(), 404, "PLAN_NOT_FOUND");
+    expect(calls).toHaveLength(0);
+    expect(await getAttempt(env.DB, attempt)).toBeNull();
   });
 
   it("F6 keeps standalone primary and upsell checkouts live without a signed routing decision", async () => {

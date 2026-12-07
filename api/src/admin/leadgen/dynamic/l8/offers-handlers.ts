@@ -37,8 +37,13 @@ export async function writeOfferHandler(c: AdminContext): Promise<Response> {
 }
 
 export async function duplicateOfferHandler(c: AdminContext): Promise<Response> {
-  const doc = await duplicateProductOffer(c.env.DB, c.req.param("id")!);
-  return doc ? c.json(doc, 201) : missingOffer(c);
+  try {
+    const doc = await duplicateProductOffer(c.env.DB, c.req.param("id")!);
+    return doc ? c.json(doc, 201) : missingOffer(c);
+  } catch (error) {
+    if (error instanceof InvalidProductOffer) return c.json({ error: error.message, issues: error.issues }, 400);
+    throw error;
+  }
 }
 
 export async function deleteOfferHandler(c: AdminContext): Promise<Response> {
