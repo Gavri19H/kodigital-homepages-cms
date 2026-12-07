@@ -12,10 +12,14 @@
 // Route registration order matters for static-vs-param sibling paths
 // (03 §8.1): /offers/search is registered BEFORE /offers/:id.
 
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { routePath } from "hono/route";
 import { auctionRuleFieldsHandler, variantRuleFieldsHandler } from "./rule-fields";
 import { bodyLimit } from "hono/body-limit";
 import type { Env } from "../../env";
+import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { dynAdminRoutes, type DynAdminRoute } from "../../public/leadgen/dynamic/registry";
+import { adminExecutionCtx } from "../workflow-api";
 import {
   BRAND_LOGO_UPLOAD_LIMIT_BYTES,
   PERSONA_BODY_LIMIT_BYTES,
@@ -174,6 +178,39 @@ routes.use("*", async (c, next) => {
   await next();
   c.res.headers.set("Cache-Control", "private, no-store");
   c.res.headers.set("X-Content-Type-Options", "nosniff");
+});
+
+// Both admin mounts end in /*. Keep the full request URL and let Hono bind
+// named parameters just as it does for the surrounding routes.
+export function dispatchDynAdmin(
+  c: Context,
+  entries: readonly Pick<DynAdminRoute, "path" | "handler">[],
+  notFound: () => Response | Promise<Response>,
+): Response | Promise<Response> {
+  if (entries.length === 0) return notFound();
+  const prefix = routePath(c).slice(0, -1);
+  const sub = new Hono<{ Bindings: Env }>();
+  const routes = entries.map(({ path, handler }) => {
+    const relative = path.replace(/^\//, "");
+    // A literal at the first differing segment wins over a parameter there.
+    const order = relative.split("/").map(part => part.startsWith(":") ? "1" : "0").join("");
+    return { path: prefix + relative, handler, order };
+  });
+  for (const route of routes.sort((a, b) => a.order.localeCompare(b.order))) {
+    sub.all(route.path, (matched: Context) => {
+      for (const [key, value] of Object.entries(c.var)) matched.set(key, value);
+      return route.handler(matched);
+    });
+  }
+  sub.notFound(notFound);
+  sub.onError(error => { throw error; });
+  return sub.fetch(c.req.raw, c.env, adminExecutionCtx(c));
+}
+
+routes.all("/dyn/*", c => {
+  ensureDynamicRegistered();
+  const entries = dynAdminRoutes().filter(route => route.method === c.req.method);
+  return dispatchDynAdmin(c, entries, () => c.json({ error: "Not Found" }, 404));
 });
 
 // --- Shared (03 §8.2): DISTINCT filter options -------------------------------

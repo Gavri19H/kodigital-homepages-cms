@@ -55,6 +55,8 @@ import mediaRouter from "./media";
 import previewRouter from "./preview";
 import { analyticsRouter } from "./analytics/router";
 import { leadgenPublicRouter } from "./public/leadgen/runtime-routes";
+import { ensureDynamicRegistered } from "./public/leadgen/dynamic";
+import { dynScheduledTasks } from "./public/leadgen/dynamic/registry";
 import { vehiclesPublicRouter } from "./public/vehicles/routes";
 import { listicleDailyReconciliation } from "./analytics/listicle-reconciliation";
 import { syncListicleAnalytics } from "./listicles/mirror-sync";
@@ -332,6 +334,18 @@ const scheduled = async (
         await runLeadgenRevenueCron(env, { ctx });
       } catch {
         // revenue maintenance must never break the publish/provisioning cron.
+      }
+      try {
+        ensureDynamicRegistered();
+        for (const task of dynScheduledTasks()) {
+          try {
+            await task.run(env, new Date(controller.scheduledTime));
+          } catch {
+            console.error(`[leadgen-dyn] Scheduled task ${task.name} failed`);
+          }
+        }
+      } catch {
+        console.error("[leadgen-dyn] Scheduled task registration failed");
       }
       const tick = new Date(controller.scheduledTime);
       try {

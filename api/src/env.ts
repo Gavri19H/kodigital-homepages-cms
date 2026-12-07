@@ -60,6 +60,8 @@ export interface Env {
   // outbound credential bindings. A stored reference is never resolved unless
   // it is both safe by name and present here (conversions plan section 18.7).
   LEADGEN_ALLOWED_OUTBOUND_SECRET_REFS?: string;
+  LEADGEN_OFFER_TOKEN_KEY?: string;
+  LEADGEN_CONFIG_SIGNING_KEY?: string;
 
   OPENAI_API_KEY?: string;
   CF_ACCESS_TEAM_DOMAIN?: string;

@@ -1,0 +1,220 @@
+import { Hono } from "hono";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import admin from "../src/admin/router";
+import { postDynAlert } from "../src/admin/leadgen/dynamic/slack";
+import { registerDynAdminPage } from "../src/admin/leadgen/dynamic/slots";
+import { branding, leadgenPageShell, type AdminEnv } from "../src/admin/leadgen/ui";
+import * as fingerprints from "../src/edge/fingerprint-cron";
+import * as edge from "../src/edge/public-change";
+import worker from "../src/index";
+import * as revenue from "../src/leadgen/revenue-recon";
+import * as dynamic from "../src/public/leadgen/dynamic";
+import * as foundation from "../src/public/leadgen/dynamic/f";
+import * as registry from "../src/public/leadgen/dynamic/registry";
+import { buildEnv, makeFakeDb } from "./helpers/admin-test-kit";
+import { ctxCapture } from "./helpers/leadgen-analytics-harness";
+
+const env = buildEnv(makeFakeDb().db);
+const api = "/api/admin/leadgen/dyn";
+const ui = "/admin/leadgen/dyn";
+
+afterEach(() => {
+  registry.__resetDynamicRegistryForTests();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("dynamic admin mounts", () => {
+  it("registers before dispatch and passes named parameters, query, body and Worker context", async () => {
+    const { ctx } = ctxCapture();
+    const ensure = vi.spyOn(dynamic, "ensureDynamicRegistered");
+    vi.spyOn(foundation, "register").mockImplementation(() => {
+      registry.registerDynAdminRoute({
+        lane: "f", method: "PATCH", path: "quotes/:id/connectors/:name",
+        async handler(c) {
+          expect(c.env).toBe(env);
+          expect(c.executionCtx).toBe(ctx);
+          return c.json({
+            params: c.req.param(), name: c.req.param("name"), version: c.req.query("version"),
+            body: await c.req.json(),
+          });
+        },
+      });
+    });
+    const res = await admin.request(`${api}/quotes/27/connectors/a%2Fb?version=2`, {
+      method: "PATCH", body: JSON.stringify({ enabled: false }),
+    }, env, ctx);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ params: { id: "27", name: "a/b" }, name: "a/b", version: "2", body: { enabled: false } });
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(ensure).toHaveBeenCalledTimes(1);
+  });
+
+  it("selects by verb and gives static segments precedence regardless of registration order", async () => {
+    registry.registerDynAdminRoute({ lane: "f", method: "GET", path: "offers/:id", handler: async c => c.text("by id") });
+    const methods = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
+    for (const method of methods) {
+      registry.registerDynAdminRoute({ lane: "f", method, path: "offers/new", handler: async c => c.text(method) });
+    }
+    for (const method of methods) {
+      const res = await admin.request(`${api}/offers/new`, { method }, env);
+      expect(await res.text()).toBe(method);
+    }
+  });
+
+  it("returns the API's JSON 404 for an unknown path or method", async () => {
+    registry.registerDynAdminRoute({ lane: "f", method: "POST", path: "jobs/:id", handler: async c => c.text("job") });
+    for (const [method, path] of [["POST", "jobs"], ["POST", "jobs/1/extra"], ["GET", "jobs/1"]] as const) {
+      const res = await admin.request(`${api}/${path}`, { method }, env);
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: expect.any(String) });
+      expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    }
+  });
+
+  it("serves a registered page with the admin identity, layout and response headers", async () => {
+    const parent = new Hono<AdminEnv>();
+    parent.use("*", (c, next) => {
+      c.set("access", { mode: "identity", email: "editor@example.test", claims: {} });
+      return next();
+    });
+    parent.route("/", admin);
+    vi.spyOn(foundation, "register").mockImplementation(() => registerDynAdminPage({
+      lane: "f", path: "products/:id/edit", title: "Product offers",
+      async render(c) {
+        return c.html(leadgenPageShell({ ...branding(c), activePath: c.req.path, content: `Product ${c.req.param("id")}` }));
+      },
+    }));
+    const res = await parent.request(`${ui}/products/17/edit`, {}, env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("text/html");
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    const html = await res.text();
+    expect(html).toContain("Product 17");
+    expect(html).toContain("editor@example.test");
+  });
+
+  it("uses the existing page 404 and gates both mounts before dispatch", async () => {
+    const page = vi.fn(async () => new Response("page"));
+    registerDynAdminPage({ lane: "f", path: "known", title: "Known", render: page });
+    registry.registerDynAdminRoute({ lane: "f", method: "GET", path: "known", handler: page });
+    const path = `${ui}/missing`;
+    const res = await worker.request(path, {}, env);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "Not Found", path });
+    for (const prefix of [api, ui]) {
+      const blocked = await worker.request(`${prefix}/known`, {}, { ...env, DEV_BYPASS_AUTH: "false" });
+      expect(blocked.status).toBe(401);
+    }
+    expect(page).not.toHaveBeenCalled();
+  });
+});
+
+const scheduledTime = Date.UTC(2026, 11, 7, 12, 1);
+function tick(bindings = env) {
+  return worker.scheduled({ scheduledTime, cron: "* * * * *", noRetry() {} }, bindings, ctxCapture().ctx);
+}
+
+describe("dynamic scheduled tasks", () => {
+  beforeEach(() => {
+    vi.spyOn(fingerprints, "runFingerprintCron").mockResolvedValue(undefined);
+  });
+
+  it("awaits tasks in order after revenue and continues past a failed task", async () => {
+    const order: string[] = [];
+    vi.spyOn(revenue, "runLeadgenRevenueCron").mockImplementation(async () => {
+      order.push("revenue");
+      return { ship: null, sweep: null, daily_ran: false };
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(foundation, "register").mockImplementation(() => {
+      registry.registerDynScheduledTask({ lane: "f", name: "first", async run() {
+        await Promise.resolve();
+        order.push("first");
+      } });
+      registry.registerDynScheduledTask({ lane: "f", name: "retry-connectors", async run() {
+        order.push("failed");
+        throw new Error("delivery failed");
+      } });
+      registry.registerDynScheduledTask({ lane: "f", name: "last", async run(bindings, now) {
+        expect(bindings).toBe(env);
+        expect(now).toEqual(new Date(scheduledTime));
+        order.push("last");
+      } });
+    });
+    await tick();
+    expect(order).toEqual(["revenue", "first", "failed", "last"]);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("retry-connectors"));
+  });
+
+  it("makes no task calls with an empty registry and continues the scheduled handler", async () => {
+    const run = vi.fn(async () => {});
+    registry.registerDynScheduledTask({ lane: "f", name: "previous", run });
+    await tick();
+    expect(run).toHaveBeenCalledOnce();
+    run.mockClear();
+    registry.__resetDynamicRegistryForTests();
+    registry.registerDynamicLanes([]);
+    const next = vi.spyOn(edge, "runEdgePurgeCron").mockResolvedValue(undefined);
+    await tick();
+    expect(registry.dynScheduledTasks()).toEqual([]);
+    expect(run).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it("skips dynamic registration and tasks on PERFSTAGE", async () => {
+    const run = vi.fn(async () => {});
+    registry.registerDynScheduledTask({ lane: "f", name: "retry-connectors", run });
+    const ensure = vi.spyOn(dynamic, "ensureDynamicRegistered");
+    await tick({ ...env, PERFSTAGE: "true" });
+    expect(ensure).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe("dynamic Slack alerts", () => {
+  const bot = { ...env, SLACK_BOT_TOKEN: "test-bot", SLACK_ALERT_CHANNEL: "test-channel" };
+  it("posts redacted context to chat.postMessage and preserves the non-sensitive fields", async () => {
+    const send = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ok: true }));
+    vi.stubGlobal("fetch", send);
+    const context = {
+      attempt: 0, apiKEY: "private-key", credentials: [{ accessToken: "private-token", destination: "crm" }],
+      clientSecret: { nested: "private-secret" }, PaSsWoRd: "private-password",
+    };
+    expect(await postDynAlert(bot, "Connector failed", context)).toBe(true);
+    expect(send).toHaveBeenCalledOnce();
+    const [url, init] = send.mock.calls[0]!;
+    expect(url).toBe("https://slack.com/api/chat.postMessage");
+    expect(init?.method).toBe("POST");
+    expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer test-bot");
+    const body = JSON.parse(String(init?.body));
+    expect(body.channel).toBe(bot.SLACK_ALERT_CHANNEL);
+    expect(body.text).toContain("Connector failed");
+    expect(body.text).not.toContain("private-");
+    expect(JSON.parse(body.text.split("\n")[1])).toEqual({
+      attempt: 0, apiKEY: "[redacted]", credentials: [{ accessToken: "[redacted]", destination: "crm" }],
+      clientSecret: "[redacted]", PaSsWoRd: "[redacted]",
+    });
+  });
+
+  it("returns false without fetching when either bot binding is missing", async () => {
+    const send = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", send);
+    for (const missing of ["SLACK_BOT_TOKEN", "SLACK_ALERT_CHANNEL"] as const) {
+      expect(await postDynAlert({ ...bot, [missing]: undefined, SLACK_WEBHOOK_URL: "https://webhook.test/" }, "Failed", {})).toBe(false);
+    }
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("returns false on a Slack rejection or an unserializable context", async () => {
+    const send = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ok: false }));
+    vi.stubGlobal("fetch", send);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await postDynAlert(bot, "Failed", {})).toBe(false);
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    expect(await postDynAlert(bot, "Failed", circular)).toBe(false);
+    expect(send).toHaveBeenCalledOnce();
+  });
+});
