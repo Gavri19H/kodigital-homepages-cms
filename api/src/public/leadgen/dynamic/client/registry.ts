@@ -18,10 +18,12 @@ function initialize(call: Listener): unknown {
     };
     call("decorateSection", section, el);
     for (const comp of [...section.components, ...(section.lgGrids || [])]) {
-      const part = comp as LgComponentConfig & { id?: string; dyn?: object };
+      const part = comp as LgComponentConfig & { dyn_id?: string; dyn?: object };
       if (part.question_key) fields.set("answer:" + part.question_key, part.internal_field);
-      const id = CSS.escape(part.id || part.question_id);
-      const host = el.querySelector<HTMLElement>(`[data-lg-dyn-id="${id}"],[data-question-id="${id}"]`);
+      const dynId = part.dyn_id;
+      const host = el.querySelector<HTMLElement>(
+        `[data-${dynId ? "lg-dyn" : "question"}-id="${CSS.escape(dynId || part.question_id)}"]`,
+      );
       if (host) {
         if (host.dataset.lgDyn) call("renderComponent", part, host);
         if (part.dyn) call("decorateComponent", part, host);

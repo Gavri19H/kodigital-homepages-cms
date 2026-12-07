@@ -50,6 +50,7 @@ import {
 // exception: a QUESTION GRID is a component the visitor sees, so it projects as
 // one entry carrying its N child question configs (projectSectionComponents).
 import {
+  flattenComponents,
   isLayoutContainerType,
   isQuestionGridType,
   LEADGEN_MAX_CONTAINER_DEPTH,
@@ -57,6 +58,7 @@ import {
   isPhoneTypedComponent,
   parsePhoneMaskPattern,
 } from "./components/content-schema";
+import { COMPONENT_CATALOG } from "./components/registry";
 import type {
   DynamicComponentNode,
   LeadgenComponentNode,
@@ -79,6 +81,7 @@ import {
 // never appear here.
 export interface PublicSectionComponent {
   type: string;
+  dyn_id?: string;
   question_id: string;
   question_key?: string;
   internal_field?: string;
@@ -193,8 +196,19 @@ export function parseSectionComponents(contentJson: string): LeadgenComponentNod
     return [];
   }
   if (typeof parsed !== "object" || parsed === null) return [];
-  const components = (parsed as { components?: unknown }).components;
-  return Array.isArray(components) ? (components as LeadgenComponentNode[]) : [];
+  const raw = (parsed as { components?: unknown }).components;
+  if (!Array.isArray(raw)) return [];
+  const components = raw as LeadgenComponentNode[];
+  // A framed shell filters its frame-scope nodes after parsing. Keep the
+  // original positions of parts so that filtering cannot renumber them.
+  if (components.some(node => COMPONENT_CATALOG[node?.type]?.scope === "frame")) {
+    flattenComponents(components).forEach((node, index) => {
+      if (node && typeof node.type === "string" && !Object.hasOwn(COMPONENT_CATALOG, node.type)) {
+        storedPartIndexes.set(node, index);
+      }
+    });
+  }
+  return components;
 }
 
 // Optional settings from D1. Invalid JSON omits only the affected setting.
@@ -511,22 +525,48 @@ function publicChoices<T>(choices: T): T {
   }) as unknown as T;
 }
 
-type PublicDynamicPart = DynamicComponentNode & { dyn?: Record<string, unknown> };
+type PublicDynamicPart = DynamicComponentNode & { dyn_id: string; dyn?: Record<string, unknown> };
 type AnswerKeyClaims = ReadonlyMap<string, readonly LeadgenComponentNode[]>;
 
-export function toPublicComponent(node: LeadgenComponentNode): PublicSectionComponent;
-export function toPublicComponent(node: DynamicComponentNode): PublicDynamicPart;
-export function toPublicComponent(node: DynamicComponentNode): PublicSectionComponent | PublicDynamicPart {
-  return projectInSection(node);
+const storedPartIndexes = new WeakMap<DynamicComponentNode, number>();
+
+export function dynPartId(node: DynamicComponentNode, index: number): string {
+  for (const id of [node.id, node.question_id, node.question_key]) {
+    if (typeof id === "string" && id.length > 0) return id;
+  }
+  return `p${index}`;
+}
+
+// Use the section's flat leaf order across layout containers and question
+// grids. Plain sections never need the index, so build it on first use.
+export function sectionDynPartId(nodes: readonly LeadgenComponentNode[]) {
+  let indexes: Map<DynamicComponentNode, number> | undefined;
+  return (node: DynamicComponentNode): string => {
+    const storedIndex = storedPartIndexes.get(node);
+    if (storedIndex !== undefined) return dynPartId(node, storedIndex);
+    indexes ??= new Map(flattenComponents(nodes).map((leaf, index) => [leaf, index]));
+    return dynPartId(node, indexes.get(node) ?? 0);
+  };
+}
+
+type SectionPartId = ReturnType<typeof sectionDynPartId>;
+
+export function toPublicComponent(node: LeadgenComponentNode, index?: number): PublicSectionComponent;
+export function toPublicComponent(node: DynamicComponentNode, index?: number): PublicDynamicPart;
+export function toPublicComponent(node: DynamicComponentNode, index = 0): PublicSectionComponent | PublicDynamicPart {
+  return projectInSection(node, undefined, isQuestionGridType(node.type)
+    ? sectionDynPartId([node as LeadgenComponentNode])
+    : part => dynPartId(part, index));
 }
 
 // The same projection serves preview and live. Section context resolves Maps
 // fill names on addresses, including nested questions, before props go public.
-function projectInSection(node: LeadgenComponentNode, claims?: AnswerKeyClaims): PublicSectionComponent;
-function projectInSection(node: DynamicComponentNode, claims?: AnswerKeyClaims): PublicDynamicPart;
+function projectInSection(node: LeadgenComponentNode, claims: AnswerKeyClaims | undefined, partId: SectionPartId): PublicSectionComponent;
+function projectInSection(node: DynamicComponentNode, claims: AnswerKeyClaims | undefined, partId: SectionPartId): PublicDynamicPart;
 function projectInSection(
   node: DynamicComponentNode,
-  claims?: AnswerKeyClaims,
+  claims: AnswerKeyClaims | undefined,
+  partId: SectionPartId,
 ): PublicSectionComponent | PublicDynamicPart {
   ensureDynamicRegistered();
   const dynamicPart = dynComponents().find(def => def.type === node.type);
@@ -536,8 +576,9 @@ function projectInSection(
         ...(node.question_id === undefined ? {} : { question_id: node.question_id }),
         ...(node.question_key === undefined ? {} : { question_key: node.question_key }),
         ...dynamicPart.project(node),
+        dyn_id: partId(node),
       }
-    : projectCatalogComponent(node as LeadgenComponentNode, claims);
+    : projectCatalogComponent(node as LeadgenComponentNode, claims, partId);
   if (!node.props || !Object.hasOwn(node.props, "dyn")) return component;
 
   // Even a part that projects its props verbatim must publish options only
@@ -557,7 +598,7 @@ function projectInSection(
   return component;
 }
 
-function projectCatalogComponent(node: LeadgenComponentNode, claims?: AnswerKeyClaims): PublicSectionComponent {
+function projectCatalogComponent(node: LeadgenComponentNode, claims: AnswerKeyClaims | undefined, partId: SectionPartId): PublicSectionComponent {
   let props = node.props ?? {};
   if (claims && node.type === "AddressAutocompleteQuestion") {
     props = resolvedFillsProps(node, foreignAnswerKeysIn(claims, node)) ?? props;
@@ -615,7 +656,7 @@ function projectCatalogComponent(node: LeadgenComponentNode, claims?: AnswerKeyC
   // keeps its own field / default / required / conditional / choices /
   // client_validation. Only a question grid carries `children` here.
   if (isQuestionGridType(node.type) && Array.isArray(node.children)) {
-    component.children = node.children.map(child => projectInSection(child, claims));
+    component.children = node.children.map(child => projectInSection(child, claims, partId));
   }
 
   // F18 Vehicle database: a "Vehicle database" question's choices come from
@@ -651,8 +692,8 @@ function projectCatalogComponent(node: LeadgenComponentNode, claims?: AnswerKeyC
 // because many call sites flatMap over it (sections/quotes/runtime-routes/resolver
 // + the /lg/config builder); every node projects through toPublicComponent, so
 // the projected component list is byte-identical to the migrated content.
-export function expandPublicComponents(node: LeadgenComponentNode): PublicSectionComponent[] {
-  return [toPublicComponent(node)];
+export function expandPublicComponents(node: LeadgenComponentNode, index = 0): PublicSectionComponent[] {
+  return [toPublicComponent(node, index)];
 }
 
 // R2 P8-5 X1 — the compiled config carries the RESOLVED props.maps.fills.
@@ -761,12 +802,13 @@ export function projectSectionComponents(
   // expandPublicComponents is a 1:1 projection (§10/M6), so projectInSection is
   // that same single projection plus the section context.
   const claims = collectAnswerKeyClaims(components);
+  const partId = sectionDynPartId(components);
   const walk = (nodes: readonly LeadgenComponentNode[], depth: number): void => {
     for (const node of nodes) {
       const type =
         typeof node === "object" && node !== null ? (node as { type?: unknown }).type : undefined;
       if (isQuestionGridType(type)) {
-        out.push(projectInSection(node, claims));
+        out.push(projectInSection(node, claims, partId));
         continue;
       }
       if (isLayoutContainerType(type)) {
@@ -774,14 +816,14 @@ export function projectSectionComponents(
         // A layout normally flattens away. A public option on the layout
         // itself needs its component id as well as the usual flat children.
         if (node.props?.dyn !== undefined) {
-          const layout = projectInSection(node, claims);
+          const layout = projectInSection(node, claims, partId);
           if (layout.dyn !== undefined) out.push(layout);
         }
         const children = (node as { children?: unknown }).children;
         if (Array.isArray(children)) walk(children as LeadgenComponentNode[], depth + 1);
         continue;
       }
-      out.push(projectInSection(node, claims));
+      out.push(projectInSection(node, claims, partId));
     }
   };
   walk(components, 1);

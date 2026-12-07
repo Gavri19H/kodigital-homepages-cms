@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mintPublicId } from "../src/leadgen/ids";
 import { validateSectionContent } from "../src/public/leadgen/components/content-schema";
@@ -6,7 +7,9 @@ import { renderComponent, renderSectionComponents } from "../src/public/leadgen/
 import {
   buildPublicConfig, parseSectionComponents, projectSectionComponents, toPublicComponent,
 } from "../src/public/leadgen/config-dto";
+import { effectiveFrame } from "../src/public/leadgen/designs/frames";
 import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
+import { LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import {
   __resetDynamicRegistryForTests, registerDynamicLanes, registerDynComponent,
   registerDynConfigProjector, registerDynOptionGroup, registerDynQuoteArea, registerDynSectionField,
@@ -15,9 +18,11 @@ import {
 import {
   loadRealCandidateRowsBatched, resolveActivatedFunnel, resolveActivatedFunnelByVariant,
 } from "../src/public/leadgen/resolver";
+import { renderVariantSectionsHtml } from "../src/public/leadgen/serve";
 import {
   buildLeadgenEnv, createLeadgenDb, d1FromSqlite, loadDatabaseSync, makeKvStub, type SqliteDb,
 } from "./helpers/leadgen-analytics-harness";
+import { parseHtml } from "./helpers/mini-dom";
 
 beforeEach(() => {
   __resetDynamicRegistryForTests();
@@ -98,7 +103,7 @@ describe("dynamic component validation, projection and first paint", () => {
     const authored = nodes(part);
     expect(validateSectionContent({ components: authored })).toEqual({ ok: true, errors: [], warnings: [] });
     expect(projectSectionComponents(authored)).toStrictEqual([{
-      type: visual.type, question_id: "q_visual", question_key: "visual", caption: "Ready",
+      type: visual.type, dyn_id: part.id, question_id: "q_visual", question_key: "visual", caption: "Ready",
       dyn: { delay: { seconds: 0, type: visual.type } },
     }]);
     expect(renderSectionComponents(authored, design)).toContain(
@@ -120,15 +125,38 @@ describe("dynamic component validation, projection and first paint", () => {
     registerDynComponent({ ...visual, renderServer: undefined });
     const part = { type: visual.type, caption: "Ready" };
     expect(validateSectionContent({ components: [part] }).errors).toEqual([]);
-    expect(toPublicComponent(part)).toStrictEqual(part);
-    expect(renderComponent(part, design)).toBe('<div data-lg-dyn="TestVisual"></div>');
+    expect(toPublicComponent(part)).toStrictEqual({ ...part, dyn_id: "p0" });
+    expect(renderComponent(part, design)).toBe('<div data-lg-dyn="TestVisual" data-lg-dyn-id="p0"></div>');
+  });
+
+  it("mounts the dynamic part and decorates the catalog question when their IDs coincide", () => {
+    registerDynComponent(visual);
+    registerDynOptionGroup(delay);
+    const authored = nodes(
+      { type: "QuestionHeadline", question_id: "shared", props: { text: "Title", dyn: { delay: 0 } } },
+      { type: visual.type, id: "shared", question_id: "q_visual", caption: "Ready" },
+    );
+    const components = projectSectionComponents(authored);
+    const section = parseHtml(renderSectionComponents(authored, design));
+    const question = section.querySelector('[data-question-id="shared"]')!;
+    const part = section.querySelector('[data-lg-dyn-id="shared"]')!;
+    Object.assign(question, { dataset: {} });
+    Object.assign(part, { dataset: { lgDyn: part.getAttribute("data-lg-dyn") } });
+
+    const runtime = runInNewContext(LG_DYN_ENGINE_JS + "\nwindow.__LG_DYN__", { window: {}, CSS: { escape: String } });
+    const render = vi.fn();
+    const decorate = vi.fn();
+    runtime.register("f", { renderComponent: render, decorateComponent: decorate });
+    runtime.c("boot", { config: { sections: [{ components }] }, sectionEl: () => section });
+    expect(render).toHaveBeenCalledExactlyOnceWith(components[1], part);
+    expect(decorate).toHaveBeenCalledExactlyOnceWith(components[0], question);
   });
 
   it("removes unpublished options when a part projects its authored props", () => {
     registerDynComponent({ ...visual, project: node => ({ props: node.props }) });
     registerDynOptionGroup({ ...delay, project: () => undefined });
     const part = { type: visual.type, props: { text: "Title", dyn: { delay: 0, private: "author-only" } } };
-    expect(toPublicComponent(part)).toStrictEqual({ type: visual.type, props: { text: "Title" } });
+    expect(toPublicComponent(part)).toStrictEqual({ type: visual.type, dyn_id: "p0", props: { text: "Title" } });
     expect(part.props.dyn.private).toBe("author-only");
   });
 
@@ -237,7 +265,37 @@ describe("resolved public config", () => {
     expect(JSON.stringify(populated)).toBe(JSON.stringify(empty));
     const keys = new Set<string>();
     JSON.stringify(populated, (key, value: unknown) => { keys.add(key); return value; });
-    expect(["dyn", "display_mode", "continue_timing"].filter(key => keys.has(key))).toEqual([]);
+    expect(["dyn", "dyn_id", "display_mode", "continue_timing"].filter(key => keys.has(key))).toEqual([]);
+  });
+
+  it("matches each projected part ID to its rendered placeholder in framed and frameless sections", async () => {
+    const checkout = { ...visual, type: "TestCheckout" };
+    registerDynComponent(visual);
+    registerDynComponent(checkout);
+    const tile = { type: visual.type, caption: "Ready" };
+    const components = [
+      { type: "ProgressBar", question_id: "progress" },
+      { ...tile, id: 'tile"&', question_id: "q_visual", question_key: "visual" },
+      { type: checkout.type, question_id: 'q"<', caption: "Checkout" },
+      { type: "Stack", question_id: "stack", children: [
+        { ...tile, id: "", question_id: "", question_key: "from_key" },
+        { ...tile, id: 42 },
+      ] },
+      { type: checkout.type, caption: "Checkout" },
+    ];
+    sql.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = 1").run(JSON.stringify({ components }));
+    const env = buildLeadgenEnv(db, makeKvStub().kv);
+    const resolved = await resolveActivatedFunnelByVariant(env, "site-1", variantId);
+    if (!resolved) throw new Error("Fixture did not resolve");
+    const ids = buildPublicConfig(resolved, design).sections.flatMap(section => section.components)
+      .filter(component => component.type === visual.type || component.type === checkout.type)
+      .map(component => component.dyn_id);
+    expect(ids).toEqual(['tile"&', 'q"<', "from_key", "p4", "p5"]);
+    for (const frame of [null, effectiveFrame("centered").frame]) {
+      const html = renderVariantSectionsHtml(resolved.sections, design, frame);
+      const hosts = parseHtml(html).querySelectorAll("[data-lg-dyn]");
+      expect(hosts.map(host => host.getAttribute("data-lg-dyn-id"))).toEqual(ids);
+    }
   });
 
   it("reads popup, timing and projected fields through both quote and variant resolution", async () => {

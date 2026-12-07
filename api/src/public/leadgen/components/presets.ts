@@ -34,6 +34,7 @@
 // Hit targets are ≥44px on mobile (§13.1) via the min-height tokens.
 
 import { escapeHtml } from "../../../editor/sanitize";
+import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
 import { dynComponents } from "../dynamic/registry";
 import { COMPONENT_CATALOG } from "./registry";
@@ -376,6 +377,8 @@ interface SectionRenderState {
   // render from the whole tree, exactly like errorBoundFields above.
   answerKeyClaims: ReadonlyMap<string, readonly LeadgenComponentNode[]>;
 }
+
+type SectionPartId = ReturnType<typeof sectionDynPartId>;
 
 // ---------------------------------------------------------------------------
 // PC-A2 / PC-6 (P4b) — error visibility by DEFAULT (zero extra authoring)
@@ -5238,6 +5241,7 @@ export function renderStack(
   design: DefaultFunnelDesign,
   depth = 1,
   state?: SectionRenderState,
+  partId?: SectionPartId,
 ): string {
   if (depth > LEADGEN_MAX_CONTAINER_DEPTH) return "";
   const direction = propStr(node, "direction") === "horizontal" ? "horizontal" : "vertical";
@@ -5248,7 +5252,7 @@ export function renderStack(
     `<div class="lg-stack"${hydration(node)} data-direction="${direction}" data-align="${align}"` +
     style({ gap: stackGapValue(design, propStr(node, "gap")) }) +
     `>` +
-    renderNodes(containerChildren(node), design, depth + 1, state) +
+    renderNodes(containerChildren(node), design, depth + 1, state, partId) +
     `</div>`
   );
 }
@@ -5262,6 +5266,7 @@ export function renderGridContainer(
   design: DefaultFunnelDesign,
   depth = 1,
   state?: SectionRenderState,
+  partId?: SectionPartId,
 ): string {
   if (depth > LEADGEN_MAX_CONTAINER_DEPTH) return "";
   const cols = (key: string, fallback: number, lo: number, hi: number): number =>
@@ -5276,7 +5281,7 @@ export function renderGridContainer(
       gap: gridGapValue(design, propStr(node, "gap")),
     }) +
     `>` +
-    renderNodes(containerChildren(node), design, depth + 1, state) +
+    renderNodes(containerChildren(node), design, depth + 1, state, partId) +
     `</div>`
   );
 }
@@ -5289,6 +5294,7 @@ export function renderColumns(
   design: DefaultFunnelDesign,
   depth = 1,
   state?: SectionRenderState,
+  partId?: SectionPartId,
 ): string {
   if (depth > LEADGEN_MAX_CONTAINER_DEPTH) return "";
   const ratioProp = propStr(node, "ratio");
@@ -5297,7 +5303,7 @@ export function renderColumns(
   const mobile = propStr(node, "mobile") === "keep" ? "keep" : "stack";
   return (
     `<div class="lg-columns"${hydration(node)} data-ratio="${ratio}" data-mobile="${mobile}">` +
-    renderNodes(containerChildren(node), design, depth + 1, state) +
+    renderNodes(containerChildren(node), design, depth + 1, state, partId) +
     `</div>`
   );
 }
@@ -5311,6 +5317,7 @@ export function renderCardPanel(
   design: DefaultFunnelDesign,
   depth = 1,
   state?: SectionRenderState,
+  partId?: SectionPartId,
 ): string {
   if (depth > LEADGEN_MAX_CONTAINER_DEPTH) return "";
   const width = propStr(node, "width") ?? "full";
@@ -5324,7 +5331,7 @@ export function renderCardPanel(
       padding: cardPanelPaddingValue(design, propStr(node, "padding")),
     }) +
     `>` +
-    renderNodes(containerChildren(node), design, depth + 1, state) +
+    renderNodes(containerChildren(node), design, depth + 1, state, partId) +
     `</div>`
   );
 }
@@ -5339,6 +5346,7 @@ export function renderBackgroundPanel(
   design: DefaultFunnelDesign,
   depth = 1,
   state?: SectionRenderState,
+  partId?: SectionPartId,
 ): string {
   if (depth > LEADGEN_MAX_CONTAINER_DEPTH) return "";
   const gradient = bgPanelGradientValue(design, propStr(node, "gradient"));
@@ -5355,7 +5363,7 @@ export function renderBackgroundPanel(
     `<div class="lg-bg-panel"${hydration(node)}${style({ background })}>` +
     image +
     `<div class="lg-bg-panel-inner">` +
-    renderNodes(containerChildren(node), design, depth + 1, state) +
+    renderNodes(containerChildren(node), design, depth + 1, state, partId) +
     `</div>` +
     `</div>`
   );
@@ -5439,9 +5447,10 @@ function renderQuestionGridChildren(
   design: DefaultFunnelDesign,
   depth: number,
   state: SectionRenderState | undefined,
+  partId = sectionDynPartId(children),
 ): string {
   return renderPlacedSiblings(children, state?.ctx, (child) =>
-    wrapGridQuestion(child, renderComponent(child, design, depth, state)),
+    wrapGridQuestion(child, renderComponent(child, design, depth, state, partId)),
   );
 }
 
@@ -5450,13 +5459,14 @@ export function renderQuestionGrid(
   design: DefaultFunnelDesign,
   depth = 1,
   state?: SectionRenderState,
+  partId?: SectionPartId,
 ): string {
   if (depth > LEADGEN_MAX_CONTAINER_DEPTH) return "";
   return (
     `<div class="lg-qgrid"${hydration(node)}` +
     questionGridGapStyle(node, design) +
     `>` +
-    renderQuestionGridChildren(containerChildren(node), design, depth + 1, state) +
+    renderQuestionGridChildren(containerChildren(node), design, depth + 1, state, partId) +
     `</div>`
   );
 }
@@ -5592,11 +5602,13 @@ export function renderComponent(
   design: DefaultFunnelDesign,
   depth = 1,
   state?: SectionRenderState,
+  partId?: SectionPartId,
 ): string {
   ensureDynamicRegistered();
   const dynamicPart = dynComponents().find(def => def.type === raw.type);
   if (dynamicPart) {
-    return `<div${attr("data-lg-dyn", raw.type)}${attr("data-lg-dyn-id", raw.id ?? raw.question_id)}>${dynamicPart.renderServer?.(raw) ?? ""}</div>`;
+    const id = partId ? partId(raw) : dynPartId(raw, 0);
+    return `<div${attr("data-lg-dyn", raw.type)}${attr("data-lg-dyn-id", id)}>${dynamicPart.renderServer?.(raw) ?? ""}</div>`;
   }
   // Unregistered stored types still reach the catalog switch's retired-part fallback.
   const node = raw as LeadgenComponentNode;
@@ -5723,20 +5735,20 @@ export function renderComponent(
     // §8.5 layout containers (recursive) + layout leaves — `state` threads
     // through so the §11.5 single-control rule spans the WHOLE section tree.
     case "Stack":
-      return renderStack(node, design, depth, state);
+      return renderStack(node, design, depth, state, partId);
     case "GridContainer":
-      return renderGridContainer(node, design, depth, state);
+      return renderGridContainer(node, design, depth, state, partId);
     case "Columns":
-      return renderColumns(node, design, depth, state);
+      return renderColumns(node, design, depth, state, partId);
     case "CardPanel":
-      return renderCardPanel(node, design, depth, state);
+      return renderCardPanel(node, design, depth, state, partId);
     case "BackgroundPanel":
-      return renderBackgroundPanel(node, design, depth, state);
+      return renderBackgroundPanel(node, design, depth, state, partId);
     // R2 P1 §① the QUESTION grid container (recursive, like the §8.5 layout
     // containers above — but its children are QUESTIONS, each rendered by its
     // own per-type renderer through this same dispatch).
     case "QuestionGrid":
-      return renderQuestionGrid(node, design, depth, state);
+      return renderQuestionGrid(node, design, depth, state, partId);
     case "Spacer":
       return renderSpacer(node, design);
     case "HeaderBar":
@@ -5967,11 +5979,12 @@ function renderNodes(
   design: DefaultFunnelDesign,
   depth: number,
   state: SectionRenderState | undefined,
+  partId = sectionDynPartId(nodes),
 ): string {
   // CONDUCTOR FIX (P4b regression): the auto error slot is now threaded INSIDE
   // renderComponent's own producer-renderer calls (its own last child) —
   // renderComponent(...) alone is byte-complete; no external append.
-  return renderPlacedSiblings(nodes, state?.ctx, (n) => renderComponent(n, design, depth, state));
+  return renderPlacedSiblings(nodes, state?.ctx, (n) => renderComponent(n, design, depth, state, partId));
 }
 
 // Ordered render of a full Section: each component's preset markup, in order.
@@ -6130,6 +6143,7 @@ function renderVisibleNodes(
   visibleIds: ReadonlySet<string>,
   depth: number,
   state: SectionRenderState | undefined,
+  partId = sectionDynPartId(nodes),
 ): string {
   if (depth > LEADGEN_MAX_CONTAINER_DEPTH + 1) return "";
   // P3a: route the visible-leaf walk through the SAME renderPlacedSiblings the
@@ -6154,14 +6168,14 @@ function renderVisibleNodes(
         child !== null &&
         typeof child.question_id === "string" &&
         visibleIds.has(child.question_id)
-          ? wrapGridQuestion(child, renderComponent(child, design, depth + 1, state))
+          ? wrapGridQuestion(child, renderComponent(child, design, depth + 1, state, partId))
           : "",
       );
       return renderContainerWrapper(node, design, depth, inner);
     }
     if (isLayoutContainerType(node.type)) {
       if (depth > LEADGEN_MAX_CONTAINER_DEPTH) return ""; // defensive (validator is the gate)
-      const inner = renderVisibleNodes(containerChildren(node), design, visibleIds, depth + 1, state);
+      const inner = renderVisibleNodes(containerChildren(node), design, visibleIds, depth + 1, state, partId);
       // Re-render the container wrapper with the FILTERED children: emit the
       // container via its own preset around the filtered inner markup by
       // rendering a children-less clone and splicing the inner HTML into the
@@ -6175,7 +6189,7 @@ function renderVisibleNodes(
     if (typeof node.question_id === "string" && visibleIds.has(node.question_id)) {
       // CONDUCTOR FIX (P4b regression): same as renderNodes above — the slot
       // is now INSIDE renderComponent's own return, no external append.
-      return renderComponent(node, design, depth, state);
+      return renderComponent(node, design, depth, state, partId);
     }
     return "";
   };
