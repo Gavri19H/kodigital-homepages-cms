@@ -2331,10 +2331,17 @@ export async function bootLeadgenRuntime(): Promise<void> {
 
 // Auto-boot in a real browser only — importing this module under node/vitest
 // stays inert (no DOM globals touched at module scope beyond typeof checks).
+/*LG_DYN*/ scheduleBoot: /*END_LG_DYN*/
 if (typeof window !== "undefined" && typeof document !== "undefined") {
   const start = (): void => {
     void bootLeadgenRuntime();
   };
+  /*LG_DYN*/ if (__LG_DYN__) {
+    // The deferred engine runs at interactive, ahead of the deferred packs.
+    if (document.readyState === "complete") start();
+    else document.addEventListener("DOMContentLoaded", start, { once: true });
+    break scheduleBoot;
+  } /*END_LG_DYN*/
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start, { once: true });
   } else {

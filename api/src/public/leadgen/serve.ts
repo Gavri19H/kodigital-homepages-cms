@@ -1138,10 +1138,13 @@ function dynamicRuntimeTags(config: LeadgenPublicConfig, themeRecord: ThemeRecor
   const packUrls = (names: string[]) => names
     .filter(name => Object.hasOwn(LG_DYN_PACKS, name))
     .map(name => base + LG_DYN_PACKS[name]!.file);
+  // packsFor returns disjoint lists in first-use order.
+  const laterUrls = packUrls(later);
+  const scripts = [engine, ...packUrls(first), ...laterUrls];
   const css = dynThemeCss(themeRecord);
   return `<link rel="preload" as="script" href="${engine}">` +
-    [engine, ...packUrls(first)].map(url => `<script src="${escapeHtml(url)}" defer></script>`).join("") +
-    `<script id="lg-dyn" type="application/json">${JSON.stringify({ later: packUrls(later) }).replace(/</g, "\\u003c")}</script>` +
+    scripts.map(url => `<script src="${escapeHtml(url)}" defer></script>`).join("") +
+    `<script id="lg-dyn" type="application/json">${JSON.stringify({ later: laterUrls }).replace(/</g, "\\u003c")}</script>` +
     (css ? `<style id="lg-dyn-theme">${css.replace(/</g, "\\3c ")}</style>` : "");
 }
 

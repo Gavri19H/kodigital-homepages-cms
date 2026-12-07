@@ -19,7 +19,8 @@ function initialize(call: Listener): unknown {
     call("decorateSection", section, el);
     for (const comp of [...section.components, ...(section.lgGrids || [])]) {
       const part = comp as LgComponentConfig & { dyn_id?: string; dyn?: object };
-      if (part.question_key) fields.set("answer:" + part.question_key, part.internal_field);
+      const key = part.question_key;
+      if (key) fields.set("answer:" + key, part.internal_field);
       const dynId = part.dyn_id;
       const host = el.querySelector<HTMLElement>(
         `[data-${dynId ? "lg-dyn" : "question"}-id="${CSS.escape(dynId || part.question_id)}"]`,

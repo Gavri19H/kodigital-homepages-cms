@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { runInNewContext } from "node:vm";
+import { describe, expect, it, vi } from "vitest";
 import { buildDynamicPacks, buildRuntimeBundle, readCommittedBundleSource } from "../scripts/build-leadgen-runtime";
 import {
   LG_DYN_ENGINE_BYTES,
@@ -12,6 +13,7 @@ import {
 } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import { LG_DYN_PACK_MAX_BYTES, LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { LEADGEN_RUNTIME_JS, LEADGEN_RUNTIME_JS_BYTES } from "../src/public/leadgen/runtime/engine-bundle.generated";
+import { miniDocument, MiniNode } from "./helpers/mini-dom";
 
 function hash8(js: string): string {
   return createHash("sha256").update(js).digest("hex").slice(0, 8);
@@ -31,6 +33,25 @@ describe("dynfunnel runtime build", () => {
     expect(LEADGEN_RUNTIME_JS).not.toContain("__LG_DYN__");
     expect(LG_DYN_ENGINE_JS).toContain("window.__LG_DYN__");
     expect(LG_DYN_ENGINE_JS).toContain('"beforeNext"');
+  });
+
+  it.each([
+    { state: "loading", dynamicWaits: true, plainWaits: true },
+    { state: "interactive", dynamicWaits: true, plainWaits: false },
+    { state: "complete", dynamicWaits: false, plainWaits: false },
+  ])("checks DOMContentLoaded boot timing for both bundles when the document is $state", ({ state, dynamicWaits, plainWaits }) => {
+    for (const [bundle, waits] of [[LG_DYN_ENGINE_JS, dynamicWaits], [LEADGEN_RUNTIME_JS, plainWaits]] as const) {
+      const document = miniDocument("");
+      document.readyState = state;
+      const rootLookup = vi.spyOn(document, "getElementById");
+      runInNewContext(bundle, { window: {}, document, HTMLElement: MiniNode });
+      expect(rootLookup).toHaveBeenCalledTimes(waits ? 0 : 1);
+      if (state !== "complete") {
+        document.readyState = "interactive";
+        document.root.fire("DOMContentLoaded");
+      }
+      expect(rootLookup).toHaveBeenCalledExactlyOnceWith("lg-funnel-root");
+    }
   });
 
   it("keeps the dynamic engine within its byte budget", () => {

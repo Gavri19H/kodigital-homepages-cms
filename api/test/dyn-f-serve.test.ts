@@ -22,8 +22,8 @@ const origin = "https://shell-test.example";
 const names = ["legacy", "centered", "full-background"] as const;
 type ShellName = typeof names[number];
 
-// The foundation ships with no lane packs. Supply only the generated manifest
-// for these tests, leaving registry selection, rendering and asset dispatch real.
+// A fixed manifest exercises overlapping first- and later-screen features
+// through the real registry, shell renderer and asset routes.
 vi.mock("../src/public/leadgen/dynamic/packs.generated", () => {
   const pack = (file: string, js: string) => ({ file, js, bytes: js.length });
   return { LG_DYN_PACKS: {
@@ -124,7 +124,7 @@ describe.each(["empty", "populated"])("%s registry", registry => {
   });
 });
 
-it("preloads the dynamic engine, defers first-screen packs and lists only the remaining used packs", async () => {
+it("defers the engine, first-screen packs and later packs in order, emitting each used pack once", async () => {
   seedShell("full-background");
   registerFeatures();
   const field = db.prepare("UPDATE leadgen_sections SET dyn_json = ? WHERE id = ?");
@@ -146,14 +146,28 @@ it("preloads the dynamic engine, defers first-screen packs and lists only the re
   expect(doc.querySelectorAll('link[rel="preload"][as="script"]').map(link => link.getAttribute("href")))
     .toEqual([dynBase + LG_DYN_ENGINE_FILE]);
   const scripts = doc.querySelectorAll("script[src]");
-  expect(scripts.map(script => script.getAttribute("src")))
-    .toEqual([dynBase + LG_DYN_ENGINE_FILE, dynBase + "first.11111111.js", dynBase + "shared.22222222.js"]);
+  expect(scripts.map(script => script.getAttribute("src"))).toEqual([
+    dynBase + LG_DYN_ENGINE_FILE, dynBase + "first.11111111.js",
+    dynBase + "shared.22222222.js", dynBase + "later.33333333.js",
+  ]);
   expect(scripts.every(script => script.hasAttribute("defer"))).toBe(true);
+  expect(scripts.some(script => script.hasAttribute("async"))).toBe(false);
   expect(JSON.parse(doc.querySelector('script[id="lg-dyn"][type="application/json"]')!.textContent))
     .toEqual({ later: [dynBase + "later.33333333.js"] });
   expect(doc.querySelector('style[id="lg-dyn-theme"]')!.textContent).toBe(":root{--lg-motion-duration:0ms}");
   expect(reads.mock.calls.filter(([key]) => Object.is(key, LEADGEN_THEMES_KV_KEY))).toHaveLength(1);
   expect(html).not.toContain("unused.44444444.js");
+});
+
+it("defers packs used only on the second screen even when the first screen needs none", async () => {
+  seedShell("full-background");
+  registerFeatures();
+  db.prepare("UPDATE leadgen_sections SET dyn_json = ? WHERE id = ?").run('{"details":true}', 2);
+  const doc = parseHtml(await pristineShell("full-background"));
+  const later = [dynBase + "later.33333333.js", dynBase + "shared.22222222.js"];
+  expect(doc.querySelectorAll("script[src][defer]").map(script => script.getAttribute("src")))
+    .toEqual([dynBase + LG_DYN_ENGINE_FILE, ...later]);
+  expect(JSON.parse(doc.querySelector("#lg-dyn")!.textContent)).toEqual({ later });
 });
 
 it("serves a dynamic section with empty pack lists and no theme groups", async () => {
