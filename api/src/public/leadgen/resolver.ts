@@ -56,7 +56,12 @@ import { sha256Hex } from "./auction/parse";
 // used to derive which page each ANSWER field becomes known on (the auto-
 // CHECKPOINT). Imported as VALUES; config-dto imports THIS module type-only
 // (`import type`), so there is no runtime import cycle.
-import { parseSectionComponents, expandPublicComponents, type PublicSectionComponent } from "./config-dto";
+import {
+  parseSectionComponents, expandPublicComponents, parseDynamicJson, hasPublicDynamicValue,
+  type LeadgenPublicConfig, type PublicSectionComponent,
+} from "./config-dto";
+import { ensureDynamicRegistered } from "./dynamic";
+import { dynConfigProjectors, dynQuoteAreas } from "./dynamic/registry";
 import { flattenComponents, type LeadgenComponentNode, type LeadgenSectionContent } from "./components/content-schema";
 import { sectionLogoUrls, type LogoDimensions, type ShellLogoNode } from "./components/presets";
 import { COMPONENT_CATALOG } from "./components/registry";
@@ -237,6 +242,7 @@ export interface ResolvedActivatedFunnel {
   // (contract 08 §28 "measurement id from settings"); null when unset. Kept on
   // the resolved bundle so the pure config-dto builder needs no env access.
   ga4_measurement_id: string | null;
+  dyn?: LeadgenPublicConfig["dyn"];
   // The §16.3 A/B assignment metadata for `variant` (contract 06 §16.2/§16.3).
   assignment: FunnelAssignment;
   // Redesign v2.5 §10.2 (D4): the resolved site's branding projection
@@ -577,7 +583,8 @@ async function getActiveVariantsForFunnel(
 }
 
 // The variant's ordered sections (position ASC), each joined to its section
-// row. UNIQUE(variant_id, position) guarantees no positional duplicates.
+// row. The section readers use s.* so older schemas and rows with the
+// additive dynamic columns both resolve in the same query.
 async function getOrderedVariantSections(
   db: D1Database,
   variantId: number,
@@ -585,15 +592,7 @@ async function getOrderedVariantSections(
   const result = await db
     .prepare(
       `SELECT fvs.id AS variant_section_id, fvs.position AS position,
-              s.id AS id, s.public_id AS public_id, s.section_name AS section_name,
-              s.activity AS activity, s.vertical AS vertical, s.headline_text AS headline_text,
-              s.subheadline_text AS subheadline_text, s.image_json AS image_json,
-              s.content_json AS content_json, s.content_html AS content_html,
-              s.continue_mode AS continue_mode, s.design_overrides_json AS design_overrides_json,
-              s.address_validation_enabled AS address_validation_enabled,
-              s.section_mapping_version AS section_mapping_version, s.content_version AS content_version,
-              s.status AS status, s.created_by AS created_by, s.created_at AS created_at,
-              s.updated_at AS updated_at
+              s.*
        FROM leadgen_funnel_variant_sections fvs
        JOIN leadgen_sections s ON s.id = fvs.section_id
        WHERE fvs.variant_id = ? ORDER BY fvs.position ASC`,
@@ -694,15 +693,7 @@ async function loadRealCandidateRows(
   const result = await db
     .prepare(
       `SELECT fvs.id AS variant_section_id, fvs.slot_id AS slot_id,
-              s.id AS id, s.public_id AS public_id, s.section_name AS section_name,
-              s.activity AS activity, s.vertical AS vertical, s.headline_text AS headline_text,
-              s.subheadline_text AS subheadline_text, s.image_json AS image_json,
-              s.content_json AS content_json, s.content_html AS content_html,
-              s.continue_mode AS continue_mode, s.design_overrides_json AS design_overrides_json,
-              s.address_validation_enabled AS address_validation_enabled,
-              s.section_mapping_version AS section_mapping_version, s.content_version AS content_version,
-              s.status AS status, s.created_by AS created_by, s.created_at AS created_at,
-              s.updated_at AS updated_at
+              s.*
        FROM leadgen_funnel_variant_sections fvs
        JOIN leadgen_sections s ON s.id = fvs.section_id
        WHERE fvs.variant_id = ? AND fvs.slot_id IS NOT NULL
@@ -864,25 +855,16 @@ export async function loadRealCandidateRowsBatched(
   if (variantIds.length === 0) return byVariant;
   for (let i = 0; i < variantIds.length; i += 80) {
     const chunk = variantIds.slice(i, i + 80);
-    const marks = chunk.map(() => "?").join(",");
     const result = await db
       .prepare(
         `SELECT fvs.id AS variant_section_id, fvs.slot_id AS slot_id, fvs.variant_id AS owner_variant_id,
-                s.id AS id, s.public_id AS public_id, s.section_name AS section_name,
-                s.activity AS activity, s.vertical AS vertical, s.headline_text AS headline_text,
-                s.subheadline_text AS subheadline_text, s.image_json AS image_json,
-                s.content_json AS content_json, s.content_html AS content_html,
-                s.continue_mode AS continue_mode, s.design_overrides_json AS design_overrides_json,
-                s.address_validation_enabled AS address_validation_enabled,
-                s.section_mapping_version AS section_mapping_version, s.content_version AS content_version,
-                s.status AS status, s.created_by AS created_by, s.created_at AS created_at,
-                s.updated_at AS updated_at
+                s.*
          FROM leadgen_funnel_variant_sections fvs
          JOIN leadgen_sections s ON s.id = fvs.section_id
-         WHERE fvs.variant_id IN (${marks}) AND fvs.slot_id IS NOT NULL
+         WHERE fvs.variant_id IN (SELECT value FROM json_each(?)) AND fvs.slot_id IS NOT NULL
          ORDER BY fvs.id ASC`,
       )
-      .bind(...chunk)
+      .bind(JSON.stringify(chunk))
       .all<LeadgenSectionRow & { variant_section_id: number; slot_id: number; owner_variant_id: number }>();
     for (const r of result.results ?? []) {
       const { variant_section_id, slot_id, owner_variant_id, ...section } = r;
@@ -936,15 +918,7 @@ async function loadRealQuoteCandidateRows(
   const result = await db
     .prepare(
       `SELECT fvs.id AS variant_section_id, fvs.slot_id AS slot_id,
-              s.id AS id, s.public_id AS public_id, s.section_name AS section_name,
-              s.activity AS activity, s.vertical AS vertical, s.headline_text AS headline_text,
-              s.subheadline_text AS subheadline_text, s.image_json AS image_json,
-              s.content_json AS content_json, s.content_html AS content_html,
-              s.continue_mode AS continue_mode, s.design_overrides_json AS design_overrides_json,
-              s.address_validation_enabled AS address_validation_enabled,
-              s.section_mapping_version AS section_mapping_version, s.content_version AS content_version,
-              s.status AS status, s.created_by AS created_by, s.created_at AS created_at,
-              s.updated_at AS updated_at
+              s.*
        FROM leadgen_funnel_variant_sections fvs
        JOIN leadgen_sections s ON s.id = fvs.section_id
        WHERE fvs.quote_id = ? AND fvs.slot_id IS NOT NULL
@@ -985,15 +959,7 @@ async function loadDirectPageSections(
   const result = await db
     .prepare(
       `SELECT fvs.page_id, fvs.id AS variant_section_id, fvs.position AS position,
-              s.id AS id, s.public_id AS public_id, s.section_name AS section_name,
-              s.activity AS activity, s.vertical AS vertical, s.headline_text AS headline_text,
-              s.subheadline_text AS subheadline_text, s.image_json AS image_json,
-              s.content_json AS content_json, s.content_html AS content_html,
-              s.continue_mode AS continue_mode, s.design_overrides_json AS design_overrides_json,
-              s.address_validation_enabled AS address_validation_enabled,
-              s.section_mapping_version AS section_mapping_version, s.content_version AS content_version,
-              s.status AS status, s.created_by AS created_by, s.created_at AS created_at,
-              s.updated_at AS updated_at
+              s.*
        FROM leadgen_funnel_variant_sections fvs
        JOIN leadgen_sections s ON s.id = fvs.section_id
        WHERE fvs.page_id IN (SELECT value FROM json_each(?))
@@ -1018,15 +984,7 @@ async function getOrderedQuoteSections(
   const result = await db
     .prepare(
       `SELECT fvs.id AS variant_section_id, fvs.position AS position,
-              s.id AS id, s.public_id AS public_id, s.section_name AS section_name,
-              s.activity AS activity, s.vertical AS vertical, s.headline_text AS headline_text,
-              s.subheadline_text AS subheadline_text, s.image_json AS image_json,
-              s.content_json AS content_json, s.content_html AS content_html,
-              s.continue_mode AS continue_mode, s.design_overrides_json AS design_overrides_json,
-              s.address_validation_enabled AS address_validation_enabled,
-              s.section_mapping_version AS section_mapping_version, s.content_version AS content_version,
-              s.status AS status, s.created_by AS created_by, s.created_at AS created_at,
-              s.updated_at AS updated_at
+              s.*
        FROM leadgen_funnel_variant_sections fvs
        JOIN leadgen_sections s ON s.id = fvs.section_id
        WHERE fvs.quote_id = ? ORDER BY fvs.position ASC`,
@@ -1956,11 +1914,12 @@ async function composeResolvedBundle(
       return resolveSiteBranding(db, siteId, footerLegalPagePicks(frame));
     }),
   ]);
-  return resolvedBundle(siteQuote, quote, funnel, variant, assignment, [...sharedPages, ...variantPages],
+  return resolvedBundle(db, siteQuote, quote, funnel, variant, assignment, [...sharedPages, ...variantPages],
     siteBranding, savedTemplateDefaults, routingRules);
 }
 
-function resolvedBundle(
+async function resolvedBundle(
+  db: D1Database,
   siteQuote: LeadgenSiteQuoteRow,
   quote: LeadgenQuoteRow,
   funnel: LeadgenFunnelRow,
@@ -1970,8 +1929,8 @@ function resolvedBundle(
   siteBranding: SiteBranding,
   savedTemplateDefaults: EffectiveFrameConfig | null,
   routingRules?: readonly ParsedQuoteRule[],
-): ResolvedActivatedFunnel {
-  return {
+): Promise<ResolvedActivatedFunnel> {
+  const resolved: ResolvedActivatedFunnel = {
     site_quote: siteQuote,
     quote,
     funnel,
@@ -1984,6 +1943,32 @@ function resolvedBundle(
     saved_template_defaults: savedTemplateDefaults,
     routing_rules: routingRules,
   };
+  ensureDynamicRegistered();
+  const areas = dynQuoteAreas();
+  const projectors = dynConfigProjectors();
+  if (areas.length === 0 && projectors.length === 0) return resolved;
+
+  const { results } = await db.prepare("SELECT area, json FROM leadgen_dyn_quote_settings WHERE quote_id = ?")
+    .bind(quote.id).all<{ area: string; json: string }>();
+  const stored = new Map(results.map(row => [row.area, row.json]));
+  const quoteFields: [string, unknown][] = [];
+  for (const def of areas) {
+    const value = parseDynamicJson(stored.get(def.area));
+    if (value === undefined) continue;
+    const projected = def.project(value);
+    if (hasPublicDynamicValue(projected)) quoteFields.push([def.area, projected]);
+  }
+  const fields: [string, unknown][] = [];
+  if (quoteFields.length > 0) fields.push(["quote", Object.fromEntries(quoteFields)]);
+  const ctx = { db, quoteId: quote.id, funnelId: funnel.id, variantId: variant.id };
+  for (const projector of projectors) {
+    const extra = await projector.project(ctx);
+    for (const [key, value] of Object.entries(extra ?? {})) {
+      if (hasPublicDynamicValue(value)) fields.push([key, value]);
+    }
+  }
+  if (fields.length > 0) resolved.dyn = Object.fromEntries(fields);
+  return resolved;
 }
 
 // Only the winning rule can name the served funnel. A feed-only winner or a
@@ -2164,13 +2149,17 @@ const VARIANT_BUNDLE_SQL = `WITH served AS (
         'activity', s.activity, 'vertical', s.vertical, 'headline_text', s.headline_text,
         'subheadline_text', s.subheadline_text, 'image_json', s.image_json, 'content_json', s.content_json,
         'content_html', s.content_html, 'continue_mode', s.continue_mode,
+        'display_mode', s.display_mode, 'continue_timing_json', s.continue_timing_json, 'dyn_json', s.dyn_json,
         'design_overrides_json', s.design_overrides_json, 'address_validation_enabled', s.address_validation_enabled,
         'section_mapping_version', s.section_mapping_version, 'content_version', s.content_version,
         'status', s.status, 'created_by', s.created_by, 'created_at', s.created_at, 'updated_at', s.updated_at)
     )
     FROM placement_ids
     JOIN leadgen_funnel_variant_sections fvs ON fvs.id = placement_ids.id
-    JOIN leadgen_sections s ON s.id = fvs.section_id
+    -- The first column of each name wins. Before 0084 the trailing NULLs
+    -- supply the missing columns without forcing individual fallback reads.
+    JOIN (SELECT *, NULL AS display_mode, NULL AS continue_timing_json, NULL AS dyn_json
+          FROM leadgen_sections) s ON s.id = fvs.section_id
   )
   SELECT records.payload AS bundle_row, f.*
   FROM records LEFT JOIN leadgen_funnels f ON f.id = records.funnel_id`;
@@ -2239,7 +2228,7 @@ async function readVariantBundle(
     saved_template_defaults: saved,
   });
   const branding = await siteBrandingFromSettings(db, siteId, header.settings, header.domain, footerLegalPagePicks(frame));
-  return resolvedBundle(siteQuote, quote, funnel, variant, assignment, pagesFromBundleRows(header, placements),
+  return resolvedBundle(db, siteQuote, quote, funnel, variant, assignment, pagesFromBundleRows(header, placements),
     branding, saved, header.rules?.map(parseQuoteRoutingRule));
 }
 

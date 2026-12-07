@@ -34,6 +34,8 @@
 // Hit targets are ≥44px on mobile (§13.1) via the min-height tokens.
 
 import { escapeHtml } from "../../../editor/sanitize";
+import { ensureDynamicRegistered } from "../dynamic";
+import { dynComponents } from "../dynamic/registry";
 import { COMPONENT_CATALOG } from "./registry";
 import type { ComponentType } from "./registry";
 import {
@@ -57,6 +59,7 @@ import {
   resolveFieldSize,
 } from "./content-schema";
 import type {
+  DynamicComponentNode,
   LeadgenAddressFieldKind,
   LeadgenAddressFieldMode,
   LeadgenChoice,
@@ -5585,11 +5588,18 @@ export function renderFooterBar(node: LeadgenComponentNode, _design: DefaultFunn
 // the per-renderSectionComponents §3.4/§11.5 context thread — absent (the
 // single-node/Visible paths), every case renders exactly as before v2.5.
 export function renderComponent(
-  node: LeadgenComponentNode,
+  raw: DynamicComponentNode,
   design: DefaultFunnelDesign,
   depth = 1,
   state?: SectionRenderState,
 ): string {
+  ensureDynamicRegistered();
+  const dynamicPart = dynComponents().find(def => def.type === raw.type);
+  if (dynamicPart) {
+    return `<div${attr("data-lg-dyn", raw.type)}${attr("data-lg-dyn-id", raw.id ?? raw.question_id)}>${dynamicPart.renderServer?.(raw) ?? ""}</div>`;
+  }
+  // Unregistered stored types still reach the catalog switch's retired-part fallback.
+  const node = raw as LeadgenComponentNode;
   // CONDUCTOR FIX (P4b regression — leadgen-p1-geometry RHYTHM / gate1c /
   // leadgen-visual): the auto error slot was appended AFTER renderComponent's
   // own return value as a NEW CARD-LEVEL SIBLING (renderNodes/renderVisibleNodes

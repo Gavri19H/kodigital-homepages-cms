@@ -14,6 +14,8 @@
 // this validator is content-internal only.
 
 import { FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel } from "../designs/theme";
+import { ensureDynamicRegistered } from "../dynamic";
+import { dynComponents, dynOptionGroups, type DynIssue } from "../dynamic/registry";
 import { COMPONENT_CATALOG, COMPONENT_CAPABILITIES } from "./registry";
 import type { ComponentType, ComponentScope, ComponentCapabilitySpec } from "./registry";
 import type { LeadgenConditionOp, LeadgenContinueMode } from "../../../admin/leadgen/db-types";
@@ -928,7 +930,7 @@ function choiceStyleKeyLabel(key: string): string {
 // degenerate tree and validates + renders byte-identically to pre-§8.5
 // content (§8.13 legacy compat: "flat legacy arrays render as an implicit
 // root Stack" — i.e. the root list itself).
-export interface LeadgenComponentNode {
+export type LeadgenComponentNode = {
   type: ComponentType;
   question_id: string;
   question_key?: string;
@@ -957,7 +959,17 @@ export interface LeadgenComponentNode {
   // enforced); a leaf carrying children is a typed error.
   children?: LeadgenComponentNode[];
   container_id?: string;
-}
+};
+
+// Unlike catalog questions, a registered part can carry lane-defined fields
+// and can render without a question identity.
+export type DynamicComponentNode = {
+  type: string;
+  question_id?: string;
+  question_key?: string;
+  props?: Record<string, unknown>;
+  [key: string]: unknown;
+};
 
 export interface LeadgenSectionContent {
   components: LeadgenComponentNode[];
@@ -1526,6 +1538,8 @@ export type SectionContentErrorCode =
   | "components_empty"
   | "node_not_object"
   | "unknown_component_type"
+  | "unknown_dynamic_option"
+  | "dynamic_options_invalid"
   | "missing_question_id"
   | "duplicate_question_id"
   | "duplicate_question_key"
@@ -1620,7 +1634,7 @@ export interface SectionContentError {
 
 export interface SectionContentValidation {
   ok: boolean;
-  errors: SectionContentError[];
+  errors: (SectionContentError | DynIssue)[];
   // v2.5 08 §8.6 ADDITIVE: non-blocking problems (`frame_scope_component`).
   // `ok` stays keyed to `errors` ONLY — a Section with warnings saves fine
   // (severity escalation to a blocking error happens at Quote
@@ -3993,7 +4007,7 @@ export function validateSectionContent(
   // triggers the composition-eligibility gate below.
   continueMode?: LeadgenContinueMode,
 ): SectionContentValidation {
-  const errors: SectionContentError[] = [];
+  const errors: SectionContentValidation["errors"] = [];
   const warnings: SectionContentError[] = [];
   const push = (code: SectionContentErrorCode, path: string, message: string): void => {
     errors.push({ code, path, message });
@@ -4016,6 +4030,16 @@ export function validateSectionContent(
     push("components_empty", "components", "A Section requires at least one component. Add one from the library.");
     return { ok: false, errors, warnings };
   }
+
+  ensureDynamicRegistered();
+  const dynamicParts = dynComponents();
+  const optionGroups = dynOptionGroups();
+  const addDynamicIssues = (base: string, issues: DynIssue[]): void => {
+    for (const { code, path, message } of issues) {
+      const field = path === "" || path.startsWith("[") ? base + path : `${base}.${path}`;
+      errors.push({ code, path: field, message });
+    }
+  };
 
   // Pass 1: collect the known-field universe (internal_field / question_key /
   // question_id + the expanded MQG-row / Address-role / Name-field answer
@@ -4054,9 +4078,30 @@ export function validateSectionContent(
       return;
     }
 
-    // type ∈ catalog (registry closing contract: a component NOT in the
-    // catalog cannot be placed).
     const type = raw["type"];
+    const props = isRecord(raw["props"]) ? raw["props"] : {};
+    if (Object.hasOwn(props, "dyn")) {
+      const options = props["dyn"];
+      const path = `${base}.props.dyn`;
+      if (!isRecord(options)) {
+        push("dynamic_options_invalid", path, "This component's dynamic options must be an object.");
+      } else {
+        for (const [key, value] of Object.entries(options)) {
+          const group = optionGroups.find(def => def.key === key);
+          const field = `${path}.${key}`;
+          if (group && (group.forTypes === "*" || (typeof type === "string" && group.forTypes.includes(type)))) {
+            addDynamicIssues(field, group.validate(value, raw));
+          } else {
+            push("unknown_dynamic_option", field, `The option '${key}' isn't available on this component.`);
+          }
+        }
+      }
+    }
+    const dynamicPart = dynamicParts.find(def => def.type === type);
+    if (dynamicPart) {
+      addDynamicIssues(base, dynamicPart.validate(raw));
+      return;
+    }
     if (!isKnownComponentType(type)) {
       // `type` is `unknown` here (a malformed import can put anything in this
       // slot) — humanizeId (via leadgenComponentName's own fallback) needs a
@@ -4112,8 +4157,6 @@ export function validateSectionContent(
         seenQuestionKeys.add(questionKey);
       }
     }
-
-    const props = isRecord(raw["props"]) ? raw["props"] : {};
 
     // P4c (register PC-12): props.requiredWhen — mirrors node.conditional's
     // validateConditional call EXACTLY (same shape check + same known-field
