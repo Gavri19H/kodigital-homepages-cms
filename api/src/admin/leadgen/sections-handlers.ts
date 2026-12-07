@@ -92,7 +92,11 @@ import { applyPreviewSimMarkup, parsePreviewSim } from "./preview-sim";
 // INLINED because the admin host has no tenant site context: every /lg/*
 // path (including the bundle URL) rides publicSiteContextMiddleware and 404s
 // on ADMIN_HOST, so a script-src from the studio srcdoc cannot load there.
-import { parseSectionDesignOverrides, projectSectionComponents } from "../../public/leadgen/config-dto";
+import {
+  parseSectionDesignOverrides, projectSectionComponents, type LeadgenPublicConfig, type PublicSectionComponent,
+} from "../../public/leadgen/config-dto";
+import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { dynCloneSteps, dynSectionFields, packsFor, usesDynamic } from "../../public/leadgen/dynamic/registry";
 import { LEADGEN_RUNTIME_JS } from "../../public/leadgen/runtime/engine-bundle.generated";
 import { LEADGEN_TEMPLATE_VERSION } from "../../cache/cache-keys";
 import { escapeHtml } from "../templates/layout";
@@ -208,14 +212,18 @@ export async function resolveSectionRow(
   return row ?? null;
 }
 
-export function sectionRowToApi(row: LeadgenSectionRow): LeadgenSectionApi {
+export function sectionRowToApi(row: LeadgenSectionRow) {
+  const { display_mode, continue_timing_json, dyn_json, ...legacy } = row;
   return {
-    ...row,
+    ...legacy,
     image_json: parseJsonColumn(row.image_json),
     content_json: parseJsonColumn(row.content_json),
     design_overrides_json: parseJsonColumn(row.design_overrides_json),
     address_validation_enabled: row.address_validation_enabled !== 0,
-  };
+    ...(display_mode != null && { display_mode }),
+    ...(continue_timing_json != null && { continue_timing: parseObjectColumn(continue_timing_json) }),
+    ...(dyn_json != null && { dyn: parseObjectColumn(dyn_json) }),
+  } satisfies LeadgenSectionApi;
 }
 
 function availableOfferRowToApi(row: LeadgenSectionAvailableOfferRow): Record<string, unknown> {
@@ -843,10 +851,65 @@ export async function listSectionsHandler(c: AdminContext): Promise<Response> {
 // The shared SAVE core (create + patch)
 // ---------------------------------------------------------------------------
 
+type DynamicSectionColumns = Pick<LeadgenSectionRow, "display_mode" | "continue_timing_json" | "dyn_json">;
+
+function parseDynamicSectionFields(body: Record<string, unknown>, errors: FieldErrors): DynamicSectionColumns {
+  const columns: DynamicSectionColumns = {};
+  if (body.display_mode !== undefined) {
+    if (body.display_mode === "popup" || body.display_mode === "screen") {
+      columns.display_mode = body.display_mode === "screen" ? null : "popup";
+    } else {
+      errors.display_mode = 'Choose "screen" or "popup" for the display mode.';
+    }
+  }
+  if (body.continue_timing !== undefined) {
+    if (body.continue_timing === null || isRecord(body.continue_timing)) {
+      columns.continue_timing_json = body.continue_timing === null ? null : JSON.stringify(body.continue_timing);
+    } else {
+      errors.continue_timing = "Continue timing must be an object. Use null to clear it.";
+    }
+  }
+  if (body.dyn !== undefined) {
+    if (!isRecord(body.dyn)) {
+      errors.dyn = "Dynamic section settings must be an object.";
+    } else {
+      for (const [key, value] of Object.entries(body.dyn)) {
+        const field = dynSectionFields().find(def => def.key === key);
+        if (!field) {
+          errors[`dyn.${key}`] = `Unknown dynamic section setting "${key}".`;
+          continue;
+        }
+        for (const issue of field.validate(value)) {
+          const path = [`dyn.${key}`, issue.path].filter(Boolean).join(".");
+          errors[path] = errors[path] ? `${errors[path]} ${issue.message}` : issue.message;
+        }
+      }
+      columns.dyn_json = Object.keys(body.dyn).length ? JSON.stringify(body.dyn) : null;
+    }
+  }
+  return columns;
+}
+
+// Omitted settings keep their stored bytes, including on a concurrent scalar PATCH.
+// Legacy saves do not need to address any of the optional 0084 columns.
+function dynamicSectionWrites(db: D1Database, publicId: string, columns: DynamicSectionColumns): D1PreparedStatement[] {
+  const { display_mode, continue_timing_json, dyn_json } = columns;
+  if (display_mode === undefined && continue_timing_json === undefined && dyn_json === undefined) return [];
+  return [db.prepare(`UPDATE leadgen_sections SET
+    display_mode = CASE WHEN ? THEN ? ELSE display_mode END,
+    continue_timing_json = CASE WHEN ? THEN ? ELSE continue_timing_json END,
+    dyn_json = CASE WHEN ? THEN ? ELSE dyn_json END
+    WHERE public_id = ?`).bind(
+    Number(display_mode !== undefined), display_mode ?? null,
+    Number(continue_timing_json !== undefined), continue_timing_json ?? null,
+    Number(dyn_json !== undefined), dyn_json ?? null, publicId,
+  )];
+}
+
 interface SaveOutcome {
   errors: FieldErrors | null;
   rebuild: RebuildResult | null;
-  value: ReturnType<typeof validateSection>["value"];
+  value: (LeadgenSectionInput & DynamicSectionColumns) | null;
   contentHtml: string;
   // FIX 5 (03 §3.6): the content validator's non-blocking warnings as
   // Problem rows — threaded into the POST/PATCH SUCCESS response so a save
@@ -858,8 +921,12 @@ interface SaveOutcome {
 // archived/mismatched mappings, and rebuild the derived indexes. Pure of any
 // write — the caller commits the batch.
 async function prepareSave(c: AdminContext, body: Record<string, unknown>): Promise<SaveOutcome> {
+  ensureDynamicRegistered();
   const { errors, value, problems } = validateSection(body);
-  if (value === null) return { errors, rebuild: null, value: null, contentHtml: "", problems: [] };
+  const dyn = parseDynamicSectionFields(body, errors);
+  if (value === null || Object.keys(errors).length > 0) {
+    return { errors, rebuild: null, value: null, contentHtml: "", problems: [] };
+  }
 
   const parsed = await parseAnswerMaps(c.env.DB, body, value.content);
   const mergedErrors: FieldErrors = { ...parsed.errors };
@@ -908,7 +975,7 @@ async function prepareSave(c: AdminContext, body: Record<string, unknown>): Prom
   return {
     errors: null,
     rebuild,
-    value,
+    value: { ...value, ...dyn },
     contentHtml: renderContentHtml(value, vehicle),
     problems: [...problems, ...parsed.warnings],
   };
@@ -952,6 +1019,7 @@ export async function createSectionHandler(c: AdminContext): Promise<Response> {
       null,
     ),
     ...derivedStatements(c.env.DB, { publicId }, prepared.rebuild, null),
+    ...dynamicSectionWrites(c.env.DB, publicId, value),
   ];
   await c.env.DB.batch(statements);
 
@@ -1086,6 +1154,9 @@ const SECTION_PATCH_FIELDS = [
   "content_json",
   "content",
   "continue_mode",
+  "display_mode",
+  "continue_timing",
+  "dyn",
   "design_overrides_json",
   "design_overrides",
   "address_validation_enabled",
@@ -1140,8 +1211,10 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
   const value = prepared.value;
 
   const contentChanged = value.content_json !== existing.content_json;
+  const dynamicChanged = (["display_mode", "continue_timing_json", "dyn_json"] as const)
+    .some(key => value[key] !== undefined && value[key] !== (existing[key] ?? null));
   const mappingProvided = body["answer_maps"] !== undefined || body["selected_offers"] !== undefined;
-  const contentVersion = existing.content_version + (contentChanged ? 1 : 0);
+  const contentVersion = existing.content_version + (contentChanged || dynamicChanged ? 1 : 0);
   const mappingVersion = existing.section_mapping_version + (mappingProvided || contentChanged ? 1 : 0);
 
   const statements: D1PreparedStatement[] = [
@@ -1170,6 +1243,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
       existing.id,
     ),
     ...derivedStatements(c.env.DB, { id: existing.id }, prepared.rebuild, existing.id),
+    ...dynamicSectionWrites(c.env.DB, existing.public_id, value),
   ];
   // The bundle stores the full placed section, including metadata and the save
   // timestamp. Return all its consumers. Advance the shell version only for a
@@ -1185,7 +1259,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
     .bind(existing.id, contentVersion, mappingVersion, value.content_json, value.headline_text, value.subheadline_text,
       value.continue_mode, value.design_overrides_json, Number(value.address_validation_enabled), Number(hasNewMaps));
   const consumers = await commitLeadgenContentChange(c, statements, affected, "leadgen.section.update");
-  if (contentChanged && consumers > 0) {
+  if ((contentChanged || dynamicChanged) && consumers > 0) {
     const eviction = evictSectionKv(c, existing.id).catch(err => console.error("leadgen section KV eviction failed", err));
     const ctx = cacheExecutionCtx(c);
     if (ctx) ctx.waitUntil(eviction);
@@ -1328,38 +1402,53 @@ export async function deleteSectionHandler(c: AdminContext): Promise<Response> {
 // OLD public_id) is never copied.
 // ---------------------------------------------------------------------------
 
-export async function duplicateSectionHandler(c: AdminContext): Promise<Response> {
-  const src = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
-  if (src === null) return c.json({ error: "Not Found" }, 404);
+// Clone steps take numeric ids before D1 executes their statements. Keep SQLite's
+// AUTOINCREMENT allocation and guard the prediction inside the same INSERT. If
+// another writer advances the sequence, the required public_id is NULL and D1
+// rolls the batch back before any hook can attach data to the wrong row.
+export async function nextCloneId(db: D1Database, table: "leadgen_sections" | "leadgen_quotes" | "leadgen_funnel_variants"): Promise<number> {
+  const row = await db.prepare("SELECT seq FROM sqlite_sequence WHERE name = ?").bind(table).first<{ seq: number }>();
+  return (row?.seq ?? 0) + 1;
+}
 
-  const body = (await readJsonBody(c)) ?? {};
-  const rawName = trimmedString(body["section_name"] ?? body["name"]);
-  const name = rawName ?? `${src.section_name} (copy)`;
+// Binds: public id, expected numeric id (NULL = ordinary insert), table name.
+export const CLONE_PUBLIC_ID_SQL =
+  "(SELECT ?1 WHERE ?2 IS NULL OR ?2 = 1 + COALESCE((SELECT seq FROM sqlite_sequence WHERE name = ?3), 0))";
 
-  // Read the source's own offer-mapping config BEFORE any write (the §7.3
-  // "one transaction" idiom) — RAW rows, copied byte-verbatim (no JSON
-  // parse/re-stringify round-trip that could reformat the stored text).
-  const srcAvailableOffers = await c.env.DB.prepare(
-    "SELECT * FROM leadgen_section_available_offers WHERE section_id = ? ORDER BY offer_id ASC",
-  )
-    .bind(src.id)
-    .all<LeadgenSectionAvailableOfferRow>();
-  const srcAnswerMaps = await c.env.DB.prepare(
-    "SELECT * FROM leadgen_section_answer_maps WHERE section_id = ? ORDER BY id ASC",
-  )
-    .bind(src.id)
-    .all<LeadgenSectionAnswerMapRow>();
+export async function retryCloneIdConflict(c: AdminContext, copy: () => Promise<Response>): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await copy();
+    } catch (error) {
+      const message = error instanceof Error ? `${error.message} ${error.cause ?? ""}` : String(error);
+      if (!/NOT NULL constraint failed: leadgen_(sections|quotes|funnel_variants)\.public_id\b/.test(message)) throw error;
+      if (attempt === 2) return c.json({ error: "Another copy was saved at the same time. Please try again." }, 409);
+    }
+  }
+}
 
+export async function prepareSectionDuplicate(
+  db: D1Database,
+  src: LeadgenSectionRow,
+  toSectionId: number | null,
+  name = `${src.section_name} (copy)`,
+) {
+  const [availableOfferRows, answerMapRows] = await Promise.all([
+    readAvailableOffers(db, src.id),
+    readAnswerMaps(db, src.id),
+  ]);
   const publicId = mintPublicId("section");
   const statements: D1PreparedStatement[] = [
-    c.env.DB.prepare(
+    db.prepare(
       `INSERT INTO leadgen_sections
          (public_id, section_name, activity, vertical, headline_text, subheadline_text, image_json,
           content_json, content_html, continue_mode, design_overrides_json, address_validation_enabled,
           status, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+       VALUES (` + CLONE_PUBLIC_ID_SQL + `, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
     ).bind(
       publicId,
+      toSectionId,
+      "leadgen_sections",
       name,
       src.activity,
       src.vertical,
@@ -1373,12 +1462,12 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
       src.address_validation_enabled,
       null,
     ),
+    ...dynamicSectionWrites(db, publicId, src),
   ];
 
-  const availableOfferRows = srcAvailableOffers.results ?? [];
   for (const offer of availableOfferRows) {
     statements.push(
-      c.env.DB.prepare(
+      db.prepare(
         `INSERT INTO leadgen_section_available_offers
            (section_id, offer_id, selected, mapping_state, required_fields_total, required_fields_mapped)
          VALUES ((SELECT id FROM leadgen_sections WHERE public_id = ?), ?, ?, ?, ?, ?)`,
@@ -1393,14 +1482,13 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
     );
   }
 
-  const answerMapRows = srcAnswerMaps.results ?? [];
   for (const map of answerMapRows) {
     // F18 (0069): copy "Send as" only when the source row set it — a copy of
     // a row without it is the exact pre-0069 statement.
     const sendAs = readAnswerSendAs((map as AnswerMapRowWithSendAs).send_as);
     const withSendAs = sendAs !== undefined && sendAs !== "name";
     statements.push(
-      c.env.DB.prepare(
+      db.prepare(
         `INSERT INTO leadgen_section_answer_maps
            (public_id, section_id, question_id, question_key, internal_field, answer_type, offer_id,
             payload_schema_id, payload_schema_public_id, offer_payload_field_path, provider_expected_type,
@@ -1431,24 +1519,36 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
     );
   }
 
-  // §7.3-style one transaction: the section + every available-offer/
-  // answer-map row land in ONE batch via a public_id subquery — a mid-batch
-  // failure rolls the WHOLE clone back, never a section with a partial copy.
-  await c.env.DB.batch(statements);
+  if (toSectionId !== null) {
+    ensureDynamicRegistered();
+    for (const step of dynCloneSteps()) {
+      if (step.onSectionDuplicate) statements.push(...await step.onSectionDuplicate(db, { fromSectionId: src.id, toSectionId }));
+    }
+  }
+  return { publicId, statements, copied: { available_offers: availableOfferRows.length, answer_maps: answerMapRows.length } };
+}
 
-  const dup = await c.env.DB.prepare("SELECT * FROM leadgen_sections WHERE public_id = ? LIMIT 1")
-    .bind(publicId)
-    .first<LeadgenSectionRow>();
-  if (!dup) return c.json({ error: "Duplicate failed" }, 500);
-  return c.json(
-    {
+export async function duplicateSectionHandler(c: AdminContext): Promise<Response> {
+  const src = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
+  if (src === null) return c.json({ error: "Not Found" }, 404);
+  const body = (await readJsonBody(c)) ?? {};
+  const name = trimmedString(body["section_name"] ?? body["name"]) ?? undefined;
+  ensureDynamicRegistered();
+  return retryCloneIdConflict(c, async () => {
+    const toSectionId = dynCloneSteps().some(step => step.onSectionDuplicate)
+      ? await nextCloneId(c.env.DB, "leadgen_sections") : null;
+    const { publicId, statements, copied } = await prepareSectionDuplicate(c.env.DB, src, toSectionId, name);
+    await c.env.DB.batch(statements);
+
+    const dup = await resolveSectionRow(c.env.DB, publicId);
+    if (!dup) return c.json({ error: "Duplicate failed" }, 500);
+    return c.json({
       ...(await sectionDetailJson(c.env.DB, dup)),
       duplicated_from: { id: src.id, public_id: src.public_id, name: src.section_name },
-      copied: { available_offers: availableOfferRows.length, answer_maps: answerMapRows.length },
+      copied,
       not_copied: ["analytics"],
-    },
-    201,
-  );
+    }, 201);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1801,9 +1901,52 @@ async function resolveSectionPreviewFrame(
     },
   };
 }
+function previewObject(raw: unknown): Record<string, unknown> | null {
+  return typeof raw === "string" ? parseObjectColumn(raw) : isRecord(raw) ? raw : null;
+}
+
+// A draft may use options on a layout container that disappears in the public
+// projection. Give the registry its usual component.dyn shape for pack lookup.
+function draftPackComponents(nodes: LeadgenComponentNode[]): PublicSectionComponent[] {
+  return nodes.map(node => ({
+    type: node.type,
+    question_id: node.question_id,
+    props: {},
+    ...(node.props?.dyn !== undefined && { dyn: isRecord(node.props.dyn) ? node.props.dyn : {} }),
+    ...(Array.isArray(node.children) && { children: draftPackComponents(node.children) }),
+  }));
+}
+
+async function previewRuntimeScripts(
+  config: LeadgenPublicConfig, nodes: LeadgenComponentNode[], draftDyn: Record<string, unknown> | null,
+): Promise<string> {
+  const draftConfig = { ...config, sections: [{
+    ...config.sections[0]!,
+    ...(draftDyn && Object.keys(draftDyn).length > 0 && { dyn: draftDyn }),
+    components: draftPackComponents(nodes),
+  }] };
+  const inlineJs = (js: string) => js.replace(/<\/script/gi, "<\\/script");
+  if (!usesDynamic(config) && !usesDynamic(draftConfig)) {
+    return `<script data-lg-runtime-version="${LEADGEN_TEMPLATE_VERSION}">${inlineJs(LEADGEN_RUNTIME_JS)}</script>`;
+  }
+  const [{ LG_DYN_ENGINE_JS }, { LG_DYN_PACKS }] = await Promise.all([
+    import("../../public/leadgen/dynamic/client/dyn-engine.generated"),
+    import("../../public/leadgen/dynamic/packs.generated"),
+  ]);
+  // A section preview has exactly one screen, so all its packs are first-screen packs.
+  const names = new Set([...packsFor(config).first, ...packsFor(draftConfig).first]);
+  let scripts = `<script data-lg-dyn-engine>${inlineJs(LG_DYN_ENGINE_JS)}</script>`;
+  for (const name of names) {
+    const pack = LG_DYN_PACKS[name];
+    if (pack) scripts += `<script data-lg-dyn-pack="${escapeHtml(name)}">${inlineJs(pack.js)}</script>`;
+  }
+  return scripts;
+}
+
 export async function previewSectionHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
+  ensureDynamicRegistered();
 
   const rawContent = body["content_json"] ?? body["content"];
   let content: LeadgenSectionContent = { components: [] };
@@ -2187,10 +2330,19 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     const headline = typeof body["headline"] === "string" ? (body["headline"] as string) : "";
     const continueMode = body["continue_mode"] === "auto_advance" ? "auto_advance" : "button";
     const addressValidation = body["address_validation_enabled"] === true;
-    const previewConfig = {
-      quote_id: "lgq_preview",
-      funnel_id: "lgf_preview",
-      funnel_variant_id: "lgn_preview",
+    const timing = previewObject(body.continue_timing ?? body.continue_timing_json);
+    const draftDyn = previewObject(body.dyn ?? body.dyn_json);
+    const dyn: Record<string, unknown> = {};
+    for (const field of dynSectionFields()) {
+      if (draftDyn && Object.hasOwn(draftDyn, field.key)) {
+        const projected = field.project(draftDyn[field.key]);
+        if (projected !== undefined) dyn[field.key] = projected;
+      }
+    }
+    const previewConfig: LeadgenPublicConfig = {
+      quote_id: "lgq_preview" as LeadgenPublicConfig["quote_id"],
+      funnel_id: "lgf_preview" as LeadgenPublicConfig["funnel_id"],
+      funnel_variant_id: "lgn_preview" as LeadgenPublicConfig["funnel_variant_id"],
       funnel_name: "Studio preview",
       content_version: 0,
       funnel_design_id: design.id,
@@ -2211,6 +2363,9 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
           address_validation_enabled: addressValidation,
           section_mapping_version: 0,
           answer_mapping_version: "",
+          ...(body.display_mode === "popup" && { display_mode: "popup" as const }),
+          ...(timing && { continue_timing: timing }),
+          ...(Object.keys(dyn).length > 0 && { dyn }),
           // The FULL component list (the engine applies dependency visibility
           // itself, exactly as on the live shell). R2 P1 §①: projectSection-
           // Components is the SAME projection the LIVE config uses — layout
@@ -2249,14 +2404,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     preview["events_html"] = shellDoc(
       "",
       `<script type="application/json" id="lg-config">${configJson}</script>` +
-        // The BYTE-IDENTICAL bundle /lg/runtime/{LEADGEN_TEMPLATE_VERSION}.js
-        // serves, inlined (see the import note: /lg/* is site-scoped and 404s on
-        // the admin host, so the srcdoc cannot script-src it there). The version
-        // rides as a data attribute for observability; the `</script` escape is
-        // a defensive no-op today (the generated bundle contains none — any
-        // future occurrence must sit inside a JS string/regex where `<\/` is
-        // byte-equivalent).
-        `<script data-lg-runtime-version="${LEADGEN_TEMPLATE_VERSION}">${LEADGEN_RUNTIME_JS.replace(/<\/script/gi, "<\\/script")}</script>`,
+        await previewRuntimeScripts(previewConfig, nodes, draftDyn),
     );
     // §9.2/§14.9: a NON-default sim is a server-rendered STILL. The MAIN
     // preview document must NOT hydrate — engine boot re-applies dependency
