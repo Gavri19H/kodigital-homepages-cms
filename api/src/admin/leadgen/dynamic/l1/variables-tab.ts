@@ -1,0 +1,528 @@
+import { escapeHtml } from "../../../templates/layout";
+import { registerDynQuoteTab } from "../slots";
+import { L1_CALC_EDITOR_SCRIPT } from "./calc-editor-script";
+import { L1_IF_EDITOR_SCRIPT } from "./if-editor-script";
+import { REMOVED_VARIABLES_HEADER } from "./variables-routes";
+
+export function registerL1VariablesTab(): void {
+  registerDynQuoteTab({
+    lane: "l1",
+    key: "variables",
+    label: "Variables",
+    async render({ quoteId }) {
+      return `<section data-l1-vars data-quote-id="${escapeHtml(quoteId)}">
+  <h3>Answers</h3>
+  <ul data-l1-answers></ul>
+  <h3>Ready-made</h3>
+  <ul data-l1-ready></ul>
+  <h3>Calculations</h3>
+  <ul data-l1-calcs></ul>
+  <button type="button" class="btn btn-outline" data-l1-new-calc disabled>New calculation</button>
+  <div data-l1-calc-editor hidden>
+    <label>Calculation name <input type="text" aria-label="Calculation name" maxlength="60"></label>
+    <button type="button" class="btn btn-outline" data-l1-kind="arith">Arithmetic</button>
+    <button type="button" class="btn btn-outline" data-l1-kind="ifelse">If \u2026 then \u2026 else</button>
+    <div data-l1-calc-body></div>
+    <p data-l1-calc-example>Example with this visitor: \u2014</p>
+    <label>Round to <select aria-label="Round to">
+      <option value="">Don't round</option><option value="0">Whole</option>
+      <option value="1">1 decimal</option><option value="2">2 decimals</option>
+    </select></label>
+    <button type="button" class="btn btn-primary" data-l1-save-calc>Save calculation</button>
+    <button type="button" class="btn btn-outline" data-l1-cancel>Cancel</button>
+  </div>
+  <h3>Timers</h3>
+  <ul data-l1-timers></ul>
+  <button type="button" class="btn btn-outline" data-l1-new-timer disabled>New timer</button>
+  <div data-l1-timer-editor hidden>
+    <label>Timer name <input type="text" aria-label="Timer name" maxlength="60"></label>
+    <label>Starts when this screen first shows <select aria-label="Starts when this screen first shows"></select></label>
+    <label>Minutes <input type="number" aria-label="Minutes" min="0"></label>
+    <label>Seconds <input type="number" aria-label="Seconds" min="0"></label>
+    <button type="button" class="btn btn-primary" data-l1-save-timer>Save timer</button>
+    <button type="button" class="btn btn-outline" data-l1-cancel>Cancel</button>
+  </div>
+  <button type="button" class="btn btn-primary" data-l1-save disabled>Save variables</button>
+  <p data-l1-status role="status"></p>
+</section>`;
+    },
+    script: L1_TAB_SCRIPT + L1_CALC_EDITOR_SCRIPT + L1_IF_EDITOR_SCRIPT,
+  });
+}
+
+export const L1_TAB_SCRIPT = `
+;(function () {
+  var root = document.querySelector('[data-l1-vars]');
+  if (!root) return;
+  function find(selector) { return root.querySelector(selector); }
+  var status = find('[data-l1-status]');
+  var newCalc = find('[data-l1-new-calc]');
+  var newTimer = find('[data-l1-new-timer]');
+  var save = find('[data-l1-save]');
+  var calcEditor = find('[data-l1-calc-editor]');
+  var calcBody = find('[data-l1-calc-body]');
+  var calcName = calcEditor.querySelector('input');
+  var rounding = calcEditor.querySelector('select');
+  var kindButtons = calcEditor.querySelectorAll('[data-l1-kind]');
+  var timerEditor = find('[data-l1-timer-editor]');
+  var timerName = timerEditor.querySelector('input');
+  var screen = timerEditor.querySelector('select');
+  var minutes = timerEditor.querySelector('[aria-label="Minutes"]');
+  var seconds = timerEditor.querySelector('[aria-label="Seconds"]');
+  var dash = '\\u2014';
+
+  // The two editor scripts register synchronously immediately after this script.
+  var vars = window.__L1_VARS__ = {
+    quoteId: Number(root.getAttribute('data-quote-id')),
+    data: null, settings: null, editors: {}, refresh: refresh, example: example, markDirty: markDirty, excludedCalcIds: excludedCalcIds
+  };
+  var base = '/api/admin/leadgen/dyn/l1/variables';
+  var query = '?quote_id=' + encodeURIComponent(vars.quoteId);
+  var listPreviews = new Map();
+  var editorPreview = previewLine(find('[data-l1-calc-example]'), 'Example with this visitor: ');
+  var revision = 0;
+  var removedRows = new Map();
+  var editingCalc = null;
+  var editingTimer = null;
+  var kind;
+
+  function element(tag, text) {
+    var el = document.createElement(tag);
+    if (text !== undefined) el.textContent = String(text);
+    return el;
+  }
+
+  function option(select, label, value) {
+    var el = element('option', label);
+    el.value = String(value);
+    select.appendChild(el);
+  }
+
+  function request(method, suffix, payload) {
+    var init = { method: method, credentials: 'same-origin' };
+    if (payload !== undefined) {
+      init.headers = { 'Content-Type': 'application/json' };
+      if (method === 'PUT' && removedRows.size) {
+        var reused = payload.calcs.map(function (calc) { return 'calc:' + calc.id; })
+          .concat(payload.timers.map(function (timer) { return 'timer:' + timer.id; }))
+          .filter(function (ref) { return removedRows.has(ref); });
+        if (reused.length) init.headers['${REMOVED_VARIABLES_HEADER}'] = reused.join(',');
+      }
+      init.body = JSON.stringify(payload);
+    }
+    return fetch(base + suffix + query, init);
+  }
+
+  function example(tree) {
+    return request('POST', '/example', { settings: vars.settings, tree: tree }).then(function (response) {
+      if (!response.ok) throw new Error('Example unavailable');
+      return response.json();
+    });
+  }
+
+  function markDirty() {
+    revision++;
+    status.textContent = 'Unsaved changes';
+  }
+
+  // Each line discards any response that predates its latest input or a cancel.
+  function previewLine(output, prefix, fallback) {
+    fallback = fallback || dash;
+    var version = 0;
+    var timeout;
+    return function update(tree, delay) {
+      var current = ++version;
+      clearTimeout(timeout);
+      if (!tree) {
+        output.textContent = prefix + fallback;
+        return;
+      }
+      function show() {
+        vars.example(tree).then(function (result) {
+          if (current === version) output.textContent = prefix + result.text;
+        }, function () {
+          if (current === version) output.textContent = prefix + fallback;
+        });
+      }
+      if (delay) timeout = setTimeout(show, 250);
+      else show();
+    };
+  }
+
+  function row(list, id, label) {
+    var item = element('li');
+    item.className = 'lg-list-row';
+    item.setAttribute('data-l1-row', id);
+    item.appendChild(element('span', label));
+    var output = element('span');
+    output.setAttribute('data-l1-example', '');
+    item.appendChild(output);
+    list.appendChild(item);
+    return { item: item, output: output };
+  }
+
+  function sampleRow(list, variable) {
+    var id = variable.id;
+    var valueType = variable.valueType;
+    var choices = variable.choices || [];
+    var parts = row(list, id, variable.label);
+    var output = parts.output;
+    var readOnly = variable.readOnly || id === 'ready:today' || id === 'ready:current_year';
+    var samples = vars.settings.samples;
+    function sampleValue() {
+      return readOnly || samples[id] === undefined ? variable.defaultSample : samples[id];
+    }
+    function choiceFor(value) {
+      var text = String(value);
+      return choices.find(function (entry) { return entry.value === text || entry.authoredValue === text; });
+    }
+    function showSample() {
+      var value = sampleValue();
+      if (variable.example !== undefined && (readOnly || samples[id] === variable.sample)) {
+        output.textContent = variable.example;
+        return;
+      }
+      var text = String(value);
+      var choice = choiceFor(value);
+      if (choice) text = choice.label;
+      else if (valueType === 'date' && value) {
+        var date = new Date(text);
+        text = isNaN(date.getTime()) ? 'Invalid date' :
+          date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+      } else if (value === undefined || value === '') text = 'Empty text';
+      else if (variable.unit) text += ' ' + variable.unit;
+      output.textContent = text;
+    }
+    showSample();
+    if (readOnly) {
+      output.setAttribute('data-l1-sample', '');
+      output.setAttribute('aria-label', 'Sample value for ' + variable.label);
+      return;
+    }
+    var numeric = valueType === 'number' || valueType === 'money';
+    var control = element(choices.length ? 'select' : 'input');
+    control.setAttribute('data-l1-sample', '');
+    control.setAttribute('aria-label', 'Sample value for ' + variable.label);
+    if (choices.length) {
+      choices.forEach(function (choice) { option(control, choice.label, choice.value); });
+    } else {
+      control.setAttribute('type', numeric ? 'number' : valueType === 'date' ? 'date' : 'text');
+      if (numeric) control.setAttribute('step', 'any');
+    }
+    var initial = sampleValue();
+    var selected = choiceFor(initial);
+    control.value = selected ? selected.value : initial === undefined ? '' : String(initial);
+    parts.item.appendChild(control);
+    function changeSample() {
+      var raw = control.value;
+      if (raw === '') {
+        if (samples[id] === undefined) return;
+        delete samples[id];
+      } else {
+        var value = raw;
+        if (numeric) {
+          value = Number(raw);
+          if (!Number.isFinite(value)) return;
+        } else if (valueType === 'bool' && (raw === 'true' || raw === 'false')) {
+          value = raw === 'true';
+        }
+        if (samples[id] === value) return;
+        samples[id] = value;
+      }
+      showSample();
+      vars.markDirty();
+      listPreviews.forEach(function (update, calc) { update(calc.tree, true); });
+      updateEditorExample();
+    }
+    control.addEventListener('input', changeSample);
+    control.addEventListener('change', changeSample);
+  }
+
+  function action(item, label, onClick) {
+    var button = element('button', label);
+    button.setAttribute('type', 'button');
+    button.className = 'btn btn-sm btn-outline';
+    button.addEventListener('click', onClick);
+    item.appendChild(button);
+  }
+
+  function variableActions(item, variable, list, open) {
+    action(item, 'Edit', function () { open(variable); });
+    action(item, 'Remove', function () {
+      var index = list.indexOf(variable);
+      if (index < 0) return;
+      list.splice(index, 1);
+      if (editingCalc === variable) closeCalc();
+      if (editingTimer === variable) timerEditor.hidden = true;
+      vars.markDirty();
+      removedRows.set(item.getAttribute('data-l1-row'), revision);
+      vars.refresh();
+    });
+  }
+
+  function refresh(initial) {
+    if (!vars.data) return;
+    var answers = find('[data-l1-answers]');
+    var ready = find('[data-l1-ready]');
+    var calcs = find('[data-l1-calcs]');
+    var timers = find('[data-l1-timers]');
+    listPreviews.forEach(function (update) { update(null); });
+    listPreviews.clear();
+    [answers, ready, calcs, timers].forEach(function (list) { list.textContent = ''; });
+    vars.data.answers.forEach(function (variable) { sampleRow(answers, variable); });
+    var groups = new Map();
+    vars.data.ready.forEach(function (variable) {
+      if (!groups.has(variable.group)) groups.set(variable.group, []);
+      groups.get(variable.group).push(variable);
+    });
+    groups.forEach(function (variables, group) {
+      var list = ready;
+      if (group !== 'Ready-made') {
+        var heading = element('li');
+        heading.appendChild(element('strong', group));
+        list = element('ul');
+        list.setAttribute('aria-label', group);
+        heading.appendChild(list);
+        ready.appendChild(heading);
+      }
+      variables.forEach(function (variable) { sampleRow(list, variable); });
+    });
+    vars.settings.calcs.forEach(function (calc) {
+      var parts = row(calcs, 'calc:' + calc.id, calc.label);
+      var update = previewLine(parts.output, '', 'Example unavailable');
+      listPreviews.set(calc, update);
+      var saved = initial && vars.data.calculationExamples && vars.data.calculationExamples[calc.id];
+      if (saved) parts.output.textContent = saved;
+      else {
+        parts.output.textContent = 'Calculating...';
+        update(calc.tree);
+      }
+      variableActions(parts.item, calc, vars.settings.calcs, openCalc);
+    });
+    vars.settings.timers.forEach(function (timer) {
+      var parts = row(timers, 'timer:' + timer.id, timer.label);
+      parts.output.textContent = String(Math.floor(timer.seconds / 60)).padStart(2, '0') + ':' +
+        String(timer.seconds % 60).padStart(2, '0');
+      variableActions(parts.item, timer, vars.settings.timers, openTimer);
+    });
+    var editor = !calcEditor.hidden && vars.editors[kind];
+    if (editor && editor.refreshChoices) editor.refreshChoices(calcBody, editingCalc && editingCalc.id);
+    updateEditorExample();
+  }
+
+  function nextRowId(list, prefix) {
+    var last = list.reduce(function (highest, entry) {
+      return Math.max(highest, Number(entry.id.slice(1)));
+    }, 0);
+    return prefix + (last + 1);
+  }
+
+  function saveRow(list, prefix, existing, fields) {
+    if (existing) Object.assign(existing, fields);
+    else list.push(Object.assign({ id: nextRowId(list, prefix) }, fields));
+    vars.markDirty();
+    vars.refresh();
+  }
+
+  function calcReferences(tree) {
+    var ids = [];
+    var rulePrefix = 'dyn:l1:calc_';
+    function visit(node) {
+      if ('var' in node && node.var.startsWith('calc:')) ids.push(node.var.slice(5));
+      if (!('op' in node)) return;
+      if (node.op === 'if' && node.cond && Array.isArray(node.cond.groups)) {
+        node.cond.groups.forEach(function (rule) {
+          if (rule && typeof rule.field === 'string' && rule.field.startsWith(rulePrefix)) {
+            ids.push(rule.field.slice(rulePrefix.length));
+          }
+        });
+      }
+      node.args.forEach(visit);
+    }
+    visit(tree);
+    return ids;
+  }
+
+  function excludedCalcIds(editingId) {
+    var calcs = vars.settings.calcs;
+    var dependents = new Map();
+    calcs.forEach(function (calc) {
+      calcReferences(calc.tree).forEach(function (ref) {
+        if (!dependents.has(ref)) dependents.set(ref, []);
+        dependents.get(ref).push(calc.id);
+      });
+    });
+    var excluded = new Set([editingId == null ? nextRowId(calcs, 'c') : editingId]);
+    // Set iteration also visits each newly added dependent, once.
+    excluded.forEach(function (id) {
+      (dependents.get(id) || []).forEach(function (dependent) { excluded.add(dependent); });
+    });
+    return excluded;
+  }
+
+  function mountKind(next) {
+    kind = next;
+    Array.prototype.forEach.call(kindButtons, function (button) {
+      button.setAttribute('aria-pressed', String(button.getAttribute('data-l1-kind') === kind));
+    });
+    calcBody.textContent = '';
+    var editor = vars.editors[kind];
+    if (editor) {
+      var calc = null;
+      if (editingCalc) {
+        var stored = editingCalc.tree;
+        var tree = stored.op === 'round' ? stored.args[0] : stored;
+        if (kind === (tree.op === 'if' ? 'ifelse' : 'arith')) {
+          calc = { id: editingCalc.id, label: editingCalc.label, tree: JSON.parse(JSON.stringify(tree)) };
+        }
+      }
+      editor.mount(calcBody, calc, { editingId: editingCalc && editingCalc.id });
+    } else {
+      calcBody.textContent = 'This kind is not available yet.';
+    }
+    updateEditorExample();
+  }
+
+  function openCalc(calc) {
+    editingCalc = calc;
+    calcName.value = calc ? calc.label : '';
+    var tree = calc && calc.tree;
+    rounding.value = '';
+    rounding.removeAttribute('title');
+    if (tree && tree.op === 'round') {
+      var digits = tree.digits === undefined ? 0 : tree.digits;
+      rounding.value = String(digits);
+      if (rounding.value === '') rounding.setAttribute('title', 'Rounded to ' + digits + ' decimal places');
+      tree = tree.args[0];
+    }
+    calcEditor.hidden = false;
+    mountKind(tree && tree.op === 'if' ? 'ifelse' : 'arith');
+    calcName.focus();
+  }
+
+  function readTree() {
+    var editor = vars.editors[kind];
+    var tree = editor && editor.read(calcBody);
+    if (!tree) return null;
+    if (rounding.value !== '') return { op: 'round', digits: Number(rounding.value), args: [tree] };
+    // A stored precision outside the picker leaves it unselected. Choosing
+    // Don't round explicitly selects the first option and removes the wrapper.
+    if (rounding.selectedIndex === -1 && editingCalc && editingCalc.tree.op === 'round') {
+      return Object.assign({}, editingCalc.tree, { args: [tree] });
+    }
+    return tree;
+  }
+
+  function updateEditorExample() {
+    if (!calcEditor.hidden) editorPreview(readTree(), true);
+  }
+
+  function closeCalc() {
+    calcEditor.hidden = true;
+    editingCalc = null;
+    editorPreview(null);
+  }
+
+  newCalc.addEventListener('click', function () { openCalc(null); });
+  Array.prototype.forEach.call(kindButtons, function (button) {
+    button.addEventListener('click', function () {
+      var next = button.getAttribute('data-l1-kind');
+      if (kind !== next) mountKind(next);
+    });
+  });
+  calcEditor.addEventListener('input', updateEditorExample);
+  calcEditor.addEventListener('change', updateEditorExample);
+  calcEditor.querySelector('[data-l1-cancel]').addEventListener('click', closeCalc);
+  find('[data-l1-save-calc]').addEventListener('click', function () {
+    var label = calcName.value.trim();
+    var tree = readTree();
+    if (!label || !tree) {
+      status.textContent = label ? 'Complete the calculation before saving.' : 'Enter a calculation name.';
+      return;
+    }
+    var existing = editingCalc;
+    var excluded = excludedCalcIds(existing && existing.id);
+    if (calcReferences(tree).some(function (id) { return excluded.has(id); })) {
+      status.textContent = 'A calculation cannot depend on itself, directly or through a cycle.';
+      return;
+    }
+    closeCalc();
+    saveRow(vars.settings.calcs, 'c', existing, { label: label, tree: tree });
+  });
+
+  function openTimer(timer) {
+    editingTimer = timer;
+    timerName.value = timer ? timer.label : '';
+    screen.textContent = '';
+    vars.data.screens.forEach(function (entry) { option(screen, entry.name, entry.public_id); });
+    screen.value = timer ? timer.start : '';
+    var length = timer ? timer.seconds : 0;
+    minutes.value = String(Math.floor(length / 60));
+    seconds.value = String(length % 60);
+    timerEditor.hidden = false;
+    timerName.focus();
+  }
+
+  newTimer.addEventListener('click', function () { openTimer(null); });
+  timerEditor.querySelector('[data-l1-cancel]').addEventListener('click', function () { timerEditor.hidden = true; });
+  find('[data-l1-save-timer]').addEventListener('click', function () {
+    var label = timerName.value.trim();
+    var start = screen.value;
+    var min = Number(minutes.value);
+    var sec = Number(seconds.value);
+    var total = min * 60 + sec;
+    if (!label || !start) {
+      status.textContent = label ? 'Choose a starting screen.' : 'Enter a timer name.';
+      return;
+    }
+    if (min < 0 || sec < 0 || !Number.isInteger(total) || total < 1 || total > 604800) {
+      status.textContent = 'Use a whole number of seconds from 1 to 604800.';
+      return;
+    }
+    timerEditor.hidden = true;
+    saveRow(vars.settings.timers, 't', editingTimer, { label: label, start: start, seconds: total });
+    editingTimer = null;
+  });
+
+  save.addEventListener('click', function () {
+    var savingRevision = revision;
+    var submitted = JSON.parse(JSON.stringify(vars.settings));
+    save.disabled = true;
+    request('PUT', '', submitted).then(function (response) {
+      if (response.ok) {
+        removedRows.forEach(function (removedAt, ref) {
+          if (removedAt <= savingRevision) removedRows.delete(ref);
+        });
+        vars.data.settings = submitted;
+        return ['Saved'];
+      }
+      return response.json().then(function (result) {
+        return result.issues && result.issues.length
+          ? result.issues.map(function (issue) { return issue.message; }) : [result.error || 'Could not save variables.'];
+      });
+    }).catch(function () {
+      return ['Could not save variables.'];
+    }).then(function (messages) {
+      save.disabled = false;
+      if (revision !== savingRevision) return;
+      status.textContent = '';
+      messages.forEach(function (message, index) {
+        if (index) status.appendChild(element('br'));
+        status.appendChild(element('span', message));
+      });
+    });
+  });
+
+  request('GET', '').then(function (response) {
+    if (!response.ok) throw new Error('Variables unavailable');
+    return response.json();
+  }).then(function (data) {
+    vars.data = data;
+    vars.settings = JSON.parse(JSON.stringify(data.settings));
+    vars.refresh(true);
+    [newCalc, newTimer, save].forEach(function (button) { button.disabled = false; });
+  }).catch(function () {
+    status.textContent = 'Could not load variables.';
+  });
+})();
+`;

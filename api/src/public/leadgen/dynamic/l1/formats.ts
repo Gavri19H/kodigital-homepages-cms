@@ -1,0 +1,134 @@
+import { finiteNumber, isoDateMillis, roundNumber } from "./calc";
+
+type ValueType = "number" | "money" | "date" | "text" | "bool" | "timer" | "choice";
+type FormatContext = {
+  locale: string;
+  currency?: string;
+  choices?: ReadonlyArray<{ value: unknown; label: string }>;
+  unit?: { base: string; alt: string; factor: number; chosen: "base" | "alt" };
+};
+
+export const FORMAT_DEFS: ReadonlyArray<{ id: string; label: string; for: ReadonlyArray<ValueType> }> = [
+  { id: "as_is", label: "As is", for: ["number", "money", "date", "text", "bool", "timer", "choice"] },
+  { id: "whole", label: "Whole number", for: ["number"] },
+  { id: "dec1", label: "1 decimal", for: ["number"] },
+  { id: "dec2", label: "2 decimals", for: ["number"] },
+  { id: "percent", label: "Percent (0.15 → 15%)", for: ["number"] },
+  { id: "thousands", label: "12,345", for: ["number"] },
+  { id: "compact", label: "Short (500K)", for: ["number"] },
+  { id: "kg_lbs", label: "kg shown in lbs", for: ["number"] },
+  { id: "lbs_kg", label: "lbs shown in kg", for: ["number"] },
+  { id: "cm_in", label: "cm shown in inches", for: ["number"] },
+  { id: "cm_ftin", label: "cm shown in ft + in", for: ["number"] },
+  { id: "unit_visitor", label: "In the visitor's unit", for: ["number"] },
+  { id: "date_md_long", label: "March 1", for: ["date"] },
+  { id: "date_md_short", label: "Mar 1", for: ["date"] },
+  { id: "date_long", label: "March 1, 2027", for: ["date"] },
+  { id: "date_medium", label: "Mar 01, 2027", for: ["date"] },
+  { id: "weekday", label: "Monday", for: ["date"] },
+  { id: "month", label: "March", for: ["date"] },
+  { id: "year", label: "2027", for: ["date"] },
+  { id: "money", label: "$12.34", for: ["money", "number"] },
+  { id: "money_whole", label: "$12", for: ["money", "number"] },
+  { id: "mmss", label: "07:04", for: ["timer", "number"] },
+  { id: "hmmss", label: "1:02:03", for: ["timer", "number"] },
+  { id: "minutes", label: "7 min", for: ["timer", "number"] },
+  { id: "words", label: "As words", for: ["choice", "text", "number", "bool"] },
+  { id: "yesno", label: "Yes / No", for: ["bool"] },
+];
+
+const dateOptions = new Map<string, Intl.DateTimeFormatOptions>([
+  ["date_md_long", { month: "long", day: "numeric" }],
+  ["date_md_short", { month: "short", day: "numeric" }],
+  ["date_long", { month: "long", day: "numeric", year: "numeric" }],
+  ["date_medium", { month: "short", day: "2-digit", year: "numeric" }],
+  ["weekday", { weekday: "long" }],
+  ["month", { month: "long" }],
+  ["year", { year: "numeric" }],
+]);
+const compactOptions = { style: "decimal", notation: "compact" } as const;
+
+function asText(value: unknown): string {
+  if (value === undefined || value === null) return "";
+  if (Array.isArray(value)) return value.map(asText).join(", ");
+  const text = String(value);
+  return ["NaN", "Infinity", "-Infinity", "undefined"].includes(text) ? "" : text;
+}
+
+function roundedWithSuffix(value: number, suffix: string): string {
+  return Number.isFinite(value) ? Math.round(value) + suffix : "";
+}
+
+function clockTime(seconds: number, withHours: boolean): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const minutes = Math.floor(total / 60);
+  const pad = (part: number) => String(part).padStart(2, "0");
+  const end = pad(total % 60);
+  return withHours ? `${Math.floor(minutes / 60)}:${pad(minutes % 60)}:${end}` : `${pad(minutes)}:${end}`;
+}
+
+function fixed(value: number, digits: number): string {
+  return roundNumber(value, digits)?.toFixed(digits) ?? "";
+}
+
+const numberFormats = new Map<string, (value: number, ctx: FormatContext) => string>([
+  ["whole", n => fixed(n, 0)],
+  ["dec1", n => fixed(n, 1)],
+  ["dec2", n => fixed(n, 2)],
+  ["percent", n => roundedWithSuffix(n * 100, "%")],
+  ["thousands", (n, ctx) => new Intl.NumberFormat(ctx.locale, { maximumFractionDigits: 0 }).format(n)],
+  ["compact", (n, ctx) => new Intl.NumberFormat(ctx.locale, compactOptions).format(n)],
+  ["kg_lbs", n => roundedWithSuffix(n * 2.205, " lbs")],
+  ["lbs_kg", n => roundedWithSuffix(n / 2.205, " kg")],
+  ["cm_in", n => roundedWithSuffix(n / 2.54, " in")],
+  ["cm_ftin", n => {
+    const inches = Math.round(n / 2.54);
+    return `${Math.floor(inches / 12)} ft ${inches % 12} in`;
+  }],
+  ["unit_visitor", (n, { unit }) => {
+    if (!unit) return String(n);
+    if (unit.chosen === "alt") return roundedWithSuffix(n * unit.factor, " " + unit.alt);
+    return roundedWithSuffix(n, " " + unit.base);
+  }],
+  ["mmss", n => clockTime(n, false)],
+  ["hmmss", n => clockTime(n, true)],
+  ["minutes", n => Math.ceil(n / 60) + " min"],
+]);
+
+function formatMoney(value: unknown, whole: boolean, ctx: FormatContext): string {
+  const money = typeof value === "object" && value !== null
+    ? value as { amount?: unknown; currency?: unknown }
+    : undefined;
+  const amount = finiteNumber(money ? money.amount : value);
+  const currency = money?.currency ?? ctx.currency ?? "USD";
+  if (amount === undefined || typeof currency !== "string") return "";
+  const options: Intl.NumberFormatOptions = { style: "currency", currency };
+  if (whole) options.maximumFractionDigits = 0;
+  return new Intl.NumberFormat(ctx.locale, options).format(amount);
+}
+
+export function formatValue(value: unknown, formatId: string | undefined, ctx: FormatContext): string {
+  if (value === undefined || value === null) return "";
+  if (!formatId || formatId === "as_is") return asText(value);
+  if (formatId === "words") {
+    const label = (item: unknown) => asText(ctx.choices?.find(choice => choice.value === item)?.label ?? item);
+    return Array.isArray(value) ? value.map(label).join(", ") : label(value);
+  }
+  if (formatId === "yesno") return value && value !== "false" && value !== "0" ? "Yes" : "No";
+  try {
+    const options = dateOptions.get(formatId);
+    if (options) {
+      const ms = isoDateMillis(value);
+      return ms === undefined ? "" : new Intl.DateTimeFormat(ctx.locale, { ...options, timeZone: "UTC" }).format(ms);
+    }
+    if (formatId === "money" || formatId === "money_whole") return formatMoney(value, formatId === "money_whole", ctx);
+    const format = numberFormats.get(formatId);
+    if (!format) return asText(value);
+    const n = finiteNumber(value);
+    return n === undefined ? "" : format(n, ctx);
+  } catch (error) {
+    // Intl rejects malformed locale and currency codes in stored data.
+    if (error instanceof RangeError) return "";
+    throw error;
+  }
+}
