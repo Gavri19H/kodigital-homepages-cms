@@ -1,0 +1,325 @@
+import { conditionMet } from "../../../runtime/dependencies";
+import type { LgConditional, LgSectionConfig } from "../../../runtime/state";
+import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSectionHost } from "../../client/hooks";
+
+declare const window: Window & { __LG_DYN__: LgDynRuntime };
+const runtime = window.__LG_DYN__;
+const gateField = "dyn:l7:gate";
+const gate = { when: gateField, op: "eq", value: true } as const;
+const originals = new Map<number, (LgConditional | undefined)[]>();
+let engine: LgDynEngineApi | undefined;
+let host: HTMLElement | undefined;
+
+interface Popup {
+  index: number;
+  screen: number;
+  section: LgSectionConfig;
+  rule?: string;
+  el: LgDynSectionHost;
+  screenRelay?: LgDynSectionHost["lgShow"];
+  placeholder: Comment;
+  host: HTMLElement;
+  closeButton?: HTMLButtonElement;
+  focus: Element | null;
+  overflow: string;
+  radius: string;
+  shadow: string;
+  visibility: [HTMLElement, boolean][];
+  converted: boolean;
+  held: boolean;
+  reason?: string;
+  leaveRelayed?: boolean;
+  timer?: number;
+}
+let active: Popup | undefined;
+
+function boot(api: LgDynEngineApi): void {
+  const sameSections = engine?.config.sections === api.config.sections;
+  engine = api;
+  if (sameSections) return;
+  close("screen");
+  originals.clear();
+  api.config.sections.forEach((section: LgSectionConfig & { display_mode?: string }, index) => {
+    if (section.display_mode !== "popup") return;
+    if (!section.components.length) {
+      section.components.push({ type: "lg-dyn-l7-gate", question_id: "lg-dyn-l7-gate", props: {} });
+    }
+    originals.set(index, section.components.map(component => {
+      const original = component.conditional;
+      component.conditional = {
+        match: "all", conditions: original ? [gate, original] : [gate],
+      } as unknown as LgConditional;
+      return original;
+    }));
+    const el = api.sectionEl(index);
+    if (el?.getAttribute("data-lg-section-id") === section.section_public_id) el.hidden = true;
+  });
+}
+
+const closeMs = 200;
+const reducedMotion = "(prefers-reduced-motion: reduce)";
+
+const styles = `
+.lg-dyn-popup-host {
+  position:fixed; inset:0; z-index:100; display:flex; align-items:center; justify-content:center; pointer-events:none;
+}
+.lg-dyn-popup-host[hidden] { display:none; }
+.lg-dyn-popup-backdrop { position:absolute; inset:0; pointer-events:auto; }
+.lg-dyn-popup-host > [data-lg-section] {
+  position:relative; box-sizing:border-box; width:calc(100% - 48px); max-width:420px; max-height:calc(100% - 48px);
+  margin:0; overflow:auto; overscroll-behavior:contain; pointer-events:auto; background:var(--lg-card);
+  animation:lg-dyn-l7-card-in var(--lg-dyn-motion-ms, 200ms) ease-out;
+}
+.lg-dyn-popup-host > [data-lg-section] > .lg-question-card {
+  margin:0; border:0; border-radius:inherit; box-shadow:none; background:transparent;
+}
+.lg-dyn-popup--sheet, .lg-dyn-popup--toast { align-items:flex-end; }
+.lg-dyn-popup--sheet > [data-lg-section] {
+  width:100%; max-width:560px; max-height:100%; animation:lg-dyn-l7-sheet-in var(--lg-dyn-motion-ms, 350ms) cubic-bezier(.22,1,.36,1);
+}
+.lg-dyn-popup--toast > [data-lg-section] { width:fit-content; max-width:min(360px,calc(100% - 48px)); margin-bottom:24px; }
+.lg-dyn-popup-host:not(.lg-dyn-popup--toast) > [data-lg-section] { padding-inline-end:2.75rem; min-block-size:2.75rem; }
+.lg-dyn-popup-host [data-lg-dyn-popup-x] {
+  position:absolute; inset-block-start:0; inset-inline-end:0; width:2.75rem; height:2.75rem;
+  border:0; border-radius:inherit; background:transparent; color:inherit; font:inherit; cursor:pointer;
+}
+.lg-dyn-popup-closing { animation:lg-dyn-l7-out var(--lg-dyn-motion-ms, ${closeMs}ms) ease-in both; pointer-events:auto; }
+.lg-dyn-popup-closing > [data-lg-section], .lg-dyn-popup-closing > .lg-dyn-popup-backdrop { pointer-events:none; }
+@keyframes lg-dyn-l7-sheet-in { from { transform:translateY(100%); } }
+@keyframes lg-dyn-l7-card-in { from { opacity:0; transform:scale(.96); } }
+@keyframes lg-dyn-l7-out { to { opacity:0; } }
+@media ${reducedMotion} {
+  .lg-dyn-popup-host, .lg-dyn-popup-host > [data-lg-section] { animation:none; }
+}
+`;
+
+function dialog(): HTMLElement {
+  if (host) return host;
+  const style = document.createElement("style");
+  style.setAttribute("id", "lg-dyn-l7");
+  style.textContent = styles;
+  document.head.appendChild(style);
+  host = document.createElement("div");
+  host.className = "lg-dyn-popup-host";
+  host.setAttribute("role", "dialog");
+  host.setAttribute("aria-modal", "true");
+  host.setAttribute("tabindex", "-1");
+  host.addEventListener("click", onClick, true);
+  host.addEventListener("animationend", event => {
+    if (event.target === host && event.animationName === "lg-dyn-l7-out") finishClose();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && isOpen()) close("escape");
+  });
+  return host;
+}
+
+const corners = new Map([
+  ["none", "0"], ["small", "var(--lg-radius-sm)"], ["medium", "var(--lg-radius-md)"],
+]);
+
+function theme() {
+  const style = getComputedStyle(document.documentElement);
+  const read = (key: string) => style.getPropertyValue("--lg-dyn-popups-" + key).trim();
+  const number = (key: string, fallback: number) => {
+    const value = read(key);
+    return value && Number.isFinite(Number(value)) ? Number(value) : fallback;
+  };
+  const shape = read("shape");
+  const shadow = read("shadow");
+  return {
+    shape: shape === "sheet" || shape === "toast" ? shape : "card",
+    corner: corners.get(read("corner")) ?? "var(--lg-radius-xl)",
+    shadow: shadow === "none" ? "none" : shadow === "strong" ? "var(--lg-shadow-xl)" : "var(--lg-shadow-md)",
+    backdrop: Math.min(90, Math.max(0, number("backdrop", 60))),
+    toastSeconds: number("toast-seconds", 4),
+  };
+}
+
+function revealComponents(popup: Popup, answers: Record<string, unknown>): void {
+  const hiddenIds = new Set<string>();
+  originals.get(popup.index)?.forEach((condition, position) => {
+    if (condition && !conditionMet(condition, answers)) hiddenIds.add(popup.section.components[position]!.question_id);
+  });
+  popup.el.querySelectorAll<HTMLElement>("[data-lg-question],[data-lg-node],[data-lg-continue]").forEach(node => {
+    const id = node.getAttribute("data-lg-question") ?? node.getAttribute("data-lg-node") ?? node.getAttribute("data-question-id");
+    popup.visibility.push([node, node.hidden]);
+    node.hidden = id !== null && hiddenIds.has(id);
+  });
+}
+
+function focusFirst(popup: Popup): void {
+  const controls = popup.el.querySelectorAll<HTMLElement>("button,a[href],input,select,textarea,[tabindex]");
+  for (const control of Array.from(controls)) {
+    if (control.tabIndex < 0 || control.closest('[hidden],[disabled],[inert],[type="hidden"]')) continue;
+    control.focus();
+    if (document.activeElement === control) return;
+  }
+  popup.host.focus();
+}
+
+export function open(sectionPublicId: string | undefined, source: string, rule?: string): boolean {
+  if (!engine || typeof sectionPublicId !== "string" || !sectionPublicId) return false;
+  const index = engine.config.sections.findIndex(section => section.section_public_id === sectionPublicId);
+  const section = engine.config.sections[index];
+  if (section && !originals.has(index)) return false;
+  if (active?.section === section && isOpen()) return false;
+  const el = section ? engine.sectionEl(index) as LgDynSectionHost | null : null;
+  if (!section || !el?.parentNode || el.getAttribute("data-lg-section-id") !== sectionPublicId) {
+    if (rule === undefined) console.warn(`Pop-up section "${sectionPublicId}" was not delivered.`);
+    return false;
+  }
+  close("replaced");
+  const parent = el.parentNode;
+  if (active || !parent) return false;
+
+  const settings = theme();
+  const host = dialog();
+  const popup: Popup = {
+    index, screen: engine.current(), section, rule, el, screenRelay: el.lgShow, host,
+    placeholder: document.createComment("lg-dyn-l7"),
+    focus: document.activeElement, overflow: document.body.style.overflow,
+    radius: el.style.borderRadius, shadow: el.style.boxShadow, visibility: [], converted: false, held: false,
+  };
+  active = popup;
+  parent.replaceChild(popup.placeholder, el);
+  (document.getElementById("lg-funnel-root") ?? parent).appendChild(host);
+  host.className = "lg-dyn-popup-host lg-dyn-popup--" + settings.shape;
+  host.setAttribute("data-lg-dyn-popup-open", "");
+  host.setAttribute("aria-label", section.headline || "Pop-up");
+  host.hidden = false;
+  if (settings.shape !== "toast") {
+    const backdrop = document.createElement("div");
+    backdrop.className = "lg-dyn-popup-backdrop";
+    backdrop.style.backgroundColor = `color-mix(in srgb, var(--lg-dyn-role-text_primary, #000) ${settings.backdrop}%, transparent)`;
+    host.appendChild(backdrop);
+    const x = document.createElement("button");
+    x.type = "button";
+    x.setAttribute("data-lg-dyn-popup-x", "");
+    x.setAttribute("aria-label", "Close");
+    x.textContent = "\u2715";
+    popup.closeButton = el.appendChild(x);
+  }
+  host.appendChild(el);
+  el.style.borderRadius = settings.shape === "sheet" ? `${settings.corner} ${settings.corner} 0 0` : settings.corner;
+  el.style.boxShadow = settings.shadow;
+  el.hidden = false;
+  revealComponents(popup, engine.answers());
+  document.body.style.overflow = "hidden";
+  // The engine hides off-page sections even when repainting the same screen.
+  // Keep the overlay visible after that synchronous pass. L7 relays its real leave on close.
+  el.lgShow = () => {
+    void Promise.resolve().then(() => {
+      if (active === popup && isOpen()) el.hidden = false;
+    });
+  };
+  runtime.c("screenEnter", index, section, el);
+  runtime.emit("popup_shown", { popup: sectionPublicId, rule, source });
+  if (active === popup && isOpen()) {
+    if (settings.shape === "toast") popup.timer = window.setTimeout(() => close("timeout"), settings.toastSeconds * 1000);
+    focusFirst(popup);
+  }
+  return true;
+}
+
+export function isOpen(): boolean {
+  return active !== undefined && active.reason === undefined;
+}
+
+function momentProps({ section, rule }: Popup) {
+  return { popup: section.section_public_id, ...(rule !== undefined && { rule }) };
+}
+
+function converted(popup: Popup): void {
+  if (popup.converted) return;
+  popup.converted = true;
+  runtime.emit("popup_converted", momentProps(popup));
+}
+
+function onClick(event: MouseEvent): void {
+  const target = event.target;
+  const popup = active;
+  if (!popup || !isOpen() || !(target instanceof Element)) return;
+  if (target.closest("[data-lg-dyn-popup-x]")) return close("x");
+  if (target.classList.contains("lg-dyn-popup-backdrop")) return close("backdrop");
+  const proceed = target.closest("[data-lg-continue]");
+  if ((proceed || target.closest("button,a[href]")) && !target.closest("[data-lg-dyn-close]")) converted(popup);
+  if (proceed && active === popup) close("continue");
+}
+
+function finishClose(): void {
+  const popup = active;
+  if (!popup || popup.reason === undefined) return;
+  window.clearTimeout(popup.timer);
+  const { el, host, placeholder, section } = popup;
+  if (!popup.leaveRelayed) {
+    el.hidden = true;
+    el.lgShow = popup.screenRelay;
+    placeholder.parentNode?.replaceChild(el, placeholder);
+    popup.leaveRelayed = true;
+    runtime.c("screenLeave", popup.index, section);
+    // A leave handler can open the next dialog and finish this cleanup synchronously.
+    if (active !== popup) return;
+  }
+  active = undefined;
+  popup.closeButton?.remove();
+  for (const [node, hidden] of popup.visibility) node.hidden = hidden;
+  el.style.borderRadius = popup.radius;
+  el.style.boxShadow = popup.shadow;
+  host.hidden = true;
+  host.textContent = "";
+  host.className = "lg-dyn-popup-host";
+  document.body.style.overflow = popup.overflow;
+  if (popup.focus instanceof HTMLElement) popup.focus.focus();
+  runtime.emit("popup_closed", { ...momentProps(popup), reason: popup.reason });
+  if (popup.held) engine?.next();
+}
+
+export function close(reason: string): void {
+  const popup = active;
+  if (!popup) return;
+  if (reason === "continue" || reason === "screen") popup.held = false;
+  const starting = popup.reason === undefined;
+  if (starting) {
+    popup.reason = reason;
+    window.clearTimeout(popup.timer);
+    popup.host.removeAttribute("data-lg-dyn-popup-open");
+    popup.host.classList.add("lg-dyn-popup-closing");
+  }
+  // On navigation the engine is about to toggle every section, including ours.
+  // Restore it hidden now so its lgShow relay cannot deliver a second leave.
+  if (reason === "screen" || reason === "replaced" || window.matchMedia?.(reducedMotion).matches) {
+    finishClose();
+  } else if (starting) {
+    // CSSOM serializes the resolved animation duration in seconds.
+    const seconds = parseFloat(getComputedStyle(popup.host).animationDuration);
+    popup.timer = window.setTimeout(finishClose, Number.isFinite(seconds) ? seconds * 1000 : closeMs);
+  }
+}
+
+export function closeFromAction(section?: string, countConversion?: boolean): void {
+  const popup = active;
+  if (!popup || !isOpen() || (section != null && section !== popup.section.section_public_id)) return;
+  if (countConversion) converted(popup);
+  if (active === popup) close("action");
+}
+
+export const popupHooks: Partial<LgDynHooks> = {
+  boot,
+  ruleValue: field => field === gateField ? false : undefined,
+  beforeNext() {
+    if (active && isOpen()) {
+      active.held = true;
+      return false;
+    }
+  },
+  back() {
+    if (isOpen()) {
+      close("back");
+      return true;
+    }
+  },
+  screenLeave(index) {
+    if (active?.screen === index && !originals.has(index)) close("screen");
+  },
+};
