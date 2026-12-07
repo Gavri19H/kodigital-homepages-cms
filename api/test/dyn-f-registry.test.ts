@@ -144,8 +144,9 @@ describe("admin slots", () => {
   checkKind("theme tab section", slots.registerDynThemeTabSection, slots.dynThemeTabSections,
     "popups:toast", { lane: "l5", tab: "popups", key: "toast", title: "Toast", render: () => "" },
     { key: "dialog", lane: "l7" }, { tab: "visuals" });
+  const numberLookKey: string = "number_look";
   checkKind("theme shapes option", slots.registerDynThemeShapesOption, slots.dynThemeShapesOptions,
-    "card_look", { lane: "l5", key: "card_look", render: () => "" });
+    numberLookKey, { lane: "l5", key: numberLookKey, render: () => "" }, { key: "card_look" });
   checkKind("offer kind", slots.registerDynOfferKind, slots.dynOfferKinds,
     "product", { lane: "l8", key: "product", label: "Product offer", href: "/admin/leadgen/dyn/products" }, { key: "subscription" });
   checkKind("winner logic option", slots.registerDynWinnerLogicOption, slots.dynWinnerLogicOptions,

@@ -287,6 +287,33 @@ describe("shared variable picker", () => {
     expect(VAR_PICKER_SCRIPT).not.toMatch(/\bprompt\s*\(|\beval\s*\(|new Function\s*\(|var:\s*(?:search|field)\.value/);
   });
 
+  it("uses the button quote, then the enclosing quote, then the current frame selection", () => {
+    const { document, button, search, fetch } = mountPicker("input");
+    const quoteId = mintPublicId("quote");
+    const frameQuote = document.createElement("select");
+    frameQuote.setAttribute("data-frame-pick-quote", "");
+    frameQuote.innerHTML = `<option value="">Unit only</option><option value="${quoteId}">Frame quote</option>`;
+    document.body!.appendChild(frameQuote);
+    frameQuote.value = quoteId;
+
+    function openAndClosePicker() {
+      button.click();
+      search.fire("keydown", { key: "Escape" });
+    }
+    button.setAttribute("data-quote-id", "23");
+    openAndClosePicker();
+    button.removeAttribute("data-quote-id");
+    openAndClosePicker();
+    button.parentNode!.removeAttribute("data-lg-quote-id");
+    openAndClosePicker();
+    frameQuote.value = "";
+    openAndClosePicker();
+
+    expect(fetch.mock.calls).toEqual([
+      [endpoint + "?quote_id=23"], [endpoint + "?quote_id=17"], [endpoint + "?quote_id=" + quoteId], [endpoint],
+    ]);
+  });
+
   it.each([
     ["input", ""], ["textarea", ""], ["input", "data-dyn-pick-only"],
   ] as const)("inserts into the selected range of an editable %s (%s) and preserves span keys and formats", async (tag, attributes) => {

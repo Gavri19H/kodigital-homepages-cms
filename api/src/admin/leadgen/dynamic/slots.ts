@@ -49,7 +49,7 @@ export interface DynThemeTabSection {
 
 export interface DynThemeShapesOption {
   lane: DynLane;
-  key: "card_look";
+  key: string;
   render(theme: ThemeRecord): string;
   script?: string;
 }

@@ -29,7 +29,9 @@ export const VAR_PICKER_SCRIPT = `(function () {
       var id = button.getAttribute('data-quote-id');
       if (id !== null) return id;
       var owner = button.closest('[data-lg-quote-id]');
-      return owner ? owner.getAttribute('data-lg-quote-id') : '';
+      if (owner) return owner.getAttribute('data-lg-quote-id');
+      var frameQuote = document.querySelector('[data-frame-pick-quote]');
+      return frameQuote ? frameQuote.value : '';
     }
 
     function readSpans(field) {
