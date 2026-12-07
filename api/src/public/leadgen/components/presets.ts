@@ -338,6 +338,15 @@ export interface LeadgenSectionRenderCtx {
   // then render their typed-answer fallback). Every non-vehicle node renders
   // byte-identically whether or not it is set.
   vehicle?: VehicleRenderData | null;
+  // I-F3 (ADDITIVE, admin-only): set ONLY by the Section Studio canvas (its
+  // SSR first paint and its POST /sections/preview re-render) when a lane can
+  // give a ContinueButton an action. A button the §11.5 single-control rule
+  // hides from visitors (a second+ plain Continue, or any plain Continue on an
+  // auto_advance section) then paints in place as a faded, labelled stand-in
+  // the operator can select and edit, instead of nothing. The live funnel,
+  // the preview drawer and content_html never set it, so visitor markup is
+  // byte-identical whether or not this field exists.
+  studio_hidden_buttons?: boolean;
   // F18 (ADDITIVE): true when this Section is the one visible when the page
   // loads (the funnel's first page) — its Make logos load eagerly; on every
   // other Section they stay loading="lazy". Read only by the vehicle logo
@@ -4588,6 +4597,28 @@ export function renderContinueButton(
   );
 }
 
+// I-F3: the Studio-canvas stand-in for a ContinueButton visitors never see
+// (see LeadgenSectionRenderCtx.studio_hidden_buttons). The node's own preset
+// markup keeps its hydration attrs (data-component-type / data-question-id),
+// so the canvas selects and edits it like any part; it loses the engine's
+// advance hook (the canvas runs no script, and no visitor surface ever gets
+// this markup) and is faded with a one-line note saying why.
+export function renderStudioHiddenButton(
+  node: LeadgenComponentNode,
+  design: DefaultFunnelDesign,
+  ctx?: LeadgenSectionRenderCtx,
+): string {
+  const button = renderContinueButton(node, design, ctx)
+    .replace(/^<button type="submit"/, '<button type="button" data-lg-studio-hidden-button')
+    .replace(" data-lg-continue", "");
+  return (
+    `<div data-lg-studio-hidden style="opacity:.6;outline:2px dashed #b45309;outline-offset:3px;border-radius:12px">` +
+    button +
+    `<div style="margin-top:6px;font:500 12px/1.3 system-ui,sans-serif;color:#92400e;text-align:center">Visitors don\u2019t see this button yet \u2014 pick its action, or remove it.</div>` +
+    `</div>`
+  );
+}
+
 export function renderAutoAdvanceButton(
   node: LeadgenComponentNode,
   design: DefaultFunnelDesign,
@@ -5742,7 +5773,7 @@ function renderComponentMarkup(
         // advances on an answer or already has a primary Continue.
         const dyn = node.props?.dyn;
         if (typeof dyn !== "object" || dyn === null || Array.isArray(dyn) || Object.keys(dyn).length === 0) {
-          return "";
+          return state.ctx?.studio_hidden_buttons === true ? renderStudioHiddenButton(node, design, state.ctx) : "";
         }
         return renderContinueButton(node, design, state.ctx).replace(/^<button\b/, "<button data-lg-dyn-button");
       }

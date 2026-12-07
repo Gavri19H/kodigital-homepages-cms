@@ -85,7 +85,7 @@
 
 import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
+import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import type { RuleBuilderField } from "./rule-fields";
 import {
   COMPONENT_CATALOG,
@@ -1226,7 +1226,7 @@ export function renderStudioLibrary(design: FunnelDesign, _content: LeadgenSecti
 function studioCanvasRestingHtml(
   nodes: readonly LeadgenComponentNode[],
   design: FunnelDesign,
-  ctx?: { headline_text: string; subheadline_text: string | null },
+  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean },
 ): string {
   const normalized = normalizeAnswers({ components: nodes as LeadgenComponentNode[] }, {});
   const dependencies = evaluateDependencies(nodes, normalized.answers);
@@ -1246,7 +1246,7 @@ function studioCanvasRestingHtml(
 export function studioCanvasDocument(
   content: LeadgenSectionContent,
   design: FunnelDesign,
-  ctx?: { headline_text: string; subheadline_text: string | null },
+  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean },
 ): string {
   const nodes = (Array.isArray(content.components) ? content.components : []).filter(
     (n): n is LeadgenComponentNode => typeof n === "object" && n !== null && typeof (n as { type?: unknown }).type === "string",
@@ -1375,7 +1375,7 @@ html,body{margin:0;padding:0;background:#fff}
 export function studioCanvasFrameSrcdoc(
   content: LeadgenSectionContent,
   design: FunnelDesign,
-  ctx?: { headline_text: string; subheadline_text: string | null },
+  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean },
 ): string {
   return (
     // U13 fix (2026-07-15): the CSP meta is emitted FIRST-in-head, right after
@@ -1728,7 +1728,7 @@ function renderCanvasToolbar(design: FunnelDesign): string {
 export function renderStudioCanvas(
   content: LeadgenSectionContent,
   design: FunnelDesign,
-  ctx?: { headline_text: string; subheadline_text: string | null },
+  ctx?: { headline_text: string; subheadline_text: string | null; studio_hidden_buttons?: boolean },
 ): string {
   const empty = !Array.isArray(content.components) || content.components.length === 0;
   // §2.2/§6.1 (golden: no separate "Canvas" heading row — the center column
@@ -3843,7 +3843,10 @@ export function renderSectionStudio(
   const tileMeta = studioDynTileMeta();
   const hasPartTiles = Object.keys(tileMeta).length > 0;
   const hasRuleFields = ruleFields.length > 0;
-  studioPageScript = dyn || hasPartTiles || hasRuleFields ? SECTION_STUDIO_SCRIPT(dyn, hasPartTiles, hasRuleFields) : BASE_STUDIO_SCRIPT;
+  // I-F3: buttons visitors don't see are painted (faded) only when a lane can
+  // give a ContinueButton an action — see studioDynEditsButtons.
+  const editsButtons = studioDynEditsButtons();
+  studioPageScript = dyn || hasPartTiles || hasRuleFields ? SECTION_STUDIO_SCRIPT(dyn, hasPartTiles, hasRuleFields, editsButtons) : BASE_STUDIO_SCRIPT;
   const design = getFunnelDesign(null);
   // §8.8 key-missing warning banner: SSR'd hidden; the island shows it ONLY
   // when the tree carries a Maps-enabled component AND no browser key is
@@ -3873,7 +3876,7 @@ ${mapsBanner}
 ${mapsJobRiskBanner}
 <div class="lg-editor-grid studio-grid">
   <div class="card studio-cell-library">${renderStudioLibrary(design, view.content)}</div>
-  <div class="card studio-cell-canvas">${renderStudioCanvas(view.content, design, { headline_text: view.headline_text, subheadline_text: view.subheadline_text })}</div>
+  <div class="card studio-cell-canvas">${renderStudioCanvas(view.content, design, { headline_text: view.headline_text, subheadline_text: view.subheadline_text, ...(editsButtons ? { studio_hidden_buttons: true } : {}) })}</div>
   <div class="card studio-cell-inspector">${renderStudioInspector(design, view.public_id)}</div>
 </div>
 ${renderStudioDrawer(summary, answerMapCount, view.public_id)}
@@ -4484,7 +4487,39 @@ export const SECTION_STUDIO_STYLES = `
 // renderer; the preview drawer keeps the slice-C wiring byte-compatible.
 // ---------------------------------------------------------------------------
 
-const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPartTiles = false, hasRuleFields = false): string => `
+// I-F3: the single-control rule (presets.ts, ContinueButton) shows the FIRST
+// Continue button and hides every later one that has no options of its own.
+// Mirror that walk so each hidden button is an issue the operator can click
+// to select (the canvas paints it faded); giving it an action clears it.
+const STUDIO_HIDDEN_BUTTON_ISSUES = `
+    var firstButtonSeen = false;
+    walkTree(state.content.components, 1, function (n) {
+      if (n.type !== 'ContinueButton') { return; }
+      if (!firstButtonSeen) { firstButtonSeen = true; return; }
+      var opts = n.props && n.props.dyn;
+      if (opts && typeof opts === 'object' && !Array.isArray(opts) && Object.keys(opts).length > 0) { return; }
+      var shown = (n.props && trimStr(n.props.label)) || 'Continue';
+      issues.push({ qid: n.question_id, message: 'Button \\u201c' + shown + '\\u201d is hidden from visitors \\u2014 pick its action, or remove it' });
+    });`;
+
+// I-F3: the canvas re-render (renderCanvasNow) asks POST /sections/preview to
+// paint buttons visitors don't see. Its request is the island's only preview
+// call without "runtime: true" (the Preview drawer shows exactly what visitors
+// see and keeps that flag off). Declared at island scope so it shadows the
+// global fetch for this island only; every other request passes through as is.
+const STUDIO_HIDDEN_BUTTON_CANVAS = `
+  function fetch(url, init) {
+    if (url === '/api/admin/leadgen/sections/preview' && init && typeof init.body === 'string') {
+      var previewBody = JSON.parse(init.body);
+      if (previewBody.runtime !== true) {
+        previewBody.studio_hidden_buttons = true;
+        init = Object.assign({}, init, { body: JSON.stringify(previewBody) });
+      }
+    }
+    return globalThis.fetch(url, init);
+  }`;
+
+const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPartTiles = false, hasRuleFields = false, editsButtons = false): string => `
 (function () {
   var dataEl = document.getElementById('lg-section-data');
   if (!dataEl) { return; }
@@ -7092,7 +7127,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     });
     if (state.content.components.length === 0) {
       issues.push({ qid: null, message: 'Add at least one component' });
-    }
+    }${editsButtons ? STUDIO_HIDDEN_BUTTON_ISSUES : ""}
     // F18 Vehicle database: a question on Source "Vehicle database" takes its
     // choices from the vehicle list, so its (kept, hidden) typed choices,
     // "Other" values and icons are not checked; its own settings are. Inline
@@ -7859,7 +7894,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       if (inlineEditing) { scheduleCanvasRender(); return; }
       renderCanvasNow();
     }, 300);
-  }
+  }${editsButtons ? STUDIO_HIDDEN_BUTTON_CANVAS : ""}
   function renderCanvasNow() {
     var region = canvasRegion();
     // the srcdoc document may not have loaded yet — retry on the debounce
