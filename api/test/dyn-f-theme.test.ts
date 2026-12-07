@@ -8,9 +8,8 @@ import {
   parseSavedFrameTemplateDefaults, validateFrameConfig, type EffectiveFrameConfig, type FrameConfig,
 } from "../src/public/leadgen/designs/frames";
 import { FUNNEL_DESIGNS, getFunnelDesign, type FunnelDesign } from "../src/public/leadgen/designs/registry";
-import {
-  dynThemeCss, dynThemeCssVars, resolveTokens, type ThemeJson, type ThemeRecord, type ThemeRecordDyn,
-} from "../src/public/leadgen/designs/theme";
+import { resolveTokens, type ThemeJson, type ThemeRecord } from "../src/public/leadgen/designs/theme";
+import { dynThemeCss, dynThemeCssVars, type ThemeRecordDyn } from "../src/public/leadgen/designs/theme-dyn";
 import { getThemeRecord, LEADGEN_THEMES_KV_KEY } from "../src/public/leadgen/designs/theme-store";
 import {
   __resetDynamicRegistryForTests, registerDynamicLanes, registerDynThemeGroup, type DynThemeGroupDef,

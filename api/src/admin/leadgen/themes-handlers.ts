@@ -29,11 +29,11 @@ import {
   type ThemeDisplaySizeScale,
   type ThemeRecord,
   type ThemeRecordButtonStyle,
-  type ThemeRecordDyn,
   type ThemeRecordExtraRoleKey,
   type ThemeRecordExtraRoles,
   type ThemeRecordRoleKey,
 } from "../../public/leadgen/designs/theme";
+import type { ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
 import {
   LEADGEN_THEMES_KV_KEY,
   getThemeRecord,
