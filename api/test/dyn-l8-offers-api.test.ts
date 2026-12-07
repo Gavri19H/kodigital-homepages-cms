@@ -368,6 +368,33 @@ describe("product offer admin API", () => {
     }
   });
 
+  it("requires App plan IDs when saving recurring products with App account pricing and email buyers", async () => {
+    const input = draft();
+    input.payment_settings = { plan_source: "app_account", identity: "email", app_api_base: "https://accounts.example.test" };
+    input.products.push(
+      { ...input.products[2]!, key: "monthly_addon", kind: "subscription", interval: { unit: "month", count: 1 } },
+      { ...input.products[2]!, key: "renewing_addon", renews_into: "new_2" },
+    );
+    const required = [0, 1, 3, 4];
+    const message = "With App account pricing, every plan needs its App plan ID.";
+    const planIssue = (index: number) => ({ path: `products[${index}].app_plan_id`, code: "invalid_value", message });
+    const created = await request("POST", "", input);
+    expect(created.status).toBe(400);
+    expect(await created.json()).toEqual({ error: message, issues: required.map(planIssue) });
+    expect(await (await request("GET")).json()).toEqual({ items: [] });
+
+    for (const index of required) input.products[index]!.app_plan_id = "plan-" + index;
+    const saved = await create(input);
+    expect(saved.products[2]).not.toHaveProperty("app_plan_id");
+    const edit = structuredClone(saved);
+    edit.products[3]!.app_plan_id = " \t ";
+    edit.products[4]!.app_plan_id = "";
+    const updated = await request("PUT", "/" + saved.id, edit);
+    expect(updated.status).toBe(400);
+    expect(await updated.json()).toEqual({ error: message, issues: [3, 4].map(planIssue) });
+    expect(await read(saved)).toEqual(saved);
+  });
+
   it("allows PayPro add-on routes and an unrouted Stripe add-on to use their catalog product ID", async () => {
     const input = draft();
     expect((await create(input)).products[2]).not.toHaveProperty("app_plan_id");

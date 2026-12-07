@@ -525,8 +525,14 @@ export function validateOfferDoc(value: unknown): { doc?: OfferDoc; issues: DynI
           "Payments support one-time products only as add-ons. Turn on Add-on or choose a subscription.");
       }
       if (!product.app_plan_id?.trim()) {
+        // The payment offer exposes add-on recurrence through its period or renewal.
+        const recurring = product.addon
+          ? product.interval.unit !== "once" || product.renews_into !== undefined
+          : !oneTime;
         if (!oneTime && payment_settings?.identity === "app_account") {
           issue(issues, `products[${index}].app_plan_id`, "With App account buyers, every plan needs its App plan ID.");
+        } else if (recurring && payment_settings?.plan_source === "app_account") {
+          issue(issues, `products[${index}].app_plan_id`, "With App account pricing, every plan needs its App plan ID.");
         } else if (provider === "stripe" && product.addon_route) {
           issue(issues, `products[${index}].app_plan_id`, "Enter an App plan ID for this Stripe add-on route.");
         }
