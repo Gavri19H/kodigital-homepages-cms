@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
-import { buildDynamicPacks, buildRuntimeBundle, readCommittedBundleSource } from "../scripts/build-leadgen-runtime";
+import { assertDynamicBudgets, buildDynamicPacks, buildRuntimeBundle, readCommittedBundleSource } from "../scripts/build-leadgen-runtime";
 import {
   LG_DYN_ENGINE_BYTES,
   LG_DYN_ENGINE_FILE,
@@ -19,11 +19,11 @@ function hash8(js: string): string {
   return createHash("sha256").update(js).digest("hex").slice(0, 8);
 }
 
-function expectPack(lane: string, pack: (typeof LG_DYN_PACKS)[string]): void {
-  expect(pack.bytes, lane).toBe(Buffer.byteLength(pack.js));
-  expect(pack.bytes, lane).toBe(pack.js.length);
-  expect(pack.bytes, lane).toBeLessThanOrEqual(LG_DYN_PACK_MAX_BYTES);
-  expect(pack.file, lane).toBe(`${lane}.${hash8(pack.js)}.js`);
+function expectPack(name: string, pack: (typeof LG_DYN_PACKS)[string]): void {
+  expect(pack.bytes, name).toBe(Buffer.byteLength(pack.js));
+  expect(pack.bytes, name).toBe(pack.js.length);
+  expect(pack.bytes, name).toBeLessThanOrEqual(LG_DYN_PACK_MAX_BYTES);
+  expect(pack.file, name).toBe(`${name}.${hash8(pack.js)}.js`);
 }
 
 describe("dynfunnel runtime build", () => {
@@ -68,26 +68,78 @@ describe("dynfunnel runtime build", () => {
 
   it("checks each generated pack's size, byte budget and filename", () => {
     expect(LG_DYN_PACK_MAX_BYTES).toBe(12288);
-    for (const [lane, pack] of Object.entries(LG_DYN_PACKS)) expectPack(lane, pack);
+    for (const [name, pack] of Object.entries(LG_DYN_PACKS)) expectPack(name, pack);
   });
 
-  it("builds the dynamic branch of each pack in sorted lane order", async () => {
+  it("builds the dynamic branch of matching entries in sorted pack-name order", async () => {
     const root = mkdtempSync(join(tmpdir(), "leadgen-packs-"));
     try {
       expect(await buildDynamicPacks(root)).toEqual({});
-      for (const lane of ["l2", "l1"]) {
+      for (const [lane, file, name] of [
+        ["l2", "pack.ts", "l2"],
+        ["l1", "pack-extra.ts", "l1-extra"],
+        ["l1-base", "pack-9-tools.ts", "l1-base-9-tools"],
+        ["l1", "pack.ts", "l1"],
+      ] as const) {
         const dir = join(root, lane, "client");
         mkdirSync(dir, { recursive: true });
-        writeFileSync(join(dir, "pack.ts"),
-          `if (__LG_DYN__) window.__LG_DYN__.register("${lane}", {}); else throw new Error("plain branch");`);
+        writeFileSync(join(dir, file),
+          `if (__LG_DYN__) window.__LG_DYN__.register("${name}", {}); else throw new Error("plain branch");`);
+      }
+      for (const suffix of ["", "Upper", "a_b", "a".repeat(25)]) {
+        writeFileSync(join(root, "l1", "client", `pack-${suffix}.ts`), "");
       }
       const packs = await buildDynamicPacks(root);
-      expect(Object.keys(packs)).toEqual(["l1", "l2"]);
-      for (const [lane, pack] of Object.entries(packs)) {
-        expect(pack.js).toContain(`window.__LG_DYN__.register("${lane}"`);
+      expect(Object.keys(packs)).toEqual(["l1", "l1-base-9-tools", "l1-extra", "l2"]);
+      for (const [name, pack] of Object.entries(packs)) {
+        expect(pack.js).toContain(`window.__LG_DYN__.register("${name}"`);
         expect(pack.js).not.toContain("plain branch");
-        expectPack(lane, pack);
+        expectPack(name, pack);
       }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("checks the default and extra packs against independent 12 KiB budgets", async () => {
+    const root = mkdtempSync(join(tmpdir(), "leadgen-packs-"));
+    try {
+      const client = join(root, "l3", "client");
+      mkdirSync(client, { recursive: true });
+      const entries = [["pack.ts", "l3"], ["pack-extra.ts", "l3-extra"]] as const;
+      const writePack = (file: string, payloadBytes: number) =>
+        writeFileSync(join(client, file), `window["${file}"] = "${"x".repeat(payloadBytes)}";`);
+      const halfBudget = LG_DYN_PACK_MAX_BYTES / 2;
+      for (const [file] of entries) writePack(file, halfBudget);
+
+      const packs = await buildDynamicPacks(root);
+      expect(Object.keys(packs)).toEqual(["l3", "l3-extra"]);
+      expect(packs.l3!.bytes + packs["l3-extra"]!.bytes).toBeGreaterThan(LG_DYN_PACK_MAX_BYTES);
+      const engine = { file: LG_DYN_ENGINE_FILE, js: LG_DYN_ENGINE_JS, bytes: LG_DYN_ENGINE_BYTES };
+      assertDynamicBudgets(engine, packs);
+
+      for (const [file, name] of entries) {
+        expectPack(name, packs[name]!);
+        expect(packs[name]!.js).toContain(file);
+        writePack(file, LG_DYN_PACK_MAX_BYTES);
+        const oversized = await buildDynamicPacks(root);
+        expect(() => assertDynamicBudgets(engine, oversized)).toThrow(oversized[name]!.file);
+        writePack(file, halfBudget);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects two entries with the same pack name", async () => {
+    const root = mkdtempSync(join(tmpdir(), "leadgen-packs-"));
+    try {
+      for (const [lane, file] of [["l3", "pack-extra.ts"], ["l3-extra", "pack.ts"]] as const) {
+        const client = join(root, lane, "client");
+        mkdirSync(client, { recursive: true });
+        writeFileSync(join(client, file), "");
+      }
+      await expect(buildDynamicPacks(root)).rejects.toThrow('Duplicate dynamic pack "l3-extra"');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

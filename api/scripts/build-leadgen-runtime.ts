@@ -35,7 +35,7 @@
  */
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -167,10 +167,27 @@ async function buildDynamicAsset(name: string, entry: string): Promise<DynamicAs
 }
 
 export async function buildDynamicPacks(root: string): Promise<Record<string, DynamicAsset>> {
+  const entries = new Map<string, string>();
+  for (const lane of readdirSync(root)) {
+    const client = resolve(root, lane, "client");
+    if (!statSync(client, { throwIfNoEntry: false })?.isDirectory()) continue;
+    for (const file of readdirSync(client)) {
+      const match = /^pack(?:-([a-z0-9-]{1,24}))?\.ts$/.exec(file);
+      if (!match) continue;
+      const entry = resolve(client, file);
+      if (!statSync(entry, { throwIfNoEntry: false })?.isFile()) continue;
+      const name = match[1] ? `${lane}-${match[1]}` : lane;
+      const previous = entries.get(name);
+      if (previous !== undefined) {
+        throw new Error(`Duplicate dynamic pack "${name}" from ${previous} and ${entry}`);
+      }
+      entries.set(name, entry);
+    }
+  }
+
   const packs: Record<string, DynamicAsset> = {};
-  for (const lane of readdirSync(root).sort()) {
-    const entry = resolve(root, lane, "client/pack.ts");
-    if (existsSync(entry)) packs[lane] = await buildDynamicAsset(lane, entry);
+  for (const name of [...entries.keys()].sort()) {
+    packs[name] = await buildDynamicAsset(name, entries.get(name)!);
   }
   return packs;
 }
