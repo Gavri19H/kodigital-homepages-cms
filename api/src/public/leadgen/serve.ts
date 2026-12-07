@@ -78,7 +78,12 @@ import {
   parseSectionComponents,
   parseSectionDesignOverrides,
   loadAnswerMapVersions,
+  type LeadgenPublicConfig,
 } from "./config-dto";
+import { dynThemeCss } from "./designs/theme-dyn";
+import { LG_DYN_ENGINE_FILE } from "./dynamic/client/dyn-engine.generated";
+import { LG_DYN_PACKS } from "./dynamic/packs.generated";
+import { packsFor, usesDynamic } from "./dynamic/registry";
 import { flattenComponents } from "./components/content-schema";
 // R6 SEAM 5 (register F7): the frame-scope check renderVariantSectionsHtml
 // below applies at serve time — same catalog the content-schema save-time
@@ -1126,6 +1131,20 @@ const fontPreloadsByFamily = new Map(Object.entries(LEADGEN_FONT_FACE_CSS).map((
     ([, path]) => `<link rel="preload" as="font" type="font/woff2" crossorigin href="${path}">`).join(""),
 ]));
 
+function dynamicRuntimeTags(config: LeadgenPublicConfig, themeRecord: ThemeRecord | null): string {
+  const base = "/lg/runtime/dyn/";
+  const engine = base + LG_DYN_ENGINE_FILE;
+  const { first, later } = packsFor(config);
+  const packUrls = (names: string[]) => names
+    .filter(name => Object.hasOwn(LG_DYN_PACKS, name))
+    .map(name => base + LG_DYN_PACKS[name]!.file);
+  const css = dynThemeCss(themeRecord);
+  return `<link rel="preload" as="script" href="${engine}">` +
+    [engine, ...packUrls(first)].map(url => `<script src="${escapeHtml(url)}" defer></script>`).join("") +
+    `<script id="lg-dyn" type="application/json">${JSON.stringify({ later: packUrls(later) }).replace(/</g, "\\u003c")}</script>` +
+    (css ? `<style id="lg-dyn-theme">${css.replace(/</g, "\\3c ")}</style>` : "");
+}
+
 // Render the pristine funnel shell (v2.4 03 §3.2): scoped chrome CSS from the
 // resolved design + EVERY Section of the resolved variant server-rendered in
 // order inside the data-lg-mount (first section visible — the first question
@@ -1201,9 +1220,8 @@ function renderFunnelShell(
   // (the frame path bakes the EFFECTIVE design tokens — the ones this page
   // renders with, 09 §9.2). `<` → < (the injectAssignment pattern) so an
   // authored value can never forge </script> out of the JSON block.
-  const configJson = JSON.stringify(
-    buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle === null ? null : vehicle.snapshot),
-  ).replace(/</g, "\\u003c");
+  const config = buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null);
+  const configJson = JSON.stringify(config).replace(/</g, "\\u003c");
 
   // The full body inside #lg-funnel-root: legacy = the pinned 1:1 mirror of
   // the historical inline construction; frame = the 13 §13.1 composed page
@@ -1242,10 +1260,11 @@ function renderFunnelShell(
     'const res=await fetch("/lg/attempt?vid="+encodeURIComponent(vid)+"&u="+encodeURIComponent(location.href),' +
     '{method:"GET",headers:{accept:"application/json"},credentials:"same-origin",cache:"no-store"});' +
     'return res.ok?await res.json():null}catch{return null}})()}}</script>' +
-    `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
-    // A request routed to the older Worker can race the gateway's runtime cache fill.
-    `<script src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer onerror="this.onerror=null;` +
-    `setTimeout(()=>{const retry=document.createElement('script');retry.src=this.src;document.head.appendChild(retry)},400)"></script>` +
+    (usesDynamic(config) ? dynamicRuntimeTags(config, themeRecord) :
+      `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
+      // A request routed to the older Worker can race the gateway's runtime cache fill.
+      `<script src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer onerror="this.onerror=null;` +
+      `setTimeout(()=>{const retry=document.createElement('script');retry.src=this.src;document.head.appendChild(retry)},400)"></script>`) +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     Array.from(firstScreenFamilies, family => fontPreloadsByFamily.get(family) ?? "").join("") +
     // X06 (owner Q4): funnels are ad landing pages — kept out of Google, and

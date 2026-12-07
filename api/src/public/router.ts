@@ -104,6 +104,8 @@ import {
 import { siteBadgeIconSvg, siteBrandColor, SITE_ICON_SVG_PATH } from "./site-brand";
 import serveMedia from "../media/serve";
 import { resolveSiteContextFromRequest } from "../site/site-context";
+import { ensureDynamicRegistered } from "./leadgen/dynamic";
+import { dynSiteRootFiles } from "./leadgen/dynamic/registry";
 
 function siteInfo(env: Env, siteContext: PublicSiteContext): FeedSiteInfo {
   const tenantBase = `https://${siteContext.hostname}`;
@@ -835,6 +837,19 @@ router.get("/health", (c) =>
 // lazy hydration. Two path segments — never collides with the /:slug
 // catch-all below. Tenant-scoped inside the handler.
 router.get("/lst-cand/:cid", (c) => serveListicleCandidate(c));
+
+export function registeredSiteRootFile(path: string) {
+  ensureDynamicRegistered();
+  return dynSiteRootFiles().find(file => file.path === path);
+}
+
+router.use("*", (c: Context<{ Bindings: Env }>, next) => {
+  if (c.req.method === "GET" || c.req.method === "HEAD") {
+    const file = registeredSiteRootFile(c.req.path);
+    if (file) return file.handler(c, (c.var as PublicSiteVariables).siteContext.siteId);
+  }
+  return next();
+});
 
 // T40 [F1] slug canonicalization: the compatibility catch-all never
 // serves raw content_html. A published page renders through the same
