@@ -1,11 +1,10 @@
+import { forgetConnectorsArea } from "../../../../public/leadgen/dynamic/l11/server/area-cache";
 import { flowArea, L12_AREA, readL12Settings, type L12Settings } from "../../../../public/leadgen/dynamic/l12/area";
 import { registerDynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
-import { mintTestToken, testVisitSecret } from "../../../../public/leadgen/dynamic/shared/test-visit-server";
-import { idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "../../offers-handlers";
+import { testVisitSecret } from "../../../../public/leadgen/dynamic/shared/test-visit-server";
+import { idSelector, parseJsonColumn, type AdminContext } from "../../offers-handlers";
 
 const MAX_SETTINGS_BYTES = 64 * 1024;
-const TEST_LINK_SECONDS = 7 * 24 * 60 * 60;
-const OFFER_ID_LENGTH = /^.{0,64}$/su; // Count Unicode characters without copying the string.
 type Activation = { domain: string; slug: string | null };
 
 declare module "hono" {
@@ -14,14 +13,13 @@ declare module "hono" {
   }
 }
 
-async function resolveQuoteId(c: AdminContext): Promise<number | null> {
+async function resolveQuote(c: AdminContext) {
   const selector = idSelector("quote", c.req.query("quote_id") ?? "");
   if (!selector) return null;
-  const quote = await c.env.DB.prepare(selector.column === "id"
-    ? "SELECT id FROM leadgen_quotes WHERE id = ?"
-    : "SELECT id FROM leadgen_quotes WHERE public_id = ?"
-  ).bind(selector.value).first<{ id: number }>();
-  return quote?.id ?? null;
+  return c.env.DB.prepare(selector.column === "id"
+    ? "SELECT id, public_id FROM leadgen_quotes WHERE id = ?"
+    : "SELECT id, public_id FROM leadgen_quotes WHERE public_id = ?"
+  ).bind(selector.value).first<{ id: number; public_id: string }>();
 }
 
 async function enabledActivations(db: D1Database, quoteId: number): Promise<Activation[]> {
@@ -48,13 +46,13 @@ async function quoteScreens(db: D1Database, quoteId: number) {
 }
 
 async function getFlow(c: AdminContext): Promise<Response> {
-  const quoteId = await resolveQuoteId(c);
-  if (quoteId === null) return c.json({ error: "Quote not found" }, 404);
+  const quote = await resolveQuote(c);
+  if (!quote) return c.json({ error: "Quote not found" }, 404);
   const db = c.env.DB;
   const [settings, screens, activations, secret] = await Promise.all([
-    readL12Settings(db, quoteId),
-    quoteScreens(db, quoteId),
-    enabledActivations(db, quoteId),
+    readL12Settings(db, quote.id),
+    quoteScreens(db, quote.id),
+    enabledActivations(db, quote.id),
     testVisitSecret(c.env),
   ]);
   return c.json({ settings, screens, activations, has_signing_key: secret !== null });
@@ -87,8 +85,8 @@ async function readSettingsText(request: Request): Promise<string | null> {
 }
 
 async function putFlow(c: AdminContext): Promise<Response> {
-  const quoteId = await resolveQuoteId(c);
-  if (quoteId === null) return c.json({ error: "Quote not found" }, 404);
+  const quote = await resolveQuote(c);
+  if (!quote) return c.json({ error: "Quote not found" }, 404);
   const text = await readSettingsText(c.req.raw);
   if (text === null) return c.json({ error: "Flow settings exceed 64 KB." }, 413);
   const settings = parseJsonColumn(text);
@@ -96,7 +94,7 @@ async function putFlow(c: AdminContext): Promise<Response> {
   if (issues.length) return c.json({ issues }, 400);
   const links = (settings as L12Settings).links;
   if (links?.length) {
-    const screens = await quoteScreens(c.env.DB, quoteId);
+    const screens = await quoteScreens(c.env.DB, quote.id);
     const screenIds = new Set(screens.map(screen => screen.public_id));
     for (const [index, link] of links.entries()) {
       if (!screenIds.has(link.section)) {
@@ -109,30 +107,10 @@ async function putFlow(c: AdminContext): Promise<Response> {
   await c.env.DB.prepare(`
     INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
     ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at
-  `).bind(quoteId, L12_AREA, JSON.stringify(settings)).run();
-  c.set("l12SavedQuoteId", quoteId);
+  `).bind(quote.id, L12_AREA, JSON.stringify(settings)).run();
+  forgetConnectorsArea(quote.public_id);
+  c.set("l12SavedQuoteId", quote.id);
   return c.json({ settings });
-}
-
-async function makeTestLink(c: AdminContext): Promise<Response> {
-  const quoteId = await resolveQuoteId(c);
-  if (quoteId === null) return c.json({ error: "Quote not found" }, 404);
-  const body = await readJsonBody(c);
-  if (body === null) return c.json({ error: "Enter the test link options as an object." }, 400);
-  const forceOffer = body.force_offer;
-  if (forceOffer !== undefined && (typeof forceOffer !== "string" || !OFFER_ID_LENGTH.test(forceOffer))) {
-    return c.json({ error: "Use a product offer id of up to 64 characters." }, 400);
-  }
-  const secret = await testVisitSecret(c.env);
-  if (secret === null) return c.json({ error: "Test links need the signing key." }, 503);
-  const now = Math.floor(Date.now() / 1000);
-  const token = await mintTestToken(secret, quoteId, { forceOffer }, now);
-  const activations = await enabledActivations(c.env.DB, quoteId);
-  const links = activations.map(({ domain, slug }) => {
-    const path = slug ? `/lg/${encodeURIComponent(slug)}` : "/lg";
-    return { domain, slug, url: `https://${domain}${path}?lg_test=${encodeURIComponent(token)}` };
-  });
-  return c.json({ token, expires_at: new Date((now + TEST_LINK_SECONDS) * 1000).toISOString(), links });
 }
 
 export function registerL12AdminRoutes(): void {
@@ -141,5 +119,4 @@ export function registerL12AdminRoutes(): void {
     lane: "l12", method: "PUT", path: "l12/flow", handler: putFlow,
     publicChange: { quoteId: async c => c.get("l12SavedQuoteId") ?? null },
   });
-  registerDynAdminRoute({ lane: "l12", method: "POST", path: "l12/test-link", handler: makeTestLink });
 }

@@ -287,7 +287,7 @@ export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Resp
   const token = c.req.header("x-lg-test") ?? body.test_token;
   const secret = token && await testVisitSecret(c.env);
   const claims = secret && token ? await verifyTestToken(secret, token, Math.floor(now / 1000)) : null;
-  const test = claims?.q === quoteId && claims.test === true;
+  const test = (claims?.q === quoteId && claims.test === true) || loaded.testAll;
   if (!await markSeen(c.env.DB, body.envelope.event_id, quoteId, now)) return c.json({ duplicate: true }, 202);
   dropPrivateValues(body, area.secret_answers ?? []);
   body.values["ready:test_visit"] = test;

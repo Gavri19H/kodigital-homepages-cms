@@ -123,7 +123,7 @@ async function mount(beforeRequest?: (path: string, init?: RequestInit) => void 
     if (beforeRequest) await beforeRequest(path, init);
     return admin.request(path, init, env, ctx);
   });
-  const window = { document, fetch, crypto, confirm: () => true, __L11_AREA__: undefined as AreaAccess | undefined };
+  const window = Object.assign(new EventTarget(), { document, fetch, crypto, confirm: () => true, __L11_AREA__: undefined as AreaAccess | undefined });
   runInNewContext(CONNECTORS_SCRIPT, { window, document, crypto, fetch, confirm: window.confirm });
   const root = document.querySelector("[data-l11-connectors]")!;
   const picker = root.querySelector("dialog[data-l11-picker]")!;
@@ -139,7 +139,8 @@ async function mount(beforeRequest?: (path: string, init?: RequestInit) => void 
     button(editor, "Done").click();
     expect(editor.hasAttribute("open")).toBe(false);
   }
-  return { root, picker, editor, access: window.__L11_AREA__!, fetch, add, done };
+  const canLeave = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  return { root, picker, editor, access: window.__L11_AREA__!, fetch, add, done, canLeave };
 }
 
 it("renders the saved cards and supplies the two mounts and only this quote's section and part choices", async () => {
@@ -333,6 +334,71 @@ it("keeps a late area save from announcing Saved over a newly typed replacement 
   release();
   await vi.waitFor(() => expect(save.disabled).toBe(false));
   expect(ui.root.querySelector("[data-l11-status]")?.textContent).not.toBe("Saved");
+});
+
+it("warns before unload until the latest connector revision is saved, including after a rejected save", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const ui = await mount((path, init) => { if (path === areaPath() && init?.method === "PUT") return gate; });
+  const save = button(ui.root, "Save");
+  const status = ui.root.querySelector("[data-l11-status]")!;
+  expect(ui.canLeave()).toBe(true);
+  ui.add("Amplitude");
+  ui.done();
+  expect(ui.canLeave()).toBe(false);
+  save.click();
+  await vi.waitFor(() => expect(ui.fetch.mock.calls.some(([path]) => path === areaPath())).toBe(true));
+  button(ui.root, "Edit").click();
+  fill(field(ui.editor, "url"), "http://invalid.example/events");
+  ui.done();
+  release();
+  await vi.waitFor(() => expect(save.disabled).toBe(false));
+  expect(status.textContent).toBe("Unsaved changes");
+  expect(ui.canLeave()).toBe(false);
+  save.click();
+  await vi.waitFor(() => expect(status.textContent).toContain("Enter an HTTPS address."));
+  expect(ui.canLeave()).toBe(false);
+  button(ui.root, "Edit").click();
+  fill(field(ui.editor, "url"), "https://partner.example/events");
+  ui.done();
+  save.click();
+  await vi.waitFor(() => expect(status.textContent).toBe("Saved"));
+  expect(ui.canLeave()).toBe(true);
+});
+
+it("warns before unload while a key write is pending on a saved connector", async () => {
+  const connector: Connector = { ...web("Metrics"), preset: "amplitude" };
+  expect((await put(area(connector))).ok).toBe(true);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const ui = await mount((path, init) => { if (path === vaultPath(connector.id) + "/api_key" && init?.method === "PUT") return gate; });
+  button(ui.root, "Edit").click();
+  fill(field(ui.editor, "api_key"), "fixture-metrics-1234");
+  const saveKey = button(ui.editor, "Save key");
+  saveKey.click();
+  button(ui.editor, "Cancel").click();
+  const couldLeaveDuringWrite = ui.canLeave();
+  release();
+  await vi.waitFor(() => expect(saveKey.disabled).toBe(false));
+  expect(couldLeaveDuringWrite).toBe(false);
+  expect(ui.canLeave()).toBe(true);
+});
+
+it("warns before unload until canceling a draft finishes deleting its saved key", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const ui = await mount((_path, init) => { if (init?.method === "DELETE") return gate; });
+  ui.add("Amplitude");
+  fill(field(ui.editor, "api_key"), "fixture-abandoned-1234");
+  button(ui.editor, "Save key").click();
+  await vi.waitFor(() => expect(ui.editor.textContent).toContain("ends in 1234"));
+  button(ui.editor, "Cancel").click();
+  await vi.waitFor(() => expect(ui.fetch.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(true));
+  const couldLeaveDuringDelete = ui.canLeave();
+  release();
+  await vi.waitFor(() => expect(ui.editor.hasAttribute("open")).toBe(false));
+  expect(couldLeaveDuringDelete).toBe(false);
+  expect(ui.canLeave()).toBe(true);
 });
 
 it("shows Key missing for a required key and replaces it with the masked vault hint when saved", async () => {

@@ -4,9 +4,9 @@ import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
 import * as foundation from "../src/public/leadgen/dynamic/f";
+import { loadConnectorsArea } from "../src/public/leadgen/dynamic/l11/server/area-cache";
 import type { L12Settings } from "../src/public/leadgen/dynamic/l12/area";
 import { __resetDynamicRegistryForTests, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
-import { testVisitSecret, verifyTestToken } from "../src/public/leadgen/dynamic/shared/test-visit-server";
 import * as invalidation from "../src/public/leadgen/invalidate";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { addSite, createDb, env as sqliteEnv, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -20,11 +20,6 @@ const enabled = [
   { domain: "root.example", slug: null },
   { domain: "second.example", slug: "join" },
 ];
-type TestLink = {
-  token: string;
-  expires_at: string;
-  links: Array<{ domain: string; slug: string | null; url: string }>;
-};
 
 let sqlite: SqliteDb;
 let bindings: Env;
@@ -154,6 +149,19 @@ describe("Flow settings through the dynamic admin dispatcher", () => {
     expect(stored(quoteId, "other")).toEqual({ keep: true });
   });
 
+  it("immediately refreshes the cached test marking after saves by numeric or public quote ID", async () => {
+    sqlite.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)")
+      .run(quoteId, "connectors", JSON.stringify({ v: 1, connectors: [], plan: [] }));
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    expect((await loadConnectorsArea(bindings.DB, publicId))?.testAll).toBe(false);
+
+    expect((await request("PUT", "flow", quoteId, { v: 1, test_all: true })).status).toBe(200);
+    expect((await loadConnectorsArea(bindings.DB, publicId))?.testAll).toBe(true);
+
+    expect((await request("PUT", "flow", publicId, { v: 1 })).status).toBe(200);
+    expect((await loadConnectorsArea(bindings.DB, publicId))?.testAll).toBe(false);
+  });
+
   it("rejects links to a different quote or a missing screen and keeps the saved settings", async () => {
     seedSites();
     const { entry, foreign } = seedScreens();
@@ -217,57 +225,12 @@ describe("Flow settings through the dynamic admin dispatcher", () => {
   });
 });
 
-describe("signed Flow test links", () => {
-  it("reports the missing signing key", async () => {
-    const res = await request("POST", "test-link", publicId, {});
-    expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "Test links need the signing key." });
-  });
-
-  it("signs the numeric quote and forced offer for seven days and builds each enabled site's link without writes or purges", async () => {
-    seedSites();
-    const before = sqlite.prepare("SELECT total_changes() AS n").get();
-    const env = withKey();
-    const now = 1_800_000_000;
-    vi.spyOn(Date, "now").mockReturnValue(now * 1000 + 950);
-    const offer = "paypro-".padEnd(63, "a") + "🚶";
-    const res = await request("POST", "test-link", publicId, { force_offer: offer }, env);
-    expect(res.status).toBe(200);
-    const { token, expires_at, links } = await res.json() as TestLink;
-    const exp = now + 7 * 24 * 60 * 60;
-    const secret = await testVisitSecret(env);
-    expect(await verifyTestToken(secret!, token, now)).toEqual({ q: quoteId, test: true, force_offer: offer, exp });
-    expect(expires_at).toBe(new Date(exp * 1000).toISOString());
-    expect(await verifyTestToken(secret!, token, exp)).toBeNull();
-    expect(links.map(({ domain, slug }) => ({ domain, slug }))).toEqual(enabled);
-    const bases = ["https://first.example/lg/walk", "https://root.example/lg", "https://second.example/lg/join"];
-    for (const [i, link] of links.entries()) {
-      expect(link.url === `${bases[i]}?lg_test=${encodeURIComponent(token)}`).toBe(true);
-    }
-    expect(sqlite.prepare("SELECT total_changes() AS n").get()).toEqual(before);
-    expect(invalidation.invalidateOnQuoteActivation).not.toHaveBeenCalled();
-  });
-
-  it("mints a token with no forced offer and no links for a quote on no site", async () => {
-    const env = withKey();
-    const res = await request("POST", "test-link", quoteId, {}, env);
-    expect(res.status).toBe(200);
-    const { token, links } = await res.json() as TestLink;
-    const claims = await verifyTestToken((await testVisitSecret(env))!, token, Math.floor(Date.now() / 1000));
-    expect(claims).toEqual({ q: quoteId, test: true, exp: expect.any(Number) });
-    expect(links).toEqual([]);
-  });
-
-  it("rejects an invalid options body or force_offer", async () => {
-    for (const options of [null, [], { force_offer: null }, { force_offer: 12 }, { force_offer: "a".repeat(65) }]) {
-      const res = await request("POST", "test-link", quoteId, options, withKey());
-      expect(res.status).toBe(400);
-      expect(await res.json()).toEqual({ error: expect.any(String) });
-    }
-  });
+it("returns 404 at the retired L12 test-link endpoint", async () => {
+  const res = await request("POST", "test-link", publicId, {}, withKey());
+  expect(res.status).toBe(404);
 });
 
-describe.each([["GET", "flow", undefined], ["PUT", "flow", { v: 1 }], ["POST", "test-link", {}]] as const)(
+describe.each([["GET", "flow", undefined], ["PUT", "flow", { v: 1 }]] as const)(
   "%s l12/%s", (method, route, body) => {
     it("returns a JSON 404 for unknown or invalid quote IDs", async () => {
       for (const id of [99, mintPublicId("quote"), "invalid", ""]) {

@@ -140,14 +140,14 @@ async function walkRequests(key: PresetKey, sample: Sample, live: LiveEnvelope, 
   }));
 }
 
-async function compareRequest(actual: Request, expected: Request, facebook = false) {
+async function compareRequest(actual: Request, expected: Request, preset: PresetKey) {
   expect(actual.method).toBe(expected.method);
   expect(Object.fromEntries(actual.headers)).toEqual(Object.fromEntries(expected.headers));
   const url = new URL(actual.url), target = new URL(expected.url);
   const json = expected.headers.get("Content-Type") === "application/json";
   const body = json ? await actual.json<Record<string, unknown>>() : await actual.text();
   const referenceBody = json ? await expected.json<Record<string, unknown>>() : await expected.text();
-  if (facebook && typeof referenceBody === "object") {
+  if (preset === "facebook_server" && typeof referenceBody === "object") {
     // T3 puts this credential in the Graph URL. The reference puts it in JSON.
     expect(url.searchParams.getAll("access_token")).toEqual([referenceBody.access_token]);
     url.searchParams.delete("access_token");
@@ -156,6 +156,19 @@ async function compareRequest(actual: Request, expected: Request, facebook = fal
   expect([...url.searchParams].sort()).toEqual([...target.searchParams].sort());
   url.search = target.search = "";
   expect(url.href).toBe(target.href);
+  if (preset === "amplitude" && typeof body === "object" && typeof referenceBody === "object") {
+    // The reference uses its own event ID. Check the per-cell IDs before comparing the rest of the body.
+    const events = body.events as Array<{ event_type: string; insert_id: string }>;
+    const referenceEvents = referenceBody.events as Array<{ insert_id: string }>;
+    const insertIds = events.map(event => event.insert_id);
+    for (const [index, event] of events.entries()) {
+      if (event.event_type === "purchase") continue;
+      expect(typeof event.insert_id).toBe("string");
+      expect(event.insert_id.length).toBeLessThanOrEqual(36);
+      expect(insertIds.filter(id => id === event.insert_id)).toHaveLength(1);
+      event.insert_id = referenceEvents[index]!.insert_id;
+    }
+  }
   expect(body).toEqual(referenceBody);
 }
 
@@ -176,15 +189,15 @@ describe.skipIf(!process.env.DYN_L11_REF)("walk preset parity with the funnel's 
     if (name === "purchase") expect(live!.eventId).toBe(transaction);
     const sample = samples[name];
     const [amp] = await walkRequests("amplitude", sample, live!, c => c.event === name);
-    await compareRequest(amp!, builders.amplitudeRequest(live!, env)!);
+    await compareRequest(amp!, builders.amplitudeRequest(live!, env)!, "amplitude");
     if (!shared) return;
     const fb = await walkRequests("facebook_server", sample, live!, c => c.event === facebookNames[name]);
     const reference = builders.metaCapiRequests(live!, env)!;
     expect(fb).toHaveLength(pixels.length);
     expect(reference).toHaveLength(pixels.length);
-    for (const [i, request] of fb.entries()) await compareRequest(request, reference[i]!, true);
+    for (const [i, request] of fb.entries()) await compareRequest(request, reference[i]!, "facebook_server");
     const [ga] = await walkRequests("ga4_server", sample, live!, c => c.event === name);
-    await compareRequest(ga!, builders.sgtmRequest(live!, env, false)!);
+    await compareRequest(ga!, builders.sgtmRequest(live!, env, false)!, "ga4_server");
   });
 
   it.each(Object.keys(identifyRows) as Array<keyof typeof identifyRows>)("matches the complete %s identify request", async row => {
@@ -192,6 +205,6 @@ describe.skipIf(!process.env.DYN_L11_REF)("walk preset parity with the funnel's 
     const live = events.find(e => e.operation === "identify" && e.userProperties?.[group]?.[trait] !== undefined);
     expect(live, "reference lifecycle emitted " + row).toBeDefined();
     const [request] = await walkRequests("amplitude", sample, live!, c => c.op === "identify" && c.fields.some(f => f.name === trait));
-    await compareRequest(request!, builders.amplitudeRequest(live!, env)!);
+    await compareRequest(request!, builders.amplitudeRequest(live!, env)!, "amplitude");
   });
 });

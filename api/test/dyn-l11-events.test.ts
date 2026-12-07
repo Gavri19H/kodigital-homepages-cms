@@ -71,10 +71,10 @@ describe("POST /lg/dyn/events", () => {
       VALUES (?, ?, 'Event delivery', 'quote_funnel', '[]')`).bind(id, publicId).run();
   }
 
-  function save(settings: ConnectorsArea | string) {
-    return bindings.DB.prepare(`INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'connectors', ?)
+  function save(settings: ConnectorsArea | string, settingsArea: "connectors" | "flow" = "connectors") {
+    return bindings.DB.prepare(`INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
       ON CONFLICT (quote_id, area) DO UPDATE SET json = excluded.json`)
-      .bind(quoteId, typeof settings === "string" ? settings : JSON.stringify(settings)).run();
+      .bind(quoteId, settingsArea, typeof settings === "string" ? settings : JSON.stringify(settings)).run();
   }
 
   beforeEach(async () => {
@@ -154,9 +154,11 @@ describe("POST /lg/dyn/events", () => {
       });
     } finally { release(); await posted; }
     expect(await response!.json()).toEqual({ accepted: 2 });
-    expect(receipts(ampHost)[0]?.body).toMatchObject({
-      events: [{ insert_id: body.envelope.event_id, event_properties: { amount: 37 } }],
+    const analytics = receipts(ampHost)[0]?.body;
+    expect(analytics).toMatchObject({
+      events: [{ insert_id: expect.any(String), event_properties: { amount: 37 } }],
     });
+    expect(analytics).not.toHaveProperty("events.0.insert_id", body.envelope.event_id);
     expect(receipts(fbHost).map(r => r.url.pathname).sort()).toEqual(pixels.map(id => "/v20.0/" + id + "/events"));
     for (const r of receipts(fbHost)) expect(r.body).toMatchObject({ data: [{
       event_id: body.envelope.event_id, event_source_url: body.page.url,
@@ -530,15 +532,22 @@ describe("POST /lg/dyn/events", () => {
     const now = Date.now();
     const clock = vi.spyOn(Date, "now").mockReturnValue(now);
     await save(initial);
-    expect(await loadConnectorsArea(bindings.DB, quote)).toEqual({ quoteId, area: initial });
+    expect(await loadConnectorsArea(bindings.DB, quote)).toEqual({ quoteId, area: initial, testAll: false });
     await save("{broken");
     clock.mockReturnValue(now + 29_999);
-    expect(await loadConnectorsArea(bindings.DB, quote)).toEqual({ quoteId, area: initial });
+    expect(await loadConnectorsArea(bindings.DB, quote)).toEqual({ quoteId, area: initial, testAll: false });
     clock.mockReturnValue(now + 30_001);
     expect(await loadConnectorsArea(bindings.DB, quote)).toBeNull();
     expect(await submit(visit())).toEqual({ accepted: 0 });
     await save(updated);
-    expect(await loadConnectorsArea(bindings.DB, quote)).toEqual({ quoteId, area: updated });
+    expect(await loadConnectorsArea(bindings.DB, quote)).toEqual({ quoteId, area: updated, testAll: false });
     expect(fetchPartner).not.toHaveBeenCalled();
+  });
+
+  it("loads testAll from the quote's saved flow settings", async () => {
+    const connectors = area([amplitude], [ampCell]);
+    await save(connectors);
+    await save('{"test_all":true}', "flow");
+    expect(await loadConnectorsArea(bindings.DB, quote)).toEqual({ quoteId, area: connectors, testAll: true });
   });
 });

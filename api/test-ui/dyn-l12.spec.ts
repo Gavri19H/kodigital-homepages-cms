@@ -3,6 +3,7 @@ import {
   type Page, type Response, type TestInfo,
 } from "@playwright/test";
 import { DYN_READY_GLOBAL } from "../src/public/leadgen/dynamic/shared/actions";
+import { createProductOffer, walkLikeOffer } from "./dyn-l8-seed";
 import { flowPath, putFlow, seedL12Quote, type L12Quote } from "./dyn-l12-seed";
 import { fetchSectionDetail } from "./leadgen-e-seed";
 import { json, LG_API, ready, shellUrl, type Created } from "./leadgen-rework-acceptance-helpers";
@@ -57,7 +58,9 @@ async function addPaywallLink(page: Page, panel: Locator, quote: L12Quote, who: 
   await panel.getByRole("button", { name: "Add a link", exact: true }).click();
   const row = panel.locator("[data-l12-link]");
   await row.getByLabel("Screen", { exact: true }).selectOption({ label: quote.sectionC.name });
-  await row.getByLabel("Who can open it", { exact: true }).selectOption({ label: who });
+  const audience = row.getByLabel("Who can open it", { exact: true });
+  await expect(audience).toHaveValue("returning");
+  if (who === "Anyone") await audience.selectOption({ label: who });
   await saveFlow(page, panel);
   const link = row.getByLabel("Link", { exact: true });
   await expect(link).toHaveValue(`https://${quote.host}/lg/${quote.slug}?lg_screen=${quote.sectionC.public_id}`);
@@ -320,8 +323,17 @@ for (const viewport of [{ width: 375, height: 812 }, desktop]) {
     await expectReadyValues(page, { "ready:test_visit": false });
     await capture(page, testInfo, "ordinary-visit");
 
+    const offer = await createProductOffer(request, walkLikeOffer("paypro"));
     const panel = await openFlow(page, ordinary);
-    await panel.getByRole("button", { name: "Make a test link", exact: true }).click();
+    const mark = panel.getByRole("checkbox", { name: "Mark as a test visit", exact: true });
+    const make = panel.getByRole("button", { name: "Make a test link", exact: true });
+    await expect(mark).toBeChecked();
+    const minted = page.waitForResponse(response => response.request().method() === "POST"
+      && new URL(response.url()).pathname === `${LG_API}/dyn/l8/test-link`);
+    await make.click();
+    const response = await minted;
+    expect(response.status()).toBe(200);
+    expect(response.request().postDataJSON()).toEqual({ quote: ordinary.quotePublicId, mark: true });
     const input = panel.getByLabel("Test link", { exact: true });
     await expect(input).toHaveValue(/[?&]lg_test=[^&#]+/);
     const url = localVisitorLink(ordinary, await input.inputValue());
@@ -332,6 +344,16 @@ for (const viewport of [{ width: 375, height: 812 }, desktop]) {
     expect(await signed.evaluate(token => sessionStorage.getItem("lgd:test") === token, token)).toBe(true);
     await expect.poll(() => signed.url().includes("lg_test")).toBe(false);
     await capture(signed, testInfo, "signed-test-visit");
+
+    await panel.getByLabel("Force a product offer", { exact: true }).selectOption({ label: offer.name });
+    await mark.uncheck();
+    await expect(input).toHaveValue("");
+    await make.click();
+    await expect(input).toHaveValue(/[?&]lg_offer=[^&#]+/);
+    const forcedUrl = localVisitorLink(ordinary, await input.inputValue());
+    expect(new URL(forcedUrl).searchParams.has("lg_test")).toBe(false);
+    const forced = await newVisitorPage(context, viewport, forcedUrl);
+    await expectReadyValues(forced, { "ready:test_visit": false });
   });
 }
 

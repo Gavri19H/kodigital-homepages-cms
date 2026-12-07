@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { vaultGet, vaultList, vaultPut } from "../src/leadgen/dyn-vault";
@@ -71,12 +71,13 @@ async function placedScreens(variant: Entity) {
   return { first: placed[0]!, second: placed[1]! };
 }
 
-function planFor({ first, second }: typeof sourceScreens, literal: string): ConnectorsArea {
-  return { v: 1, connectors: [analytics, notices], plan: [
+function planFor({ first, second }: typeof sourceScreens, literal: string, analyticsId = analytics.id, noticesId = notices.id): ConnectorsArea {
+  return { v: 1, connectors: [{ ...analytics, id: analyticsId }, { ...notices, id: noticesId }], plan: [
     { moment: "part_seen", cells: [
       {
-        key: "view", connector_id: analytics.id, event: "Part shown",
-        fields: [{ name: literal, source: { const: literal } }, { name: "signature", source: { vault: "signing_key" } }],
+        key: "view", connector_id: analyticsId, event: "Part shown",
+        fields: [{ name: literal, source: { const: literal } }, { name: "signature", source: { vault: "signing_key" } },
+          { name: "label", source: { const: analytics.id } }],
         rules: {
           screens: [second.id, unplacedScreen, first.id, second.id],
           parts: [second.parts[1]!, "imported-\udc09", literal + "-retired", first.parts[0]!],
@@ -84,12 +85,12 @@ function planFor({ first, second }: typeof sourceScreens, literal: string): Conn
         },
       },
       {
-        key: "notify", connector_id: notices.id, event: "Benefits shown", fields: [],
+        key: "notify", connector_id: noticesId, event: "Benefits shown", fields: [],
         rules: { screens: [second.id], parts: [second.parts[0]!] },
       },
     ] },
     { moment: "answer", cells: [{
-      key: "answer", connector_id: analytics.id, event: "Answered", fields: [],
+      key: "answer", connector_id: analyticsId, event: "Answered", fields: [],
       rules: { screens: [first.id, second.id], parts: [first.parts[0]!, second.parts[1]!] },
     }] },
   ] };
@@ -127,11 +128,25 @@ async function vaultState() {
   };
 }
 
-async function checkKeysDecrypt() {
+async function checkKeysDecrypt(analyticsOwner = analytics, noticesOwner = notices) {
   for (const [connector, name, value] of vaultEntries) {
-    const matches = await vaultGet(env.DB, env, owner(connector), name) === value;
+    const target = connector === analytics ? analyticsOwner : noticesOwner;
+    const matches = await vaultGet(env.DB, env, owner(target), name) === value;
     expect(matches, connector.name + " " + name).toBe(true);
   }
+}
+
+async function checkCopiedConnectors(copy: Quote, screens: typeof sourceScreens) {
+  const row = areaRow(copy);
+  const area = JSON.parse(row.json) as ConnectorsArea;
+  expect(area.connectors).toHaveLength(2);
+  const copiedAnalytics = area.connectors[0]!;
+  const copiedNotices = area.connectors[1]!;
+  expect(new Set([analytics.id, notices.id, copiedAnalytics.id, copiedNotices.id]).size).toBe(4);
+  expect(area).toEqual({ ...planFor(screens, sourceScreens.first.id, copiedAnalytics.id, copiedNotices.id), secret_answers: [] });
+  expect(row.updated_at).toBe(originalRow.updated_at);
+  expect(await vaultState()).toEqual({ ...originalKeys, count: 6 });
+  await checkKeysDecrypt(copiedAnalytics, copiedNotices);
 }
 
 beforeEach(async () => {
@@ -173,23 +188,30 @@ afterEach(() => {
   sql.close();
 });
 
-it("copies the entire connectors area byte for byte with shared screens and keys, then saves edits only on the copy", async () => {
+it("gives a copy with shared screens its own connectors, plan references and editable keys", async () => {
   const copy = await duplicate();
   expect(copy.public_id).not.toBe(source.public_id);
   expect(await placedScreens(variantOf(copy))).toEqual(sourceScreens);
   checkNoPlaintext();
-  expect(areaRow(copy)).toEqual(originalRow);
-  expect(await vaultState()).toEqual(originalKeys);
-  await checkKeysDecrypt();
+  await checkCopiedConnectors(copy, sourceScreens);
 
   const edited = await request<ConnectorsArea>("GET", areaPath(copy));
+  const copiedOwner = owner(edited.connectors[0]!);
+  const newValue = "fixture-only-copy-9876";
+  await vaultPut(env.DB, env, copiedOwner, "api_key", newValue);
+  expect(await vaultGet(env.DB, env, copiedOwner, "api_key") === newValue).toBe(true);
+  expect(await vaultList(env.DB, copiedOwner)).toEqual([
+    expect.objectContaining({ name: "api_key", last4: "9876" }),
+    expect.objectContaining({ name: "signing_key", last4: originalKeys.analytics[1]!.last4 }),
+  ]);
   edited.connectors[0]!.name = "Analítica";
   edited.plan[0]!.cells[0]!.event = "Pregunta mostrada";
   await request("PUT", areaPath(copy), edited);
   checkNoPlaintext();
   expect(JSON.parse(areaRow(copy).json)).toEqual({ ...edited, secret_answers: [] });
   expect(areaRow(source)).toEqual(originalRow);
-  expect(await vaultState()).toEqual(originalKeys);
+  expect(await vaultState()).toEqual({ ...originalKeys, count: 6 });
+  await checkKeysDecrypt();
 });
 
 it("maps ordered screen and part filters to the copy's actual placements and components, preserving other literals", async () => {
@@ -199,10 +221,9 @@ it("maps ordered screen and part filters to the copy's actual placements and com
   expect(copied.first.parts).toEqual(["coverage-choice"]);
   expect(copied.second.parts).toEqual(["benefits-choice", copied.first.id]);
   checkNoPlaintext();
-  expect(JSON.parse(areaRow(copy).json)).toEqual({ ...planFor(copied, sourceScreens.first.id), secret_answers: [] });
+  await checkCopiedConnectors(copy, copied);
   expect(areaRow(source)).toEqual(originalRow);
   expect(await placedScreens(variantOf(source))).toEqual(sourceScreens);
-  expect(await vaultState()).toEqual(originalKeys);
   await checkKeysDecrypt();
 });
 
@@ -219,8 +240,31 @@ it("forks a variant with the same screens and leaves the only connectors row byt
   expect(await vaultState()).toEqual(originalKeys);
 });
 
-it("keeps both shared keys until the final quote removes their connector and preserves the other connector's key", async () => {
+it("rolls back a copy if the source connectors change before its batch, then copies the saved revision on retry", async () => {
+  const latest = { ...settings, connectors: [analytics, { ...notices, name: "Updated notices" }] };
+  const batch = env.DB.batch.bind(env.DB);
+  const concurrentSave = vi.spyOn(env.DB, "batch").mockImplementationOnce(statements => {
+    sql.prepare("UPDATE leadgen_dyn_quote_settings SET json = ? WHERE quote_id = ? AND area = 'connectors'")
+      .run(JSON.stringify(latest), source.id);
+    return batch(statements);
+  });
+  const response = await admin.request("/api/admin/leadgen/quotes/" + source.public_id + "/duplicate",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }, env, ctx);
+  concurrentSave.mockRestore();
+  expect(response.ok).toBe(false);
+  expect(sql.prepare("SELECT id FROM leadgen_quotes").all()).toEqual([{ id: source.id }]);
+  expect(await vaultState()).toEqual(originalKeys);
+
   const copy = await duplicate();
+  const copied = await request<ConnectorsArea>("GET", areaPath(copy));
+  expect(copied.connectors[1]!.name).toBe("Updated notices");
+  expect(copied.connectors[1]!.id).not.toBe(notices.id);
+  await checkKeysDecrypt(copied.connectors[0], copied.connectors[1]);
+});
+
+it("keeps keys shared by legacy quotes until the last quote removes the connector", async () => {
+  const copy = await request<Quote>("POST", "/quotes", { quote_name: "Legacy copy", activity: "quote_funnel", verticals: ["life"] }, 201);
+  await request("PUT", areaPath(copy), settings);
   const remaining = {
     ...settings, connectors: [notices],
     plan: settings.plan.map(row => ({ ...row, cells: row.cells.filter(cell => cell.connector_id === notices.id) })),

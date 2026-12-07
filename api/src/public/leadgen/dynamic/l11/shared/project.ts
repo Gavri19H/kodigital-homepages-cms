@@ -144,7 +144,7 @@ function usesServerKey(field: CellField): boolean {
     || (Array.isArray(field.transforms) && field.transforms.some(change => typeof change === "object" && hasVaultReference(change?.default)));
 }
 
-function browserCell(plan: PublicConnectorsPlan, cell: Cell, connector: Connector, secretRefs: ReadonlySet<string>): ProjectedCell | undefined {
+function browserCell(plan: PublicConnectorsPlan, cell: Cell, connector: Connector, secretRefs: ReadonlySet<string>, hasServerLeg: boolean): ProjectedCell | undefined {
   if (hasVaultReference(cell.event) || hasVaultReference(cell.op) || !publicFilter(cell.rules.require)) return undefined;
   const fields: ProjectedField[] = [];
   const serverFields = new Set<string>();
@@ -152,7 +152,7 @@ function browserCell(plan: PublicConnectorsPlan, cell: Cell, connector: Connecto
     if (usesServerKey(field)) {
       const secretAnswer = "template" in field.source
         && [...usedSpans(field.source)].some(([, span]) => secretRefs.has(span.var));
-      if (connector.kind === "facebook" && connector.facebook?.server === true && !secretAnswer) serverFields.add(field.name);
+      if (hasServerLeg && !secretAnswer) serverFields.add(field.name);
       continue;
     }
     if (hasVaultReference(field.name) || hasVaultReference(field.group)
@@ -209,9 +209,11 @@ export function projectConnectorsArea(area: ConnectorsArea): PublicConnectorsPla
       const connector = connectors.get(cell.connector_id);
       if (!connector || !isCellEvent(cell.event, connector.kind, cell.op) || hasVaultReference(cell.key)
           || hasVaultReference(cell.rules.how_often) || !publicFilter(cell.rules.screens) || !publicFilter(cell.rules.parts)) continue;
+      const server = connector.kind === "web"
+        || (connector.kind === "facebook" && connector.facebook?.server === true && !cell.rules.browser_only);
       const destination = browserDestinationKey(connector);
       if (destination !== undefined) {
-        const browser = browserCell(plan, cell, connector, secretRefs);
+        const browser = browserCell(plan, cell, connector, secretRefs, server);
         if (browser) {
           const previous = destinations.get(connector.kind);
           if (previous !== undefined && previous !== destination) return undefined;
@@ -219,7 +221,6 @@ export function projectConnectorsArea(area: ConnectorsArea): PublicConnectorsPla
           (plan.m[row.moment] ??= []).push(browser);
         }
       }
-      const server = connector.kind === "web" || (connector.kind === "facebook" && connector.facebook?.server === true);
       if (server) (plan.m[row.moment] ??= []).push(serverCell(cell, connector, secretRefs));
     }
   }

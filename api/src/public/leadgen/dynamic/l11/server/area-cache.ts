@@ -4,6 +4,7 @@ import { validateConnectorsArea } from "../shared/validate";
 interface LoadedArea {
   quoteId: number;
   area: ConnectorsArea;
+  testAll: boolean;
 }
 
 const TTL_MS = 30_000;
@@ -15,6 +16,15 @@ let lastGeneration = 0;
 
 export function forgetConnectorsArea(quotePublicId: string): void {
   generations.set(quotePublicId, ++lastGeneration);
+}
+
+function marksEveryVisit(flow: string | null): boolean {
+  if (flow === null) return false;
+  try {
+    return JSON.parse(flow)?.test_all === true;
+  } catch {
+    return false;
+  }
 }
 
 export async function loadConnectorsArea(db: D1Database, quotePublicId: string): Promise<LoadedArea | null> {
@@ -35,10 +45,11 @@ export async function loadConnectorsArea(db: D1Database, quotePublicId: string):
   }
 
   const row = await db.prepare(`
-    SELECT q.id, s.json FROM leadgen_quotes q
+    SELECT q.id, s.json, f.json AS flow_json FROM leadgen_quotes q
     JOIN leadgen_dyn_quote_settings s ON s.quote_id = q.id AND s.area = 'connectors'
+    LEFT JOIN leadgen_dyn_quote_settings f ON f.quote_id = q.id AND f.area = 'flow'
     WHERE q.public_id = ?
-  `).bind(quotePublicId).first<{ id: number; json: string }>();
+  `).bind(quotePublicId).first<{ id: number; json: string; flow_json: string | null }>();
   if (!row) return null;
   try {
     const area: unknown = JSON.parse(row.json);
@@ -48,7 +59,7 @@ export async function loadConnectorsArea(db: D1Database, quotePublicId: string):
       cache.delete(quotePublicId);
       return null;
     }
-    const loaded = { quoteId: row.id, area: area as ConnectorsArea };
+    const loaded = { quoteId: row.id, area: area as ConnectorsArea, testAll: marksEveryVisit(row.flow_json) };
     // Two concurrent misses can have loaded the same quote.
     cache.delete(quotePublicId);
     if ((generations.get(quotePublicId) ?? 0) === generation) {

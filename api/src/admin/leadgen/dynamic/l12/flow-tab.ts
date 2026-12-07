@@ -2,99 +2,108 @@ import { escapeHtml } from "../../../templates/layout";
 import { registerDynQuoteTab } from "../slots";
 
 const FLOW_SCRIPT = `(function () {
-  const root = document.querySelector('[data-l12-flow]');
+  var root = document.querySelector('[data-l12-flow]');
   if (!root) return;
-  const find = selector => root.querySelector(selector);
-  const field = name => find('[name="' + name + '"]');
-  const controls = find('fieldset');
-  const rows = find('[data-l12-links]');
-  const status = find('[data-l12-status]');
-  const offer = field('force_offer');
-  const testLink = field('test_link');
-  const query = '?quote_id=' + encodeURIComponent(root.getAttribute('data-quote-id'));
-  let nextId = 1;
+  function find(selector) { return root.querySelector(selector); }
+  function field(name) { return find('[name="' + name + '"]'); }
+  var controls = find('fieldset');
+  var rows = find('[data-l12-links]');
+  var status = find('[data-l12-status]');
+  var offer = field('force_offer');
+  var mark = field('mark');
+  var testLink = field('test_link');
+  var flowUrl = '/api/admin/leadgen/dyn/l12/flow?quote_id=' + encodeURIComponent(root.getAttribute('data-quote-id'));
+  var nextId = 1;
 
-  async function request(path, method, body) {
-    const options = { method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
+  function request(url, method, body) {
+    var options = { method: method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
     if (body !== undefined) {
       options.headers['Content-Type'] = 'application/json';
       options.body = JSON.stringify(body);
     }
-    const response = await fetch('/api/admin/leadgen/dyn/l12/' + path + query, options);
-    const result = await response.json();
-    if (!response.ok) {
-      const messages = (result.issues || []).map(issue => issue.message);
-      throw new Error(messages.join(' ') || result.error || 'Flow settings request failed.');
-    }
-    return result;
+    return fetch(url, options).then(function (response) {
+      return response.json().then(function (result) {
+        if (!response.ok) {
+          var messages = (result.issues || []).map(function (issue) { return issue.message; });
+          throw new Error(messages.join(' ') || result.error || 'Flow settings request failed.');
+        }
+        return result;
+      });
+    });
   }
 
   function addOption(select, value, label) {
-    const option = document.createElement('option');
+    var option = document.createElement('option');
     option.value = value;
     option.textContent = label;
     select.appendChild(option);
   }
 
-  async function loadOffers() {
-    try {
-      const response = await fetch('/api/admin/leadgen/dyn/l8/offers');
+  function loadOffers() {
+    return fetch('/api/admin/leadgen/dyn/l8/offers').then(function (response) {
       if (response.status !== 200) return;
-      const { items } = await response.json();
-      for (const item of items) addOption(offer, item.id, item.name);
-    } catch (error) {
+      return response.json().then(function (result) {
+        result.items.forEach(function (item) {
+          if (item.status === 'active') addOption(offer, item.id, item.name);
+        });
+      });
+    }).catch(function () {
       // The auction is also available on installations without product offers.
-    }
+    });
   }
 
   function addSiteLink(row, screen, site) {
-    const group = document.importNode(find('[data-l12-site-template]').content, true);
-    const input = group.querySelector('input');
-    const copy = group.querySelector('button');
-    const path = site.slug ? '/lg/' + encodeURIComponent(site.slug) : '/lg';
+    var group = document.importNode(find('[data-l12-site-template]').content, true);
+    var input = group.querySelector('input');
+    var copy = group.querySelector('button');
+    var path = site.slug ? '/lg/' + encodeURIComponent(site.slug) : '/lg';
     function update() {
       input.value = screen.value ? 'https://' + site.domain + path + '?lg_screen=' + encodeURIComponent(screen.value) : '';
       copy.disabled = !input.value;
     }
     update();
     screen.addEventListener('change', update);
-    copy.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(input.value); } catch (error) { /* The link can still be copied by hand. */ }
+    copy.addEventListener('click', function () {
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(input.value).catch(function () { /* The link can still be copied by hand. */ });
+      }
     });
     row.querySelector('[data-l12-site-links]').appendChild(group);
   }
 
   function addRow(id, saved, screens, activations) {
-    const row = document.createElement('div');
+    var row = document.createElement('div');
     row.className = 'card';
     row.setAttribute('data-l12-link', id);
     row.appendChild(document.importNode(find('[data-l12-row-template]').content, true));
-    const screen = row.querySelector('[name="section"]');
-    const who = row.querySelector('[name="who"]');
-    for (const item of screens) addOption(screen, item.public_id, item.name);
+    var screen = row.querySelector('[name="section"]');
+    var who = row.querySelector('[name="who"]');
+    screens.forEach(function (item) { addOption(screen, item.public_id, item.name); });
     if (saved) {
       screen.value = saved.section;
       who.value = saved.who;
     }
-    const helpId = 'l12-who-help-' + id;
+    var helpId = 'l12-who-help-' + id;
     row.querySelector('.form-help').setAttribute('id', helpId);
     who.setAttribute('aria-describedby', helpId);
-    for (const site of activations) addSiteLink(row, screen, site);
-    row.querySelector('[data-l12-remove]').addEventListener('click', () => rows.removeChild(row));
+    activations.forEach(function (site) { addSiteLink(row, screen, site); });
+    row.querySelector('[data-l12-remove]').addEventListener('click', function () { rows.removeChild(row); });
     rows.appendChild(row);
   }
 
   function collectSettings() {
-    const settings = { v: 1 };
+    var settings = { v: 1 };
     if (field('remember').checked) settings.remember = { days: Number(field('days').value) };
-    const links = Array.from(rows.querySelectorAll('[data-l12-link]'), row => ({
-      id: row.getAttribute('data-l12-link'),
-      section: row.querySelector('[name="section"]').value,
-      who: row.querySelector('[name="who"]').value
-    }));
+    var links = Array.prototype.map.call(rows.querySelectorAll('[data-l12-link]'), function (row) {
+      return {
+        id: row.getAttribute('data-l12-link'),
+        section: row.querySelector('[name="section"]').value,
+        who: row.querySelector('[name="who"]').value
+      };
+    });
     if (links.length) settings.links = links;
     if (field('ads').checked) {
-      const names = field('extra_click_ids').value.split(',').map(name => name.trim()).filter(Boolean);
+      var names = field('extra_click_ids').value.split(',').map(function (name) { return name.trim(); }).filter(Boolean);
       settings.ads = names.length ? { extra_click_ids: names } : {};
     }
     if (field('codes').checked) settings.codes = true;
@@ -102,22 +111,23 @@ const FLOW_SCRIPT = `(function () {
     return settings;
   }
 
+  function showError(error) { status.textContent = error.message; }
+  function clearTestLink() { testLink.value = ''; }
+
   function onAction(selector, action) {
-    find(selector).addEventListener('click', async () => {
+    find(selector).addEventListener('click', function () {
       controls.setAttribute('disabled', '');
       status.textContent = '';
-      try {
-        await action();
-      } catch (error) {
-        status.textContent = error.message;
-      } finally {
+      Promise.resolve().then(action).catch(showError).then(function () {
         controls.removeAttribute('disabled');
-      }
+      });
     });
   }
 
-  async function loadFlow() {
-    const { settings, screens, activations } = await request('flow', 'GET');
+  function showFlow(result) {
+    var settings = result.settings;
+    var screens = result.screens;
+    var activations = result.activations;
     field('remember').checked = Boolean(settings.remember);
     if (settings.remember) field('days').value = settings.remember.days;
     field('ads').checked = Boolean(settings.ads);
@@ -125,26 +135,29 @@ const FLOW_SCRIPT = `(function () {
     field('codes').checked = Boolean(settings.codes);
     field('test_all').checked = Boolean(settings.test_all);
     find('[data-l12-no-sites]').hidden = activations.length !== 0;
-    for (const link of settings.links || []) addRow(link.id, link, screens, activations);
-    find('[data-l12-add]').addEventListener('click', () => {
+    (settings.links || []).forEach(function (link) { addRow(link.id, link, screens, activations); });
+    find('[data-l12-add]').addEventListener('click', function () {
       while (rows.querySelector('[data-l12-link="k' + nextId + '"]')) nextId++;
       addRow('k' + nextId++, null, screens, activations);
     });
-    offer.addEventListener('change', () => { testLink.value = ''; });
-    onAction('[data-l12-test]', async () => {
-      testLink.value = '';
-      const result = await request('test-link', 'POST', offer.value ? { force_offer: offer.value } : {});
-      if (result.links.length) testLink.value = result.links[0].url;
-      else status.textContent = 'Turn the quote on for a site first.';
+    mark.addEventListener('change', clearTestLink);
+    offer.addEventListener('change', clearTestLink);
+    onAction('[data-l12-test]', function () {
+      clearTestLink();
+      var quote = root.closest('[data-quote-public-id]').getAttribute('data-quote-public-id');
+      var body = { quote: quote, mark: mark.checked };
+      if (offer.value) body.force = offer.value;
+      return request('/api/admin/leadgen/dyn/l8/test-link', 'POST', body).then(function (link) {
+        testLink.value = link.url;
+      });
     });
-    onAction('[data-l12-save]', async () => {
-      await request('flow', 'PUT', collectSettings());
-      status.textContent = 'Saved';
+    onAction('[data-l12-save]', function () {
+      return request(flowUrl, 'PUT', collectSettings()).then(function () { status.textContent = 'Saved'; });
     });
     controls.removeAttribute('disabled');
   }
 
-  loadFlow().catch(error => { status.textContent = error.message; });
+  request(flowUrl, 'GET').then(showFlow).catch(showError);
   loadOffers();
 })();`;
 
@@ -173,6 +186,7 @@ export function registerL12FlowTab(): void {
     <div class="form-group"><label class="form-label"><input type="checkbox" name="codes"> Apply codes from the link (promo, coupon, ref)</label></div>
     <div class="form-group">
       <label class="form-label"><input type="checkbox" name="test_all"> Treat every visit as a test</label>
+      <label class="form-label"><input type="checkbox" name="mark" checked> Mark as a test visit</label>
       <label class="form-label" for="l12-offer">Force a product offer</label>
       <select class="form-select" id="l12-offer" name="force_offer"><option value="">Use the auction</option></select>
       <button type="button" class="btn btn-secondary" data-l12-test>Make a test link</button>
@@ -186,7 +200,7 @@ export function registerL12FlowTab(): void {
   <template data-l12-row-template>
     <label class="form-label">Screen<select class="form-select" name="section" aria-label="Screen"></select></label>
     <label class="form-label">Who can open it<select class="form-select" name="who" aria-label="Who can open it">
-      <option value="anyone">Anyone</option><option value="returning">A returning visitor</option>
+      <option value="returning">A returning visitor</option><option value="anyone">Anyone</option>
     </select></label>
     <p class="form-help">A returning visitor = someone with saved progress on this device. Anyone = opens this screen even without earlier answers.</p>
     <div data-l12-site-links></div>

@@ -4,7 +4,6 @@ import {
   DEFAULT_OFFER_SETTINGS, type OfferCode, type OfferDoc, type OfferPriceItem, type OfferPriceList, type OfferProduct,
 } from "../../../../public/leadgen/dynamic/l8/model";
 import { listProductOffers, loadProductOffer } from "../../../../public/leadgen/dynamic/l8/store";
-import { listTestLinkQuotes } from "./test-link-handler";
 import { renderOfferKeys } from "./ui-offer-keys";
 import { OFFER_EDITOR_SCRIPT } from "./ui-offer-script";
 import { offerSettingsTemplates, productLabelRow, renderOfferSettings, renderPaymentSettings } from "./ui-offer-settings";
@@ -170,26 +169,7 @@ function codeRow(lists: OfferPriceList[], code?: OfferCode): string {
   </div>`;
 }
 
-async function renderTestLink(db: D1Database): Promise<string> {
-  const quotes = await listTestLinkQuotes(db);
-  const choices: Choice[] = quotes.map(({ id, name }) => [id, name]);
-  if (!quotes.length) choices.push(["", "No quotes enabled on a site"]);
-  return `<fieldset class="card" data-l8-test-link>
-    <legend class="card-title">Test link</legend>
-    <div class="l8-grid">
-      ${select("Quote", "quote", choices)}
-      <div class="l8-choices">${checkbox("Mark as a test visit", "mark", true)}${checkbox("Force this offer", "force", true)}</div>
-      ${button("Make link", "make-link", !quotes.length)}
-    </div>
-    <p class="form-help">Works for 7 days. Opening it does not change the auction's shares.</p>
-    <div class="l8-actions">
-      ${input("Test link", "test_link", "", 'type="text" readonly autocomplete="off"')}${button("Copy", "copy-link", true)}
-      <span role="status"></span>
-    </div>
-  </fieldset>`;
-}
-
-function editor(doc: OfferDoc, payment: string, keys: string, testLink: string): string {
+function editor(doc: OfferDoc, payment: string, keys: string): string {
   const path = doc.id ? offersPath + "/" + encodeURIComponent(doc.id) : offersPath;
   const canArchive = doc.id && doc.status !== "archived";
   return `<a href="${offersPath}">Product offers</a>
@@ -219,7 +199,6 @@ function editor(doc: OfferDoc, payment: string, keys: string, testLink: string):
       ${renderOfferSettings(controls, doc.settings)}
       ${payment}
       ${keys}
-      ${testLink}
       <div class="l8-actions"><button type="submit" class="btn btn-primary">Save offer</button>
         ${doc.id ? button("Duplicate offer", "duplicate") : ""}
         ${canArchive ? button("Archive", "archive") : ""}</div>
@@ -245,8 +224,8 @@ export async function productOfferEditorPage(c: UiContext): Promise<Response> {
     codes: { from_link: false, items: [] }, settings: DEFAULT_OFFER_SETTINGS,
   };
   if (!doc) return c.html(shell(c, `<div class="card"><p>Product offer not found.</p><a href="${offersPath}">Product offers</a></div>`), 404);
-  const [payment, keys, testLink] = await Promise.all([
-    renderPaymentSettings(c, controls, doc), renderOfferKeys(c.env.DB, doc, controls), doc.id ? renderTestLink(c.env.DB) : "",
+  const [payment, keys] = await Promise.all([
+    renderPaymentSettings(c, controls, doc), renderOfferKeys(c.env.DB, doc, controls),
   ]);
-  return c.html(shell(c, editor(doc, payment, keys, testLink), OFFER_EDITOR_SCRIPT));
+  return c.html(shell(c, editor(doc, payment, keys), OFFER_EDITOR_SCRIPT));
 }

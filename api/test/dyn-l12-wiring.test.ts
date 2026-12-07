@@ -30,7 +30,7 @@ it("registers the Flow area, variables, copy step, admin routes, quote tab and a
   expect(dynVariableSources().filter(fromL12)).toEqual([l12VariableSource]);
   expect(dynCloneSteps().filter(fromL12).map(({ name }) => name)).toEqual(["l12-flow"]);
   expect(dynAdminRoutes().filter(fromL12).map(({ method, path }) => `${method} ${path}`).sort()).toEqual([
-    "GET l12/flow", "POST l12/test-link", "PUT l12/flow",
+    "GET l12/flow", "PUT l12/flow",
   ]);
   expect(dynQuoteTabs().filter(fromL12).map(({ key }) => key)).toEqual(["flow"]);
   expect(dynAlwaysPacks().filter(fromL12)).toEqual([{ lane: "l12", pack: "l12" }]);

@@ -28,12 +28,13 @@ function withQuote(handler: (c: AdminContext, id: number) => Promise<Response>) 
 async function getVariables(c: AdminContext, id: number): Promise<Response> {
   const { readVariableSamples } = await import("../../../../public/leadgen/dynamic/l1/samples");
   const settings = await readL1Settings(c.env.DB, id);
-  const { sections, fields, samples, answers, ready, calculation } = await readVariableSamples(c.env.DB, id, settings, Date.now());
+  const { sections, fields, hiddenRefs, samples, answers, ready, calculation } = await readVariableSamples(c.env.DB, id, settings, Date.now());
+  const publicFields = fields.filter(field => !hiddenRefs.has(`answer:${field.internal_field}`));
   return c.json({
     settings: { ...settings, samples }, answers, ready,
     calculationExamples: Object.fromEntries(settings.calcs.map(calc => [calc.id, calculation(calc.id).text])),
     screens: sections.map(({ public_id, section_name }) => ({ public_id, name: section_name })),
-    rule_fields: [...fields, ...l1RuleFields(settings)],
+    rule_fields: [...publicFields, ...l1RuleFields(settings)],
   });
 }
 

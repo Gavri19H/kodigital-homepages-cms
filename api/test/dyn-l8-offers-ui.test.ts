@@ -234,7 +234,16 @@ describe("product offer admin pages", () => {
     }
   });
 
-  it("renders saved values, every catalog control and the three extension containers", async () => {
+  it("keeps test-link creation off new and saved product offers", async () => {
+    const offer = await seed("guide", "active");
+    for (const id of ["new", offer.id!]) {
+      const { form } = await openEditor(id);
+      expect(form.querySelectorAll("[data-l8-test-link]")).toHaveLength(0);
+    }
+    expect(OFFER_EDITOR_SCRIPT.includes("/api/admin/leadgen/dyn/l8/test-link")).toBe(false);
+  });
+
+  it("renders saved values, every catalog control, settings and keys", async () => {
     vi.stubEnv("TZ", "America/Los_Angeles");
     const offer = await seed();
     const { form } = await openEditor(offer.id!);
@@ -248,7 +257,7 @@ describe("product offer admin pages", () => {
       expect(control(form, label).checked).toBe(checked);
     }
     for (const name of ["Add product", "Add price list", "Add code", "Save offer", "Duplicate offer"]) button(form, name);
-    for (const slot of ["settings", "keys", "test-link"]) expect(form.querySelector("[data-l8-" + slot + "]")).toBeTruthy();
+    for (const slot of ["settings", "keys"]) expect(form.querySelector("[data-l8-" + slot + "]")).toBeTruthy();
 
     const [product, addon] = form.querySelectorAll("[data-l8-product]");
     expect(options(product!, "Kind")).toEqual(["Subscription", "One-time"]);

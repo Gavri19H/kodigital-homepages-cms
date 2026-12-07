@@ -9,15 +9,6 @@ const enabledActivations = `
   JOIN sites s ON s.id = sq.site_id
   WHERE sq.enabled = ? AND s.domain <> ''`;
 
-export async function listTestLinkQuotes(db: D1Database) {
-  const { results } = await db.prepare(`
-    SELECT DISTINCT q.public_id AS id, q.quote_name AS name
-    ${enabledActivations}
-    ORDER BY name COLLATE NOCASE, id
-  `).bind(1).all<{ id: string; name: string }>();
-  return results;
-}
-
 export async function testLinkHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (!body) return c.json({ error: "Send the test link options as a JSON object." }, 400);

@@ -16,7 +16,7 @@ type PixelWindow = Window & {
   axon?: Bootstrap;
 };
 
-const matchingKeys = ["em", "fn", "ln", "external_id"];
+const matchingKeys = ["em", "fn", "ln", "ph", "external_id"];
 const customKeys = [
   "value", "currency", "content_name", "content_ids", "content_type", "order_id",
   "transaction_id", "predicted_ltv", "actual_amount", "ltv_model",
@@ -99,13 +99,17 @@ function facebook(win: PixelWindow, ids: string[], event: string, eventId: strin
     const value = trimmed(user[key]);
     if (value) matching[key] = value.toLowerCase();
   }
-  const custom: Fields = {};
-  for (const key of customKeys) if (fields[key] !== undefined) custom[key] = fields[key];
+  const hasMatching = Object.keys(matching).length > 0;
+  // Keep the live key order first. Older cells can have matching fields in the default group.
+  const custom = Object.fromEntries([...customKeys, ...Object.keys(fields)]
+    .filter(key => fields[key] !== undefined && !matchingKeys.includes(key))
+    .map(key => [key, fields[key]]));
   const fired: string[] = [];
   for (const id of new Set(ids)) {
     try {
-      if (!facebookIds.has(id)) {
-        win.fbq("set", "autoConfig", false, id);
+      const first = !facebookIds.has(id);
+      if (first) win.fbq("set", "autoConfig", false, id);
+      if (first || hasMatching) {
         win.fbq("init", id, matching);
         facebookIds.add(id);
       }
@@ -226,6 +230,7 @@ export function runPixelCell(cell: ProjectedCell, ctx: Context): string[] {
   const win = window as PixelWindow;
   const fields: Fields = Object.create(null);
   const user: Fields = Object.create(null);
+  const custom: Fields = Object.create(null);
   try {
     for (const field of cell.f ?? []) {
       const groupedUser = field.g === "user" || field.g === "user_data";
@@ -233,8 +238,10 @@ export function runPixelCell(cell: ProjectedCell, ctx: Context): string[] {
       if (value === undefined) continue;
       if (cell.c !== "fb" && field.n.startsWith("user_data.")) user[field.n.slice(10)] = value;
       else if (groupedUser) user[field.n] = value;
-      else fields[field.n] = value;
+      else if (cell.c === "fb" && field.g === "custom") custom[field.n] = value;
+      else if (cell.c !== "fb" || !field.g || field.g === "event") fields[field.n] = value;
     }
+    if (cell.c === "fb") Object.assign(fields, custom);
     if (cell.r?.require?.some(name => !isAnswered(fields[name]) && !isAnswered(user[name.replace(/^user_data\./, "")]))) return [];
     if (cell.c === "fb" && plan.fb?.pixel_ids.length) return facebook(win, plan.fb.pixel_ids, cell.e, ctx.eventId, fields, user);
     if (cell.c === "gads" && plan.gads) googleAds(win, plan.gads.tag_id, cell.e, fields, user, ctx.props);

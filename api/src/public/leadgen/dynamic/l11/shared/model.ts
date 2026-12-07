@@ -56,6 +56,7 @@ export interface CellRules {
   first_purchase_only?: boolean;
   plans_only?: boolean;
   new_accounts_only?: boolean;
+  browser_only?: boolean;
   only_if_browser_fired?: boolean;
   screens?: string[];
   parts?: string[];

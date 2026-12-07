@@ -329,6 +329,7 @@ describe("public connector plan", () => {
         } } },
         picked("private_repeat", "answer:email"), { name: "private_constant", source: { const: "private_value" } },
         { name: "private_fact", source: { event: "client_ip" } }, { name: "private_key", source: { vault: "event_key_name" } },
+        ...(connector.id === ga4.id ? [picked("tid", "answer:measurement_id")] : []),
       ],
       rules: { how_often: "session", require: ["private_field"] },
     }));
@@ -342,7 +343,7 @@ describe("public connector plan", () => {
       k: key, c: "s", r: { how_often: "session" }, v: [
         "answer:email", "ready:session_id",
         ...(connector_id === amplitude.id ? ["ready:device_id", "ready:app_user_id"]
-          : connector_id === ga4.id ? ["ready:app_user_id"] : []),
+          : connector_id === ga4.id ? ["answer:measurement_id", "ready:app_user_id"] : []),
       ],
     })));
     const { keys, strings } = jsonContents(plan);
