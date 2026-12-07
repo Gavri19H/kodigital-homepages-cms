@@ -74,6 +74,20 @@ export interface RuntimeBundle {
 export async function buildRuntimeBundle(): Promise<RuntimeBundle> {
   const result = await build({
     entryPoints: [RUNTIME_ENTRY],
+    define: { __LG_DYN__: "false" },
+    // Strip the hook statements before parsing. Even dead branches can
+    // change esbuild's identifier frequencies and rename the plain engine.
+    plugins: [{
+      name: "strip-leadgen-dynamic-sites",
+      setup(build) {
+        build.onLoad({ filter: /[/\\]src[/\\]public[/\\]leadgen[/\\]runtime[/\\].*\.ts$/ }, ({ path }) => ({
+          contents: readFileSync(path, "utf8")
+            .replace(/^[ \t]*\/\*LG_DYN\*\/[\s\S]*?\/\*END_LG_DYN\*\/[ \t]*\r?\n/gm, "")
+            .replace(/^\/\/\/ <reference path="\.\/dyn-globals\.d\.ts" \/>\r?\n/gm, ""),
+          loader: "ts",
+        }));
+      },
+    }],
     bundle: true,
     format: "iife",
     platform: "browser",

@@ -16,6 +16,8 @@
 // (+data-mode) · data-lg-error-for · data-lg-other-trigger /
 // data-lg-other-panel · data-lg-banners.
 
+/*LG_DYN*/ import type { LgDynRuntime, LgDynSectionHost } from "../dynamic/client/hooks"; /*END_LG_DYN*/
+
 export const SELECTED_CLASS = "lg-selected";
 export const ERROR_CLASS = "lg-error";
 export const NOTICE_CLASS = "lg-runtime-notice";
@@ -31,6 +33,10 @@ export const CHOICE_SEL = "[data-lg-choice]";
 // removeAttribute("hidden") / setAttribute("hidden","") verbatim). Exported
 // for the F18 vehicle questions (vehicle.ts) — same helper, no second copy.
 export function toggleHidden(el: Element, visible: boolean): void {
+  /*LG_DYN*/ if (__LG_DYN__) {
+    const show = (el as LgDynSectionHost).lgShow;
+    if (show && (el as HTMLElement).hidden === visible) show(visible);
+  } /*END_LG_DYN*/
   if (visible) el.removeAttribute("hidden");
   else el.setAttribute("hidden", "");
 }
@@ -161,6 +167,10 @@ export function updateProgress(root: Element, currentStep: number, totalSteps: n
     if (el.hasAttribute("aria-valuetext")) {
       el.setAttribute("aria-valuetext", stepText);
     }
+    /*LG_DYN*/ if (__LG_DYN__) {
+      const runtime = (window as unknown as { __LG_DYN__?: LgDynRuntime }).__LG_DYN__!;
+      if (runtime.c("progress", currentStep - 1, safeTotal, el as HTMLElement)) return;
+    } /*END_LG_DYN*/
     const bar = el.querySelector("[data-lg-progress-bar]");
     if (bar !== null && bar instanceof HTMLElement) {
       bar.style.width = `${pct}%`;

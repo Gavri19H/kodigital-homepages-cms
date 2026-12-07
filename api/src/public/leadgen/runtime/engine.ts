@@ -58,6 +58,10 @@ import {
   type LgAuctionResponse,
 } from "./auction-client";
 import { lgSearch, vehicleNames, vehicleQs, vehicleScan } from "./vehicle";
+/*LG_DYN*/ import type { LgDynRuntime, LgDynSection } from "../dynamic/client/hooks"; /*END_LG_DYN*/
+/*LG_DYN*/ if (__LG_DYN__) {
+  var dynamic = (window as unknown as { __LG_DYN__?: LgDynRuntime }).__LG_DYN__!;
+} /*END_LG_DYN*/
 
 export const LG_ENGINE_VERSION = "23"; // tracks LEADGEN_TEMPLATE_VERSION (cache-keys.ts)
 
@@ -780,6 +784,10 @@ export class LgEngine {
     // class's own lookups + dependencies.ts/validation.ts) sees each grid
     // child as first-class with no further changes.
     for (const section of this.config.sections) {
+      /*LG_DYN*/ if (__LG_DYN__) {
+        // A grid can carry its own decoration as well as decorated children.
+        (section as LgDynSection).lgGrids = section.components.filter(comp => comp.children);
+      } /*END_LG_DYN*/
       section.components = flattenGridChildren(section.components);
     }
     this.preview = preview;
@@ -825,6 +833,23 @@ export class LgEngine {
       ...storage, remove: (key) => staleKeys.push(key),
     }, tuple);
     if (hit) store.adoptSnapshot(hit.snapshot);
+    /*LG_DYN*/ if (__LG_DYN__) {
+      dynamic.c("boot", {
+        config,
+        answers: () => store.answerValues(),
+        current: () => this.si,
+        sectionEl: i => render.sectionElementAt(root, i),
+        next: () => this.handleContinue(root),
+        goTo: i => {
+          if (this.finalized || i === this.si || !this.visibleIndexes().includes(i)) return;
+          store.pushBack(this.si);
+          store.setSectionIndex(i);
+          this.enterPage(null);
+          this.persist();
+        },
+      });
+      addEventListener("popstate", () => dynamic.c("back"));
+    } /*END_LG_DYN*/
     const normalizeSection = () => {
       const visible = this.visibleIndexes();
       const next = visible.find((i) => i >= this.si);
@@ -1450,6 +1475,9 @@ export class LgEngine {
     const meta = this.answerMeta(questionId, section);
     value = this.vAns(questionEl, internalField, value, meta);
     const write = this.store.recordUserAnswer(internalField, value, meta);
+    /*LG_DYN*/ if (__LG_DYN__) {
+      dynamic.c("answer", (component && component.question_key) || internalField, value);
+    } /*END_LG_DYN*/
     if (questionEl !== null) {
       render.applySelectionClasses(questionEl, value);
       // §6.5: choosing a BASE choice resets any authored "Other" select back to
@@ -1498,6 +1526,9 @@ export class LgEngine {
           (c.internal_field || "") !== "" && deps.components[i]?.visible === true,
       );
       if (interactive.length === 1 && this.sectionPassesAt(this.config.sections.indexOf(section), section)) {
+        /*LG_DYN*/ if (__LG_DYN__) {
+          if (!this.earlyEvents && dynamic.c("beforeNext", this.si) === false) return;
+        } /*END_LG_DYN*/
         if (!this.waitForPlan(section, () => this.autoGo(section))) this.advance();
       }
     }
@@ -1788,6 +1819,9 @@ export class LgEngine {
     const meta = this.answerMeta(questionId, section);
     value = this.vAns(questionEl, internalField, value, meta);
     const write = this.store.recordUserAnswer(internalField, value, meta);
+    /*LG_DYN*/ if (__LG_DYN__) {
+      dynamic.c("answer", (component && component.question_key) || internalField, value);
+    } /*END_LG_DYN*/
     // S2-3 (register §C): a range slider moves its own visible value text +
     // filled track live as it is dragged (input fires continuously).
     if (input instanceof HTMLInputElement && input.type === "range" && dual === null) {
@@ -1849,6 +1883,10 @@ export class LgEngine {
 
     const seen = new Set<string>();
     for (const failure of failures) {
+      /*LG_DYN*/ if (__LG_DYN__) {
+        const text = dynamic.c("formatText", failure.message, this.componentByQuestionId(section, failure.question_id)!);
+        if (text !== undefined) failure.message = text;
+      } /*END_LG_DYN*/
       const { internal_field, question_id, message, code } = failure;
       if (seen.has(internal_field)) continue;
       seen.add(internal_field);
@@ -1877,6 +1915,9 @@ export class LgEngine {
       // A newly revealed sibling can own Continue now, or ctx can hide it.
       if (!button.closest("[hidden]")) this.handleContinue(button, true);
     })) return;
+    /*LG_DYN*/ if (__LG_DYN__) {
+      if (dynamic.c("beforeNext", this.si) === false) return;
+    } /*END_LG_DYN*/
     // Round-4 P4a (D-2): a routing-enabled funnel (checkpoint pages present)
     // routes the page-complete through the /lg/ck evaluation first
     // (it owns its own advance() fallback on any non-switch); every OTHER
@@ -1898,6 +1939,9 @@ export class LgEngine {
 
   private handleBack(): void {
     if (this.waitForPlan(this.currentSection(), () => this.handleBack())) return;
+    /*LG_DYN*/ if (__LG_DYN__) {
+      if (dynamic.c("back")) return;
+    } /*END_LG_DYN*/
     const previous = this.store.popBack();
     if (previous === undefined) {
       // §11.2: empty back stack + same-origin referrer → browser history.
@@ -2047,6 +2091,9 @@ export class LgEngine {
         question_id: component.question_id,
         section_public_id: section.section_public_id,
       });
+      /*LG_DYN*/ if (__LG_DYN__) {
+        if (write) dynamic.c("answer", component.question_key || field, write.entry.value);
+      } /*END_LG_DYN*/
       if (write !== null && !this.earlyEvents) {
         this.enqueue("answer_default_applied", section, {
           question_id: component.question_id,
