@@ -16,7 +16,7 @@ import {
   type DynComponentDef, type DynOptionGroupDef, type DynSectionFieldDef,
 } from "../src/public/leadgen/dynamic/registry";
 import {
-  loadRealCandidateRowsBatched, resolveActivatedFunnel, resolveActivatedFunnelByVariant,
+  loadRealCandidateRowsBatched, resolveActivatedFunnel, resolveActivatedFunnelByVariant, sectionsFromPages,
 } from "../src/public/leadgen/resolver";
 import { renderVariantSectionsHtml } from "../src/public/leadgen/serve";
 import {
@@ -266,6 +266,27 @@ describe("resolved public config", () => {
     const keys = new Set<string>();
     JSON.stringify(populated, (key, value: unknown) => { keys.add(key); return value; });
     expect(["dyn", "dyn_id", "display_mode", "continue_timing"].filter(key => keys.has(key))).toEqual([]);
+  });
+
+  it("omits NULL dynamic columns from legacy section records in the flat list and page tree", async () => {
+    const { display_mode, continue_timing_json, dyn_json, ...legacy } =
+      sql.prepare("SELECT * FROM leadgen_sections WHERE id = ?").get(1) as Record<string, unknown>;
+    expect([display_mode, continue_timing_json, dyn_json]).toStrictEqual([null, null, null]);
+
+    const env = buildLeadgenEnv(db, makeKvStub().kv);
+    const byVariant = await resolveActivatedFunnelByVariant(env, "site-1", variantId);
+    const byQuote = await resolveActivatedFunnel(env, { site_id: "site-1", quote_slug: null });
+    for (const resolved of [byVariant, byQuote]) {
+      expect(resolved?.sections[0]?.section).toStrictEqual(legacy);
+      expect(resolved?.pages?.[0]?.slots[0]?.candidates[0]?.section).toStrictEqual(legacy);
+    }
+
+    // Cache hits reconstruct the flat list from a previously serialized page tree.
+    const cachedPages = structuredClone(byVariant!.pages!);
+    const candidate = cachedPages[0]!.slots[0]!.candidates[0]!;
+    Object.assign(candidate.section, { display_mode, continue_timing_json, dyn_json });
+    expect(sectionsFromPages(cachedPages)[0]?.section).toStrictEqual(legacy);
+    expect(candidate.section).toStrictEqual(legacy);
   });
 
   it("matches each projected part ID to its rendered placeholder in framed and frameless sections", async () => {

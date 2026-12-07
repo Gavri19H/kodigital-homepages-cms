@@ -357,7 +357,9 @@ export function withShellLogoDimensions(
         changed = true;
       }
     }
-    return changed ? { ...row, section: { ...row.section, content_json: JSON.stringify(content) } } : row;
+    if (!changed) return row;
+    const section = { ...row.section, content_json: JSON.stringify(content) };
+    return { ...row, section: omitUnsetDynamicSectionColumns(section) };
   });
   return {
     ...resolved, sections,
@@ -582,6 +584,14 @@ async function getActiveVariantsForFunnel(
   return result.results ?? [];
 }
 
+// Drop unset 0084 columns from section records to preserve legacy bundle bytes.
+function omitUnsetDynamicSectionColumns(section: LeadgenSectionRow): LeadgenSectionRow {
+  if (section.display_mode == null) delete section.display_mode;
+  if (section.continue_timing_json == null) delete section.continue_timing_json;
+  if (section.dyn_json == null) delete section.dyn_json;
+  return section;
+}
+
 // The variant's ordered sections (position ASC), each joined to its section
 // row. The section readers use s.* so older schemas and rows with the
 // additive dynamic columns both resolve in the same query.
@@ -602,7 +612,7 @@ async function getOrderedVariantSections(
   const rows = result.results ?? [];
   return rows.map((r) => {
     const { position, variant_section_id, ...section } = r;
-    return { position, variant_section_id, section: section as LeadgenSectionRow };
+    return { position, variant_section_id, section: omitUnsetDynamicSectionColumns(section) };
   });
 }
 
@@ -705,7 +715,7 @@ async function loadRealCandidateRows(
   for (const r of result.results ?? []) {
     const { variant_section_id, slot_id, ...section } = r;
     const list = bySlot.get(slot_id) ?? [];
-    list.push({ variant_section_id, section: section as LeadgenSectionRow });
+    list.push({ variant_section_id, section: omitUnsetDynamicSectionColumns(section) });
     bySlot.set(slot_id, list);
   }
   return bySlot;
@@ -874,7 +884,7 @@ export async function loadRealCandidateRowsBatched(
         byVariant.set(owner_variant_id, bySlot);
       }
       const list = bySlot.get(slot_id) ?? [];
-      list.push({ variant_section_id, section: section as LeadgenSectionRow });
+      list.push({ variant_section_id, section: omitUnsetDynamicSectionColumns(section) });
       bySlot.set(slot_id, list);
     }
   }
@@ -930,7 +940,7 @@ async function loadRealQuoteCandidateRows(
   for (const r of result.results ?? []) {
     const { variant_section_id, slot_id, ...section } = r;
     const list = bySlot.get(slot_id) ?? [];
-    list.push({ variant_section_id, section: section as LeadgenSectionRow });
+    list.push({ variant_section_id, section: omitUnsetDynamicSectionColumns(section) });
     bySlot.set(slot_id, list);
   }
   return bySlot;
@@ -969,7 +979,7 @@ async function loadDirectPageSections(
     .all<LeadgenSectionRow & { page_id: number; position: number; variant_section_id: number }>();
   for (const { page_id, position, variant_section_id, ...section } of result.results ?? []) {
     const list = byPage.get(page_id) ?? [];
-    list.push({ position, variant_section_id, section });
+    list.push({ position, variant_section_id, section: omitUnsetDynamicSectionColumns(section) });
     byPage.set(page_id, list);
   }
   return byPage;
@@ -994,7 +1004,7 @@ async function getOrderedQuoteSections(
   const rows = result.results ?? [];
   return rows.map((r) => {
     const { position, variant_section_id, ...section } = r;
-    return { position, variant_section_id, section: section as LeadgenSectionRow };
+    return { position, variant_section_id, section: omitUnsetDynamicSectionColumns(section) };
   });
 }
 
@@ -1058,7 +1068,8 @@ export function sectionsFromPages(pages: readonly ResolvedFunnelPage[]): Resolve
   for (const page of pages) {
     for (const slot of page.slots) {
       for (const candidate of slot.candidates) {
-        out.push({ position: position++, section: candidate.section });
+        // Cache hits rebuild this list from stored pages. Both views share the section record.
+        out.push({ position: position++, section: omitUnsetDynamicSectionColumns(candidate.section) });
       }
     }
   }
@@ -2217,7 +2228,11 @@ async function readVariantBundle(
   // The caller guards this decode and retries the individual readers. Authored
   // JSON is carried as text and still goes through the original safe parsers.
   const header: VariantBundleHeader = JSON.parse(bundle_row);
-  const placements = results.filter(row => row !== head).map(row => JSON.parse(row.bundle_row) as BundlePlacement);
+  const placements = results.filter(row => row !== head).map(row => {
+    const placement = JSON.parse(row.bundle_row) as BundlePlacement;
+    omitUnsetDynamicSectionColumns(placement.section);
+    return placement;
+  });
   const { siteQuote, quote, variant } = header;
   const assignment = header.abTest === null ? singleControlAssignmentDims(variant) : abHashAssignmentDims(header.abTest, variant);
   const saved = parseSavedFrameTemplateDefaults(header.frameJson);
