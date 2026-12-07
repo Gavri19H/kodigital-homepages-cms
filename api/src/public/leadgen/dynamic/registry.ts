@@ -50,6 +50,7 @@ export interface DynQuoteAreaDef {
   area: string;
   validate(value: unknown): DynIssue[];
   project(value: unknown): unknown;
+  sections?(projected: unknown): string[]; // Section public IDs attached outside page order, in delivery order.
   packs: string[];
 }
 

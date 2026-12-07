@@ -228,6 +228,7 @@ export interface ResolvedActivatedFunnel {
   funnel: LeadgenFunnelRow; // funnel.public_id is the stable lgf_ funnel_id
   variant: LeadgenFunnelVariantRow; // variant.public_id is the lgn_ funnel_variant_id (the ASSIGNED variant)
   sections: ResolvedFunnelSection[]; // ordered by position ASC
+  popups?: ResolvedFunnelSection[]; // Active pop-ups attached outside the page plan.
   // Round-4 P3a (D-3): the variant's ordered pages -> ordered slots -> ALL
   // candidate sections (session-independent; see the module-header note
   // above `ResolvedFunnelSection`). Optional in the TYPE only (the
@@ -1981,11 +1982,14 @@ async function resolvedBundle(
   // SQLite encoded the map. Each authored value still goes through its own safe parser.
   const stored: Record<string, string> | undefined = quoteSettingsJson == null ? undefined : JSON.parse(quoteSettingsJson);
   const quoteFields: [string, unknown][] = [];
+  const popupIds = new Set<string>();
   for (const def of areas) {
     const value = parseDynamicJson(stored?.[def.area]);
     if (value === undefined) continue;
     const projected = def.project(value);
-    if (hasPublicDynamicValue(projected)) quoteFields.push([def.area, projected]);
+    if (!hasPublicDynamicValue(projected)) continue;
+    quoteFields.push([def.area, projected]);
+    for (const id of def.sections?.(projected) ?? []) popupIds.add(id);
   }
   const fields: [string, unknown][] = [];
   if (quoteFields.length > 0) fields.push(["quote", Object.fromEntries(quoteFields)]);
@@ -1997,6 +2001,24 @@ async function resolvedBundle(
     }
   }
   if (fields.length > 0) resolved.dyn = Object.fromEntries(fields);
+
+  if (popupIds.size === 0 || resolved.sections.length === 0) return resolved;
+  for (const { section } of resolved.sections) popupIds.delete(section.public_id);
+  if (popupIds.size === 0) return resolved;
+  try {
+    const { results } = await db.prepare(`SELECT s.* FROM json_each(?) ref
+      JOIN leadgen_sections s ON s.public_id = ref.value
+      WHERE s.display_mode = 'popup' AND s.status = 'active'
+      ORDER BY ref.key`).bind(JSON.stringify([...popupIds])).all<LeadgenSectionRow>();
+    if (results.length > 0) {
+      resolved.popups = results.map((section, i) => ({
+        position: resolved.sections.length + i,
+        section: omitUnsetDynamicSectionColumns(section),
+      }));
+    }
+  } catch {
+    // Keep the placed screens available if the optional lookup fails.
+  }
   return resolved;
 }
 

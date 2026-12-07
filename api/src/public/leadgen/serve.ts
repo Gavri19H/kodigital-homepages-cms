@@ -1212,7 +1212,7 @@ function renderFunnelShell(
   // the 03 §3.4 sectionCtx; the frame path additionally threads the §11.5
   // continue placement fields from the effective frame's section_slot.
   const sectionsHtml = renderVariantSectionsHtml(
-    resolved.sections,
+    [...resolved.sections, ...(resolved.popups ?? [])],
     effectiveDesign,
     composition === null ? null : composition.frame,
     composition === null ? undefined : composition.effectiveTokens.theme_controls,

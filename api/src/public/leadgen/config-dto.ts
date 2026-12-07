@@ -910,7 +910,7 @@ export function buildPublicConfig(
   const funnel_variant_id = toFunnelVariantId(resolved.variant.public_id);
   const quote_id = toQuoteId(resolved.quote.public_id);
 
-  const sections: PublicSectionConfig[] = resolved.sections.map((rs, index) => {
+  const sections: PublicSectionConfig[] = [...resolved.sections, ...(resolved.popups ?? [])].map((rs, index) => {
     // §8.5: flatten-then-project. For flat legacy content the walk is the
     // identity, so the projected shape is byte-identical to pre-§8.5; for
     // nested content the config lists every LEAF (questions/chrome/affordances
