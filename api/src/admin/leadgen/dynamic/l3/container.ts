@@ -1,9 +1,32 @@
-import { L3_CONTAINER_TYPES, L3_STICK_TYPES } from "../../../../public/leadgen/dynamic/l3/options";
+import { FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel } from "../../../../public/leadgen/designs/theme";
+import {
+  L3_CONTAINER_TYPES, L3_STICK_TYPES, SCROLL_TIMES, SLIDE_CHANGE_TIMES, SLIDE_START_TIMES, SLIDE_TIMES,
+} from "../../../../public/leadgen/dynamic/l3/options";
 import type { DynInspectorGroup } from "../slots";
+import { renderVarPickerButton } from "../var-picker";
 
 function checkbox(key: string, label: string): string {
   return `<label class="lg-check lg-inspector-field"><input type="checkbox" id="lg-l3-${key}"> ${label}</label>`;
 }
+
+// R3 (N-5, N-6, N-11, N-12): every new value is picked from a list (F6).
+function choices(values: readonly (string | number)[], labels: (value: string) => string, selected = ""): string {
+  return values.map(raw => {
+    const value = String(raw);
+    return `<option value="${value}"${value === selected ? " selected" : ""}>${labels(value)}</option>`;
+  }).join("");
+}
+
+function picked(key: string, label: string, options: string): string {
+  return `<div class="form-group lg-inspector-field">
+      <label class="form-label" for="lg-l3-${key}">${label}</label>
+      <select class="form-input" id="lg-l3-${key}">${options}</select>
+    </div>`;
+}
+
+const cornerLabels: Record<string, string> = {
+  "": "No", top_right: "Top right", top_left: "Top left", bottom_right: "Bottom right", bottom_left: "Bottom left",
+};
 
 const showAs: DynInspectorGroup = {
   lane: "l3", key: "show_as", target: { kind: "component", forTypes: L3_CONTAINER_TYPES },
@@ -14,15 +37,32 @@ const showAs: DynInspectorGroup = {
     <label class="lg-check"><input type="radio" name="lg-l3-show-as" value="collapsible"> Collapsible</label>
     <label class="lg-check"><input type="radio" name="lg-l3-show-as" value="over_picture"> Over picture</label>
     <label class="lg-check"><input type="radio" name="lg-l3-show-as" value="ranked"> Ranked list</label>
+    <label class="lg-check"><input type="radio" name="lg-l3-show-as" value="steps"> Steps</label>
   </div>
+  <div data-steps-settings hidden>
+    ${picked("steps_colour", "Line colour between the steps", choices(FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel, "border"))}
+    <p class="form-help">A line joins each item's first part to the next item's first part.</p></div>
   <div data-ranked-settings hidden>${checkbox("colour_by_position", "Colour by position")}
+    ${picked("rank_order", "Order", '<option value="">As built</option><option value="tap">By tap order of an answer</option>')}
+    <div class="form-group lg-inspector-field" data-rank-tap hidden>
+      <label class="form-label" for="lg-l3-rank_tap">Multi-choice answer</label>
+      <input class="form-input" id="lg-l3-rank_tap" type="text" readonly data-dyn-pick-only data-dyn-spans="{}">
+      ${renderVarPickerButton("lg-l3-rank_tap")}
+      <p class="form-help">Items whose Show when names this answer take their places in the order the visitor tapped the answers. Other items keep their places.</p>
+    </div>
     <p class="form-help">Text inside each item can pick Position in ranked list and Items shown in ranked list (group Ranked list). Items shown in ranked list also works anywhere else on the same screen. Colour by position paints each item's highlighted words and picked values in the theme's visual colour for its place.</p></div>
   <div class="form-group lg-inspector-field">
     <label class="form-label" for="lg-l3-pull">Pull up over the part above</label>
     <select class="form-input" id="lg-l3-pull"><option value="">None</option><option value="sm">Small</option>
       <option value="md">Medium</option><option value="lg">Large</option></select>
   </div>
+  ${picked("corner", "Sit on a corner of the part above", choices(Object.keys(cornerLabels), value => cornerLabels[value]!))}
   <div data-slide-settings hidden>
+    ${picked("slide_move", "Slides move", '<option value="step">One at a time</option><option value="scroll">Continuous scroll</option>')}
+    <div data-slide-scroll-settings hidden>
+      ${picked("scroll_s", "Time for one full round (seconds)", choices(SCROLL_TIMES, String, "30"))}
+    </div>
+    <div data-slide-step-settings>
     <div class="form-group lg-inspector-field">
       <label class="form-label" for="lg-l3-nav">Move between slides with</label>
       <select id="lg-l3-nav" class="form-input">
@@ -32,6 +72,7 @@ const showAs: DynInspectorGroup = {
     </div>
     <div data-tab-labels></div>
     ${checkbox("peek", "Next slide peeks in")}
+    ${picked("start_s", "Wait before the first slide (seconds)", '<option value="">No wait</option>' + choices(SLIDE_START_TIMES, String))}
     <div class="form-group lg-inspector-field">
       <label class="form-label" for="lg-l3-autoplay_s">Auto-play (seconds, 0 = off)</label>
       <input class="form-input" id="lg-l3-autoplay_s" type="number" min="0" max="30" step="any" value="0">
@@ -42,15 +83,27 @@ const showAs: DynInspectorGroup = {
       <input class="form-input" id="lg-l3-last_label" type="text" maxlength="80" list="lg-l3-last-labels" placeholder="Use button label">
       <datalist id="lg-l3-last-labels"><option value="Get Started"></option><option value="Continue"></option><option value="Finish"></option></datalist>
     </div>
+    <div data-slide-times></div>
+    ${picked("transition", "Slide change", '<option value="">Theme motion</option><option value="fade">Fade</option><option value="up">Leave upward</option>')}
+    <div data-transition-time hidden>
+      ${picked("transition_s", "Slide change time (seconds)", '<option value="">Theme motion time</option>' + choices(SLIDE_CHANGE_TIMES, String))}
+    </div>
+    </div>
   </div>
   <div data-collapsible-settings hidden>
     ${checkbox("first_open", "First item starts open")}
     ${checkbox("single_open", "Only one open at a time")}
+    <div class="form-group lg-inspector-field">
+      <label class="form-label" for="lg-l3-open_title">Title while open</label>
+      <input class="form-input" id="lg-l3-open_title" type="text" maxlength="80" placeholder="Keep the title">
+    </div>
   </div>`,
   script: `
     var slideFlags = ['peek', 'continue_through'];
     var foldFlags = ['first_open', 'single_open'];
     var maxLabels = 12;
+    var maxTimes = 50;
+    var slideTimeOptions = '<option value="0">Auto-play time</option>' + ${JSON.stringify(choices(SLIDE_TIMES, String))};
 
     function field(root, key) { return root.querySelector('#lg-l3-' + key); }
     function savedShowAs(node) { return (node.props && node.props.dyn && node.props.dyn.show_as) || {}; }
@@ -58,6 +111,29 @@ const showAs: DynInspectorGroup = {
       root.querySelector('[data-slide-settings]').hidden = mode !== 'slides';
       root.querySelector('[data-collapsible-settings]').hidden = mode !== 'collapsible';
       root.querySelector('[data-ranked-settings]').hidden = mode !== 'ranked';
+      root.querySelector('[data-steps-settings]').hidden = mode !== 'steps';
+      root.querySelector('[data-rank-tap]').hidden = mode !== 'ranked' || field(root, 'rank_order').value !== 'tap';
+      var scroll = field(root, 'slide_move').value === 'scroll';
+      root.querySelector('[data-slide-scroll-settings]').hidden = !scroll;
+      root.querySelector('[data-slide-step-settings]').hidden = scroll;
+      root.querySelector('[data-transition-time]').hidden = !field(root, 'transition').value;
+      var timeBox = root.querySelector('[data-slide-times]');
+      var timeCount = mode === 'slides' && !scroll && node.children ? Math.min(node.children.length, maxTimes) : 0;
+      var t;
+      if (timeBox.children.length !== timeCount || populate) {
+        timeBox.textContent = '';
+        for (t = 0; t < timeCount; t++) {
+          var timeLabel = document.createElement('label');
+          timeLabel.className = 'form-label lg-inspector-field';
+          timeLabel.textContent = 'Slide ' + (t + 1) + ' time (seconds)';
+          var timeSelect = document.createElement('select');
+          timeSelect.className = 'form-input';
+          timeSelect.innerHTML = slideTimeOptions;
+          timeSelect.value = String((saved.times && saved.times[t]) || 0);
+          timeLabel.appendChild(timeSelect);
+          timeBox.appendChild(timeLabel);
+        }
+      }
       var box = root.querySelector('[data-tab-labels]');
       var tabs = mode === 'slides' && field(root, 'nav').value === 'tabs';
       var count = tabs && node.children ? node.children.length : 0;
@@ -92,13 +168,40 @@ const showAs: DynInspectorGroup = {
       }
     }
 
+    // R5 N-2 (b): the pick-only answer holds one {{v:s1}} token and its span.
+    function pickedAnswer(root) {
+      var input = field(root, 'rank_tap');
+      var spans;
+      try { spans = JSON.parse(input.getAttribute('data-dyn-spans') || '{}'); } catch (error) { return ''; }
+      var match = /^\\{\\{v:([A-Za-z0-9_-]+)\\}\\}$/.exec(input.value);
+      var span = match && spans && Object.prototype.hasOwnProperty.call(spans, match[1]) ? spans[match[1]] : null;
+      return span && typeof span.var === 'string' && span.var.indexOf('answer:') === 0 ? span.var : '';
+    }
+    function setPickedAnswer(root, ref) {
+      var input = field(root, 'rank_tap');
+      input.value = ref ? '{{v:s1}}' : '';
+      input.setAttribute('data-dyn-spans', ref ? JSON.stringify({ s1: { var: ref } }) : '{}');
+    }
+
     window.__LG_STUDIO_DYN__.group('show_as', {
       populate: function (node, root) {
         var saved = savedShowAs(node);
         var dyn = (node.props && node.props.dyn) || {};
-        var mode = dyn.over_picture ? 'over_picture' : (dyn.limit && dyn.limit.ranked ? 'ranked' : (saved.mode || 'list'));
+        var mode = dyn.over_picture ? 'over_picture' : (dyn.steps ? 'steps'
+          : (dyn.limit && dyn.limit.ranked ? 'ranked' : (saved.mode || 'list')));
         field(root, 'colour_by_position').checked = !!(dyn.limit && dyn.limit.colour_by_position);
+        var tapOrder = (dyn.limit && dyn.limit.tap_order) || '';
+        field(root, 'rank_order').value = tapOrder ? 'tap' : '';
+        setPickedAnswer(root, tapOrder);
+        field(root, 'start_s').value = saved.start_s ? String(saved.start_s) : '';
         field(root, 'pull').value = dyn.pull_up ? dyn.pull_up.step : '';
+        field(root, 'corner').value = dyn.corner ? dyn.corner.at : '';
+        field(root, 'steps_colour').value = (dyn.steps && dyn.steps.colour) || 'border';
+        field(root, 'slide_move').value = saved.scroll_s ? 'scroll' : 'step';
+        field(root, 'scroll_s').value = String(saved.scroll_s || 30);
+        field(root, 'transition').value = saved.transition || '';
+        field(root, 'transition_s').value = saved.transition_s ? String(saved.transition_s) : '';
+        field(root, 'open_title').value = saved.open_title || '';
         field(root, 'last_label').value = saved.last_label || '';
         var radios = root.querySelectorAll('input[type="radio"]');
         for (var i = 0; i < radios.length; i++) { radios[i].checked = radios[i].value === mode; }
@@ -114,42 +217,80 @@ const showAs: DynInspectorGroup = {
         for (i = 0; i < radios.length; i++) { if (radios[i].checked) { mode = radios[i].value; } }
         var saved = savedShowAs(node);
         showFields(node, root, mode, saved, false);
+        var corner = field(root, 'corner').value;
+        // A corner places the container; Pull up would move it a second time.
+        if (corner) field(root, 'pull').value = '';
         var pull = field(root, 'pull').value;
         var dyn = node.props && node.props.dyn;
-        if (!dyn && mode === 'list' && !pull) return;
+        if (!dyn && mode === 'list' && !pull && !corner) return;
         node.props = node.props || {};
         dyn = node.props.dyn = dyn || {};
         if (pull) dyn.pull_up = { step: pull };
         else delete dyn.pull_up;
+        if (corner) dyn.corner = { at: corner };
+        else delete dyn.corner;
+        if (mode === 'steps') {
+          var lineColour = field(root, 'steps_colour').value;
+          dyn.steps = lineColour && lineColour !== 'border' ? { colour: lineColour } : {};
+        } else delete dyn.steps;
         if (mode === 'ranked') {
           dyn.limit = dyn.limit || {};
           dyn.limit.ranked = true;
           if (field(root, 'colour_by_position').checked) dyn.limit.colour_by_position = true;
           else delete dyn.limit.colour_by_position;
+          var answer = field(root, 'rank_order').value === 'tap' ? pickedAnswer(root) : '';
+          if (answer) dyn.limit.tap_order = answer;
+          else delete dyn.limit.tap_order;
         } else if (dyn.limit && dyn.limit.ranked) {
           delete dyn.limit.ranked;
           delete dyn.limit.colour_by_position;
+          delete dyn.limit.tap_order;
           if (!Object.keys(dyn.limit).length) delete dyn.limit;
         }
         if (mode === 'over_picture') dyn.over_picture = { picture: 'first' };
         else delete dyn.over_picture;
-        if (mode === 'list' || mode === 'ranked' || mode === 'over_picture') {
+        if (mode === 'list' || mode === 'ranked' || mode === 'over_picture' || mode === 'steps') {
           delete dyn.show_as;
           return;
         }
         var value = saved.mode === mode ? saved : { mode: mode };
+        if (mode === 'slides' && field(root, 'slide_move').value === 'scroll') {
+          dyn.show_as = { mode: 'slides', scroll_s: Number(field(root, 'scroll_s').value) };
+          return;
+        }
+        delete value.scroll_s;
+        if (mode === 'collapsible') {
+          var openTitle = field(root, 'open_title').value;
+          if (openTitle.trim()) value.open_title = openTitle;
+          else delete value.open_title;
+        }
         function store(key, current, fallback) {
           if (current !== fallback || value[key] !== undefined) { value[key] = current; }
         }
         var flags = mode === 'slides' ? slideFlags : foldFlags;
         flags.forEach(function (key) { store(key, field(root, key).checked, false); });
         if (mode === 'slides') {
+          var startWait = field(root, 'start_s').value;
+          if (startWait && !field(root, 'peek').checked) value.start_s = Number(startWait);
+          else delete value.start_s;
           var lastLabel = field(root, 'last_label').value;
           if (lastLabel) value.last_label = lastLabel;
           else delete value.last_label;
           var nav = field(root, 'nav').value;
           store('nav', nav, 'dots');
           store('autoplay_s', Number(field(root, 'autoplay_s').value), 0);
+          var transition = field(root, 'transition').value;
+          var changeTime = field(root, 'transition_s').value;
+          if (transition) value.transition = transition;
+          else delete value.transition;
+          if (transition && changeTime) value.transition_s = Number(changeTime);
+          else delete value.transition_s;
+          var timeSelects = root.querySelector('[data-slide-times]').querySelectorAll('select');
+          var times = [];
+          for (i = 0; i < timeSelects.length; i++) { times.push(Number(timeSelects[i].value)); }
+          while (times.length && times[times.length - 1] === 0) { times.pop(); }
+          if (times.length) value.times = times;
+          else delete value.times;
           if (nav === 'tabs') {
             var inputs = root.querySelector('[data-tab-labels]').querySelectorAll('input');
             var labels = [];

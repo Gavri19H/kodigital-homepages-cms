@@ -1,6 +1,5 @@
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks } from "../../client/hooks";
-import { compareHooks } from "./compare";
 import { countUpHooks } from "./count-up";
 import { mediaHooks } from "./media";
 
@@ -105,4 +104,5 @@ export const clampHooks: Partial<LgDynHooks> = {
   },
 };
 
-export const partHooks: Partial<LgDynHooks>[] = [countUpHooks, mediaHooks, compareHooks, clampHooks];
+// Compare loads in its own pack (pack-compare.ts, l3-compare).
+export const partHooks: Partial<LgDynHooks>[] = [countUpHooks, mediaHooks, clampHooks];

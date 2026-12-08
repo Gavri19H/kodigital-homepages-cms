@@ -33,6 +33,7 @@ export const L11_READY: ReadyVariable[] = [
     addon_id: "coaching", code: "SOURCE20", payment_method: "card", error_message: "Card declined",
     transaction_id: "sub_plan", first_purchase: "first", card_funding: "credit", content_name: "plan_12_week",
     addon_name: "Move Club Coaching", google_conversion: "sent",
+    ecommerce: "items, value and currency of the plan or add-on",
   }),
   ...momentVariables("number", {
     position: "3", seconds: "12", depth: "50", index: "2", total_answered: "16", total_time_ms: "46123",

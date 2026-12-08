@@ -12,6 +12,9 @@ type CompareOptions = {
   left_label?: string;
   right_caption?: string;
   right_label?: string;
+  left_chips?: string[];
+  right_chips?: string[];
+  gradient?: true;
   spans?: Record<string, VarSpan>;
 };
 type CompareComponent = LgComponentConfig & { dyn?: { compare?: CompareOptions } };
@@ -23,6 +26,10 @@ export function clampPos(x: number): number {
 export function posFromPointer(clientX: number, rect: { left: number; width: number }): number {
   return rect.width > 0 ? clampPos((clientX - rect.left) / rect.width * 100) : 50;
 }
+
+// R5 N-12: the dark of the theme's text colour behind the captions and chips
+// (live screen 29: 45 % at the top and bottom, clear in the middle).
+const shade = "color-mix(in srgb,var(--lg-dyn-role-text_primary,#000) 45%,transparent)";
 
 function installStyle(): void {
   if (document.getElementById("lg-l3-compare")) return;
@@ -40,7 +47,12 @@ function installStyle(): void {
 [data-lg-compare-handle]{position:absolute;top:0;bottom:0;width:3px;transform:translateX(-50%);background:var(--lg-dyn-role-card_background,var(--lg-card,#fff))}
 [data-lg-compare-handle]>span{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:2.75rem;height:2.75rem;border-radius:var(--lg-radius-full,50%);background:var(--lg-dyn-role-card_background,var(--lg-card,#fff));color:var(--lg-dyn-role-text_primary,inherit);box-shadow:var(--lg-shadow-sm,none);font-size:1.25rem;font-weight:700;line-height:1;direction:ltr;white-space:nowrap}
 [data-lg-compare-handle]:focus-visible{outline:0}
-[data-lg-compare-handle]:focus-visible>span{outline:2px solid currentColor;outline-offset:2px}`;
+[data-lg-compare-handle]:focus-visible>span{outline:2px solid currentColor;outline-offset:2px}
+[data-lg-compare-shade]{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,${shade},transparent 35%,transparent 65%,${shade})}
+[data-lg-compare-chips]{position:absolute;bottom:var(--lg-space-md,1rem);max-width:46%;display:flex;flex-wrap:wrap;gap:.5rem;pointer-events:none}
+[data-lg-compare-chips=left]{left:var(--lg-space-md,1rem)}
+[data-lg-compare-chips=right]{right:var(--lg-space-md,1rem);justify-content:flex-end}
+[data-lg-compare-chips]>span{padding:.375rem .75rem;border-radius:var(--lg-radius-md,.625rem);background:color-mix(in srgb,var(--lg-dyn-role-text_primary,#000) 30%,transparent);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);color:var(--lg-dyn-role-button_primary_text,#fff);font-size:.6875em;font-weight:600;white-space:nowrap}`;
   document.head.appendChild(style);
 }
 
@@ -68,6 +80,21 @@ function addLabel(box: HTMLElement, side: "left" | "right", options: CompareOpti
     group.appendChild(line);
   }
   box.appendChild(group);
+}
+
+// R5 N-12: a row of chips at the bottom of one side, in the picked order.
+function addChips(box: HTMLElement, side: "left" | "right", options: CompareOptions): void {
+  const chips = options[`${side}_chips`];
+  if (!chips?.length) return;
+  const row = document.createElement("div");
+  row.setAttribute("data-lg-compare-chips", side);
+  for (const text of chips) {
+    const chip = document.createElement("span");
+    labelSources.set(chip, { text, spans: options.spans ?? {} });
+    fillLine(chip);
+    row.appendChild(chip);
+  }
+  box.appendChild(row);
 }
 
 function addHandle(box: HTMLElement, right: HTMLImageElement, start: number): void {
@@ -141,12 +168,19 @@ export const compareHooks: Partial<LgDynHooks> = {
     right.setAttribute("src", prefix + path);
     box.appendChild(left);
     box.appendChild(right);
+    if (options.gradient) {
+      const shadeLayer = document.createElement("div");
+      shadeLayer.setAttribute("data-lg-compare-shade", "");
+      box.appendChild(shadeLayer);
+    }
     addLabel(box, "left", options);
+    addChips(box, "left", options);
     addLabel(box, "right", options);
+    addChips(box, "right", options);
     addHandle(box, right, options.start ?? 50);
     el.appendChild(box);
   },
   answer() {
-    document.querySelectorAll<HTMLElement>("[data-lg-compare-label] *").forEach(fillLine);
+    document.querySelectorAll<HTMLElement>("[data-lg-compare-label] *,[data-lg-compare-chips] *").forEach(fillLine);
   },
 };

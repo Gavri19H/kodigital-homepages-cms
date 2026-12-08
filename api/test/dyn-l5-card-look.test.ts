@@ -9,7 +9,7 @@ import { getFunnelDesign } from "../src/public/leadgen/designs/registry";
 import type { ThemeRecord } from "../src/public/leadgen/designs/theme";
 import { dynThemeCss } from "../src/public/leadgen/designs/theme-dyn";
 import { getThemeRecord, LEADGEN_THEMES_KV_KEY } from "../src/public/leadgen/designs/theme-store";
-import { CARD_LOOK_DEFAULTS, CARD_LOOK_OPTIONS, cardLookCss, validateCardLook } from "../src/public/leadgen/dynamic/l5/card-look";
+import { CARD_LOOK_DEFAULTS, CARD_LOOK_OPTIONS, CARD_SELECTED_DEFAULTS, cardLookCss, validateCardLook } from "../src/public/leadgen/dynamic/l5/card-look";
 import { makeKvStub } from "./helpers/leadgen-analytics-harness";
 import { computedLayers, parseDom, rulesFor } from "./helpers/leadgen-visible-paint";
 import { miniDocument, parseHtml } from "./helpers/mini-dom";
@@ -127,6 +127,19 @@ describe.each([1, 2, 3])("%i-column photo grid", columns => {
     expect(css).toContain(".lg-card-img + .lg-card-title{");
     // rulesFor reads one complete rule per line.
     const rules = rulesFor(css.replaceAll("\n", " ").replaceAll("}", "}\n"), "desktop");
+    if (label === "band") {
+      // R7: a full-width, square-edged strip on every real title; never raised.
+      for (const title of titles) {
+        const { own } = computedLayers(rules, title, dom);
+        const style = Object.fromEntries(Array.from(own, ([name, property]) => [name, property.value]));
+        expect(style).toMatchObject({
+          width: "100%", "max-width": "100%", "box-sizing": "border-box", "border-radius": "0",
+          "align-self": "stretch", "justify-self": "stretch", display: "flex", padding: ".5rem .75rem",
+        });
+        expect(style.transform).toBeUndefined();
+      }
+      return;
+    }
     for (const title of titles) {
       const { own, pseudos } = computedLayers(rules, title, dom);
       const style = Object.fromEntries(Array.from(own, ([name, property]) => [name, property.value]));
@@ -171,7 +184,7 @@ it("saves the Shapes radios through the theme manager and reads the stored look 
   expect(form.querySelector("p")?.textContent).toBe("For answer cards with photos");
   expect(form.querySelector('button[type="submit"]')?.textContent).toBe("Save");
   const settings = { picture: "round_pop", label: "pill" } as const;
-  const labels = { picture: ["Square", "Rounded", "Round", "Round, picture rises above"], label: ["Plain", "Pill"] };
+  const labels = { picture: ["Square", "Rounded", "Round", "Round, picture rises above"], label: ["Plain", "Pill", "Band"] };
   for (const name of ["picture", "label"] as const) {
     const radios = form.querySelectorAll(`input[name="${name}"][type="radio"]`);
     expect(radios.every(radio => radio.closest(".lg-l5-segments"))).toBe(true);
@@ -190,11 +203,14 @@ it("saves the Shapes radios through the theme manager and reads the stored look 
   await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
   expect(fetch).toHaveBeenCalledOnce();
   const [url, init] = fetch.mock.calls[0]!;
+  // R6: the form also sends the selected-card controls, left at their off values.
+  const sent = { ...settings, ...CARD_SELECTED_DEFAULTS };
   expect([url, init.method, JSON.parse(String(init.body))]).toEqual([
-    "/api/admin/leadgen/themes/" + theme.id, "PATCH", { dyn: { card_look: settings } },
+    "/api/admin/leadgen/themes/" + theme.id, "PATCH", { dyn: { card_look: sent } },
   ]);
   const stored = await getThemeRecord(env.CACHE, theme.id);
-  expect(stored).toEqual({ ...theme, dyn: { card_look: settings } });
+  expect(stored).toEqual({ ...theme, dyn: { card_look: sent } });
+  expect(cardLookCss(sent)).toBe(cardLookCss(settings));
   expect(dynThemeCss(stored)).toContain(cardLookCss(settings));
   const saved = await shapesEditor(env);
   const checked = saved.form.querySelectorAll("input").filter(input => input.checked);

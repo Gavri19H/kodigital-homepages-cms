@@ -1,4 +1,4 @@
-import { FORMAT_DEFS } from "../../../../public/leadgen/dynamic/l1/formats";
+import { FORMAT_DEFS, UNIT_LABEL_FORMAT } from "../../../../public/leadgen/dynamic/l1/formats";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
 import { registerDynInspectorGroup } from "../slots";
 import { VAR_PICKER_SCRIPT } from "../var-picker";
@@ -108,7 +108,7 @@ function groupScript(key: "vars" | "vars_section"): string {
 (function () {
   var key = ${JSON.stringify(key)};
   var section = key === 'vars_section';
-  var formats = ${JSON.stringify(FORMAT_DEFS)};
+  var formats = ${JSON.stringify([...FORMAT_DEFS, UNIT_LABEL_FORMAT])};
   var tokenPattern = ${SPAN_TOKEN_RE};
   var inspector = document.getElementById('lg-studio-inspector');
   var frameQuote = document.querySelector('[data-frame-pick-quote]');
@@ -223,8 +223,15 @@ function groupScript(key: "vars" | "vars_section"): string {
     if (end < raw.length) parent.appendChild(doc.createTextNode(raw.slice(end)));
   }
 
+  // A stored format can carry the operator's words after a colon: "list: y ", "unit_label:lbs=lb".
+  function formatId(format) { return (format || '').split(':')[0]; }
+  function formatWords(format) {
+    var at = (format || '').indexOf(':');
+    return at < 0 ? '' : format.slice(at + 1);
+  }
+
   function chipFormat(span, item) {
-    var def = formats.find(function (format) { return format.id === (span.format || 'as_is'); });
+    var def = formats.find(function (format) { return format.id === (formatId(span.format) || 'as_is'); });
     if (span.format === 'unit_visitor' && span.var.indexOf('answer:') === 0) {
       var units = item && item.units;
       walkTree(state.content.components, 1, function (node) {
@@ -306,20 +313,101 @@ function groupScript(key: "vars" | "vars_section"): string {
 
   ${key === "vars_section" ? CANVAS_CHIPS : ""}
 
-  function fillRow(row, span, item) {
+  // The unit names a visitor can choose come from the quote's Variables catalogue.
+  var unitCatalogues = new Map();
+  function unitNames(quote, ref) {
+    var url = '/api/admin/leadgen/dyn/l1/variables?quote_id=' + encodeURIComponent(quote);
+    if (!unitCatalogues.has(url)) {
+      unitCatalogues.set(url, fetch(url).then(function (response) {
+        if (!response.ok) throw new Error('Could not load unit names.');
+        return response.json();
+      }).catch(function (error) {
+        unitCatalogues.delete(url);
+        throw error;
+      }));
+    }
+    return unitCatalogues.get(url).then(function (data) {
+      var item = (data.ready || []).find(function (entry) { return entry.id === ref; });
+      return item && Array.isArray(item.choices) ? item.choices.map(function (choice) { return String(choice.value); }) : [];
+    });
+  }
+
+  function wordInput(box, caption, attribute, name, value) {
+    var label = document.createElement('label');
+    label.textContent = caption + ' ';
+    var input = document.createElement('input');
+    input.setAttribute('type', 'text');
+    input.setAttribute('maxlength', '20');
+    input.setAttribute(attribute, name);
+    input.className = 'form-control form-control-sm';
+    input.value = value;
+    label.appendChild(input);
+    box.appendChild(label);
+  }
+
+  // The list joiner and the unit spellings are the operator's own words.
+  function fillWords(box, select, span, quote) {
+    var id = select.value;
+    var saved = formatId(span.format) === id ? formatWords(span.format) : '';
+    var fill = {};
+    box.l1Fill = fill;
+    box.textContent = '';
+    box.setAttribute('data-l1-words', saved);
+    if (id === 'list' || id === 'list_each') {
+      wordInput(box, 'Joining word (spaces count)', 'data-l1-joiner', '', saved || ' and ');
+    } else if (id === 'unit_label' && quote) {
+      unitNames(quote, span.var).then(function (names) {
+        if (box.l1Fill !== fill) return;
+        names.forEach(function (name) {
+          var spelled = name;
+          saved.split('/').forEach(function (pair) {
+            if (pair.indexOf(name + '=') === 0) spelled = pair.slice(name.length + 1);
+          });
+          wordInput(box, 'Write ' + name + ' as', 'data-l1-unit', name, spelled);
+        });
+      }, function () {});
+    }
+  }
+
+  function rowFormat(row, select) {
+    var id = select.value;
+    var box = row.querySelector('[data-l1-words]');
+    if (!id || !box) return id;
+    var joiner = box.querySelector('[data-l1-joiner]');
+    if (joiner) return id + (joiner.value && joiner.value !== ' and ' ? ':' + joiner.value : '');
+    var units = Array.from(box.querySelectorAll('[data-l1-unit]'));
+    // Unit names still loading keep the saved spellings.
+    if (!units.length) return id === 'unit_label' && box.getAttribute('data-l1-words') ? id + ':' + box.getAttribute('data-l1-words') : id;
+    var pairs = [];
+    units.forEach(function (input) {
+      var name = input.getAttribute('data-l1-unit');
+      var spelled = input.value.replace(/[\/=]/g, '').trim();
+      if (spelled && spelled !== name && !/[\/=]/.test(name)) pairs.push(name + '=' + spelled);
+    });
+    return pairs.length ? id + ':' + pairs.join('/') : id;
+  }
+
+  function fillRow(row, span, item, quote) {
     var label = item ? item.label : span.var;
+    var current = formatId(span.format);
     var select = document.createElement('select');
     select.setAttribute('aria-label', 'Format for ' + label);
     formats.forEach(function (def) {
       if (item && def.id !== 'as_is' && def.for.indexOf(item.valueType) === -1) return;
+      // Only the unit a visitor chose has unit names to spell.
+      if (def.id === 'unit_label' && span.var.indexOf('ready:unitlabel_') !== 0 && current !== def.id) return;
       var option = document.createElement('option');
       option.value = def.id === 'as_is' ? '' : def.id;
       option.textContent = def.label;
       select.appendChild(option);
-      if (def.id === span.format) select.value = option.value;
+      if (def.id === current) select.value = option.value;
     });
     row.textContent = label;
     row.appendChild(select);
+    var box = document.createElement('span');
+    row.appendChild(box);
+    fillWords(box, select, span, quote);
+    select.addEventListener('change', function () { fillWords(box, select, span, quote); });
   }
 
   function render() {
@@ -344,9 +432,9 @@ function groupScript(key: "vars" | "vars_section"): string {
       var quote = quoteFor(buttons.get(field));
       if (!quote) { fillRow(row, span); return; }
       catalogue(quote, span.var).ready.then(function (items) {
-        if (row.parentNode === list) fillRow(row, span, items.get(span.var));
+        if (row.parentNode === list) fillRow(row, span, items.get(span.var), quote);
       }, function () {
-        if (row.parentNode === list) fillRow(row, span);
+        if (row.parentNode === list) fillRow(row, span, undefined, quote);
       });
     });
   }
@@ -375,7 +463,7 @@ function groupScript(key: "vars" | "vars_section"): string {
       var select = row.querySelector('select');
       if (!select || !spans[id]) return;
       var span = { var: spans[id].var };
-      if (select.value) span.format = select.value;
+      if (select.value) span.format = rowFormat(row, select);
       spans[id] = span;
     });
     view.spans = spans;

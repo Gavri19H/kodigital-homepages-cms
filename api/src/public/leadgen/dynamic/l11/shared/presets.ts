@@ -377,7 +377,7 @@ const quizScreens = ["motivation", "age", "activity", "stress_symptoms", "sleep"
 const headline = answer("headline_variant", "headline_variant", "event", [{ default: "default" }]);
 const offerTraits = [answer("main_barrier"), answer("stress_symptoms"), answer("primary_goal"), ready("plan_type")];
 const exitFields = [ready("plan", "plan_type"), moment("trigger", "rule"), ...paymentArm];
-const paywallFields = [version, moment("ab_variant"), moment("back_from_payment", "back_from_payment", "event", [{ default: "false" }, "bool"]),
+const paywallFields = [version, moment("ab_variant"), ready("back_from_payment", "back_from_payment", "event", [{ default: "false" }, "bool"]),
   moment("paypro_reason"), ...paymentArm];
 
 const canonicalWalk: WalkPlan = {
@@ -423,7 +423,7 @@ const canonicalWalk: WalkPlan = {
     walkCell("coaching_upsell_viewed", [version, moment("price")], { ...coachingScreen, require: ["price"] }),
     walkCell("upsell_viewed", [headline, ...offerTraits, answer("sleep_quality", "sleep"), answer("walking_history")], coachingScreen),
     walkCell("accelerator_upsell_viewed", [fixed("headline_variant", "protocol_choice_v1"), ...offerTraits, answer("target_zones"),
-      answer("coaching_upsell_accepted")], acceleratorScreen),
+      ready("coaching_upsell_accepted", "addon_bought")], acceleratorScreen),
   ],
   addon_accepted: [
     walkCell("upsell_accepted", [headline, ready("plan_type"), ...paymentArm], coachingScreen),

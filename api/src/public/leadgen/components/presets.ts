@@ -4925,6 +4925,8 @@ export function renderLegalNote(
 // phrase in the text the markup is the plain escaped text, byte-identical.
 // W3: a phrase listed as "Struck through" is drawn crossed out in the theme's
 // muted text colour (live crossed-out prices, screens 41/42).
+// R3 N-1: "colours" picks another theme colour role for a bold phrase (live
+// navy, teal, green and purple-blue words); it resolves like "Text color role".
 function dynOption(node: LeadgenComponentNode, key: string): Record<string, unknown> | undefined {
   const dyn = node.props?.dyn;
   const value = dyn !== null && typeof dyn === "object" && !Array.isArray(dyn) ? (dyn as Record<string, unknown>)[key] : undefined;
@@ -4933,17 +4935,24 @@ function dynOption(node: LeadgenComponentNode, key: string): Record<string, unkn
 
 function highlightedText(
   node: LeadgenComponentNode, design: DefaultFunnelDesign, extra: Record<string, string>, text = propStr(node, "text") ?? "",
+  ctx?: LeadgenSectionRenderCtx,
 ): string {
   const picked = dynOption(node, "highlight");
-  const phrases = (key: string, open: string, close: string) => {
+  const colours = picked?.colours;
+  const boldColour = (word: string): string => {
+    const role = colours !== null && typeof colours === "object" ? (colours as Record<string, unknown>)[word] : undefined;
+    return isFunnelTokenRole(role) ? sectionRoleValue(design, ctx, role) ?? baseTokenForRole(design, role) : design.color.accent;
+  };
+  const phrases = (key: string, open: (word: string) => string, close: string) => {
     const listed = picked?.[key];
     return Array.isArray(listed)
-      ? listed.filter((word): word is string => typeof word === "string" && word !== "").map(word => ({ word, open, close }))
+      ? listed.filter((word): word is string => typeof word === "string" && word !== "")
+        .map(word => ({ word, open: open(word), close }))
       : [];
   };
   const words = [
-    ...phrases("words", `<strong class="lg-text-hl"${style({ color: design.color.accent, ...extra })}>`, "</strong>"),
-    ...phrases("struck", `<s class="lg-text-strike"${style({ color: design.page.textSecondaryColor })}>`, "</s>"),
+    ...phrases("words", word => `<strong class="lg-text-hl"${style({ color: boldColour(word), ...extra })}>`, "</strong>"),
+    ...phrases("struck", () => `<s class="lg-text-strike"${style({ color: design.page.textSecondaryColor })}>`, "</s>"),
   ].sort((a, b) => b.word.length - a.word.length);
   if (!words.length) return esc(text);
   let html = "";
@@ -4963,13 +4972,15 @@ function highlightedText(
 
 // W3: Body text "List with icons" - each line of the text is a list row with
 // a tick in the theme's success (or accent) colour in front.
-function iconListText(node: LeadgenComponentNode, design: DefaultFunnelDesign, list: Record<string, unknown>): string {
+function iconListText(
+  node: LeadgenComponentNode, design: DefaultFunnelDesign, list: Record<string, unknown>, ctx?: LeadgenSectionRenderCtx,
+): string {
   const colour = list.colour === "accent" ? design.color.accent : design.color.success;
   const tick =
     `<svg aria-hidden="true" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="${esc(colour)}" stroke-width="3" ` +
     `stroke-linecap="round" stroke-linejoin="round" style="flex:none;align-self:center"><path d="M5 12l5 5L20 7"/></svg>`;
   return (propStr(node, "text") ?? "").split("\n").map(line =>
-    `<span class="lg-text-li" role="listitem" style="display:flex;gap:0.5em">${tick}<span>${highlightedText(node, design, {}, line)}</span></span>`,
+    `<span class="lg-text-li" role="listitem" style="display:flex;gap:0.5em">${tick}<span>${highlightedText(node, design, {}, line, ctx)}</span></span>`,
   ).join("");
 }
 
@@ -4988,7 +4999,7 @@ function renderTextBlockHeading(
   return (
     `<h2 class="lg-text-heading"${hydration(node)}` +
     style({ "font-family": design.headline.fontFamily, color }) +
-    `>${highlightedText(node, design, { "font-weight": "inherit" })}</h2>`
+    `>${highlightedText(node, design, { "font-weight": "inherit" }, undefined, ctx)}</h2>`
   );
 }
 
@@ -5009,9 +5020,9 @@ function renderTextBlockBody(
   const list = dynOption(node, "icon_list");
   if (list) {
     return `<p class="lg-text-body lg-text-list" role="list"${hydration(node)}${style({ color: ovColor(node, "featureColor", design, ctx) })}>` +
-      `${iconListText(node, design, list)}</p>`;
+      `${iconListText(node, design, list, ctx)}</p>`;
   }
-  return `<p class="lg-text-body"${hydration(node)}${style({ color: ovColor(node, "featureColor", design, ctx) })}>${highlightedText(node, design, {})}</p>`;
+  return `<p class="lg-text-body"${hydration(node)}${style({ color: ovColor(node, "featureColor", design, ctx) })}>${highlightedText(node, design, {}, undefined, ctx)}</p>`;
 }
 
 // Byte-identical markup shape to renderCategoryLabel (role="category_label").

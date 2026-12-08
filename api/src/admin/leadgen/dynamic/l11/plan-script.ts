@@ -1,4 +1,5 @@
 import { PIXEL_FIELDS, PIXEL_WALK, pixelFieldIssue, PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/presets";
+import { UNIT_CHOSEN_PREFIX } from "../../../../public/leadgen/dynamic/l2/shared/units-math";
 import { DYN_MOMENTS, DYN_MOMENT_LABELS } from "../../../../public/leadgen/dynamic/shared/moments";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
 import { jsonForScriptTag, L11_AREA_GLOBAL } from "./connectors-ui";
@@ -23,7 +24,9 @@ export const PLAN_SCRIPT = String.raw`(function () {
   var flags = ${jsonForScriptTag(RULE_FLAGS)};
   var eventDetails = ${jsonForScriptTag(EVENT_DETAILS)};
   // The first change can format the picked variable; later changes transform its value.
-  var spanFormats = { words: 'words', unit: 'unit_value' };
+  // "unit_label" carries the operator's spellings after a colon: "unit_label:lbs=lb".
+  var spanFormats = { words: 'words', unit: 'unit_value', unit_label: 'unit_label' };
+  var unitPrefix = ${JSON.stringify(UNIT_CHOSEN_PREFIX)};
   var slotToken = ${SPAN_TOKEN_RE};
   var sections = JSON.parse(panel.querySelector('script[data-l11-sections]').textContent).sections;
   var screens = new Map(sections.map(function (section) { return [section.public_id, section.name]; }));
@@ -33,6 +36,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
   var fieldTemplate = panel.querySelector('[data-l11-field-template]');
   var fieldNumber = 0;
   var catalog;
+  var unitCatalog;
 
   function append(parent, tag, text) {
     var node = document.createElement(tag);
@@ -137,6 +141,35 @@ export const PLAN_SCRIPT = String.raw`(function () {
     });
   }
 
+  // The unit names a visitor can choose come from the quote's Variables catalogue.
+  function unitNames() {
+    if (!unitCatalog) {
+      unitCatalog = fetch('/api/admin/leadgen/dyn/l1/variables?quote_id=' + encodeURIComponent(quote)).then(function (response) {
+        if (!response.ok) throw new Error();
+        return response.json();
+      }).then(function (data) {
+        var lists = new Map();
+        (data.ready || []).forEach(function (item) {
+          if (item && typeof item.id === 'string' && item.id.indexOf(unitPrefix) === 0 && Array.isArray(item.choices)) {
+            lists.set(item.id, item.choices.map(function (choice) { return String(choice.value); }));
+          }
+        });
+        return lists;
+      }).catch(function () { unitCatalog = undefined; return new Map(); });
+    }
+    return unitCatalog;
+  }
+
+  function formatId(format) { return typeof format === 'string' ? format.split(':')[0] : ''; }
+  function formatWords(format) {
+    var at = typeof format === 'string' ? format.indexOf(':') : -1;
+    return at < 0 ? '' : format.slice(at + 1);
+  }
+  function planFormat(format) {
+    var id = formatId(format);
+    return id === 'words' || id === 'unit_value' || id === 'unit_label';
+  }
+
   // Rows opened after page load use the same quote catalog until the picker owns the preview.
   function restoreChips(box, input, button, spans) {
     var refs = [];
@@ -169,7 +202,11 @@ export const PLAN_SCRIPT = String.raw`(function () {
       if (!Object.prototype.hasOwnProperty.call(spans, key) || !spans[key] || typeof spans[key].var !== 'string') throw invalid();
       picked = true;
       if (format === 'words' || format === 'unit_value') spans[key].format = format;
-      else if (format === 'none' && (spans[key].format === 'words' || spans[key].format === 'unit_value')) delete spans[key].format;
+      else if (formatId(format) === 'unit_label') {
+        // Only a unit the visitor chose has unit names to spell.
+        if (spans[key].var.indexOf(unitPrefix) === 0) spans[key].format = format;
+        else if (planFormat(spans[key].format)) delete spans[key].format;
+      } else if (format === 'none' && planFormat(spans[key].format)) delete spans[key].format;
       return token;
     });
     if (!picked) throw invalid();
@@ -263,16 +300,90 @@ export const PLAN_SCRIPT = String.raw`(function () {
       stepRows.push(entry);
       return entry;
     }
-    var spanFormat = source && source.spans && ['words', 'unit_value'].find(function (format) {
-      return Object.values(source.spans).some(function (span) { return span.format === format; });
+    var spanFormat = source && source.spans && ['words', 'unit_value', 'unit_label'].find(function (format) {
+      return Object.values(source.spans).some(function (span) { return formatId(span.format) === format; });
     });
-    if (spanFormat) addStep(spanFormat === 'words' ? 'words' : 'unit');
+    var savedUnitFormat = spanFormat === 'unit_label' ? Object.values(source.spans).find(function (span) {
+      return formatId(span.format) === 'unit_label';
+    }).format : '';
+    if (spanFormat) addStep(spanFormat === 'words' ? 'words' : spanFormat === 'unit_value' ? 'unit' : 'unit_label');
     transforms.forEach(function (t) { addStep(typeof t === 'string' ? t : 'default', typeof t === 'string' ? undefined : t.default); });
     if (!stepRows.length) addStep('none');
     function readSteps() {
       return stepRows.map(function (entry) { return { c: entry.select.value, d: entry.select.value === 'default' ? entry.text.value : '' }; });
     }
     var initialSteps = JSON.stringify(readSteps());
+    var unitBox = find('[data-l11-unit-words]');
+    var unitFill = 0;
+    function unitRefs() {
+      var spans;
+      try { spans = JSON.parse(variable.getAttribute('data-dyn-spans')) || {}; } catch (error) { spans = {}; }
+      var refs = [];
+      variable.value.replace(slotToken, function (token, key) {
+        var span = Object.prototype.hasOwnProperty.call(spans, key) && spans[key];
+        if (span && typeof span.var === 'string' && span.var.indexOf(unitPrefix) === 0 && refs.indexOf(span.var) < 0) refs.push(span.var);
+        return token;
+      });
+      return refs;
+    }
+    function savedSpelling(name) {
+      var spelled = name;
+      formatWords(savedUnitFormat).split('/').forEach(function (pair) {
+        if (pair.indexOf(name + '=') === 0) spelled = pair.slice(name.length + 1);
+      });
+      return spelled;
+    }
+    // One "Write <unit> as" box per unit name; the operator's spellings replace the names.
+    function showSpellings() {
+      var on = mode.value === 'variable' && stepRows[0].select.value === 'unit_label';
+      unitBox.hidden = !on;
+      if (!on) {
+        unitFill++;
+        unitBox.textContent = '';
+        unitBox.removeAttribute('data-l11-refs');
+        return;
+      }
+      var refs = unitRefs();
+      var key = refs.join(' ');
+      if (unitBox.getAttribute('data-l11-refs') === key) return;
+      unitBox.setAttribute('data-l11-refs', key);
+      var fill = ++unitFill;
+      unitNames().then(function (lists) {
+        if (fill !== unitFill) return;
+        var typed = {};
+        Array.from(unitBox.querySelectorAll('[data-l11-unit]')).forEach(function (input) {
+          typed[input.getAttribute('data-l11-unit')] = input.value;
+        });
+        unitBox.textContent = '';
+        var names = [];
+        refs.forEach(function (ref) {
+          (lists.get(ref) || []).forEach(function (name) { if (names.indexOf(name) < 0) names.push(name); });
+        });
+        if (!names.length) append(unitBox, 'p', 'Could not load the unit names. Saved spellings are kept.').className = 'form-help';
+        names.forEach(function (name) {
+          var label = append(unitBox, 'label', 'Write ' + name + ' as ');
+          label.className = 'form-label';
+          var input = append(label, 'input');
+          input.className = 'form-input';
+          input.setAttribute('type', 'text');
+          input.setAttribute('maxlength', '20');
+          input.setAttribute('data-l11-unit', name);
+          input.value = Object.prototype.hasOwnProperty.call(typed, name) ? typed[name] : savedSpelling(name);
+        });
+      });
+    }
+    function unitLabelFormat() {
+      var inputs = Array.from(unitBox.querySelectorAll('[data-l11-unit]'));
+      // Unit names still loading keep the saved spellings.
+      if (!inputs.length) return savedUnitFormat || 'unit_label';
+      var pairs = [];
+      inputs.forEach(function (input) {
+        var name = input.getAttribute('data-l11-unit');
+        var spelled = input.value.replace(/[\/=]/g, '').trim();
+        if (spelled && spelled !== name && !/[\/=]/.test(name)) pairs.push(name + '=' + spelled);
+      });
+      return pairs.length ? 'unit_label:' + pairs.join('/') : 'unit_label';
+    }
     function showSource() {
       find('[data-l11-variable]').hidden = mode.value !== 'variable';
       find('[data-l11-fixed]').hidden = mode.value !== 'fixed';
@@ -281,15 +392,17 @@ export const PLAN_SCRIPT = String.raw`(function () {
       Object.keys(spanFormats).forEach(function (key) {
         var item = first.querySelector('option[value="' + key + '"]');
         if (!item) return;
-        item.disabled = mode.value !== 'variable';
+        item.disabled = mode.value !== 'variable' || (key === 'unit_label' && !unitRefs().length);
         if (item.disabled && first.value === key) first.value = 'none';
       });
       stepRows.forEach(function (entry) {
         entry.step.querySelector('[data-l11-default]').hidden = entry.select.value !== 'default';
       });
+      showSpellings();
     }
     showSource();
     mode.addEventListener('change', showSource);
+    variable.addEventListener('input', showSource);
     find('[data-l11-add-change]').addEventListener('click', function () { addStep('none'); showSource(); });
     skip.checked = !!(field && rules.require && rules.require.includes(field.name));
     keep.checked = !!(field && rules.existing_fields && rules.existing_fields.includes(field.name));
@@ -311,9 +424,10 @@ export const PLAN_SCRIPT = String.raw`(function () {
       }
       var steps = readSteps();
       var changed = JSON.stringify(steps) !== initialSteps;
-      var format = spanFormats[steps[0].c];
+      var format = steps[0].c === 'unit_label' ? unitLabelFormat() : spanFormats[steps[0].c];
+      var spelled = steps[0].c === 'unit_label' && format !== savedUnitFormat;
       if (mode.value === 'variable') {
-        result.source = readPicked(variable, picked || changed ? format || (changed ? 'none' : undefined) : undefined);
+        result.source = readPicked(variable, picked || changed || spelled ? format || (changed ? 'none' : undefined) : undefined);
       }
       if (mode.value === 'fixed') result.source = source && 'const' in source && String(source['const']) === fixed.value
         ? source : { 'const': fixed.value };

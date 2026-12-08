@@ -5,7 +5,7 @@ declare const window: Window & { __LG_DYN__: LgDynRuntime };
 
 type FoldComponent = LgComponentConfig & {
   dyn_id?: string;
-  dyn?: { show_as?: { mode: string; first_open?: boolean; single_open?: boolean } };
+  dyn?: { show_as?: { mode: string; first_open?: boolean; single_open?: boolean; open_title?: string } };
 };
 type SetExpanded = (expanded: boolean, animate: boolean) => void;
 
@@ -53,7 +53,7 @@ function hasBody(item: Element, title: Element): boolean {
   return false;
 }
 
-function buildFold(item: Element, title: Element, onToggle: () => void): SetExpanded {
+function buildFold(item: Element, title: HTMLElement, onToggle: () => void, openTitle?: string): SetExpanded {
   const id = "lg-l3-fold-" + ++nextBodyId;
   const toggle = document.createElement("button");
   toggle.setAttribute("type", "button");
@@ -61,6 +61,17 @@ function buildFold(item: Element, title: Element, onToggle: () => void): SetExpa
   toggle.setAttribute("id", id + "-toggle");
   toggle.setAttribute("aria-controls", id);
   toggle.appendChild(title);
+  // R3 N-7a: the second title replaces the title while the item is open.
+  // It takes the title's tag, class and style, so the theme look stays.
+  let alternate: HTMLElement | undefined;
+  if (openTitle) {
+    alternate = document.createElement(title.tagName);
+    alternate.className = title.className;
+    alternate.setAttribute("style", title.getAttribute("style") || "");
+    alternate.setAttribute("data-lg-fold-open-title", "");
+    alternate.textContent = openTitle;
+    toggle.appendChild(alternate);
+  }
 
   const svgNS = "http://www.w3.org/2000/svg";
   const chevron = document.createElementNS(svgNS, "svg");
@@ -97,6 +108,10 @@ function buildFold(item: Element, title: Element, onToggle: () => void): SetExpa
       if (animate) body.getBoundingClientRect();
     }
     toggle.setAttribute("aria-expanded", String(expanded));
+    if (alternate) {
+      alternate.style.display = expanded ? "" : "none";
+      title.style.display = expanded ? "none" : "";
+    }
     body.inert = !expanded;
     if (expanded) return;
 
@@ -134,14 +149,14 @@ export const collapsibleHooks: Partial<LgDynHooks> = {
 
     Array.from(el.children).forEach((item, index) => {
       const parts = Array.from(item.querySelectorAll("[data-component-type]"));
-      const title = parts[pickTitleIndex(parts.map(node => node.getAttribute("data-component-type")!))];
+      const title = parts[pickTitleIndex(parts.map(node => node.getAttribute("data-component-type")!))] as HTMLElement | undefined;
       if (!title || !hasBody(item, title)) return;
       folds.set(index, buildFold(item, title, () => {
         show(nextOpenSet(open, index, options.single_open === true), true);
         if (open.includes(index)) {
           window.__LG_DYN__.emit("collapsible_opened", { part, index, text: (title.textContent ?? "").trim().slice(0, 100) });
         }
-      }));
+      }, options.open_title));
     });
 
     const reset = () => show(options.first_open && folds.has(0) ? [0] : [], false);

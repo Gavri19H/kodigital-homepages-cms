@@ -27,7 +27,22 @@ function paymentRecord(): { quote?: string; sectionIndex?: number; mode?: string
 function cameBack(index?: number): void {
   const pending = paymentRecord();
   if (pending?.quote === quote && pending.mode !== "one_tap" && (index === undefined || index < pending.sectionIndex!)) backFromPayment = true;
+  publishFacts();
 }
+// Event-plan values: ready:back_from_payment (live paywall_view back_from_payment, a boolean) and
+// ready:addon_bought (an add-on was bought on this visit; kept for the tab).
+const addonKey = () => "lg_dyn_l9_addon:" + quote;
+function publishFacts(): void {
+  const ready = window[DYN_READY_GLOBAL] ??= {};
+  ready["ready:back_from_payment"] = backFromPayment && !memory?.completed;
+  let stored = false;
+  try { stored = sessionStorage.getItem(addonKey()) === "1"; } catch { /* Page memory only. */ }
+  ready["ready:addon_bought"] = stored || ready["ready:addon_bought"] === true;
+}
+window.addEventListener?.("addon_accepted", () => {
+  try { sessionStorage.setItem(addonKey(), "1"); } catch { /* Page memory below. */ }
+  (window[DYN_READY_GLOBAL] ??= {})["ready:addon_bought"] = true;
+});
 // "Exit discount claimed": L9 keeps an applied extra price list (exit pop-up) for the tab.
 // "Coupon applied": the offer applied a code from the link (L9 publishes it as ready:link_code).
 const PAGE_FIELDS = new Map<string, () => unknown>([
@@ -64,7 +79,7 @@ window.__LG_DYN__.register("l9-memory", {
     const paidKey = "lg_dyn_l9_paid:" + config.quote_id;
     memory = {
       completed: readItem(local, paidKey) === "1",
-      markPaid() { memory!.completed = true; writeItem(local, paidKey, "1"); },
+      markPaid() { memory!.completed = true; writeItem(local, paidKey, "1"); publishFacts(); },
       hadPrimaryBeforeAddon(saved) {
         // An add-on overwrites the current receipt but preserves the first purchase's section and IDs.
         const { mode, sectionIndex, transactionIds, transactionId } = saved;
@@ -104,6 +119,7 @@ window.__LG_DYN__.register("l9-memory", {
       },
     };
     engine.l9PurchaseMemory = memory;
+    publishFacts();
     const remember = config.dyn?.quote?.flow?.remember;
     if (!remember || !local) return;
     // L12 replaces lgd:p:<quote> whenever it mirrors the engine snapshot.

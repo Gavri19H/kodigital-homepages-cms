@@ -43,7 +43,7 @@ const checkoutTypes = {
   transaction_id: "text", charged_amount: "money", addon_name: "text", addon_amount: "money",
   payment_provider: "text", offer_arm: "text", link_code: "text", link_code_kind: "text", checkout_coupon_id: "text", plan_type: "text",
   first_purchase: "text", payment_method: "text", payment_error: "text", card_funding: "text", predicted_value: "money",
-  offer_status: "text", charged_currency: "text",
+  offer_status: "text", charged_currency: "text", back_from_payment: "bool", addon_bought: "bool",
 };
 
 describe("Checkout rule and variable registration", () => {

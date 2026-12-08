@@ -33,14 +33,18 @@ const slides = {
 const fixtures = [
   { key: "count_up", pack: "l3", types: ["TextBlock", "QuestionHeadline", "Subheadline"], value: { from: -3.5, seconds: 2.75 } },
   { key: "media", pack: "l3", types: ["ImageBlock"], value: { kind: "video", video, loop: false } },
-  { key: "compare", pack: "l3", types: ["ImageBlock"], value: comparison },
-  { key: "show_as", pack: "l3-containers", types: containers, value: slides },
+  // R5: Compare has its own pack.
+  { key: "compare", pack: "l3-compare", types: ["ImageBlock"], value: comparison },
+  // R3: the collapsible container has its own pack; Show as loads both.
+  { key: "show_as", pack: ["l3-containers", "l3-fold"], types: containers, value: slides },
   { key: "limit", pack: "l3-layout", types: containers, value: { max: 7, reveal: "one_by_one", gap_s: 0.25 } },
   { key: "stick", pack: "l3-stick", types: [...containers, "ContinueButton"], value: { to: "bottom" } },
   { key: "pull_up", pack: null, types: containers, value: { step: "md" } },
   { key: "over_picture", pack: "l3-picture", types: containers, value: { picture: "first" } },
   { key: "clamp", pack: "l3", types: ["TextBlock"], value: { max: 160, unit: "characters", more: "more", less: "less" } },
-] satisfies { key: string; pack: string | null; types: readonly PartType[]; value: Fields }[];
+  { key: "corner", pack: "l3-place", types: containers, value: { at: "top_right" } },
+  { key: "steps", pack: "l3-place", types: containers, value: { colour: "success" } },
+] satisfies { key: string; pack: string | string[] | null; types: readonly PartType[]; value: Fields }[];
 
 function part(type: PartType, dyn?: Fields, props: Fields = {}): LeadgenComponentNode {
   const copy = ["TextBlock", "QuestionHeadline", "Subheadline"].includes(type) ? { text: "Day 12" } : {};
@@ -79,7 +83,7 @@ describe("registered L3 options on existing parts", () => {
     it(`saves and projects ${key} on each supported part`, () => {
       const group = definition(key);
       expect(group.forTypes).toEqual(types);
-      expect(group.packs).toEqual(pack ? [pack] : []);
+      expect(group.packs).toEqual(pack === null ? [] : [pack].flat());
       for (const type of types) {
         const node = part(type, { [key]: value });
         expect(group.validate(value, node)).toEqual([]);

@@ -1,4 +1,5 @@
-import { L3_IMAGE_TYPES, L3_TEXT_TYPES } from "../../../../public/leadgen/dynamic/l3/options";
+import { FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel } from "../../../../public/leadgen/designs/theme";
+import { COMPARE_CHIPS, L3_IMAGE_TYPES, L3_TEXT_TYPES } from "../../../../public/leadgen/dynamic/l3/options";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
 import type { DynInspectorGroup } from "../slots";
 import { renderVarPickerButton, VAR_PICKER_SCRIPT } from "../var-picker";
@@ -147,6 +148,11 @@ const compareLabels = {
   right_caption: "Right caption", right_label: "Right label",
 };
 
+// R5 N-12: up to three chips per side ("left_chips.0" = the first left chip).
+const compareChipFields = (["left", "right"] as const).flatMap(side => Array.from({ length: COMPARE_CHIPS }, (_, i) => ({
+  key: `${side}_chips.${i}`, id: `lg-l3-compare-${side}-chip-${i + 1}`, label: `${side === "left" ? "Left" : "Right"} chip ${i + 1}`,
+})));
+
 const compare: DynInspectorGroup = {
   lane: "l3", key: "compare", target: { kind: "component", forTypes: L3_IMAGE_TYPES },
   tab: "content", title: "Compare",
@@ -171,6 +177,12 @@ const compare: DynInspectorGroup = {
           ${renderVarPickerButton(id)}
         </div>`;
       }).join("")}
+      ${compareChipFields.map(({ key, id, label }) => `<div class="form-group lg-inspector-field">
+          <label class="form-label" for="${id}">${label}</label>
+          <input class="form-input" id="${id}" type="text" maxlength="40" data-compare-text="${key}">
+          ${renderVarPickerButton(id)}
+        </div>`).join("")}
+      <label class="lg-check lg-inspector-field"><input type="checkbox" id="lg-l3-compare-gradient"> Dark gradient behind the text</label>
       <div class="form-group lg-inspector-field">
         <label class="form-label" for="lg-l3-compare-start">Handle starts at (%)</label>
         <input class="form-input" id="lg-l3-compare-start" type="number" min="5" max="95" step="1" value="50">
@@ -193,6 +205,14 @@ const compare: DynInspectorGroup = {
     function singleLine(text) {
       return text.replace(/\\r\\n?|\\n/g, ' ');
     }
+    // R5 N-12: a chip field is named "<side>_chips.<n>"; the saved chips are a list.
+    function savedText(saved, key) {
+      var dot = key.indexOf('.');
+      if (!saved) { return undefined; }
+      if (dot < 0) { return saved[key]; }
+      var list = saved[key.slice(0, dot)];
+      return Array.isArray(list) ? list[Number(key.slice(dot + 1))] : undefined;
+    }
     function populateCompare(root, saved) {
       root.querySelector('[value="single"]').checked = !saved;
       root.querySelector('[value="compare"]').checked = !!saved;
@@ -200,9 +220,10 @@ const compare: DynInspectorGroup = {
       var file = root.querySelector('#lg-l3-compare-right');
       file.value = saved ? saved.right : '';
       root.querySelector('#lg-l3-compare-start').value = saved && saved.start != null ? saved.start : 50;
+      root.querySelector('#lg-l3-compare-gradient').checked = !!(saved && saved.gradient);
       Array.prototype.forEach.call(root.querySelectorAll('[data-compare-text]'), function (input) {
         var key = input.getAttribute('data-compare-text');
-        var text = (saved && saved[key]) || '';
+        var text = savedText(saved, key) || '';
         input.value = singleLine(text);
         setFieldSpans(input, fieldSpans(text, saved && saved.spans));
       });
@@ -219,7 +240,7 @@ const compare: DynInspectorGroup = {
       var allText = '';
       var fields = Array.prototype.map.call(root.querySelectorAll('[data-compare-text]'), function (input) {
         var name = input.getAttribute('data-compare-text');
-        var original = saved && saved[name];
+        var original = savedText(saved, name);
         var text = typeof original === 'string' && input.value === singleLine(original) ? original : input.value;
         var picked = JSON.parse(input.getAttribute('data-dyn-spans') || '{}');
         Object.keys(picked).forEach(function (key) { if (!known[key]) { known[key] = picked[key]; } });
@@ -249,7 +270,11 @@ const compare: DynInspectorGroup = {
         });
         if (text !== field.text) { field.input.value = singleLine(text); }
         setFieldSpans(field.input, fieldSpans(text, spans));
-        if (text || (saved && saved[field.name] === '')) { next[field.name] = text; }
+        var dot = field.name.indexOf('.');
+        if (dot >= 0) {
+          var listKey = field.name.slice(0, dot);
+          if (text.trim()) { (next[listKey] = next[listKey] || []).push(text); }
+        } else if (text || (saved && saved[field.name] === '')) { next[field.name] = text; }
       });
       if (Object.keys(spans).length || (saved && saved.spans && !Object.keys(saved.spans).length)) {
         next.spans = spans;
@@ -284,6 +309,7 @@ const compare: DynInspectorGroup = {
           next.start = Number(start);
         }
         collectCompareText(root, saved, next);
+        if (root.querySelector('#lg-l3-compare-gradient').checked) { next.gradient = true; }
         node.props = node.props || {};
         node.props.dyn = dyn || {};
         node.props.dyn.compare = next;
@@ -297,7 +323,7 @@ const highlight: DynInspectorGroup = {
   lane: "l3", key: "highlight", target: { kind: "component", forTypes: ["TextBlock"] },
   tab: "content", title: "Highlight",
   html: () => `
-    <p class="form-hint">Select words in the Text box, then press Highlight. Bold words show in the theme's accent colour, struck-through words crossed out in its muted text colour, everywhere they appear. Used by Heading and Body text.</p>
+    <p class="form-hint">Select words in the Text box, then press Highlight. Bold words show in the theme colour you pick (Accent unless you pick another), struck-through words crossed out in its muted text colour, everywhere they appear. Used by Heading and Body text.</p>
     <div class="form-group lg-inspector-field">
       <label class="form-label" for="lg-l3-highlight-style">Style</label>
       <select class="form-input" id="lg-l3-highlight-style" data-l3-highlight-style>
@@ -305,24 +331,44 @@ const highlight: DynInspectorGroup = {
         <option value="struck">Struck through</option>
       </select>
     </div>
+    <div class="form-group lg-inspector-field" data-l3-highlight-colour-row>
+      <label class="form-label" for="lg-l3-highlight-colour">Bold colour</label>
+      <select class="form-input" id="lg-l3-highlight-colour" data-l3-highlight-colour>
+        ${FUNNEL_TOKEN_ROLES.map(role => `<option value="${role}"${role === "accent" ? " selected" : ""}>${funnelTokenRoleLabel(role)}</option>`).join("")}
+      </select>
+    </div>
     <button class="btn btn-secondary btn-sm" type="button" data-l3-highlight-add>Highlight selected words</button>
     <p class="form-hint" data-l3-highlight-hint hidden>Select words in the Text box first.</p>
     <ul class="lg-l3-highlight-list" data-l3-highlight-list></ul>
     <input type="hidden" data-l3-highlight-words value="[]">
-    <input type="hidden" data-l3-highlight-struck value="[]">`,
+    <input type="hidden" data-l3-highlight-struck value="[]">
+    <input type="hidden" data-l3-highlight-colours value="{}">`,
   script: `
     var highlightToken = ${SPAN_TOKEN_RE};
     // W3: two lists, bold words and struck-through words.
     function highlightWords(root, style) {
       return JSON.parse(root.querySelector('[data-l3-highlight-' + (style === 'struck' ? 'struck' : 'words') + ']').value || '[]');
     }
-    function showHighlights(root, words, changed, struck) {
+    // R3 N-1: a bold phrase may carry a theme colour role other than Accent.
+    var highlightRoleLabels = ${JSON.stringify(Object.fromEntries(FUNNEL_TOKEN_ROLES.map(role => [role, funnelTokenRoleLabel(role)])))};
+    function highlightColours(root) {
+      return JSON.parse(root.querySelector('[data-l3-highlight-colours]').value || '{}');
+    }
+    function showColourRow(root) {
+      root.querySelector('[data-l3-highlight-colour-row]').hidden =
+        root.querySelector('[data-l3-highlight-style]').value === 'struck';
+    }
+    function showHighlights(root, words, changed, struck, colours) {
       var store = root.querySelector('[data-l3-highlight-words]');
       var struckStore = root.querySelector('[data-l3-highlight-struck]');
       var list = root.querySelector('[data-l3-highlight-list]');
       if (struck === undefined) { struck = highlightWords(root, 'struck'); }
+      if (colours === undefined) { colours = highlightColours(root); }
+      var kept = {};
+      words.forEach(function (word) { if (colours[word]) { kept[word] = colours[word]; } });
       store.value = JSON.stringify(words);
       struckStore.value = JSON.stringify(struck);
+      root.querySelector('[data-l3-highlight-colours]').value = JSON.stringify(kept);
       list.textContent = '';
       function row(word, index, style) {
         var item = document.createElement('li');
@@ -330,9 +376,10 @@ const highlight: DynInspectorGroup = {
         var remove = document.createElement('button');
         label.textContent = word;
         item.appendChild(label);
-        if (style === 'struck') {
+        var noteText = style === 'struck' ? 'struck through' : (kept[word] ? highlightRoleLabels[kept[word]] : '');
+        if (noteText) {
           var note = document.createElement('small');
-          note.textContent = ' (struck through) ';
+          note.textContent = ' (' + noteText + ') ';
           item.appendChild(note);
         }
         remove.setAttribute('type', 'button');
@@ -342,7 +389,7 @@ const highlight: DynInspectorGroup = {
           var bold = highlightWords(root, 'bold');
           var crossed = highlightWords(root, 'struck');
           (style === 'struck' ? crossed : bold).splice(index, 1);
-          showHighlights(root, bold, true, crossed);
+          showHighlights(root, bold, true, crossed, kept);
         });
         item.appendChild(remove);
         list.appendChild(item);
@@ -372,10 +419,12 @@ const highlight: DynInspectorGroup = {
         var saved = node.props && node.props.dyn && node.props.dyn.highlight;
         root.querySelector('[data-l3-highlight-hint]').hidden = true;
         showHighlights(root, saved && saved.words ? saved.words.slice() : [], false,
-          saved && saved.struck ? saved.struck.slice() : []);
+          saved && saved.struck ? saved.struck.slice() : [], saved && saved.colours ? JSON.parse(JSON.stringify(saved.colours)) : {});
+        showColourRow(root);
         var add = root.querySelector('[data-l3-highlight-add]');
         if (add.getAttribute('data-bound') === null) {
           add.setAttribute('data-bound', '');
+          root.querySelector('[data-l3-highlight-style]').addEventListener('change', function () { showColourRow(root); });
           add.addEventListener('click', function () {
             var word = selectedWords(document.getElementById('lg-content-text'));
             var hint = root.querySelector('[data-l3-highlight-hint]');
@@ -384,20 +433,27 @@ const highlight: DynInspectorGroup = {
             var struck = root.querySelector('[data-l3-highlight-style]').value === 'struck';
             var words = highlightWords(root, 'bold');
             var crossed = highlightWords(root, 'struck');
+            var colours = highlightColours(root);
             var target = struck ? crossed : words;
             if (target.indexOf(word) === -1) { target.push(word); }
-            showHighlights(root, words, true, crossed);
+            if (!struck) {
+              var role = root.querySelector('[data-l3-highlight-colour]').value;
+              if (role && role !== 'accent') { colours[word] = role; } else { delete colours[word]; }
+            }
+            showHighlights(root, words, true, crossed, colours);
           });
         }
       },
       collect: function (node, root) {
         var words = highlightWords(root, 'bold');
         var struck = highlightWords(root, 'struck');
+        var colours = highlightColours(root);
         var dyn = node.props && node.props.dyn;
         if (words.length || struck.length) {
           var next = {};
           if (words.length) { next.words = words; }
           if (struck.length) { next.struck = struck; }
+          if (Object.keys(colours).length) { next.colours = colours; }
           node.props = node.props || {};
           node.props.dyn = dyn || {};
           node.props.dyn.highlight = next;

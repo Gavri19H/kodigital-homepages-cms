@@ -128,12 +128,30 @@ export const CONDITION_EDITOR_SCRIPT = CONDITION_CONVERSION_SCRIPT + String.raw`
     return runtimeJson(mounted.serialize()) === runtimeJson(builder.serializeRows(storedRows));
   }
 
-  function openCondition(rule, done) {
-    if (activeCondition && activeCondition.rule === rule) return;
+  // Two conditions share the one builder box: the trigger's own condition
+  // ("trigger") and the rule's "Only when" condition ("show", stored as show_when).
+  function storedCondition(rule, slot) {
+    return slot === 'show' ? rule.show_when : rule.trigger.condition;
+  }
+
+  function setCondition(rule, slot, value) {
+    var holder = slot === 'show' ? rule : rule.trigger;
+    var key = slot === 'show' ? 'show_when' : 'condition';
+    if (value === undefined) delete holder[key];
+    else holder[key] = value;
+  }
+
+  function setButton(rule, slot) {
+    return ruleControl(rule, slot === 'show' ? '[data-l7-show-set]' : '[data-l7-trigger-set]');
+  }
+
+  function openCondition(rule, done, slot) {
+    slot = slot || 'trigger';
+    if (activeCondition && activeCondition.rule === rule && activeCondition.slot === slot) return;
     closeCondition();
-    var original = rule.trigger.condition;
+    var original = storedCondition(rule, slot);
     var groups = toBuilderConditions(original);
-    var active = { rule: rule, original: original, done: done, match: original && original.match === 'any' ? 'any' : 'all' };
+    var active = { rule: rule, slot: slot, original: original, done: done, match: original && original.match === 'any' ? 'any' : 'all' };
     function mount(value, storedRows) {
       conditionInput.value = JSON.stringify(value);
       cards.textContent = '';
@@ -150,14 +168,14 @@ export const CONDITION_EDITOR_SCRIPT = CONDITION_CONVERSION_SCRIPT + String.raw`
       button(cards, 'Replace condition').addEventListener('click', function () {
         active.match = 'all';
         mount({ groups: [] });
-        delete rule.trigger.condition;
+        setCondition(rule, slot, undefined);
         done();
         cards.querySelector('button').focus();
       });
     }
     activeCondition = active;
     conditionBox.hidden = false;
-    ruleControl(rule, '[data-l7-trigger-set]').setAttribute('aria-expanded', 'true');
+    setButton(rule, slot).setAttribute('aria-expanded', 'true');
     (cards.querySelector('.lg-rb-field') || cards.querySelector('button')).focus();
   }
 
@@ -167,11 +185,10 @@ export const CONDITION_EDITOR_SCRIPT = CONDITION_CONVERSION_SCRIPT + String.raw`
     var active = activeCondition;
     activeCondition = null;
     conditionBox.hidden = true;
-    var set = ruleControl(active.rule, '[data-l7-trigger-set]');
+    var set = setButton(active.rule, active.slot);
     set.setAttribute('aria-expanded', 'false');
     if (cancel) {
-      if (active.original === undefined) delete active.rule.trigger.condition;
-      else active.rule.trigger.condition = active.original;
+      setCondition(active.rule, active.slot, active.original);
       active.done();
     }
     if (restoreFocus) set.focus();
@@ -183,8 +200,7 @@ export const CONDITION_EDITOR_SCRIPT = CONDITION_CONVERSION_SCRIPT + String.raw`
     if (activeCondition.serialized === conditionInput.value) return;
     activeCondition.serialized = conditionInput.value;
     var next = fromBuilderConditions(JSON.parse(conditionInput.value), activeCondition.match);
-    if (next === undefined) delete activeCondition.rule.trigger.condition;
-    else activeCondition.rule.trigger.condition = next;
+    setCondition(activeCondition.rule, activeCondition.slot, next);
     activeCondition.done();
   }
   conditionInput.addEventListener('input', readCondition);

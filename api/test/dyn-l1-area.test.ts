@@ -47,7 +47,7 @@ describe("Variables settings", () => {
     expect(variablesArea.validate(walkSettings())).toEqual([]);
   });
 
-  const calcs = Array.from({ length: 50 }, (_, i) => calc("c" + i, { var: "answer:weight" }));
+  const calcs = Array.from({ length: 100 }, (_, i) => calc("c" + i, { var: "answer:weight" }));
   const timers = Array.from({ length: 20 }, (_, i) => ({ ...offer, id: "t" + i }));
   const samples = Object.fromEntries(Array.from({ length: 300 }, (_, i) => ["answer:q" + i, i]));
 
@@ -72,7 +72,7 @@ describe("Variables settings", () => {
     ["unknown version", { ...settings(), v: 2 }, "Variables settings must use version 1."],
     ["malformed calculation list", { ...settings(), calcs: {} }, "Calculations must be a list."],
     ["malformed calculation", { ...settings(), calcs: [null] }, "Each calculation must be an object."],
-    ["51 calculations", settings({ calcs: [...calcs, calc("c50", { num: 1 })] }), "Use at most 50 calculations."],
+    ["101 calculations", settings({ calcs: [...calcs, calc("c100", { num: 1 })] }), "Use at most 100 calculations."],
     ["wrong calculation prefix", settings({ calcs: [calc("t1", { num: 1 })] }), "A calculation ID must be c followed by 1 to 4 digits."],
     ["long calculation ID", settings({ calcs: [calc("c10000", { num: 1 })] }), "A calculation ID must be c followed by 1 to 4 digits."],
     ["duplicate calculation", settings({ calcs: [constant, constant] }), "Each calculation must have a unique ID."],

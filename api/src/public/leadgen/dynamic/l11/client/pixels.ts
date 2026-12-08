@@ -1,4 +1,5 @@
 import { isAnswered } from "../../../runtime/dependencies";
+import { ECOMMERCE_REF, ecommerceOf } from "../shared/ecommerce";
 import { splitName } from "../shared/picks";
 import type { ProjectedCell } from "../shared/project";
 import { reportingUrl, type Runners } from "./core";
@@ -229,6 +230,8 @@ function appLovin(win: PixelWindow, key: string, event: string, fields: Fields, 
 
 export function runPixelCell(cell: ProjectedCell, ctx: Context): string[] {
   if (ctx.test || !cell.e || cell.c === "s" || cell.c === "app") return [];
+  const read = ctx.values;
+  ctx = { ...ctx, values: ref => ref === ECOMMERCE_REF ? read(ref) ?? ecommerceOf(ctx.props) : read(ref) };
   const { plan } = ctx;
   const win = window as PixelWindow;
   const fields: Fields = Object.create(null);

@@ -1,4 +1,5 @@
 import type { Cell, CellField, CellRules, FieldSource, Transform } from "../../../../public/leadgen/dynamic/l11/shared/model";
+import { UNIT_LABEL_FORMAT } from "../../../../public/leadgen/dynamic/l1/formats";
 import { renderVarPickerButton } from "../var-picker";
 
 export const ACCOUNT_ACTIONS = {
@@ -19,11 +20,11 @@ export const RULE_FLAGS = [
 ] satisfies Array<[keyof CellRules, string, string]>;
 
 const changes = {
-  none: "None", words: "As words", unit: "In the visitor's unit", sha256: "SHA-256", lower: "Lower case", upper: "Upper case",
+  none: "None", words: "As words", unit: "In the visitor's unit", unit_label: UNIT_LABEL_FORMAT.label, sha256: "SHA-256", lower: "Lower case", upper: "Upper case",
   trim: "Trim", e164: "Phone E.164", number: "Number", text: "Text", bool: "True or false",
   iso_date: "Date", unix_s: "Seconds", unix_ms: "Milliseconds", first_word: "First word",
   after_first_word: "After the first word", default: "Default text",
-} satisfies Record<Extract<Transform, string> | "none" | "words" | "unit" | "default", string>;
+} satisfies Record<Extract<Transform, string> | "none" | "words" | "unit" | "unit_label" | "default", string>;
 
 // Facts of the event itself, picked in Source > Event detail.
 export const EVENT_DETAILS = {
@@ -97,6 +98,7 @@ export function renderPlanMount(): string {
           <label class="form-label" data-l11-default hidden>Default text<input class="form-input" type="text" name="default_text"></label>
         </div>
       </div>
+      <div data-l11-unit-words hidden></div>
       <button type="button" class="btn btn-outline btn-sm" data-l11-add-change>+ another change</button>
       <label class="form-label"><input type="checkbox" name="skip_if_empty"> Skip the event if empty</label>
       <label class="form-label" data-l11-existing-field hidden><input type="checkbox" name="existing_field"> Send for existing accounts</label>

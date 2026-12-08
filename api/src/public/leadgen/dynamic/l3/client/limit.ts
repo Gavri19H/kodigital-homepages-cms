@@ -1,5 +1,5 @@
 import type { LgComponentConfig } from "../../../runtime/state";
-import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSection } from "../../client/hooks";
 import type { ScopedVars } from "../../l1/client/fill";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS, EVENT_PART_ENTER } from "../../shared/actions";
 import { RANK_COUNT_REF, RANK_POSITION_REF } from "./rank-refs";
@@ -8,6 +8,7 @@ declare const window: Window & { __LG_DYN__?: LgDynRuntime; [DYN_READY_GLOBAL]?:
 
 type LimitOptions = {
   max?: number; min?: number; reveal?: "one_by_one"; gap_s?: number; ranked?: true; colour_by_position?: true;
+  tap_order?: string;
 };
 type LimitComponent = LgComponentConfig & { dyn?: { limit?: LimitOptions } };
 
@@ -215,9 +216,51 @@ function installRankValues(): void {
   }
 }
 
+// R5 N-2 (b): the show-when answers that link a part to the picked question.
+let engine: LgDynEngineApi | undefined;
+let showWhen: Map<string, unknown> | undefined;
+
+function linkedValues(rule: unknown, fields: unknown[], out: string[]): void {
+  const leaf = rule as { conditions?: unknown[]; when?: unknown; op?: unknown; value?: unknown; values?: unknown[] } | null;
+  if (!leaf || typeof leaf !== "object") return;
+  if (Array.isArray(leaf.conditions)) leaf.conditions.forEach(child => linkedValues(child, fields, out));
+  else if (fields.includes(leaf.when) && leaf.op === "eq") out.push(String(leaf.value));
+  else if (fields.includes(leaf.when) && leaf.op === "in" && Array.isArray(leaf.values)) out.push(...leaf.values.map(String));
+}
+
+// Items whose show-when names the picked answer take those items' slots in
+// the order the visitor tapped the answers (untapped ones after, as built).
+// Every other item keeps its place (live screen 24: age row, stress rows in
+// tap order, then the rest).
+function tapOrdered(items: Item[], ref: string): Item[] {
+  const taps = window.__LG_DYN__?.vars(ref);
+  if (!engine || !Array.isArray(taps)) return items;
+  const sections = engine.config.sections as LgDynSection[];
+  const parts = sections.flatMap(section => [...section.components, ...(section.lgGrids ?? [])])
+    .flatMap(part => [part, ...(part.children ?? [])]);
+  showWhen ??= new Map(parts.filter(part => part.conditional).map(part => [part.question_id, part.conditional]));
+  const fields: unknown[] = [ref, ...parts.filter(part => part.question_key === ref.slice(7)).map(part => part.internal_field)];
+  const tapped = taps.map(String);
+  const linked: { item: Item; slot: number; tap: number }[] = [];
+  items.forEach((item, slot) => {
+    const values: string[] = [];
+    for (const node of [item.target, ...Array.from(item.target.querySelectorAll("[data-lg-node],[data-lg-question]"))]) {
+      const id = node.getAttribute("data-lg-node") ?? node.getAttribute("data-lg-question");
+      if (id !== null) linkedValues(showWhen!.get(id), fields, values);
+    }
+    const order = values.map(value => tapped.indexOf(value)).filter(index => index >= 0);
+    if (values.length) linked.push({ item, slot, tap: order.length ? Math.min(...order) : Infinity });
+  });
+  const slots = linked.map(entry => entry.slot);
+  const result = [...items];
+  linked.sort((a, b) => a.tap - b.tap || a.slot - b.slot).forEach((entry, index) => { result[slots[index]!] = entry.item; });
+  return result;
+}
+
 function eligibleItems(el: HTMLElement, options: LimitOptions, authored: Map<Element, number>): Element[] {
-  const items = listItems(el).map((item, index) => ({ item, key: authored.get(item.target) ?? authored.size + index }))
+  let items = listItems(el).map((item, index) => ({ item, key: authored.get(item.target) ?? authored.size + index }))
     .sort((a, b) => a.key - b.key).map(entry => entry.item);
+  if (options.tap_order) items = tapOrdered(items, options.tap_order);
   // Clear our own masks together before measuring engine and theme display.
   for (const { target, parts } of items) {
     target.removeAttribute(OVER);
@@ -277,7 +320,9 @@ function eligibleItems(el: HTMLElement, options: LimitOptions, authored: Map<Ele
     ...items.filter((_, index) => fill.has(index)),
     ...items.filter((_, index) => !fill.has(index) && index > last),
   ];
-  if (options.min !== undefined && el.getAttribute("data-lg-show-as") !== "slides") arrange(order.map(item => item.target));
+  if ((options.min !== undefined || options.tap_order) && el.getAttribute("data-lg-show-as") !== "slides") {
+    arrange(order.map(item => item.target));
+  }
   const shown = order.filter(item => passing[items.indexOf(item)] || fill.has(items.indexOf(item))).map(item => item.target);
   if (options.ranked) {
     el.setAttribute(RANK_COUNT, String(shown.length));
@@ -421,6 +466,10 @@ function screenCountChanged(): void {
 }
 
 export const limitHooks: Partial<LgDynHooks> = {
+  boot(api) {
+    engine = api;
+    showWhen = undefined;
+  },
   decorateComponent(comp: LimitComponent, el) {
     const options = comp.dyn?.limit;
     if (!options || lists.has(el)) return;

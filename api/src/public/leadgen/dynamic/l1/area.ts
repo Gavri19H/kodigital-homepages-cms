@@ -16,7 +16,7 @@ export type L1Settings = {
 
 const CALC_RULE_PREFIX = "dyn:l1:calc_";
 const lists = {
-  calcs: { name: "calculation", title: "Calculations", prefix: "c", id: /^c[0-9]{1,4}$/, limit: 50 },
+  calcs: { name: "calculation", title: "Calculations", prefix: "c", id: /^c[0-9]{1,4}$/, limit: 100 },
   timers: { name: "timer", title: "Timers", prefix: "t", id: /^t[0-9]{1,4}$/, limit: 20 },
 };
 

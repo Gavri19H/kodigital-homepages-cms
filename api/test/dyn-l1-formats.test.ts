@@ -17,11 +17,12 @@ const labels = [
   ["date_md_short", "Mar 1"], ["date_long", "March 1, 2027"], ["date_medium", "Mar 01, 2027"],
   ["weekday", "Monday"], ["month", "March"], ["year", "2027"], ["money", "$12.34"], ["money_whole", "$12"],
   ["mmss", "07:04"], ["hmmss", "1:02:03"], ["minutes", "7 min"], ["words", "As words"], ["yesno", "Yes / No"],
+  ["list", "A, B and C"], ["list_each", "A and B and C"],
 ];
 
 describe("the format picker", () => {
-  it("offers exactly the 27 format ids and labels in plan order", () => {
-    expect(FORMAT_DEFS).toHaveLength(27);
+  it("offers exactly the 29 format ids and labels in plan order", () => {
+    expect(FORMAT_DEFS).toHaveLength(29);
     expect(FORMAT_DEFS.map(({ id, label }) => [id, label])).toEqual(labels);
     for (const def of FORMAT_DEFS) expect(def.for.length, def.id).toBeGreaterThan(0);
   });

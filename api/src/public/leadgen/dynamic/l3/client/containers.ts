@@ -1,5 +1,6 @@
 import type { LgDynHooks } from "../../client/hooks";
-import { collapsibleHooks } from "./collapsible";
 import { slidesHooks } from "./slides";
 
-export const containerHooks: Partial<LgDynHooks>[] = [slidesHooks, collapsibleHooks];
+// R3: the collapsible container has its own pack (pack-fold.ts) so the slide
+// settings fit in this one.
+export const containerHooks: Partial<LgDynHooks>[] = [slidesHooks];

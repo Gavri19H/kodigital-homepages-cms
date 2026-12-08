@@ -252,6 +252,48 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     }
   }
 
+  // "Only when": every trigger except a button/link can wait for a condition
+  // (for example not after "Exit discount claimed" is Yes). Stored as show_when.
+  function showWhen(parent, rule, row) {
+    parent.textContent = '';
+    if (rule.trigger.kind === 'manual') {
+      delete rule.show_when;
+      return;
+    }
+    var caption = append(parent, 'span', 'Only when');
+    caption.className = 'form-help';
+    var set = button(parent, 'Set\u2026');
+    set.setAttribute('data-l7-show-set', '');
+    set.setAttribute('aria-label', 'Set Only when');
+    set.setAttribute('aria-controls', 'lg-l7-cond');
+    set.setAttribute('aria-expanded', 'false');
+    var clear = button(parent, 'Always');
+    clear.setAttribute('data-l7-show-clear', '');
+    clear.setAttribute('aria-label', 'Show always');
+    var summary = append(parent, 'div');
+    summary.className = 'form-help';
+    summary.setAttribute('data-l7-show-summary', '');
+    function describe() {
+      summary.textContent = rule.show_when === undefined ? 'Always' : conditionSummary(rule.show_when);
+      clear.hidden = rule.show_when === undefined;
+    }
+    describe();
+    if (!builder) {
+      set.disabled = true;
+      return;
+    }
+    set.addEventListener('click', function () {
+      openCondition(rule, function () { describe(); edited(row); }, 'show');
+    });
+    clear.addEventListener('click', function () {
+      if (activeCondition && activeCondition.rule === rule && activeCondition.slot === 'show') closeCondition(rule, true);
+      delete rule.show_when;
+      describe();
+      edited(row);
+      set.focus();
+    });
+  }
+
   function screenChecks(parent, rule) {
     var every = append(parent, 'span', 'Every screen');
     every.hidden = !!(rule.where && rule.where.length);
@@ -314,9 +356,13 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     var params = append(when, 'div');
     params.setAttribute('data-l7-params', '');
     parameters(params, rule, row);
+    var only = append(when, 'div');
+    only.setAttribute('data-l7-show-when', '');
+    showWhen(only, rule, row);
     kind.addEventListener('change', function () {
       closeCondition(rule);
       rule.trigger = { kind: kind.value };
+      showWhen(only, rule, row);
       parameters(params, rule, row, kind.value === 'condition');
     });
     screenChecks(ruleCell(row, 'Where'), rule);

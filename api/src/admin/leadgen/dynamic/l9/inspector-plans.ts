@@ -1,5 +1,8 @@
 import { renderVarPickerButton } from "../var-picker";
 
+// "Hide the line while" choices, in the stored order (model NOTE_HIDE_CHOICES).
+const noteHide = [["exit", "An exit price list applies"], ["code", "A discount code applies"]] as const;
+
 const itemCopy = [
   ["name", "Name shown"],
   ["note", "Line under the name"],
@@ -41,6 +44,12 @@ export function plansSettingsHtml(): string {
         <div data-l9-note-versions></div>
         <div class="form-group"><label class="form-label">After the visitor picks a plan other than</label>
           <select class="form-input" data-l9-note-other></select></div>
+      </fieldset>
+      <fieldset class="form-group" data-l9-note-hide>
+        <legend class="form-label">Hide the line while</legend>
+        ${noteHide.map(([key, label]) => `<div class="studio-row-between">
+          <label class="lg-check-label">${label}</label><span class="lg-check"><input type="checkbox" data-l9-note-hide-choice="${key}"></span>
+        </div>`).join("")}
       </fieldset>
       <input type="hidden" data-l9-media>
       <img class="lg-choice-thumb" alt="" hidden>
@@ -254,6 +263,13 @@ export const PLANS_SETTINGS_SCRIPT = `
       row.inputs.push({ key: key, input: input });
     });
     row.noteWhen = saved.note_when;
+    row.noteHide = [];
+    item.querySelectorAll('[data-l9-note-hide-choice]').forEach(function (input) {
+      var choice = input.getAttribute('data-l9-note-hide-choice');
+      labelControl(input.parentNode.parentNode, input, 'l9-note-' + product.key + '-hide-' + choice);
+      input.checked = (saved.note_hide || []).indexOf(choice) !== -1;
+      row.noteHide.push(input);
+    });
     row.noteOther = item.querySelector('[data-l9-note-other]');
     labelControl(row.noteOther.parentNode, row.noteOther, 'l9-note-' + product.key + '-other');
         row.media.value = saved.media || '';
@@ -310,6 +326,10 @@ export const PLANS_SETTINGS_SCRIPT = `
       } else if (!saved.media && saved.media_alt) item.media_alt = saved.media_alt;
       var when = readNoteWhen(row);
       if (when) item.note_when = when;
+      var hide = row.noteHide.filter(function (input) { return input.checked; }).map(function (input) {
+        return input.getAttribute('data-l9-note-hide-choice');
+      });
+      if (hide.length) item.note_hide = hide;
       items[key] = item;
       row.inputs.forEach(function (field) {
         fields.push({ key: field.key, input: field.input, item: item, savedText: saved[field.key],

@@ -18,6 +18,7 @@ export type CheckoutProps = {
   items?: Record<string, {
     name?: string; note?: string; badge?: string; media?: string; media_alt?: string;
     note_when?: { versions?: string[]; other_than?: string };
+    note_hide?: ("exit" | "code")[];
   }>;
 };
 
@@ -51,6 +52,11 @@ export function renderPlans(
   const items = keyedValues(props.items);
   const money = (cents: number) => formatMoney(cents, answer.currency);
   const look = host.dataset.l9Look;
+  // "Hide the line while": an exit price list (pop-up) or a discount code from the link applies to this offer.
+  const applies = {
+    exit: answer.price_lists.some(list => list.kind === "extra" && list.key === appliedExtraKey),
+    code: answer.applied.code?.kind === "discount",
+  };
   const tabs = look === "tabs";
   const addon = props.mode === "one_tap";
   const selectedAttr = tabs ? "aria-selected" : "aria-checked";
@@ -133,7 +139,8 @@ export function renderPlans(
     part(info, "name", name, "b");
     if (!addon) part(info, "badge", badge);
     const when = item.note_when;
-    if (!when || when.versions?.includes(variantLabel) || tapped.some(key => when.other_than && key !== when.other_than)) part(info, "note", item.note);
+    if ((!when || when.versions?.includes(variantLabel) || tapped.some(key => when.other_than && key !== when.other_than)) &&
+      !item.note_hide?.some(choice => applies[choice])) part(info, "note", item.note);
 
     const amount = span(row, "l9-amount");
     const shown = props.price_shown;

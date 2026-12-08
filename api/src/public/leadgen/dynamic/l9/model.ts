@@ -40,7 +40,13 @@ const PRODUCT_OFFER_ID = /^lgpo_[0-9A-HJKMNP-TV-Z]{26}$/;
 // When the line under the name shows. Absent: always. Otherwise when any choice holds:
 // the visitor's A/B version is listed, or the visitor has tapped a plan other than `other_than`.
 type NoteWhen = { versions?: string[]; other_than?: string };
-type CheckoutItem = Partial<Record<(typeof ITEM_TEXT_FIELDS)[number] | "media", string>> & { note_when?: NoteWhen };
+// The line under the name also hides while an exit price list ("exit") or a
+// discount code from the link ("code") applies to the offer.
+export const NOTE_HIDE_CHOICES = ["exit", "code"] as const;
+type NoteHide = (typeof NOTE_HIDE_CHOICES)[number];
+type CheckoutItem = Partial<Record<(typeof ITEM_TEXT_FIELDS)[number] | "media", string>> & {
+  note_when?: NoteWhen; note_hide?: NoteHide[];
+};
 export interface CheckoutProps {
   source: { auction: string; offer?: never } | { offer: string; auction?: never };
   mode: (typeof MODES)[number];
@@ -68,7 +74,7 @@ const PROP_FIELDS = [
   "source", ...Object.keys(CHECKOUT_DEFAULTS), "products", ...PRODUCT_PICKERS, "picked_first_by_variant",
   "popular_text", "items", "texts", "show_save_line", "dyn",
 ];
-const ITEM_FIELDS = [...ITEM_TEXT_FIELDS, "media", "note_when"];
+const ITEM_FIELDS = [...ITEM_TEXT_FIELDS, "media", "note_when", "note_hide"];
 const SHOW_FIELDS = PARTS.map(part => part.key);
 
 // The studio can preview a newly added part before the operator picks a source.
@@ -212,6 +218,12 @@ function readItems(value: Record<string, unknown>, issues?: DynIssue[]): Checkou
     if (raw.note_when !== undefined) {
       const when = readNoteWhen(raw.note_when, `${path}.note_when`, issues);
       if (when) item.note_when = when;
+    }
+    if (raw.note_hide !== undefined) {
+      const hide = Array.isArray(raw.note_hide) ? raw.note_hide : [];
+      if (hide.length && new Set(hide).size === hide.length && hide.every(choice => (NOTE_HIDE_CHOICES as readonly unknown[]).includes(choice))) {
+        item.note_hide = NOTE_HIDE_CHOICES.filter(choice => hide.includes(choice));
+      } else issue(issues, `${path}.note_hide`, "Choose when to hide the line under the name.");
     }
     if (raw.media !== undefined) {
       if (typeof raw.media !== "string" || !raw.media.trim()) {

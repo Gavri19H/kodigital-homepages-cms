@@ -65,7 +65,9 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
 
   let opening = false;
   function fire(rule: PopupRule): boolean {
-    if (opening || isOpen() || !eligible(rule)) return false;
+    // "Only when" is read at the moment the trigger fires; a false check leaves the trigger armed.
+    if (opening || isOpen() || !eligible(rule) ||
+        (rule.show_when && !conditionMet(rule.show_when as Parameters<typeof conditionMet>[0], engine.answers()))) return false;
     const remember = rule.once === true || rule.trigger.kind === "condition";
     if (remember) {
       syncShown();

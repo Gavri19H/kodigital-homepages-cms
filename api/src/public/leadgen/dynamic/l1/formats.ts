@@ -36,16 +36,25 @@ export const FORMAT_DEFS: ReadonlyArray<{ id: string; label: string; for: Readon
   { id: "minutes", label: "7 min", for: ["timer", "number"] },
   { id: "words", label: "As words", for: ["choice", "text", "number", "bool"] },
   { id: "yesno", label: "Yes / No", for: ["bool"] },
+  // The operator's own joining word follows a colon in the stored format: "list: y ".
+  { id: "list", label: "A, B and C", for: ["choice"] },
+  { id: "list_each", label: "A and B and C", for: ["choice"] },
 ];
 
+// Only the value of a unit the visitor chose has unit names to spell, so this format is
+// offered where its spellings can be typed ("unit_label:lbs=lb"), not in every text picker.
+export const UNIT_LABEL_FORMAT = { id: "unit_label", label: "Unit name, your spelling", for: ["text"] } as const;
+
+// Shared option words keep the visitor pack small.
+const [long, short, numeric] = ["long", "short", "numeric"] as const;
 const dateOptions: Record<string, Intl.DateTimeFormatOptions> = {
-  date_md_long: { month: "long", day: "numeric" },
-  date_md_short: { month: "short", day: "numeric" },
-  date_long: { month: "long", day: "numeric", year: "numeric" },
-  date_medium: { month: "short", day: "2-digit", year: "numeric" },
-  weekday: { weekday: "long" },
-  month: { month: "long" },
-  year: { year: "numeric" },
+  date_md_long: { month: long, day: numeric },
+  date_md_short: { month: short, day: numeric },
+  date_long: { month: long, day: numeric, year: numeric },
+  date_medium: { month: short, day: "2-digit", year: numeric },
+  weekday: { weekday: long },
+  month: { month: long },
+  year: { year: numeric },
 };
 const compactOptions = { style: "decimal", notation: "compact" } as const;
 
@@ -115,17 +124,32 @@ function formatMoney(value: unknown, whole: boolean, ctx: FormatContext): string
   return new Intl.NumberFormat(ctx.locale, options).format(amount);
 }
 
-export function formatValue(value: unknown, formatId: string | undefined, ctx: FormatContext): string {
+export function formatValue(value: unknown, format: string | undefined, ctx: FormatContext): string {
   if (value === undefined || value === null) return "";
+  // Text the operator typed for this format follows the first colon.
+  const [formatId = "", words = ""] = (format || "").split(/:(.*)/);
   const choices = ctx.choices;
+  const label = (item: unknown) => {
+    // Native selects record strings even for numeric or boolean choices.
+    const choice = choices && (choices.find(option => option.value === item)
+      ?? (typeof item === "string" && choices.find(option => String(option.value) === item)));
+    return choice ? choice.label : asText(item);
+  };
+  if (formatId === "list" || formatId === "list_each") {
+    // "A, B and C" or "A and B and C"; the joiner is used exactly as typed.
+    const items = ([] as unknown[]).concat(value).map(label);
+    const last = items.pop();
+    const joiner = words || " and ";
+    return items.length ? items.join(formatId === "list" ? ", " : joiner) + joiner + last : last || "";
+  }
   if (choices && (!formatId || formatId === "words")) {
-    const label = (item: unknown) => {
-      // Native selects record strings even for numeric or boolean choices.
-      const choice = choices.find(option => option.value === item)
-        ?? (typeof item === "string" && choices.find(option => String(option.value) === item));
-      return choice ? choice.label : asText(item);
-    };
     return Array.isArray(value) ? value.map(label).join(", ") : label(value);
+  }
+  if (formatId === "unit_label") {
+    // "lbs=lb/kg=kilograms": a unit name the visitor can choose, then the operator's spelling.
+    const name = asText(value);
+    const pair = name && words.split("/").find(part => part.indexOf(name + "=") === 0);
+    return pair ? pair.slice(name.length + 1) : name;
   }
   if (!formatId || formatId === "as_is") return asText(value);
   if (formatId === "yesno") return value && value !== "false" && value !== "0" ? "Yes" : "No";
@@ -136,10 +160,10 @@ export function formatValue(value: unknown, formatId: string | undefined, ctx: F
       return ms === undefined ? "" : new Intl.DateTimeFormat(ctx.locale, { ...options, timeZone: "UTC" }).format(ms);
     }
     if (formatId === "money" || formatId === "money_whole") return formatMoney(value, formatId === "money_whole", ctx);
-    const format = ownValue(numberFormats, formatId);
-    if (!format) return asText(value);
+    const toText = ownValue(numberFormats, formatId);
+    if (!toText) return asText(value);
     const n = finiteNumber(value);
-    return n === undefined ? "" : format(n, ctx);
+    return n === undefined ? "" : toText(n, ctx);
   } catch (error) {
     // Intl rejects malformed locale and currency codes in stored data.
     if (error instanceof RangeError) return "";

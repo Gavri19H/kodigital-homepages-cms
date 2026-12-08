@@ -1,5 +1,6 @@
 import type { LgPublicConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import type { ScopedVars } from "../../l1/client/fill";
 import { EVENT_DYN_VARS, EVENT_UNIT_CHOSEN, EVENT_VISUAL_FINISHED } from "../../shared/actions";
 import type { ValueRef, VisualKind, VisualProps } from "../visual-model";
 import type { TextComponent, VisualFormatters } from "./pack-text";
@@ -65,9 +66,25 @@ function numericValue(raw: unknown): number {
   return typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? Date.parse(raw) : Number(raw);
 }
 
+// Item-scoped picks (a ranked list's position and count, l3/client/limit.ts)
+// read the element being filled. A Visual reads them for its own part.
+function scoped<T>(runtime: LgDynRuntime, host: HTMLElement, read: () => T): T {
+  const vars = runtime.vars as ScopedVars;
+  const before = vars.at;
+  vars.at = host;
+  try {
+    return read();
+  } finally {
+    vars.at = before;
+  }
+}
+
 function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProps, host: HTMLElement, root: HTMLElement, config?: LgPublicConfig): VisualCtx {
   const override = "--lg-dyn-visual-line";
-  const line = (root.style.getPropertyValue(override) || getComputedStyle(root).getPropertyValue(override)).trim();
+  // The part's own colour is fixed when it renders. An inherited one is read
+  // per draw: a ranked list item can set or change it after this part rendered.
+  const own = root.style.getPropertyValue(override);
+  const line = () => (own || getComputedStyle(root).getPropertyValue(override)).trim();
   const theme = getComputedStyle(document.documentElement);
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const spans = comp.dyn?.vars?.spans ?? {};
@@ -87,7 +104,7 @@ function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProp
     get reduced() { return motion.matches; },
     value(ref) {
       if (!ref) return undefined;
-      const raw = "num" in ref ? ref.num : runtime.vars(ref.var);
+      const raw = "num" in ref ? ref.num : scoped(runtime, host, () => runtime.vars(ref.var));
       if ("var" in ref) values.set(ref.var, raw);
       const n = numericValue(raw);
       return Number.isFinite(n) ? n : undefined;
@@ -102,7 +119,7 @@ function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProp
       }
     },
     text(raw = "") {
-      return text.fill(raw, spans, runtime, config, comp);
+      return scoped(runtime, host, () => text.fill(raw, spans, runtime, config, comp));
     },
     format(value, ref, defaultFormat, fallback = String(value)) {
       const pick = ref && "var" in ref ? ref : undefined;
@@ -132,7 +149,8 @@ function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProp
       return result !== undefined && (chosen || result !== String(value)) ? result : fallback;
     },
     color(token) {
-      return token === "line" && line ? line : themeColor(token, theme);
+      const picked = token === "line" && line();
+      return picked || themeColor(token, theme);
     },
     svg(tag, attrs) {
       const el = document.createElementNS("http://www.w3.org/2000/svg", tag);

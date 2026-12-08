@@ -19,6 +19,8 @@ export interface PopupRule {
   once: boolean | "screen_visit";
   // Absent = the theme's pop-up shape.
   shape?: PopupShape;
+  // Absent = always. Otherwise the pop-up opens only while this condition holds (same shape as a condition trigger).
+  show_when?: unknown;
 }
 
 export interface PopupsSettings {
@@ -45,6 +47,12 @@ function checkKeys(value: Record<string, unknown>, allowed: string[], report: Re
   for (const key of Object.keys(value)) {
     if (!allowed.includes(key)) report(prefix + key, "unknown_key", `Unknown pop-up setting "${key}".`);
   }
+}
+
+// The rules builder owns the contents of both single and grouped conditions.
+function isCondition(condition: unknown): boolean {
+  return isRecord(condition) && ((Object.prototype.hasOwnProperty.call(condition, "when") &&
+    Object.prototype.hasOwnProperty.call(condition, "op")) || Array.isArray(condition.conditions));
 }
 
 function checkTrigger(trigger: unknown, report: Report): void {
@@ -80,11 +88,7 @@ function checkTrigger(trigger: unknown, report: Report): void {
       break;
     case "condition": {
       keys.push("condition");
-      const condition = trigger.condition;
-      // The rules builder owns the contents of both single and grouped conditions.
-      if (!isRecord(condition) || !((Object.prototype.hasOwnProperty.call(condition, "when") &&
-        Object.prototype.hasOwnProperty.call(condition, "op")) ||
-        Array.isArray(condition.conditions))) {
+      if (!isCondition(trigger.condition)) {
         report("trigger.condition", "invalid_condition", "Choose a condition or group of conditions for this trigger.");
       }
       break;
@@ -110,7 +114,7 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
     report("", "invalid_rule", "Enter a pop-up rule.");
     return;
   }
-  checkKeys(rule, ["id", "popup", "trigger", "where", "once", "shape"], report);
+  checkKeys(rule, ["id", "popup", "trigger", "where", "once", "shape", "show_when"], report);
   if (!matches(rule.id, /^[a-z0-9][a-z0-9-]{0,31}$/)) {
     report("id", "invalid_id", "Use 1 to 32 lowercase letters, numbers, or hyphens for the rule ID. Start with a letter or number.");
   } else if (ids.has(rule.id)) {
@@ -134,6 +138,9 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
   }
   if (rule.shape !== undefined && !popupShapes.includes(rule.shape as PopupShape)) {
     report("shape", "invalid_shape", "Choose Theme default, Bottom sheet, Centre card, or Small toast.");
+  }
+  if (rule.show_when !== undefined && !isCondition(rule.show_when)) {
+    report("show_when", "invalid_show_when", "Choose a condition or group of conditions for Only when.");
   }
 }
 
@@ -166,9 +173,9 @@ export function validatePopups(value: unknown): Issue[] {
 export function projectPopups(value: unknown): PopupsSettings {
   if (!checkSettings(value, [])) return { rules: [] };
   return {
-    // A rule without a shape keeps its published bytes: the key is added only when chosen.
-    rules: value.rules.map(({ id, popup, trigger, where = [], once = true, shape }) => ({
-      id, popup, trigger, where, once, ...(shape !== undefined && { shape }),
+    // A rule without a shape or Only when keeps its published bytes: each key is added only when chosen.
+    rules: value.rules.map(({ id, popup, trigger, where = [], once = true, shape, show_when }) => ({
+      id, popup, trigger, where, once, ...(shape !== undefined && { shape }), ...(show_when !== undefined && { show_when }),
     })),
   };
 }

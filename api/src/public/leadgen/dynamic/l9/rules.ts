@@ -81,6 +81,9 @@ const readyVariables: Array<[name: string, label: string, valueType: DynReadyVar
   ["payment_error", "Last payment error", "text"],
   ["card_funding", "Card funding type", "text"],
   ["predicted_value", "Predicted value", "money"],
+  // Page facts published by the l9-memory pack (client/pack-memory.ts).
+  ["back_from_payment", "Came back from payment without paying", "bool", "No"],
+  ["addon_bought", "Bought an add-on on this visit", "bool", "No"],
 ];
 
 export const checkoutReadyVariables: (DynReadyVariable & { example?: string })[] = readyVariables.map(

@@ -1,7 +1,7 @@
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { EVENT_SLIDES_FINISHED } from "../../shared/actions";
-import { finishDelayMs, nextIndex, swipeDirection } from "./slides-core";
+import { finishDelayMs, nextIndex, slideDelayMs, swipeDirection } from "./slides-core";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 
@@ -14,6 +14,11 @@ interface SlideOptions {
   labels?: string[];
   continue_through?: boolean;
   last_label?: string;
+  times?: number[];
+  transition?: "fade" | "up";
+  transition_s?: number;
+  scroll_s?: number;
+  start_s?: number;
 }
 type SlideComponent = LgComponentConfig & { dyn_id?: string; dyn?: { show_as?: SlideOptions } };
 
@@ -25,16 +30,34 @@ interface Deck {
 const decks = new WeakMap<HTMLElement, Deck>();
 const entered = new Map<number, Deck[]>();
 
-function installStyle(): void {
-  if (document.getElementById("lg-l3-slides")) return;
+function installStyle(id = "lg-l3-slides", css = slideCss): void {
+  if (document.getElementById(id)) return;
   const style = document.createElement("style");
-  style.id = "lg-l3-slides";
-  style.textContent = `
+  style.id = id;
+  style.textContent = css;
+  document.head.appendChild(style);
+}
+
+// R3 N-6: continuous scroll rules load only with a scrolling container.
+const marqueeCss = `[data-lg-show-as=marquee]:not([hidden]){display:block;overflow:hidden;min-width:0;container-type:inline-size}
+[data-lg-marquee]{display:flex;width:max-content;animation:lg-l3-marquee linear infinite}
+[data-lg-marquee]>*{flex:0 0 85cqi;max-width:none!important;min-width:0;box-sizing:border-box;margin:0;margin-inline-end:var(--lg-space-sm,.75rem)}
+@keyframes lg-l3-marquee{to{transform:translateX(-50%)}}
+@media (prefers-reduced-motion:reduce){[data-lg-marquee]{animation:none}[data-lg-show-as=marquee]:not([hidden]){overflow-x:auto}}`;
+
+const slideCss = `
 [data-lg-show-as="slides"]:not([hidden]){display:block;min-width:0}
 [data-lg-slide-track]{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;touch-action:pan-y pinch-zoom}
-[data-lg-slide-track=stack]>[data-lg-slide]{grid-area:1/1;min-width:0}
-[data-lg-slide-track=stack]>[aria-hidden=true]{visibility:hidden;opacity:0}
-[data-lg-slide-track=stack]:not([data-lg-motion-reduced])>[data-lg-slide-active]{animation:lg-dyn-enter var(--lg-dyn-motion-ms) var(--lg-dyn-motion-ease) both}
+[data-lg-slide-track="stack"]>[data-lg-slide]{grid-area:1/1;min-width:0}
+[data-lg-slide-track="stack"]>[aria-hidden="true"]{visibility:hidden;opacity:0}
+[data-lg-slide-track="stack"]:not([data-lg-motion-reduced]):not([data-lg-slide-change])>[data-lg-slide-active]{animation:lg-dyn-enter var(--lg-dyn-motion-ms) var(--lg-dyn-motion-ease) both}
+[data-lg-slide-change]>[data-lg-slide]{--lg-slide-d:var(--lg-slide-change-ms,var(--lg-dyn-motion-ms,.3s));transition:opacity var(--lg-slide-d) var(--lg-dyn-motion-ease,ease-out),transform var(--lg-slide-d) var(--lg-dyn-motion-ease,ease-out),visibility 0s var(--lg-slide-d)}
+[data-lg-slide-change]>[data-lg-slide-active]{transition-delay:0s}
+[data-lg-slide-change="fade"]>[data-lg-slide-active]{transition-delay:var(--lg-slide-d),0s,0s}
+[data-lg-slide-change="up"]>[data-lg-slide]{transform:translateY(-2rem) scale(.95)}
+[data-lg-slide-change="up"]>[data-lg-slide-next]{transform:translateY(2rem) scale(.95)}
+[data-lg-slide-change="up"]>[data-lg-slide-active]{transform:none}
+[data-lg-motion-reduced]>[data-lg-slide]{transition:none}
 [data-lg-slide-track=peek]{display:flex;gap:2%;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none}
 [data-lg-slide-track=peek]::-webkit-scrollbar{display:none}
 [data-lg-slide-track=peek]>[data-lg-slide]{flex:0 0 85%;min-width:0;max-width:none!important;box-sizing:border-box;scroll-snap-align:start;margin-inline:0}
@@ -49,8 +72,6 @@ function installStyle(): void {
 [data-lg-slide-dot][aria-current=true]::after{width:1.25em;background:var(--lg-dyn-role-brand_primary, #1b3a5c)}
 [data-lg-slide-nav=arrows] button{padding:.3em .75em;color:var(--lg-dyn-role-brand_primary, #1b3a5c)}
 [data-lg-slide-nav=arrows] button:disabled{opacity:.45;cursor:default}`;
-  document.head.appendChild(style);
-}
 
 function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck {
   const items = Array.from(el.children);
@@ -58,8 +79,11 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
   const track = document.createElement("div");
   const peek = options.peek === true;
   const nav = options.nav ?? "dots";
-  const delay = finishDelayMs(options.autoplay_s);
   track.dataset.lgSlideTrack = peek ? "peek" : "stack";
+  if (options.transition && !peek) {
+    track.dataset.lgSlideChange = options.transition;
+    if (options.transition_s) track.setAttribute("style", "--lg-slide-change-ms:" + options.transition_s * 1000 + "ms");
+  }
   el.dataset.lgShowAs = "slides";
   el.appendChild(track);
   for (const item of items) {
@@ -78,6 +102,8 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
   let visitorScroll = false;
   let pointer: PointerEvent | undefined;
   let swiped = false;
+  // R5: no slide shows until the picked wait has passed on this visit.
+  let waiting = false;
   const restoreLabels: (() => void)[] = [];
   const buttons: HTMLButtonElement[] = [];
   const rtl = window.getComputedStyle(track).direction === "rtl";
@@ -120,8 +146,9 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
     updateLabel();
     track.toggleAttribute("data-lg-motion-reduced", reducedMotion());
     items.forEach((item, i) => {
-      const active = i === index;
+      const active = !waiting && i === index;
       item.toggleAttribute("data-lg-slide-active", active);
+      item.toggleAttribute("data-lg-slide-next", waiting || i > index);
       item.setAttribute("aria-hidden", String(!active));
       item.toggleAttribute("inert", !active);
     });
@@ -143,6 +170,11 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
   function schedule(): void {
     window.clearTimeout(timer);
     if (!visibleNow() || !count) return;
+    if (waiting) {
+      timer = window.setTimeout(() => show(index, false), finishDelayMs(options.start_s));
+      return;
+    }
+    const delay = slideDelayMs(index, options.autoplay_s, options.times);
     if (index === count - 1) {
       if (!finished) {
         if (delay) timer = window.setTimeout(finish, delay);
@@ -153,10 +185,12 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
 
   function show(next: number, visitor: boolean): void {
     destination = next;
-    if (index !== next) {
+    if (index !== next || waiting) {
+      const moved = index !== next;
+      waiting = false;
       index = next;
       paint();
-      if (visitor) window.__LG_DYN__.emit("slide_changed", { part, index });
+      if (visitor && moved) window.__LG_DYN__.emit("slide_changed", { part, index });
     }
     schedule();
   }
@@ -223,7 +257,7 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
 
   function move(next: number, visitor = true): void {
     const item = items[next];
-    if (!visibleNow() || !item || next === destination) return;
+    if (!visibleNow() || !item || (next === destination && !waiting)) return;
     if (!visible) syncVisibility();
     destination = next;
     if (peek) {
@@ -340,6 +374,7 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
       visible = false;
       finished = false;
       index = destination = 0;
+      waiting = !peek && (options.start_s ?? 0) > 0;
       paint();
       // A conditional or an inactive outer slide can hide a deck within an
       // entered section. Only changes on its own ancestor chain affect it.
@@ -370,10 +405,34 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
   };
 }
 
+// R3 N-6: continuous scroll. The items run right to left in a loop; a hidden,
+// inert copy of them follows so the loop never shows a gap.
+function marquee(el: HTMLElement, seconds: number): void {
+  const track = document.createElement("div");
+  track.setAttribute("data-lg-marquee", "");
+  track.style.animationDuration = seconds + "s";
+  const items = Array.from(el.children);
+  for (const item of items) track.appendChild(item);
+  for (const item of items) {
+    const copy = item.cloneNode(true) as HTMLElement;
+    copy.setAttribute("aria-hidden", "true");
+    copy.setAttribute("inert", "");
+    for (const named of [copy, ...Array.from(copy.querySelectorAll("[id]"))]) named.removeAttribute("id");
+    track.appendChild(copy);
+  }
+  el.setAttribute("data-lg-show-as", "marquee");
+  el.appendChild(track);
+}
+
 export const slidesHooks: Partial<LgDynHooks> = {
   decorateComponent(comp: SlideComponent, el) {
     const options = comp.dyn?.show_as;
-    if (options?.mode !== "slides" || decks.has(el)) return;
+    if (options?.mode !== "slides" || decks.has(el) || el.hasAttribute("data-lg-show-as")) return;
+    if (options.scroll_s) {
+      installStyle("lg-l3-marquee", marqueeCss);
+      marquee(el, options.scroll_s);
+      return;
+    }
     installStyle();
     decks.set(el, createDeck(el, options, comp.dyn_id || comp.question_id));
   },
