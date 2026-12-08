@@ -48,7 +48,7 @@ function inspector() {
     return choice.value;
   }
   return {
-    group, max, reveal, gap, all: option("All at once"), one: option("One by one"),
+    group, labelled, max, reveal, gap, all: option("All at once"), one: option("One by one"),
     populate(node: LeadgenComponentNode) { groups.limit!.populate(node, root); },
     save(node: LeadgenComponentNode) {
       groups.limit!.collect(node, root);
@@ -127,6 +127,24 @@ describe("Limits and reveal in the container inspector", () => {
     ui.max.value = "";
     ui.save(node);
     expect(node).toEqual(container());
+  });
+
+  it("picks an optional minimum, rejects a minimum above the cap and removes a cleared minimum", () => {
+    const ui = inspector();
+    const node = container();
+    ui.populate(node);
+    const min = ui.labelled("Show at least (fill with the first hidden items)");
+    expect(min.tagName).toBe("SELECT");
+    min.value = "4";
+    ui.max.value = "6";
+    ui.save(node);
+    expect(toPublicComponent(node).dyn?.limit).toEqual({ min: 4, max: 6 });
+    ui.populate(node);
+    expect(min.value).toBe("4");
+    expect(validateSectionContent({ components: [container({ min: 4, max: 3 })] }).ok).toBe(false);
+    min.value = "";
+    ui.save(node);
+    expect(toPublicComponent(node).dyn?.limit).toEqual({ max: 6 });
   });
 });
 
@@ -309,6 +327,71 @@ function visitor(limit: LimitOptions, childrenOrCount: LeadgenComponentNode[] | 
 }
 
 describe("visitor limits and reveal", () => {
+  it("keeps matches first, tops up in authored order, and removes the fillers as new matches appear", () => {
+    const ui = visitor({ min: 4, max: 6 }, 8);
+    const original = ui.items.map(item => item.getAttribute("data-question-id"));
+    const visibleIds = () => ui.list.querySelectorAll("[data-question-id]").filter(el =>
+      (!el.hidden || el.hasAttribute("data-lg-limit-fill")) && !el.hasAttribute("data-lg-dyn-over")
+    ).map(el => el.getAttribute("data-question-id"));
+    ui.visibility([false, false, true, false, false, false, true, false]);
+    ui.enter();
+    ui.frame();
+    expect(visibleIds()).toEqual([original[2], original[6], original[0], original[1]]);
+    ui.visibility([false, true, true, true, true, true, true, true]);
+    ui.answer();
+    ui.frame();
+    expect(visibleIds()).toEqual(original.slice(1, 7));
+    ui.visibility(Array(8).fill(false));
+    ui.answer();
+    ui.frame();
+    expect(visibleIds()).toEqual(original.slice(0, 4));
+    ui.leave();
+  });
+  it("numbers the shown items of a ranked list by shown position and colours them from the theme", () => {
+    const ui = visitor({ ranked: true, colour_by_position: true, max: 5 }, 7);
+    for (const el of ui.list.all()) {
+      Object.assign(el.style, {
+        setProperty(key: string, value: string) { (el.style as Record<string, unknown>)[key] = value; },
+        removeProperty(key: string) { delete (el.style as Record<string, unknown>)[key]; },
+      });
+    }
+    const ranks = () => ui.items.map(item => item.getAttribute("data-lg-rank"));
+    const colours = () => ui.items.map(item => (item.style as Record<string, string>)["--lg-rank-colour"] ?? null);
+    ui.visibility([false, true, false, true, true, true, true]);
+    ui.enter();
+    ui.frame();
+    expect(ranks()).toEqual([null, "1", null, "2", "3", "4", "5"]);
+    expect(ui.list.getAttribute("data-lg-rank-count")).toBe("5");
+    expect(colours()).toEqual([null, "var(--lg-error)", null, "var(--lg-accent)", "var(--lg-accent)", "var(--lg-primary)", "var(--lg-success)"]);
+    expect((ui.items[1]!.style as Record<string, string>)["--lg-dyn-visual-line"]).toBe("var(--lg-error)");
+    ui.visibility([true, true, false, false, false, false, true]);
+    ui.answer();
+    ui.frame();
+    expect(ranks()).toEqual(["1", "2", null, null, null, null, "3"]);
+    expect(ui.list.getAttribute("data-lg-rank-count")).toBe("3");
+    expect(colours()).toEqual(["var(--lg-error)", "var(--lg-accent)", null, null, null, null, "var(--lg-accent)"]);
+    ui.leave();
+  });
+
+  it("ranks fillers after the matches and leaves an unranked list unnumbered", () => {
+    const ranked = visitor({ ranked: true, min: 3 }, 4);
+    ranked.visibility([false, false, true, false]);
+    ranked.enter();
+    ranked.frame();
+    expect(ranked.items.map(item => item.getAttribute("data-lg-rank"))).toEqual(["2", "3", "1", null]);
+    expect(ranked.items[0]!.getAttribute("data-lg-limit-fill")).toBe("block");
+    expect(ranked.items[0]!.hidden).toBe(true);
+    const rules = ranked.doc.getElementById("lg-l3-limit")!.textContent;
+    expect(rules).toContain('[data-lg-limit-fill="flex"][hidden]{display:flex !important}');
+    ranked.leave();
+    const plain = visitor({ max: 2 }, 3);
+    plain.enter();
+    plain.frame();
+    expect(plain.items.map(item => item.getAttribute("data-lg-rank"))).toEqual([null, null, null]);
+    expect(plain.list.hasAttribute("data-lg-rank-count")).toBe(false);
+    plain.leave();
+  });
+
   it("counts authored components in placement rows and hides each slot with its component", () => {
     const row = { row: "pair" };
     const ui = visitor({ max: 2, reveal: "one_by_one" }, [

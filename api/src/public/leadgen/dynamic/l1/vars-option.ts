@@ -7,6 +7,31 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+// A format ID keeps its 32-character limit. Only the list and unit name formats carry the
+// operator's own words after the first colon, each bounded like the Studio inputs (20 characters).
+const FORMAT_ID_MAX = 32;
+const WORD_MAX = 20;
+const UNIT_WORDS_MAX = 64;
+const UNIT_PAIR = /^[^/=]{1,32}=[^/=]{1,20}$/;
+
+function checkFormat(format: unknown): string | undefined {
+  if (typeof format !== "string") return "Use up to 32 characters for the span format.";
+  const at = format.indexOf(":");
+  const id = at < 0 ? format : format.slice(0, at);
+  if (id.length > FORMAT_ID_MAX) return "Use up to 32 characters for the span format.";
+  if (at < 0) return undefined;
+  const words = format.slice(at + 1);
+  if (id === "list" || id === "list_each") {
+    return words.length >= 1 && words.length <= WORD_MAX ? undefined : "Use 1 to 20 characters for the joining word.";
+  }
+  if (id === "unit_label") {
+    return words.length <= UNIT_WORDS_MAX && words.split("/").every(pair => UNIT_PAIR.test(pair))
+      ? undefined
+      : "Write each unit as name=spelling, up to 20 characters per spelling and 64 in all.";
+  }
+  return "Only the list and unit name formats take your own words after a colon.";
+}
+
 function readVars(value: unknown, issues: DynIssue[]): { spans: Record<string, VarSpan> } | undefined {
   if (!isRecord(value) || !isRecord(value.spans)) {
     issues.push({ path: "spans", code: "invalid_spans", message: "Variable spans must be an object." });
@@ -26,11 +51,12 @@ function readVars(value: unknown, issues: DynIssue[]): { spans: Record<string, V
       continue;
     }
     const { format } = span;
-    if (format !== undefined && (typeof format !== "string" || format.length > 32)) {
-      issues.push({ path: `${path}.format`, code: "invalid_span_format", message: "Use up to 32 characters for the span format." });
+    const formatIssue = format === undefined ? undefined : checkFormat(format);
+    if (formatIssue) {
+      issues.push({ path: `${path}.format`, code: "invalid_span_format", message: formatIssue });
       continue;
     }
-    spans[key] = format === undefined ? { var: span.var } : { var: span.var, format };
+    spans[key] = typeof format === "string" ? { var: span.var, format } : { var: span.var };
   }
   return issues.length === 0 ? { spans } : undefined;
 }

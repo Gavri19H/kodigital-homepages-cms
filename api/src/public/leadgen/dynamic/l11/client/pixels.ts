@@ -1,4 +1,6 @@
 import { isAnswered } from "../../../runtime/dependencies";
+import { ECOMMERCE_REF, ecommerceOf } from "../shared/ecommerce";
+import { splitName } from "../shared/picks";
 import type { ProjectedCell } from "../shared/project";
 import { reportingUrl, type Runners } from "./core";
 import { pickBrowserTemplate } from "./picks";
@@ -54,6 +56,8 @@ function resolveField(field: Field, ctx: Context, fbMatching: boolean): unknown 
       case "trim": if (typeof value === "string") value = value.trim(); break;
       case "text": value = String(value ?? ""); break;
       case "number": value = finiteNumber(value); break;
+      case "first_word":
+      case "after_first_word": value = splitName(value, transform); break;
       case "sha256": if (fbMatching) break; return undefined;
       default: return undefined;
     }
@@ -226,6 +230,8 @@ function appLovin(win: PixelWindow, key: string, event: string, fields: Fields, 
 
 export function runPixelCell(cell: ProjectedCell, ctx: Context): string[] {
   if (ctx.test || !cell.e || cell.c === "s" || cell.c === "app") return [];
+  const read = ctx.values;
+  ctx = { ...ctx, values: ref => ref === ECOMMERCE_REF ? read(ref) ?? ecommerceOf(ctx.props) : read(ref) };
   const { plan } = ctx;
   const win = window as PixelWindow;
   const fields: Fields = Object.create(null);

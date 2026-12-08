@@ -6,7 +6,8 @@ const DYN_RUNTIME = "__LG_DYN__";
 declare const window: Window & { [DYN_RUNTIME]: LgDynRuntime };
 
 function isLit(condition: VisualCond): boolean {
-  if ("always" in condition) return true;
+  // Always lights the node; Never (G-J3) leaves it unlit.
+  if (!("var" in condition)) return "always" in condition;
   const answer = window[DYN_RUNTIME].vars(condition.var);
   const { op, value } = condition;
   switch (op) {

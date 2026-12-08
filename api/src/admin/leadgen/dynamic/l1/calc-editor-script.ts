@@ -5,8 +5,12 @@ export const L1_CALC_EDITOR_SCRIPT = `
 
   var operations = {
     add: '+', sub: '\\u2212', mul: '\\u00d7', div: '\\u00f7', pow: 'power',
-    days_between: 'days between', add_days: 'add days', add_weeks: 'add weeks'
+    days_between: 'days between', add_days: 'add days', add_weeks: 'add weeks',
+    months_between: 'months between', add_months: 'add months', mod: 'remainder',
+    day_of: 'day of month', month_of: 'month number (1-12)', year_of: 'year', trunc: 'whole part'
   };
+  // These steps change the result so far and take no value of their own.
+  var unary = { day_of: true, month_of: true, year_of: true, trunc: true };
   var countPrefix = 'count:';
 
   function append(parent, tag, text) {
@@ -20,6 +24,7 @@ export const L1_CALC_EDITOR_SCRIPT = `
     el.setAttribute('type', 'button');
     el.className = 'btn btn-sm btn-outline';
     el.addEventListener('click', click);
+    return el;
   }
 
   function select(parent, label) {
@@ -92,6 +97,7 @@ export const L1_CALC_EDITOR_SCRIPT = `
 
     function addOperand(row, node) {
       var holder = append(row, 'div');
+      holder.setAttribute('data-l1-operand', '');
       var picker = select(holder, 'Value');
       option(picker, '', 'Choose a value');
       choices(picker, 'Answers', vars.data.answers);
@@ -148,6 +154,7 @@ export const L1_CALC_EDITOR_SCRIPT = `
       }
       showDetail(node);
       watch(picker, function () { showDetail(null); });
+      return holder;
     }
 
     function addChain(host, tree) {
@@ -157,14 +164,28 @@ export const L1_CALC_EDITOR_SCRIPT = `
       function addRow(op, node) {
         var row = append(rows, 'div');
         row.className = 'lg-list-row';
+        var operand = null;
+        var remove = null;
+        // A step that takes a value shows its own value picker before Remove.
+        function showOperand() {
+          var needed = !op || !unary[picker.value];
+          if (needed && !operand) {
+            operand = addOperand(row, node);
+            if (remove) row.appendChild(remove);
+          } else if (!needed && operand) {
+            row.removeChild(operand);
+            operand = null;
+          }
+          node = null;
+        }
         if (op) {
           var picker = select(row, 'Operation');
           Object.keys(operations).forEach(function (id) { option(picker, id, operations[id]); });
           picker.value = op;
-          watch(picker);
+          watch(picker, showOperand);
         }
-        addOperand(row, node);
-        if (op) button(row, 'Remove', function () { rows.removeChild(row); notify(); });
+        showOperand();
+        if (op) remove = button(row, 'Remove', function () { rows.removeChild(row); notify(); });
       }
 
       // A saved left operand is the preceding steps. A right subtree must
@@ -213,6 +234,10 @@ export const L1_CALC_EDITOR_SCRIPT = `
     var result = readOperand(rows[0]);
     for (var i = 1; i < rows.length; i++) {
       var op = rows[i].querySelector('select[aria-label="Operation"]').value;
+      if (unary[op]) {
+        result = { tree: result.tree && { op: op, args: [result.tree] }, text: '(' + result.text + ': ' + operations[op] + ')' };
+        continue;
+      }
       var right = readOperand(rows[i]);
       result = {
         tree: result.tree && right.tree ? { op: op, args: [result.tree, right.tree] } : null,

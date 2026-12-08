@@ -50,6 +50,12 @@ function decorateText(el: Element, spans: Spans, inSection: boolean, raw?: strin
   }
 }
 
+// The span map a part or section saved under its own key.
+function spansOf(holder: { dyn?: object } | undefined, key: "vars" | "vars_section"): Spans | undefined {
+  const group = holder && holder.dyn && (holder.dyn as Record<string, { spans?: Spans } | undefined>)[key];
+  return group && group.spans;
+}
+
 function refill(): void {
   templates.forEach(({ raw, spans }, target) => renderInto(target, raw, spans, runtime.vars, config));
 }
@@ -73,15 +79,16 @@ runtime.register("l1", {
     void Promise.resolve().then(() => notifyVars([]));
   },
   decorateComponent(component: VarsComponent, el) {
-    const spans = component.dyn?.vars?.spans;
-    if (spans) decorateText(el, spans, false, typeof component.props?.text === "string" ? component.props.text : undefined);
+    const spans = spansOf(component, "vars");
+    const text = component.props && component.props.text;
+    if (spans) decorateText(el, spans, false, typeof text === "string" ? text : undefined);
   },
   decorateSection(section: VarsSection, el) {
-    const spans = section.dyn?.vars_section?.spans;
+    const spans = spansOf(section, "vars_section");
     if (spans) decorateText(el, spans, true);
   },
   formatText(text, component: VarsComponent) {
-    const spans = component?.dyn?.vars?.spans;
+    const spans = spansOf(component, "vars");
     return spans ? fillText(text, spans, runtime.vars, config) : text;
   },
   answer(key) {

@@ -6,7 +6,7 @@ import { firstAcquisitionFromSubscriptions, listCustomerSubscriptions } from "./
 import { PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
 import { resolveCardFallback } from "./intent";
 import { checkoutAbVariant, checkoutFunnelSource, PAYMENT_INTENT_KEYS, pickCheckoutLabels } from "./labels";
-import { checkTicket, couponFor, findProduct, loadPaymentOffer, OfferError, offerKey, readTestFlag } from "./offer";
+import { checkTicket, couponFor, findProduct, listItemFor, loadPaymentOffer, OfferError, offerKey, readTestFlag } from "./offer";
 import { configuredAppPlanId, requirePlanId } from "./plans";
 import { createAttempt, getAttempt, PayLockBusyError, stripeReceiptAmounts, updateAttempt, withVisitorLock, type PayAttempt } from "./store";
 import { createStripeApi, StripeApiError, stripeApiBase, stripeCauseAudit, stripeCreateWithLegacyMetadata, stripeReplayWindowOpen, type StripeApi } from "./stripe-api";
@@ -153,9 +153,8 @@ async function selectProduct(env: Env, source: DynPaymentOffer, input: Input, fa
   const product = fallback?.product ?? findProduct(source, input.product_id);
   const priceListId = fallback ? fallback.priceListId : input.price_list_id;
   if (product.addon_route) throw denied();
-  const list = offer.price_lists.find(entry => entry.id === priceListId);
   const signedFirstPrice = input.ticket !== undefined && !input.useFallback ? product.first_cents : undefined;
-  const amount = list?.items.find(item => item.product_id === product.id)?.price_cents ?? signedFirstPrice ?? product.regular_cents;
+  const amount = listItemFor(offer, priceListId, product.id)?.price_cents ?? signedFirstPrice ?? product.regular_cents;
   const coupon = couponFor(offer, priceListId, product.id);
   if (priceListId !== undefined && !coupon) throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
   const currency = offer.currency_display.toLowerCase();

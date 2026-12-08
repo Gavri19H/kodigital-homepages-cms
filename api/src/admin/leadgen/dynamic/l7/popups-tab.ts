@@ -43,7 +43,7 @@ export const popupsQuoteTab: DynQuoteTab = {
           <table class="table" data-l7-table aria-label="Pop-up rules">
             <thead><tr>
               <th scope="col">Open</th><th scope="col">When</th><th scope="col">Where</th>
-              <th scope="col" aria-label="Once"><span>Once</span> <small class="form-help">Shown at most once per visitor</small></th>
+              <th scope="col">How often</th>
               <th scope="col" aria-label="Rule actions"></th>
             </tr></thead>
             <tbody data-l7-rows></tbody>

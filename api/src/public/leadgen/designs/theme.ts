@@ -1166,6 +1166,56 @@ export interface ThemeRecordTypography {
   // defense-in-depth-validates it at read (safeRecordDisplaySize below),
   // mirroring this file's own base_px clamp discipline just above.
   display_size?: ThemeDisplaySizeScale;
+  // Gap-fix G row 3 - the question headline's exact size and weight, PICKED
+  // in the Theme manager's Type tab (THEME_HEADLINE_PX_OPTIONS /
+  // THEME_HEADLINE_WEIGHTS). OPTIONAL: absent => the display ramp above and the
+  // base design's weight decide, byte-identical to every existing record.
+  headline_px?: (typeof THEME_HEADLINE_PX_OPTIONS)[number];
+  headline_weight?: (typeof THEME_HEADLINE_WEIGHTS)[number];
+}
+
+// Gap-fix G row 3 - the closed pick lists behind headline_px/headline_weight.
+// Values are picked from these lists, never typed (owner rule F6).
+export const THEME_HEADLINE_PX_OPTIONS = [16, 18, 20, 22, 24, 26, 28, 30, 32, 36, 40, 44, 48, 56, 64, 72] as const;
+export const THEME_HEADLINE_WEIGHTS = [400, 500, 600, 700, 800] as const;
+export const THEME_HEADLINE_WEIGHT_LABELS: Readonly<Record<(typeof THEME_HEADLINE_WEIGHTS)[number], string>> = {
+  400: "Regular",
+  500: "Medium",
+  600: "Semi-bold",
+  700: "Bold",
+  800: "Extra bold",
+};
+
+function isHeadlinePx(value: unknown): value is (typeof THEME_HEADLINE_PX_OPTIONS)[number] {
+  return typeof value === "number" && (THEME_HEADLINE_PX_OPTIONS as readonly number[]).includes(value);
+}
+function isHeadlineWeight(value: unknown): value is (typeof THEME_HEADLINE_WEIGHTS)[number] {
+  return typeof value === "number" && (THEME_HEADLINE_WEIGHTS as readonly number[]).includes(value);
+}
+
+// Gap-fix G row 3 - the write-time reading of the two headline fields from a
+// theme create/update body's `typography` object, for the theme save handler
+// (themes-handlers.ts validateThemeBody). null or absent clears the field
+// ("Theme default"); anything off the pick lists is an operator-worded error.
+export function readRecordHeadlineType(typography: Record<string, unknown>): {
+  value: Pick<ThemeRecordTypography, "headline_px" | "headline_weight">;
+  errors: Record<string, string>;
+} {
+  const value: Pick<ThemeRecordTypography, "headline_px" | "headline_weight"> = {};
+  const errors: Record<string, string> = {};
+  const size = typography["headline_px"];
+  if (size !== undefined && size !== null) {
+    if (isHeadlinePx(size)) value.headline_px = size;
+    else errors["typography.headline_px"] =
+      `Headline size must be one of: ${THEME_HEADLINE_PX_OPTIONS.map((n) => `${n} px`).join(", ")}. Pick it under Type.`;
+  }
+  const weight = typography["headline_weight"];
+  if (weight !== undefined && weight !== null) {
+    if (isHeadlineWeight(weight)) value.headline_weight = weight;
+    else errors["typography.headline_weight"] =
+      `Headline weight must be one of: ${THEME_HEADLINE_WEIGHTS.map((w) => THEME_HEADLINE_WEIGHT_LABELS[w]).join(", ")}. Pick it under Type.`;
+  }
+  return { value, errors };
 }
 
 // Defense-in-depth lookup (never the primary gate): an unrecognised name —
@@ -1589,6 +1639,19 @@ export function resolveTokens(
     if (THEME_DISPLAY_SIZE_FACTORS[recordDisplaySize] !== 1) {
       scaleDisplayFontSizes(design, THEME_DISPLAY_SIZE_FACTORS[recordDisplaySize]);
     }
+    // Gap-fix G row 3 - an exact headline size and weight picked in the Type
+    // tab. Applied LAST so the picked size is what paints on every screen
+    // width (it replaces both headline size tokens, after base_px and the
+    // display ramp). Off-list values (a hand-edited record) are ignored, the
+    // same defense in depth as safeRecordDisplaySize. Absent => no write =>
+    // byte-identical.
+    const headlinePx = record.typography.headline_px;
+    if (isHeadlinePx(headlinePx)) {
+      design.headline.fontSizeDesktop = px(headlinePx);
+      design.headline.fontSizeMobile = px(headlinePx);
+    }
+    const headlineWeight = record.typography.headline_weight;
+    if (isHeadlineWeight(headlineWeight)) design.headline.fontWeight = String(headlineWeight);
   }
 
   // --- button defaults (§9.3) — applied AFTER palette + scales so a radius

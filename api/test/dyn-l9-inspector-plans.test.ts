@@ -123,7 +123,8 @@ it("serves the plan controls and item templates in the registered Checkout inspe
   expect(version.querySelector("label")!.textContent.trim()).toBe("Picked first for");
   expect(version.querySelector("select")).toBeTruthy();
   const item = root.querySelector("[data-l9-item-row]")!.content!.querySelector("[data-l9-item]")!;
-  expect(item.querySelectorAll("label").map(el => el.textContent)).toEqual(["Name shown", "Line under the name", "Name in the summary", "Badge"]);
+  expect(item.querySelectorAll("label").map(el => el.textContent)).toEqual(["Name shown", "Line under the name", "Name in the summary", "Badge",
+    "After the visitor picks a plan other than", "An exit price list applies", "A discount code applies"]);
   expect(item.querySelectorAll("button").map(el => el.textContent)).toEqual([
     "+ Variable", "+ Variable", "+ Variable", "+ Variable", "Choose picture", "Remove picture",
   ]);

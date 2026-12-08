@@ -144,6 +144,8 @@ import { normalizeAnswers } from "../../leadgen/answers";
 // HeaderLogo), so it seeds this recognisable sentinel instead of inventing a fake
 // storage key. presets.ts paints it as "Image" / "Logo"; see media-url.ts.
 import { MEDIA_PENDING_REF } from "../../public/view-models/media-url";
+import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
+import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { evaluateDependencies } from "../../leadgen/dependencies";
 import { applyPreviewSimMarkup } from "./preview-sim";
 // v2.5 09 §9.1/§9.4/§9.5: the 14 semantic roles + the resolved role→value
@@ -1251,8 +1253,10 @@ export function studioCanvasDocument(
   const nodes = (Array.isArray(content.components) ? content.components : []).filter(
     (n): n is LeadgenComponentNode => typeof n === "object" && n !== null && typeof (n as { type?: unknown }).type === "string",
   );
-  const rendered = studioCanvasRestingHtml(nodes, design, ctx);
-  const css = funnelChromeCss(design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`);
+  // W3: the first paint matches every later canvas re-render (POST
+  // /sections/preview): plain /media/ pictures and the answer-media rules.
+  const rendered = withPlainMediaUrls(() => studioCanvasRestingHtml(nodes, design, ctx));
+  const css = funnelChromeCss(design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + answerMediaPreviewCss(nodes);
   return (
     `<style>${css}</style>` +
     `<div data-funnel-design="${design.id}" data-viewport="desktop" class="lg-preview lg-preview-desktop" style="max-width:${design.header.contentMaxWidth};margin:0 auto"><div class="lg-content">${rendered}</div></div>`

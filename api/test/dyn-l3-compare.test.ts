@@ -71,7 +71,9 @@ describe("ImageBlock Compare inspector", () => {
     const document = miniDocument(await page(db, "/admin/leadgen/sections/new"));
     const root = document.querySelector('[data-dyn-group="compare"]')!;
     const buttons = root.querySelectorAll("button[data-dyn-var-target]");
-    const labels = ["Left caption", "Left label", "Right caption", "Right label"];
+    // R5 N-12: three chips per side follow the captions and labels.
+    const labels = ["Left caption", "Left label", "Right caption", "Right label",
+      ...["Left", "Right"].flatMap(side => [1, 2, 3].map(n => `${side} chip ${n}`))];
     expect(buttons).toHaveLength(labels.length);
     for (const [i, button] of buttons.entries()) {
       const id = button.getAttribute("data-dyn-var-target")!;
@@ -237,13 +239,20 @@ function visitor(...nodes: LeadgenComponentNode[]) {
   function decorate() {
     nodes.forEach((node, i) => {
       const component = toPublicComponent(node);
-      for (const hooks of partHooks) hooks.decorateComponent?.(component, hosts[i]!);
+      for (const hooks of [...partHooks, compareHooks]) hooks.decorateComponent?.(component, hosts[i]!);
     });
   }
   return { document, values, hosts, decorate };
 }
 
 describe("visitor picture comparison", () => {
+  it("registers Compare from its own l3-compare pack", async () => {
+    const register = vi.fn();
+    vi.stubGlobal("window", { __LG_DYN__: { register } });
+    await vi.importActual("../src/public/leadgen/dynamic/l3/client/pack-compare");
+    expect(register).toHaveBeenCalledWith("l3", compareHooks);
+  });
+
   it("bounds the handle and resolves pointer positions relative to the image box", () => {
     for (const percent of [-21, 0, 5, 5.7, 35.25, 50, 90, 95, 120]) {
       const expected = Math.min(95, Math.max(5, percent));
@@ -302,7 +311,8 @@ describe("visitor picture comparison", () => {
     const src = original.getAttribute("src")!;
     const srcset = original.getAttribute("srcset");
     Object.assign(values, { "answer:current_weight": 80, "answer:goal_weight": 65, "ready:now": "NOW", "calc:later": "GOAL" });
-    expect(partHooks).toContain(compareHooks);
+    // R5: Compare has its own pack (l3-compare); the l3 part hooks no longer carry it.
+    expect(partHooks).not.toContain(compareHooks);
     decorate();
     decorate();
     expect(single.innerHTML).toBe(singleHtml);

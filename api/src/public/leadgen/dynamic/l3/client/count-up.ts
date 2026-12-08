@@ -1,10 +1,10 @@
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks } from "../../client/hooks";
 import { EVENT_PART_ENTER } from "../../shared/actions";
-import { countUpText, parseNumberTokens, type NumberToken } from "./count-up-core";
+import { countUpInTurn, countUpText, parseNumberTokens, type NumberToken } from "./count-up-core";
 
-type CountUpComponent = LgComponentConfig & { dyn?: { count_up?: { from?: number; seconds?: number } } };
-type Counter = { from: number; seconds: number; visit?: { index: number; leave(): void } };
+type CountUpComponent = LgComponentConfig & { dyn?: { count_up?: { from?: number; seconds?: number; in_turn?: boolean } } };
+type Counter = { from: number; seconds: number; inTurn: boolean; visit?: { index: number; leave(): void } };
 const counters = new Map<HTMLElement, Counter>();
 
 export function countUpIsOn(value: unknown): value is { on: true } {
@@ -16,7 +16,7 @@ function reducedMotion(): boolean {
     && getComputedStyle(document.documentElement).getPropertyValue("--lg-dyn-motion-reduce").trim() !== "0";
 }
 
-function enterCounter(el: HTMLElement, { from, seconds }: Counter): () => void {
+function enterCounter(el: HTMLElement, { from, seconds, inTurn }: Counter): () => void {
   let frame: number | undefined;
   const texts: { node: Text; original: string; tokens: NumberToken[] }[] = [];
 
@@ -36,9 +36,11 @@ function enterCounter(el: HTMLElement, { from, seconds }: Counter): () => void {
         const node = current as Text;
         const original = node.data;
         const tokens = parseNumberTokens(original);
-        if (tokens.some(token => token.value > from)) texts.push({ node, original, tokens });
+        // One after another also hides the copy between numbers until its turn.
+        if (inTurn || tokens.some(token => token.value > from)) texts.push({ node, original, tokens });
       }
     }
+    if (inTurn && countUpInTurn(texts, from, 0).every((value, i) => value === texts[i]!.original)) texts.length = 0;
     if (!texts.length || reducedMotion()) {
       texts.length = 0;
       el.dataset.lgCountup = "done";
@@ -54,10 +56,11 @@ function enterCounter(el: HTMLElement, { from, seconds }: Counter): () => void {
         el.dataset.lgCountup = "done";
         return;
       }
-      for (const { node, original, tokens } of texts) {
-        const value = countUpText(original, tokens, from, progress);
+      const values = inTurn ? countUpInTurn(texts, from, progress) : [];
+      texts.forEach(({ node, original, tokens }, i) => {
+        const value = inTurn ? values[i]! : countUpText(original, tokens, from, progress);
         if (node.data !== value) node.data = value;
-      }
+      });
       frame = requestAnimationFrame(draw);
     }
     draw(started);
@@ -96,7 +99,9 @@ function enterCounter(el: HTMLElement, { from, seconds }: Counter): () => void {
 export const countUpHooks: Partial<LgDynHooks> = {
   decorateComponent(comp: CountUpComponent, el) {
     const option = comp.dyn?.count_up;
-    if (countUpIsOn(option)) counters.set(el, { from: option.from ?? 0, seconds: option.seconds ?? 1.5 });
+    if (countUpIsOn(option)) {
+      counters.set(el, { from: option.from ?? 0, seconds: option.seconds ?? 1.5, inTurn: option.in_turn === true });
+    }
   },
   screenEnter(index, _section, root) {
     for (const [el, counter] of counters) {

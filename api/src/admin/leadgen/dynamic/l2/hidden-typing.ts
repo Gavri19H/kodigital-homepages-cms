@@ -39,6 +39,13 @@ const script = `
       ${JSON.stringify(SHORT_TEXT_TEMPLATE)}.replace('{min}', min));
   }
 
+  function answerName(question) {
+    var key = typeof question.question_key === 'string' ? question.question_key.trim() : '';
+    if (key) { return key; }
+    var id = typeof question.question_id === 'string' ? question.question_id : '';
+    return /^[A-Za-z0-9_-]{1,62}$/.test(id) ? 'q_' + id : '';
+  }
+
   function populateMatches(root, node, selected) {
     var select = field(root, 'match');
     select.querySelectorAll('option').forEach(function (option) {
@@ -46,9 +53,11 @@ const script = `
     });
     var headline = currentHeadlineText();
     var labels;
+    var own = answerName(node);
     walkTree(state.content.components, 1, function (other) {
-      var key = other.question_key;
-      if (other.type !== 'FreeTextQuestion' || !key || key === node.question_key ||
+      // A question without its own key is matched by its question id, as answers are.
+      var key = answerName(other);
+      if (other === node || other.type !== 'FreeTextQuestion' || !key || key === own ||
           !other.props || !other.props.dyn || !other.props.dyn.hidden_typing) { return; }
       labels = labels || sectionFieldLabels(internalFieldsOf(), headline);
       var label = other.label || labels[other.internal_field] || other.props.label || headline || typeLabel(other.type);

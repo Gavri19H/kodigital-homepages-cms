@@ -4,6 +4,7 @@ import { DYN_READY_GLOBAL, EVENT_DYN_VARS } from "../../shared/actions";
 import { offerUnavailable, type OfferState } from "./offer";
 import { bindPaymentOffers, buildPaymentRequest, buildPurchaseProps, mountPayment, paymentState, recordPurchase } from "./pay";
 import { appendElement } from "./style";
+import { buildSummaryLines } from "./summary";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime; [DYN_READY_GLOBAL]?: Record<string, unknown> };
 const GATE = "data-l9-gate";
@@ -61,7 +62,8 @@ function paymentServices(engine: LgDynEngineApi) {
     host.removeAttribute(GATE);
   }
   return {
-    bindOffers: bindPaymentOffers, state: paymentState, request: buildPaymentRequest,
+    // The order summary ships here to keep the base Checkout pack within its budget.
+    bindOffers: bindPaymentOffers, state: paymentState, request: buildPaymentRequest, summary: buildSummaryLines,
     props: buildPurchaseProps, record: recordPurchase, mount: mountPayment, allowAddon, publishAvailability, visible, watchVisibility,
     observeOffer(host: HTMLElement, index: number, source?: OfferState) { offers.push({ host, index, source }); },
     offerRule(id: string) {

@@ -1,4 +1,5 @@
-import type { Cell, CellField, CellRules, Transform } from "../../../../public/leadgen/dynamic/l11/shared/model";
+import type { Cell, CellField, CellRules, FieldSource, Transform } from "../../../../public/leadgen/dynamic/l11/shared/model";
+import { UNIT_LABEL_FORMAT } from "../../../../public/leadgen/dynamic/l1/formats";
 import { renderVarPickerButton } from "../var-picker";
 
 export const ACCOUNT_ACTIONS = {
@@ -19,10 +20,18 @@ export const RULE_FLAGS = [
 ] satisfies Array<[keyof CellRules, string, string]>;
 
 const changes = {
-  none: "None", words: "As words", sha256: "SHA-256", lower: "Lower case", upper: "Upper case",
+  none: "None", words: "As words", unit: "In the visitor's unit", unit_label: UNIT_LABEL_FORMAT.label, sha256: "SHA-256", lower: "Lower case", upper: "Upper case",
   trim: "Trim", e164: "Phone E.164", number: "Number", text: "Text", bool: "True or false",
-  iso_date: "Date", unix_s: "Seconds", unix_ms: "Milliseconds", default: "Default text",
-} satisfies Record<Extract<Transform, string> | "none" | "words" | "default", string>;
+  iso_date: "Date", unix_s: "Seconds", unix_ms: "Milliseconds", first_word: "First word",
+  after_first_word: "After the first word", default: "Default text",
+} satisfies Record<Extract<Transform, string> | "none" | "words" | "unit" | "unit_label" | "default", string>;
+
+// Facts of the event itself, picked in Source > Event detail.
+export const EVENT_DETAILS = {
+  event_id: "Event ID", event_name: "Moment name", ts_ms: "Event time (milliseconds)", ts_s: "Event time (seconds)",
+  ts_iso: "Event time (date and time)", page_url: "Page address", referrer: "Came from (referrer)",
+  user_agent: "Browser", client_ip: "Visitor IP address", test: "Test event (true or false)",
+} satisfies Record<Extract<FieldSource, { event: string }>["event"], string>;
 
 // All option values and labels passed here are static. Quote data is bound through the DOM.
 // Each select inside a label repeats its label as aria-label: the label's text also holds the option texts.
@@ -58,6 +67,9 @@ export function renderPlanMount(): string {
         </select></label>
         <label class="form-label">Only on these screens<select class="form-select" name="screens" multiple aria-label="Only on these screens"></select></label>
         <label class="form-label" data-l11-parts>Parts<select class="form-select" name="parts" multiple aria-label="Parts"></select></label>
+        <label class="form-label" data-l11-existing hidden>Existing accounts<select class="form-select" name="existing_accounts" aria-label="Existing accounts">
+          ${options({ all: "Send every field", none: "Send nothing", only: "Send only these fields" })}
+        </select></label>
       </fieldset>
       <p role="status" data-l11-cell-status></p>
       <div class="table-actions">
@@ -71,7 +83,7 @@ export function renderPlanMount(): string {
     <div class="card" data-l11-cell-field>
       <label class="form-label">Field<input class="form-input" type="text" name="field_name" maxlength="60"></label>
       <label class="form-label">Source<select class="form-select" name="source_kind" aria-label="Source">
-        <option value="variable">Variable</option><option value="fixed">Fixed value</option>
+        <option value="variable">Variable</option><option value="fixed">Fixed value</option><option value="event">Event detail</option>
       </select></label>
       <div data-l11-variable>
         <label class="form-label" for="l11-plan-source" data-l11-source-label>Variable</label>
@@ -79,8 +91,17 @@ export function renderPlanMount(): string {
         ${renderVarPickerButton("l11-plan-source", "")}
       </div>
       <label class="form-label" data-l11-fixed hidden>Fixed value<input class="form-input" type="text" name="fixed"></label>
-      <label class="form-label">Change<select class="form-select" name="change" aria-label="Change">${options(changes)}</select></label>
-      <label class="form-label" data-l11-default hidden>Default text<input class="form-input" type="text" name="default_text"></label>
+      <label class="form-label" data-l11-event-detail hidden>Event detail<select class="form-select" name="event_detail" aria-label="Event detail"></select></label>
+      <div data-l11-changes>
+        <div data-l11-change-step>
+          <label class="form-label">Change<select class="form-select" name="change" aria-label="Change">${options(changes)}</select></label>
+          <label class="form-label" data-l11-default hidden>Default text<input class="form-input" type="text" name="default_text"></label>
+        </div>
+      </div>
+      <div data-l11-unit-words hidden></div>
+      <button type="button" class="btn btn-outline btn-sm" data-l11-add-change>+ another change</button>
+      <label class="form-label"><input type="checkbox" name="skip_if_empty"> Skip the event if empty</label>
+      <label class="form-label" data-l11-existing-field hidden><input type="checkbox" name="existing_field"> Send for existing accounts</label>
       <label class="form-label" data-l11-group>Group<select class="form-select" name="group" aria-label="Group"></select></label>
       <button type="button" class="btn btn-outline btn-sm" data-l11-remove-field>Remove field</button>
     </div>

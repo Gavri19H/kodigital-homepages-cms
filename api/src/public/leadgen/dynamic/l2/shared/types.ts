@@ -10,8 +10,11 @@ export interface OnlyThis { values: string[] }
 export interface AfterAnswer { then: "move_after" | "message_move" | "message_stay" | "popup"; delay_ms?: number;
   messages?: Record<string, SpanText>; popup?: string; popup_for?: string[] }  // popup = section_public_id
 export interface Units { pair: "kg_lbs" | "cm_ftin" | "custom"; custom?: { a: string; b: string; factor: number };
-  start: "a" | "b" | "country"; b_countries?: string[] }                       // stored unit = a (kg, cm, custom a)
+  start: "a" | "b" | "country"; b_countries?: string[];                        // stored unit = a (kg, cm, custom a)
+  follow?: string }                     // internal field of another number question whose unit choice this one shares
 export interface NumberLook { look: "big" }
 export interface HiddenTyping { show_hide?: true; min_length?: number; must_match?: string; mismatch_text?: string; short_text?: string }
 export interface TickBox { must_tick: boolean; must_tick_text?: string }   // never {} — empty objects are dropped by projection (config-dto.ts:224)
 export interface LinkedWords { links: Array<{ words: string; url?: string; popup?: string }> }
+// Answer layout of a choice question. Each key is opt-in; absent keys keep today's look.
+export interface ChoiceLook { label?: "hidden"; phone_cols?: 1 | 2; subtitles?: true }

@@ -47,7 +47,7 @@ describe("Variables settings", () => {
     expect(variablesArea.validate(walkSettings())).toEqual([]);
   });
 
-  const calcs = Array.from({ length: 50 }, (_, i) => calc("c" + i, { var: "answer:weight" }));
+  const calcs = Array.from({ length: 100 }, (_, i) => calc("c" + i, { var: "answer:weight" }));
   const timers = Array.from({ length: 20 }, (_, i) => ({ ...offer, id: "t" + i }));
   const samples = Object.fromEntries(Array.from({ length: 300 }, (_, i) => ["answer:q" + i, i]));
 
@@ -72,7 +72,7 @@ describe("Variables settings", () => {
     ["unknown version", { ...settings(), v: 2 }, "Variables settings must use version 1."],
     ["malformed calculation list", { ...settings(), calcs: {} }, "Calculations must be a list."],
     ["malformed calculation", { ...settings(), calcs: [null] }, "Each calculation must be an object."],
-    ["51 calculations", settings({ calcs: [...calcs, calc("c50", { num: 1 })] }), "Use at most 50 calculations."],
+    ["101 calculations", settings({ calcs: [...calcs, calc("c100", { num: 1 })] }), "Use at most 100 calculations."],
     ["wrong calculation prefix", settings({ calcs: [calc("t1", { num: 1 })] }), "A calculation ID must be c followed by 1 to 4 digits."],
     ["long calculation ID", settings({ calcs: [calc("c10000", { num: 1 })] }), "A calculation ID must be c followed by 1 to 4 digits."],
     ["duplicate calculation", settings({ calcs: [constant, constant] }), "Each calculation must have a unique ID."],
@@ -148,14 +148,15 @@ describe("Variables settings", () => {
 
 const ready = [
   ["today", "Today", "date"], ["current_year", "This year", "number"], ["visitor_country", "Country", "text"],
-  ["visitor_region", "Region / state", "text"], ["device", "Device", "text"], ["os", "Operating system", "text"],
+  ["visitor_region", "Region / state", "text"], ["device", "Device", "text"],
+  ["device_type", "Device (mobile or desktop)", "text"], ["os", "Operating system", "text"],
   ["language", "Language", "text"], ["page_url", "Page address", "text"], ["referrer", "Came from (referrer)", "text"],
   ["user_agent", "Browser", "text"], ["ab_variant", "A/B variant", "text"], ["screen_number", "Screen number", "number"],
   ["screen_id", "Screen id", "text"], ["questions_answered", "Questions answered", "number"],
   ["seconds_on_screen", "Seconds on this screen", "number"], ["seconds_in_quote", "Seconds in the quote", "number"],
 ].map(([name, label, valueType]) => ({ id: "ready:" + name, label, valueType, lane: "l1", group: "Ready-made" }));
 
-it("registers exactly one Variables area, the 16 L1 ready-made values, and the L1 source", () => {
+it("registers exactly one Variables area, the 17 L1 ready-made values, and the L1 source", () => {
   __resetDynamicRegistryForTests();
   try {
     registerL1Area();

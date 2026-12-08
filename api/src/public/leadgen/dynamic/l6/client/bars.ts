@@ -58,6 +58,8 @@ registerDrawer("bars", ctx => {
     display: "flex", flexDirection: up ? "row" : "column", gap: "var(--lg-space-sm)", color: ctx.color("labels"),
   });
   const trackColor = ctx.color("track");
+  // A single bar in a ranked list item that colours by position takes that colour.
+  const ranked = ctx.host.closest("[data-lg-rank-colour]");
   const rtl = numbers && !up && getComputedStyle(chart).direction === "rtl";
   const length = up ? "height" : "width";
   const rows = items.map(({ label, nonnumeric }, i) => {
@@ -86,7 +88,7 @@ registerDrawer("bars", ctx => {
     const bar = div(track);
     Object.assign(bar.style, {
       flex: "none", [up ? "width" : "height"]: "100%", borderRadius: "inherit",
-      backgroundColor: ctx.color(count === 1 ? "fill" : tones[i % tones.length]!),
+      backgroundColor: ctx.color(count === 1 ? ranked ? "line" : "fill" : tones[i % tones.length]!),
     });
     const tip = showTip ? div(numbers ? item : track) : undefined;
     if (tip && numbers) {

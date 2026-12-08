@@ -2,7 +2,7 @@ import { escapeHtml } from "../../../templates/layout";
 import { registerDynQuoteTab } from "../slots";
 import { L1_CALC_EDITOR_SCRIPT } from "./calc-editor-script";
 import { L1_IF_EDITOR_SCRIPT } from "./if-editor-script";
-import { REMOVED_VARIABLES_HEADER } from "./variables-routes";
+import { REMOVED_VARIABLES_HEADER, STALE_SAVE_MESSAGE, VARIABLES_REVISION_HEADER } from "./variables-routes";
 
 export function registerL1VariablesTab(): void {
   registerDynQuoteTab({
@@ -48,6 +48,7 @@ export function registerL1VariablesTab(): void {
       <option value="">Don't round</option><option value="0">Whole</option>
       <option value="1">1 decimal</option><option value="2">2 decimals</option>
     </select></label>
+    <label class="form-label" data-l1-unit-from>Unit follows question <select class="form-select" aria-label="Unit follows question"></select></label>
     <button type="button" class="btn btn-primary" data-l1-save-calc>Save calculation</button>
     <button type="button" class="btn btn-outline" data-l1-cancel>Cancel</button>
   </div>
@@ -83,6 +84,8 @@ export const L1_TAB_SCRIPT = `
   var calcBody = find('[data-l1-calc-body]');
   var calcName = calcEditor.querySelector('input');
   var rounding = calcEditor.querySelector('select');
+  var unitFromLabel = calcEditor.querySelector('[data-l1-unit-from]');
+  var unitFrom = unitFromLabel.querySelector('select');
   var kindButtons = calcEditor.querySelectorAll('[data-l1-kind]');
   var timerEditor = find('[data-l1-timer-editor]');
   var timerName = timerEditor.querySelector('input');
@@ -101,6 +104,9 @@ export const L1_TAB_SCRIPT = `
   var listPreviews = new Map();
   var editorPreview = previewLine(find('[data-l1-calc-example]'), 'Example with this visitor: ');
   var revision = 0;
+  // The stored revision from the last read or successful save; sent back on Save so
+  // a save over someone else's newer save is refused (409).
+  var savedRevision = null;
   var removedRows = new Map();
   var editingCalc = null;
   var editingTimer = null;
@@ -128,6 +134,7 @@ export const L1_TAB_SCRIPT = `
           .filter(function (ref) { return removedRows.has(ref); });
         if (reused.length) init.headers['${REMOVED_VARIABLES_HEADER}'] = reused.join(',');
       }
+      if (method === 'PUT' && savedRevision) init.headers['${VARIABLES_REVISION_HEADER}'] = savedRevision;
       init.body = JSON.stringify(payload);
     }
     return fetch(base + suffix + query, init);
@@ -413,9 +420,25 @@ export const L1_TAB_SCRIPT = `
     updateEditorExample();
   }
 
+  // "In the visitor's unit" formats the calculation in the unit picked on this question.
+  function fillUnitFrom(stored) {
+    unitFrom.textContent = '';
+    option(unitFrom, 'No unit', '');
+    vars.data.answers.forEach(function (answer) {
+      if (answer.unitChoice) option(unitFrom, answer.label, answer.id);
+    });
+    unitFrom.value = stored || '';
+    if (stored && unitFrom.value !== stored) {
+      option(unitFrom, 'Question no longer in this quote', stored);
+      unitFrom.value = stored;
+    }
+    unitFromLabel.hidden = unitFrom.querySelectorAll('option').length < 2;
+  }
+
   function openCalc(calc) {
     editingCalc = calc;
     calcName.value = calc ? calc.label : '';
+    fillUnitFrom(calc && calc.unit_from);
     var tree = calc && calc.tree;
     rounding.value = '';
     rounding.removeAttribute('title');
@@ -476,8 +499,11 @@ export const L1_TAB_SCRIPT = `
       status.textContent = 'A calculation cannot depend on itself, directly or through a cycle.';
       return;
     }
+    var fields = { label: label, tree: tree };
+    if (unitFrom.value) fields.unit_from = unitFrom.value;
+    else if (existing) delete existing.unit_from;
     closeCalc();
-    saveRow(vars.settings.calcs, 'c', existing, { label: label, tree: tree });
+    saveRow(vars.settings.calcs, 'c', existing, fields);
   });
 
   function openTimer(timer) {
@@ -520,6 +546,7 @@ export const L1_TAB_SCRIPT = `
     save.disabled = true;
     request('PUT', '', submitted).then(function (response) {
       if (response.ok) {
+        savedRevision = response.headers.get('${VARIABLES_REVISION_HEADER}') || savedRevision;
         removedRows.forEach(function (removedAt, ref) {
           if (removedAt <= savingRevision) removedRows.delete(ref);
         });
@@ -527,8 +554,8 @@ export const L1_TAB_SCRIPT = `
         return ['Saved'];
       }
       return response.json().then(function (result) {
-        return result.issues && result.issues.length
-          ? result.issues.map(function (issue) { return issue.message; }) : [result.error || 'Could not save variables.'];
+        if (result.issues && result.issues.length) return result.issues.map(function (issue) { return issue.message; });
+        return [response.status === 409 ? ${JSON.stringify(STALE_SAVE_MESSAGE)} : result.error || 'Could not save variables.'];
       });
     }).catch(function () {
       return ['Could not save variables.'];
@@ -545,6 +572,7 @@ export const L1_TAB_SCRIPT = `
 
   request('GET', '').then(function (response) {
     if (!response.ok) throw new Error('Variables unavailable');
+    savedRevision = response.headers.get('${VARIABLES_REVISION_HEADER}');
     return response.json();
   }).then(function (data) {
     data.ready = data.ready.filter(function (variable) { return variable.group !== 'This moment'; });

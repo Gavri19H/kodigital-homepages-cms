@@ -56,13 +56,15 @@ async function page(path: string): Promise<string> {
 }
 
 // Captured from the unmodified renderers with the fixtures above and a fixed
-// UTC date. The auction digests use 1e0c8da1. Each digest covers the entire HTML response, including scripts.
+// UTC date. templates re-pinned for gap-fix G/G2: the old digest is exactly
+// the new render minus the four added controls (H tile, Show header, H card,
+// Stick progress row). The auction digests use 1e0c8da1. Each digest covers the entire HTML response, including scripts.
 describe("empty admin registries", () => {
   it.each([
     ["offers", "f74061c934a00d79321d9c79f5d26b1153d3dca60392aae6254cff391fe0aaaf"],
     ["auction", "c91368dbd9369aa05db4520cdf5cda39d2c0b768a53d55fc8f278b0c50355828"],
     [auctionPath, "c8cca23c8c268352c9333363db4e29b361747e6f5a7ff663265c627a20dea342"],
-    ["templates", "96f9f1fc8a2d1595cfa579c8f788806d40062880f3ee849d571992e969ad649d"],
+    ["templates", "f261258353cdb4948ab6d0edb24c767f06b26ed6dac05e673076ddcfaee10c8f"],
   ])("preserves the pre-slot bytes for %s", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 1));
@@ -73,8 +75,10 @@ describe("empty admin registries", () => {
 
 // DOM order in .tm-shell at 0b92e92a, before the theme strip. The hex inputs
 // and segmented controls have no IDs, so their groups are checked separately.
+// Gap-fix row 3 added the Type tab's two headline pickers after the fonts.
 const originalIds = [
   "tm-new-theme", "tm-error", "tm-theme-name", "tm-headline-font", "tm-body-font",
+  "tm-headline-px", "tm-headline-weight",
   "tm-adv-toggle", "tm-adv-chevron", "tm-adv-body", "tm-delete-theme",
 ];
 const tabLabels = { motion: "Motion", popups: "Pop-ups", visuals: "Visuals", checkout: "Checkout" } as const;
@@ -139,7 +143,7 @@ describe("theme editor tabs", () => {
       "border", "text_muted", "button_primary_bg", "button_primary_text", "button_secondary_bg",
     ]);
     expect(doc.querySelectorAll("[data-tm-hex]")).toHaveLength(14);
-    expect(doc.querySelectorAll("#tm-panel-type select").map(el => el.id)).toEqual(["tm-headline-font", "tm-body-font"]);
+    expect(doc.querySelectorAll("#tm-panel-type select").map(el => el.id)).toEqual(["tm-headline-font", "tm-body-font", "tm-headline-px", "tm-headline-weight"]);
     const groups = {
       type: { display_size: ["m", "l", "xl", "xxl"] },
       shapes: { field_height: ["small", "medium", "large"], button_size: ["s", "m", "l"], corners: ["sharp", "rounded", "pill"],

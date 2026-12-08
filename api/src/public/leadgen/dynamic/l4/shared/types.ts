@@ -1,6 +1,9 @@
-export const L4_KEYS = { action: "button_action", timing: "continue_timing" } as const;
+// copy_secret: a hidden answer ref copied by a "Copy a value" button, shown as dots with an eye (own pack).
+export const L4_KEYS = { action: "button_action", timing: "continue_timing", secret: "copy_secret" } as const;
 export const BUTTON_DOS = ["continue", "go_to", "skip", "link", "copy", "popup_open", "popup_close", "price_list"] as const;
 export type ButtonDo = (typeof BUTTON_DOS)[number];
+// Actions that keep the visitor on the page can be followed by "Then go to" a screen.
+export const THEN_DOS: readonly ButtonDo[] = ["link", "copy", "popup_close", "price_list"];
 export type SpanMap = Record<string, { var: string; format?: string }>;
 export interface ButtonAction {
   do: ButtonDo;
@@ -9,6 +12,7 @@ export interface ButtonAction {
   copy?: { text: string; spans?: SpanMap }; copied_label?: string; hide_when_empty?: boolean; // copy
   popup?: string;                                                    // popup_open: section_public_id of a pop-up section
   list?: string; close_popup?: boolean;                              // price_list: price-list key (L8)
+  then_screen?: string;            // copy, link (new tab), popup_close, price_list: then go to this screen (picked)
   icon?: { name: string; place: "left" | "right" };
 }
 export type ContinueTiming = { mode: "timer"; seconds: number; fill: boolean } | { mode: "visual" } | { mode: "slides" };

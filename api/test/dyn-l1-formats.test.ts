@@ -10,18 +10,19 @@ import { miniDocument, MiniNode } from "./helpers/mini-dom";
 
 const english = { locale: "en-US" };
 const labels = [
-  ["as_is", "As is"], ["whole", "Whole number"], ["dec1", "1 decimal"], ["dec2", "2 decimals"],
+  ["as_is", "As is"], ["whole", "Whole number"], ["dec1", "1 decimal"], ["dec2", "2 decimals"], ["two_digits", "Two digits (07)"],
   ["percent", "Percent (0.15 → 15%)"], ["thousands", "12,345"], ["compact", "Short (500K)"],
   ["kg_lbs", "kg shown in lbs"], ["lbs_kg", "lbs shown in kg"], ["cm_in", "cm shown in inches"],
   ["cm_ftin", "cm shown in ft + in"], ["unit_visitor", "In the visitor's unit"], ["date_md_long", "March 1"],
   ["date_md_short", "Mar 1"], ["date_long", "March 1, 2027"], ["date_medium", "Mar 01, 2027"],
   ["weekday", "Monday"], ["month", "March"], ["year", "2027"], ["money", "$12.34"], ["money_whole", "$12"],
   ["mmss", "07:04"], ["hmmss", "1:02:03"], ["minutes", "7 min"], ["words", "As words"], ["yesno", "Yes / No"],
+  ["list", "A, B and C"], ["list_each", "A and B and C"],
 ];
 
 describe("the format picker", () => {
-  it("offers exactly the 26 format ids and labels in plan order", () => {
-    expect(FORMAT_DEFS).toHaveLength(26);
+  it("offers exactly the 29 format ids and labels in plan order", () => {
+    expect(FORMAT_DEFS).toHaveLength(29);
     expect(FORMAT_DEFS.map(({ id, label }) => [id, label])).toEqual(labels);
     for (const def of FORMAT_DEFS) expect(def.for.length, def.id).toBeGreaterThan(0);
   });

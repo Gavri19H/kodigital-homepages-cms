@@ -97,6 +97,42 @@ describe("Show as in the container inspector", () => {
   });
 
   const choices = { tabs: "Tabs", dots: "Dots", arrows: "Arrows", swipe: "Swipe only" } as const;
+  it("authors a picture background and a theme spacing step independently", () => {
+    const node = container();
+    const ui = studio();
+    ui.populate(node);
+    ui.selectMode("Over picture", node);
+    expect(toPublicComponent(node).dyn?.over_picture).toEqual({ picture: "first" });
+    expect(toPublicComponent(node).dyn?.show_as).toBeUndefined();
+    const pull = ui.field("Pull up over the part above");
+    expect(pull.tagName).toBe("SELECT");
+    pull.value = "lg";
+    ui.save(node);
+    ui.selectMode("List", node);
+    expect(toPublicComponent(node).dyn?.over_picture).toBeUndefined();
+    expect(toPublicComponent(node).dyn?.pull_up).toEqual({ step: "lg" });
+    ui.populate(node);
+    expect(ui.field("Pull up over the part above").value).toBe("lg");
+    pull.value = "";
+    ui.save(node);
+    expect(node.props.dyn).toEqual({ limit: { max: 3 } });
+  });
+
+  it("authors a ranked list and its colour switch independently of the existing cap", () => {
+    const node = container();
+    const ui = studio();
+    ui.populate(node);
+    ui.selectMode("Ranked list", node);
+    ui.field("Colour by position").checked = true;
+    ui.save(node);
+    expect(toPublicComponent(node).dyn?.limit).toMatchObject({ max: 3, ranked: true, colour_by_position: true });
+    ui.populate(node);
+    expect(ui.field("Ranked list").checked).toBe(true);
+    expect(ui.field("Colour by position").checked).toBe(true);
+    ui.selectMode("List", node);
+    expect(node.props.dyn).toEqual({ limit: { max: 3 } });
+  });
+
   const labels = ["Find your pace", "", 'Finish <strong> & "well"'];
   for (const nav of Object.keys(choices) as (keyof typeof choices)[]) {
     it(`round-trips ${choices[nav]} navigation and slide settings through the save gate`, () => {
@@ -158,6 +194,21 @@ describe("Show as in the container inspector", () => {
     expect(ui.visible("Tab 2 label")).toBeUndefined();
     ui.save(shorter);
     expect(toPublicComponent(shorter).dyn?.show_as).toEqual({ mode: "slides", nav: "tabs", labels: ["Opening"] });
+  });
+
+  it("saves the last-slide Continue label and clears it when the operator returns to the button label", () => {
+    const ui = studio();
+    const node = container({ mode: "slides", continue_through: true });
+    ui.populate(node);
+    const label = ui.field("Continue label on the last slide");
+    label.value = "Get Started";
+    ui.save(node);
+    expect(toPublicComponent(node).dyn?.show_as).toMatchObject({ last_label: "Get Started" });
+    ui.populate(node);
+    expect(label.value).toBe("Get Started");
+    label.value = "";
+    ui.save(node);
+    expect(toPublicComponent(node).dyn?.show_as).toEqual({ mode: "slides", continue_through: true });
   });
 
   it("keeps the twelve authored labels and shows automatic numbers for later tabs", () => {
@@ -231,7 +282,7 @@ async function visitor(options: ShowAsOptions, dynId?: string) {
   const node = container(options);
   const document = miniDocument(`<html><head></head><body><section data-lg-section data-lg-index="4"><div data-lg-node="advice">
     <div data-question-id="stages">${node.children.map(child => `<p>${child.props.text}</p>`).join("")}</div>
-  </div></section></body></html>`);
+  </div><button data-lg-continue><span class="lg-btn-spinner"></span><span class="lg-btn-label">Next</span></button></section></body></html>`);
   function element(el: MiniNode) {
     const dataAttr = (name: string) => "data-" + name.replace(/[A-Z]/g, c => "-" + c.toLowerCase());
     Object.defineProperties(el, {
@@ -371,6 +422,33 @@ describe("visitor slide lifecycle", () => {
     tour.expectSlide(0);
     dots[2]!.click();
     expect(tour.finished).toHaveBeenCalledTimes(2);
+    tour.leave();
+  });
+
+  it("changes Continue on the last slide and restores the original label on a tab change, hide and leave", async () => {
+    const tour = await visitor({ mode: "slides", nav: "tabs", continue_through: true, last_label: "Get Started" });
+    const button = tour.document.querySelector("[data-lg-continue]")!;
+    const label = () => button.children.filter(child => !child.hidden).map(child => child.textContent).join("");
+    const tabs = tour.deck.querySelectorAll('[role="tab"]');
+    tour.enter();
+    vi.advanceTimersByTime(0);
+    expect(label()).toBe("Next");
+    tabs[2]!.click();
+    expect(label()).toBe("Get Started");
+    expect(button.querySelector(".lg-btn-spinner")).toBeTruthy();
+    tabs[0]!.click();
+    expect(label()).toBe("Next");
+    tour.next();
+    tour.next();
+    expect(label()).toBe("Get Started");
+    tour.setAttribute(tour.deck.parentNode!, "hidden", true);
+    expect(label()).toBe("Next");
+    tour.setAttribute(tour.deck.parentNode!, "hidden", false);
+    expect(label()).toBe("Get Started");
+    tour.leave();
+    expect(label()).toBe("Next");
+    tour.enter();
+    expect(label()).toBe("Next");
     tour.leave();
   });
 

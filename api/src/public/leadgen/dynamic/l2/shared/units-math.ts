@@ -23,6 +23,14 @@ export function unitLabels(units: Units): Record<Unit, string> {
   return { a, b };
 }
 
+// Ready value with the name of the unit the visitor chose for a number question.
+export const UNIT_CHOSEN_PREFIX = "ready:unitlabel_";
+
+// The feet-and-inches unit is named ft, as the live funnel records it.
+export function unitName(units: Units, unit: Unit): string {
+  return units.pair === "cm_ftin" && unit === "b" ? "ft" : unitLabels(units)[unit];
+}
+
 // L1 uses plain inches as its conversion factor and formats feet itself.
 export function alternatePerBase(units: Units): number {
   if (units.pair === "kg_lbs") return POUNDS_PER_KG;

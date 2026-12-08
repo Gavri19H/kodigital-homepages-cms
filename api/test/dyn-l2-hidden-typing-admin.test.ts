@@ -135,7 +135,7 @@ it("starts at eight characters and explains the Required conflict without changi
   expect(field("required").hidden).toBe(true);
 });
 
-it("offers only other keyed hidden text questions and refreshes their labels and eligibility on reopen", () => {
+it("offers only other hidden text questions, keyless ones by question id, and refreshes their labels and eligibility on reopen", () => {
   const first = password("original");
   const current = password("confirmation", { must_match: "original" });
   const backup = password("backup");
@@ -151,6 +151,7 @@ it("offers only other keyed hidden text questions and refreshes their labels and
   const select = field("match");
   expect(options(select)).toEqual([
     ["", "No other field"], ["original", "Choose a password"], ["backup", "Backup <field>"], ["alternate", "Alternate password"],
+    ["q_q_keyless", "Text (3)"],
   ]);
   expect(select.children.every(option => !option.children.length)).toBe(true);
   expect(select.value).toBe("original");
@@ -159,7 +160,7 @@ it("offers only other keyed hidden text questions and refreshes their labels and
   backup.props!.label = "New backup label";
   children.splice(children.indexOf(alternate), 1);
   open(current);
-  expect(options(select)).toEqual([["", "No other field"], ["backup", "New backup label"]]);
+  expect(options(select)).toEqual([["", "No other field"], ["backup", "New backup label"], ["q_q_keyless", "Text (2)"]]);
   expect(select.value).toBe("");
   expect(field("match-missing").hidden).toBe(false);
   collect();

@@ -253,3 +253,35 @@ describe("registered pop-up settings", () => {
     }
   });
 });
+
+describe("G-E pop-up rule shape, split leave triggers and once per screen visit", () => {
+  it.each([{ kind: "leave_pointer" }, { kind: "back_press" }] as PopupTrigger[])("validates and publishes the $kind trigger", trigger => {
+    const settings = { rules: [{ ...rule, trigger }] };
+    expect(validatePopups(settings)).toEqual([]);
+    expect(projectPopups(settings)).toStrictEqual(settings);
+  });
+
+  it.each(["sheet", "card", "toast"])("keeps a chosen %s shape and once per screen visit", shape => {
+    const settings = { rules: [{ ...rule, id: "shaped", once: "screen_visit", shape }, rule] };
+    expect(validatePopups(settings)).toEqual([]);
+    expect(projectPopups(settings)).toStrictEqual(settings);
+  });
+
+  it("adds no key for a rule that keeps the theme's shape, so saved rules publish byte-identically", () => {
+    const stored = { rules: [rule, { id: "exit", popup: rule.popup, trigger: { kind: "leave" } }] };
+    expect(JSON.stringify(projectPopups(stored))).toBe(JSON.stringify({
+      rules: [rule, { id: "exit", popup: rule.popup, trigger: { kind: "leave" }, where: [], once: true }],
+    }));
+  });
+
+  it.each([
+    ["an unknown shape", { shape: "modal" }, "shape"],
+    ["an empty shape", { shape: "" }, "shape"],
+    ["a non-text shape", { shape: 1 }, "shape"],
+    ["an unknown frequency", { once: "screen" }, "once"],
+  ])("pinpoints %s on the second rule", (_name, changes, field) => {
+    expect(validatePopups(secondRule(changes))).toEqual([{
+      path: `rules[1].${field}`, code: expect.any(String), message: expect.stringMatching(/^Rule 2: .+/),
+    }]);
+  });
+});

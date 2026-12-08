@@ -1,4 +1,5 @@
-import { L3_IMAGE_TYPES, L3_TEXT_TYPES } from "../../../../public/leadgen/dynamic/l3/options";
+import { FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel } from "../../../../public/leadgen/designs/theme";
+import { COMPARE_CHIPS, L3_IMAGE_TYPES, L3_TEXT_TYPES } from "../../../../public/leadgen/dynamic/l3/options";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
 import type { DynInspectorGroup } from "../slots";
 import { renderVarPickerButton, VAR_PICKER_SCRIPT } from "../var-picker";
@@ -17,6 +18,10 @@ const countUp: DynInspectorGroup = {
     <div class="form-group lg-inspector-field">
       <label class="form-label" for="lg-count-up-seconds">Count up time (seconds)</label>
       <input class="form-input" id="lg-count-up-seconds" type="number" min="0.3" max="10" step="any" value="1.5" disabled />
+    </div>
+    <div class="form-group lg-inspector-field">
+      <label class="lg-check"><input type="checkbox" data-count-up-in-turn disabled /> Numbers count one after another</label>
+      <p class="form-hint">Each number starts from the one before. Text after a number shows when the next number starts.</p>
     </div>`,
   script: `
     function countUpNumbers(root, enabled, visit) {
@@ -33,6 +38,9 @@ const countUp: DynInspectorGroup = {
         countUpNumbers(root, !!saved, function (key, input, fallback) {
           input.value = saved && saved[key] != null ? saved[key] : fallback;
         });
+        var inTurn = root.querySelector('[data-count-up-in-turn]');
+        inTurn.checked = !!(saved && saved.in_turn === true);
+        inTurn.disabled = !saved;
       },
       collect: function (node, root) {
         var enabled = root.querySelector('[type="checkbox"]').checked;
@@ -45,6 +53,9 @@ const countUp: DynInspectorGroup = {
             next[key] = value;
           }
         });
+        var inTurn = root.querySelector('[data-count-up-in-turn]');
+        inTurn.disabled = !enabled;
+        if (inTurn.checked) { next.in_turn = true; }
         if (enabled) {
           node.props = node.props || {};
           node.props.dyn = dyn || {};
@@ -137,6 +148,11 @@ const compareLabels = {
   right_caption: "Right caption", right_label: "Right label",
 };
 
+// R5 N-12: up to three chips per side ("left_chips.0" = the first left chip).
+const compareChipFields = (["left", "right"] as const).flatMap(side => Array.from({ length: COMPARE_CHIPS }, (_, i) => ({
+  key: `${side}_chips.${i}`, id: `lg-l3-compare-${side}-chip-${i + 1}`, label: `${side === "left" ? "Left" : "Right"} chip ${i + 1}`,
+})));
+
 const compare: DynInspectorGroup = {
   lane: "l3", key: "compare", target: { kind: "component", forTypes: L3_IMAGE_TYPES },
   tab: "content", title: "Compare",
@@ -161,6 +177,12 @@ const compare: DynInspectorGroup = {
           ${renderVarPickerButton(id)}
         </div>`;
       }).join("")}
+      ${compareChipFields.map(({ key, id, label }) => `<div class="form-group lg-inspector-field">
+          <label class="form-label" for="${id}">${label}</label>
+          <input class="form-input" id="${id}" type="text" maxlength="40" data-compare-text="${key}">
+          ${renderVarPickerButton(id)}
+        </div>`).join("")}
+      <label class="lg-check lg-inspector-field"><input type="checkbox" id="lg-l3-compare-gradient"> Dark gradient behind the text</label>
       <div class="form-group lg-inspector-field">
         <label class="form-label" for="lg-l3-compare-start">Handle starts at (%)</label>
         <input class="form-input" id="lg-l3-compare-start" type="number" min="5" max="95" step="1" value="50">
@@ -183,6 +205,14 @@ const compare: DynInspectorGroup = {
     function singleLine(text) {
       return text.replace(/\\r\\n?|\\n/g, ' ');
     }
+    // R5 N-12: a chip field is named "<side>_chips.<n>"; the saved chips are a list.
+    function savedText(saved, key) {
+      var dot = key.indexOf('.');
+      if (!saved) { return undefined; }
+      if (dot < 0) { return saved[key]; }
+      var list = saved[key.slice(0, dot)];
+      return Array.isArray(list) ? list[Number(key.slice(dot + 1))] : undefined;
+    }
     function populateCompare(root, saved) {
       root.querySelector('[value="single"]').checked = !saved;
       root.querySelector('[value="compare"]').checked = !!saved;
@@ -190,9 +220,10 @@ const compare: DynInspectorGroup = {
       var file = root.querySelector('#lg-l3-compare-right');
       file.value = saved ? saved.right : '';
       root.querySelector('#lg-l3-compare-start').value = saved && saved.start != null ? saved.start : 50;
+      root.querySelector('#lg-l3-compare-gradient').checked = !!(saved && saved.gradient);
       Array.prototype.forEach.call(root.querySelectorAll('[data-compare-text]'), function (input) {
         var key = input.getAttribute('data-compare-text');
-        var text = (saved && saved[key]) || '';
+        var text = savedText(saved, key) || '';
         input.value = singleLine(text);
         setFieldSpans(input, fieldSpans(text, saved && saved.spans));
       });
@@ -209,7 +240,7 @@ const compare: DynInspectorGroup = {
       var allText = '';
       var fields = Array.prototype.map.call(root.querySelectorAll('[data-compare-text]'), function (input) {
         var name = input.getAttribute('data-compare-text');
-        var original = saved && saved[name];
+        var original = savedText(saved, name);
         var text = typeof original === 'string' && input.value === singleLine(original) ? original : input.value;
         var picked = JSON.parse(input.getAttribute('data-dyn-spans') || '{}');
         Object.keys(picked).forEach(function (key) { if (!known[key]) { known[key] = picked[key]; } });
@@ -239,7 +270,11 @@ const compare: DynInspectorGroup = {
         });
         if (text !== field.text) { field.input.value = singleLine(text); }
         setFieldSpans(field.input, fieldSpans(text, spans));
-        if (text || (saved && saved[field.name] === '')) { next[field.name] = text; }
+        var dot = field.name.indexOf('.');
+        if (dot >= 0) {
+          var listKey = field.name.slice(0, dot);
+          if (text.trim()) { (next[listKey] = next[listKey] || []).push(text); }
+        } else if (text || (saved && saved[field.name] === '')) { next[field.name] = text; }
       });
       if (Object.keys(spans).length || (saved && saved.spans && !Object.keys(saved.spans).length)) {
         next.spans = spans;
@@ -274,6 +309,7 @@ const compare: DynInspectorGroup = {
           next.start = Number(start);
         }
         collectCompareText(root, saved, next);
+        if (root.querySelector('#lg-l3-compare-gradient').checked) { next.gradient = true; }
         node.props = node.props || {};
         node.props.dyn = dyn || {};
         node.props.dyn.compare = next;
@@ -281,4 +317,266 @@ const compare: DynInspectorGroup = {
     });`,
 };
 
-export const textImageGroups: DynInspectorGroup[] = [countUp, media, compare];
+// Gap-fix row 8. The operator selects words in the Text box and presses
+// Highlight; the phrase is saved in a list (never typed markup in the text).
+const highlight: DynInspectorGroup = {
+  lane: "l3", key: "highlight", target: { kind: "component", forTypes: ["TextBlock"] },
+  tab: "content", title: "Highlight",
+  html: () => `
+    <p class="form-hint">Select words in the Text box, then press Highlight. Bold words show in the theme colour you pick (Accent unless you pick another), struck-through words crossed out in its muted text colour, everywhere they appear. Used by Heading and Body text.</p>
+    <div class="form-group lg-inspector-field">
+      <label class="form-label" for="lg-l3-highlight-style">Style</label>
+      <select class="form-input" id="lg-l3-highlight-style" data-l3-highlight-style>
+        <option value="bold">Bold, accent colour</option>
+        <option value="struck">Struck through</option>
+      </select>
+    </div>
+    <div class="form-group lg-inspector-field" data-l3-highlight-colour-row>
+      <label class="form-label" for="lg-l3-highlight-colour">Bold colour</label>
+      <select class="form-input" id="lg-l3-highlight-colour" data-l3-highlight-colour>
+        ${FUNNEL_TOKEN_ROLES.map(role => `<option value="${role}"${role === "accent" ? " selected" : ""}>${funnelTokenRoleLabel(role)}</option>`).join("")}
+      </select>
+    </div>
+    <button class="btn btn-secondary btn-sm" type="button" data-l3-highlight-add>Highlight selected words</button>
+    <p class="form-hint" data-l3-highlight-hint hidden>Select words in the Text box first.</p>
+    <ul class="lg-l3-highlight-list" data-l3-highlight-list></ul>
+    <input type="hidden" data-l3-highlight-words value="[]">
+    <input type="hidden" data-l3-highlight-struck value="[]">
+    <input type="hidden" data-l3-highlight-colours value="{}">`,
+  script: `
+    var highlightToken = ${SPAN_TOKEN_RE};
+    // W3: two lists, bold words and struck-through words.
+    function highlightWords(root, style) {
+      return JSON.parse(root.querySelector('[data-l3-highlight-' + (style === 'struck' ? 'struck' : 'words') + ']').value || '[]');
+    }
+    // R3 N-1: a bold phrase may carry a theme colour role other than Accent.
+    var highlightRoleLabels = ${JSON.stringify(Object.fromEntries(FUNNEL_TOKEN_ROLES.map(role => [role, funnelTokenRoleLabel(role)])))};
+    function highlightColours(root) {
+      return JSON.parse(root.querySelector('[data-l3-highlight-colours]').value || '{}');
+    }
+    function showColourRow(root) {
+      root.querySelector('[data-l3-highlight-colour-row]').hidden =
+        root.querySelector('[data-l3-highlight-style]').value === 'struck';
+    }
+    function showHighlights(root, words, changed, struck, colours) {
+      var store = root.querySelector('[data-l3-highlight-words]');
+      var struckStore = root.querySelector('[data-l3-highlight-struck]');
+      var list = root.querySelector('[data-l3-highlight-list]');
+      if (struck === undefined) { struck = highlightWords(root, 'struck'); }
+      if (colours === undefined) { colours = highlightColours(root); }
+      var kept = {};
+      words.forEach(function (word) { if (colours[word]) { kept[word] = colours[word]; } });
+      store.value = JSON.stringify(words);
+      struckStore.value = JSON.stringify(struck);
+      root.querySelector('[data-l3-highlight-colours]').value = JSON.stringify(kept);
+      list.textContent = '';
+      function row(word, index, style) {
+        var item = document.createElement('li');
+        var label = document.createElement('span');
+        var remove = document.createElement('button');
+        label.textContent = word;
+        item.appendChild(label);
+        var noteText = style === 'struck' ? 'struck through' : (kept[word] ? highlightRoleLabels[kept[word]] : '');
+        if (noteText) {
+          var note = document.createElement('small');
+          note.textContent = ' (' + noteText + ') ';
+          item.appendChild(note);
+        }
+        remove.setAttribute('type', 'button');
+        remove.className = 'btn btn-sm btn-outline';
+        remove.textContent = 'Remove';
+        remove.addEventListener('click', function () {
+          var bold = highlightWords(root, 'bold');
+          var crossed = highlightWords(root, 'struck');
+          (style === 'struck' ? crossed : bold).splice(index, 1);
+          showHighlights(root, bold, true, crossed, kept);
+        });
+        item.appendChild(remove);
+        list.appendChild(item);
+      }
+      words.forEach(function (word, index) { row(word, index, 'bold'); });
+      struck.forEach(function (word, index) { row(word, index, 'struck'); });
+      if (changed) { store.dispatchEvent(new Event('change', { bubbles: true })); }
+    }
+    function selectedWords(field) {
+      var text = field ? field.value : '';
+      var start = field ? field.selectionStart : 0;
+      var end = field ? field.selectionEnd : 0;
+      var token = new RegExp(highlightToken.source, 'g');
+      var match;
+      // A selection never cuts a picked variable in half.
+      while ((match = token.exec(text))) {
+        var tokenEnd = match.index + match[0].length;
+        if (start > match.index && start < tokenEnd) { start = match.index; }
+        if (end > match.index && end < tokenEnd) { end = tokenEnd; }
+      }
+      while (start < end && /\\s/.test(text.charAt(start))) { start++; }
+      while (end > start && /\\s/.test(text.charAt(end - 1))) { end--; }
+      return text.slice(start, end);
+    }
+    window.__LG_STUDIO_DYN__.group('highlight', {
+      populate: function (node, root) {
+        var saved = node.props && node.props.dyn && node.props.dyn.highlight;
+        root.querySelector('[data-l3-highlight-hint]').hidden = true;
+        showHighlights(root, saved && saved.words ? saved.words.slice() : [], false,
+          saved && saved.struck ? saved.struck.slice() : [], saved && saved.colours ? JSON.parse(JSON.stringify(saved.colours)) : {});
+        showColourRow(root);
+        var add = root.querySelector('[data-l3-highlight-add]');
+        if (add.getAttribute('data-bound') === null) {
+          add.setAttribute('data-bound', '');
+          root.querySelector('[data-l3-highlight-style]').addEventListener('change', function () { showColourRow(root); });
+          add.addEventListener('click', function () {
+            var word = selectedWords(document.getElementById('lg-content-text'));
+            var hint = root.querySelector('[data-l3-highlight-hint]');
+            hint.hidden = word !== '';
+            if (!word) { return; }
+            var struck = root.querySelector('[data-l3-highlight-style]').value === 'struck';
+            var words = highlightWords(root, 'bold');
+            var crossed = highlightWords(root, 'struck');
+            var colours = highlightColours(root);
+            var target = struck ? crossed : words;
+            if (target.indexOf(word) === -1) { target.push(word); }
+            if (!struck) {
+              var role = root.querySelector('[data-l3-highlight-colour]').value;
+              if (role && role !== 'accent') { colours[word] = role; } else { delete colours[word]; }
+            }
+            showHighlights(root, words, true, crossed, colours);
+          });
+        }
+      },
+      collect: function (node, root) {
+        var words = highlightWords(root, 'bold');
+        var struck = highlightWords(root, 'struck');
+        var colours = highlightColours(root);
+        var dyn = node.props && node.props.dyn;
+        if (words.length || struck.length) {
+          var next = {};
+          if (words.length) { next.words = words; }
+          if (struck.length) { next.struck = struck; }
+          if (Object.keys(colours).length) { next.colours = colours; }
+          node.props = node.props || {};
+          node.props.dyn = dyn || {};
+          node.props.dyn.highlight = next;
+        } else if (dyn) {
+          delete dyn.highlight;
+          if (!Object.keys(dyn).length) { delete node.props.dyn; }
+        }
+      }
+    });`,
+};
+
+// Gap-fix row 14: "Shorten long text with More / Less".
+const clamp: DynInspectorGroup = {
+  lane: "l3", key: "clamp", target: { kind: "component", forTypes: ["TextBlock"] },
+  tab: "content", title: "Shorten long text",
+  html: () => `
+    <div class="form-group lg-inspector-field">
+      <label class="lg-check"><input type="checkbox" data-l3-clamp-on /> Shorten long text with More / Less</label>
+    </div>
+    <div data-l3-clamp-settings hidden>
+      <div class="form-group lg-inspector-field">
+        <label class="form-label" for="lg-l3-clamp-max">Shorten after</label>
+        <input class="form-input" id="lg-l3-clamp-max" type="number" min="1" max="2000" step="1" value="3" />
+      </div>
+      <div class="form-group lg-inspector-field">
+        <label class="form-label" for="lg-l3-clamp-unit">Count by</label>
+        <select class="form-input" id="lg-l3-clamp-unit">
+          <option value="lines">Lines</option>
+          <option value="characters">Characters</option>
+        </select>
+      </div>
+      <div class="form-group lg-inspector-field">
+        <label class="form-label" for="lg-l3-clamp-more">More label</label>
+        <input class="form-input" id="lg-l3-clamp-more" type="text" maxlength="40" placeholder="more" />
+      </div>
+      <div class="form-group lg-inspector-field">
+        <label class="form-label" for="lg-l3-clamp-less">Less label</label>
+        <input class="form-input" id="lg-l3-clamp-less" type="text" maxlength="40" placeholder="less" />
+      </div>
+    </div>`,
+  script: `
+    function clampFields(root) {
+      return {
+        on: root.querySelector('[data-l3-clamp-on]'), settings: root.querySelector('[data-l3-clamp-settings]'),
+        max: root.querySelector('#lg-l3-clamp-max'), unit: root.querySelector('#lg-l3-clamp-unit'),
+        more: root.querySelector('#lg-l3-clamp-more'), less: root.querySelector('#lg-l3-clamp-less')
+      };
+    }
+    window.__LG_STUDIO_DYN__.group('clamp', {
+      populate: function (node, root) {
+        var saved = node.props && node.props.dyn && node.props.dyn.clamp;
+        var f = clampFields(root);
+        f.on.checked = !!saved;
+        f.settings.hidden = !saved;
+        f.max.value = saved && saved.max != null ? saved.max : 3;
+        f.unit.value = saved && saved.unit === 'characters' ? 'characters' : 'lines';
+        f.more.value = (saved && saved.more) || '';
+        f.less.value = (saved && saved.less) || '';
+      },
+      collect: function (node, root) {
+        var f = clampFields(root);
+        var dyn = node.props && node.props.dyn;
+        f.settings.hidden = !f.on.checked;
+        if (!f.on.checked) {
+          if (dyn) {
+            delete dyn.clamp;
+            if (!Object.keys(dyn).length) { delete node.props.dyn; }
+          }
+          return;
+        }
+        var next = { max: Math.max(1, Math.round(Number(f.max.value)) || 3) };
+        if (f.unit.value === 'characters') { next.unit = 'characters'; }
+        if (f.more.value !== '') { next.more = f.more.value; }
+        if (f.less.value !== '') { next.less = f.less.value; }
+        node.props = node.props || {};
+        node.props.dyn = dyn || {};
+        node.props.dyn.clamp = next;
+      }
+    });`,
+};
+
+// W3: Body text "List with icons": each line gets a tick in the theme's
+// success or accent colour in front.
+const iconList: DynInspectorGroup = {
+  lane: "l3", key: "icon_list", target: { kind: "component", forTypes: ["TextBlock"] },
+  tab: "content", title: "List with icons",
+  html: () => `
+    <div class="form-group lg-inspector-field">
+      <label class="lg-check"><input type="checkbox" data-l3-icon-list-on /> Show as a list with icons</label>
+      <p class="form-hint">Body text only. Each line gets a tick in front. Put Body texts one under another for a longer list.</p>
+    </div>
+    <div class="form-group lg-inspector-field" data-l3-icon-list-settings hidden>
+      <label class="form-label" for="lg-l3-icon-list-colour">Icon colour</label>
+      <select class="form-input" id="lg-l3-icon-list-colour">
+        <option value="success">Success colour</option>
+        <option value="accent">Accent colour</option>
+      </select>
+    </div>`,
+  script: `
+    window.__LG_STUDIO_DYN__.group('icon_list', {
+      populate: function (node, root) {
+        var saved = node.props && node.props.dyn && node.props.dyn.icon_list;
+        root.querySelector('[data-l3-icon-list-on]').checked = !!saved;
+        root.querySelector('[data-l3-icon-list-settings]').hidden = !saved;
+        root.querySelector('#lg-l3-icon-list-colour').value = saved && saved.colour === 'accent' ? 'accent' : 'success';
+      },
+      collect: function (node, root) {
+        var on = root.querySelector('[data-l3-icon-list-on]').checked;
+        var colour = root.querySelector('#lg-l3-icon-list-colour').value;
+        var dyn = node.props && node.props.dyn;
+        root.querySelector('[data-l3-icon-list-settings]').hidden = !on;
+        if (!on) {
+          if (dyn) {
+            delete dyn.icon_list;
+            if (!Object.keys(dyn).length) { delete node.props.dyn; }
+          }
+          return;
+        }
+        node.props = node.props || {};
+        node.props.dyn = dyn || {};
+        node.props.dyn.icon_list = colour === 'accent' ? { colour: 'accent' } : {};
+      }
+    });`,
+};
+
+export const textImageGroups: DynInspectorGroup[] = [countUp, media, compare, highlight, clamp, iconList];

@@ -534,6 +534,90 @@ export function selectedMarkCardRules(
   ];
 }
 
+// Gap-fix G row 1 - the frame back button's two ADDITIVE looks: style
+// "round_icon" (a round, icon-only button; the label stays the accessible
+// name) and position "beside_progress" (the button opens the progress row).
+// Demand-driven exactly like selectedMarkRules: designs/frame.ts emits these
+// rules in a <style> block ONLY when the funnel's frame uses one of the two
+// values, so the shared frame sheet - and every existing page - is unchanged.
+// Colours come from the theme: the ring and chevron are the back button's own
+// colour (currentColor = backButton.color), the fill is the card colour.
+export function frameBackExtrasRules(
+  scope: string,
+  design: DefaultFunnelDesign | EffectiveFunnelDesign,
+  use: { roundIcon: boolean; besideProgress: boolean },
+): string[] {
+  const { color, spacing } = design;
+  const out: string[] = [];
+  if (use.besideProgress) {
+    out.push(
+      rule(`${scope} .lg-frame-progress--with-back`, { display: "flex", "align-items": "center", gap: spacing.sm }),
+      rule(`${scope} .lg-frame-progress--with-back>.lg-frame-back`, {
+        margin: "0",
+        padding: "0",
+        "max-width": "none",
+        flex: "0 0 auto",
+      }),
+      rule(`${scope} .lg-frame-progress-main`, { flex: "1 1 auto", "min-width": "0" }),
+      // The engine hides Back on the first screen. Beside the bar it keeps its
+      // place, so the bar never jumps sideways when Back appears.
+      rule(`${scope} .lg-frame-progress--with-back .lg-back[hidden]`, {
+        display: "inline-flex",
+        visibility: "hidden",
+      }),
+    );
+  }
+  if (use.roundIcon) {
+    out.push(
+      rule(`${scope} .lg-frame-back--round_icon .lg-back`, {
+        width: "36px",
+        height: "36px",
+        "min-height": "36px",
+        padding: "0",
+        "border-radius": "50%",
+        border: "1px solid currentColor",
+        background: color.card,
+        "justify-content": "center",
+        "font-size": "0",
+        "flex-shrink": "0",
+      }),
+      rule(`${scope} .lg-frame-back--round_icon .lg-back span[aria-hidden]`, { display: "none" }),
+      rule(`${scope} .lg-frame-back--round_icon .lg-back::before`, {
+        content: '""',
+        width: "8px",
+        height: "8px",
+        "border-left": "2px solid currentColor",
+        "border-bottom": "2px solid currentColor",
+        transform: "rotate(45deg)",
+        "margin-left": "3px",
+      }),
+    );
+  }
+  return out;
+}
+
+// Gap-fix G2 row 2 - "Stick progress row" (frames.ts progress.sticky). The
+// progress row stays at the top of the screen while the visitor scrolls, with
+// or without a header (the walk's progress row is sticky). Demand-driven like
+// frameBackExtrasRules: designs/frame.ts emits this rule ONLY when the frame
+// sets progress.sticky, so the shared sheet and every existing page are
+// unchanged. The fill is the theme's page background, so scrolled content
+// never shows through the row; the layer sits above the later regions
+// (z-index 1) and below the disclosure layer (41).
+export function frameProgressStickyRules(
+  scope: string,
+  design: DefaultFunnelDesign | EffectiveFunnelDesign,
+): string[] {
+  return [
+    rule(`${scope} .lg-frame-progress--sticky`, {
+      position: "sticky",
+      top: "0",
+      "z-index": "30",
+      background: design.page.backgroundColor,
+    }),
+  ];
+}
+
 // The 4 §6.6 mark rules for the button/YesNo family. Extracted VERBATIM from
 // the theme branch above so the ONE demand-driven consumer in presets.ts
 // (selectedMarkStyleBlock — the author-opted, no-mark-theme case) emits the

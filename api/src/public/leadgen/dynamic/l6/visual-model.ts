@@ -1,3 +1,4 @@
+import { isPendingMediaRef } from "../../../view-models/media-url";
 import { FORMAT_DEFS } from "../l1/formats";
 import { parseVarRef, type VarRef } from "../shared/variables";
 
@@ -9,6 +10,7 @@ export type ValueRef = { var: VarRef; format?: string } | { num: number };
 type ChoiceValue = string | number | boolean;
 export type VisualCond =
   | { always: true }
+  | { never: true }
   | { var: VarRef; op: typeof operators[number]; value: ChoiceValue | ChoiceValue[] };
 
 type Fill = { mode: "value" | "time"; seconds: number; show: "none" | "percent" | "number"; messages?: string[] };
@@ -31,6 +33,9 @@ type Zone = { upto: number; label: string; tone?: "good" | "mid" | "bad" | "high
 type Scale = { zones: Zone[]; you_label: string };
 type CycleNode = { label: string; lit: VisualCond };
 type Cycle = { nodes: CycleNode[]; reveal: "one_by_one" | "all" };
+// Ring centre (live screen 03): an emoji or a picked picture above the number,
+// a small word under it. Absent = the ring draws only its number, as before.
+export type RingCentre = { emoji?: string; picture?: string; word?: string };
 
 export type VisualProps = {
   kind: VisualKind;
@@ -45,6 +50,7 @@ export type VisualProps = {
   bars?: Bars;
   scale?: Scale;
   cycle?: Cycle;
+  ring?: RingCentre;
 };
 
 const defaultFill = (): Fill => ({ mode: "value", seconds: 1, show: "none" });
@@ -179,12 +185,19 @@ const readOperator = choice("condition comparison", operators);
 
 const readCondition: Reader<VisualCond> = (value, path, issues) => {
   if (!isRecord(value)) return invalid(path, "Each cycle node needs a lighting condition.", issues);
-  checkKeys(value, ["always", "var", "op", "value"], path, issues);
-  if (hasField(value, "always")) {
-    if (hasField(value, "var") || hasField(value, "op") || hasField(value, "value")) {
-      return invalid(path, "Choose either an always-lit node or a variable condition.", issues);
+  checkKeys(value, ["always", "never", "var", "op", "value"], path, issues);
+  if (hasField(value, "always") || hasField(value, "never")) {
+    const fixed = hasField(value, "always") ? "always" : "never";
+    if (hasField(value, "always") && hasField(value, "never")) {
+      return invalid(path, "Choose either Always or Never for the node, not both.", issues);
     }
-    return value.always === true ? { always: true } : invalid(`${path}.always`, "Always lit must be true.", issues);
+    if (hasField(value, "var") || hasField(value, "op") || hasField(value, "value")) {
+      return invalid(path, "Choose either Always, Never or a variable condition.", issues);
+    }
+    if (value[fixed] !== true) {
+      return invalid(`${path}.${fixed}`, fixed === "always" ? "Always lit must be true." : "Never lit must be true.", issues);
+    }
+    return fixed === "always" ? { always: true } : { never: true };
   }
   const variable = hasField(value, "var") && typeof value.var === "string" && parseVarRef(value.var)
     ? value.var : invalid(`${path}.var`, "Choose a variable for the cycle condition.", issues);
@@ -270,6 +283,26 @@ const readCycle = object("Cycle settings", defaultCycle, {
   reveal: choice("cycle reveal setting", ["one_by_one", "all"]),
 });
 
+// The media picker saves the storage key; the page adds the /media/ address.
+const mediaKey: Reader<string> = (value, path, issues) => typeof value === "string" && value.length <= 300
+  && value.trim() === value && !isPendingMediaRef(value) && !/^[a-z][a-z\d+.-]*:/i.test(value) && !/[\\?#]/.test(value)
+  && value.split("/").every(segment => segment !== "" && segment !== "." && segment !== "..")
+  ? value : invalid(path, "Choose the centre picture from the media library.", issues);
+
+const readRingFields = object<RingCentre>("Ring centre settings", () => ({}), {
+  emoji: optional(text("The centre emoji", 16)),
+  picture: optional(mediaKey),
+  word: optional(text("The word under the number", 24)),
+});
+
+const readRing: Reader<RingCentre> = (value, path, issues) => {
+  const centre = readRingFields(value, path, issues);
+  if (centre?.emoji !== undefined && centre.picture !== undefined) {
+    return invalid(path, "Choose an emoji or a picture for the centre, not both.", issues);
+  }
+  return centre;
+};
+
 const visualFields: Fields<Omit<VisualProps, "axis_ticks">> = {
   kind: choice("Visual kind", kinds),
   title: optional(text("The Visual title", 120)),
@@ -282,6 +315,7 @@ const visualFields: Fields<Omit<VisualProps, "axis_ticks">> = {
   bars: optional(readBars),
   scale: optional(readScale),
   cycle: optional(readCycle),
+  ring: optional(readRing),
 };
 
 const lineVisualFields: Fields<VisualProps> = {

@@ -666,11 +666,12 @@ describeDb("Quote Builder frame studio — §4.4 region inspectors [RETIRED: §8
   it("Header: logo controls (source/size/align) are landed in the Templates tab; enabled/tagline/CTA/secure-badge/sticky/manual-logo are NOT (see describe-block citation)", async () => {
     const { html } = await harness();
     // still-missing keys (verified absent everywhere)
-    for (const key of ["header.enabled", "header.cta.enabled", "header.logo_media_id"]) {
+    for (const key of ["header.cta.enabled", "header.logo_media_id"]) {
       expect(html, `header control ${key} absent`).not.toContain(`data-frame-key="${key}"`);
     }
-    // landed replacement (Templates tab, quotes-tabs/templates.ts frameSelect calls)
-    for (const key of ["header.logo_source", "header.logo_size", "header.logo_align"]) {
+    // landed replacement (Templates tab, quotes-tabs/templates.ts frameSelect calls;
+    // gap-fix G row 2 adds the "Show header" switch, header.enabled, to B - Logo)
+    for (const key of ["header.enabled", "header.logo_source", "header.logo_size", "header.logo_align"]) {
       expect(html, `header control ${key} landed in Templates tab`).toContain(`data-frame-key="${key}"`);
     }
   });
@@ -693,10 +694,14 @@ describeDb("Quote Builder frame studio — §4.4 region inspectors [RETIRED: §8
     expect(panel).toContain('data-role-strip="progress.color_role"');
   });
 
-  it("Back region-inspector controls have no current admin surface (see describe-block citation)", async () => {
+  // Gap-fix G row 1: the back button's three stored settings now have a
+  // surface, the Templates tab's "H - Back button" card.
+  it("Back controls have LANDED in the Templates tab's H - Back button card (gap-fix G row 1)", async () => {
     const { html } = await harness();
+    const panel = templatesPanelSlice(html);
+    expect(panel).toContain('data-tplbox-panel="back"');
     for (const key of ["back.style", "back.position", "back.label"]) {
-      expect(html, `back control ${key} absent`).not.toContain(`data-frame-key="${key}"`);
+      expect(panel, `back control ${key} landed`).toContain(`data-frame-key="${key}"`);
     }
   });
 

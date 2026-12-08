@@ -4998,8 +4998,43 @@ export const QUOTE_EDITOR_SCRIPT = `
   if (!board) { return; }
   var shell = document.querySelector('.lg-board-shell');
   var dataEl = document.getElementById('lg-board-data');
-  var BOARD = {};
-  try { BOARD = JSON.parse((dataEl && (dataEl.textContent || dataEl.innerText)) || '{}'); } catch (eBoard) { BOARD = {}; }
+  function readBoardBlob(el) {
+    try { return JSON.parse((el && (el.textContent || el.innerText)) || '{}') || {}; } catch (eBoard) { return {}; }
+  }
+  var BOARD = readBoardBlob(dataEl);
+  // B2-G4 (operator data loss): a board save sent before the board had loaded its
+  // pages emptied every page of a live quote. No board save is sent until the
+  // document is parsed, the board data is read and every funnel column shows one
+  // card per page of its plan.
+  var boardLoaded = false;
+  function boardPagesRendered() {
+    var fs = BOARD.funnels || []; var cols = document.querySelectorAll('[data-funnel-col]'); var i, j;
+    for (i = 0; i < fs.length; i++) {
+      var col = null;
+      for (j = 0; j < cols.length; j++) { if (cols[j].getAttribute('data-funnel-public-id') === fs[i].public_id) { col = cols[j]; break; } }
+      if (!col) { return false; }
+      if (col.querySelectorAll('[data-page-card]:not([data-provisional])').length !== (fs[i].pages || []).length) { return false; }
+    }
+    return true;
+  }
+  function markBoardLoaded() {
+    if (!BOARD.funnels) { dataEl = document.getElementById('lg-board-data'); BOARD = readBoardBlob(dataEl); }
+    boardLoaded = !!(dataEl && BOARD.funnels && boardPagesRendered());
+  }
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', markBoardLoaded); } else { markBoardLoaded(); }
+  // True (and the unsaved edit is dropped) while the board has not loaded yet.
+  function boardSaveBlocked(nearEl) {
+    if (!boardLoaded && document.readyState !== 'loading') { markBoardLoaded(); }
+    if (boardLoaded) { return false; }
+    // Every board edit changes the in-memory plan before it saves; back to the
+    // plan the server rendered, so nothing half-loaded is ever sent later.
+    BOARD = readBoardBlob(dataEl);
+    var col = ancestorWithAttr(nearEl, 'data-funnel-col');
+    dropProvisional(col);
+    unhideProvisional(col);
+    showInlineErr(nearEl, 'The board is still loading. Try again in a moment.');
+    return true;
+  }
   var quoteId = BOARD.quote_public_id || '';
   var API = '/api/admin/leadgen';
   // §8.2 (S5.3) shared-slot editors: the entry-known condition fields (grounded
@@ -5050,7 +5085,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     board = document.querySelector('[data-board]');
     shell = document.querySelector('.lg-board-shell');
     dataEl = document.getElementById('lg-board-data');
-    try { BOARD = JSON.parse((dataEl && (dataEl.textContent || dataEl.innerText)) || '{}'); } catch (eRe) { BOARD = {}; }
+    BOARD = readBoardBlob(dataEl);
     menusRoot = document.querySelector('[data-board-menus]');
     fsettingsEl = document.querySelector('[data-funnel-settings]');
     abDialog = document.querySelector('[data-shared-ab-dialog]');
@@ -5237,9 +5272,22 @@ export const QUOTE_EDITOR_SCRIPT = `
     }
     return out;
   }
-  function saveFunnel(funnel, nearEl, rollbackPages) {
+  // Placements left in a funnel plan (every candidate of every slot).
+  function funnelPlacementCount(funnel) {
+    var pages = funnel.pages || []; var n = 0; var i, j;
+    for (i = 0; i < pages.length; i++) {
+      var ps = pages[i].slots || [];
+      for (j = 0; j < ps.length; j++) { n += (ps[j].section_ids || []).length; }
+    }
+    return n;
+  }
+  // explicitRemoval: the operator removed a section or a page. Only such a save
+  // may empty every page (clear_all); the server refuses any other emptying save.
+  function saveFunnel(funnel, nearEl, rollbackPages, explicitRemoval) {
     var variantPub = funnel.active_variant_public_id;
     if (!variantPub) { showInlineErr(nearEl, 'This funnel has no active variant to save into.'); return; }
+    // typeof: unit sandboxes that slice this function alone have no board state.
+    if (typeof boardSaveBlocked === 'function' && boardSaveBlocked(nearEl)) { return; }
     // Owner-reported wedge (2026-08-09): "after I clicked on one home insurance
     // section mistakenly I can't add sections and pages at all". Every board
     // mutation edits this in-memory plan FIRST and then saves it. When the save
@@ -5254,7 +5302,9 @@ export const QUOTE_EDITOR_SCRIPT = `
     // (No backticks anywhere in this island - it lives inside a TS template
     // literal, so one backtick here ends the string and breaks the whole page.)
     var snapshot = typeof rollbackPages === 'string' ? rollbackPages : null;
-    req('PUT', API + '/variants/' + encodeURIComponent(variantPub), { pages: funnelPagesToPut(funnel) }).then(function (res) {
+    var putBody = { pages: funnelPagesToPut(funnel) };
+    if (explicitRemoval === true && funnelPlacementCount(funnel) === 0) { putBody.clear_all = true; }
+    req('PUT', API + '/variants/' + encodeURIComponent(variantPub), putBody).then(function (res) {
       // P8-2 MAJOR-1 sibling: a rejected save never reloads either, so a
       // 'lib' drop that resolved a target but failed here must not leave the
       // one-shot click guard armed for the next genuine tap to eat.
@@ -5302,6 +5352,7 @@ export const QUOTE_EDITOR_SCRIPT = `
   // renders it INSIDE itself and stays open); omitted → the pre-existing
   // board-level inline banner, unchanged.
   function saveSharedSlots(putSlots, nearEl, onError) {
+    if (boardSaveBlocked(nearEl)) { return; }
     req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/shared-page', { slots: putSlots }).then(function (res) {
       if (!res.ok) {
         // P8-2 MAJOR-1 sibling: the shared page is the OTHER 'lib' drop
@@ -5745,7 +5796,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     var kept = []; var i;
     for (i = 0; i < page.slots.length; i++) { if (page.slots[i].slot_id !== slotId) { kept.push(page.slots[i]); } }
     page.slots = kept;
-    saveFunnel(f.model, chip);
+    saveFunnel(f.model, chip, undefined, true);
   }
   // §8.2 "every drag has a menu path": chip-up/chip-down are the a11y equivalent
   // of the cross-page MOVE drag (onDragUp's chip branch). Within a page they swap
@@ -5812,7 +5863,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     // their old "Page N" labels for that moment, which the server render then
     // corrects.
     hideProvisionally(pageCard);
-    saveFunnel(f.model, pageCard, beforeDelete);
+    saveFunnel(f.model, pageCard, beforeDelete, true);
   }
   // Paint the new page card IMMEDIATELY, before the save is even sent.
   //
@@ -6025,6 +6076,7 @@ export const QUOTE_EDITOR_SCRIPT = `
           if (onError) { onError('This funnel has no active variant to save into.'); return; }
           showInlineErr(null, 'This funnel has no active variant to save into.'); return;
         }
+        if (boardSaveBlocked(null)) { return; }
         var putPages = funnelPagesToPut(f);
         putPages[pageIndex].slots[found] = overridePut;
         req('PUT', API + '/variants/' + encodeURIComponent(variantPub), { pages: putPages }).then(function (res) {

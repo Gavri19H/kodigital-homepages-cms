@@ -1588,15 +1588,17 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
       extra_roles: 7,
       roles: 7,
       spacing: 1,
-      typography: 4,
+      // Gap-fix G row 3: 4 -> 6 with typography.headline_px / headline_weight.
+      typography: 6,
     });
-    expect(RECORD_KEYS.length, "R3: '25 ThemeRecord'").toBe(25);
+    expect(RECORD_KEYS.length, "R3: '25 ThemeRecord' + gap-fix G's 2 headline keys").toBe(27);
     expect(THEME_RECORD_NON_KEYS.map((n) => n.member).sort()).toEqual(["id", "name"]);
   });
 
   it("the theme universe is R3's 59 keys — 56 more than the 3 this file used to enumerate", () => {
     // OWNER 2026-08-23: 59 -> 68 with the nine px axes.
-    expect(INLINE_KEYS.length + RECORD_KEYS.length, "R3: 'all 59 theme keys'").toBe(68);
+    // Gap-fix G row 3: 68 -> 70 with the two record headline keys.
+    expect(INLINE_KEYS.length + RECORD_KEYS.length, "R3: 'all 59 theme keys'").toBe(70);
     expect(declaredFields(THEME_FILE, "ThemeRecordControls").length, "the old enumeration").toBe(3);
   });
 
@@ -1649,7 +1651,15 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     // border_width_px / radius_px) — enumerated, probed with in-range declared
     // values (THEME_PX_PROBE_VALUES) and required to move the visible
     // fingerprint like every other key in this universe.
-    expect(ENUMERATED_TOTAL).toBe(140);
+    // Gap-fix G row 3: 140 -> 142. The two added keys are the ThemeRecord
+    // typography.headline_px / headline_weight picks (Theme manager > Type),
+    // probed with their own closed lists and required to move the visible
+    // fingerprint like every other key here.
+    // Gap-fix G2 row 2: 142 -> 143. The one added key is `progress.sticky`
+    // (frames.ts FrameProgressConfig, Templates > I - Progress "Stick progress
+    // row"), probed and required to move the visible fingerprint like every
+    // other key here.
+    expect(ENUMERATED_TOTAL).toBe(143);
   });
 
   it("the probe page is a REAL funnel page — and renders none of the surfaces the mis-targeted keys hid behind", () => {
@@ -1745,7 +1755,8 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       (k) => k.includes("."),
     );
     // OWNER 2026-08-23: 73 -> 74 with `footer.block_gap`.
-    expect(frameMemberPaths.length, "every dotted frame member is scanned, not a subset").toBe(74);
+    // Gap-fix G2 row 2: 74 -> 75 with `progress.sticky`.
+    expect(frameMemberPaths.length, "every dotted frame member is scanned, not a subset").toBe(75);
     const offeredFrameControls = frameMemberPaths.filter((k) => offeredIn(k).length > 0).sort();
     // The MEASURED set, pinned WHOLE rather than as a floor somebody chose: a
     // control added, renamed or deleted moves this list. Every entry was read
@@ -1768,6 +1779,9 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
     // change.
     expect(offeredFrameControls, `offeredIn over ${frameMemberPaths.length} dotted frame members`).toEqual([
       "back.label",
+      // Gap-fix G row 1: the new "H - Back button" card offers style + position.
+      "back.position",
+      "back.style",
       "background.image_media_id",
       "background.role",
       "background.style",
@@ -1793,6 +1807,8 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       "footer.typography_scope.font_family",
       "footer.typography_scope.size",
       "header.cta.label",
+      // Gap-fix G row 2: "Show header" in B - Logo.
+      "header.enabled",
       "header.logo_align",
       "header.logo_size",
       "header.logo_source",
@@ -1802,6 +1818,8 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       "progress.icon_media_id",
       "progress.position",
       "progress.show_label",
+      // Gap-fix G2 row 2: "Stick progress row" (toggleControl).
+      "progress.sticky",
       "progress.style",
       "progress.thickness",
       "progress.width",

@@ -28,6 +28,8 @@
 import { isPublicId, mintPublicId, type PublicIdKind } from "../../leadgen/ids";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynCloneSteps, dynQuoteAreas, dynRuleFieldProviders, dynServerRuleEvaluators } from "../../public/leadgen/dynamic/registry";
+import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
+import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { CLONE_PUBLIC_ID_SQL, nextCloneId, prepareSectionDuplicate, retryCloneIdConflict } from "./sections-handlers";
 import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 // Round-4 P3a (D-3 pages model): the SAME loader the public runtime resolves
@@ -4570,6 +4572,26 @@ export async function putVariantHandler(c: AdminContext): Promise<Response> {
     );
   }
 
+  // B2-G4 (operator data loss): a board save sent before the board had loaded its
+  // pages emptied every page of a live quote. A `pages` save that would remove
+  // EVERY placement from a variant that has placements is refused unless the
+  // request says so explicitly (`clear_all: true`, sent by the board only from
+  // an explicit removal of the last placement).
+  if (pagesProvided && body["clear_all"] !== true) {
+    const kept = preparedPages.reduce(
+      (n, page) => n + page.slots.reduce((m, slot) => m + slot.candidateSectionIds.length, 0),
+      0,
+    );
+    if (kept === 0) {
+      const current = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM leadgen_funnel_variant_sections WHERE variant_id = ?")
+        .bind(variant.id)
+        .first<{ n: number }>();
+      if ((current?.n ?? 0) > 0) {
+        return c.json({ error: "This would empty every page. Reload the board and try again." }, 409);
+      }
+    }
+  }
+
   // --- one atomic replace-set batch -----------------------------------------
   // Rework M1: no is_control column. frame_template_id (Rework M5 A/B override)
   // is written as a SEPARATE conditional statement below — like frame_overrides_
@@ -6094,7 +6116,7 @@ async function composedVariantPreviewResponse(
     sections.flatMap((s) => componentsOfContentJson(s.content_json)),
     { sample: true },
   );
-  const preview = renderComposedVariantPreview({
+  const preview = withPlainMediaUrls(() => renderComposedVariantPreview({
     quote: owner.quote,
     funnel: owner.funnel,
     variant,
@@ -6119,10 +6141,12 @@ async function composedVariantPreviewResponse(
     // R2 P3 BLOCKER FIX (leg 3 of 3): same saved template the live serve path
     // composes from — the Templates canvas and /lg now render one truth.
     savedTemplateDefaults: previewSavedTemplateDefaults,
-  });
+  }));
   // With `mode` set the renderer never yields null (legacy funnels compose
   // through the pinned legacy shell) — this guard is type narrowing only.
   if (preview === null) return c.json({ error: "preview render failed" }, 500);
+  // The preview runs no client script: answer-media placement needs its rules here.
+  const css = preview.css + answerMediaPreviewCss(sections.flatMap((s) => componentsOfContentJson(s.content_json)));
 
   const payload: Record<string, unknown> = {
     preview:
@@ -6131,13 +6155,13 @@ async function composedVariantPreviewResponse(
           ? // Phase D lazy leg: ONE composed page + its clamped step echo —
             // the island stepper fetches per step for long funnels.
             {
-              css: preview.css,
+              css,
               html: preview.html ?? "",
               page: preview.page ?? 1,
               section_count: preview.section_count,
             }
-          : { css: preview.css, pages: preview.pages ?? [], section_count: preview.section_count }
-        : { css: preview.css, html: preview.html ?? "", section_count: preview.section_count },
+          : { css, pages: preview.pages ?? [], section_count: preview.section_count }
+        : { css, html: preview.html ?? "", section_count: preview.section_count },
     config: preview.config,
   };
   // R2 §3 ② — honest echo: TRUE only when the composed body carries the

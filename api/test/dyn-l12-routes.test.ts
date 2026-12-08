@@ -86,8 +86,11 @@ function seedScreens() {
   sqlite.prepare("INSERT INTO leadgen_funnels (id, public_id, quote_id, funnel_name) VALUES (1, ?, ?, 'Walk')")
     .run(mintPublicId("funnel"), quoteId);
   const variant = sqlite.prepare("INSERT INTO leadgen_funnel_variants (id, public_id, funnel_id, variant_label) VALUES (?, ?, 1, ?)");
-  variant.run(11, mintPublicId("funnel_variant"), "A");
-  variant.run(12, mintPublicId("funnel_variant"), "B");
+  const versions = (["A", "B"] as const).map((label, i) => {
+    const public_id = mintPublicId("funnel_variant");
+    variant.run(11 + i, public_id, label);
+    return { public_id, label, funnel: "Walk" };
+  });
   const place = sqlite.prepare("INSERT INTO leadgen_funnel_variant_sections (section_id, quote_id, variant_id, position) VALUES (?, ?, ?, ?)");
   place.run(1, null, 11, 2);
   place.run(2, null, 11, 1);
@@ -95,7 +98,7 @@ function seedScreens() {
   place.run(3, quoteId, null, 0);
   place.run(4, null, 12, 0);
   place.run(5, otherId, null, 0);
-  return { screens: [entry, details, paywall, otherVariant], entry, paywall, foreign };
+  return { screens: [entry, details, paywall, otherVariant], entry, paywall, foreign, versions };
 }
 
 function stored(id = quoteId, area = "flow") {
@@ -111,17 +114,17 @@ function withKey(): Env {
 describe("Flow settings through the dynamic admin dispatcher", () => {
   it("reads defaults and lists this quote's screens once, in placement order, with only enabled sites", async () => {
     seedSites();
-    const { screens } = seedScreens();
+    const { screens, versions } = seedScreens();
     const res = await request("GET", "flow", publicId);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      settings: { v: 1 }, screens, activations: enabled, has_signing_key: false,
+      settings: { v: 1 }, screens, activations: enabled, has_signing_key: false, versions, questions: [],
     });
   });
 
   it("inserts and replaces only the selected quote's Flow settings and awaits one purge per enabled site per save", async () => {
     seedSites();
-    const { screens, entry, paywall } = seedScreens();
+    const { screens, entry, paywall, versions } = seedScreens();
     const insert = sqlite.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)");
     insert.run(otherId, "flow", '{"v":1,"codes":true}');
     insert.run(quoteId, "other", '{"keep":true}');
@@ -142,7 +145,7 @@ describe("Flow settings through the dynamic admin dispatcher", () => {
       }
       const read = await request("GET", "flow", quoteId, undefined, withKey());
       expect(read.status).toBe(200);
-      expect(await read.json()).toEqual({ settings, screens, activations: enabled, has_signing_key: true });
+      expect(await read.json()).toEqual({ settings, screens, activations: enabled, has_signing_key: true, versions, questions: [] });
       expect(invalidation.invalidateOnQuoteActivation).toHaveBeenCalledTimes(3);
     }
     expect(stored(otherId)).toEqual({ v: 1, codes: true });
@@ -218,7 +221,7 @@ describe("Flow settings through the dynamic admin dispatcher", () => {
       addQuote(older, quoteId, publicId);
       const res = await request("GET", "flow", publicId, undefined, sqliteEnv(older));
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ settings: { v: 1 }, screens: [], activations: [], has_signing_key: false });
+      expect(await res.json()).toEqual({ settings: { v: 1 }, screens: [], activations: [], has_signing_key: false, versions: [], questions: [] });
     } finally {
       older.close();
     }

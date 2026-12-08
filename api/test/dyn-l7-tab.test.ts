@@ -230,7 +230,7 @@ it.each([
   ["a pop-up as a screen", { where: [ended.section_public_id] }, "where[0]", "invalid_screen", "Choose a screen from this quote."],
   ["an unplaced screen", { where: [libraryScreen.section_public_id] }, "where[0]", "invalid_screen", "Choose a screen from this quote."],
   ["another quote's screen", { where: [otherScreen.section_public_id] }, "where[0]", "invalid_screen", "Choose a screen from this quote."],
-  ["an unknown trigger", { trigger: { kind: "unrecognized" } }, "trigger.kind", "invalid_trigger_kind", "Choose one of the six pop-up triggers."],
+  ["an unknown trigger", { trigger: { kind: "unrecognized" } }, "trigger.kind", "invalid_trigger_kind", "Choose one of the eight pop-up triggers."],
 ] as const)("rejects %s at its rule and preserves the previous settings", async (_name, change, field, code, message) => {
   expect((await put([exitRule])).ok).toBe(true);
   const response = await put([exitRule, { ...emailRule, ...change }]);
@@ -286,8 +286,7 @@ it("mounts the Pop-ups tab and its controls in the quote editor with the quote's
   expect(root.querySelector("[data-l7-warnings]")).not.toBeNull();
   expect(root.querySelector("[data-l7-empty]")?.textContent.trim()).toBeTruthy();
   const headers = root.querySelectorAll("th").map(node => node.textContent);
-  for (const [i, label] of ["Open", "When", "Where", "Once"].entries()) expect(headers[i]).toContain(label);
-  expect(root.textContent).toContain("Shown at most once per visitor");
+  for (const [i, label] of ["Open", "When", "Where", "How often"].entries()) expect(headers[i]).toContain(label);
   expect(root.querySelector("[data-l7-add]")?.textContent.trim()).toBe("Add a pop-up rule");
   expect(root.querySelector("[data-l7-save]")?.textContent.trim()).toBe("Save");
   expect(root.querySelector("[data-l7-status]")).not.toBeNull();
@@ -323,7 +322,7 @@ function changeField(row: MiniNode, name: string, value: string) {
   field.fire("change");
 }
 
-it("reads the six trigger choices, warns once per placed pop-up, and saves the displayed rules intact", async () => {
+it("reads the eight trigger choices, warns once per placed pop-up, and saves the displayed rules intact", async () => {
   const rules: PopupRule[] = [
     emailRule, exitRule,
     { ...exitRule, id: "timer", popup: ended.section_public_id, where: [], trigger: { kind: "timer_end", timer: "timer:offer" } },
@@ -332,12 +331,13 @@ it("reads the six trigger choices, warns once per placed pop-up, and saves the d
   const ui = await openTab(rules);
   const first = ui.rows()[0]!;
   expect(first.querySelectorAll("[data-l7-cell-label]").map(node => node.textContent.trim())).toEqual([
-    "Open", "When", "Where", "Shown at most once per visitor",
+    "Open", "When", "Where", "How often",
   ]);
   expect(first.querySelector('[name="popup"]')!.value).toBe(emailRule.popup);
   const kind = first.querySelector('[name="kind"]')!;
   expect(kind.querySelectorAll("option").map(option => [option.value, option.textContent])).toEqual([
-    ["after_answer", "After an answer"], ["leave", "Tries to leave or presses back"], ["time_on_screen", "Time on a screen"],
+    ["after_answer", "After an answer"], ["leave", "Tries to leave or presses back"],
+    ["leave_pointer", "Tries to leave (desktop pointer)"], ["back_press", "Presses back"], ["time_on_screen", "Time on a screen"],
     ["timer_end", "A timer ends"], ["condition", "A condition becomes true"], ["manual", "Only from a button or a linked word"],
   ]);
   const question = first.querySelector('[name="question"]')!;
@@ -347,7 +347,9 @@ it("reads the six trigger choices, warns once per placed pop-up, and saves the d
   expect(answer.querySelectorAll("option").map(option => option.textContent)).toEqual(["Any value", "New customer", "Returning customer"]);
   expect(answer.querySelectorAll("option").find(option => option.value === answer.value)?.textContent).toBe("New customer");
   expect(first.querySelector(`input[type="checkbox"][value="${email.section_public_id}"]`)!.checked).toBe(true);
-  expect(first.querySelector('[name="once"]')!.checked).toBe(false);
+  expect(first.querySelector('[name="once"]')!.value).toBe("always");
+  expect(ui.rows()[1]!.querySelector('[name="once"]')!.value).toBe("visitor");
+  expect(first.querySelector('[name="shape"]')!.value).toBe("");
   for (const row of ui.rows().slice(2)) {
     expect(row.textContent).toContain("Every screen");
     expect(row.textContent).toContain("Available after the next update");
@@ -418,7 +420,7 @@ it("adds an unplaced library pop-up, shows a failed save beside its row and save
   const ui = await openTab([exitRule]);
   ui.document.querySelector("[data-l7-add]")!.click();
   const added = () => ui.rows()[1]!;
-  expect(added().querySelector('[name="once"]')!.checked).toBe(true);
+  expect(added().querySelector('[name="once"]')!.value).toBe("visitor");
   const options = added().querySelectorAll('[name="popup"] option');
   expect(options.find(option => option.value === libraryPopup.section_public_id)?.textContent).toBe(libraryPopup.name);
   changeField(added(), "popup", libraryPopup.section_public_id);
@@ -433,9 +435,7 @@ it("adds an unplaced library pop-up, shows a failed save beside its row and save
   const screen = added().querySelector(`input[type="checkbox"][value="${checkout.section_public_id}"]`)!;
   screen.checked = true;
   screen.fire("change");
-  const once = added().querySelector('[name="once"]')!;
-  once.checked = false;
-  once.fire("change");
+  changeField(added(), "once", "always");
   ui.save.click();
   await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
   expect((await get()).json.rules).toEqual([exitRule, {
@@ -449,4 +449,31 @@ it("adds an unplaced library pop-up, shows a failed save beside its row and save
   expect(ui.document.querySelector("[data-l7-empty]")!.hidden).toBe(false);
   ui.save.click();
   await vi.waitFor(async () => expect((await get()).json.rules).toEqual([]));
+});
+
+it("G-E picks a rule's shape, the split leave triggers and once per screen visit, and saves them", async () => {
+  const ui = await openTab([exitRule]);
+  const row = () => ui.rows()[0]!;
+  const shape = row().querySelector('[name="shape"]')!;
+  expect(shape.querySelectorAll("option").map(option => [option.value, option.textContent])).toEqual([
+    ["", "Theme default"], ["sheet", "Bottom sheet"], ["card", "Centre card"], ["toast", "Small toast"],
+  ]);
+  expect(row().querySelector('[name="once"]')!.querySelectorAll("option").map(option => [option.value, option.textContent])).toEqual([
+    ["visitor", "Once per visitor"], ["screen_visit", "Once per screen visit"], ["always", "Every time"],
+  ]);
+  changeField(row(), "shape", "sheet");
+  changeField(row(), "kind", "leave_pointer");
+  changeField(row(), "once", "screen_visit");
+  ui.save.click();
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  expect((await get()).json.rules).toEqual([{ ...exitRule, trigger: { kind: "leave_pointer" }, once: "screen_visit", shape: "sheet" }]);
+
+  changeField(row(), "shape", "");
+  changeField(row(), "kind", "back_press");
+  changeField(row(), "once", "always");
+  ui.save.click();
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  const saved = (await get()).json.rules as PopupRule[];
+  expect(saved).toEqual([{ ...exitRule, trigger: { kind: "back_press" }, once: false }]);
+  expect(saved[0]).not.toHaveProperty("shape");
 });

@@ -178,7 +178,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
       regular_price: product ? displayAmount(product.regular_cents, currency) : undefined,
       plan_days: interval && interval.unit !== "once" ? interval.count * (interval.unit === "week" ? 7 : 30) : undefined,
       discount_pct: price?.savingPct, currency: currency.display, payment_provider: answer.offer.provider,
-      offer_arm: answer.arm, link_code: code?.code, link_code_kind: code?.kind,
+      offer_arm: answer.arm, link_code: code?.code, link_code_kind: code?.kind, checkout_coupon_id: answer.applied.coupon_id,
     };
     if (product) {
       for (const list of answer.price_lists) values["price_in_" + list.key] = listAmount(list, product.key, currency);

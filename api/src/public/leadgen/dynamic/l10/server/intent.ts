@@ -14,7 +14,9 @@ import {
 import { ATTEMPT_MARKER_KEY, buildOneTimeIntroCoupon, buildSubscriptionParams, type SubscriptionBranch } from "./flows";
 import { checkCardAccount, PaymentInputError, purchaseLockKey, resolveBuyer } from "./identity";
 import { checkoutFunnelSource, customerMetadata, METADATA_VALUE_MAX_CHARS, pickCheckoutLabels, PRIMARY_CATEGORY, SUBSCRIPTION_CHECKOUT_KEYS } from "./labels";
-import { cardFallback, checkTicket, couponFor, findProduct, loadPaymentOffer, OfferError, offerKey, readTestFlag, resolveOfferPlan } from "./offer";
+import {
+  cardFallback, checkTicket, couponFor, findProduct, listItemFor, loadPaymentOffer, OfferError, offerKey, readTestFlag, resolveOfferPlan,
+} from "./offer";
 import { configuredAppPlanId, requirePlanId } from "./plans";
 import { createAttempt, PayLockBusyError, updateAttempt, withVisitorLock, type PayAttempt } from "./store";
 import {
@@ -182,7 +184,7 @@ function checkoutPlanType(product: Product, unit = product.period?.unit, count =
 async function preparePrice(env: Env, selection: Selection) {
   const { offer, product, priceListId, regularPriceOnly } = selection;
   const currency = offer.currency_display.toLowerCase();
-  const listItem = offer.price_lists.find(list => list.id === priceListId)?.items.find(entry => entry.product_id === product.id);
+  const listItem = listItemFor(offer, priceListId, product.id);
   // A standalone CMS saved-card charge has no signed L8 price selection and uses the catalog's regular price.
   const standaloneSavedCard = selection.body.mode === "one_tap" && !selection.body.ticket && offer.provider === "stripe" && !product.addon_route;
   const productPrice = regularPriceOnly || standaloneSavedCard ? product.regular_cents : product.first_cents ?? product.regular_cents;

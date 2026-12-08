@@ -26,6 +26,7 @@ import {
   THEME_RECORD_FONT_NAMES,
   THEME_RECORD_ROLE_KEYS,
   isThemeRecordFontName,
+  readRecordHeadlineType,
   type ThemeDisplaySizeScale,
   type ThemeRecord,
   type ThemeRecordButtonStyle,
@@ -323,6 +324,12 @@ function validateThemeBody(
         outDisplaySize = displaySizeRaw as ThemeDisplaySizeScale;
       }
     }
+    // Gap-fix row 3: the Type tab's OPTIONAL "Headline size (px)" and
+    // "Headline weight" picks (closed lists, designs/theme.ts). Absent or null
+    // means Theme default and writes nothing, so a body without them saves
+    // exactly as before.
+    const headlineType = readRecordHeadlineType(typography);
+    Object.assign(errors, headlineType.errors);
     if (
       isThemeRecordFontName(headline) &&
       isThemeRecordFontName(body) &&
@@ -333,6 +340,7 @@ function validateThemeBody(
     ) {
       outTypography = { headline_font: headline, body_font: body, base_px: basePx };
       if (outDisplaySize !== undefined) outTypography.display_size = outDisplaySize;
+      Object.assign(outTypography, headlineType.value);
     }
   }
 

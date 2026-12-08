@@ -1,5 +1,8 @@
 import { renderVarPickerButton } from "../var-picker";
 
+// "Hide the line while" choices, in the stored order (model NOTE_HIDE_CHOICES).
+const noteHide = [["exit", "An exit price list applies"], ["code", "A discount code applies"]] as const;
+
 const itemCopy = [
   ["name", "Name shown"],
   ["note", "Line under the name"],
@@ -23,6 +26,9 @@ export function plansSettingsHtml(): string {
     <template data-l9-product-row><div class="studio-row-between">
       <label class="lg-check-label">Show <span></span></label><span class="lg-check"><input type="checkbox"></span>
     </div></template>
+    <template data-l9-note-version><div class="studio-row-between">
+      <label class="lg-check-label">In version <span></span></label><span class="lg-check"><input type="checkbox"></span>
+    </div></template>
     <template data-l9-version-row><div class="form-group" data-l9-variant>
       <label class="form-label">Picked first for <span></span></label><span data-l9-retired hidden> (no longer used)</span>
       <select class="form-input"></select>
@@ -32,6 +38,19 @@ export function plansSettingsHtml(): string {
       ${itemCopy.map(([key, label]) => `<div class="form-group" data-l9-copy="${key}"${key === "summary_name" ? ' data-l9-mode-only="buy"' : ""}>
         <div class="studio-row-between"><label class="form-label">${label}</label>${renderVarPickerButton("l9-item-" + key)}</div>
         <textarea rows="1" class="form-input" maxlength="${key === "badge" ? 24 : 200}"></textarea></div>`).join("")}
+      <fieldset class="form-group" data-l9-note-when>
+        <legend class="form-label">Show the line under the name</legend>
+        <p class="form-help">Always, unless you choose below. Then it shows when any choice is true.</p>
+        <div data-l9-note-versions></div>
+        <div class="form-group"><label class="form-label">After the visitor picks a plan other than</label>
+          <select class="form-input" data-l9-note-other></select></div>
+      </fieldset>
+      <fieldset class="form-group" data-l9-note-hide>
+        <legend class="form-label">Hide the line while</legend>
+        ${noteHide.map(([key, label]) => `<div class="studio-row-between">
+          <label class="lg-check-label">${label}</label><span class="lg-check"><input type="checkbox" data-l9-note-hide-choice="${key}"></span>
+        </div>`).join("")}
+      </fieldset>
       <input type="hidden" data-l9-media>
       <img class="lg-choice-thumb" alt="" hidden>
       <button type="button" class="btn btn-secondary btn-sm" data-l9-choose>Choose picture</button>
@@ -129,6 +148,39 @@ export const PLANS_SETTINGS_SCRIPT = `
     return view.rows.filter(function (row) { return row.check.checked; }).map(function (row) { return row.product; });
   }
 
+  // The visitor sees the line under the name when any ticked version matches or
+  // after tapping a plan other than the chosen one. Nothing chosen: always.
+  function noteVersions(row) {
+    if (!row.noteBoxes) return (row.noteWhen && row.noteWhen.versions || []).slice();
+    return row.noteBoxes.filter(function (box) { return box.input.checked; }).map(function (box) { return box.label; });
+  }
+
+  function renderNoteVersions(view, row) {
+    var ticked = noteVersions(row);
+    var labels = sectionVersions.labels.slice();
+    ticked.forEach(function (label) { if (labels.indexOf(label) === -1) labels.push(label); });
+    var list = row.item.querySelector('[data-l9-note-versions]');
+    list.textContent = '';
+    row.noteBoxes = labels.map(function (label, index) {
+      var choice = clonePlanRow(view, '[data-l9-note-version]');
+      var input = choice.querySelector('input');
+      labelControl(choice, input, 'l9-note-' + row.product.key + '-version-' + index);
+      choice.querySelector('label span').textContent = label;
+      input.checked = ticked.indexOf(label) !== -1;
+      list.appendChild(choice);
+      return { label: label, input: input };
+    });
+  }
+
+  function readNoteWhen(row) {
+    var when = {};
+    var versions = noteVersions(row);
+    if (versions.length) when.versions = versions;
+    if (row.noteOther.value) when.other_than = row.noteOther.value;
+    else if (row.noteWhen && row.noteWhen.other_than && !row.noteOther.querySelector('option')) when.other_than = row.noteWhen.other_than;
+    return Object.keys(when).length ? when : undefined;
+  }
+
   function renderVersions(view) {
     var saved = (view.node.props || {}).picked_first_by_variant || [];
     var labels = sectionVersions.labels.slice();
@@ -149,6 +201,7 @@ export const PLANS_SETTINGS_SCRIPT = `
       list.appendChild(row);
       return { label: label, select: select };
     });
+    view.rows.forEach(function (row) { renderNoteVersions(view, row); });
     var status = view.form.querySelector('[data-l9-versions-status]');
     status.hidden = sectionVersions.complete;
     status.textContent = sectionVersions.failed ? 'Could not load all versions. Reopen the section to retry.' :
@@ -163,6 +216,10 @@ export const PLANS_SETTINGS_SCRIPT = `
     planOptions(view.first, shown, '', first ? first.key : '');
     planOptions(view.popular, shown, 'None', popular ? popular.key : '');
     view.first.disabled = view.popular.disabled = !shown.length;
+    view.rows.forEach(function (row) {
+      var other = row.noteOther.querySelector('option') ? row.noteOther.value : row.noteWhen && row.noteWhen.other_than || '';
+      planOptions(row.noteOther, shown, 'Not used', other);
+    });
     renderVersions(view);
   }
 
@@ -205,7 +262,17 @@ export const PLANS_SETTINGS_SCRIPT = `
       input.setAttribute('data-dyn-spans', JSON.stringify(matchingSpans(input.value, spans)));
       row.inputs.push({ key: key, input: input });
     });
-    row.media.value = saved.media || '';
+    row.noteWhen = saved.note_when;
+    row.noteHide = [];
+    item.querySelectorAll('[data-l9-note-hide-choice]').forEach(function (input) {
+      var choice = input.getAttribute('data-l9-note-hide-choice');
+      labelControl(input.parentNode.parentNode, input, 'l9-note-' + product.key + '-hide-' + choice);
+      input.checked = (saved.note_hide || []).indexOf(choice) !== -1;
+      row.noteHide.push(input);
+    });
+    row.noteOther = item.querySelector('[data-l9-note-other]');
+    labelControl(row.noteOther.parentNode, row.noteOther, 'l9-note-' + product.key + '-other');
+        row.media.value = saved.media || '';
     planPicture(row, saved.media_alt || saved.name || product.name);
     function pictureChanged() {
       row.media.dispatchEvent(new Event('change', { bubbles: true }));
@@ -257,6 +324,12 @@ export const PLANS_SETTINGS_SCRIPT = `
         item.media = row.media.value;
         if (saved.media_alt && saved.media_alt !== (saved.name || row.product.name)) item.media_alt = saved.media_alt;
       } else if (!saved.media && saved.media_alt) item.media_alt = saved.media_alt;
+      var when = readNoteWhen(row);
+      if (when) item.note_when = when;
+      var hide = row.noteHide.filter(function (input) { return input.checked; }).map(function (input) {
+        return input.getAttribute('data-l9-note-hide-choice');
+      });
+      if (hide.length) item.note_hide = hide;
       items[key] = item;
       row.inputs.forEach(function (field) {
         fields.push({ key: field.key, input: field.input, item: item, savedText: saved[field.key],

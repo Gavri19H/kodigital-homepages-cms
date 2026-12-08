@@ -117,15 +117,17 @@ describe("R2 P3 element J — TPLBOX_CARDS stays a single footer entry (contract
       "E:Free text",
       "F:Brand logos",
       "G:Images",
+      // Gap-fix G row 1: the H vacancy is filled by the new Back button tile.
+      "H:Back button",
       "I:Progress",
       "J:Footer",
       // F11 (plan Section 3 G): "L · Redirect" comes after J, in its own
       // "Results page" group; K stays free for F10's "K · Result animation".
       "L:Redirect",
     ]);
-    // …and the vacancy is H, exactly one letter, between the contiguous block
-    // and the owner's two pinned letters.
-    expect(tiles.map((t) => t.split(":")[0])).not.toContain("H");
+    // Gap-fix G row 1: the former H vacancy now holds "H - Back button", so
+    // the in-page run A-J has no hole and no owner-pinned letter moved.
+    expect(panel).toContain("<h3>H &middot; Back button</h3>");
     // the footer's own editor heading agrees with its tile letter, and so does
     // the tile whose letter moved
     expect(panel).toContain("<h3>J &middot; Footer</h3>");

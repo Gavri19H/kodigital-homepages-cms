@@ -6,6 +6,7 @@ import { normalizeMetaValue } from "../../../../../leadgen/meta-hash";
 import { DYN_MOMENTS, type DynEventEnvelope } from "../../shared/moments";
 import { testVisitSecret, verifyTestToken } from "../../shared/test-visit-server";
 import { parseVarRef } from "../../shared/variables";
+import { ECOMMERCE_REF, ecommerceOf } from "../shared/ecommerce";
 import { hasVaultReference, type Cell, type CellField, type Connector } from "../shared/model";
 import { PRESETS } from "../shared/presets";
 import { loadConnectorsArea } from "./area-cache";
@@ -291,6 +292,10 @@ export async function eventsHandler(c: Context<{ Bindings: Env }>): Promise<Resp
   if (!await markSeen(c.env.DB, body.envelope.event_id, quoteId, now)) return c.json({ duplicate: true }, 202);
   dropPrivateValues(body, area.secret_answers ?? []);
   body.values["ready:test_visit"] = test;
+  if (body.values[ECOMMERCE_REF] === undefined) {
+    const ecommerce = ecommerceOf(body.envelope.props);
+    if (ecommerce) body.values[ECOMMERCE_REF] = ecommerce;
+  }
   const ctx: EventContext = {
     envelope: { ...body.envelope, test }, values: body.values, formatContexts: body.formatContexts,
     page: { url: body.page.url, referrer: body.page.referrer, clientIp: c.req.header("cf-connecting-ip"), userAgent: c.req.header("user-agent") },

@@ -103,8 +103,28 @@ export type FrameProgressIconId = (typeof FRAME_PROGRESS_ICONS)[number];
 export const FRAME_PROGRESS_POSITIONS = ["top", "under_header", "above_unit", "in_card"] as const;
 export const FRAME_PROGRESS_ALIGNS = ["left", "center", "right"] as const;
 export const FRAME_PROGRESS_WIDTHS = ["content", "full"] as const;
-export const FRAME_BACK_STYLES = ["hidden", "text", "icon_text", "button"] as const;
-export const FRAME_BACK_POSITIONS = ["under_header_left", "in_card", "below_card", "footer"] as const;
+// Gap-fix G row 1: "round_icon" (a round icon-only button) and
+// "beside_progress" (the button sits at the start of the progress row) are
+// ADDITIVE enum values. No stored config carries them, so every existing
+// frame renders byte-identically; frame.ts emits their rules only when used.
+export const FRAME_BACK_STYLES = ["hidden", "text", "icon_text", "button", "round_icon"] as const;
+export const FRAME_BACK_POSITIONS = ["under_header_left", "in_card", "below_card", "footer", "beside_progress"] as const;
+// The operator words for both, shared by the Templates "H - Back button" card
+// and the validator's own error sentence (one vocabulary).
+export const FRAME_BACK_STYLE_LABELS: Readonly<Record<(typeof FRAME_BACK_STYLES)[number], string>> = {
+  hidden: "Hidden",
+  text: "Text only",
+  icon_text: "Arrow + text",
+  button: "Button",
+  round_icon: "Round icon",
+};
+export const FRAME_BACK_POSITION_LABELS: Readonly<Record<(typeof FRAME_BACK_POSITIONS)[number], string>> = {
+  under_header_left: "Under the header",
+  in_card: "Inside the card",
+  below_card: "Below the card",
+  footer: "In the footer",
+  beside_progress: "Beside the progress bar",
+};
 export const FRAME_DISCLOSURE_LOCATIONS = ["top_bar", "header", "footer", "modal"] as const;
 export const FRAME_FOOTER_SHOW_ON = ["all", "first", "final", "never"] as const;
 export const FRAME_FOOTER_LINKS_SOURCES = ["site", "manual"] as const;
@@ -269,6 +289,12 @@ export interface FrameProgressConfig {
   // and read by exactly one branch, so every stored config is unchanged; an
   // absent/unusable ref renders the plain `dot` thumb rather than an empty mark.
   icon_media_id?: string | null;
+  // Gap-fix G2 row 2: "Stick progress row" - the progress row stays at the top
+  // of the screen while the visitor scrolls (the walk's progress row is
+  // sticky, with or without a header). OPTIONAL + absent from defaults, so
+  // every stored config renders byte-identically; frame.ts emits its rule
+  // only when it is true.
+  sticky?: boolean;
 }
 
 // Behaviour is fixed (§3.3): previous Section per Variant order, hidden on the
@@ -1214,6 +1240,7 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
       show_label: bool,
       align: oneOf(FRAME_PROGRESS_ALIGNS), // Round-4 P5a (10D)
       icon: oneOf(FRAME_PROGRESS_ICONS), // R2 P7 — which mark rides the track
+      sticky: bool, // Gap-fix G2 row 2 — "Stick progress row"
       // R2 P8 F1 — the operator's own image behind icon:"custom". Same spec as
       // header.logo_media_id / background.image_media_id: a media id or empty.
       icon_media_id: { kind: "media_id_or_null" },
@@ -1523,6 +1550,8 @@ const FRAME_ENUM_LABELS: ReadonlyMap<readonly string[], Readonly<Record<string, 
   [FRAME_PROGRESS_WIDTHS, FRAME_PROGRESS_WIDTH_LABELS],
   [FRAME_BACKGROUND_STYLES, FRAME_BACKGROUND_STYLE_LABELS],
   [FRAME_LOGO_SOURCES, FRAME_LOGO_SOURCE_LABELS],
+  [FRAME_BACK_STYLES, FRAME_BACK_STYLE_LABELS],
+  [FRAME_BACK_POSITIONS, FRAME_BACK_POSITION_LABELS],
   // FRAME_SIZES / FRAME_TYPO_SIZES: the s/m/l(/xl) maps already converged with
   // templates.ts above — registering them here is what makes the GENERIC arm
   // say what validateFrameTypography already says.
@@ -2420,7 +2449,7 @@ export const TEMPLATE_REGION_SUPPORT: Record<FrameTemplateId, ReadonlySet<FrameS
 // Everything NOT listed here is operator content/policy and rides verbatim.
 const SWITCH_LAYOUT_FIELDS: Record<string, readonly string[]> = {
   header: ["logo_source", "logo_size", "logo_align", "sticky"],
-  progress: ["style", "position", "thickness", "width", "show_label"],
+  progress: ["style", "position", "thickness", "width", "show_label", "sticky"],
   back: ["style", "position"],
   disclosure: ["location"],
   footer: [], // no geometry fields — links/copy/scheduling are operator data
@@ -2859,6 +2888,7 @@ const BACK_POSITION_WORDS: Record<string, string> = {
   in_card: "inside the card",
   below_card: "below the card",
   footer: "into the footer",
+  beside_progress: "beside the progress bar",
 };
 
 // enabled-flag lines, in the order the owner reads the page.
@@ -2969,6 +2999,14 @@ export function computeTemplateApply(
       sticky.to === true
         ? `The header stays on screen as the visitor scrolls.`
         : `The header scrolls away with the page.`,
+    );
+  }
+  const progressSticky = changed.get("progress.sticky");
+  if (progressSticky !== undefined) {
+    confirmations.push(
+      progressSticky.to === true
+        ? `The progress row stays on screen as the visitor scrolls.`
+        : `The progress row scrolls away with the page.`,
     );
   }
   const bg = changed.get("background.style");

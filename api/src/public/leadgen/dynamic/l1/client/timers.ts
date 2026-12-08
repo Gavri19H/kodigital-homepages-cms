@@ -8,12 +8,16 @@ const DAY_MS = 86_400_000;
 
 type TimerDefinition = { id: string; start: string; seconds: number };
 type Timer = TimerDefinition & { started: number | undefined; announced: boolean };
-type QuoteConfig = LgDynEngineApi["config"] & {
-  dyn?: { quote?: { variables?: { timers?: TimerDefinition[] } } };
-};
+type QuoteVariables = { timers?: TimerDefinition[]; unit_from?: Record<string, string> };
+type QuoteConfig = LgDynEngineApi["config"] & { dyn?: { quote?: { variables?: QuoteVariables } } };
+
+// The public projection of the quote's Variables area.
+export function quoteVariables(config: QuoteConfig): QuoteVariables {
+  return config.dyn?.quote?.variables ?? {};
+}
 
 export function timerDefinitions(config: QuoteConfig): TimerDefinition[] {
-  return config.dyn?.quote?.variables?.timers ?? [];
+  return quoteVariables(config).timers ?? [];
 }
 
 export function timerStorage(now: () => number, configuredKeys: string[] = []) {

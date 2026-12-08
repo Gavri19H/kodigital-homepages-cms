@@ -196,13 +196,57 @@ export const visualKindsInspectorScript = `(function () {
     return line;
   }
 
+  function showCentre(block) {
+    var mode = field(block, 'centre').value;
+    each(block, '[data-l6-centre]', function (row) { row.hidden = row.getAttribute('data-l6-centre') !== mode; });
+    var key = field(block, 'picture').value;
+    var img = block.querySelector('[data-l6-picture-preview]');
+    img.hidden = !key;
+    if (key) img.setAttribute('src', key.charAt(0) === '/' ? key : '/media/' + key);
+    else img.removeAttribute('src');
+  }
+
+  function setRing(block, centre) {
+    field(block, 'centre').value = centre.picture ? 'picture' : centre.emoji ? 'emoji' : '';
+    field(block, 'emoji').value = centre.emoji || '';
+    field(block, 'picture').value = centre.picture || '';
+    setText(field(block, 'word'), centre.word || '');
+    showCentre(block);
+  }
+
+  // Only the chosen centre is saved. No centre and no word = no setting.
+  function readRing(block) {
+    var centre = {};
+    var mode = field(block, 'centre').value;
+    var emoji = field(block, 'emoji').value.trim();
+    var picture = field(block, 'picture').value;
+    var word = field(block, 'word').value;
+    if (mode === 'emoji' && emoji) centre.emoji = emoji;
+    if (mode === 'picture' && picture) centre.picture = picture;
+    if (word) centre.word = word;
+    return centre.emoji || centre.picture || centre.word ? centre : undefined;
+  }
+
+  function pickPicture(block) {
+    var input = field(block, 'picture');
+    if (typeof openMediaPicker !== 'function') return;
+    openMediaPicker({ input: input, onpick: function () {
+      showCentre(block);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    } });
+  }
+
   function listOp(op) { return op === 'in' || op === 'has_any'; }
 
   function conditionControls(row) {
     var ref = pickedRef(row.querySelector('[data-dyn-pick-only]'));
     var always = row.querySelector('[data-l6-always]');
-    always.setAttribute('aria-pressed', String(!ref));
-    always.disabled = !ref;
+    var never = row.querySelector('[data-l6-never]');
+    var unlit = !ref && !!row.l6Condition && row.l6Condition.never === true;
+    always.setAttribute('aria-pressed', String(!ref && !unlit));
+    always.disabled = !ref && !unlit;
+    never.setAttribute('aria-pressed', String(unlit));
+    never.disabled = unlit;
     row.querySelector('[data-l6-comparison]').hidden = !ref;
     if (!ref) return;
     var op = row.querySelector('[data-l6-condition-operator]').value;
@@ -262,7 +306,9 @@ export const visualKindsInspectorScript = `(function () {
     var select = row.querySelector('[data-l6-condition-value]');
     var ref = pickedRef(picked);
     if (event.target === picked) {
-      if (!ref) row.l6Condition = { always: true };
+      // Clearing the variable returns to Always unless Never was the choice.
+      if (!ref) row.l6Condition = row.l6Fixed === 'never' ? { never: true } : { always: true };
+      row.l6Fixed = null;
       if (ref !== row.l6Condition.var) op.value = 'eq';
       conditionControls(row);
       return;
@@ -521,11 +567,14 @@ export const visualKindsInspectorScript = `(function () {
           input.l6BeforePick = { text: input.value, spans: input.getAttribute('data-dyn-spans'),
             start: input.selectionStart, end: input.selectionEnd };
         }
-      } else if (button.hasAttribute('data-l6-always')) {
-        var picked = button.closest('[data-l6-row]').querySelector('[data-dyn-pick-only]');
+      } else if (button.hasAttribute('data-l6-always') || button.hasAttribute('data-l6-never')) {
+        var fixedRow = button.closest('[data-l6-row]');
+        var picked = fixedRow.querySelector('[data-dyn-pick-only]');
+        fixedRow.l6Fixed = button.hasAttribute('data-l6-never') ? 'never' : 'always';
         setPicked(picked);
         picked.dispatchEvent(new Event('input', { bubbles: true }));
       } else if (button.hasAttribute('data-l6-list-action')) editList(root, button);
+      else if (button.hasAttribute('data-l6-picture-pick')) pickPicture(root.l6Block);
     });
     // The main group collects on bubbling input/change. Prepare its endpoints
     // at the Kind control so a hidden value cannot be written back on Save.
@@ -557,6 +606,10 @@ export const visualKindsInspectorScript = `(function () {
     }
     root.parentNode.addEventListener('input', followKind);
     root.parentNode.addEventListener('change', followKind);
+    var ringBlock = root.querySelector('[data-l6-details="ring"]');
+    ringBlock.addEventListener('change', function (event) {
+      if (event.target === field(ringBlock, 'centre')) showCentre(ringBlock);
+    });
     var quote = document.querySelector('[data-frame-pick-quote]');
     if (quote) quote.addEventListener('change', function () { restoreChips(root); loadConditionChoices(root); });
   }
@@ -579,7 +632,8 @@ export const visualKindsInspectorScript = `(function () {
     if (heading) heading.hidden = !block;
     if (!block) return;
     var saved = props[kind] || defaults[kind][kind];
-    if (kind === 'line') setLine(block, saved);
+    if (kind === 'ring') setRing(block, saved || {});
+    else if (kind === 'line') setLine(block, saved);
     else {
       setRows(block, kind, saved[lists[kind].key]);
       if (kind === 'bars') {
@@ -601,7 +655,12 @@ export const visualKindsInspectorScript = `(function () {
     var block = root.l6Block;
     if (!block) return;
     var props = node.props || (node.props = {});
-    if (kind === 'line') props.line = readLine(block);
+    if (kind !== 'ring') delete props.ring;
+    if (kind === 'ring') {
+      var centre = readRing(block);
+      if (centre) props.ring = centre;
+      else delete props.ring;
+    } else if (kind === 'line') props.line = readLine(block);
     else {
       var items = readRows(block, kind);
       if (kind === 'bars') props.bars = { direction: segment(block, 'direction'), items: items, shares: field(block, 'shares').checked };

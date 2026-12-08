@@ -371,7 +371,9 @@ it("previews readable message chips and round-trips formats per occurrence and p
   });
   row("true").querySelector('[data-l2-ref="answer:weight"]')!.click();
   expect(node.props!.dyn!.after_answer!.messages!.true!.spans).not.toHaveProperty("s2");
-  expect(ui.fetch.mock.lastCall).toEqual(["/api/admin/leadgen/dyn/variables?quote_id=second"]);
+  // The second quote's shared list, then its answer list (which marks multi-choice answers).
+  expect(ui.fetch.mock.calls.slice(-2)).toEqual([["/api/admin/leadgen/dyn/variables?quote_id=second"],
+    ["/api/admin/leadgen/dyn/l1/variables?answer_refs=1&quote_id=second"]]);
   expect(options(format(row("true"), "s1")).map(([id]) => id)).toContain("dec1");
 });
 

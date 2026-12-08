@@ -17,6 +17,7 @@
 import { Hono } from "hono";
 import { contentJsonToHtml } from "../editor";
 import type { Env } from "../env";
+import { withPlainMediaUrls } from "../public/templates/responsive-img";
 
 export interface PreviewPayload {
   articleId: number;
@@ -144,7 +145,8 @@ preview.get("/preview/:id", async (c) => {
     return c.json({ error: "Preview version not found" }, 404);
   }
 
-  const html = contentJsonToHtml(row.content_json);
+  // G-J2: the admin host has no image resizing; show pictures from /media/.
+  const html = withPlainMediaUrls(() => contentJsonToHtml(row.content_json));
   c.header("Cache-Control", "private, no-store");
   c.header("X-Robots-Tag", "noindex, nofollow");
   return c.html(html);

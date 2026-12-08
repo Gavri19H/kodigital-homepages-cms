@@ -23,6 +23,13 @@ const CALC_ARITY = {
   add_weeks: 2,
   count_chosen: 1,
   if: 2,
+  months_between: 2,
+  add_months: 2,
+  day_of: 1,
+  month_of: 1,
+  year_of: 1,
+  mod: 2,
+  trunc: 1,
 } as const;
 
 export type CalcOp = keyof typeof CALC_ARITY;
@@ -36,23 +43,30 @@ export type CalcNode =
 const MAX_CALC_DEPTH = 12;
 const MAX_CALC_NODES = 64;
 
-export function validateCalc(node: unknown, depth = 0): string[] {
-  const issues: string[] = [];
+// Issue texts by code. Only validateCalc reads them, so visitor packs that
+// only need a yes/no answer from calcIsValid do not carry the texts.
+const CALC_ISSUES: ReadonlyArray<(path: string, op?: string) => string> = [
+  () => `A calculation can contain at most ${MAX_CALC_NODES} nodes.`,
+  path => `${path} exceeds the maximum calculation depth of ${MAX_CALC_DEPTH}.`,
+  path => `${path} must be a calculation node.`,
+  path => `${path} must contain one variable, number, text, or date value.`,
+  path => `${path}.op is an unknown calculation operation.`,
+  path => `${path} contains an unexpected operation field.`,
+  path => `${path}.digits must be an integer.`,
+  path => `${path}.args must be an array.`,
+  (path, op) => {
+    const arity = CALC_ARITY[op as CalcOp];
+    return `${path}.args must contain ${arity} ${arity === 1 ? "argument" : "arguments"} for ${op}.`;
+  },
+];
+
+function walkCalc(node: unknown, depth: number, issue: (code: number, path: string, op?: string) => void): void {
   let nodes = 0;
 
   function visit(value: unknown, level: number, path: string): void {
-    if (++nodes > MAX_CALC_NODES) {
-      issues.push(`A calculation can contain at most ${MAX_CALC_NODES} nodes.`);
-      return;
-    }
-    if (level > MAX_CALC_DEPTH) {
-      issues.push(`${path} exceeds the maximum calculation depth of ${MAX_CALC_DEPTH}.`);
-      return;
-    }
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      issues.push(`${path} must be a calculation node.`);
-      return;
-    }
+    if (++nodes > MAX_CALC_NODES) return issue(0, path);
+    if (level > MAX_CALC_DEPTH) return issue(1, path);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return issue(2, path);
 
     const fields = value as Record<string, unknown>;
     const keys = Object.keys(fields);
@@ -61,40 +75,37 @@ export function validateCalc(node: unknown, depth = 0): string[] {
       const valid = (key === "var" && parseVarRef(fields.var) !== null)
         || (key === "num" && Number.isFinite(fields.num))
         || ((key === "text" || key === "date") && typeof fields[key] === "string");
-      if (keys.length !== 1 || !valid) {
-        issues.push(`${path} must contain one variable, number, text, or date value.`);
-      }
+      if (keys.length !== 1 || !valid) issue(3, path);
       return;
     }
 
     const { op, args } = fields;
-    if (typeof op !== "string" || !Object.prototype.hasOwnProperty.call(CALC_ARITY, op)) {
-      issues.push(`${path}.op is an unknown calculation operation.`);
-      return;
-    }
-    if (keys.some(key => !["op", "args", "digits", "cond"].includes(key))) {
-      issues.push(`${path} contains an unexpected operation field.`);
-    }
-    if ("digits" in fields && !Number.isInteger(fields.digits)) {
-      issues.push(`${path}.digits must be an integer.`);
-    }
-    const arity = CALC_ARITY[op as CalcOp];
-    if (!Array.isArray(args)) {
-      issues.push(`${path}.args must be an array.`);
-      return;
-    }
-    if (args.length !== arity) {
-      issues.push(`${path}.args must contain ${arity} ${arity === 1 ? "argument" : "arguments"} for ${op}.`);
-    }
+    if (typeof op !== "string" || !Object.prototype.hasOwnProperty.call(CALC_ARITY, op)) return issue(4, path);
+    if (keys.some(key => !["op", "args", "digits", "cond"].includes(key))) issue(5, path);
+    if ("digits" in fields && !Number.isInteger(fields.digits)) issue(6, path);
+    if (!Array.isArray(args)) return issue(7, path);
+    if (args.length !== CALC_ARITY[op as CalcOp]) issue(8, path, op);
     for (const [index, arg] of args.entries()) {
       if (nodes > MAX_CALC_NODES) break;
       visit(arg, level + 1, `${path}.args[${index}]`);
     }
   }
 
-  if (!Number.isInteger(depth) || depth < 0) return ["Calculation depth must be a nonnegative integer."];
   visit(node, depth, "calc");
+}
+
+export function validateCalc(node: unknown, depth = 0): string[] {
+  if (!Number.isInteger(depth) || depth < 0) return ["Calculation depth must be a nonnegative integer."];
+  const issues: string[] = [];
+  walkCalc(node, depth, (code, path, op) => { issues.push(CALC_ISSUES[code]!(path, op)); });
   return issues;
+}
+
+// True when validateCalc would report no issues for a tree at depth 0.
+export function calcIsValid(node: unknown): boolean {
+  let valid = true;
+  walkCalc(node, 0, () => { valid = false; });
+  return valid;
 }
 
 export function evaluateCalc(node: CalcNode, scope: (ref: VarRef) => unknown): unknown {

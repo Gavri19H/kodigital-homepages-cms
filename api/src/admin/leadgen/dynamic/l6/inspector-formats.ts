@@ -68,12 +68,32 @@ var l6Formats = (function () {
           data.groups.forEach(function (group) {
             group.items.forEach(function (item) { items[item.id] = item; labels[item.id] = item.label; });
           });
-          entry.labels = labels;
-          entry.items = items;
-          return entry;
+          return markMultiChoice(quote, items).then(function () {
+            entry.labels = labels;
+            entry.items = items;
+            return entry;
+          });
         }).catch(function () { delete catalogues[quote]; });
     }
     return catalogues[quote];
+  }
+  // The quote's answer list marks a multi-choice answer; the shared list does not.
+  // When it cannot load, the formats follow the shared value type alone.
+  function markMultiChoice(quote, items) {
+    var answers = quote && Object.keys(items).some(function (id) { return id.indexOf('answer:') === 0; });
+    if (!answers) return Promise.resolve();
+    return fetch('/api/admin/leadgen/dyn/l1/variables?answer_refs=1&quote_id=' + encodeURIComponent(quote))
+      .then(function (response) {
+        if (!response.ok) throw new Error('Could not load the answer list.');
+        return response.json();
+      }).then(function (data) {
+        data.groups.forEach(function (group) {
+          group.items.forEach(function (answer) {
+            var item = items[answer.id];
+            if (item && answer.multiChoice === true) items[answer.id] = Object.assign({}, item, { multiChoice: true });
+          });
+        });
+      }).catch(function () {});
   }
   function spansOf(input) {
     try { return JSON.parse(input.getAttribute('data-dyn-spans') || '{}') || {}; }
@@ -150,7 +170,9 @@ var l6Formats = (function () {
       // The axis formatter receives ISO days even when its source is an epoch.
       var formatType = input.getAttribute('data-l6-format-type') === 'date' ? 'date'
         : type || (span.var.indexOf('timer:') === 0 ? 'timer' : '');
-      return { key: key, span: span, label: item ? item.label : 'Variable', type: formatType,
+      // A multi-choice answer holds a list of picks, so the list formats apply to it.
+      var list = formatType !== 'date' && !!item && item.multiChoice === true;
+      return { key: key, span: span, label: item ? item.label : 'Variable', type: formatType, list: list,
         value: span.format || automatic || (picked || !formatType ? '' : 'as_is') };
     });
     if (changed) input.setAttribute('data-dyn-spans', JSON.stringify(spans));
@@ -195,10 +217,12 @@ var l6Formats = (function () {
         view.caption.textContent = name;
         view.select.setAttribute('aria-label', name);
       }
-      function allowed(def) { return def.id === 'as_is' || def.for.indexOf(row.type) !== -1; }
+      function allowed(def) {
+        return def.id === 'as_is' || def.for.indexOf(row.type) !== -1 || (row.list && def.for.indexOf('choice') !== -1);
+      }
       var savedOnly = row.span.format && !formats.some(function (def) { return def.id === row.span.format && allowed(def); })
         ? row.span.format : '';
-      var signature = JSON.stringify([row.type, savedOnly]);
+      var signature = JSON.stringify([row.type, row.list, savedOnly]);
       if (view.signature !== signature) {
         view.signature = signature;
         view.select.textContent = '';

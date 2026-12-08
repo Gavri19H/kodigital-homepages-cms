@@ -29,7 +29,7 @@ export type OfferAnswer = {
   currency: OfferCurrency;
   products: OfferProduct[];
   price_lists: OfferPriceList[];
-  applied: { sale?: string; code?: { code: string; kind: "discount" | "referral"; list?: string } };
+  applied: { sale?: string; code?: { code: string; kind: "discount" | "referral"; list?: string }; coupon_id?: string };
   arm: "fixed" | "split" | "only_one" | "forced";
   ticket: string;
 };

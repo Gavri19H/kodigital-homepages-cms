@@ -1,5 +1,5 @@
 import { L2_KEYS, type NumberLook, type Units } from "../../../../public/leadgen/dynamic/l2/shared/types";
-import { startUnit, UNIT_COUNTRIES, unitLabels } from "../../../../public/leadgen/dynamic/l2/shared/units-math";
+import { startUnit, UNIT_CHOSEN_PREFIX, UNIT_COUNTRIES, unitLabels } from "../../../../public/leadgen/dynamic/l2/shared/units-math";
 import type { DynInspectorGroup } from "../slots";
 
 const target = { kind: "component", forTypes: ["NumberInputQuestion"] } as const;
@@ -34,6 +34,14 @@ function unitsHtml(): string {
           <span data-unit-label="b">second unit</span>
         </label>
         <p class="form-help" id="l2-units-error" data-l2="units-error" aria-live="polite" hidden></p>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Follow the unit chosen on
+          <select class="form-select" data-l2="units-follow" aria-describedby="l2-units-follow-help">
+            <option value="">No other question</option>
+          </select>
+        </label>
+        <p class="form-help" id="l2-units-follow-help">Starts on the unit the visitor chose there. Changing it here changes both.</p>
       </div>
       <fieldset class="form-group">
         <legend class="form-label">Start in</legend>
@@ -77,6 +85,69 @@ const unitsScript = `
     hint.title = parts.join(', ');
   }
 
+  var FOLLOW_PREFIX = ${JSON.stringify(UNIT_CHOSEN_PREFIX)};
+
+  function quoteIdFor(root) {
+    var owner = root.closest('[data-quote-public-id], [data-quote-id], [data-lg-quote-id]');
+    var id = owner && (owner.getAttribute('data-quote-public-id') || owner.getAttribute('data-quote-id') ||
+      owner.getAttribute('data-lg-quote-id'));
+    if (id) { return id; }
+    var frame = typeof document !== 'undefined' && document.querySelector('[data-frame-pick-quote]');
+    if (frame && frame.value) { return frame.value; }
+    return (window.location && new URLSearchParams(window.location.search).get('quote_id')) || '';
+  }
+
+  // Number questions with units elsewhere in the quote, from the variables list.
+  function renderFollow(root, selected) {
+    var select = field(root, 'follow');
+    var radio = radios(root, 'pair').find(checked);
+    var a = radio ? radio.getAttribute('data-unit-a') || '' : '';
+    var b = radio ? radio.getAttribute('data-unit-b') || '' : '';
+    var names = [a, b, b === 'ft + in' ? 'ft' : b];
+    Array.from(select.querySelectorAll('option')).forEach(function (option) {
+      if (option.value) { select.removeChild(option); }
+    });
+    var found = false;
+    (root.l2FollowItems || []).forEach(function (item) {
+      var name = item.id.slice(FOLLOW_PREFIX.length);
+      if (name === root.l2FollowSelf) { return; }
+      if (item.example && a && names.indexOf(item.example) === -1 && name !== selected) { return; }
+      var option = document.createElement('option');
+      option.value = name;
+      option.textContent = item.label.replace(/ \u00b7 unit chosen$/, '');
+      select.appendChild(option);
+      if (name === selected) { found = true; }
+    });
+    if (selected && !found) {
+      var saved = document.createElement('option');
+      saved.value = selected;
+      saved.textContent = 'Saved question';
+      select.appendChild(saved);
+    }
+    select.value = selected || '';
+  }
+
+  function loadFollow(root) {
+    var quoteId = quoteIdFor(root);
+    if (!quoteId || typeof fetch !== 'function') { return; }
+    var request = {};
+    root.l2FollowRequest = request;
+    fetch('/api/admin/leadgen/dyn/variables?quote_id=' + encodeURIComponent(quoteId)).then(function (response) {
+      if (!response.ok) { throw new Error('Could not list questions.'); }
+      return response.json();
+    }).then(function (data) {
+      if (root.l2FollowRequest !== request) { return; }
+      var items = [];
+      data.groups.forEach(function (group) {
+        group.items.forEach(function (item) {
+          if (item.id.indexOf(FOLLOW_PREFIX) === 0) { items.push(item); }
+        });
+      });
+      root.l2FollowItems = items;
+      renderFollow(root, field(root, 'follow').value);
+    }).catch(function () {});
+  }
+
   function readControls(root) {
     var radio = radios(root, 'pair').find(checked);
     var pair = radio.value;
@@ -107,6 +178,8 @@ const unitsScript = `
     error.hidden = !message;
     if (message) { return undefined; }
     if (!pair) { return null; }
+    var follow = field(root, 'follow').value;
+    if (follow) { units.follow = follow; }
     if (start === 'country') {
       units.b_countries = Array.from(root.querySelectorAll('[data-l2="units-country"]'))
         .filter(checked).map(function (input) { return input.value; });
@@ -125,12 +198,17 @@ const unitsScript = `
       input.checked = saved.b_countries ? saved.b_countries.indexOf(input.value) !== -1 : input.hasAttribute('checked');
     });
     field(root, 'hint').onmouseenter = describeRange;
+    root.l2FollowSelf = node.internal_field || '';
+    renderFollow(root, saved.follow || '');
+    loadFollow(root);
     // Collect also runs on save and when leaving a tab. An untouched form must
     // preserve the stored representation, including an implicit country list.
     root.l2UnitsSnapshot = JSON.stringify(readControls(root));
   }
 
   function collect(node, root) {
+    var follow = field(root, 'follow');
+    renderFollow(root, follow.value);
     var units = readControls(root);
     if (units === undefined) { return; }
     var snapshot = JSON.stringify(units);

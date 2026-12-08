@@ -5,6 +5,7 @@ import { deriveOs } from "../../resolver";
 import type { LinkCodes } from "../shared/attribution";
 import type { TestTokenClaims } from "../shared/test-visit";
 import { verifyTestToken } from "../shared/test-visit-server";
+import { LINK_PROMO_LIST_KEY, linkPromoCents, linkPromoListId, lookupLinkPromo, type LinkPromo } from "../l10/server/promo";
 import type { OfferCode, OfferDoc } from "./model";
 import { quoteHasCheckout, type CheckoutSource } from "./quote-sources";
 import { pickBySplit } from "./split";
@@ -144,7 +145,7 @@ function matchedCode(codes: OfferDoc["codes"], input?: LinkCodes): OfferCode | u
   }
 }
 
-function publicOffer(doc: OfferDoc, id: string, country: string, codes: LinkCodes | undefined, nowMs: number) {
+function publicOffer(doc: OfferDoc, id: string, country: string, codes: LinkCodes | undefined, nowMs: number, promo?: LinkPromo) {
   const code = matchedCode(doc.codes, codes);
   const visibleLists = doc.price_lists.filter(list => {
     if (list.kind === "extra") return true;
@@ -152,10 +153,25 @@ function publicOffer(doc: OfferDoc, id: string, country: string, codes: LinkCode
     return (list.starts_at === undefined || nowMs >= boundMillis(list.starts_at))
       && (list.ends_at === undefined || nowMs < boundMillis(list.ends_at));
   });
-  const applied: { sale?: string; code?: OfferCode } = {};
+  const applied: { sale?: string; code?: OfferCode; coupon_id?: string } = {};
   const sale = visibleLists.find(list => list.kind === "sale");
   if (sale) applied.sale = sale.key!;
   if (code) applied.code = { code: code.code, kind: code.kind, ...(code.list !== undefined && { list: code.list }) };
+  const lists = visibleLists.map(list => ({
+    id: list.id!, key: list.key!, name: list.name, kind: list.kind,
+    ...(list.label !== undefined && { label: list.label }),
+    ...(list.ends_at !== undefined && { ends_at: list.ends_at }),
+    items: list.items.map(({ product, price_cents }) => ({ product, price_cents })),
+  }));
+  if (promo && !code) {
+    applied.code = { code: promo.code, kind: "discount", list: LINK_PROMO_LIST_KEY };
+    applied.coupon_id = promo.coupon;
+    lists.push({
+      id: linkPromoListId(promo), key: LINK_PROMO_LIST_KEY, name: promo.name, kind: "code",
+      items: doc.products.filter(p => !p.addon && p.kind === "subscription")
+        .map(p => ({ product: p.key!, price_cents: linkPromoCents(p.regular_cents, promo.percent) })),
+    });
+  }
   const { wallets, currency } = doc.settings;
   const rate = currency.show === "visitor" ? currency.rates.find(row => row.country === country) : undefined;
   const display = rate?.currency ?? currency.code;
@@ -177,14 +193,18 @@ function publicOffer(doc: OfferDoc, id: string, country: string, codes: LinkCode
       ...(p.trial_days !== undefined && { trial_days: p.trial_days }),
       ...(p.renews_into !== undefined && { renews_into: p.renews_into }),
     })),
-    price_lists: visibleLists.map(list => ({
-      id: list.id!, key: list.key!, name: list.name, kind: list.kind,
-      ...(list.label !== undefined && { label: list.label }),
-      ...(list.ends_at !== undefined && { ends_at: list.ends_at }),
-      items: list.items.map(({ product, price_cents }) => ({ product, price_cents })),
-    })),
+    price_lists: lists,
     applied,
   };
+}
+
+// "Accept any promotion code from the link": only when the offer takes codes
+// from the link ("Codes from the link") and no code below matched.
+async function linkPromo(env: Env, doc: OfferDoc, id: string, codes: LinkCodes | undefined, nowSec: number) {
+  const raw = codes?.discount;
+  if (!doc.codes.from_link || doc.settings.promo_from_link !== true || doc.provider !== "stripe" || typeof raw !== "string" ||
+      matchedCode(doc.codes, codes)) return;
+  return lookupLinkPromo(env, { id, mode: doc.mode }, raw, nowSec);
 }
 
 // The admin auction preview can run before an operator places a Checkout.
@@ -219,7 +239,8 @@ export async function resolveCheckoutOffer(
   }
   const doc = await loadProductOffer(db, choice.id);
   if (doc?.status !== "active") return { status: 404, error: "no_offer" } as const;
-  const projection = publicOffer(doc, choice.id, context.country, input.codes, nowMs);
+  const promo = await linkPromo(env, doc, choice.id, input.codes, nowSec);
+  const projection = publicOffer(doc, choice.id, context.country, input.codes, nowMs, promo);
   const ticket = await mintOfferTicket(env, {
     o: choice.id, q: input.quote, v: input.visitor, pl: projection.price_lists.map(list => list.id),
     t: testVisit, f: choice.arm === "forced", exp: nowSec + OFFER_TICKET_TTL_SECONDS,

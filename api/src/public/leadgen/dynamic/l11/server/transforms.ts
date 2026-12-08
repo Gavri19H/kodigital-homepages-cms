@@ -1,6 +1,7 @@
 import { sha256Hex } from "../../../../../leadgen/meta-hash";
 import { applyTransformPipeline } from "../../../../../leadgen/payload";
 import type { Transform } from "../shared/model";
+import { splitName } from "../shared/picks";
 
 export async function applyTransforms(value: unknown, transforms: Transform[] | undefined): Promise<unknown> {
   for (const transform of transforms ?? []) {
@@ -38,6 +39,10 @@ export async function applyTransforms(value: unknown, transforms: Transform[] | 
         break;
       case "bool":
         value = applyTransformPipeline(value, [{ kind: "mapBoolean" }]);
+        break;
+      case "first_word":
+      case "after_first_word":
+        value = splitName(value, transform);
         break;
       case "iso_date":
       case "unix_s":

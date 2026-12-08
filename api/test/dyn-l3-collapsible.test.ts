@@ -82,8 +82,12 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("visitor collapsible containers", () => {
   it("moves the original titles, text nodes and live question controls into labelled folds", async () => {
-    const { containerHooks } = await vi.importActual<{ containerHooks: unknown[] }>("../src/public/leadgen/dynamic/l3/client/containers");
-    expect(containerHooks).toContain(collapsibleHooks);
+    // R3: the collapsible container registers from its own pack.
+    const register = vi.fn();
+    vi.stubGlobal("window", { __LG_DYN__: { register } });
+    await vi.importActual("../src/public/leadgen/dynamic/l3/client/pack-fold");
+    expect(register.mock.calls).toEqual([["l3", collapsibleHooks]]);
+    vi.unstubAllGlobals();
     const { document, root } = page();
     const titles = root.querySelectorAll("[data-title]");
     const bodyNodes = root.children.map((item, i) => item.childNodes.filter(node => node !== titles[i]));

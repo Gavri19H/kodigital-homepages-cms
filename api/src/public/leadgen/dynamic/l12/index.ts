@@ -4,10 +4,14 @@ import { registerDynAlwaysPack } from "../registry";
 import { registerL12Area } from "./area";
 import { registerL12Clone } from "./clone";
 import { registerL12Ready } from "./ready";
+import { registerL12ReportName } from "./report-name";
+import { registerL12Rules } from "./rules";
 
 export function register(): void {
   registerL12Area();
   registerL12Ready();
+  registerL12ReportName();
+  registerL12Rules();
   registerL12Clone();
   registerL12AdminRoutes();
   registerL12FlowTab();

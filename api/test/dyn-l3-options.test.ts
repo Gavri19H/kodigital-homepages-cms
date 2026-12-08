@@ -33,11 +33,18 @@ const slides = {
 const fixtures = [
   { key: "count_up", pack: "l3", types: ["TextBlock", "QuestionHeadline", "Subheadline"], value: { from: -3.5, seconds: 2.75 } },
   { key: "media", pack: "l3", types: ["ImageBlock"], value: { kind: "video", video, loop: false } },
-  { key: "compare", pack: "l3", types: ["ImageBlock"], value: comparison },
-  { key: "show_as", pack: "l3-containers", types: containers, value: slides },
+  // R5: Compare has its own pack.
+  { key: "compare", pack: "l3-compare", types: ["ImageBlock"], value: comparison },
+  // R3: the collapsible container has its own pack; Show as loads both.
+  { key: "show_as", pack: ["l3-containers", "l3-fold"], types: containers, value: slides },
   { key: "limit", pack: "l3-layout", types: containers, value: { max: 7, reveal: "one_by_one", gap_s: 0.25 } },
-  { key: "stick", pack: "l3-layout", types: [...containers, "ContinueButton"], value: { to: "bottom" } },
-] satisfies { key: string; pack: string; types: readonly PartType[]; value: Fields }[];
+  { key: "stick", pack: "l3-stick", types: [...containers, "ContinueButton"], value: { to: "bottom" } },
+  { key: "pull_up", pack: null, types: containers, value: { step: "md" } },
+  { key: "over_picture", pack: "l3-picture", types: containers, value: { picture: "first" } },
+  { key: "clamp", pack: "l3", types: ["TextBlock"], value: { max: 160, unit: "characters", more: "more", less: "less" } },
+  { key: "corner", pack: "l3-place", types: containers, value: { at: "top_right" } },
+  { key: "steps", pack: "l3-place", types: containers, value: { colour: "success" } },
+] satisfies { key: string; pack: string | string[] | null; types: readonly PartType[]; value: Fields }[];
 
 function part(type: PartType, dyn?: Fields, props: Fields = {}): LeadgenComponentNode {
   const copy = ["TextBlock", "QuestionHeadline", "Subheadline"].includes(type) ? { text: "Day 12" } : {};
@@ -64,9 +71,10 @@ beforeEach(() => {
 afterEach(__resetDynamicRegistryForTests);
 
 describe("registered L3 options on existing parts", () => {
-  it("registers the six groups in L3", () => {
+  it("registers the L3 groups", () => {
     const keys = dynOptionGroups().filter(group => group.lane === "l3").map(group => group.key);
-    expect(keys.sort()).toEqual(fixtures.map(row => row.key).sort());
+    // highlight and icon_list (W3) are drawn by the server renderer only, so they have no projection fixture.
+    expect(keys.sort()).toEqual([...fixtures.map(row => row.key), "highlight", "icon_list"].sort());
   });
 
   for (const { key, pack, types, value } of fixtures) {
@@ -75,7 +83,7 @@ describe("registered L3 options on existing parts", () => {
     it(`saves and projects ${key} on each supported part`, () => {
       const group = definition(key);
       expect(group.forTypes).toEqual(types);
-      expect(group.packs).toEqual([pack]);
+      expect(group.packs).toEqual(pack === null ? [] : [pack].flat());
       for (const type of types) {
         const node = part(type, { [key]: value });
         expect(group.validate(value, node)).toEqual([]);
@@ -111,6 +119,13 @@ describe("registered L3 options on existing parts", () => {
 
 describe("field paths and ranges", () => {
   const invalid: [string, PartType, Fields, string][] = [
+    ["limit", "Stack", { min: 0 }, "min"], ["limit", "Stack", { min: 51 }, "min"],
+    ["limit", "Stack", { min: 3, max: 2 }, "min"], ["limit", "Stack", { ranked: "on" }, "ranked"],
+    ["limit", "Stack", { colour_by_position: true }, "colour_by_position"],
+    ["pull_up", "Stack", { step: "24px" }, "step"],
+    ["show_as", "Stack", { mode: "collapsible", last_label: "Go" }, "last_label"],
+    ["over_picture", "Stack", { picture: "last" }, "picture"],
+    ["show_as", "Stack", { mode: "slides", last_label: "x".repeat(81) }, "last_label"],
     ["count_up", "TextBlock", { from: NaN }, "from"],
     ["count_up", "TextBlock", { from: -Infinity }, "from"],
     ["count_up", "TextBlock", { seconds: "2" }, "seconds"],
@@ -368,4 +383,42 @@ it.each([
     vi.unstubAllGlobals();
     vi.resetModules();
   }
+});
+
+describe("text gap options: count up in turn, highlight, shorten (rows 8, 10, 14)", () => {
+  it("saves and projects in_turn, clamp and highlight on a TextBlock", () => {
+    const node = part("TextBlock", {
+      count_up: { in_turn: true }, clamp: { max: 160, unit: "characters" }, highlight: { words: ["x"] },
+    });
+    expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
+    const dyn = toPublicComponent(node).dyn;
+    expect(dyn?.count_up).toStrictEqual({ on: true, in_turn: true });
+    expect(dyn?.clamp).toStrictEqual({ max: 160, unit: "characters" });
+    expect(dyn).not.toHaveProperty("highlight");
+  });
+
+  it("keeps lines as the default unit and drops an unticked in_turn", () => {
+    const node = part("TextBlock", { count_up: { in_turn: false, from: 2 }, clamp: { max: 3, unit: "lines", more: "More", less: "Less" } });
+    expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
+    const dyn = toPublicComponent(node).dyn;
+    expect(dyn?.count_up).toStrictEqual({ on: true, from: 2 });
+    expect(dyn?.clamp).toStrictEqual({ max: 3, more: "More", less: "Less" });
+  });
+
+  it("rejects in_turn that is not on/off, a clamp without a usable max, and an empty highlight", () => {
+    expectIssue(part("TextBlock", { count_up: { in_turn: "yes" } }), "count_up", "in_turn");
+    expectIssue(part("TextBlock", { clamp: { max: 0 } }), "clamp", "max");
+    expectIssue(part("TextBlock", { clamp: { unit: "lines" } }), "clamp", "max");
+    expectIssue(part("TextBlock", { clamp: { max: 3, unit: "words" } }), "clamp", "unit");
+    expectIssue(part("TextBlock", { clamp: { max: 3, more: "" } }), "clamp", "more");
+    expectIssue(part("TextBlock", { highlight: { words: [] } }), "highlight", "words");
+    expectIssue(part("TextBlock", { highlight: { words: [" "] } }), "highlight", "words");
+    expectIssue(part("Subheadline", { highlight: { words: ["x"] } }), "highlight");
+    expect(toPublicComponent(part("TextBlock", { clamp: { max: 0 } })).dyn).toBeUndefined();
+  });
+
+  it("loads the text pack for a shortened text and no pack for a highlight", () => {
+    expect(definition("clamp").packs).toEqual(["l3"]);
+    expect(definition("highlight").packs).toEqual([]);
+  });
 });

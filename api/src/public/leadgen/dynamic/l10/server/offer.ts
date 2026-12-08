@@ -4,6 +4,7 @@ import { dynProductOfferReader, type DynPaymentOffer } from "../../registry";
 import type { Product } from "../../shared/product-offer";
 import { base64UrlDecode } from "../../shared/test-visit";
 import { testVisitSecret, verifyTestToken } from "../../shared/test-visit-server";
+import { linkPromoItem } from "./promo";
 import { configuredAppPlanId, requirePlanId, resolvePlanFromAppAccount, resolvePlanFromOffer, type ResolvedPlan } from "./plans";
 
 export class OfferError extends Error {
@@ -114,8 +115,14 @@ export async function cardFallback(env: Env, offer: DynPaymentOffer, product: Pr
   }
 }
 
+// A signed link promotion list exists only in the offer ticket (see ./promo).
+export function listItemFor(offer: DynPaymentOffer, priceListId: string | undefined, productId: string) {
+  return offer.price_lists.find(list => list.id === priceListId)?.items.find(item => item.product_id === productId)
+    ?? linkPromoItem(offer, priceListId, productId);
+}
+
 export function couponFor(offer: DynPaymentOffer, priceListId: string | undefined, productId: string): string | undefined {
-  return offer.price_lists.find(list => list.id === priceListId)?.items.find(item => item.product_id === productId)?.provider_ref;
+  return listItemFor(offer, priceListId, productId)?.provider_ref;
 }
 
 export async function resolveOfferPlan(_env: Env, offer: DynPaymentOffer, product: Product): Promise<ResolvedPlan> {

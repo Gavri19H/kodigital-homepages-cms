@@ -76,7 +76,7 @@ function publicSource(source: FieldSource, secretRefs: ReadonlySet<string>, allo
   return { template: source.template, spans };
 }
 
-function publicRules(rules: CellRules, register = false): CellRules {
+function publicRules(rules: CellRules, register = false, profile = false): CellRules {
   const result: CellRules = {};
   if (typeof rules.how_often === "string") result.how_often = rules.how_often;
   for (const key of ["first_purchase_only", "plans_only", "new_accounts_only", "only_if_browser_fired"] as const) {
@@ -86,6 +86,9 @@ function publicRules(rules: CellRules, register = false): CellRules {
   if (isStringList(rules.parts)) result.parts = [...rules.parts];
   if (register && (rules.on_existing === "reset_password" || rules.on_existing === "none")) {
     result.on_existing = rules.on_existing;
+  }
+  if (profile && isStringList(rules.existing_fields) && publicFilter(rules.existing_fields)) {
+    result.existing_fields = [...rules.existing_fields];
   }
   return result;
 }
@@ -171,7 +174,8 @@ function browserCell(plan: PublicConnectorsPlan, cell: Cell, connector: Connecto
     }
     fields.push(projected);
   }
-  const rules = publicRules(cell.rules, connector.kind === "app_account" && cell.op === "register");
+  const account = connector.kind === "app_account";
+  const rules = publicRules(cell.rules, account && cell.op === "register", account && cell.op === "profile");
   // The combined Facebook destination checks its vault fields during server delivery.
   // Any other missing prerequisite makes this browser delivery ineligible.
   for (const name of cell.rules.require ?? []) {

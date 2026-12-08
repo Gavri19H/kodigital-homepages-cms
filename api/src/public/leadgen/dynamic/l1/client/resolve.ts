@@ -79,27 +79,16 @@ export function questionsFor(config: LgPublicConfig) {
 // Keep the order of these heuristics in sync with analytics/events.ts.
 function parseDeviceOs(ua: string): { device: string; os: string } {
   const s = typeof ua === "string" ? ua.toLowerCase() : "";
-  let os = "other";
-  if (/iphone|ipad|ipod/.test(s)) {
-    os = "ios";
-  } else if (/android/.test(s)) {
-    os = "android";
-  } else if (/windows/.test(s)) {
-    os = "windows";
-  } else if (/mac os|macintosh/.test(s)) {
-    os = "macos";
-  } else if (/linux|x11|cros/.test(s)) {
-    os = "linux";
-  }
-
-  let device = "desktop";
-  if (/bot|crawl|spider|slurp|bingpreview|facebookexternalhit|headless/.test(s)) {
-    device = "bot";
-  } else if (/ipad|tablet|playbook|silk|(android(?!.*mobile))/.test(s)) {
-    device = "tablet";
-  } else if (/mobi|iphone|ipod|android.*mobile|phone/.test(s)) {
-    device = "mobile";
-  }
+  const os = /iphone|ipad|ipod/.test(s) ? "ios"
+    : /android/.test(s) ? "android"
+    : /windows/.test(s) ? "windows"
+    : /mac os|macintosh/.test(s) ? "macos"
+    : /linux|x11|cros/.test(s) ? "linux"
+    : "other";
+  const device = /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|headless/.test(s) ? "bot"
+    : /ipad|tablet|playbook|silk|(android(?!.*mobile))/.test(s) ? "tablet"
+    : /mobi|iphone|ipod|android.*mobile|phone/.test(s) ? "mobile"
+    : "desktop";
   return { device, os };
 }
 
@@ -146,6 +135,8 @@ export function createResolver(engine: LgDynEngineApi, base: VarScope) {
       case "current_year": return new Date().getFullYear();
       case "device":
       case "os": return parseDeviceOs(navigator.userAgent)[name];
+      // The binary split reported by the live funnel's analytics.
+      case "device_type": return /Mobi/.test(navigator.userAgent) ? "mobile" : "desktop";
       case "language": return navigator.language;
       case "user_agent": return navigator.userAgent;
       case "page_url": {
@@ -169,18 +160,19 @@ export function createResolver(engine: LgDynEngineApi, base: VarScope) {
           visitorRequested = true;
           void loadVisitor();
         }
-        return name === "visitor_country" ? visitor?.country : visitor?.region;
+        return visitor?.[name.slice(8) as "country" | "region"];
       default: return window[DYN_READY_GLOBAL]?.[ref];
     }
   }
 
+  const ruleValue = (field: string) => window.__LG_DYN__.c("ruleValue", field);
   function resolve(ref: string): unknown {
     if (ref.startsWith("answer:")) return readAnswerField(engine, questions.find(ref.slice(7)).field);
     if (ref.startsWith("ready:")) return ready(ref);
-    if (ref.startsWith("calc:")) return window.__LG_DYN__.c("ruleValue", CALC_RULE_PREFIX + ref.slice(5));
+    if (ref.startsWith("calc:")) return ruleValue(CALC_RULE_PREFIX + ref.slice(5));
     if (ref.startsWith("timer:")) {
       // Standalone editor previews have the definitions before the clock pack boots.
-      return window.__LG_DYN__.c("ruleValue", ref) ?? timerDefinitions(config).find(timer => timer.id === ref.slice(6))?.seconds;
+      return ruleValue(ref) ?? timerDefinitions(config).find(timer => timer.id === ref.slice(6))?.seconds;
     }
     return base(ref);
   }

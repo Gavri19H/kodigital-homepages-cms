@@ -56,7 +56,9 @@ export const MESSAGE_CHIPS_SCRIPT = `
           select.setAttribute('data-l2-message-format', key);
           addOption(select, '', 'Automatic');
           messageFormats.forEach(function (def) {
-            if (def.id === span.format || !item || !item.valueType || def.for.indexOf(item.valueType) !== -1) {
+            // A multi-choice answer holds a list of picks, so the list formats apply to it.
+            if (def.id === span.format || !item || !item.valueType || def.for.indexOf(item.valueType) !== -1 ||
+              (item.multiChoice === true && def.for.indexOf('choice') !== -1)) {
               addOption(select, def.id, def.label);
             }
           });
@@ -93,6 +95,25 @@ export const MESSAGE_CHIPS_SCRIPT = `
     render(true);
   }
 
+  // The quote's answer list marks a multi-choice answer; the shared list does not.
+  // When it cannot load, the formats follow the shared value type alone.
+  function markMultiChoice(quote, items) {
+    var answers = quote && Object.keys(items).some(function (id) { return id.indexOf('answer:') === 0; });
+    if (!answers) return Promise.resolve();
+    return fetch('/api/admin/leadgen/dyn/l1/variables?answer_refs=1&quote_id=' + encodeURIComponent(quote))
+      .then(function (response) {
+        if (!response.ok) throw new Error('Could not load the answer list.');
+        return response.json();
+      }).then(function (data) {
+        data.groups.forEach(function (group) {
+          group.items.forEach(function (answer) {
+            var item = items[answer.id];
+            if (item && answer.multiChoice === true) items[answer.id] = Object.assign({}, item, { multiChoice: true });
+          });
+        });
+      }).catch(function () {});
+  }
+
   function loadMessageNames(root, quote) {
     if (!root.querySelector('[data-l2-ref]')) return;
     var cached = root.l2MessageNames;
@@ -106,7 +127,7 @@ export const MESSAGE_CHIPS_SCRIPT = `
         data.groups.forEach(function (group) {
           group.items.forEach(function (item) { labels[item.id] = item.label; items[item.id] = item; });
         });
-        return { labels: labels, items: items };
+        return markMultiChoice(quote, items).then(function () { return { labels: labels, items: items }; });
       }) };
     }
     cached.load.then(function (catalogue) {

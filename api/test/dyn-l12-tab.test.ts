@@ -129,7 +129,7 @@ it("registers Flow and renders the labelled controls, empty link list and status
   expect(field(panel, "Test link").hasAttribute("readonly")).toBe(true);
   expect(panel.textContent).toContain("Valid for 7 days.");
   expect(panel.querySelectorAll("button").map(node => node.textContent))
-    .toEqual(["Add a link", "Make a test link", "Save flow settings"]);
+    .toEqual(["Add a link", "Add a link answer", "Make a test link", "Save flow settings"]);
 });
 
 it("escapes the quote id as a single attribute and supplies an ES5 ASCII script", async () => {

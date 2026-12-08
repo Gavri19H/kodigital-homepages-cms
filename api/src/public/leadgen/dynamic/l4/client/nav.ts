@@ -94,23 +94,26 @@ function skipQuestion(): void {
   notice("There isn't another screen to skip to.");
 }
 
+// "Then go to" (after an action that stays on the page) leaves a visitor who is
+// already on that screen where they are.
+function goToScreen(screen?: string, then?: boolean): void {
+  const from = engine.current();
+  const to = engine.config.sections.findIndex((section: Section) =>
+    section.section_public_id === screen && section.display_mode !== "popup");
+  if (then && to === from) return;
+  if (to < 0 || to === from) return notice("That screen is unavailable.");
+  jump = { from, to };
+  engine.next();
+  // A valid tap while the attempt is being bound will be replayed by the
+  // engine. A failed tap must never redirect a later ordinary Continue.
+  if (jump && pageHasErrors()) jump = undefined;
+}
+
 function perform(action: PublishedAction): void {
   switch (action.do) {
-    case "go_to": {
-      const from = engine.current();
-      const to = engine.config.sections.findIndex((section: Section) =>
-        section.section_public_id === action.screen && section.display_mode !== "popup");
-      if (to < 0 || to === from) {
-        notice("That screen is unavailable.");
-        break;
-      }
-      jump = { from, to };
-      engine.next();
-      // A valid tap while the attempt is being bound will be replayed by the
-      // engine. A failed tap must never redirect a later ordinary Continue.
-      if (jump && pageHasErrors()) jump = undefined;
+    case "go_to":
+      goToScreen(action.screen);
       break;
-    }
     case "skip":
       skipQuestion();
       break;
@@ -125,6 +128,7 @@ function perform(action: PublishedAction): void {
       if (action.close_popup !== false) runtime.actions[ACTION_CLOSE_POPUP]?.({});
       break;
   }
+  if (action.then_screen) goToScreen(action.then_screen, true);
 }
 
 export const hooks: Partial<LgDynHooks> = {
@@ -176,7 +180,11 @@ export const hooks: Partial<LgDynHooks> = {
     if (action.do === "continue") return;
     el.removeAttribute("data-lg-continue");
     el.setAttribute("type", "button");
-    if (action.do === "link" || action.do === "copy") return;
+    if (action.do === "link" || action.do === "copy") {
+      // link-copy.ts handles the tap itself. Go on after its handler has run.
+      if (action.then_screen) el.addEventListener("click", () => setTimeout(goToScreen, 0, action.then_screen, true));
+      return;
+    }
 
     // A pop-up button belongs to the decorated section even while the engine
     // has a different screen selected behind the pop-up.

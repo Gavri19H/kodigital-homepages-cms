@@ -67,8 +67,10 @@ function inspector() {
   expect(key).toBe(group.key);
   const { root } = miniDocument(group.html());
   const labels = root.querySelectorAll("label");
-  expect(labels.map(label => label.textContent.trim())).toEqual(["Count up when shown", "Count up from", "Count up time (seconds)"]);
-  const [from, seconds] = labels.slice(1).map(label => root.querySelector("#" + label.getAttribute("for"))!);
+  expect(labels.map(label => label.textContent.trim())).toEqual([
+    "Count up when shown", "Count up from", "Count up time (seconds)", "Numbers count one after another",
+  ]);
+  const [from, seconds] = labels.slice(1, 3).map(label => root.querySelector("#" + label.getAttribute("for"))!);
   return { root, binding, checkbox: labels[0]!.querySelector('[type="checkbox"]')!, from: from!, seconds: seconds! };
 }
 

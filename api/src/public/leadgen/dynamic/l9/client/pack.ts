@@ -11,7 +11,7 @@ import type { PaymentEngine } from "./pack-payment";
 import { pickedProduct, renderPlans, type CheckoutProps } from "./plans";
 import { productPrice, type OfferAnswer } from "./price";
 import { appendElement, checkoutPart, installStyle } from "./style";
-import { buildSummaryLines, type SummarySettings } from "./summary";
+import type { SummarySettings } from "./summary";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 const runtime = window.__LG_DYN__;
@@ -170,7 +170,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       if (show.plans) renderPlans(host, props, { ...state!, onPick: () => render(true) }, variantLabel, format);
       if (product && price && show.summary) {
         const summary = checkoutPart(host, "summary");
-        for (const [part, line] of buildSummaryLines(answer, product, price, props)) {
+        for (const [part, line] of payment.summary(answer, product, price, props)) {
           checkoutPart(summary, part, format(line));
         }
       }

@@ -46,10 +46,32 @@ export function srcsetWidths(displayWidth: number): number[] {
   return [...set].sort((a, b) => a - b);
 }
 
+// G-J2: the admin host has no image resizing, so /cdn-cgi/image/ answers 404
+// there. An admin preview renders synchronously inside this scope and gets the
+// plain /media/ address. Outside the scope (every visitor page) nothing changes.
+let plainMediaScopes = 0;
+
+export function withPlainMediaUrls<T>(render: () => T): T {
+  plainMediaScopes++;
+  try {
+    const result = render();
+    if (typeof (result as { then?: unknown } | null)?.then === "function") {
+      throw new Error("withPlainMediaUrls needs a synchronous render");
+    }
+    return result;
+  } finally {
+    plainMediaScopes--;
+  }
+}
+
+function transformsOn(): boolean {
+  return imageTransformsEnabled && plainMediaScopes === 0;
+}
+
 // Use the same root-relative source path with or without the transform prefix.
 export function cfTransform(sourcePath: string, options: string): string {
   const path = "/" + sourcePath.replace(/^\/+/, "");
-  return imageTransformsEnabled ? `/cdn-cgi/image/${options}${path}` : path;
+  return transformsOn() ? `/cdn-cgi/image/${options}${path}` : path;
 }
 
 // The blur-up (LQIP) placeholder URL for a same-origin source path.
@@ -77,7 +99,7 @@ export function responsiveSrcAttrs(
     return `src="${escAttr(ref)}"`;
   }
   const path = mediaUrl(ref)!.replace(/\s/g, encodeURIComponent);
-  if (!imageTransformsEnabled) {
+  if (!transformsOn()) {
     assertPositiveInt(displayWidth, "width");
     return `src="${escAttr(path)}"`;
   }

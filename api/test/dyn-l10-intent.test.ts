@@ -1672,3 +1672,29 @@ describe("unexpected checkout errors", () => {
     expect(stripeCalls("POST", "/v1/subscriptions")).toHaveLength(1);
   });
 });
+
+// Gap fix H row 4: a Stripe promotion code from the link arrives as a signed L8 list
+// (l10/server/promo.ts). Live applies its coupon to the subscription (payment-worker flows.ts:154).
+describe("link promotion code", () => {
+  const linkList = "link-promo:40:coupon_walk40";
+
+  it("prices and charges the plan with the coupon the ticket signed", async () => {
+    const signed = ticket({ pl: [linkList] });
+    const preview = await prepare({ price_list_id: linkList, ticket: signed });
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toMatchObject({ amountCents: 1440, currency: "usd" });
+    reply("POST", stripe + "/v1/subscriptions", { ...subscription, latest_invoice: { ...subscription.latest_invoice, total: 1440 } });
+    const payment = await intent({ price_list_id: linkList, ticket: signed });
+    expect(payment.status).toBe(200);
+    expect(await payment.json()).toMatchObject({ amountCents: 1440 });
+    const form = stripeCalls("POST", "/v1/subscriptions")[0]!.form;
+    expect(form.get("discounts[0][coupon]")).toBe("coupon_walk40");
+    expect(form.get("metadata[applied_coupon_id]")).toBe("coupon_walk40");
+  });
+
+  it("refuses a link list the ticket did not sign and any link list on a PayPro offer", async () => {
+    await expectError(await prepare({ price_list_id: linkList }), 403, "PRICE_LIST_NOT_ALLOWED");
+    offer.provider = "paypro";
+    await expectError(await prepare({ price_list_id: linkList, ticket: ticket({ pl: [linkList] }) }), 403, "PRICE_LIST_NOT_ALLOWED");
+  });
+});
