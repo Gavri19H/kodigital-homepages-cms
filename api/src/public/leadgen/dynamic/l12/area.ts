@@ -1,3 +1,4 @@
+import { LG_DYN_PACKS } from "../packs.generated";
 import { registerDynQuoteArea, type DynIssue, type DynQuoteAreaDef } from "../registry";
 import { CLICK_ID_PARAMS } from "../shared/attribution";
 
@@ -15,8 +16,13 @@ export type L12Settings = {
   prefill?: L12Prefill[];
 };
 
-// Per-screen Flow choices: where Back goes and the screen's name in reports.
-export type L12Screen = { section: string; back?: string; report_name?: string };
+// Per-screen Flow choices: where Back goes (another screen, or stay on this
+// screen), the screen's name in reports and its address name (?screen=<name>).
+export type L12Screen = { section: string; back?: string; stay?: true; report_name?: string; address?: string };
+// The public Flow settings also name the pack that keeps a visitor on a "Stay"
+// screen and writes screen addresses. It loads only for a quote that uses them.
+export type L12PublicSettings = L12Settings & { nav_pack?: string };
+export const L12_NAV_PACK = "l12-nav";
 // Flow > "A/B version names in reports": the name partners receive for one A/B version.
 export type L12AbName = { variant: string; name: string };
 // Flow > "Fill answers from the link": the link parameter's name (as it is in the
@@ -24,7 +30,7 @@ export type L12AbName = { variant: string; name: string };
 export type L12Prefill = { param: string; question: string };
 
 const settingKeys = new Set(["v", "remember", "links", "ads", "codes", "test_all", "screens", "ab_names", "prefill"]);
-const screenKeys = new Set(["section", "back", "report_name"]);
+const screenKeys = new Set(["section", "back", "stay", "report_name", "address"]);
 export const MAX_FLOW_SCREENS = 200;
 export const MAX_AB_NAMES = 50;
 export const MAX_PREFILL = 20;
@@ -184,6 +190,7 @@ function validateScreens(screens: unknown): DynIssue[] {
   }
   const issues: DynIssue[] = [];
   const sections = new Set<string>();
+  const addresses = new Set<string>();
   for (const [index, screen] of screens.entries()) {
     const path = `screens[${index}]`;
     if (!isRecord(screen)) {
@@ -193,7 +200,7 @@ function validateScreens(screens: unknown): DynIssue[] {
     for (const key of Object.keys(screen)) {
       if (!screenKeys.has(key)) issues.push(issue(`${path}.${key}`, "unknown_screen_setting", "Remove this unrecognized screen setting."));
     }
-    const { section, back, report_name: name } = screen;
+    const { section, back, stay, report_name: name, address } = screen;
     if (!validScreenId(section)) {
       issues.push(issue(`${path}.section`, "invalid_screen_section", "Choose a screen with an id of 1 to 64 characters."));
     } else if (sections.has(section)) {
@@ -208,11 +215,26 @@ function validateScreens(screens: unknown): DynIssue[] {
         issues.push(issue(`${path}.back`, "back_to_same_screen", "Choose a different screen for Back."));
       }
     }
+    if (stay !== undefined && stay !== true) {
+      issues.push(issue(`${path}.stay`, "invalid_stay", "Set Stay on this screen to true, or leave this setting out."));
+    } else if (stay && back !== undefined) {
+      issues.push(issue(`${path}.back`, "back_and_stay", "Choose a screen for Back or Stay on this screen, not both."));
+    }
     if (name !== undefined && !validReportName(name)) {
       issues.push(issue(`${path}.report_name`, "invalid_report_name",
         "Enter a name in reports of 1 to 64 characters, without spaces at the start or end."));
     }
-    if (back === undefined && name === undefined) {
+    if (address !== undefined) {
+      if (typeof address !== "string" || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(address)) {
+        issues.push(issue(`${path}.address`, "invalid_address",
+          "Enter an address name of 1 to 40 lowercase letters, numbers or dashes, starting with a letter or number."));
+      } else if (addresses.has(address)) {
+        issues.push(issue(`${path}.address`, "duplicate_address", "Give each screen a different address name."));
+      } else {
+        addresses.add(address);
+      }
+    }
+    if (back === undefined && name === undefined && stay === undefined && address === undefined) {
       issues.push(issue(path, "empty_screen", "Choose where Back goes or a name in reports, or remove this screen."));
     }
   }
@@ -258,7 +280,7 @@ export const flowArea: DynQuoteAreaDef = {
   project(value) {
     if (!isL12Settings(value)) return undefined;
     // Saving Flow enables visit facts even when every optional setting is off.
-    const projected: L12Settings = { v: 1 };
+    const projected: L12PublicSettings = { v: 1 };
     if (value.remember) projected.remember = { days: value.remember.days };
     if (value.links?.length) projected.links = value.links.map(({ id, section, who }) => ({ id, section, who }));
     if (value.ads) {
@@ -269,9 +291,14 @@ export const flowArea: DynQuoteAreaDef = {
     if (value.codes) projected.codes = true;
     if (value.test_all) projected.test_all = true;
     if (value.screens?.length) {
-      projected.screens = value.screens.map(({ section, back, report_name }) => ({
-        section, ...(back !== undefined && { back }), ...(report_name !== undefined && { report_name }),
+      projected.screens = value.screens.map(({ section, back, stay, report_name, address }) => ({
+        section, ...(back !== undefined && { back }), ...(stay && { stay }),
+        ...(report_name !== undefined && { report_name }), ...(address !== undefined && { address }),
       }));
+      const pack = LG_DYN_PACKS[L12_NAV_PACK];
+      if (pack && value.screens.some(screen => screen.stay || screen.address !== undefined)) {
+        projected.nav_pack = "/lg/runtime/dyn/" + pack.file;
+      }
     }
     if (value.ab_names?.length) projected.ab_names = value.ab_names.map(({ variant, name }) => ({ variant, name }));
     if (value.prefill?.length) projected.prefill = value.prefill.map(({ param, question }) => ({ param, question }));

@@ -8,6 +8,7 @@ const itemCopy = [
   ["note", "Line under the name"],
   ["summary_name", "Name in the summary"],
   ["badge", "Badge"],
+  ["ribbon", "Ribbon text"],
 ] as const;
 
 // The island reuses one inspector across selections. The templates supply
@@ -20,7 +21,17 @@ export function plansSettingsHtml(): string {
         <select class="form-input" id="l9-picked-first"></select></div>
       <div data-l9-variants></div><p class="form-help" role="status" data-l9-versions-status hidden></p>
       <div class="form-group"><label class="form-label" for="l9-most-popular">Most popular</label>
-        <select class="form-input" id="l9-most-popular"></select></div>
+        <select class="form-input" id="l9-most-popular"></select>
+        <p class="form-help">A plan's own Ribbon text below replaces this ribbon on that plan.</p></div>
+      <fieldset class="form-group lg-inspector-field" data-l9-timed>
+        <legend class="form-label">Discount while a timer runs</legend>
+        <p class="form-help">The price list applies until the timer ends. Then the plans, the summary and the payment show the full price.</p>
+        <div class="form-group"><label class="form-label" for="l9-timed-list">Price list</label>
+          <select class="form-input" id="l9-timed-list"></select></div>
+        <div class="form-group"><label class="form-label" for="l9-timed-timer">Timer</label>
+          <select class="form-input" id="l9-timed-timer" aria-describedby="l9-timed-status"></select></div>
+        <p class="form-help" id="l9-timed-status" role="status"></p>
+      </fieldset>
       <div data-l9-items></div>
     </template>
     <template data-l9-product-row><div class="studio-row-between">
@@ -84,6 +95,104 @@ export const PLANS_SETTINGS_SCRIPT = `
       });
     });
     return products;
+  }
+
+  // Extra price lists of the picked offer, or of every offer in the picked auction.
+  function sourceLists(value) {
+    function choice(id) {
+      return (sourceOptions || []).find(function (option) { return option.value === id; });
+    }
+    var source = choice(value);
+    if (!source) return null;
+    var offers = value.indexOf('auction:') === 0
+      ? (source.row.offers || []).map(function (id) { return choice('offer:' + id); })
+      : [source];
+    var seen = Object.create(null);
+    var lists = [];
+    offers.forEach(function (offer) {
+      (offer && offer.row.price_lists || []).forEach(function (list) {
+        if (!list || list.kind !== 'extra' || seen[list.key]) return;
+        seen[list.key] = true;
+        lists.push({ value: list.key, label: list.name });
+      });
+    });
+    return lists;
+  }
+
+  var timerLoads = Object.create(null);
+  function timerQuote() {
+    var frame = document.querySelector('[data-frame-pick-quote]');
+    return (frame && frame.value) || new URLSearchParams(window.location.search).get('quote_id') || '';
+  }
+  function loadTimers(quote) {
+    if (timerLoads[quote]) return timerLoads[quote];
+    var request = timerLoads[quote] = fetch('/api/admin/leadgen/dyn/variables?quote_id=' + encodeURIComponent(quote), {
+      credentials: 'same-origin', headers: { Accept: 'application/json' }
+    }).then(function (response) {
+      if (!response.ok) throw new Error('Could not load timers.');
+      return response.json();
+    }).then(function (data) {
+      var timers = [];
+      ((data && data.groups) || []).forEach(function (group) {
+        (group.items || []).forEach(function (item) {
+          if (item && typeof item.id === 'string' && item.id.indexOf('timer:') === 0) timers.push({ value: item.id.slice(6), label: item.label });
+        });
+      });
+      return timers;
+    });
+    request.catch(function () { if (timerLoads[quote] === request) delete timerLoads[quote]; });
+    return request;
+  }
+
+  function timedChoices(select, choices, value, saved) {
+    select.textContent = '';
+    appendOption(select, '', 'Not used');
+    var listed = false;
+    (choices || []).forEach(function (choice) {
+      appendOption(select, choice.value, choice.label);
+      if (choice.value === value) listed = true;
+    });
+    if (value && !listed) appendOption(select, value, saved);
+    select.value = value;
+  }
+
+  function renderTimed(view) {
+    var timed = (view.node.props || {}).timed_list || {};
+    var lists = sourceLists(view.source);
+    timedChoices(view.timedList, lists, timed.list || '', 'Saved price list');
+    timedChoices(view.timedTimer, null, timed.timer || '', 'Saved timer');
+    view.timedLoaded = false;
+    view.form.querySelector('#l9-timed-status').textContent = lists && !lists.length ? 'This offer has no extra price lists yet.' : '';
+    showTimers(view);
+  }
+
+  // The quote's timers are read once a price list is picked.
+  function showTimers(view) {
+    var status = view.form.querySelector('#l9-timed-status');
+    if (!view.timedList.value || view.timedLoaded) return;
+    var quote = timerQuote();
+    if (!quote) {
+      status.textContent = 'Pick the quote in the preview bar to list its timers.';
+      return;
+    }
+    view.timedLoaded = true;
+    status.textContent = 'Loading timers\\u2026';
+    loadTimers(quote).then(function (timers) {
+      if (planView !== view) return;
+      timedChoices(view.timedTimer, timers, view.timedTimer.value, 'Saved timer');
+      status.textContent = timers.length ? '' : 'This quote has no timers yet. Add one under Variables.';
+    }, function () {
+      if (planView !== view) return;
+      view.timedLoaded = false;
+      status.textContent = 'Could not load timers. Pick the price list again to retry.';
+    });
+  }
+
+  function collectTimed(view, props) {
+    var list = view.timedList.value;
+    var timer = view.timedTimer.value;
+    if (list && timer) props.timed_list = { list: list, timer: timer };
+    else delete props.timed_list;
   }
 
   function loadPlanVersions() {
@@ -295,6 +404,7 @@ export const PLANS_SETTINGS_SCRIPT = `
       row.hidden = row.getAttribute('data-l9-mode-only') !== view.mode;
     });
     renderPlanChoices(view);
+    renderTimed(view);
   }
 
   function populatePlans(node, root) {
@@ -306,9 +416,11 @@ export const PLANS_SETTINGS_SCRIPT = `
       };
       form.addEventListener('input', markChoice);
       form.addEventListener('change', markChoice);
+      form.querySelector('#l9-timed-list').addEventListener('change', function () { if (planView) showTimers(planView); });
     }
     loadPlanVersions();
-    planView = { node: node, root: root, form: form, first: form.querySelector('#l9-picked-first'), popular: form.querySelector('#l9-most-popular') };
+    planView = { node: node, root: root, form: form, first: form.querySelector('#l9-picked-first'), popular: form.querySelector('#l9-most-popular'),
+      timedList: form.querySelector('#l9-timed-list'), timedTimer: form.querySelector('#l9-timed-timer') };
     renderPlanProducts(planView);
   }
 
@@ -340,6 +452,7 @@ export const PLANS_SETTINGS_SCRIPT = `
   }
 
   function collectPlans(view, props, items) {
+    collectTimed(view, props);
     var filterChanged = false;
     view.rows.forEach(function (row) {
       var key = row.product.key;

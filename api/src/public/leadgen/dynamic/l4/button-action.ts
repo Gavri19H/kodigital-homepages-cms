@@ -12,7 +12,8 @@ const FIELDS: Record<ButtonDo, readonly (keyof ButtonAction)[]> = {
   copy: ["copy", "copied_label", "hide_when_empty", "then_screen"],
   popup_open: ["popup"],
   popup_close: ["then_screen"],
-  price_list: ["list", "close_popup", "then_screen"],
+  price_list: ["list", "close_popup", "then_screen", "then_popup"],
+  scroll: ["part"],
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -112,6 +113,18 @@ function validate(value: unknown, node?: Record<string, unknown>): DynIssue[] {
         if (typeof entry !== "string" || !ID.test(entry)) issues.push(issue(key, "Choose a screen to go to next."));
         else if (action === "link" && value.new_tab !== true) {
           issues.push(issue(key, "Open the link in a new tab to also go to a screen."));
+        }
+        break;
+      case "then_popup":
+        // Optional. The picked pop-up opens after the price list applies.
+        if (entry === undefined) break;
+        if (typeof entry !== "string" || !ID.test(entry)) issues.push(issue(key, "Choose a pop-up to open next."));
+        else if (value.then_screen !== undefined) issues.push(issue(key, "Choose either a screen to go to or a pop-up to open next."));
+        break;
+      case "part":
+        // A part's id (question_id) on the button's own screen, picked in the studio.
+        if (typeof entry !== "string" || !entry || entry.length > 200 || /[\u0000-\u001f\u007f]/.test(entry)) {
+          issues.push(issue(key, "Choose a part of this screen to scroll to."));
         }
         break;
       case "links":

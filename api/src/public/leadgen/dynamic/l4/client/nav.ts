@@ -109,8 +109,28 @@ function goToScreen(screen?: string, then?: boolean): void {
   if (jump && pageHasErrors()) jump = undefined;
 }
 
-function perform(action: PublishedAction): void {
+// "Scroll to a part on this screen": the part's top lands below any bar pinned
+// to the top (L3 Stick > Top), which stays on screen while the page scrolls.
+function scrollToPart(part: string | undefined, from: HTMLElement): void {
+  const find = (root: ParentNode) => Array.from(root.querySelectorAll<HTMLElement>("[data-question-id]"))
+    .find(node => node.getAttribute("data-question-id") === part && !node.closest("[hidden]"));
+  const target = find(from.closest("[data-lg-section]") ?? document) ?? find(document);
+  if (!target) return;
+  const own = target.closest("[data-lg-stick-active=top]");
+  let offset = 0;
+  document.querySelectorAll<HTMLElement>("[data-lg-stick-active=top]").forEach(bar => {
+    if (bar !== own && !bar.closest("[hidden]")) offset = Math.max(offset, bar.getBoundingClientRect().height);
+  });
+  target.style.scrollMarginTop = offset + "px";
+  const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  target.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
+}
+
+function perform(action: PublishedAction, el: HTMLElement): void {
   switch (action.do) {
+    case "scroll":
+      scrollToPart(action.part, el);
+      break;
     case "go_to":
       goToScreen(action.screen);
       break;
@@ -126,6 +146,7 @@ function perform(action: PublishedAction): void {
     case "price_list":
       runtime.actions[ACTION_APPLY_PRICE_LIST]?.({ list: action.list });
       if (action.close_popup !== false) runtime.actions[ACTION_CLOSE_POPUP]?.({});
+      if (action.then_popup) runtime.actions[ACTION_OPEN_POPUP]?.({ section: action.then_popup, via: "button" });
       break;
   }
   if (action.then_screen) goToScreen(action.then_screen, true);
@@ -197,7 +218,7 @@ export const hooks: Partial<LgDynHooks> = {
       runtime.emit("button_tapped", {
         section, part: comp.question_id, action: action.do, label: authoredLabel,
       });
-      perform(action);
+      perform(action, el);
     });
   },
 };

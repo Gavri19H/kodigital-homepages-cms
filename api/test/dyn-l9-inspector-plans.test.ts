@@ -124,9 +124,9 @@ it("serves the plan controls and item templates in the registered Checkout inspe
   expect(version.querySelector("select")).toBeTruthy();
   const item = root.querySelector("[data-l9-item-row]")!.content!.querySelector("[data-l9-item]")!;
   expect(item.querySelectorAll("label").map(el => el.textContent)).toEqual(["Name shown", "Line under the name", "Name in the summary", "Badge",
-    "After the visitor picks a plan other than", "An exit price list applies", "A discount code applies"]);
+    "Ribbon text", "After the visitor picks a plan other than", "An exit price list applies", "A discount code applies"]);
   expect(item.querySelectorAll("button").map(el => el.textContent)).toEqual([
-    "+ Variable", "+ Variable", "+ Variable", "+ Variable", "Choose picture", "Remove picture",
+    "+ Variable", "+ Variable", "+ Variable", "+ Variable", "+ Variable", "Choose picture", "Remove picture",
   ]);
 
   const { script } = group();
@@ -137,7 +137,7 @@ it("serves the plan controls and item templates in the registered Checkout inspe
   expect(script).toContain("'/usage'");
   expect(script).toContain("'/variants'");
   const allowed = new Set<keyof Props>(["source", "mode", "show", "plans_look", "products", "picked_first", "picked_first_by_variant",
-    "most_popular", "popular_text", "price_shown", "items", "texts", "show_save_line", "dyn"]);
+    "most_popular", "popular_text", "price_shown", "items", "texts", "show_save_line", "timed_list", "dyn"]);
   for (const match of script.matchAll(/\bprops\.([a-z_]\w*)/g)) expect(allowed.has(match[1] as keyof Props)).toBe(true);
 });
 

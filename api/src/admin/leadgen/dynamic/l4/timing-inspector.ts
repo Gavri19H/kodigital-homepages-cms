@@ -19,6 +19,11 @@ function html(): string {
       ${choice("visual", "When a visual finishes", "Moves on when the loading bar, ring or chart on this screen finishes.")}
       ${choice("slides", "When the slides finish", "Moves on after the last slide.")}
     </div>
+    <div role="radiogroup" aria-label="When the visual finishes" data-l4-visual hidden>
+      <label class="lg-check"><input type="radio" name="l4-visual-after" data-l4="visual-after" value="move" checked> Move on</label>
+      <label class="lg-check"><input type="radio" name="l4-visual-after" data-l4="visual-after" value="unlock"> Unlock Continue</label>
+      <p class="form-help">Unlock Continue keeps the Continue button greyed out until the visual finishes. The visitor then taps it to move on.</p>
+    </div>
     <p class="form-help" role="status" data-l4-move-note hidden></p>
     <div data-l4-timer hidden>
       <label class="lg-check">Move on after <input type="number" class="form-input" style="width:6em" data-l4="move-seconds" min="${MIN_SECONDS}" max="${MAX_SECONDS}" step="0.1" value="${TIMER_DEFAULT_SECONDS}" aria-describedby="l4-move-seconds-error"> s</label>
@@ -48,6 +53,7 @@ const script = `(function () {
     var keys = Reflect.ownKeys(value);
     if (keys.indexOf('mode') < 0) return null;
     var mode = value.mode;
+    if (mode === 'visual' && keys.length === 2 && value.after === 'unlock') return { mode: mode, after: 'unlock' };
     if (mode === 'visual' || mode === 'slides') return keys.length === 1 ? { mode: mode } : null;
     if (mode !== 'timer' || keys.some(function (key) { return key !== 'mode' && key !== 'seconds' && key !== 'fill'; })) return null;
     var seconds = value.seconds;
@@ -63,12 +69,18 @@ const script = `(function () {
     var fill = root.querySelector('[data-l4="move-fill"]');
     var error = root.querySelector('#l4-move-seconds-error');
     var note = root.querySelector('[data-l4-move-note]');
-    var mode, lastSeconds, lastFill;
+    var visual = root.querySelector('[data-l4-visual]');
+    var afters = Array.prototype.slice.call(root.querySelectorAll('[data-l4="visual-after"]'));
+    var mode, lastSeconds, lastFill, lastAfter;
 
     function select(value) {
       mode = value;
       radios.forEach(function (radio) { radio.checked = radio.value === value; });
       timer.hidden = value !== 'timer';
+      visual.hidden = value !== 'visual';
+    }
+    function checkedAfter() {
+      return afters.some(function (radio) { return radio.checked && radio.value === 'unlock'; }) ? 'unlock' : 'move';
     }
     function showError(invalid) {
       seconds.setAttribute('aria-invalid', String(invalid));
@@ -89,6 +101,8 @@ const script = `(function () {
       lastFill = timed ? timing.fill : true;
       seconds.value = String(lastSeconds);
       fill.checked = lastFill;
+      lastAfter = timing && timing.after === 'unlock' ? 'unlock' : 'move';
+      afters.forEach(function (radio) { radio.checked = radio.value === lastAfter; });
       select(timing ? timing.mode : section.continue_mode === 'auto_advance' ? 'last_answer' : 'tap');
       showError(false);
       showNote('');
@@ -119,7 +133,15 @@ const script = `(function () {
         }
         setContinueMode('button');
         if (next === 'tap') delete section.continue_timing;
-        else if (next !== 'timer') section.continue_timing = { mode: next };
+        else if (next === 'slides') section.continue_timing = { mode: next };
+      }
+      if (next === 'visual') {
+        var after = checkedAfter();
+        if (changed || after !== lastAfter) {
+          lastAfter = after;
+          section.continue_timing = after === 'unlock' ? { mode: 'visual', after: 'unlock' } : { mode: 'visual' };
+        }
+        return;
       }
       if (next !== 'timer') return;
       var raw = Number(seconds.value);

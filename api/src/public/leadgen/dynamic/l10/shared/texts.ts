@@ -13,6 +13,8 @@ export const paymentTextDefaults = /* @__PURE__ */ Object.assign({}, hostTextDef
   pay_amount: "Pay {amount}",
   processing: "Processing",
   wallet_unavailable: "Wallet unavailable. You can pay by card.",
+  choice_wallet: "One-click payment",
+  choice_card: "Credit card",
   revised_total: "Your total is now {total}. Confirm this amount to pay.",
   declined: "Your payment was declined. Check your details or try another card.",
   technical: "We couldn't complete this payment. Please try again.",

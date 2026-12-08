@@ -168,12 +168,20 @@ export const visualKindsInspectorScript = `(function () {
     return name === 'zone' ? { after: anchor, label: text } : { point: anchor, text: text };
   }
 
+  // "Words at start and end" shows its two words; other label settings keep them hidden and unsaved.
+  function showWords(block) {
+    block.querySelector('[data-l6-words]').hidden = segment(block, 'labels') !== 'words';
+  }
+
   function setLine(block, line) {
     setPair(field(block, 'from-date').closest('[data-l6-value-pair]'), line.from_date);
     setPair(field(block, 'to-date').closest('[data-l6-value-pair]'), line.to_date);
     segment(block, 'shape', line.shape);
     field(block, 'points').value = String(line.points);
     segment(block, 'labels', line.labels);
+    setText(field(block, 'start-word'), line.start_word || '');
+    setText(field(block, 'end-word'), line.end_word || '');
+    showWords(block);
     field(block, 'area').checked = line.area;
     field(block, 'gradient').checked = line.gradient;
     ['zone', 'callout'].forEach(function (name) {
@@ -189,6 +197,11 @@ export const visualKindsInspectorScript = `(function () {
     var to = readPair(field(block, 'to-date').closest('[data-l6-value-pair]'));
     if (from) line.from_date = from;
     if (to) line.to_date = to;
+    showWords(block);
+    if (line.labels === 'words') {
+      line.start_word = field(block, 'start-word').value;
+      line.end_word = field(block, 'end-word').value;
+    }
     ['zone', 'callout'].forEach(function (name) {
       var value = annotation(block, name, line.points);
       if (value) line[name] = value;
@@ -639,6 +652,7 @@ export const visualKindsInspectorScript = `(function () {
       if (kind === 'bars') {
         segment(block, 'direction', saved.direction);
         field(block, 'shares').checked = saved.shares;
+        field(block, 'tick').checked = saved.tick === true;
       } else if (kind === 'scale') setText(field(block, 'you-label'), saved.you_label);
       else {
         segment(block, 'reveal', saved.reveal);
@@ -663,8 +677,10 @@ export const visualKindsInspectorScript = `(function () {
     } else if (kind === 'line') props.line = readLine(block);
     else {
       var items = readRows(block, kind);
-      if (kind === 'bars') props.bars = { direction: segment(block, 'direction'), items: items, shares: field(block, 'shares').checked };
-      else if (kind === 'scale') props.scale = { zones: items, you_label: field(block, 'you-label').value };
+      if (kind === 'bars') {
+        props.bars = { direction: segment(block, 'direction'), items: items, shares: field(block, 'shares').checked };
+        if (field(block, 'tick').checked) props.bars.tick = true;
+      } else if (kind === 'scale') props.scale = { zones: items, you_label: field(block, 'you-label').value };
       else props.cycle = { nodes: items, reveal: segment(block, 'reveal') };
     }
     mergeTextSpans(root, props);

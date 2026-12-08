@@ -8,7 +8,8 @@ export type PopupTrigger =
   | { kind: "condition"; condition: unknown }
   | { kind: "manual" };
 
-export type PopupShape = "sheet" | "card" | "toast";
+// T5 G12: "sheet_card" = a bottom sheet on phones, a centre card on wider screens.
+export type PopupShape = "sheet" | "card" | "toast" | "sheet_card";
 
 export interface PopupRule {
   id: string;
@@ -33,7 +34,7 @@ type Report = (path: string, code: string, message: string) => void;
 
 const sectionId = /^[A-Za-z0-9_-]{6,64}$/;
 const maxRules = 20;
-export const popupShapes: readonly PopupShape[] = ["sheet", "card", "toast"];
+export const popupShapes: readonly PopupShape[] = ["sheet", "card", "toast", "sheet_card"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -137,7 +138,7 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
     report("once", "invalid_once", "Choose Once per visitor, Once per screen visit, or Every time.");
   }
   if (rule.shape !== undefined && !popupShapes.includes(rule.shape as PopupShape)) {
-    report("shape", "invalid_shape", "Choose Theme default, Bottom sheet, Centre card, or Small toast.");
+    report("shape", "invalid_shape", "Choose Theme default, Bottom sheet, Centre card, Small toast, or Sheet on phones, centre card on wider screens.");
   }
   if (rule.show_when !== undefined && !isCondition(rule.show_when)) {
     report("show_when", "invalid_show_when", "Choose a condition or group of conditions for Only when.");

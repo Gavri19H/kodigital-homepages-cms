@@ -62,15 +62,25 @@ export const visualInspector: DynInspectorGroup = {
     ${valueRow("start", "Starts at")}${valueRow("end", "Ends at")}
     ${valueRow("min", "Lowest")}${valueRow("max", "Highest")}
     <fieldset class="form-group lg-l6-fieldset" data-l6-axis-ticks>
-      <legend class="form-label">Date axis</legend>
+      <legend class="form-label">Axis</legend>
+      <div class="form-group">
+        <label class="form-label" for="lg-l6-axis-kind">Under the line</label>
+        <select class="form-input" id="lg-l6-axis-kind">
+          <option value="dates">Months between the dates</option><option value="weeks">Weeks (Week 1 to N, one per point)</option>
+        </select>
+      </div>
       ${visualTextField("lg-l6-axis-start-label", "Start label", 40, true)}
       ${visualTextField("lg-l6-axis-goal-label", "Goal label", 40, true)}
+      ${visualTextField("lg-l6-axis-week-word", "Week word", 40).replace('maxlength="40"', 'maxlength="40" placeholder="Week"')}
       <label><input type="checkbox" id="lg-l6-axis-every-month" checked> Label every month</label>
     </fieldset>
     ${radioGroup("fill", "Fill", { value: "To a value", time: "Over a set time" })}
     <div class="form-group">
       <label class="form-label" for="lg-l6-seconds">Seconds</label>
       <input type="number" class="form-input" id="lg-l6-seconds" min="0.2" max="60" step="0.1">
+    </div>
+    <div class="form-group">
+      <label for="lg-l6-pause-popup"><input type="checkbox" id="lg-l6-pause-popup"> Pause while a pop-up is open</label>
     </div>
     <div class="form-group">
       <label class="form-label" for="lg-l6-show">Show</label>

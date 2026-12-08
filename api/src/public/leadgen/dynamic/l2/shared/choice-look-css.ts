@@ -12,8 +12,11 @@ export function choiceLookCss(): string {
   const group = ":is(.lg-answer-group,.lg-card-grid)";
   const cols = `${group}[data-l2-phone-cols][data-l2-phone-cols]`;
   const sub = "[data-l2-subtitles]>[data-lg-choice]";
+  // Any answer part: the label sits right before the marked part, before the
+  // field box that holds it, or before a choice's unit switch.
+  const hidden = "[data-l2-label=hidden]";
   return `
-.lg-label:has(+${group}[data-l2-label=hidden]){position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.lg-label:has(+${hidden},+*>${hidden},+[data-l2-choice-units]+${hidden}),.lg-label:has(+${group}[data-l2-label=hidden]){position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 @media (max-width:${PHONE_MAX}){
 ${cols}{grid-template-columns:repeat(var(--lg-l2-phone-cols),minmax(0,1fr))}
 ${cols}>*{grid-column-start:auto;grid-column-end:auto}

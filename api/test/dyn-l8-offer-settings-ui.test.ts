@@ -242,7 +242,8 @@ describe("product offer settings", () => {
     const settings = form.querySelector("[data-l8-settings]")!;
     expect(control(settings, "Apple Pay").checked).toBe(true);
     expect(control(settings, "Google Pay").checked).toBe(false);
-    expect(settings.querySelector("legend")?.textContent).toBe("Show prices in");
+    // G5 adds the wallet "Payment methods" picker before the currency picker.
+    expect(settings.querySelectorAll("legend").map(el => el.textContent)).toEqual(["Payment methods", "Show prices in"]);
     for (const [label, checked] of [["Offer currency only", false], ["Visitor's currency", true]] as const) {
       expect(control(settings, label).getAttribute("type")).toBe("radio");
       expect(control(settings, label).checked).toBe(checked);
@@ -366,6 +367,37 @@ describe("product offer settings", () => {
       ltv: { enabled: false, cache_seconds: 600, timeout_ms: 350 },
     });
     expect(saved.products.map(product => product.labels)).toEqual([[], [{ name: "category", text: "guide" }]]);
+  });
+});
+
+describe("G5 PayPal and payment method layout (walk-fit)", () => {
+  it("is off by default: unticked PayPal and 'Shown together' save no new wallet fields", async () => {
+    const offer = await seed();
+    const { form } = await openEditor(offer.id);
+    const settings = form.querySelector("[data-l8-settings]")!;
+    expect(control(settings, "PayPal").checked).toBe(false);
+    expect(control(settings, "Shown together").checked).toBe(true);
+    form.fire("submit");
+    await vi.waitFor(() => expect(form.querySelector("#l8-offer-status")!.textContent).toBe("Saved"));
+    const saved = (await loadProductOffer(bindings.DB, offer.id))!;
+    expect(saved.settings.wallets).toEqual({ apple_pay: true, google_pay: false });
+    expect(Object.keys(saved.settings.wallets)).toEqual(["apple_pay", "google_pay"]);
+  });
+
+  it("ticks PayPal and picks 'As a choice', saves both, and shows them again on reload", async () => {
+    const offer = await seed();
+    const { form } = await openEditor(offer.id);
+    const settings = form.querySelector("[data-l8-settings]")!;
+    toggle(settings, "PayPal");
+    toggle(settings, "As a choice (first pre-selected)");
+    form.fire("submit");
+    await vi.waitFor(() => expect(form.querySelector("#l8-offer-status")!.textContent).toBe("Saved"));
+    const saved = (await loadProductOffer(bindings.DB, offer.id))!;
+    expect(saved.settings.wallets).toEqual({ apple_pay: true, google_pay: false, paypal: true, layout: "choice" });
+    const reloaded = (await openEditor(offer.id)).form.querySelector("[data-l8-settings]")!;
+    expect(control(reloaded, "PayPal").checked).toBe(true);
+    expect(control(reloaded, "As a choice (first pre-selected)").checked).toBe(true);
+    expect(control(reloaded, "Shown together").checked).toBe(false);
   });
 });
 

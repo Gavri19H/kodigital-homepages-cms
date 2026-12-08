@@ -115,7 +115,10 @@ export function renderOfferSettings(ui: OfferControls, { wallets, currency, labe
       <div class="l8-choices">
         ${ui.checkbox("Apple Pay", "apple_pay", wallets.apple_pay)}
         ${ui.checkbox("Google Pay", "google_pay", wallets.google_pay)}
+        ${ui.checkbox("PayPal", "paypal", wallets.paypal === true)}
       </div>
+      ${ui.radios("Payment methods", "methods_layout", { together: "Shown together", choice: "As a choice (first pre-selected)" }, wallets.layout ?? "together")}
+      <p class="form-help">Stripe offers only. PayPal shows when the Stripe account has PayPal turned on.</p>
     </section>
     <section class="card">
       <div class="l8-header"><h2 class="card-title">Currency display</h2>${ui.button("Add rate", "add-rate")}</div>

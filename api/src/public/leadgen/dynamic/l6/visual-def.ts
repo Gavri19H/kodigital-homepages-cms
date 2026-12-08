@@ -10,7 +10,7 @@ export const visualDef: DynComponentDef = {
   type: "Visual",
   catalog: { category: "affordance", scope: "unit", produces: "", tokenSlots: ["visual"] },
   // When the engine is already running, registering l6 renders immediately.
-  packs: ["l1", "l6-text", "l6-bars", "l6-charts", "l6"],
+  packs: ["l1", "l6-text", "l6-bars", "l6-charts", "l6-cycle", "l6"],
   validate(node) {
     return validateVisualProps(node.props ?? {});
   },

@@ -26,7 +26,7 @@ const styles = `<style>
   [data-l7-popup-preview] > div { position:relative; box-sizing:border-box; width:65%; height:60%;
     background:var(--l7-preview-card); border:1px solid var(--l7-preview-border);
     border-radius:var(--l7-preview-corner, 0); }
-  [data-l7-popup-preview][data-shape="sheet"] > div { align-self:end; width:100%;
+  [data-l7-popup-preview][data-shape="sheet"] > div, [data-l7-popup-preview][data-shape="sheet_card"] > div { align-self:end; width:100%;
     border-radius:var(--l7-preview-corner, 0) var(--l7-preview-corner, 0) 0 0; }
   [data-l7-popup-preview][data-shape="toast"] > div { align-self:end; height:24%; margin-bottom:.5rem; }
   [data-l7-popup-preview][data-corner="small"] > div { --l7-preview-corner:var(--l7-preview-radius-sm); }
@@ -47,7 +47,9 @@ function render(theme: ThemeRecord & ThemeRecordDyn): string {
   const previewShadow = `--l7-preview-shadow-sm:${shadow.sm};--l7-preview-shadow-lg:${shadow.lg}`;
 
   return `${styles}<div data-l7-popup-settings>
-    ${radioGroup("Shape", "shape", settings.shape, { sheet: "Bottom sheet", card: "Centre card", toast: "Small toast" })}
+    ${radioGroup("Shape", "shape", settings.shape, {
+      sheet: "Bottom sheet", card: "Centre card", toast: "Small toast", sheet_card: "Sheet on phones, centre card on wider screens",
+    })}
     ${radioGroup("Corner", "corner", settings.corner, { none: "Square", small: "Small", medium: "Medium", large: "Large" })}
     ${radioGroup("Shadow", "shadow", settings.shadow, { none: "None", soft: "Soft", strong: "Strong" })}
     <div>

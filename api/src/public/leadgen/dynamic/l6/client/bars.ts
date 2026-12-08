@@ -24,6 +24,7 @@ registerDrawer("bars", ctx => {
   const { bars, fill, max } = ctx.props;
   const up = bars?.direction === "up";
   const shares = bars?.shares ?? false;
+  const ticks = bars?.tick === true;
   const items = (bars?.items ?? []).flatMap(item => {
     const label = ctx.text(item.label);
     const value = ctx.value(item.value);
@@ -68,6 +69,19 @@ registerDrawer("bars", ctx => {
     const name = div(item);
     name.textContent = label;
     name.style.overflowWrap = "anywhere";
+    let tick: HTMLDivElement | undefined;
+    if (ticks) {
+      // "Tick when full": the label row ends with a tick in the theme's good colour.
+      name.style.display = "flex";
+      name.style.justifyContent = "space-between";
+      name.style.gap = "var(--lg-space-xs)";
+      tick = div(name);
+      tick.setAttribute("data-lg-dyn-bar-tick", "");
+      tick.setAttribute("aria-hidden", "true");
+      tick.textContent = "\u2713";
+      tick.style.color = ctx.color("good");
+      tick.hidden = true;
+    }
 
     const track = div(item);
     Object.assign(track.style, {
@@ -106,16 +120,21 @@ registerDrawer("bars", ctx => {
       tip.style.flex = "none";
       tip.style[up ? "marginBottom" : "marginInlineStart"] = "var(--lg-space-xs)";
     }
-    return { bar, tip, lastShown: undefined as number | undefined };
+    return { bar, tip, tick, lastShown: undefined as number | undefined };
   });
 
   return {
     frame(t) {
       rows.forEach((row, i) => {
-        const { bar, tip } = row;
+        const { bar, tip, tick } = row;
         const progress = Math.min(1, Math.max(0, (t * (count + 1) - i) / 2));
         const filledPercent = fractions[i]! * progress * 100;
         bar.style[length] = `${filledPercent}%`;
+        if (tick) {
+          // The tick replaces this bar's number once the bar has filled.
+          tick.hidden = progress < 1;
+          if (tip) tip.hidden = !tick.hidden;
+        }
         if (!tip) return;
         if (numbers && !up) {
           tip.style.insetInlineStart = bar.style[length];

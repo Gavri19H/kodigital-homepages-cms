@@ -56,7 +56,7 @@ export interface Prepared {
   identity: "email" | "app_account";
   amountCents: number;
   currency: string;
-  wallets: { apple_pay: boolean; google_pay: boolean };
+  wallets: { apple_pay: boolean; google_pay: boolean; paypal?: boolean; layout?: "choice" };
   publishableKey?: string;
   stripePackUrl?: string;
   payproPackUrl?: string;

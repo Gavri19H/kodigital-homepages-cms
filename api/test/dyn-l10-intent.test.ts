@@ -568,6 +568,24 @@ describe("PayPro card fallback selection", () => {
   });
 });
 
+describe("G5 PayPal through Stripe (walk-fit)", () => {
+  const methods = (call: Call) => [...call.form.entries()]
+    .filter(([key]) => key.startsWith("payment_settings[payment_method_types]")).map(([, value]) => value);
+
+  it("is off by default: the subscription accepts card and Link only", async () => {
+    expect((await intent()).status).toBe(200);
+    expect(methods(stripeCalls("POST", "/v1/subscriptions")[0]!)).toEqual(["card", "link"]);
+  });
+
+  it("adds PayPal to the subscription and hands the tick and layout to the payment form when the offer picks them", async () => {
+    offer.wallets = { apple_pay: false, google_pay: false, paypal: true, layout: "choice" } as typeof offer.wallets;
+    const prepared = await prepare({ price_list_id: sale });
+    expect((await prepared.json<{ wallets: unknown }>()).wallets).toEqual({ apple_pay: false, google_pay: false, paypal: true, layout: "choice" });
+    expect((await intent()).status).toBe(200);
+    expect(methods(stripeCalls("POST", "/v1/subscriptions")[0]!)).toEqual(["card", "link", "paypal"]);
+  });
+});
+
 describe("Stripe intent", () => {
   it("creates the customer and deferred subscription on the offer connection, stores the result and numeric test quote", async () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.now());

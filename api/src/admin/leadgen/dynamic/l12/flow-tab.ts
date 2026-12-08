@@ -17,6 +17,8 @@ const FLOW_SCRIPT = `(function () {
   var testLink = field('test_link');
   var flowUrl = '/api/admin/leadgen/dyn/l12/flow?quote_id=' + encodeURIComponent(root.getAttribute('data-quote-id'));
   var nextId = 1;
+  // The Back choice "Stay on this screen". Screen ids never contain a colon.
+  var STAY = ':stay';
 
   function request(url, method, body) {
     var options = { method: method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
@@ -116,9 +118,12 @@ const FLOW_SCRIPT = `(function () {
       var entry = { section: row.getAttribute('data-l12-screen') };
       var back = row.querySelector('[name="back"]').value;
       var name = row.querySelector('[name="report_name"]').value.trim();
-      if (back) entry.back = back;
+      var address = row.querySelector('[name="address"]').value.trim();
+      if (back === STAY) entry.stay = true;
+      else if (back) entry.back = back;
       if (name) entry.report_name = name;
-      if (back || name) screens.push(entry);
+      if (address) entry.address = address;
+      if (back || name || address) screens.push(entry);
     });
     if (screens.length) settings.screens = screens;
     var abNames = [];
@@ -148,11 +153,16 @@ const FLOW_SCRIPT = `(function () {
     screens.forEach(function (item) {
       if (item.public_id !== screen.public_id) addOption(back, item.public_id, item.name);
     });
+    addOption(back, STAY, 'Stay on this screen');
     var name = row.querySelector('[name="report_name"]');
     name.setAttribute('aria-label', 'Name in reports for ' + screen.name);
+    var address = row.querySelector('[name="address"]');
+    address.setAttribute('aria-label', 'Address name for ' + screen.name);
     if (saved) {
-      if (saved.back) back.value = saved.back;
+      if (saved.stay) back.value = STAY;
+      else if (saved.back) back.value = saved.back;
       if (saved.report_name) name.value = saved.report_name;
+      if (saved.address) address.value = saved.address;
     }
     screenRows.appendChild(row);
   }
@@ -264,7 +274,7 @@ export function registerL12FlowTab(): void {
     <p class="form-help" data-l12-no-sites hidden>Turn the quote on for a site to get its link.</p>
     <div class="form-group"><button type="button" class="btn btn-secondary" data-l12-add>Add a link</button></div>
     <h3 class="card-title">Screens</h3>
-    <p class="form-help">Back goes to: the previous shown screen, or the screen you pick. Name in reports: the value of the "Screen name for reports" variable on this screen.</p>
+    <p class="form-help">Back goes to: the previous shown screen, or the screen you pick. Stay on this screen: no back button, and the browser Back button keeps the visitor on this screen. Name in reports: the value of the "Screen name for reports" variable on this screen. Address name: while this screen is on view, the page address ends with ?screen=name (lowercase letters, numbers and dashes).</p>
     <p class="form-help" data-l12-no-screens hidden>Place screens on the quote's pages to set them here.</p>
     <div data-l12-screens></div>
     <p class="form-help">Rule field "Opened with Back" (Yes or No): Yes while the visitor came to the screen with Back. A screen shown when it is Yes opens on Back even when it is skipped going forward.</p>
@@ -312,6 +322,7 @@ export function registerL12FlowTab(): void {
       <option value="">Previous shown screen</option>
     </select></label>
     <label class="form-label">Name in reports<input class="form-input" type="text" name="report_name" maxlength="64"></label>
+    <label class="form-label">Address name<input class="form-input" type="text" name="address" maxlength="40"></label>
   </template>
   <template data-l12-prefill-template>
     <label class="form-label">Link parameter name<input class="form-input" type="text" name="prefill_param" maxlength="40" aria-label="Link parameter name"></label>

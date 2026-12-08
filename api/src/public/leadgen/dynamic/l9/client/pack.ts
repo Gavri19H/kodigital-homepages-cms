@@ -2,8 +2,10 @@ import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { DynMoment } from "../../shared/moments";
 import type { GuardEngine } from "./guards";
+import { EVENT_TIMER_END } from "../../l1/client/timers";
+import { EVENT_DYN_VARS } from "../../shared/actions";
 import {
-  appliedExtraKey, applyExtraList, canRetryOffer, choosePlan, chosenPlan, initOfferPage,
+  applyExtraList, canRetryOffer, choosePlan, chosenPlan, extraFor, initOfferPage,
   loadOffer, offerUnavailable, paymentInFlight, setPaymentInFlight, subscribe,
 } from "./offer";
 import type { AddonSettings, OneTapHost, OneTapPack } from "./onetap";
@@ -34,6 +36,12 @@ function emitOnce(index: number, name: DynMoment, facts: Record<string, unknown>
   runtime.emit(name, facts);
 }
 
+// Timed price lists: redraw a Checkout only when its list starts or stops applying. The timer
+// pack announces its timers when it arrives (also after the prices drew), every tick and at the end.
+const timedChecks: (() => void)[] = [];
+const recheck = () => timedChecks.forEach(check => check());
+window.addEventListener(EVENT_TIMER_END, recheck);
+window.addEventListener(EVENT_DYN_VARS, recheck);
 runtime.register("l9", {
   boot(api: GuardEngine & PaymentEngine) {
     engine = api;
@@ -92,6 +100,8 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
   (views[index] ||= []).push(payment.watchVisibility(comp, host, render, redrawOnReady));
   let redrawAfterFailure = false;
   let displayedPrice: ReturnType<typeof productPrice> | null | undefined;
+  let drawnExtra: string | undefined;
+  if (props.timed_list) timedChecks.push(() => { if (extraFor(props) !== drawnExtra) render(); });
 
   function refreshGate(): void {
     payment.gate(host, show.payment, offerUnavailable(state));
@@ -110,7 +120,8 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const addons = answer && addon && picker ? addon.choices(answer, props, variantLabel, chosenPlan(picker)) : undefined;
     const plans = answer && (addons?.products ?? answer.products.filter(p => !p.addon && (!props.products || props.products.includes(p.key))));
     const product = addons ? addons.picked : plans && pickedProduct(plans, props, variantLabel, chosenPlan(state!));
-    const price = product && productPrice(answer!, product, appliedExtraKey);
+    const extra = drawnExtra = extraFor(props);
+    const price = product && productPrice(answer!, product, extra);
     const facts = answer ? {
       offer_id: answer.offer.id, arm: answer.arm, provider: answer.offer.provider, currency: answer.currency.code,
       ...(product && price && {
@@ -136,7 +147,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       redrawAfterFailure = displayedPrice?.cents !== price?.cents || displayedPrice?.list?.id !== price?.list?.id;
       return;
     }
-    if (guards?.observe(host, index, current, !!addon, { answer, product }, state && chosenPlan(state), appliedExtraKey, render)) return;
+    if (guards?.observe(host, index, current, !!addon, { answer, product }, state && chosenPlan(state), extra, render)) return;
     displayedPrice = price;
     const mount = guards?.mount ?? payment.mount;
     // Keep the server's reserved space during the initial request.

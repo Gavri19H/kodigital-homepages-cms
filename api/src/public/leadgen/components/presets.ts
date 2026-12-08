@@ -5380,7 +5380,7 @@ export function renderGridContainer(
     style({
       "--lg-gc-cols-d": String(cols("columnsDesktop", 3, 2, 5)),
       "--lg-gc-cols-t": String(cols("columnsTablet", 2, 1, 4)),
-      "--lg-gc-cols-m": String(cols("columnsMobile", 1, 1, 2)),
+      "--lg-gc-cols-m": String(cols("columnsMobile", 1, 1, 3)),
       gap: gridGapValue(design, propStr(node, "gap")),
     }) +
     `>` +

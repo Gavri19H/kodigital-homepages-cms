@@ -16,7 +16,7 @@ export const UNIT_COUNTRIES = [
 const CM_PER_INCH = 2.54;
 const POUNDS_PER_KG = 2.205;
 
-export function unitLabels(units: Units): Record<Unit, string> {
+export function unitLabels(units: Pick<Units, "pair"> & { custom?: { a: string; b: string } }): Record<Unit, string> {
   if (units.pair === "kg_lbs") return { a: "kg", b: "lbs" };
   if (units.pair === "cm_ftin") return { a: "cm", b: "ft + in" };
   const { a, b } = units.custom!;
@@ -68,7 +68,7 @@ export function fromStored(units: Units, unit: Unit, stored: number): number[] {
   return [units.pair === "kg_lbs" ? Math.round(value) : decimal(value)];
 }
 
-export function startUnit(units: Units, country?: unknown): Unit {
+export function startUnit(units: Pick<Units, "start" | "b_countries">, country?: unknown): Unit {
   if (units.start !== "country") return units.start;
   const countries = units.b_countries ?? ["US", "LR", "MM"];
   return typeof country === "string" && countries.includes(country.toUpperCase()) ? "b" : "a";

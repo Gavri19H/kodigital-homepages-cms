@@ -1,12 +1,15 @@
 import { keyedValues } from "./offer";
-import { fillPattern, formatMoney, type productPrice, type OfferAnswer, type OfferProduct } from "./price";
+import { fillPattern, formatMoney, perUnit, type productPrice, type OfferAnswer, type OfferProduct } from "./price";
 
 export type SummarySettings = {
   items?: Record<string, { name?: string; summary_name?: string }>;
-  texts?: { discount_line?: string; total?: string; save_line?: string; guarantee?: string };
+  texts?: { discount_line?: string; total?: string; save_line?: string; guarantee?: string; day_total?: string };
   show_save_line?: boolean;
+  show_day_total?: boolean;
+  // The per-day and save lines show only while the price is discounted.
+  only_on_discount?: boolean;
 };
-export type SummaryAmount = { kind: "line" | "discount" | "total"; amount: string };
+export type SummaryAmount = { kind: "line" | "discount" | "daily" | "total"; amount: string };
 type SummaryLine = [part: SummaryAmount | "save", label: string];
 
 const DEFAULT_DISCOUNT_AMOUNT = "\u2212{amount}";
@@ -19,8 +22,9 @@ export function buildSummaryLines(
   const money = (value: number) => formatMoney(value, answer.currency);
   const { name = product.name, summary_name = name } = keyedValues(props.items)[product.key] || {};
   const {
-    discount_line = DEFAULT_DISCOUNT_LINE, total = "Total today:", save_line = "You save {amount} ({%})",
+    discount_line = DEFAULT_DISCOUNT_LINE, total = "Total today:", save_line = "You save {amount} ({%})", day_total = "Total per day:",
   } = props.texts || {};
+  const extras = !props.only_on_discount || crossed !== undefined;
   const values = {
     list: list?.name ?? "",
     pct: savingPct,
@@ -39,7 +43,12 @@ export function buildSummaryLines(
     const wording = !list && label === DEFAULT_DISCOUNT_LABEL ? "Introductory discount ({%})" : label;
     lines.push([{ kind: "discount", amount: fillPattern(amountPattern, values) }, fillPattern(wording, values).trim()]);
   }
-  lines.push([{ kind: "total", amount: money(cents) }, total]);
-  if (props.show_save_line) lines.push(["save", fillPattern(save_line, values)]);
+  if (props.show_day_total && extras && product.interval.unit !== "once") {
+    lines.push([{ kind: "daily", amount: money(perUnit(cents, product.interval, "per_day")) }, day_total]);
+  }
+  // "{amount}" in the Total text places the total inside the sentence.
+  const inline = total.includes("{amount}");
+  lines.push([{ kind: "total", amount: inline ? "" : money(cents) }, inline ? total.split("{amount}").join(money(cents)) : total]);
+  if (props.show_save_line && extras) lines.push(["save", fillPattern(save_line, values)]);
   return lines;
 }

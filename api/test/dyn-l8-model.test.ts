@@ -354,6 +354,25 @@ describe("product offer documents", () => {
     expect(validateOfferDoc(doc)).toEqual({ doc, issues: [] });
   });
 
+  it("G5 keeps PayPal and the choice layout off by default and accepts them only as picked values", async () => {
+    expect(DEFAULT_OFFER_SETTINGS.wallets).toEqual({ apple_pay: false, google_pay: false });
+    const plain = validateOfferDoc(walkOffer());
+    expect(plain.issues).toEqual([]);
+    expect(Object.keys(plain.doc!.settings.wallets)).toEqual(["apple_pay", "google_pay"]);
+    const doc = walkOffer();
+    doc.settings.wallets = { apple_pay: false, google_pay: false, paypal: true, layout: "choice" };
+    expect(validateOfferDoc(doc)).toEqual({ doc, issues: [] });
+    expectIssues({ ...doc, settings: { ...doc.settings, wallets: { ...doc.settings.wallets, layout: "stacked" } } },
+      ["settings.wallets.layout"]);
+    expectIssues({ ...doc, settings: { ...doc.settings, wallets: { ...doc.settings.wallets, paypal: "yes" } } },
+      ["settings.wallets.paypal"]);
+    // The payment step reads the tick from the stored offer unchanged.
+    const bindings = env(openDb());
+    const offer = await createProductOffer(bindings.DB, doc);
+    expect((await readPaymentOffer(bindings.DB, bindings, offer.id!))?.wallets)
+      .toEqual({ apple_pay: false, google_pay: false, paypal: true, layout: "choice" });
+  });
+
   it("provides valid default settings with USD as the offer currency", () => {
     expect(DEFAULT_OFFER_SETTINGS.currency.code).toBe("USD");
     const { doc, issues } = validateOfferDoc({ ...walkOffer(), settings: DEFAULT_OFFER_SETTINGS });

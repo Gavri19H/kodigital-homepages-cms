@@ -350,7 +350,7 @@ describe("Visual registration and first paint", () => {
       expect(icon?.getAttribute("viewBox")).toBe("0 0 24 24");
       expect(dynComponents().filter(def => def.lane === "l6")).toMatchObject([{
         type: "Visual", catalog: { category: "affordance", scope: "unit", produces: "", tokenSlots: ["visual"] },
-        packs: ["l1", "l6-text", "l6-bars", "l6-charts", "l6"],
+        packs: ["l1", "l6-text", "l6-bars", "l6-charts", "l6-cycle", "l6"],
       }, {
         // G-J5: the Rating part is the lane's second, separately packed part.
         type: "Rating", packs: ["l1", "l6-rating"],

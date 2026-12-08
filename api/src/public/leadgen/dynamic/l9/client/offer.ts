@@ -1,5 +1,6 @@
 import { DYN_READY_GLOBAL, GLOBAL_TEST_TOKEN } from "../../shared/actions";
 import type { LinkCodes } from "../../shared/attribution";
+import type { LgDynRuntime } from "../../client/hooks";
 import type { OfferAnswer } from "./price";
 
 export type OfferSource = { auction: string } | { offer: string };
@@ -14,6 +15,7 @@ export type OfferState = {
   autoRetries?: number;
 };
 declare const window: Window & {
+  __LG_DYN__: LgDynRuntime;
   [DYN_READY_GLOBAL]?: Record<string, unknown>;
   [GLOBAL_TEST_TOKEN]?: string;
 };
@@ -109,6 +111,13 @@ export function applyExtraList(key: string): void {
   appliedExtraKey = key;
   stored("lg_dyn_l9_list:" + quote, key);
   Object.values(offers).forEach(notify);
+}
+
+// "Discount while a timer runs": the list applies while the picked quote timer has seconds left
+// (L1 reads a timer that has not started as its full length, and a removed timer as nothing).
+// A list the visitor applied (exit price, pop-up button) wins over it.
+export function extraFor({ timed_list: timed }: { timed_list?: { list: string; timer: string } }): string | undefined {
+  return appliedExtraKey ?? (timed && (window.__LG_DYN__.c("ruleValue", "timer:" + timed.timer) as number) > 0 ? timed.list : undefined);
 }
 
 class OfferError extends Error {

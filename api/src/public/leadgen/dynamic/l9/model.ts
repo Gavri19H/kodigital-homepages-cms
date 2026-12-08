@@ -13,7 +13,7 @@ const PARTS = [
   { key: "payment", label: "Payment", height: "--lg-space-xxl" },
   { key: "guarantee", label: "Guarantee line", height: "--lg-space-lg" },
 ] as const;
-const ITEM_TEXT_FIELDS = ["name", "note", "summary_name", "badge", "media_alt"] as const;
+const ITEM_TEXT_FIELDS = ["name", "note", "summary_name", "badge", "media_alt", "ribbon"] as const;
 export const CHECKOUT_TEXT_DEFAULTS = {
   unit: "per day",
   load_error: "Prices could not load. Please try again.",
@@ -28,12 +28,21 @@ export const CHECKOUT_PAYMENT_TEXT_FIELDS = (Object.keys(paymentTextDefaults) as
   placeholder: paymentTextDefaults[paymentKey],
 }));
 const TEXT_FIELDS = [
-  "button", "skip", "guarantee", "discount_line", "total", "save_line",
+  "button", "skip", "guarantee", "discount_line", "total", "save_line", "day_total",
   ...Object.keys(CHECKOUT_TEXT_DEFAULTS) as (keyof typeof CHECKOUT_TEXT_DEFAULTS)[],
   ...CHECKOUT_PAYMENT_TEXT_FIELDS.map(field => field.key),
 ] as const;
 const PRODUCT_PICKERS = ["picked_first", "most_popular"] as const;
 const PRODUCT_KEY = /^[a-z0-9_]{1,40}$/;
+// Price list keys share the product key shape (L8 model). Timer ids come from the quote's Variables area.
+const TIMER_ID = /^t[0-9]{1,4}$/;
+const FLAGS = ["show_save_line", "cross_unit", "show_day_total", "only_on_discount"] as const;
+const FLAG_MESSAGES: Record<(typeof FLAGS)[number], string> = {
+  show_save_line: "Turn Show what they save on or off.",
+  cross_unit: "Turn Cross out the old unit price too on or off.",
+  show_day_total: "Turn Show the total per day on or off.",
+  only_on_discount: "Turn Only while there is a discount on or off.",
+};
 // L8 product offers have their own prefix and the same Crockford ULID as auctions.
 const PRODUCT_OFFER_ID = /^lgpo_[0-9A-HJKMNP-TV-Z]{26}$/;
 
@@ -61,6 +70,11 @@ export interface CheckoutProps {
   items?: Record<string, CheckoutItem>;
   texts?: Partial<Record<(typeof TEXT_FIELDS)[number], string>>;
   show_save_line?: boolean;
+  // Off unless picked: an Extra price list of the offer applies until a quote timer ends.
+  timed_list?: { list: string; timer: string };
+  cross_unit?: boolean;
+  show_day_total?: boolean;
+  only_on_discount?: boolean;
 }
 
 export const CHECKOUT_DEFAULTS = {
@@ -72,7 +86,7 @@ export const CHECKOUT_DEFAULTS = {
 
 const PROP_FIELDS = [
   "source", ...Object.keys(CHECKOUT_DEFAULTS), "products", ...PRODUCT_PICKERS, "picked_first_by_variant",
-  "popular_text", "items", "texts", "show_save_line", "dyn",
+  "popular_text", "items", "texts", ...FLAGS, "timed_list", "dyn",
 ];
 const ITEM_FIELDS = [...ITEM_TEXT_FIELDS, "media", "note_when", "note_hide"];
 const SHOW_FIELDS = PARTS.map(part => part.key);
@@ -287,8 +301,19 @@ function readCheckout(node: Record<string, unknown>, issues?: DynIssue[]): Proje
       if (Object.keys(texts).length) props.texts = texts;
     } else issue(issues, "props.texts", "Enter the text to show in Checkout.");
   }
-  if (typeof raw.show_save_line === "boolean") props.show_save_line = raw.show_save_line;
-  else if (raw.show_save_line !== undefined) issue(issues, "props.show_save_line", "Turn Show what they save on or off.");
+  for (const flag of FLAGS) {
+    const on = raw[flag];
+    if (typeof on === "boolean") props[flag] = on;
+    else if (on !== undefined) issue(issues, "props." + flag, FLAG_MESSAGES[flag]);
+  }
+  if (raw.timed_list !== undefined) {
+    const timed = raw.timed_list;
+    if (isRecord(timed) && typeof timed.list === "string" && PRODUCT_KEY.test(timed.list) &&
+      typeof timed.timer === "string" && TIMER_ID.test(timed.timer)) {
+      checkFields(timed, ["list", "timer"], "props.timed_list", issues);
+      props.timed_list = { list: timed.list, timer: timed.timer };
+    } else issue(issues, "props.timed_list", "Choose a price list and a timer.");
+  }
   return props;
 }
 
@@ -326,7 +351,7 @@ function renderCheckoutPreview(props: ProjectedProps): string {
   const unitPrice = props.price_shown === "total" || oneTap || !unit ? "—" : "— " + unit;
   const rows = keys.map(key => {
     const item = items.get(key);
-    const secondary = [item?.badge, item?.note, key === props.most_popular ? props.popular_text ?? "Most popular" : ""]
+    const secondary = [item?.badge, item?.note, item?.ribbon ?? (key === props.most_popular ? props.popular_text ?? "Most popular" : "")]
       .filter((copy): copy is string => !!copy)
       .map(copy => `<small>${escapeHtml(copy)}</small>`).join("");
     return `<div data-l9-preview-plan${key === picked ? " data-picked" : ""}><span><b>${escapeHtml(planName(key))}</b>${secondary}</span><span>${escapeHtml(unitPrice)}</span></div>`;

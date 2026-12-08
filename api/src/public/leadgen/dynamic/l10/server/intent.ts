@@ -657,6 +657,8 @@ async function createSubscription(
   const built = buildSubscriptionParams({
     ...plans, couponId: couponFor(offer, priceListId, product.id),
     isFirstTime: !selection.regularPriceOnly && audit.isFirstTime, checkout, userId: buyer.userId ?? "", static: settings,
+    // The registry's wallet type predates PayPal. The offer settings carry the tick through unchanged.
+    paypal: (offer.wallets as { paypal?: boolean } | undefined)?.paypal === true,
   });
   audit.branch = built.branch;
   const idempotencyKey = `pw-sub-${idempotencyId}-${plan.planId}-${attemptId}`;

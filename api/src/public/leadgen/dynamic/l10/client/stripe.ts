@@ -10,7 +10,7 @@ type Method = SavedAttempt["paymentMethod"];
 type Acquisition = "first" | "returning" | "unknown";
 type StripeError = { type?: string; code?: string; message?: string };
 type WalletEvent = {
-  availablePaymentMethods?: { applePay?: boolean; googlePay?: boolean };
+  availablePaymentMethods?: { applePay?: boolean; googlePay?: boolean; paypal?: boolean };
   paymentFailed?(failure: { reason: "fail"; message: string }): void;
 };
 type Element = {
@@ -452,20 +452,23 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     ui.express.textContent = "";
     walletsAvailable = false;
     ui.express.hidden = true;
-    walletGroup = elements(["card", "link"]);
+    // PayPal is off unless the offer ticks it. Its approval returns through the same intent as a bank check.
+    const { apple_pay, google_pay, paypal } = prepared.wallets;
+    walletGroup = elements(paypal ? ["card", "link", "paypal"] : ["card", "link"]);
     const element = walletGroup.create("expressCheckout", {
-      buttonType: { applePay: "buy", googlePay: "buy" },
+      buttonType: { applePay: "buy", googlePay: "buy", ...(paypal && { paypal: "buynow" }) },
       paymentMethods: {
-        applePay: prepared.wallets.apple_pay ? "auto" : "never", googlePay: prepared.wallets.google_pay ? "auto" : "never",
-        amazonPay: "never", klarna: "never", paypal: "never", link: "never",
+        applePay: apple_pay ? "auto" : "never", googlePay: google_pay ? "auto" : "never",
+        amazonPay: "never", klarna: "never", paypal: paypal ? "auto" : "never", link: "never",
       },
     });
     wallet = element;
     element.on("confirm", event => { if (wallet === element) void pay("digital_wallet", event); });
     element.on("ready", event => {
       if (wallet !== element) return;
-      walletsAvailable = !!(event.availablePaymentMethods?.applePay || event.availablePaymentMethods?.googlePay);
-      walletHint = !walletsAvailable && (prepared.wallets.apple_pay || prepared.wallets.google_pay) ? text("wallet_unavailable") : "";
+      const found = event.availablePaymentMethods;
+      walletsAvailable = !!(found?.applePay || found?.googlePay || paypal && found?.paypal);
+      walletHint = !walletsAvailable && (apple_pay || google_pay || paypal) ? text("wallet_unavailable") : "";
       if (ctx.active() && !awaitingRetry && !complete) {
         ui.express.hidden = !walletsAvailable;
         if (!busy) ui.status(walletHint);

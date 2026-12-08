@@ -49,9 +49,18 @@ export type LimitOptions = {
   tap_order?: string; tap_rows?: Record<string, string>;
 };
 export type StickOptions = { to: "top" | "bottom" | "bottom_after_first" };
-export type OverPictureOptions = { picture: "first" };
+// T9: where the content sits on the picture (Top unless picked) and what is
+// behind it (the dark gradient unless "card": a theme card hugging the content).
+export type OverPictureOptions = { picture: "first"; place?: "middle" | "bottom"; backing?: "card" };
+// T9 (d): a CardPanel tinted with a picked theme role (light fill, stronger border).
+export type CardColourOptions = { colour: FunnelTokenRole };
 export type CornerOptions = { at: (typeof CORNERS)[number] };
 export type StepsOptions = { colour?: FunnelTokenRole };
+// T5 G11: "Scratch to reveal". The cover is a theme colour or the container's
+// first own picture; "popup" is the pop-up section opened when it is revealed.
+export type ScratchOptions = {
+  cover: FunnelTokenRole | "picture"; text?: string; popup?: string; hint?: true; confetti?: true;
+};
 
 export const CORNERS = ["top_right", "top_left", "bottom_right", "bottom_left"] as const;
 // Picked lists (F6): Studio offers these values only; validation keeps them.
@@ -76,7 +85,8 @@ function checkKeys(fields: Fields, allowed: readonly string[], report: Report): 
   }
 }
 
-type L3Pack = "l3" | "l3-containers" | "l3-fold" | "l3-layout" | "l3-stick" | "l3-picture" | "l3-place" | "l3-compare";
+type L3Pack =
+  | "l3" | "l3-containers" | "l3-fold" | "l3-layout" | "l3-stick" | "l3-picture" | "l3-place" | "l3-compare" | "l3-scratch";
 
 // Save and projection read the same fields. Old or malformed stored data can
 // publish only the fields the reader accepts, even if it bypassed the save gate.
@@ -119,6 +129,7 @@ const fieldNames = {
   in_turn: "Numbers count one after another", times: "Time on each slide", transition: "Slide change",
   transition_s: "Slide change time", scroll_s: "Continuous scroll", open_title: "Title while open",
   start_s: "Wait before the first slide", gradient: "Dark gradient behind the text",
+  hint: "Show a hand hint", confetti: "Celebrate on reveal: confetti",
 };
 
 function booleanField(fields: Fields, key: keyof typeof fieldNames, report: Report): boolean | undefined {
@@ -459,16 +470,46 @@ const pullUpOption: DynOptionGroupDef = {
 // Over picture is a display choice next to Slides and Collapsible. It is kept
 // under its own key so only containers that use it load its pack.
 export const overPictureOption = optionGroup<OverPictureOptions>(
-  "over_picture", "l3-picture", L3_CONTAINER_TYPES, ["picture"], ({ picture }, report, node) => {
+  "over_picture", "l3-picture", L3_CONTAINER_TYPES, ["picture", "place", "backing"], ({ picture, place, backing }, report, node) => {
     if (picture !== "first") {
       report("picture", "Choose the first picture as the background.");
       return undefined;
     }
     const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
     if (dyn && Object.hasOwn(dyn, "show_as")) report("picture", "Choose one way to show this container.");
-    return { picture };
+    // T9: Top and None are today's look and publish nothing new.
+    const projected: OverPictureOptions = { picture };
+    if (place === "middle" || place === "bottom") projected.place = place;
+    else if (place !== undefined && place !== "top") report("place", "Choose Top, Middle or Bottom for the place on the picture.");
+    if (backing === "card") projected.backing = backing;
+    else if (backing !== undefined && backing !== "none") report("backing", "Choose None or Theme card for the content backing.");
+    return projected;
   },
 );
+
+// T9 (d): the fill is a light tint and the border a stronger tint of the
+// picked theme role over the theme card colour. Server-drawn after the card's
+// own style, so it wins; nothing else changes.
+export const CARD_TINT_FILL = 8;
+export const CARD_TINT_BORDER = 25;
+const cardTint = (role: FunnelTokenRole, percent: number) =>
+  `color-mix(in srgb,var(--lg-dyn-role-${role},transparent) ${percent}%,var(--lg-dyn-role-card_background,#fff))`;
+const cardColour = optionGroup<CardColourOptions>(
+  "card_colour", null, ["CardPanel"], ["colour"], ({ colour }, report) => {
+    if (isFunnelTokenRole(colour)) return { colour };
+    report("colour", "Pick a theme colour for the card.");
+    return undefined;
+  },
+);
+const cardColourOption: DynOptionGroupDef = {
+  ...cardColour,
+  serverAttrs(value, node): Record<string, string> {
+    const options = cardColour.project(value, node);
+    return options
+      ? { style: `background:${cardTint(options.colour, CARD_TINT_FILL)};border-color:${cardTint(options.colour, CARD_TINT_BORDER)}` }
+      : {};
+  },
+};
 
 // Highlight is drawn by the server renderer (presets.ts highlightedText);
 // nothing is published to the page. W3: "struck" lists the phrases drawn
@@ -564,7 +605,41 @@ export const stepsOption = optionGroup<Required<StepsOptions>>(
   },
 );
 
+// T5 G11: Show as "Scratch to reveal" is a display choice next to Over picture,
+// under its own key so only scratch containers load its pack (client scratch.ts).
+// At half scratched the content shows and the picked pop-up (if any) opens.
+export const scratchOption = optionGroup<ScratchOptions>(
+  "scratch", "l3-scratch", L3_CONTAINER_TYPES, ["cover", "text", "popup", "hint", "confetti"], (fields, report, node) => {
+    const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
+    if (dyn && (Object.hasOwn(dyn, "show_as") || Object.hasOwn(dyn, "over_picture"))) {
+      report("cover", "Choose one way to show this container.");
+    }
+    const { cover, text, popup } = fields;
+    let projected: ScratchOptions | undefined;
+    if (cover === "picture") {
+      const pictures = (Array.isArray(node.children) ? node.children : [])
+        .filter(child => isRecord(child) && child.type === "ImageBlock");
+      if (pictures.length) projected = { cover };
+      else report("cover", "Add a picture to this container to use it as the cover.");
+    } else if (isFunnelTokenRole(cover)) projected = { cover };
+    else report("cover", "Pick a theme colour or the first picture for the cover.");
+    if (text !== undefined && text !== "") {
+      if (typeof text === "string" && text.length <= 80) {
+        if (projected && text.trim() !== "") projected.text = text;
+      } else report("text", "Use up to 80 characters for the text on the cover.");
+    }
+    if (popup !== undefined && popup !== "") {
+      if (typeof popup === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(popup)) {
+        if (projected) projected.popup = popup;
+      } else report("popup", "Choose a pop-up section to open when it is revealed.");
+    }
+    // T5: a hand moving over the cover until the first touch; a theme-coloured confetti burst on reveal.
+    for (const key of ["hint", "confetti"] as const) if (booleanField(fields, key, report) && projected) projected[key] = true;
+    return projected;
+  },
+);
+
 export const l3OptionGroups = [
   countUpOption, mediaOption, compareOption, showAsOption, limitOption, stickOption, pullUpOption, overPictureOption,
-  highlightOption, clampOption, iconListOption, cornerOption, stepsOption,
+  highlightOption, clampOption, iconListOption, cornerOption, stepsOption, scratchOption, cardColourOption,
 ];

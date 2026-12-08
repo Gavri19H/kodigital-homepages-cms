@@ -53,7 +53,8 @@ export function installCheckoutLayout(): void {
 .l9-tabs [aria-selected=true]{font-weight:bold}
 .l9-panel{border-start-start-radius:0;border-start-end-radius:0}
 [data-l9-summary]{display:grid;gap:var(--lg-space-sm)}
-[data-l9-line],[data-l9-total]{display:grid;grid-template-columns:minmax(0,1fr) fit-content(60%);align-items:baseline;gap:var(--lg-space-sm)}
+[data-l9-line],[data-l9-daily],[data-l9-total]{display:grid;grid-template-columns:minmax(0,1fr) fit-content(60%);align-items:baseline;gap:var(--lg-space-sm)}
+[data-l9-daily]{padding:var(--lg-space-sm);border-radius:var(--lg-radius-md);background:${role("button_secondary_bg")};font-weight:bold}
 [data-l9-label]{min-width:0;overflow-wrap:anywhere;text-align:start}
 [data-l9-amount],[data-l9-save]{overflow-wrap:anywhere;text-align:end}
 [data-l9-discount] [data-l9-amount],[data-l9-save]{color:${role("error")}}

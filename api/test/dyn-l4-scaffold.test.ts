@@ -20,7 +20,7 @@ it("registers the Continue button option, screen timing, quote copy step and scr
     lane: "l4", key: "button_action", forTypes: ["ContinueButton"], packs: ["l4"],
   }));
   expect(dynSectionFields()).toContainEqual(expect.objectContaining({
-    lane: "l4", key: "continue_timing", packs: ["l4"],
+    lane: "l4", key: "continue_timing", packs: ["l4-timing"],
   }));
   expect(dynCloneSteps()).toContainEqual(expect.objectContaining({
     lane: "l4", name: "l4-screen-refs", onQuoteCopy: expect.any(Function),
@@ -38,11 +38,11 @@ it("loads L4 on the first screen when that screen opts into timing", () => {
   const first = config.sections[0];
   assert.isDefined(first);
   first.continue_timing = { mode: "timer", seconds: 2, fill: false };
-  expect(packsFor(config)).toEqual({ first: ["l4"], later: [] });
+  expect(packsFor(config)).toEqual({ first: ["l4-timing"], later: [] });
 });
 
-it("registers the generated L4 pack once and keeps its served bytes within budget", () => {
-  const pack = LG_DYN_PACKS.l4;
+it.each(["l4", "l4-timing"])("registers the generated %s pack once and keeps its served bytes within budget", name => {
+  const pack = LG_DYN_PACKS[name];
   assert.isDefined(pack);
   expect(Buffer.byteLength(pack.js)).toBe(pack.bytes);
   expect(pack.bytes).toBeLessThanOrEqual(LG_DYN_PACK_MAX_BYTES);

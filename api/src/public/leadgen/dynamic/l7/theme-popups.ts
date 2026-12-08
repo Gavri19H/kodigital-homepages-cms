@@ -1,6 +1,7 @@
 import type { DynIssue, DynThemeGroupDef } from "../registry";
 
-const shapes = ["sheet", "card", "toast"] as const;
+// T5 G12: "sheet_card" = a bottom sheet on phones, a centre card on wider screens.
+const shapes = ["sheet", "card", "toast", "sheet_card"] as const;
 const corners = ["none", "small", "medium", "large"] as const;
 const shadows = ["none", "soft", "strong"] as const;
 
@@ -13,7 +14,7 @@ const defaults = {
 } as const;
 
 const messages = {
-  shape: "Choose Bottom sheet, Centre card, or Small toast.",
+  shape: "Choose Bottom sheet, Centre card, Small toast, or Sheet on phones, centre card on wider screens.",
   corner: "Choose Square, Small, Medium, or Large corners.",
   shadow: "Choose None, Soft, or Strong for the shadow.",
   backdrop: "Enter a whole percentage between 0 and 90.",

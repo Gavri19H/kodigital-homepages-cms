@@ -10,6 +10,8 @@ interface Entry {
   sectionId: string;
   el: HTMLElement;
   mode: ContinueTiming["mode"];
+  unlock: boolean;
+  locked?: HTMLElement[];
   fills: Map<HTMLElement, HTMLElement>;
   visibility?: MutationObserver;
   timeout?: number;
@@ -17,12 +19,38 @@ interface Entry {
 
 let engine: LgDynEngineApi;
 const entries = new Map<number, Entry>();
+// Wait tokens on a Continue, shared with the L2 tick box: the theme greys the
+// button (aria-disabled) while any token remains.
+const WAIT = "data-l2-wait";
+// L6 Visual hosts. Each one finishes after the screen opens.
+const VISUAL = '[data-lg-dyn="Visual"]';
+
+function hold(buttons: HTMLElement[], on: boolean): void {
+  for (const button of buttons) {
+    const tokens = new Set(button.getAttribute(WAIT)?.match(/\S+/g));
+    if (on) tokens.add("visual");
+    else tokens.delete("visual");
+    if (tokens.size) {
+      button.setAttribute(WAIT, [...tokens].join(" "));
+      button.setAttribute("aria-disabled", "true");
+    } else {
+      button.removeAttribute(WAIT);
+      button.removeAttribute("aria-disabled");
+    }
+  }
+}
+
+function release(entry: Entry): void {
+  if (entry.locked) hold(entry.locked, false);
+  entry.locked = undefined;
+}
 
 function stop(index: number): void {
   const entry = entries.get(index);
   if (!entry) return;
   entries.delete(index);
   entry.visibility?.disconnect();
+  release(entry);
   if (entry.timeout !== undefined) clearTimeout(entry.timeout);
   for (const fill of entry.fills.values()) fill.parentNode?.removeChild(fill);
 }
@@ -103,7 +131,9 @@ function finished(mode: "visual" | "slides", event: Event): void {
     const screen = element?.closest("[data-lg-section]");
     if (screen && screen !== entry.el) return;
   }
-  advance(entry);
+  // "Unlock Continue": the visitor's tap moves on.
+  if (entry.unlock) release(entry);
+  else advance(entry);
 }
 
 export const hooks: Partial<LgDynHooks> = {
@@ -119,12 +149,19 @@ export const hooks: Partial<LgDynHooks> = {
     stop(index);
     const timing = parseTiming(section[L4_KEYS.timing]);
     if (!timing) return;
-    const entry: Entry = { index, sectionId: section.section_public_id, el, mode: timing.mode, fills: new Map() };
+    const unlock = timing.mode === "visual" && timing.after === "unlock";
+    const entry: Entry = { index, sectionId: section.section_public_id, el, mode: timing.mode, unlock, fills: new Map() };
     entries.set(index, entry);
+    // Lock only when a visual on this screen will finish; otherwise Continue works as today.
+    if (unlock && el.querySelector(VISUAL)) hold(entry.locked = Array.from(el.querySelectorAll<HTMLElement>("[data-lg-continue]")), true);
     if (timing.mode === "timer") void startTimer(entry, timing);
   },
   // Continue may start an asynchronous route before screenLeave is delivered.
-  beforeNext: stop,
+  // A Continue still locked by its visual does not move on.
+  beforeNext(index) {
+    if (entries.get(index)?.locked) return false;
+    stop(index);
+  },
   screenLeave: stop,
 };
 

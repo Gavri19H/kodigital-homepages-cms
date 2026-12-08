@@ -1,4 +1,5 @@
 import { SUBTITLE_TYPES } from "../../../../public/leadgen/dynamic/l2/choice-look";
+import { L2_LABEL_TYPES } from "../../../../public/leadgen/dynamic/l2/shared/answer-label";
 import { CHOICE_LOOK_KEY } from "../../../../public/leadgen/dynamic/l2/shared/choice-look-css";
 import { L2_CHOICE_TYPES } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import type { DynInspectorGroup } from "../slots";
@@ -11,7 +12,7 @@ function html(): string {
         <option value="hidden">Hide on the page (screen readers still read it)</option>
       </select>
     </label>
-    <label class="form-label">Columns on phones
+    <label class="form-label" data-l2="look-phone-cols-field">Columns on phones
       <select class="form-select" data-l2="look-phone-cols">
         <option value="">Theme default</option>
         <option value="1">1</option>
@@ -23,6 +24,7 @@ function html(): string {
 
 const script = `
   var SUBTITLE_TYPES = ${JSON.stringify(SUBTITLE_TYPES)};
+  var CHOICE_TYPES = ${JSON.stringify(L2_CHOICE_TYPES)};
 
   function control(root, name) {
     return root.querySelector('[data-l2="look-' + name + '"]');
@@ -31,8 +33,10 @@ const script = `
   function populate(node, root) {
     var saved = node.props && node.props.dyn && node.props.dyn.choice_look || {};
     var subtitles = SUBTITLE_TYPES.indexOf(node.type) !== -1;
+    var choice = CHOICE_TYPES.indexOf(node.type) !== -1;
     control(root, 'label').value = saved.label === 'hidden' ? 'hidden' : '';
-    control(root, 'phone-cols').value = saved.phone_cols === 1 || saved.phone_cols === 2 ? String(saved.phone_cols) : '';
+    control(root, 'phone-cols-field').hidden = !choice;
+    control(root, 'phone-cols').value = choice && (saved.phone_cols === 1 || saved.phone_cols === 2) ? String(saved.phone_cols) : '';
     control(root, 'subtitles-field').hidden = !subtitles;
     control(root, 'subtitles').checked = subtitles && saved.subtitles === true;
   }
@@ -41,7 +45,7 @@ const script = `
     var look = {};
     if (control(root, 'label').value === 'hidden') { look.label = 'hidden'; }
     var cols = control(root, 'phone-cols').value;
-    if (cols === '1' || cols === '2') { look.phone_cols = Number(cols); }
+    if (CHOICE_TYPES.indexOf(node.type) !== -1 && (cols === '1' || cols === '2')) { look.phone_cols = Number(cols); }
     if (SUBTITLE_TYPES.indexOf(node.type) !== -1 && control(root, 'subtitles').checked) { look.subtitles = true; }
     if (Object.keys(look).length) {
       node.props = node.props || {};
@@ -57,7 +61,7 @@ const script = `
 export const groups: DynInspectorGroup[] = [{
   lane: "l2",
   key: CHOICE_LOOK_KEY,
-  target: { kind: "component", forTypes: L2_CHOICE_TYPES },
+  target: { kind: "component", forTypes: L2_LABEL_TYPES },
   tab: "style",
   title: "Answer layout",
   html,

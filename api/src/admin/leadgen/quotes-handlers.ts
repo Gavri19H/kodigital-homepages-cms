@@ -5393,7 +5393,9 @@ export async function previewVariantHandler(c: AdminContext): Promise<Response> 
 
   return c.json({
     preview: {
-      css: funnelChromeCss(design),
+      // The board's Preview tab runs no client script: answer-layout and
+      // answer-media rules ride here ("" when no part uses them).
+      css: funnelChromeCss(design) + answerMediaPreviewCss(nodesBySection.flat()),
       desktop: wrap("desktop", design.header.contentMaxWidth),
       mobile: wrap("mobile", design.breakpoints.mobileMax),
       section_count: resolved.sections.length,

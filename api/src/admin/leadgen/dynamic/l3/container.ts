@@ -2,6 +2,7 @@ import { FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel } from "../../../../public/lea
 import {
   L3_CONTAINER_TYPES, L3_STICK_TYPES, SCROLL_TIMES, SLIDE_CHANGE_TIMES, SLIDE_START_TIMES, SLIDE_TIMES,
 } from "../../../../public/leadgen/dynamic/l3/options";
+import { ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "../l2/popup-notes";
 import type { DynInspectorGroup } from "../slots";
 import { renderVarPickerButton } from "../var-picker";
 
@@ -28,6 +29,11 @@ const cornerLabels: Record<string, string> = {
   "": "No", top_right: "Top right", top_left: "Top left", bottom_right: "Bottom right", bottom_left: "Bottom left",
 };
 
+// T9: Over picture place and backing (picked, Top and None are today's look).
+const pictureLabels: Record<string, string> = {
+  top: "Top", middle: "Middle", bottom: "Bottom", none: "None", card: "Theme card",
+};
+
 const showAs: DynInspectorGroup = {
   lane: "l3", key: "show_as", target: { kind: "component", forTypes: L3_CONTAINER_TYPES },
   tab: "content", title: "Show as",
@@ -38,7 +44,24 @@ const showAs: DynInspectorGroup = {
     <label class="lg-check"><input type="radio" name="lg-l3-show-as" value="over_picture"> Over picture</label>
     <label class="lg-check"><input type="radio" name="lg-l3-show-as" value="ranked"> Ranked list</label>
     <label class="lg-check"><input type="radio" name="lg-l3-show-as" value="steps"> Steps</label>
+    <label class="lg-check"><input type="radio" name="lg-l3-show-as" value="scratch"> Scratch to reveal</label>
   </div>
+  <div data-scratch-settings hidden>
+    ${picked("scratch_cover", "Cover", '<option value="picture">The first picture in this container</option>'
+      + choices(FUNNEL_TOKEN_ROLES, value => "Theme colour: " + funnelTokenRoleLabel(value), "brand_primary"))}
+    <div class="form-group lg-inspector-field">
+      <label class="form-label" for="lg-l3-scratch_text">Text on the cover</label>
+      <input class="form-input" id="lg-l3-scratch_text" type="text" maxlength="80" placeholder="No text">
+    </div>
+    ${checkbox("scratch_hint", "Show a hand hint until the first touch")}
+    ${checkbox("scratch_confetti", "Celebrate on reveal: confetti")}
+    ${picked("scratch_popup", "When revealed", '<option value="">Nothing more</option>')}
+    <p class="form-help" data-scratch-popup-note hidden></p>
+    <p class="form-help">The visitor scratches the cover away. At half scratched the cover fades out and the parts show. A pop-up picked here opens over a pop-up that holds this card; both close together.</p></div>
+  <div data-picture-settings hidden>
+    ${picked("picture_place", "Place on the picture", choices(["top", "middle", "bottom"], value => pictureLabels[value]!))}
+    ${picked("picture_backing", "Content backing", choices(["none", "card"], value => pictureLabels[value]!))}
+    <p class="form-help">The first picture is the background. None keeps the theme's dark shade behind the parts; Theme card puts them on a rounded card in the theme's card colour that fits the parts.</p></div>
   <div data-steps-settings hidden>
     ${picked("steps_colour", "Line colour between the steps", choices(FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel, "border"))}
     <p class="form-help">A line joins each item's first part to the next item's first part.</p></div>
@@ -118,6 +141,9 @@ const showAs: DynInspectorGroup = {
       root.querySelector('[data-collapsible-settings]').hidden = mode !== 'collapsible';
       root.querySelector('[data-ranked-settings]').hidden = mode !== 'ranked';
       root.querySelector('[data-steps-settings]').hidden = mode !== 'steps';
+      root.querySelector('[data-picture-settings]').hidden = mode !== 'over_picture';
+      root.querySelector('[data-scratch-settings]').hidden = mode !== 'scratch';
+      if (mode === 'scratch') scratchPopups(root);
       var tapping = mode === 'ranked' && field(root, 'rank_order').value === 'tap';
       root.querySelector('[data-rank-tap]').hidden = !tapping;
       showRows(node, root, tapping ? pickedAnswer(root) : '', populate ? (((node.props || {}).dyn || {}).limit || {}).tap_rows || {} : null);
@@ -284,12 +310,62 @@ const showAs: DynInspectorGroup = {
       });
     }
 
+    // T5 G11: "When revealed: open pop-up" lists the quote's pop-ups (picked, F6).
+    var popupNotes = ${JSON.stringify({ pick: PICK_QUOTE_NOTE, attach: ATTACH_POPUP_NOTE, error: POPUP_LOAD_ERROR })};
+    function popupChoices(select, screens, selected) {
+      select.innerHTML = '<option value="">Nothing more</option>';
+      screens.forEach(function (screen) {
+        var option = document.createElement('option');
+        option.setAttribute('value', screen.id);
+        option.textContent = 'Open pop-up: ' + (screen.name || screen.headline || 'Pop-up');
+        select.appendChild(option);
+      });
+      select.value = selected;
+      if (selected && select.value !== selected) {
+        var kept = document.createElement('option');
+        kept.setAttribute('value', selected);
+        kept.textContent = 'Saved pop-up';
+        kept.disabled = true;
+        select.appendChild(kept);
+        select.value = selected;
+      }
+    }
+    function scratchPopups(root) {
+      var select = field(root, 'scratch_popup');
+      var note = root.querySelector('[data-scratch-popup-note]');
+      var quote = quoteOf(root);
+      if (root.lgScratchPopups && root.lgScratchPopups.quote === quote) return;
+      var list = root.lgScratchPopups = { quote: quote };
+      note.textContent = quote ? popupNotes.error : popupNotes.pick;
+      note.hidden = !!quote;
+      if (!quote) return;
+      fetch('/api/admin/leadgen/dyn/screens?quote_id=' + encodeURIComponent(quote)).then(function (response) {
+        if (!response.ok) throw new Error('Could not list pop-ups.');
+        return response.json();
+      }).then(function (data) {
+        if (root.lgScratchPopups !== list) return;
+        var screens = (data.screens || []).filter(function (screen) { return screen.popup === true; });
+        popupChoices(select, screens, select.value);
+        note.textContent = popupNotes.attach;
+        note.hidden = screens.length > 0;
+      }, function () {
+        if (root.lgScratchPopups === list) note.hidden = false;
+      });
+    }
+
     window.__LG_STUDIO_DYN__.group('show_as', {
       populate: function (node, root) {
         var saved = savedShowAs(node);
         var dyn = (node.props && node.props.dyn) || {};
-        var mode = dyn.over_picture ? 'over_picture' : (dyn.steps ? 'steps'
-          : (dyn.limit && dyn.limit.ranked ? 'ranked' : (saved.mode || 'list')));
+        var mode = dyn.over_picture ? 'over_picture' : (dyn.scratch ? 'scratch' : (dyn.steps ? 'steps'
+          : (dyn.limit && dyn.limit.ranked ? 'ranked' : (saved.mode || 'list'))));
+        var scratch = dyn.scratch || {};
+        field(root, 'scratch_cover').value = scratch.cover || 'brand_primary';
+        field(root, 'scratch_text').value = scratch.text || '';
+        field(root, 'scratch_hint').checked = scratch.hint === true;
+        field(root, 'scratch_confetti').checked = scratch.confetti === true;
+        root.lgScratchPopups = null;
+        popupChoices(field(root, 'scratch_popup'), [], scratch.popup || '');
         field(root, 'colour_by_position').checked = !!(dyn.limit && dyn.limit.colour_by_position);
         var tapOrder = (dyn.limit && dyn.limit.tap_order) || '';
         field(root, 'rank_order').value = tapOrder ? 'tap' : '';
@@ -298,6 +374,9 @@ const showAs: DynInspectorGroup = {
         field(root, 'pull').value = dyn.pull_up ? dyn.pull_up.step : '';
         field(root, 'corner').value = dyn.corner ? dyn.corner.at : '';
         field(root, 'steps_colour').value = (dyn.steps && dyn.steps.colour) || 'border';
+        var over = dyn.over_picture || {};
+        field(root, 'picture_place').value = over.place || 'top';
+        field(root, 'picture_backing').value = over.backing || 'none';
         field(root, 'slide_move').value = saved.scroll_s ? 'scroll' : 'step';
         field(root, 'scroll_s').value = String(saved.scroll_s || 30);
         field(root, 'transition').value = saved.transition || '';
@@ -353,9 +432,25 @@ const showAs: DynInspectorGroup = {
           delete dyn.limit.tap_rows;
           if (!Object.keys(dyn.limit).length) delete dyn.limit;
         }
-        if (mode === 'over_picture') dyn.over_picture = { picture: 'first' };
-        else delete dyn.over_picture;
-        if (mode === 'list' || mode === 'ranked' || mode === 'over_picture' || mode === 'steps') {
+        if (mode === 'over_picture') {
+          var overValue = { picture: 'first' };
+          var place = field(root, 'picture_place').value;
+          var backing = field(root, 'picture_backing').value;
+          if (place && place !== 'top') overValue.place = place;
+          if (backing && backing !== 'none') overValue.backing = backing;
+          dyn.over_picture = overValue;
+        } else delete dyn.over_picture;
+        if (mode === 'scratch') {
+          var scratchValue = { cover: field(root, 'scratch_cover').value };
+          var coverText = field(root, 'scratch_text').value;
+          if (coverText.trim()) scratchValue.text = coverText;
+          var revealPopup = field(root, 'scratch_popup').value;
+          if (revealPopup) scratchValue.popup = revealPopup;
+          if (field(root, 'scratch_hint').checked) scratchValue.hint = true;
+          if (field(root, 'scratch_confetti').checked) scratchValue.confetti = true;
+          dyn.scratch = scratchValue;
+        } else delete dyn.scratch;
+        if (mode === 'list' || mode === 'ranked' || mode === 'over_picture' || mode === 'steps' || mode === 'scratch') {
           delete dyn.show_as;
           return;
         }
@@ -510,4 +605,28 @@ const stick: DynInspectorGroup = {
     });`,
 };
 
-export const containerGroups: DynInspectorGroup[] = [showAs, limit, stick];
+// T9 (d): the Card part tinted with a picked theme colour (light fill,
+// stronger border); no colour keeps the theme's card.
+const cardColour: DynInspectorGroup = {
+  lane: "l3", key: "card_colour", target: { kind: "component", forTypes: ["CardPanel"] },
+  tab: "content", title: "Card colour",
+  html: () => `${picked("card_colour", "Card colour", '<option value="">Theme card</option>' + choices(FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel))}
+  <p class="form-help">A light tint of the picked theme colour fills the card and a stronger tint draws its border.</p>`,
+  script: `
+    window.__LG_STUDIO_DYN__.group('card_colour', {
+      populate: function (node, root) {
+        var saved = node.props && node.props.dyn && node.props.dyn.card_colour;
+        root.querySelector('#lg-l3-card_colour').value = (saved && saved.colour) || '';
+      },
+      collect: function (node, root) {
+        var colour = root.querySelector('#lg-l3-card_colour').value;
+        if (colour) {
+          node.props = node.props || {};
+          node.props.dyn = node.props.dyn || {};
+          node.props.dyn.card_colour = { colour: colour };
+        } else if (node.props && node.props.dyn) { delete node.props.dyn.card_colour; }
+      }
+    });`,
+};
+
+export const containerGroups: DynInspectorGroup[] = [showAs, limit, stick, cardColour];

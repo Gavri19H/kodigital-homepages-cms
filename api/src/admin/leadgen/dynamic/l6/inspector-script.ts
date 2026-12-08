@@ -46,6 +46,8 @@ export const visualInspectorScript = `${pickerScript}
     field(root, 'axis-start-label').value = ticks && ticks.start_label || '';
     field(root, 'axis-goal-label').value = ticks && ticks.goal_label || '';
     field(root, 'axis-every-month').checked = !ticks || ticks.every_month !== false;
+    field(root, 'axis-kind').value = ticks && ticks.weeks ? 'weeks' : 'dates';
+    field(root, 'axis-week-word').value = ticks && ticks.week_word || '';
   }
 
   function collectAxisTicks(root, props) {
@@ -56,6 +58,9 @@ export const visualInspectorScript = `${pickerScript}
     if (start) ticks.start_label = start;
     if (goal) ticks.goal_label = goal;
     if (!monthly || (props.axis_ticks && props.axis_ticks.every_month === true)) ticks.every_month = monthly;
+    if (field(root, 'axis-kind').value === 'weeks') ticks.weeks = true;
+    var week = field(root, 'axis-week-word').value;
+    if (week) ticks.week_word = week;
     if (Object.keys(ticks).length) props.axis_ticks = ticks;
     else delete props.axis_ticks;
   }
@@ -296,6 +301,7 @@ export const visualInspectorScript = `${pickerScript}
     radio(root, 'fill', fill.mode || seed.fill.mode);
     field(root, 'seconds').value = String(fill.seconds == null ? seed.fill.seconds : fill.seconds);
     field(root, 'show').value = fill.show || seed.fill.show;
+    field(root, 'pause-popup').checked = fill.pause_for_popup === true;
     field(root, 'title').value = props.title || '';
     setMessages(root, fill.messages || []);
     syncSpans(root, nodeSpans(props));
@@ -332,6 +338,8 @@ export const visualInspectorScript = `${pickerScript}
     fill.mode = radio(root, 'fill');
     fill.seconds = duration(field(root, 'seconds'));
     fill.show = field(root, 'show').value;
+    if (field(root, 'pause-popup').checked) fill.pause_for_popup = true;
+    else delete fill.pause_for_popup;
     mergeTextSpans(root, props);
     var messages = messageTexts(root);
     if (messages.length || Array.isArray(fill.messages)) fill.messages = messages;

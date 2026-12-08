@@ -44,6 +44,10 @@ const fixtures = [
   { key: "clamp", pack: "l3", types: ["TextBlock"], value: { max: 160, unit: "characters", more: "more", less: "less" } },
   { key: "corner", pack: "l3-place", types: containers, value: { at: "top_right" } },
   { key: "steps", pack: "l3-place", types: containers, value: { colour: "success" } },
+  // T5 G11: Scratch to reveal has its own pack.
+  { key: "scratch", pack: "l3-scratch", types: containers, value: { cover: "success", text: "Scratch to get your gift!", popup: "woohoo1" } },
+  // T9 (d): Card colour is drawn by the server on the Card part; no pack.
+  { key: "card_colour", pack: null, types: ["CardPanel"], value: { colour: "success" } },
 ] satisfies { key: string; pack: string | string[] | null; types: readonly PartType[]; value: Fields }[];
 
 function part(type: PartType, dyn?: Fields, props: Fields = {}): LeadgenComponentNode {

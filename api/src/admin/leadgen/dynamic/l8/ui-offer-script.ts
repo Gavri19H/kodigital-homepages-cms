@@ -303,7 +303,11 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
   function readSettings() {
     var settings = form.querySelector('[data-l8-settings]');
     return {
-      wallets: { apple_pay: field(settings, 'apple_pay').checked, google_pay: field(settings, 'google_pay').checked },
+      wallets: {
+        apple_pay: field(settings, 'apple_pay').checked, google_pay: field(settings, 'google_pay').checked,
+        paypal: field(settings, 'paypal').checked || undefined,
+        layout: radio('methods_layout') === 'choice' ? 'choice' : undefined
+      },
       currency: {
         code: value(settings, 'offer_currency'), show: radio('show_prices'),
         rates: all(settings, '[data-l8-rate]').map(function (row) {

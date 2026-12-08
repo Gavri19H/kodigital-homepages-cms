@@ -106,11 +106,13 @@ interface Options {
   late?: boolean;
   fallback?: boolean;
   reduced?: boolean;
+  // T5 G12: the viewport width the pop-up sees (default narrow).
+  width?: number;
   theme?: Record<string, string>;
   rules?: PopupRule[];
 }
 
-function page({ late = false, fallback = false, reduced = false, theme = {}, rules }: Options = {}) {
+function page({ late = false, fallback = false, reduced = false, width = 390, theme = {}, rules }: Options = {}) {
   const config = sections();
   const document = popupDocument(config, fallback);
   const root = document.querySelector("main")!;
@@ -122,7 +124,10 @@ function page({ late = false, fallback = false, reduced = false, theme = {}, rul
   }));
   const window = {
     setTimeout, clearTimeout, setInterval, clearInterval,
-    matchMedia: (query: string) => ({ matches: reduced && query === "(prefers-reduced-motion: reduce)" }),
+    matchMedia: (query: string) => {
+      const min = /^\(min-width: (\d+)px\)$/.exec(query);
+      return { matches: min ? width >= Number(min[1]) : reduced && query === "(prefers-reduced-motion: reduce)" };
+    },
   };
   const sandbox = createContext({ document, window, getComputedStyle, Element: MiniNode, HTMLElement: MiniNode, CSS: { escape: String } });
   const runtime: LgDynRuntime = runInContext(LG_DYN_ENGINE_JS + "\nwindow.__LG_DYN__", sandbox);
@@ -611,5 +616,102 @@ describe("G-E pop-up shape chosen on the rule", () => {
     h.open("notice");
     expect(shape()).toEqual(["card"]);
     expect(h.el(1).style.borderRadius).toBe("var(--lg-radius-xl)");
+  });
+});
+
+// Walk-fit T5 G12 (after-email-2 catalogue 053: bottom sheet at 390, centred
+// modal at 1280): "Sheet on phones, centre card on wider screens" switches at
+// the theme's desktop breakpoint, on the rule or as the theme's shape.
+describe("T5 G12 pop-up shape: sheet on phones, centre card on wider screens", () => {
+  const rules = [
+    { id: "pay", popup: "notice", where: [], once: false, trigger: { kind: "manual" }, shape: "sheet_card" },
+  ] as PopupRule[];
+  const shape = (h: ReturnType<typeof visit>) =>
+    ["sheet", "card", "toast", "sheet_card"].filter(name => h.find(openHost).classList.contains("lg-dyn-popup--" + name));
+
+  it.each([
+    [390, "sheet", "var(--lg-radius-xl) var(--lg-radius-xl) 0 0"],
+    [699, "sheet", "var(--lg-radius-xl) var(--lg-radius-xl) 0 0"],
+    [700, "card", "var(--lg-radius-xl)"],
+    [1280, "card", "var(--lg-radius-xl)"],
+  ])("a rule's shape at %ipx opens as a %s", (width, expected, radius) => {
+    const h = visit({ reduced: true, width, theme: { shape: "card", "--lg-bp-desktop-min": "700px" }, rules });
+    h.open("notice");
+    expect(shape(h)).toEqual([expected]);
+    expect(h.el(1).style.borderRadius).toBe(radius);
+  });
+
+  it("the theme's shape switches at the default 640px breakpoint when the theme has none", () => {
+    for (const [width, expected] of [[639, "sheet"], [640, "card"]] as const) {
+      const h = visit({ reduced: true, width, theme: { shape: "sheet_card" } });
+      h.open("notice");
+      expect(shape(h)).toEqual([expected]);
+      h.close();
+    }
+  });
+
+  it("existing shapes ignore the width", () => {
+    for (const fixed of ["sheet", "card", "toast"]) {
+      const h = visit({ reduced: true, width: 1280, theme: { shape: fixed } });
+      h.open("notice");
+      expect(shape(h)).toEqual([fixed]);
+      h.close();
+    }
+  });
+});
+
+// Walk-fit T5 (after-email-2 R002: the "Woo hoo" sheet opens over the scratched
+// card, which stays dimmed behind it). A pop-up opened with stack keeps the open
+// one under it; closing or leaving from the top one closes both.
+describe("T5 stacked pop-up over the open one", () => {
+  const openHosts = (h: ReturnType<typeof visit>) => h.document.querySelectorAll(openHost);
+  const stackOpen = (h: ReturnType<typeof visit>) =>
+    h.runtime.actions[ACTION_OPEN_POPUP]!({ section: "empty", via: "scratch", stack: true });
+
+  it("keeps the first pop-up open and dimmed under the second", () => {
+    const h = visit({ reduced: true });
+    h.open("notice");
+    stackOpen(h);
+    const hosts = openHosts(h);
+    expect(hosts).toHaveLength(2);
+    expect(hosts[0]!.querySelector('[data-lg-section-id="notice"]')).not.toBeNull();
+    expect(hosts[1]!.querySelector('[data-lg-section-id="empty"]')).not.toBeNull();
+    // The top pop-up's own backdrop dims the one under it; it comes later in the page.
+    expect(hosts[1]!.querySelector(".lg-dyn-popup-backdrop")).not.toBeNull();
+    const root = hosts[0]!.parentNode!;
+    expect(root.children.indexOf(hosts[1]!)).toBeGreaterThan(root.children.indexOf(hosts[0]!));
+    expect(h.emit.mock.calls.filter(([name]) => name === "popup_closed")).toEqual([]);
+  });
+
+  it("closes both when the top one is closed", () => {
+    const h = visit({ reduced: true });
+    h.open("notice");
+    stackOpen(h);
+    click(openHosts(h)[1]!.querySelector("[data-lg-dyn-popup-x]")!);
+    expect(openHosts(h)).toHaveLength(0);
+    expect(h.el(1).hidden).toBe(true);
+    expect(h.el(3).hidden).toBe(true);
+    expect(h.emit.mock.calls.filter(([name]) => name === "popup_closed").map(([, props]) => props)).toEqual([
+      { popup: "empty", reason: "x" }, { popup: "notice", reason: "x" },
+    ]);
+  });
+
+  it("closes both when the visitor leaves the screen from the top one (checkout)", () => {
+    const h = visit({ reduced: true });
+    h.open("notice");
+    stackOpen(h);
+    h.runtime.c("screenLeave", 0, h.config[0]!);
+    expect(openHosts(h)).toHaveLength(0);
+    expect(h.emit.mock.calls.filter(([name]) => name === "popup_closed").map(([, props]) => props)).toEqual([
+      { popup: "empty", reason: "screen" }, { popup: "notice", reason: "screen" },
+    ]);
+  });
+
+  it("a pop-up opened without stack still replaces the open one", () => {
+    const h = visit({ reduced: true });
+    h.open("notice");
+    h.open("empty");
+    expect(openHosts(h)).toHaveLength(1);
+    expect(h.el(1).hidden).toBe(true);
   });
 });

@@ -114,6 +114,7 @@ function load(): void {
     };
   }
   window.__LG_DYN__.register("l12", hooks);
+  if (flow.nav_pack) window.__LG_DYN__.loadPack(flow.nav_pack).catch(() => undefined);
 }
 
 function screenHooks(hooks: Partial<LgDynHooks>, flow: ScreenFlow, store: Record<string, unknown>, byBack: boolean): void {
