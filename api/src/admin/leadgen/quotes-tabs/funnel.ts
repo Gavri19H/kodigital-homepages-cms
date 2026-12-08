@@ -5076,7 +5076,8 @@ export const QUOTE_EDITOR_SCRIPT = `
   //
   // Why the swap is safe here: every board handler is DELEGATED on document
   // or on the editor root, both OUTSIDE the swapped panel, so they
-  // keep firing against the new nodes. The few element references captured at
+  // keep firing against the new nodes (F6 MAJOR-1: never bind a handler to a
+  // node inside the panel -- it dies with the first save). The few element references captured at
   // boot ARE inside it, so rebindBoardRefs() re-resolves them — they are
   // IIFE-scope vars, so re-assigning updates every closure that captured
   // them. Anything unexpected (no panel in the response, a network failure)
@@ -6308,10 +6309,14 @@ export const QUOTE_EDITOR_SCRIPT = `
   // R2 P2 FIX-FIRST (MINOR-4): live sentence — recomputed as the operator
   // types a value or switches a field/op/section (both event kinds; selects
   // fire 'change', the text input fires 'input').
-  if (ruledDialog) {
-    ruledDialog.addEventListener('input', refreshRuledSentence);
-    ruledDialog.addEventListener('change', refreshRuledSentence);
+  // F6 MAJOR-1: BOUND ON document, like the A/B dialog above -- this dialog
+  // is inside the panel refreshBoard() swaps, so a listener on the dialog
+  // itself stopped after the first board save.
+  function onRuledDialogEdit(ev) {
+    if (ancestorWithAttr(ev.target, 'data-shared-ruled-dialog')) { refreshRuledSentence(); }
   }
+  document.addEventListener('input', onRuledDialogEdit);
+  document.addEventListener('change', onRuledDialogEdit);
 
   /* ============ DRAG ENGINE (in-house mouse + touch; both engines) ========== */
   // P8 B5 (contract §5 B5): three things were missing and all three made a
@@ -6613,7 +6618,11 @@ export const QUOTE_EDITOR_SCRIPT = `
       cards[i].style.display = (okQ && okF) ? '' : 'none';
     }
   }
-  if (searchInput) { searchInput.addEventListener('input', applyLibFilter); }
+  // F6 MAJOR-1: delegated on document, like the drag entry points (DELEGATED
+  // EVENTS) -- the search box is inside the panel refreshBoard() swaps.
+  document.addEventListener('input', function (ev) {
+    if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-lib-search') !== null) { applyLibFilter(); }
+  });
 
   /* ================= DELEGATED EVENTS ================= */
   // The controls a press must NOT start a drag on (they open menus/dialogs or
@@ -6638,7 +6647,14 @@ export const QUOTE_EDITOR_SCRIPT = `
     }
     return null;
   }
-  (shell || document).addEventListener('mousedown', function (ev) {
+  // F6 MAJOR-1: both drag entry points are DELEGATED on document. They were
+  // bound to .lg-board-shell, which lives INSIDE the builder panel that
+  // refreshBoard() swaps after every save, so the first in-place save left
+  // them on a detached node and every later drag (library, chip, the T11
+  // refusal) silently did nothing until a reload. document is never swapped
+  // and is bound once, so it can neither die with the panel nor double-bind;
+  // dragSourceFor only answers for board parts, so nothing else drags.
+  document.addEventListener('mousedown', function (ev) {
     var src = dragSourceFor(ev.target, false);
     if (src) { startDrag(src.kind, src.el, ev, false); }
   }, true);
@@ -6647,7 +6663,7 @@ export const QUOTE_EDITOR_SCRIPT = `
   // of scrolling; a single-finger press on a grip drags, multi-touch and every
   // other surface (the card body, the board, the rails) are left to the
   // browser so the page still scrolls under a finger.
-  (shell || document).addEventListener('touchstart', function (ev) {
+  document.addEventListener('touchstart', function (ev) {
     if (!ev.touches || ev.touches.length !== 1) { return; }
     var src = dragSourceFor(ev.target, true);
     if (src) { startDrag(src.kind, src.el, ev, true); }

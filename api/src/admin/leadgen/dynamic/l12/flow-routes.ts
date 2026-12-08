@@ -1,5 +1,6 @@
 import { answerRefNames } from "../../../../public/leadgen/dynamic/l1/answer-key";
 import { forgetConnectorsArea } from "../../../../public/leadgen/dynamic/l11/server/area-cache";
+import type { ConnectorsArea } from "../../../../public/leadgen/dynamic/l11/shared/model";
 import { flowArea, L12_AREA, readL12Settings, type L12Settings } from "../../../../public/leadgen/dynamic/l12/area";
 import { OPENED_WITH_BACK_FIELD } from "../../../../public/leadgen/dynamic/l12/rules";
 import { registerDynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
@@ -52,20 +53,80 @@ async function quoteScreenRows(db: D1Database, quoteId: number) {
   return rows.results;
 }
 
-// "Show this screen only when" fields: every answer of the quote (any screen),
-// each with the screens that ask it, then the dynamic fields a part's show-when
-// offers (rule-fields.ts questionRuleFields with the providers), and "Opened with
-// Back", which saving Flow turns on.
-type ScreenRuleField = RuleBuilderField & { screens?: string[] };
+// The screen orders a visitor can walk: one per funnel version, each starting
+// with the quote's shared first page.
+async function screenOrders(db: D1Database, quoteId: number): Promise<string[][]> {
+  const rows = await db.prepare(`
+    SELECT p.variant_id, s.public_id
+    FROM leadgen_funnel_variant_sections p JOIN leadgen_sections s ON s.id = p.section_id
+    WHERE p.quote_id = ? OR p.variant_id IN (
+      SELECT v.id FROM leadgen_funnel_variants v
+      JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.quote_id = ?
+    )
+    ORDER BY p.variant_id IS NOT NULL, p.variant_id, p.position, p.id
+  `).bind(quoteId, quoteId).all<{ variant_id: number | null; public_id: string }>();
+  const shared: string[] = [];
+  const versions = new Map<number, string[]>();
+  for (const row of rows.results) {
+    if (row.variant_id === null) shared.push(row.public_id);
+    else versions.set(row.variant_id, [...versions.get(row.variant_id) ?? [], row.public_id]);
+  }
+  return versions.size ? [...versions.values()].map(order => [...shared, ...order]) : [shared];
+}
+
+// "Email is already a customer" (the l11 rule field provider) is answered by the
+// quote's App account connector. Without one it is never known.
+const ALREADY_CUSTOMER_FIELD = "dyn:l11:already_customer";
+async function hasAppAccountConnector(db: D1Database, quoteId: number): Promise<boolean> {
+  try {
+    const row = await db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'connectors'")
+      .bind(quoteId).first<{ json: string }>();
+    if (!row) return false;
+    const area = JSON.parse(row.json) as Partial<ConnectorsArea> | null;
+    return Array.isArray(area?.connectors) && area.connectors.some(connector => connector?.kind === "app_account");
+  } catch {
+    // Older databases can lack the table; a damaged row offers no connector.
+    return false;
+  }
+}
+
+// "Show this screen only when" fields: every answer of the quote, each with the
+// screens that ask it and the screens it is already given on (known_on: a
+// screen that asks it comes earlier in at least one funnel version; a screen's
+// own answers and answers asked only later are never known when it shows), then
+// the dynamic fields a part's show-when offers (rule-fields.ts
+// questionRuleFields with the providers; "Email is already a customer" only
+// with an App account connector), and "Opened with Back", which saving Flow
+// turns on.
+type ScreenRuleField = RuleBuilderField & { screens?: string[]; known_on?: string[] };
 async function screenRuleFields(db: D1Database, quoteId: number): Promise<ScreenRuleField[]> {
   const { questionRuleFields } = await import("../../rule-fields");
-  const rows = await quoteScreenRows(db, quoteId);
+  const [rows, orders, appAccount] = await Promise.all([
+    quoteScreenRows(db, quoteId), screenOrders(db, quoteId), hasAppAccountConnector(db, quoteId),
+  ]);
   const askedOn = new Map<string, string[]>();
+  const asks = new Map<string, string[]>();
   for (const row of rows) {
-    for (const { internal_field: field } of questionRuleFields([row])) askedOn.set(field, [...askedOn.get(field) ?? [], row.public_id]);
+    const fields = questionRuleFields([row]).map(field => field.internal_field);
+    asks.set(row.public_id, fields);
+    for (const field of fields) askedOn.set(field, [...askedOn.get(field) ?? [], row.public_id]);
+  }
+  const knownOn = new Map<string, Set<string>>();
+  for (const order of orders) {
+    const given = new Set<string>();
+    for (const screen of order) {
+      for (const field of given) {
+        if (askedOn.get(field)?.includes(screen)) continue;
+        knownOn.set(field, (knownOn.get(field) ?? new Set<string>()).add(screen));
+      }
+      for (const field of asks.get(screen) ?? []) given.add(field);
+    }
   }
   const fields: ScreenRuleField[] = (await questionRuleFields(rows, { db, quoteId }))
-    .map(field => askedOn.has(field.internal_field) ? { ...field, screens: askedOn.get(field.internal_field) } : field);
+    .filter(field => appAccount || field.internal_field !== ALREADY_CUSTOMER_FIELD)
+    .map(field => askedOn.has(field.internal_field)
+      ? { ...field, screens: askedOn.get(field.internal_field), known_on: [...knownOn.get(field.internal_field) ?? []] }
+      : field);
   if (!fields.some(field => field.internal_field === OPENED_WITH_BACK_FIELD.internal_field)) fields.push(OPENED_WITH_BACK_FIELD);
   return fields;
 }
@@ -85,13 +146,21 @@ async function screenRuleIssues(db: D1Database, quoteId: number, screens: NonNul
       const path = `screens[${index}].show_when.conditions[${at}]`;
       const field = fields.get(condition.when);
       if (!field) {
-        issues.push({ path: `${path}.when`, code: "unknown_screen_rule_field",
-          message: `Choose a field from the list for condition ${at + 1}.` });
+        issues.push(condition.when === ALREADY_CUSTOMER_FIELD
+          ? { path: `${path}.when`, code: "no_app_account_screen_rule_field",
+            message: `"Email is already a customer" needs an App account connector on this quote (Connectors tab) for condition ${at + 1}.` }
+          : { path: `${path}.when`, code: "unknown_screen_rule_field",
+            message: `Choose a field from the list for condition ${at + 1}.` });
         continue;
       }
       if (field.screens?.includes(screen.section)) {
         issues.push({ path: `${path}.when`, code: "own_screen_rule_field",
           message: `Choose an answer from another screen for condition ${at + 1}: this screen's own answers are not given before it shows.` });
+        continue;
+      }
+      if (field.screens && !field.known_on?.includes(screen.section)) {
+        issues.push({ path: `${path}.when`, code: "later_screen_rule_field",
+          message: `Choose an answer from an earlier screen for condition ${at + 1}: this answer is only asked after this screen, so it is never known when the screen shows.` });
         continue;
       }
       const allowed = field.stored_choices?.length ? field.stored_choices.map(choice => choice.stored)

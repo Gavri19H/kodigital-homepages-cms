@@ -234,8 +234,9 @@ const FLOW_SCRIPT = `(function () {
     var dynamic = document.createElement('optgroup');
     dynamic.setAttribute('label', 'Dynamic');
     ruleFields.forEach(function (field) {
-      // A screen's own answers are not given before it shows.
-      if ((field.screens || []).indexOf(screen.public_id) !== -1) return;
+      // Only answers already given when this screen shows (known_on): never the
+      // screen's own answers or answers asked only on later screens.
+      if (field.screens && (field.known_on || []).indexOf(screen.public_id) === -1) return;
       addOption(field.screens ? answers : dynamic, field.internal_field, field.label);
     });
     fieldSelect.appendChild(answers);
@@ -287,9 +288,16 @@ const FLOW_SCRIPT = `(function () {
     return condition;
   }
 
+  // A condition left on "Choose a field" stops the save and names its screen.
   function collectRule(row) {
-    var conditions = Array.prototype.map.call(row.querySelectorAll('[data-l12-rule]'), collectCondition)
-      .filter(function (condition) { return condition !== null; });
+    var conditions = Array.prototype.map.call(row.querySelectorAll('[data-l12-rule]'), function (rule, index) {
+      var condition = collectCondition(rule);
+      if (condition === null) {
+        throw new Error('Screen "' + row.querySelector('[data-l12-screen-name]').textContent + '": choose a field for condition '
+          + (index + 1) + ' in "Show this screen only when", or remove the condition.');
+      }
+      return condition;
+    });
     if (!conditions.length) return null;
     return { match: row.querySelector('[name="show_match"]').value === 'any' ? 'any' : 'all', conditions: conditions };
   }
@@ -444,7 +452,7 @@ export function registerL12FlowTab(): void {
     <p class="form-help">Back goes to: the previous shown screen, or the screen you pick. Stay on this screen: no back button, and the browser Back button keeps the visitor on this screen. Name in reports: the value of the "Screen name for reports" variable on this screen. Address name: while this screen is on view, the page address ends with ?screen=name (lowercase letters, numbers and dashes).</p>
     <p class="form-help" data-l12-no-screens hidden>Place screens on the quote's pages to set them here.</p>
     <div data-l12-screens></div>
-    <p class="form-help">Show this screen only when: the screen is skipped, going forward and on Back, unless its conditions match. Pick answers from other screens or dynamic fields. Rule field "Opened with Back" (Yes or No): Yes while the visitor came to the screen with Back. A screen shown when it is Yes opens on Back even when it is skipped going forward.</p>
+    <p class="form-help">Show this screen only when: the screen is skipped, going forward and on Back, unless its conditions match. Pick answers from earlier screens or dynamic fields. "Email is already a customer" is offered when the quote has an App account connector. Rule field "Opened with Back" (Yes or No): Yes while the visitor came to the screen with Back. A screen shown when it is Yes opens on Back even when it is skipped going forward.</p>
     <h3 class="card-title">A/B version names in reports</h3>
     <p class="form-help">The value of the "A/B version name for reports" variable for a visitor on this version. Left empty, it is the version label.</p>
     <p class="form-help" data-l12-no-versions hidden>Add a funnel to the quote to name its versions.</p>

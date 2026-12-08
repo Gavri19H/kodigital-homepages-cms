@@ -410,6 +410,11 @@ describe("T10 Flow routes: the picker's fields and the saved rule", () => {
       pages: screens.map(section => ({ name: null, slots: [{ kind: "fixed", section_id: section.id }] })),
     });
     const [s17, s18, paywall] = screens as [Entity, Entity, Entity];
+    // Like the walk quote, an App account connector answers "Email is already a
+    // customer" (F6 m2: without one it is not offered; dyn-g-f6-flow-rules).
+    await db.prepare("INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, 'connectors', ?)").bind(made.id, JSON.stringify({
+      v: 1, plan: [], connectors: [{ id: "c1", name: "Accounts", kind: "app_account", app_account: { base_url: "https://account.example" } }],
+    })).run();
     return { path: `/dyn/l12/flow?quote_id=${made.public_id}`, id: made.id, s17, s18, paywall };
   }
 
@@ -449,7 +454,7 @@ describe("T10 Flow routes: the picker's fields and the saved rule", () => {
       ["screens[1].show_when.conditions[0].when", "unknown_screen_rule_field"],
       ["screens[1].show_when.conditions[1].value", "unknown_screen_rule_value"],
     ]);
-    expect(JSON.parse((await db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ?").bind(id).first<{ json: string }>())!.json)).toEqual(good);
+    expect(JSON.parse((await db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?").bind(id, L12_AREA).first<{ json: string }>())!.json)).toEqual(good);
   });
 });
 
@@ -457,7 +462,7 @@ describe("T10 Flow tab: Show this screen only when", () => {
   const flowUrl = "/api/admin/leadgen/dyn/l12/flow?quote_id=41";
   const tabScreens = [{ public_id: "lgs_17", name: "Target date" }, { public_id: "lgs_18", name: "Date" }];
   const ruleFields = [
-    { internal_field: "targetDateChoice", label: "Do you have a target date?", group: "question", screens: ["lgs_17"],
+    { internal_field: "targetDateChoice", label: "Do you have a target date?", group: "question", screens: ["lgs_17"], known_on: ["lgs_18"],
       choices: [{ value: "yes", label: "Yes, I have a date in mind" }, { value: "no", label: "No specific date" }],
       stored_choices: [{ label: "Yes, I have a date in mind", stored: "yes" }, { label: "No specific date", stored: "no" }] },
     { internal_field: "dyn:l1:calc_weeks", label: "Weeks to target (calculation)", group: "question" },
