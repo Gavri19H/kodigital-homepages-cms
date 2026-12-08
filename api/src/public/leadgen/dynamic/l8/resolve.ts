@@ -198,10 +198,11 @@ function publicOffer(doc: OfferDoc, id: string, country: string, codes: LinkCode
   };
 }
 
-// "Accept any promotion code from the link": only when no typed code matched.
+// "Accept any promotion code from the link": only when the offer takes codes
+// from the link ("Codes from the link") and no code below matched.
 async function linkPromo(env: Env, doc: OfferDoc, id: string, codes: LinkCodes | undefined, nowSec: number) {
   const raw = codes?.discount;
-  if (doc.settings.promo_from_link !== true || doc.provider !== "stripe" || typeof raw !== "string" ||
+  if (!doc.codes.from_link || doc.settings.promo_from_link !== true || doc.provider !== "stripe" || typeof raw !== "string" ||
       matchedCode(doc.codes, codes)) return;
   return lookupLinkPromo(env, { id, mode: doc.mode }, raw, nowSec);
 }

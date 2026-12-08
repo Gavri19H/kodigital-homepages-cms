@@ -39,6 +39,9 @@ const TITLE_OWNER = "data-lg-limit-title-owner";
 const FILL = "data-lg-limit-fill";
 const RANK = "data-lg-rank";
 const RANK_COUNT = "data-lg-rank-count";
+// "Colour by position" marks each coloured item. Its highlighted words and
+// picked values (numbers such as a percent) take the position colour.
+const RANK_COLOUR = "data-lg-rank-colour";
 // A filler keeps its show-when hidden attribute. Its measured display shows it.
 const FILL_DISPLAYS = ["block", "flex", "grid", "inline", "inline-block", "inline-flex", "inline-grid", "contents", "list-item"];
 // Position 1 takes the theme's warning colour, the last of five its success colour.
@@ -82,7 +85,8 @@ function installStyle(): void {
 ${itemCaptions(`:is([${OVER}],[${FIELD}="hidden"])`, `:is([${OVER}],[${TITLE_OWNER}="hidden"])`)},[${EMPTY}],[${OVER}]{display:none !important}
 ${FILL_DISPLAYS.map(display => `[${FILL}="${display}"][hidden]{display:${display} !important}`).join("\n")}
 ${itemCaptions(`[${REVEAL}="wait"]`)},[${REVEAL}="wait"]{visibility:hidden}
-${itemCaptions(`[${MOTION}][${REVEAL}="shown"]`)},[${MOTION}][${REVEAL}="shown"]{animation:lg-dyn-enter var(--lg-dyn-motion-ms) var(--lg-dyn-motion-ease) both}`;
+${itemCaptions(`[${MOTION}][${REVEAL}="shown"]`)},[${MOTION}][${REVEAL}="shown"]{animation:lg-dyn-enter var(--lg-dyn-motion-ms) var(--lg-dyn-motion-ease) both}
+[${RANK_COLOUR}] .lg-text-hl,[${RANK_COLOUR}] [data-lg-var]{color:var(--lg-rank-colour) !important}`;
   document.head.appendChild(style);
 }
 
@@ -286,9 +290,11 @@ function eligibleItems(el: HTMLElement, options: LimitOptions, authored: Map<Ele
         const colour = rankColour(position);
         style.setProperty("--lg-rank-colour", colour);
         style.setProperty("--lg-dyn-visual-line", colour);
+        target.setAttribute(RANK_COLOUR, "");
       } else {
         style.removeProperty("--lg-rank-colour");
         style.removeProperty("--lg-dyn-visual-line");
+        target.removeAttribute(RANK_COLOUR);
       }
     }
     // Texts inside the items refill with the new positions, only when they changed.

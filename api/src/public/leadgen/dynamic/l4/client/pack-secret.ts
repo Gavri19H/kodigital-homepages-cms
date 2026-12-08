@@ -1,6 +1,7 @@
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynRuntime } from "../../client/hooks";
 import { L4_KEYS } from "../shared/types";
+import { onTyping } from "./on-typing";
 import { secretText } from "./secret-text";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
@@ -56,7 +57,10 @@ window.__LG_DYN__.register("l4-secret", {
   },
   decorateComponent(comp: ButtonComponent, el) {
     const ref = comp.dyn?.[L4_KEYS.secret];
-    if (typeof ref === "string") rows.push(maskedValue(el, ref));
+    if (typeof ref !== "string") return;
+    rows.push(maskedValue(el, ref));
+    // Typing the hidden answer on this same screen updates the dots at once.
+    onTyping(repaint);
   },
   screenEnter: repaint,
   answer: repaint,

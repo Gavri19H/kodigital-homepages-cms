@@ -35,7 +35,9 @@ export function fillFromLink(engine: LgDynEngineApi, values: Map<string, string>
       const prior = answers[part.internal_field ?? ""];
       if (!el || name === undefined || part.dyn?.hidden_typing !== undefined || part.dyn?.secret === true
         || (prior != null && prior !== "")) continue;
-      const input = el.querySelector(`[data-lg-question="${CSS.escape(part.question_id)}"] [data-lg-input]`);
+      // The renderer marks the input itself; a wrapped field marks its box.
+      const ref = `[data-lg-question="${CSS.escape(part.question_id)}"]`;
+      const input = el.querySelector(`${ref}[data-lg-input], ${ref} [data-lg-input]`);
       const field = input instanceof HTMLInputElement && typed.test(input.type) || input instanceof HTMLTextAreaElement
         ? input : null;
       if (!field || field.value !== "" || field.hasAttribute("data-l2-secret-pending")) continue;

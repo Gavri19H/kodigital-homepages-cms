@@ -299,12 +299,15 @@ export async function runAccountCell(cell: ProjectedCell, ctx: Context): Promise
     const ads = window[DYN_ADS_GLOBAL] ?? window[DYN_READY_GLOBAL]?.["ready:ad_ids"] as AdIds | undefined;
     switch (cell.op) {
       case "profile": {
-        // An existing account receives only the fields the operator chose for it.
-        const keep = cell.r?.existing_fields;
-        if (account.isReturning && keep) for (const name in fields) if (!keep.includes(name)) delete fields[name];
         Object.assign(fields, visitFields(fields, ads));
         if (ads?.fbp) fields.metaFbp = ads.fbp;
         if (ads?.fbc) fields.metaFbc = ads.fbc;
+        // An existing account receives only the fields the operator ticked for it; none ticked sends nothing.
+        const keep = cell.r?.existing_fields;
+        if (account.isReturning && keep) {
+          for (const name in fields) if (!keep.includes(name)) delete fields[name];
+          if (!Object.keys(fields).length) return;
+        }
         await updateProfile(base, key, account, fields, true);
         break;
       }

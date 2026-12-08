@@ -196,7 +196,7 @@ function editor(doc: OfferDoc, payment: string, keys: string): string {
         <div class="l8-header"><h2 class="card-title">Codes</h2>${button("Add code", "add-code")}</div>
         ${checkbox("Codes from the link", "from_link", doc.codes.from_link)}
         ${checkbox("Accept any promotion code from the link", "promo_from_link", doc.settings.promo_from_link === true)}
-        <p class="form-help">Stripe only. A code that matches none of the codes below is checked with Stripe; a valid percent-off promotion code lowers each plan's price.</p>
+        <p class="form-help" data-l8-codes-help>Codes from the link: a code in the link that matches a code below applies it. Accept any promotion code from the link (Stripe only, needs Codes from the link): a link code that matches none below is checked with Stripe, and a valid percent-off promotion code lowers each plan's price.</p>
         <div id="l8-codes">${doc.codes.items.map(code => codeRow(doc.price_lists, code)).join("")}</div>
       </section>
       ${renderOfferSettings(controls, doc.settings)}

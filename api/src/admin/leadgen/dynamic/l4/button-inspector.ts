@@ -52,6 +52,7 @@ function html(): string {
     </div>
     <div data-l4-fields="copy" hidden>
       ${select("copy-secret", "Hidden answer to copy", option("", "None"))}
+      <p class="form-help" data-l4-secret-hint hidden>No hidden answers yet. Turn on "Hide what the visitor types" on a text question to copy its answer here.</p>
       <p class="form-help">Shown as dots with an eye button. Kept in page memory only, never saved.</p>
       <div data-l4-copy-value>
       ${input("copy-text", "Value to copy", 'maxlength="500"')}
@@ -152,6 +153,7 @@ const script = String.raw`(function () {
     var newTab = field('link-new-tab');
     var thenRevision = 0;
     var copyValue = root.querySelector('[data-l4-copy-value]');
+    var secretHint = root.querySelector('[data-l4-secret-hint]');
     function showCopyValue() {
       copyValue.hidden = !!picks.copy.select.value;
     }
@@ -175,6 +177,42 @@ const script = String.raw`(function () {
       var id = editing || (frameQuote && frameQuote.value) || '';
       variable.setAttribute('data-quote-id', id);
       return { id: id, editing: !!editing };
+    }
+
+    // Hidden answers come from the saved quote plus this section as it is
+    // edited now, so a question just switched to hidden typing is listed
+    // before saving. A question here that no longer hides drops its saved entry.
+    function secretChoices(saved) {
+      var drafts = {};
+      var order = [];
+      var plain = {};
+      var components = typeof state === 'object' && state && state.content && state.content.components;
+      var nameField = document.getElementById('lg-section-name');
+      walkTree(components || [], 1, function (part) {
+        var name = typeof part.question_key === 'string' && part.question_key ? part.question_key : part.internal_field;
+        if (typeof name !== 'string' || !/^[A-Za-z0-9_-]+$/.test(name)) return;
+        var ref = 'answer:' + name;
+        var dyn = part.props && part.props.dyn;
+        if (!dyn || typeof dyn !== 'object' || !('hidden_typing' in dyn || dyn.secret === true)) {
+          plain[ref] = true;
+          return;
+        }
+        var label = typeof part.props.label === 'string' ? part.props.label.trim() : '';
+        if (!drafts[ref]) order.push(ref);
+        drafts[ref] = { value: ref, label: label || (nameField && nameField.value.trim()) || name };
+      });
+      var choices = [];
+      var seen = {};
+      function add(choice) {
+        if (seen[choice.value]) return;
+        seen[choice.value] = true;
+        choices.push(choice);
+      }
+      saved.forEach(function (secret) {
+        if (!plain[secret.ref] || drafts[secret.ref]) add(drafts[secret.ref] || { value: secret.ref, label: secret.label });
+      });
+      order.forEach(function (ref) { add(drafts[ref]); });
+      return choices;
     }
 
     function screenChoices(data, popup) {
@@ -216,11 +254,13 @@ const script = String.raw`(function () {
       var request = ++revision;
       message(note, '');
       showThen(quote, kind === 'copy');
+      secretHint.hidden = true;
       if (!pick) return;
-      fillChoices(pick, [], pick.select.value);
+      fillChoices(pick, kind === 'copy' ? secretChoices([]) : [], pick.select.value);
       var prices = kind === 'price_list';
       if (!prices && !quote.id) {
         if (kind !== 'copy') message(note, kind === 'popup_open' ? ${JSON.stringify(PICK_QUOTE_NOTE)} : 'Pick the quote in the preview bar to list its screens.');
+        else secretHint.hidden = !!secretChoices([]).length;
         return;
       }
       if (!pick.optional) message(note, 'Loading ' + pick.noun + 's\u2026');
@@ -232,9 +272,8 @@ const script = String.raw`(function () {
       }).then(function (data) {
         if (request !== revision) return;
         if (kind === 'copy' && thenAllowed()) fillThen(data);
-        var choices = prices ? priceChoices(data.offers) : kind === 'copy' ? (data.secrets || []).map(function (secret) {
-          return { value: secret.ref, label: secret.label };
-        }) : screenChoices(data, kind === 'popup_open');
+        var choices = prices ? priceChoices(data.offers) : kind === 'copy' ? secretChoices(data.secrets || [])
+          : screenChoices(data, kind === 'popup_open');
         var selected = pick.select.value;
         var missing = kind === 'go_to' && selected && !choices.some(function (choice) { return choice.value === selected; });
         if (missing) {
@@ -244,6 +283,7 @@ const script = String.raw`(function () {
         } else {
           fillChoices(pick, choices, selected);
           message(note, choices.length ? '' : pick.empty);
+          if (kind === 'copy') secretHint.hidden = !!choices.length;
         }
       }).catch(function () {
         if (request === revision) message(note, pick.error);

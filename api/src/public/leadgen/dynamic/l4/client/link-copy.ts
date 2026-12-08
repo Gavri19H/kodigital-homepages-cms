@@ -2,7 +2,8 @@ import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { resolveCopyText } from "../shared/copy-text";
 import { devicePlatform, pickLink } from "../shared/device";
-import { secretText } from "./secret-text";
+import { onTyping } from "./on-typing";
+import { secretText, secretValue } from "./secret-text";
 import { L4_KEYS, type ButtonAction } from "../shared/types";
 
 type ButtonComponent = LgComponentConfig & { dyn?: { [L4_KEYS.action]?: ButtonAction; [L4_KEYS.secret]?: string } };
@@ -14,8 +15,7 @@ let sectionId: string;
 
 function copyText(comp: ButtonComponent, copy: NonNullable<ButtonAction["copy"]>): string {
   return resolveCopyText(copy.text, copy.spans, (key, span) => {
-    let secret: string | undefined;
-    runtime.actions["l2.secret"]?.({ ref: span.var, use(value: string | undefined) { secret = value; } });
+    const secret = secretValue(span.var);
     if (secret !== undefined) return secret;
 
     const source = { ...comp, dyn: { vars: { spans: { [key]: span } } } };
@@ -143,7 +143,11 @@ export const hooks: Partial<LgDynHooks> = {
       const ref = comp.dyn?.[L4_KEYS.secret];
       const readText = () => ref ? secretText(ref) : copyText(comp, copy!);
       const setEmpty = action.hide_when_empty !== false ? emptyVisibility(comp, el) : undefined;
-      if (setEmpty) visibilityChecks.push(() => setEmpty(readText() === ""));
+      if (setEmpty) {
+        visibilityChecks.push(() => setEmpty(readText() === ""));
+        // A hidden answer typed on this same screen shows the button at once.
+        onTyping(refreshVisibility);
+      }
       let restoreLabel: (() => void) | undefined;
       let restoreTimer: number | undefined;
       let attempt = 0;

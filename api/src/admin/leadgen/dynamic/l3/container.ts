@@ -16,7 +16,7 @@ const showAs: DynInspectorGroup = {
     <label class="lg-check"><input type="radio" name="lg-l3-show-as" value="ranked"> Ranked list</label>
   </div>
   <div data-ranked-settings hidden>${checkbox("colour_by_position", "Colour by position")}
-    <p class="form-help">Text inside each item can pick Position in ranked list and Items shown in ranked list (group Ranked list). Items shown in ranked list also works anywhere else on the same screen.</p></div>
+    <p class="form-help">Text inside each item can pick Position in ranked list and Items shown in ranked list (group Ranked list). Items shown in ranked list also works anywhere else on the same screen. Colour by position paints each item's highlighted words and picked values in the theme's visual colour for its place.</p></div>
   <div class="form-group lg-inspector-field">
     <label class="form-label" for="lg-l3-pull">Pull up over the part above</label>
     <select class="form-input" id="lg-l3-pull"><option value="">None</option><option value="sm">Small</option>

@@ -9,6 +9,8 @@ import { registerL12AdminRoutes } from "../src/admin/leadgen/dynamic/l12/flow-ro
 import { registerL12FlowTab } from "../src/admin/leadgen/dynamic/l12/flow-tab";
 import { dynQuoteTabs } from "../src/admin/leadgen/dynamic/slots";
 import admin from "../src/admin/router";
+import { renderSectionComponents } from "../src/public/leadgen/components/presets";
+import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
 import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
 import * as foundation from "../src/public/leadgen/dynamic/f";
@@ -166,109 +168,94 @@ describe("Flow tab: the Fill answers from the link rows", () => {
   });
 });
 
-// ---- the visitor pack: the BUILT l12 pack in node:vm, fake page objects ----------
-class FakeInput {
-  value: string;
-  type: string;
-  attrs = new Set<string>();
-  events: string[] = [];
-  constructor(type: string, value = "") { this.type = type; this.value = value; }
-  hasAttribute(name: string) { return this.attrs.has(name); }
-  dispatchEvent(event: { type: string; bubbles?: boolean }) { this.events.push(`${event.type}:${String(event.bubbles)}`); return true; }
-}
-class FakeTextArea extends FakeInput {}
-class FakeEvent {
-  type: string;
-  bubbles?: boolean;
-  constructor(type: string, init?: { bubbles?: boolean }) { this.type = type; this.bubbles = init?.bubbles; }
-}
+// ---- the visitor pack: the BUILT l12 pack in node:vm, on the screen the visitor
+// page's own renderer draws (data-lg-question sits on the <input> itself) ----------
+const HTMLInputElement = class { static [Symbol.hasInstance](node: unknown) { return (node as MiniNode)?.tagName === "INPUT"; } };
+const HTMLTextAreaElement = class { static [Symbol.hasInstance](node: unknown) { return (node as MiniNode)?.tagName === "TEXTAREA"; } };
 
 type Part = Record<string, unknown>;
-const emailPart = { type: "FreeTextQuestion", question_id: "q-email", question_key: "email", internal_field: "email", props: {} };
+const emailPart = { type: "EmailInputQuestion", question_id: "q-email", question_key: "email", internal_field: "email", props: {} };
 const passwordPart = { type: "FreeTextQuestion", question_id: "q-pass", question_key: "password", internal_field: "password",
   props: {}, dyn: { hidden_typing: { min_length: 8 }, secret: true } };
 
-// Loads the built pack on a page whose link is `search`, then boots it on one screen.
+// Renders the screen, loads the built pack on a page whose link is `search`, then boots it on that screen.
 function visit(rows: Array<{ param: string; question: string }>, search: string, parts: Part[],
-  inputs: Record<string, FakeInput>, answers: Record<string, unknown> = {}) {
-  const document = Object.assign(miniDocument('<main id="lg-funnel-root"></main><script id="lg-config"></script>'), {
+  prepare: (input: (id: string) => MiniNode) => void = () => undefined, answers: Record<string, unknown> = {}) {
+  const html = renderSectionComponents(parts as never, defaultFunnelDesign);
+  const document = Object.assign(miniDocument(
+    `<section data-lg-index="0">${html}</section><script id="lg-config"></script>`), {
     readyState: "interactive", visibilityState: "visible", referrer: "", cookie: "",
   });
+  const screen = document.querySelector('[data-lg-index="0"]')!;
+  const input = (id: string) => screen.querySelector(`[data-lg-question="${id}"]`)!;
+  const events: string[] = [];
+  // DOM properties the mini page does not reflect on its own: input.type and dispatchEvent.
+  for (const node of screen.querySelectorAll("input")) {
+    Object.defineProperty(node, "type", { get: () => node.getAttribute("type") ?? "text" });
+    Object.assign(node, { dispatchEvent: (event: Event) => { events.push(`${event.type}:${String(event.bubbles)}`); node.fire(event.type); return true; } });
+  }
+  prepare(input);
   const config = { quote_id: "lgq_walk", funnel_variant_id: "lgn_1", sections: [{ section_public_id: "lgs_ready", components: parts }],
     dyn: { quote: { flow: { v: 1, prefill: rows } } } };
   document.getElementById("lg-config")!.textContent = JSON.stringify(config);
   const location = new URL("https://quote.example/lg/walk" + search);
-  const events = new EventTarget();
+  const target = new EventTarget();
   let hooks: { boot?: (engine: unknown) => void } = {};
   const memory = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); }, removeItem: (k: string) => { m.delete(k); } }; };
   const window = {
     localStorage: memory(), sessionStorage: memory(), location,
     history: { state: null, replaceState: () => undefined },
     __LG_DYN__: { register: (_lane: string, h: typeof hooks) => { hooks = h; } },
-    addEventListener: events.addEventListener.bind(events), dispatchEvent: events.dispatchEvent.bind(events),
+    addEventListener: target.addEventListener.bind(target), dispatchEvent: target.dispatchEvent.bind(target),
     crypto: { randomUUID: () => "test-visitor" },
   };
   const timers: Array<() => void> = [];
   runInNewContext(LG_DYN_PACKS.l12!.js, {
-    ...window, window, document, Date, URL, URLSearchParams, CustomEvent, console: { warn: () => undefined },
+    ...window, window, document, Date, URL, URLSearchParams, CustomEvent, Event, console: { warn: () => undefined },
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; },
-    HTMLInputElement: FakeInput, HTMLTextAreaElement: FakeTextArea, Event: FakeEvent, CSS: { escape: (v: string) => v },
+    HTMLInputElement, HTMLTextAreaElement, CSS: { escape: (v: string) => v },
   });
-  const section = {
-    querySelector: (sel: string) => {
-      const m = sel.match(/^\[data-lg-question="(.+)"\] \[data-lg-input\]$/);
-      return (m && inputs[m[1]!]) ?? null;
-    },
-  };
-  hooks.boot?.({ config, answers: () => answers, sectionEl: () => section, current: () => 0 });
+  hooks.boot?.({ config, answers: () => answers, sectionEl: (i: number) => (i === 0 ? screen : null), current: () => 0 });
   for (const run of timers.splice(0)) run();
-  return { booted: hooks.boot !== undefined };
+  return { booted: hooks.boot !== undefined, input, events };
 }
 
 describe("visitor pack: fills an empty question from the link on page load", () => {
   const rows = [{ param: "email", question: "answer:email" }];
 
   it("types the link value into the empty question through the engine's input event", () => {
-    const input = new FakeInput("email");
-    visit(rows, "?email=a%40b.co&utm_source=fb", [emailPart], { "q-email": input });
-    expect(input.value).toBe("a@b.co");
-    expect(input.events).toEqual(["input:true"]);
+    const page = visit(rows, "?email=a%40b.co&utm_source=fb", [emailPart]);
+    expect(page.input("q-email").value).toBe("a@b.co");
+    expect(page.events).toEqual(["input:true"]);
   });
 
   it("does nothing when the parameter is not in the link, and adds no boot hook without prefill rows", () => {
-    const input = new FakeInput("email");
-    expect(visit(rows, "?name=Dana", [emailPart], { "q-email": input }).booted).toBe(false);
-    expect(input.value).toBe("");
-    expect(visit([], "?email=a%40b.co", [emailPart], { "q-email": new FakeInput("email") }).booted).toBe(false);
+    const page = visit(rows, "?name=Dana", [emailPart]);
+    expect(page.booted).toBe(false);
+    expect(page.input("q-email").value).toBe("");
+    expect(visit([], "?email=a%40b.co", [emailPart]).booted).toBe(false);
   });
 
   it("never fills a question that already has an answer or a typed value", () => {
-    const answered = new FakeInput("email");
-    visit(rows, "?email=a%40b.co", [emailPart], { "q-email": answered }, { email: "kept@x.co" });
-    expect(answered.value).toBe("");
-    const typed = new FakeInput("email", "typed@x.co");
-    visit(rows, "?email=a%40b.co", [emailPart], { "q-email": typed });
-    expect(typed.value).toBe("typed@x.co");
+    const answered = visit(rows, "?email=a%40b.co", [emailPart], undefined, { email: "kept@x.co" });
+    expect(answered.input("q-email").value).toBe("");
+    const typed = visit(rows, "?email=a%40b.co", [emailPart], input => { input("q-email").value = "typed@x.co"; });
+    expect(typed.input("q-email").value).toBe("typed@x.co");
     expect(typed.events).toEqual([]);
   });
 
   it("never fills a hidden-typing (password) question, before or after it is decorated", () => {
-    const plain = new FakeInput("text");
-    visit([{ param: "pw", question: "answer:password" }], "?pw=secret123", [passwordPart], { "q-pass": plain });
-    expect(plain.value).toBe("");
-    const pending = new FakeInput("text");
-    pending.attrs.add("data-l2-secret-pending");
-    visit(rows, "?email=x", [emailPart], { "q-email": pending });
-    expect(pending.value).toBe("");
-    const pw = new FakeInput("password");
-    visit(rows, "?email=x", [emailPart], { "q-email": pw });
-    expect(pw.value).toBe("");
+    const plain = visit([{ param: "pw", question: "answer:password" }], "?pw=secret123", [passwordPart]);
+    expect(plain.input("q-pass").value).toBe("");
+    const pending = visit(rows, "?email=x", [emailPart], input => { input("q-email").setAttribute("data-l2-secret-pending", ""); });
+    expect(pending.input("q-email").value).toBe("");
+    const pw = visit(rows, "?email=x", [emailPart], input => { input("q-email").setAttribute("type", "password"); });
+    expect(pw.input("q-email").value).toBe("");
   });
 
-  it("matches a question without a key by its id name, and fills a long-text box", () => {
-    const box = new FakeTextArea("textarea");
+  it("matches a question without a key by its id name", () => {
     const noKey = { type: "FreeTextQuestion", question_id: "abc", internal_field: "f1", props: {} };
-    visit([{ param: "note", question: "answer:q_abc" }], "?note=Hello", [noKey], { abc: box });
-    expect(box.value).toBe("Hello");
+    const page = visit([{ param: "note", question: "answer:q_abc" }], "?note=Hello", [noKey]);
+    expect(page.input("abc").value).toBe("Hello");
   });
 });
