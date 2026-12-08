@@ -11,7 +11,7 @@ export const VARIABLES_REVISION_HEADER = "X-L1-Revision";
 export const STALE_SAVE_MESSAGE = "Someone else saved this quote. Reload to see their changes.";
 const MAX_SETTINGS_BYTES = 256 * 1024;
 
-export async function quoteId(c: AdminContext): Promise<number | null> {
+async function quoteId(c: AdminContext): Promise<number | null> {
   const { idSelector } = await import("../../offers-handlers");
   const selector = idSelector("quote", c.req.query("quote_id") ?? "");
   if (!selector) return null;

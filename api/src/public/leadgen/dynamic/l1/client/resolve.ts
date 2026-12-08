@@ -38,7 +38,8 @@ function primaryAnswerField({ type, internal_field, question_id, props = {} }: Q
   return internal_field;
 }
 
-function indexQuestions(config: LgPublicConfig) {
+// The calculation pack passes the names the l1 pack publishes, so it bundles no second SHA-1.
+export function indexQuestions(config: LgPublicConfig, refNames: typeof answerRefNames) {
   const byKey = new Map<string, { component: Question; field: string }>();
   const byField = new Map<string, Question>();
   const secretFields = new Set<string>();
@@ -48,7 +49,7 @@ function indexQuestions(config: LgPublicConfig) {
       if (stored) byField.set(stored, component);
       const secret = component.dyn && ("hidden_typing" in component.dyn || component.dyn.secret === true);
       if (secret && stored) secretFields.add(stored);
-      for (const name of answerRefNames(component)) {
+      for (const name of refNames(component)) {
         const explicit = name === component.question_key;
         const field = explicit ? stored : primaryAnswerField(component);
         if (!field) continue;
@@ -70,7 +71,7 @@ const indexes = new WeakMap<LgPublicConfig, ReturnType<typeof indexQuestions>>()
 export function questionsFor(config: LgPublicConfig) {
   let index = indexes.get(config);
   if (!index) {
-    index = indexQuestions(config);
+    index = indexQuestions(config, answerRefNames);
     indexes.set(config, index);
   }
   return index;

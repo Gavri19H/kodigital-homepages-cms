@@ -38,6 +38,9 @@ export interface RuleBuilderField {
   // PM follow-up: a calendar / clock picker instead of a typed number. The
   // stored value stays a number — date YYYYMMDD (20261031), time HHMM (930).
   input?: "date" | "time";
+  // The field's value is a number (a calculation): the Studio saves a typed
+  // comparison value as a number, the same way it does for a number answer.
+  value_type?: "number";
 }
 
 const listed = (pairs: ReadonlyArray<readonly [string, string]>) => ({

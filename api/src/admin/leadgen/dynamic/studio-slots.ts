@@ -43,7 +43,7 @@ export const STUDIO_DYN_RULE_FIELDS = `
       choices = field.stored_choices.map(function (choice) { return { value: choice.stored, label: choice.label }; });
     }
     var numeric = choices.length ? choices.every(function (choice) { return typeof choice.value === 'number'; })
-      : field.input === 'date' || field.input === 'time';
+      : field.input === 'date' || field.input === 'time' || field.value_type === 'number';
     dynRuleInfo[field.internal_field] = { label: field.label, type: numeric ? 'number' : 'string', choices: choices.length ? choices : null };
   });
 

@@ -58,13 +58,15 @@ async function page(path: string): Promise<string> {
 // Captured from the unmodified renderers with the fixtures above and a fixed
 // UTC date. templates re-pinned for gap-fix G/G2: the old digest is exactly
 // the new render minus the four added controls (H tile, Show header, H card,
-// Stick progress row). The auction digests use 1e0c8da1. Each digest covers the entire HTML response, including scripts.
+// Stick progress row). templates re-pinned again for R4F (B1): the old digest
+// f2612583... is exactly the new render minus the one added footer font option
+// <option value="Roboto">Roboto</option>. The auction digests use 1e0c8da1. Each digest covers the entire HTML response, including scripts.
 describe("empty admin registries", () => {
   it.each([
     ["offers", "f74061c934a00d79321d9c79f5d26b1153d3dca60392aae6254cff391fe0aaaf"],
     ["auction", "c91368dbd9369aa05db4520cdf5cda39d2c0b768a53d55fc8f278b0c50355828"],
     [auctionPath, "c8cca23c8c268352c9333363db4e29b361747e6f5a7ff663265c627a20dea342"],
-    ["templates", "f261258353cdb4948ab6d0edb24c767f06b26ed6dac05e673076ddcfaee10c8f"],
+    ["templates", "72c59112e9cab89585a2dead336f5fe8bae21b2fe210261b195c6e4d5a629c58"],
   ])("preserves the pre-slot bytes for %s", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 1));

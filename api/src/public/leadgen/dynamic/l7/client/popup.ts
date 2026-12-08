@@ -1,7 +1,7 @@
 import { conditionMet } from "../../../runtime/dependencies";
 import type { LgConditional, LgSectionConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSectionHost } from "../../client/hooks";
-import { POPUP_PANEL_TEXT, type PopupRule, type PopupsSettings } from "../popups-model";
+import { POPUP_ENDED_EVENT, POPUP_PANEL_TEXT, type PopupRule, type PopupsSettings } from "../popups-model";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 const runtime = window.__LG_DYN__;
@@ -318,7 +318,10 @@ function finishClose(): void {
   host.className = "lg-dyn-popup-host";
   document.body.style.overflow = popup.overflow;
   if (popup.focus instanceof HTMLElement) popup.focus.focus();
-  runtime.emit("popup_closed", { ...momentProps(popup), reason: popup.reason });
+  // "Pop-up closed" is the visitor leaving without converting. A converted
+  // pop-up still tells the page it has gone, outside the moment list.
+  if (popup.converted) (runtime.emit as (name: string, props: object) => void)(POPUP_ENDED_EVENT, { ...momentProps(popup), reason: popup.reason });
+  else runtime.emit("popup_closed", { ...momentProps(popup), reason: popup.reason });
   const below = under;
   under = undefined;
   if (below && !active) {

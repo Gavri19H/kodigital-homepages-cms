@@ -5,7 +5,7 @@ import { L1_CALC_EDITOR_SCRIPT } from "./calc-editor-script";
 import { L1_IF_EDITOR_SCRIPT } from "./if-editor-script";
 import { REMOVED_VARIABLES_HEADER, STALE_SAVE_MESSAGE, VARIABLES_REVISION_HEADER } from "./variables-routes";
 
-export const PRICE_LIST_TRIGGER_LABEL = "Or when a button applies a price list (starts again on every tap)";
+export const PRICE_LIST_TRIGGER_LABEL = "A button applies a price list (starts again on every tap)";
 
 export function registerL1VariablesTab(): void {
   registerDynQuoteTab({
@@ -60,7 +60,7 @@ export function registerL1VariablesTab(): void {
   <button type="button" class="btn btn-outline" data-l1-new-timer disabled>New timer</button>
   <div class="card" data-l1-timer-editor hidden>
     <label class="form-label">Timer name <input class="form-input" type="text" aria-label="Timer name" maxlength="60"></label>
-    <label class="form-label">Starts when this screen first shows <select class="form-select" aria-label="Starts when this screen first shows"></select></label>
+    <label class="form-label">Starts when <select class="form-select" aria-label="Starts when"></select></label>
     <label class="form-label">Minutes <input class="form-input" type="number" aria-label="Minutes" min="0"></label>
     <label class="form-label">Seconds <input class="form-input" type="number" aria-label="Seconds" min="0"></label>
     <button type="button" class="btn btn-primary" data-l1-save-timer>Save timer</button>
@@ -513,7 +513,7 @@ export const L1_TAB_SCRIPT = `
     editingTimer = timer;
     timerName.value = timer ? timer.label : '';
     screen.textContent = '';
-    vars.data.screens.forEach(function (entry) { option(screen, entry.name, entry.public_id); });
+    vars.data.screens.forEach(function (entry) { option(screen, entry.name + ' first shows', entry.public_id); });
     // A picked trigger instead of a screen: every tap of an "Apply a price list" button starts it again.
     option(screen, ${JSON.stringify(PRICE_LIST_TRIGGER_LABEL)}, ${JSON.stringify(PRICE_LIST_START)});
     screen.value = timer ? timer.start : '';
@@ -533,7 +533,7 @@ export const L1_TAB_SCRIPT = `
     var sec = Number(seconds.value);
     var total = min * 60 + sec;
     if (!label || !start) {
-      status.textContent = label ? 'Choose a starting screen.' : 'Enter a timer name.';
+      status.textContent = label ? 'Choose when the timer starts.' : 'Enter a timer name.';
       return;
     }
     if (min < 0 || sec < 0 || !Number.isInteger(total) || total < 1 || total > 604800) {

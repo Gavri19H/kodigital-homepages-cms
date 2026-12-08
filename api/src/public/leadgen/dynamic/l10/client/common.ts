@@ -141,7 +141,9 @@ let refreshRejected: RefreshRejected | undefined;
 export function setRefreshRejected(refresh: RefreshRejected): void { refreshRejected = refresh; }
 
 export async function accountRequest(send: (token?: string) => Promise<Response>, auth: boolean, signal?: AbortSignal) {
-  const account = auth ? browser[GLOBAL_ACCOUNT] : undefined;
+  // The account connector parks a sign-up still in flight on the carrier as a promise
+  // (l11 account.ts). Wait for it, as the live paywall waits for its pending sign-up.
+  const account = auth ? await browser[GLOBAL_ACCOUNT] : undefined;
   const token = account?.accessToken;
   const response = await send(token);
   if (response.status === 401 && account && account === browser[GLOBAL_ACCOUNT] && !signal?.aborted &&

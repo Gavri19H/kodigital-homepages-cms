@@ -220,6 +220,8 @@ export const hooks: Partial<LgDynHooks> = {
     if (action.do === "continue") return;
     el.removeAttribute("data-lg-continue");
     el.setAttribute("type", "button");
+    // A plain "Close the pop-up" button dismisses it: L7 does not count it as a conversion.
+    if (action.do === "popup_close") el.setAttribute("data-lg-dyn-close", "");
     if (action.do === "link" || action.do === "copy") {
       // link-copy.ts handles the tap itself. Go on after its handler has run.
       if (action.then_screen) el.addEventListener("click", () => setTimeout(goToScreen, 0, action.then_screen, true));

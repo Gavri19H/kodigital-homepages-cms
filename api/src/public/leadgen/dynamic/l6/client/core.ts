@@ -324,10 +324,13 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
     popup = (event as CustomEvent).detail?.popup;
     hold(true);
   });
-  window.addEventListener?.("popup_closed", () => {
-    popup = undefined;
-    hold(false);
-  });
+  // A converted pop-up ends with L7's POPUP_ENDED_EVENT instead of "popup_closed".
+  for (const gone of ["popup_closed", "lg-dyn-popup-ended"]) {
+    window.addEventListener?.(gone, () => {
+      popup = undefined;
+      hold(false);
+    });
+  }
   let unitChange: { key: string; value: string } | undefined;
   window.addEventListener?.(EVENT_UNIT_CHOSEN, event => {
     const key: unknown = (event as CustomEvent).detail?.question_key;

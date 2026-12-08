@@ -23,8 +23,7 @@ function fromL1({ lane }: { lane: DynLane }): boolean {
 
 it("registers the variable spans, quote settings, picker entries, rule fields and copy step", () => {
   expect(dynOptionGroups().filter(fromL1).map(group => group.key)).toEqual(["vars"]);
-  // T13 GAP-W3 adds the quote's "Use this other theme when" area.
-  expect(dynQuoteAreas().filter(fromL1).map(area => area.area)).toEqual(["variables", "look"]);
+  expect(dynQuoteAreas().filter(fromL1).map(area => area.area)).toEqual(["variables"]);
   expect(dynReadyVariables().filter(fromL1).map(variable => variable.id)).toEqual([
     "ready:today", "ready:current_year", "ready:visitor_country", "ready:visitor_region",
     "ready:device", "ready:device_type", "ready:os", "ready:language", "ready:page_url", "ready:referrer", "ready:user_agent",
@@ -42,7 +41,7 @@ it("registers the visitor and admin routes, Variables quote tab and both studio 
     "GET l1/visitor",
   ]);
   expect(dynAdminRoutes().filter(fromL1).map(({ method, path }) => `${method} ${path}`)).toEqual([
-    "GET l1/variables", "PUT l1/variables", "POST l1/variables/example", "GET l1/look", "PUT l1/look",
+    "GET l1/variables", "PUT l1/variables", "POST l1/variables/example",
   ]);
   expect(dynQuoteTabs().filter(fromL1).map(tab => tab.key)).toEqual(["variables"]);
   expect(dynInspectorGroups().filter(fromL1).map(group => group.key)).toEqual(["vars", "vars_section"]);

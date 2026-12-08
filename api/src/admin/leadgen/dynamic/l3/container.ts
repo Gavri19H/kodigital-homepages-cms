@@ -622,11 +622,14 @@ const cardColour: DynInspectorGroup = {
         root.querySelector('#lg-l3-card_colour').value = (saved && saved.colour) || '';
         root.querySelector('#lg-l3-card_colour_strength').value = saved && saved.strength === 'solid' ? 'solid' : '';
         root.querySelector('#lg-l3-card_colour_text').value = (saved && saved.strength === 'solid' && saved.text) || '';
+        // The text colour pick applies to a Solid card only, so it shows only then.
+        root.querySelector('#lg-l3-card_colour_text').parentNode.hidden = !(saved && saved.strength === 'solid');
       },
       collect: function (node, root) {
         var colour = root.querySelector('#lg-l3-card_colour').value;
         var strength = root.querySelector('#lg-l3-card_colour_strength').value;
         var text = root.querySelector('#lg-l3-card_colour_text').value;
+        root.querySelector('#lg-l3-card_colour_text').parentNode.hidden = strength !== 'solid';
         if (colour) {
           node.props = node.props || {};
           node.props.dyn = node.props.dyn || {};

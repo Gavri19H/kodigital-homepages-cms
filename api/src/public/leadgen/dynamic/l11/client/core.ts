@@ -5,7 +5,8 @@ import { DYN_MOMENTS, newEventId, type DynEventEnvelope, type DynMoment } from "
 import type { PickFormatContext } from "../shared/picks";
 import type { ProjectedCell, PublicConnectorsPlan } from "../shared/project";
 import { createEmitters } from "./emitters";
-import { serverFormatContext } from "./picks";
+import type { PartWatcher } from "./parts";
+import type { serverFormatContext } from "./picks";
 
 type Props = Record<string, unknown>;
 interface Account {
@@ -31,6 +32,13 @@ export interface Runners {
     quotePublicId: string; emit: LgDynRuntime["emit"]; answers: LgDynEngineApi["answers"];
   }): Promise<void> | void;
   pixel(cell: ProjectedCell, ctx: RunnerContext & { eventId: string; test: boolean }): string[];
+  // Shipped by the account pack, which the connectors area always loads with this one:
+  // the main pack has no bytes left within its budget.
+  format?: typeof serverFormatContext;
+  // Shipped by the pixel pack (parts.ts), for the same reason.
+  parts?: PartWatcher;
+  // Account pack: back to the email screen after a sign-up that truly failed.
+  signup?: { boot(engine: LgDynEngineApi): void; beforeNext(index: number): void };
 }
 
 export const ACCOUNT_PACK = "l11-account";
@@ -172,7 +180,7 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
     const previous = origin;
     origin = { props, index, partId };
     try { runtime.emit(moment, props); } finally { origin = previous; }
-  });
+  }, runners);
   const privateRefs = new Set([...emitters.secretKeys].map(key => "answer:" + key));
   privateRefs.add("ready:test_token");
 
@@ -255,9 +263,9 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
           if (!(ref in picked) && !privateRefs.has(ref)) picked[ref] = values(ref);
         }
         for (const ref of cell.formatRefs ?? []) {
-          if (picked[ref] === undefined || formatContexts?.[ref]) continue;
+          if (picked[ref] === undefined || formatContexts?.[ref] || !runners.format) continue;
           formatContexts ??= {};
-          formatContexts[ref] = serverFormatContext(picked[ref], values, emitters.pickedQuestion(ref));
+          formatContexts[ref] = runners.format(picked[ref], values, emitters.pickedQuestion(ref));
         }
       }
       props.attribution = attribution;

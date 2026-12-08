@@ -130,7 +130,7 @@ describe("T12 W1 heading above a plan card", () => {
     const css = doc.head!.textContent;
     const rule = css.match(/\[data-l9-heading\]\{([^}]*)\}/)?.[1];
     expect(rule).toContain("flex:0 0 100%");
-    expect(rule).toContain("color:var(--lg-role-text_muted,var(--lg-dyn-role-text_muted))");
+    expect(rule).toContain("color:var(--lg-role-text_primary,var(--lg-dyn-role-text_primary))"); // R4F MINOR-1: the theme's Text role
     expect(rule).not.toMatch(/#[0-9a-f]{3,6}\b/i);
   });
 

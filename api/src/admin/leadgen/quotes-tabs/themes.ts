@@ -101,12 +101,6 @@ import { LOGO_UNREACHABLE_CANVAS_TEXT } from "./templates";
 // reuse it byte-identically instead of a hand-copied duplicate — see that
 // module's header for why this is a source-text export, not a runtime import.
 import { themePresetResolveSnippet } from "./theme-preset-resolve";
-// T13 (GAP-W3): the quote's "Use this other theme when" rule card (lane l1). It
-// renders only when the l1 lane registered its look area, so the editor with the
-// dynamic lanes off stays byte-identical.
-import { L1_LOOK_AREA } from "../../../public/leadgen/dynamic/l1/look";
-import { dynQuoteAreas } from "../../../public/leadgen/dynamic/registry";
-import { LOOK_PANEL_SCRIPT, renderLookPanel } from "../dynamic/l1/look-panel";
 // F13 (MAJOR-2): this panel no longer includes the clip reveal itself. It
 // ships inside the quote-editor page, which — like every other leadgen admin
 // page — is built by ui.ts's leadgenPageShell, and THAT is now the single
@@ -534,15 +528,14 @@ function renderThemeCanvasPane(sites: PreviewSiteOption[]): string {
 // all locate `#lg-themes-panel-mount #lg-theme-editor`; no reason to move it).
 // ---------------------------------------------------------------------------
 
-function renderThemeRailPane(isControl: boolean, look: boolean): string {
+function renderThemeRailPane(isControl: boolean): string {
   // P8-2 F-8: `0 1` (not `0 0`) so the rail gives ground before the row wraps.
   // At 1280 nothing changes — the three panes measure 280+326+340+2*18 = 982,
   // exactly the content width — but a few pixels less no longer throws a pane
   // off the row.
   return `<div class="lg-theme-rail" id="lg-theme-rail" data-pin="r2-theme-rail" style="flex:0 1 340px;min-width:280px;max-width:380px">
     <div id="lg-themes-panel-mount">${renderThemeEditorPanel(isControl)}</div>
-    ${renderThemePresetsPanel()}${look ? `
-    ${renderLookPanel()}` : ""}
+    ${renderThemePresetsPanel()}
   </div>`;
 }
 
@@ -1785,14 +1778,12 @@ export function renderThemesTabPanel(
   // "Preview site" picker sat at x 403..621, off the 375px screen and with no
   // scrollable ancestor to bring it back. Wrapping stacks the panes instead of
   // clipping them, so every control stays reachable at 375.
-  const look = dynQuoteAreas().some(area => area.area === L1_LOOK_AREA);
   return `<div class="lg-qpanel" data-panel="themes">
   <div class="lg-theme-3pane" data-lg-themes-tab data-is-control="${isControl ? "true" : "false"}" data-pin="8.4-themes-tab-layout" style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:18px">
     ${renderSectionChooserPane()}
     ${renderThemeCanvasPane(sites)}
-    ${renderThemeRailPane(isControl, look)}
-  </div>${look ? `
-  <script>${LOOK_PANEL_SCRIPT}</script>` : ""}
+    ${renderThemeRailPane(isControl)}
+  </div>
   <script>${THEMES_TAB_SCRIPT}</script>
 </div>`;
 }

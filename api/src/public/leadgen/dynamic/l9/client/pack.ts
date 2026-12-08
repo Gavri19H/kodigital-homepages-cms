@@ -122,6 +122,8 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const product = addons ? addons.picked : plans && pickedProduct(plans, props, variantLabel, chosenPlan(state!));
     const extra = drawnExtra = extraFor(props);
     const price = product && productPrice(answer!, product, extra);
+    // The plan's type as the payment step names it ("4_week"); every answer is fetched fresh from L8.
+    const planType = product && product.plan_type;
     const facts = answer ? {
       offer_id: answer.offer.id, arm: answer.arm, provider: answer.offer.provider, currency: answer.currency.code,
       ...(product && price && {
@@ -137,7 +139,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       if (!addon && show.plans && product && !host.closest("[hidden]")) {
         // The default can be accepted by continuing or buying without a card click.
         if (!show.payment) choosePlan(state!, product.key);
-        once("plan_picked", { plan_type: product.kind });
+        once("plan_picked", { plan_type: planType });
       }
       return;
     }
@@ -171,7 +173,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     host.textContent = "";
     if (!addon && current()) {
       if (show.plans) once("paywall_seen", { plan_ids: plans!.map(p => p.id), ab_variant: variantLabel });
-      if (show.payment) once("checkout_opened", { plan_type: product && product.kind });
+      if (show.payment) once("checkout_opened", { plan_type: planType });
     }
     const receivedAt = arrivals.get(answer) ?? Date.now();
     arrivals.set(answer, receivedAt);
@@ -190,7 +192,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       if (line && line.trim()) checkoutPart(host, "guarantee", line);
       if (slot && current() && product && price) {
         const req = payment.request(answer, product, price, engine.config);
-        const pick = show.plans ? () => once("plan_picked", { plan_type: product.kind }) : undefined;
+        const pick = show.plans ? () => once("plan_picked", { plan_type: planType }) : undefined;
         mount(slot, runtime, engine, state!, source!, req, receivedAt, index, current, redrawOnReady, facts, pick);
       }
     } else if (picker && addons) {

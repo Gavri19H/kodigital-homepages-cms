@@ -4,8 +4,15 @@ import { ACCOUNT_PACK, createCore, PIXEL_PACK, type Runners } from "./core";
 
 const runtime = (window as unknown as { __LG_DYN__: LgDynRuntime }).__LG_DYN__;
 const runners: Runners = { account() {}, pixel: () => [] };
-export function setAccountRunner(fn: Runners["account"]) { runners.account = fn; }
-export function setPixelRunner(fn: Runners["pixel"]) { runners.pixel = fn; }
+export function setAccountRunner(fn: Runners["account"], format?: Runners["format"], signup?: Runners["signup"]) {
+  runners.account = fn;
+  runners.format = format;
+  runners.signup = signup;
+}
+export function setPixelRunner(fn: Runners["pixel"], parts?: Runners["parts"]) {
+  runners.pixel = fn;
+  runners.parts = parts;
+}
 
 let core: ReturnType<typeof createCore> | undefined;
 let bootScreens: Array<() => void> | undefined;
@@ -19,6 +26,7 @@ runtime.register("l11", {
     runtime.actions[PIXEL_PACK]?.(setPixelRunner);
     core = createCore(engine, plan, runtime, runners);
     core.start();
+    runners.signup?.boot(engine);
   },
   decorateSection() {
     // The registry visits the server-rendered sections before the engine shows the restored page.
@@ -42,5 +50,10 @@ runtime.register("l11", {
     else core?.screenLeave(index);
   },
   answer(key, value) { core?.answer(key, value); },
+  // Never vetoes: reports what the visitor submits on the screens being left.
+  beforeNext(index) {
+    core?.beforeNext();
+    runners.signup?.beforeNext(index);
+  },
   ruleValue(id) { return core?.ruleValue(id); },
 });

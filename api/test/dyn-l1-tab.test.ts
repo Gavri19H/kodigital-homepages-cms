@@ -161,7 +161,7 @@ it("registers the Variables tab with four empty lists, named controls and hidden
   expect(calc.querySelector("div[data-l1-calc-body]")).toBeTruthy();
   expect(calc.querySelector("p[data-l1-calc-example]")).toBeTruthy();
   expect(field(timer, "Timer name").tagName).toBe("INPUT");
-  expect(field(timer, "Starts when this screen first shows").tagName).toBe("SELECT");
+  expect(field(timer, "Starts when").tagName).toBe("SELECT");
   for (const label of ["Minutes", "Seconds"]) expect(field(timer, label).getAttribute("type")).toBe("number");
   expect(root.querySelector('p[data-l1-status][role="status"]')).toBeTruthy();
   expect(tab.script).toBe(L1_TAB_SCRIPT + L1_CALC_EDITOR_SCRIPT + L1_IF_EDITOR_SCRIPT);
@@ -271,9 +271,11 @@ it("creates t1 for the selected screen, validates duration, and edits, cancels a
   const timer = root.querySelector("[data-l1-timer-editor]")!;
   click(root, "New timer");
   expect(timer.hidden).toBe(false);
-  const screen = field(timer, "Starts when this screen first shows");
+  const screen = field(timer, "Starts when");
   expect(screen.querySelectorAll("option").map(el => [el.value, el.textContent]))
-    .toEqual([["welcome", "Welcome"], ["offer", screenLabel], [PRICE_LIST_START, PRICE_LIST_TRIGGER_LABEL]]);
+    .toEqual([["welcome", "Welcome first shows"], ["offer", screenLabel + " first shows"], [PRICE_LIST_START, PRICE_LIST_TRIGGER_LABEL]]);
+  // R4F MINOR-4: "Starts when" + each option reads as one alternative (a screen first shows, or a button applies a price list).
+  expect(PRICE_LIST_TRIGGER_LABEL).toBe("A button applies a price list (starts again on every tap)");
   expect(screen.querySelector("details")).toBeNull();
   click(timer, "Save timer");
   field(timer, "Timer name").value = " Offer timer ";
@@ -315,7 +317,7 @@ it("saves and reopens a timer that starts when a button applies a price list", a
   const { root, vars, bodies } = await boot({ timers: [] });
   const timer = root.querySelector("[data-l1-timer-editor]")!;
   click(root, "New timer");
-  const start = field(timer, "Starts when this screen first shows");
+  const start = field(timer, "Starts when");
   field(timer, "Timer name").value = "Reward timer";
   field(timer, "Minutes").value = "10";
   start.value = PRICE_LIST_START;
@@ -440,7 +442,7 @@ it("sends the removal when a new timer takes the old timer's ID before Save vari
   click(root, "New timer");
   const editor = root.querySelector("[data-l1-timer-editor]")!;
   field(editor, "Timer name").value = "Replacement clock";
-  field(editor, "Starts when this screen first shows").value = "offer";
+  field(editor, "Starts when").value = "offer";
   field(editor, "Seconds").value = "45";
   click(editor, "Save timer");
   const message = "Old timer is used in: Offer screen text";

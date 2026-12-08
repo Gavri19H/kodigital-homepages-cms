@@ -133,12 +133,14 @@ const FLOW_SCRIPT = `(function () {
       var name = row.querySelector('[name="report_name"]').value.trim();
       var address = row.querySelector('[name="address"]').value.trim();
       var showWhen = collectRule(row);
+      var quizEnd = row.querySelector('[name="quiz_end"]').checked;
       if (back === STAY) entry.stay = true;
       else if (back) entry.back = back;
       if (name) entry.report_name = name;
       if (address) entry.address = address;
       if (showWhen) entry.show_when = showWhen;
-      if (back || name || address || showWhen) {
+      if (quizEnd) entry.quiz_end = true;
+      if (back || name || address || showWhen || quizEnd) {
         screens.push(entry);
         sentScreens.push(row.querySelector('[data-l12-screen-name]').textContent);
       }
@@ -318,7 +320,17 @@ const FLOW_SCRIPT = `(function () {
     name.setAttribute('aria-label', 'Name in reports for ' + screen.name);
     var address = row.querySelector('[name="address"]');
     address.setAttribute('aria-label', 'Address name for ' + screen.name);
+    var quizEnd = row.querySelector('[name="quiz_end"]');
+    quizEnd.setAttribute('aria-label', 'The quiz ends after ' + screen.name);
+    // One screen ends the quiz: ticking one clears the others.
+    quizEnd.addEventListener('change', function () {
+      if (!quizEnd.checked) return;
+      Array.prototype.forEach.call(screenRows.querySelectorAll('[name="quiz_end"]'), function (box) {
+        if (box !== quizEnd) box.checked = false;
+      });
+    });
     if (saved) {
+      if (saved.quiz_end) quizEnd.checked = true;
       if (saved.stay) back.value = STAY;
       else if (saved.back) back.value = saved.back;
       if (saved.report_name) name.value = saved.report_name;
@@ -449,7 +461,7 @@ export function registerL12FlowTab(): void {
     <p class="form-help" data-l12-no-sites hidden>Turn the quote on for a site to get its link.</p>
     <div class="form-group"><button type="button" class="btn btn-secondary" data-l12-add>Add a link</button></div>
     <h3 class="card-title">Screens</h3>
-    <p class="form-help">Back goes to: the previous shown screen, or the screen you pick. Stay on this screen: no back button, and the browser Back button keeps the visitor on this screen. Name in reports: the value of the "Screen name for reports" variable on this screen. Address name: while this screen is on view, the page address ends with ?screen=name (lowercase letters, numbers and dashes).</p>
+    <p class="form-help">Back goes to: the previous shown screen, or the screen you pick. Stay on this screen: no back button, and the browser Back button keeps the visitor on this screen. Name in reports: the value of the "Screen name for reports" variable on this screen. Address name: while this screen is on view, the page address ends with ?screen=name (lowercase letters, numbers and dashes). The quiz ends after this screen: Quote completed is sent when the visitor moves on from this screen (one screen; none ticked = after the last screen with a question).</p>
     <p class="form-help" data-l12-no-screens hidden>Place screens on the quote's pages to set them here.</p>
     <div data-l12-screens></div>
     <p class="form-help">Show this screen only when: the screen is skipped, going forward and on Back, unless its conditions match. Pick answers from earlier screens or dynamic fields. "Email is already a customer" is offered when the quote has an App account connector. Rule field "Opened with Back" (Yes or No): Yes while the visitor came to the screen with Back. A screen shown when it is Yes opens on Back even when it is skipped going forward.</p>
@@ -498,6 +510,7 @@ export function registerL12FlowTab(): void {
     </select></label>
     <label class="form-label">Name in reports<input class="form-input" type="text" name="report_name" maxlength="64"></label>
     <label class="form-label">Address name<input class="form-input" type="text" name="address" maxlength="40"></label>
+    <label class="form-label"><input type="checkbox" name="quiz_end"> The quiz ends after this screen</label>
     <fieldset class="form-group" data-l12-show>
       <legend class="form-label">Show this screen only when</legend>
       <select class="form-select" name="show_match" hidden><option value="all">Match ALL of these</option><option value="any">Match ANY of these</option></select>

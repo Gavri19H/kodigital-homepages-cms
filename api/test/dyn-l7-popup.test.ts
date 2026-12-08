@@ -354,8 +354,9 @@ describe("L7 pop-up pages", () => {
     expect(h.el(2).hidden).toBe(false);
     expect(h.next).not.toHaveBeenCalled();
     expect(h.leave.mock.calls.filter(([i]) => i === 1)).toEqual([[1, h.config[1]]]);
-    expect(h.emit.mock.calls.map(([name]) => name)).toEqual(["popup_shown", "popup_converted", "popup_closed"]);
-    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", reason: "continue" });
+    // X3 P6: a converted pop-up reports the conversion only (live: Claim sends converted, never dismissed).
+    expect(h.emit.mock.calls.map(([name]) => name)).toEqual(["popup_shown", "popup_converted", "lg-dyn-popup-ended"]);
+    expect(h.emit).toHaveBeenLastCalledWith("lg-dyn-popup-ended", { popup: "notice", reason: "continue" });
   });
 
   it("counts a button before its action stops propagation and deduplicates later taps and close conversions", () => {
@@ -376,7 +377,7 @@ describe("L7 pop-up pages", () => {
     click(h.find("#terms"));
     h.close({ section: "notice", converted: true });
     vi.runAllTimers();
-    expect(h.emit.mock.calls.map(([moment]) => moment)).toEqual(["popup_shown", "popup_converted", "popup_closed"]);
+    expect(h.emit.mock.calls.map(([moment]) => moment)).toEqual(["popup_shown", "popup_converted", "lg-dyn-popup-ended"]);
   });
 
   it("targets actions by public id and converts an explicit close once per open", () => {
@@ -402,7 +403,7 @@ describe("L7 pop-up pages", () => {
     click(h.find("#terms"));
     expect(h.emit.mock.calls).toEqual([
       ["popup_shown", { popup: "notice", source: "rule", rule: undefined }], ["popup_converted", { popup: "notice" }],
-      ["popup_closed", { popup: "notice", reason: "action" }],
+      ["lg-dyn-popup-ended", { popup: "notice", reason: "action" }],
       ["popup_shown", { popup: "notice", source: "link", rule: undefined }], ["popup_converted", { popup: "notice" }],
     ]);
   });
@@ -462,10 +463,10 @@ describe("L7 pop-up pages", () => {
     expect(h.emit.mock.calls).toEqual([
       ["popup_shown", { popup: "notice", rule: "welcome-members", source: "rule:welcome-members" }],
       ["popup_converted", { popup: "notice", rule: "welcome-members" }],
-      ["popup_closed", { popup: "notice", rule: "welcome-members", reason: "replaced" }],
+      ["lg-dyn-popup-ended", { popup: "notice", rule: "welcome-members", reason: "replaced" }],
       ["popup_shown", { popup: "empty", rule: undefined, source: "button" }],
       ["popup_converted", { popup: "empty" }],
-      ["popup_closed", { popup: "empty", reason: "action" }],
+      ["lg-dyn-popup-ended", { popup: "empty", reason: "action" }],
     ]);
   });
 

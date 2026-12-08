@@ -19,9 +19,11 @@ export type L12Settings = {
 
 // Per-screen Flow choices: where Back goes (another screen, or stay on this
 // screen), the screen's name in reports, its address name (?screen=<name>) and
-// "Show this screen only when" (show_when).
+// "Show this screen only when" (show_when) and "The quiz ends after this screen"
+// (quiz_end: Quote completed is sent when the visitor moves on from it).
 export type L12Screen = {
   section: string; back?: string; stay?: true; report_name?: string; address?: string; show_when?: L12ScreenRule;
+  quiz_end?: true;
 };
 // "Show this screen only when": picked conditions joined by Match ALL / ANY, the
 // same rows, operators and values as a part's show-when. The page config adds it
@@ -43,7 +45,7 @@ export type L12AbName = { variant: string; name: string };
 export type L12Prefill = { param: string; question: string };
 
 const settingKeys = new Set(["v", "remember", "links", "ads", "codes", "test_all", "screens", "ab_names", "prefill"]);
-const screenKeys = new Set(["section", "back", "stay", "report_name", "address", "show_when"]);
+const screenKeys = new Set(["section", "back", "stay", "report_name", "address", "show_when", "quiz_end"]);
 const ruleKeys = new Set(["match", "conditions"]);
 const conditionKeys = new Set(["when", "op", "value", "values", "from", "to"]);
 const RULE_OPS: ReadonlySet<string> = new Set<LeadgenConditionOp>(["eq", "neq", "gt", "lt", "gte", "lte", "range", "in", "not_in"]);
@@ -277,6 +279,7 @@ function validateScreens(screens: unknown): DynIssue[] {
   const issues: DynIssue[] = [];
   const sections = new Set<string>();
   const addresses = new Set<string>();
+  let quizEnd = false;
   for (const [index, screen] of screens.entries()) {
     const path = `screens[${index}]`;
     if (!isRecord(screen)) {
@@ -286,7 +289,7 @@ function validateScreens(screens: unknown): DynIssue[] {
     for (const key of Object.keys(screen)) {
       if (!screenKeys.has(key)) issues.push(issue(`${path}.${key}`, "unknown_screen_setting", "Remove this unrecognized screen setting."));
     }
-    const { section, back, stay, report_name: name, address, show_when: showWhen } = screen;
+    const { section, back, stay, report_name: name, address, show_when: showWhen, quiz_end: quizEndsHere } = screen;
     if (!validScreenId(section)) {
       issues.push(issue(`${path}.section`, "invalid_screen_section", "Choose a screen with an id of 1 to 64 characters."));
     } else if (sections.has(section)) {
@@ -321,7 +324,15 @@ function validateScreens(screens: unknown): DynIssue[] {
       }
     }
     if (showWhen !== undefined) issues.push(...validateScreenRule(showWhen, `${path}.show_when`));
-    if (back === undefined && name === undefined && stay === undefined && address === undefined && showWhen === undefined) {
+    if (quizEndsHere !== undefined && quizEndsHere !== true) {
+      issues.push(issue(`${path}.quiz_end`, "invalid_quiz_end", "Set The quiz ends after this screen to true, or leave this setting out."));
+    } else if (quizEndsHere && quizEnd) {
+      issues.push(issue(`${path}.quiz_end`, "duplicate_quiz_end", "Choose one screen after which the quiz ends."));
+    } else if (quizEndsHere) {
+      quizEnd = true;
+    }
+    if (back === undefined && name === undefined && stay === undefined && address === undefined && showWhen === undefined
+      && quizEndsHere === undefined) {
       issues.push(issue(path, "empty_screen", "Choose where Back goes or a name in reports, or remove this screen."));
     }
   }
@@ -378,10 +389,11 @@ export const flowArea: DynQuoteAreaDef = {
     if (value.codes) projected.codes = true;
     if (value.test_all) projected.test_all = true;
     if (value.screens?.length) {
-      projected.screens = value.screens.map(({ section, back, stay, report_name, address, show_when }) => ({
+      projected.screens = value.screens.map(({ section, back, stay, report_name, address, show_when, quiz_end }) => ({
         section, ...(back !== undefined && { back }), ...(stay && { stay }),
         ...(report_name !== undefined && { report_name }), ...(address !== undefined && { address }),
         ...(show_when !== undefined && { show_when: projectScreenRule(show_when) }),
+        ...(quiz_end && { quiz_end }),
       }));
       const pack = LG_DYN_PACKS[L12_NAV_PACK];
       if (pack && value.screens.some(screen => screen.stay || screen.address !== undefined)) {

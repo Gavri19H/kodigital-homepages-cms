@@ -7,6 +7,8 @@ export type OfferProduct = {
   key: string;
   name: string;
   kind: "subscription" | "one_time";
+  // The plan's type as the payment step names it ("4_week", "1_week_trial", the operator's label).
+  plan_type?: string;
   addon: boolean;
   regular_cents: number;
   first_cents?: number;

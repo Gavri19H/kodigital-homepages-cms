@@ -190,6 +190,9 @@ export function l1RuleFields(settings: L1Settings): RuleBuilderField[] {
     internal_field: CALC_RULE_PREFIX + id,
     label: `${label} (calculation)`,
     group: "question",
+    // Calculation results are numbers (numeric text is read as a number); a date result
+    // keeps its text because the Studio keeps any value that is not a number as typed.
+    value_type: "number",
   }));
   for (const { id, label } of settings.timers) {
     fields.push({

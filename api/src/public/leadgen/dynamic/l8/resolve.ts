@@ -145,6 +145,17 @@ function matchedCode(codes: OfferDoc["codes"], input?: LinkCodes): OfferCode | u
   }
 }
 
+// The plan's type, named as the payment step names it (l10/server/intent.ts checkoutPlanType):
+// the operator's plan type label, else "1_week_trial" for a one-week plan that renews into
+// another plan, else "<count>_<unit>"; one-time products keep their kind and add-ons read "addon".
+function planType(p: OfferDoc["products"][number]): string {
+  if (p.plan_type_label !== undefined) return p.plan_type_label;
+  const { unit, count } = p.interval;
+  if (p.addon) return "addon";
+  if (p.kind !== "subscription" || unit === "once") return p.kind;
+  return p.renews_into !== undefined && p.renews_into !== p.key && unit === "week" && count === 1 ? "1_week_trial" : `${count}_${unit}`;
+}
+
 function publicOffer(doc: OfferDoc, id: string, country: string, codes: LinkCodes | undefined, nowMs: number, promo?: LinkPromo) {
   const code = matchedCode(doc.codes, codes);
   const visibleLists = doc.price_lists.filter(list => {
@@ -186,7 +197,7 @@ function publicOffer(doc: OfferDoc, id: string, country: string, codes: LinkCode
       decimals: new Intl.NumberFormat("en", { style: "currency", currency: display }).resolvedOptions().maximumFractionDigits!,
     },
     products: doc.products.map(p => ({
-      id: p.id!, key: p.key!, name: p.name, kind: p.kind, addon: p.addon,
+      id: p.id!, key: p.key!, name: p.name, kind: p.kind, plan_type: planType(p), addon: p.addon,
       regular_cents: p.regular_cents,
       ...(p.first_cents !== undefined && { first_cents: p.first_cents }),
       interval: { unit: p.interval.unit, count: p.interval.count },

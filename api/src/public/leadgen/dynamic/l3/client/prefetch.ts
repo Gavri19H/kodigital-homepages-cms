@@ -77,7 +77,23 @@ function warmNextScreens(current: number): void {
   }
 }
 
+// A picture is published with sizes="100vw", so without a limit it is as wide
+// as the window and pushes the page sideways. Keep it inside its column. This
+// pack loads only for quotes that use a dynamic feature.
+export const imageFitCss = ".lg-image-block{max-width:100%}.lg-image-block-img{max-width:100%}";
+
+function installImageFit(): void {
+  if (document.getElementById("lg-l3-image-fit")) return;
+  const style = document.createElement("style");
+  style.setAttribute("id", "lg-l3-image-fit");
+  style.textContent = imageFitCss;
+  (document.head ?? document.documentElement).appendChild(style);
+}
+
 export const prefetchHooks: Partial<LgDynHooks> = {
+  boot() {
+    installImageFit();
+  },
   screenEnter(current) {
     // The media pack can add video posters later in the same synchronous boot.
     queueMicrotask(() => warmNextScreens(current));

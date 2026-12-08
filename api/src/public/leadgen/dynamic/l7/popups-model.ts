@@ -48,6 +48,11 @@ type Report = (path: string, code: string, message: string) => void;
 
 const sectionId = /^[A-Za-z0-9_-]{6,64}$/;
 const maxRules = 20;
+// A pop-up that closes after its conversion reports the conversion only (live
+// exit offer: Claim sends converted, No thanks sends dismissed). Parts that
+// pause behind an open pop-up listen for this event as well as "popup_closed".
+export const POPUP_ENDED_EVENT = "lg-dyn-popup-ended";
+
 export const popupShapes: readonly PopupShape[] = ["sheet", "card", "toast", "sheet_card"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -6,6 +6,7 @@ import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import type { answerRefNames } from "../../l1/answer-key";
 import { hiddenAnswerOptions } from "../../l2/shared/secret-rules";
 import type { PublicConnectorsPlan } from "../shared/project";
+import type { PartWatcher } from "./parts";
 
 type Emit = (moment: Parameters<LgDynRuntime["emit"]>[0], props: Record<string, unknown>, index?: number, partId?: string) => void;
 type Part = LgComponentConfig & { dyn?: Record<string, unknown> };
@@ -19,7 +20,7 @@ function answerWords(part: Part | undefined, value: unknown): string {
     .filter(label => label !== undefined).join(", ");
 }
 
-export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPlan, emit: Emit) {
+export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPlan, emit: Emit, runners?: { parts?: PartWatcher }) {
   const startedAt = Date.now();
   const questions = new Map<string, { part: Part; index: number }[]>();
   const picked = new Map<string, { part: Part; index: number }>();
@@ -49,9 +50,24 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
   for (const [name, { part }] of picked) {
     if (hiddenAnswerOptions(part.dyn)) secretKeys.add(name);
   }
+  // Flow > Screens > "The quiz ends after this screen" replaces the default end
+  // (the last screen with a question). Live sends quiz completed on entering the
+  // screen after the quiz (scout analytics.ts:1563), so reaching any later screen
+  // after a quiz screen also completes it, even when the picked screen is skipped.
+  const flow = (engine.config as { dyn?: { quote?: { flow?: { screens?: Array<{ section?: string; quiz_end?: true }> } } } })
+    .dyn?.quote?.flow;
+  const endId = flow?.screens?.find(screen => screen.quiz_end)?.section;
+  const quizEnd = endId === undefined ? -1 : engine.config.sections.findIndex(section => section.section_public_id === endId);
+  if (quizEnd >= 0) lastQuestion = quizEnd;
+  let inQuiz = false;
 
-  const namedParts = new Set(plan.m.part_seen?.flatMap(cell => cell.r?.parts ?? []));
   const visits = new Map<number, { entered: number; leave: () => void }>();
+  // A typed answer is reported once, with its final value, when the visitor moves on
+  // (live sends one quiz answer per question). Keystrokes, the commit and a unit switch
+  // all reach the answer hook. Answers picked from choices are reported at once.
+  const typed = new Map<string, [number, () => void]>();
+  // The email each question last reported, so a commit never repeats it.
+  const emailed = new Map<string, string>();
   let firstAnswer = true;
   let completed = false;
   let leftLastQuestion = false;
@@ -80,7 +96,8 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
 
   function screenEnter(index: number, section: LgSectionConfig, el: HTMLElement) {
     if (visits.has(index)) return;
-    if (leftLastQuestion && index > lastQuestion) complete();
+    if ((leftLastQuestion || (quizEnd >= 0 && inQuiz)) && index > lastQuestion) complete();
+    if (index <= quizEnd) inQuiz = true;
     leftLastQuestion = false;
     const entered = Date.now();
     let nextDepth = 25;
@@ -97,55 +114,49 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
     }
     window.addEventListener("scroll", scroll, { passive: true });
 
-    let observer: IntersectionObserver | undefined;
-    const targets = new Map<Element, string>();
-    if (namedParts.size && typeof IntersectionObserver !== "undefined") {
-      observer = new IntersectionObserver(entries => {
-        for (const entry of entries) {
-          const name = targets.get(entry.target);
-          if (!name || !entry.isIntersecting || entry.intersectionRatio < 0.3) continue;
-          targets.delete(entry.target);
-          observer?.unobserve(entry.target);
-          emit("part_seen", { part_name: name }, index);
-        }
-      }, { threshold: 0.3 });
-      // Question wrappers and their controls can carry the same id. Observe
-      // the outermost match once, using the ids supplied to the part picker.
-      const remaining = new Set(namedParts);
-      el.querySelectorAll("[data-lg-dyn-id],[data-question-id],[data-question-key]").forEach(node => {
-        const name = ["data-lg-dyn-id", "data-question-id", "data-question-key"]
-          .map(attr => node.getAttribute(attr)).find(id => id && remaining.has(id));
-        if (!name) return;
-        remaining.delete(name);
-        targets.set(node, name);
-        observer!.observe(node);
-      });
-    }
-
+    // Part seen (pixel pack, parts.ts): its id matches a cell's Parts filter.
+    const stopParts = runners?.parts?.(engine, plan, section, el, (id, name) => emit("part_seen", { part_name: name }, index, id));
     // The engine's answer hook also runs for intermediate keystrokes. The
     // native change event is the commit for an email input (blur or Enter).
     function commitEmail(event: Event) {
       const input = event.target as HTMLInputElement | null;
       const node = input?.closest?.("[data-lg-question]");
       const key = node?.getAttribute("data-question-key") || node?.getAttribute("data-lg-field");
-      const question = key && questionAt(key, index);
-      if (!input || !key || secretKeys.has(key) || !question || formatKindFor(question.part) !== "email") return;
-      const email = input.value.trim();
-      if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) emit("email_given", { email }, index, question.part.question_id);
+      if (input && key) emailGiven(key, questionAt(key, index), input.value);
     }
     el.addEventListener("change", commitEmail);
     visits.set(index, { entered, leave() {
       window.removeEventListener("scroll", scroll);
       el.removeEventListener("change", commitEmail);
-      observer?.disconnect();
-      targets.clear();
+      stopParts?.();
     } });
     emit("screen_seen", { screen_id: section.section_public_id, screen_name: section.headline, position: index + 1 }, index);
+  }
+
+  function emailGiven(key: string, question: ReturnType<typeof questionAt>, value: unknown) {
+    const email = String(value).trim();
+    const id = question?.part.question_id;
+    if (!question || secretKeys.has(key) || formatKindFor(question.part) !== "email" ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || emailed.get(id!) === email) return;
+    emailed.set(id!, email);
+    emit("email_given", { email }, question.index, id);
+  }
+
+  // The visitor moves on from the shown screens (Continue, auto-advance) or from one screen.
+  function commit(only?: number) {
+    typed.forEach(([at, send], key) => {
+      if (only === undefined ? visits.has(at) : at === only) {
+        typed.delete(key);
+        send();
+      }
+    });
   }
 
   function screenLeave(index: number) {
     const visit = visits.get(index);
     if (!visit) return;
+    // Leaving forward without Continue (an action or a timer) still reports typed answers.
+    if (engine.current() > index) commit(index);
     visit.leave();
     visits.delete(index);
     emit("time_on_screen", { seconds: Math.round((Date.now() - visit.entered) / 1000) }, index);
@@ -161,14 +172,24 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
     const question = questionAt(key, engine.current());
     const index = question?.index ?? engine.current();
     const secret = secretKeys.has(key);
-    const first = firstAnswer && (secret || isAnswered(value));
-    if (first) firstAnswer = false;
-    emit("answer", {
-      question_key: key, answer: secret ? "" : value,
-      answer_words: secret ? "" : answerWords(question?.part, value),
-      position: index + 1, first_answer: first,
-    }, index, question?.part.question_id);
+    const send = () => {
+      // A link-filled email was never changed by the visitor: it is given when the
+      // visitor moves on, as a typed one is on change (never twice).
+      emailGiven(key, question, value);
+      const first = firstAnswer && (secret || isAnswered(value));
+      if (first) firstAnswer = false;
+      emit("answer", {
+        question_key: key, answer: secret ? "" : value,
+        answer_words: secret ? "" : answerWords(question?.part, value),
+        position: index + 1, first_answer: first,
+      }, index, question?.part.question_id);
+    };
+    if (question && !question.part.choices?.length) typed.set(key, [index, send]);
+    else send();
   }
 
-  return { start: () => emit("quote_started", {}), screenEnter, screenLeave, answer, secretKeys, pickedQuestion };
+  return {
+    start: () => emit("quote_started", {}), screenEnter, screenLeave, answer, secretKeys, pickedQuestion,
+    beforeNext: () => commit(),
+  };
 }

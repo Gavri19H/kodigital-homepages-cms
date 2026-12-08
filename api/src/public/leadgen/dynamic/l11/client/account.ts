@@ -22,7 +22,9 @@ interface Account {
 }
 declare const window: Window & {
   __LG_DYN__?: Partial<LgDynRuntime>;
-  [GLOBAL_ACCOUNT]?: Account;
+  // While a sign-up is in flight the carrier holds its promise. Checkout awaits
+  // the carrier, so a slow sign-up delays payment instead of refusing it.
+  [GLOBAL_ACCOUNT]?: Account | Promise<Account | undefined>;
   [DYN_READY_GLOBAL]?: Fields;
   [DYN_ADS_GLOBAL]?: AdIds;
 };
@@ -38,6 +40,12 @@ const registrations = new WeakMap<Fields, Promise<Account | undefined>>();
 let latestRegistration = 0;
 let announcingAccount = false;
 const successMoments = new WeakSet<Fields>();
+// The last sign-up that truly failed (no reply, an error or no account in the reply;
+// never a known address, which is a 401/409 answer).
+let failed: { email: string; registration: number } | undefined;
+let retryAt = -1;
+let retryInput: HTMLInputElement | undefined;
+export const SIGN_UP_FAILED = "Registration failed. Please try again.";
 
 function publish(values: Fields) {
   Object.assign(window[DYN_READY_GLOBAL] ??= {}, values);
@@ -176,14 +184,14 @@ interface Reply {
   };
 }
 
+// Like the live funnel's account calls (scout api.ts request), no deadline: the
+// account service can take several seconds and an aborted sign-up blocks checkout.
 async function request(base: string, path: string, method: "POST" | "PUT", body: Fields, token?: string): Promise<Reply> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
   try {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (token) headers.Authorization = "Bearer " + token;
     const response = await fetch(base + path, {
-      method, headers, body: JSON.stringify(body), signal: controller.signal,
+      method, headers, body: JSON.stringify(body),
       mode: "cors", credentials: "omit", redirect: "error",
     });
     const { ok, status } = response;
@@ -194,8 +202,6 @@ async function request(base: string, path: string, method: "POST" | "PUT", body:
     return { ok: accepted, status, data: reply?.data };
   } catch {
     return { ok: false, status: 0 };
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
@@ -209,6 +215,17 @@ async function register(cell: ProjectedCell, ctx: Context, base: string, key: st
     try { window.sessionStorage.removeItem(key); } catch { /* Storage is optional. */ }
     publish({ [emailRef]: undefined, [userRef]: undefined, [returningRef]: undefined });
   }
+  const signingUp = signUp(cell, fields, base, key, registration);
+  window[GLOBAL_ACCOUNT] = signingUp;
+  try {
+    return await signingUp;
+  } finally {
+    // A refused, failed or replaced sign-up leaves no carrier; a newer one keeps its own.
+    if (window[GLOBAL_ACCOUNT] === signingUp) delete window[GLOBAL_ACCOUNT];
+  }
+}
+
+async function signUp(cell: ProjectedCell, fields: Fields, base: string, key: string, registration: number) {
   const reply = await request(base, "/auth/register", "POST", { name: "", ...fields });
   if (registration !== latestRegistration) return;
   if (reply.status === 401 || reply.status === 409) {
@@ -220,7 +237,11 @@ async function register(cell: ProjectedCell, ctx: Context, base: string, key: st
   const user = data?.user;
   const userId = user?.id ?? user?._id;
   if (!reply.ok || typeof data?.accessToken !== "string" || !data.accessToken
-      || typeof userId !== "string" || !userId || typeof user?.email !== "string" || !user.email) return;
+      || typeof userId !== "string" || !userId || typeof user?.email !== "string" || !user.email) {
+    failed = { email: String(fields.email).trim(), registration };
+    return;
+  }
+  failed = undefined;
   const account = { accessToken: data.accessToken, userId, email: user.email, isReturning: data.isReturningUser === true };
   window[GLOBAL_ACCOUNT] = account;
   saveSession(key, account, typeof data.refreshToken === "string" ? data.refreshToken : undefined);
@@ -291,8 +312,7 @@ export async function runAccountCell(cell: ProjectedCell, ctx: Context): Promise
       await pending;
       return;
     }
-    const pending = registrations.get(ctx.props);
-    const account = pending ? await pending : window[GLOBAL_ACCOUNT];
+    const account = await (registrations.get(ctx.props) ?? window[GLOBAL_ACCOUNT]);
     if (!account?.accessToken || window[GLOBAL_ACCOUNT] !== account) return;
     const fields = await mappedFields(cell, ctx);
     if (!fields || window[GLOBAL_ACCOUNT] !== account) return;
@@ -331,3 +351,42 @@ export async function runAccountCell(cell: ProjectedCell, ctx: Context): Promise
     }
   } catch { /* A missing answer, denied storage or failed account operation cannot stop the funnel. */ }
 }
+
+// A sign-up that truly failed: when checkout then refuses for a missing account, the
+// visitor goes back to the email screen with a message, as live does (scout
+// controller.ts:1606-1628: the error and Try again lead back to email_capture), and
+// Continue there gives the email again, which runs the sign-up again.
+export const signUpRetry: NonNullable<Runners["signup"]> = {
+  boot(api) {
+    window.addEventListener("payment_failed", event => {
+      if ((event as CustomEvent<Fields>).detail?.reason !== "account_missing" || !failed
+        || failed.registration !== latestRegistration || window[GLOBAL_ACCOUNT]) return;
+      const email = failed.email.toLowerCase();
+      api.config.sections.some((_, index) => {
+        const input = Array.from(api.sectionEl(index)?.querySelectorAll("input") ?? [])
+          .find(item => item.value.trim().toLowerCase() === email);
+        if (!input) return false;
+        api.goTo(index);
+        retryAt = index;
+        retryInput = input;
+        const question = input.closest("[data-lg-question]") ?? input.parentElement!;
+        let note = question.querySelector<HTMLElement>("[data-lg-error-for]");
+        if (!note) {
+          note = document.createElement("p");
+          note.className = "lg-error";
+          note.setAttribute("role", "alert");
+          question.append(note);
+        }
+        note.textContent = SIGN_UP_FAILED;
+        note.hidden = false;
+        return true;
+      });
+    });
+  },
+  beforeNext(index) {
+    if (index !== retryAt || !failed || !retryInput) return;
+    retryAt = -1;
+    // Editing the email already started a newer sign-up.
+    if (failed.registration === latestRegistration) window.__LG_DYN__?.emit?.("email_given", { email: retryInput.value.trim() });
+  },
+};

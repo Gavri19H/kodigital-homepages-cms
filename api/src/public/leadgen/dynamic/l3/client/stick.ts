@@ -24,7 +24,7 @@ function installStyle(): void {
 [data-lg-stick-fixed=top]{top:var(--lg-stick-offset,0px)!important;padding-top:calc(var(--lg-stick-pad) + env(safe-area-inset-top,0px))!important}
 [data-lg-stick-surface]{background-color:var(--lg-dyn-role-page_background, #fff)!important}
 [data-lg-stick-placement]{transform:none!important;position:relative;left:var(--lg-stick-x);top:var(--lg-stick-y)}`;
-  document.head.appendChild(style);
+  (document.head ?? document.documentElement).appendChild(style);
 }
 
 function hasTransparentBackground(css: CSSStyleDeclaration): boolean {
@@ -75,9 +75,15 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
   let active = true;
   const delayed = parts.filter(el => el.dataset.lgStick === "bottom_after_first");
   const first = delayed.length ? root.querySelector("[data-component-type],[data-lg-dyn]") : null;
+  // "The first part" is the first one the visitor can see. A part hidden by
+  // its show rule (or left empty) has no box and can never scroll away.
   function firstGone(): boolean {
-    const bounds = first?.getBoundingClientRect();
-    return !!bounds && bounds.height > 0 && bounds.bottom <= 0;
+    for (const part of Array.from(root.querySelectorAll<HTMLElement>("[data-component-type],[data-lg-dyn]"))) {
+      if (part.closest('[data-lg-stick="bottom_after_first"]')) continue;
+      const bounds = part.getBoundingClientRect();
+      if (bounds.height > 0) return bounds.bottom <= 0;
+    }
+    return false;
   }
   let pastFirst = false;
 

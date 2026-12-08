@@ -328,20 +328,21 @@ describe("L11 browser app-account actions", () => {
     expect(b.ctx.emit).not.toHaveBeenCalled();
   });
 
-  it("aborts a stalled account request after eight seconds and leaves the visit usable", async () => {
+  // Drive finding 2026-12-08: the service took about 7 s and an 8 s abort lost every new account.
+  // Live sets no deadline on account calls (scout src/client/api.ts request).
+  it("never aborts a slow account request and keeps its account when the service answers", async () => {
     const b = await page();
     vi.useFakeTimers();
-    b.fetch.mockImplementationOnce((_url, init) => new Promise((_resolve, reject) =>
-      init.signal.addEventListener("abort", () => reject(new Error("aborted")))));
+    let answer!: (reply: Response) => void;
+    b.fetch.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
     const registering = b.run(registration);
-    await vi.advanceTimersByTimeAsync(7999);
-    expect(b.calls()[0]!.signal.aborted).toBe(false);
-    await vi.advanceTimersByTimeAsync(1);
-    await registering;
-    expect(b.calls()[0]!.signal.aborted).toBe(true);
-    expect(b.win[GLOBAL_ACCOUNT]).toBeUndefined();
-    expect(b.ctx.emit).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(b.calls()[0]!.signal).toBeUndefined();
     expect(vi.getTimerCount()).toBe(0);
+    answer(registered());
+    await registering;
+    expect(b.win[GLOBAL_ACCOUNT]).toEqual(account);
+    expect(b.ctx.emit).not.toHaveBeenCalled();
   });
 
   it("keeps an overlapping email moment's profile tied to its own registration", async () => {

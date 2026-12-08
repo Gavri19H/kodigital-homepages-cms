@@ -136,7 +136,7 @@ describe("Variables settings", () => {
   it("offers calculations and typed timer-ended choices in the rule builder", () => {
     const first = walkSettings().calcs[0]!;
     expect(l1RuleFields(settings({ calcs: [first], timers: [offer] }))).toStrictEqual([
-      { internal_field: "dyn:l1:calc_c1", label: "BMI (calculation)", group: "question" },
+      { internal_field: "dyn:l1:calc_c1", label: "BMI (calculation)", group: "question", value_type: "number" },
       {
         internal_field: "dyn:l1:timer_t1_ended", label: "Offer timer has ended", group: "question",
         choices: [{ value: "true", label: "Yes" }, { value: "false", label: "No" }],

@@ -431,9 +431,9 @@ describe("checkout price and product projection", () => {
       offer: { id: offer.id, name: offer.name, provider: "stripe", mode: "test", wallets: settings.wallets },
       currency: { code: "USD", display: "JPY", rate: 155, decimals: 0 },
       products: [
-        { id: offer.products[0]!.id, key: "plan", name: "Walking plan", kind: "subscription", addon: false,
+        { id: offer.products[0]!.id, key: "plan", name: "Walking plan", kind: "subscription", plan_type: "4_week", addon: false,
           regular_cents: 1200, first_cents: 0, interval: { unit: "week", count: 4 }, trial_days: 0, renews_into: "plan" },
-        { id: offer.products[1]!.id, key: "guide", name: "Walking guide", kind: "one_time", addon: true,
+        { id: offer.products[1]!.id, key: "guide", name: "Walking guide", kind: "one_time", plan_type: "addon", addon: true,
           regular_cents: 500, interval: { unit: "once", count: 1 } },
       ],
       price_lists: [

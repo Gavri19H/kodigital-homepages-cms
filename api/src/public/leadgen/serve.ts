@@ -136,9 +136,6 @@ import type {
 // "no KV either"). theme-store.ts is the PUBLIC module the admin CRUD
 // (themes-handlers.ts) ALSO reads through — one KV reader, never two.
 import { getThemeRecord } from "./designs/theme-store";
-// T13 (GAP-W3): Quote > Themes > "Use this other theme when" (dynamic/l1/look.ts).
-import { lookThemeId } from "./dynamic/l1/look";
-import { LOOK_BASE_ATTR, LOOK_WAIT_ATTR, lookStyles, type LookThemeRecord } from "./dynamic/l1/look-shell";
 import { toFunnelId, toFunnelVariantId } from "../../leadgen/funnel";
 import { resolveBrowserMapsKey } from "../../leadgen/maps";
 // §16.2 sticky assignment reads the SAME ko_sid session cookie the listicle
@@ -1136,7 +1133,6 @@ const fontPreloadsByFamily = new Map(Object.entries(LEADGEN_FONT_FACE_CSS).map((
 
 function dynamicRuntimeTags(
   config: LeadgenPublicConfig, themeRecord: (ThemeRecord & ThemeRecordDyn) | null, roles: EffectiveTokens["roles"],
-  lookAttr = "",
 ): string {
   const base = "/lg/runtime/dyn/";
   const engine = base + LG_DYN_ENGINE_FILE;
@@ -1149,7 +1145,7 @@ function dynamicRuntimeTags(
   const css = dynThemeCss(themeRecord, roles);
   return `<link rel="preload" as="script" href="${engine}">` +
     scripts.map(url => `<script src="${escapeHtml(url)}" defer></script>`).join("") +
-    (css ? `<style id="lg-dyn-theme"${lookAttr}>${css.replace(/</g, "\\3c ")}</style>` : "");
+    (css ? `<style id="lg-dyn-theme">${css.replace(/</g, "\\3c ")}</style>` : "");
 }
 
 // Render the pristine funnel shell (v2.4 03 §3.2): scoped chrome CSS from the
@@ -1187,9 +1183,6 @@ function renderFunnelShell(
   // is unreadable: the sections render their typed-answer box and the config
   // carries no `vehicle` key.
   vehicle: VehicleRenderData | null = null,
-  // T13 (GAP-W3): the "Use this other theme when" preset (pre-resolved by the
-  // caller, cold path only). null => no look rule: every byte as before.
-  lookRecord: LookThemeRecord | null = null,
 ): string {
   const funnelId = toFunnelId(resolved.funnel.public_id);
   const funnelVariantId = toFunnelVariantId(resolved.variant.public_id);
@@ -1232,8 +1225,6 @@ function renderFunnelShell(
   // authored value can never forge </script> out of the JSON block.
   const config = buildPublicConfig(resolved, effectiveDesign, answerMapVersions, vehicle?.snapshot ?? null);
   const configJson = JSON.stringify(config).replace(/</g, "\\u003c");
-  const dynamicShell = usesDynamic(config, themeRecord?.dyn);
-  const lookAttr = lookRecord === null ? "" : LOOK_BASE_ATTR;
   const connectors = config.dyn?.quote?.connectors;
   const fbOwned = typeof connectors === "object" && connectors !== null && "fb_owned" in connectors && connectors.fb_owned === true;
 
@@ -1264,7 +1255,7 @@ function renderFunnelShell(
 
   return (
     "<!doctype html>" +
-    `<html lang="en" data-pt="quote"${lookRecord === null ? "" : " " + LOOK_WAIT_ATTR}>` +
+    '<html lang="en" data-pt="quote">' +
     "<head>" +
     '<meta charset="utf-8">' +
     // Shared by the variant's visitors. The browser supplies its own landing
@@ -1274,8 +1265,8 @@ function renderFunnelShell(
     'const res=await fetch("/lg/attempt?vid="+encodeURIComponent(vid)+"&u="+encodeURIComponent(location.href),' +
     '{method:"GET",headers:{accept:"application/json"},credentials:"same-origin",cache:"no-store"});' +
     'return res.ok?await res.json():null}catch{return null}})()}}</script>' +
-    (dynamicShell
-      ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles, lookAttr) :
+    (usesDynamic(config, themeRecord?.dyn)
+      ? dynamicRuntimeTags(config, themeRecord, composition?.effectiveTokens.roles ?? resolveTokens(design).roles) :
       `<link rel="preload" as="script" href="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js">` +
       // A request routed to the older Worker can race the gateway's runtime cache fill.
       `<script src="/lg/runtime/${LEADGEN_TEMPLATE_VERSION}.js" defer onerror="this.onerror=null;` +
@@ -1297,8 +1288,7 @@ function renderFunnelShell(
     // (absent id ⇒ nothing). Non-destructive: it never resets an existing dataLayer.
     ga4HeadSnippet(resolved.ga4_measurement_id) +
     (metaPixel !== null && !fbOwned ? metaPixelShellScript(metaPixel) : "") +
-    `<style${lookAttr}>${chromeCss}</style>` +
-    (lookRecord === null ? "" : lookStyles(lookRecord, design, scope, composition !== null, dynamicShell)) +
+    `<style>${chromeCss}</style>` +
     MAPS_KEY_SENTINEL +
     "</head>" +
     "<body>" +
@@ -1361,15 +1351,12 @@ function readFunnelVisitor(c: PublicContext) {
 }
 
 export async function loadFunnelShellInputs(env: Env, resolved: ResolvedActivatedFunnel) {
-  const lookId = lookThemeId(resolved.dyn);
-  const [answerMapVersions, themeRecord, clickEvents, lookRecord] = await Promise.all([
+  const [answerMapVersions, themeRecord, clickEvents] = await Promise.all([
     loadAnswerMapVersions(env.DB, resolved.sections),
     resolveThemeRecordFor(env, frameSourceOf(resolved)),
     funnelOfferClickEventOn(env.DB, resolved.variant.auction_id),
-    // T13 (GAP-W3): only a quote with a saved look rule reads its preset.
-    lookId === undefined ? null : getThemeRecord(env.CACHE, lookId),
   ]);
-  return { answerMapVersions, themeRecord, clickEvents, ...(lookRecord === null ? {} : { lookRecord }) };
+  return { answerMapVersions, themeRecord, clickEvents };
 }
 
 // GET /lg (root activation) + GET /lg/:quote_slug — the cacheable funnel shell.
@@ -1455,7 +1442,7 @@ export async function serveFunnelShell(
     );
     // The global vehicle catalogue and its media can publish independently of
     // this site's snapshot. Resolve them at render time as before.
-    const [{ answerMapVersions, themeRecord, clickEvents, lookRecord }, vehicle] = await Promise.all([
+    const [{ answerMapVersions, themeRecord, clickEvents }, vehicle] = await Promise.all([
       prepared?.shell ?? loadFunnelShellInputs(c.env, resolved),
       loadVehicleRenderData(c.env, pageNodes).catch(() => null),
     ]);
@@ -1480,7 +1467,7 @@ export async function serveFunnelShell(
     // missing read) is degraded: its Make / Year / Model are text boxes. It is
     // served, never cached (KV, edge or browser), so the next request retries.
     vehicleDegraded = vehicle === null && hasVehicleQuestions(pageNodes);
-    pristine = renderFunnelShell(resolved, design, answerMapVersions, themeRecord, savedTemplateDefaults, metaPixel, siteContext.hostname, vehicle, lookRecord ?? null);
+    pristine = renderFunnelShell(resolved, design, answerMapVersions, themeRecord, savedTemplateDefaults, metaPixel, siteContext.hostname, vehicle);
     const ttl = parseNumber(c.env.HTML_CACHE_TTL_SECONDS, DEFAULT_TTL_SECONDS);
     // Write-through stores the PRISTINE shell (visitor-invariant: no Maps key,
     // no per-session assignment dims — only the sentinels).
