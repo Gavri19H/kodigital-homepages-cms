@@ -478,3 +478,28 @@ it("G-E picks a rule's shape, the split leave triggers and once per screen visit
   expect(saved).toEqual([{ ...exitRule, trigger: { kind: "back_press" }, once: false }]);
   expect(saved[0]).not.toHaveProperty("shape");
 });
+
+// T12 GAP-W5 (walk-fit white checkout sheet over a dark page): the rule picks a
+// theme colour for the pop-up panel; empty keeps the theme card colour.
+it("T12 picks a rule's panel colour from the theme colours and saves it, and Card colour removes it", async () => {
+  const ui = await openTab([exitRule]);
+  const row = () => ui.rows()[0]!;
+  const panel = row().querySelector('[name="panel"]')!;
+  expect(panel.getAttribute("aria-label")).toBe("Panel colour");
+  expect(panel.querySelectorAll("option").map(option => [option.value, option.textContent])).toEqual([
+    ["", "Card colour (default)"], ["page_background", "Page background"], ["text_primary", "Text"],
+    ["button_primary_bg", "Button"], ["button_primary_text", "Button text"],
+  ]);
+  expect(panel.value).toBe("");
+  changeField(row(), "panel", "text_primary");
+  ui.save.click();
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  expect((await get()).json.rules).toEqual([{ ...exitRule, panel: "text_primary" }]);
+
+  changeField(row(), "panel", "");
+  ui.save.click();
+  await vi.waitFor(() => expect(ui.status.textContent).toBe("Saved"));
+  const saved = (await get()).json.rules as PopupRule[];
+  expect(saved).toEqual([exitRule]);
+  expect(saved[0]).not.toHaveProperty("panel");
+});

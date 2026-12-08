@@ -247,6 +247,8 @@ export const THEME_FONT_IDS = [
   "dm_sans",
   "work_sans",
   "lexend",
+  // T12 (walk-fit GAP-W4): self-hosted the same way, appended so every stored id keeps its place.
+  "roboto",
 ] as const;
 export type ThemeFontId = (typeof THEME_FONT_IDS)[number];
 
@@ -271,6 +273,7 @@ export const THEME_FONT_STACKS: Record<ThemeFontId, string> = {
   dm_sans: "'DM Sans',system-ui,Arial,sans-serif",
   work_sans: "'Work Sans',system-ui,Arial,sans-serif",
   lexend: "'Lexend',system-ui,Arial,sans-serif",
+  roboto: "'Roboto',system-ui,Arial,sans-serif",
 };
 
 export const THEME_SIZE_SCALES = ["s", "m", "l"] as const;
@@ -1125,6 +1128,8 @@ export const THEME_RECORD_FONT_NAMES = [
   "DM Sans",
   "Work Sans",
   "Lexend",
+  // T12 (walk-fit GAP-W4): appended; 'Roboto' never matches the quoted 'Roboto Mono' family.
+  "Roboto",
 ] as const;
 export type ThemeRecordFontName = (typeof THEME_RECORD_FONT_NAMES)[number];
 
@@ -1151,6 +1156,7 @@ export const THEME_RECORD_FONT_STACKS: Record<ThemeRecordFontName, string> = {
   "DM Sans": THEME_FONT_STACKS.dm_sans,
   "Work Sans": THEME_FONT_STACKS.work_sans,
   Lexend: THEME_FONT_STACKS.lexend,
+  Roboto: THEME_FONT_STACKS.roboto,
 };
 
 export interface ThemeRecordTypography {
@@ -2703,6 +2709,7 @@ const THEME_FONT_LABELS: Readonly<Record<ThemeFontId, string>> = {
   dm_sans: "DM Sans",
   work_sans: "Work Sans",
   lexend: "Lexend",
+  roboto: "Roboto",
 };
 // Shared by typography.size (THEME_SIZE_SCALES) and the button/field
 // min_height defaults (THEME_BUTTON_MIN_HEIGHTS) — both s/m/l.

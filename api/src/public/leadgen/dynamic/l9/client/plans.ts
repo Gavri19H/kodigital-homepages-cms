@@ -18,7 +18,7 @@ export type CheckoutProps = {
   cross_unit?: boolean;
   texts?: { unit?: string; plans_label?: string; load_error?: string; retry?: string; no_offer?: string };
   items?: Record<string, {
-    name?: string; note?: string; badge?: string; media?: string; media_alt?: string; ribbon?: string;
+    name?: string; note?: string; badge?: string; media?: string; media_alt?: string; ribbon?: string; heading?: string;
     note_when?: { versions?: string[]; other_than?: string };
     note_hide?: ("exit" | "code")[];
   }>;
@@ -96,6 +96,8 @@ export function renderPlans(
     const item = items[key] || {};
     const name = item.name ?? product.name;
     const selected = product === picked;
+    // The plan's heading sits above its card; with tabs, at the top of the picked plan's panel.
+    if (!panel || selected) part(panel ?? group, "heading", item.heading);
     const button = appendElement(group, "button");
     button.type = "button";
     button.dataset.l9Plan = key;

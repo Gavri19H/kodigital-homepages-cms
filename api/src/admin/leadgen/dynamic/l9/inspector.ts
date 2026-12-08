@@ -171,6 +171,7 @@ const script = `(function () {
     row.setAttribute('data-l9-preview-plan', '');
     if (product.key === picked) row.setAttribute('data-picked', '');
     var copy = row.appendChild(doc.createElement('span'));
+    if (item.heading) copy.appendChild(doc.createElement('small')).textContent = item.heading;
     copy.appendChild(doc.createElement('b')).textContent = item.name || product.name;
     [item.badge, item.note, item.ribbon || (product.key === props.most_popular ? props.popular_text || 'Most popular' : '')].forEach(function (text) {
       if (text) copy.appendChild(doc.createElement('small')).textContent = text;

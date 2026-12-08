@@ -3,11 +3,7 @@ import type { CalcNode } from "../../shared/variables";
 import { evaluateTree } from "../calc";
 import { CALC_RULE_PREFIX, notifyVars, readAnswerField } from "./resolve";
 import { reapplyTimerRules } from "./rules";
-import { createTimers, EVENT_TIMER_END, timerDefinitions } from "./timers";
-
-type QuoteConfig = LgDynEngineApi["config"] & {
-  dyn?: { quote?: { variables?: { calcs?: { id: string; tree: CalcNode }[] } } };
-};
+import { createTimers, EVENT_TIMER_END, quoteVariables, timerDefinitions } from "./timers";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 const runtime = window.__LG_DYN__;
@@ -85,16 +81,25 @@ function resolveCalc(ref: string): unknown {
 }
 
 // The variables area loads this pack for timer definitions as well as calculations.
-window.addEventListener?.(EVENT_TIMER_END, () => {
-  if (engine) reapplyTimerRules(engine, engine.current());
-});
+if (window.addEventListener) {
+  window.addEventListener(EVENT_TIMER_END, () => {
+    if (engine) reapplyTimerRules(engine, engine.current());
+  });
+  // "Starts when a button applies a price list": L4 announces every button tap with
+  // its action (the button_tapped moment); each price-list tap starts those timers again.
+  window.addEventListener("button_tapped", event => {
+    if ((event as CustomEvent<{ action?: string }>).detail.action === "price_list" && timers && engine) {
+      timers.restart();
+      reapplyTimerRules(engine, engine.current());
+    }
+  });
+}
 runtime.register("l1-calc", {
   boot(api) {
     engine = api;
     calculations.clear();
-    const config: QuoteConfig = api.config;
     timers = timerDefinitions(api.config).length ? createTimers(api, Date.now) : undefined;
-    for (const { id, tree } of config.dyn?.quote?.variables?.calcs ?? []) calculations.set("calc:" + id, { tree });
+    for (const { id, tree } of quoteVariables(api.config).calcs ?? []) calculations.set("calc:" + id, { tree });
   },
   ruleValue(field) {
     if (field.startsWith(CALC_RULE_PREFIX)) return resolveCalc("calc:" + field.slice(CALC_RULE_PREFIX.length));

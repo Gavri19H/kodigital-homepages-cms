@@ -2578,7 +2578,7 @@ describeDb("F12 RETIREMENT LEDGER — every claim the 88 consolidated legs made 
     // same container class F3 scoped to, never from a list of today's keys.
     const railScalars = selectsInsideClass(renderThemesTabPanel(true), "lg-scalars");
     expect(railScalars.length, "the `.lg-scalars` grids no longer hold the 16 selects the retired legs covered").toBe(16);
-    expect(railScalars.reduce((n, s) => n + s.options.length, 0), "the retired rail legs were one per option").toBe(86);
+    expect(railScalars.reduce((n, s) => n + s.options.length, 0), "the retired rail legs were one per option").toBe(88); // T12: +2 = Roboto in the display and body font selects
 
     // (M) the manager half.
     const { html: managerHtml } = await getHtml(env, `/admin/leadgen/themes?theme=${created.item.id}`);

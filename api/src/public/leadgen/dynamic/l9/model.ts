@@ -13,7 +13,8 @@ const PARTS = [
   { key: "payment", label: "Payment", height: "--lg-space-xxl" },
   { key: "guarantee", label: "Guarantee line", height: "--lg-space-lg" },
 ] as const;
-const ITEM_TEXT_FIELDS = ["name", "note", "summary_name", "badge", "media_alt", "ribbon"] as const;
+// "heading" is the optional line shown above the plan's card.
+const ITEM_TEXT_FIELDS = ["name", "note", "summary_name", "badge", "media_alt", "ribbon", "heading"] as const;
 export const CHECKOUT_TEXT_DEFAULTS = {
   unit: "per day",
   load_error: "Prices could not load. Please try again.",
@@ -354,7 +355,8 @@ function renderCheckoutPreview(props: ProjectedProps): string {
     const secondary = [item?.badge, item?.note, item?.ribbon ?? (key === props.most_popular ? props.popular_text ?? "Most popular" : "")]
       .filter((copy): copy is string => !!copy)
       .map(copy => `<small>${escapeHtml(copy)}</small>`).join("");
-    return `<div data-l9-preview-plan${key === picked ? " data-picked" : ""}><span><b>${escapeHtml(planName(key))}</b>${secondary}</span><span>${escapeHtml(unitPrice)}</span></div>`;
+    const heading = item?.heading ? `<small>${escapeHtml(item.heading)}</small>` : "";
+    return `<div data-l9-preview-plan${key === picked ? " data-picked" : ""}><span>${heading}<b>${escapeHtml(planName(key))}</b>${secondary}</span><span>${escapeHtml(unitPrice)}</span></div>`;
   }).join("");
   const pair = (label: string) => `<div class="l9-preview-pair"><span>${escapeHtml(label)}</span><span>—</span></div>`;
   const parts = {

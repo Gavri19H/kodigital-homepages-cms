@@ -54,7 +54,8 @@ export type StickOptions = { to: "top" | "bottom" | "bottom_after_first" };
 export type OverPictureOptions = { picture: "first"; place?: "middle" | "bottom"; backing?: "card" };
 // T9 (d): a CardPanel tinted with a picked theme role (light fill, stronger border).
 // F4: "solid" fills it with the role itself; absent is today's light tint.
-export type CardColourOptions = { colour: FunnelTokenRole; strength?: "solid" };
+// T12: "text" (Solid only) is the picked "Text colour on the card"; absent is Automatic (the pairing below).
+export type CardColourOptions = { colour: FunnelTokenRole; strength?: "solid"; text?: FunnelTokenRole };
 export type CornerOptions = { at: (typeof CORNERS)[number] };
 export type StepsOptions = { colour?: FunnelTokenRole };
 // T5 G11: "Scratch to reveal". The cover is a theme colour or the container's
@@ -505,11 +506,16 @@ const LIGHT_CARD_ROLES: ReadonlySet<FunnelTokenRole> = new Set<FunnelTokenRole>(
   "page_background", "card_background", "surface_wash", "border", "button_secondary_bg", "button_primary_text",
 ]);
 const cardColour = optionGroup<CardColourOptions>(
-  "card_colour", null, ["CardPanel"], ["colour", "strength"], ({ colour, strength }, report) => {
+  "card_colour", null, ["CardPanel"], ["colour", "strength", "text"], ({ colour, strength, text }, report) => {
     if (strength !== undefined && strength !== "solid" && strength !== "tint") {
       report("strength", "Choose Light tint or Solid for the card colour strength.");
     }
-    if (isFunnelTokenRole(colour)) return strength === "solid" ? { colour, strength } : { colour };
+    // T12: the operator can pick the text colour on a Solid card (e.g. a dark theme whose text and button text are both light).
+    const pickedText = text === undefined ? undefined : strength === "solid" && isFunnelTokenRole(text) ? text : null;
+    if (pickedText === null) report("text", "Pick a theme colour for the text on a Solid card, or leave it on Automatic.");
+    if (isFunnelTokenRole(colour)) {
+      return strength === "solid" ? { colour, strength, ...(pickedText && { text: pickedText }) } : { colour };
+    }
     report("colour", "Pick a theme colour for the card.");
     return undefined;
   },
@@ -521,7 +527,7 @@ const cardColourOption: DynOptionGroupDef = {
     if (!options) return {};
     const { colour } = options;
     if (options.strength === "solid") {
-      const text = LIGHT_CARD_ROLES.has(colour) ? "text_primary" : "button_primary_text";
+      const text = options.text ?? (LIGHT_CARD_ROLES.has(colour) ? "text_primary" : "button_primary_text");
       return { style: `background:var(--lg-dyn-role-${colour});border-color:var(--lg-dyn-role-${colour});color:var(--lg-dyn-role-${text})` };
     }
     return { style: `background:${cardTint(colour, CARD_TINT_FILL)};border-color:${cardTint(colour, CARD_TINT_BORDER)}` };

@@ -715,3 +715,46 @@ describe("T5 stacked pop-up over the open one", () => {
     expect(h.el(1).hidden).toBe(true);
   });
 });
+
+// T12 GAP-W5 (walk-fit 053: a white checkout sheet over the dark paywall): a rule's
+// Panel colour paints the panel with that theme colour and the text with the colour
+// the theme pairs with it; a rule without one keeps the theme card colour untouched.
+describe("T12 pop-up panel colour chosen on the rule", () => {
+  const rules = [
+    { id: "pay", popup: "notice", where: [], once: false, trigger: { kind: "manual" }, panel: "text_primary" },
+    { id: "plain", popup: "empty", where: [], once: false, trigger: { kind: "manual" } },
+  ] as PopupRule[];
+
+  it("paints a picked panel colour with its paired text colour and restores the section on close", () => {
+    const h = visit({ reduced: true, rules });
+    // A browser reports an unset inline colour as "".
+    Object.assign(h.el(1).style, { backgroundColor: "", color: "rebeccapurple" });
+    h.open("notice");
+    expect(h.el(1).getAttribute("data-lg-dyn-panel")).toBe("text_primary");
+    expect(h.el(1).style.backgroundColor).toBe("var(--lg-dyn-role-text_primary,var(--lg-card))");
+    expect(h.el(1).style.color).toBe("var(--lg-dyn-role-page_background)");
+    expect(h.find("#lg-dyn-l7").textContent).toContain(
+      ".lg-dyn-popup-host > [data-lg-dyn-panel] :is(.lg-headline,.lg-subheadline) { color:inherit; }");
+    h.close();
+    expect(h.el(1).hasAttribute("data-lg-dyn-panel")).toBe(false);
+    expect(h.el(1).style.backgroundColor).toBe("");
+    expect(h.el(1).style.color).toBe("rebeccapurple");
+  });
+
+  it.each([
+    ["page_background", "text_primary"], ["button_primary_bg", "button_primary_text"], ["button_primary_text", "button_primary_bg"],
+  ])("pairs the %s panel with %s text", (panel, text) => {
+    const h = visit({ reduced: true, rules: [{ ...rules[0]!, panel } as PopupRule] });
+    h.open("notice");
+    expect(h.el(1).style.backgroundColor).toBe(`var(--lg-dyn-role-${panel},var(--lg-card))`);
+    expect(h.el(1).style.color).toBe(`var(--lg-dyn-role-${text})`);
+  });
+
+  it("leaves a pop-up without a panel colour on the theme card colour", () => {
+    const h = visit({ reduced: true, rules });
+    h.open("empty");
+    expect(h.el(3).hasAttribute("data-lg-dyn-panel")).toBe(false);
+    expect(h.el(3).style.backgroundColor).toBeUndefined();
+    expect(h.el(3).style.color).toBeUndefined();
+  });
+});

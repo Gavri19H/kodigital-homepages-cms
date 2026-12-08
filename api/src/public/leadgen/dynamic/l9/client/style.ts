@@ -35,6 +35,7 @@ export function installCheckoutLayout(): void {
 .l9-info,.l9-amount{min-width:0}
 .l9-list .l9-info,.l9-panel .l9-info{flex:1;text-align:start}
 .l9-info > [data-l9-note]{display:block;color:${role("text_muted")}}
+[data-l9-heading]{display:block;flex:0 0 100%;text-align:start;font-weight:bold;color:${role("text_muted")}}
 .l9-dot{display:grid;place-items:center;box-sizing:border-box;flex:none;width:1.15em;height:1.15em;border:2px solid ${role("border")};border-radius:var(--lg-radius-full)}
 [aria-checked=true] .l9-dot{border-color:${role("accent")}}
 [aria-checked=true] .l9-dot::after{content:"";width:55%;height:55%;border-radius:inherit;background:${role("accent")}}

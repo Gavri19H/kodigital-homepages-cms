@@ -1,8 +1,11 @@
+import { PRICE_LIST_START } from "../../../../public/leadgen/dynamic/l1/timer-start";
 import { escapeHtml } from "../../../templates/layout";
 import { registerDynQuoteTab } from "../slots";
 import { L1_CALC_EDITOR_SCRIPT } from "./calc-editor-script";
 import { L1_IF_EDITOR_SCRIPT } from "./if-editor-script";
 import { REMOVED_VARIABLES_HEADER, STALE_SAVE_MESSAGE, VARIABLES_REVISION_HEADER } from "./variables-routes";
+
+export const PRICE_LIST_TRIGGER_LABEL = "Or when a button applies a price list (starts again on every tap)";
 
 export function registerL1VariablesTab(): void {
   registerDynQuoteTab({
@@ -511,6 +514,8 @@ export const L1_TAB_SCRIPT = `
     timerName.value = timer ? timer.label : '';
     screen.textContent = '';
     vars.data.screens.forEach(function (entry) { option(screen, entry.name, entry.public_id); });
+    // A picked trigger instead of a screen: every tap of an "Apply a price list" button starts it again.
+    option(screen, ${JSON.stringify(PRICE_LIST_TRIGGER_LABEL)}, ${JSON.stringify(PRICE_LIST_START)});
     screen.value = timer ? timer.start : '';
     var length = timer ? timer.seconds : 0;
     minutes.value = String(Math.floor(length / 60));

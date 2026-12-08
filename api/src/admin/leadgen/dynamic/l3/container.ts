@@ -613,21 +613,25 @@ const cardColour: DynInspectorGroup = {
   tab: "content", title: "Card colour",
   html: () => `${picked("card_colour", "Card colour", '<option value="">Theme card</option>' + choices(FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel))}
   ${picked("card_colour_strength", "Strength", '<option value="">Light tint</option><option value="solid">Solid</option>')}
-  <p class="form-help">Light tint: a light tint of the picked theme colour fills the card and a stronger tint draws its border. Solid: the colour itself fills the card and its text takes the theme's matching text colour.</p>`,
+  ${picked("card_colour_text", "Text colour on the card", '<option value="">Automatic</option>' + choices(FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel))}
+  <p class="form-help">Light tint: a light tint of the picked theme colour fills the card and a stronger tint draws its border. Solid: the colour itself fills the card and its text takes the theme's matching text colour, or the text colour you pick (Solid only).</p>`,
   script: `
     window.__LG_STUDIO_DYN__.group('card_colour', {
       populate: function (node, root) {
         var saved = node.props && node.props.dyn && node.props.dyn.card_colour;
         root.querySelector('#lg-l3-card_colour').value = (saved && saved.colour) || '';
         root.querySelector('#lg-l3-card_colour_strength').value = saved && saved.strength === 'solid' ? 'solid' : '';
+        root.querySelector('#lg-l3-card_colour_text').value = (saved && saved.strength === 'solid' && saved.text) || '';
       },
       collect: function (node, root) {
         var colour = root.querySelector('#lg-l3-card_colour').value;
         var strength = root.querySelector('#lg-l3-card_colour_strength').value;
+        var text = root.querySelector('#lg-l3-card_colour_text').value;
         if (colour) {
           node.props = node.props || {};
           node.props.dyn = node.props.dyn || {};
           node.props.dyn.card_colour = strength === 'solid' ? { colour: colour, strength: 'solid' } : { colour: colour };
+          if (strength === 'solid' && text) node.props.dyn.card_colour.text = text;
         } else if (node.props && node.props.dyn) { delete node.props.dyn.card_colour; }
       }
     });`,

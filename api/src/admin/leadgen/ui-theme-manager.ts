@@ -209,6 +209,7 @@ const TM_FONT_PREVIEW_STACK: Record<ThemeRecordFontName, string> = {
   "DM Sans": THEME_RECORD_FONT_STACKS["DM Sans"],
   "Work Sans": THEME_RECORD_FONT_STACKS["Work Sans"],
   Lexend: THEME_RECORD_FONT_STACKS.Lexend,
+  Roboto: THEME_RECORD_FONT_STACKS.Roboto,
 };
 
 // ---------------------------------------------------------------------------

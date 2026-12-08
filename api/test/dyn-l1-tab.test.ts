@@ -2,10 +2,11 @@ import { createContext, runInContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { L1_CALC_EDITOR_SCRIPT } from "../src/admin/leadgen/dynamic/l1/calc-editor-script";
 import { L1_IF_EDITOR_SCRIPT } from "../src/admin/leadgen/dynamic/l1/if-editor-script";
-import { L1_TAB_SCRIPT, registerL1VariablesTab } from "../src/admin/leadgen/dynamic/l1/variables-tab";
+import { L1_TAB_SCRIPT, PRICE_LIST_TRIGGER_LABEL, registerL1VariablesTab } from "../src/admin/leadgen/dynamic/l1/variables-tab";
 import { dynQuoteTabs, type DynQuoteTab } from "../src/admin/leadgen/dynamic/slots";
 import { variablesArea, type L1Calc, type L1Settings } from "../src/public/leadgen/dynamic/l1/area";
 import { evaluateTree } from "../src/public/leadgen/dynamic/l1/calc";
+import { PRICE_LIST_START } from "../src/public/leadgen/dynamic/l1/timer-start";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import type { CalcNode } from "../src/public/leadgen/dynamic/shared/variables";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
@@ -272,7 +273,7 @@ it("creates t1 for the selected screen, validates duration, and edits, cancels a
   expect(timer.hidden).toBe(false);
   const screen = field(timer, "Starts when this screen first shows");
   expect(screen.querySelectorAll("option").map(el => [el.value, el.textContent]))
-    .toEqual([["welcome", "Welcome"], ["offer", screenLabel]]);
+    .toEqual([["welcome", "Welcome"], ["offer", screenLabel], [PRICE_LIST_START, PRICE_LIST_TRIGGER_LABEL]]);
   expect(screen.querySelector("details")).toBeNull();
   click(timer, "Save timer");
   field(timer, "Timer name").value = " Offer timer ";
@@ -306,6 +307,28 @@ it("creates t1 for the selected screen, validates duration, and edits, cancels a
   click(row(root, "timer:t1"), "Remove");
   expect(vars.settings.timers).toEqual([]);
   expect(row(root, "timer:t1")).toBeNull();
+});
+
+// T13 GAP-W2: a reward button can start a fresh countdown. The start is picked from the
+// same list as the screens and saved as the trigger, never typed.
+it("saves and reopens a timer that starts when a button applies a price list", async () => {
+  const { root, vars, bodies } = await boot({ timers: [] });
+  const timer = root.querySelector("[data-l1-timer-editor]")!;
+  click(root, "New timer");
+  const start = field(timer, "Starts when this screen first shows");
+  field(timer, "Timer name").value = "Reward timer";
+  field(timer, "Minutes").value = "10";
+  start.value = PRICE_LIST_START;
+  click(timer, "Save timer");
+  expect(vars.settings.timers).toEqual([{ id: "t1", label: "Reward timer", start: "@price_list", seconds: 600 }]);
+  expect(variablesArea.validate({ ...vars.settings, samples: {} })).toEqual([]);
+  click(row(root, "timer:t1"), "Edit");
+  expect(start.value).toBe(PRICE_LIST_START);
+  expect(start.querySelectorAll("option").find(el => el.value === start.value)!.textContent).toBe(PRICE_LIST_TRIGGER_LABEL);
+  click(timer, "Cancel");
+  click(root, "Save variables");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(bodies("PUT").map(body => body.timers)).toEqual([[{ id: "t1", label: "Reward timer", start: "@price_list", seconds: 600 }]]);
 });
 
 it("hosts both picked-tree editors, restores rounding and saves a new calculation after the highest id", async () => {

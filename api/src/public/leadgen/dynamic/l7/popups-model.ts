@@ -11,6 +11,18 @@ export type PopupTrigger =
 // T5 G12: "sheet_card" = a bottom sheet on phones, a centre card on wider screens.
 export type PopupShape = "sheet" | "card" | "toast" | "sheet_card";
 
+// Panel colour: a theme colour for the pop-up's panel. Its text takes the colour the
+// theme pairs with it, the way a button's text pairs with the button colour (or the
+// reverse pair). Absent = the theme's card colour, as before.
+export const POPUP_PANEL_TEXT = {
+  page_background: "text_primary",
+  text_primary: "page_background",
+  button_primary_bg: "button_primary_text",
+  button_primary_text: "button_primary_bg",
+} as const;
+export type PopupPanel = keyof typeof POPUP_PANEL_TEXT;
+export const popupPanels = Object.keys(POPUP_PANEL_TEXT) as PopupPanel[];
+
 export interface PopupRule {
   id: string;
   popup: string;
@@ -20,6 +32,8 @@ export interface PopupRule {
   once: boolean | "screen_visit";
   // Absent = the theme's pop-up shape.
   shape?: PopupShape;
+  // Absent = the theme's card colour.
+  panel?: PopupPanel;
   // Absent = always. Otherwise the pop-up opens only while this condition holds (same shape as a condition trigger).
   show_when?: unknown;
 }
@@ -115,7 +129,7 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
     report("", "invalid_rule", "Enter a pop-up rule.");
     return;
   }
-  checkKeys(rule, ["id", "popup", "trigger", "where", "once", "shape", "show_when"], report);
+  checkKeys(rule, ["id", "popup", "trigger", "where", "once", "shape", "panel", "show_when"], report);
   if (!matches(rule.id, /^[a-z0-9][a-z0-9-]{0,31}$/)) {
     report("id", "invalid_id", "Use 1 to 32 lowercase letters, numbers, or hyphens for the rule ID. Start with a letter or number.");
   } else if (ids.has(rule.id)) {
@@ -139,6 +153,9 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
   }
   if (rule.shape !== undefined && !popupShapes.includes(rule.shape as PopupShape)) {
     report("shape", "invalid_shape", "Choose Theme default, Bottom sheet, Centre card, Small toast, or Sheet on phones, centre card on wider screens.");
+  }
+  if (rule.panel !== undefined && !popupPanels.includes(rule.panel as PopupPanel)) {
+    report("panel", "invalid_panel", "Choose Card colour, Page background, Text, Button, or Button text for the panel colour.");
   }
   if (rule.show_when !== undefined && !isCondition(rule.show_when)) {
     report("show_when", "invalid_show_when", "Choose a condition or group of conditions for Only when.");
@@ -174,9 +191,10 @@ export function validatePopups(value: unknown): Issue[] {
 export function projectPopups(value: unknown): PopupsSettings {
   if (!checkSettings(value, [])) return { rules: [] };
   return {
-    // A rule without a shape or Only when keeps its published bytes: each key is added only when chosen.
-    rules: value.rules.map(({ id, popup, trigger, where = [], once = true, shape, show_when }) => ({
-      id, popup, trigger, where, once, ...(shape !== undefined && { shape }), ...(show_when !== undefined && { show_when }),
+    // A rule without a shape, panel colour or Only when keeps its published bytes: each key is added only when chosen.
+    rules: value.rules.map(({ id, popup, trigger, where = [], once = true, shape, panel, show_when }) => ({
+      id, popup, trigger, where, once, ...(shape !== undefined && { shape }), ...(panel !== undefined && { panel }),
+      ...(show_when !== undefined && { show_when }),
     })),
   };
 }

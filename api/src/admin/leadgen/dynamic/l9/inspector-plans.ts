@@ -4,6 +4,7 @@ import { renderVarPickerButton } from "../var-picker";
 const noteHide = [["exit", "An exit price list applies"], ["code", "A discount code applies"]] as const;
 
 const itemCopy = [
+  ["heading", "Heading above the card"],
   ["name", "Name shown"],
   ["note", "Line under the name"],
   ["summary_name", "Name in the summary"],

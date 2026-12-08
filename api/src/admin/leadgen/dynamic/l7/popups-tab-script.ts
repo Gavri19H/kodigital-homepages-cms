@@ -1,4 +1,10 @@
+import { FUNNEL_TOKEN_ROLE_LABELS } from "../../../../public/leadgen/designs/theme";
+import { popupPanels } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import { CONDITION_EDITOR_SCRIPT } from "./condition-editor";
+
+// Panel colour choices: the theme's card colour (as before), then the theme colours
+// whose text colour the theme pairs with them.
+const PANEL_CHOICES = [["", "Card colour (default)"], ...popupPanels.map(panel => [panel, FUNNEL_TOKEN_ROLE_LABELS[panel]])];
 
 export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   var root = document.querySelector('[data-l7-quote]');
@@ -25,6 +31,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   ];
   var shapes = [['', 'Theme default'], ['sheet', 'Bottom sheet'], ['card', 'Centre card'], ['toast', 'Small toast'],
     ['sheet_card', 'Sheet on phones, centre card on wider screens']];
+  var panels = ${JSON.stringify(PANEL_CHOICES)};
   // Stored as once: true / "screen_visit" / false.
   var often = [['visitor', 'Once per visitor'], ['screen_visit', 'Once per screen visit'], ['always', 'Every time']];
   ${CONDITION_EDITOR_SCRIPT}
@@ -346,6 +353,13 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     shape.addEventListener('change', function () {
       if (shape.value) rule.shape = shape.value;
       else delete rule.shape;
+    });
+    var panelLabel = append(openCell, 'label', 'Panel colour');
+    panelLabel.className = 'form-help';
+    var panel = picker(panelLabel, 'panel', 'Panel colour', panels, rule.panel || '', 'Colour no longer offered');
+    panel.addEventListener('change', function () {
+      if (panel.value) rule.panel = panel.value;
+      else delete rule.panel;
     });
     var issues = append(openCell, 'div');
     issues.className = 'form-error';

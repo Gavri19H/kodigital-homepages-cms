@@ -1,5 +1,6 @@
 import type { LgSectionConfig } from "../../../runtime/state";
 import type { LgDynEngineApi } from "../../client/hooks";
+import type { CalcNode } from "../../shared/variables";
 import { notifyVars } from "./resolve";
 
 export const EVENT_TIMER_END = "lg-dyn-timer-end";
@@ -8,7 +9,9 @@ const DAY_MS = 86_400_000;
 
 type TimerDefinition = { id: string; start: string; seconds: number };
 type Timer = TimerDefinition & { started: number | undefined; announced: boolean };
-type QuoteVariables = { timers?: TimerDefinition[]; unit_from?: Record<string, string> };
+type QuoteVariables = {
+  timers?: TimerDefinition[]; unit_from?: Record<string, string>; calcs?: { id: string; tree: CalcNode }[];
+};
 type QuoteConfig = LgDynEngineApi["config"] & { dyn?: { quote?: { variables?: QuoteVariables } } };
 
 // The public projection of the quote's Variables area.
@@ -106,6 +109,13 @@ export function createTimers(engine: LgDynEngineApi, now: () => number) {
     }
   }
 
+  function begin(key: string, timer: Timer): void {
+    const start = now();
+    timer.started = start;
+    timer.announced = false;
+    withStorage(store => store.setItem(key, JSON.stringify({ exp: start + timer.seconds * 1000 + DAY_MS, v: start })));
+  }
+
   update("boot");
   return {
     enter(section: LgSectionConfig): void {
@@ -113,13 +123,15 @@ export function createTimers(engine: LgDynEngineApi, now: () => number) {
         if (timer.start !== section.section_public_id || timer.started !== undefined) continue;
         // Another tab may have started this timer since this page was opened.
         timer.started = readStart(key);
-        if (timer.started === undefined) {
-          const start = now();
-          timer.started = start;
-          withStorage(store => store.setItem(key, JSON.stringify({ exp: start + timer.seconds * 1000 + DAY_MS, v: start })));
-        }
+        if (timer.started === undefined) begin(key, timer);
       }
       update("enter");
+    },
+    // A price-list button was tapped: its timers start again from their full length.
+    restart(): void {
+      // PRICE_LIST_START (../timer-start.ts), written out so the l1 pack keeps its exact bytes.
+      for (const [key, timer] of timers) if (timer.start === "@price_list") begin(key, timer);
+      update("tick");
     },
     value(id: string): number | undefined {
       const timer = timers.get(prefix + id);

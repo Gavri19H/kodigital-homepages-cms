@@ -1,7 +1,7 @@
 import { conditionMet } from "../../../runtime/dependencies";
 import type { LgConditional, LgSectionConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSectionHost } from "../../client/hooks";
-import type { PopupsSettings } from "../popups-model";
+import { POPUP_PANEL_TEXT, type PopupRule, type PopupsSettings } from "../popups-model";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 const runtime = window.__LG_DYN__;
@@ -26,6 +26,8 @@ interface Popup {
   overflow: string;
   radius: string;
   shadow: string;
+  // The panel's own background and text colours, kept while a picked Panel colour shows.
+  panel?: [string, string];
   visibility: [HTMLElement, boolean][];
   converted: boolean;
   held: boolean;
@@ -77,6 +79,7 @@ const styles = `
 .lg-dyn-popup-host > [data-lg-section] > .lg-question-card {
   margin:0; border:0; border-radius:inherit; box-shadow:none; background:transparent;
 }
+.lg-dyn-popup-host > [data-lg-dyn-panel] :is(.lg-headline,.lg-subheadline) { color:inherit; }
 .lg-dyn-popup--sheet, .lg-dyn-popup--toast { align-items:flex-end; }
 .lg-dyn-popup--sheet > [data-lg-section] {
   width:100%; max-width:560px; max-height:100%; animation:lg-dyn-l7-sheet-in var(--lg-dyn-motion-ms, 350ms) cubic-bezier(.22,1,.36,1);
@@ -142,11 +145,15 @@ function theme() {
   };
 }
 
-// The rule's Shape wins over the theme. A button-opened pop-up uses its "Only from a button" rule's Shape.
-function ruleShape(section: string, ruleId: string | undefined): string | undefined {
+// The rule's Shape and Panel colour win over the theme. A button-opened pop-up uses its "Only from a button" rule.
+function popupRule(section: string, ruleId: string | undefined): PopupRule | undefined {
   const config = engine!.config as LgDynEngineApi["config"] & { dyn?: { quote?: { popups?: PopupsSettings } } };
-  const shape = config.dyn?.quote?.popups?.rules.find(rule => ruleId === undefined
-    ? rule.trigger.kind === "manual" && rule.popup === section : rule.id === ruleId)?.shape;
+  return config.dyn?.quote?.popups?.rules.find(rule => ruleId === undefined
+    ? rule.trigger.kind === "manual" && rule.popup === section : rule.id === ruleId);
+}
+
+function ruleShape(chosen: PopupRule | undefined): string | undefined {
+  const shape = chosen?.shape;
   return shape === "sheet" || shape === "card" || shape === "toast" || shape === "sheet_card" ? shape : undefined;
 }
 
@@ -199,7 +206,8 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
   if (active || !parent) return false;
 
   const settings = theme();
-  const shape = screenShape(ruleShape(sectionPublicId, rule) ?? settings.shape, el);
+  const chosen = popupRule(sectionPublicId, rule);
+  const shape = screenShape(ruleShape(chosen) ?? settings.shape, el);
   const host = dialog(under ? 1 : 0);
   const popup: Popup = {
     index, screen: engine.current(), section, rule, el, screenRelay: el.lgShow, host,
@@ -229,6 +237,15 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
   host.appendChild(el);
   el.style.borderRadius = shape === "sheet" ? `${settings.corner} ${settings.corner} 0 0` : settings.corner;
   el.style.boxShadow = settings.shadow;
+  const panel = chosen?.panel;
+  // The server publishes only validated panel colours.
+  const text = panel && POPUP_PANEL_TEXT[panel];
+  if (text) {
+    popup.panel = [el.style.backgroundColor, el.style.color];
+    el.setAttribute("data-lg-dyn-panel", panel!);
+    el.style.backgroundColor = `var(--lg-dyn-role-${panel},var(--lg-card))`;
+    el.style.color = `var(--lg-dyn-role-${text})`;
+  }
   el.hidden = false;
   revealComponents(popup, engine.answers());
   document.body.style.overflow = "hidden";
@@ -292,6 +309,10 @@ function finishClose(): void {
   for (const [node, hidden] of popup.visibility) node.hidden = hidden;
   el.style.borderRadius = popup.radius;
   el.style.boxShadow = popup.shadow;
+  if (popup.panel) {
+    el.removeAttribute("data-lg-dyn-panel");
+    [el.style.backgroundColor, el.style.color] = popup.panel;
+  }
   host.hidden = true;
   host.textContent = "";
   host.className = "lg-dyn-popup-host";
