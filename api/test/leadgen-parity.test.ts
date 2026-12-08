@@ -38,8 +38,11 @@
 // chrome (serve.ts) — they are the preview iframe frame, NOT component markup.
 // The comparison ANCHORS on the first [data-component-type] element on each
 // side (presets.ts's hydration() is the sole emitter of that marker), so
-// everything ancestral to it is chrome by construction and NOTHING inside the
-// component subtree is touched, normalized, or stripped.
+// everything ancestral to it is chrome by construction. Inside the component
+// subtree the ONLY normalization is the picture-URL form (admin previews use
+// plain /media/ addresses because /cdn-cgi/image/ 404s on the admin host — see
+// normalizePictureUrlForm), applied identically to both sides; nothing else
+// inside the subtree is touched, normalized, or stripped.
 
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -256,6 +259,36 @@ function collectStyles(el: El, out: string[] = []): string[] {
   if (s !== undefined) out.push(s);
   for (const ch of el.children) if (isEl(ch)) collectStyles(ch, out);
   return out;
+}
+
+// PICTURE-URL-FORM normalization (the ONE in-subtree normalization). G-J2 /
+// task K: Cloudflare image resizing (/cdn-cgi/image/<opts>/…) answers 404 on
+// the admin host (cms.kodigital.app), so every admin preview renders inside
+// withPlainMediaUrls (public/templates/responsive-img.ts) and its pictures use
+// the plain /media/X address with no srcset; visitor pages keep the resized
+// /cdn-cgi/image/<opts>/media/X src + srcset size variants (responsive-img.ts
+// `Nw` widths; presets.ts densitySrcset `1x, 2x`). That address form
+// is the only intended live/preview difference, so — applied IDENTICALLY to
+// both trees — this (1) strips the `/cdn-cgi/image/<opts>` prefix from every
+// attribute value, and (2) drops a srcset whose size variants all point at
+// that same (stripped) src. Every other attribute, class, style, text and
+// structure byte stays compared by assertNodeEqual.
+const CF_IMAGE_PREFIX = /\/cdn-cgi\/image\/[^/\s"]+(?=\/)/g;
+function normalizePictureUrlForm(el: El, path = "root"): El {
+  const attrs: Record<string, string> = {};
+  for (const [k, v] of Object.entries(el.attrs)) attrs[k] = v.replace(CF_IMAGE_PREFIX, "");
+  if (attrs["srcset"] !== undefined) {
+    const variants = attrs["srcset"].split(",").map((c) => c.trim().split(/\s+/));
+    for (const [url, descriptor] of variants) {
+      expect(url, `${path}: srcset variant is the same picture as src`).toBe(attrs["src"]);
+      expect(descriptor ?? "", `${path}: srcset variant is a size variant (Nw / Nx)`).toMatch(/^(?:\d+w|\d+(?:\.\d+)?x)$/);
+    }
+    delete attrs["srcset"];
+  }
+  const children = el.children.map((ch, i) =>
+    isEl(ch) ? normalizePictureUrlForm(ch, `${path} > ${ch.tag}[${i}]`) : ch,
+  );
+  return { tag: el.tag, attrs, children };
 }
 
 // ===========================================================================
@@ -490,7 +523,7 @@ const ALL_TYPES = Object.keys(COMPONENT_CATALOG) as ComponentType[];
 function liveSubtree(node: LeadgenComponentNode): El {
   const root = findComponentRoot(parseFragment(renderSectionComponents([node], DESIGN)));
   expect(root, `live [data-component-type] root for ${node.type}`).not.toBeNull();
-  return root!;
+  return normalizePictureUrlForm(root!, `live ${node.type}`);
 }
 
 // The preview-path render — through previewSectionHandler via admin.request;
@@ -516,7 +549,7 @@ async function previewSubtree(
   expect(body.preview.design_id, `preview design echo for ${node.type} (${viewport})`).toBe(DESIGN.id);
   const root = findComponentRoot(parseFragment(body.preview.html));
   expect(root, `preview [data-component-type] root for ${node.type} (${viewport})`).not.toBeNull();
-  return root!;
+  return normalizePictureUrlForm(root!, `preview ${node.type} (${viewport})`);
 }
 
 describeDb("§9.3 parity matrix — every catalog type × default design (desktop)", () => {
