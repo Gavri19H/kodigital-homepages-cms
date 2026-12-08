@@ -199,7 +199,7 @@ function editor(doc: OfferDoc, payment: string, keys: string): string {
         <p class="form-help" data-l8-codes-help>Codes from the link: a code in the link that matches a code below applies it. Accept any promotion code from the link (Stripe only, needs Codes from the link): a link code that matches none below is checked with Stripe, and a valid percent-off promotion code lowers each plan's price.</p>
         <div id="l8-codes">${doc.codes.items.map(code => codeRow(doc.price_lists, code)).join("")}</div>
       </section>
-      ${renderOfferSettings(controls, doc.settings)}
+      ${renderOfferSettings(controls, doc.settings, doc.provider)}
       ${payment}
       ${keys}
       <div class="l8-actions"><button type="submit" class="btn btn-primary">Save offer</button>

@@ -185,7 +185,7 @@ it("emits ASCII ES5 inspector and theme scripts with only contracted Checkout pr
   expect(Buffer.byteLength(scripts, "utf8")).toBe(scripts.length);
   const allowed = new Set<keyof Props>([
     "source", "mode", "show", "plans_look", "price_shown", "texts", "popular_text", "show_save_line", "dyn",
-    "items", "products", "picked_first", "picked_first_by_variant", "most_popular",
+    "items", "products", "picked_first", "picked_first_by_variant", "most_popular", "timed_list",
   ]);
   for (const match of script.matchAll(/\bprops\.([a-z_]\w*)/g)) expect(allowed.has(match[1] as keyof Props)).toBe(true);
 });

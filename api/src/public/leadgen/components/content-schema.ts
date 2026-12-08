@@ -1992,7 +1992,7 @@ const CONTAINER_PROP_SPECS: Record<string, Record<string, ContainerPropSpec>> = 
   GridContainer: {
     columnsDesktop: intSpec(2, 5),
     columnsTablet: intSpec(1, 4),
-    columnsMobile: intSpec(1, 2),
+    columnsMobile: intSpec(1, 3),
     gap: enumSpec(LEADGEN_GAP_TOKENS),
     sizing: enumSpec(LEADGEN_GRID_SIZINGS),
   },

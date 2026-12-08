@@ -24,7 +24,7 @@ export type OfferPriceList = ListLabel & {
 export type OfferAnswer = {
   offer: {
     id: string; name: string; provider: "stripe" | "paypro"; mode: "test" | "live";
-    wallets: { apple_pay: boolean; google_pay: boolean };
+    wallets: { apple_pay: boolean; google_pay: boolean; paypal?: boolean; layout?: "choice" };
   };
   currency: OfferCurrency;
   products: OfferProduct[];

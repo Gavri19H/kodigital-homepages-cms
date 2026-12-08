@@ -21,7 +21,8 @@ export function withOtherChoices(config?: LgPublicConfig): LgPublicConfig | unde
       });
       if (!choices.length) return component;
       found = true;
-      return { ...component, choices: [...(component.choices ?? []), ...choices] };
+      // Read the question's own list on each use: choice units swap it when the visitor answers.
+      return { ...component, get choices() { return [...(component.choices ?? []), ...choices]; } };
     }),
   }));
   const result = found ? { ...config, sections } : undefined;

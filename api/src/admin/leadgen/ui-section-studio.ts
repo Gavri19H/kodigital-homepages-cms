@@ -1712,6 +1712,10 @@ function renderCanvasToolbar(design: FunnelDesign): string {
         <button type="button" class="btn btn-sm btn-outline" data-studio-act="group-grid">Group &#8594; Grid</button>
         <button type="button" class="btn btn-sm btn-outline" data-studio-act="group-columns">Group &#8594; Columns</button>
         <button type="button" class="btn btn-sm btn-outline" data-studio-act="ungroup">Ungroup</button>
+        <label data-studio-move-into-field hidden style="display:flex;flex-direction:column;gap:2px;font-size:12px;color:${STUDIO_COLOR.muted}">Move into&#8230;
+          <select class="form-select" data-studio-move-into><option value="">Choose a container</option></select>
+        </label>
+        <button type="button" class="btn btn-sm btn-outline" data-studio-act="move-out" hidden>Move out of this container</button>
         <button type="button" class="btn btn-sm btn-danger" data-studio-act="delete">Delete</button>
       </span>
       <span class="studio-tb-cluster" data-toolbar-cluster="choice" hidden style="display:flex;flex-direction:column;gap:2px">
@@ -2142,7 +2146,7 @@ const CONTAINER_PROP_CONTROLS: ReadonlyArray<{ type: string; controls: readonly 
     controls: [
       { key: "columnsDesktop", label: "Columns (desktop)", kind: "int", values: [2, 3, 4, 5] },
       { key: "columnsTablet", label: "Columns (tablet)", kind: "int", values: [1, 2, 3, 4] },
-      { key: "columnsMobile", label: "Columns (mobile)", kind: "int", values: [1, 2] },
+      { key: "columnsMobile", label: "Columns (mobile)", kind: "int", values: [1, 2, 3] },
       { key: "gap", label: "Space between cards", kind: "enum", values: LEADGEN_GAP_TOKENS, valueLabels: GAP_SIZE_LABELS },
       { key: "sizing", label: "Card sizing", kind: "enum", values: LEADGEN_GRID_SIZINGS, valueLabels: GRID_SIZING_LABELS },
     ],
@@ -6820,6 +6824,64 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     ref.list[to] = tmp;
     afterModelChange();
   }
+  // dynfunnel T8 (e): "Move into..." / "Move out of this container" on the
+  // selected part. The SAME tree move a canvas drag-into uses (leaveRow +
+  // moveNodeTo: one afterModelChange, so one Undo step); the part object is
+  // moved as is, so its id, settings, rules and text stay. Self-contained
+  // (inline holder test, like walkTree): vm-sliced with a fixed collaborator list.
+  // The containers on this screen the part can go into, in page order.
+  function moveIntoTargets(qid) {
+    var ref = findRef(qid);
+    if (!ref) { return []; }
+    var out = [], counts = {};
+    function hint(n) {
+      var p = n.props || {}, t = typeof p.text === 'string' ? p.text : typeof p.label === 'string' ? p.label : '', k, h;
+      t = trimStr(t.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' '));
+      if (t !== '') { return t.length > 28 ? t.slice(0, 27) + '\\u2026' : t; }
+      for (k = 0; n.children && k < n.children.length; k++) {
+        h = n.children[k] && typeof n.children[k] === 'object' ? hint(n.children[k]) : '';
+        if (h !== '') { return h; }
+      }
+      return '';
+    }
+    function visit(list, depth) {
+      var i, n, holds, label, h;
+      for (i = 0; i < list.length; i++) {
+        n = list[i];
+        if (!n || typeof n !== 'object' || n === ref.node) { continue; }
+        holds = isContainerType(n.type) || typeMeta(n.type).question_group === true;
+        if (!holds) { continue; }
+        counts[n.type] = (counts[n.type] || 0) + 1;
+        if (n !== ref.parent &&
+            !(typeMeta(n.type).question_group === true && typeMeta(ref.node.type).question !== true) &&
+            subtreeMaxContainerDepth(ref.node, depth + 1) <= MAX_DEPTH) {
+          label = typeLabel(n.type) + ' ' + counts[n.type];
+          h = hint(n);
+          out.push({ qid: n.question_id, label: h !== '' ? label + ': ' + h : label });
+        }
+        if (n.children && n.children.length) { visit(n.children, depth + 1); }
+      }
+    }
+    visit(state.content.components, 1);
+    return out;
+  }
+  // Placed last inside the picked container.
+  function moveIntoContainer(qid, containerQid) {
+    var ok = false, i, targets = moveIntoTargets(qid);
+    for (i = 0; i < targets.length; i++) { if (targets[i].qid === containerQid) { ok = true; } }
+    if (!ok) { return false; }
+    leaveRow(qid);
+    return moveNodeTo(qid, containerQid, null);
+  }
+  // Placed right after the container it leaves, in that container's own list.
+  function moveOutOfContainer(qid) {
+    var ref = findRef(qid);
+    if (!ref || !ref.parent) { return false; }
+    var pref = findRef(ref.parent.question_id);
+    if (!pref) { return false; }
+    leaveRow(qid);
+    return moveNodeTo(qid, pref.parent ? pref.parent.question_id : null, pref.index + 1);
+  }
   // PC-8: returns whether a node was ACTUALLY removed (a stale/absent qid is
   // a no-op, false) — deleteSelectedWithUndo gates its toast on this so a
   // dead selection never claims a phantom deletion.
@@ -9069,8 +9131,9 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   // under the frame, in the parent page — never inside the iframe the owner
   // reads as the preview. Clicking one selects it, so the inspector opens on it
   // exactly as a canvas click would.
-  // The withheld set is DERIVED from the real render (model answer-producing
-  // nodes minus the ids the server actually painted) — the island never
+  // The withheld set is DERIVED from the real render (model nodes (T7: every
+  // authored part, not only answer questions) minus the ids the server
+  // actually painted) — the island never
   // re-evaluates a dependency, so there is still exactly ONE dependency engine.
   function hiddenPickHandler(qid) {
     return function () { selectComponent(qid); };
@@ -9078,21 +9141,67 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   function updateCanvasHiddenList() {
     var host = document.querySelector('[data-canvas-hidden]');
     if (!host) { return; }
+    // Review-4 MINOR-6: the canvas pane scrolls sideways over the 1280px
+    // frame, which cut the note off at the left. The list sits right UNDER
+    // the pane instead (still in the canvas panel, never in the preview).
+    var pane = host.parentNode;
+    if (pane && pane.id === 'lg-studio-canvas' && pane.parentNode) { pane.parentNode.insertBefore(host, pane.nextSibling); }
     clearChildren(host);
     var region = canvasRegion();
     var painted = {}, els = region ? region.querySelectorAll('[data-question-id]') : [], i;
     for (i = 0; i < els.length; i++) { painted[els[i].getAttribute('data-question-id')] = true; }
-    var missing = [];
-    walkTree(state.content.components, 1, function (n) {
-      if (n && n.question_id && painted[n.question_id] !== true && typeMeta(n.type).produces) { missing.push(n); }
-    });
+    // dynfunnel T7: EVERY authored part the canvas withholds is listed, not
+    // only answer questions (a Compare picture, an image, a text, a container
+    // ...): else no click could ever select it. Same derivation (model nodes
+    // minus painted ids). Only the TOP-MOST withheld part of a hidden branch
+    // is listed; the withheld children of a withheld part that is selected (or
+    // holds the selection) are listed after it, so a part nested in a withheld
+    // container is reachable once its container is selected. Self-contained
+    // (inline descent, typeof-guarded selection): this function is vm-sliced
+    // with a fixed collaborator list.
+    var sel = typeof selectedQuestionId !== 'undefined' ? selectedQuestionId : null;
+    var missing = [], onlyAnswers = true;
+    function kidsOf(n) {
+      return (isContainerType(n.type) || typeMeta(n.type).question_group === true) && n.children && n.children.length ? n.children : null;
+    }
+    function holds(list, qid) {
+      var k, kids;
+      for (k = 0; k < list.length; k++) {
+        if (!list[k] || typeof list[k] !== 'object') { continue; }
+        if (list[k].question_id === qid) { return true; }
+        kids = kidsOf(list[k]);
+        if (kids && holds(kids, qid)) { return true; }
+      }
+      return false;
+    }
+    function visit(list, underWithheld, parentOpen) {
+      var k, n, kids, withheld;
+      for (k = 0; k < list.length; k++) {
+        n = list[k];
+        if (!n || typeof n !== 'object') { continue; }
+        withheld = !!n.question_id && painted[n.question_id] !== true;
+        if (withheld && (!underWithheld || parentOpen)) {
+          missing.push(n);
+          if (!typeMeta(n.type).produces) { onlyAnswers = false; }
+        }
+        kids = kidsOf(n);
+        if (kids) {
+          visit(kids, underWithheld || withheld, withheld && sel !== null && (n.question_id === sel || holds(kids, sel)));
+        }
+      }
+    }
+    visit(state.content.components, false, false);
     host.hidden = missing.length === 0;
     if (missing.length === 0) { return; }
     var note = document.createElement('span');
     note.className = 'form-help';
-    note.appendChild(document.createTextNode(missing.length === 1
-      ? 'Not on the page at the start \\u2014 a rule shows this question once the visitor answers:'
-      : 'Not on the page at the start \\u2014 a rule shows these questions once the visitor answers:'));
+    note.appendChild(document.createTextNode(onlyAnswers
+      ? (missing.length === 1
+        ? 'Not on the page at the start \\u2014 a rule shows this question once the visitor answers:'
+        : 'Not on the page at the start \\u2014 a rule shows these questions once the visitor answers:')
+      : (missing.length === 1
+        ? 'Not on the page at the start \\u2014 a rule shows this part once it matches:'
+        : 'Not on the page at the start \\u2014 a rule shows these parts once it matches:')));
     host.appendChild(note);
     var btn, text;
     for (i = 0; i < missing.length; i++) {
@@ -9100,7 +9209,14 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       btn.type = 'button';
       btn.className = 'btn btn-sm btn-outline';
       btn.setAttribute('data-canvas-hidden-pick', missing[i].question_id);
-      text = (missing[i].props && trimStr(missing[i].props.label) !== '') ? trimStr(missing[i].props.label) : typeLabel(missing[i].type);
+      text = (missing[i].props && trimStr(missing[i].props.label) !== '') ? trimStr(missing[i].props.label)
+        : (missing[i].props && trimStr(missing[i].props.name) !== '') ? trimStr(missing[i].props.name) : '';
+      // A text part with no label is named by the start of its own text.
+      if (text === '' && missing[i].props && typeof missing[i].props.text === 'string' && trimStr(missing[i].props.text) !== '') {
+        text = trimStr(missing[i].props.text).replace(/\\s+/g, ' ');
+        text = '\\u201C' + (text.length > 24 ? text.slice(0, 24) + '\\u2026' : text) + '\\u201D';
+      }
+      if (text === '') { text = typeLabel(missing[i].type); }
       btn.appendChild(document.createTextNode(text));
       btn.addEventListener('click', hiddenPickHandler(missing[i].question_id));
       host.appendChild(btn);
@@ -9379,6 +9495,29 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   // copy-node Type-swap select (data-text-role) is the one control whose
   // VALUE-SYNC logic stays here unchanged — a relocated-but-attribute-
   // addressed element, unaffected by which tab hosts it.
+  // dynfunnel T8 (e): fill "Move into..." with this screen's containers and
+  // offer "Move out" only inside one; both hide when they cannot apply.
+  function updateMoveControls(node) {
+    var field = document.querySelector('[data-studio-move-into-field]');
+    var sel = document.querySelector('[data-studio-move-into]');
+    var outBtn = document.querySelector('[data-studio-act="move-out"]');
+    var ref = node ? findRef(node.question_id) : null;
+    var targets = ref ? moveIntoTargets(node.question_id) : [];
+    var i, opt, old;
+    if (sel) {
+      old = sel.querySelectorAll('option');
+      for (i = old.length - 1; i >= 1; i--) { sel.removeChild(old[i]); }
+      for (i = 0; i < targets.length; i++) {
+        opt = document.createElement('option');
+        opt.setAttribute('value', targets[i].qid);
+        opt.textContent = targets[i].label;
+        sel.appendChild(opt);
+      }
+      sel.value = '';
+    }
+    if (field) { field.hidden = targets.length === 0; }
+    if (outBtn) { outBtn.hidden = !(ref && ref.parent); }
+  }
   function updateCanvasToolbar() {
     var node = selectedNode();
     var choiceFocused = scopeState === 'choice' && selectedChoiceValue !== null;
@@ -9423,6 +9562,8 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     var rightBtn = document.querySelector('[data-choice-act="right"]');
     if (leftBtn) { leftBtn.disabled = selAt <= 0; }
     if (rightBtn) { rightBtn.disabled = selAt === -1 || !node.choices || selAt >= node.choices.length - 1; }
+    // typeof-guarded: this function is vm-sliced without the move helpers.
+    if (typeof updateMoveControls !== 'undefined') { updateMoveControls(node); }
     updateHistoryButtons();
     renderToolbarProblems();
   }
@@ -17319,6 +17460,19 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
         out = ungroupSelection(selectedQuestionId);
         if (out) { selectComponent(selectedQuestionId); }
       }
+      else if (act === 'move-out') {
+        if (moveOutOfContainer(selectedQuestionId)) { selectComponent(selectedQuestionId); }
+      }
+    });
+    // dynfunnel T8 (e): picking a container moves the selected part into it.
+    toolbarEl.addEventListener('change', function (ev) {
+      var sel = ev.target && ev.target.closest ? ev.target.closest('[data-studio-move-into]') : null;
+      if (!sel || !selectedQuestionId) { return; }
+      var into = sel.value;
+      sel.value = '';
+      if (into === '') { return; }
+      closeMorePanel();
+      if (moveIntoContainer(selectedQuestionId, into)) { selectComponent(selectedQuestionId); }
     });
   }
   // §6.1.4 canvas viewport toggle: Desktop 1280 / Mobile 375 — SERVER-rendered

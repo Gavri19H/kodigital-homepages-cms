@@ -242,7 +242,8 @@ describe("product offer settings", () => {
     const settings = form.querySelector("[data-l8-settings]")!;
     expect(control(settings, "Apple Pay").checked).toBe(true);
     expect(control(settings, "Google Pay").checked).toBe(false);
-    expect(settings.querySelector("legend")?.textContent).toBe("Show prices in");
+    // G5 adds the wallet "Payment methods" picker before the currency picker.
+    expect(settings.querySelectorAll("legend").map(el => el.textContent)).toEqual(["Payment methods", "Show prices in"]);
     for (const [label, checked] of [["Offer currency only", false], ["Visitor's currency", true]] as const) {
       expect(control(settings, label).getAttribute("type")).toBe("radio");
       expect(control(settings, label).checked).toBe(checked);
@@ -366,6 +367,70 @@ describe("product offer settings", () => {
       ltv: { enabled: false, cache_seconds: 600, timeout_ms: 350 },
     });
     expect(saved.products.map(product => product.labels)).toEqual([[], [{ name: "category", text: "guide" }]]);
+  });
+});
+
+describe("G5 PayPal and payment method layout (walk-fit)", () => {
+  it("is off by default: unticked PayPal and 'Shown together' save no new wallet fields", async () => {
+    const offer = await seed();
+    const { form } = await openEditor(offer.id);
+    const settings = form.querySelector("[data-l8-settings]")!;
+    expect(control(settings, "PayPal").checked).toBe(false);
+    expect(control(settings, "Shown together").checked).toBe(true);
+    form.fire("submit");
+    await vi.waitFor(() => expect(form.querySelector("#l8-offer-status")!.textContent).toBe("Saved"));
+    const saved = (await loadProductOffer(bindings.DB, offer.id))!;
+    expect(saved.settings.wallets).toEqual({ apple_pay: true, google_pay: false });
+    expect(Object.keys(saved.settings.wallets)).toEqual(["apple_pay", "google_pay"]);
+  });
+
+  it("ticks PayPal and picks 'As a choice', saves both, and shows them again on reload", async () => {
+    const offer = await seed();
+    const { form } = await openEditor(offer.id);
+    const settings = form.querySelector("[data-l8-settings]")!;
+    toggle(settings, "PayPal");
+    toggle(settings, "As a choice (first pre-selected)");
+    form.fire("submit");
+    await vi.waitFor(() => expect(form.querySelector("#l8-offer-status")!.textContent).toBe("Saved"));
+    const saved = (await loadProductOffer(bindings.DB, offer.id))!;
+    expect(saved.settings.wallets).toEqual({ apple_pay: true, google_pay: false, paypal: true, layout: "choice" });
+    const reloaded = (await openEditor(offer.id)).form.querySelector("[data-l8-settings]")!;
+    expect(control(reloaded, "PayPal").checked).toBe(true);
+    expect(control(reloaded, "As a choice (first pre-selected)").checked).toBe(true);
+    expect(control(reloaded, "Shown together").checked).toBe(false);
+  });
+});
+
+// Review-4 MINOR-2 and M2 help text.
+describe("PayPal and payment method layout follow the provider", () => {
+  const shown = (node: MiniNode) => {
+    for (let at: MiniNode | null = node; at; at = at.parentNode) if (at.hasAttribute?.("hidden")) return false;
+    return true;
+  };
+  const stripeOnly = (settings: MiniNode) => [control(settings, "PayPal"), control(settings, "Shown together"),
+    control(settings, "As a choice (first pre-selected)")];
+  const help = "PayPal shows only when the Stripe account has PayPal turned on. Otherwise checkout offers the card.";
+
+  it("hides the PayPal tick, the layout choice and their help on a saved PayPro offer, and shows them on a Stripe offer", async () => {
+    const paypro = (await openEditor((await seed("paypro")).id)).form.querySelector("[data-l8-settings]")!;
+    expect(stripeOnly(paypro).map(shown)).toEqual([false, false, false]);
+    expect(shown(control(paypro, "Apple Pay"))).toBe(true);
+    const stripe = (await openEditor((await seed("stripe")).id)).form.querySelector("[data-l8-settings]")!;
+    expect(stripeOnly(stripe).map(shown)).toEqual([true, true, true]);
+    const text = stripe.querySelectorAll("p").find(p => p.textContent.includes("PayPal shows"))!;
+    expect(text.textContent).toBe(help);
+    expect(shown(text)).toBe(true);
+  });
+
+  it("hides and shows them as the operator switches the provider, and keeps the Stripe choices for a switch back", async () => {
+    const { form } = await openEditor((await seed("stripe")).id);
+    const settings = form.querySelector("[data-l8-settings]")!;
+    toggle(settings, "PayPal");
+    toggle(form, "PayPro");
+    expect(stripeOnly(settings).map(shown)).toEqual([false, false, false]);
+    toggle(form, "Stripe");
+    expect(stripeOnly(settings).map(shown)).toEqual([true, true, true]);
+    expect(control(settings, "PayPal").checked).toBe(true);
   });
 });
 

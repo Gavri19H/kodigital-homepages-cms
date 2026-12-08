@@ -197,6 +197,9 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
     var name = event.target.getAttribute('name');
     status.textContent = '';
     if (name === 'provider' || name === 'mode') toggleKeyRows();
+    if (name === 'provider') {
+      all(form, '[data-l8-stripe-only]').forEach(function (part) { part.hidden = event.target.value === 'paypro'; });
+    }
     if (name === 'kind' || name === 'addon') refreshProducts();
     if (name === 'value_from') {
       field(event.target.closest('[data-l8-label]'), 'label_value').disabled = event.target.value !== 'text';
@@ -303,7 +306,11 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
   function readSettings() {
     var settings = form.querySelector('[data-l8-settings]');
     return {
-      wallets: { apple_pay: field(settings, 'apple_pay').checked, google_pay: field(settings, 'google_pay').checked },
+      wallets: {
+        apple_pay: field(settings, 'apple_pay').checked, google_pay: field(settings, 'google_pay').checked,
+        paypal: field(settings, 'paypal').checked || undefined,
+        layout: radio('methods_layout') === 'choice' ? 'choice' : undefined
+      },
       currency: {
         code: value(settings, 'offer_currency'), show: radio('show_prices'),
         rates: all(settings, '[data-l8-rate]').map(function (row) {

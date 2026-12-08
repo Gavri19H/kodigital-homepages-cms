@@ -25,7 +25,8 @@
 
 import type { ResolvedActivatedFunnel, ResolvedFunnelSection } from "./resolver";
 import { ensureDynamicRegistered } from "./dynamic";
-import { dynComponents, dynOptionGroups, dynSectionFields } from "./dynamic/registry";
+import { dynComponents, dynOptionGroups, dynSectionFields, usesDynamic } from "./dynamic/registry";
+import type { L12Screen } from "./dynamic/l12/area";
 import type { FunnelDesign } from "./designs/registry";
 // v2.5 09 §9.2: on the FRAME path the config bakes the EFFECTIVE design
 // (resolveTokens(...).design — same structure, widened leaves) so #lg-config
@@ -794,6 +795,10 @@ function resolvedFillsProps(
 // just refuses to blow the stack on corrupt/over-deep stored data).
 export function projectSectionComponents(
   components: readonly LeadgenComponentNode[],
+  // F1: also publish a layout that carries a Rules-tab show-when (either saved
+  // shape), so the engine hides and shows it. Off by default: only the live
+  // config of a dynamic quote turns it on (buildPublicConfig below).
+  containerRules = false,
 ): PublicSectionComponent[] {
   const out: PublicSectionComponent[] = [];
   // P8-5 X1: the WHOLE section's answer-key claims, computed once — the SAME
@@ -803,32 +808,47 @@ export function projectSectionComponents(
   // that same single projection plus the section context.
   const claims = collectAnswerKeyClaims(components);
   const partId = sectionDynPartId(components);
-  const walk = (nodes: readonly LeadgenComponentNode[], depth: number): void => {
+  // T10 / N1: the rules of the ruled layouts a part sits inside (outermost first).
+  const push = (component: PublicSectionComponent, inherited: readonly LeadgenComponentConditional[]): void => {
+    if (inherited.length > 0) containerRulesOf.set(component, inherited);
+    out.push(component);
+  };
+  const walk = (nodes: readonly LeadgenComponentNode[], depth: number, inherited: readonly LeadgenComponentConditional[]): void => {
     for (const node of nodes) {
       const type =
         typeof node === "object" && node !== null ? (node as { type?: unknown }).type : undefined;
       if (isQuestionGridType(type)) {
-        out.push(projectInSection(node, claims, partId));
+        push(projectInSection(node, claims, partId), inherited);
         continue;
       }
       if (isLayoutContainerType(type)) {
         if (depth >= LEADGEN_MAX_CONTAINER_DEPTH + 1) continue; // corrupt over-deep data
         // A layout normally flattens away. A public option on the layout
         // itself needs its component id as well as the usual flat children.
-        if (node.props?.dyn !== undefined) {
+        const ruled = containerRules && node.conditional !== undefined;
+        let inner = inherited;
+        if (node.props?.dyn !== undefined || ruled) {
           const layout = projectInSection(node, claims, partId);
-          if (layout.dyn !== undefined) out.push(layout);
+          if (layout.dyn !== undefined || (ruled && layout.conditional !== undefined)) push(layout, inherited);
+          if (ruled && layout.conditional !== undefined) inner = [...inherited, layout.conditional];
         }
         const children = (node as { children?: unknown }).children;
-        if (Array.isArray(children)) walk(children as LeadgenComponentNode[], depth + 1);
+        if (Array.isArray(children)) walk(children as LeadgenComponentNode[], depth + 1, inner);
         continue;
       }
-      out.push(projectInSection(node, claims, partId));
+      push(projectInSection(node, claims, partId), inherited);
     }
   };
-  walk(components, 1);
+  walk(components, 1, []);
   return out;
 }
+
+// T10 / N1: a part inside a ruled layout is hidden with it. The engine hides the
+// layout's box, but it checks each published part on its own rule (required
+// answers, screen skipping), so a required question inside a hidden box kept
+// the visitor on the screen. buildPublicConfig ANDs these rules into the part
+// on a dynamic quote only (a plain quote drops layout rules, R9).
+const containerRulesOf = new WeakMap<PublicSectionComponent, readonly LeadgenComponentConditional[]>();
 
 // The chunk ceiling for IN(?) lists — D1's 100-binding-per-statement limit,
 // batched at 80 per the d1-database-safety rule.
@@ -885,6 +905,46 @@ export async function loadAnswerMapVersions(
   return versions;
 }
 
+// T10 Flow > Screens > "Show this screen only when": the screen's rule joins the
+// rule of every part the screen publishes (AND), grid children included. The
+// engine skips a screen whose published parts are all hidden and returns to it
+// when one shows again (runtime/dependencies.ts isSectionVisible), so the rule
+// skips the screen forward, on Back and in progress with no engine change. A
+// quote without a screen rule keeps its config byte for byte.
+type ScreenRule = NonNullable<L12Screen["show_when"]>;
+
+function withRule(component: PublicSectionComponent, rule: unknown): PublicSectionComponent {
+  const own = component.conditional;
+  const conditional = (own === undefined ? rule : { match: "all", conditions: [own, rule] }) as LeadgenComponentConditional;
+  const ruled: PublicSectionComponent = { ...component, conditional };
+  if (component.children) ruled.children = component.children.map(child => withRule(child, rule));
+  return ruled;
+}
+
+function applyContainerRules(sections: PublicSectionConfig[]): void {
+  for (const section of sections) {
+    if (!section.components.some(component => containerRulesOf.has(component))) continue;
+    section.components = section.components.map(component => {
+      const rules = containerRulesOf.get(component);
+      if (rules === undefined) return component;
+      return withRule(component, rules.length === 1 ? rules[0] : { match: "all", conditions: rules });
+    });
+  }
+}
+
+function applyScreenRules(sections: PublicSectionConfig[], dyn: LeadgenPublicConfig["dyn"]): void {
+  const flow = (dyn?.quote as { flow?: { screens?: readonly L12Screen[] } } | undefined)?.flow;
+  const rules = new Map<string, ScreenRule>();
+  for (const screen of flow?.screens ?? []) {
+    if (screen.show_when !== undefined) rules.set(screen.section, screen.show_when);
+  }
+  if (rules.size === 0) return;
+  for (const section of sections) {
+    const rule = rules.get(section.section_public_id);
+    if (rule !== undefined) section.components = section.components.map(component => withRule(component, rule));
+  }
+}
+
 // Build the public `/lg/config` DTO from a resolved funnel + its resolved
 // visual design. `design` is the output of getFunnelDesign(variant.funnel_
 // design_id) — OR, on the v2.5 frame path (09 §9.2), the EFFECTIVE design
@@ -919,7 +979,7 @@ export function buildPublicConfig(
     // per-row expansion). R2 P1 §①: a QuestionGrid is the ONE container that
     // survives as a component — projected once, with its child questions
     // (projectSectionComponents).
-    const components = projectSectionComponents(parseSectionComponents(rs.section.content_json));
+    const components = projectSectionComponents(parseSectionComponents(rs.section.content_json), true);
     const config: PublicSectionConfig = {
       section_public_id: rs.section.public_id,
       section_index: index,
@@ -972,5 +1032,15 @@ export function buildPublicConfig(
     config.vehicle = { snapshot: vehicleSnapshot, base: VEHICLE_API_BASE };
   }
   if (resolved.dyn && Object.keys(resolved.dyn).length > 0) config.dyn = resolved.dyn;
+  // F1 / R9: a quote with no dynamic part keeps today's config byte for byte,
+  // so a ruled layout (published above with no public option) is dropped again.
+  if (!usesDynamic(config)) {
+    for (const section of sections) {
+      section.components = section.components.filter(c => !isLayoutContainerType(c.type) || c.dyn !== undefined);
+    }
+  } else {
+    applyContainerRules(sections);
+  }
+  applyScreenRules(sections, config.dyn);
   return config;
 }

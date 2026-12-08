@@ -23,7 +23,13 @@ it("registers the L2 options on their supported component types", () => {
     secret: ["FreeTextQuestion"],
     tick_box: ["TwoButtonYesNo"],
     linked_words: ["TwoButtonYesNo", "TextBlock"],
-    choice_look: [...singleChoice, "MultiChoiceCardGroup"],
+    // T8: every labelled answer part can hide its question label.
+    choice_look: [
+      ...singleChoice, "MultiChoiceCardGroup", "TwoButtonYesNo", "NumberRangeQuestion", "DropdownQuestion",
+      "SearchableDropdownQuestion", "FreeTextQuestion", "NumberInputQuestion", "CurrencyInputQuestion",
+      "EmailInputQuestion", "PhoneInputQuestion", "DateQuestion", "ZIPInputQuestion", "AddressAutocompleteQuestion",
+    ],
+    choice_units: [...singleChoice, "MultiChoiceCardGroup"],
   };
   const groups = dynOptionGroups();
   expect(groups.map(group => group.key).sort()).toEqual(Object.keys(expectedTypes).sort());
@@ -31,7 +37,7 @@ it("registers the L2 options on their supported component types", () => {
     expect(lane, key).toBe("l2");
     const expectedPacks = key === "answer_media" ? ["l2-media"]
       : key === "hidden_typing" || key === "secret" ? ["l2-secret", "l2-secret-guard"]
-      : key === "units" ? ["l1", "l2-units"]
+      : key === "units" || key === "choice_units" ? ["l1", "l2-units"]
       : key === "after_answer" ? ["l1", "l2"]
       : key === "number_look" ? ["l2-units"]
       : key === "choice_look" ? ["l2-choice"] : ["l2"];

@@ -34,8 +34,17 @@ export interface OfferLabel {
   on: Array<"customer" | "subscription" | "payment">;
 }
 
+/** PayPal and the choice layout are off unless set. */
+export interface OfferWallets {
+  apple_pay: boolean;
+  google_pay: boolean;
+  paypal?: boolean;
+  /** Absent = wallets and card shown together; "choice" = one picked at a time, the first pre-selected. */
+  layout?: "choice";
+}
+
 export interface OfferSettings {
-  wallets: { apple_pay: boolean; google_pay: boolean };
+  wallets: OfferWallets;
   currency: {
     code: string;
     show: "offer" | "visitor";
@@ -335,6 +344,8 @@ const settings = record<OfferSettings>("Complete the offer settings.", {
   wallets: record<OfferSettings["wallets"]>("Choose which wallets to offer.", {
     apple_pay: toggle("Turn Apple Pay on or off."),
     google_pay: toggle("Turn Google Pay on or off."),
+    paypal: optional(toggle("Turn PayPal on or off.")),
+    layout: optional(choice(["choice"], "Show the payment methods together or as a choice.")),
   }),
   currency: (value, path, issues) => record<OfferSettings["currency"]>("Complete the currency settings.", {
     code: currencyCode,

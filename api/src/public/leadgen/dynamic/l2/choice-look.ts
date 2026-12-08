@@ -1,6 +1,7 @@
 import type { DynIssue, DynOptionGroupDef } from "../registry";
+import { isChoiceType, L2_LABEL_TYPES } from "./shared/answer-label";
 import { CHOICE_LOOK_KEY, choiceLookCss } from "./shared/choice-look-css";
-import { L2_CHOICE_TYPES, type ChoiceLook } from "./shared/types";
+import type { ChoiceLook } from "./shared/types";
 
 // Only plain answer buttons drop the subtitle; card answers already show it.
 export const SUBTITLE_TYPES = ["ButtonAnswerGroup"] as const;
@@ -22,8 +23,12 @@ function readChoiceLook(raw: unknown, node: Record<string, unknown>, issues: Dyn
   const { label, phone_cols, subtitles } = raw;
   if (label === "hidden") look.label = label;
   else if (label !== undefined) issues.push(invalid("label", "Show the question label or hide it."));
-  if (phone_cols === 1 || phone_cols === 2) look.phone_cols = phone_cols;
-  else if (phone_cols !== undefined) issues.push(invalid("phone_cols", "Choose 1 or 2 columns on phones, or the theme default."));
+  // Every answer part can hide its label; columns and subtitles are choice-only.
+  const choice = isChoiceType(node.type);
+  if (choice && (phone_cols === 1 || phone_cols === 2)) look.phone_cols = phone_cols;
+  else if (phone_cols !== undefined) issues.push(invalid("phone_cols", choice
+    ? "Choose 1 or 2 columns on phones, or the theme default."
+    : "Columns on phones can be picked for answer choices only."));
   if (subtitles === true && (SUBTITLE_TYPES as readonly unknown[]).includes(node.type)) look.subtitles = true;
   else if (subtitles !== undefined) issues.push(invalid("subtitles", "Subtitles can be turned on for answer buttons only."));
   if (!Object.keys(look).length) {
@@ -37,7 +42,7 @@ export const groups: DynOptionGroupDef[] = [
   {
     lane: "l2",
     key: CHOICE_LOOK_KEY,
-    forTypes: L2_CHOICE_TYPES,
+    forTypes: L2_LABEL_TYPES,
     packs: ["l2-choice"],
     validate(value, node) {
       const issues: DynIssue[] = [];
@@ -60,7 +65,7 @@ export const groups: DynOptionGroupDef[] = [
 
 export function usesChoiceLook(node: Record<string, unknown>): boolean {
   const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
-  return !!dyn && Object.hasOwn(dyn, CHOICE_LOOK_KEY) && (L2_CHOICE_TYPES as readonly unknown[]).includes(node.type) &&
+  return !!dyn && Object.hasOwn(dyn, CHOICE_LOOK_KEY) && (L2_LABEL_TYPES as readonly unknown[]).includes(node.type) &&
     readChoiceLook(dyn[CHOICE_LOOK_KEY], node, []) !== undefined;
 }
 

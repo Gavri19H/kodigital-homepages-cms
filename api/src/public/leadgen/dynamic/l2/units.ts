@@ -1,5 +1,5 @@
 import type { DynIssue, DynOptionGroupDef } from "../registry";
-import { L2_KEYS, type NumberLook, type Units } from "./shared/types";
+import { CHOICE_UNITS_KEY, L2_CHOICE_TYPES, L2_KEYS, type ChoiceUnits, type NumberLook, type Units } from "./shared/types";
 import { alternatePerBase, UNIT_COUNTRIES, unitLabels } from "./shared/units-math";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -56,6 +56,30 @@ function readUnits(value: unknown, node: Record<string, unknown>): Units | DynIs
   return units;
 }
 
+// A choice question shares the number settings (pair, start, countries, follow). Its
+// custom pair needs only the two names, and each answer may have a second-unit label.
+function readChoiceUnits(value: unknown, node: Record<string, unknown>): ChoiceUnits | DynIssue {
+  if (!isRecord(value)) return invalid("", "Choose a unit pair and a starting unit.");
+  const { custom, labels, ...shared } = value;
+  if (custom !== undefined && !isRecord(custom)) return invalid("custom", "Enter both unit labels.");
+  const read = readUnits(custom === undefined ? shared : { ...shared, custom: { ...custom, factor: 1 } }, node);
+  if ("code" in read) return read;
+  const { custom: names, ...rest } = read;
+  const units: ChoiceUnits = { ...rest, ...(names && { custom: { a: names.a, b: names.b } }), labels: {} };
+  if (!isRecord(labels)) return invalid("labels", "Enter the answers in the second unit.");
+  const values = new Set((Array.isArray(node.choices) ? node.choices : [])
+    .map(choice => isRecord(choice) ? String(choice.value) : ""));
+  for (const [key, text] of Object.entries(labels)) {
+    // Words kept for an answer that was later removed are not published.
+    if (!values.has(key)) continue;
+    if (typeof text !== "string" || !text.trim() || text.length > 120) {
+      return invalid(`labels.${key}`, "Enter 1 to 120 characters for the answer in the second unit, or leave it empty.");
+    }
+    units.labels[key] = text;
+  }
+  return units;
+}
+
 function readLook(value: unknown): NumberLook | DynIssue {
   if (isRecord(value) && value.look === "big" && Object.keys(value).length === 1) return { look: "big" };
   return { path: "look", code: "invalid_number_look", message: "Choose the big number look or clear the setting." };
@@ -76,6 +100,20 @@ export const groups: DynOptionGroupDef[] = [
       if ("code" in units) return undefined;
       const { a, b } = unitLabels(units);
       return { ...units, base: a, alt: units.pair === "cm_ftin" ? "in" : b, factor: alternatePerBase(units) };
+    },
+  },
+  {
+    lane: "l2",
+    key: CHOICE_UNITS_KEY,
+    forTypes: L2_CHOICE_TYPES,
+    packs: ["l1", "l2-units"],
+    validate(value, node) {
+      const result = readChoiceUnits(value, node);
+      return "code" in result ? [result] : [];
+    },
+    project(value, node) {
+      const units = readChoiceUnits(value, node);
+      return "code" in units ? undefined : units;
     },
   },
   {

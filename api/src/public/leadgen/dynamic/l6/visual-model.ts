@@ -13,22 +13,31 @@ export type VisualCond =
   | { never: true }
   | { var: VarRef; op: typeof operators[number]; value: ChoiceValue | ChoiceValue[] };
 
-type Fill = { mode: "value" | "time"; seconds: number; show: "none" | "percent" | "number"; messages?: string[] };
+// pause_for_popup (walk-fit 036): the fill stops while a pop-up is open over its screen.
+type Fill = {
+  mode: "value" | "time"; seconds: number; show: "none" | "percent" | "number"; messages?: string[]; pause_for_popup?: boolean;
+};
 type Point = "end" | number;
-type AxisTicks = { start_label?: string; goal_label?: string; every_month?: boolean };
+// weeks (walk-fit 051): "Week 1".."Week N" under the N points instead of dates.
+// week_word replaces "Week" in those ticks; empty keeps "Week".
+type AxisTicks = { start_label?: string; goal_label?: string; every_month?: boolean; weeks?: boolean; week_word?: string };
 type Line = {
   from_date?: ValueRef;
   to_date?: ValueRef;
   shape: "ease_out" | "straight" | "steps";
   points: number;
-  labels: "ends" | "every" | "none";
+  // "words": the two words below at the first and last point, no numbers (walk-fit 051).
+  labels: "ends" | "every" | "none" | "words";
+  start_word?: string;
+  end_word?: string;
   area: boolean;
   gradient: boolean;
   zone?: { after: Point; label: string };
   callout?: { point: Point; text: string };
 };
 type Bar = { label: string; value: ValueRef };
-type Bars = { direction: "across" | "up"; items: Bar[]; shares: boolean };
+// tick (walk-fit 036-042): a tick replaces a bar's number once that bar has filled.
+type Bars = { direction: "across" | "up"; items: Bar[]; shares: boolean; tick?: boolean };
 type Zone = { upto: number; label: string; tone?: "good" | "mid" | "bad" | "highlight" };
 type Scale = { zones: Zone[]; you_label: string };
 type CycleNode = { label: string; lit: VisualCond };
@@ -223,6 +232,7 @@ const readFill = object("Fill settings", defaultFill, {
     ? value : invalid(path, "Fill time must be between 0.2 and 60 seconds.", issues),
   show: choice("fill display", ["none", "percent", "number"]),
   messages: optional(list(0, 8, "Fill allows up to 8 messages.", text("Each fill message", 120))),
+  pause_for_popup: optional(flag("Pause while a pop-up is open")),
 });
 
 const readLine = object("Line settings", defaultLine, {
@@ -231,7 +241,9 @@ const readLine = object("Line settings", defaultLine, {
   shape: choice("line shape", ["ease_out", "straight", "steps"]),
   points: (value, path, issues) => isNumber(value) && Number.isInteger(value) && value >= 2 && value <= 12
     ? value : invalid(path, "The line needs a whole number of points between 2 and 12.", issues),
-  labels: choice("line label setting", ["ends", "every", "none"]),
+  labels: choice("line label setting", ["ends", "every", "none", "words"]),
+  start_word: optional(text("The word at the start", 40)),
+  end_word: optional(text("The word at the end", 40)),
   area: flag("The line area"),
   gradient: flag("The line gradient"),
   zone: optional(object<NonNullable<Line["zone"]>>("The line zone", () => ({ after: "end", label: "" }), {
@@ -248,6 +260,7 @@ const readBars = object("Bar settings", defaultBars, {
     label: text("The bar label", 60), value: valueRef("the bar value"),
   })),
   shares: flag("Bar shares"),
+  tick: optional(flag("Tick when full")),
 });
 
 const readZone = object<Zone>("Each scale zone", () => ({ label: "", upto: 0 }), {
@@ -324,6 +337,8 @@ const lineVisualFields: Fields<VisualProps> = {
     start_label: optional(text("The start axis label", 40)),
     goal_label: optional(text("The goal axis label", 40)),
     every_month: optional(flag("Label every month")),
+    weeks: optional(flag("Weeks on the axis")),
+    week_word: optional(text("The week word", 40)),
   })),
 };
 

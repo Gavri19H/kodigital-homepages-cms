@@ -114,6 +114,9 @@ function load(): void {
     };
   }
   window.__LG_DYN__.register("l12", hooks);
+  // The page keeps working without it (Back moves as usual, no address name).
+  // A failed load is reported like a failed hook (client/registry.ts): a warning naming the pack.
+  if (flow.nav_pack) window.__LG_DYN__.loadPack(flow.nav_pack).catch(error => console.warn("l12-nav", error));
 }
 
 function screenHooks(hooks: Partial<LgDynHooks>, flow: ScreenFlow, store: Record<string, unknown>, byBack: boolean): void {

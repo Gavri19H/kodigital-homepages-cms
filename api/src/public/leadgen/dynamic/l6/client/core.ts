@@ -2,6 +2,7 @@ import type { LgPublicConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import type { ScopedVars } from "../../l1/client/fill";
 import { EVENT_DYN_VARS, EVENT_UNIT_CHOSEN, EVENT_VISUAL_FINISHED } from "../../shared/actions";
+import { markRuleHost } from "../../shared/part-rule";
 import type { ValueRef, VisualKind, VisualProps } from "../visual-model";
 import type { TextComponent, VisualFormatters } from "./pack-text";
 
@@ -231,6 +232,12 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
   let raf: number | undefined;
   let timer: number | undefined;
   let deadline = 0;
+  let start = 0;
+  let duration = 0;
+  // While a pop-up is open: when it opened, and whether the fill or only its finish was waiting.
+  let held: number | undefined;
+  let heldFill = false;
+  let heldFinish = false;
   function stop() {
     if (raf !== undefined) cancelAnimationFrame(raf);
     if (timer !== undefined) clearTimeout(timer);
@@ -240,22 +247,41 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
     raf = timer = undefined;
     host.dispatchEvent(new CustomEvent(EVENT_VISUAL_FINISHED, { bubbles: true, detail: { part, section: ctx.section } }));
   }
+  function tick(now: number) {
+    const t = Math.min(1, Math.max(0, (now - start) / duration));
+    draw(t);
+    if (t === 1) finish();
+    else raf = requestAnimationFrame(tick);
+  }
   return {
     stop,
+    // "Pause while a pop-up is open": the fill and its finish wait for the pop-up.
+    hold(on: boolean) {
+      if (!fill.pause_for_popup || on === (held !== undefined)) return;
+      const now = performance.now();
+      if (on) {
+        held = now;
+        heldFill = raf !== undefined;
+        heldFinish = timer !== undefined;
+        stop();
+        return;
+      }
+      const gap = now - held!;
+      held = undefined;
+      start += gap;
+      deadline += gap;
+      if (heldFill) raf = requestAnimationFrame(tick);
+      else if (heldFinish) timer = setTimeout(finish, Math.max(0, deadline - now));
+    },
     enter(section: string) {
       ctx.section = section;
       frame = prepare();
-      const duration = ctx.reduced ? 0 : fill.seconds * 1000;
-      const start = performance.now();
+      held = undefined;
+      duration = ctx.reduced ? 0 : fill.seconds * 1000;
+      start = performance.now();
       deadline = start + duration;
       if (duration > 0) {
         draw(0);
-        const tick = (now: number) => {
-          const t = Math.min(1, Math.max(0, (now - start) / duration));
-          draw(t);
-          if (t === 1) finish();
-          else raf = requestAnimationFrame(tick);
-        };
         raf = requestAnimationFrame(tick);
       } else {
         draw(1);
@@ -270,7 +296,10 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
     answer() {
       frame = prepare();
       draw(1);
-      if (raf !== undefined) {
+      if (held !== undefined && heldFill) {
+        heldFill = false;
+        heldFinish = true;
+      } else if (raf !== undefined) {
         // Keep the authored finish time without painting over the new answer.
         cancelAnimationFrame(raf);
         raf = undefined;
@@ -286,6 +315,19 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
   const parts = new Map<string, WeakMap<HTMLElement, Visual>>();
   const visible = new Map<string, Visual[]>();
   let config: LgPublicConfig | undefined;
+  // The open pop-up's screen (L7 emits these moments on window). Its own Visuals keep running.
+  let popup: string | undefined;
+  function hold(on: boolean) {
+    visible.forEach((visits, section) => { if (section !== popup) visits.forEach(v => v.hold(on)); });
+  }
+  window.addEventListener?.("popup_shown", event => {
+    popup = (event as CustomEvent).detail?.popup;
+    hold(true);
+  });
+  window.addEventListener?.("popup_closed", () => {
+    popup = undefined;
+    hold(false);
+  });
   let unitChange: { key: string; value: string } | undefined;
   window.addEventListener?.(EVENT_UNIT_CHOSEN, event => {
     const key: unknown = (event as CustomEvent).detail?.question_key;
@@ -316,6 +358,7 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
     },
     renderComponent(comp: VisualComponent, host) {
       if (comp.type !== "Visual") return false;
+      markRuleHost(comp, host);
       const props = comp.props as VisualProps;
       const drawer = drawers.get(props.kind);
       if (!drawer) return true;
@@ -337,6 +380,7 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
         if (visit) {
           visits.push(visit);
           visit.enter(id);
+          if (popup !== undefined && popup !== id) visit.hold(true);
           if (visible.get(id) !== visits) break; // A visual_started listener navigated away.
         }
       }

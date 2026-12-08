@@ -7,8 +7,8 @@ declare const window: Window & { __LG_DYN__: L7Runtime };
 const runtime = window.__LG_DYN__;
 
 runtime.actions[ACTION_OPEN_POPUP] = value => {
-  const arg = value as { section?: string; via?: string; source?: string } | undefined;
-  open(arg?.section, arg?.via ?? arg?.source ?? "button");
+  const arg = value as { section?: string; via?: string; source?: string; stack?: boolean } | undefined;
+  open(arg?.section, arg?.via ?? arg?.source ?? "button", undefined, arg?.stack === true);
 };
 runtime.actions[ACTION_CLOSE_POPUP] = value => {
   const arg = value as { section?: string; converted?: boolean } | undefined;

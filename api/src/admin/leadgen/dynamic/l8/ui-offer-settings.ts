@@ -108,13 +108,19 @@ export async function renderPaymentSettings(c: UiContext, ui: OfferControls, doc
   </div>`;
 }
 
-export function renderOfferSettings(ui: OfferControls, { wallets, currency, labels, ltv }: OfferSettings): string {
+// PayPal and the method layout act only through Stripe. A PayPro offer hides them and keeps their values.
+export function renderOfferSettings(ui: OfferControls, { wallets, currency, labels, ltv }: OfferSettings, provider?: string): string {
   return `<div data-l8-settings>
     <section class="card">
       <h2 class="card-title">Wallets</h2>
       <div class="l8-choices">
         ${ui.checkbox("Apple Pay", "apple_pay", wallets.apple_pay)}
         ${ui.checkbox("Google Pay", "google_pay", wallets.google_pay)}
+        <span data-l8-stripe-only${provider === "paypro" ? " hidden" : ""}>${ui.checkbox("PayPal", "paypal", wallets.paypal === true)}</span>
+      </div>
+      <div data-l8-stripe-only${provider === "paypro" ? " hidden" : ""}>
+        ${ui.radios("Payment methods", "methods_layout", { together: "Shown together", choice: "As a choice (first pre-selected)" }, wallets.layout ?? "together")}
+        <p class="form-help">PayPal shows only when the Stripe account has PayPal turned on. Otherwise checkout offers the card.</p>
       </div>
     </section>
     <section class="card">

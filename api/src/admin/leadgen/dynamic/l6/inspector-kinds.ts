@@ -111,7 +111,8 @@ function lineControls(): string {
     </fieldset>
     ${segments("shape", "Shape", { ease_out: "Ease out", straight: "Straight", steps: "Steps" })}
     ${numberInput(prefix + "points", "Points", 'min="2" max="12" step="1"')}
-    ${segments("labels", "Labels", { ends: "Start + end", every: "Every point", none: "None" })}
+    ${segments("labels", "Labels", { ends: "Start + end", every: "Every point", none: "None", words: "Words at start and end" })}
+    <div data-l6-words hidden>${visualTextField(prefix + "start-word", "Word at the start", 40)}${visualTextField(prefix + "end-word", "Word at the end", 40)}</div>
     ${checkbox("area", "Fill under the line")}${checkbox("gradient", "Colour changes from start to end")}
     ${annotation("zone")}${annotation("callout")}`;
 }
@@ -173,6 +174,7 @@ export const visualKindsInspector: DynInspectorGroup = {
         ${segments("direction", "Direction", { across: "Across", up: "Up" })}
         ${list("Items", "Bar", 1, 8, id => visualTextField(id + "-label", "Label", 60) + valueRow(id + "-value", "Value", "number"))}
         ${checkbox("shares", "Show as shares of 100")}
+        ${checkbox("tick", "Tick when full")}
       </div>
       <div data-l6-details="scale" hidden>
         ${list("Zones", "Zone", 2, 6, id => numberInput(id + "-upto", "Up to", 'step="any" required') +

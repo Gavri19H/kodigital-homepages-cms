@@ -5,7 +5,11 @@ export const SCREEN_REPORT_NAME = "ready:screen_report_name";
 // Rule field "Opened with Back": "yes" while the visitor reached the screen on view by Back.
 export const OPENED_WITH_BACK = "dyn:l12:opened_with_back";
 
-export type ScreenFlow = { screens?: ReadonlyArray<{ section: string; back?: string; report_name?: string }> };
+export type ScreenFlow = {
+  screens?: ReadonlyArray<{ section: string; back?: string; stay?: true; report_name?: string; address?: string }>;
+  // Loaded only for a quote with a "Stay on this screen" or an address name (pack-nav.ts).
+  nav_pack?: string;
+};
 type Sections = ReadonlyArray<{ section_public_id: string }>;
 type Engine = Pick<LgDynEngineApi, "current" | "goTo">;
 
@@ -19,7 +23,8 @@ export function screenPlan(sections: Sections, flow: ScreenFlow): ScreenPlan {
   for (const screen of flow.screens ?? []) {
     const at = index.get(screen.section);
     if (at === undefined) continue;
-    const target = screen.back === undefined ? undefined : index.get(screen.back);
+    // "Stay on this screen": Back goes to the screen itself, so it never moves.
+    const target = screen.stay ? at : screen.back === undefined ? undefined : index.get(screen.back);
     if (target !== undefined) plan.back.set(at, target);
     if (screen.report_name) plan.names.set(at, screen.report_name);
   }
@@ -77,6 +82,7 @@ export function createBack({ engine, back, busy, purchased, defer, byBack }: Bac
       if (back.size === 0 && !byBack) return;
       const at = engine.current();
       const target = back.get(at);
+      if (target === at) return true;
       if ((target === undefined && !jumped && !byBack) || busy()) return;
       // Other parts answer the same Back press. Move only when none of them did.
       defer(() => {

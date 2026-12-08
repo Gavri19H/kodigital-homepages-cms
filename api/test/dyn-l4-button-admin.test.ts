@@ -79,6 +79,7 @@ it("renders the named actions, labelled fields, picker and checkbox defaults", (
     ["continue", "Continue (today)"], ["go_to", "Go to a screen"], ["skip", "Skip this question"],
     ["link", "Open a link"], ["copy", "Copy a value"], ["popup_open", "Open a pop-up"],
     ["popup_close", "Close the pop-up"], ["price_list", "Apply a price list"],
+    ["scroll", "Scroll to a part on this screen"],
   ]);
   for (const [tag, key, label] of [
     ["select", "action", "Action"], ["select", "screen", "Screen"], ["select", "popup", "Pop-up"],

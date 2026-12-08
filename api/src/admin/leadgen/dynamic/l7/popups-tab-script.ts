@@ -23,7 +23,8 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     ['condition', 'A condition becomes true'],
     ['manual', 'Only from a button or a linked word']
   ];
-  var shapes = [['', 'Theme default'], ['sheet', 'Bottom sheet'], ['card', 'Centre card'], ['toast', 'Small toast']];
+  var shapes = [['', 'Theme default'], ['sheet', 'Bottom sheet'], ['card', 'Centre card'], ['toast', 'Small toast'],
+    ['sheet_card', 'Sheet on phones, centre card on wider screens']];
   // Stored as once: true / "screen_visit" / false.
   var often = [['visitor', 'Once per visitor'], ['screen_visit', 'Once per screen visit'], ['always', 'Every time']];
   ${CONDITION_EDITOR_SCRIPT}

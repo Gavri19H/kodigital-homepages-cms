@@ -82,14 +82,18 @@ function monthAxis(ctx: VisualCtx, startX: number, endX: number, y: number, labe
 
 registerDrawer("line", ctx => {
   const { svg, color } = ctx;
-  const { shape = "ease_out", area, gradient, labels = "ends", zone, callout } = ctx.props.line ?? {};
+  const { shape = "ease_out", area, gradient, labels = "ends", zone, callout, start_word, end_word } = ctx.props.line ?? {};
   const points = linePoints(ctx);
   const first = points[0]!;
   const last = points[points.length - 1]!;
   const span = last.x - first.x;
   const zonePoint = points[linePointIndex(zone?.after, points.length)];
   const calloutIndex = linePointIndex(callout?.point, points.length);
-  const goalY = calloutIndex === points.length - 1 ? last.y + 14 : last.y - 9;
+  // A word is wider than a number: it goes on the side of its dot the line
+  // does not pass, below the end when the line falls into it.
+  const wordLabels = labels === "words";
+  const endBelow = wordLabels && points[points.length - 2]!.y < last.y;
+  const goalY = calloutIndex === points.length - 1 || endBelow ? last.y + 14 : last.y - 9;
   // The callout sits above its dot. A goal label in the maintenance band
   // gets a separate row below it, with room left for both date-axis rows.
   const stackedGoalY = zonePoint && zone?.label && labels !== "none" &&
@@ -180,16 +184,29 @@ registerDrawer("line", ctx => {
   const seriesRef = start && "var" in start ? start : end;
   const marks = points.map(({ x, y, value }, i) => {
     const dot = plot.appendChild(svg("circle", { cx: x, cy: y, r: 3.5, fill: stroke }));
-    const labelled = labels === "every" || (labels === "ends" && (i === 0 || i === points.length - 1));
+    const ends = i === 0 || i === points.length - 1;
+    const labelled = labels === "every" || ((labels === "ends" || labels === "words") && ends);
     const anchor = i === 0 ? "start" : i === points.length - 1 ? "end" : "middle";
-    const valueY = i === points.length - 1 ? stackedGoalY ?? goalY : i === calloutIndex ? y + 14 : y - 9;
+    const valueY = i === points.length - 1 ? stackedGoalY ?? goalY
+      : i === calloutIndex || (wordLabels && !i && points[1]!.y < y) ? y + 14 : y - 9;
     const endpoint = i === 0 ? start : i === points.length - 1 ? end : undefined;
     const ref = endpoint && "var" in endpoint ? endpoint : seriesRef;
-    const text = labelled ? label(x, valueY, ctx.nonnumericLabel(endpoint)
-      ?? ctx.format(value, ref, "unit_visitor", String(Number(value.toFixed(1)))), anchor) : undefined;
+    // "Words at start and end": the operator's two words replace the numbers.
+    const text = labelled ? label(x, valueY, labels === "words" ? ctx.text(i ? end_word : start_word)
+      : ctx.nonnumericLabel(endpoint) ?? ctx.format(value, ref, "unit_visitor", String(Number(value.toFixed(1)))), anchor) : undefined;
     return { x, dot, text };
   });
-  monthAxis(ctx, first.x, last.x, axisBaseline, label);
+  if (ctx.props.axis_ticks?.weeks) {
+    // "Weeks (Week 1...N)": one tick under each point; set start/goal labels still name the ends.
+    // The operator's week word replaces "Week"; empty keeps it.
+    const { start_label, goal_label, week_word } = ctx.props.axis_ticks;
+    const week = (week_word && ctx.text(week_word)) || "Week";
+    points.forEach(({ x }, i) => {
+      const last = i === points.length - 1;
+      const caption = i ? last ? goal_label : undefined : start_label;
+      label(x, axisBaseline, caption ? ctx.text(caption) : `${week} ${i + 1}`, i ? last ? "end" : "middle" : "start");
+    });
+  } else monthAxis(ctx, first.x, last.x, axisBaseline, label);
   function fitLabels() {
     const scale = words.getBoundingClientRect().width / width;
     if (!scale) return false;

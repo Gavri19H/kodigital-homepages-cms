@@ -2,6 +2,7 @@
 // look comes from the theme roles; the operator picks every value.
 import { escapeHtml } from "../../../../editor/sanitize";
 import type { DynComponentDef, DynIssue } from "../registry";
+import { partRule } from "../shared/part-rule";
 import { parseVarRef, type VarRef } from "../shared/variables";
 
 export const RATING_COLOURS = ["success", "accent"] as const;
@@ -136,7 +137,7 @@ export const ratingDef: DynComponentDef = {
     return validateRatingProps(node.props ?? {});
   },
   project(node) {
-    return { props: projectRatingProps(node.props) };
+    return { props: projectRatingProps(node.props), ...partRule(node) };
   },
   renderServer(node) {
     return renderRating(projectRatingProps(node.props));

@@ -10,7 +10,7 @@ type Method = SavedAttempt["paymentMethod"];
 type Acquisition = "first" | "returning" | "unknown";
 type StripeError = { type?: string; code?: string; message?: string };
 type WalletEvent = {
-  availablePaymentMethods?: { applePay?: boolean; googlePay?: boolean };
+  availablePaymentMethods?: { applePay?: boolean; googlePay?: boolean; paypal?: boolean };
   paymentFailed?(failure: { reason: "fail"; message: string }): void;
 };
 type Element = {
@@ -447,31 +447,44 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     return stripe.elements({ mode: "subscription", amount: amountCents, currency, paymentMethodCreation: "manual", paymentMethodTypes: types });
   }
 
-  function mountWallet() {
+  let noPaypal = false;
+  function mountWallet(): void {
     wallet?.destroy?.();
     ui.express.textContent = "";
     walletsAvailable = false;
     ui.express.hidden = true;
-    walletGroup = elements(["card", "link"]);
-    const element = walletGroup.create("expressCheckout", {
-      buttonType: { applePay: "buy", googlePay: "buy" },
-      paymentMethods: {
-        applePay: prepared.wallets.apple_pay ? "auto" : "never", googlePay: prepared.wallets.google_pay ? "auto" : "never",
-        amazonPay: "never", klarna: "never", paypal: "never", link: "never",
-      },
-    });
+    // PayPal is off unless the offer ticks it. Its approval returns through the same intent as a bank check.
+    const { apple_pay, google_pay } = prepared.wallets;
+    const paypal = !noPaypal && prepared.wallets.paypal;
+    // An account with PayPal off can refuse it. Rebuild once without PayPal; the card form stays.
+    const refused = (): void => paypal ? (noPaypal = true, mountWallet()) : loadFailed();
+    let element: Element;
+    try {
+      walletGroup = elements(paypal ? ["card", "link", "paypal"] : ["card", "link"]);
+      element = walletGroup.create("expressCheckout", {
+        buttonType: { applePay: "buy", googlePay: "buy", ...(paypal && { paypal: "buynow" }) },
+        paymentMethods: {
+          applePay: apple_pay ? "auto" : "never", googlePay: google_pay ? "auto" : "never",
+          amazonPay: "never", klarna: "never", paypal: paypal ? "auto" : "never", link: "never",
+        },
+      });
+    } catch (error) {
+      if (paypal) return refused();
+      throw error;
+    }
     wallet = element;
     element.on("confirm", event => { if (wallet === element) void pay("digital_wallet", event); });
     element.on("ready", event => {
       if (wallet !== element) return;
-      walletsAvailable = !!(event.availablePaymentMethods?.applePay || event.availablePaymentMethods?.googlePay);
-      walletHint = !walletsAvailable && (prepared.wallets.apple_pay || prepared.wallets.google_pay) ? text("wallet_unavailable") : "";
+      const found = event.availablePaymentMethods;
+      walletsAvailable = !!(found?.applePay || found?.googlePay || paypal && found?.paypal);
+      walletHint = !walletsAvailable && (apple_pay || google_pay || paypal) ? text("wallet_unavailable") : "";
       if (ctx.active() && !awaitingRetry && !complete) {
         ui.express.hidden = !walletsAvailable;
         if (!busy) ui.status(walletHint);
       }
     });
-    element.on("loaderror", () => loadFailed());
+    element.on("loaderror", refused);
     element.mount(ui.express);
   }
 

@@ -25,6 +25,7 @@ const valid: Record<ButtonDo, ButtonAction> = {
   popup_open: { do: "popup_open", popup: "exit-sheet" },
   popup_close: { do: "popup_close" },
   price_list: { do: "price_list", list: "winter_exit", close_popup: false },
+  scroll: { do: "scroll", part: "q_plans" },
 };
 
 function buttonNode(action: unknown, label = "Continue") {

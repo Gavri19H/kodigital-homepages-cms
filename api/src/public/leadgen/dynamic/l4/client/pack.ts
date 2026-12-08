@@ -1,11 +1,11 @@
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import * as nav from "./nav";
 import * as linkCopy from "./link-copy";
-import * as timing from "./timing";
 
 declare const window: { __LG_DYN__?: LgDynRuntime };
 
-const modules = [nav, linkCopy, timing];
+// "When to move on" (timing.ts) ships in its own pack, pack-timing.ts.
+const modules = [nav, linkCopy];
 const names = new Set(modules.flatMap(({ hooks }) => Object.keys(hooks) as (keyof LgDynHooks)[]));
 const merged: Partial<LgDynHooks> = {};
 

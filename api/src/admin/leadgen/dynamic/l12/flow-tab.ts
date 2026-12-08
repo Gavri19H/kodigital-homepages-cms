@@ -17,6 +17,20 @@ const FLOW_SCRIPT = `(function () {
   var testLink = field('test_link');
   var flowUrl = '/api/admin/leadgen/dyn/l12/flow?quote_id=' + encodeURIComponent(root.getAttribute('data-quote-id'));
   var nextId = 1;
+  // The Back choice "Stay on this screen". Screen ids never contain a colon.
+  var STAY = ':stay';
+  // "Show this screen only when": the picker's fields by id (GET rule_fields).
+  var ruleFields = [];
+  var ruleInfo = {};
+  // The screen names of the last saved screen rows, in the order sent, so that a
+  // refused screen setting (path screens[i]...) names its screen.
+  var sentScreens = [];
+
+  function issueText(issue) {
+    var at = /^screens\\[(\\d+)\\]/.exec(issue.path || '');
+    var screen = at && sentScreens[Number(at[1])];
+    return screen ? 'Screen "' + screen + '": ' + issue.message : issue.message;
+  }
 
   function request(url, method, body) {
     var options = { method: method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
@@ -27,7 +41,7 @@ const FLOW_SCRIPT = `(function () {
     return fetch(url, options).then(function (response) {
       return response.json().then(function (result) {
         if (!response.ok) {
-          var messages = (result.issues || []).map(function (issue) { return issue.message; });
+          var messages = (result.issues || []).map(issueText);
           throw new Error(messages.join(' ') || result.error || 'Flow settings request failed.');
         }
         return result;
@@ -112,13 +126,22 @@ const FLOW_SCRIPT = `(function () {
     if (field('codes').checked) settings.codes = true;
     if (field('test_all').checked) settings.test_all = true;
     var screens = [];
+    sentScreens = [];
     Array.prototype.forEach.call(screenRows.querySelectorAll('[data-l12-screen]'), function (row) {
       var entry = { section: row.getAttribute('data-l12-screen') };
       var back = row.querySelector('[name="back"]').value;
       var name = row.querySelector('[name="report_name"]').value.trim();
-      if (back) entry.back = back;
+      var address = row.querySelector('[name="address"]').value.trim();
+      var showWhen = collectRule(row);
+      if (back === STAY) entry.stay = true;
+      else if (back) entry.back = back;
       if (name) entry.report_name = name;
-      if (back || name) screens.push(entry);
+      if (address) entry.address = address;
+      if (showWhen) entry.show_when = showWhen;
+      if (back || name || address || showWhen) {
+        screens.push(entry);
+        sentScreens.push(row.querySelector('[data-l12-screen-name]').textContent);
+      }
     });
     if (screens.length) settings.screens = screens;
     var abNames = [];
@@ -137,6 +160,148 @@ const FLOW_SCRIPT = `(function () {
     return settings;
   }
 
+  // The answers a field can be compared with, typed as the rule stores them.
+  function choicesOf(field) {
+    if (field.stored_choices && field.stored_choices.length) {
+      return field.stored_choices.map(function (choice) { return { value: choice.stored, label: choice.label }; });
+    }
+    return field.choices && field.choices.length ? field.choices : null;
+  }
+
+  function isListOp(op) { return op === 'in' || op === 'not_in'; }
+  function isNumberOp(op) { return op === 'gt' || op === 'lt' || op === 'gte' || op === 'lte'; }
+  function numberOf(raw) {
+    var text = String(raw).trim();
+    return text === '' ? text : Number(text);
+  }
+  function sameValue(a, b) { return String(a) === String(b); }
+
+  // Show the value control the field and the operator need.
+  function syncRuleRow(rule, saved) {
+    var info = ruleInfo[rule.querySelector('[name="rule_field"]').value];
+    var choices = info ? info.choices : null;
+    var op = rule.querySelector('[name="rule_op"]').value;
+    var valueSelect = rule.querySelector('[name="rule_value"]');
+    var textInput = rule.querySelector('[name="rule_text"]');
+    var ticks = rule.querySelector('[data-l12-rule-choices]');
+    var pickOne = Boolean(choices) && (op === 'eq' || op === 'neq');
+    var pickMany = Boolean(choices) && isListOp(op);
+    while (valueSelect.firstChild) valueSelect.removeChild(valueSelect.firstChild);
+    while (ticks.firstChild) ticks.removeChild(ticks.firstChild);
+    (choices || []).forEach(function (choice, index) {
+      addOption(valueSelect, String(index), choice.label);
+      if (saved && pickOne && sameValue(choice.value, saved.value)) valueSelect.value = String(index);
+      var label = document.createElement('label');
+      label.className = 'form-label';
+      var box = document.createElement('input');
+      box.type = 'checkbox';
+      box.setAttribute('type', 'checkbox');
+      box.setAttribute('data-l12-rule-choice', String(index));
+      if (saved && pickMany && (saved.values || []).some(function (value) { return sameValue(value, choice.value); })) box.checked = true;
+      label.appendChild(box);
+      label.appendChild(document.createTextNode(' ' + choice.label));
+      ticks.appendChild(label);
+    });
+    valueSelect.hidden = !pickOne;
+    ticks.hidden = !pickMany;
+    textInput.hidden = op === 'range' || Boolean(choices) && (pickOne || pickMany);
+    textInput.setAttribute('placeholder', isListOp(op) ? 'values, comma-separated' : 'value');
+    rule.querySelector('[name="rule_from"]').hidden = op !== 'range';
+    rule.querySelector('[name="rule_to"]').hidden = op !== 'range';
+    if (saved) {
+      if (op === 'range') {
+        rule.querySelector('[name="rule_from"]').value = saved.from === undefined ? '' : String(saved.from);
+        rule.querySelector('[name="rule_to"]').value = saved.to === undefined ? '' : String(saved.to);
+      } else if (!choices) {
+        textInput.value = isListOp(op) ? (saved.values || []).join(', ') : saved.value === undefined ? '' : String(saved.value);
+      }
+    }
+  }
+
+  function syncMatch(row) {
+    row.querySelector('[name="show_match"]').hidden = row.querySelectorAll('[data-l12-rule]').length < 2;
+  }
+
+  function addRuleRow(row, screen, saved) {
+    var host = row.querySelector('[data-l12-show-rows]');
+    var rule = document.createElement('div');
+    rule.className = 'form-group';
+    rule.setAttribute('data-l12-rule', '');
+    rule.appendChild(document.importNode(find('[data-l12-rule-template]').content, true));
+    var fieldSelect = rule.querySelector('[name="rule_field"]');
+    var answers = document.createElement('optgroup');
+    answers.setAttribute('label', 'Answers');
+    var dynamic = document.createElement('optgroup');
+    dynamic.setAttribute('label', 'Dynamic');
+    ruleFields.forEach(function (field) {
+      // Only answers already given when this screen shows (known_on): never the
+      // screen's own answers or answers asked only on later screens.
+      if (field.screens && (field.known_on || []).indexOf(screen.public_id) === -1) return;
+      addOption(field.screens ? answers : dynamic, field.internal_field, field.label);
+    });
+    fieldSelect.appendChild(answers);
+    fieldSelect.appendChild(dynamic);
+    if (saved && !ruleInfo[saved.when]) addOption(fieldSelect, saved.when, 'Field no longer on this quote');
+    ['rule_field', 'rule_op', 'rule_value', 'rule_text', 'rule_from', 'rule_to'].forEach(function (name) {
+      rule.querySelector('[name="' + name + '"]').setAttribute('aria-label',
+        rule.querySelector('[name="' + name + '"]').getAttribute('aria-label') + ' - ' + screen.name);
+    });
+    if (saved) {
+      fieldSelect.value = saved.when;
+      rule.querySelector('[name="rule_op"]').value = saved.op;
+    }
+    syncRuleRow(rule, saved);
+    fieldSelect.addEventListener('change', function () { syncRuleRow(rule, null); });
+    rule.querySelector('[name="rule_op"]').addEventListener('change', function () { syncRuleRow(rule, null); });
+    rule.querySelector('[data-l12-rule-remove]').addEventListener('click', function () {
+      host.removeChild(rule);
+      syncMatch(row);
+    });
+    host.appendChild(rule);
+    syncMatch(row);
+  }
+
+  function collectCondition(rule) {
+    var when = rule.querySelector('[name="rule_field"]').value;
+    if (!when) return null;
+    var info = ruleInfo[when];
+    var choices = info ? info.choices : null;
+    var op = rule.querySelector('[name="rule_op"]').value || 'eq';
+    var text = rule.querySelector('[name="rule_text"]').value;
+    var condition = { when: when, op: op };
+    if (op === 'range') {
+      condition.from = numberOf(rule.querySelector('[name="rule_from"]').value);
+      condition.to = numberOf(rule.querySelector('[name="rule_to"]').value);
+    } else if (isListOp(op)) {
+      condition.values = choices
+        ? Array.prototype.filter.call(rule.querySelectorAll('[data-l12-rule-choice]'), function (box) { return box.checked; })
+          .map(function (box) { return choices[Number(box.getAttribute('data-l12-rule-choice'))].value; })
+        : text.split(',').map(function (value) { return value.trim(); }).filter(Boolean);
+    } else if (isNumberOp(op)) {
+      condition.value = numberOf(text);
+    } else if (choices) {
+      var picked = choices[Number(rule.querySelector('[name="rule_value"]').value)];
+      condition.value = picked ? picked.value : '';
+    } else {
+      condition.value = info && (info.input === 'date' || info.input === 'time') ? numberOf(text) : text.trim();
+    }
+    return condition;
+  }
+
+  // A condition left on "Choose a field" stops the save and names its screen.
+  function collectRule(row) {
+    var conditions = Array.prototype.map.call(row.querySelectorAll('[data-l12-rule]'), function (rule, index) {
+      var condition = collectCondition(rule);
+      if (condition === null) {
+        throw new Error('Screen "' + row.querySelector('[data-l12-screen-name]').textContent + '": choose a field for condition '
+          + (index + 1) + ' in "Show this screen only when", or remove the condition.');
+      }
+      return condition;
+    });
+    if (!conditions.length) return null;
+    return { match: row.querySelector('[name="show_match"]').value === 'any' ? 'any' : 'all', conditions: conditions };
+  }
+
   function addScreenRow(screen, screens, saved) {
     var row = document.createElement('div');
     row.className = 'card';
@@ -148,12 +313,24 @@ const FLOW_SCRIPT = `(function () {
     screens.forEach(function (item) {
       if (item.public_id !== screen.public_id) addOption(back, item.public_id, item.name);
     });
+    addOption(back, STAY, 'Stay on this screen');
     var name = row.querySelector('[name="report_name"]');
     name.setAttribute('aria-label', 'Name in reports for ' + screen.name);
+    var address = row.querySelector('[name="address"]');
+    address.setAttribute('aria-label', 'Address name for ' + screen.name);
     if (saved) {
-      if (saved.back) back.value = saved.back;
+      if (saved.stay) back.value = STAY;
+      else if (saved.back) back.value = saved.back;
       if (saved.report_name) name.value = saved.report_name;
+      if (saved.address) address.value = saved.address;
     }
+    var match = row.querySelector('[name="show_match"]');
+    match.setAttribute('aria-label', 'Match all or any of these conditions - ' + screen.name);
+    if (saved && saved.show_when) {
+      match.value = saved.show_when.match === 'any' ? 'any' : 'all';
+      saved.show_when.conditions.forEach(function (condition) { addRuleRow(row, screen, condition); });
+    }
+    row.querySelector('[data-l12-show-add]').addEventListener('click', function () { addRuleRow(row, screen, null); });
     screenRows.appendChild(row);
   }
 
@@ -209,6 +386,8 @@ const FLOW_SCRIPT = `(function () {
     field('test_all').checked = Boolean(settings.test_all);
     find('[data-l12-no-sites]').hidden = activations.length !== 0;
     (settings.links || []).forEach(function (link) { addRow(link.id, link, screens, activations); });
+    ruleFields = result.rule_fields || [];
+    ruleFields.forEach(function (field) { ruleInfo[field.internal_field] = { choices: choicesOf(field), input: field.input }; });
     var savedScreens = {};
     (settings.screens || []).forEach(function (screen) { savedScreens[screen.section] = screen; });
     screens.forEach(function (screen) { addScreenRow(screen, screens, savedScreens[screen.public_id]); });
@@ -247,6 +426,12 @@ const FLOW_SCRIPT = `(function () {
   loadOffers();
 })();`;
 
+// The same operators and words as a part's show-when (Section Studio Rules tab).
+const RULE_OP_OPTIONS = [
+  ["eq", "is"], ["neq", "is not"], ["gt", "greater than"], ["lt", "less than"], ["gte", "at least"], ["lte", "at most"],
+  ["range", "between"], ["in", "one of"], ["not_in", "not one of"],
+].map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
+
 export function registerL12FlowTab(): void {
   registerDynQuoteTab({
     lane: "l12",
@@ -264,10 +449,10 @@ export function registerL12FlowTab(): void {
     <p class="form-help" data-l12-no-sites hidden>Turn the quote on for a site to get its link.</p>
     <div class="form-group"><button type="button" class="btn btn-secondary" data-l12-add>Add a link</button></div>
     <h3 class="card-title">Screens</h3>
-    <p class="form-help">Back goes to: the previous shown screen, or the screen you pick. Name in reports: the value of the "Screen name for reports" variable on this screen.</p>
+    <p class="form-help">Back goes to: the previous shown screen, or the screen you pick. Stay on this screen: no back button, and the browser Back button keeps the visitor on this screen. Name in reports: the value of the "Screen name for reports" variable on this screen. Address name: while this screen is on view, the page address ends with ?screen=name (lowercase letters, numbers and dashes).</p>
     <p class="form-help" data-l12-no-screens hidden>Place screens on the quote's pages to set them here.</p>
     <div data-l12-screens></div>
-    <p class="form-help">Rule field "Opened with Back" (Yes or No): Yes while the visitor came to the screen with Back. A screen shown when it is Yes opens on Back even when it is skipped going forward.</p>
+    <p class="form-help">Show this screen only when: the screen is skipped, going forward and on Back, unless its conditions match. Pick answers from earlier screens or dynamic fields. "Email is already a customer" is offered when the quote has an App account connector. Rule field "Opened with Back" (Yes or No): Yes while the visitor came to the screen with Back. A screen shown when it is Yes opens on Back even when it is skipped going forward.</p>
     <h3 class="card-title">A/B version names in reports</h3>
     <p class="form-help">The value of the "A/B version name for reports" variable for a visitor on this version. Left empty, it is the version label.</p>
     <p class="form-help" data-l12-no-versions hidden>Add a funnel to the quote to name its versions.</p>
@@ -312,6 +497,23 @@ export function registerL12FlowTab(): void {
       <option value="">Previous shown screen</option>
     </select></label>
     <label class="form-label">Name in reports<input class="form-input" type="text" name="report_name" maxlength="64"></label>
+    <label class="form-label">Address name<input class="form-input" type="text" name="address" maxlength="40"></label>
+    <fieldset class="form-group" data-l12-show>
+      <legend class="form-label">Show this screen only when</legend>
+      <select class="form-select" name="show_match" hidden><option value="all">Match ALL of these</option><option value="any">Match ANY of these</option></select>
+      <div data-l12-show-rows></div>
+      <button type="button" class="btn btn-sm btn-secondary" data-l12-show-add>+ Add condition</button>
+    </fieldset>
+  </template>
+  <template data-l12-rule-template>
+    <select class="form-select" name="rule_field" aria-label="Field"><option value="">Choose a field</option></select>
+    <select class="form-select" name="rule_op" aria-label="Comparison">${RULE_OP_OPTIONS}</select>
+    <select class="form-select" name="rule_value" aria-label="Answer" hidden></select>
+    <input class="form-input" type="text" name="rule_text" aria-label="Value" placeholder="value">
+    <input class="form-input" type="number" name="rule_from" aria-label="From" placeholder="from" hidden>
+    <input class="form-input" type="number" name="rule_to" aria-label="To" placeholder="to" hidden>
+    <div data-l12-rule-choices hidden></div>
+    <button type="button" class="btn btn-sm btn-secondary" data-l12-rule-remove>Remove condition</button>
   </template>
   <template data-l12-prefill-template>
     <label class="form-label">Link parameter name<input class="form-input" type="text" name="prefill_param" maxlength="40" aria-label="Link parameter name"></label>

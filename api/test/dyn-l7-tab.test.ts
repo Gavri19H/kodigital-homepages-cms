@@ -457,6 +457,7 @@ it("G-E picks a rule's shape, the split leave triggers and once per screen visit
   const shape = row().querySelector('[name="shape"]')!;
   expect(shape.querySelectorAll("option").map(option => [option.value, option.textContent])).toEqual([
     ["", "Theme default"], ["sheet", "Bottom sheet"], ["card", "Centre card"], ["toast", "Small toast"],
+    ["sheet_card", "Sheet on phones, centre card on wider screens"],
   ]);
   expect(row().querySelector('[name="once"]')!.querySelectorAll("option").map(option => [option.value, option.textContent])).toEqual([
     ["visitor", "Once per visitor"], ["screen_visit", "Once per screen visit"], ["always", "Every time"],

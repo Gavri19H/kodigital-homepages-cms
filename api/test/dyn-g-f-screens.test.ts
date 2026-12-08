@@ -177,7 +177,7 @@ describe("Flow tab screen rows", () => {
     const back = rows[1]!.querySelector('[name="back"]')!;
     expect(back.getAttribute("aria-label")).toBe("Back goes to from Paywall");
     expect(back.querySelectorAll("option").map(option => [option.value, option.textContent]))
-      .toEqual([["", "Previous shown screen"], ["lgs_results", "Results"]]);
+      .toEqual([["", "Previous shown screen"], ["lgs_results", "Results"], [":stay", "Stay on this screen"]]);
     expect(back.value).toBe("lgs_results");
     expect(rows[1]!.querySelector('[name="report_name"]')!.value).toBe("paywall");
     const name = rows[0]!.querySelector('[name="report_name"]')!;

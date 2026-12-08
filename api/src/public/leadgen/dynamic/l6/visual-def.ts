@@ -1,6 +1,7 @@
 import { escapeHtml } from "../../../../editor/sanitize";
 import { isFunnelTokenRole } from "../../designs/theme";
 import type { DynComponentDef } from "../registry";
+import { partRule } from "../shared/part-rule";
 import { projectVisualProps, validateVisualProps } from "./visual-model";
 
 const fixedHeights = { line: 200, scale: 84, ring: 220, cycle: 300 };
@@ -10,7 +11,7 @@ export const visualDef: DynComponentDef = {
   type: "Visual",
   catalog: { category: "affordance", scope: "unit", produces: "", tokenSlots: ["visual"] },
   // When the engine is already running, registering l6 renders immediately.
-  packs: ["l1", "l6-text", "l6-bars", "l6-charts", "l6"],
+  packs: ["l1", "l6-text", "l6-bars", "l6-charts", "l6-cycle", "l6"],
   validate(node) {
     return validateVisualProps(node.props ?? {});
   },
@@ -18,9 +19,9 @@ export const visualDef: DynComponentDef = {
     const stored = node.props;
     const props = projectVisualProps(stored);
     if (stored !== null && typeof stored === "object" && Object.hasOwn(stored, "dyn")) {
-      return { props: { ...props, dyn: (stored as Record<string, unknown>).dyn } };
+      return { props: { ...props, dyn: (stored as Record<string, unknown>).dyn }, ...partRule(node) };
     }
-    return { props };
+    return { props, ...partRule(node) };
   },
   renderServer(node) {
     const props = projectVisualProps(node.props);

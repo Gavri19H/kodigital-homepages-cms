@@ -21,7 +21,7 @@ const defaultVars = {
 
 describe("pop-up theme settings", () => {
   it.each([
-    {}, defaults, { shape: "sheet" }, { shape: "toast", corner: "none", shadow: "strong", backdrop: 0 },
+    {}, defaults, { shape: "sheet" }, { shape: "sheet_card" }, { shape: "toast", corner: "none", shadow: "strong", backdrop: 0 },
     { corner: "small", shadow: "none", backdrop: 90, toast_seconds: 2 },
     { corner: "medium", backdrop: 37, toast_seconds: 10 }, { toast_seconds: 2.5 },
   ])("accepts %j", settings => {
@@ -123,7 +123,7 @@ it("stores only the PATCHed shape, merges the CSS defaults and reopens with Bott
   expect(form.querySelector("[data-l7-popup-preview]")?.getAttribute("data-shape")).toBe("sheet");
   const radioLabels = form.querySelectorAll('input[type="radio"]').map(radio => radio.closest("label")?.textContent.trim());
   expect(radioLabels).toEqual([
-    "Bottom sheet", "Centre card", "Small toast", "Square", "Small", "Medium", "Large", "None", "Soft", "Strong",
+    "Bottom sheet", "Centre card", "Small toast", "Sheet on phones, centre card on wider screens", "Square", "Small", "Medium", "Large", "None", "Soft", "Strong",
   ]);
   for (const [name, value] of Object.entries({ shape: "sheet", corner: "large", shadow: "soft" })) {
     const checked = form.querySelectorAll(`input[type="radio"][name="${name}"]`).filter(input => input.checked);

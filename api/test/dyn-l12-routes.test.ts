@@ -6,6 +6,7 @@ import { mintPublicId } from "../src/leadgen/ids";
 import * as foundation from "../src/public/leadgen/dynamic/f";
 import { loadConnectorsArea } from "../src/public/leadgen/dynamic/l11/server/area-cache";
 import type { L12Settings } from "../src/public/leadgen/dynamic/l12/area";
+import { OPENED_WITH_BACK_FIELD } from "../src/public/leadgen/dynamic/l12/rules";
 import { __resetDynamicRegistryForTests, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
 import * as invalidation from "../src/public/leadgen/invalidate";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
@@ -119,6 +120,7 @@ describe("Flow settings through the dynamic admin dispatcher", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       settings: { v: 1 }, screens, activations: enabled, has_signing_key: false, versions, questions: [],
+      rule_fields: [OPENED_WITH_BACK_FIELD],
     });
   });
 
@@ -145,7 +147,9 @@ describe("Flow settings through the dynamic admin dispatcher", () => {
       }
       const read = await request("GET", "flow", quoteId, undefined, withKey());
       expect(read.status).toBe(200);
-      expect(await read.json()).toEqual({ settings, screens, activations: enabled, has_signing_key: true, versions, questions: [] });
+      expect(await read.json()).toEqual({
+        settings, screens, activations: enabled, has_signing_key: true, versions, questions: [], rule_fields: [OPENED_WITH_BACK_FIELD],
+      });
       expect(invalidation.invalidateOnQuoteActivation).toHaveBeenCalledTimes(3);
     }
     expect(stored(otherId)).toEqual({ v: 1, codes: true });
@@ -221,7 +225,10 @@ describe("Flow settings through the dynamic admin dispatcher", () => {
       addQuote(older, quoteId, publicId);
       const res = await request("GET", "flow", publicId, undefined, sqliteEnv(older));
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ settings: { v: 1 }, screens: [], activations: [], has_signing_key: false, versions: [], questions: [] });
+      expect(await res.json()).toEqual({
+        settings: { v: 1 }, screens: [], activations: [], has_signing_key: false, versions: [], questions: [],
+        rule_fields: [OPENED_WITH_BACK_FIELD],
+      });
     } finally {
       older.close();
     }

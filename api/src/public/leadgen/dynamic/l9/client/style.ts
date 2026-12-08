@@ -25,7 +25,8 @@ export function installCheckoutLayout(): void {
 [data-l9-crossed-look=strike_muted] [data-l9-crossed]{color:${role("text_muted")}}
 [data-l9-crossed-look=strike_colour] [data-l9-crossed]{color:var(--lg-dyn-checkout-crossed-colour)}
 .l9-cards > [data-l9-plan]{flex:1 1 8em;padding:var(--lg-space-md);text-align:center}
-.l9-cards .l9-row{display:grid;justify-items:center;gap:var(--lg-space-xs)}
+.l9-cards .l9-row{display:grid;justify-items:center;justify-content:center;gap:var(--lg-space-xs)}
+.l9-cards [data-l9-popular]{overflow-wrap:normal}
 .l9-plans img,.l9-panel img{max-width:100%;object-fit:contain}
 .l9-list{flex-direction:column}
 .l9-list > [data-l9-plan]{padding:0;overflow:hidden;text-align:start}
@@ -53,7 +54,8 @@ export function installCheckoutLayout(): void {
 .l9-tabs [aria-selected=true]{font-weight:bold}
 .l9-panel{border-start-start-radius:0;border-start-end-radius:0}
 [data-l9-summary]{display:grid;gap:var(--lg-space-sm)}
-[data-l9-line],[data-l9-total]{display:grid;grid-template-columns:minmax(0,1fr) fit-content(60%);align-items:baseline;gap:var(--lg-space-sm)}
+[data-l9-line],[data-l9-daily],[data-l9-total]{display:grid;grid-template-columns:minmax(0,1fr) fit-content(60%);align-items:baseline;gap:var(--lg-space-sm)}
+[data-l9-daily]{padding:var(--lg-space-sm);border-radius:var(--lg-radius-md);background:${role("button_secondary_bg")};font-weight:bold}
 [data-l9-label]{min-width:0;overflow-wrap:anywhere;text-align:start}
 [data-l9-amount],[data-l9-save]{overflow-wrap:anywhere;text-align:end}
 [data-l9-discount] [data-l9-amount],[data-l9-save]{color:${role("error")}}

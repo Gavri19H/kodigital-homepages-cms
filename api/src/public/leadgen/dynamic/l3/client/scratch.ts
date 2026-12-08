@@ -1,0 +1,274 @@
+import type { LgComponentConfig } from "../../../runtime/state";
+import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import { ACTION_OPEN_POPUP } from "../../shared/actions";
+
+declare const window: Window & { __LG_DYN__: LgDynRuntime };
+// Same shape as ScratchOptions in ../options.ts (kept local: browser code only).
+type ScratchOptions = { cover: string; text?: string; popup?: string; hint?: true; confetti?: true };
+type ScratchComponent = LgComponentConfig & { dyn?: { scratch?: ScratchOptions } };
+
+interface Card {
+  host: HTMLElement;
+  options: ScratchOptions;
+  canvas: HTMLCanvasElement;
+  image?: HTMLImageElement;
+  cells: boolean[];
+  cols: number;
+  count: number;
+  width: number;
+  height: number;
+  last?: [number, number];
+  done?: boolean;
+  hint?: HTMLElement;
+}
+
+// T5 G11: Show as "Scratch to reveal". A canvas cover in a theme colour (or
+// the container's first own picture) sits over the container's parts. The
+// visitor scratches it away; at half scratched the cover fades out and the
+// picked pop-up opens once the fade has finished, stacked over a pop-up that
+// holds the card. Optional: a hand hint until the first touch, confetti on reveal.
+const cell = 12;
+const revealAt = 0.5;
+const cards: Card[] = [];
+const reduced = "(prefers-reduced-motion: reduce)";
+// Hand hint and confetti take only theme colours.
+const css = "@keyframes lg-scratch-hint{0%,100%{transform:translateX(-70%) rotate(-12deg)}50%{transform:translateX(70%) rotate(8deg)}}"
+  + "[data-lg-scratch-hint]{position:absolute;left:50%;top:58%;z-index:3;width:3rem;height:3rem;margin:-1.5rem;pointer-events:none;"
+  + "color:var(--lg-dyn-role-button_primary_text);filter:drop-shadow(0 1px 3px var(--lg-dyn-role-text_primary));"
+  + "animation:lg-scratch-hint 1.6s ease-in-out infinite}"
+  + "@keyframes lg-scratch-bit{to{transform:translate(var(--x),var(--y)) rotate(540deg);opacity:0}}"
+  + "[data-lg-confetti]>i{position:absolute;width:8px;height:12px;border-radius:2px;animation:lg-scratch-bit 1.2s cubic-bezier(.2,.7,.4,1) forwards}"
+  + "@media " + reduced + "{[data-lg-scratch-hint]{animation:none}}";
+const hand = '<svg viewBox="0 0 24 24" width="100%" height="100%" fill="currentColor"><path d="M9 2.5a1.5 1.5 0 0 1 3 0V10l.5-.1V8.5a1.5 1.5 0 0 1 3 0v1.6a1.5 1.5 0 0 1 3 .4v1.1a1.5 1.5 0 0 1 3 .4V16c0 3.9-2.6 6.5-6.5 6.5h-1.3c-2 0-3.5-.9-4.6-2.4L4.6 15a1.6 1.6 0 0 1 2.5-2L9 15z"/></svg>';
+const confettiRoles = ["brand_primary", "accent", "success", "brand_secondary"];
+let styled = false;
+
+function style(): void {
+  if (styled) return;
+  styled = true;
+  const el = document.createElement("style");
+  el.textContent = css;
+  document.head.appendChild(el);
+}
+
+function dropHint(card: Card): void {
+  card.hint?.parentNode?.removeChild(card.hint);
+  card.hint = undefined;
+}
+
+function confetti(card: Card): void {
+  if (window.matchMedia?.(reduced).matches) return;
+  style();
+  const box = card.host.getBoundingClientRect();
+  const layer = document.createElement("div");
+  layer.setAttribute("data-lg-confetti", "");
+  layer.setAttribute("aria-hidden", "true");
+  layer.style.cssText = `position:fixed;left:${Math.round(box.left + box.width / 2)}px;top:${Math.round(box.top + box.height / 2)}px;z-index:101;pointer-events:none`;
+  for (let i = 0; i < 24; i++) {
+    const bit = document.createElement("i");
+    const angle = (i / 24) * 2 * Math.PI;
+    const distance = 80 + Math.random() * 90;
+    bit.style.cssText = `background:var(--lg-dyn-role-${confettiRoles[i % 4]});--x:${Math.round(Math.cos(angle) * distance)}px;`
+      + `--y:${Math.round(Math.sin(angle) * distance)}px;animation-delay:${(i % 3) * 40}ms`;
+    layer.appendChild(bit);
+  }
+  document.body.appendChild(layer);
+  setTimeout(() => layer.parentNode?.removeChild(layer), 1400);
+}
+
+function roleColour(host: HTMLElement, role: string): string {
+  const probe = document.createElement("i");
+  probe.style.color = `var(--lg-dyn-role-${role},var(--lg-text))`;
+  host.appendChild(probe);
+  const colour = getComputedStyle(probe).color;
+  host.removeChild(probe);
+  return colour;
+}
+
+function context(card: Card): CanvasRenderingContext2D | null {
+  return card.canvas.getContext("2d");
+}
+
+function lines(ctx: CanvasRenderingContext2D, text: string, max: number): string[] {
+  const out: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/)) {
+    const next = line ? line + " " + word : word;
+    if (line && ctx.measureText(next).width > max) {
+      out.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+function paint(card: Card): void {
+  if (card.done) return;
+  const { width, height } = card.host.getBoundingClientRect();
+  if (!width || !height || (width === card.width && height === card.height)) return;
+  const ctx = context(card);
+  if (!ctx) return;
+  const ratio = window.devicePixelRatio || 1;
+  card.canvas.width = Math.round(width * ratio);
+  card.canvas.height = Math.round(height * ratio);
+  card.width = width;
+  card.height = height;
+  card.cols = Math.ceil(width / cell);
+  card.cells = new Array<boolean>(card.cols * Math.ceil(height / cell)).fill(false);
+  card.count = 0;
+  card.last = undefined;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.globalCompositeOperation = "source-over";
+  const { image, options, host } = card;
+  ctx.fillStyle = roleColour(host, image ? "surface_wash" : options.cover);
+  ctx.fillRect(0, 0, width, height);
+  if (image) {
+    if (image.complete && image.naturalWidth) {
+      // Fill the cover like object-fit: cover.
+      const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
+      const w = image.naturalWidth * scale;
+      const h = image.naturalHeight * scale;
+      ctx.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
+    } else {
+      image.addEventListener("load", () => {
+        if (card.count) return;
+        card.width = 0;
+        paint(card);
+      }, { once: true });
+    }
+  }
+  if (options.text) {
+    const style = getComputedStyle(host);
+    const size = Math.round((parseFloat(style.fontSize) || 16) * 1.25);
+    ctx.font = `700 ${size}px ${style.fontFamily || "sans-serif"}`;
+    ctx.fillStyle = roleColour(host, "button_primary_text");
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const rows = lines(ctx, options.text, width * 0.8);
+    rows.forEach((row, i) => ctx.fillText(row, width / 2, height / 2 + (i - (rows.length - 1) / 2) * size * 1.25));
+  }
+}
+
+function mark(card: Card, x: number, y: number, r: number): void {
+  const rows = card.cells.length / card.cols;
+  for (let row = Math.max(0, Math.floor((y - r) / cell)); row < Math.min(rows, Math.ceil((y + r) / cell)); row++) {
+    for (let col = Math.max(0, Math.floor((x - r) / cell)); col < Math.min(card.cols, Math.ceil((x + r) / cell)); col++) {
+      const dx = (col + 0.5) * cell - x;
+      const dy = (row + 0.5) * cell - y;
+      const at = row * card.cols + col;
+      if (dx * dx + dy * dy <= r * r && !card.cells[at]) {
+        card.cells[at] = true;
+        card.count++;
+      }
+    }
+  }
+}
+
+function scratch(card: Card, x: number, y: number): void {
+  const ctx = context(card);
+  if (card.done || !ctx || !card.width) return;
+  const r = Math.max(18, Math.min(card.width, card.height) * 0.09);
+  const [fromX, fromY] = card.last ?? [x, y];
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = r * 2;
+  ctx.beginPath();
+  ctx.moveTo(fromX, fromY);
+  ctx.lineTo(x + 0.01, y);
+  ctx.stroke();
+  const steps = Math.max(1, Math.ceil(Math.hypot(x - fromX, y - fromY) / (r / 2)));
+  for (let step = 0; step <= steps; step++) {
+    mark(card, fromX + ((x - fromX) * step) / steps, fromY + ((y - fromY) * step) / steps, r);
+  }
+  card.last = [x, y];
+  if (card.count >= card.cells.length * revealAt) reveal(card);
+}
+
+function reveal(card: Card): void {
+  if (card.done) return;
+  card.done = true;
+  dropHint(card);
+  const { canvas, options } = card;
+  canvas.setAttribute("data-lg-scratch-revealed", "");
+  canvas.setAttribute("aria-hidden", "true");
+  canvas.tabIndex = -1;
+  Object.assign(canvas.style, {
+    transition: "opacity var(--lg-dyn-motion-ms,400ms) ease-out", opacity: "0", pointerEvents: "none",
+  });
+  if (options.confetti) confetti(card);
+  const popup = options.popup;
+  if (!popup) return;
+  // CSSOM serializes the resolved transition duration in seconds.
+  const seconds = parseFloat(getComputedStyle(canvas).transitionDuration);
+  setTimeout(() => window.__LG_DYN__.actions[ACTION_OPEN_POPUP]?.({ section: popup, via: "scratch", stack: true }),
+    Number.isFinite(seconds) ? seconds * 1000 : 400);
+}
+
+function point(card: Card, event: PointerEvent): void {
+  const box = card.canvas.getBoundingClientRect();
+  scratch(card, event.clientX - box.left, event.clientY - box.top);
+}
+
+export const scratchHooks: Partial<LgDynHooks> = {
+  decorateComponent(comp: ScratchComponent, host) {
+    const options = comp.dyn?.scratch;
+    if (!options || cards.some(card => card.host === host)) return;
+    const canvas = document.createElement("canvas");
+    const card: Card = { host, options, canvas, cells: [], cols: 0, count: 0, width: 0, height: 0 };
+    if (options.cover === "picture") {
+      const part = "[data-component-type],[data-lg-dyn]";
+      const picture = Array.from(host.querySelectorAll<HTMLElement>('[data-component-type="ImageBlock"]'))
+        .find(el => el.parentElement?.closest(part) === host);
+      const image = picture?.querySelector("img");
+      if (!picture || !image) return;
+      image.loading = "eager";
+      card.image = image;
+      (picture.parentElement?.classList.contains("lg-el") ? picture.parentElement : picture).hidden = true;
+    }
+    cards.push(card);
+    if (getComputedStyle(host).position === "static") host.style.position = "relative";
+    canvas.setAttribute("data-lg-scratch-cover", "");
+    canvas.setAttribute("role", "button");
+    canvas.setAttribute("aria-label", options.text || "Scratch to reveal");
+    canvas.tabIndex = 0;
+    canvas.style.cssText = "position:absolute;inset:0;z-index:2;width:100%;height:100%;touch-action:none;cursor:pointer;border-radius:inherit";
+    let active = false;
+    canvas.addEventListener("pointerdown", event => {
+      active = true;
+      card.last = undefined;
+      dropHint(card);
+      canvas.setPointerCapture?.(event.pointerId);
+      point(card, event);
+    });
+    canvas.addEventListener("pointermove", event => {
+      if (active) point(card, event);
+    });
+    for (const type of ["pointerup", "pointercancel"]) {
+      canvas.addEventListener(type, () => {
+        active = false;
+        card.last = undefined;
+      });
+    }
+    canvas.addEventListener("keydown", event => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      reveal(card);
+    });
+    host.appendChild(canvas);
+    if (options.hint) {
+      style();
+      const hint = card.hint = document.createElement("span");
+      hint.setAttribute("data-lg-scratch-hint", "");
+      hint.setAttribute("aria-hidden", "true");
+      hint.innerHTML = hand;
+      host.appendChild(hint);
+    }
+    if (typeof ResizeObserver === "function") new ResizeObserver(() => paint(card)).observe(host);
+    paint(card);
+  },
+  screenEnter(_index, _section, el) {
+    for (const card of cards) if (el.contains(card.host)) paint(card);
+  },
+};

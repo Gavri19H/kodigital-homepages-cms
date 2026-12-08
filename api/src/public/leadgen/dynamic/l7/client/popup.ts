@@ -9,7 +9,8 @@ const gateField = "dyn:l7:gate";
 const gate = { when: gateField, op: "eq", value: true } as const;
 const originals = new Map<number, (LgConditional | undefined)[]>();
 let engine: LgDynEngineApi | undefined;
-let host: HTMLElement | undefined;
+// T5: [main host, host of a pop-up stacked over the main one].
+const hosts: HTMLElement[] = [];
 
 interface Popup {
   index: number;
@@ -33,6 +34,8 @@ interface Popup {
   timer?: number;
 }
 let active: Popup | undefined;
+// T5: the pop-up kept open (dimmed) under the active one; it closes with it.
+let under: Popup | undefined;
 
 function boot(api: LgDynEngineApi): void {
   const sameSections = engine?.config.sections === api.config.sections;
@@ -94,13 +97,18 @@ const styles = `
 }
 `;
 
-function dialog(): HTMLElement {
-  if (host) return host;
-  const style = document.createElement("style");
-  style.setAttribute("id", "lg-dyn-l7");
-  style.textContent = styles;
-  document.head.appendChild(style);
-  host = document.createElement("div");
+function dialog(level: number): HTMLElement {
+  if (hosts[level]) return hosts[level]!;
+  if (!hosts.length) {
+    const style = document.createElement("style");
+    style.setAttribute("id", "lg-dyn-l7");
+    style.textContent = styles;
+    document.head.appendChild(style);
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && isOpen()) close("escape");
+    });
+  }
+  const host = hosts[level] = document.createElement("div");
   host.className = "lg-dyn-popup-host";
   host.setAttribute("role", "dialog");
   host.setAttribute("aria-modal", "true");
@@ -108,9 +116,6 @@ function dialog(): HTMLElement {
   host.addEventListener("click", onClick, true);
   host.addEventListener("animationend", event => {
     if (event.target === host && event.animationName === "lg-dyn-l7-out") finishClose();
-  });
-  document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && isOpen()) close("escape");
   });
   return host;
 }
@@ -129,7 +134,7 @@ function theme() {
   const shape = read("shape");
   const shadow = read("shadow");
   return {
-    shape: shape === "sheet" || shape === "toast" ? shape : "card",
+    shape: shape === "sheet" || shape === "toast" || shape === "sheet_card" ? shape : "card",
     corner: corners.get(read("corner")) ?? "var(--lg-radius-xl)",
     shadow: shadow === "none" ? "none" : shadow === "strong" ? "var(--lg-shadow-xl)" : "var(--lg-shadow-md)",
     backdrop: Math.min(90, Math.max(0, number("backdrop", 60))),
@@ -142,7 +147,14 @@ function ruleShape(section: string, ruleId: string | undefined): string | undefi
   const config = engine!.config as LgDynEngineApi["config"] & { dyn?: { quote?: { popups?: PopupsSettings } } };
   const shape = config.dyn?.quote?.popups?.rules.find(rule => ruleId === undefined
     ? rule.trigger.kind === "manual" && rule.popup === section : rule.id === ruleId)?.shape;
-  return shape === "sheet" || shape === "card" || shape === "toast" ? shape : undefined;
+  return shape === "sheet" || shape === "card" || shape === "toast" || shape === "sheet_card" ? shape : undefined;
+}
+
+// T5 G12: a sheet below the theme's desktop breakpoint, a centre card from it.
+function screenShape(shape: string, el: HTMLElement): string {
+  if (shape !== "sheet_card") return shape;
+  const desktop = getComputedStyle(el).getPropertyValue("--lg-bp-desktop-min").trim() || "640px";
+  return window.matchMedia?.(`(min-width: ${desktop})`).matches ? "card" : "sheet";
 }
 
 function revealComponents(popup: Popup, answers: Record<string, unknown>): void {
@@ -167,7 +179,8 @@ function focusFirst(popup: Popup): void {
   popup.host.focus();
 }
 
-export function open(sectionPublicId: string | undefined, source: string, rule?: string): boolean {
+// stack: keep the open pop-up (dimmed) under this one; both close together.
+export function open(sectionPublicId: string | undefined, source: string, rule?: string, stack?: boolean): boolean {
   if (!engine || typeof sectionPublicId !== "string" || !sectionPublicId) return false;
   const index = engine.config.sections.findIndex(section => section.section_public_id === sectionPublicId);
   const section = engine.config.sections[index];
@@ -178,13 +191,16 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
     if (rule === undefined) console.warn(`Pop-up section "${sectionPublicId}" was not delivered.`);
     return false;
   }
-  close("replaced");
+  if (stack && isOpen() && !under) {
+    under = active;
+    active = undefined;
+  } else close("replaced");
   const parent = el.parentNode;
   if (active || !parent) return false;
 
   const settings = theme();
-  const shape = ruleShape(sectionPublicId, rule) ?? settings.shape;
-  const host = dialog();
+  const shape = screenShape(ruleShape(sectionPublicId, rule) ?? settings.shape, el);
+  const host = dialog(under ? 1 : 0);
   const popup: Popup = {
     index, screen: engine.current(), section, rule, el, screenRelay: el.lgShow, host,
     placeholder: document.createComment("lg-dyn-l7"),
@@ -282,6 +298,12 @@ function finishClose(): void {
   document.body.style.overflow = popup.overflow;
   if (popup.focus instanceof HTMLElement) popup.focus.focus();
   runtime.emit("popup_closed", { ...momentProps(popup), reason: popup.reason });
+  const below = under;
+  under = undefined;
+  if (below && !active) {
+    active = below;
+    close(popup.reason!);
+  }
   if (popup.held) engine?.next();
 }
 

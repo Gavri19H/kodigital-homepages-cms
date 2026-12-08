@@ -13,6 +13,8 @@ export interface BuildInput {
   static: Record<string, string>;
   planType: string;
   trialDays?: number;
+  /** Off unless the offer ticks PayPal: the subscription then also accepts a PayPal payment method. */
+  paypal?: boolean;
 }
 
 export const BRANCH_B_COUPON_ID_TOKEN = "__BRANCH_B_COUPON_ID__";
@@ -26,7 +28,7 @@ type BuiltSubscription = {
     trial_period_days?: number;
     payment_behavior: "default_incomplete";
     payment_settings: {
-      payment_method_types?: ["card", "link"];
+      payment_method_types?: ["card", "link"] | ["card", "link", "paypal"];
       save_default_payment_method: "on_subscription";
     };
     expand: ["latest_invoice.confirmation_secret", "pending_setup_intent"];
@@ -105,7 +107,7 @@ export function buildSubscriptionParams(input: BuildInput): BuiltSubscription {
       ...(trialDays > 0 ? { trial_period_days: trialDays } : {}),
       payment_behavior: "default_incomplete",
       payment_settings: {
-        ...(transition ? {} : { payment_method_types: ["card", "link"] }),
+        ...(transition ? {} : { payment_method_types: input.paypal ? ["card", "link", "paypal"] : ["card", "link"] }),
         save_default_payment_method: "on_subscription",
       },
       expand: ["latest_invoice.confirmation_secret", "pending_setup_intent"],

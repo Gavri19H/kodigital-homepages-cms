@@ -1,4 +1,4 @@
-import { appliedExtraKey, choosePlan, chosenPlan, keyedValues, type OfferSource, type OfferState } from "./offer";
+import { appliedExtraKey, choosePlan, chosenPlan, extraFor, keyedValues, type OfferSource, type OfferState } from "./offer";
 import { formatMoney, perUnit, productPrice, type OfferProduct, type PriceShown } from "./price";
 import { appendElement } from "./style";
 
@@ -14,9 +14,11 @@ export type CheckoutProps = {
   most_popular?: string;
   popular_text?: string;
   price_shown: PriceShown;
+  timed_list?: { list: string; timer: string };
+  cross_unit?: boolean;
   texts?: { unit?: string; plans_label?: string; load_error?: string; retry?: string; no_offer?: string };
   items?: Record<string, {
-    name?: string; note?: string; badge?: string; media?: string; media_alt?: string;
+    name?: string; note?: string; badge?: string; media?: string; media_alt?: string; ribbon?: string;
     note_when?: { versions?: string[]; other_than?: string };
     note_hide?: ("exit" | "code")[];
   }>;
@@ -51,6 +53,7 @@ export function renderPlans(
   const picked = pickedProduct(products, props, variantLabel, chosenPlan(state));
   const items = keyedValues(props.items);
   const money = (cents: number) => formatMoney(cents, answer.currency);
+  const extra = extraFor(props);
   const look = host.dataset.l9Look;
   // "Hide the line while": an exit price list (pop-up) or a discount code from the link applies to this offer.
   const applies = {
@@ -119,9 +122,10 @@ export function renderPlans(
       panel.setAttribute("aria-labelledby", button.id);
     }
     const details = panel ?? button;
-    const price = productPrice(answer, product, appliedExtraKey);
+    const price = productPrice(answer, product, extra);
     const badge = addon ? item.badge || price.badge : price.badge || item.badge;
-    const popular = props.most_popular === key ? props.popular_text ?? "Most popular" : undefined;
+    // A plan's own ribbon text wins over the Checkout's single Most popular ribbon.
+    const popular = item.ribbon ?? (props.most_popular === key ? props.popular_text ?? "Most popular" : undefined);
     const ribbons = addon && (popular || badge) ? span(details, "l9-ribbons") : details;
     part(ribbons, "popular", popular, "b");
     if (addon) part(ribbons, "badge", badge);
@@ -160,6 +164,7 @@ export function renderPlans(
     if (hasUnit) {
       const unit = appendElement(amount, "span");
       unit.setAttribute("data-l9-unit", "");
+      if (props.cross_unit && price.crossed !== undefined) part(unit, "crossed", money(perUnit(price.crossed, interval, shown)), "s");
       appendElement(unit, "b").textContent = money(perUnit(price.cents, interval, shown));
       appendElement(unit, "small").textContent = format(props.texts?.unit ?? (shown === "per_week" ? "per week" : "per day"));
     }

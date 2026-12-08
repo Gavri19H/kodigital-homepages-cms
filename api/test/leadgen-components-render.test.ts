@@ -1897,7 +1897,7 @@ describe("layout containers — render recursion + §8.5 token mapping", () => {
     );
     expect(clamped).toContain("--lg-gc-cols-d:5");
     expect(clamped).toContain("--lg-gc-cols-t:4");
-    expect(clamped).toContain("--lg-gc-cols-m:2");
+    expect(clamped).toContain("--lg-gc-cols-m:3");
     expect(clamped).toContain('data-sizing="auto"');
   });
 

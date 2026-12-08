@@ -7,7 +7,7 @@ import { vaultDelete, vaultPut } from "../src/leadgen/dyn-vault";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import * as registry from "../src/public/leadgen/dynamic/registry";
 import { finalizeHandler } from "../src/public/leadgen/dynamic/l10/server/finalize";
-import { intentHandler, prepareHandler } from "../src/public/leadgen/dynamic/l10/server/intent";
+import { clearPaypalNotices, intentHandler, prepareHandler } from "../src/public/leadgen/dynamic/l10/server/intent";
 import { readTestFlag, verifyOfferTicket, type OfferTicketClaims } from "../src/public/leadgen/dynamic/l10/server/offer";
 import { mintHandler, technicalFailureHandler } from "../src/public/leadgen/dynamic/l10/server/paypro";
 import { clearPlanCache } from "../src/public/leadgen/dynamic/l10/server/plans";
@@ -175,6 +175,7 @@ beforeEach(async () => {
   read.mockClear();
   vi.spyOn(registry, "dynProductOfferReader").mockReturnValue({ lane: "l8", read });
   clearPlanCache();
+  clearPaypalNotices();
   calls.length = 0;
   routes.clear();
   fetchRouter.mockClear();
@@ -565,6 +566,112 @@ describe("PayPro card fallback selection", () => {
     offer.price_lists[0]!.items = [];
     await expectError(await send(original), 403, "PRICE_LIST_NOT_ALLOWED");
     expect(fetchRouter).not.toHaveBeenCalled();
+  });
+});
+
+describe("G5 PayPal through Stripe (walk-fit)", () => {
+  const methods = (call: Call) => [...call.form.entries()]
+    .filter(([key]) => key.startsWith("payment_settings[payment_method_types]")).map(([, value]) => value);
+
+  it("is off by default: the subscription accepts card and Link only", async () => {
+    expect((await intent()).status).toBe(200);
+    expect(methods(stripeCalls("POST", "/v1/subscriptions")[0]!)).toEqual(["card", "link"]);
+  });
+
+  it("adds PayPal to the subscription and hands the tick and layout to the payment form when the offer picks them", async () => {
+    offer.wallets = { apple_pay: false, google_pay: false, paypal: true, layout: "choice" } as typeof offer.wallets;
+    const prepared = await prepare({ price_list_id: sale });
+    expect((await prepared.json<{ wallets: unknown }>()).wallets).toEqual({ apple_pay: false, google_pay: false, paypal: true, layout: "choice" });
+    expect((await intent()).status).toBe(200);
+    expect(methods(stripeCalls("POST", "/v1/subscriptions")[0]!)).toEqual(["card", "link", "paypal"]);
+  });
+
+  // Review-4 M2: Stripe's reply when the account has PayPal turned off (TEST account probe, tracker 08:50Z).
+  const paypalOff = {
+    error: {
+      code: "payment_intent_invalid_parameter", type: "invalid_request_error", param: "payment_method_types",
+      message: "The payment method type \"paypal\" is invalid. Please ensure the provided type is activated in your dashboard " +
+        "(https://dashboard.stripe.com/account/payments/settings) and your account is enabled for any preview features that you are trying to use.",
+    },
+  };
+  const createsInOrder = (...answers: { body: unknown; status: number }[]) => {
+    let index = 0;
+    routes.set("POST " + stripe + "/v1/subscriptions", () => {
+      const answer = answers[Math.min(index++, answers.length - 1)]!;
+      return Response.json(answer.body, { status: answer.status });
+    });
+  };
+
+  it("retries once without PayPal when Stripe says PayPal is not turned on, so card and wallets still work, and warns the operator once", async () => {
+    offer.wallets = { apple_pay: true, google_pay: false, paypal: true } as typeof offer.wallets;
+    createsInOrder({ body: paypalOff, status: 400 }, { body: subscription, status: 200 });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failed = vi.spyOn(console, "error").mockImplementation(() => {});
+    const alert = vi.spyOn(slack, "postDynAlert").mockResolvedValue(true);
+    const response = await intent();
+    expect(response.status).toBe(200);
+    const { finalize_token: _token, ...confirmation } = await response.json<typeof success & { finalize_token: string }>();
+    expect(confirmation).toEqual(success);
+    const creates = stripeCalls("POST", "/v1/subscriptions");
+    expect(creates.map(methods)).toEqual([["card", "link", "paypal"], ["card", "link"]]);
+    const key = `pw-sub-member_42-app_membership-${attempt}`;
+    expect(creates.map(call => call.headers.get("Idempotency-Key"))).toEqual([key, key + "-np"]);
+    // Everything else in the create (price, coupon, labels, attempt marker) is sent unchanged.
+    const rest = (call: Call) => [...call.form.entries()].filter(([name]) => !name.startsWith("payment_settings[payment_method_types]"));
+    expect(rest(creates[1]!)).toEqual(rest(creates[0]!));
+    expect(alert).toHaveBeenCalledExactlyOnceWith(env, "Stripe checkout needs attention", {
+      operation: "intent", code: "PAYPAL_NOT_ACTIVE", offerId,
+      note: "PayPal is ticked on this offer but the Stripe account has PayPal turned off. Checkout offered card and wallets without PayPal.",
+    });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it("sends the Slack warning once per offer in a worker, and logs the console line on every affected request", async () => {
+    offer.wallets = { apple_pay: false, google_pay: false, paypal: true } as typeof offer.wallets;
+    const ok = { body: subscription, status: 200 };
+    createsInOrder({ body: paypalOff, status: 400 }, ok, { body: paypalOff, status: 400 }, ok);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const alert = vi.spyOn(slack, "postDynAlert").mockResolvedValue(true);
+    expect((await intent()).status).toBe(200);
+    expect((await intent({ attempt_id: otherAttempt })).status).toBe(200);
+    expect(stripeCalls("POST", "/v1/subscriptions").map(methods)).toEqual([
+      ["card", "link", "paypal"], ["card", "link"], ["card", "link", "paypal"], ["card", "link"],
+    ]);
+    expect(alert.mock.calls.map(call => (call[2] as { code: string; offerId: string }))).toEqual([
+      expect.objectContaining({ code: "PAYPAL_NOT_ACTIVE", offerId }),
+    ]);
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry a PayPal error on an offer without the PayPal tick", async () => {
+    createsInOrder({ body: paypalOff, status: 400 }, { body: subscription, status: 200 });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(slack, "postDynAlert").mockResolvedValue(true);
+    await expectError(await intent(), 502, "SUBSCRIPTION_CREATE_FAILED");
+    expect(stripeCalls("POST", "/v1/subscriptions").map(methods)).toEqual([["card", "link"]]);
+  });
+
+  it("does not retry other create errors on an offer with the PayPal tick", async () => {
+    const declined = { error: { code: "parameter_invalid_empty", type: "invalid_request_error", message: "Invalid price." } };
+    offer.wallets = { apple_pay: false, google_pay: false, paypal: true } as typeof offer.wallets;
+    createsInOrder({ body: declined, status: 400 }, { body: subscription, status: 200 });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const alert = vi.spyOn(slack, "postDynAlert").mockResolvedValue(true);
+    await expectError(await intent(), 502, "SUBSCRIPTION_CREATE_FAILED");
+    expect(stripeCalls("POST", "/v1/subscriptions")).toHaveLength(1);
+    expect(alert.mock.calls.map(call => (call[2] as { code: string }).code)).toEqual(["SUBSCRIPTION_CREATE_FAILED"]);
+  });
+
+  it("fails as before when the retry without PayPal also fails, and never tries a third time", async () => {
+    offer.wallets = { apple_pay: false, google_pay: false, paypal: true } as typeof offer.wallets;
+    createsInOrder({ body: paypalOff, status: 400 }, { body: paypalOff, status: 400 });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const alert = vi.spyOn(slack, "postDynAlert").mockResolvedValue(true);
+    await expectError(await intent(), 502, "SUBSCRIPTION_CREATE_FAILED");
+    expect(stripeCalls("POST", "/v1/subscriptions").map(methods)).toEqual([["card", "link", "paypal"], ["card", "link"]]);
+    expect(alert.mock.calls.map(call => (call[2] as { code: string }).code)).toEqual(["PAYPAL_NOT_ACTIVE", "SUBSCRIPTION_CREATE_FAILED"]);
   });
 });
 

@@ -12,6 +12,10 @@ export interface AfterAnswer { then: "move_after" | "message_move" | "message_st
 export interface Units { pair: "kg_lbs" | "cm_ftin" | "custom"; custom?: { a: string; b: string; factor: number };
   start: "a" | "b" | "country"; b_countries?: string[];                        // stored unit = a (kg, cm, custom a)
   follow?: string }                     // internal field of another number question whose unit choice this one shares
+// Unit switch above a choice question's answers (walk-fit 005). The answers keep their
+// stored values; labels holds each answer's text in the second unit (key = String(choice.value)).
+export const CHOICE_UNITS_KEY = "choice_units";
+export interface ChoiceUnits extends Omit<Units, "custom"> { custom?: { a: string; b: string }; labels: Record<string, string> }
 export interface NumberLook { look: "big" }
 export interface HiddenTyping { show_hide?: true; min_length?: number; must_match?: string; mismatch_text?: string; short_text?: string }
 export interface TickBox { must_tick: boolean; must_tick_text?: string }   // never {} — empty objects are dropped by projection (config-dto.ts:224)

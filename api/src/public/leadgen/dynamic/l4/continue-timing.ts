@@ -13,7 +13,8 @@ const problems = {
 export const field: DynSectionFieldDef = {
   lane: "l4",
   key: L4_KEYS.timing,
-  packs: ["l4"],
+  // Own pack: screens that only time their Continue do not load the button actions.
+  packs: ["l4-timing"],
   validate(value) {
     const result = checkTiming(value);
     return typeof result === "string" ? [{ ...problems[result], code: "invalid_continue_timing" }] : [];

@@ -74,7 +74,9 @@ class PayNode extends MiniNode {
 
 type Outcome = "paid" | "declined" | "bank" | "lost";
 function stripeStub(trace: string[]) {
-  const state = { outcome: "paid" as Outcome, funding: "debit" };
+  // paypalOff: how a Stripe account with PayPal turned off refuses a wallet group that asks for PayPal.
+  const state = { outcome: "paid" as Outcome, funding: "debit", paypalOff: undefined as "loaderror" | "throw" | "always" | undefined };
+  const methodGroups: unknown[] = [];
   const retrievePaymentIntent = vi.fn(async (_secret: string) => ({ paymentIntent: { id: "pi_test", status: "requires_payment_method" } }));
   const groups: Fields[] = [];
   const options: Record<string, Fields> = {};
@@ -95,8 +97,10 @@ function stripeStub(trace: string[]) {
   const Stripe = vi.fn(() => ({
     elements(settings: Fields) {
       groups.push(settings);
+      const asksPaypal = (settings.paymentMethodTypes as string[] | undefined)?.includes("paypal");
+      if (state.paypalOff === "throw" && asksPaypal) throw new Error("IntegrationError: paypal is not activated");
       const elements = {
-        kind: "",
+        kind: "", types: settings.paymentMethodTypes,
         create(kind: string, config: Fields) {
           elements.kind = kind;
           options[kind] = config;
@@ -104,9 +108,14 @@ function stripeStub(trace: string[]) {
             on(event: string, listener: (data: Fields) => void) { events.set(kind + ":" + event, listener); },
             mount() {
               queueMicrotask(() => {
+                if (kind === "expressCheckout" && (state.paypalOff === "always" || state.paypalOff === "loaderror" && asksPaypal)) {
+                  events.get(kind + ":loaderror")?.({});
+                  return;
+                }
                 const methods = config.paymentMethods as Fields | undefined;
                 events.get(kind + ":ready")?.({ availablePaymentMethods: {
                   applePay: methods?.applePay === "auto", googlePay: methods?.googlePay === "auto",
+                  ...(methods?.paypal === "auto" && { paypal: true }),
                 } });
                 if (kind === "payment") events.get("payment:change")?.({ complete: true, value: { type: "card" } });
               });
@@ -119,15 +128,16 @@ function stripeStub(trace: string[]) {
       };
       return elements;
     },
-    async createPaymentMethod({ elements }: { elements: { kind: string } }) {
+    async createPaymentMethod({ elements }: { elements: { kind: string; types?: unknown } }) {
       trace.push("create method " + elements.kind);
+      methodGroups.push(elements.types);
       return { paymentMethod: { id: "pm_from_elements", card: { funding: state.funding } } };
     },
     retrievePaymentIntent,
     confirmPayment: (input: typeof confirmations[number]) => confirm("confirmPayment", input),
     confirmSetup: (input: typeof confirmations[number]) => confirm("confirmSetup", input),
   }));
-  return { Stripe, groups, options, events, confirmations, state, retrievePaymentIntent };
+  return { Stripe, groups, options, events, confirmations, state, retrievePaymentIntent, methodGroups };
 }
 
 interface PageOptions {
@@ -143,7 +153,7 @@ interface PageOptions {
   identity?: "app_account" | "email";
   provider?: "stripe" | "paypro";
   addonFallbackOfferId?: string;
-  wallets?: { apple_pay: boolean; google_pay: boolean };
+  wallets?: { apple_pay: boolean; google_pay: boolean; paypal?: boolean; layout?: "choice" };
   account?: boolean;
   adIdsInReady?: boolean;
   prediction?: unknown;
@@ -1361,5 +1371,140 @@ describe("bank return across two pack loads", () => {
     expect(old.success).not.toHaveBeenCalled();
     expect(callsTo(returned, "intent")).toHaveLength(0);
     expect(callsTo(returned, "finalize").map(call => call.body.finalize_token)).toEqual([proof, proof]);
+  });
+});
+
+describe("G5 PayPal and the payment method choice (walk-fit)", () => {
+  const visible = (node: MiniNode | null | undefined) => {
+    for (let at = node; at; at = at.parentNode) if (at.hidden || at.style.display === "none") return false;
+    return !!node;
+  };
+  const methodRows = (el: MiniNode) => el.querySelectorAll(".lg-dyn-pay-method");
+  const pick = (el: MiniNode, label: string) => {
+    const row = methodRows(el).find(node => node.textContent.trim() === label)!;
+    const input = row.querySelector("input")!;
+    for (const other of el.querySelectorAll("input")) other.checked = false;
+    input.checked = true;
+    input.fire("change");
+  };
+
+  it("leaves PayPal and the choice off by default: no PayPal option, no method rows", async () => {
+    const p = paymentPage();
+    const m = p.mount();
+    await vi.waitFor(() => expect(p.sdk.options.payment).toBeDefined());
+    expect(p.sdk.groups[1]).toMatchObject({ paymentMethodTypes: ["card", "link"] });
+    expect(p.sdk.options.expressCheckout).toEqual({
+      buttonType: { applePay: "buy", googlePay: "buy" },
+      paymentMethods: { applePay: "auto", googlePay: "never", amazonPay: "never", klarna: "never", paypal: "never", link: "never" },
+    });
+    expect(methodRows(m.el)).toHaveLength(0);
+  });
+
+  it("offers PayPal Buy Now when the offer ticks PayPal and pays through the same intent after the PayPal return", async () => {
+    const original = paymentPage({ wallets: { apple_pay: false, google_pay: false, paypal: true } });
+    const m = original.mount();
+    await vi.waitFor(() => expect(original.sdk.options.expressCheckout).toBeDefined());
+    expect(original.sdk.groups[1]).toMatchObject({ paymentMethodTypes: ["card", "link", "paypal"] });
+    expect(original.sdk.options.expressCheckout).toMatchObject({
+      buttonType: { paypal: "buynow" }, paymentMethods: { applePay: "never", googlePay: "never", paypal: "auto" },
+    });
+    await vi.waitFor(() => expect(m.el.querySelector(".lg-dyn-pay-express")!.hidden).toBe(false));
+    // PayPal approval leaves the page like a bank check and returns to the same address.
+    original.sdk.state.outcome = "bank";
+    original.sdk.events.get("expressCheckout:confirm")!({ expressPaymentType: "paypal" });
+    await vi.waitFor(() => expect(original.sdk.confirmations).toHaveLength(1));
+    expect(original.trace).toContain("submit expressCheckout");
+    const returnUrl = new URL(original.sdk.confirmations[0]!.confirmParams.return_url);
+    expect(returnUrl.searchParams.get("lg_pay_return")).toBe("1");
+    const returned = paymentPage({ href: returnUrl.href, tab: original.sessionStorage, wallets: { apple_pay: false, google_pay: false, paypal: true } });
+    const resumed = returned.mount();
+    await vi.waitFor(() => expect(resumed.success).toHaveBeenCalledOnce());
+    expect(callsTo(returned, "intent")).toHaveLength(0);
+    expect(callsTo(returned, "finalize")).toHaveLength(1);
+    expect(resumed.success.mock.calls[0]![0].paymentMethod).toBe("digital_wallet");
+  });
+
+  it("falls back to the card with the usual hint when the Stripe account cannot show PayPal", async () => {
+    const p = paymentPage({ wallets: { apple_pay: false, google_pay: false, paypal: true } });
+    const m = p.mount();
+    await vi.waitFor(() => expect(p.sdk.events.has("expressCheckout:ready")).toBe(true));
+    p.sdk.events.get("expressCheckout:ready")!({ availablePaymentMethods: { paypal: false } });
+    expect(m.el.querySelector(".lg-dyn-pay-express")!.hidden).toBe(true);
+    expect(m.el.textContent).toContain("Wallet unavailable. You can pay by card.");
+  });
+
+  // Review-4 M2, client side: a Stripe account with PayPal off must never hide the card form.
+  it.each(["loaderror", "throw"] as const)(
+    "rebuilds the wallet once without PayPal when Stripe refuses it (%s), keeps the card, and confirms with the rebuilt wallet",
+    async refusal => {
+      const p = paymentPage({ wallets: { apple_pay: true, google_pay: false, paypal: true } });
+      p.sdk.state.paypalOff = refusal;
+      const m = p.mount();
+      await vi.waitFor(() => expect(visible(m.el.querySelector(".lg-dyn-pay-express"))).toBe(true));
+      expect(p.sdk.groups.map(group => group.paymentMethodTypes)).toEqual([["card"], ["card", "link", "paypal"], ["card", "link"]]);
+      expect(p.sdk.options.expressCheckout).toEqual({
+        buttonType: { applePay: "buy", googlePay: "buy" },
+        paymentMethods: { applePay: "auto", googlePay: "never", amazonPay: "never", klarna: "never", paypal: "never", link: "never" },
+      });
+      expect(visible(m.el.querySelector(".lg-dyn-pay-card"))).toBe(true);
+      expect(visible(button(m.el, payName))).toBe(true);
+      expect(m.el.textContent).not.toContain("Secure payment could not load.");
+      expect(p.moments.map(moment => moment.name)).not.toContain("payment_form_failed");
+      p.sdk.events.get("expressCheckout:confirm")!({ expressPaymentType: "apple_pay" });
+      await vi.waitFor(() => expect(m.success).toHaveBeenCalledOnce());
+      expect(p.sdk.methodGroups).toEqual([["card", "link"]]);
+      expect(p.sdk.confirmations).toHaveLength(1);
+      expect(m.success.mock.calls[0]![0].paymentMethod).toBe("digital_wallet");
+    });
+
+  it("shows today's load failure only when the wallet without PayPal also fails to load", async () => {
+    const p = paymentPage({ wallets: { apple_pay: true, google_pay: false, paypal: true } });
+    p.sdk.state.paypalOff = "always";
+    const m = p.mount();
+    await vi.waitFor(() => expect(m.el.textContent).toContain("Secure payment could not load."));
+    expect(p.sdk.groups.map(group => group.paymentMethodTypes)).toEqual([["card"], ["card", "link", "paypal"], ["card", "link"]]);
+    expect(visible(m.el.querySelector(".lg-dyn-pay-express"))).toBe(false);
+  });
+
+  it("shows the wallet and the card as a choice with the wallet pre-selected, and swaps them when the card is picked", async () => {
+    const p = paymentPage({ wallets: { apple_pay: false, google_pay: false, paypal: true, layout: "choice" } });
+    const m = p.mount();
+    await vi.waitFor(() => expect(visible(m.el.querySelector(".lg-dyn-pay-express"))).toBe(true));
+    const rows = methodRows(m.el);
+    expect(rows.map(row => row.textContent.trim())).toEqual(["One-click payment", "Credit card"]);
+    expect(rows.map(row => row.querySelector("input")!.checked)).toEqual([true, false]);
+    for (const row of rows) {
+      expect(row.style.cssText).toContain("var(--lg-role-border,var(--lg-dyn-role-border))");
+      expect(row.style.cssText).not.toMatch(/#[0-9a-f]{3}|rgb\(/i);
+    }
+    const form = m.el.querySelector(".lg-dyn-pay-form")!;
+    expect(form.childNodes.slice(0, 4).map(node => node.className)).toEqual([
+      "lg-dyn-pay-method", "lg-dyn-pay-express", "lg-dyn-pay-method", "lg-dyn-pay-card"]);
+    expect(visible(m.el.querySelector(".lg-dyn-pay-card"))).toBe(false);
+    expect(visible(button(m.el, payName))).toBe(false);
+    pick(m.el, "Credit card");
+    expect(visible(m.el.querySelector(".lg-dyn-pay-express"))).toBe(false);
+    expect(visible(m.el.querySelector(".lg-dyn-pay-card"))).toBe(true);
+    button(m.el, payName).click();
+    await vi.waitFor(() => expect(m.success).toHaveBeenCalledOnce());
+    expect(m.success.mock.calls[0]![0].paymentMethod).toBe("card");
+  });
+
+  it("hides the choice and shows the card exactly as before when no wallet is available", async () => {
+    const p = paymentPage({ wallets: { apple_pay: true, google_pay: false, layout: "choice" } });
+    const m = p.mount();
+    await vi.waitFor(() => expect(methodRows(m.el)).toHaveLength(2));
+    await vi.waitFor(() => expect(visible(m.el.querySelector(".lg-dyn-pay-express"))).toBe(true));
+    p.sdk.events.get("expressCheckout:ready")!({ availablePaymentMethods: {} });
+    expect(methodRows(m.el).every(row => row.hidden)).toBe(true);
+    expect(visible(m.el.querySelector(".lg-dyn-pay-card"))).toBe(true);
+    expect(visible(button(m.el, payName))).toBe(true);
+  });
+
+  it("uses the operator's wording for the two choices", async () => {
+    const p = paymentPage({ wallets: { apple_pay: true, google_pay: false, layout: "choice" } });
+    const m = p.mount({ ...request, texts: { choice_wallet: "PayPal", choice_card: "Debit or credit card" } });
+    await vi.waitFor(() => expect(methodRows(m.el)).toHaveLength(2));
+    expect(methodRows(m.el).map(row => row.textContent.trim())).toEqual(["PayPal", "Debit or credit card"]);
   });
 });

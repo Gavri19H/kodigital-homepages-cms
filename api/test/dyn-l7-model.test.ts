@@ -261,7 +261,7 @@ describe("G-E pop-up rule shape, split leave triggers and once per screen visit"
     expect(projectPopups(settings)).toStrictEqual(settings);
   });
 
-  it.each(["sheet", "card", "toast"])("keeps a chosen %s shape and once per screen visit", shape => {
+  it.each(["sheet", "card", "toast", "sheet_card"])("keeps a chosen %s shape and once per screen visit", shape => {
     const settings = { rules: [{ ...rule, id: "shaped", once: "screen_visit", shape }, rule] };
     expect(validatePopups(settings)).toEqual([]);
     expect(projectPopups(settings)).toStrictEqual(settings);

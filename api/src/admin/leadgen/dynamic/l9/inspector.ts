@@ -32,7 +32,8 @@ const textFields: readonly TextField[] = [
     key: "discount_line", id: "l9-discount-line", label: "Discount line", mode: "buy", placeholder: "{list} discount ({%})",
     help: "{list} = the price list's name, {%} = the saving",
   },
-  { key: "total", id: "l9-total", label: "Total text", mode: "buy", placeholder: "Total today:" },
+  { key: "day_total", id: "l9-day-total", label: "Per-day total text", mode: "buy", placeholder: "Total per day:" },
+  { key: "total", id: "l9-total", label: "Total text", mode: "buy", placeholder: "Total today:", help: "{amount} = the total, shown inside the text" },
   { key: "save_line", id: "l9-save-line", label: "Save line", mode: "buy", placeholder: "You save {amount} ({%})", help: "{amount} = the saving in money" },
   { key: "load_error", id: "l9-load-error", label: "Price loading error text", placeholder: CHECKOUT_TEXT_DEFAULTS.load_error },
   { key: "retry", id: "l9-retry", label: "Retry button text", placeholder: CHECKOUT_TEXT_DEFAULTS.retry },
@@ -45,6 +46,19 @@ const paymentFields: TextField[] = CHECKOUT_PAYMENT_TEXT_FIELDS.map(({ key, paym
     : paymentKey === "retry" ? "Retry payment button" : words.charAt(0).toUpperCase() + words.slice(1);
   return { key, id: "l9-payment-" + paymentKey.replace(/_/g, "-"), label, placeholder };
 });
+
+// Ticks stored only while on, except the original save-line tick.
+const flags = [
+  ["cross_unit", "l9-cross-unit", "Cross out the old unit price too"],
+  ["show_day_total", "l9-show-day-total", "Show the total per day"],
+  ["only_on_discount", "l9-only-on-discount", "Show the per-day and save lines only while there is a discount"],
+] as const;
+// Ticks drawn just before or after a copy field they belong to.
+const tickBefore: Record<string, string> = {
+  save_line: checkbox("l9-show-save-line", "Show what they save", "buy"),
+  day_total: checkbox(flags[1][1], flags[1][2], "buy"),
+};
+const tickAfter: Record<string, string> = { save_line: checkbox(flags[2][1], flags[2][2], "buy") };
 
 function select(id: string, label: string, options: readonly (readonly [string, string])[]): string {
   return `<div class="form-group"><label class="form-label" for="${id}">${label}</label>
@@ -70,6 +84,7 @@ const script = `(function () {
   var defaults = ${JSON.stringify(CHECKOUT_DEFAULTS)};
   var parts = ${JSON.stringify(parts.map(([key]) => key))};
   var textFields = ${JSON.stringify([...textFields, ...paymentFields].map(({ key, id }) => ({ key, id })))};
+  var flags = ${JSON.stringify(flags.map(([key, id]) => ({ key, id })))};
   var spanToken = ${SPAN_TOKEN_RE};
   var sourceRequest;
   var sourceOptions;
@@ -157,7 +172,7 @@ const script = `(function () {
     if (product.key === picked) row.setAttribute('data-picked', '');
     var copy = row.appendChild(doc.createElement('span'));
     copy.appendChild(doc.createElement('b')).textContent = item.name || product.name;
-    [item.badge, item.note, product.key === props.most_popular ? props.popular_text || 'Most popular' : ''].forEach(function (text) {
+    [item.badge, item.note, item.ribbon || (product.key === props.most_popular ? props.popular_text || 'Most popular' : '')].forEach(function (text) {
       if (text) copy.appendChild(doc.createElement('small')).textContent = text;
     });
     return row;
@@ -323,6 +338,7 @@ const script = `(function () {
       root.querySelector('#l9-plans-look').value = props.plans_look || defaults.plans_look;
       root.querySelector('#l9-price-shown').value = props.price_shown || defaults.price_shown;
       root.querySelector('#l9-show-save-line').checked = props.show_save_line === true;
+      flags.forEach(function (flag) { root.querySelector('#' + flag.id).checked = props[flag.key] === true; });
       textFields.forEach(function (field) {
         var input = root.querySelector('#' + field.id);
         var value = field.key === 'popular_text' ? props.popular_text : texts[field.key];
@@ -362,6 +378,10 @@ const script = `(function () {
       props.plans_look = root.querySelector('#l9-plans-look').value;
       props.price_shown = root.querySelector('#l9-price-shown').value;
       props.show_save_line = root.querySelector('#l9-show-save-line').checked;
+      flags.forEach(function (flag) {
+        if (root.querySelector('#' + flag.id).checked) props[flag.key] = true;
+        else delete props[flag.key];
+      });
 
       var texts = {};
       delete props.popular_text;
@@ -407,7 +427,8 @@ export const checkoutInspector: DynInspectorGroup = {
       ${select("l9-plans-look", "Plans look", [["theme", "From theme"], ["cards", "Cards"], ["list", "List"], ["tabs", "Tabs"]])}
       ${select("l9-price-shown", "Price shown", [["per_day", "Per day"], ["per_week", "Per week"], ["total", "Total"]])}
       ${plansSettingsHtml()}
-      ${textFields.map(field => (field.key === "save_line" ? checkbox("l9-show-save-line", "Show what they save", field.mode) : "") + textInput(field)).join("")}
+      ${checkbox(flags[0][1], flags[0][2])}
+      ${textFields.map(field => (tickBefore[field.key] ?? "") + textInput(field) + (tickAfter[field.key] ?? "")).join("")}
       <details class="form-group"><summary class="form-label">Payment wording</summary>
         ${paymentFields.map(textInput).join("")}</details>`;
   },

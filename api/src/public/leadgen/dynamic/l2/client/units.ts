@@ -1,14 +1,16 @@
-import { INPUT_SEL } from "../../../runtime/render";
+import { CHOICE_SEL, INPUT_SEL } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { ACTION_UNIT, DYN_READY_GLOBAL, EVENT_DYN_VARS, EVENT_UNIT_CHOSEN } from "../../shared/actions";
-import { L2_KEYS, type NumberLook, type Units } from "../shared/types";
+import { CHOICE_UNITS_KEY, L2_KEYS, type ChoiceUnits, type NumberLook, type Units } from "../shared/types";
 import {
   convertNumbersInText, fromStored, startUnit, toStored, UNIT_CHOSEN_PREFIX, unitLabels, unitName, type Unit,
 } from "../shared/units-math";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime; [DYN_READY_GLOBAL]?: Record<string, unknown> };
-type Component = LgComponentConfig & { dyn?: { [L2_KEYS.units]?: Units; [L2_KEYS.numberLook]?: NumberLook } };
+type Component = LgComponentConfig & {
+  dyn?: { [L2_KEYS.units]?: Units; [L2_KEYS.numberLook]?: NumberLook; [CHOICE_UNITS_KEY]?: ChoiceUnits };
+};
 type UnitRequest = { question_key: string; use(label: string | undefined): void };
 
 const NUMBER = "NumberInputQuestion";
@@ -57,7 +59,10 @@ function emit(name: string, detail: object): void {
 }
 
 function decorate(comp: Component, el: HTMLElement): void {
-  if (comp.type !== NUMBER || fields.has(comp)) return;
+  if (fields.has(comp)) return;
+  const choice = comp.dyn?.[CHOICE_UNITS_KEY];
+  if (choice && comp.internal_field) return mountChoice(el, choice, comp, comp.internal_field);
+  if (comp.type !== NUMBER) return;
   const input = el.closest<HTMLInputElement>(INPUT_SEL) ?? el.querySelector<HTMLInputElement>(INPUT_SEL);
   if (!input) return;
   const big = comp.dyn?.[L2_KEYS.numberLook]?.look === "big" || themeBig(input);
@@ -65,6 +70,72 @@ function decorate(comp: Component, el: HTMLElement): void {
   const field = comp.internal_field;
   if (units && field) mount(comp, input, units, field, big);
   else if (big) mark(input, "look", "big");
+}
+
+// The kg / lbs switch shared by number and choice questions. show(unit) redraws the
+// question; clicked() runs after a visitor's own switch.
+function unitSwitch(field: string, units: Units | ChoiceUnits, labels: Record<Unit, string>,
+  show: (unit: Unit) => void, clicked?: () => void) {
+  const runtime = window.__LG_DYN__;
+  const toggle = element("span");
+  mark(toggle, "units");
+  let current: Unit;
+  const buttons = (["a", "b"] as const).map(unit => {
+    const button = element("button");
+    button.type = "button";
+    mark(button, "unit", unit);
+    button.textContent = labels[unit];
+    button.addEventListener("click", () => {
+      if (current === unit) return;
+      window.removeEventListener(EVENT_DYN_VARS, byCountry);
+      select(unit, true);
+      clicked?.();
+    });
+    toggle.append(button);
+    return button;
+  });
+
+  // share: false = the start unit; true = the visitor's choice; null = country data.
+  function select(unit: Unit, share: boolean | null = false): void {
+    if (unit === current) return;
+    current = unit;
+    buttons.forEach(button => button.setAttribute("aria-pressed", String(button.getAttribute("data-l2-unit") === unit)));
+    show(unit);
+    if (share !== false) {
+      for (const other of linked(field)) if (sameUnits(other.labels, labels)) other.apply(unit, share);
+    }
+  }
+  function byCountry(): void {
+    const country = runtime.vars(COUNTRY) || runtime.vars(VISITOR_COUNTRY) ||
+      navigator.language.match(/^[a-z]+(?:-[a-z]{4})?-([a-z]{2})\b/i)?.[1];
+    select(startUnit(units, country), null);
+  }
+  // A question mounted later than this one can be followed: match it whenever this one shows.
+  function sync(): void {
+    const followed = units.follow ? members.get(units.follow) : undefined;
+    if (followed && sameUnits(followed.labels, labels)) select(followed.unit());
+  }
+
+  const followed = units.follow ? members.get(units.follow) : undefined;
+  members.set(field, {
+    labels, follow: units.follow, unit: () => current,
+    apply(unit, manual) {
+      if (manual) window.removeEventListener(EVENT_DYN_VARS, byCountry);
+      select(unit);
+    },
+  });
+  return {
+    toggle, sync, unit: () => current,
+    // The visitor typed in the current unit: late country data no longer changes it.
+    keep(): void { window.removeEventListener(EVENT_DYN_VARS, byCountry); },
+    start(): void {
+      if (followed && sameUnits(followed.labels, labels)) select(followed.unit());
+      else if (units.start === "country") {
+        window.addEventListener(EVENT_DYN_VARS, byCountry);
+        byCountry();
+      } else select(units.start);
+    },
+  };
 }
 
 function mount(comp: Component, input: HTMLInputElement, units: Units, field: string, big: boolean): void {
@@ -76,12 +147,13 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
     use(chosen.get(question_key));
   };
 
+  const notify = (type: string) => input.dispatchEvent(new Event(type, { bubbles: true }));
+  const control = unitSwitch(field, units, labels, show, () => notify("change"));
+  const { toggle } = control;
   const box = element("span");
-  const toggle = element("span");
   const row = element("span");
   box.className = "l2-number";
   if (big) mark(box, "look", "big");
-  mark(toggle, "units");
   row.className = "l2-digits";
   box.append(toggle, row);
   input.after(box);
@@ -89,13 +161,12 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
   input.tabIndex = -1;
   input.setAttribute("aria-hidden", "true");
 
-  let current: Unit;
   let proxies: HTMLInputElement[] = [];
   let lastEdit: { unit: Unit; stored: string; values: string[] } | undefined;
-  const notify = (type: string) => input.dispatchEvent(new Event(type, { bubbles: true }));
   function refresh(): void {
     const stored = input.value;
     if (stored !== lastEdit?.stored) lastEdit = undefined;
+    const current = control.unit();
     const parts = lastEdit?.unit === current ? lastEdit.values
       : stored.trim() && Number.isFinite(Number(stored)) ? fromStored(units, current, Number(stored)) : [];
     proxies.forEach((proxy, i) => { proxy.value = String(parts[i] ?? ""); });
@@ -105,34 +176,17 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
     refresh();
   }
   row.addEventListener("input", () => {
-    window.removeEventListener(EVENT_DYN_VARS, byCountry);
+    control.keep();
     const values = proxies.map(proxy => proxy.value);
-    const stored = toStored(units, current, values.map(Number), Number(comp.props.step ?? 1), Number(comp.props.min ?? 0));
+    const unit = control.unit();
+    const stored = toStored(units, unit, values.map(Number), Number(comp.props.step ?? 1), Number(comp.props.min ?? 0));
     input.value = values.some(Boolean) && Number.isFinite(stored) ? String(stored) : "";
-    lastEdit = { unit: current, stored: input.value, values };
+    lastEdit = { unit, stored: input.value, values };
     notify("input");
   });
-  const buttons = (["a", "b"] as const).map(unit => {
-    const button = element("button");
-    button.type = "button";
-    mark(button, "unit", unit);
-    button.textContent = labels[unit];
-    button.addEventListener("click", () => {
-      if (current === unit) return;
-      window.removeEventListener(EVENT_DYN_VARS, byCountry);
-      select(unit, true);
-      notify("change");
-    });
-    toggle.append(button);
-    return button;
-  });
 
-  // share: false = the start unit; true = the visitor's choice; null = country data.
-  function select(unit: Unit, share: boolean | null = false): void {
-    if (unit === current) return;
-    current = unit;
+  function show(unit: Unit): void {
     const label = labels[unit];
-    buttons.forEach(button => button.setAttribute("aria-pressed", String(button.getAttribute("data-l2-unit") === unit)));
     const split = units.pair === "cm_ftin" && unit === "b";
     row.textContent = "";
     proxies = (split ? ["ft", "in"] : [label]).map(part => {
@@ -158,31 +212,44 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
     ready[named] = unitName(units, unit);
     emit(EVENT_UNIT_CHOSEN, { question_key: key, unit: label });
     emit(EVENT_DYN_VARS, { ids: [id, named] });
-    if (share !== false) {
-      for (const other of linked(field)) if (sameUnits(other.labels, labels)) other.apply(unit, share);
-    }
-  }
-  function byCountry(): void {
-    const country = runtime.vars(COUNTRY) || runtime.vars(VISITOR_COUNTRY) ||
-      navigator.language.match(/^[a-z]+(?:-[a-z]{4})?-([a-z]{2})\b/i)?.[1];
-    select(startUnit(units, country), null);
   }
 
-  fields.set(comp, { refresh: restore, unit: () => current });
-  const followed = units.follow ? members.get(units.follow) : undefined;
-  members.set(field, {
-    labels, follow: units.follow, unit: () => current,
-    apply(unit, manual) {
-      if (manual) window.removeEventListener(EVENT_DYN_VARS, byCountry);
-      select(unit);
-    },
-  });
-  if (followed && sameUnits(followed.labels, labels)) select(followed.unit());
-  else if (units.start === "country") {
-    window.addEventListener(EVENT_DYN_VARS, byCountry);
-    byCountry();
-  } else select(units.start);
+  fields.set(comp, { refresh: restore, unit: control.unit });
+  control.start();
   restore();
+}
+
+// Walk-fit 005: the switch above a choice question's answers relabels them; the
+// stored answer values do not change.
+const TITLE = ".lg-tscard-title,.lg-card-title,.lg-vlabel";
+function mountChoice(el: HTMLElement, units: ChoiceUnits, comp: Component, field: string): void {
+  const texts = Array.from(el.querySelectorAll<HTMLElement>(CHOICE_SEL)).flatMap(button => {
+    const alt = units.labels[button.getAttribute("data-lg-choice")!];
+    // Cards keep their text in a title box; a plain answer ends with its text.
+    const node: Node | null | undefined = button.querySelector(TITLE)
+      ?? Array.from(button.childNodes).reverse().find(child => child.nodeType === 3 && child.textContent!.trim());
+    return alt !== undefined && node ? [{ node, alt, own: node.textContent! }] : [];
+  });
+  const control = unitSwitch(field, units, unitLabels(units), unit => {
+    for (const { node, alt, own } of texts) node.textContent = unit === "b" ? alt : own;
+  });
+  // Later words for the answer (As words, lists, texts inserting it) read the question's
+  // choice labels. A tap stores the labels of the unit on at that moment; it runs before
+  // the engine's own click handler, which reads only the values.
+  const own = comp.choices;
+  const alt = own?.map(choice => {
+    const label = units.labels[String(choice.value)];
+    return label === undefined ? choice : { ...choice, label };
+  });
+  el.querySelectorAll(CHOICE_SEL).forEach(button => button.addEventListener("click", () => {
+    comp.choices = control.unit() === "b" ? alt : own;
+  }));
+  const wrap = element("div");
+  mark(wrap, "choice-units");
+  wrap.append(control.toggle);
+  el.before(wrap);
+  fields.set(comp, { refresh: control.sync, unit: control.unit });
+  control.start();
 }
 
 export const hooks: Partial<LgDynHooks> = {
@@ -207,6 +274,7 @@ export const hooks: Partial<LgDynHooks> = {
 };
 
 export const css = `
+[data-l2-choice-units]{display:flex;justify-content:center;margin-bottom:var(--lg-space-md,1em)}
 .l2-number{display:grid;justify-items:center;gap:.5em;font-size:calc(var(--lg-dyn-number-size,var(--lg-space-xxl))/3);color:var(--lg-dyn-role-text_primary,inherit)}
 [hidden]+.l2-number{display:none}
 .l2-digits{display:flex;align-items:baseline;justify-content:center;gap:.3em;max-width:100%;min-width:0}

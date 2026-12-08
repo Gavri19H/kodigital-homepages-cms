@@ -11,7 +11,7 @@ import { MiniNode } from "./helpers/mini-dom";
 describe("section timing settings", () => {
   it("uses a seven-second default and leaves direct storage to the foundation", () => {
     expect(TIMER_DEFAULT_SECONDS).toBe(7);
-    expect(field).toMatchObject({ lane: "l4", key: L4_KEYS.timing, packs: ["l4"] });
+    expect(field).toMatchObject({ lane: "l4", key: L4_KEYS.timing, packs: ["l4-timing"] });
     expect(dynContinueTimingValidators().some(validator => validator.lane === "l4")).toBe(false);
   });
 
@@ -139,7 +139,7 @@ function mount(first: unknown, second?: unknown, reducedMotion = false) {
     matchMedia: (query: string) => ({ matches: reducedMotion && query.includes("prefers-reduced-motion") }),
   });
   const listen = vi.spyOn(window, "addEventListener");
-  runInNewContext(LG_DYN_PACKS.l4!.js, {
+  runInNewContext(LG_DYN_PACKS["l4-timing"]!.js, {
     ...window, window, Node: MiniNode, Element: ScreenElement, HTMLElement: ScreenElement, queueMicrotask,
   });
   const hooks = register.mock.calls[0]![1];

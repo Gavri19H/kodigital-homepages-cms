@@ -44,6 +44,22 @@ const branchCases: { branch: SubscriptionBranch; input: Partial<BuildInput> }[] 
   { branch: "D", input: {} },
 ];
 
+describe("G5 PayPal on the subscription (walk-fit)", () => {
+  it.each(branchCases)("keeps branch $branch byte-identical when PayPal is off", row => {
+    const input = { ...base, ...row.input };
+    expect(JSON.stringify(buildSubscriptionParams({ ...input, paypal: false }))).toBe(JSON.stringify(buildSubscriptionParams(input)));
+  });
+
+  it.each(branchCases)("adds PayPal to the accepted methods for branch $branch only when the offer ticks it", row => {
+    const input = { ...base, ...row.input, paypal: true };
+    const { payment_settings } = buildSubscriptionParams(input).createParams;
+    const transitioning = row.branch === "1wk" || row.branch === "12wk";
+    // A transition subscription names no methods, so the account's own list (with PayPal if enabled) applies.
+    expect(payment_settings.payment_method_types).toEqual(transitioning ? undefined : ["card", "link", "paypal"]);
+    expect(payment_settings.save_default_payment_method).toBe("on_subscription");
+  });
+});
+
 describe("subscription create parameters", () => {
   it.each(branchCases)("builds the price, discounts and label set for branch $branch", row => {
     const input = { ...base, ...row.input };

@@ -5886,6 +5886,9 @@ if (!document.getElementById('toast-animations')) {
     for (i = 0; i < blocks.length; i++) { panel.appendChild(preflightBlockCard(blocks[i])); }
     appendProblemGroups(panel, problems);
   }
+  // T11: the board island (a separate IIFE below) repaints the publish chip,
+  // the head-bar reasons and the board markers through this after each save.
+  window.__lgRenderPreflight = renderPreflight;
 
   // §10/S5.1: the "variant switch: reload the editor scoped to the chosen
   // variant" wiring (a #lg-variant-select change listener) was removed —
@@ -9768,7 +9771,8 @@ if (!document.getElementById('toast-animations')) {
   //
   // Why the swap is safe here: every board handler is DELEGATED on document
   // or on the editor root, both OUTSIDE the swapped panel, so they
-  // keep firing against the new nodes. The few element references captured at
+  // keep firing against the new nodes (F6 MAJOR-1: never bind a handler to a
+  // node inside the panel -- it dies with the first save). The few element references captured at
   // boot ARE inside it, so rebindBoardRefs() re-resolves them — they are
   // IIFE-scope vars, so re-assigning updates every closure that captured
   // them. Anything unexpected (no panel in the response, a network failure)
@@ -9832,6 +9836,16 @@ if (!document.getElementById('toast-animations')) {
         if (!fresh) { window.location.reload(); return; }
         panel.parentNode.replaceChild(document.importNode(fresh, true), panel);
         rebindBoardRefs();
+        // T11: the head-bar publish chip and its reasons live OUTSIDE the
+        // builder panel, so they kept the verdict this page was opened with
+        // (a section dropped on the Shared first page still read "Blocked").
+        // The page just fetched carries the current verdict in its data blob.
+        var freshData = doc.getElementById('lg-quote-data');
+        if (freshData && typeof window.__lgRenderPreflight === 'function') {
+          var freshBlob = null;
+          try { freshBlob = JSON.parse(freshData.textContent || 'null'); } catch (eBlob) { freshBlob = null; }
+          if (freshBlob && freshBlob.preflight) { window.__lgRenderPreflight(freshBlob.preflight); }
+        }
         // Restore the scroll offsets TWICE. The immediate set is what the
         // operator sees; the second, after the browser has laid the new markup
         // out, is what makes it stick — set too early, the scroller's content is
@@ -10990,10 +11004,14 @@ if (!document.getElementById('toast-animations')) {
   // R2 P2 FIX-FIRST (MINOR-4): live sentence — recomputed as the operator
   // types a value or switches a field/op/section (both event kinds; selects
   // fire 'change', the text input fires 'input').
-  if (ruledDialog) {
-    ruledDialog.addEventListener('input', refreshRuledSentence);
-    ruledDialog.addEventListener('change', refreshRuledSentence);
+  // F6 MAJOR-1: BOUND ON document, like the A/B dialog above -- this dialog
+  // is inside the panel refreshBoard() swaps, so a listener on the dialog
+  // itself stopped after the first board save.
+  function onRuledDialogEdit(ev) {
+    if (ancestorWithAttr(ev.target, 'data-shared-ruled-dialog')) { refreshRuledSentence(); }
   }
+  document.addEventListener('input', onRuledDialogEdit);
+  document.addEventListener('change', onRuledDialogEdit);
 
   /* ============ DRAG ENGINE (in-house mouse + touch; both engines) ========== */
   // P8 B5 (contract §5 B5): three things were missing and all three made a
@@ -11239,7 +11257,13 @@ if (!document.getElementById('toast-animations')) {
         showInlineErr(t.pageEl || t.colEl, 'The shared first page keeps the order its sections were added in \u2014 remove and re-add a section to change it.');
         return;
       }
-      if (t.scope === 'shared') { showInlineErr(t.pageEl || t.colEl, 'Sections can\u2019t move into the shared page \u2014 drag from the library.'); return; }
+      if (t.scope === 'shared') {
+        // T11: name the section and the whole path, so the refusal is a next step.
+        var movingName = d.el.querySelector('.lg-sc-name');
+        var movingLabel = movingName ? (movingName.textContent || '').replace(/^\s+|\s+$/g, '') : '';
+        showInlineErr(t.pageEl || t.colEl, 'A page section can\u2019t be moved onto the shared page. To put ' + (movingLabel !== '' ? movingLabel : 'this section') + ' there, drag it from the Section library on the left onto the shared page, then remove it from this page.');
+        return;
+      }
       var srcF = funnelOfEl(d.el);
       var destPub = t.colEl ? t.colEl.getAttribute('data-funnel-public-id') : '';
       if (!srcF || !srcF.model || srcF.pub !== destPub) {
@@ -11289,7 +11313,11 @@ if (!document.getElementById('toast-animations')) {
       cards[i].style.display = (okQ && okF) ? '' : 'none';
     }
   }
-  if (searchInput) { searchInput.addEventListener('input', applyLibFilter); }
+  // F6 MAJOR-1: delegated on document, like the drag entry points (DELEGATED
+  // EVENTS) -- the search box is inside the panel refreshBoard() swaps.
+  document.addEventListener('input', function (ev) {
+    if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-lib-search') !== null) { applyLibFilter(); }
+  });
 
   /* ================= DELEGATED EVENTS ================= */
   // The controls a press must NOT start a drag on (they open menus/dialogs or
@@ -11314,7 +11342,14 @@ if (!document.getElementById('toast-animations')) {
     }
     return null;
   }
-  (shell || document).addEventListener('mousedown', function (ev) {
+  // F6 MAJOR-1: both drag entry points are DELEGATED on document. They were
+  // bound to .lg-board-shell, which lives INSIDE the builder panel that
+  // refreshBoard() swaps after every save, so the first in-place save left
+  // them on a detached node and every later drag (library, chip, the T11
+  // refusal) silently did nothing until a reload. document is never swapped
+  // and is bound once, so it can neither die with the panel nor double-bind;
+  // dragSourceFor only answers for board parts, so nothing else drags.
+  document.addEventListener('mousedown', function (ev) {
     var src = dragSourceFor(ev.target, false);
     if (src) { startDrag(src.kind, src.el, ev, false); }
   }, true);
@@ -11323,7 +11358,7 @@ if (!document.getElementById('toast-animations')) {
   // of scrolling; a single-finger press on a grip drags, multi-touch and every
   // other surface (the card body, the board, the rails) are left to the
   // browser so the page still scrolls under a finger.
-  (shell || document).addEventListener('touchstart', function (ev) {
+  document.addEventListener('touchstart', function (ev) {
     if (!ev.touches || ev.touches.length !== 1) { return; }
     var src = dragSourceFor(ev.target, true);
     if (src) { startDrag(src.kind, src.el, ev, true); }

@@ -15,6 +15,7 @@ const actionLabels: Record<ButtonDo, string> = {
   popup_open: "Open a pop-up",
   popup_close: "Close the pop-up",
   price_list: "Apply a price list",
+  scroll: "Scroll to a part on this screen",
 };
 
 function option(value: string, label: string): string {
@@ -65,7 +66,10 @@ function html(): string {
     <div data-l4-fields="price_list" hidden>
       ${select("price-list", "Price list", option("", "Choose a price list"))}
       <label class="lg-check"><input type="checkbox" data-l4="price-close" checked> Also close the pop-up</label>
+      ${select("then-popup", "Then open a pop-up", option("", "None"))}
     </div>
+    <div data-l4-fields="scroll" hidden>${select("part", "Part", option("", "Choose a part"))}
+      <p class="form-help">The page scrolls until this part is at the top of the screen.</p></div>
     <div data-l4-then hidden>${select("then-screen", "Then go to", option("", "None"))}
       <p class="form-help">After this action, go to the picked screen.</p></div>
     <p class="form-help" role="status" data-l4-list-note hidden></p>
@@ -103,7 +107,7 @@ const script = String.raw`(function () {
     choices.forEach(function (choice) { appendOption(select, choice.value, choice.label); });
     if (selected && !choices.some(function (choice) { return choice.value === selected; })) {
       var saved = appendOption(select, selected, 'Saved ' + pick.noun + (missingInPreview ? ' (unavailable in this preview)' : ''));
-      if (pick.prop === 'screen' || pick.prop === 'popup') saved.disabled = true;
+      if (pick.prop === 'screen' || pick.prop === 'popup' || pick.prop === 'part') saved.disabled = true;
     }
     select.value = selected;
     select.disabled = !selected && !choices.length;
@@ -150,6 +154,9 @@ const script = String.raw`(function () {
         error: 'Could not load the hidden answers for this quote.', optional: true }
     };
     var thenPick = { select: field('then-screen'), noun: 'screen', prop: 'then_screen', optional: true };
+    var thenPopup = { select: field('then-popup'), noun: 'pop-up', prop: 'then_popup', optional: true };
+    var partPick = { select: field('part'), noun: 'part', prop: 'part' };
+    var editing = null;
     var newTab = field('link-new-tab');
     var thenRevision = 0;
     var copyValue = root.querySelector('[data-l4-copy-value]');
@@ -225,23 +232,49 @@ const script = String.raw`(function () {
 
     // "Then go to": a second step for an action that keeps the visitor on the page.
     // A link must open in a new tab. Copy shares its screens request.
+    // A price list can instead be followed by "Then open a pop-up" (one or the other).
     function thenAllowed() {
-      return thenDos.indexOf(action.value) !== -1 && (action.value !== 'link' || newTab.checked);
+      return thenDos.indexOf(action.value) !== -1 && (action.value !== 'link' || newTab.checked) &&
+        !(action.value === 'price_list' && thenPopup.select.value);
     }
     function fillThen(data) {
       fillChoices(thenPick, screenChoices(data, false), thenPick.select.value);
+      fillChoices(thenPopup, screenChoices(data, true), thenPopup.select.value);
     }
     function showThen(quote, shared) {
       var block = root.querySelector('[data-l4-then]');
       block.hidden = !thenAllowed();
       var request = ++thenRevision;
-      if (block.hidden || shared || !quote.id) return;
+      if ((block.hidden && action.value !== 'price_list') || shared || !quote.id) return;
       fetch('/api/admin/leadgen/dyn/screens?quote_id=' + encodeURIComponent(quote.id)).then(function (response) {
         if (!response.ok) throw new Error('Could not load choices.');
         return response.json();
       }).then(function (data) {
         if (request === thenRevision) fillThen(data);
       }).catch(function () { /* The saved screen stays selected. */ });
+    }
+
+    // "Scroll to a part": the other parts of the section being edited, by name.
+    function partLabel(node) {
+      var props = node.props || {};
+      var name = typeof typeLabel === 'function' ? typeLabel(node.type) : node.type;
+      var copy = [props.text, props.label, props.heading, props.headline, props.title, props.html];
+      for (var i = 0; i < copy.length; i++) {
+        if (typeof copy[i] !== 'string') continue;
+        var text = copy[i].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+        if (text) return name + ' - ' + text.slice(0, 24);
+      }
+      return name;
+    }
+    function partChoices() {
+      var choices = [];
+      var components = typeof state === 'object' && state && state.content && state.content.components;
+      walkTree(components || [], 1, function (part) {
+        if (part === editing || typeof part.question_id !== 'string' || !part.question_id ||
+            (editing && part.question_id === editing.question_id)) return;
+        choices.push({ value: part.question_id, label: partLabel(part) });
+      });
+      return choices;
     }
 
     function showAction() {
@@ -255,6 +288,12 @@ const script = String.raw`(function () {
       message(note, '');
       showThen(quote, kind === 'copy');
       secretHint.hidden = true;
+      if (kind === 'scroll') {
+        var parts = partChoices();
+        fillChoices(partPick, parts, partPick.select.value);
+        message(note, parts.length ? '' : 'Add the part to scroll to on this screen first.');
+        return;
+      }
       if (!pick) return;
       fillChoices(pick, kind === 'copy' ? secretChoices([]) : [], pick.select.value);
       var prices = kind === 'price_list';
@@ -312,6 +351,7 @@ const script = String.raw`(function () {
     }
 
     function populate(node) {
+      editing = node;
       var dyn = (node.props && node.props.dyn) || {};
       var value = dyn[key] || {};
       action.value = value.do || 'continue';
@@ -320,6 +360,8 @@ const script = String.raw`(function () {
         fillChoices(pick, [], (pick.optional ? dyn[secretKey] : value[pick.prop]) || '');
       });
       fillChoices(thenPick, [], value.then_screen || '');
+      fillChoices(thenPopup, [], value.then_popup || '');
+      fillChoices(partPick, [], value.part || '');
       devices.forEach(function (device) { field('link-' + device).value = (value.links && value.links[device]) || ''; });
       field('link-new-tab').checked = !!value.new_tab;
       copyText.value = (value.copy && value.copy.text) || '';
@@ -350,7 +392,11 @@ const script = String.raw`(function () {
       }
       var pick = picks[value.do];
       if (pick && !pick.optional) value[pick.prop] = pick.select.value;
-      if (value.do === 'price_list') value.close_popup = field('price-close').checked;
+      if (value.do === 'price_list') {
+        value.close_popup = field('price-close').checked;
+        if (thenPopup.select.value) value.then_popup = thenPopup.select.value;
+      }
+      if (value.do === 'scroll') value.part = partPick.select.value;
       if (value.do === 'link') {
         value.links = readLinks();
         value.new_tab = field('link-new-tab').checked;
@@ -383,6 +429,9 @@ const script = String.raw`(function () {
     });
     icon.addEventListener('change', showPosition);
     newTab.addEventListener('change', function () { showThen(syncQuote()); });
+    thenPopup.select.addEventListener('change', function () {
+      root.querySelector('[data-l4-then]').hidden = !thenAllowed();
+    });
     if (frameQuote) frameQuote.addEventListener('change', showAction);
     variable.addEventListener('click', syncQuote);
     return { populate: populate, collect: collect };

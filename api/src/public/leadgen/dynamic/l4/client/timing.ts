@@ -10,6 +10,11 @@ interface Entry {
   sectionId: string;
   el: HTMLElement;
   mode: ContinueTiming["mode"];
+  unlock: boolean;
+  locked?: HTMLElement[];
+  // Unlock Continue: a shown Visual finished, or parts that finished while a rule hid them.
+  released?: boolean;
+  done: Set<string>;
   fills: Map<HTMLElement, HTMLElement>;
   visibility?: MutationObserver;
   timeout?: number;
@@ -17,12 +22,38 @@ interface Entry {
 
 let engine: LgDynEngineApi;
 const entries = new Map<number, Entry>();
+// Wait tokens on a Continue, shared with the L2 tick box: the theme greys the
+// button (aria-disabled) while any token remains.
+const WAIT = "data-l2-wait";
+// L6 Visual hosts. Each one finishes after the screen opens.
+const VISUAL = '[data-lg-dyn="Visual"]';
+
+function hold(buttons: HTMLElement[], on: boolean): void {
+  for (const button of buttons) {
+    const tokens = new Set(button.getAttribute(WAIT)?.match(/\S+/g));
+    if (on) tokens.add("visual");
+    else tokens.delete("visual");
+    if (tokens.size) {
+      button.setAttribute(WAIT, [...tokens].join(" "));
+      button.setAttribute("aria-disabled", "true");
+    } else {
+      button.removeAttribute(WAIT);
+      button.removeAttribute("aria-disabled");
+    }
+  }
+}
+
+function release(entry: Entry): void {
+  if (entry.locked) hold(entry.locked, false);
+  entry.locked = undefined;
+}
 
 function stop(index: number): void {
   const entry = entries.get(index);
   if (!entry) return;
   entries.delete(index);
   entry.visibility?.disconnect();
+  release(entry);
   if (entry.timeout !== undefined) clearTimeout(entry.timeout);
   for (const fill of entry.fills.values()) fill.parentNode?.removeChild(fill);
 }
@@ -89,10 +120,29 @@ async function startTimer(entry: Entry, timing: Extract<ContinueTiming, { mode: 
   entry.timeout = setTimeout(() => advance(entry), timing.seconds * 1000);
 }
 
+// A rule hides a part with the hidden attribute on the part or on a container around it.
+function shown(el: Element, screen: Element): boolean {
+  for (let at: Element | null = el; at && at !== screen; at = at.parentNode as Element | null) {
+    if (at.hasAttribute("hidden")) return false;
+  }
+  return true;
+}
+
+// Unlock Continue ignores a Visual that a rule hides: Continue waits only while
+// a shown Visual on the screen has not finished.
+function syncLock(entry: Entry): void {
+  if (entries.get(entry.index) !== entry || entry.released) return;
+  const waiting = Array.from(entry.el.querySelectorAll(VISUAL)).some(visual =>
+    shown(visual, entry.el) && !entry.done.has(visual.getAttribute("data-lg-dyn-id") ?? ""));
+  if (waiting && !entry.locked) hold(entry.locked = Array.from(entry.el.querySelectorAll<HTMLElement>("[data-lg-continue]")), true);
+  else if (!waiting) release(entry);
+}
+
 function finished(mode: "visual" | "slides", event: Event): void {
   const entry = entries.get(engine.current());
   if (!entry || entry.mode !== mode) return;
-  const section = (event as CustomEvent<{ section?: unknown }>).detail?.section;
+  const detail = (event as CustomEvent<{ section?: unknown; part?: unknown }>).detail;
+  const section = detail?.section;
   if (section !== undefined) {
     if (section !== entry.sectionId) return;
   } else {
@@ -103,7 +153,17 @@ function finished(mode: "visual" | "slides", event: Event): void {
     const screen = element?.closest("[data-lg-section]");
     if (screen && screen !== entry.el) return;
   }
-  advance(entry);
+  // "Unlock Continue": the visitor's tap moves on. A part a rule hides does not unlock.
+  if (entry.unlock) {
+    const part = typeof detail?.part === "string" ? detail.part : undefined;
+    const host = part === undefined ? null : entry.el.querySelector(`${VISUAL}[data-lg-dyn-id="${CSS.escape(part)}"]`);
+    if (part !== undefined && host && !shown(host, entry.el)) {
+      entry.done.add(part);
+    } else {
+      entry.released = true;
+      release(entry);
+    }
+  } else advance(entry);
 }
 
 export const hooks: Partial<LgDynHooks> = {
@@ -119,12 +179,26 @@ export const hooks: Partial<LgDynHooks> = {
     stop(index);
     const timing = parseTiming(section[L4_KEYS.timing]);
     if (!timing) return;
-    const entry: Entry = { index, sectionId: section.section_public_id, el, mode: timing.mode, fills: new Map() };
+    const unlock = timing.mode === "visual" && timing.after === "unlock";
+    const entry: Entry = { index, sectionId: section.section_public_id, el, mode: timing.mode, unlock, fills: new Map(), done: new Set() };
     entries.set(index, entry);
+    // Lock only when a shown visual on this screen will finish; otherwise Continue works as today.
+    // The engine applies the screen's rules after this hook and again on each answer.
+    if (unlock) {
+      syncLock(entry);
+      if (typeof MutationObserver !== "undefined" && el.querySelector(VISUAL)) {
+        entry.visibility = new MutationObserver(() => syncLock(entry));
+        entry.visibility.observe(el, { attributes: true, attributeFilter: ["hidden"], subtree: true });
+      }
+    }
     if (timing.mode === "timer") void startTimer(entry, timing);
   },
   // Continue may start an asynchronous route before screenLeave is delivered.
-  beforeNext: stop,
+  // A Continue still locked by its visual does not move on.
+  beforeNext(index) {
+    if (entries.get(index)?.locked) return false;
+    stop(index);
+  },
   screenLeave: stop,
 };
 
