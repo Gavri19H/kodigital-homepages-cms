@@ -5886,6 +5886,9 @@ if (!document.getElementById('toast-animations')) {
     for (i = 0; i < blocks.length; i++) { panel.appendChild(preflightBlockCard(blocks[i])); }
     appendProblemGroups(panel, problems);
   }
+  // T11: the board island (a separate IIFE below) repaints the publish chip,
+  // the head-bar reasons and the board markers through this after each save.
+  window.__lgRenderPreflight = renderPreflight;
 
   // §10/S5.1: the "variant switch: reload the editor scoped to the chosen
   // variant" wiring (a #lg-variant-select change listener) was removed —
@@ -9832,6 +9835,16 @@ if (!document.getElementById('toast-animations')) {
         if (!fresh) { window.location.reload(); return; }
         panel.parentNode.replaceChild(document.importNode(fresh, true), panel);
         rebindBoardRefs();
+        // T11: the head-bar publish chip and its reasons live OUTSIDE the
+        // builder panel, so they kept the verdict this page was opened with
+        // (a section dropped on the Shared first page still read "Blocked").
+        // The page just fetched carries the current verdict in its data blob.
+        var freshData = doc.getElementById('lg-quote-data');
+        if (freshData && typeof window.__lgRenderPreflight === 'function') {
+          var freshBlob = null;
+          try { freshBlob = JSON.parse(freshData.textContent || 'null'); } catch (eBlob) { freshBlob = null; }
+          if (freshBlob && freshBlob.preflight) { window.__lgRenderPreflight(freshBlob.preflight); }
+        }
         // Restore the scroll offsets TWICE. The immediate set is what the
         // operator sees; the second, after the browser has laid the new markup
         // out, is what makes it stick — set too early, the scroller's content is
@@ -11239,7 +11252,13 @@ if (!document.getElementById('toast-animations')) {
         showInlineErr(t.pageEl || t.colEl, 'The shared first page keeps the order its sections were added in \u2014 remove and re-add a section to change it.');
         return;
       }
-      if (t.scope === 'shared') { showInlineErr(t.pageEl || t.colEl, 'Sections can\u2019t move into the shared page \u2014 drag from the library.'); return; }
+      if (t.scope === 'shared') {
+        // T11: name the section and the whole path, so the refusal is a next step.
+        var movingName = d.el.querySelector('.lg-sc-name');
+        var movingLabel = movingName ? (movingName.textContent || '').replace(/^\s+|\s+$/g, '') : '';
+        showInlineErr(t.pageEl || t.colEl, 'A page section can\u2019t be moved onto the shared page. To put ' + (movingLabel !== '' ? movingLabel : 'this section') + ' there, drag it from the Section library on the left onto the shared page, then remove it from this page.');
+        return;
+      }
       var srcF = funnelOfEl(d.el);
       var destPub = t.colEl ? t.colEl.getAttribute('data-funnel-public-id') : '';
       if (!srcF || !srcF.model || srcF.pub !== destPub) {

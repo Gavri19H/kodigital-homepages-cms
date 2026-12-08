@@ -1,3 +1,4 @@
+import type { LeadgenConditionOp } from "../../../../admin/leadgen/db-types";
 import { LG_DYN_PACKS } from "../packs.generated";
 import { registerDynQuoteArea, type DynIssue, type DynQuoteAreaDef } from "../registry";
 import { CLICK_ID_PARAMS } from "../shared/attribution";
@@ -17,8 +18,20 @@ export type L12Settings = {
 };
 
 // Per-screen Flow choices: where Back goes (another screen, or stay on this
-// screen), the screen's name in reports and its address name (?screen=<name>).
-export type L12Screen = { section: string; back?: string; stay?: true; report_name?: string; address?: string };
+// screen), the screen's name in reports, its address name (?screen=<name>) and
+// "Show this screen only when" (show_when).
+export type L12Screen = {
+  section: string; back?: string; stay?: true; report_name?: string; address?: string; show_when?: L12ScreenRule;
+};
+// "Show this screen only when": picked conditions joined by Match ALL / ANY, the
+// same rows, operators and values as a part's show-when. The page config adds it
+// to every published part of the screen (config-dto.ts), so the engine skips the
+// screen exactly as it skips a screen whose parts are all hidden.
+type RuleScalar = string | number | boolean;
+export type L12ScreenCondition = {
+  when: string; op: LeadgenConditionOp; value?: RuleScalar; values?: RuleScalar[]; from?: number; to?: number;
+};
+export type L12ScreenRule = { match: "all" | "any"; conditions: L12ScreenCondition[] };
 // The public Flow settings also name the pack that keeps a visitor on a "Stay"
 // screen and writes screen addresses. It loads only for a quote that uses them.
 export type L12PublicSettings = L12Settings & { nav_pack?: string };
@@ -30,7 +43,12 @@ export type L12AbName = { variant: string; name: string };
 export type L12Prefill = { param: string; question: string };
 
 const settingKeys = new Set(["v", "remember", "links", "ads", "codes", "test_all", "screens", "ab_names", "prefill"]);
-const screenKeys = new Set(["section", "back", "stay", "report_name", "address"]);
+const screenKeys = new Set(["section", "back", "stay", "report_name", "address", "show_when"]);
+const ruleKeys = new Set(["match", "conditions"]);
+const conditionKeys = new Set(["when", "op", "value", "values", "from", "to"]);
+const RULE_OPS: ReadonlySet<string> = new Set<LeadgenConditionOp>(["eq", "neq", "gt", "lt", "gte", "lte", "range", "in", "not_in"]);
+export const MAX_SCREEN_RULE_CONDITIONS = 20;
+const MAX_RULE_VALUES = 50;
 export const MAX_FLOW_SCREENS = 200;
 export const MAX_AB_NAMES = 50;
 export const MAX_PREFILL = 20;
@@ -183,6 +201,74 @@ function validatePrefill(rows: unknown): DynIssue[] {
   return issues;
 }
 
+function isRuleScalar(value: unknown): value is RuleScalar {
+  return typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value));
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function validateCondition(condition: unknown, path: string, n: number): DynIssue[] {
+  if (!isRecord(condition)) return [issue(path, "invalid_screen_rule_condition", `Choose a field, a comparison and a value for condition ${n}.`)];
+  const issues: DynIssue[] = [];
+  for (const key of Object.keys(condition)) {
+    if (!conditionKeys.has(key)) issues.push(issue(`${path}.${key}`, "unknown_screen_rule_setting", "Remove this unrecognized rule setting."));
+  }
+  const { when, op } = condition;
+  if (typeof when !== "string" || when.trim() === "" || when.length > 200) {
+    issues.push(issue(`${path}.when`, "invalid_screen_rule_field", `Choose the field condition ${n} checks.`));
+  }
+  if (typeof op !== "string" || !RULE_OPS.has(op)) {
+    issues.push(issue(`${path}.op`, "invalid_screen_rule_op", `Choose how condition ${n} compares.`));
+  } else if (op === "range") {
+    if (!isFiniteNumber(condition.from) || !isFiniteNumber(condition.to)) {
+      issues.push(issue(path, "invalid_screen_rule_range", `Enter both numbers for "between" in condition ${n}.`));
+    }
+  } else if (op === "in" || op === "not_in") {
+    const values = condition.values;
+    if (!Array.isArray(values) || values.length === 0 || values.length > MAX_RULE_VALUES || !values.every(isRuleScalar)) {
+      issues.push(issue(`${path}.values`, "invalid_screen_rule_values", `Choose 1 to ${MAX_RULE_VALUES} values for condition ${n}.`));
+    }
+  } else if (op === "eq" || op === "neq") {
+    if (!isRuleScalar(condition.value)) {
+      issues.push(issue(`${path}.value`, "invalid_screen_rule_value", `Choose or enter the value condition ${n} compares with.`));
+    }
+  } else if (!isFiniteNumber(condition.value)) {
+    issues.push(issue(`${path}.value`, "invalid_screen_rule_number", `Enter a number for condition ${n}.`));
+  }
+  return issues;
+}
+
+function validateScreenRule(rule: unknown, path: string): DynIssue[] {
+  if (!isRecord(rule)) return [issue(path, "invalid_screen_rule", "Add the conditions that show this screen, or remove the rule.")];
+  const issues: DynIssue[] = [];
+  for (const key of Object.keys(rule)) {
+    if (!ruleKeys.has(key)) issues.push(issue(`${path}.${key}`, "unknown_screen_rule_setting", "Remove this unrecognized rule setting."));
+  }
+  if (rule.match !== "all" && rule.match !== "any") {
+    issues.push(issue(`${path}.match`, "invalid_screen_rule_match", "Choose Match ALL or Match ANY of these conditions."));
+  }
+  const conditions = rule.conditions;
+  if (!Array.isArray(conditions) || conditions.length === 0) {
+    issues.push(issue(`${path}.conditions`, "invalid_screen_rule", "Add the conditions that show this screen, or remove the rule."));
+  } else if (conditions.length > MAX_SCREEN_RULE_CONDITIONS) {
+    issues.push(issue(`${path}.conditions`, "too_many_screen_rule_conditions", `Use up to ${MAX_SCREEN_RULE_CONDITIONS} conditions for a screen.`));
+  } else {
+    conditions.forEach((condition, index) => issues.push(...validateCondition(condition, `${path}.conditions[${index}]`, index + 1)));
+  }
+  return issues;
+}
+
+// The public rule keeps only the keys its operator reads.
+function projectScreenRule({ match, conditions }: L12ScreenRule): L12ScreenRule {
+  return {
+    match,
+    conditions: conditions.map(({ when, op, value, values, from, to }) => op === "range" ? { when, op, from, to }
+      : op === "in" || op === "not_in" ? { when, op, values } : { when, op, value }),
+  };
+}
+
 function validateScreens(screens: unknown): DynIssue[] {
   if (!Array.isArray(screens)) return [issue("screens", "invalid_screens", "Enter screen settings as a list.")];
   if (screens.length > MAX_FLOW_SCREENS) {
@@ -200,7 +286,7 @@ function validateScreens(screens: unknown): DynIssue[] {
     for (const key of Object.keys(screen)) {
       if (!screenKeys.has(key)) issues.push(issue(`${path}.${key}`, "unknown_screen_setting", "Remove this unrecognized screen setting."));
     }
-    const { section, back, stay, report_name: name, address } = screen;
+    const { section, back, stay, report_name: name, address, show_when: showWhen } = screen;
     if (!validScreenId(section)) {
       issues.push(issue(`${path}.section`, "invalid_screen_section", "Choose a screen with an id of 1 to 64 characters."));
     } else if (sections.has(section)) {
@@ -234,7 +320,8 @@ function validateScreens(screens: unknown): DynIssue[] {
         addresses.add(address);
       }
     }
-    if (back === undefined && name === undefined && stay === undefined && address === undefined) {
+    if (showWhen !== undefined) issues.push(...validateScreenRule(showWhen, `${path}.show_when`));
+    if (back === undefined && name === undefined && stay === undefined && address === undefined && showWhen === undefined) {
       issues.push(issue(path, "empty_screen", "Choose where Back goes or a name in reports, or remove this screen."));
     }
   }
@@ -291,9 +378,10 @@ export const flowArea: DynQuoteAreaDef = {
     if (value.codes) projected.codes = true;
     if (value.test_all) projected.test_all = true;
     if (value.screens?.length) {
-      projected.screens = value.screens.map(({ section, back, stay, report_name, address }) => ({
+      projected.screens = value.screens.map(({ section, back, stay, report_name, address, show_when }) => ({
         section, ...(back !== undefined && { back }), ...(stay && { stay }),
         ...(report_name !== undefined && { report_name }), ...(address !== undefined && { address }),
+        ...(show_when !== undefined && { show_when: projectScreenRule(show_when) }),
       }));
       const pack = LG_DYN_PACKS[L12_NAV_PACK];
       if (pack && value.screens.some(screen => screen.stay || screen.address !== undefined)) {

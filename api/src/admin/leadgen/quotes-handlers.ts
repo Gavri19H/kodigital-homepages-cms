@@ -3013,6 +3013,20 @@ async function sharedPageJson(db: D1Database, quote: LeadgenQuoteRow): Promise<R
   return { page_id: page.public_id, position: page.position, name: page.name, sections, slots };
 }
 
+// §3.1 cache coherence (S5.3): the shared page is part of EVERY active funnel-
+// variant's resolved plan, but the shell/config cache key carries the VARIANT's
+// content_version (serve.ts leadgenShellKey/leadgenConfigKey) — so every shared-
+// page write (create, update, delete) bumps the quote's active variants or
+// visitors keep serving the stale composition.
+function bumpQuoteActiveVariants(db: D1Database, quoteId: number): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE leadgen_funnel_variants SET content_version = content_version + 1
+         WHERE status = 'active' AND funnel_id IN (SELECT id FROM leadgen_funnels WHERE quote_id = ?)`,
+    )
+    .bind(quoteId);
+}
+
 // GET /quotes/:id/shared-page — the quote's shared first page (or null).
 export async function getSharedPageHandler(c: AdminContext): Promise<Response> {
   const quote = await resolveQuoteRow(c.env.DB, c.req.param("id") ?? "");
@@ -3053,6 +3067,8 @@ export async function createSharedPageHandler(c: AdminContext): Promise<Response
       ).bind(quote.id, s.section_id, s.position, pagePublicId),
     );
   }
+  // T11: a new shared page joins every active variant's plan — same bump as the PUT.
+  statements.push(bumpQuoteActiveVariants(c.env.DB, quote.id));
   await c.env.DB.batch(statements);
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [quote.id], reason: "leadgen.shared-page.create" });
   return c.json({ shared_page: await sharedPageJson(c.env.DB, quote) }, 201);
@@ -3166,12 +3182,7 @@ export async function updateSharedPageHandler(c: AdminContext): Promise<Response
   // plan change must bump the quote's active variants or visitors keep serving the
   // stale composition. Bump like the sibling mutating verbs (putVariantHandler).
   if (sectionsProvided || slotsProvided) {
-    statements.push(
-      c.env.DB.prepare(
-        `UPDATE leadgen_funnel_variants SET content_version = content_version + 1
-         WHERE status = 'active' AND funnel_id IN (SELECT id FROM leadgen_funnels WHERE quote_id = ?)`,
-      ).bind(quote.id),
-    );
+    statements.push(bumpQuoteActiveVariants(c.env.DB, quote.id));
   }
   if (statements.length > 0) {
     await c.env.DB.batch(statements);
@@ -3189,6 +3200,8 @@ export async function deleteSharedPageHandler(c: AdminContext): Promise<Response
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE quote_id = ?").bind(quote.id),
     c.env.DB.prepare("DELETE FROM leadgen_funnel_pages WHERE quote_id = ?").bind(quote.id),
+    // T11: removing the shared page changes every active variant's plan — same bump as the PUT.
+    bumpQuoteActiveVariants(c.env.DB, quote.id),
   ]);
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [quote.id], reason: "leadgen.shared-page.delete" });
   return c.json({ ok: true, quote_id: quote.public_id, deleted: true });
@@ -6621,11 +6634,20 @@ export async function quoteActivationHandler(c: AdminContext): Promise<Response>
     // with it), a miss, or an unparseable value. The fast path is an
     // optimisation, never a behaviour change.
     try {
+      // T11: the quote-level checks (default funnel, shared first page,
+      // per-funnel sections, rule targets — every `activation.*` row) are
+      // recomputed on EVERY read, in parallel with the KV read. Only a variant
+      // save stores this verdict, so the stored copy missed every quote-level
+      // change made elsewhere — the board's shared-slot save above all: a
+      // section placed on the Shared first page still read "The shared first
+      // page needs at least one section." while the real gate said nothing.
+      // Cheap (two read waves, never throws: it returns [] on any DB error).
+      const freshQuoteChecks = computeReworkActivationProblems(c.env.DB, quote);
       const kv = (c.env as { CACHE?: { get?: (k: string) => Promise<string | null> } }).CACHE;
       const raw = typeof kv?.get === "function" ? await kv.get(preflightKvKey(variantHint)) : null;
       if (raw !== null && raw !== undefined) {
         const stored = JSON.parse(raw) as QuoteActivationPreflight;
-        return c.json({ quote_id: quote.public_id, sites, activation_preflight: stored });
+        return c.json({ quote_id: quote.public_id, sites, activation_preflight: withFreshQuoteChecks(stored, await freshQuoteChecks) });
       }
     } catch {
       // fall through to the real computation
@@ -6669,6 +6691,19 @@ export interface QuoteActivationPreflight {
   // putActivationHandler. Warnings never block. A legacy Quote (NULL
   // frame/theme/overrides) yields [] (14 §14.4).
   problems: Problem[];
+}
+
+// T11: swap a stored verdict's quote-level rows for freshly computed ones.
+// computeReworkActivationProblems is the ONLY producer of `activation.*` paths
+// and both verdict builders append its rows LAST (storeVariantPreflight and
+// computeQuoteActivationPreflight), so dropping the stored ones and appending
+// the fresh ones reproduces a fresh build's order exactly; a quote with no
+// quote-level change comes back byte-identical (same rows, same keys, same order).
+function withFreshQuoteChecks(stored: QuoteActivationPreflight, fresh: Problem[]): QuoteActivationPreflight {
+  const kept = (Array.isArray(stored.problems) ? stored.problems : []).filter(
+    (p) => !(p !== null && typeof p === "object" && typeof p.path === "string" && p.path.startsWith("activation.")),
+  );
+  return { ...stored, problems: [...kept, ...fresh] };
 }
 
 // KV key for the stored (advisory) per-variant verdict — the activation gate
