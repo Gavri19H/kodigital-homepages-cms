@@ -8,7 +8,7 @@ import { __resetDynamicRegistryForTests, dynOptionGroups, registerDynamicLanes }
 
 afterEach(__resetDynamicRegistryForTests);
 
-it("registers the eight L2 options on their supported component types", () => {
+it("registers the L2 options on their supported component types", () => {
   __resetDynamicRegistryForTests();
   registerDynamicLanes([l2]);
 
@@ -23,6 +23,7 @@ it("registers the eight L2 options on their supported component types", () => {
     secret: ["FreeTextQuestion"],
     tick_box: ["TwoButtonYesNo"],
     linked_words: ["TwoButtonYesNo", "TextBlock"],
+    choice_look: [...singleChoice, "MultiChoiceCardGroup"],
   };
   const groups = dynOptionGroups();
   expect(groups.map(group => group.key).sort()).toEqual(Object.keys(expectedTypes).sort());
@@ -32,13 +33,14 @@ it("registers the eight L2 options on their supported component types", () => {
       : key === "hidden_typing" || key === "secret" ? ["l2-secret", "l2-secret-guard"]
       : key === "units" ? ["l1", "l2-units"]
       : key === "after_answer" ? ["l1", "l2"]
-      : key === "number_look" ? ["l2-units"] : ["l2"];
+      : key === "number_look" ? ["l2-units"]
+      : key === "choice_look" ? ["l2-choice"] : ["l2"];
     expect(packs, key).toEqual(expectedPacks);
     expect([...forTypes].sort(), key).toEqual(expectedTypes[key]?.sort());
   }
 });
 
-it.each(["l2", "l2-media", "l2-secret", "l2-secret-guard", "l2-units"])("loads the generated %s pack within its byte budget and registers it once", name => {
+it.each(["l2", "l2-choice", "l2-media", "l2-secret", "l2-secret-guard", "l2-units"])("loads the generated %s pack within its byte budget and registers it once", name => {
   const js = LG_DYN_PACKS[name]?.js;
   ok(typeof js === "string", `Expected a generated ${name} pack`);
   expect(Buffer.byteLength(js)).toBeLessThanOrEqual(LG_DYN_PACK_MAX_BYTES);

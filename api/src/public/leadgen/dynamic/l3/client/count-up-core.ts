@@ -80,3 +80,41 @@ export function countUpText(text: string, tokens: readonly NumberToken[], from: 
   }
   return result + text.slice(cursor);
 }
+
+export interface CountText { original: string; tokens: NumberToken[] }
+
+// "Numbers count one after another": the numbers of all texts form one chain.
+// Each number counts from the one before (the first from `from`), so the whole
+// chain eases as one count. Text between two numbers appears when the second
+// starts; text after the last number appears when the last one starts.
+export function countUpInTurn(texts: readonly CountText[], from: number, progress: number): string[] {
+  const values = texts.flatMap(text => text.tokens.map(token => token.value));
+  let total = 0;
+  let prev = from;
+  for (const value of values) {
+    total += Math.abs(value - prev);
+    prev = value;
+  }
+  if (progress >= 1 || !(total > 0)) return texts.map(text => text.original);
+  let left = (1 - (1 - Math.max(0, progress)) ** 2) * total;
+  let turn = 0;
+  prev = from;
+  while (turn < values.length - 1 && left >= Math.abs(values[turn]! - prev)) {
+    left -= Math.abs(values[turn]! - prev);
+    prev = values[turn++]!;
+  }
+  const step = Math.abs(values[turn]! - prev);
+  const current = prev + (values[turn]! - prev) * (step ? left / step : 1);
+  let index = 0;
+  return texts.map(({ original, tokens }) => {
+    let out = "";
+    let cursor = 0;
+    for (const token of tokens) {
+      if (index > turn) return out;
+      out += original.slice(cursor, token.start)
+        + (index++ === turn ? formatValue(current, token) : original.slice(token.start, token.end));
+      cursor = token.end;
+    }
+    return index <= turn || index === values.length ? out + original.slice(cursor) : out;
+  });
+}

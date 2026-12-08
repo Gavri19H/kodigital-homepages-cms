@@ -3,7 +3,9 @@ import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { ACTION_UNIT, DYN_READY_GLOBAL, EVENT_DYN_VARS, EVENT_UNIT_CHOSEN } from "../../shared/actions";
 import { L2_KEYS, type NumberLook, type Units } from "../shared/types";
-import { convertNumbersInText, fromStored, startUnit, toStored, unitLabels, type Unit } from "../shared/units-math";
+import {
+  convertNumbersInText, fromStored, startUnit, toStored, UNIT_CHOSEN_PREFIX, unitLabels, unitName, type Unit,
+} from "../shared/units-math";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime; [DYN_READY_GLOBAL]?: Record<string, unknown> };
 type Component = LgComponentConfig & { dyn?: { [L2_KEYS.units]?: Units; [L2_KEYS.numberLook]?: NumberLook } };
@@ -14,7 +16,29 @@ const COUNTRY = "ready:country";
 const VISITOR_COUNTRY = "ready:visitor_country";
 const fields = new WeakMap<Component, { refresh(): void; unit(): Unit }>();
 const chosen = new Map<string, string>();
+// Number questions that share one unit choice, by internal field.
+type Member = { labels: Record<Unit, string>; follow?: string; unit(): Unit; apply(unit: Unit, manual: boolean | null): void };
+const members = new Map<string, Member>();
 let engine: LgDynEngineApi;
+
+// Every mounted question linked to this one through "follow", in either direction.
+function linked(field: string): Member[] {
+  const seen = new Set([field]);
+  const queue = [field];
+  for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
+    const next = [members.get(name)?.follow];
+    members.forEach((member, other) => { if (member.follow === name) next.push(other); });
+    for (const other of next) {
+      if (other && !seen.has(other) && members.has(other)) { seen.add(other); queue.push(other); }
+    }
+  }
+  seen.delete(field);
+  return [...seen].map(name => members.get(name)!);
+}
+
+function sameUnits(a: Record<Unit, string>, b: Record<Unit, string>): boolean {
+  return a.a === b.a && a.b === b.b;
+}
 
 function themeBig(el: HTMLElement): boolean {
   return getComputedStyle(el).getPropertyValue("--lg-dyn-number-look").trim() === "big";
@@ -96,14 +120,15 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
     button.addEventListener("click", () => {
       if (current === unit) return;
       window.removeEventListener(EVENT_DYN_VARS, byCountry);
-      select(unit);
+      select(unit, true);
       notify("change");
     });
     toggle.append(button);
     return button;
   });
 
-  function select(unit: Unit): void {
+  // share: false = the start unit; true = the visitor's choice; null = country data.
+  function select(unit: Unit, share: boolean | null = false): void {
     if (unit === current) return;
     current = unit;
     const label = labels[unit];
@@ -127,18 +152,33 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
     refresh();
     chosen.set(key, label);
     const id = "ready:unit_" + field;
-    (window[DYN_READY_GLOBAL] ??= {})[id] = unit === "a" ? "base" : "alt";
+    const named = UNIT_CHOSEN_PREFIX + field;
+    const ready = window[DYN_READY_GLOBAL] ??= {};
+    ready[id] = unit === "a" ? "base" : "alt";
+    ready[named] = unitName(units, unit);
     emit(EVENT_UNIT_CHOSEN, { question_key: key, unit: label });
-    emit(EVENT_DYN_VARS, { ids: [id] });
+    emit(EVENT_DYN_VARS, { ids: [id, named] });
+    if (share !== false) {
+      for (const other of linked(field)) if (sameUnits(other.labels, labels)) other.apply(unit, share);
+    }
   }
   function byCountry(): void {
     const country = runtime.vars(COUNTRY) || runtime.vars(VISITOR_COUNTRY) ||
       navigator.language.match(/^[a-z]+(?:-[a-z]{4})?-([a-z]{2})\b/i)?.[1];
-    select(startUnit(units, country));
+    select(startUnit(units, country), null);
   }
 
   fields.set(comp, { refresh: restore, unit: () => current });
-  if (units.start === "country") {
+  const followed = units.follow ? members.get(units.follow) : undefined;
+  members.set(field, {
+    labels, follow: units.follow, unit: () => current,
+    apply(unit, manual) {
+      if (manual) window.removeEventListener(EVENT_DYN_VARS, byCountry);
+      select(unit);
+    },
+  });
+  if (followed && sameUnits(followed.labels, labels)) select(followed.unit());
+  else if (units.start === "country") {
     window.addEventListener(EVENT_DYN_VARS, byCountry);
     byCountry();
   } else select(units.start);

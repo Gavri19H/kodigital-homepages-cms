@@ -15,7 +15,10 @@ export type CheckoutProps = {
   popular_text?: string;
   price_shown: PriceShown;
   texts?: { unit?: string; plans_label?: string; load_error?: string; retry?: string; no_offer?: string };
-  items?: Record<string, { name?: string; note?: string; badge?: string; media?: string; media_alt?: string }>;
+  items?: Record<string, {
+    name?: string; note?: string; badge?: string; media?: string; media_alt?: string;
+    note_when?: { versions?: string[]; other_than?: string };
+  }>;
 };
 
 export function pickedProduct(
@@ -30,6 +33,8 @@ export function pickedProduct(
 }
 
 let tabGroupCount = 0;
+// Plans the visitor tapped on this page, for "after the visitor picks another plan".
+const tapped: string[] = [];
 
 function span(parent: HTMLElement, className: string): HTMLElement {
   const el = appendElement(parent, "span");
@@ -64,6 +69,7 @@ export function renderPlans(
   }
 
   function select(product: OfferProduct): void {
+    tapped.push(product.key);
     choosePlan(state, product.key);
     // All views redraw together. Keep focus in the picker the visitor used.
     host.querySelector<HTMLElement>("[" + selectedAttr + "=true]")?.focus();
@@ -126,7 +132,8 @@ export function renderPlans(
     const info = span(row, "l9-info");
     part(info, "name", name, "b");
     if (!addon) part(info, "badge", badge);
-    part(info, "note", item.note);
+    const when = item.note_when;
+    if (!when || when.versions?.includes(variantLabel) || tapped.some(key => when.other_than && key !== when.other_than)) part(info, "note", item.note);
 
     const amount = span(row, "l9-amount");
     const shown = props.price_shown;

@@ -592,3 +592,24 @@ describe("L7 pop-up pages", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe("G-E pop-up shape chosen on the rule", () => {
+  it("opens a rule's chosen shape over the theme's, a button with its button-only rule's shape, else the theme's", () => {
+    const h = visit({ reduced: true, theme: { shape: "card" }, rules: [
+      { id: "answer-sheet", popup: "notice", where: ["start"], once: false, trigger: { kind: "after_answer" }, shape: "sheet" },
+      { id: "button-toast", popup: "empty", where: [], once: false, trigger: { kind: "manual" }, shape: "toast" },
+    ] as PopupRule[] });
+    const shape = () => ["sheet", "card", "toast"].filter(name => h.find(openHost).classList.contains("lg-dyn-popup--" + name));
+    h.runtime.c("answer", "membership", "member");
+    expect(shape()).toEqual(["sheet"]);
+    expect(h.el(1).style.borderRadius).toBe("var(--lg-radius-xl) var(--lg-radius-xl) 0 0");
+    h.close();
+    h.open("empty");
+    expect(shape()).toEqual(["toast"]);
+    expect(h.find(".lg-dyn-popup-backdrop")).toBeNull();
+    h.close();
+    h.open("notice");
+    expect(shape()).toEqual(["card"]);
+    expect(h.el(1).style.borderRadius).toBe("var(--lg-radius-xl)");
+  });
+});

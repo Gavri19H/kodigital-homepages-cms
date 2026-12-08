@@ -310,6 +310,7 @@ export const visualInspectorScript = `${pickerScript}
     if (changed) {
       Object.keys(defaults).forEach(function (name) { if (own(defaults[name], name)) delete props[name]; });
       delete props.axis_ticks;
+      delete props.ring;
       setAxisTicks(root, kind);
     }
     props.kind = kind;

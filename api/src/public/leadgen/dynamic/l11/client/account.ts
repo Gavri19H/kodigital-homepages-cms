@@ -6,6 +6,7 @@ import { answerRefNames } from "../../l1/answer-key";
 import { ACTION_SECRET } from "../../l2/shared/secret-rules";
 import { DYN_ADS_GLOBAL, DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_ACCOUNT } from "../../shared/actions";
 import type { AdIds } from "../../shared/attribution";
+import { splitName } from "../shared/picks";
 import type { ProjectedCell } from "../shared/project";
 import { reportingUrl, type Runners } from "./core";
 import { pickBrowserTemplate } from "./picks";
@@ -50,22 +51,32 @@ function saveSession(key: string, account: Account, refreshToken?: string) {
   } catch { /* The carrier still works for this page when storage is unavailable. */ }
 }
 
+function readConfig(ctx: Context): LgPublicConfig | undefined {
+  const config: LgPublicConfig | null = JSON.parse(document.getElementById("lg-config")?.textContent || "null");
+  if (config && config.quote_id === ctx.quotePublicId) return config;
+}
+
+// The questions an answer pick names, preferring an explicit question key.
+function questionParts(config: LgPublicConfig, key: string) {
+  const matches = config.sections.flatMap(section => flattenGridChildren(section.components))
+    .filter(part => part.internal_field && answerRefNames(part).includes(key));
+  const explicit = matches.filter(part => part.question_key === key);
+  return explicit.length ? explicit : matches;
+}
+
 // Only the password field of set_password receives this resolver. The engine's
 // public variable resolver deliberately hides a hidden-typing answer, and the
 // hidden-typing pack keeps it out of the answer store. Its secret action is the
 // one way to read it, and only this password request asks.
 function passwordValue(ref: string, ctx: Context): unknown {
   if (!ref.startsWith("answer:")) return ctx.values(ref);
-  const config: LgPublicConfig | null = JSON.parse(document.getElementById("lg-config")?.textContent || "null");
-  if (!config || config.quote_id !== ctx.quotePublicId) return;
+  const config = readConfig(ctx);
+  if (!config) return;
   let secret: string | undefined;
   window.__LG_DYN__?.actions?.[ACTION_SECRET]?.({ ref, use(value: string | undefined) { secret = value; } });
   if (secret !== undefined) return secret;
   const key = ref.slice(7);
-  const matches = config.sections.flatMap(section => flattenGridChildren(section.components))
-    .filter(part => part.internal_field && answerRefNames(part).includes(key));
-  const explicit = matches.filter(part => part.question_key === key);
-  const fields = new Set((explicit.length ? explicit : matches).map(part => part.internal_field));
+  const fields = new Set(questionParts(config, key).map(part => part.internal_field));
   if (fields.size !== 1) return;
   const [field] = fields;
   if (field) {
@@ -80,7 +91,11 @@ function fieldValue(field: Field, cell: ProjectedCell, ctx: Context, now: number
   if ("template" in source) {
     const read = cell.op === "set_password" && field.n === "password"
       ? (ref: string) => passwordValue(ref, ctx) : ctx.values;
-    return pickBrowserTemplate(source, read);
+    return pickBrowserTemplate(source, read, ref => {
+      const config = ref.startsWith("answer:") ? readConfig(ctx) : undefined;
+      const parts = config ? questionParts(config, ref.slice(7)) : [];
+      return parts[parts.length - 1];
+    });
   } else if ("event" in source) {
     switch (source.event) {
       case "page_url": return reportingUrl(window.location.href);
@@ -126,6 +141,8 @@ async function transform(value: unknown, steps: Field["t"]): Promise<unknown> {
         else if (/^(false|no|n|0)$/i.test(text.trim())) value = false;
         else value = undefined;
         break;
+      case "first_word":
+      case "after_first_word": value = splitName(value, step); break;
       case "iso_date":
       case "unix_s":
       case "unix_ms": {
@@ -281,12 +298,16 @@ export async function runAccountCell(cell: ProjectedCell, ctx: Context): Promise
     if (!fields || window[GLOBAL_ACCOUNT] !== account) return;
     const ads = window[DYN_ADS_GLOBAL] ?? window[DYN_READY_GLOBAL]?.["ready:ad_ids"] as AdIds | undefined;
     switch (cell.op) {
-      case "profile":
+      case "profile": {
+        // An existing account receives only the fields the operator chose for it.
+        const keep = cell.r?.existing_fields;
+        if (account.isReturning && keep) for (const name in fields) if (!keep.includes(name)) delete fields[name];
         Object.assign(fields, visitFields(fields, ads));
         if (ads?.fbp) fields.metaFbp = ads.fbp;
         if (ads?.fbc) fields.metaFbc = ads.fbc;
         await updateProfile(base, key, account, fields, true);
         break;
+      }
       case "checkout_opened": {
         if (!account.userId || checkoutOpened.has(account.userId)) return;
         checkoutOpened.add(account.userId);

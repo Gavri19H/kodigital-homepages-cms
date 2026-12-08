@@ -1,6 +1,7 @@
 import { conditionMet } from "../../../runtime/dependencies";
 import type { LgConditional, LgSectionConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSectionHost } from "../../client/hooks";
+import type { PopupsSettings } from "../popups-model";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 const runtime = window.__LG_DYN__;
@@ -136,6 +137,14 @@ function theme() {
   };
 }
 
+// The rule's Shape wins over the theme. A button-opened pop-up uses its "Only from a button" rule's Shape.
+function ruleShape(section: string, ruleId: string | undefined): string | undefined {
+  const config = engine!.config as LgDynEngineApi["config"] & { dyn?: { quote?: { popups?: PopupsSettings } } };
+  const shape = config.dyn?.quote?.popups?.rules.find(rule => ruleId === undefined
+    ? rule.trigger.kind === "manual" && rule.popup === section : rule.id === ruleId)?.shape;
+  return shape === "sheet" || shape === "card" || shape === "toast" ? shape : undefined;
+}
+
 function revealComponents(popup: Popup, answers: Record<string, unknown>): void {
   const hiddenIds = new Set<string>();
   originals.get(popup.index)?.forEach((condition, position) => {
@@ -174,6 +183,7 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
   if (active || !parent) return false;
 
   const settings = theme();
+  const shape = ruleShape(sectionPublicId, rule) ?? settings.shape;
   const host = dialog();
   const popup: Popup = {
     index, screen: engine.current(), section, rule, el, screenRelay: el.lgShow, host,
@@ -184,11 +194,11 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
   active = popup;
   parent.replaceChild(popup.placeholder, el);
   (document.getElementById("lg-funnel-root") ?? parent).appendChild(host);
-  host.className = "lg-dyn-popup-host lg-dyn-popup--" + settings.shape;
+  host.className = "lg-dyn-popup-host lg-dyn-popup--" + shape;
   host.setAttribute("data-lg-dyn-popup-open", "");
   host.setAttribute("aria-label", section.headline || "Pop-up");
   host.hidden = false;
-  if (settings.shape !== "toast") {
+  if (shape !== "toast") {
     const backdrop = document.createElement("div");
     backdrop.className = "lg-dyn-popup-backdrop";
     backdrop.style.backgroundColor = `color-mix(in srgb, var(--lg-dyn-role-text_primary, #000) ${settings.backdrop}%, transparent)`;
@@ -201,7 +211,7 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
     popup.closeButton = el.appendChild(x);
   }
   host.appendChild(el);
-  el.style.borderRadius = settings.shape === "sheet" ? `${settings.corner} ${settings.corner} 0 0` : settings.corner;
+  el.style.borderRadius = shape === "sheet" ? `${settings.corner} ${settings.corner} 0 0` : settings.corner;
   el.style.boxShadow = settings.shadow;
   el.hidden = false;
   revealComponents(popup, engine.answers());
@@ -216,7 +226,7 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
   runtime.c("screenEnter", index, section, el);
   runtime.emit("popup_shown", { popup: sectionPublicId, rule, source });
   if (active === popup && isOpen()) {
-    if (settings.shape === "toast") popup.timer = window.setTimeout(() => close("timeout"), settings.toastSeconds * 1000);
+    if (shape === "toast") popup.timer = window.setTimeout(() => close("timeout"), settings.toastSeconds * 1000);
     focusFirst(popup);
   }
   return true;

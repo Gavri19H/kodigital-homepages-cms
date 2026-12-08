@@ -14,9 +14,9 @@ function validLabel(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "" && [...value].length <= 8;
 }
 
-function readUnits(value: unknown): Units | DynIssue {
+function readUnits(value: unknown, node: Record<string, unknown>): Units | DynIssue {
   if (!isRecord(value)) return invalid("", "Choose a unit pair and a starting unit.");
-  const { pair, start, custom, b_countries } = value;
+  const { pair, start, custom, b_countries, follow } = value;
   if (pair !== "kg_lbs" && pair !== "cm_ftin" && pair !== "custom") {
     return invalid("pair", "Choose kg / lbs, cm / ft + in, or a custom pair.");
   }
@@ -47,6 +47,12 @@ function readUnits(value: unknown): Units | DynIssue {
     }
     units.b_countries = countries;
   }
+  if (follow !== undefined) {
+    if (typeof follow !== "string" || !/^[A-Za-z0-9_.-]{1,64}$/.test(follow) || follow === node.internal_field) {
+      return invalid("follow", "Choose another number question from the list to share its unit choice.");
+    }
+    units.follow = follow;
+  }
   return units;
 }
 
@@ -61,12 +67,12 @@ export const groups: DynOptionGroupDef[] = [
     key: L2_KEYS.units,
     forTypes: ["NumberInputQuestion"],
     packs: ["l1", "l2-units"],
-    validate(value) {
-      const result = readUnits(value);
+    validate(value, node) {
+      const result = readUnits(value, node);
       return "code" in result ? [result] : [];
     },
-    project(value) {
-      const units = readUnits(value);
+    project(value, node) {
+      const units = readUnits(value, node);
       if ("code" in units) return undefined;
       const { a, b } = unitLabels(units);
       return { ...units, base: a, alt: units.pair === "cm_ftin" ? "in" : b, factor: alternatePerBase(units) };

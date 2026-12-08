@@ -5,7 +5,7 @@ import type { AdIds } from "../../shared/attribution";
 import type { DynEventEnvelope } from "../../shared/moments";
 import { SPAN_TOKEN_RE } from "../../shared/variables";
 import { hasVaultReference, type Cell, type CellField, type Connector, type FieldSource, type PresetKey, type WebSpec } from "../shared/model";
-import { pickTemplate, type PickFormatContext } from "../shared/picks";
+import { pickTemplate, UNIT_VALUE_FORMAT, visitorUnitValue, type PickFormatContext } from "../shared/picks";
 import { applyTransforms } from "./transforms";
 
 export interface EventContext {
@@ -49,6 +49,7 @@ export function resolveSource(src: FieldSource, ctx: EventContext): unknown {
       const value = ctx.values[ref];
       if (!format || value === undefined) return value;
       const context = ctx.formatContexts?.[ref] ?? { locale: "en-US" };
+      if (format === UNIT_VALUE_FORMAT) return visitorUnitValue(value, context.unit);
       const feetAndInches = format === "unit_visitor" && context.unit?.pair === "cm_ftin" && context.unit.chosen === "alt";
       return formatValue(value, feetAndInches ? "cm_ftin" : format, context);
     });

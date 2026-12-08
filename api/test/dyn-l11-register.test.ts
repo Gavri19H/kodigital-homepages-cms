@@ -222,7 +222,7 @@ it("lists the account, visitor and emitter properties in the quote's variable pi
     number: ["amount", "depth", "discount_percent", "index", "position", "price", "seconds", "total_answered", "total_time_ms"],
     money: ["predicted_value"],
     text: ["ab_variant", "action", "addon_id", "addon_ids", "addon_name", "answer", "answer_words", "card_funding",
-      "code", "content_name", "currency", "email", "error_message", "first_answer", "first_name", "first_purchase",
+      "code", "content_name", "currency", "email", "error_message", "first_answer", "first_name", "first_purchase", "google_conversion",
       "kind", "label", "part", "part_name", "payment_method", "plan_id", "plan_ids", "plan_name", "plan_type",
       "platform", "popup", "provider", "question_key", "reason", "rule", "screen_id", "screen_name", "section",
       "source", "text", "transaction_id", "url", "visual_name"],

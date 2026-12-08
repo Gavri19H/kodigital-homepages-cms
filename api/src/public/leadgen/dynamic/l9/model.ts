@@ -37,7 +37,10 @@ const PRODUCT_KEY = /^[a-z0-9_]{1,40}$/;
 // L8 product offers have their own prefix and the same Crockford ULID as auctions.
 const PRODUCT_OFFER_ID = /^lgpo_[0-9A-HJKMNP-TV-Z]{26}$/;
 
-type CheckoutItem = Partial<Record<(typeof ITEM_TEXT_FIELDS)[number] | "media", string>>;
+// When the line under the name shows. Absent: always. Otherwise when any choice holds:
+// the visitor's A/B version is listed, or the visitor has tapped a plan other than `other_than`.
+type NoteWhen = { versions?: string[]; other_than?: string };
+type CheckoutItem = Partial<Record<(typeof ITEM_TEXT_FIELDS)[number] | "media", string>> & { note_when?: NoteWhen };
 export interface CheckoutProps {
   source: { auction: string; offer?: never } | { offer: string; auction?: never };
   mode: (typeof MODES)[number];
@@ -65,7 +68,7 @@ const PROP_FIELDS = [
   "source", ...Object.keys(CHECKOUT_DEFAULTS), "products", ...PRODUCT_PICKERS, "picked_first_by_variant",
   "popular_text", "items", "texts", "show_save_line", "dyn",
 ];
-const ITEM_FIELDS = [...ITEM_TEXT_FIELDS, "media"];
+const ITEM_FIELDS = [...ITEM_TEXT_FIELDS, "media", "note_when"];
 const SHOW_FIELDS = PARTS.map(part => part.key);
 
 // The studio can preview a newly added part before the operator picks a source.
@@ -172,6 +175,29 @@ function readTextFields<K extends string>(
   return texts;
 }
 
+function readNoteWhen(value: unknown, path: string, issues?: DynIssue[]): NoteWhen | undefined {
+  const message = "Choose when to show the line under the name.";
+  if (!isRecord(value)) {
+    issue(issues, path, message);
+    return;
+  }
+  checkFields(value, ["versions", "other_than"], path, issues);
+  const when: NoteWhen = {};
+  if (value.versions !== undefined) {
+    const versions = Array.isArray(value.versions) ? value.versions : [];
+    const valid = versions.length > 0 && new Set(versions).size === versions.length &&
+      versions.every(label => typeof label === "string" && !!label.trim() && label.length <= 64);
+    if (valid) when.versions = versions as string[];
+    else issue(issues, `${path}.versions`, "Choose each version once.");
+  }
+  if (value.other_than !== undefined && isProductKey(value.other_than, `${path}.other_than`, issues)) when.other_than = value.other_than;
+  if (!when.versions && !when.other_than) {
+    if (value.versions === undefined && value.other_than === undefined) issue(issues, path, message);
+    return;
+  }
+  return when;
+}
+
 function readItems(value: Record<string, unknown>, issues?: DynIssue[]): CheckoutProps["items"] {
   const items: [string, CheckoutItem][] = [];
   for (const [key, raw] of Object.entries(value)) {
@@ -183,6 +209,10 @@ function readItems(value: Record<string, unknown>, issues?: DynIssue[]): Checkou
     }
     checkFields(raw, ITEM_FIELDS, path, issues);
     const item: CheckoutItem = readTextFields(raw, ITEM_TEXT_FIELDS, path, issues);
+    if (raw.note_when !== undefined) {
+      const when = readNoteWhen(raw.note_when, `${path}.note_when`, issues);
+      if (when) item.note_when = when;
+    }
     if (raw.media !== undefined) {
       if (typeof raw.media !== "string" || !raw.media.trim()) {
         issue(issues, `${path}.media`, "Choose a picture from the media library.");

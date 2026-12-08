@@ -126,6 +126,9 @@
   </button><button type="button" class="lg-tplbox-card" data-tplbox-pick="images">
     <span class="lg-tplbox-card-letter">G</span>
     <span>Images</span>
+  </button><button type="button" class="lg-tplbox-card" data-tplbox-pick="back">
+    <span class="lg-tplbox-card-letter">H</span>
+    <span>Back button</span>
   </button><button type="button" class="lg-tplbox-card selected" data-tplbox-pick="progress">
     <span class="lg-tplbox-card-letter">I</span>
     <span>Progress</span>
@@ -179,6 +182,16 @@
     <div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="logo">
   <h3>B &middot; Logo</h3>
   <p class="form-help">The header logo &mdash; sourced from the selected preview site's branding by default.</p>
+  <label class="lg-tpl2-toggle-row">
+    <span class="lg-tpl2-toggle-copy">
+      <span class="lg-tpl2-toggle-title">Show header</span>
+      <span class="lg-tpl2-toggle-help">Turn off to show no logo bar at all. The progress bar and back button keep their own settings.</span>
+    </span>
+    <span class="lg-tpl2-switch">
+      <input type="checkbox" data-frame-key="header.enabled" class="lg-tpl2-switch-input" />
+      <span class="lg-tpl2-switch-track" aria-hidden="true"><span class="lg-tpl2-switch-knob"></span></span>
+    </span>
+  </label>
   <div class="form-group"><label class="form-label">Logo source</label><select class="form-select" data-frame-key="header.logo_source"><option value="site">Site logo (auto)</option><option value="cms_fallback">CMS fallback</option></select></div>
   <div class="form-group"><label class="form-label">Logo size</label><select class="form-select" data-frame-key="header.logo_size"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select></div>
   <div class="form-group"><label class="form-label">Alignment</label><select class="form-select" data-frame-key="header.logo_align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select><p class="form-help">Where the logo sits in the header bar.</p></div>
@@ -377,6 +390,13 @@
   </div></template>
   <button type="button" class="btn btn-sm btn-secondary" data-tplbox-add="images">+ Add an image</button>
 </div>
+    <div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="back">
+  <h3>H &middot; Back button</h3>
+  <p class="form-help">Takes the visitor to the previous screen. It is hidden on the first screen.</p>
+  <div class="form-group"><label class="form-label">Style</label><select class="form-select" data-frame-key="back.style"><option value="hidden">Hidden</option><option value="text">Text only</option><option value="icon_text">Arrow + text</option><option value="button">Button</option><option value="round_icon">Round icon</option></select></div>
+  <div class="form-group"><label class="form-label">Position</label><select class="form-select" data-frame-key="back.position"><option value="under_header_left">Under the header</option><option value="in_card">Inside the card</option><option value="below_card">Below the card</option><option value="footer">In the footer</option><option value="beside_progress">Beside the progress bar</option></select><p class="form-help">Beside the progress bar puts the button at the start of the progress row; with the progress bar off it sits under the header.</p></div>
+  <div class="form-group"><label class="form-label">Label</label><input class="form-input" data-frame-key="back.label" placeholder="Back" /><p class="form-help">The words on the button. With Round icon they are read out by screen readers instead.</p></div>
+</div>
     <div class="lg-inspector-panel lg-panel-card active" data-tplbox-panel="progress">
   <h3>I &middot; Progress</h3>
   <p class="form-help">Shows visitors how far through the funnel they are.</p>
@@ -437,6 +457,16 @@
       <span class="lg-tpl2-switch-track" aria-hidden="true"><span class="lg-tpl2-switch-knob"></span></span>
     </span>
   </label></div>
+  <label class="lg-tpl2-toggle-row">
+    <span class="lg-tpl2-toggle-copy">
+      <span class="lg-tpl2-toggle-title">Stick progress row</span>
+      <span class="lg-tpl2-toggle-help">Keeps the progress row at the top of the screen while the visitor scrolls, with or without a header.</span>
+    </span>
+    <span class="lg-tpl2-switch">
+      <input type="checkbox" data-frame-key="progress.sticky" class="lg-tpl2-switch-input" />
+      <span class="lg-tpl2-switch-track" aria-hidden="true"><span class="lg-tpl2-switch-knob"></span></span>
+    </span>
+  </label>
   <p class="lg-region-note lg-hidden" id="lg-tpl-progress-numbered-note">Numbered steps always show the step label &mdash; that is what makes them numbered.</p>
   <p class="lg-region-note">Progress counts the sections of this funnel variant automatically.</p>
 </div>

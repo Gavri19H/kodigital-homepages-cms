@@ -478,3 +478,83 @@ describe("L7 visitor pop-up rules", () => {
     expect(h.visiblePopup()).toBe(discount);
   });
 });
+
+describe("G-E split leave triggers and once per screen visit", () => {
+  it("opens a desktop-pointer rule on a top-edge exit only, never on back, and leaves browser history alone", async () => {
+    const h = await visit([rule({ kind: "leave_pointer" })], { fine: true, start: 1 });
+    expect(h.history.pushState).not.toHaveBeenCalled();
+    expect(h.runtime.c("back")).not.toBe(true);
+    await h.browserBack();
+    expect(h.visiblePopup()).toBeNull();
+    h.leaveTop(0);
+    expect(h.visiblePopup()).toBe(discount);
+  });
+
+  it("never opens a desktop-pointer rule on a touch screen", async () => {
+    const h = await visit([rule({ kind: "leave_pointer" })], { fine: false, start: 1 });
+    expect(h.document.root.listeners.get("mouseleave") ?? []).toHaveLength(0);
+    h.leaveTop(0);
+    expect(h.visiblePopup()).toBeNull();
+  });
+
+  it("opens a presses-back rule on frame and browser back, never on a desktop top-edge exit", async () => {
+    const h = await visit([rule({ kind: "back_press" }, { once: false })], { fine: true, start: 1 });
+    expect(h.document.root.listeners.get("mouseleave") ?? []).toHaveLength(0);
+    h.leaveTop(0);
+    expect(h.visiblePopup()).toBeNull();
+    expect(h.history.pushState.mock.calls).toEqual([[{ lgDynL7: 1 }, ""]]);
+    expect(h.runtime.c("back")).toBe(true);
+    expect(h.visiblePopup()).toBe(discount);
+    h.close();
+    await h.browserBack();
+    expect(h.visiblePopup()).toBe(discount);
+    expect(h.history.back).not.toHaveBeenCalled();
+  });
+
+  it("keeps each split rule to its own event when both are on one quote", async () => {
+    const h = await visit([
+      rule({ kind: "leave_pointer" }, { once: false }),
+      rule({ kind: "back_press" }, { id: "back", popup: "terms-popup", once: false }),
+    ], { fine: true, start: 1 });
+    h.leaveTop(0);
+    expect(h.visiblePopup()).toBe(discount);
+    h.close();
+    expect(h.runtime.c("back")).toBe(true);
+    expect(h.visiblePopup()).toBe("terms-popup");
+    expect(h.shown().map(props => props.rule)).toEqual(["offer", "back"]);
+  });
+
+  it("opens a once-per-screen-visit rule again only after the visitor leaves and returns to the screen", async () => {
+    const storage = memoryStorage();
+    const rules = [rule({ kind: "after_answer" }, { once: "screen_visit" })];
+    const h = await visit(rules, { storage, start: 1 });
+    h.runtime.c("answer", question, "first");
+    expect(h.visiblePopup()).toBe(discount);
+    h.close();
+    h.runtime.c("answer", question, "second");
+    expect(h.visiblePopup()).toBeNull();
+    await h.show(0);
+    h.runtime.c("answer", question, "elsewhere");
+    expect(h.visiblePopup()).toBeNull();
+    await h.show(1);
+    h.runtime.c("answer", question, "third");
+    expect(h.visiblePopup()).toBe(discount);
+    expect(h.shown()).toHaveLength(2);
+    expect(storage.getItem(storageKey)).toBeNull();
+    const reload = await visit(rules, { storage, start: 1 });
+    reload.runtime.c("answer", question, "again");
+    expect(reload.visiblePopup()).toBe(discount);
+  });
+
+  it("counts a once-per-screen-visit desktop exit once per visit to the screen", async () => {
+    const h = await visit([rule({ kind: "leave_pointer" }, { once: "screen_visit" })], { fine: true, start: 1 });
+    h.leaveTop(0);
+    h.close();
+    h.leaveTop(0);
+    expect(h.shown()).toHaveLength(1);
+    await h.show(0);
+    await h.show(1);
+    h.leaveTop(0);
+    expect(h.shown()).toHaveLength(2);
+  });
+});

@@ -97,6 +97,8 @@ import {
 } from "../../public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynCloneSteps, dynContinueTimingValidators, dynSectionFields, packsFor, usesDynamic, type DynIssue } from "../../public/leadgen/dynamic/registry";
+import { answerMediaPreviewCss } from "../../public/leadgen/dynamic/l2/media";
+import { withPlainMediaUrls } from "../../public/templates/responsive-img";
 import { LEADGEN_RUNTIME_JS } from "../../public/leadgen/runtime/engine-bundle.generated";
 import { LEADGEN_TEMPLATE_VERSION } from "../../cache/cache-keys";
 import { escapeHtml } from "../templates/layout";
@@ -2151,9 +2153,10 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // evaluateDependencies runs over the §8.5 flattened LEAF projection (its
     // own canonical flatten) — nested questions participate like top-level.
     dependencies = evaluateDependencies(nodes, normalized.answers);
-    visible = new Set(
+    const shown = new Set(
       dependencies.components.filter((cc) => cc.visible).map((cc) => cc.question_id),
     );
+    visible = shown;
     // Filter the render to the visible LEAVES only — a component whose inline
     // conditional is unmet (or fail-closed on an unanswered `when`) is dropped
     // from the previewed HTML, exactly as the P7 runtime will hide it. §8.5:
@@ -2164,7 +2167,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // Visible walk too — a legacy body's empty-default ctx renders
     // byte-identically (pinned); a body naming headline/continue/overrides
     // gets bound text + §11.5 + layer-4 in dependency sims as well.
-    rendered = renderSectionComponentsVisible(nodes, renderDesign, visible, sectionCtx);
+    rendered = withPlainMediaUrls(() => renderSectionComponentsVisible(nodes, renderDesign, shown, sectionCtx));
     // The count mirrors what renders: visible LEAF nodes (flat content: the
     // exact pre-§8.5 filtered-list length — flatten is the identity there).
     componentCount = flattenComponents(nodes).filter(
@@ -2174,7 +2177,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // No basis ⇒ the classic full-render preview; the renderer receives the
     // FULL tree (container presets recurse) + the §3.4 sectionCtx (legacy
     // bodies produce the empty-default ctx → byte-identical output).
-    rendered = renderSectionComponents(nodes, renderDesign, sectionCtx);
+    rendered = withPlainMediaUrls(() => renderSectionComponents(nodes, renderDesign, sectionCtx));
     componentCount = nodes.length;
   }
 
@@ -2189,7 +2192,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     sim.state === "validation_success" ||
     sim.state === "validation_error"
   ) {
-    rendered = applyPreviewSimMarkup(rendered, nodes, renderDesign, {
+    const simRendered = rendered;
+    rendered = withPlainMediaUrls(() => applyPreviewSimMarkup(simRendered, nodes, renderDesign, {
       state: sim.state,
       markSelection,
       answers: normalizedAnswers,
@@ -2198,7 +2202,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
         dependencies === null
           ? null
           : new Map(dependencies.components.map((cc) => [cc.question_id, cc.required_now])),
-    });
+    }));
   }
 
   // --- v2.5 13 §13.4 frame_context render (composed early-return) -----------
@@ -2224,8 +2228,9 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     // Root identity: real funnel/quote ids; the variant leg is honest — the
     // resolved variant's id/content_version, or the preview placeholder when
     // the caller pinned no variant (the events-doc idiom, never a faked id).
-    const composed =
-      frame.composition === null
+    const composition = frame.composition;
+    const composed = withPlainMediaUrls(() =>
+      composition === null
         ? renderLegacyShell({
             designId: frame.design.id,
             funnelId: frame.funnelPublicId,
@@ -2240,8 +2245,8 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
             // the frame's stored funnel/variant theme_json would otherwise
             // resolve to (§10.6 parity with the Style-tab "Manage theme"
             // override intent).
-            effectiveTokens: themeTokens ?? frame.composition.effectiveTokens,
-            frame: frame.composition.frame,
+            effectiveTokens: themeTokens ?? composition.effectiveTokens,
+            frame: composition.frame,
             siteBranding: frame.branding,
             // Rework §8.8 (follow-up round, conductor-granted): this whole
             // endpoint (POST /api/admin/leadgen/sections/preview) is ONLY
@@ -2264,7 +2269,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
               quoteId: frame.quotePublicId,
               contentVersion: frame.variantContentVersion ?? 0,
             },
-          });
+          }));
     const { funnelChromeCss, FUNNEL_DESIGN_SCOPE_ATTR } = await import(
       "../../public/leadgen/designs/default-funnel/styles"
     );
@@ -2279,7 +2284,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
             frameRegions: true,
           });
     const preview: Record<string, unknown> = {
-      css,
+      css: css + answerMediaPreviewCss(nodes),
       desktop: composed,
       mobile: composed,
       component_count: componentCount,
@@ -2315,7 +2320,7 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
   const desktopHtml = wrap("desktop", design.header.contentMaxWidth);
   const mobileHtml = wrap("mobile", design.breakpoints.mobileMax);
   const preview: Record<string, unknown> = {
-    css: funnelChromeCss(design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`),
+    css: funnelChromeCss(design, `[${FUNNEL_DESIGN_SCOPE_ATTR}="${design.id}"]`) + answerMediaPreviewCss(nodes),
     desktop: desktopHtml,
     mobile: mobileHtml,
     component_count: componentCount,

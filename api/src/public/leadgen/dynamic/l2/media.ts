@@ -1,7 +1,8 @@
 import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
 import { LEADGEN_ICONS, leadgenIconSvg } from "../../components/icons.generated";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
-import { MEDIA_SIZE_PX, type PublicAnswerMedia, type PublicMediaItem } from "./shared/media-markup";
+import { choiceLookCss, usesChoiceLook } from "./choice-look";
+import { MEDIA_SIZE_PX, mediaCss, type PublicAnswerMedia, type PublicMediaItem } from "./shared/media-markup";
 import { L2_CHOICE_TYPES, L2_KEYS, type AnswerMedia } from "./shared/types";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -112,5 +113,37 @@ export const groups: DynOptionGroupDef[] = [
       return issues;
     },
     project: (value, node) => readMedia(value, node, []),
+    // The Studio canvas and quote preview run no client script. The same
+    // attributes the visitor hook sets let them place the media as chosen.
+    serverAttrs(value, node): Record<string, string> {
+      const media = readMedia(value, node, []);
+      if (!media) return {};
+      return {
+        "data-l2-place": media.place,
+        "data-l2-size": media.size,
+        ...(media.bleed === true && { "data-l2-bleed": "" }),
+      };
+    },
   },
 ];
+
+function usesAnswerMedia(nodes: unknown): boolean {
+  if (!Array.isArray(nodes)) return false;
+  return nodes.some(node => {
+    if (!isRecord(node)) return false;
+    const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
+    if (dyn && Object.hasOwn(dyn, L2_KEYS.media) && (L2_CHOICE_TYPES as readonly unknown[]).includes(node.type)
+      && readMedia(dyn[L2_KEYS.media], node, []) !== undefined) return true;
+    return usesAnswerMedia(node.children);
+  });
+}
+
+function usesLook(nodes: unknown): boolean {
+  return Array.isArray(nodes) && nodes.some(node => isRecord(node) && (usesChoiceLook(node) || usesLook(node.children)));
+}
+
+// Answer-media and answer-layout rules for a script-free admin preview of
+// these components; "" when no component uses either.
+export function answerMediaPreviewCss(nodes: unknown): string {
+  return (usesAnswerMedia(nodes) ? mediaCss() : "") + (usesLook(nodes) ? choiceLookCss() : "");
+}

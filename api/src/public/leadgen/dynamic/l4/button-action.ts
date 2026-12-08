@@ -8,11 +8,11 @@ const FIELDS: Record<ButtonDo, readonly (keyof ButtonAction)[]> = {
   continue: [],
   go_to: ["screen"],
   skip: [],
-  link: ["links", "new_tab"],
-  copy: ["copy", "copied_label", "hide_when_empty"],
+  link: ["links", "new_tab", "then_screen"],
+  copy: ["copy", "copied_label", "hide_when_empty", "then_screen"],
   popup_open: ["popup"],
-  popup_close: [],
-  price_list: ["list", "close_popup"],
+  popup_close: ["then_screen"],
+  price_list: ["list", "close_popup", "then_screen"],
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -83,8 +83,14 @@ function validateCopy(copy: unknown): DynIssue[] {
   return issues;
 }
 
-function validate(value: unknown): DynIssue[] {
+export function copiesSecret(node: Record<string, unknown> | undefined): boolean {
+  const props = node?.props;
+  return isRecord(props) && isRecord(props.dyn) && props.dyn[L4_KEYS.secret] !== undefined;
+}
+
+function validate(value: unknown, node?: Record<string, unknown>): DynIssue[] {
   if (!isRecord(value)) return [issue("", "Choose a button action.")];
+  const hasSecret = copiesSecret(node);
   const action = BUTTON_DOS.find(name => name === value.do);
   if (!action) return [issue("do", "Choose a supported button action.")];
   const fields = FIELDS[action];
@@ -100,11 +106,20 @@ function validate(value: unknown): DynIssue[] {
           issues.push(issue(key, `Choose a ${label} for this button.`));
         }
         break;
+      case "then_screen":
+        // Optional. A link that replaces this page cannot be followed by a screen.
+        if (entry === undefined) break;
+        if (typeof entry !== "string" || !ID.test(entry)) issues.push(issue(key, "Choose a screen to go to next."));
+        else if (action === "link" && value.new_tab !== true) {
+          issues.push(issue(key, "Open the link in a new tab to also go to a screen."));
+        }
+        break;
       case "links":
         issues.push(...validateLinks(entry));
         break;
       case "copy":
-        issues.push(...validateCopy(entry));
+        // A hidden answer (L4_KEYS.secret) is copied from page memory; it needs no text.
+        if (entry !== undefined || !hasSecret) issues.push(...validateCopy(entry));
         break;
       case "copied_label":
         if (entry !== undefined && (typeof entry !== "string" || entry.length > 40)) {
@@ -138,8 +153,8 @@ export const group: DynOptionGroupDef = {
   forTypes: ["ContinueButton"],
   packs: ["l4"],
   validate,
-  project(value) {
-    if (validate(value).length > 0) return undefined;
+  project(value, node) {
+    if (validate(value, node).length > 0) return undefined;
     const { icon, ...action } = value as ButtonAction;
     if (icon) return { ...action, icon_svg: buttonIconSvg(icon.name), icon_place: icon.place };
     return action.do === "continue" ? undefined : action;

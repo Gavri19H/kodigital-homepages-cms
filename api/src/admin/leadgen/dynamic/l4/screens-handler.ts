@@ -2,7 +2,33 @@ import { projectPopups } from "../../../../public/leadgen/dynamic/l7/popups-mode
 import type { DynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
 import type { LeadgenSectionRow } from "../../db-types";
 
-type ScreenRow = Pick<LeadgenSectionRow, "public_id" | "section_name" | "headline_text" | "display_mode">;
+type ScreenRow = Pick<LeadgenSectionRow, "public_id" | "section_name" | "headline_text" | "display_mode"> & { content_json?: string | null };
+type Part = { question_key?: unknown; internal_field?: unknown; props?: { label?: unknown; dyn?: Record<string, unknown> }; children?: unknown };
+
+// "Copy a value" can copy a hidden answer from page memory. List the quote's
+// hidden-typing questions by the reference the visitor runtime resolves.
+function hiddenAnswers(rows: ScreenRow[]): { ref: string; label: string }[] {
+  const found = new Map<string, string>();
+  function walk(parts: unknown, sectionName: string): void {
+    if (!Array.isArray(parts)) return;
+    for (const part of parts as Part[]) {
+      if (!part || typeof part !== "object") continue;
+      walk(part.children, sectionName);
+      const dyn = part.props?.dyn;
+      if (!dyn || typeof dyn !== "object" || !("hidden_typing" in dyn || dyn.secret === true)) continue;
+      const name = typeof part.question_key === "string" && part.question_key ? part.question_key : part.internal_field;
+      if (typeof name !== "string" || !/^[A-Za-z0-9_-]+$/.test(name)) continue;
+      const label = typeof part.props?.label === "string" && part.props.label.trim() ? part.props.label.trim() : sectionName;
+      if (!found.has("answer:" + name)) found.set("answer:" + name, label);
+    }
+  }
+  for (const row of rows) {
+    try {
+      walk((JSON.parse(row.content_json ?? "{}") as { components?: unknown }).components, row.section_name);
+    } catch { /* A damaged section lists no answers. */ }
+  }
+  return [...found].map(([ref, label]) => ({ ref, label }));
+}
 
 export const screensHandler: DynAdminRoute["handler"] = async c => {
   // The admin selector imports the public resolver, which loads this lane.
@@ -20,7 +46,7 @@ export const screensHandler: DynAdminRoute["handler"] = async c => {
   if (!quote) return c.json({ error: "Quote not found" }, 404);
 
   const sections = await db.prepare(`
-    SELECT s.public_id, s.section_name, s.headline_text, s.display_mode
+    SELECT s.public_id, s.section_name, s.headline_text, s.display_mode, s.content_json
     FROM leadgen_funnel_variant_sections p
     JOIN leadgen_sections s ON s.id = p.section_id
     WHERE p.quote_id = ? OR p.variant_id IN (
@@ -49,11 +75,13 @@ export const screensHandler: DynAdminRoute["handler"] = async c => {
     sections.results.push(...attached.results);
   }
 
+  const secrets = hiddenAnswers(sections.results);
   const screens = sections.results.map(section => ({
     id: section.public_id,
     name: section.section_name,
     headline: section.headline_text ?? "",
     popup: section.display_mode === "popup",
   }));
-  return c.json({ screens });
+  // Quotes without hidden answers keep their original response.
+  return c.json(secrets.length ? { screens, secrets } : { screens });
 };

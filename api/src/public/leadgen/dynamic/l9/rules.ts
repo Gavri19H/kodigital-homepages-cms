@@ -2,6 +2,10 @@ import type { DynReadyVariable, DynRuleFieldProvider, DynServerRuleEvaluator } f
 
 export const HAS_PURCHASED_FIELD = "dyn:l9:has_purchased";
 export const OFFER_AVAILABLE_FIELD = "dyn:l9:offer_available";
+export const BACK_FROM_PAYMENT_FIELD = "dyn:l9:back_from_payment";
+// Page memory: an extra price list (exit pop-up) was applied / the offer applied a code from the link.
+export const EXIT_CLAIMED_FIELD = "dyn:l9:exit_claimed";
+export const COUPON_APPLIED_FIELD = "dyn:l9:coupon_applied";
 
 export async function quoteHasCheckout(db: D1Database, quoteId: number): Promise<boolean> {
   const row = await db.prepare(`
@@ -28,6 +32,9 @@ export const checkoutRuleFields: DynRuleFieldProvider = {
     return [
       { internal_field: HAS_PURCHASED_FIELD, label: "Has purchased" },
       { internal_field: OFFER_AVAILABLE_FIELD, label: "Offer available" },
+      { internal_field: BACK_FROM_PAYMENT_FIELD, label: "Came back from payment without paying" },
+      { internal_field: EXIT_CLAIMED_FIELD, label: "Exit discount claimed" },
+      { internal_field: COUPON_APPLIED_FIELD, label: "Coupon applied" },
     ].map(field => ({ ...field, group: "visitor", choices, stored_choices: choices.map(({ value, label }) => ({ label, stored: value })) }));
   },
 };
@@ -67,6 +74,7 @@ const readyVariables: Array<[name: string, label: string, valueType: DynReadyVar
   ["offer_arm", "Offer selection method", "text"],
   ["link_code", "Link code", "text"],
   ["link_code_kind", "Link code type", "text"],
+  ["checkout_coupon_id", "Coupon id (payment provider)", "text"],
   ["plan_type", "Plan type", "text"],
   ["first_purchase", "First or returning purchase", "text"],
   ["payment_method", "Payment method", "text"],

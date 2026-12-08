@@ -77,6 +77,9 @@ import {
   THEME_BUTTON_SELECTED_STYLES,
   THEME_BUTTON_STYLES,
   THEME_DISPLAY_SIZE_SCALES,
+  THEME_HEADLINE_PX_OPTIONS,
+  THEME_HEADLINE_WEIGHT_LABELS,
+  THEME_HEADLINE_WEIGHTS,
   THEME_RECORD_BUTTON_SIZES,
   THEME_RECORD_CORNERS,
   THEME_RECORD_EXTRA_ROLE_KEYS,
@@ -888,6 +891,39 @@ function fontSelectRow(id: string, label: string, current: ThemeRecordFontName, 
         </div>`;
 }
 
+// Gap-fix G row 3 - "Headline size (px)" and "Headline weight" in the Type
+// tab. Both are PICKED from theme.ts's closed lists (never typed); the first
+// option clears the field so the display ramp / base design decide again. The
+// change rides the SAME patchTheme() every Type control uses, as a number.
+function headlineTypeSelectRow(
+  id: string,
+  label: string,
+  field: "headline_px" | "headline_weight",
+  options: ReadonlyArray<{ value: number; label: string }>,
+  current: number | undefined,
+  themeId: string,
+): string {
+  const opts =
+    `<option value=""${current === undefined ? " selected" : ""}>Theme default</option>` +
+    options
+      .map((o) => `<option value="${o.value}"${o.value === current ? " selected" : ""}>${escapeHtml(o.label)}</option>`)
+      .join("");
+  return `<div><div style="font-size:12px;font-weight:600;color:${TM_COLOR.fieldLabel};margin-bottom:5px">${escapeHtml(label)}</div>
+          <div style="position:relative;display:flex;align-items:center;justify-content:space-between;padding:9px 12px;border:1px solid ${TM_COLOR.lineControl};border-radius:8px">
+            <select id="${id}" data-tm-headline-field="${field}" data-theme-id="${escapeHtml(themeId)}" style="appearance:none;-webkit-appearance:none;border:0;background:transparent;outline:none;font-size:14px;color:${TM_COLOR.fontPreview};width:100%;cursor:pointer">${opts}</select>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" style="pointer-events:none;flex:0 0 auto"><path d="M6 9l6 6 6-6" stroke="${TM_COLOR.chevron}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+        </div>`;
+}
+const HEADLINE_PX_OPTS: ReadonlyArray<{ value: number; label: string }> = THEME_HEADLINE_PX_OPTIONS.map((n) => ({
+  value: n,
+  label: `${n} px`,
+}));
+const HEADLINE_WEIGHT_OPTS: ReadonlyArray<{ value: number; label: string }> = THEME_HEADLINE_WEIGHTS.map((w) => ({
+  value: w,
+  label: THEME_HEADLINE_WEIGHT_LABELS[w],
+}));
+
 const FIELD_HEIGHT_OPTS: ReadonlyArray<{ value: ThemeRecordFieldHeight; label: string }> = [
   { value: "small", label: "Small" },
   { value: "medium", label: "Medium" },
@@ -1283,6 +1319,11 @@ function renderCenterEditor(
            inline theme editor's SAME "Display size" control (Round-4 P6b
            round 1, ui-quotes.ts). Absent ⇒ "m" (base) ⇒ identity. -->
       <div style="max-width:50%;margin-bottom:24px"><div style="font-size:12px;font-weight:600;color:${TM_COLOR.fieldLabel};margin-bottom:6px">Display size</div>${segmentedControl("typography", "display_size", DISPLAY_SIZE_OPTS, theme.typography.display_size ?? "m", theme.id)}</div>
+      <div data-pin="g-headline-type" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:6px">
+        ${headlineTypeSelectRow("tm-headline-px", "Headline size (px)", "headline_px", HEADLINE_PX_OPTS, theme.typography.headline_px, theme.id)}
+        ${headlineTypeSelectRow("tm-headline-weight", "Headline weight", "headline_weight", HEADLINE_WEIGHT_OPTS, theme.typography.headline_weight, theme.id)}
+      </div>
+      <div style="font-size:11.5px;color:${TM_COLOR.subtitle};line-height:1.45;margin-bottom:24px">An exact headline size replaces the Display size above for question headlines on every screen width.</div>
       </div>
 
       <div id="tm-panel-shapes">
@@ -1620,6 +1661,20 @@ export const THEME_MGR_SCRIPT = `
     }
   }
 
+  // Gap-fix G row 3: the two headline pickers send a NUMBER (the stored
+  // type), or null for "Theme default" (clears the field).
+  function wireHeadlineSelect(id) {
+    var el = document.getElementById(id);
+    if (!el) { return; }
+    el.addEventListener('change', function () {
+      var themeId = el.getAttribute('data-theme-id');
+      var field = el.getAttribute('data-tm-headline-field');
+      var patch = { typography: {} };
+      patch.typography[field] = el.value === '' ? null : Number(el.value);
+      patchTheme(themeId, patch);
+    });
+  }
+
   function wireFontSelect(id, field) {
     var el = document.getElementById(id);
     if (!el) { return; }
@@ -1832,6 +1887,8 @@ export const THEME_MGR_SCRIPT = `
   wireSegments();
   wireFontSelect('tm-headline-font', 'headline_font');
   wireFontSelect('tm-body-font', 'body_font');
+  wireHeadlineSelect('tm-headline-px');
+  wireHeadlineSelect('tm-headline-weight');
   wireHexInputs();
   wireNameInput();
   wireAdvancedToggle();

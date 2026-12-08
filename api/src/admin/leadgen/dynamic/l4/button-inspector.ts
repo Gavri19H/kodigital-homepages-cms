@@ -1,7 +1,7 @@
 import { escapeHtml } from "../../../templates/layout";
 import { LEADGEN_ICONS } from "../../../../public/leadgen/components/icons.generated";
 import { L4_EXTRA_ICONS } from "../../../../public/leadgen/dynamic/l4/icons";
-import { BUTTON_DOS, L4_KEYS, type ButtonDo } from "../../../../public/leadgen/dynamic/l4/shared/types";
+import { BUTTON_DOS, L4_KEYS, THEN_DOS, type ButtonDo } from "../../../../public/leadgen/dynamic/l4/shared/types";
 import { ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "../l2/popup-notes";
 import type { DynInspectorGroup } from "../slots";
 import { renderVarPickerButton, VAR_PICKER_SCRIPT } from "../var-picker";
@@ -51,8 +51,12 @@ function html(): string {
       <label class="lg-check"><input type="checkbox" data-l4="link-new-tab"> Open in a new tab</label>
     </div>
     <div data-l4-fields="copy" hidden>
+      ${select("copy-secret", "Hidden answer to copy", option("", "None"))}
+      <p class="form-help">Shown as dots with an eye button. Kept in page memory only, never saved.</p>
+      <div data-l4-copy-value>
       ${input("copy-text", "Value to copy", 'maxlength="500"')}
       ${renderVarPickerButton("l4-copy-text")}
+      </div>
       ${input("copied-label", "Label after copying", 'maxlength="40" placeholder="Copied"')}
       <label class="lg-check"><input type="checkbox" data-l4="copy-hide-empty" checked> Hide the button when there is nothing to copy</label>
     </div>
@@ -61,6 +65,8 @@ function html(): string {
       ${select("price-list", "Price list", option("", "Choose a price list"))}
       <label class="lg-check"><input type="checkbox" data-l4="price-close" checked> Also close the pop-up</label>
     </div>
+    <div data-l4-then hidden>${select("then-screen", "Then go to", option("", "None"))}
+      <p class="form-help">After this action, go to the picked screen.</p></div>
     <p class="form-help" role="status" data-l4-list-note hidden></p>
     ${select("icon", "Icon", option("", "No icon") + icons)}
     <div role="group" aria-label="Icon position" data-l4-icon-position hidden>
@@ -72,7 +78,9 @@ function html(): string {
 
 const script = String.raw`(function () {
   var key = '${L4_KEYS.action}';
+  var secretKey = '${L4_KEYS.secret}';
   var devices = ['ios', 'android', 'other'];
+  var thenDos = ${JSON.stringify(THEN_DOS)};
   var noPrices = 'No price lists found \u2014 add an extra price list to the product offer first.';
 
   function message(note, text) {
@@ -90,7 +98,7 @@ const script = String.raw`(function () {
   function fillChoices(pick, choices, selected, missingInPreview) {
     var select = pick.select;
     select.textContent = '';
-    appendOption(select, '', 'Choose a ' + pick.noun);
+    appendOption(select, '', pick.optional ? 'None' : 'Choose a ' + pick.noun);
     choices.forEach(function (choice) { appendOption(select, choice.value, choice.label); });
     if (selected && !choices.some(function (choice) { return choice.value === selected; })) {
       var saved = appendOption(select, selected, 'Saved ' + pick.noun + (missingInPreview ? ' (unavailable in this preview)' : ''));
@@ -98,6 +106,7 @@ const script = String.raw`(function () {
     }
     select.value = selected;
     select.disabled = !selected && !choices.length;
+    if (pick.onfill) pick.onfill();
   }
 
   function priceChoices(offers) {
@@ -135,8 +144,17 @@ const script = String.raw`(function () {
         empty: 'No screens found in this quote.', error: 'Could not load the screens for this quote.' },
       popup_open: { select: field('popup'), noun: 'pop-up', prop: 'popup',
         empty: ${JSON.stringify(ATTACH_POPUP_NOTE)}, error: ${JSON.stringify(POPUP_LOAD_ERROR)} },
-      price_list: { select: field('price-list'), noun: 'price list', prop: 'list', empty: noPrices, error: noPrices }
+      price_list: { select: field('price-list'), noun: 'price list', prop: 'list', empty: noPrices, error: noPrices },
+      copy: { select: field('copy-secret'), noun: 'hidden answer', prop: secretKey, empty: '',
+        error: 'Could not load the hidden answers for this quote.', optional: true }
     };
+    var thenPick = { select: field('then-screen'), noun: 'screen', prop: 'then_screen', optional: true };
+    var newTab = field('link-new-tab');
+    var thenRevision = 0;
+    var copyValue = root.querySelector('[data-l4-copy-value]');
+    function showCopyValue() {
+      copyValue.hidden = !!picks.copy.select.value;
+    }
     var revision = 0;
 
     function showContinueNotice(node) {
@@ -159,6 +177,35 @@ const script = String.raw`(function () {
       return { id: id, editing: !!editing };
     }
 
+    function screenChoices(data, popup) {
+      return data.screens.filter(function (screen) {
+        return screen.popup === popup;
+      }).map(function (screen) {
+        return { value: screen.id, label: screen.name || screen.headline || 'Untitled ' + (popup ? 'pop-up' : 'screen') };
+      });
+    }
+
+    // "Then go to": a second step for an action that keeps the visitor on the page.
+    // A link must open in a new tab. Copy shares its screens request.
+    function thenAllowed() {
+      return thenDos.indexOf(action.value) !== -1 && (action.value !== 'link' || newTab.checked);
+    }
+    function fillThen(data) {
+      fillChoices(thenPick, screenChoices(data, false), thenPick.select.value);
+    }
+    function showThen(quote, shared) {
+      var block = root.querySelector('[data-l4-then]');
+      block.hidden = !thenAllowed();
+      var request = ++thenRevision;
+      if (block.hidden || shared || !quote.id) return;
+      fetch('/api/admin/leadgen/dyn/screens?quote_id=' + encodeURIComponent(quote.id)).then(function (response) {
+        if (!response.ok) throw new Error('Could not load choices.');
+        return response.json();
+      }).then(function (data) {
+        if (request === thenRevision) fillThen(data);
+      }).catch(function () { /* The saved screen stays selected. */ });
+    }
+
     function showAction() {
       var kind = action.value;
       Array.prototype.forEach.call(root.querySelectorAll('[data-l4-fields]'), function (block) {
@@ -168,14 +215,15 @@ const script = String.raw`(function () {
       var pick = picks[kind];
       var request = ++revision;
       message(note, '');
+      showThen(quote, kind === 'copy');
       if (!pick) return;
       fillChoices(pick, [], pick.select.value);
       var prices = kind === 'price_list';
       if (!prices && !quote.id) {
-        message(note, kind === 'popup_open' ? ${JSON.stringify(PICK_QUOTE_NOTE)} : 'Pick the quote in the preview bar to list its screens.');
+        if (kind !== 'copy') message(note, kind === 'popup_open' ? ${JSON.stringify(PICK_QUOTE_NOTE)} : 'Pick the quote in the preview bar to list its screens.');
         return;
       }
-      message(note, 'Loading ' + pick.noun + 's\u2026');
+      if (!pick.optional) message(note, 'Loading ' + pick.noun + 's\u2026');
       var url = prices ? '/api/admin/leadgen/dyn/l8/checkout-sources'
         : '/api/admin/leadgen/dyn/screens?quote_id=' + encodeURIComponent(quote.id);
       fetch(url).then(function (response) {
@@ -183,11 +231,10 @@ const script = String.raw`(function () {
         return response.json();
       }).then(function (data) {
         if (request !== revision) return;
-        var choices = prices ? priceChoices(data.offers) : data.screens.filter(function (screen) {
-          return screen.popup === (kind === 'popup_open');
-        }).map(function (screen) {
-          return { value: screen.id, label: screen.name || screen.headline || 'Untitled ' + pick.noun };
-        });
+        if (kind === 'copy' && thenAllowed()) fillThen(data);
+        var choices = prices ? priceChoices(data.offers) : kind === 'copy' ? (data.secrets || []).map(function (secret) {
+          return { value: secret.ref, label: secret.label };
+        }) : screenChoices(data, kind === 'popup_open');
         var selected = pick.select.value;
         var missing = kind === 'go_to' && selected && !choices.some(function (choice) { return choice.value === selected; });
         if (missing) {
@@ -225,12 +272,14 @@ const script = String.raw`(function () {
     }
 
     function populate(node) {
-      var value = (node.props && node.props.dyn && node.props.dyn[key]) || {};
+      var dyn = (node.props && node.props.dyn) || {};
+      var value = dyn[key] || {};
       action.value = value.do || 'continue';
       Object.keys(picks).forEach(function (kind) {
         var pick = picks[kind];
-        fillChoices(pick, [], value[pick.prop] || '');
+        fillChoices(pick, [], (pick.optional ? dyn[secretKey] : value[pick.prop]) || '');
       });
+      fillChoices(thenPick, [], value.then_screen || '');
       devices.forEach(function (device) { field('link-' + device).value = (value.links && value.links[device]) || ''; });
       field('link-new-tab').checked = !!value.new_tab;
       copyText.value = (value.copy && value.copy.text) || '';
@@ -253,18 +302,23 @@ const script = String.raw`(function () {
       showContinueNotice(node);
       var value = { do: action.value };
       if (icon.value) value.icon = { name: icon.value, place: after.checked ? 'right' : 'left' };
+      var secret = value.do === 'copy' && picks.copy.select.value;
+      if (node.props && node.props.dyn) delete node.props.dyn[secretKey];
       if (value.do === 'continue' && !value.icon) {
         if (node.props && node.props.dyn) delete node.props.dyn[key];
         return;
       }
       var pick = picks[value.do];
-      if (pick) value[pick.prop] = pick.select.value;
+      if (pick && !pick.optional) value[pick.prop] = pick.select.value;
       if (value.do === 'price_list') value.close_popup = field('price-close').checked;
       if (value.do === 'link') {
         value.links = readLinks();
         value.new_tab = field('link-new-tab').checked;
       }
-      if (value.do === 'copy') {
+      if (secret) {
+        if (field('copied-label').value) value.copied_label = field('copied-label').value;
+        value.hide_when_empty = field('copy-hide-empty').checked;
+      } else if (value.do === 'copy') {
         value.copy = { text: copyText.value };
         var spans = JSON.parse(copyText.getAttribute('data-dyn-spans') || '{}');
         Object.keys(spans).forEach(function (id) {
@@ -274,16 +328,21 @@ const script = String.raw`(function () {
         if (field('copied-label').value) value.copied_label = field('copied-label').value;
         value.hide_when_empty = field('copy-hide-empty').checked;
       }
+      if (thenAllowed() && thenPick.select.value) value.then_screen = thenPick.select.value;
       if (!node.props) node.props = {};
       if (!node.props.dyn) node.props.dyn = {};
       node.props.dyn[key] = value;
+      if (secret) node.props.dyn[secretKey] = secret;
     }
 
     action.addEventListener('change', showAction);
+    picks.copy.select.addEventListener('change', showCopyValue);
+    picks.copy.onfill = showCopyValue;
     picks.go_to.select.addEventListener('change', function () {
       if (picks.go_to.select.value) message(note, '');
     });
     icon.addEventListener('change', showPosition);
+    newTab.addEventListener('change', function () { showThen(syncQuote()); });
     if (frameQuote) frameQuote.addEventListener('change', showAction);
     variable.addEventListener('click', syncQuote);
     return { populate: populate, collect: collect };

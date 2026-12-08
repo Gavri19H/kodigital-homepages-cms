@@ -1,4 +1,5 @@
 import { isPayloadConditionGroup } from "../../../../leadgen/payload";
+import { answerRefNames } from "../l1/answer-key";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { PENDING_SECRET_ATTR } from "./shared/secret-rules";
 import { L2_KEYS, type HiddenTyping } from "./shared/types";
@@ -46,7 +47,8 @@ function readHiddenTyping(raw: unknown, node: Record<string, unknown>, issues: D
     }
   }
   if (must_match !== undefined) {
-    if (typeof must_match === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(must_match) && must_match !== node.question_key) {
+    if (typeof must_match === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(must_match) && must_match !== node.question_key &&
+      !answerRefNames(node as { question_key?: string; question_id?: string }).includes(must_match)) {
       options.must_match = must_match;
     } else {
       issues.push(invalid("must_match", "Choose another password question to match."));

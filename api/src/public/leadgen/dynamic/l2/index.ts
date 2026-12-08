@@ -6,9 +6,10 @@ import { groups as afterAnswer } from "./after-answer";
 import { groups as units } from "./units";
 import { groups as hiddenTyping } from "./hidden-typing";
 import { groups as tickBox } from "./tick-box";
+import { groups as choiceLook } from "./choice-look";
 
 export function register(): void {
-  for (const group of [...media, ...onlyThis, ...afterAnswer, ...units, ...hiddenTyping, ...tickBox]) {
+  for (const group of [...media, ...onlyThis, ...afterAnswer, ...units, ...hiddenTyping, ...tickBox, ...choiceLook]) {
     registerDynOptionGroup(group);
   }
   registerL2Admin();

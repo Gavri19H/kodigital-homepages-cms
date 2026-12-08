@@ -2,7 +2,7 @@ import { PIXEL_FIELDS, PIXEL_WALK, pixelFieldIssue, PRESETS } from "../../../../
 import { DYN_MOMENTS, DYN_MOMENT_LABELS } from "../../../../public/leadgen/dynamic/shared/moments";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
 import { jsonForScriptTag, L11_AREA_GLOBAL } from "./connectors-ui";
-import { ACCOUNT_ACTIONS, GROUP_LABELS, RULE_FLAGS } from "./plan-ui";
+import { ACCOUNT_ACTIONS, EVENT_DETAILS, GROUP_LABELS, RULE_FLAGS } from "./plan-ui";
 
 const planPresets = Object.fromEntries(Object.values(PRESETS).map(({ key, groups, defaultCells }) =>
   [key, { groups, defaultCells }]));
@@ -21,6 +21,9 @@ export const PLAN_SCRIPT = String.raw`(function () {
   var actions = ${jsonForScriptTag(ACCOUNT_ACTIONS)};
   var groups = ${jsonForScriptTag(GROUP_LABELS)};
   var flags = ${jsonForScriptTag(RULE_FLAGS)};
+  var eventDetails = ${jsonForScriptTag(EVENT_DETAILS)};
+  // The first change can format the picked variable; later changes transform its value.
+  var spanFormats = { words: 'words', unit: 'unit_value' };
   var slotToken = ${SPAN_TOKEN_RE};
   var sections = JSON.parse(panel.querySelector('script[data-l11-sections]').textContent).sections;
   var screens = new Map(sections.map(function (section) { return [section.public_id, section.name]; }));
@@ -165,15 +168,15 @@ export const PLAN_SCRIPT = String.raw`(function () {
     input.value.replace(slotToken, function (token, key) {
       if (!Object.prototype.hasOwnProperty.call(spans, key) || !spans[key] || typeof spans[key].var !== 'string') throw invalid();
       picked = true;
-      if (format === 'words') spans[key].format = 'words';
-      else if (format === 'none' && spans[key].format === 'words') delete spans[key].format;
+      if (format === 'words' || format === 'unit_value') spans[key].format = format;
+      else if (format === 'none' && (spans[key].format === 'words' || spans[key].format === 'unit_value')) delete spans[key].format;
       return token;
     });
     if (!picked) throw invalid();
     return { template: input.value, spans: spans };
   }
 
-  function fieldEditor(parent, field, groupKeys, fieldChoices) {
+  function fieldEditor(parent, field, groupKeys, fieldChoices, details, rules) {
     var row = document.importNode(fieldTemplate.content, true).querySelector('[data-l11-cell-field]');
     parent.appendChild(row);
     function find(selector) { return row.querySelector(selector); }
@@ -198,9 +201,12 @@ export const PLAN_SCRIPT = String.raw`(function () {
     var mode = named(row, 'source_kind');
     var variable = named(row, 'variable');
     var fixed = named(row, 'fixed');
-    var change = named(row, 'change');
-    var fallback = named(row, 'default_text');
+    var detail = named(row, 'event_detail');
     var group = named(row, 'group');
+    var skip = named(row, 'skip_if_empty');
+    var keep = named(row, 'existing_field');
+    var stepsBox = find('[data-l11-changes]');
+    var stepTemplate = stepsBox.querySelector('[data-l11-change-step]').cloneNode(true);
     var source = field && field.source;
     var id = 'l11-plan-source-' + (++fieldNumber);
     variable.setAttribute('id', id);
@@ -218,39 +224,75 @@ export const PLAN_SCRIPT = String.raw`(function () {
     } else if (source && 'const' in source) {
       mode.value = 'fixed';
       fixed.value = String(source['const']);
+    } else if (source && 'event' in source) {
+      mode.value = 'event';
     } else if (source) {
-      option(mode, 'stored', source.event ? 'Event detail \u00b7 ' + source.event : 'Saved key \u00b7 ' + source.vault);
+      option(mode, 'stored', 'Saved key \u00b7 ' + source.vault);
       mode.value = 'stored';
+    }
+    details.forEach(function (key) { option(detail, key, eventDetails[key]); });
+    if (source && 'event' in source) {
+      if (!details.includes(source.event)) option(detail, source.event, eventDetails[source.event] || source.event);
+      detail.value = source.event;
     }
 
     var transforms = (field && field.transforms) || [];
-    if (fieldChoices) {
-      var supportedChanges = ['none', 'words', 'lower', 'upper', 'trim', 'number', 'text'];
-      var savedChanges = transforms.map(function (t) { return typeof t === 'string' ? t : 'default'; });
-      change.querySelectorAll('option').forEach(function (item) {
-        if (!supportedChanges.includes(item.value) && !savedChanges.includes(item.value)) remove(item);
+    var savedChanges = transforms.map(function (t) { return typeof t === 'string' ? t : 'default'; });
+    var supportedChanges = fieldChoices && ['none', 'words', 'lower', 'upper', 'trim', 'number', 'text', 'first_word', 'after_first_word'];
+    var stepRows = [];
+    function addStep(value, text) {
+      var step = stepRows.length ? stepsBox.appendChild(stepTemplate.cloneNode(true)) : stepsBox.querySelector('[data-l11-change-step]');
+      var select = named(step, 'change');
+      select.querySelectorAll('option').forEach(function (item) {
+        var later = stepRows.length && spanFormats[item.value];
+        if (later || (supportedChanges && !supportedChanges.includes(item.value) && !savedChanges.includes(item.value))) remove(item);
       });
+      var entry = { step: step, select: select, text: named(step, 'default_text') };
+      if (stepRows.length) {
+        var drop = append(step, 'button', 'Remove change');
+        drop.className = 'btn btn-outline btn-sm';
+        drop.setAttribute('type', 'button');
+        drop.addEventListener('click', function () {
+          stepRows.splice(stepRows.indexOf(entry), 1);
+          remove(step);
+        });
+      }
+      select.value = value;
+      if (text !== undefined) entry.text.value = text;
+      select.addEventListener('change', showSource);
+      stepRows.push(entry);
+      return entry;
     }
-    var words = source && source.spans && Object.values(source.spans).some(function (span) { return span.format === 'words'; });
-    var steps = (words ? ['words'] : []).concat(transforms.map(function (t) { return typeof t === 'string' ? t : 'default'; }));
-    var initialChange = steps.length > 1 ? 'pipeline' : steps[0] || 'none';
-    if (initialChange === 'pipeline') {
-      var names = steps.map(function (step) { return change.querySelector('option[value="' + step + '"]').textContent; });
-      option(change, 'pipeline', names.join(' \u2192 '));
+    var spanFormat = source && source.spans && ['words', 'unit_value'].find(function (format) {
+      return Object.values(source.spans).some(function (span) { return span.format === format; });
+    });
+    if (spanFormat) addStep(spanFormat === 'words' ? 'words' : 'unit');
+    transforms.forEach(function (t) { addStep(typeof t === 'string' ? t : 'default', typeof t === 'string' ? undefined : t.default); });
+    if (!stepRows.length) addStep('none');
+    function readSteps() {
+      return stepRows.map(function (entry) { return { c: entry.select.value, d: entry.select.value === 'default' ? entry.text.value : '' }; });
     }
-    change.value = initialChange;
-    if (initialChange === 'default') fallback.value = transforms[0].default;
+    var initialSteps = JSON.stringify(readSteps());
     function showSource() {
       find('[data-l11-variable]').hidden = mode.value !== 'variable';
       find('[data-l11-fixed]').hidden = mode.value !== 'fixed';
-      var wordsOption = change.querySelector('option[value="words"]');
-      wordsOption.disabled = mode.value !== 'variable';
-      if (wordsOption.disabled && change.value === 'words') change.value = 'none';
-      find('[data-l11-default]').hidden = change.value !== 'default';
+      find('[data-l11-event-detail]').hidden = mode.value !== 'event';
+      var first = stepRows[0].select;
+      Object.keys(spanFormats).forEach(function (key) {
+        var item = first.querySelector('option[value="' + key + '"]');
+        if (!item) return;
+        item.disabled = mode.value !== 'variable';
+        if (item.disabled && first.value === key) first.value = 'none';
+      });
+      stepRows.forEach(function (entry) {
+        entry.step.querySelector('[data-l11-default]').hidden = entry.select.value !== 'default';
+      });
     }
     showSource();
     mode.addEventListener('change', showSource);
-    change.addEventListener('change', showSource);
+    find('[data-l11-add-change]').addEventListener('click', function () { addStep('none'); showSource(); });
+    skip.checked = !!(field && rules.require && rules.require.includes(field.name));
+    keep.checked = !!(field && rules.existing_fields && rules.existing_fields.includes(field.name));
 
     var defaultGroup = groupKeys.includes('event') ? 'event' : 'custom';
     if (groupKeys.length) {
@@ -267,26 +309,27 @@ export const PLAN_SCRIPT = String.raw`(function () {
         if (name.value === originalName) result.name = field.name;
         else delete result.group;
       }
+      var steps = readSteps();
+      var changed = JSON.stringify(steps) !== initialSteps;
+      var format = spanFormats[steps[0].c];
       if (mode.value === 'variable') {
-        var format;
-        if (picked || change.value !== initialChange) {
-          if (change.value === 'words' || (change.value === 'pipeline' && words)) format = 'words';
-          else if (change.value !== initialChange) format = 'none';
-        }
-        result.source = readPicked(variable, format);
+        result.source = readPicked(variable, picked || changed ? format || (changed ? 'none' : undefined) : undefined);
       }
       if (mode.value === 'fixed') result.source = source && 'const' in source && String(source['const']) === fixed.value
         ? source : { 'const': fixed.value };
+      if (mode.value === 'event') result.source = source && source.event === detail.value ? source : { event: detail.value };
       // Only event fields can keep an omitted group in the saved plan.
       if (groupKeys.length && (!field || field.group !== undefined || group.value !== 'event')) result.group = group.value;
-      if (change.value === 'default') result.transforms = [{ default: fallback.value }];
-      else if (change.value !== 'pipeline') {
-        if (!['none', 'words'].includes(change.value)) result.transforms = [change.value];
-        else if (transforms.length) delete result.transforms;
+      if (changed) {
+        var list = steps.filter(function (step) { return step.c !== 'none' && !spanFormats[step.c]; })
+          .map(function (step) { return step.c === 'default' ? { default: step.d } : step.c; });
+        if (list.length) result.transforms = list;
+        else delete result.transforms;
       }
       return result;
     }
-    return { row: row, read: read };
+    function flags() { return { skip: skip.checked, existing: keep.checked }; }
+    return { row: row, read: read, flags: flags, keepLabel: find('[data-l11-existing-field]') };
   }
 
   function selected(select) {
@@ -425,6 +468,12 @@ export const PLAN_SCRIPT = String.raw`(function () {
     var preset = presets[connector.preset];
     var groupKeys = connector.kind === 'facebook' ? presets.facebook_server.groups : (preset && !choices ? preset.groups : []);
     var walk = (choices ? pixelWalk[connector.kind][moment] : preset && preset.defaultCells[moment]) || [];
+    // Browser deliveries can read only some event details.
+    var serverLeg = connector.kind === 'web' || (connector.kind === 'facebook' && connector.facebook && connector.facebook.server);
+    var details = Object.keys(eventDetails).filter(function (key) {
+      if (connector.kind === 'app_account') return key !== 'client_ip';
+      return serverLeg || ['event_id', 'ts_ms', 'page_url'].includes(key);
+    });
     function sameConnector(cell) { return cell.connector_id === connector.id; }
     function sameCell(cell) { return original && cell.key === original.key; }
     function populate(base, batch) {
@@ -458,9 +507,11 @@ export const PLAN_SCRIPT = String.raw`(function () {
 
       var readers = new Map();
       var addButton = find('[data-l11-add-field]');
+      var syncExisting = function () {};
       function addField(field) {
-        var editor = fieldEditor(find('[data-l11-cell-fields]'), field, groupKeys, choices);
-        readers.set(editor.row, { read: editor.read, originalName: field && field.name });
+        var editor = fieldEditor(find('[data-l11-cell-fields]'), field, groupKeys, choices, details, base.rules);
+        readers.set(editor.row, { read: editor.read, flags: editor.flags, keepLabel: editor.keepLabel, originalName: field && field.name });
+        syncExisting();
         addButton.disabled = readers.size >= 40;
         editor.row.querySelector('[data-l11-remove-field]').addEventListener('click', function () {
           readers.delete(editor.row);
@@ -471,6 +522,23 @@ export const PLAN_SCRIPT = String.raw`(function () {
       base.fields.forEach(addField);
       addButton.addEventListener('click', function () { addField(); });
       var readRules = ruleEditor(form, moment, connector, base.rules);
+      var existingBox = find('[data-l11-existing]');
+      var existing = named(form, 'existing_accounts');
+      var newOnly = named(form, 'new_accounts_only');
+      function profileCell() { return account && action.value === 'profile'; }
+      if (account) {
+        existing.value = base.rules.new_accounts_only ? 'none' : base.rules.existing_fields ? 'only' : 'all';
+        syncExisting = function () {
+          var profile = profileCell();
+          existingBox.hidden = !profile;
+          newOnly.closest('label').hidden = profile;
+          if (profile) newOnly.checked = existing.value === 'none';
+          readers.forEach(function (reader) { reader.keepLabel.hidden = !(profile && existing.value === 'only'); });
+        };
+        action.addEventListener('change', syncExisting);
+        existing.addEventListener('change', syncExisting);
+        syncExisting();
+      } else remove(existingBox);
       var walkButton = find('[data-l11-walk]');
       if (walk.length) walkButton.addEventListener('click', function () {
         var existing = cellsAt(access.get(), moment).filter(sameConnector);
@@ -496,23 +564,27 @@ export const PLAN_SCRIPT = String.raw`(function () {
           if (!account && (!event.trim() || event.length > 60)) throw new Error('Enter an event name of 1 to 60 characters.');
           var rules = readRules();
           var fields = [];
-          var requiredNames = new Map();
+          var entries = [];
           readers.forEach(function (reader) {
             var field = reader.read();
             fields.push(field);
-            if (rules.require && rules.require.includes(reader.originalName)) {
-              var names = requiredNames.get(reader.originalName) || [];
-              names.push(field.name);
-              requiredNames.set(reader.originalName, names);
-            }
+            entries.push({ originalName: reader.originalName, name: field.name, flags: reader.flags() });
           });
           var issue = pixelFieldIssue(connector.kind, event, fields);
           if (issue) throw new Error(issue);
-          if (rules.require) {
-            rules.require = Array.from(new Set(rules.require.flatMap(function (name) {
-              return (fields.some(function (f) { return f.name === name; }) ? [name] : []).concat(requiredNames.get(name) || []);
-            })));
+          // Saved order first (following renamed fields), then newly ticked fields.
+          function ticked(saved, key) {
+            var names = [];
+            (saved || []).forEach(function (name) {
+              entries.forEach(function (entry) { if (entry.flags[key] && entry.originalName === name) names.push(entry.name); });
+            });
+            entries.forEach(function (entry) { if (entry.flags[key]) names.push(entry.name); });
+            return Array.from(new Set(names));
           }
+          var required = ticked(rules.require, 'skip');
+          if (required.length || rules.require) rules.require = required;
+          if (profileCell() && existing.value === 'only') rules.existing_fields = ticked(rules.existing_fields, 'existing');
+          else delete rules.existing_fields;
           var cell = Object.assign({}, base, { event: event, fields: fields, rules: rules });
           if (account && action.value) {
             cell.op = action.value;

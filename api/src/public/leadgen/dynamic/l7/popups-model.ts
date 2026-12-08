@@ -1,29 +1,37 @@
 export type PopupTrigger =
   | { kind: "after_answer"; question?: string; value?: string | number | boolean }
   | { kind: "leave" }
+  | { kind: "leave_pointer" }
+  | { kind: "back_press" }
   | { kind: "time_on_screen"; seconds: number }
   | { kind: "timer_end"; timer: string }
   | { kind: "condition"; condition: unknown }
   | { kind: "manual" };
+
+export type PopupShape = "sheet" | "card" | "toast";
 
 export interface PopupRule {
   id: string;
   popup: string;
   trigger: PopupTrigger;
   where: string[];
-  once: boolean;
+  // true = once per visitor, "screen_visit" = once each time the visitor is on the screen.
+  once: boolean | "screen_visit";
+  // Absent = the theme's pop-up shape.
+  shape?: PopupShape;
 }
 
 export interface PopupsSettings {
   rules: PopupRule[];
 }
 
-type StoredRule = Omit<PopupRule, "where" | "once"> & { where?: string[]; once?: boolean };
+type StoredRule = Omit<PopupRule, "where" | "once"> & { where?: string[]; once?: PopupRule["once"] };
 type Issue = { path: string; code: string; message: string };
 type Report = (path: string, code: string, message: string) => void;
 
 const sectionId = /^[A-Za-z0-9_-]{6,64}$/;
 const maxRules = 20;
+export const popupShapes: readonly PopupShape[] = ["sheet", "card", "toast"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -82,10 +90,12 @@ function checkTrigger(trigger: unknown, report: Report): void {
       break;
     }
     case "leave":
+    case "leave_pointer":
+    case "back_press":
     case "manual":
       break;
     default:
-      report("trigger.kind", "invalid_trigger_kind", "Choose one of the six pop-up triggers.");
+      report("trigger.kind", "invalid_trigger_kind", "Choose one of the eight pop-up triggers.");
       return;
   }
   checkKeys(trigger, keys, report, "trigger.");
@@ -100,7 +110,7 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
     report("", "invalid_rule", "Enter a pop-up rule.");
     return;
   }
-  checkKeys(rule, ["id", "popup", "trigger", "where", "once"], report);
+  checkKeys(rule, ["id", "popup", "trigger", "where", "once", "shape"], report);
   if (!matches(rule.id, /^[a-z0-9][a-z0-9-]{0,31}$/)) {
     report("id", "invalid_id", "Use 1 to 32 lowercase letters, numbers, or hyphens for the rule ID. Start with a letter or number.");
   } else if (ids.has(rule.id)) {
@@ -119,8 +129,11 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
       report("where", "invalid_where", "Choose the screens where this pop-up can open.");
     }
   }
-  if (rule.once !== undefined && typeof rule.once !== "boolean") {
-    report("once", "invalid_once", "Choose whether to show this pop-up at most once per visitor.");
+  if (rule.once !== undefined && typeof rule.once !== "boolean" && rule.once !== "screen_visit") {
+    report("once", "invalid_once", "Choose Once per visitor, Once per screen visit, or Every time.");
+  }
+  if (rule.shape !== undefined && !popupShapes.includes(rule.shape as PopupShape)) {
+    report("shape", "invalid_shape", "Choose Theme default, Bottom sheet, Centre card, or Small toast.");
   }
 }
 
@@ -153,6 +166,9 @@ export function validatePopups(value: unknown): Issue[] {
 export function projectPopups(value: unknown): PopupsSettings {
   if (!checkSettings(value, [])) return { rules: [] };
   return {
-    rules: value.rules.map(({ id, popup, trigger, where = [], once = true }) => ({ id, popup, trigger, where, once })),
+    // A rule without a shape keeps its published bytes: the key is added only when chosen.
+    rules: value.rules.map(({ id, popup, trigger, where = [], once = true, shape }) => ({
+      id, popup, trigger, where, once, ...(shape !== undefined && { shape }),
+    })),
   };
 }

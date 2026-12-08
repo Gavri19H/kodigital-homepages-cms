@@ -1,10 +1,14 @@
 import type { LgPublicConfig } from "../../../runtime/state";
 import type { VarScope } from "../../client/hooks";
 import { SPAN_TOKEN_RE, type VarSpan } from "../../shared/variables";
-import { formatValue } from "../formats";
+import { formatValue, ownValue } from "../formats";
 import { questionsFor } from "./resolve";
+import { quoteVariables } from "./timers";
 
 export type Spans = Record<string, VarSpan>;
+// While a text is filled, the resolver carries the element being filled. Item-scoped
+// ready values (a ranked list's position and count, l3/client/limit.ts) read it.
+export type ScopedVars = VarScope & { at?: Element | 0 };
 
 export function formatForRef(
   value: unknown, format: string | undefined, ref: string | undefined, resolver: VarScope, config?: LgPublicConfig,
@@ -32,8 +36,12 @@ export function formatForRef(
     const other = props.other as { enabled?: boolean; choices?: typeof choices } | undefined;
     if (other?.enabled === true && Array.isArray(other.choices)) choices = [...(choices ?? []), ...other.choices];
   }
-  const units = answer?.component?.dyn?.units;
-  const chosen = units && resolver("ready:unit_" + answer.field) === "alt" ? "alt" : "base";
+  // A calculation takes its unit from the question the operator picked for it.
+  // The map holds only calc: references, so it never matches an answer or a missing reference.
+  const from = config && quoteVariables(config).unit_from?.[ref!];
+  const source = from ? questionsFor(config!).find(from.slice(7)) : answer;
+  const units = source?.component?.dyn?.units;
+  const chosen = units && resolver("ready:unit_" + source.field) === "alt" ? "alt" : "base";
   const currency = resolver("ready:currency");
   const feetAndInches = format === "unit_visitor" && units?.pair === "cm_ftin" && chosen === "alt";
   return formatValue(value, feetAndInches ? "cm_ftin" : format, {
@@ -48,14 +56,11 @@ export function formatRef(ref: string, format: string | undefined, resolver: Var
   return formatForRef(resolver(ref), format, ref, resolver, config);
 }
 
-// The same reference can occur twice with different formats. Look up each token by its own span key.
-function spanAt(spans: Spans, key: string): VarSpan | undefined {
-  return Object.prototype.hasOwnProperty.call(spans, key) ? spans[key] : undefined;
-}
 
 export function fillText(raw: string, spans: Spans, resolver: VarScope, config?: LgPublicConfig): string {
   return raw.replace(SPAN_TOKEN_RE, (_, key: string) => {
-    const span = spanAt(spans, key);
+    // The same reference can occur twice with different formats. Look up each token by its own span key.
+    const span = ownValue(spans, key);
     return span ? formatRef(span.var, span.format, resolver, config) : "";
   });
 }
@@ -75,12 +80,13 @@ export function renderInto(
     target = wrapper;
   }
   target.textContent = "";
+  (resolver as ScopedVars).at = target as Element;
   const tokens = new RegExp(SPAN_TOKEN_RE);
   let offset = 0;
   let match: RegExpExecArray | null;
   while ((match = tokens.exec(raw)) !== null) {
     if (offset < match.index) target.appendChild(doc.createTextNode(raw.slice(offset, match.index)));
-    const span = spanAt(spans, match[1]!);
+    const span = ownValue(spans, match[1]!);
     if (span) {
       const el = doc.createElement("span");
       el.setAttribute("data-lg-var", span.var);
@@ -90,5 +96,6 @@ export function renderInto(
     offset = tokens.lastIndex;
   }
   if (offset < raw.length) target.appendChild(doc.createTextNode(raw.slice(offset)));
+  (resolver as ScopedVars).at = 0;
   return target;
 }

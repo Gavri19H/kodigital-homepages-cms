@@ -16,11 +16,16 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   var kinds = [
     ['after_answer', 'After an answer'],
     ['leave', 'Tries to leave or presses back'],
+    ['leave_pointer', 'Tries to leave (desktop pointer)'],
+    ['back_press', 'Presses back'],
     ['time_on_screen', 'Time on a screen'],
     ['timer_end', 'A timer ends'],
     ['condition', 'A condition becomes true'],
     ['manual', 'Only from a button or a linked word']
   ];
+  var shapes = [['', 'Theme default'], ['sheet', 'Bottom sheet'], ['card', 'Centre card'], ['toast', 'Small toast']];
+  // Stored as once: true / "screen_visit" / false.
+  var often = [['visitor', 'Once per visitor'], ['screen_visit', 'Once per screen visit'], ['always', 'Every time']];
   ${CONDITION_EDITOR_SCRIPT}
 
   window.__L7_TRIGGER_EDITORS = builder ? { condition: openCondition, timer_end: openTimer } : {};
@@ -63,8 +68,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     input.setAttribute('name', name);
     input.setAttribute('value', value);
     input.checked = checked;
-    if (text) label.appendChild(document.createTextNode(' ' + text));
-    else input.setAttribute('aria-label', 'Shown at most once per visitor');
+    label.appendChild(document.createTextNode(' ' + text));
     return input;
   }
 
@@ -293,6 +297,13 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     }));
     var open = picker(openCell, 'popup', 'Open', choices, rule.popup, 'Pop-up no longer available');
     open.addEventListener('change', function () { rule.popup = open.value; });
+    var shapeLabel = append(openCell, 'label', 'Shape');
+    shapeLabel.className = 'form-help';
+    var shape = picker(shapeLabel, 'shape', 'Shape', shapes, rule.shape || '');
+    shape.addEventListener('change', function () {
+      if (shape.value) rule.shape = shape.value;
+      else delete rule.shape;
+    });
     var issues = append(openCell, 'div');
     issues.className = 'form-error';
     issues.setAttribute('data-l7-issues', '');
@@ -309,8 +320,11 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
       parameters(params, rule, row, kind.value === 'condition');
     });
     screenChecks(ruleCell(row, 'Where'), rule);
-    var once = checkbox(ruleCell(row, 'Shown at most once per visitor'), 'once', 'once', rule.once !== false);
-    once.addEventListener('change', function () { rule.once = once.checked; });
+    var current = rule.once === false ? 'always' : rule.once === 'screen_visit' ? 'screen_visit' : 'visitor';
+    var once = picker(ruleCell(row, 'How often'), 'once', 'How often', often, current);
+    once.addEventListener('change', function () {
+      rule.once = once.value === 'visitor' ? true : once.value === 'always' ? false : 'screen_visit';
+    });
     var remove = button(append(row, 'td'), 'Remove');
     remove.setAttribute('data-l7-remove', '');
     remove.addEventListener('click', function () {

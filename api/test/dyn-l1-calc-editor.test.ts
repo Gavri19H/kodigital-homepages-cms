@@ -27,6 +27,11 @@ const goals = { var: "answer:goals" };
 const count: CalcNode = { op: "count_chosen", args: [goals] };
 const opIds = ["add", "sub", "mul", "div", "pow", "days_between", "add_days", "add_weeks"] as const;
 const opLabels = ["+", "−", "×", "÷", "power", "days between", "add days", "add weeks"];
+// Steps added for calendar parts, remainders and whole parts. The unary ones take no value.
+const newOps = [
+  ["months_between", "months between"], ["add_months", "add months"], ["mod", "remainder"],
+  ["day_of", "day of month"], ["month_of", "month number (1-12)"], ["year_of", "year"], ["trunc", "whole part"],
+];
 function binary(op: typeof opIds[number], left: CalcNode, right: CalcNode): CalcNode {
   return { op, args: [left, right] };
 }
@@ -179,7 +184,7 @@ it("offers labels for the quote's variable IDs and omits the edited calculation 
   pick(field(group, "Value"), "Draft timer");
   expect(read()).toEqual(binary("add", target, { var: "timer:t2" }));
   expect(field(body, "Operation").querySelectorAll("option").map(el => [el.value, el.textContent]))
-    .toEqual(opIds.map((id, index) => [id, opLabels[index]]));
+    .toEqual([...opIds.map((id, index) => [id, opLabels[index]]), ...newOps]);
 });
 
 it("excludes the edited row and its dependents from every picker after switching a conditional to arithmetic", async () => {
@@ -483,4 +488,66 @@ it("opens the condition picker with current question fields and the calculation 
     "Steps walked", "Weekly target (calculation)", "Draft Stature (calculation)", "Offer timer has ended",
   ]));
   expect(out.value).toBe(draftCondition);
+});
+
+it("adds value-free steps for date parts and whole parts, then rebuilds them on edit", async () => {
+  const { root, body, vars, read } = await boot();
+  const start = { var: "answer:start" };
+  pick(field(body, "Value"), "Start date");
+  click(body, "+ Step");
+  pick(field(body, "Operation", -1), "day of month");
+  const unaryRow = local(body, "[data-l1-chain] > div").at(-1)!;
+  expect(unaryRow.querySelectorAll('select[aria-label="Value"]')).toHaveLength(0);
+  expect(read()).toEqual({ op: "day_of", args: [start] });
+  step(body, "×", "Type a number");
+  typeNumber(body, "173");
+  step(body, "remainder", "Type a number");
+  typeNumber(body, "5000");
+  click(body, "+ Step");
+  pick(field(body, "Operation", -1), "whole part");
+  const people = { op: "trunc", args: [
+    { op: "mod", args: [binary("mul", { op: "day_of", args: [start] }, { num: 173 }), { num: 5000 }] },
+  ] };
+  expect(read()).toEqual(people);
+  expect(root.querySelector("[data-l1-expression]")!.textContent)
+    .toBe("((((Start date: day of month) × 173) remainder 5000): whole part)");
+
+  // Switching a value-free step to one that takes a value restores its picker before Remove.
+  pick(field(unaryRow, "Operation"), "add months");
+  expect(unaryRow.children.map(el => el.tagName.toLowerCase())).toEqual(["select", "div", "button"]);
+  pick(field(unaryRow, "Value"), "Type a number");
+  typeNumber(unaryRow, "2");
+  pick(field(unaryRow, "Operation"), "day of month");
+  expect(unaryRow.children.map(el => el.tagName.toLowerCase())).toEqual(["select", "button"]);
+  expect(read()).toEqual(people);
+
+  field(root, "Calculation name").value = "People like you";
+  click(root, "Save calculation");
+  expect(vars.settings.calcs.at(-1)).toEqual({ id: "c2", label: "People like you", tree: people });
+  click(root.querySelector('[data-l1-row="calc:c2"]')!, "Edit");
+  expect(read()).toEqual(people);
+  expect(local(body, 'select[aria-label="Operation"]').map(el => el.value)).toEqual(["day_of", "mul", "mod", "trunc"]);
+  expect(local(body, 'select[aria-label="Value"]').map(el => el.value)).toEqual(["answer:start", "number", "number"]);
+});
+
+it("saves and clears the question a calculation takes its visitor unit from", async () => {
+  const withUnits = answers.map(answer => answer.id === weight.var ? { ...answer, unitChoice: true } : answer);
+  const { root, body, vars } = await boot([], withUnits);
+  const unitFrom = field(root, "Unit follows question");
+  expect(unitFrom.closest("[data-l1-unit-from]")!.hidden).toBe(false);
+  expect(unitFrom.querySelectorAll("option").map(el => [el.value, el.textContent]))
+    .toEqual([["", "No unit"], [weight.var, "Current weight · kg"]]);
+  pick(field(body, "Value"), "Current weight · kg");
+  field(root, "Calculation name").value = "Weight to lose";
+  pick(unitFrom, "Current weight · kg");
+  click(root, "Save calculation");
+  expect(vars.settings.calcs.at(-1)).toEqual({ id: "c2", label: "Weight to lose", tree: weight, unit_from: weight.var });
+  click(root.querySelector('[data-l1-row="calc:c2"]')!, "Edit");
+  expect(field(root, "Unit follows question").value).toBe(weight.var);
+  pick(field(root, "Unit follows question"), "No unit");
+  click(root, "Save calculation");
+  expect(vars.settings.calcs.at(-1)).toEqual({ id: "c2", label: "Weight to lose", tree: weight });
+
+  const plain = await boot();
+  expect(field(plain.root, "Unit follows question").closest("[data-l1-unit-from]")!.hidden).toBe(true);
 });

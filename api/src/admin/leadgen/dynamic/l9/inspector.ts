@@ -108,12 +108,8 @@ const script = `(function () {
     });
   }
 
-  function populateSource(root, source) {
-    var select = root.querySelector('#l9-source');
-    var status = root.querySelector('#l9-source-status');
-    var value = source.auction ? 'auction:' + source.auction : source.offer ? 'offer:' + source.offer : '';
-    renderSources(select, status, value);
-    if (sourceRequest) return;
+  function loadSources() {
+    if (sourceRequest) return sourceRequest;
     sourceRequest = fetch('/api/admin/leadgen/dyn/l8/checkout-sources', {
       credentials: 'same-origin', headers: { Accept: 'application/json' }
     }).then(function (response) {
@@ -122,11 +118,96 @@ const script = `(function () {
     }).then(function (data) {
       sourceOptions = sourceChoices(data && data.auctions, 'auction', 'Auction')
         .concat(sourceChoices(data && data.offers, 'offer', 'Offer'));
-    }).catch(function () { sourceOptions = null; }).then(function () {
+    }).catch(function () { sourceOptions = null; });
+    sourceRequest.then(paintPreviews);
+    return sourceRequest;
+  }
+
+  function populateSource(root, source) {
+    var select = root.querySelector('#l9-source');
+    var status = root.querySelector('#l9-source-status');
+    var value = source.auction ? 'auction:' + source.auction : source.offer ? 'offer:' + source.offer : '';
+    renderSources(select, status, value);
+    if (sourceRequest) return;
+    loadSources().then(function () {
       // The static inspector can represent another Checkout by the time the list arrives.
       renderSources(select, status, select.value);
       if (planView) renderPlanProducts(planView);
     });
+  }
+
+  // The canvas preview is drawn on the server from the saved settings alone. It
+  // cannot know the offer's products, so list here what the visitor will see:
+  // the offer's plans (or add-ons) in offer order, without the unticked ones.
+  var canvasFrame = document.getElementById('lg-studio-canvas-frame');
+  function canvasNode(id) {
+    var found = [];
+    if (typeof walkTree === 'function' && typeof state !== 'undefined' && state.content) {
+      walkTree(state.content.components, 1, function (node) {
+        if (node.type === 'Checkout') found.push(node);
+      });
+    }
+    return found.find(function (node) { return id && (node.id === id || node.question_id === id || node.question_key === id); }) ||
+      (found.length === 1 ? found[0] : null);
+  }
+  function previewRow(doc, product, props, picked) {
+    var item = props.items && Object.prototype.hasOwnProperty.call(props.items, product.key) ? props.items[product.key] : {};
+    var row = doc.createElement('div');
+    row.setAttribute('data-l9-preview-plan', '');
+    if (product.key === picked) row.setAttribute('data-picked', '');
+    var copy = row.appendChild(doc.createElement('span'));
+    copy.appendChild(doc.createElement('b')).textContent = item.name || product.name;
+    [item.badge, item.note, product.key === props.most_popular ? props.popular_text || 'Most popular' : ''].forEach(function (text) {
+      if (text) copy.appendChild(doc.createElement('small')).textContent = text;
+    });
+    return row;
+  }
+  function paintPreview(doc, preview) {
+    var host = preview.closest('[data-lg-dyn]');
+    var node = canvasNode(host && host.getAttribute('data-lg-dyn-id'));
+    var part = preview.querySelector('[data-l9-preview-part="plans"]');
+    if (!node || !part) return;
+    var props = node.props || {};
+    var source = props.source || {};
+    var products = sourceProducts(source.auction ? 'auction:' + source.auction : 'offer:' + source.offer, props.mode || 'buy');
+    if (!products) return;
+    var shown = products.filter(function (product) { return !props.products || props.products.indexOf(product.key) !== -1; });
+    if (!shown.length) return;
+    var keys = shown.map(function (product) { return product.key; });
+    var picked = keys.indexOf(props.picked_first) !== -1 ? props.picked_first : keys[0];
+    var rows = part.querySelectorAll('[data-l9-preview-plan]');
+    // Keep the server's price placeholder ("- per day") on every row.
+    var cells = rows.length ? rows[0].children : [];
+    var price = cells[cells.length - 1];
+    Array.prototype.forEach.call(rows, function (row) { row.parentNode.removeChild(row); });
+    shown.forEach(function (product) {
+      var row = part.appendChild(previewRow(doc, product, props, picked));
+      if (price) row.appendChild(doc.createElement('span')).textContent = price.textContent;
+    });
+    var summary = preview.querySelector('[data-l9-preview-part="summary"] .l9-preview-pair span');
+    var item = props.items && Object.prototype.hasOwnProperty.call(props.items, picked) ? props.items[picked] : {};
+    if (summary) summary.textContent = item.summary_name || item.name || shown[keys.indexOf(picked)].name;
+  }
+  function paintPreviews() {
+    var doc = canvasFrame && canvasFrame.contentDocument;
+    var root = doc && doc.getElementById('lg-studio-canvas-render');
+    var previews = root ? Array.prototype.slice.call(root.querySelectorAll('[data-l9-preview]')) : [];
+    if (!previews.length) return;
+    if (sourceOptions === undefined) { loadSources(); return; }
+    previews.forEach(function (preview) { paintPreview(doc, preview); });
+  }
+  var previewRoot;
+  function bindPreviews() {
+    var doc = canvasFrame.contentDocument;
+    var root = doc && doc.getElementById('lg-studio-canvas-render');
+    if (!root || root === previewRoot) return;
+    previewRoot = root;
+    if (typeof MutationObserver !== 'undefined') new MutationObserver(paintPreviews).observe(root, { childList: true });
+    paintPreviews();
+  }
+  if (canvasFrame) {
+    canvasFrame.addEventListener('load', bindPreviews);
+    Promise.resolve().then(bindPreviews);
   }
 
   function bindPickerQuote(root) {

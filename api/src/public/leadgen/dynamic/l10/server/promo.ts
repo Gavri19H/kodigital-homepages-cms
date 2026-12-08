@@ -1,0 +1,86 @@
+import type { Env } from "../../../../../env";
+import { vaultGet } from "../../../../../leadgen/dyn-vault";
+import type { DynPaymentOffer } from "../../registry";
+import { createStripeApi, stripeApiBase } from "./stripe-api";
+
+// A Stripe promotion code from the link becomes one signed code price list.
+// Its ID carries the percentage and coupon, so the offer ticket authorizes both.
+// Saved list keys use only [a-z0-9_] and saved IDs start with "lgpr_".
+export const LINK_PROMO_LIST_KEY = "link-promo";
+const LINK_PROMO_ID_PREFIX = "link-promo:";
+
+export type LinkPromo = { code: string; name: string; coupon: string; percent: number };
+
+export function linkPromoListId(promo: Pick<LinkPromo, "coupon" | "percent">): string {
+  return LINK_PROMO_ID_PREFIX + promo.percent + ":" + promo.coupon;
+}
+
+function validPercent(percent: number): boolean {
+  return Number.isFinite(percent) && percent > 0 && percent <= 100;
+}
+
+export function parseLinkPromoListId(id: unknown): Pick<LinkPromo, "coupon" | "percent"> | undefined {
+  if (typeof id !== "string" || !id.startsWith(LINK_PROMO_ID_PREFIX)) return;
+  const rest = id.slice(LINK_PROMO_ID_PREFIX.length);
+  const split = rest.indexOf(":");
+  const percent = Number(rest.slice(0, split));
+  const coupon = rest.slice(split + 1);
+  if (split < 1 || !validPercent(percent) || !coupon) return;
+  return { coupon, percent };
+}
+
+// The live funnel prices a validated promotion code as round(base * (1 - percent / 100)).
+export function linkPromoCents(regularCents: number, percent: number): number {
+  return Math.round(regularCents * (1 - percent / 100));
+}
+
+// The promotion applies to plans only, like the live funnel.
+export function linkPromoItem(offer: DynPaymentOffer, priceListId: string | undefined, productId: string) {
+  const promo = parseLinkPromoListId(priceListId);
+  const product = promo && offer.provider === "stripe" ? offer.products.find(entry => entry.id === productId) : undefined;
+  if (!promo || !product || product.kind !== "subscription") return;
+  return { product_id: product.id, provider_ref: promo.coupon, price_cents: linkPromoCents(product.regular_cents, promo.percent) };
+}
+
+type StripeCoupon = { id?: unknown; percent_off?: unknown; name?: unknown };
+type StripePromotionCode = {
+  code?: unknown; active?: unknown; expires_at?: unknown; max_redemptions?: unknown; times_redeemed?: unknown;
+  customer?: unknown; metadata?: Record<string, unknown> | null;
+  promotion?: { type?: unknown; coupon?: unknown } | null; coupon?: unknown;
+};
+
+// Mirrors the live lookup (move-club-backend validatePromo.ts:35-75) and the live
+// rule that a code applies only with a coupon and a percentage above zero (controller.ts:1834).
+// A code limited to one customer is not applied: the buyer is unknown when prices load.
+export async function lookupLinkPromo(
+  env: Env, offer: { id: string; mode: "test" | "live" }, code: string, nowSec: number,
+): Promise<LinkPromo | undefined> {
+  if (!code.trim() || code.length > 200) return;
+  try {
+    const key = await vaultGet(env.DB, env, { kind: "product_offer", id: offer.id }, "stripe_secret_key");
+    if (!key) return;
+    const api = createStripeApi(key, { base: stripeApiBase(env, offer.mode), timeoutMs: 5000 });
+    const found = await api.call<{ data?: StripePromotionCode[] }>({
+      method: "GET", path: "/v1/promotion_codes", params: { code, limit: 1 },
+    });
+    const promo = found?.data?.[0];
+    if (!promo || promo.active !== true || promo.customer) return;
+    if (typeof promo.expires_at === "number" && promo.expires_at < nowSec) return;
+    if (typeof promo.max_redemptions === "number" && promo.max_redemptions > 0 &&
+        typeof promo.times_redeemed === "number" && promo.times_redeemed >= promo.max_redemptions) return;
+    let coupon: StripeCoupon | undefined;
+    const ref = promo.promotion?.type === "coupon" ? promo.promotion.coupon : promo.coupon;
+    if (typeof ref === "string" && ref) {
+      coupon = await api.call<StripeCoupon>({ method: "GET", path: "/v1/coupons/" + encodeURIComponent(ref) });
+    } else if (ref && typeof ref === "object") coupon = ref as StripeCoupon;
+    if (typeof coupon?.id !== "string" || !coupon.id) return;
+    let percent = typeof coupon.percent_off === "number" ? coupon.percent_off : 0;
+    if (!percent) percent = Number(promo.metadata?.discountPercent) || 0;
+    if (!validPercent(percent)) return;
+    const name = typeof coupon.name === "string" && coupon.name ? coupon.name : typeof promo.code === "string" ? promo.code : code;
+    return { code, name, coupon: coupon.id, percent };
+  } catch {
+    // The visitor still receives the offer at its other prices.
+    return;
+  }
+}

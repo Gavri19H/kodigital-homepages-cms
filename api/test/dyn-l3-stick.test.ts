@@ -50,14 +50,14 @@ afterEach(() => {
 });
 
 describe("Stick to screen in the component inspector", () => {
-  it("offers three labelled radio choices on the content tab for containers and Continue buttons", () => {
+  it("offers the scroll-triggered bottom placement on containers and Continue buttons", () => {
     const ui = inspector();
     expect(ui.group).toMatchObject({
       tab: "content", title: "Stick to screen",
       target: { kind: "component", forTypes: ["Stack", "GridContainer", "Columns", "CardPanel", "ContinueButton"] },
     });
     expect(ui.group.script).not.toMatch(/=>|\b(?:const|let|async|await)\b|\x60/);
-    expect(ui.radios.map(ui.label)).toEqual(["No", "Top", "Bottom"]);
+    expect(ui.radios.map(ui.label)).toEqual(["No", "Top", "Bottom", "Bottom, after the first part scrolls away"]);
     for (const radio of ui.radios) {
       expect(radio.getAttribute("name")).toBe("lg-l3-stick");
       expect(radio.closest('[role="radiogroup"]')?.getAttribute("aria-label")).toBe("Stick to screen");
@@ -67,6 +67,7 @@ describe("Stick to screen in the component inspector", () => {
 
   it.each([
     ["CardPanel", "top", "Top"], ["ContinueButton", "bottom", "Bottom"],
+    ["ContinueButton", "bottom_after_first", "Bottom, after the first part scrolls away"],
   ] as const)("round-trips %s through the inspector, save gate and public projection", (type, to, choice) => {
     const node: LeadgenComponentNode = {
       type, question_id: "pinned",
@@ -156,11 +157,11 @@ it("uses fixed for a computed two-axis overflow shorthand", () => {
 
 // Supply representative rectangles and computed styles to the real hooks. The frozen OP-12 journey
 // checks the resulting viewport positions and clearance with a layout engine.
-function visitor(extra: LeadgenComponentNode[] = []) {
+function visitor(extra: LeadgenComponentNode[] = [], bottom = "bottom") {
   const nodes: LeadgenComponentNode[] = [
     { type: "Stack", question_id: "header", props: { dyn: { stick: { to: "top" } } } },
     ...extra,
-    { type: "ContinueButton", question_id: "next", props: { label: "Get my plan", dyn: { stick: { to: "bottom" } } } },
+    { type: "ContinueButton", question_id: "next", props: { label: "Get my plan", dyn: { stick: { to: bottom } } } },
   ];
   const config = { section_index: 0, components: projectSectionComponents(nodes) };
   const markup = renderSectionComponents(nodes, getFunnelDesign());
@@ -314,6 +315,35 @@ it("aligns fixed parts to the section, reserves their measured height, and resto
   expect(section.style).toMatchObject({ paddingTop: "4px", paddingBottom: "8px" });
 });
 
+it("shows and reserves the bottom button only while the first authored part is above the viewport", () => {
+  const ui = visitor([], "bottom_after_first");
+  const rect = ui.header.getBoundingClientRect();
+  ui.header.getBoundingClientRect = () => ({ ...rect, top: 100 - ui.screen.scrollY,
+    bottom: 150 - ui.screen.scrollY, height: 50 });
+  function scroll(y: number) {
+    ui.screen.scrollY = y;
+    ui.screen.dispatchEvent(new Event("scroll"));
+    vi.runAllTimers();
+  }
+  ui.enter();
+  expect(ui.button.hasAttribute("data-lg-stick-wait")).toBe(true);
+  expect(ui.section.style.paddingBottom).toBe("8px");
+  scroll(149);
+  expect(ui.button.hasAttribute("data-lg-stick-fixed")).toBe(false);
+  scroll(151);
+  expect(ui.button.getAttribute("data-lg-stick-fixed")).toBe("bottom");
+  expect(ui.section.style.paddingBottom).toBe("60px");
+  scroll(10);
+  expect(ui.button.hasAttribute("data-lg-stick-wait")).toBe(true);
+  expect(ui.section.style.paddingBottom).toBe("8px");
+  ui.leave();
+  scroll(500);
+  expect(ui.button.hasAttribute("data-lg-stick-fixed")).toBe(false);
+  ui.enter();
+  expect(ui.button.getAttribute("data-lg-stick-fixed")).toBe("bottom");
+  ui.leave();
+});
+
 it.each(["peek", "stack"])("keeps inactive %s slide descendants in flow and reserves only visible pins", async mode => {
   const slides: LeadgenComponentNode = {
     type: "Stack", question_id: "slides", props: { dyn: { show_as: { mode: "slides", nav: "swipe", peek: mode === "peek" } } },
@@ -416,15 +446,17 @@ it("rechecks clipping added by a later decorator on the first visible frame", ()
   }
 });
 
-it("registers the stick hooks from the layout pack only", async () => {
+it("registers the stick hooks from the stick pack only", async () => {
   const register = vi.fn();
   vi.stubGlobal("window", { __LG_DYN__: { register } });
   try {
     await vi.importActual("../src/public/leadgen/dynamic/l3/client/pack");
     await vi.importActual("../src/public/leadgen/dynamic/l3/client/pack-containers");
+    await vi.importActual("../src/public/leadgen/dynamic/l3/client/pack-layout");
+    await vi.importActual("../src/public/leadgen/dynamic/l3/client/pack-picture");
     expect(register).not.toHaveBeenCalledWith("l3", stickHooks);
     register.mockClear();
-    await vi.importActual("../src/public/leadgen/dynamic/l3/client/pack-layout");
+    await vi.importActual("../src/public/leadgen/dynamic/l3/client/pack-stick");
     expect(register).toHaveBeenCalledWith("l3", stickHooks);
   } finally {
     vi.unstubAllGlobals();

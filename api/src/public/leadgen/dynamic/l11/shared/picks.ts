@@ -22,3 +22,18 @@ export function pickTemplate(
     ? source.template.replace(SPAN_TOKEN_RE, (_, key: string) => String(pick(key) ?? ""))
     : pick(slot);
 }
+
+// One typed name split as the live funnel does: words are separated by any run of spaces.
+export function splitName(value: unknown, part: "first_word" | "after_first_word"): string {
+  const words = String(value ?? "").trim().split(/\s+/);
+  return part === "first_word" ? words[0]! : words.slice(1).join(" ");
+}
+
+// A span format the event plan owns: the picked number in the unit the visitor chose for its question.
+export const UNIT_VALUE_FORMAT = "unit_value";
+
+export function visitorUnitValue(value: unknown, unit: PickFormatContext["unit"]): number | undefined {
+  const n = typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : NaN;
+  if (!Number.isFinite(n)) return undefined;
+  return unit?.chosen === "alt" ? Math.round(n * unit.factor * 10) / 10 : n;
+}

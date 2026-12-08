@@ -10,9 +10,24 @@ export type L12Settings = {
   ads?: { extra_click_ids?: string[] };
   codes?: true;
   test_all?: true;
+  screens?: L12Screen[];
+  ab_names?: L12AbName[];
+  prefill?: L12Prefill[];
 };
 
-const settingKeys = new Set(["v", "remember", "links", "ads", "codes", "test_all"]);
+// Per-screen Flow choices: where Back goes and the screen's name in reports.
+export type L12Screen = { section: string; back?: string; report_name?: string };
+// Flow > "A/B version names in reports": the name partners receive for one A/B version.
+export type L12AbName = { variant: string; name: string };
+// Flow > "Fill answers from the link": the link parameter's name (as it is in the
+// URL) and the picked question it fills when that question has no answer yet.
+export type L12Prefill = { param: string; question: string };
+
+const settingKeys = new Set(["v", "remember", "links", "ads", "codes", "test_all", "screens", "ab_names", "prefill"]);
+const screenKeys = new Set(["section", "back", "report_name"]);
+export const MAX_FLOW_SCREENS = 200;
+export const MAX_AB_NAMES = 50;
+export const MAX_PREFILL = 20;
 const builtInClickIds: ReadonlySet<string> = new Set(CLICK_ID_PARAMS);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -87,6 +102,123 @@ function validateAds(ads: unknown): DynIssue[] {
   return issues;
 }
 
+function validScreenId(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "" && value.length <= 64;
+}
+
+function validReportName(name: unknown): name is string {
+  return typeof name === "string" && name.trim() === name && name !== "" && name.length <= 64
+    && !/[\u0000-\u001f\u007f]/.test(name);
+}
+
+function validateAbNames(rows: unknown): DynIssue[] {
+  if (!Array.isArray(rows)) return [issue("ab_names", "invalid_ab_names", "Enter A/B version names as a list.")];
+  if (rows.length > MAX_AB_NAMES) {
+    return [issue("ab_names", "too_many_ab_names", `Use names for up to ${MAX_AB_NAMES} A/B versions.`)];
+  }
+  const issues: DynIssue[] = [];
+  const versions = new Set<string>();
+  for (const [index, row] of rows.entries()) {
+    const path = `ab_names[${index}]`;
+    if (!isRecord(row)) {
+      issues.push(issue(path, "invalid_ab_name", "Enter an A/B version with its name in reports."));
+      continue;
+    }
+    for (const key of Object.keys(row)) {
+      if (key !== "variant" && key !== "name") {
+        issues.push(issue(`${path}.${key}`, "unknown_ab_name_setting", "Remove this unrecognized A/B version setting."));
+      }
+    }
+    if (!validScreenId(row.variant)) {
+      issues.push(issue(`${path}.variant`, "invalid_ab_version", "Choose an A/B version with an id of 1 to 64 characters."));
+    } else if (versions.has(row.variant)) {
+      issues.push(issue(`${path}.variant`, "duplicate_ab_version", "Give each A/B version one name."));
+    } else {
+      versions.add(row.variant);
+    }
+    if (!validReportName(row.name)) {
+      issues.push(issue(`${path}.name`, "invalid_ab_report_name",
+        "Enter a name in reports of 1 to 64 characters, without spaces at the start or end."));
+    }
+  }
+  return issues;
+}
+
+function validatePrefill(rows: unknown): DynIssue[] {
+  if (!Array.isArray(rows)) return [issue("prefill", "invalid_prefill", "Enter the answers to fill from the link as a list.")];
+  if (rows.length > MAX_PREFILL) {
+    return [issue("prefill", "too_many_prefill", `Fill up to ${MAX_PREFILL} answers from the link.`)];
+  }
+  const issues: DynIssue[] = [];
+  const questions = new Set<string>();
+  for (const [index, row] of rows.entries()) {
+    const path = `prefill[${index}]`;
+    if (!isRecord(row)) {
+      issues.push(issue(path, "invalid_prefill_row", "Enter a link parameter name and the question it fills."));
+      continue;
+    }
+    for (const key of Object.keys(row)) {
+      if (key !== "param" && key !== "question") {
+        issues.push(issue(`${path}.${key}`, "unknown_prefill_setting", "Remove this unrecognized link answer setting."));
+      }
+    }
+    if (typeof row.param !== "string" || !/^[A-Za-z0-9_.-]{1,40}$/.test(row.param)) {
+      issues.push(issue(`${path}.param`, "invalid_prefill_param",
+        "Enter the link parameter name as it is in the link: 1 to 40 letters, numbers, dots, dashes or underscores."));
+    }
+    if (typeof row.question !== "string" || !/^answer:[A-Za-z0-9_.-]{1,64}$/.test(row.question)) {
+      issues.push(issue(`${path}.question`, "invalid_prefill_question", "Choose the question this link parameter fills."));
+    } else if (questions.has(row.question)) {
+      issues.push(issue(`${path}.question`, "duplicate_prefill_question", "Fill each question from one link parameter."));
+    } else {
+      questions.add(row.question);
+    }
+  }
+  return issues;
+}
+
+function validateScreens(screens: unknown): DynIssue[] {
+  if (!Array.isArray(screens)) return [issue("screens", "invalid_screens", "Enter screen settings as a list.")];
+  if (screens.length > MAX_FLOW_SCREENS) {
+    return [issue("screens", "too_many_screens", `Use settings for up to ${MAX_FLOW_SCREENS} screens.`)];
+  }
+  const issues: DynIssue[] = [];
+  const sections = new Set<string>();
+  for (const [index, screen] of screens.entries()) {
+    const path = `screens[${index}]`;
+    if (!isRecord(screen)) {
+      issues.push(issue(path, "invalid_screen", "Enter a screen with its Back choice or its name in reports."));
+      continue;
+    }
+    for (const key of Object.keys(screen)) {
+      if (!screenKeys.has(key)) issues.push(issue(`${path}.${key}`, "unknown_screen_setting", "Remove this unrecognized screen setting."));
+    }
+    const { section, back, report_name: name } = screen;
+    if (!validScreenId(section)) {
+      issues.push(issue(`${path}.section`, "invalid_screen_section", "Choose a screen with an id of 1 to 64 characters."));
+    } else if (sections.has(section)) {
+      issues.push(issue(`${path}.section`, "duplicate_screen_section", "Give each screen one row of settings."));
+    } else {
+      sections.add(section);
+    }
+    if (back !== undefined) {
+      if (!validScreenId(back)) {
+        issues.push(issue(`${path}.back`, "invalid_back_screen", "Choose the screen Back goes to."));
+      } else if (back === section) {
+        issues.push(issue(`${path}.back`, "back_to_same_screen", "Choose a different screen for Back."));
+      }
+    }
+    if (name !== undefined && !validReportName(name)) {
+      issues.push(issue(`${path}.report_name`, "invalid_report_name",
+        "Enter a name in reports of 1 to 64 characters, without spaces at the start or end."));
+    }
+    if (back === undefined && name === undefined) {
+      issues.push(issue(path, "empty_screen", "Choose where Back goes or a name in reports, or remove this screen."));
+    }
+  }
+  return issues;
+}
+
 function validateSettings(value: unknown): DynIssue[] {
   if (!isRecord(value)) return [issue("", "invalid_flow", "Enter Flow settings as an object.")];
   const issues: DynIssue[] = [];
@@ -108,6 +240,9 @@ function validateSettings(value: unknown): DynIssue[] {
   if (Object.hasOwn(value, "test_all") && value.test_all !== true) {
     issues.push(issue("test_all", "invalid_test_all", "Set test visits to true to mark every visit, or leave this setting out."));
   }
+  if (Object.hasOwn(value, "screens")) issues.push(...validateScreens(value.screens));
+  if (Object.hasOwn(value, "ab_names")) issues.push(...validateAbNames(value.ab_names));
+  if (Object.hasOwn(value, "prefill")) issues.push(...validatePrefill(value.prefill));
   return issues;
 }
 
@@ -133,6 +268,13 @@ export const flowArea: DynQuoteAreaDef = {
     }
     if (value.codes) projected.codes = true;
     if (value.test_all) projected.test_all = true;
+    if (value.screens?.length) {
+      projected.screens = value.screens.map(({ section, back, report_name }) => ({
+        section, ...(back !== undefined && { back }), ...(report_name !== undefined && { report_name }),
+      }));
+    }
+    if (value.ab_names?.length) projected.ab_names = value.ab_names.map(({ variant, name }) => ({ variant, name }));
+    if (value.prefill?.length) projected.prefill = value.prefill.map(({ param, question }) => ({ param, question }));
     return projected;
   },
 };

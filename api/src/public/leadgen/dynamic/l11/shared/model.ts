@@ -35,7 +35,7 @@ export interface Connector {
 
 export type Transform =
   | "sha256" | "lower" | "upper" | "trim" | "e164" | "number" | "text" | "bool"
-  | "iso_date" | "unix_s" | "unix_ms" | { default: string };
+  | "iso_date" | "unix_s" | "unix_ms" | "first_word" | "after_first_word" | { default: string };
 
 export type FieldSource =
   | { template: string; spans: Record<string, VarSpan> }
@@ -61,6 +61,8 @@ export interface CellRules {
   screens?: string[];
   parts?: string[];
   require?: string[];
+  /** App-account profile saves: for an existing account, send only these field names. */
+  existing_fields?: string[];
   /** App-account registration defaults to sending a password reset for an existing account. */
   on_existing?: "reset_password" | "none";
 }

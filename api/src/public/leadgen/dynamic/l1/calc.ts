@@ -1,4 +1,4 @@
-import { validateCalc, type CalcNode, type VarRef } from "../shared/variables";
+import { calcIsValid, type CalcNode, type VarRef } from "../shared/variables";
 import { matchRuleGroups } from "./cond";
 
 const DAY_MS = 86_400_000;
@@ -29,16 +29,36 @@ export function isoDateMillis(value: unknown): number | undefined {
   return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value ? ms : undefined;
 }
 
-function dateOperation(op: "days_between" | "add_days" | "add_weeks", left: unknown, right: unknown): unknown {
+// Year, month (1-12) and day of a date, read from its validated ISO text.
+function dateParts(value: unknown): number[] | undefined {
+  return isoDateMillis(value) === undefined ? undefined : (value as string).split("-").map(Number);
+}
+
+type DateOp = "days_between" | "months_between" | "add_days" | "add_weeks" | "add_months";
+const DATE_OPS: ReadonlyArray<string> = ["days_between", "months_between", "add_days", "add_weeks", "add_months"];
+
+function dateOperation(op: DateOp, left: unknown, right: unknown): unknown {
   const start = isoDateMillis(left);
   if (start === undefined) return undefined;
   if (op === "days_between") {
     const end = isoDateMillis(right);
     return end === undefined ? undefined : (end - start) / DAY_MS;
   }
+  if (op === "months_between") {
+    // Whole calendar months, plus the day-of-month difference in thirtieths.
+    const from = dateParts(left)!;
+    const to = dateParts(right);
+    return to && (to[0]! - from[0]!) * 12 + to[1]! - from[1]! + (to[2]! - from[2]!) / 30;
+  }
   if (typeof right !== "number") return undefined;
-  const days = op === "add_weeks" ? right * 7 : right;
-  const result = new Date(start + days * DAY_MS);
+  let ms = start + (op === "add_weeks" ? right * 7 : right) * DAY_MS;
+  if (op === "add_months") {
+    // Keep the day of month, or use the last day of a shorter month.
+    const [, month, day] = dateParts(left)!;
+    ms = new Date(start).setUTCMonth(month! - 1 + Math.trunc(right), 1);
+    ms += (Math.min(day!, 32 - new Date(ms + 31 * DAY_MS).getUTCDate()) - 1) * DAY_MS;
+  }
+  const result = new Date(ms);
   const year = result.getUTCFullYear();
   return year >= 0 && year <= 9999 ? result.toISOString().slice(0, 10) : undefined;
 }
@@ -54,7 +74,7 @@ export function evaluateTree(
   scope: (ref: VarRef) => unknown,
   opts: { now: number; condValue?: (field: string) => unknown },
 ): unknown {
-  if (validateCalc(node).length > 0) return undefined;
+  if (!calcIsValid(node)) return undefined;
 
   function evaluate(current: CalcNode): unknown {
     if ("num" in current) return current.num;
@@ -63,19 +83,22 @@ export function evaluateTree(
     if ("text" in current) return normalizeLeaf(current.text);
 
     const { op, args } = current;
-    // validateCalc has checked the arity of every node, including both branches.
+    // calcIsValid has checked the arity of every node, including both branches.
     if (op === "if") {
       const valueOf = opts.condValue ?? ((field: string) => scope(field.startsWith("answer:") ? field : `answer:${field}`));
       return evaluate(args[matchRuleGroups(current.cond, valueOf) ? 0 : 1]!);
     }
     const left = evaluate(args[0]!);
     if (op === "count_chosen") return countChosen(left);
+    const part = ["year_of", "month_of", "day_of"].indexOf(op);
+    if (part >= 0) return dateParts(left)?.[part];
+    if (op === "trunc") return typeof left === "number" ? Math.trunc(left) : undefined;
     if (op === "round") {
       const digits = current.digits ?? 0;
       return typeof left === "number" && digits >= 0 && digits <= 6 ? roundNumber(left, digits) : undefined;
     }
     const right = evaluate(args[1]!);
-    if (op === "days_between" || op === "add_days" || op === "add_weeks") return dateOperation(op, left, right);
+    if (DATE_OPS.includes(op)) return dateOperation(op as DateOp, left, right);
     if (typeof left !== "number" || typeof right !== "number") return undefined;
     switch (op) {
       case "add": return finiteNumber(left + right);
@@ -83,6 +106,7 @@ export function evaluateTree(
       case "mul": return finiteNumber(left * right);
       case "div": return right === 0 ? undefined : finiteNumber(left / right);
       case "pow": return finiteNumber(left ** right);
+      case "mod": return right === 0 ? undefined : finiteNumber(left % right);
     }
   }
 

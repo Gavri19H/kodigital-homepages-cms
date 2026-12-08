@@ -1,3 +1,4 @@
+import { answerRefNames } from "../../../../public/leadgen/dynamic/l1/answer-key";
 import { forgetConnectorsArea } from "../../../../public/leadgen/dynamic/l11/server/area-cache";
 import { flowArea, L12_AREA, readL12Settings, type L12Settings } from "../../../../public/leadgen/dynamic/l12/area";
 import { registerDynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
@@ -45,17 +46,51 @@ async function quoteScreens(db: D1Database, quoteId: number) {
   return rows.results;
 }
 
+// Every A/B version of the quote's funnels; the tab lists the active ones.
+async function quoteVersions(db: D1Database, quoteId: number) {
+  const rows = await db.prepare(`
+    SELECT v.public_id, v.variant_label AS label, f.funnel_name AS funnel, v.status
+    FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id
+    WHERE f.quote_id = ?
+    ORDER BY f.display_order IS NULL, f.display_order, f.id, v.variant_label, v.id
+  `).bind(quoteId).all<{ public_id: string; label: string; funnel: string; status: string }>();
+  return rows.results;
+}
+
+// Questions a link value can fill: typed answers of this quote. Hidden-typing
+// (password) questions and questions with choices are never offered.
+async function quoteQuestions(db: D1Database, quoteId: number) {
+  const { questionSamples, quoteSections } = await import("../../../../public/leadgen/dynamic/l1/samples");
+  const { answers, answersByRef, hiddenRefs } = questionSamples(await quoteSections(db, quoteId), {}, "2000-01-01");
+  // The visitor pack finds a question by its key or by "q_" + its id; an id that
+  // needs a hashed name (unusual characters) without a key is not offered.
+  const matchable = (ref: string): boolean => {
+    const questionId = answersByRef.get(ref)?.questionId ?? "";
+    const name = ref.slice("answer:".length);
+    return name !== answerRefNames({ question_id: questionId })[0] || name === "q_" + questionId;
+  };
+  const fillable = answers.filter(answer => !hiddenRefs.has(answer.id) && !answer.choices?.length
+    && !answer.multiChoice && answer.valueType !== "bool" && matchable(answer.id));
+  return { fillable: fillable.map(({ id, label }) => ({ id, label })), hidden: hiddenRefs };
+}
+
 async function getFlow(c: AdminContext): Promise<Response> {
   const quote = await resolveQuote(c);
   if (!quote) return c.json({ error: "Quote not found" }, 404);
   const db = c.env.DB;
-  const [settings, screens, activations, secret] = await Promise.all([
+  const [settings, screens, activations, secret, versions, questions] = await Promise.all([
     readL12Settings(db, quote.id),
     quoteScreens(db, quote.id),
     enabledActivations(db, quote.id),
     testVisitSecret(c.env),
+    quoteVersions(db, quote.id),
+    quoteQuestions(db, quote.id),
   ]);
-  return c.json({ settings, screens, activations, has_signing_key: secret !== null });
+  return c.json({
+    settings, screens, activations, has_signing_key: secret !== null, questions: questions.fillable,
+    versions: versions.filter(version => version.status === "active")
+      .map(({ public_id, label, funnel }) => ({ public_id, label, funnel })),
+  });
 }
 
 // A null result means the request exceeded the byte limit, including streamed bodies.
@@ -92,18 +127,50 @@ async function putFlow(c: AdminContext): Promise<Response> {
   const settings = parseJsonColumn(text);
   const issues = flowArea.validate(settings);
   if (issues.length) return c.json({ issues }, 400);
-  const links = (settings as L12Settings).links;
-  if (links?.length) {
+  const { links, screens: screenSettings, ab_names: abNames, prefill } = settings as L12Settings;
+  if (prefill?.length) {
+    const { fillable, hidden } = await quoteQuestions(c.env.DB, quote.id);
+    const ids = new Set(fillable.map(question => question.id));
+    for (const [index, row] of prefill.entries()) {
+      if (hidden.has(row.question)) {
+        issues.push({ path: `prefill[${index}].question`, code: "hidden_prefill_question",
+          message: `A hidden-typing question is never filled from the link (row ${index + 1}).` });
+      } else if (!ids.has(row.question)) {
+        issues.push({ path: `prefill[${index}].question`, code: "unknown_prefill_question",
+          message: `Choose a typed-answer question of this quote for link answer row ${index + 1}.` });
+      }
+    }
+  }
+  if (abNames?.length) {
+    const versionIds = new Set((await quoteVersions(c.env.DB, quote.id)).map(version => version.public_id));
+    for (const [index, row] of abNames.entries()) {
+      if (!versionIds.has(row.variant)) {
+        issues.push({ path: `ab_names[${index}].variant`, code: "unknown_ab_version",
+          message: `Choose an A/B version of this quote for name row ${index + 1}.` });
+      }
+    }
+  }
+  if (links?.length || screenSettings?.length) {
     const screens = await quoteScreens(c.env.DB, quote.id);
     const screenIds = new Set(screens.map(screen => screen.public_id));
-    for (const [index, link] of links.entries()) {
+    for (const [index, link] of (links ?? []).entries()) {
       if (!screenIds.has(link.section)) {
         issues.push({ path: `links[${index}].section`, code: "unknown_link_section",
           message: `Choose a screen from this quote for link ${index + 1}.` });
       }
     }
-    if (issues.length) return c.json({ issues }, 400);
+    for (const [index, screen] of (screenSettings ?? []).entries()) {
+      if (!screenIds.has(screen.section)) {
+        issues.push({ path: `screens[${index}].section`, code: "unknown_screen_section",
+          message: `Choose a screen from this quote for screen row ${index + 1}.` });
+      }
+      if (screen.back !== undefined && !screenIds.has(screen.back)) {
+        issues.push({ path: `screens[${index}].back`, code: "unknown_back_screen",
+          message: `Choose a screen from this quote for Back on screen row ${index + 1}.` });
+      }
+    }
   }
+  if (issues.length) return c.json({ issues }, 400);
   await c.env.DB.prepare(`
     INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
     ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at

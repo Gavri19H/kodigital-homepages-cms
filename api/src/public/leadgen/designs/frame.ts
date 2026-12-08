@@ -60,7 +60,7 @@ import {
 import type { ComponentType } from "../components/presets";
 import type { LeadgenComponentNode } from "../components/content-schema";
 import type { DefaultFunnelDesign } from "./default-funnel/tokens";
-import { FUNNEL_DESIGN_SCOPE_ATTR } from "./default-funnel/styles";
+import { FUNNEL_DESIGN_SCOPE_ATTR, frameBackExtrasRules, frameProgressStickyRules } from "./default-funnel/styles";
 import type { FunnelDesign } from "./registry";
 import type { EffectiveTokens } from "./theme";
 // R2 P3 (element J) — THEME_RECORD_FONT_STACKS is theme.ts's OWN closed
@@ -491,6 +491,10 @@ function renderProgressRegion(
   design: DefaultFunnelDesign,
   sectionCount: number,
   branding: SiteBranding | null,
+  // Gap-fix G row 1: back.position "beside_progress" - the back region opens
+  // the progress row. "" (every other position) leaves this region's markup
+  // byte-identical.
+  leadBackHtml = "",
 ): string {
   const p = frame.progress;
   if (p.style === "hidden") return "";
@@ -598,6 +602,13 @@ function renderProgressRegion(
   }
   if (alignMargins !== "") styleDecls.push(alignMargins);
   if (styleDecls.length > 0) hookAttrs += ` style="${styleDecls.join(";")}"`;
+  if (leadBackHtml !== "") {
+    classes += " lg-frame-progress--with-back";
+    inner = leadBackHtml + `<div class="lg-frame-progress-main">${inner}</div>`;
+  }
+  // Gap-fix G2 row 2: "Stick progress row". Absent/false adds nothing, so
+  // every stored config keeps its bytes (rule: renderProgressStickyStyle).
+  if (p.sticky === true) classes += " lg-frame-progress--sticky";
   return region("progress", classes, inner, hookAttrs);
 }
 
@@ -628,6 +639,29 @@ function renderBackRegion(back: FrameBackConfig, design: DefaultFunnelDesign): s
   const btn = renderBackButton(frameNode("BackButton", "frame_back", { label: back.label }), design);
   const classes = `lg-frame-back lg-frame-back--${back.style} lg-frame-back--pos-${back.position}`;
   return region("back", classes, btn, ` data-history-fallback="${back.history_fallback ? "true" : "false"}"`);
+}
+
+// Gap-fix G row 1 - the rules behind the two additive back values, emitted
+// once per frame and ONLY when the frame uses one of them (styles.ts
+// frameBackExtrasRules). Scoped to the frame root's id so they out-rank the
+// shared sheet's `.lg-back` rules. "" for every existing frame.
+function renderBackExtrasStyle(frame: EffectiveFrameConfig, design: DefaultFunnelDesign): string {
+  const back = frame.back;
+  if (back.style === "hidden") return "";
+  const use = {
+    roundIcon: back.style === "round_icon",
+    besideProgress: back.position === "beside_progress" && frame.progress.style !== "hidden",
+  };
+  if (!use.roundIcon && !use.besideProgress) return "";
+  return `<style>${frameBackExtrasRules("#lg-funnel-root", design, use).join("")}</style>`;
+}
+
+// Gap-fix G2 row 2 - the "Stick progress row" rule, emitted once per frame
+// and ONLY when the frame sets progress.sticky and shows a progress row
+// (styles.ts frameProgressStickyRules). "" for every existing frame.
+function renderProgressStickyStyle(frame: EffectiveFrameConfig, design: DefaultFunnelDesign): string {
+  if (frame.progress.sticky !== true || frame.progress.style === "hidden") return "";
+  return `<style>${frameProgressStickyRules("#lg-funnel-root", design).join("")}</style>`;
 }
 
 // 11 §11.3 trust strip — LogoStrip preset over the config logos (media_ids
@@ -1459,15 +1493,23 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     above_unit: "",
     in_card: "",
   };
-  progressAt[frame.progress.position] = renderProgressRegion(frame, design, sectionCount, branding);
-
   const backAt: Record<EffectiveFrameConfig["back"]["position"], string> = {
     under_header_left: "",
     in_card: "",
     below_card: "",
     footer: "",
+    beside_progress: "",
   };
-  backAt[frame.back.position] = renderBackRegion(frame.back, design);
+  const backHtml = renderBackRegion(frame.back, design);
+  // Gap-fix G row 1: "Beside the progress bar" puts the back region at the
+  // start of the progress row. With no progress bar shown there is no row, so
+  // the button keeps the nearest standalone place: under the header.
+  const besideProgress = frame.back.position === "beside_progress" && frame.progress.style !== "hidden";
+  if (frame.back.position === "beside_progress" && !besideProgress) backAt.under_header_left = backHtml;
+  else backAt[frame.back.position] = backHtml;
+  progressAt[frame.progress.position] = renderProgressRegion(
+    frame, design, sectionCount, branding, besideProgress ? backHtml : "",
+  );
 
   const trustAt: Record<EffectiveFrameConfig["trust_strip"]["placement"], string> = {
     below_unit: "",
@@ -1523,6 +1565,8 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     ` data-quote-id="${escapeHtml(root.quoteId)}"` +
     ` data-content-version="${escapeHtml(String(root.contentVersion))}"` +
     ` data-frame-template="${escapeHtml(frame.template)}">` +
+    renderBackExtrasStyle(frame, design) +
+    renderProgressStickyStyle(frame, design) +
     renderBackgroundRegion(frame.background) +
     discTopBar +
     discV2Top +

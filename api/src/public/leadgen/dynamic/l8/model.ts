@@ -43,6 +43,8 @@ export interface OfferSettings {
   };
   labels: OfferLabel[];
   ltv: { enabled: boolean; url?: string; cache_seconds: number; timeout_ms: number };
+  /** Off unless set: look up any code from the link as a Stripe promotion code. */
+  promo_from_link?: boolean;
 }
 
 const productPaymentKeys = ["app_plan_id", "addon_route", "paypro_variant", "plan_type_label", "intro_provider_ref"] as const;
@@ -341,6 +343,7 @@ const settings = record<OfferSettings>("Complete the offer settings.", {
   })(value, path, issues),
   labels: list("Enter the purchase labels as a list.", offerLabel),
   ltv: readLtv,
+  promo_from_link: optional(toggle("Turn promotion codes from the link on or off.")),
 });
 
 const paymentSettings = record<PaymentSettings>("Complete the payment settings.", {
@@ -514,7 +517,10 @@ export function validateOfferDoc(value: unknown): { doc?: OfferDoc; issues: DynI
     settings,
     payment_settings: optional(paymentSettings),
     label_settings: optional(labelSettings),
-  }, ({ products, provider, payment_settings }, _path, issues) => {
+  }, ({ products, provider, payment_settings, settings: read }, _path, issues) => {
+    if (provider === "paypro" && read?.promo_from_link) {
+      issue(issues, "settings.promo_from_link", "Promotion codes from the link work only with Stripe offers.");
+    }
     // list() omits malformed rows. Wait for the full product list to keep issue paths at the submitted indices.
     if (!products || !Array.isArray(value.products) || products.length !== value.products.length) return;
     const byKey = new Map(products.map(product => [product.key, product]));

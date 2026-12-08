@@ -5,6 +5,10 @@ import { SPAN_TOKEN_RE, validateCalc, type CalcNode } from "../../../../public/l
 import type { AdminContext } from "../../offers-handlers";
 
 export const REMOVED_VARIABLES_HEADER = "X-L1-Removed-Variables";
+// Read and save responses carry the stored revision in this header. The editor sends back
+// the revision it loaded; a save over someone else's newer save is refused.
+export const VARIABLES_REVISION_HEADER = "X-L1-Revision";
+export const STALE_SAVE_MESSAGE = "Someone else saved this quote. Reload to see their changes.";
 const MAX_SETTINGS_BYTES = 256 * 1024;
 
 async function quoteId(c: AdminContext): Promise<number | null> {
@@ -25,9 +29,20 @@ function withQuote(handler: (c: AdminContext, id: number) => Promise<Response>) 
   };
 }
 
+async function storedRow(db: D1Database, id: number) {
+  return db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
+    .bind(id, variablesArea.area).first<{ json: string }>();
+}
+
+export async function variablesRevision(json: string | null | undefined): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(json ?? ""));
+  return Array.from(new Uint8Array(digest).subarray(0, 8), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 async function getVariables(c: AdminContext, id: number): Promise<Response> {
   const { readVariableSamples } = await import("../../../../public/leadgen/dynamic/l1/samples");
-  const settings = await readL1Settings(c.env.DB, id);
+  // Older databases lack the settings table; readL1Settings already reads them as empty.
+  const [settings, row] = await Promise.all([readL1Settings(c.env.DB, id), storedRow(c.env.DB, id).catch(() => null)]);
   const { sections, fields, hiddenRefs, samples, answers, answersByRef, ready, calculation } = await readVariableSamples(c.env.DB, id, settings, Date.now());
   if (c.req.query("answer_refs") === "1") {
     const items = Array.from(answersByRef, ([id, { variable: { label, valueType }, questionId, units }]) =>
@@ -40,7 +55,7 @@ async function getVariables(c: AdminContext, id: number): Promise<Response> {
     calculationExamples: Object.fromEntries(settings.calcs.map(calc => [calc.id, calculation(calc.id).text])),
     screens: sections.map(({ public_id, section_name }) => ({ public_id, name: section_name })),
     rule_fields: [...publicFields, ...l1RuleFields(settings)],
-  });
+  }, 200, { [VARIABLES_REVISION_HEADER]: await variablesRevision(row?.json) });
 }
 
 function object(value: unknown): Record<string, unknown> | undefined {
@@ -266,8 +281,11 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
   const issues = variablesArea.validate(settings);
   if (issues.length) return c.json({ issues }, 400);
   const db = c.env.DB;
-  const row = await db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
-    .bind(id, variablesArea.area).first<{ json: string }>();
+  const row = await storedRow(db, id);
+  const loaded = c.req.header(VARIABLES_REVISION_HEADER);
+  if (loaded !== undefined && loaded !== await variablesRevision(row?.json)) {
+    return c.json({ error: STALE_SAVE_MESSAGE }, 409);
+  }
   const { parseJsonColumn } = await import("../../offers-handlers");
   const saved = parseJsonColumn(row?.json ?? null);
   const previous: L1Settings = variablesArea.validate(saved).length ? { v: 1, calcs: [], timers: [], samples: {} } : saved as L1Settings;
@@ -282,7 +300,7 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
     WHERE leadgen_dyn_quote_settings.json = ?
   `).bind(id, variablesArea.area, JSON.stringify(settings), row?.json ?? null).run();
   if (write.meta.changes === 0) return c.json({ error: "Variables changed during this save. Reload the Variables tab and try again." }, 409);
-  return c.json({ settings });
+  return c.json({ settings }, 200, { [VARIABLES_REVISION_HEADER]: await variablesRevision(JSON.stringify(settings)) });
 }
 
 async function example(c: AdminContext, id: number): Promise<Response> {

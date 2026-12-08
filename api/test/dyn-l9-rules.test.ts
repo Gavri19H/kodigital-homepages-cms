@@ -28,6 +28,11 @@ const purchasedField: RuleBuilderField = {
   stored_choices: [{ label: "Yes", stored: "yes" }, { label: "No", stored: "no" }],
 };
 const availableField = { ...purchasedField, internal_field: "dyn:l9:offer_available", label: "Offer available" };
+// Gap fix row 17: "Came back from payment without paying" for pop-up conditions and show-when.
+const backField = { ...purchasedField, internal_field: "dyn:l9:back_from_payment", label: "Came back from payment without paying" };
+// Gap fix W2: page-memory fields for the exit-offer and coupon banners.
+const exitField = { ...purchasedField, internal_field: "dyn:l9:exit_claimed", label: "Exit discount claimed" };
+const couponField = { ...purchasedField, internal_field: "dyn:l9:coupon_applied", label: "Coupon applied" };
 const gatedQuestion = {
   type: "FreeTextQuestion", question_id: "schedule", internal_field: "schedule", answer_type: "string",
   conditional: { when: purchasedField.internal_field, op: "eq", value: "yes" },
@@ -36,7 +41,7 @@ const checkoutTypes = {
   chosen_plan: "text", plan_id: "text", plan_key: "text", price: "money", regular_price: "money",
   plan_days: "number", discount_pct: "number", currency: "text", has_purchased: "bool",
   transaction_id: "text", charged_amount: "money", addon_name: "text", addon_amount: "money",
-  payment_provider: "text", offer_arm: "text", link_code: "text", link_code_kind: "text", plan_type: "text",
+  payment_provider: "text", offer_arm: "text", link_code: "text", link_code_kind: "text", checkout_coupon_id: "text", plan_type: "text",
   first_purchase: "text", payment_method: "text", payment_error: "text", card_funding: "text", predicted_value: "money",
   offer_status: "text", charged_currency: "text",
 };
@@ -88,7 +93,7 @@ describe("Checkout rule and variable registration", () => {
   it.each(cases)("lists the field and typed variables for a quote $name", async ({ quoteId, hasCheckout }) => {
     const ctx = { db, quoteId };
     const fields = await dynRuleFieldProviders().find(provider => provider.lane === "l9")!.fields(ctx);
-    expect(fields).toEqual(hasCheckout ? [purchasedField, availableField] : []);
+    expect(fields).toEqual(hasCheckout ? [purchasedField, availableField, backField, exitField, couponField] : []);
 
     const base = "/api/admin/leadgen";
     const variantRules = await call(sqlite, "GET", base + "/variants/" + quoteId + "/rule-fields");

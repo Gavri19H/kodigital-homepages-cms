@@ -257,8 +257,9 @@ it("saves only the newly selected kind's settings and keeps shared values that s
 
 it.each(kinds)("opens and saves %s defaults with zero validation issues", kind => {
   const ui = studio(defaultVisualProps(kind));
-  expect(ui.visible()).toEqual(kind === "ring" ? [] : [kind]);
-  expect(ui.root.querySelector(".studio-panel-eyebrow")!.hidden).toBe(kind === "ring");
+  // W3: the ring has its own details (centre emoji or picture, word under the number).
+  expect(ui.visible()).toEqual([kind]);
+  expect(ui.root.querySelector(".studio-panel-eyebrow")!.hidden).toBe(false);
   ui.save();
   expect(ui.node.props).toEqual(defaultVisualProps(kind));
   expect(validateVisualProps(ui.node.props)).toEqual([]);
@@ -279,7 +280,7 @@ it("follows the main Kind control immediately and flushes only the selected Visu
   expect(ui.field("bar-1-label").value).toBe("North");
   for (const kind of ["cycle", "ring", "line", "bars"] as const) {
     ui.radio("kind", kind);
-    expect(ui.visible()).toEqual(kind === "ring" ? [] : [kind]);
+    expect(ui.visible()).toEqual([kind]);
     ui.save();
     expect(ui.node.props).toEqual(defaultVisualProps(kind));
     expect(ui.node.props).not.toHaveProperty(kind === "bars" ? "line" : "bars");
@@ -847,4 +848,81 @@ it.each(["from-date", "to-date"] as const)("offers calendar formats for a numeri
   expect(value).toEqual({ var: "calc:goal", format: "date_md_short" });
   const day = new Date(Date.UTC(2026, 2, 1)).toISOString().slice(0, 10);
   expect(formatForRef(day, "var" in value ? value.format : undefined, "calc:goal", () => undefined)).toBe("Mar 1");
+});
+
+// G-J3: a cycle node can be shown unlit. Never is a picked button beside Always.
+it("picks Never for a cycle node, keeps it on reopen and returns to Always or a condition", async () => {
+  const ui = studio(defaultVisualProps("cycle"));
+  const row = ui.block("cycle").querySelector('[data-l6-row="2"]')!;
+  const never = row.querySelector("[data-l6-never]")!;
+  const always = row.querySelector("[data-l6-always]")!;
+  expect(never.textContent).toBe("Never");
+  expect(never.getAttribute("aria-pressed")).toBe("false");
+  never.click();
+  expect(ui.node.props.cycle!.nodes[1]!.lit).toEqual({ never: true });
+  expect(never.getAttribute("aria-pressed")).toBe("true");
+  expect(always.getAttribute("aria-pressed")).toBe("false");
+  expect(always.disabled).toBe(false);
+  expect(validateVisualProps(ui.node.props)).toEqual([]);
+
+  const reopened = studio(structuredClone(ui.node.props));
+  const again = reopened.block("cycle").querySelector('[data-l6-row="2"]')!;
+  expect(again.querySelector("[data-l6-never]")!.getAttribute("aria-pressed")).toBe("true");
+  reopened.save();
+  expect(reopened.node.props.cycle!.nodes[1]!.lit).toEqual({ never: true });
+  await reopened.pick("node-2-var", "Walking route");
+  reopened.choose("node-2-value", "Hills");
+  expect(reopened.node.props.cycle!.nodes[1]!.lit).toEqual({ var: "answer:route", op: "eq", value: "hills" });
+  again.querySelector("[data-l6-never]")!.click();
+  expect(reopened.node.props.cycle!.nodes[1]!.lit).toEqual({ never: true });
+  again.querySelector("[data-l6-always]")!.click();
+  expect(reopened.node.props.cycle!.nodes[1]!.lit).toEqual({ always: true });
+  expect(again.querySelector("[data-l6-always]")!.getAttribute("aria-pressed")).toBe("true");
+});
+
+it("W3: saves the ring's centre emoji or picked picture and the word under the number, and drops them on a kind change", async () => {
+  const ui = studio(defaultVisualProps("ring"));
+  expect(ui.visible()).toEqual(["ring"]);
+  const centre = ui.field("centre");
+  expect(centre.querySelectorAll("option").map(el => el.textContent)).toEqual(["Nothing", "Emoji", "Picture"]);
+  const rows = () => ui.block("ring").querySelectorAll("[data-l6-centre]").filter(el => !el.hidden).map(el => el.getAttribute("data-l6-centre"));
+  expect(rows()).toEqual([]);
+  ui.edit("centre", "emoji");
+  expect(rows()).toEqual(["emoji"]);
+  ui.edit("emoji", "\u{1F6B6}");
+  ui.edit("word", "STEPS");
+  ui.save();
+  expect(ui.node.props.ring).toEqual({ emoji: "\u{1F6B6}", word: "STEPS" });
+  expect(validateVisualProps(ui.node.props)).toEqual([]);
+
+  // A picture replaces the emoji; only the chosen centre is saved.
+  ui.edit("centre", "picture");
+  expect(rows()).toEqual(["picture"]);
+  ui.field("picture").value = "2026/12/08/walker.png";
+  ui.save();
+  expect(ui.node.props.ring).toEqual({ picture: "2026/12/08/walker.png", word: "STEPS" });
+  expect(validateVisualProps(ui.node.props)).toEqual([]);
+
+  // The word can carry a picked variable.
+  await ui.pick("word", "Weekly goal", 0, 5);
+  ui.save();
+  expect(ui.node.props.ring!.word).toMatch(/^\{\{v:[a-z0-9_]+\}\}$/);
+  expect(Object.values(ui.node.props.dyn!.vars.spans)).toContainEqual({ var: "calc:goal" });
+
+  ui.edit("centre", "");
+  ui.edit("word", "");
+  ui.save();
+  expect(ui.node.props).not.toHaveProperty("ring");
+
+  ui.edit("centre", "emoji");
+  ui.edit("emoji", "*");
+  ui.save();
+  expect(ui.node.props.ring).toEqual({ emoji: "*" });
+  ui.radio("kind", "line");
+  ui.save();
+  expect(ui.node.props).not.toHaveProperty("ring");
+  ui.radio("kind", "ring");
+  ui.client.populate({ type: "Visual", props: { ...defaultVisualProps("ring"), ring: { picture: "a/b.png", word: "GOAL" } } }, "content");
+  expect([ui.field("centre").value, ui.field("picture").value, ui.field("word").value]).toEqual(["picture", "a/b.png", "GOAL"]);
+  expect(ui.block("ring").querySelector("[data-l6-picture-preview]")!.getAttribute("src")).toBe("/media/a/b.png");
 });

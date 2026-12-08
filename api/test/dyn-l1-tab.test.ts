@@ -489,6 +489,59 @@ it("PUTs the complete draft, lists each validation issue as text and can retry t
   expect(status.textContent).toBe("Saved");
 });
 
+it("sends back the revision it read or last saved and shows the stale-save message on 409 (row 30)", async () => {
+  vi.useFakeTimers();
+  const document = miniDocument(await render());
+  const data = fixture({});
+  const revisions = ["r-read", "r-saved"];
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    if (url === endpoint + query && init.method === "GET") {
+      return Response.json(data, { headers: { "X-L1-Revision": revisions[0]! } });
+    }
+    if (url === endpoint + query && init.method === "PUT") {
+      return Response.json({ settings: JSON.parse(String(init.body)) }, { headers: { "X-L1-Revision": revisions[1]! } });
+    }
+    throw new Error("Unexpected variables request " + init.method + " " + url);
+  });
+  const window = {} as { __L1_VARS__: Variables };
+  runInContext(L1_TAB_SCRIPT, createContext({ window, document, fetch, Date, setTimeout, clearTimeout }));
+  await vi.advanceTimersByTimeAsync(0);
+  const root = document.querySelector("[data-l1-vars]")!;
+  const status = root.querySelector("[data-l1-status]")!;
+  const sentRevisions = () => fetch.mock.calls.filter(([, init]) => init.method === "PUT")
+    .map(([, init]) => new Headers(init.headers).get("X-L1-Revision"));
+
+  click(root, "Save variables");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(status.textContent).toBe("Saved");
+  click(root, "Save variables");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sentRevisions()).toEqual(["r-read", "r-saved"]);
+
+  fetch.mockResolvedValueOnce(Response.json({ error: "Variables changed during this save." }, { status: 409 }));
+  click(root, "Save variables");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(status.textContent).toBe("Someone else saved this quote. Reload to see their changes.");
+  // A refused save keeps the revision it had; the operator must reload to move on.
+  click(root, "Save variables");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sentRevisions()).toEqual(["r-read", "r-saved", "r-saved", "r-saved"]);
+
+  // Removal conflicts (409 with issues) still list their own messages.
+  fetch.mockResolvedValueOnce(Response.json({ issues: [{ message: "Used by a section." }] }, { status: 409 }));
+  click(root, "Save variables");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(status.textContent).toBe("Used by a section.");
+});
+
+it("sends no revision when the read carried none (older server)", async () => {
+  const { root, fetch } = await boot();
+  click(root, "Save variables");
+  await vi.advanceTimersByTimeAsync(0);
+  const put = fetch.mock.calls.find(([, init]) => init.method === "PUT")![1];
+  expect(new Headers(put.headers).has("X-L1-Revision")).toBe(false);
+});
+
 it.each([200, 400])("preserves edits made while a save is in flight (HTTP %i)", async responseStatus => {
   const { root, status, bodies, fetch } = await boot();
   let finish!: (response: Response) => void;

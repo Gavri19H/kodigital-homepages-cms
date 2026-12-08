@@ -4,7 +4,8 @@ import { parseVarRef, validateCalc, type CalcNode } from "../shared/variables";
 
 export const L1_AREA = "variables";
 
-export type L1Calc = { id: string; label: string; tree: CalcNode };
+// unit_from names the picked question whose visitor unit formats this calculation.
+export type L1Calc = { id: string; label: string; tree: CalcNode; unit_from?: string };
 export type L1Timer = { id: string; label: string; start: string; seconds: number };
 export type L1Settings = {
   v: 1;
@@ -115,6 +116,9 @@ function validSettings(value: unknown, issues: DynIssue[]): value is L1Settings 
     const errors = validateCalc(row.tree);
     const treePath = `${path}.tree`;
     for (const message of errors) report(treePath, "invalid_tree", message);
+    if (row.unit_from !== undefined && parseVarRef(row.unit_from)?.kind !== "answer") {
+      report(`${path}.unit_from`, "invalid_unit_from", "Choose a question for the unit of this calculation.");
+    }
     if (errors.length === 0 && typeof row.id === "string") {
       const ids = new Set<string>();
       collectCalcDependencies(row.tree as CalcNode, ids);
@@ -166,9 +170,13 @@ export const variablesArea: DynQuoteAreaDef = {
   },
   project(value) {
     if (!validSettings(value, []) || (!value.calcs.length && !value.timers.length)) return undefined;
+    // Visitor formatting finds a calculation's unit question by the calculation's reference.
+    const unitFrom = value.calcs.filter(calc => calc.unit_from !== undefined)
+      .map(({ id, unit_from }) => [`calc:${id}`, unit_from]);
     return {
       ...(value.calcs.length ? { calcs: value.calcs.map(({ id, tree }) => ({ id, tree })) } : {}),
       ...(value.timers.length ? { timers: value.timers.map(({ id, start, seconds }) => ({ id, start, seconds })) } : {}),
+      ...(unitFrom.length ? { unit_from: Object.fromEntries(unitFrom) } : {}),
     };
   },
 };

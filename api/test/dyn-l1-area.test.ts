@@ -148,14 +148,15 @@ describe("Variables settings", () => {
 
 const ready = [
   ["today", "Today", "date"], ["current_year", "This year", "number"], ["visitor_country", "Country", "text"],
-  ["visitor_region", "Region / state", "text"], ["device", "Device", "text"], ["os", "Operating system", "text"],
+  ["visitor_region", "Region / state", "text"], ["device", "Device", "text"],
+  ["device_type", "Device (mobile or desktop)", "text"], ["os", "Operating system", "text"],
   ["language", "Language", "text"], ["page_url", "Page address", "text"], ["referrer", "Came from (referrer)", "text"],
   ["user_agent", "Browser", "text"], ["ab_variant", "A/B variant", "text"], ["screen_number", "Screen number", "number"],
   ["screen_id", "Screen id", "text"], ["questions_answered", "Questions answered", "number"],
   ["seconds_on_screen", "Seconds on this screen", "number"], ["seconds_in_quote", "Seconds in the quote", "number"],
 ].map(([name, label, valueType]) => ({ id: "ready:" + name, label, valueType, lane: "l1", group: "Ready-made" }));
 
-it("registers exactly one Variables area, the 16 L1 ready-made values, and the L1 source", () => {
+it("registers exactly one Variables area, the 17 L1 ready-made values, and the L1 source", () => {
   __resetDynamicRegistryForTests();
   try {
     registerL1Area();

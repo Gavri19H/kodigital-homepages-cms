@@ -11,6 +11,7 @@ declare const window: Window & { __LG_DYN__: LgDynRuntime };
 type Component = LgComponentConfig & { dyn?: { [L2_KEYS.hidden]?: HiddenTyping; secret?: true } };
 type SecretQuestion = {
   key?: string;
+  names: string[];
   config: HiddenTyping;
   section: HTMLElement | null;
   slot?: HTMLElement | null;
@@ -31,12 +32,13 @@ if (actions) actions[ACTION_SECRET] = arg => {
 function matchValue(question: SecretQuestion): string | undefined {
   const key = question.config.must_match;
   if (!key) return;
-  const latest = byKey.get(key);
+  // A question without its own key is named by its question id.
+  const latest = byKey.get(key) ?? byId.get(key);
   if (!latest) return;
   if (latest.section === question.section) return latest.value ?? "";
   let visible: SecretQuestion | undefined;
   for (const [input, sibling] of questions) {
-    if (sibling.key !== key) continue;
+    if (!sibling.names.includes(key)) continue;
     if (sibling.section === question.section) return sibling.value ?? "";
     if (!input.closest("[hidden]") && (visible?.value === undefined || sibling === latest)) visible = sibling;
   }
@@ -152,7 +154,7 @@ export const hooks: Partial<LgDynHooks> = {
     const names = answerRefNames(comp);
     const section = input.closest<HTMLElement>(SECTION_SEL);
     const question: SecretQuestion = {
-      config, key, section,
+      config, key, names, section,
       slot: field ? section?.querySelector<HTMLElement>(`[data-lg-error-for="${CSS.escape(field)}"]`) : null,
     };
     questions.set(input, question);

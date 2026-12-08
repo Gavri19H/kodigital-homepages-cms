@@ -12,6 +12,15 @@ const showAs: DynInspectorGroup = {
     <label class="lg-check"><input type="radio" name="lg-l3-show-as" value="list" checked> List</label>
     <label class="lg-check"><input type="radio" name="lg-l3-show-as" value="slides"> Slides</label>
     <label class="lg-check"><input type="radio" name="lg-l3-show-as" value="collapsible"> Collapsible</label>
+    <label class="lg-check"><input type="radio" name="lg-l3-show-as" value="over_picture"> Over picture</label>
+    <label class="lg-check"><input type="radio" name="lg-l3-show-as" value="ranked"> Ranked list</label>
+  </div>
+  <div data-ranked-settings hidden>${checkbox("colour_by_position", "Colour by position")}
+    <p class="form-help">Text inside each item can pick Position in ranked list and Items shown in ranked list (group Ranked list). Items shown in ranked list also works anywhere else on the same screen.</p></div>
+  <div class="form-group lg-inspector-field">
+    <label class="form-label" for="lg-l3-pull">Pull up over the part above</label>
+    <select class="form-input" id="lg-l3-pull"><option value="">None</option><option value="sm">Small</option>
+      <option value="md">Medium</option><option value="lg">Large</option></select>
   </div>
   <div data-slide-settings hidden>
     <div class="form-group lg-inspector-field">
@@ -28,6 +37,11 @@ const showAs: DynInspectorGroup = {
       <input class="form-input" id="lg-l3-autoplay_s" type="number" min="0" max="30" step="any" value="0">
     </div>
     ${checkbox("continue_through", "Continue goes through the slides first")}
+    <div class="form-group lg-inspector-field">
+      <label class="form-label" for="lg-l3-last_label">Continue label on the last slide</label>
+      <input class="form-input" id="lg-l3-last_label" type="text" maxlength="80" list="lg-l3-last-labels" placeholder="Use button label">
+      <datalist id="lg-l3-last-labels"><option value="Get Started"></option><option value="Continue"></option><option value="Finish"></option></datalist>
+    </div>
   </div>
   <div data-collapsible-settings hidden>
     ${checkbox("first_open", "First item starts open")}
@@ -43,6 +57,7 @@ const showAs: DynInspectorGroup = {
     function showFields(node, root, mode, saved, populate) {
       root.querySelector('[data-slide-settings]').hidden = mode !== 'slides';
       root.querySelector('[data-collapsible-settings]').hidden = mode !== 'collapsible';
+      root.querySelector('[data-ranked-settings]').hidden = mode !== 'ranked';
       var box = root.querySelector('[data-tab-labels]');
       var tabs = mode === 'slides' && field(root, 'nav').value === 'tabs';
       var count = tabs && node.children ? node.children.length : 0;
@@ -80,7 +95,11 @@ const showAs: DynInspectorGroup = {
     window.__LG_STUDIO_DYN__.group('show_as', {
       populate: function (node, root) {
         var saved = savedShowAs(node);
-        var mode = saved.mode || 'list';
+        var dyn = (node.props && node.props.dyn) || {};
+        var mode = dyn.over_picture ? 'over_picture' : (dyn.limit && dyn.limit.ranked ? 'ranked' : (saved.mode || 'list'));
+        field(root, 'colour_by_position').checked = !!(dyn.limit && dyn.limit.colour_by_position);
+        field(root, 'pull').value = dyn.pull_up ? dyn.pull_up.step : '';
+        field(root, 'last_label').value = saved.last_label || '';
         var radios = root.querySelectorAll('input[type="radio"]');
         for (var i = 0; i < radios.length; i++) { radios[i].checked = radios[i].value === mode; }
         field(root, 'nav').value = saved.nav || 'dots';
@@ -95,8 +114,27 @@ const showAs: DynInspectorGroup = {
         for (i = 0; i < radios.length; i++) { if (radios[i].checked) { mode = radios[i].value; } }
         var saved = savedShowAs(node);
         showFields(node, root, mode, saved, false);
-        if (mode === 'list') {
-          if (node.props && node.props.dyn) { delete node.props.dyn.show_as; }
+        var pull = field(root, 'pull').value;
+        var dyn = node.props && node.props.dyn;
+        if (!dyn && mode === 'list' && !pull) return;
+        node.props = node.props || {};
+        dyn = node.props.dyn = dyn || {};
+        if (pull) dyn.pull_up = { step: pull };
+        else delete dyn.pull_up;
+        if (mode === 'ranked') {
+          dyn.limit = dyn.limit || {};
+          dyn.limit.ranked = true;
+          if (field(root, 'colour_by_position').checked) dyn.limit.colour_by_position = true;
+          else delete dyn.limit.colour_by_position;
+        } else if (dyn.limit && dyn.limit.ranked) {
+          delete dyn.limit.ranked;
+          delete dyn.limit.colour_by_position;
+          if (!Object.keys(dyn.limit).length) delete dyn.limit;
+        }
+        if (mode === 'over_picture') dyn.over_picture = { picture: 'first' };
+        else delete dyn.over_picture;
+        if (mode === 'list' || mode === 'ranked' || mode === 'over_picture') {
+          delete dyn.show_as;
           return;
         }
         var value = saved.mode === mode ? saved : { mode: mode };
@@ -106,6 +144,9 @@ const showAs: DynInspectorGroup = {
         var flags = mode === 'slides' ? slideFlags : foldFlags;
         flags.forEach(function (key) { store(key, field(root, key).checked, false); });
         if (mode === 'slides') {
+          var lastLabel = field(root, 'last_label').value;
+          if (lastLabel) value.last_label = lastLabel;
+          else delete value.last_label;
           var nav = field(root, 'nav').value;
           store('nav', nav, 'dots');
           store('autoplay_s', Number(field(root, 'autoplay_s').value), 0);
@@ -118,9 +159,7 @@ const showAs: DynInspectorGroup = {
             if (labels.length || value.labels) { value.labels = labels; }
           }
         }
-        node.props = node.props || {};
-        node.props.dyn = node.props.dyn || {};
-        node.props.dyn.show_as = value;
+        dyn.show_as = value;
       }
     });`,
 };
@@ -131,6 +170,11 @@ const limit: DynInspectorGroup = {
   html: () => `<div class="form-group lg-inspector-field">
     <label class="form-label" for="lg-l3-limit-max">Show at most (items)</label>
     <input class="form-input" id="lg-l3-limit-max" type="number" min="1" max="50" step="1">
+  </div>
+  <div class="form-group lg-inspector-field">
+    <label class="form-label" for="lg-l3-limit-min">Show at least (fill with the first hidden items)</label>
+    <select class="form-input" id="lg-l3-limit-min"><option value="">None</option>
+      ${Array.from({ length: 50 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join("")}</select>
   </div>
   <div class="form-group lg-inspector-field">
     <label class="form-label" for="lg-l3-limit-reveal">Reveal items</label>
@@ -154,16 +198,18 @@ const limit: DynInspectorGroup = {
         var saved = (node.props && node.props.dyn && node.props.dyn.limit) || {};
         var oneByOne = saved.reveal === 'one_by_one';
         field(root, 'max').value = saved.max == null ? '' : String(saved.max);
+        field(root, 'min').value = saved.min == null ? '' : String(saved.min);
         field(root, 'reveal').value = oneByOne ? 'one_by_one' : 'all';
         var gap = gapField(root, oneByOne);
         gap.value = saved.gap_s == null ? gap.getAttribute('value') : String(saved.gap_s);
       },
       collect: function (node, root) {
         var max = field(root, 'max').value;
+        var min = field(root, 'min').value;
         var oneByOne = field(root, 'reveal').value === 'one_by_one';
         var gap = gapField(root, oneByOne);
         var dyn = node.props && node.props.dyn;
-        if (max === '' && !oneByOne) {
+        if (max === '' && min === '' && !oneByOne && !(dyn && dyn.limit && dyn.limit.ranked)) {
           if (dyn) { delete dyn.limit; }
           return;
         }
@@ -171,6 +217,7 @@ const limit: DynInspectorGroup = {
         node.props.dyn = dyn || {};
         var value = node.props.dyn.limit || {};
         if (max === '') { delete value.max; } else { value.max = Number(max); }
+        if (min === '') { delete value.min; } else { value.min = Number(min); }
         if (oneByOne) { value.reveal = 'one_by_one'; } else { delete value.reveal; }
         var seconds = Number(gap.value);
         if (oneByOne && gap.value !== '' && (seconds !== Number(gap.getAttribute('value')) || value.gap_s !== undefined)) {
@@ -190,13 +237,14 @@ const stick: DynInspectorGroup = {
     <label class="lg-check"><input type="radio" name="lg-l3-stick" value="no" checked> No</label>
     <label class="lg-check"><input type="radio" name="lg-l3-stick" value="top"> Top</label>
     <label class="lg-check"><input type="radio" name="lg-l3-stick" value="bottom"> Bottom</label>
+    <label class="lg-check"><input type="radio" name="lg-l3-stick" value="bottom_after_first"> Bottom, after the first part scrolls away</label>
   </div>`,
   script: `
     window.__LG_STUDIO_DYN__.group('stick', {
       populate: function (node, root) {
         var saved = node.props && node.props.dyn && node.props.dyn.stick;
         var to = saved && saved.to;
-        if (to !== 'top' && to !== 'bottom') { to = 'no'; }
+        if (to !== 'top' && to !== 'bottom' && to !== 'bottom_after_first') { to = 'no'; }
         var radios = root.querySelectorAll('[name="lg-l3-stick"]');
         for (var i = 0; i < radios.length; i++) { radios[i].checked = radios[i].value === to; }
       },

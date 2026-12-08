@@ -266,7 +266,8 @@ it("inserts a picked answer in the copy value and stores only spans whose tokens
   Object.assign(dialog, { showModal: () => dialog.setAttribute("open", ""), close: () => dialog.removeAttribute("open") });
   ui.fetch.mockResolvedValueOnce(Response.json({ groups: [{ group: "Answers", items: [{ id: "answer:email", label: "Your email" }] }] }));
   ui.picker.click();
-  expect(ui.fetch).toHaveBeenCalledExactlyOnceWith("/api/admin/leadgen/dyn/variables?quote_id=27");
+  // Copy a value also lists the quote's hidden answers (gap fix row 16).
+  expect(ui.fetch.mock.calls.map(([url]) => url)).toEqual([screenUrl + "27", "/api/admin/leadgen/dyn/variables?quote_id=27"]);
   await vi.waitFor(() => expect(dialog.querySelector("[data-dyn-var-list] button")!.textContent).toBe("Your email"));
   dialog.querySelector("[data-dyn-var-list] button")!.click();
   ui.collect(button);

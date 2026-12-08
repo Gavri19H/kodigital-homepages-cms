@@ -7,7 +7,10 @@ export const L3_IMAGE_TYPES = ["ImageBlock"] as const;
 export const L3_CONTAINER_TYPES = ["Stack", "GridContainer", "Columns", "CardPanel"] as const;
 export const L3_STICK_TYPES = [...L3_CONTAINER_TYPES, "ContinueButton"] as const;
 
-export type CountUpOptions = { from?: number; seconds?: number };
+export type CountUpOptions = { from?: number; seconds?: number; in_turn?: boolean };
+export type HighlightOptions = { words?: string[]; struck?: string[] };
+export type IconListOptions = { colour?: "success" | "accent" };
+export type ClampOptions = { max: number; unit?: "lines" | "characters"; more?: string; less?: string };
 export type PublicCountUpOptions = CountUpOptions & { on: true };
 export type MediaOptions =
   | { kind: "video"; video: string; loop?: boolean }
@@ -29,12 +32,14 @@ export type ShowAsOptions =
       autoplay_s?: number;
       labels?: string[];
       continue_through?: boolean;
+      last_label?: string;
     }
   | { mode: "collapsible"; first_open?: boolean; single_open?: boolean };
-export type LimitOptions =
-  | { max: number; reveal?: never; gap_s?: never }
-  | { reveal: "one_by_one"; max?: number; gap_s?: number };
-export type StickOptions = { to: "top" | "bottom" };
+export type LimitOptions = {
+  min?: number; max?: number; reveal?: "one_by_one"; gap_s?: number; ranked?: true; colour_by_position?: true;
+};
+export type StickOptions = { to: "top" | "bottom" | "bottom_after_first" };
+export type OverPictureOptions = { picture: "first" };
 
 type Fields = Record<string, unknown>;
 type Report = (path: string, message: string) => void;
@@ -52,11 +57,11 @@ function checkKeys(fields: Fields, allowed: readonly string[], report: Report): 
 // Save and projection read the same fields. Old or malformed stored data can
 // publish only the fields the reader accepts, even if it bypassed the save gate.
 function optionGroup<T extends object>(
-  key: string, pack: "l3" | "l3-containers" | "l3-layout", forTypes: readonly string[], keys: readonly string[],
+  key: string, pack: "l3" | "l3-containers" | "l3-layout" | "l3-stick" | "l3-picture" | null, forTypes: readonly string[], keys: readonly string[],
   read: (fields: Fields, report: Report, node: Fields) => T | undefined,
 ) {
   return {
-    lane: "l3", key, forTypes, packs: [pack],
+    lane: "l3", key, forTypes, packs: pack ? [pack] : [],
     validate(value, node) {
       const issues: DynIssue[] = [];
       const report: Report = (path, message) => issues.push({ path, code: "invalid_l3_option", message });
@@ -85,7 +90,9 @@ function numberField(fields: Fields, key: string, valid: (n: number) => boolean,
 const fieldNames = {
   loop: "Play in a loop", nav: "Slide navigation", peek: "Next slide peeks in", autoplay_s: "Auto-play time",
   labels: "Slide labels", continue_through: "Continue goes through the slides first",
+  last_label: "Continue label on the last slide", ranked: "Ranked list", colour_by_position: "Colour by position",
   first_open: "First item starts open", single_open: "Only one open at a time",
+  in_turn: "Numbers count one after another",
 };
 
 function booleanField(fields: Fields, key: keyof typeof fieldNames, report: Report): boolean | undefined {
@@ -96,16 +103,18 @@ function booleanField(fields: Fields, key: keyof typeof fieldNames, report: Repo
 }
 
 export const countUpOption = optionGroup<PublicCountUpOptions>(
-  "count_up", "l3", L3_TEXT_TYPES, ["from", "seconds"], (fields, report) => {
+  "count_up", "l3", L3_TEXT_TYPES, ["from", "seconds", "in_turn"], (fields, report) => {
     const from = numberField(fields, "from", Number.isFinite, "Enter a number for Count up from.", report);
     const seconds = numberField(fields, "seconds", n => n >= 0.3 && n <= 10,
       "Count up time must be between 0.3 and 10 seconds.", report);
-    if (from === undefined && seconds === undefined && Object.keys(fields).length > 0) return undefined;
+    const inTurn = booleanField(fields, "in_turn", report);
+    if (from === undefined && seconds === undefined && inTurn === undefined && Object.keys(fields).length > 0) return undefined;
 
     // An authored {} switches count-up on. The public config omits empty objects.
     const projected: PublicCountUpOptions = { on: true };
     if (from !== undefined && from !== 0) projected.from = from;
     if (seconds !== undefined && seconds !== 1.5) projected.seconds = seconds;
+    if (inTurn) projected.in_turn = true;
     return projected;
   },
 );
@@ -213,7 +222,7 @@ export const compareOption = optionGroup<CompareOptions>(
   },
 );
 
-const slideFields = ["nav", "peek", "autoplay_s", "labels", "continue_through"] as const;
+const slideFields = ["nav", "peek", "autoplay_s", "labels", "continue_through", "last_label"] as const;
 const collapsibleFields = ["first_open", "single_open"] as const;
 
 function slideLabels(value: unknown, report: Report): string[] | undefined {
@@ -256,6 +265,10 @@ export const showAsOption = optionGroup<ShowAsOptions>(
     else if (nav !== undefined && nav !== "dots") report("nav", "Choose tabs, dots, arrows or swipe for slide navigation.");
     if (booleanField(fields, "peek", report)) projected.peek = true;
     if (booleanField(fields, "continue_through", report)) projected.continue_through = true;
+    if (fields.last_label !== undefined && fields.last_label !== "") {
+      if (typeof fields.last_label === "string" && fields.last_label.length <= 80) projected.last_label = fields.last_label;
+      else report("last_label", "Use up to 80 characters for the last slide label.");
+    }
     const seconds = numberField(fields, "autoplay_s", n => n === 0 || (n >= 1 && n <= 30),
       "Auto-play time must be zero or between 1 and 30 seconds.", report);
     if (seconds !== undefined && seconds !== 0) projected.autoplay_s = seconds;
@@ -266,30 +279,135 @@ export const showAsOption = optionGroup<ShowAsOptions>(
 );
 
 export const limitOption = optionGroup<LimitOptions>(
-  "limit", "l3-layout", L3_CONTAINER_TYPES, ["max", "reveal", "gap_s"], (fields, report) => {
+  "limit", "l3-layout", L3_CONTAINER_TYPES, ["max", "min", "reveal", "gap_s", "ranked", "colour_by_position"], (fields, report) => {
     const max = numberField(fields, "max", n => Number.isInteger(n) && n >= 1 && n <= 50,
       "The maximum must be a whole number from 1 to 50.", report);
+    const min = numberField(fields, "min", n => Number.isInteger(n) && n >= 1 && n <= (max ?? 50),
+      "Choose a minimum from 1 to 50, up to the maximum.", report);
+    const projected: LimitOptions = {};
     if (fields.reveal === "one_by_one") {
-      const projected: LimitOptions = { reveal: "one_by_one" };
-      if (max !== undefined) projected.max = max;
+      projected.reveal = "one_by_one";
+    }
+    if (max !== undefined) projected.max = max;
+    if (min !== undefined) projected.min = min;
+    if (booleanField(fields, "ranked", report)) projected.ranked = true;
+    if (booleanField(fields, "colour_by_position", report)) {
+      if (projected.ranked) projected.colour_by_position = true;
+      else report("colour_by_position", "Choose Ranked list to colour the items by position.");
+    }
+    if (projected.reveal) {
       const gap = numberField(fields, "gap_s", n => n >= 0.1 && n <= 5,
         "The gap between items must be between 0.1 and 5 seconds.", report);
       if (gap !== undefined && gap !== 0.4) projected.gap_s = gap;
-      return projected;
+    } else {
+      if (fields.reveal !== undefined) report("reveal", "Choose One by one to reveal items.");
+      if (fields.gap_s !== undefined) report("gap_s", "Choose One by one to set the gap between items.");
     }
-    if (fields.reveal !== undefined) report("reveal", "Choose One by one to reveal items.");
-    if (fields.gap_s !== undefined) report("gap_s", "Choose One by one to set the gap between items.");
-    if (fields.max === undefined && fields.reveal === undefined) report("max", "Set a maximum or choose how to reveal items.");
-    return max === undefined ? undefined : { max };
+    if (["max", "min", "reveal", "ranked"].every(key => fields[key] === undefined)) {
+      report("max", "Set a maximum or choose how to reveal items.");
+    }
+    return Object.keys(projected).length ? projected : undefined;
   },
 );
 
 export const stickOption = optionGroup<StickOptions>(
-  "stick", "l3-layout", L3_STICK_TYPES, ["to"], ({ to }, report) => {
-    if (to === "top" || to === "bottom") return { to };
+  "stick", "l3-stick", L3_STICK_TYPES, ["to"], ({ to }, report) => {
+    if (to === "top" || to === "bottom" || to === "bottom_after_first") return { to };
     report("to", "Choose the top or bottom edge to stick to.");
     return undefined;
   },
 );
 
-export const l3OptionGroups = [countUpOption, mediaOption, compareOption, showAsOption, limitOption, stickOption];
+const pullUp = optionGroup<{ step: "sm" | "md" | "lg" }>(
+  "pull_up", null, L3_CONTAINER_TYPES, ["step"], ({ step }, report) => {
+    if (step === "sm" || step === "md" || step === "lg") return { step };
+    report("step", "Choose a spacing step.");
+    return undefined;
+  },
+);
+const pullUpOption: DynOptionGroupDef = {
+  ...pullUp,
+  serverAttrs(value, node): Record<string, string> {
+    const options = pullUp.project(value, node);
+    return options ? { style: `position:relative;z-index:1;margin-block-start:calc(-1 * var(--lg-space-${options.step}))!important` } : {};
+  },
+};
+
+// Over picture is a display choice next to Slides and Collapsible. It is kept
+// under its own key so only containers that use it load its pack.
+export const overPictureOption = optionGroup<OverPictureOptions>(
+  "over_picture", "l3-picture", L3_CONTAINER_TYPES, ["picture"], ({ picture }, report, node) => {
+    if (picture !== "first") {
+      report("picture", "Choose the first picture as the background.");
+      return undefined;
+    }
+    const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
+    if (dyn && Object.hasOwn(dyn, "show_as")) report("picture", "Choose one way to show this container.");
+    return { picture };
+  },
+);
+
+// Highlight is drawn by the server renderer (presets.ts highlightedText);
+// nothing is published to the page. W3: "struck" lists the phrases drawn
+// crossed out; "words" the bold accent ones. Together up to 20 phrases.
+export const highlightOption = optionGroup<HighlightOptions>(
+  "highlight", null, ["TextBlock"], ["words", "struck"], (fields, report) => {
+    const message = "Select words in the Text box and press Highlight (up to 20 phrases).";
+    const lists = (["words", "struck"] as const).filter(key => fields[key] !== undefined);
+    let total = 0;
+    let bad = false;
+    for (const key of lists) {
+      const listed = fields[key];
+      if (!Array.isArray(listed) || !listed.every(word => typeof word === "string" && word.trim() !== "" && word.length <= 200)) {
+        report(key, message);
+        bad = true;
+      } else total += listed.length;
+    }
+    if (!bad && (total < 1 || total > 20)) report(lists.length === 1 ? lists[0]! : "words", message);
+    return undefined;
+  },
+);
+
+// W3: Body text "List with icons" (presets.ts iconListText); server-drawn,
+// nothing is published to the page.
+export const iconListOption = optionGroup<IconListOptions>(
+  "icon_list", null, ["TextBlock"], ["colour"], (fields, report, node) => {
+    const role = isRecord(node.props) ? node.props.role : undefined;
+    if (role !== "body") report("", "List with icons is for Body text. Choose Body as the text role.");
+    const { colour } = fields;
+    if (colour !== undefined && colour !== "success" && colour !== "accent") {
+      report("colour", "Choose the success or the accent colour for the icons.");
+    }
+    return undefined;
+  },
+);
+
+// "Shorten long text with More / Less" (client parts.ts clampHooks, pack l3).
+export const clampOption = optionGroup<ClampOptions>(
+  "clamp", "l3", ["TextBlock"], ["max", "unit", "more", "less"], (fields, report) => {
+    const max = numberField(fields, "max", n => Number.isInteger(n) && n >= 1 && n <= 2000,
+      "Shorten after must be a whole number from 1 to 2000.", report);
+    if (fields.max === undefined) report("max", "Enter where to shorten the text.");
+    const { unit } = fields;
+    if (unit !== undefined && unit !== "lines" && unit !== "characters") report("unit", "Choose lines or characters.");
+    for (const key of ["more", "less"] as const) {
+      const label = fields[key];
+      if (label !== undefined && (typeof label !== "string" || label.trim() === "" || label.length > 40)) {
+        report(key, `Enter a ${key === "more" ? "More" : "Less"} label of up to 40 characters.`);
+      }
+    }
+    if (max === undefined) return undefined;
+    const projected: ClampOptions = { max };
+    if (unit === "characters") projected.unit = "characters";
+    for (const key of ["more", "less"] as const) {
+      const label = fields[key];
+      if (typeof label === "string" && label.trim() !== "" && label.length <= 40) projected[key] = label;
+    }
+    return projected;
+  },
+);
+
+export const l3OptionGroups = [
+  countUpOption, mediaOption, compareOption, showAsOption, limitOption, stickOption, pullUpOption, overPictureOption,
+  highlightOption, clampOption, iconListOption,
+];

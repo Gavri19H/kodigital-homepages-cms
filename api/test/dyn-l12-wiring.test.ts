@@ -26,6 +26,7 @@ it("registers the Flow area, variables, copy step, admin routes, quote tab and a
     "ready:ad_latest_source", "ready:ad_latest_medium", "ready:ad_latest_campaign", "ready:ad_latest_content", "ready:ad_latest_term",
     "ready:click_fbclid", "ready:click_gclid", "ready:click_ttclid", "ready:click_aleid", "ready:click_alart",
     "ready:fbp", "ready:fbc", "ready:visitor_id", "ready:test_visit", "ready:link_discount_code", "ready:link_referral_code",
+    "ready:screen_report_name", "ready:ab_report_name",
   ]);
   expect(dynVariableSources().filter(fromL12)).toEqual([l12VariableSource]);
   expect(dynCloneSteps().filter(fromL12).map(({ name }) => name)).toEqual(["l12-flow"]);

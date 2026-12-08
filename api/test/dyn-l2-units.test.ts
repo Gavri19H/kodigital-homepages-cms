@@ -363,13 +363,19 @@ describe("the built number controls", () => {
       actions[ACTION_UNIT]!({ question_key, use });
       return use.mock.calls[0]![0];
     };
-    expect(window[DYN_READY_GLOBAL]).toEqual({ "ready:unit_saved_size": "alt", "ready:unit_saved_length": "base" });
+    expect(window[DYN_READY_GLOBAL]).toEqual({
+      "ready:unit_saved_size": "alt", "ready:unitlabel_saved_size": "lbs",
+      "ready:unit_saved_length": "base", "ready:unitlabel_saved_length": "in",
+    });
     expect([unit("size"), unit("length")]).toEqual(["lbs", "in"]);
-    expect(readyChanges).toEqual([["ready:unit_saved_size"], ["ready:unit_saved_length"]]);
+    expect(readyChanges).toEqual([
+      ["ready:unit_saved_size", "ready:unitlabel_saved_size"], ["ready:unit_saved_length", "ready:unitlabel_saved_length"],
+    ]);
     button("b").click();
     setCountry("DE");
     expect(unit("size")).toBe("kg");
     expect(window[DYN_READY_GLOBAL]?.["ready:unit_saved_size"]).toBe("base");
+    expect(window[DYN_READY_GLOBAL]?.["ready:unitlabel_saved_size"]).toBe("kg");
     expect(button("a").getAttribute("aria-pressed")).toBe("true");
     expect(writes).toEqual([]);
     button("b").click();

@@ -320,7 +320,8 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
       ltv: {
         enabled: field(settings, 'use_forecast').checked, url: value(settings, 'forecast_url') || undefined,
         cache_seconds: number(settings, 'cache_seconds'), timeout_ms: number(settings, 'timeout_ms')
-      }
+      },
+      promo_from_link: field(form, 'promo_from_link').checked || undefined
     };
   }
   function readPaymentSettings() {

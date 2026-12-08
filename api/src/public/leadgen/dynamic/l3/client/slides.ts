@@ -13,6 +13,7 @@ interface SlideOptions {
   autoplay_s?: number;
   labels?: string[];
   continue_through?: boolean;
+  last_label?: string;
 }
 type SlideComponent = LgComponentConfig & { dyn_id?: string; dyn?: { show_as?: SlideOptions } };
 
@@ -77,6 +78,7 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
   let visitorScroll = false;
   let pointer: PointerEvent | undefined;
   let swiped = false;
+  const restoreLabels: (() => void)[] = [];
   const buttons: HTMLButtonElement[] = [];
   const rtl = window.getComputedStyle(track).direction === "rtl";
   function reducedMotion(): boolean {
@@ -88,7 +90,34 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
     return visiting && !el.closest("[hidden], [inert]");
   }
 
+  function updateLabel(): void {
+    const text = options.last_label;
+    if (!text) return;
+    if (index !== count - 1 || !visibleNow()) {
+      restoreLabels.splice(0).forEach(restore => restore());
+    } else if (!restoreLabels.length) {
+      el.closest("[data-lg-section]")?.querySelectorAll("[data-lg-continue]").forEach(button => {
+        const original = button.querySelector<HTMLElement>(".lg-btn-label");
+        const replacement = document.createElement("span");
+        replacement.className = "lg-btn-label";
+        replacement.textContent = text;
+        // The manual auto-advance fallback has bare label nodes. Keep them
+        // alive so text variables can refresh even while the last label shows.
+        const nodes = original ? [] : Array.from(button.childNodes);
+        nodes.forEach(node => button.removeChild(node));
+        if (original) original.hidden = true;
+        button.appendChild(replacement);
+        restoreLabels.push(() => {
+          button.removeChild(replacement);
+          if (original) original.hidden = false;
+          nodes.forEach(node => button.appendChild(node));
+        });
+      });
+    }
+  }
+
   function paint(): void {
+    updateLabel();
     track.toggleAttribute("data-lg-motion-reduced", reducedMotion());
     items.forEach((item, i) => {
       const active = i === index;
@@ -152,6 +181,7 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
     const showing = visibleNow();
     if (showing === visible) return;
     visible = showing;
+    updateLabel();
     clearTimers();
     pointer = undefined;
     visitorScroll = false;
@@ -323,6 +353,7 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
     },
     leave() {
       visiting = false;
+      updateLabel();
       visible = false;
       observer?.disconnect();
       pointer = undefined;

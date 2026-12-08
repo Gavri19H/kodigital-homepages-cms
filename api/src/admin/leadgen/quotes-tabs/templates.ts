@@ -72,6 +72,10 @@ import { escapeHtml } from "../../templates/layout";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import { dynFrameProgressStyles, type DynFrameProgressStyle } from "../dynamic/slots";
 import {
+  FRAME_BACK_POSITION_LABELS,
+  FRAME_BACK_POSITIONS,
+  FRAME_BACK_STYLE_LABELS,
+  FRAME_BACK_STYLES,
   FRAME_BACKGROUND_STYLES,
   FRAME_BRAND_LOGO_LAYOUTS,
   FRAME_CTA_SLOTS,
@@ -198,6 +202,7 @@ function renderTplBoxLogo(): string {
   return `<div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="logo">
   <h3>B &middot; Logo</h3>
   <p class="form-help">The header logo &mdash; sourced from the selected preview site's branding by default.</p>
+  ${toggleControl("Show header", "header.enabled", "Turn off to show no logo bar at all. The progress bar and back button keep their own settings.")}
   ${frameSelect("Logo source", "header.logo_source", ["site", "cms_fallback"], { site: "Site logo (auto)", cms_fallback: "CMS fallback" })}
   ${frameSelect("Logo size", "header.logo_size", FRAME_SIZES, { s: "Small", m: "Medium", l: "Large" })}
   ${frameSelect("Alignment", "header.logo_align", FRAME_LOGO_ALIGNS, { left: "Left", center: "Center", right: "Right" }, "Where the logo sits in the header bar.")}
@@ -856,6 +861,7 @@ function renderTplBoxProgress(styles: readonly DynFrameProgressStyle[]): string 
   ${segmentedControl("Width", "progress.width", FRAME_PROGRESS_WIDTHS.map((w) => [w, w === "content" ? "Content width" : "Full width"] as readonly [string, string]))}
   ${frameControl("Color", renderRoleStrip("progress.color_role"))}
   <div id="lg-tpl-progress-showlabel-row">${toggleControl("Show label", "progress.show_label", 'A visitor sees "Step 2 of 5" beside the bar, or "40%" on Percent.')}</div>
+  ${toggleControl("Stick progress row", "progress.sticky", "Keeps the progress row at the top of the screen while the visitor scrolls, with or without a header.")}
   <p class="lg-region-note lg-hidden" id="lg-tpl-progress-numbered-note">Numbered steps always show the step label &mdash; that is what makes them numbered.</p>
   <p class="lg-region-note">Progress counts the sections of this funnel variant automatically.</p>
 </div>`;
@@ -863,6 +869,25 @@ function renderTplBoxProgress(styles: readonly DynFrameProgressStyle[]): string 
 
 
 // ---------------------------------------------------------------------------
+// Gap-fix G row 1 - element "H - Back button". The frame has always stored
+// and rendered back.style / back.position / back.label (frames.ts
+// FrameBackConfig, frame.ts renderBackRegion); no control wrote them, so every
+// funnel showed the template's text link. Same generic [data-frame-key]
+// wiring as every other element (quotes-tabs/funnel.ts populates and saves
+// it; validateFrameConfig is the gate). "Round icon" and "Beside the progress
+// bar" are the two additive values; the words come from frames.ts so the
+// validator's sentence and this card say the same thing.
+function renderTplBoxBack(): string {
+  return `<div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="back">
+  <h3>H &middot; Back button</h3>
+  <p class="form-help">Takes the visitor to the previous screen. It is hidden on the first screen.</p>
+  ${frameSelect("Style", "back.style", FRAME_BACK_STYLES, FRAME_BACK_STYLE_LABELS)}
+  ${frameSelect("Position", "back.position", FRAME_BACK_POSITIONS, FRAME_BACK_POSITION_LABELS, "Beside the progress bar puts the button at the start of the progress row; with the progress bar off it sits under the header.")}
+  ${frameInput("Label", "back.label", "Back", "The words on the button. With Round icon they are read out by screen readers instead.")}
+</div>`;
+}
+
+
 // F11 — element "L · Redirect" (plan Section 3 G/H, Section 4 "Admin:
 // Templates → L · Redirect"). The look of the results page when a "Redirect to
 // offer" rule set to "After the offer is shown" fires: the redirect banner and
@@ -966,6 +991,8 @@ function renderTplBoxRedirect(): string {
 // placement is contiguous-then-pinned: Images moves H -> G, giving
 // A B C D E F G · I · J. The gap is now forced to H by the owner's own pins,
 // which is the only place it can be without moving a letter they named.
+// Gap-fix G row 1 fills that gap with "H - Back button", so the in-page run
+// is now A-I without a hole and no owner-pinned letter moved.
 // The tile also MOVES to the end and renders under its own "Bottom of the page"
 // group heading, so the screen reads the way A.2 describes it: a *separate*
 // template element that comes after the others.
@@ -982,6 +1009,7 @@ const TPLBOX_CARDS: ReadonlyArray<{ key: string; letter: string; label: string }
   { key: "free_text", letter: "E", label: "Free text" },
   { key: "brand_logos", letter: "F", label: "Brand logos" },
   { key: "images", letter: "G", label: "Images" },
+  { key: "back", letter: "H", label: "Back button" },
   { key: "progress", letter: "I", label: "Progress" },
   { key: "footer", letter: "J", label: "Footer" },
   // F11: "L · Redirect" comes after J; "K" stays free for F10's
@@ -1042,6 +1070,7 @@ function renderSettingsColumn(answerFields: readonly QuoteRulesRailAnswerField[]
     ${renderTplBoxFreeText()}
     ${renderTplBoxBrandLogos()}
     ${renderTplBoxImages()}
+    ${renderTplBoxBack()}
     ${renderTplBoxProgress(styles)}
     ${renderTplBoxFooter()}
     ${renderTplBoxRedirect()}

@@ -1,5 +1,4 @@
-import { flattenComponents, type LeadgenChoice } from "../../../../public/leadgen/components/content-schema";
-import { parseSectionComponents } from "../../../../public/leadgen/config-dto";
+import type { LeadgenChoice } from "../../../../public/leadgen/components/content-schema";
 import type { DynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
 import { idSelector } from "../../offers-handlers";
 import type { DynInspectorGroup } from "../slots";
@@ -21,29 +20,32 @@ export const cycleChoicesRoute: DynAdminRoute = {
     ).bind(id.value).first<{ id: number }>();
     if (!quote) return c.json({ error: "Quote not found" }, 404);
 
-    // Match the variable picker's first occurrence of each question key across placements.
+    // Name each question exactly as the variable picker does: its Analytics ID, else its id
+    // name (answer:q_<id>), plus the id name it keeps after an Analytics ID is added.
+    // First occurrence across placements wins, like the picker.
+    const { answerQuestionsBySection } = await import("../../../../public/leadgen/dynamic/l1/answer-questions");
     const sections = await db.prepare(`
-      SELECT s.content_json FROM leadgen_funnel_variant_sections p
+      SELECT s.id, s.section_name, s.content_json FROM leadgen_funnel_variant_sections p
       JOIN leadgen_sections s ON s.id = p.section_id
       WHERE p.quote_id = ? OR p.variant_id IN (
         SELECT v.id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.quote_id = ?
       )
       GROUP BY s.id ORDER BY MIN(p.variant_id IS NOT NULL), MIN(p.variant_id), MIN(p.position), s.id
-    `).bind(quote.id, quote.id).all<{ content_json: string | null }>();
+    `).bind(quote.id, quote.id).all<{ id: number; section_name: string; content_json: string | null }>();
     const choices = new Map<string, Pick<LeadgenChoice, "value" | "label">[]>();
-    for (const section of sections.results) {
-      for (const node of flattenComponents(parseSectionComponents(section.content_json ?? ""))) {
-        const key = node?.question_key;
-        if (typeof key !== "string" || !key.trim()) continue;
-        const ref = "answer:" + key;
-        if (choices.has(ref)) continue;
+    for (const { questions } of answerQuestionsBySection(sections.results)) {
+      for (const { node, key, alias } of questions) {
+        const refs = [key, alias].filter((name): name is string => !!name).map(name => "answer:" + name)
+          .filter(ref => !choices.has(ref));
+        if (!refs.length) continue;
         const [field] = ruleFieldEntriesOfContent({ components: [node] });
         if (!field) continue;
-        choices.set(ref, (field.stored_choices ?? []).map(({ stored, label }, index) => {
+        const list = (field.stored_choices ?? []).map(({ stored, label }, index) => {
           // The visitor sees the authored choice before auction normalization (e.g. "007").
           const raw = field.choices[index]?.value;
           return { label, value: raw !== undefined && raw !== String(stored) ? raw : stored };
-        }));
+        });
+        for (const ref of refs) choices.set(ref, list);
       }
     }
     return c.json({ choices: Object.fromEntries(choices) });
@@ -138,6 +140,7 @@ function cycleNode(id: string): string {
     <fieldset class="form-group lg-l6-fieldset"><legend class="form-label">Lights up when</legend>
       <div class="lg-l6-actions">
         <button type="button" class="btn btn-secondary btn-sm" data-l6-always aria-pressed="true">Always</button>
+        <button type="button" class="btn btn-secondary btn-sm" data-l6-never aria-pressed="false">Never</button>
         <label class="lg-l6-pick" for="${id}-var">Condition variable</label>${pickOnly(id + "-var")}
       </div>
       <div data-l6-comparison hidden>
@@ -146,6 +149,20 @@ function cycleNode(id: string): string {
         <select class="form-input" id="${id}-value" data-l6-condition-value aria-describedby="${id}-values-help"></select>
         <span class="form-help" id="${id}-values-help" data-l6-values-help role="status"></span>
       </div></fieldset>`;
+}
+
+// Live screen 03: an emoji or a picture above the ring's number and a small
+// word under it. The theme colours them; nothing here is a colour or a size.
+function ringControls(): string {
+  const id = prefix + "picture";
+  return `${select(prefix + "centre", "Above the number", { "": "Nothing", emoji: "Emoji", picture: "Picture" })}
+    <div data-l6-centre="emoji" hidden><div class="form-group"><label class="form-label" for="${prefix}emoji">Emoji</label>
+      <input type="text" class="form-input" id="${prefix}emoji" maxlength="16"></div></div>
+    <div data-l6-centre="picture" hidden><div class="form-group"><span class="form-label">Picture</span>
+      <input type="hidden" id="${id}">
+      <div class="lg-l6-actions"><img class="lg-choice-thumb" data-l6-picture-preview alt="" hidden>
+        <button type="button" class="btn btn-secondary btn-sm" data-l6-picture-pick>Choose picture</button></div></div></div>
+    ${visualTextField(prefix + "word", "Word under the number", 24)}`;
 }
 
 export const visualKindsInspector: DynInspectorGroup = {
@@ -165,6 +182,7 @@ export const visualKindsInspector: DynInspectorGroup = {
         ${visualTextField(prefix + "you-label", '"You" label', 40)}
         <p class="form-help">The marker value comes from &ldquo;Starts at&rdquo;.</p>
       </div>
+      <div data-l6-details="ring" hidden>${ringControls()}</div>
       <div data-l6-details="cycle" hidden>
         ${list("Nodes", "Node", 3, 8, cycleNode)}
         ${segments("reveal", "Reveal", { one_by_one: "One by one", all: "All at once" })}

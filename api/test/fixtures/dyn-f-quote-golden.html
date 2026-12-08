@@ -829,6 +829,9 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
   </button><button type="button" class="lg-tplbox-card" data-tplbox-pick="images">
     <span class="lg-tplbox-card-letter">G</span>
     <span>Images</span>
+  </button><button type="button" class="lg-tplbox-card" data-tplbox-pick="back">
+    <span class="lg-tplbox-card-letter">H</span>
+    <span>Back button</span>
   </button><button type="button" class="lg-tplbox-card selected" data-tplbox-pick="progress">
     <span class="lg-tplbox-card-letter">I</span>
     <span>Progress</span>
@@ -882,6 +885,16 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     <div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="logo">
   <h3>B &middot; Logo</h3>
   <p class="form-help">The header logo &mdash; sourced from the selected preview site's branding by default.</p>
+  <label class="lg-tpl2-toggle-row">
+    <span class="lg-tpl2-toggle-copy">
+      <span class="lg-tpl2-toggle-title">Show header</span>
+      <span class="lg-tpl2-toggle-help">Turn off to show no logo bar at all. The progress bar and back button keep their own settings.</span>
+    </span>
+    <span class="lg-tpl2-switch">
+      <input type="checkbox" data-frame-key="header.enabled" class="lg-tpl2-switch-input" />
+      <span class="lg-tpl2-switch-track" aria-hidden="true"><span class="lg-tpl2-switch-knob"></span></span>
+    </span>
+  </label>
   <div class="form-group"><label class="form-label">Logo source</label><select class="form-select" data-frame-key="header.logo_source"><option value="site">Site logo (auto)</option><option value="cms_fallback">CMS fallback</option></select></div>
   <div class="form-group"><label class="form-label">Logo size</label><select class="form-select" data-frame-key="header.logo_size"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select></div>
   <div class="form-group"><label class="form-label">Alignment</label><select class="form-select" data-frame-key="header.logo_align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select><p class="form-help">Where the logo sits in the header bar.</p></div>
@@ -1080,6 +1093,13 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
   </div></template>
   <button type="button" class="btn btn-sm btn-secondary" data-tplbox-add="images">+ Add an image</button>
 </div>
+    <div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="back">
+  <h3>H &middot; Back button</h3>
+  <p class="form-help">Takes the visitor to the previous screen. It is hidden on the first screen.</p>
+  <div class="form-group"><label class="form-label">Style</label><select class="form-select" data-frame-key="back.style"><option value="hidden">Hidden</option><option value="text">Text only</option><option value="icon_text">Arrow + text</option><option value="button">Button</option><option value="round_icon">Round icon</option></select></div>
+  <div class="form-group"><label class="form-label">Position</label><select class="form-select" data-frame-key="back.position"><option value="under_header_left">Under the header</option><option value="in_card">Inside the card</option><option value="below_card">Below the card</option><option value="footer">In the footer</option><option value="beside_progress">Beside the progress bar</option></select><p class="form-help">Beside the progress bar puts the button at the start of the progress row; with the progress bar off it sits under the header.</p></div>
+  <div class="form-group"><label class="form-label">Label</label><input class="form-input" data-frame-key="back.label" placeholder="Back" /><p class="form-help">The words on the button. With Round icon they are read out by screen readers instead.</p></div>
+</div>
     <div class="lg-inspector-panel lg-panel-card active" data-tplbox-panel="progress">
   <h3>I &middot; Progress</h3>
   <p class="form-help">Shows visitors how far through the funnel they are.</p>
@@ -1140,6 +1160,16 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
       <span class="lg-tpl2-switch-track" aria-hidden="true"><span class="lg-tpl2-switch-knob"></span></span>
     </span>
   </label></div>
+  <label class="lg-tpl2-toggle-row">
+    <span class="lg-tpl2-toggle-copy">
+      <span class="lg-tpl2-toggle-title">Stick progress row</span>
+      <span class="lg-tpl2-toggle-help">Keeps the progress row at the top of the screen while the visitor scrolls, with or without a header.</span>
+    </span>
+    <span class="lg-tpl2-switch">
+      <input type="checkbox" data-frame-key="progress.sticky" class="lg-tpl2-switch-input" />
+      <span class="lg-tpl2-switch-track" aria-hidden="true"><span class="lg-tpl2-switch-knob"></span></span>
+    </span>
+  </label>
   <p class="lg-region-note lg-hidden" id="lg-tpl-progress-numbered-note">Numbered steps always show the step label &mdash; that is what makes them numbered.</p>
   <p class="lg-region-note">Progress counts the sections of this funnel variant automatically.</p>
 </div>
@@ -4609,6 +4639,107 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     return e;
   }
 
+  // G-G3 (ruling R9 + R12): the first rail edit turns an applied saved theme
+  // into this quote's own inline copy, and an inline theme has no place for
+  // the theme record's dyn groups (designs/theme-dyn.ts; serve.ts reads them
+  // from a record only). Before that copy is made the operator is asked, in
+  // plain words; Cancel writes nothing. Asked ONLY when the record has one of
+  // the Theme manager's Motion / Pop-ups / Visuals / Checkout groups set
+  // ('toast' is the Pop-ups tab's Short messages section); otherwise the
+  // released one-GET-then-PUT path runs unchanged.
+  var THEME_COPY_DROPS = ['motion', 'popups', 'toast', 'visuals', 'checkout'];
+  var THEME_COPY_TEXT = 'This makes a copy of the theme for this quote. The copy keeps colours, type and shapes, but not Motion, Pop-ups, Visuals and Checkout. To change those, edit the theme in Theme manager. Continue?';
+  function themeCopyDropsGroups(rec) {
+    var dyn = rec && rec.dyn;
+    var i;
+    if (!dyn || typeof dyn !== 'object') { return false; }
+    for (i = 0; i < THEME_COPY_DROPS.length; i++) {
+      var g = dyn[THEME_COPY_DROPS[i]];
+      if (g && typeof g === 'object' && hasAnyKey(g)) { return true; }
+    }
+    return false;
+  }
+  // The same single fail-closed preset read as presetInlineOrAbort (shared
+  // snippet), returning the record itself so its dyn groups can be checked;
+  // the inline values still come from the shared inlineThemeFromPreset.
+  function presetRecordOrAbort(themeId) {
+    return fetch('/api/admin/leadgen/themes/' + encodeURIComponent(themeId), {
+      credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+    }).then(function (rp) {
+      if (!rp.ok) { throw presetLoadError(); }
+      return rp.json().then(function (pb) {
+        if (!pb || !pb.item) { throw presetLoadError(); }
+        return pb.item;
+      }, function () { throw presetLoadError(); });
+    }, function () { throw presetLoadError(); });
+  }
+  var themeCopyDialog = null;
+  var themeCopyAnswer = null;
+  function closeThemeCopy(ok) {
+    var answer = themeCopyAnswer;
+    themeCopyAnswer = null;
+    if (themeCopyDialog) { themeCopyDialog.className = 'lg-board-guard lg-hidden'; }
+    if (answer) { answer(ok); }
+  }
+  function buildThemeCopyDialog() {
+    var overlay = document.createElement('div');
+    overlay.className = 'lg-board-guard lg-hidden';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-describedby', 'lg-theme-copy-text');
+    overlay.setAttribute('data-theme-copy-confirm', '');
+    var panel = document.createElement('div');
+    panel.className = 'lg-board-guard-panel';
+    var body = document.createElement('div');
+    body.className = 'lg-board-guard-body';
+    body.setAttribute('id', 'lg-theme-copy-text');
+    body.style.color = 'var(--c-text)';
+    body.textContent = THEME_COPY_TEXT;
+    var foot = document.createElement('div');
+    foot.className = 'lg-board-guard-foot';
+    var cancel = document.createElement('button');
+    cancel.setAttribute('type', 'button');
+    cancel.className = 'btn btn-outline';
+    cancel.setAttribute('data-theme-copy-cancel', '');
+    cancel.textContent = 'Cancel';
+    var go = document.createElement('button');
+    go.setAttribute('type', 'button');
+    go.className = 'btn btn-primary';
+    go.setAttribute('data-theme-copy-continue', '');
+    go.textContent = 'Continue';
+    cancel.addEventListener('click', function () { closeThemeCopy(false); });
+    go.addEventListener('click', function () { closeThemeCopy(true); });
+    overlay.addEventListener('keydown', function (ev) {
+      if (ev && (ev.key === 'Escape' || ev.keyCode === 27)) { closeThemeCopy(false); }
+    });
+    foot.appendChild(cancel);
+    foot.appendChild(go);
+    panel.appendChild(body);
+    panel.appendChild(foot);
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
+    return overlay;
+  }
+  // Resolves true (Continue) or false (Cancel / Escape).
+  function askThemeCopy() {
+    return new Promise(function (resolve) {
+      if (!themeCopyDialog) { themeCopyDialog = buildThemeCopyDialog(); }
+      themeCopyAnswer = resolve;
+      themeCopyDialog.className = 'lg-board-guard';
+      var cancelBtn = themeCopyDialog.querySelector ? themeCopyDialog.querySelector('[data-theme-copy-cancel]') : null;
+      if (cancelBtn && cancelBtn.focus) { cancelBtn.focus(); }
+    });
+  }
+  function themeCopyCancelled() {
+    var e = new Error('cancelled');
+    e.lgThemeCopyCancelled = true;
+    return e;
+  }
+  // True from the moment the question is asked until that save has finished:
+  // a flush in that window waits (re-queued) instead of asking a second time
+  // or racing the copy's PUT.
+  var themeCopyBusy = false;
+
   var applyTimer = null;
   var pendingEdits = {};
   // P8-1 F1: the funnel that was on screen when the operator made the queued
@@ -4617,6 +4748,9 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
   var pendingFunnel = '';
   function flushThemeEdits() {
     applyTimer = null;
+    // G-G3: while a copy question (or that save) is open, queued edits stay
+    // queued, for the same funnel, and are tried again shortly.
+    if (themeCopyBusy) { applyTimer = window.setTimeout(flushThemeEdits, 350); return; }
     var edits = pendingEdits;
     pendingEdits = {};
     // P8-1 F1 (B3/R6-1): read+write THAT funnel -- the persisted target when
@@ -4626,6 +4760,10 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
     var targetFunnel = pendingFunnel !== '' ? pendingFunnel : targetFunnelPublicId();
     pendingFunnel = '';
     if (targetFunnel === '') { return; }
+    var ownsThemeCopy = false;
+    function releaseThemeCopy() {
+      if (ownsThemeCopy) { ownsThemeCopy = false; themeCopyBusy = false; }
+    }
     var base = '/api/admin/leadgen/funnels/' + encodeURIComponent(targetFunnel) + '/theme';
     var previousDraft = railDraftTheme;
     setStatus('Applying\u2026');
@@ -4640,7 +4778,18 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
         if (typeof current.theme_id === 'string' && current.theme_id !== '') {
           // FAIL-CLOSED (R2 P2 FIX-FIRST-2): an unreadable preset ABORTS here
           // — no PUT, stored theme untouched (see the shared snippet).
-          return presetInlineOrAbort(current.theme_id);
+          // G-G3: read the record once, ask before a copy that drops its
+          // Motion / Pop-ups / Visuals / Checkout groups; Cancel aborts here.
+          return presetRecordOrAbort(current.theme_id).then(function (rec) {
+            var inlineCopy = inlineThemeFromPreset(rec);
+            if (!themeCopyDropsGroups(rec)) { return inlineCopy; }
+            ownsThemeCopy = true;
+            themeCopyBusy = true;
+            return askThemeCopy().then(function (ok) {
+              if (!ok) { throw themeCopyCancelled(); }
+              return inlineCopy;
+            });
+          });
         }
         var inline = {};
         var k;
@@ -4673,6 +4822,7 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
         }).then(function (r2) { return r2.json().then(function (j2) { return { ok: r2.ok, body: j2 }; }); });
       })
       .then(function (res) {
+        releaseThemeCopy();
         if (!res.ok) {
           // A rejected save must not leave the canvas showing a value the
           // funnel does not have — roll the draft back and re-render (same
@@ -4702,6 +4852,9 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
         } catch (e) { /* engines without createEvent: the chain simply re-sends the same value */ }
       })
       .catch(function (err) {
+        releaseThemeCopy();
+        // G-G3: the operator chose Cancel - nothing was sent, nothing to say.
+        if (err && err.lgThemeCopyCancelled) { setStatus(''); return; }
         // A fail-closed read (presetInlineOrAbort, or the funnel-theme read
         // itself since P8-1 J1) rejects BEFORE any PUT — the funnel's theme is
         // untouched, so say exactly that instead of the generic network line.
@@ -9502,8 +9655,43 @@ if (!document.getElementById('toast-animations')) {
   if (!board) { return; }
   var shell = document.querySelector('.lg-board-shell');
   var dataEl = document.getElementById('lg-board-data');
-  var BOARD = {};
-  try { BOARD = JSON.parse((dataEl && (dataEl.textContent || dataEl.innerText)) || '{}'); } catch (eBoard) { BOARD = {}; }
+  function readBoardBlob(el) {
+    try { return JSON.parse((el && (el.textContent || el.innerText)) || '{}') || {}; } catch (eBoard) { return {}; }
+  }
+  var BOARD = readBoardBlob(dataEl);
+  // B2-G4 (operator data loss): a board save sent before the board had loaded its
+  // pages emptied every page of a live quote. No board save is sent until the
+  // document is parsed, the board data is read and every funnel column shows one
+  // card per page of its plan.
+  var boardLoaded = false;
+  function boardPagesRendered() {
+    var fs = BOARD.funnels || []; var cols = document.querySelectorAll('[data-funnel-col]'); var i, j;
+    for (i = 0; i < fs.length; i++) {
+      var col = null;
+      for (j = 0; j < cols.length; j++) { if (cols[j].getAttribute('data-funnel-public-id') === fs[i].public_id) { col = cols[j]; break; } }
+      if (!col) { return false; }
+      if (col.querySelectorAll('[data-page-card]:not([data-provisional])').length !== (fs[i].pages || []).length) { return false; }
+    }
+    return true;
+  }
+  function markBoardLoaded() {
+    if (!BOARD.funnels) { dataEl = document.getElementById('lg-board-data'); BOARD = readBoardBlob(dataEl); }
+    boardLoaded = !!(dataEl && BOARD.funnels && boardPagesRendered());
+  }
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', markBoardLoaded); } else { markBoardLoaded(); }
+  // True (and the unsaved edit is dropped) while the board has not loaded yet.
+  function boardSaveBlocked(nearEl) {
+    if (!boardLoaded && document.readyState !== 'loading') { markBoardLoaded(); }
+    if (boardLoaded) { return false; }
+    // Every board edit changes the in-memory plan before it saves; back to the
+    // plan the server rendered, so nothing half-loaded is ever sent later.
+    BOARD = readBoardBlob(dataEl);
+    var col = ancestorWithAttr(nearEl, 'data-funnel-col');
+    dropProvisional(col);
+    unhideProvisional(col);
+    showInlineErr(nearEl, 'The board is still loading. Try again in a moment.');
+    return true;
+  }
   var quoteId = BOARD.quote_public_id || '';
   var API = '/api/admin/leadgen';
   // §8.2 (S5.3) shared-slot editors: the entry-known condition fields (grounded
@@ -9554,7 +9742,7 @@ if (!document.getElementById('toast-animations')) {
     board = document.querySelector('[data-board]');
     shell = document.querySelector('.lg-board-shell');
     dataEl = document.getElementById('lg-board-data');
-    try { BOARD = JSON.parse((dataEl && (dataEl.textContent || dataEl.innerText)) || '{}'); } catch (eRe) { BOARD = {}; }
+    BOARD = readBoardBlob(dataEl);
     menusRoot = document.querySelector('[data-board-menus]');
     fsettingsEl = document.querySelector('[data-funnel-settings]');
     abDialog = document.querySelector('[data-shared-ab-dialog]');
@@ -9741,9 +9929,22 @@ if (!document.getElementById('toast-animations')) {
     }
     return out;
   }
-  function saveFunnel(funnel, nearEl, rollbackPages) {
+  // Placements left in a funnel plan (every candidate of every slot).
+  function funnelPlacementCount(funnel) {
+    var pages = funnel.pages || []; var n = 0; var i, j;
+    for (i = 0; i < pages.length; i++) {
+      var ps = pages[i].slots || [];
+      for (j = 0; j < ps.length; j++) { n += (ps[j].section_ids || []).length; }
+    }
+    return n;
+  }
+  // explicitRemoval: the operator removed a section or a page. Only such a save
+  // may empty every page (clear_all); the server refuses any other emptying save.
+  function saveFunnel(funnel, nearEl, rollbackPages, explicitRemoval) {
     var variantPub = funnel.active_variant_public_id;
     if (!variantPub) { showInlineErr(nearEl, 'This funnel has no active variant to save into.'); return; }
+    // typeof: unit sandboxes that slice this function alone have no board state.
+    if (typeof boardSaveBlocked === 'function' && boardSaveBlocked(nearEl)) { return; }
     // Owner-reported wedge (2026-08-09): "after I clicked on one home insurance
     // section mistakenly I can't add sections and pages at all". Every board
     // mutation edits this in-memory plan FIRST and then saves it. When the save
@@ -9758,7 +9959,9 @@ if (!document.getElementById('toast-animations')) {
     // (No backticks anywhere in this island - it lives inside a TS template
     // literal, so one backtick here ends the string and breaks the whole page.)
     var snapshot = typeof rollbackPages === 'string' ? rollbackPages : null;
-    req('PUT', API + '/variants/' + encodeURIComponent(variantPub), { pages: funnelPagesToPut(funnel) }).then(function (res) {
+    var putBody = { pages: funnelPagesToPut(funnel) };
+    if (explicitRemoval === true && funnelPlacementCount(funnel) === 0) { putBody.clear_all = true; }
+    req('PUT', API + '/variants/' + encodeURIComponent(variantPub), putBody).then(function (res) {
       // P8-2 MAJOR-1 sibling: a rejected save never reloads either, so a
       // 'lib' drop that resolved a target but failed here must not leave the
       // one-shot click guard armed for the next genuine tap to eat.
@@ -9806,6 +10009,7 @@ if (!document.getElementById('toast-animations')) {
   // renders it INSIDE itself and stays open); omitted → the pre-existing
   // board-level inline banner, unchanged.
   function saveSharedSlots(putSlots, nearEl, onError) {
+    if (boardSaveBlocked(nearEl)) { return; }
     req('PUT', API + '/quotes/' + encodeURIComponent(quoteId) + '/shared-page', { slots: putSlots }).then(function (res) {
       if (!res.ok) {
         // P8-2 MAJOR-1 sibling: the shared page is the OTHER 'lib' drop
@@ -10249,7 +10453,7 @@ if (!document.getElementById('toast-animations')) {
     var kept = []; var i;
     for (i = 0; i < page.slots.length; i++) { if (page.slots[i].slot_id !== slotId) { kept.push(page.slots[i]); } }
     page.slots = kept;
-    saveFunnel(f.model, chip);
+    saveFunnel(f.model, chip, undefined, true);
   }
   // §8.2 "every drag has a menu path": chip-up/chip-down are the a11y equivalent
   // of the cross-page MOVE drag (onDragUp's chip branch). Within a page they swap
@@ -10316,7 +10520,7 @@ if (!document.getElementById('toast-animations')) {
     // their old "Page N" labels for that moment, which the server render then
     // corrects.
     hideProvisionally(pageCard);
-    saveFunnel(f.model, pageCard, beforeDelete);
+    saveFunnel(f.model, pageCard, beforeDelete, true);
   }
   // Paint the new page card IMMEDIATELY, before the save is even sent.
   //
@@ -10529,6 +10733,7 @@ if (!document.getElementById('toast-animations')) {
           if (onError) { onError('This funnel has no active variant to save into.'); return; }
           showInlineErr(null, 'This funnel has no active variant to save into.'); return;
         }
+        if (boardSaveBlocked(null)) { return; }
         var putPages = funnelPagesToPut(f);
         putPages[pageIndex].slots[found] = overridePut;
         req('PUT', API + '/variants/' + encodeURIComponent(variantPub), { pages: putPages }).then(function (res) {

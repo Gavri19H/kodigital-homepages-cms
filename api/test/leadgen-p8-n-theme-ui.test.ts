@@ -1825,10 +1825,11 @@ describeDb("N7 CLIP INVARIANT — every select on the covered surfaces shows its
     const all = await coveredSelects(env, created.item.id);
 
     // The enumeration is real: the two surfaces together render the 16 rail
-    // scalars + the 4 other Themes-tab selects + the 2 manager font selects.
-    expect(all.length, all.map((c) => c.key).join(", ")).toBe(22);
+    // scalars + the 4 other Themes-tab selects + the 2 manager font selects
+    // + (gap-fix G row 3) the manager's 2 headline size/weight pickers.
+    expect(all.length, all.map((c) => c.key).join(", ")).toBe(24);
     expect(all.filter((c) => c.key.startsWith("typography.") || c.key.startsWith("scales.") || c.key.startsWith("button_defaults.") || c.key.startsWith("card_defaults.") || c.key.startsWith("field_defaults.")).length).toBe(16);
-    for (const id of ["lg-theme-target-select", "lg-theme-site-select", "lg-theme-hex-role", "lg-theme-preset-select", "tm-headline-font", "tm-body-font"]) {
+    for (const id of ["lg-theme-target-select", "lg-theme-site-select", "lg-theme-hex-role", "lg-theme-preset-select", "tm-headline-font", "tm-body-font", "tm-headline-px", "tm-headline-weight"]) {
       expect(all.some((c) => c.key === id), `the enumeration missed ${id}`).toBe(true);
     }
 

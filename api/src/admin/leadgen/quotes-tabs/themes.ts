@@ -1303,6 +1303,107 @@ const THEMES_TAB_SCRIPT = `
     return e;
   }
 
+  // G-G3 (ruling R9 + R12): the first rail edit turns an applied saved theme
+  // into this quote's own inline copy, and an inline theme has no place for
+  // the theme record's dyn groups (designs/theme-dyn.ts; serve.ts reads them
+  // from a record only). Before that copy is made the operator is asked, in
+  // plain words; Cancel writes nothing. Asked ONLY when the record has one of
+  // the Theme manager's Motion / Pop-ups / Visuals / Checkout groups set
+  // ('toast' is the Pop-ups tab's Short messages section); otherwise the
+  // released one-GET-then-PUT path runs unchanged.
+  var THEME_COPY_DROPS = ['motion', 'popups', 'toast', 'visuals', 'checkout'];
+  var THEME_COPY_TEXT = 'This makes a copy of the theme for this quote. The copy keeps colours, type and shapes, but not Motion, Pop-ups, Visuals and Checkout. To change those, edit the theme in Theme manager. Continue?';
+  function themeCopyDropsGroups(rec) {
+    var dyn = rec && rec.dyn;
+    var i;
+    if (!dyn || typeof dyn !== 'object') { return false; }
+    for (i = 0; i < THEME_COPY_DROPS.length; i++) {
+      var g = dyn[THEME_COPY_DROPS[i]];
+      if (g && typeof g === 'object' && hasAnyKey(g)) { return true; }
+    }
+    return false;
+  }
+  // The same single fail-closed preset read as presetInlineOrAbort (shared
+  // snippet), returning the record itself so its dyn groups can be checked;
+  // the inline values still come from the shared inlineThemeFromPreset.
+  function presetRecordOrAbort(themeId) {
+    return fetch('/api/admin/leadgen/themes/' + encodeURIComponent(themeId), {
+      credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+    }).then(function (rp) {
+      if (!rp.ok) { throw presetLoadError(); }
+      return rp.json().then(function (pb) {
+        if (!pb || !pb.item) { throw presetLoadError(); }
+        return pb.item;
+      }, function () { throw presetLoadError(); });
+    }, function () { throw presetLoadError(); });
+  }
+  var themeCopyDialog = null;
+  var themeCopyAnswer = null;
+  function closeThemeCopy(ok) {
+    var answer = themeCopyAnswer;
+    themeCopyAnswer = null;
+    if (themeCopyDialog) { themeCopyDialog.className = 'lg-board-guard lg-hidden'; }
+    if (answer) { answer(ok); }
+  }
+  function buildThemeCopyDialog() {
+    var overlay = document.createElement('div');
+    overlay.className = 'lg-board-guard lg-hidden';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-describedby', 'lg-theme-copy-text');
+    overlay.setAttribute('data-theme-copy-confirm', '');
+    var panel = document.createElement('div');
+    panel.className = 'lg-board-guard-panel';
+    var body = document.createElement('div');
+    body.className = 'lg-board-guard-body';
+    body.setAttribute('id', 'lg-theme-copy-text');
+    body.style.color = 'var(--c-text)';
+    body.textContent = THEME_COPY_TEXT;
+    var foot = document.createElement('div');
+    foot.className = 'lg-board-guard-foot';
+    var cancel = document.createElement('button');
+    cancel.setAttribute('type', 'button');
+    cancel.className = 'btn btn-outline';
+    cancel.setAttribute('data-theme-copy-cancel', '');
+    cancel.textContent = 'Cancel';
+    var go = document.createElement('button');
+    go.setAttribute('type', 'button');
+    go.className = 'btn btn-primary';
+    go.setAttribute('data-theme-copy-continue', '');
+    go.textContent = 'Continue';
+    cancel.addEventListener('click', function () { closeThemeCopy(false); });
+    go.addEventListener('click', function () { closeThemeCopy(true); });
+    overlay.addEventListener('keydown', function (ev) {
+      if (ev && (ev.key === 'Escape' || ev.keyCode === 27)) { closeThemeCopy(false); }
+    });
+    foot.appendChild(cancel);
+    foot.appendChild(go);
+    panel.appendChild(body);
+    panel.appendChild(foot);
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
+    return overlay;
+  }
+  // Resolves true (Continue) or false (Cancel / Escape).
+  function askThemeCopy() {
+    return new Promise(function (resolve) {
+      if (!themeCopyDialog) { themeCopyDialog = buildThemeCopyDialog(); }
+      themeCopyAnswer = resolve;
+      themeCopyDialog.className = 'lg-board-guard';
+      var cancelBtn = themeCopyDialog.querySelector ? themeCopyDialog.querySelector('[data-theme-copy-cancel]') : null;
+      if (cancelBtn && cancelBtn.focus) { cancelBtn.focus(); }
+    });
+  }
+  function themeCopyCancelled() {
+    var e = new Error('cancelled');
+    e.lgThemeCopyCancelled = true;
+    return e;
+  }
+  // True from the moment the question is asked until that save has finished:
+  // a flush in that window waits (re-queued) instead of asking a second time
+  // or racing the copy's PUT.
+  var themeCopyBusy = false;
+
   var applyTimer = null;
   var pendingEdits = {};
   // P8-1 F1: the funnel that was on screen when the operator made the queued
@@ -1311,6 +1412,9 @@ const THEMES_TAB_SCRIPT = `
   var pendingFunnel = '';
   function flushThemeEdits() {
     applyTimer = null;
+    // G-G3: while a copy question (or that save) is open, queued edits stay
+    // queued, for the same funnel, and are tried again shortly.
+    if (themeCopyBusy) { applyTimer = window.setTimeout(flushThemeEdits, 350); return; }
     var edits = pendingEdits;
     pendingEdits = {};
     // P8-1 F1 (B3/R6-1): read+write THAT funnel -- the persisted target when
@@ -1320,6 +1424,10 @@ const THEMES_TAB_SCRIPT = `
     var targetFunnel = pendingFunnel !== '' ? pendingFunnel : targetFunnelPublicId();
     pendingFunnel = '';
     if (targetFunnel === '') { return; }
+    var ownsThemeCopy = false;
+    function releaseThemeCopy() {
+      if (ownsThemeCopy) { ownsThemeCopy = false; themeCopyBusy = false; }
+    }
     var base = '/api/admin/leadgen/funnels/' + encodeURIComponent(targetFunnel) + '/theme';
     var previousDraft = railDraftTheme;
     setStatus('Applying\\u2026');
@@ -1334,7 +1442,18 @@ const THEMES_TAB_SCRIPT = `
         if (typeof current.theme_id === 'string' && current.theme_id !== '') {
           // FAIL-CLOSED (R2 P2 FIX-FIRST-2): an unreadable preset ABORTS here
           // — no PUT, stored theme untouched (see the shared snippet).
-          return presetInlineOrAbort(current.theme_id);
+          // G-G3: read the record once, ask before a copy that drops its
+          // Motion / Pop-ups / Visuals / Checkout groups; Cancel aborts here.
+          return presetRecordOrAbort(current.theme_id).then(function (rec) {
+            var inlineCopy = inlineThemeFromPreset(rec);
+            if (!themeCopyDropsGroups(rec)) { return inlineCopy; }
+            ownsThemeCopy = true;
+            themeCopyBusy = true;
+            return askThemeCopy().then(function (ok) {
+              if (!ok) { throw themeCopyCancelled(); }
+              return inlineCopy;
+            });
+          });
         }
         var inline = {};
         var k;
@@ -1367,6 +1486,7 @@ const THEMES_TAB_SCRIPT = `
         }).then(function (r2) { return r2.json().then(function (j2) { return { ok: r2.ok, body: j2 }; }); });
       })
       .then(function (res) {
+        releaseThemeCopy();
         if (!res.ok) {
           // A rejected save must not leave the canvas showing a value the
           // funnel does not have — roll the draft back and re-render (same
@@ -1396,6 +1516,9 @@ const THEMES_TAB_SCRIPT = `
         } catch (e) { /* engines without createEvent: the chain simply re-sends the same value */ }
       })
       .catch(function (err) {
+        releaseThemeCopy();
+        // G-G3: the operator chose Cancel - nothing was sent, nothing to say.
+        if (err && err.lgThemeCopyCancelled) { setStatus(''); return; }
         // A fail-closed read (presetInlineOrAbort, or the funnel-theme read
         // itself since P8-1 J1) rejects BEFORE any PUT — the funnel's theme is
         // untouched, so say exactly that instead of the generic network line.

@@ -13,6 +13,7 @@ export const FORMAT_DEFS: ReadonlyArray<{ id: string; label: string; for: Readon
   { id: "whole", label: "Whole number", for: ["number"] },
   { id: "dec1", label: "1 decimal", for: ["number"] },
   { id: "dec2", label: "2 decimals", for: ["number"] },
+  { id: "two_digits", label: "Two digits (07)", for: ["number"] },
   { id: "percent", label: "Percent (0.15 \u2192 15%)", for: ["number"] },
   { id: "thousands", label: "12,345", for: ["number"] },
   { id: "compact", label: "Short (500K)", for: ["number"] },
@@ -37,22 +38,27 @@ export const FORMAT_DEFS: ReadonlyArray<{ id: string; label: string; for: Readon
   { id: "yesno", label: "Yes / No", for: ["bool"] },
 ];
 
-const dateOptions = new Map<string, Intl.DateTimeFormatOptions>([
-  ["date_md_long", { month: "long", day: "numeric" }],
-  ["date_md_short", { month: "short", day: "numeric" }],
-  ["date_long", { month: "long", day: "numeric", year: "numeric" }],
-  ["date_medium", { month: "short", day: "2-digit", year: "numeric" }],
-  ["weekday", { weekday: "long" }],
-  ["month", { month: "long" }],
-  ["year", { year: "numeric" }],
-]);
+const dateOptions: Record<string, Intl.DateTimeFormatOptions> = {
+  date_md_long: { month: "long", day: "numeric" },
+  date_md_short: { month: "short", day: "numeric" },
+  date_long: { month: "long", day: "numeric", year: "numeric" },
+  date_medium: { month: "short", day: "2-digit", year: "numeric" },
+  weekday: { weekday: "long" },
+  month: { month: "long" },
+  year: { year: "numeric" },
+};
 const compactOptions = { style: "decimal", notation: "compact" } as const;
+
+// Own-property lookup, so a stored id never reaches an Object.prototype member.
+export function ownValue<T>(record: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+}
 
 function asText(value: unknown): string {
   if (value === undefined || value === null) return "";
   if (Array.isArray(value)) return value.map(asText).join(", ");
   const text = String(value);
-  return ["NaN", "Infinity", "-Infinity", "undefined"].includes(text) ? "" : text;
+  return /^(NaN|-?Infinity|undefined)$/.test(text) ? "" : text;
 }
 
 function roundedWithSuffix(value: number, suffix: string): string {
@@ -68,32 +74,34 @@ function clockTime(seconds: number, withHours: boolean): string {
 }
 
 function fixed(value: number, digits: number): string {
-  return roundNumber(value, digits)?.toFixed(digits) ?? "";
+  const rounded = roundNumber(value, digits);
+  return rounded === undefined ? "" : rounded.toFixed(digits);
 }
 
-const numberFormats = new Map<string, (value: number, ctx: FormatContext) => string>([
-  ["whole", n => fixed(n, 0)],
-  ["dec1", n => fixed(n, 1)],
-  ["dec2", n => fixed(n, 2)],
-  ["percent", n => roundedWithSuffix(n * 100, "%")],
-  ["thousands", (n, ctx) => new Intl.NumberFormat(ctx.locale, { maximumFractionDigits: 0 }).format(n)],
-  ["compact", (n, ctx) => new Intl.NumberFormat(ctx.locale, compactOptions).format(n)],
-  ["kg_lbs", n => roundedWithSuffix(n * 2.205, " lbs")],
-  ["lbs_kg", n => roundedWithSuffix(n / 2.205, " kg")],
-  ["cm_in", n => roundedWithSuffix(n / 2.54, " in")],
-  ["cm_ftin", n => {
+const numberFormats: Record<string, (value: number, ctx: FormatContext) => string> = {
+  whole: n => fixed(n, 0),
+  dec1: n => fixed(n, 1),
+  dec2: n => fixed(n, 2),
+  two_digits: n => fixed(n, 0).padStart(2, "0"),
+  percent: n => roundedWithSuffix(n * 100, "%"),
+  thousands: (n, ctx) => new Intl.NumberFormat(ctx.locale, { maximumFractionDigits: 0 }).format(n),
+  compact: (n, ctx) => new Intl.NumberFormat(ctx.locale, compactOptions).format(n),
+  kg_lbs: n => roundedWithSuffix(n * 2.205, " lbs"),
+  lbs_kg: n => roundedWithSuffix(n / 2.205, " kg"),
+  cm_in: n => roundedWithSuffix(n / 2.54, " in"),
+  cm_ftin: n => {
     const inches = Math.round(n / 2.54);
     return `${Math.floor(inches / 12)} ft ${inches % 12} in`;
-  }],
-  ["unit_visitor", (n, { unit }) => {
+  },
+  unit_visitor: (n, { unit }) => {
     if (!unit) return String(n);
     if (unit.chosen === "alt") return roundedWithSuffix(n * unit.factor, " " + unit.alt);
     return roundedWithSuffix(n, " " + unit.base);
-  }],
-  ["mmss", n => clockTime(n, false)],
-  ["hmmss", n => clockTime(n, true)],
-  ["minutes", n => Math.ceil(n / 60) + " min"],
-]);
+  },
+  mmss: n => clockTime(n, false),
+  hmmss: n => clockTime(n, true),
+  minutes: n => Math.ceil(n / 60) + " min",
+};
 
 function formatMoney(value: unknown, whole: boolean, ctx: FormatContext): string {
   const money = typeof value === "object" && value !== null
@@ -122,13 +130,13 @@ export function formatValue(value: unknown, formatId: string | undefined, ctx: F
   if (!formatId || formatId === "as_is") return asText(value);
   if (formatId === "yesno") return value && value !== "false" && value !== "0" ? "Yes" : "No";
   try {
-    const options = dateOptions.get(formatId);
+    const options = ownValue(dateOptions, formatId);
     if (options) {
       const ms = isoDateMillis(value);
       return ms === undefined ? "" : new Intl.DateTimeFormat(ctx.locale, { ...options, timeZone: "UTC" }).format(ms);
     }
     if (formatId === "money" || formatId === "money_whole") return formatMoney(value, formatId === "money_whole", ctx);
-    const format = numberFormats.get(formatId);
+    const format = ownValue(numberFormats, formatId);
     if (!format) return asText(value);
     const n = finiteNumber(value);
     return n === undefined ? "" : format(n, ctx);

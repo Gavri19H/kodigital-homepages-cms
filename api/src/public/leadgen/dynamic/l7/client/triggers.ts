@@ -52,24 +52,29 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
   }
   if (rules.length) syncShown();
 
+  // Rules already shown during the current visit to the screen ("Once per screen visit").
+  const shownThisVisit = new Set<string>();
+
   function eligible(rule: PopupRule): boolean {
     const section: Section | undefined = config.sections[engine.current()];
     return !!section && section.display_mode !== "popup" &&
       (!rule.where.length || rule.where.includes(section.section_public_id)) &&
-      !(rule.once && (shown[rule.id] ?? -Infinity) >= Date.now() - retention);
+      !(rule.once === true && (shown[rule.id] ?? -Infinity) >= Date.now() - retention) &&
+      !(rule.once === "screen_visit" && shownThisVisit.has(rule.id));
   }
 
   let opening = false;
   function fire(rule: PopupRule): boolean {
     if (opening || isOpen() || !eligible(rule)) return false;
-    const remember = rule.once || rule.trigger.kind === "condition";
+    const remember = rule.once === true || rule.trigger.kind === "condition";
     if (remember) {
       syncShown();
-      if (rule.once && shown[rule.id] !== undefined) return false;
+      if (rule.once === true && shown[rule.id] !== undefined) return false;
     }
     opening = true;
     try {
       if (!open(rule.popup, "rule:" + rule.id, rule.id)) return false;
+      if (rule.once === "screen_visit") shownThisVisit.add(rule.id);
       if (remember) syncShown(rule.id);
       return true;
     } finally {
@@ -126,6 +131,7 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
 
   function endScreen(): void {
     screen = -1;
+    shownThisVisit.clear();
     for (const timeout of timeouts) window.clearTimeout(timeout);
     timeouts.length = 0;
     stopPolling();
@@ -165,9 +171,13 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
     check();
   }
 
-  const hasLeave = rules.some(rule => rule.trigger.kind === "leave");
-  const leave = () => rules.some(rule => rule.trigger.kind === "leave" && fire(rule));
-  const mouseLeave = (event: MouseEvent) => { if (event.clientY <= 0) leave(); };
+  // "leave" listens to both; "leave_pointer" to the desktop top-edge exit only; "back_press" to back only.
+  const onPointer = (kind: string) => kind === "leave" || kind === "leave_pointer";
+  const onBack = (kind: string) => kind === "leave" || kind === "back_press";
+  const fireOn = (listens: (kind: string) => boolean) => rules.some(rule => listens(rule.trigger.kind) && fire(rule));
+  const hasPointer = rules.some(rule => onPointer(rule.trigger.kind));
+  const hasBack = rules.some(rule => onBack(rule.trigger.kind));
+  const mouseLeave = (event: MouseEvent) => { if (event.clientY <= 0) fireOn(onPointer); };
   const pushGuard = () => window.history.pushState({ lgDynL7: 1 }, "");
   let guarded = false;
   let handledBack = false;
@@ -181,9 +191,9 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
     handledBack = false;
   }
 
-  const desktopLeave = hasLeave && window.matchMedia?.("(hover: hover) and (pointer: fine)").matches;
+  const desktopLeave = hasPointer && window.matchMedia?.("(hover: hover) and (pointer: fine)").matches;
   if (desktopLeave) document.addEventListener("mouseleave", mouseLeave);
-  if (hasLeave) {
+  if (hasBack) {
     try {
       if (window.history.state?.lgDynL7 !== 1) pushGuard();
       guarded = true;
@@ -196,13 +206,13 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
     answer, screenEnter, screenLeave,
     back(closed: boolean) {
       // Both frame back and every browser popstate call this hook before our history listener.
-      handledBack = closed || leave();
+      handledBack = closed || fireOn(onBack);
       return handledBack || undefined;
     },
     dispose() {
       endScreen();
       guarded = false;
-      if (hasLeave) window.removeEventListener("popstate", popstate);
+      if (hasBack) window.removeEventListener("popstate", popstate);
       if (desktopLeave) document.removeEventListener("mouseleave", mouseLeave);
     },
   };

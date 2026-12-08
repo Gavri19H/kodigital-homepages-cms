@@ -1,25 +1,70 @@
-import type { LgDynRuntime } from "../../client/hooks";
+import { applyComponentVisibility } from "../../../runtime/render";
+import type { LgDynRuntime, LgDynSection } from "../../client/hooks";
+import { matchShowWhen } from "../../l1/cond";
+import { DYN_READY_GLOBAL, EVENT_DYN_VARS } from "../../shared/actions";
 import type { ProgressFlow } from "../../l12/client/progress";
 import { readEnv, readItem, safeStorage, writeEnv, writeItem } from "../../l12/client/store";
 import { storedPurchase, type GuardEngine, type Purchase } from "./guards";
 import type { CheckoutProps } from "./plans";
 
-declare const window: Window & { __LG_DYN__: LgDynRuntime };
+declare const window: Window & { __LG_DYN__: LgDynRuntime; [DYN_READY_GLOBAL]?: Record<string, unknown> };
 type Remembered = Pick<GuardEngine["config"], "section_order_hash" | "content_version"> & { purchase: Purchase };
 const PLAN_FIELDS = [
   "chosen_plan", "plan_id", "plan_key", "price", "regular_price", "plan_days", "discount_pct", "currency",
-  "payment_provider", "offer_arm", "link_code", "link_code_kind",
+  "payment_provider", "offer_arm", "link_code", "link_code_kind", "checkout_coupon_id",
 ];
 
 let afterPersist: (() => void) | undefined;
+let memory: NonNullable<GuardEngine["l9PurchaseMemory"]> | undefined;
+let quote: string;
+// "Came back from payment without paying": a buy Checkout mounted its payment form
+// (L9 guards keep that record until a purchase) and the visitor is on an earlier
+// screen or reopened the page. Page memory only.
+let backFromPayment = false;
+function paymentRecord(): { quote?: string; sectionIndex?: number; mode?: string } | undefined {
+  try { return JSON.parse(sessionStorage.getItem("lg_dyn_l9_pending") ?? "null") ?? undefined; } catch { /* No record. */ }
+}
+function cameBack(index?: number): void {
+  const pending = paymentRecord();
+  if (pending?.quote === quote && pending.mode !== "one_tap" && (index === undefined || index < pending.sectionIndex!)) backFromPayment = true;
+}
+// "Exit discount claimed": L9 keeps an applied extra price list (exit pop-up) for the tab.
+// "Coupon applied": the offer applied a code from the link (L9 publishes it as ready:link_code).
+const PAGE_FIELDS = new Map<string, () => unknown>([
+  ["dyn:l9:exit_claimed", () => { try { return sessionStorage.getItem("lg_dyn_l9_list:" + quote); } catch { /* No storage. */ } }],
+  ["dyn:l9:coupon_applied", () => window[DYN_READY_GLOBAL]?.["ready:link_code"]],
+]);
+let guardEngine: GuardEngine | undefined;
+let shown = "";
+const pageValues = () => Array.from(PAGE_FIELDS.values(), read => read() ? 1 : 0).join();
+// The engine checks Show-when when it paints a page. These values can change on
+// the page (the offer arrives, a pop-up applies a list): re-check the parts that use them.
+window.addEventListener?.(EVENT_DYN_VARS, () => {
+  const engine = guardEngine;
+  if (!engine || shown === (shown = pageValues())) return;
+  const runtime = window.__LG_DYN__;
+  engine.config.sections.forEach((section: LgDynSection, index) => {
+    const host = engine.sectionEl(index);
+    if (!host || host.hidden) return;
+    const parts = section.lgGrids ? [...section.components, ...section.lgGrids]
+      : section.components.flatMap(part => [part, ...(part.children ?? [])]);
+    applyComponentVisibility(host, parts.filter(part => /dyn:l9:(exit_claimed|coupon_applied)/.test(JSON.stringify(part.conditional ?? 0)))
+      .map(({ question_id, conditional }) => ({ question_id, visible: matchShowWhen(conditional, field => field.startsWith("dyn:")
+        ? runtime.c("ruleValue", field) : field.startsWith("answer:") ? runtime.vars(field) : engine.answers()[field]) })));
+  });
+});
 window.__LG_DYN__.register("l9-memory", {
   boot(engine: GuardEngine) {
     const config = engine.config as typeof engine.config & { dyn?: { quote?: { flow?: ProgressFlow } } };
     const local = safeStorage("localStorage");
+    quote = config.quote_id;
+    guardEngine = engine;
+    shown = pageValues();
+    cameBack();
     const paidKey = "lg_dyn_l9_paid:" + config.quote_id;
-    const memory: NonNullable<GuardEngine["l9PurchaseMemory"]> = {
+    memory = {
       completed: readItem(local, paidKey) === "1",
-      markPaid() { writeItem(local, paidKey, "1"); },
+      markPaid() { memory!.completed = true; writeItem(local, paidKey, "1"); },
       hadPrimaryBeforeAddon(saved) {
         // An add-on overwrites the current receipt but preserves the first purchase's section and IDs.
         const { mode, sectionIndex, transactionIds, transactionId } = saved;
@@ -97,5 +142,10 @@ window.__LG_DYN__.register("l9-memory", {
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") renew(); });
   },
   answer() { afterPersist?.(); },
-  screenEnter() { afterPersist?.(); },
+  screenEnter(index) { cameBack(index); shown = pageValues(); afterPersist?.(); },
+  ruleValue(id) {
+    if (id === "dyn:l9:back_from_payment") return backFromPayment && !memory?.completed ? "yes" : "no";
+    const read = PAGE_FIELDS.get(id);
+    if (read) return read() ? "yes" : "no";
+  },
 });

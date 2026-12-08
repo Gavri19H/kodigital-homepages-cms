@@ -10,7 +10,7 @@ import { miniDocument, MiniNode } from "./helpers/mini-dom";
 
 const english = { locale: "en-US" };
 const labels = [
-  ["as_is", "As is"], ["whole", "Whole number"], ["dec1", "1 decimal"], ["dec2", "2 decimals"],
+  ["as_is", "As is"], ["whole", "Whole number"], ["dec1", "1 decimal"], ["dec2", "2 decimals"], ["two_digits", "Two digits (07)"],
   ["percent", "Percent (0.15 → 15%)"], ["thousands", "12,345"], ["compact", "Short (500K)"],
   ["kg_lbs", "kg shown in lbs"], ["lbs_kg", "lbs shown in kg"], ["cm_in", "cm shown in inches"],
   ["cm_ftin", "cm shown in ft + in"], ["unit_visitor", "In the visitor's unit"], ["date_md_long", "March 1"],
@@ -20,8 +20,8 @@ const labels = [
 ];
 
 describe("the format picker", () => {
-  it("offers exactly the 26 format ids and labels in plan order", () => {
-    expect(FORMAT_DEFS).toHaveLength(26);
+  it("offers exactly the 27 format ids and labels in plan order", () => {
+    expect(FORMAT_DEFS).toHaveLength(27);
     expect(FORMAT_DEFS.map(({ id, label }) => [id, label])).toEqual(labels);
     for (const def of FORMAT_DEFS) expect(def.for.length, def.id).toBeGreaterThan(0);
   });

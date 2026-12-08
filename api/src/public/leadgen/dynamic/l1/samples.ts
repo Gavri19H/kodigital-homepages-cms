@@ -2,6 +2,8 @@ import type { RuleBuilderField } from "../../../../admin/leadgen/rule-fields";
 import type { FieldSpec } from "../../../../leadgen/answers";
 import type { LeadgenComponentNode } from "../../components/content-schema";
 import { dynReadyVariables, type DynReadyVariable } from "../registry";
+import type { Units } from "../l2/shared/types";
+import { UNIT_CHOSEN_PREFIX, unitName } from "../l2/shared/units-math";
 import { parseVarRef, type CalcNode, type VarRef } from "../shared/variables";
 import type { answerQuestionsBySection } from "./answer-questions";
 import type { L1Settings } from "./area";
@@ -65,6 +67,7 @@ type SampleVariable = Variable & {
   choices?: SampleChoice[];
   unit?: string;
   multiChoice?: true;
+  unitChoice?: true;
 };
 
 function sampleChoices(field: RuleBuilderField): SampleChoice[] | undefined {
@@ -98,6 +101,16 @@ function numberUnit(props: LeadgenComponentNode["props"]): string | undefined {
   if (units?.pair === "cm_ftin") return "cm";
   const base = units?.base ?? record(units?.custom)?.a ?? props?.unit;
   return typeof base === "string" && base.trim() ? base.trim() : undefined;
+}
+
+// Units the visitor can switch, read from the stored option before projection.
+function switchUnits(node: LeadgenComponentNode): Units | undefined {
+  const units = record(record(node.props?.dyn)?.units);
+  if (node.type !== "NumberInputQuestion" || !units) return undefined;
+  if (units.pair === "kg_lbs" || units.pair === "cm_ftin") return { pair: units.pair, start: "a" };
+  const custom = record(units.custom);
+  if (units.pair !== "custom" || typeof custom?.a !== "string" || typeof custom.b !== "string") return undefined;
+  return { pair: "custom", start: "a", custom: { a: custom.a, b: custom.b, factor: 1 } };
 }
 
 function numericSample(value: unknown): number | undefined {
@@ -134,6 +147,7 @@ export function questionSamples(sections: SectionList, samples: L1Settings["samp
   const ruleValues = new Map<string, Sample>();
   const answerRefsByField = new Map<string, Set<string>>();
   const hiddenFields = new Set<string>();
+  const unitChoices: SampleVariable[] = [];
   for (const section of groups) {
     const { questions } = section;
     for (const { node, fields: recorded, key, alias: idName } of questions) {
@@ -155,11 +169,21 @@ export function questionSamples(sections: SectionList, samples: L1Settings["samp
           const label = spec.field === node.internal_field ? field.label
             : (typeof ownLabel === "string" && ownLabel.trim()) || section.section_name;
           const multiple = spec.answerType === "array" || node.type === "MultiChoiceCardGroup" || node.props?.multiple === true;
+          const units = switchUnits(node);
           const variable: SampleVariable = {
             id, label, group: "Answers", valueType, choices: sampleChoices(field),
             unit: valueType === "number" ? numberUnit(node.props) : undefined,
             multiChoice: multiple ? true : undefined, defaultSample: fallback,
+            unitChoice: units ? true : undefined,
           };
+          const unitRef = UNIT_CHOSEN_PREFIX + spec.field;
+          if (units && !answersByRef.has(id) && !unitChoices.some(choice => choice.id === unitRef)) {
+            const names = [unitName(units, "a"), unitName(units, "b")];
+            unitChoices.push({
+              id: unitRef, label: `${label} \u00b7 unit chosen`, group: "Ready-made", valueType: "text",
+              choices: names.map(name => ({ label: name, value: name })), defaultSample: names[0]!,
+            });
+          }
           // A single picker row, even when two names resolve to this question.
           if (!answersByRef.has(id)) answers.push(variable);
           const refs = answerRefsByField.get(spec.field) ?? new Set<string>();
@@ -193,7 +217,7 @@ export function questionSamples(sections: SectionList, samples: L1Settings["samp
     values.delete(ref);
     ruleValues.delete(ref.slice("answer:".length));
   }
-  return { fields, answers, answersByRef, values, ruleValues, answerRefsByField, hiddenRefs };
+  return { fields, answers, answersByRef, values, ruleValues, answerRefsByField, hiddenRefs, unitChoices };
 }
 
 async function pagePath(db: D1Database, quoteId: number): Promise<string> {
@@ -219,13 +243,18 @@ function sampleExample(variable: SampleVariable, value: Sample): string {
 export async function readVariableSamples(db: D1Database, quoteId: number, settings: L1Settings, now: number) {
   const [sections, path] = await Promise.all([quoteSections(db, quoteId), pagePath(db, quoteId)]);
   const today = new Date(now).toISOString().slice(0, 10);
-  const { fields, answers, answersByRef, values, ruleValues, hiddenRefs, answerRefsByField } = questionSamples(sections, settings.samples, today);
-  const ready = dynReadyVariables().map(variable => {
+  const { fields, answers, answersByRef, values, ruleValues, hiddenRefs, answerRefsByField, unitChoices } =
+    questionSamples(sections, settings.samples, today);
+  const ready: SampleVariable[] = dynReadyVariables().map(variable => {
     const { id, label, group, valueType } = variable;
     const defaultSample = readyDefault(variable, today, path);
     values.set(id, settings.samples[id] ?? defaultSample);
     return { id, label, group, valueType, defaultSample };
   });
+  for (const variable of unitChoices) {
+    values.set(variable.id, settings.samples[variable.id] ?? variable.defaultSample);
+    ready.push(variable);
+  }
   values.set("ready:today", today);
   values.set("ready:current_year", Number(today.slice(0, 4)));
   const trees = new Map(settings.calcs.map(calc => [calc.id, calc.tree]));

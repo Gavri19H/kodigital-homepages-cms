@@ -2,7 +2,7 @@ import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks } from "../../client/hooks";
 
 type Edge = "top" | "bottom";
-type StickComponent = LgComponentConfig & { dyn?: { stick?: { to?: Edge } } };
+type StickComponent = LgComponentConfig & { dyn?: { stick?: { to?: Edge | "bottom_after_first" } } };
 const visits = new Map<number, () => void>();
 const inactive = '[hidden],[inert],[aria-hidden="true"],[data-lg-reveal="wait"],[data-lg-dyn-over],[data-lg-limit-empty],[data-lg-motion="pending"]';
 
@@ -15,6 +15,7 @@ function installStyle(): void {
   const style = document.createElement("style");
   style.setAttribute("id", "lg-l3-stick");
   style.textContent = `
+[data-lg-stick-wait]{display:none!important}
 [data-lg-stick-active]{z-index:20!important}
 [data-lg-stick-active=top]{position:sticky!important;top:0!important}
 :is(.lg-el,.lg-continue-slot):has(>[data-lg-stick-active=top]:not([data-lg-stick-fixed])){position:sticky;top:0;z-index:20}
@@ -72,6 +73,13 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
   const priority = { top: root.style.getPropertyPriority("padding-top"), bottom: root.style.getPropertyPriority("padding-bottom") };
   const base = { top: 0, bottom: 0 };
   let active = true;
+  const delayed = parts.filter(el => el.dataset.lgStick === "bottom_after_first");
+  const first = delayed.length ? root.querySelector("[data-component-type],[data-lg-dyn]") : null;
+  function firstGone(): boolean {
+    const bounds = first?.getBoundingClientRect();
+    return !!bounds && bounds.height > 0 && bounds.bottom <= 0;
+  }
+  let pastFirst = false;
 
   function reset() {
     for (const edge of edges) root.style.setProperty("padding-" + edge, original[edge], priority[edge]);
@@ -107,6 +115,10 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
 
   function checkNested() {
     if (!active || root.hidden) return;
+    if (delayed.length && firstGone() !== pastFirst) {
+      configure();
+      return;
+    }
     const section = root.getBoundingClientRect();
     for (const [el, clampAt] of nested) {
       const rect = el.getBoundingClientRect();
@@ -129,13 +141,15 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
       window.removeEventListener("scroll", checkNested);
       return;
     }
+    pastFirst = firstGone();
+    for (const el of delayed) el.toggleAttribute("data-lg-stick-wait", !pastFirst);
     const sectionStyle = getComputedStyle(root);
     base.top = parseFloat(sectionStyle.paddingTop);
     base.bottom = parseFloat(sectionStyle.paddingBottom);
     const section = root.getBoundingClientRect();
     for (const el of parts) {
-      if (el.closest(inactive)) continue;
-      const edge = el.dataset.lgStick as Edge;
+      if (el.hasAttribute("data-lg-stick-wait") || el.closest(inactive)) continue;
+      const edge: Edge = el.dataset.lgStick === "top" ? "top" : "bottom";
       const css = getComputedStyle(el);
       if (hasTransparentBackground(css)) el.setAttribute("data-lg-stick-surface", "");
       el.setAttribute("data-lg-stick-active", edge);
@@ -156,17 +170,18 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
     // The last authored bottom part sits against the viewport edge.
     fixed.bottom.reverse();
     layout();
-    if (nested.size) window.addEventListener("scroll", checkNested, { passive: true });
+    if (nested.size || first) window.addEventListener("scroll", checkNested, { passive: true });
     else window.removeEventListener("scroll", checkNested);
   }
 
-  const observer = new ResizeObserver(layout);
+  const observer = new ResizeObserver(() => { if (first) checkNested(); layout(); });
+  if (first) observer.observe(first);
   for (const el of parts) observer.observe(el, { box: "border-box" });
   observer.observe(root);
   // Inactive slides and waiting reveals can keep their full size. Their
   // eligibility changes independently of any ResizeObserver notification.
   const visibility = new MutationObserver(() => {
-    if (parts.some(el => el.hasAttribute("data-lg-stick-active") !== (el.closest(inactive) === null))) configure();
+    if (parts.some(el => el.hasAttribute("data-lg-stick-active") !== (!el.hasAttribute("data-lg-stick-wait") && el.closest(inactive) === null))) configure();
   });
   const attributeFilter = ["hidden", "inert", "aria-hidden", "data-lg-reveal", "data-lg-dyn-over", "data-lg-limit-empty", "data-lg-motion"];
   visibility.observe(root, { attributes: true, subtree: true, attributeFilter });
@@ -186,6 +201,7 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
     window.removeEventListener("resize", configure);
     window.removeEventListener("scroll", checkNested);
     reset();
+    for (const el of delayed) el.setAttribute("data-lg-stick-wait", "");
     root.style.removeProperty("--lg-stick-left");
     root.style.removeProperty("--lg-stick-width");
   };
@@ -194,9 +210,10 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
 export const stickHooks: Partial<LgDynHooks> = {
   decorateComponent(comp: StickComponent, el) {
     const edge = comp.dyn?.stick?.to;
-    if (edge !== "top" && edge !== "bottom") return;
+    if (edge !== "top" && edge !== "bottom" && edge !== "bottom_after_first") return;
     installStyle();
     el.dataset.lgStick = edge;
+    if (edge === "bottom_after_first") el.setAttribute("data-lg-stick-wait", "");
   },
   screenEnter(index, _section, root) {
     visits.get(index)?.();
