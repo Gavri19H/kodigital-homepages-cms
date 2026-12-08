@@ -102,7 +102,11 @@ export const progressPutRoute: DynAdminRoute = {
     const ifMatch = c.req.header("If-Match")?.trim();
     // The quote exists, so its GET representation also exists for If-Match: *.
     const conditional = ifMatch !== undefined && ifMatch !== "*";
-    if (conditional && !ifMatch.split(",").some(tag => tag.trim() === snapshot.etag)) return staleSettings(c);
+    // The tag hashes the screens and settings, not the reply bytes. The edge marks it weak
+    // (W/"...") when it compresses the GET reply, so W/ is ignored here; the write below
+    // still re-checks the exact screens and settings.
+    const matches = (tag: string) => tag.trim().replace(/^W\//, "") === snapshot.etag;
+    if (conditional && !ifMatch.split(",").some(matches)) return staleSettings(c);
     const selection = checkMembership(settings, snapshot.data.screens);
     if (selection.issues.length) return invalidSettings(c, selection.issues);
     // Always check eligibility inside the write. Conditional saves also compare the ordered
