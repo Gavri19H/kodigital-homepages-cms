@@ -17,7 +17,9 @@ beforeEach(() => {
 });
 afterEach(__resetDynamicRegistryForTests);
 
-const barriers = { id: "answer:barriers", label: "Physical barriers", valueType: "choice" };
+// The real routes give a multi-choice answer as text; only the answer list marks it
+// multiChoice (test/dyn-g-r9-list-formats.test.ts drives both routes).
+const barriers = { id: "answer:barriers", label: "Physical barriers", valueType: "text" };
 const unit = { id: "ready:unitlabel_weight_kg", label: "Current weight · unit chosen", valueType: "text" };
 const pageUrl = { id: "ready:page_url", label: "Page address", valueType: "text" };
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -60,6 +62,9 @@ function studio() {
       return new Response(JSON.stringify({ ready: [{ ...unit, group: "Ready-made", choices: [
         { label: "kg", value: "kg" }, { label: "lbs", value: "lbs" },
       ] }] }));
+    }
+    if (url === "/api/admin/leadgen/dyn/l1/variables?answer_refs=1&quote_id=17") {
+      return new Response(JSON.stringify({ groups: [{ group: "Answers", items: [{ ...barriers, multiChoice: true }] }] }));
     }
     return new Response(JSON.stringify({ groups: [
       { group: "Answers", items: [barriers] }, { group: "Ready-made", items: [unit, pageUrl] },

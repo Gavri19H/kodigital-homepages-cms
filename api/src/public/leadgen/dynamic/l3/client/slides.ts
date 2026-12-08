@@ -57,7 +57,7 @@ const slideCss = `
 [data-lg-slide-change="up"]>[data-lg-slide]{transform:translateY(-2rem) scale(.95)}
 [data-lg-slide-change="up"]>[data-lg-slide-next]{transform:translateY(2rem) scale(.95)}
 [data-lg-slide-change="up"]>[data-lg-slide-active]{transform:none}
-[data-lg-motion-reduced]>[data-lg-slide]{transition:none}
+[data-lg-motion-reduced]>[data-lg-slide],[data-lg-slide-still]>[data-lg-slide]{transition:none}
 [data-lg-slide-track=peek]{display:flex;gap:2%;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none}
 [data-lg-slide-track=peek]::-webkit-scrollbar{display:none}
 [data-lg-slide-track=peek]>[data-lg-slide]{flex:0 0 85%;min-width:0;max-width:none!important;box-sizing:border-box;scroll-snap-align:start;margin-inline:0}
@@ -142,8 +142,11 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
     }
   }
 
-  function paint(): void {
+  // R8 MINOR-2: at screen open the slides take their places at once; only a
+  // change between slides moves (fade / leave upward).
+  function paint(still = false): void {
     updateLabel();
+    if (still) track.setAttribute("data-lg-slide-still", "");
     track.toggleAttribute("data-lg-motion-reduced", reducedMotion());
     items.forEach((item, i) => {
       const active = !waiting && i === index;
@@ -159,6 +162,10 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
         button.tabIndex = i === index ? 0 : -1;
       } else button.setAttribute("aria-current", String(i === index));
     });
+    if (!still) return;
+    // Apply the places before the change rules come back.
+    void window.getComputedStyle(track).opacity;
+    track.removeAttribute("data-lg-slide-still");
   }
 
   function finish(): void {
@@ -366,7 +373,7 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
       if (target && (destination === index || Math.abs(distance(target, viewportEdge())) < 1)) settled();
     });
   }
-  paint();
+  paint(true);
 
   return {
     enter() {
@@ -375,7 +382,7 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
       finished = false;
       index = destination = 0;
       waiting = !peek && (options.start_s ?? 0) > 0;
-      paint();
+      paint(true);
       // A conditional or an inactive outer slide can hide a deck within an
       // entered section. Only changes on its own ancestor chain affect it.
       observer = new MutationObserver(syncVisibility);

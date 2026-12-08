@@ -45,8 +45,9 @@ async function getVariables(c: AdminContext, id: number): Promise<Response> {
   const [settings, row] = await Promise.all([readL1Settings(c.env.DB, id), storedRow(c.env.DB, id).catch(() => null)]);
   const { sections, fields, hiddenRefs, samples, answers, answersByRef, ready, calculation } = await readVariableSamples(c.env.DB, id, settings, Date.now());
   if (c.req.query("answer_refs") === "1") {
-    const items = Array.from(answersByRef, ([id, { variable: { label, valueType }, questionId, units }]) =>
-      ({ id, label, valueType, questionId, units }));
+    // A multi-choice answer is text; the Studio offers its list formats by this flag.
+    const items = Array.from(answersByRef, ([id, { variable: { label, valueType, multiChoice }, questionId, units }]) =>
+      ({ id, label, valueType, multiChoice, questionId, units }));
     return c.json({ groups: [{ group: "Answers", items }] });
   }
   const publicFields = fields.filter(field => !hiddenRefs.has(`answer:${field.internal_field}`));

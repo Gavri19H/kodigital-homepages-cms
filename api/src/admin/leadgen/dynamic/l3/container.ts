@@ -50,6 +50,12 @@ const showAs: DynInspectorGroup = {
       ${renderVarPickerButton("lg-l3-rank_tap")}
       <p class="form-help">Items whose Show when names this answer take their places in the order the visitor tapped the answers. Other items keep their places.</p>
     </div>
+    <div class="form-group lg-inspector-field" data-rank-rows hidden>
+      <p class="form-label">Show each item</p>
+      <div data-rank-row-list></div>
+      <p class="form-help" data-rank-rows-status></p>
+      <p class="form-help">An item set to an option shows only when the visitor tapped that option, at its place in the tap order.</p>
+    </div>
     <p class="form-help">Text inside each item can pick Position in ranked list and Items shown in ranked list (group Ranked list). Items shown in ranked list also works anywhere else on the same screen. Colour by position paints each item's highlighted words and picked values in the theme's visual colour for its place.</p></div>
   <div class="form-group lg-inspector-field">
     <label class="form-label" for="lg-l3-pull">Pull up over the part above</label>
@@ -112,7 +118,9 @@ const showAs: DynInspectorGroup = {
       root.querySelector('[data-collapsible-settings]').hidden = mode !== 'collapsible';
       root.querySelector('[data-ranked-settings]').hidden = mode !== 'ranked';
       root.querySelector('[data-steps-settings]').hidden = mode !== 'steps';
-      root.querySelector('[data-rank-tap]').hidden = mode !== 'ranked' || field(root, 'rank_order').value !== 'tap';
+      var tapping = mode === 'ranked' && field(root, 'rank_order').value === 'tap';
+      root.querySelector('[data-rank-tap]').hidden = !tapping;
+      showRows(node, root, tapping ? pickedAnswer(root) : '', populate ? (((node.props || {}).dyn || {}).limit || {}).tap_rows || {} : null);
       var scroll = field(root, 'slide_move').value === 'scroll';
       root.querySelector('[data-slide-scroll-settings]').hidden = !scroll;
       root.querySelector('[data-slide-step-settings]').hidden = scroll;
@@ -183,6 +191,99 @@ const showAs: DynInspectorGroup = {
       input.setAttribute('data-dyn-spans', ref ? JSON.stringify({ s1: { var: ref } }) : '{}');
     }
 
+    // R8 MAJOR-4: "Show this item when this option is tapped". Each item picks
+    // one option of the picked answer, read from the quote's variables.
+    var optionLoads = {};
+    function quoteOf(root) {
+      var owner = root.closest && root.closest('[data-lg-quote-id]');
+      if (owner) return owner.getAttribute('data-lg-quote-id');
+      var frame = document.querySelector('[data-frame-pick-quote]');
+      if (frame && frame.value) return frame.value;
+      var search = window.location && window.location.search;
+      var match = search && /[?&]quote_id=([^&]+)/.exec(search);
+      return match ? decodeURIComponent(match[1]) : '';
+    }
+    function answerOptions(quote, ref) {
+      var url = '/api/admin/leadgen/dyn/l1/variables?quote_id=' + encodeURIComponent(quote);
+      if (!optionLoads[url]) {
+        try {
+          optionLoads[url] = fetch(url).then(function (response) {
+            if (!response.ok) throw new Error('Could not load the answer options.');
+            return response.json();
+          });
+        } catch (error) {
+          optionLoads[url] = Promise.reject(error);
+        }
+        optionLoads[url].then(null, function () { delete optionLoads[url]; });
+      }
+      return optionLoads[url].then(function (data) {
+        var found = null;
+        (data.answers || []).forEach(function (item) { if (item.id === ref) found = item; });
+        return found && Array.isArray(found.choices) ? found.choices : [];
+      });
+    }
+    function partText(part) {
+      var props = (part && part.props) || {};
+      var text = typeof props.text === 'string' ? props.text : (typeof props.label === 'string' ? props.label : '');
+      var children = (part && part.children) || [];
+      for (var i = 0; !text && i < children.length; i++) text = partText(children[i]);
+      return text.replace(/\\{\\{[^}]*\\}\\}/g, '').replace(/\\s+/g, ' ').trim().slice(0, 40);
+    }
+    function rowLinks(root) {
+      var links = {};
+      var selects = root.querySelector('[data-rank-row-list]').querySelectorAll('select');
+      for (var i = 0; i < selects.length; i++) {
+        if (selects[i].value) links[selects[i].getAttribute('data-rank-row')] = selects[i].value;
+      }
+      return links;
+    }
+    function showRows(node, root, ref, saved) {
+      var box = root.querySelector('[data-rank-rows]');
+      var list = root.querySelector('[data-rank-row-list]');
+      var status = root.querySelector('[data-rank-rows-status]');
+      box.hidden = !ref;
+      if (!ref) { root.lgRankRows = null; return; }
+      var children = node.children || [];
+      var state = root.lgRankRows;
+      if (state && state.ref === ref && state.count === children.length && !saved) return;
+      state = root.lgRankRows = { ref: ref, count: children.length, ready: false,
+        links: saved || (state && state.ready ? rowLinks(root) : (state && state.links) || {}) };
+      list.textContent = '';
+      status.textContent = '';
+      children.forEach(function (child, i) {
+        if (!child || typeof child.question_id !== 'string') return;
+        var label = document.createElement('label');
+        label.className = 'form-label lg-inspector-field';
+        var text = partText(child);
+        label.textContent = 'Item ' + (i + 1) + (text ? ': ' + text : '');
+        var select = document.createElement('select');
+        select.className = 'form-input';
+        select.setAttribute('data-rank-row', child.question_id);
+        select.innerHTML = '<option value="">Always shown</option>';
+        select.disabled = true;
+        label.appendChild(select);
+        list.appendChild(label);
+      });
+      answerOptions(quoteOf(root), ref).then(function (choices) {
+        if (root.lgRankRows !== state) return;
+        var selects = list.querySelectorAll('select');
+        for (var s = 0; s < selects.length; s++) {
+          choices.forEach(function (choice) {
+            var option = document.createElement('option');
+            option.setAttribute('value', String(choice.value));
+            option.textContent = 'Only when "' + choice.label + '" is tapped';
+            selects[s].appendChild(option);
+          });
+          selects[s].value = state.links[selects[s].getAttribute('data-rank-row')] || '';
+          selects[s].disabled = false;
+        }
+        state.ready = true;
+        if (!choices.length) status.textContent = 'This answer has no options to pick.';
+      }, function () {
+        if (root.lgRankRows === state) status.textContent = "Could not load the answer's options. Saved links are kept.";
+      });
+    }
+
     window.__LG_STUDIO_DYN__.group('show_as', {
       populate: function (node, root) {
         var saved = savedShowAs(node);
@@ -241,10 +342,15 @@ const showAs: DynInspectorGroup = {
           var answer = field(root, 'rank_order').value === 'tap' ? pickedAnswer(root) : '';
           if (answer) dyn.limit.tap_order = answer;
           else delete dyn.limit.tap_order;
+          var rows = root.lgRankRows;
+          var links = rows && rows.ready ? rowLinks(root) : (rows ? rows.links : {});
+          if (answer && Object.keys(links).length) dyn.limit.tap_rows = links;
+          else delete dyn.limit.tap_rows;
         } else if (dyn.limit && dyn.limit.ranked) {
           delete dyn.limit.ranked;
           delete dyn.limit.colour_by_position;
           delete dyn.limit.tap_order;
+          delete dyn.limit.tap_rows;
           if (!Object.keys(dyn.limit).length) delete dyn.limit;
         }
         if (mode === 'over_picture') dyn.over_picture = { picture: 'first' };

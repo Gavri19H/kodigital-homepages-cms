@@ -46,7 +46,7 @@ export type ShowAsOptions =
   | { mode: "collapsible"; first_open?: boolean; single_open?: boolean; open_title?: string };
 export type LimitOptions = {
   min?: number; max?: number; reveal?: "one_by_one"; gap_s?: number; ranked?: true; colour_by_position?: true;
-  tap_order?: string;
+  tap_order?: string; tap_rows?: Record<string, string>;
 };
 export type StickOptions = { to: "top" | "bottom" | "bottom_after_first" };
 export type OverPictureOptions = { picture: "first" };
@@ -372,8 +372,23 @@ export const showAsOption = optionGroup<ShowAsOptions>(
   },
 );
 
+// Keys are the IDs of the container's own items; values are picked options.
+function tapRows(value: unknown, node: Fields, report: Report): Record<string, string> | undefined {
+  if (value === undefined) return undefined;
+  const items = new Set((Array.isArray(node.children) ? node.children : [])
+    .map(child => isRecord(child) ? child.question_id : undefined).filter(id => typeof id === "string"));
+  const entries = isRecord(value) ? Object.entries(value) : [];
+  if (!isRecord(value) || !entries.every(([id, option]) => items.has(id) && typeof option === "string"
+    && option !== "" && option.length <= 200)) {
+    report("tap_rows", "Pick an option of the tap-order answer for each item that shows only when it is tapped.");
+    return undefined;
+  }
+  return entries.length ? Object.fromEntries(entries) as Record<string, string> : undefined;
+}
+
 export const limitOption = optionGroup<LimitOptions>(
-  "limit", "l3-layout", L3_CONTAINER_TYPES, ["max", "min", "reveal", "gap_s", "ranked", "colour_by_position", "tap_order"], (fields, report) => {
+  "limit", "l3-layout", L3_CONTAINER_TYPES, ["max", "min", "reveal", "gap_s", "ranked", "colour_by_position", "tap_order", "tap_rows"],
+  (fields, report, node) => {
     const max = numberField(fields, "max", n => Number.isInteger(n) && n >= 1 && n <= 50,
       "The maximum must be a whole number from 1 to 50.", report);
     const min = numberField(fields, "min", n => Number.isInteger(n) && n >= 1 && n <= (max ?? 50),
@@ -395,6 +410,13 @@ export const limitOption = optionGroup<LimitOptions>(
       if (parseVarRef(tap)?.kind !== "answer") report("tap_order", "Pick the multi-choice answer whose tap order orders the items.");
       else if (!projected.ranked) report("tap_order", "Choose Ranked list to order the items by tap order.");
       else projected.tap_order = tap as string;
+    }
+    // R8 MAJOR-4: an item shows only when a picked option of the tap-order
+    // answer is tapped (item part ID -> option value). Unlinked items always show.
+    const rows = tapRows(fields.tap_rows, node, report);
+    if (rows) {
+      if (projected.tap_order) projected.tap_rows = rows;
+      else report("tap_rows", "Pick the multi-choice answer for tap order before linking items to its options.");
     }
     if (projected.reveal) {
       const gap = numberField(fields, "gap_s", n => n >= 0.1 && n <= 5,

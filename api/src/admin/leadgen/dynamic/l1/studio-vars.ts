@@ -182,10 +182,28 @@ function groupScript(key: "vars" | "vars_section"): string {
     }
   }
 
+  function answerRefsUrl(quote) {
+    return '/api/admin/leadgen/dyn/l1/variables?answer_refs=1&quote_id=' + encodeURIComponent(quote);
+  }
+
   function catalogue(quote, ref) {
     var byId = quote && typeof ref === 'string' && ref.indexOf('answer:q_') === 0;
-    var url = '/api/admin/leadgen/dyn/' + (byId ? 'l1/variables?answer_refs=1&quote_id=' + encodeURIComponent(quote)
-      : 'variables' + (quote ? '?quote_id=' + encodeURIComponent(quote) : ''));
+    return catalogueAt(byId ? answerRefsUrl(quote)
+      : '/api/admin/leadgen/dyn/variables' + (quote ? '?quote_id=' + encodeURIComponent(quote) : ''));
+  }
+
+  // The answer list names every saved answer ref and marks a multi-choice answer.
+  // It decides the list formats; when it cannot load, the row keeps the shared item.
+  function answerItem(quote, ref, items) {
+    var item = items.get(ref);
+    if (!quote || !item || typeof ref !== 'string' || ref.indexOf('answer:') !== 0) return item;
+    return catalogueAt(answerRefsUrl(quote)).ready.then(function (answers) {
+      var answer = answers.get(ref);
+      return answer && answer.multiChoice === true ? Object.assign({}, item, { multiChoice: true }) : item;
+    }, function () { return item; });
+  }
+
+  function catalogueAt(url) {
     if (!catalogues.has(url)) {
       var entry = {};
       entry.ready = fetch(url)
@@ -345,6 +363,14 @@ function groupScript(key: "vars" | "vars_section"): string {
     box.appendChild(label);
   }
 
+  // The same words the event-plan editor shows; rowFormat keeps the saved spellings.
+  function unitsMissing(box) {
+    var note = document.createElement('p');
+    note.className = 'form-help';
+    note.textContent = 'Could not load the unit names. Saved spellings are kept.';
+    box.appendChild(note);
+  }
+
   // The list joiner and the unit spellings are the operator's own words.
   function fillWords(box, select, span, quote) {
     var id = select.value;
@@ -365,7 +391,10 @@ function groupScript(key: "vars" | "vars_section"): string {
           });
           wordInput(box, 'Write ' + name + ' as', 'data-l1-unit', name, spelled);
         });
-      }, function () {});
+        if (!names.length) unitsMissing(box);
+      }, function () {
+        if (box.l1Fill === fill) unitsMissing(box);
+      });
     }
   }
 
@@ -392,8 +421,10 @@ function groupScript(key: "vars" | "vars_section"): string {
     var current = formatId(span.format);
     var select = document.createElement('select');
     select.setAttribute('aria-label', 'Format for ' + label);
+    // A multi-choice answer holds a list of picks, so the list formats apply to it.
+    var types = item ? [item.valueType].concat(item.multiChoice === true ? ['choice'] : []) : [];
     formats.forEach(function (def) {
-      if (item && def.id !== 'as_is' && def.for.indexOf(item.valueType) === -1) return;
+      if (item && def.id !== 'as_is' && !def.for.some(function (type) { return types.indexOf(type) !== -1; })) return;
       // Only the unit a visitor chose has unit names to spell.
       if (def.id === 'unit_label' && span.var.indexOf('ready:unitlabel_') !== 0 && current !== def.id) return;
       var option = document.createElement('option');
@@ -432,7 +463,9 @@ function groupScript(key: "vars" | "vars_section"): string {
       var quote = quoteFor(buttons.get(field));
       if (!quote) { fillRow(row, span); return; }
       catalogue(quote, span.var).ready.then(function (items) {
-        if (row.parentNode === list) fillRow(row, span, items.get(span.var), quote);
+        return answerItem(quote, span.var, items);
+      }).then(function (item) {
+        if (row.parentNode === list) fillRow(row, span, item, quote);
       }, function () {
         if (row.parentNode === list) fillRow(row, span, undefined, quote);
       });

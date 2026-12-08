@@ -23,6 +23,7 @@ beforeEach(() => {
 afterEach(__resetDynamicRegistryForTests);
 
 const endpoint = "/api/admin/leadgen/dyn/variables";
+const answerList = (quote: string) => "/api/admin/leadgen/dyn/l1/variables?answer_refs=1&quote_id=" + quote;
 const weight = { id: "answer:weight_kg", label: "Current weight", valueType: "number" };
 const today = { id: "ready:today", label: "Today", valueType: "date" };
 const goal = { id: "answer:goal", label: "Goal weight", valueType: "number" };
@@ -280,7 +281,10 @@ it("shares fresh picker keys across part fields, filters formats by type and pru
   expect(b.getAttribute("data-dyn-spans")).toBe(a.getAttribute("data-dyn-spans"));
   ui.save();
   expect(node.props.dyn).toEqual({ vars: { spans } });
-  expect(ui.fetch.mock.calls.map(([url]) => url)).toEqual(Array(3).fill(endpoint + "?quote_id=17"));
+  // An answer row also reads the quote's answer list once (multi-choice marks).
+  const urls = ui.fetch.mock.calls.map(([url]) => url);
+  expect(urls.filter(url => !url.includes("answer_refs=1"))).toEqual(Array(3).fill(endpoint + "?quote_id=17"));
+  expect(urls.filter(url => url.includes("answer_refs=1"))).toEqual([answerList("17")]);
 
   a.value = "answer:typed {{v:typed}}";
   a.fire("input");
@@ -387,7 +391,10 @@ it("uses the button, enclosing quote, frame and URL in order and reuses each quo
   ui.frame.fire("change");
   await ui.pick(ui.field("helper"), "Renamed weight");
   expect(button.getAttribute("data-quote-id")).toBeNull();
-  expect(ui.fetch.mock.calls.map(([url]) => url)).toEqual(["18", "19", "17", "16", "16", "18"].map(id => endpoint + "?quote_id=" + id));
+  const urls = ui.fetch.mock.calls.map(([url]) => url);
+  expect(urls.filter(url => !url.includes("answer_refs=1")))
+    .toEqual(["18", "19", "17", "16", "16", "18"].map(id => endpoint + "?quote_id=" + id));
+  expect(urls.filter(url => url.includes("answer_refs=1"))).toEqual(["18", "19", "17", "16"].map(answerList));
 });
 
 it("shows the quote hint and the entire closed format list when editing without a quote", async () => {
