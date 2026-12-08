@@ -9141,6 +9141,11 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   function updateCanvasHiddenList() {
     var host = document.querySelector('[data-canvas-hidden]');
     if (!host) { return; }
+    // Review-4 MINOR-6: the canvas pane scrolls sideways over the 1280px
+    // frame, which cut the note off at the left. The list sits right UNDER
+    // the pane instead (still in the canvas panel, never in the preview).
+    var pane = host.parentNode;
+    if (pane && pane.id === 'lg-studio-canvas' && pane.parentNode) { pane.parentNode.insertBefore(host, pane.nextSibling); }
     clearChildren(host);
     var region = canvasRegion();
     var painted = {}, els = region ? region.querySelectorAll('[data-question-id]') : [], i;
@@ -9205,7 +9210,13 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       btn.className = 'btn btn-sm btn-outline';
       btn.setAttribute('data-canvas-hidden-pick', missing[i].question_id);
       text = (missing[i].props && trimStr(missing[i].props.label) !== '') ? trimStr(missing[i].props.label)
-        : (missing[i].props && trimStr(missing[i].props.name) !== '') ? trimStr(missing[i].props.name) : typeLabel(missing[i].type);
+        : (missing[i].props && trimStr(missing[i].props.name) !== '') ? trimStr(missing[i].props.name) : '';
+      // A text part with no label is named by the start of its own text.
+      if (text === '' && missing[i].props && typeof missing[i].props.text === 'string' && trimStr(missing[i].props.text) !== '') {
+        text = trimStr(missing[i].props.text).replace(/\\s+/g, ' ');
+        text = '\\u201C' + (text.length > 24 ? text.slice(0, 24) + '\\u2026' : text) + '\\u201D';
+      }
+      if (text === '') { text = typeLabel(missing[i].type); }
       btn.appendChild(document.createTextNode(text));
       btn.addEventListener('click', hiddenPickHandler(missing[i].question_id));
       host.appendChild(btn);

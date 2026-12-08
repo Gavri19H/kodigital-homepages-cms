@@ -111,9 +111,28 @@ function goToScreen(screen?: string, then?: boolean): void {
 
 // "Scroll to a part on this screen": the part's top lands below any bar pinned
 // to the top (L3 Stick > Top), which stays on screen while the page scrolls.
+// The Studio picks a part by its question id. A catalog part carries it as
+// data-question-id; a dynamic part (Checkout, Visual, ...) renders its part id
+// as data-lg-dyn-id, published as dyn_id beside the question id.
+function partIds(part: string): Set<string> {
+  const ids = new Set([part]);
+  const walk = (list: unknown): void => {
+    if (!Array.isArray(list)) return;
+    for (const node of list as Array<LgComponentConfig & { dyn_id?: unknown; children?: unknown }>) {
+      if (node?.question_id === part && typeof node.dyn_id === "string") ids.add(node.dyn_id);
+      walk(node?.children);
+    }
+  };
+  for (const section of engine.config.sections) walk(section.components);
+  return ids;
+}
+
 function scrollToPart(part: string | undefined, from: HTMLElement): void {
-  const find = (root: ParentNode) => Array.from(root.querySelectorAll<HTMLElement>("[data-question-id]"))
-    .find(node => node.getAttribute("data-question-id") === part && !node.closest("[hidden]"));
+  if (!part) return;
+  const ids = partIds(part);
+  const find = (root: ParentNode) => Array.from(root.querySelectorAll<HTMLElement>("[data-question-id],[data-lg-dyn-id]"))
+    .find(node => (node.getAttribute("data-question-id") === part || ids.has(node.getAttribute("data-lg-dyn-id") ?? "")) &&
+      !node.closest("[hidden]"));
   const target = find(from.closest("[data-lg-section]") ?? document) ?? find(document);
   if (!target) return;
   const own = target.closest("[data-lg-stick-active=top]");

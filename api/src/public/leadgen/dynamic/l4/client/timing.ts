@@ -12,6 +12,9 @@ interface Entry {
   mode: ContinueTiming["mode"];
   unlock: boolean;
   locked?: HTMLElement[];
+  // Unlock Continue: a shown Visual finished, or parts that finished while a rule hid them.
+  released?: boolean;
+  done: Set<string>;
   fills: Map<HTMLElement, HTMLElement>;
   visibility?: MutationObserver;
   timeout?: number;
@@ -117,10 +120,29 @@ async function startTimer(entry: Entry, timing: Extract<ContinueTiming, { mode: 
   entry.timeout = setTimeout(() => advance(entry), timing.seconds * 1000);
 }
 
+// A rule hides a part with the hidden attribute on the part or on a container around it.
+function shown(el: Element, screen: Element): boolean {
+  for (let at: Element | null = el; at && at !== screen; at = at.parentNode as Element | null) {
+    if (at.hasAttribute("hidden")) return false;
+  }
+  return true;
+}
+
+// Unlock Continue ignores a Visual that a rule hides: Continue waits only while
+// a shown Visual on the screen has not finished.
+function syncLock(entry: Entry): void {
+  if (entries.get(entry.index) !== entry || entry.released) return;
+  const waiting = Array.from(entry.el.querySelectorAll(VISUAL)).some(visual =>
+    shown(visual, entry.el) && !entry.done.has(visual.getAttribute("data-lg-dyn-id") ?? ""));
+  if (waiting && !entry.locked) hold(entry.locked = Array.from(entry.el.querySelectorAll<HTMLElement>("[data-lg-continue]")), true);
+  else if (!waiting) release(entry);
+}
+
 function finished(mode: "visual" | "slides", event: Event): void {
   const entry = entries.get(engine.current());
   if (!entry || entry.mode !== mode) return;
-  const section = (event as CustomEvent<{ section?: unknown }>).detail?.section;
+  const detail = (event as CustomEvent<{ section?: unknown; part?: unknown }>).detail;
+  const section = detail?.section;
   if (section !== undefined) {
     if (section !== entry.sectionId) return;
   } else {
@@ -131,9 +153,17 @@ function finished(mode: "visual" | "slides", event: Event): void {
     const screen = element?.closest("[data-lg-section]");
     if (screen && screen !== entry.el) return;
   }
-  // "Unlock Continue": the visitor's tap moves on.
-  if (entry.unlock) release(entry);
-  else advance(entry);
+  // "Unlock Continue": the visitor's tap moves on. A part a rule hides does not unlock.
+  if (entry.unlock) {
+    const part = typeof detail?.part === "string" ? detail.part : undefined;
+    const host = part === undefined ? null : entry.el.querySelector(`${VISUAL}[data-lg-dyn-id="${CSS.escape(part)}"]`);
+    if (part !== undefined && host && !shown(host, entry.el)) {
+      entry.done.add(part);
+    } else {
+      entry.released = true;
+      release(entry);
+    }
+  } else advance(entry);
 }
 
 export const hooks: Partial<LgDynHooks> = {
@@ -150,10 +180,17 @@ export const hooks: Partial<LgDynHooks> = {
     const timing = parseTiming(section[L4_KEYS.timing]);
     if (!timing) return;
     const unlock = timing.mode === "visual" && timing.after === "unlock";
-    const entry: Entry = { index, sectionId: section.section_public_id, el, mode: timing.mode, unlock, fills: new Map() };
+    const entry: Entry = { index, sectionId: section.section_public_id, el, mode: timing.mode, unlock, fills: new Map(), done: new Set() };
     entries.set(index, entry);
-    // Lock only when a visual on this screen will finish; otherwise Continue works as today.
-    if (unlock && el.querySelector(VISUAL)) hold(entry.locked = Array.from(el.querySelectorAll<HTMLElement>("[data-lg-continue]")), true);
+    // Lock only when a shown visual on this screen will finish; otherwise Continue works as today.
+    // The engine applies the screen's rules after this hook and again on each answer.
+    if (unlock) {
+      syncLock(entry);
+      if (typeof MutationObserver !== "undefined" && el.querySelector(VISUAL)) {
+        entry.visibility = new MutationObserver(() => syncLock(entry));
+        entry.visibility.observe(el, { attributes: true, attributeFilter: ["hidden"], subtree: true });
+      }
+    }
     if (timing.mode === "timer") void startTimer(entry, timing);
   },
   // Continue may start an asynchronous route before screenLeave is delivered.

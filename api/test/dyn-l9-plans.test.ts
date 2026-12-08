@@ -79,6 +79,14 @@ describe("Checkout layout styles", () => {
     expect(style(".l9-list [data-l9-unit] > b")).toMatch(/font-size:(?:[1-9][\d.]*em|var\(--lg-)/);
   });
 
+  // Review-4 MINOR-1: "RECOMMENDE/D FOR YOU" at 1280 in the 3-card layout.
+  it("wraps a card's ribbon only at spaces and centres a long word on the card", async () => {
+    const style = await rules();
+    expect(style(".l9-cards [data-l9-popular]")).toContain("overflow-wrap:normal");
+    expect(style(".l9-cards .l9-row")).toContain("justify-content:center");
+    expect(style(".l9-cards [data-l9-popular]")).not.toMatch(/color|background|font/);
+  });
+
   it("keeps the tab buttons on one line and stacks the exclusive-offer prices at the right", async () => {
     const style = await rules();
     expect(style(".l9-tabs")).toContain("flex-wrap:nowrap");

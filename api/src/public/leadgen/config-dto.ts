@@ -25,7 +25,7 @@
 
 import type { ResolvedActivatedFunnel, ResolvedFunnelSection } from "./resolver";
 import { ensureDynamicRegistered } from "./dynamic";
-import { dynComponents, dynOptionGroups, dynSectionFields } from "./dynamic/registry";
+import { dynComponents, dynOptionGroups, dynSectionFields, usesDynamic } from "./dynamic/registry";
 import type { FunnelDesign } from "./designs/registry";
 // v2.5 09 §9.2: on the FRAME path the config bakes the EFFECTIVE design
 // (resolveTokens(...).design — same structure, widened leaves) so #lg-config
@@ -794,6 +794,10 @@ function resolvedFillsProps(
 // just refuses to blow the stack on corrupt/over-deep stored data).
 export function projectSectionComponents(
   components: readonly LeadgenComponentNode[],
+  // F1: also publish a layout that carries a Rules-tab show-when (either saved
+  // shape), so the engine hides and shows it. Off by default: only the live
+  // config of a dynamic quote turns it on (buildPublicConfig below).
+  containerRules = false,
 ): PublicSectionComponent[] {
   const out: PublicSectionComponent[] = [];
   // P8-5 X1: the WHOLE section's answer-key claims, computed once — the SAME
@@ -815,9 +819,10 @@ export function projectSectionComponents(
         if (depth >= LEADGEN_MAX_CONTAINER_DEPTH + 1) continue; // corrupt over-deep data
         // A layout normally flattens away. A public option on the layout
         // itself needs its component id as well as the usual flat children.
-        if (node.props?.dyn !== undefined) {
+        const ruled = containerRules && node.conditional !== undefined;
+        if (node.props?.dyn !== undefined || ruled) {
           const layout = projectInSection(node, claims, partId);
-          if (layout.dyn !== undefined) out.push(layout);
+          if (layout.dyn !== undefined || (ruled && layout.conditional !== undefined)) out.push(layout);
         }
         const children = (node as { children?: unknown }).children;
         if (Array.isArray(children)) walk(children as LeadgenComponentNode[], depth + 1);
@@ -919,7 +924,7 @@ export function buildPublicConfig(
     // per-row expansion). R2 P1 §①: a QuestionGrid is the ONE container that
     // survives as a component — projected once, with its child questions
     // (projectSectionComponents).
-    const components = projectSectionComponents(parseSectionComponents(rs.section.content_json));
+    const components = projectSectionComponents(parseSectionComponents(rs.section.content_json), true);
     const config: PublicSectionConfig = {
       section_public_id: rs.section.public_id,
       section_index: index,
@@ -972,5 +977,12 @@ export function buildPublicConfig(
     config.vehicle = { snapshot: vehicleSnapshot, base: VEHICLE_API_BASE };
   }
   if (resolved.dyn && Object.keys(resolved.dyn).length > 0) config.dyn = resolved.dyn;
+  // F1 / R9: a quote with no dynamic part keeps today's config byte for byte,
+  // so a ruled layout (published above with no public option) is dropped again.
+  if (!usesDynamic(config)) {
+    for (const section of sections) {
+      section.components = section.components.filter(c => !isLayoutContainerType(c.type) || c.dyn !== undefined);
+    }
+  }
   return config;
 }

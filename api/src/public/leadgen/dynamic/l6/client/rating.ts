@@ -1,5 +1,6 @@
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import { markRuleHost } from "../../shared/part-rule";
 
 type RatingComponent = LgComponentConfig & { props?: { avatar?: { var?: string } } };
 
@@ -20,6 +21,7 @@ export function ratingHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
   return {
     renderComponent(comp: RatingComponent, host) {
       if (comp.type !== "Rating") return false;
+      markRuleHost(comp, host);
       const ref = comp.props?.avatar?.var;
       if (typeof ref === "string") {
         hosts.set(host, ref);

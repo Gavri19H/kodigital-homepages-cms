@@ -19,6 +19,15 @@ const FLOW_SCRIPT = `(function () {
   var nextId = 1;
   // The Back choice "Stay on this screen". Screen ids never contain a colon.
   var STAY = ':stay';
+  // The screen names of the last saved screen rows, in the order sent, so that a
+  // refused screen setting (path screens[i]...) names its screen.
+  var sentScreens = [];
+
+  function issueText(issue) {
+    var at = /^screens\\[(\\d+)\\]/.exec(issue.path || '');
+    var screen = at && sentScreens[Number(at[1])];
+    return screen ? 'Screen "' + screen + '": ' + issue.message : issue.message;
+  }
 
   function request(url, method, body) {
     var options = { method: method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
@@ -29,7 +38,7 @@ const FLOW_SCRIPT = `(function () {
     return fetch(url, options).then(function (response) {
       return response.json().then(function (result) {
         if (!response.ok) {
-          var messages = (result.issues || []).map(function (issue) { return issue.message; });
+          var messages = (result.issues || []).map(issueText);
           throw new Error(messages.join(' ') || result.error || 'Flow settings request failed.');
         }
         return result;
@@ -114,6 +123,7 @@ const FLOW_SCRIPT = `(function () {
     if (field('codes').checked) settings.codes = true;
     if (field('test_all').checked) settings.test_all = true;
     var screens = [];
+    sentScreens = [];
     Array.prototype.forEach.call(screenRows.querySelectorAll('[data-l12-screen]'), function (row) {
       var entry = { section: row.getAttribute('data-l12-screen') };
       var back = row.querySelector('[name="back"]').value;
@@ -123,7 +133,10 @@ const FLOW_SCRIPT = `(function () {
       else if (back) entry.back = back;
       if (name) entry.report_name = name;
       if (address) entry.address = address;
-      if (back || name || address) screens.push(entry);
+      if (back || name || address) {
+        screens.push(entry);
+        sentScreens.push(row.querySelector('[data-l12-screen-name]').textContent);
+      }
     });
     if (screens.length) settings.screens = screens;
     var abNames = [];

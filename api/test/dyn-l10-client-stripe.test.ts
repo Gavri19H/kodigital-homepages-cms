@@ -74,7 +74,9 @@ class PayNode extends MiniNode {
 
 type Outcome = "paid" | "declined" | "bank" | "lost";
 function stripeStub(trace: string[]) {
-  const state = { outcome: "paid" as Outcome, funding: "debit" };
+  // paypalOff: how a Stripe account with PayPal turned off refuses a wallet group that asks for PayPal.
+  const state = { outcome: "paid" as Outcome, funding: "debit", paypalOff: undefined as "loaderror" | "throw" | "always" | undefined };
+  const methodGroups: unknown[] = [];
   const retrievePaymentIntent = vi.fn(async (_secret: string) => ({ paymentIntent: { id: "pi_test", status: "requires_payment_method" } }));
   const groups: Fields[] = [];
   const options: Record<string, Fields> = {};
@@ -95,8 +97,10 @@ function stripeStub(trace: string[]) {
   const Stripe = vi.fn(() => ({
     elements(settings: Fields) {
       groups.push(settings);
+      const asksPaypal = (settings.paymentMethodTypes as string[] | undefined)?.includes("paypal");
+      if (state.paypalOff === "throw" && asksPaypal) throw new Error("IntegrationError: paypal is not activated");
       const elements = {
-        kind: "",
+        kind: "", types: settings.paymentMethodTypes,
         create(kind: string, config: Fields) {
           elements.kind = kind;
           options[kind] = config;
@@ -104,6 +108,10 @@ function stripeStub(trace: string[]) {
             on(event: string, listener: (data: Fields) => void) { events.set(kind + ":" + event, listener); },
             mount() {
               queueMicrotask(() => {
+                if (kind === "expressCheckout" && (state.paypalOff === "always" || state.paypalOff === "loaderror" && asksPaypal)) {
+                  events.get(kind + ":loaderror")?.({});
+                  return;
+                }
                 const methods = config.paymentMethods as Fields | undefined;
                 events.get(kind + ":ready")?.({ availablePaymentMethods: {
                   applePay: methods?.applePay === "auto", googlePay: methods?.googlePay === "auto",
@@ -120,15 +128,16 @@ function stripeStub(trace: string[]) {
       };
       return elements;
     },
-    async createPaymentMethod({ elements }: { elements: { kind: string } }) {
+    async createPaymentMethod({ elements }: { elements: { kind: string; types?: unknown } }) {
       trace.push("create method " + elements.kind);
+      methodGroups.push(elements.types);
       return { paymentMethod: { id: "pm_from_elements", card: { funding: state.funding } } };
     },
     retrievePaymentIntent,
     confirmPayment: (input: typeof confirmations[number]) => confirm("confirmPayment", input),
     confirmSetup: (input: typeof confirmations[number]) => confirm("confirmSetup", input),
   }));
-  return { Stripe, groups, options, events, confirmations, state, retrievePaymentIntent };
+  return { Stripe, groups, options, events, confirmations, state, retrievePaymentIntent, methodGroups };
 }
 
 interface PageOptions {
@@ -1422,6 +1431,39 @@ describe("G5 PayPal and the payment method choice (walk-fit)", () => {
     p.sdk.events.get("expressCheckout:ready")!({ availablePaymentMethods: { paypal: false } });
     expect(m.el.querySelector(".lg-dyn-pay-express")!.hidden).toBe(true);
     expect(m.el.textContent).toContain("Wallet unavailable. You can pay by card.");
+  });
+
+  // Review-4 M2, client side: a Stripe account with PayPal off must never hide the card form.
+  it.each(["loaderror", "throw"] as const)(
+    "rebuilds the wallet once without PayPal when Stripe refuses it (%s), keeps the card, and confirms with the rebuilt wallet",
+    async refusal => {
+      const p = paymentPage({ wallets: { apple_pay: true, google_pay: false, paypal: true } });
+      p.sdk.state.paypalOff = refusal;
+      const m = p.mount();
+      await vi.waitFor(() => expect(visible(m.el.querySelector(".lg-dyn-pay-express"))).toBe(true));
+      expect(p.sdk.groups.map(group => group.paymentMethodTypes)).toEqual([["card"], ["card", "link", "paypal"], ["card", "link"]]);
+      expect(p.sdk.options.expressCheckout).toEqual({
+        buttonType: { applePay: "buy", googlePay: "buy" },
+        paymentMethods: { applePay: "auto", googlePay: "never", amazonPay: "never", klarna: "never", paypal: "never", link: "never" },
+      });
+      expect(visible(m.el.querySelector(".lg-dyn-pay-card"))).toBe(true);
+      expect(visible(button(m.el, payName))).toBe(true);
+      expect(m.el.textContent).not.toContain("Secure payment could not load.");
+      expect(p.moments.map(moment => moment.name)).not.toContain("payment_form_failed");
+      p.sdk.events.get("expressCheckout:confirm")!({ expressPaymentType: "apple_pay" });
+      await vi.waitFor(() => expect(m.success).toHaveBeenCalledOnce());
+      expect(p.sdk.methodGroups).toEqual([["card", "link"]]);
+      expect(p.sdk.confirmations).toHaveLength(1);
+      expect(m.success.mock.calls[0]![0].paymentMethod).toBe("digital_wallet");
+    });
+
+  it("shows today's load failure only when the wallet without PayPal also fails to load", async () => {
+    const p = paymentPage({ wallets: { apple_pay: true, google_pay: false, paypal: true } });
+    p.sdk.state.paypalOff = "always";
+    const m = p.mount();
+    await vi.waitFor(() => expect(m.el.textContent).toContain("Secure payment could not load."));
+    expect(p.sdk.groups.map(group => group.paymentMethodTypes)).toEqual([["card"], ["card", "link", "paypal"], ["card", "link"]]);
+    expect(visible(m.el.querySelector(".lg-dyn-pay-express"))).toBe(false);
   });
 
   it("shows the wallet and the card as a choice with the wallet pre-selected, and swaps them when the card is picked", async () => {

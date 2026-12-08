@@ -25,7 +25,8 @@ export function installCheckoutLayout(): void {
 [data-l9-crossed-look=strike_muted] [data-l9-crossed]{color:${role("text_muted")}}
 [data-l9-crossed-look=strike_colour] [data-l9-crossed]{color:var(--lg-dyn-checkout-crossed-colour)}
 .l9-cards > [data-l9-plan]{flex:1 1 8em;padding:var(--lg-space-md);text-align:center}
-.l9-cards .l9-row{display:grid;justify-items:center;gap:var(--lg-space-xs)}
+.l9-cards .l9-row{display:grid;justify-items:center;justify-content:center;gap:var(--lg-space-xs)}
+.l9-cards [data-l9-popular]{overflow-wrap:normal}
 .l9-plans img,.l9-panel img{max-width:100%;object-fit:contain}
 .l9-list{flex-direction:column}
 .l9-list > [data-l9-plan]{padding:0;overflow:hidden;text-align:start}

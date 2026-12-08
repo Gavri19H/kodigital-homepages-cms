@@ -13,6 +13,8 @@ import { projectSectionComponents } from "../src/public/leadgen/config-dto";
 import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
 import { LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
 import * as l4 from "../src/public/leadgen/dynamic/l4";
+import * as l6 from "../src/public/leadgen/dynamic/l6";
+import * as l9 from "../src/public/leadgen/dynamic/l9";
 import { group } from "../src/public/leadgen/dynamic/l4/button-action";
 import type { ButtonAction } from "../src/public/leadgen/dynamic/l4/shared/types";
 import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
@@ -141,6 +143,57 @@ describe("G6 scroll to a part on this screen (built pack, real markup)", () => {
     quote.document.querySelector('[data-question-id="header_cta"]')!.click();
     expect(target.scrolled).toBe(false);
     expect(quote.state().section_index).toBe(0);
+  });
+});
+
+// Review 4 M1: a dynamic part renders data-lg-dyn-id, never data-question-id
+// (presets.ts renderComponentMarkup). The Studio saves the part's question id.
+describe("G6 scroll to a dynamic part (Checkout, Visual) on real renderer markup", () => {
+  beforeEach(() => {
+    __resetDynamicRegistryForTests();
+    registerDynamicLanes([l4, l6, l9]);
+  });
+  const checkout = (id: string): LeadgenComponentNode =>
+    ({ type: "Checkout", question_id: id, props: { source: { offer: "offer_1" } } } as unknown as LeadgenComponentNode);
+  const visual = (node: Record<string, unknown>): LeadgenComponentNode =>
+    ({ type: "Visual", props: { kind: "ring" }, ...node } as unknown as LeadgenComponentNode);
+
+  async function scrollTo(part: string, nodes: LeadgenComponentNode[], host: string) {
+    const quote = await openQuote([[button("header_cta", { do: "scroll", part }), text("intro", "Your plan is ready"), ...nodes], []]);
+    const screen = quote.document.querySelector('[data-lg-index="0"]')!;
+    const target = screen.querySelector(`[data-lg-dyn-id="${host}"]`)!;
+    expect(target.getAttribute("data-lg-dyn")).toBeTruthy();
+    expect(screen.querySelector(`[data-question-id="${part}"]`)).toBeNull();
+    const scrolled = vi.fn();
+    Object.assign(target, { scrollIntoView: scrolled });
+    quote.document.querySelector('[data-question-id="header_cta"]')!.click();
+    return { scrolled, target, quote };
+  }
+
+  it("scrolls to a real Checkout part picked by its question id", async () => {
+    const { scrolled, quote } = await scrollTo("plans", [checkout("plans")], "plans");
+    expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "start", behavior: "smooth" });
+    expect(quote.state().section_index).toBe(0);
+  });
+
+  it("scrolls to a real Visual part picked by its question id", async () => {
+    const { scrolled } = await scrollTo("chart", [visual({ question_id: "chart" })], "chart");
+    expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "start", behavior: "smooth" });
+  });
+
+  it("scrolls to a Visual whose stored part id differs from its question id", async () => {
+    const { scrolled } = await scrollTo("q_visual", [visual({ id: "v_mount", question_id: "q_visual" })], "v_mount");
+    expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "start", behavior: "smooth" });
+  });
+
+  it("skips a dynamic part hidden on the page", async () => {
+    const quote = await openQuote([[button("header_cta", { do: "scroll", part: "plans" }), checkout("plans")], []]);
+    const target = quote.document.querySelector('[data-lg-dyn-id="plans"]')!;
+    target.setAttribute("hidden", "");
+    const scrolled = vi.fn();
+    Object.assign(target, { scrollIntoView: scrolled });
+    quote.document.querySelector('[data-question-id="header_cta"]')!.click();
+    expect(scrolled).not.toHaveBeenCalled();
   });
 });
 

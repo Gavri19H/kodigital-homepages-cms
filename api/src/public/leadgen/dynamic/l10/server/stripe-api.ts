@@ -88,6 +88,12 @@ export function stripeCreateRetryKind(cause: unknown, audited: StripeCauseAudit)
   return undefined;
 }
 
+// Stripe refuses a ticked PayPal with this code when the account has PayPal turned off (TEST probe, 2026-12-08).
+export function stripePaypalNotActive(cause: unknown): boolean {
+  return cause instanceof StripeApiError && cause.status === 400 && cause.code === "payment_intent_invalid_parameter" &&
+    /\bpaypal\b/iu.test(cause.message);
+}
+
 export function stripeApiBase(env: Env, mode: "test" | "live"): string {
   if (mode === "test") {
     const base = (env as Env & { DYN_STRIPE_API_BASE?: string }).DYN_STRIPE_API_BASE;

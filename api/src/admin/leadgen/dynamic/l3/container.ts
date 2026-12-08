@@ -606,24 +606,28 @@ const stick: DynInspectorGroup = {
 };
 
 // T9 (d): the Card part tinted with a picked theme colour (light fill,
-// stronger border); no colour keeps the theme's card.
+// stronger border); no colour keeps the theme's card. F4: Strength "Solid"
+// fills it with the colour itself (Light tint is today's look, saved as nothing).
 const cardColour: DynInspectorGroup = {
   lane: "l3", key: "card_colour", target: { kind: "component", forTypes: ["CardPanel"] },
   tab: "content", title: "Card colour",
   html: () => `${picked("card_colour", "Card colour", '<option value="">Theme card</option>' + choices(FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel))}
-  <p class="form-help">A light tint of the picked theme colour fills the card and a stronger tint draws its border.</p>`,
+  ${picked("card_colour_strength", "Strength", '<option value="">Light tint</option><option value="solid">Solid</option>')}
+  <p class="form-help">Light tint: a light tint of the picked theme colour fills the card and a stronger tint draws its border. Solid: the colour itself fills the card and its text takes the theme's matching text colour.</p>`,
   script: `
     window.__LG_STUDIO_DYN__.group('card_colour', {
       populate: function (node, root) {
         var saved = node.props && node.props.dyn && node.props.dyn.card_colour;
         root.querySelector('#lg-l3-card_colour').value = (saved && saved.colour) || '';
+        root.querySelector('#lg-l3-card_colour_strength').value = saved && saved.strength === 'solid' ? 'solid' : '';
       },
       collect: function (node, root) {
         var colour = root.querySelector('#lg-l3-card_colour').value;
+        var strength = root.querySelector('#lg-l3-card_colour_strength').value;
         if (colour) {
           node.props = node.props || {};
           node.props.dyn = node.props.dyn || {};
-          node.props.dyn.card_colour = { colour: colour };
+          node.props.dyn.card_colour = strength === 'solid' ? { colour: colour, strength: 'solid' } : { colour: colour };
         } else if (node.props && node.props.dyn) { delete node.props.dyn.card_colour; }
       }
     });`,

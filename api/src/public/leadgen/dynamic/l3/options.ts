@@ -53,7 +53,8 @@ export type StickOptions = { to: "top" | "bottom" | "bottom_after_first" };
 // behind it (the dark gradient unless "card": a theme card hugging the content).
 export type OverPictureOptions = { picture: "first"; place?: "middle" | "bottom"; backing?: "card" };
 // T9 (d): a CardPanel tinted with a picked theme role (light fill, stronger border).
-export type CardColourOptions = { colour: FunnelTokenRole };
+// F4: "solid" fills it with the role itself; absent is today's light tint.
+export type CardColourOptions = { colour: FunnelTokenRole; strength?: "solid" };
 export type CornerOptions = { at: (typeof CORNERS)[number] };
 export type StepsOptions = { colour?: FunnelTokenRole };
 // T5 G11: "Scratch to reveal". The cover is a theme colour or the container's
@@ -494,9 +495,21 @@ export const CARD_TINT_FILL = 8;
 export const CARD_TINT_BORDER = 25;
 const cardTint = (role: FunnelTokenRole, percent: number) =>
   `color-mix(in srgb,var(--lg-dyn-role-${role},transparent) ${percent}%,var(--lg-dyn-role-card_background,#fff))`;
+// F4 Solid: the role itself is the fill and the border. The text takes the
+// theme's own pairing, the way the primary button does (styles.ts btnBase:
+// background primaryButton.background, color primaryButton.color, which is
+// the "Button text" role, theme.ts ROLE_TO_BASE_TOKEN / button_defaults
+// text_role): a strong role gets the button text colour, a light surface role
+// keeps the main text colour.
+const LIGHT_CARD_ROLES: ReadonlySet<FunnelTokenRole> = new Set<FunnelTokenRole>([
+  "page_background", "card_background", "surface_wash", "border", "button_secondary_bg", "button_primary_text",
+]);
 const cardColour = optionGroup<CardColourOptions>(
-  "card_colour", null, ["CardPanel"], ["colour"], ({ colour }, report) => {
-    if (isFunnelTokenRole(colour)) return { colour };
+  "card_colour", null, ["CardPanel"], ["colour", "strength"], ({ colour, strength }, report) => {
+    if (strength !== undefined && strength !== "solid" && strength !== "tint") {
+      report("strength", "Choose Light tint or Solid for the card colour strength.");
+    }
+    if (isFunnelTokenRole(colour)) return strength === "solid" ? { colour, strength } : { colour };
     report("colour", "Pick a theme colour for the card.");
     return undefined;
   },
@@ -505,9 +518,13 @@ const cardColourOption: DynOptionGroupDef = {
   ...cardColour,
   serverAttrs(value, node): Record<string, string> {
     const options = cardColour.project(value, node);
-    return options
-      ? { style: `background:${cardTint(options.colour, CARD_TINT_FILL)};border-color:${cardTint(options.colour, CARD_TINT_BORDER)}` }
-      : {};
+    if (!options) return {};
+    const { colour } = options;
+    if (options.strength === "solid") {
+      const text = LIGHT_CARD_ROLES.has(colour) ? "text_primary" : "button_primary_text";
+      return { style: `background:var(--lg-dyn-role-${colour});border-color:var(--lg-dyn-role-${colour});color:var(--lg-dyn-role-${text})` };
+    }
+    return { style: `background:${cardTint(colour, CARD_TINT_FILL)};border-color:${cardTint(colour, CARD_TINT_BORDER)}` };
   },
 };
 

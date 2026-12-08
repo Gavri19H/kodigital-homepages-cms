@@ -197,6 +197,9 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
     var name = event.target.getAttribute('name');
     status.textContent = '';
     if (name === 'provider' || name === 'mode') toggleKeyRows();
+    if (name === 'provider') {
+      all(form, '[data-l8-stripe-only]').forEach(function (part) { part.hidden = event.target.value === 'paypro'; });
+    }
     if (name === 'kind' || name === 'addon') refreshProducts();
     if (name === 'value_from') {
       field(event.target.closest('[data-l8-label]'), 'label_value').disabled = event.target.value !== 'text';

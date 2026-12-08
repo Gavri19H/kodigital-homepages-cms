@@ -401,6 +401,39 @@ describe("G5 PayPal and payment method layout (walk-fit)", () => {
   });
 });
 
+// Review-4 MINOR-2 and M2 help text.
+describe("PayPal and payment method layout follow the provider", () => {
+  const shown = (node: MiniNode) => {
+    for (let at: MiniNode | null = node; at; at = at.parentNode) if (at.hasAttribute?.("hidden")) return false;
+    return true;
+  };
+  const stripeOnly = (settings: MiniNode) => [control(settings, "PayPal"), control(settings, "Shown together"),
+    control(settings, "As a choice (first pre-selected)")];
+  const help = "PayPal shows only when the Stripe account has PayPal turned on. Otherwise checkout offers the card.";
+
+  it("hides the PayPal tick, the layout choice and their help on a saved PayPro offer, and shows them on a Stripe offer", async () => {
+    const paypro = (await openEditor((await seed("paypro")).id)).form.querySelector("[data-l8-settings]")!;
+    expect(stripeOnly(paypro).map(shown)).toEqual([false, false, false]);
+    expect(shown(control(paypro, "Apple Pay"))).toBe(true);
+    const stripe = (await openEditor((await seed("stripe")).id)).form.querySelector("[data-l8-settings]")!;
+    expect(stripeOnly(stripe).map(shown)).toEqual([true, true, true]);
+    const text = stripe.querySelectorAll("p").find(p => p.textContent.includes("PayPal shows"))!;
+    expect(text.textContent).toBe(help);
+    expect(shown(text)).toBe(true);
+  });
+
+  it("hides and shows them as the operator switches the provider, and keeps the Stripe choices for a switch back", async () => {
+    const { form } = await openEditor((await seed("stripe")).id);
+    const settings = form.querySelector("[data-l8-settings]")!;
+    toggle(settings, "PayPal");
+    toggle(form, "PayPro");
+    expect(stripeOnly(settings).map(shown)).toEqual([false, false, false]);
+    toggle(form, "Stripe");
+    expect(stripeOnly(settings).map(shown)).toEqual([true, true, true]);
+    expect(control(settings, "PayPal").checked).toBe(true);
+  });
+});
+
 describe("product offer key fields", () => {
   it.each([
     { provider: "stripe", mode: "test", names: ["stripe_secret_key", "stripe_publishable_key", "app_internal_key"],

@@ -20,7 +20,8 @@ import {
 import { configuredAppPlanId, requirePlanId } from "./plans";
 import { createAttempt, PayLockBusyError, updateAttempt, withVisitorLock, type PayAttempt } from "./store";
 import {
-  createStripeApi, StripeApiError, stripeApiBase, stripeCauseAudit, stripeCreateRetryKind, stripeCreateWithLegacyMetadata, stripeReplayWindowOpen,
+  createStripeApi, StripeApiError, stripeApiBase, stripeCauseAudit, stripeCreateRetryKind, stripeCreateWithLegacyMetadata, stripePaypalNotActive,
+  stripeReplayWindowOpen,
   type LegacyStripeMetadata, type StripeApi, type StripeCall, type StripeCauseAudit,
 } from "./stripe-api";
 
@@ -82,6 +83,7 @@ interface RequestAudit {
   stripeFirstCause?: StripeCauseAudit;
   stripeCreateRetried?: true;
   stripeCreateReconciled?: true;
+  stripePaypalDropped?: true;
 }
 
 function reportCheckoutError(c: PaymentContext, operation: Operation, code: string, error: unknown) {
@@ -92,6 +94,26 @@ function reportCheckoutError(c: PaymentContext, operation: Operation, code: stri
     c.executionCtx.waitUntil(notice);
   } catch {
     // Direct handler callers have no Worker execution context.
+    return notice;
+  }
+}
+
+// Offers already reported to Slack by this worker isolate. The console line still logs every request.
+const paypalNotices = new Set<string>();
+
+export function clearPaypalNotices(): void {
+  paypalNotices.clear();
+}
+
+// Same channel as a failed checkout (console + Slack), for a provider setting that checkout worked around.
+function reportCheckoutWarning(c: PaymentContext, details: Record<string, unknown> & { offerId: string }) {
+  console.warn("Stripe checkout warning", details);
+  if (paypalNotices.has(details.offerId)) return;
+  paypalNotices.add(details.offerId);
+  const notice = postDynAlert(c.env, "Stripe checkout needs attention", details);
+  try {
+    c.executionCtx.waitUntil(notice);
+  } catch {
     return notice;
   }
 }
@@ -529,7 +551,7 @@ function subscriptionCreateError(cause: unknown, audited: StripeCauseAudit) {
 
 async function createWithRecovery(
   api: StripeApi, params: ReturnType<typeof buildSubscriptionParams>["createParams"] & { customer: string },
-  idempotencyKey: string, previousIds: readonly string[], audit: RequestAudit,
+  idempotencyKey: string, previousIds: readonly string[], audit: RequestAudit, paypalNotActive?: () => unknown,
 ) {
   let headerReplay = false;
   const create = (key: string) => api.call<Subscription>({
@@ -538,7 +560,16 @@ async function createWithRecovery(
   });
   let subscription: Subscription;
   try {
-    subscription = await create(idempotencyKey);
+    subscription = await create(idempotencyKey).catch(async (cause: unknown) => {
+      const types: readonly string[] | undefined = params.payment_settings.payment_method_types;
+      if (!types?.includes("paypal") || !stripePaypalNotActive(cause)) throw cause;
+      // The ticked PayPal is off in the Stripe account. Card and wallets still work, under their own key.
+      params = { ...params, payment_settings: { ...params.payment_settings, payment_method_types: ["card", "link"] } };
+      idempotencyKey += "-np";
+      audit.stripePaypalDropped = true;
+      await paypalNotActive?.();
+      return create(idempotencyKey);
+    });
   } catch (cause) {
     audit.stripeCause = stripeCauseAudit(cause);
     const retryKind = stripeCreateRetryKind(cause, audit.stripeCause);
@@ -676,7 +707,10 @@ async function createSubscription(
   customer ??= await createCustomer(api, customerParams, idempotencyId + "-" + attemptId, legacyCustomer);
   const { subscription, isReplay } = await createWithRecovery(api, {
     ...params, customer, metadata: { ...createMetadata, [ATTEMPT_MARKER_KEY]: attemptId },
-  }, idempotencyKey, subscriptions.map(sub => sub.id), audit);
+  }, idempotencyKey, subscriptions.map(sub => sub.id), audit, () => reportCheckoutWarning(c, {
+    operation: "intent", code: "PAYPAL_NOT_ACTIVE", offerId: offer.id,
+    note: "PayPal is ticked on this offer but the Stripe account has PayPal turned off. Checkout offered card and wallets without PayPal.",
+  }));
   try {
     const result = confirmationResult(subscription, built.expectedFirstCharge, attemptId, firstPurchase, freeTrial);
     if (isReplay) await verifyReplayPayment(api, result);

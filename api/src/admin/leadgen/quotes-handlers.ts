@@ -5368,7 +5368,11 @@ export async function previewVariantHandler(c: AdminContext): Promise<Response> 
   // one keeps the legacy no-ctx render byte for byte.
   const nodesBySection = resolved.sections.map((rs) => parseSectionNodes(rs.section.content_json));
   const vehicle = await loadVehicleRenderData(c.env, nodesBySection.flat(), { sample: true });
-  const sectionsHtml = resolved.sections
+  // Review-4 F4: the board shows this HTML on the admin host, which has no
+  // /cdn-cgi/image/ resizing, so pictures ask for the plain /media/ address
+  // like the Studio canvas and the composed preview do (responsive-img.ts G-J2).
+  // A section with no picture renders byte for byte as before.
+  const sectionsHtml = withPlainMediaUrls(() => resolved.sections
     .map((rs, index) => {
       const nodes = nodesBySection[index] ?? [];
       const hasVehicle = vehicle !== null && collectVehicleQuestions([nodes]).length > 0;
@@ -5385,7 +5389,7 @@ export async function previewVariantHandler(c: AdminContext): Promise<Response> 
           : "";
       return `<section class="lg-funnel-section" data-position="${rs.position}"><h2 class="lg-section-headline">${escapeHtml(rs.section.headline_text)}</h2><div class="lg-content">${body}</div>${auctionMark}</section>`;
     })
-    .join("");
+    .join(""));
 
   const inner = `${renderLanderHtml(variant)}${sectionsHtml}`;
   const wrap = (viewport: "desktop" | "mobile", maxWidth: string): string =>

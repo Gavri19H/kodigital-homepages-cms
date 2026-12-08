@@ -2,6 +2,7 @@ import type { LgPublicConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import type { ScopedVars } from "../../l1/client/fill";
 import { EVENT_DYN_VARS, EVENT_UNIT_CHOSEN, EVENT_VISUAL_FINISHED } from "../../shared/actions";
+import { markRuleHost } from "../../shared/part-rule";
 import type { ValueRef, VisualKind, VisualProps } from "../visual-model";
 import type { TextComponent, VisualFormatters } from "./pack-text";
 
@@ -357,6 +358,7 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
     },
     renderComponent(comp: VisualComponent, host) {
       if (comp.type !== "Visual") return false;
+      markRuleHost(comp, host);
       const props = comp.props as VisualProps;
       const drawer = drawers.get(props.kind);
       if (!drawer) return true;

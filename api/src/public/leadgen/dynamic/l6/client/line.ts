@@ -89,7 +89,11 @@ registerDrawer("line", ctx => {
   const span = last.x - first.x;
   const zonePoint = points[linePointIndex(zone?.after, points.length)];
   const calloutIndex = linePointIndex(callout?.point, points.length);
-  const goalY = calloutIndex === points.length - 1 ? last.y + 14 : last.y - 9;
+  // A word is wider than a number: it goes on the side of its dot the line
+  // does not pass, below the end when the line falls into it.
+  const wordLabels = labels === "words";
+  const endBelow = wordLabels && points[points.length - 2]!.y < last.y;
+  const goalY = calloutIndex === points.length - 1 || endBelow ? last.y + 14 : last.y - 9;
   // The callout sits above its dot. A goal label in the maintenance band
   // gets a separate row below it, with room left for both date-axis rows.
   const stackedGoalY = zonePoint && zone?.label && labels !== "none" &&
@@ -183,7 +187,8 @@ registerDrawer("line", ctx => {
     const ends = i === 0 || i === points.length - 1;
     const labelled = labels === "every" || ((labels === "ends" || labels === "words") && ends);
     const anchor = i === 0 ? "start" : i === points.length - 1 ? "end" : "middle";
-    const valueY = i === points.length - 1 ? stackedGoalY ?? goalY : i === calloutIndex ? y + 14 : y - 9;
+    const valueY = i === points.length - 1 ? stackedGoalY ?? goalY
+      : i === calloutIndex || (wordLabels && !i && points[1]!.y < y) ? y + 14 : y - 9;
     const endpoint = i === 0 ? start : i === points.length - 1 ? end : undefined;
     const ref = endpoint && "var" in endpoint ? endpoint : seriesRef;
     // "Words at start and end": the operator's two words replace the numbers.
