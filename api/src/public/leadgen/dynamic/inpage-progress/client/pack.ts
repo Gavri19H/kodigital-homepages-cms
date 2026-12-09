@@ -155,9 +155,16 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressP
       textAlign: vertical ? "start" : "center",
     });
     const marker = stepMarker(item, look);
-    const label = append(item, "span", { overflowWrap: "anywhere", minWidth: "0" });
+    const stepText = vertical ? props.step_texts?.[index] : undefined;
+    const labelColumn = stepText ? append(item, "span", { display: "grid", minWidth: "0", overflowWrap: "anywhere" }) : item;
+    const label = append(labelColumn, "span", { overflowWrap: "anywhere", minWidth: "0" });
     label.setAttribute("data-lg-inpage-label", "");
     label.textContent = segment.label;
+    if (stepText) {
+      const description = append(labelColumn, "span", { color: "var(--lg-dyn-role-text_muted)", fontSize: ".75rem" });
+      description.setAttribute("data-lg-inpage-text", "");
+      description.textContent = stepText;
+    }
     let connector: HTMLElement | undefined;
     if (look === "numbered" && index < segments.length - 1) {
       connector = append(item, "span", {

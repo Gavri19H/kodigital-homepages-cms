@@ -1,9 +1,11 @@
 import { parseVarRef, type VarRef } from "../shared/variables";
 
 const looks = ["numbered", "dots", "bar", "segments", "down_page"] as const;
+const maxStepTextLength = 120;
 export type ProgressLook = (typeof looks)[number];
 export type InPageProgressProps = {
   look?: ProgressLook;
+  step_texts?: string[];
   current_step_from?: "screens" | "value";
   current_step_value?: VarRef;
   fills_current_step?: "on_open" | "at_once";
@@ -40,6 +42,18 @@ export function readProgressProps(props: unknown, issues: Issue[] = []): InPageP
         path: "props.look", code: "invalid_progress_look",
         message: "Choose Numbered, Dots, Bar, Segments or Down the page.",
       });
+    } else if (key === "step_texts") {
+      const texts: unknown[] | undefined = Array.isArray(value) && value.length <= 8 ? [...value] : undefined;
+      if (!texts || !texts.every(text => typeof text === "string")) {
+        issues.push({ path: "props.step_texts", code: "invalid_progress_step_texts", message: "Enter up to 8 step texts." });
+      } else if (texts.some(text => text.length > maxStepTextLength)) {
+        issues.push({
+          path: "props.step_texts", code: "invalid_progress_step_texts",
+          message: `Each step text can be up to ${maxStepTextLength} characters.`,
+        });
+      } else {
+        result.step_texts = texts;
+      }
     } else if (key === "current_step_from") {
       if (value === "screens" || value === "value") result.current_step_from = value;
       else issues.push({

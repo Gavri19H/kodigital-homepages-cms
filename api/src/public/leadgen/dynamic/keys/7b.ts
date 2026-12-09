@@ -322,4 +322,13 @@ export const KEYS_7B: readonly KeyDef[] = [
     status: "new",
     backs: [],
   },
+  {
+    id: "K7b-36",
+    record: "part-type:InPageProgress",
+    path: "props.step_texts",
+    type: "string[] (≤ 8, one per step in step order)",
+    owner: "7b",
+    status: "new",
+    backs: ["part-in-page-progress/content/text-under-each-step-steps-down-the-page/step-text"],
+  },
 ];
