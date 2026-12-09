@@ -85,9 +85,18 @@ const styles = `
   width:100%; max-width:560px; max-height:100%; animation:lg-dyn-l7-sheet-in var(--lg-dyn-motion-ms, 350ms) cubic-bezier(.22,1,.36,1);
 }
 .lg-dyn-popup--toast > [data-lg-section] { width:fit-content; max-width:min(360px,calc(100% - 48px)); margin-bottom:24px; }
-.lg-dyn-popup-host:not(.lg-dyn-popup--toast) > [data-lg-section] { padding-inline-end:2.75rem; min-block-size:2.75rem; }
+.lg-dyn-popup-host:not(.lg-dyn-popup--toast) > [data-lg-section] {
+  padding-inline-start:2.75rem; padding-inline-end:2.75rem; min-block-size:2.75rem;
+}
+.lg-dyn-popup-host:not(.lg-dyn-popup--toast) > [data-lg-section]:has(> .lg-question-card) {
+  padding:max(44px, 2.75rem) var(--lg-space-md, 1rem) var(--lg-space-md, 1rem);
+}
+.lg-dyn-popup-host:not(.lg-dyn-popup--toast) > [data-lg-section] > .lg-question-card { padding:0; }
+.lg-dyn-popup-host .lg-headline { text-align:center; }
+.lg-dyn-popup-host [data-lg-section] [data-lg-continue] { box-sizing:border-box; width:100%; max-width:none; }
 .lg-dyn-popup-host [data-lg-dyn-popup-x] {
   position:absolute; inset-block-start:0; inset-inline-end:0; width:2.75rem; height:2.75rem;
+  min-width:44px; min-height:44px;
   border:0; border-radius:inherit; background:transparent; color:inherit; font:inherit; cursor:pointer;
 }
 .lg-dyn-popup-closing { animation:lg-dyn-l7-out var(--lg-dyn-motion-ms, ${closeMs}ms) ease-in both; pointer-events:auto; }
@@ -281,11 +290,17 @@ function converted(popup: Popup): void {
 
 function onClick(event: MouseEvent): void {
   const target = event.target;
+  if (!(target instanceof Element)) return;
+  const proceed = target.closest("[data-lg-continue]");
+  if (proceed) {
+    // The root also delegates Continue. This click belongs to the dialog, even during its exit animation.
+    event.preventDefault();
+    event.stopPropagation();
+  }
   const popup = active;
-  if (!popup || !isOpen() || !(target instanceof Element)) return;
+  if (!popup || !isOpen()) return;
   if (target.closest("[data-lg-dyn-popup-x]")) return close("x");
   if (target.classList.contains("lg-dyn-popup-backdrop")) return close("backdrop");
-  const proceed = target.closest("[data-lg-continue]");
   if ((proceed || target.closest("button,a[href]")) && !target.closest("[data-lg-dyn-close]")) converted(popup);
   if (proceed && active === popup) close("continue");
 }
