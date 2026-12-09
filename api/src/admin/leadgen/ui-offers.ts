@@ -191,12 +191,25 @@ interface PayloadSchemasBody {
 // ---------------------------------------------------------------------------
 
 const TRACKING_METHOD_LABELS: Readonly<Record<string, string>> = {
-  s2s_postback: "S2S postback",
-  browser_side_pixel: "Browser-side pixel",
+  s2s_postback: "Server postback",
+  browser_side_pixel: "Browser pixel",
   script: "Script",
 };
 
+// Today's option words, kept as search aliases (data-old-label) on each renamed option.
+const TRACKING_METHOD_OLD_LABELS: Readonly<Record<string, string>> = {
+  s2s_postback: "S2S postback",
+  browser_side_pixel: "Browser-side pixel",
+};
+
 const OFFER_TYPE_LABELS: Readonly<Record<string, string>> = {
+  cpc: "Click (CPC)",
+  cpl: "Lead (CPL)",
+  cpa: "Sale (CPA)",
+  cpi: "Install (CPI)",
+};
+
+const OFFER_TYPE_OLD_LABELS: Readonly<Record<string, string>> = {
   cpc: "CPC",
   cpl: "CPL",
   cpa: "CPA",
@@ -278,10 +291,10 @@ const OFFER_COPY_DIMENSION_LABELS: Readonly<Record<string, string>> = {
 };
 
 // §10.2 mode picker options — value → the two flags per the 0036 DDL comment.
-const OFFER_MODES: ReadonlyArray<{ value: string; label: string }> = [
-  { value: "static_no_request", label: "Static — no provider request" },
-  { value: "request_static_bid", label: "Provider request · static bid (CPL)" },
-  { value: "request_dynamic_bid", label: "Provider request · dynamic bid (CPC)" },
+const OFFER_MODES: ReadonlyArray<{ value: string; label: string; oldLabel: string }> = [
+  { value: "static_no_request", label: "Fixed price, no request to the partner", oldLabel: "Static — no provider request" },
+  { value: "request_static_bid", label: "Sends the lead, fixed price", oldLabel: "Provider request · static bid (CPL)" },
+  { value: "request_dynamic_bid", label: "Asks the partner for a price", oldLabel: "Provider request · dynamic bid (CPC)" },
 ];
 
 function offerMode(o: Pick<LeadgenOfferApi, "calls_provider_api" | "bid_source">): string {
@@ -311,6 +324,7 @@ function options(
   labels: Readonly<Record<string, string>> | null,
   selected: string,
   blankLabel: string | null,
+  oldLabels: Readonly<Record<string, string>> | null = null,
 ): string {
   const blank =
     blankLabel !== null ? `<option value="">${escapeHtml(blankLabel)}</option>` : "";
@@ -318,7 +332,8 @@ function options(
     .map((v) => {
       const sel = v === selected ? " selected" : "";
       const label = labels !== null && labels[v] !== undefined ? labels[v] : v;
-      return `<option value="${escapeHtml(v)}"${sel}>${escapeHtml(label)}</option>`;
+      const old = oldLabels !== null && oldLabels[v] !== undefined ? ` data-old-label="${escapeHtml(oldLabels[v])}"` : "";
+      return `<option value="${escapeHtml(v)}"${sel}${old}>${escapeHtml(label)}</option>`;
     })
     .join("");
   return blank + opts;
@@ -582,7 +597,7 @@ function renderOffersTable(props: OffersPageProps): string {
 function renderModeRadios(idPrefix: string): string {
   return OFFER_MODES.map(
     (mode, index) =>
-      `<label class="form-label lg-radio" for="${idPrefix}-${index}"><input id="${idPrefix}-${index}" type="radio" name="auction_mode" value="${mode.value}" required aria-required="true" /> ${escapeHtml(mode.label)}</label>`,
+      `<label class="form-label lg-radio" for="${idPrefix}-${index}" data-old-label="${escapeHtml(mode.oldLabel)}"><input id="${idPrefix}-${index}" type="radio" name="auction_mode" value="${mode.value}" required aria-required="true" /> ${escapeHtml(mode.label)}</label>`,
   ).join("");
 }
 
@@ -613,21 +628,21 @@ function renderCreateOfferModal(): string {
         ${fieldError("vertical")}
       </div>
       <div class="form-group">
-        <label for="lg-offer-tracking-method" class="form-label">Conversion tracking method *</label>
+        <label data-old-label="Conversion tracking method *" for="lg-offer-tracking-method" class="form-label">How the partner reports a sale *</label>
         <select id="lg-offer-tracking-method" name="conversion_tracking_method" class="form-select" required aria-required="true">
           ${options(LEADGEN_TRACKING_METHODS, TRACKING_METHOD_LABELS, "", "Choose a tracking method…")}
         </select>
         ${fieldError("conversion_tracking_method")}
       </div>
       <div class="form-group">
-        <label for="lg-offer-type" class="form-label">Offer type *</label>
+        <label data-old-label="Offer type *" for="lg-offer-type" class="form-label">Paid by *</label>
         <select id="lg-offer-type" name="offer_type" class="form-select" required aria-required="true">
           ${options(LEADGEN_OFFER_TYPES, OFFER_TYPE_LABELS, "", "Choose an offer type…")}
         </select>
         ${fieldError("offer_type")}
       </div>
       <fieldset class="form-group">
-        <legend class="form-label">Placement ids (provider placement/feed id) *</legend>
+        <legend data-old-label="Placement ids (provider placement/feed id) *" class="form-label">Placement ids *</legend>
         <div id="lg-offer-placements">
           <div class="lg-placement-row"><input type="text" class="form-input" data-placement-input placeholder="pl-12345" required aria-required="true" aria-label="Placement id" /></div>
         </div>
@@ -636,29 +651,29 @@ function renderCreateOfferModal(): string {
         ${fieldError("placements")}
       </fieldset>
       <fieldset class="form-group">
-        <legend class="form-label">Auction mode *</legend>
+        <legend data-old-label="Auction mode *" class="form-label">How it gets a price *</legend>
         ${renderModeRadios("lg-offer-mode")}
         ${fieldError("auction_mode")}
       </fieldset>
       <div id="lg-offer-static-conditional" hidden>
         <div class="form-group">
-          <label for="lg-offer-static-bid-value" class="form-label">Static bid value</label>
+          <label data-old-label="Static bid value" for="lg-offer-static-bid-value" class="form-label">Fixed price (bid)</label>
           <input id="lg-offer-static-bid-value" name="static_bid_value" type="number" step="0.01" min="0" class="form-input" />
           ${fieldError("static_bid_value")}
         </div>
         <div class="form-group">
-          <label for="lg-offer-static-bid-currency" class="form-label">Static bid currency</label>
+          <label data-old-label="Static bid currency" for="lg-offer-static-bid-currency" class="form-label">Price currency</label>
           <select id="lg-offer-static-bid-currency" name="static_bid_currency" class="form-select">${options(BID_CURRENCIES, null, "", "Choose a currency…")}</select>
           ${fieldError("static_bid_currency")}
         </div>
         <div class="form-group">
-          <label for="lg-offer-static-order" class="form-label">Static order</label>
+          <label data-old-label="Static order" for="lg-offer-static-order" class="form-label">Order among fixed-price offers</label>
           <input id="lg-offer-static-order" name="static_order" type="number" step="1" class="form-input" />
           ${fieldError("static_order")}
         </div>
       </div>
       <div class="form-group">
-        <label for="lg-offer-cap-enabled" class="form-label"><input id="lg-offer-cap-enabled" name="cap_enabled" type="checkbox" value="1" /> Enable offer cap</label>
+        <label data-old-label="Enable offer cap" for="lg-offer-cap-enabled" class="form-label"><input id="lg-offer-cap-enabled" name="cap_enabled" type="checkbox" value="1" /> Daily cap</label>
         <span class="form-help">Cap amount / timezone / count-by are configured in the editor's Cap tab.</span>
         ${fieldError("cap_enabled")}
       </div>
@@ -668,7 +683,7 @@ function renderCreateOfferModal(): string {
         ${fieldError("tag")}
       </div>
       <div class="form-group">
-        <label for="lg-offer-provider" class="form-label">Provider</label>
+        <label data-old-label="Provider" for="lg-offer-provider" class="form-label">Partner</label>
         <input id="lg-offer-provider" name="provider" type="text" class="form-input" />
         ${fieldError("provider")}
       </div>
@@ -1813,6 +1828,7 @@ type EditorTabKey =
 interface EditorTabDef {
   key: EditorTabKey;
   label: string;
+  oldLabel?: string;
   visible: (o: LeadgenOfferApi) => boolean;
 }
 
@@ -1820,25 +1836,32 @@ interface EditorTabDef {
 // §10.2 flags. Hidden tabs stay in the DOM (`hidden` attr) so the mode
 // picker can reveal them live without a reload.
 const EDITOR_TABS: ReadonlyArray<EditorTabDef> = [
-  { key: "basics", label: "Basics", visible: () => true },
+  { key: "basics", label: "Partner", oldLabel: "Basics", visible: () => true },
   {
     key: "static",
-    label: "Static",
+    label: "Card",
+    oldLabel: "Static",
     visible: (o) => o.bid_source === "static" || !o.calls_provider_api,
   },
-  { key: "payload", label: "Payload", visible: (o) => o.calls_provider_api },
+  {
+    key: "payload",
+    label: "What it sends",
+    oldLabel: "Payload",
+    visible: (o) => o.calls_provider_api,
+  },
   { key: "request", label: "Request", visible: (o) => o.calls_provider_api },
   { key: "test", label: "Test", visible: (o) => o.calls_provider_api },
   { key: "region", label: "Region rules", visible: () => true },
   { key: "cap", label: "Cap", visible: () => true },
-  { key: "analytics", label: "Analytics", visible: () => true },
+  { key: "analytics", label: "Reports", oldLabel: "Analytics", visible: () => true },
 ];
 
 function renderEditorTabBar(offer: LeadgenOfferApi): string {
   const buttons = EDITOR_TABS.map((tab) => {
     const active = tab.key === "basics" ? " active" : "";
     const hidden = tab.visible(offer) ? "" : " hidden";
-    return `<button type="button" class="lg-editor-tab${active}" data-lg-tab-btn="${tab.key}"${hidden} role="tab" aria-selected="${tab.key === "basics" ? "true" : "false"}">${escapeHtml(tab.label)}</button>`;
+    const old = tab.oldLabel !== undefined ? ` data-old-label="${escapeHtml(tab.oldLabel)}"` : "";
+    return `<button type="button" class="lg-editor-tab${active}" data-lg-tab-btn="${tab.key}"${old}${hidden} role="tab" aria-selected="${tab.key === "basics" ? "true" : "false"}">${escapeHtml(tab.label)}</button>`;
   }).join("");
   return `<div class="lg-editor-tabs" role="tablist" aria-label="Offer editor sections">${buttons}</div>`;
 }
@@ -1923,19 +1946,19 @@ function renderClickoutMetaFieldset(o: OfferDetail, status: ClickoutMetaStatusVi
       : "No clickout has been processed since this was set up.";
   const lastTone = o.clickout_meta_last_status === "fired" ? "ok" : o.clickout_meta_last_status === null ? "info" : "warn";
   return `<fieldset class="form-group lg-clickout-meta" data-lg-clickout-meta>
-      <legend class="form-label">Facebook (Meta) event on every click</legend>
-      <label class="form-label lg-radio" for="lg-edit-clickout-meta"><input id="lg-edit-clickout-meta" type="checkbox" name="clickout_meta_conversion" value="1"${on ? " checked" : ""} /> Fire a Facebook event on every click of this offer</label>
+      <legend data-old-label="Facebook (Meta) event on every click" class="form-label">Facebook event on every click</legend>
+      <label data-old-label="Fire a Facebook event on every click of this offer" class="form-label lg-radio" for="lg-edit-clickout-meta"><input id="lg-edit-clickout-meta" type="checkbox" name="clickout_meta_conversion" value="1"${on ? " checked" : ""} /> Send a Facebook event on every click of this offer</label>
       <span class="form-help">Every time a visitor clicks this offer's banner, LeadGen fires one Facebook event in the visitor's browser (the Facebook pixel) AND sends the same event from the server (Conversions API), with one shared event ID so Facebook counts it once. The value is the click's bid × the multiplier below, or the fixed value if you set one. Off by default.</span>
       <span class="form-help">Revenue does not depend on this switch: every click of a CPC offer is booked as revenue (in the dashboard and in LeadGen reporting) whether this is on or off. This switch only controls the Facebook event.</span>
       ${fieldError("clickout_meta_conversion")}
       <div class="lg-clickout-meta-detail" data-lg-clickout-meta-detail${on ? "" : " hidden"}>
         <div class="form-group">
-          <label for="lg-edit-clickout-meta-dataset" class="form-label">Meta dataset (pixel) ID *</label>
+          <label data-old-label="Meta dataset (pixel) ID *" for="lg-edit-clickout-meta-dataset" class="form-label">Facebook dataset (pixel) ID *</label>
           <input id="lg-edit-clickout-meta-dataset" name="clickout_meta_dataset_id" type="text" inputmode="numeric" class="form-input" value="${escapeHtml(o.clickout_meta_dataset_id ?? "")}" placeholder="The number in Meta Events Manager → Data sources" autocomplete="off" />
           ${fieldError("clickout_meta_dataset_id")}
         </div>
         <div class="form-group">
-          <label for="lg-edit-clickout-meta-event" class="form-label">Meta event</label>
+          <label data-old-label="Meta event" for="lg-edit-clickout-meta-event" class="form-label">Facebook event</label>
           <select id="lg-edit-clickout-meta-event" name="clickout_meta_event_name" class="form-select" data-lg-clickout-event-saved="${saved !== null ? "1" : "0"}">${eventOptions}</select>
           ${fieldError("clickout_meta_event_name")}
         </div>
@@ -1946,13 +1969,13 @@ function renderClickoutMetaFieldset(o: OfferDetail, status: ClickoutMetaStatusVi
           ${fieldError("clickout_meta_value_multiplier")}
         </div>
         <div class="form-group">
-          <label for="lg-edit-clickout-meta-value" class="form-label">Fixed value per click (optional)</label>
+          <label data-old-label="Fixed value per click (optional)" for="lg-edit-clickout-meta-value" class="form-label">Fixed value per click</label>
           <input id="lg-edit-clickout-meta-value" name="clickout_meta_value" type="number" step="0.01" min="0" class="form-input" value="${o.clickout_meta_value !== null ? escapeHtml(String(o.clickout_meta_value)) : ""}" placeholder="Leave empty to send bid × multiplier" />
           <span class="form-help">When set, every click of this offer is sent with this value (USD) instead of bid × multiplier.</span>
           ${fieldError("clickout_meta_value")}
         </div>
         <div class="form-group">
-          <label for="lg-edit-clickout-meta-test" class="form-label">Meta test event code (optional)</label>
+          <label data-old-label="Meta test event code (optional)" for="lg-edit-clickout-meta-test" class="form-label">Facebook test event code</label>
           <input id="lg-edit-clickout-meta-test" name="clickout_meta_test_event_code" type="text" class="form-input" value="${escapeHtml(o.clickout_meta_test_event_code ?? "")}" placeholder="TEST12345" autocomplete="off" />
           <span class="form-help">From Meta Events Manager → Test events. While set, each clickout also shows up there live. Meta still counts these events, so use it only while testing and clear it afterwards.</span>
           ${fieldError("clickout_meta_test_event_code")}
@@ -1969,18 +1992,18 @@ function renderBasicsPanel(o: OfferDetail, clickoutMeta: ClickoutMetaStatusView)
   const mode = offerMode(o);
   const modeRadios = OFFER_MODES.map((m, index) => {
     const checked = m.value === mode ? " checked" : "";
-    return `<label class="form-label lg-radio" for="lg-edit-mode-${index}"><input id="lg-edit-mode-${index}" type="radio" name="auction_mode" value="${m.value}"${checked} /> ${escapeHtml(m.label)}</label>`;
+    return `<label class="form-label lg-radio" for="lg-edit-mode-${index}" data-old-label="${escapeHtml(m.oldLabel)}"><input id="lg-edit-mode-${index}" type="radio" name="auction_mode" value="${m.value}"${checked} /> ${escapeHtml(m.label)}</label>`;
   }).join("");
   return `<section class="lg-editor-panel" data-lg-tab-panel="basics">
   <div class="card">
-    <div class="card-header"><h3 class="card-title">Basics</h3></div>
+    <div class="card-header"><h3 data-old-label="Basics" class="card-title">Partner</h3></div>
     <div class="form-group">
       <label for="lg-edit-name" class="form-label">Offer name *</label>
       <input id="lg-edit-name" name="offer_name" type="text" class="form-input" required aria-required="true" value="${escapeHtml(o.offer_name)}" />
       ${fieldError("offer_name")}
     </div>
     <div class="form-group">
-      <label for="lg-edit-provider" class="form-label">Provider</label>
+      <label data-old-label="Provider" for="lg-edit-provider" class="form-label">Partner</label>
       <input id="lg-edit-provider" name="provider" type="text" class="form-input" value="${escapeHtml(o.provider ?? "")}" />
       ${fieldError("provider")}
     </div>
@@ -2000,19 +2023,19 @@ function renderBasicsPanel(o: OfferDetail, clickoutMeta: ClickoutMetaStatusView)
       ${fieldError("vertical")}
     </div>
     <div class="form-group">
-      <label for="lg-edit-tracking" class="form-label">Conversion tracking method</label>
-      <select id="lg-edit-tracking" name="conversion_tracking_method" class="form-select">${options(LEADGEN_TRACKING_METHODS, TRACKING_METHOD_LABELS, o.conversion_tracking_method, null)}</select>
+      <label data-old-label="Conversion tracking method" for="lg-edit-tracking" class="form-label">How the partner reports a sale</label>
+      <select id="lg-edit-tracking" name="conversion_tracking_method" class="form-select">${options(LEADGEN_TRACKING_METHODS, TRACKING_METHOD_LABELS, o.conversion_tracking_method, null, TRACKING_METHOD_OLD_LABELS)}</select>
       ${fieldError("conversion_tracking_method")}
     </div>
     <div class="form-group">
-      <label for="lg-edit-offer-type" class="form-label">Offer type</label>
-      <select id="lg-edit-offer-type" name="offer_type" class="form-select">${options(LEADGEN_OFFER_TYPES, OFFER_TYPE_LABELS, o.offer_type, null)}</select>
+      <label data-old-label="Offer type" for="lg-edit-offer-type" class="form-label">Paid by</label>
+      <select id="lg-edit-offer-type" name="offer_type" class="form-select">${options(LEADGEN_OFFER_TYPES, OFFER_TYPE_LABELS, o.offer_type, null, OFFER_TYPE_OLD_LABELS)}</select>
       ${fieldError("offer_type")}
     </div>
     <fieldset class="form-group">
-      <legend class="form-label">Auction mode</legend>
+      <legend data-old-label="Auction mode" class="form-label">How it gets a price</legend>
       ${modeRadios}
-      <span class="form-help">Changing the mode reveals/hides the Static and Payload/Request/Test tabs.</span>
+      <span class="form-help">Changing how it gets a price shows or hides the Card, What it sends, Request and Test tabs.</span>
       ${fieldError("auction_mode")}
     </fieldset>
     ${renderClickoutMetaFieldset(o, clickoutMeta)}
@@ -2022,7 +2045,7 @@ function renderBasicsPanel(o: OfferDetail, clickoutMeta: ClickoutMetaStatusView)
       ${fieldError("status")}
     </div>
     <fieldset class="form-group">
-      <legend class="form-label">Placements (provider placement/feed id)</legend>
+      <legend data-old-label="Placements (provider placement/feed id)" class="form-label">Placements (the partner’s feed ids)</legend>
       <div id="lg-placements-rows">${placementRows}</div>
       <button type="button" id="lg-placement-add" class="btn btn-sm btn-secondary">+ Add placement</button>
       <span class="form-help">At least one placement; exactly one is the default. A placement participating in an auction cannot be removed.</span>
@@ -2089,31 +2112,31 @@ function renderStaticPanel(o: OfferDetail): string {
   const hidden = o.bid_source === "static" || !o.calls_provider_api ? "" : " hidden";
   return `<section class="lg-editor-panel" data-lg-tab-panel="static"${hidden} hidden>
   <div class="card">
-    <div class="card-header"><h3 class="card-title">Static bid + banner</h3></div>
+    <div class="card-header"><h3 data-old-label="Static bid + banner" class="card-title">Card</h3></div>
     <div class="form-group">
-      <label for="lg-edit-bid-value" class="form-label">Static bid value</label>
+      <label data-old-label="Static bid value" for="lg-edit-bid-value" class="form-label">Fixed price (bid)</label>
       <input id="lg-edit-bid-value" name="static_bid_value" type="number" step="0.01" min="0" class="form-input" value="${o.static_bid_value !== null ? escapeHtml(String(o.static_bid_value)) : ""}" />
       ${fieldError("static_bid_value")}
     </div>
     <div class="form-group">
-      <label for="lg-edit-bid-currency" class="form-label">Static bid currency</label>
+      <label data-old-label="Static bid currency" for="lg-edit-bid-currency" class="form-label">Price currency</label>
       <select id="lg-edit-bid-currency" name="static_bid_currency" class="form-select">${options(BID_CURRENCIES, null, o.static_bid_currency ?? "", "Choose a currency…")}</select>
       ${fieldError("static_bid_currency")}
     </div>
     <div class="form-group">
-      <label for="lg-edit-static-order" class="form-label">Static order</label>
+      <label data-old-label="Static order" for="lg-edit-static-order" class="form-label">Order among fixed-price offers</label>
       <input id="lg-edit-static-order" name="static_order" type="number" step="1" class="form-input" value="${o.static_order !== null ? escapeHtml(String(o.static_order)) : ""}" />
       ${fieldError("static_order")}
     </div>
     <div class="form-group">
-      <label for="lg-edit-banner-template" class="form-label">Banner URL template</label>
+      <label data-old-label="Banner URL template" for="lg-edit-banner-template" class="form-label">Click link</label>
       <textarea id="lg-edit-banner-template" name="banner_url_template" class="form-textarea" rows="2" placeholder="https://provider.example/c?cid={click_id}&amp;slug={response:slug}">${escapeHtml(o.banner_url_template ?? "")}</textarea>
       ${renderLinkValuePickers()}
       <span class="form-help">The link can use ${CANONICAL_MACROS.length} visit values and fields from the partner’s reply, such as {response:slug}. A missing required reply value hides the card. Add ? to make a reply value optional, for example {response:promo?}.</span>
       ${fieldError("banner_url_template")}
     </div>
     <div class="form-group">
-      <label for="lg-edit-fallback-banner" class="form-label">Static fallback banner URL</label>
+      <label data-old-label="Static fallback banner URL" for="lg-edit-fallback-banner" class="form-label">Backup click link</label>
       <input id="lg-edit-fallback-banner" name="static_fallback_banner_url" type="text" class="form-input" value="${escapeHtml(o.static_fallback_banner_url ?? "")}" />
       ${fieldError("static_fallback_banner_url")}
     </div>
@@ -2142,7 +2165,7 @@ function renderStaticCreativeCard(o: OfferDetail): string {
       ? `The card's title. Empty = the Provider name (&ldquo;${escapeHtml(provider)}&rdquo;).`
       : "The card's title. Empty = the Offer name.";
   return `<div class="card lg-static-creative" data-lg-static-creative${visible ? "" : " hidden"}>
-    <div class="card-header"><h3 class="card-title">Banner creative</h3></div>
+    <div class="card-header"><h3 data-old-label="Banner creative" class="card-title">Card the visitor sees</h3></div>
     <p class="form-help">What a visitor sees on this offer's card in the results — the same fields a provider-request offer takes from its response. Leave a field empty to leave it off the card. The button text is set per auction (Auction &rarr; Banner builder), as for every offer.</p>
     <div class="lg-creative-grid">
       <div class="lg-creative-fields">
@@ -2175,7 +2198,7 @@ function renderStaticCreativeCard(o: OfferDetail): string {
           ${fieldError("static_subheadline")}
         </div>
         <div class="form-group">
-          <label for="lg-edit-disclaimer" class="form-label">Disclaimer</label>
+          <label data-old-label="Disclaimer" for="lg-edit-disclaimer" class="form-label">Small print</label>
           <textarea id="lg-edit-disclaimer" name="static_disclaimer" rows="2" maxlength="600" class="form-textarea" data-creative-input placeholder="Small print shown under the copy (optional)">${val(o.static_disclaimer)}</textarea>
           ${fieldError("static_disclaimer")}
         </div>
@@ -2366,34 +2389,34 @@ function renderCapPanel(o: OfferDetail, cap: OfferCapBody["cap"] | null, capErro
     <div class="card-header"><h3 class="card-title">Cap</h3></div>
     ${statusCard}
     <div class="form-group">
-      <label for="lg-edit-cap-enabled" class="form-label"><input id="lg-edit-cap-enabled" name="cap_enabled" type="checkbox" value="1"${capChecked} /> Enable offer cap</label>
+      <label data-old-label="Enable offer cap" for="lg-edit-cap-enabled" class="form-label"><input id="lg-edit-cap-enabled" name="cap_enabled" type="checkbox" value="1"${capChecked} /> Daily cap</label>
       ${fieldError("cap_enabled")}
     </div>
     <div id="lg-cap-conditional"${capHidden}>
       <div class="form-group">
-        <label for="lg-edit-cap-amount" class="form-label">Cap amount *</label>
+        <label data-old-label="Cap amount *" for="lg-edit-cap-amount" class="form-label">Cap</label>
         <input id="lg-edit-cap-amount" name="cap_amount" type="number" step="1" min="1" class="form-input" value="${o.cap_amount !== null ? escapeHtml(String(o.cap_amount)) : ""}" />
         ${fieldError("cap_amount")}
       </div>
       <div class="form-group">
-        <label for="lg-edit-cap-timezone" class="form-label">Cap timezone *</label>
+        <label data-old-label="Cap timezone *" for="lg-edit-cap-timezone" class="form-label">Day ends at</label>
         <select id="lg-edit-cap-timezone" name="cap_timezone" class="form-select">${options(CAP_TIMEZONES, null, o.cap_timezone ?? "", "Choose a timezone…")}</select>
         ${fieldError("cap_timezone")}
       </div>
       <div class="form-group">
-        <label for="lg-edit-cap-count-by" class="form-label">Count cap by *</label>
+        <label data-old-label="Count cap by *" for="lg-edit-cap-count-by" class="form-label">Count</label>
         <select id="lg-edit-cap-count-by" name="cap_count_by" class="form-select">${options(LEADGEN_CAP_COUNT_BY, CAP_COUNT_BY_LABELS, o.cap_count_by ?? "", "Choose…")}</select>
         ${fieldError("cap_count_by")}
       </div>
       <fieldset class="form-group">
         <legend class="form-label">When capped, fall back to…</legend>
-        <label for="lg-cap-fallback-search" class="form-label">Fallback offer</label>
+        <label data-old-label="Fallback offer" for="lg-cap-fallback-search" class="form-label">When capped, show instead</label>
         <input id="lg-cap-fallback-search" type="search" class="form-input" placeholder="Search active offers…" autocomplete="off" aria-label="Search fallback offers" />
         <div id="lg-cap-fallback-results" class="lg-fallback-results" hidden></div>
         <p id="lg-cap-fallback-selected" class="lg-fallback-selected" hidden></p>
         <input type="hidden" id="lg-cap-fallback-offer-id" name="cap_fallback_offer_id" value="${o.cap_fallback_offer_id !== null ? escapeHtml(String(o.cap_fallback_offer_id)) : ""}" />
         ${fieldError("cap_fallback_offer_id")}
-        <label for="lg-edit-cap-fallback-url" class="form-label">Fallback URL (absolute http(s), optional)</label>
+        <label data-old-label="Fallback URL (absolute http(s), optional)" for="lg-edit-cap-fallback-url" class="form-label">Or send to this link</label>
         <input id="lg-edit-cap-fallback-url" name="cap_fallback_url" type="text" class="form-input" placeholder="https://…" value="${escapeHtml(o.cap_fallback_url ?? "")}" />
         ${fieldError("cap_fallback_url")}
       </fieldset>
@@ -2422,14 +2445,14 @@ function renderEligibilityBanner(o: OfferDetail): string {
   const verdict = o.eligibility ?? null;
   if (verdict === null) return "";
   if (verdict.eligible) {
-    return `<div class="lg-eligibility-banner lg-eligible" data-eligibility-banner="eligible" role="status">Eligible for live auction</div>`;
+    return `<div class="lg-eligibility-banner lg-eligible" data-eligibility-banner="eligible" role="status" data-old-label="Eligible for live auction">Ready for the live auction</div>`;
   }
   return `<div class="lg-eligibility-banner lg-blocked" data-eligibility-banner="blocked" role="alert">
-  <strong>Blocked from live auction:</strong>
+  <strong data-old-label="Blocked from live auction:">Blocked from the live auction:</strong>
   ${renderEligibilityReasons(verdict.reasons, o)}
   <div class="lg-eligibility-links">
-    <button type="button" class="btn btn-sm btn-secondary" data-eligibility-fix="payload">Open Payload Schema</button>
-    <button type="button" class="btn btn-sm btn-secondary" data-eligibility-fix="test">Open Test tab</button>
+    <button data-old-label="Open Payload Schema" type="button" class="btn btn-sm btn-secondary" data-eligibility-fix="payload">Open What it sends</button>
+    <button data-old-label="Open Test tab" type="button" class="btn btn-sm btn-secondary" data-eligibility-fix="test">Open the Test tab</button>
   </div>
 </div>`;
 }
@@ -2526,7 +2549,7 @@ function renderAnalyticsPanel(
       : `<p class="alert alert-error" role="alert">${escapeHtml(analyticsError ?? "Analytics unavailable")}</p>`;
   return `<section class="lg-editor-panel" data-lg-tab-panel="analytics" hidden>
   <div class="card">
-    <div class="card-header"><h3 class="card-title">Analytics (read-only)</h3>
+    <div class="card-header"><h3 data-old-label="Analytics (read-only)" class="card-title">Reports</h3>
       <div class="toolbar-filters">${renderTimeframeSelect(timeframe.key)}</div></div>
     ${cards}
   </div>
@@ -3146,7 +3169,7 @@ const LG_EDITOR_SCRIPT = `
             setStatus('Saving payload schema\\u2026');
             pb.save(function (ok) {
               if (!ok) {
-                setStatus('Offer saved \\u2014 payload schema NOT saved (see the Payload tab)');
+                setStatus('Offer saved \\u2014 payload schema NOT saved (see the What it sends tab)');
                 return;
               }
               setStatus('Saved');
@@ -3178,7 +3201,7 @@ const LG_EDITOR_SCRIPT = `
   if (archiveBtn) {
     archiveBtn.addEventListener('click', function () {
       var name = root.getAttribute('data-offer-name') || 'this offer';
-      if (!window.confirm('Archive offer "' + name + '"? It can be re-activated from the Basics tab.')) { return; }
+      if (!window.confirm('Archive offer "' + name + '"? It can be re-activated from the Partner tab.')) { return; }
       getJson('DELETE', apiUrl).then(function (res) {
         if (res.ok) {
           dirty = false;
