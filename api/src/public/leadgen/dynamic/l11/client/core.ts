@@ -2,6 +2,7 @@ import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import { DYN_ADS_GLOBAL, DYN_READY_GLOBAL, GLOBAL_ACCOUNT, GLOBAL_TEST_TOKEN } from "../../shared/actions";
 import type { AdIds } from "../../shared/attribution";
 import { DYN_MOMENTS, newEventId, type DynEventEnvelope, type DynMoment } from "../../shared/moments";
+import { SKIP_RETURNING_PURCHASE, skipsReturningPurchase } from "../shared/model";
 import type { PickFormatContext } from "../shared/picks";
 import type { ProjectedCell, PublicConnectorsPlan } from "../shared/project";
 import { createEmitters } from "./emitters";
@@ -173,6 +174,7 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
   const queue = deliveryQueue(quote, token);
   const pageOnce = new Set<string>();
   const pending = new Set<() => void>();
+  const reportAcquisition = plan.m.purchase?.some(cell => cell.r?.on_existing === SKIP_RETURNING_PURCHASE);
   // The engine has already advanced current() when it hides an old screen.
   // Carry the emitting section through the synchronous CustomEvent dispatch.
   let origin: { props: Props; index: number; partId?: string } | undefined;
@@ -224,6 +226,7 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
       const part = props.part_name ?? props.part ?? props.question_key;
       if (rules.parts?.length && !rules.parts.some(id => id === part || id === source?.partId)) return false;
       if (rules.first_purchase_only && props.first_purchase !== "first") return false;
+      if (skipsReturningPurchase(rules, moment, props.first_purchase)) return false;
       if (rules.plans_only && props.kind !== "plan") return false;
       if (rules.new_accounts_only && ready["ready:already_customer"] === true) return false;
       const frequency = rules.how_often;
@@ -254,6 +257,12 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
     }
     const fired = new Set<string>();
     function deliver(send: boolean) {
+      // Live analytics.ts:450–453,1186–1196. Keep a successful Google send, including one from another configured cell.
+      if (moment === "purchase" && reportAcquisition && props.google_conversion === "withheld_unknown") {
+        if (props.kind !== "plan") props.google_conversion = "not_eligible";
+        else if (props.first_purchase === "returning") props.google_conversion = "withheld_returning";
+        if (published === props) ready["ready:m_google_conversion"] = props.google_conversion;
+      }
       const servers = cells.filter(cell => cell.c === "s" && allowed(cell));
       if (!servers.length) return;
       const picked: Props = Object.create(null);
