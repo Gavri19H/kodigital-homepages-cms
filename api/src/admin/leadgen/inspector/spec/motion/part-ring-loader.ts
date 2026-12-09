@@ -1,8 +1,20 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
+import { std } from "../../engine";
 import type { ScalarBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
 
 const entry = "part-ring-loader";
+const value = entry + "/content/value-it-fills-to-when-to-a-value";
+const messages = entry + "/content/changing-messages-under-it-up-to-8";
+const values = entry + "/content/values-from-answers";
+const pause = entry + "/action/pause-and-ask";
+const events = entry + "/action/events-it-sends";
+const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) =>
+  binding.kind !== "scalar" || !binding.forTypes || binding.forTypes.includes("Visual")));
+
+function existing(path: string, settings: Pick<ScalarBinding, "absentOption" | "valueMap" | "number" | "colour"> = {}): ScalarBinding {
+  return { kind: "scalar", owner: "part", forTypes: ["Visual"], key: "existing:" + path, path, ...settings };
+}
 
 function ringKey(id: string): ScalarBinding {
   const key = KEYS_7A.find(def => def.id === id);
@@ -16,6 +28,26 @@ function ringKey(id: string): ScalarBinding {
 export const part: EntrySpecPart = {
   entry,
   bindings: {
+    ...standard,
+    // dynamic/l6/visual-model.ts:260–265 requires both mode and show on every stored fill.
+    [entry + "/content/fills"]: existing("props.fill.mode", { valueMap: [
+      { option: "Over a set time", stored: "time" }, { option: "To a value", stored: "value" },
+    ] }),
+    // visual-model.ts:199–217,401 and client/core.ts:68–72. The ring's target is a picked or literal ValueRef.
+    [value]: { kind: "widget", owner: "part", widget: "value-ref", covers: [value], owns: ["props.end"],
+      config: { path: "props.end" } },
+    [entry + "/content/in-the-middle"]: existing("props.fill.show", { valueMap: [
+      { option: "Counting %", stored: "percent" }, { option: "Counting number", stored: "number" },
+      { option: "Nothing", stored: "none" },
+    ] }),
+    // dynamic/l6/inspector-kinds-script.ts readRing and visual-model.ts:383. Clearing the word keeps its siblings.
+    [entry + "/content/word-under-the-number"]: existing("props.ring.word", { absentOption: "" }),
+    // visual-model.ts:265 accepts up to eight original strings, including value tokens.
+    [messages]: { kind: "widget", owner: "part", widget: "list", covers: [messages], owns: ["props.fill.messages"],
+      config: { mode: "values", path: "props.fill.messages", max: 8, row: "text" } },
+    [values]: { kind: "widget", owner: "part", widget: "values", covers: [values], owns: ["props.dyn.vars"] },
+    // dynamic/l6/inspector-script.ts:346–348 clears a blank accessible title.
+    [entry + "/content/accessibility/described-for-screen-readers-as"]: existing("props.title", { absentOption: "" }),
     // dynamic/l6/visual-model.ts:77,385 accepts ring / dot / half; dynamic/l6/client/ring.ts:11,46 draws an absent
     // look as today's plain ring, so "Ring" is the absent option (a stored "ring" also reads Ring; picking it removes the path).
     "part-ring-loader/style/look": {
@@ -24,8 +56,45 @@ export const part: EntrySpecPart = {
         { option: "Ring", stored: "ring" }, { option: "Ring with dot", stored: "dot" }, { option: "Half ring", stored: "half" },
       ],
     },
+    // visual-model.ts:384 and client/ring.ts:38 use a round cap when the setting is absent.
+    [entry + "/style/ring-ends"]: {
+      ...ringKey("K7a-02"), absentOption: "Round",
+      valueMap: [{ option: "Round", stored: "round" }, { option: "Square", stored: "square" }],
+    },
+    // dynamic/l6/inspector-script.ts:381–403 and visual-def.ts:32–36. Existing custom hex colours round-trip.
+    [entry + "/style/fill-colour"]: existing("design_overrides.featureColor", { colour: "theme-role", absentOption: "Theme: Brand" }),
+    // visual-model.ts:262–263 and inspector-script.ts:339 store seconds in the same units as the catalogue.
+    [entry + "/animation/takes"]: existing("props.fill.seconds", { number: { min: 0.2, max: 60, step: 0.1 } }),
+    // visual-model.ts:267 and client/core.ts:78–86 use elapsed time for an absent or explicit steady curve.
+    [entry + "/animation/speed"]: {
+      ...ringKey("K7a-03"), absentOption: "Steady", valueMap: [
+        { option: "Steady", stored: "steady" }, { option: "Slows at the end", stored: "slows_end" },
+        { option: "Stops and starts like real loading", stored: "stops_starts_like_real" },
+      ],
+    },
+    // visual-model.ts:266 accepts both booleans. inspector-script.ts:304 checks only explicit true.
+    [entry + "/action/pause-while-any-pop-up-is-open"]: existing("props.fill.pause_for_popup"),
+    // L4-03 link destinations. K7b-10 (rules[].trigger) is owned by quote-area:popups.
+    [pause]: { kind: "widget", widget: "list", covers: [pause], owns: [], config: { mode: "link", to: "#popups" } },
+    [events]: { kind: "widget", widget: "list", covers: [events], owns: [], config: { mode: "link", to: "#event-plan" } },
   },
-  pendingReasons: {},
+  pendingReasons: {
+    [entry + "/content/above-the-number"]: "NEEDS: a centre picker for the actual emoji or media key that clears the other field.",
+    [entry + "/content/line-under-the-ring"]: "NEEDS: a separate ring caption. The Visual stores a centre word, accessible title and rotating messages.",
+    [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions to apply and save a ring look.",
+    [entry + "/style/size"]: "NEEDS: L7a-24 to validate K7a-05 props.ring.size.",
+    [entry + "/style/ring-thickness"]: "NEEDS: L7a-24 to validate K7a-71 props.ring.thickness.",
+    [entry + "/style/track-colour"]: "NEEDS: a per-ring track colour. The drawer reads the theme's visuals.track.",
+    [entry + "/style/number-size"]: "NEEDS: a stored ring number size.",
+    [entry + "/style/more-placement/height"]: "NEEDS: the custom pixel height from the Studio edge-drag editor.",
+    [entry + "/style/more-placement/side-by-side-with-the-next-part"]: "NEEDS: a Studio layout action that groups both neighbouring parts.",
+    [entry + "/style/more-placement/pull-up-over-the-part-above"]: "NEEDS: pull_up support for Visual. The option group accepts containers.",
+    [entry + "/style/look-for-the-whole-funnel"]: "NEEDS: a Ring loader entry in FUNNEL_DEFAULT_TARGETS.",
+    [entry + "/animation/number-counts"]: "NEEDS: an independent ring count setting. fill.show already selects the centre display.",
+    [entry + "/animation/at-100"]: "NEEDS: L7a-23b to validate K7a-04 props.ring.pulse_tick.",
+    [entry + "/animation/repeat"]: "NEEDS: a ring repeat setting. The Visual completes its fill once.",
+    [entry + "/action/when-it-finishes"]: "NEEDS: a completion action with a screen or pop-up destination. Continue timing belongs to the section.",
+  },
   // dynamic/l6/visual-model.ts:8 — the ring loader is the Visual whose props.kind is "ring".
   typeMap: { "Visual:ring": entry },
 };

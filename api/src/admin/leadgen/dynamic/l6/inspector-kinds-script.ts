@@ -18,6 +18,27 @@ export const visualKindsInspectorScript = `(function () {
     return Object.prototype.hasOwnProperty.call(object, key);
   }
 
+  function same(a, b) {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+
+  // Compare the form to its own display baseline. A field can show a default,
+  // a trimmed value or only part of a stored object (for example a date).
+  function mergeEdits(stored, before, after) {
+    var result = JSON.parse(JSON.stringify(stored || {}));
+    Object.keys(before).forEach(function (key) {
+      if (!own(after, key)) delete result[key];
+    });
+    Object.keys(after).forEach(function (key) {
+      var from = before[key], to = after[key];
+      if (same(from, to)) return;
+      if (from && to && typeof from === 'object' && typeof to === 'object' && !Array.isArray(from) && !Array.isArray(to)) {
+        result[key] = mergeEdits(result[key], from, to);
+      } else result[key] = to;
+    });
+    return result;
+  }
+
   function each(scope, selector, visit) {
     Array.prototype.forEach.call(scope.querySelectorAll(selector), visit);
   }
@@ -199,8 +220,10 @@ export const visualKindsInspectorScript = `(function () {
     if (to) line.to_date = to;
     showWords(block);
     if (line.labels === 'words') {
-      line.start_word = field(block, 'start-word').value;
-      line.end_word = field(block, 'end-word').value;
+      var startWord = field(block, 'start-word').value;
+      var endWord = field(block, 'end-word').value;
+      if (startWord) line.start_word = startWord;
+      if (endWord) line.end_word = endWord;
     }
     ['zone', 'callout'].forEach(function (name) {
       var value = annotation(block, name, line.points);
@@ -227,17 +250,15 @@ export const visualKindsInspectorScript = `(function () {
     showCentre(block);
   }
 
-  // Only the chosen centre is saved. No centre and no word = no setting.
+  // Include the selected arm even while its input is empty, so changing the
+  // selector is distinguishable from leaving a stored empty centre alone.
   function readRing(block) {
     var centre = {};
     var mode = field(block, 'centre').value;
-    var emoji = field(block, 'emoji').value.trim();
-    var picture = field(block, 'picture').value;
+    if (mode === 'emoji' || mode === 'picture') centre[mode] = field(block, mode).value;
     var word = field(block, 'word').value;
-    if (mode === 'emoji' && emoji) centre.emoji = emoji;
-    if (mode === 'picture' && picture) centre.picture = picture;
     if (word) centre.word = word;
-    return centre.emoji || centre.picture || centre.word ? centre : undefined;
+    return centre;
   }
 
   function pickPicture(block) {
@@ -366,15 +387,11 @@ export const visualKindsInspectorScript = `(function () {
       key: 'items',
       add: function () { return { label: '', value: { num: 0 } }; },
       set: function (row, item) {
-        row.l6Bar = item;
         setPair(row.querySelector('[data-l6-value-pair]'), item.value);
       },
       read: function (row) {
-        var item = row.l6Bar;
         var value = readPair(row.querySelector('[data-l6-value-pair]')) || { num: 0 };
-        var saved = item.value;
-        if (!saved || saved.num !== value.num || saved.var !== value.var || saved.format !== value.format) item.value = value;
-        return item;
+        return { value: value };
       }
     },
     scale: {
@@ -400,6 +417,12 @@ export const visualKindsInspectorScript = `(function () {
     }
   };
 
+  function rowFields(row, kind) {
+    var fields = lists[kind].read(row);
+    fields.label = row.querySelector('[data-l6-span-text]').value;
+    return fields;
+  }
+
   function setRows(block, kind, items) {
     var list = block.querySelector('[data-l6-list]');
     var rows = list.querySelectorAll('[data-l6-row]');
@@ -410,6 +433,8 @@ export const visualKindsInspectorScript = `(function () {
       var item = items[index];
       setText(row.querySelector('[data-l6-span-text]'), item.label);
       lists[kind].set(row, item);
+      row.l6Item = item;
+      row.l6Shown = rowFields(row, kind);
       row.querySelector('[data-l6-list-action="remove"]').disabled = items.length <= min;
       if (kind === 'bars') {
         row.querySelector('[data-l6-list-action="up"]').disabled = index === 0;
@@ -419,15 +444,28 @@ export const visualKindsInspectorScript = `(function () {
     list.querySelector('[data-l6-list-action="add"]').disabled = items.length >= rows.length;
   }
 
-  function readRows(block, kind) {
+  function readRows(block, kind, stored, accept) {
     var items = [];
+    var changed = block.l6ListEdited;
     each(block, '[data-l6-row]', function (row) {
       if (row.hidden) return;
-      var item = lists[kind].read(row);
-      item.label = row.querySelector('[data-l6-span-text]').value;
+      // A moved row carries its full object. Otherwise start with the latest
+      // stored row, including fields edited elsewhere since populate.
+      var item = (!block.l6ListEdited && stored && stored[items.length]) || row.l6Item;
+      var shown = rowFields(row, kind);
+      if (!same(row.l6Shown, shown)) {
+        item = mergeEdits(item, row.l6Shown, shown);
+        changed = true;
+      }
       items.push(item);
+      if (accept) {
+        row.l6Item = item;
+        row.l6Shown = shown;
+      }
     });
-    return items;
+    if (!block.l6ListEdited && stored) items = items.concat(stored.slice(items.length));
+    if (accept) block.l6ListEdited = false;
+    return { items: items, changed: changed };
   }
 
   function repaint(input) {
@@ -501,7 +539,8 @@ export const visualKindsInspectorScript = `(function () {
     var row = button.closest('[data-l6-row]');
     var index = row ? Number(row.getAttribute('data-l6-row')) - 1 : 0;
     var action = button.getAttribute('data-l6-list-action');
-    var items = readRows(block, kind);
+    var saved = root.l6Owner.props[kind];
+    var items = readRows(block, kind, saved && saved[lists[kind].key], false).items;
     if (action === 'add') {
       if (items.length >= rows.length) return;
       index = items.length;
@@ -518,6 +557,7 @@ export const visualKindsInspectorScript = `(function () {
     }
     mergeTextSpans(root, root.l6Owner.props);
     setRows(block, kind, items);
+    block.l6ListEdited = true;
     syncSpans(root, nodeSpans(root.l6Owner.props));
     restoreChips(root);
     var focus = rows[index].querySelector('[data-l6-span-text]');
@@ -641,6 +681,16 @@ export const visualKindsInspectorScript = `(function () {
     return own(defaults, kind) ? kind : 'line';
   }
 
+  function detailFields(block, kind) {
+    if (kind === 'line') return readLine(block);
+    if (kind === 'ring') return readRing(block);
+    if (kind === 'scale') return { you_label: field(block, 'you-label').value };
+    if (kind === 'cycle') return { reveal: segment(block, 'reveal') };
+    var bars = { direction: segment(block, 'direction'), shares: field(block, 'shares').checked };
+    if (field(block, 'tick').checked) bars.tick = true;
+    return bars;
+  }
+
   function populate(node, root) {
     if (!root.l6Owner) wire(root);
     var kind = kindOf(node);
@@ -654,6 +704,7 @@ export const visualKindsInspectorScript = `(function () {
     if (heading) heading.hidden = !block;
     if (!block) return;
     var saved = props[kind] || defaults[kind][kind];
+    block.l6ListEdited = false;
     if (kind === 'ring') setRing(block, saved || {});
     else if (kind === 'line') setLine(block, saved);
     else {
@@ -668,6 +719,7 @@ export const visualKindsInspectorScript = `(function () {
         loadConditionChoices(root);
       }
     }
+    root.l6Shown = detailFields(block, kind);
     syncSpans(root, nodeSpans(props));
     restoreChips(root);
   }
@@ -677,26 +729,28 @@ export const visualKindsInspectorScript = `(function () {
     if (root.l6Owner !== node || root.l6Kind !== kind) populate(node, root);
     var block = root.l6Block;
     if (!block) return;
-    var props = node.props || (node.props = {});
-    if (kind !== 'ring') delete props.ring;
-    if (kind === 'ring') {
-      var centre = readRing(block);
-      if (centre) props.ring = centre;
-      else delete props.ring;
-    } else if (kind === 'line') props.line = readLine(block);
-    else {
-      var items = readRows(block, kind);
-      if (kind === 'bars') {
-        var bars = props.bars || (props.bars = {});
-        var direction = segment(block, 'direction');
-        if (direction !== undefined) bars.direction = direction;
-        bars.items = items;
-        var shares = field(block, 'shares').checked;
-        if (shares || own(bars, 'shares')) bars.shares = shares;
-        if (field(block, 'tick').checked) bars.tick = true;
-        else if (bars.tick === true) delete bars.tick;
-      } else if (kind === 'scale') props.scale = { zones: items, you_label: field(block, 'you-label').value };
-      else props.cycle = { nodes: items, reveal: segment(block, 'reveal') };
+    var props = node.props || {};
+    var saved = props[kind] || defaults[kind][kind] || {};
+    var shown = detailFields(block, kind);
+    var list = lists[kind];
+    var rows = list && readRows(block, kind, saved[list.key], true);
+    // l6_visual clears the previous kind on an actual switch (inspector-script.ts:316-324).
+    if (!same(root.l6Shown, shown) || (rows && rows.changed)) {
+      var next = mergeEdits(saved, root.l6Shown, shown);
+      if (kind === 'ring' && (shown.emoji !== root.l6Shown.emoji || shown.picture !== root.l6Shown.picture)) {
+        if (shown.emoji && shown.emoji.trim()) next.emoji = shown.emoji.trim();
+        else delete next.emoji;
+        if (!shown.picture) delete next.picture;
+      }
+      if (kind === 'line' && root.l6Shown.labels === 'words' && shown.labels !== 'words') {
+        delete next.start_word;
+        delete next.end_word;
+      }
+      if (rows && rows.changed) next[list.key] = rows.items;
+      if (!node.props) node.props = props;
+      if (kind === 'ring' && !Object.keys(next).length) delete props.ring;
+      else props[kind] = next;
+      root.l6Shown = shown;
     }
     mergeTextSpans(root, props);
     var quote = quoteContext(root);
