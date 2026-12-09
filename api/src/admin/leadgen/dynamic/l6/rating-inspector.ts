@@ -27,14 +27,16 @@ export const ratingInspector: DynInspectorGroup = {
     return `${select("stars", "Stars", RATING_STARS.map(n => [String(n), String(n)] as const))}
     ${select("colour", "Colour", [["success", "Theme success colour"], ["accent", "Theme accent colour"]])}
     ${select("show", "Show", [["stars", "Stars"], ["stars_avatar", "Avatar and stars"], ["avatar", "Avatar only"]])}
-    <div class="form-group" data-l6-rating-avatar hidden>
-      <label class="form-label" for="${id}-letter">Avatar letter</label>
-      <input type="text" class="form-input" id="${id}-letter" maxlength="2" autocomplete="off">
-      <label class="form-help" for="${id}-var">or the first letter of a variable</label>
-      <div class="lg-l6-actions">
-        <input type="text" class="lg-l6-pick" id="${id}-var" readonly data-dyn-pick-only tabindex="-1">
-        ${renderVarPickerButton(id + "-var")}
-        <button type="button" class="studio-link-btn" data-l6-rating-clear hidden>Clear variable</button>
+    <div class="form-group" hidden>
+      <div data-l6-rating-avatar>
+        <label class="form-label" for="${id}-letter">Avatar letter</label>
+        <input type="text" class="form-input" id="${id}-letter" maxlength="2" autocomplete="off">
+        <label class="form-help" for="${id}-var">or the first letter of a variable</label>
+        <div class="lg-l6-actions">
+          <input type="text" class="lg-l6-pick" id="${id}-var" readonly data-dyn-pick-only tabindex="-1">
+          ${renderVarPickerButton(id + "-var")}
+          <button type="button" class="studio-link-btn" data-l6-rating-clear hidden>Clear variable</button>
+        </div>
       </div>
       <span class="form-help" data-l6-rating-help role="status"></span>
     </div>
@@ -105,7 +107,9 @@ export const ratingInspector: DynInspectorGroup = {
     var only = valueOnly(root);
     var letter = field(root, 'letter').value.trim();
     var avatar = node.props ? node.props.avatar : undefined;
-    root.querySelector('[data-l6-rating-avatar]').hidden = !only && show === 'stars';
+    var avatarFields = root.querySelector('[data-l6-rating-avatar]');
+    avatarFields.hidden = !only && show === 'stars';
+    avatarFields.parentNode.hidden = avatarFields.hidden && !(avatar && typeof avatar.picture === 'string');
     field(root, 'letter').disabled = !!picked;
     var clear = root.querySelector('[data-l6-rating-clear]');
     clear.hidden = !picked || !canClear(node, root);
