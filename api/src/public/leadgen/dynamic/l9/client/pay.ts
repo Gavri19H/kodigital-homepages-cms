@@ -1,5 +1,6 @@
 import type { LgDynEngineApi, LgDynRuntime, PaymentHost } from "../../client/hooks";
 import type { LgComponentConfig, LgSectionConfig } from "../../../runtime/state";
+import type { PaymentLook } from "../../l10/client/ui";
 import { paymentText, paymentTextDefaults, type PaymentTextKey, type PaymentTexts } from "../../l10/shared/texts";
 import type { Returned } from "./guards";
 import type { OfferSource, OfferState } from "./offer";
@@ -347,7 +348,8 @@ export function mountPayment(
   save(STORAGE + "pending", { quote: req.quote, sectionIndex });
   try {
     const texts = checkoutPaymentTexts(component, runtime);
-    const request = texts ? { ...req, texts } : req;
+    const look = component?.props.pay_look as PaymentLook | undefined;
+    const request = texts || look ? { ...req, ...(texts && { texts }), ...(look && { look }) } : req;
     if (onRevisedTotal && typeof MutationObserver !== "undefined") watchRevisedTotal(child, texts, onRevisedTotal);
     runtime.payment.mount(child, request, {
       success(result) {
