@@ -11,6 +11,7 @@ import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import { buttonTimingFieldsScript } from "./spec/parts-button";
+import { screenControlIds, screensEditorFieldsScript } from "./spec/screens-editor";
 import type {
   Binding, CatalogueControl, ControlId, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, WidgetBinding,
 } from "./types";
@@ -73,7 +74,8 @@ export function renderInspectorV2(ctx: InspectorContext, options: InspectorRende
   const bindings = mergedBindings();
   const renderControl = createControlRenderer(bindings);
   const widgets = new Map(inspectorWidgets().map(def => [escapeHtml(def.id), def]));
-  const entries = options.entries?.map(id => CATALOGUE.find(entry => entry.id === id)).filter(entry => entry !== undefined)
+  const requestedEntries = options.entries ?? (ctx as InspectorContext & InspectorRenderOptions).entries;
+  const entries = requestedEntries?.map(id => CATALOGUE.find(entry => entry.id === id)).filter(entry => entry !== undefined)
     ?? CATALOGUE.filter(entry => entry.kind === "part");
   const panels = entries.map((entry, index) => {
     const tabs = entry.tabs.map((tab, index) => {
@@ -508,6 +510,7 @@ export function inspectorClientScript(): string {
       return data.bindings[id] && data.bindings[id].multi ? pressed.join(' + ') : pressed[0];
     }
     var input = field.querySelector('[data-insp-input]');
+    if (id === '${screenControlIds.name}' && input) return input.value.trim();
     return input && inputValue(type, type === 'toggle' ? input.checked : input.value, data.bindings[id]);
   }
   function updateVisibility() {
@@ -684,6 +687,7 @@ export function inspectorClientScript(): string {
     });
   }
   ${buttonTimingFieldsScript}
+  ${screensEditorFieldsScript}
   function showField(id, session, shown) {
     var field = fields[id];
     var binding = data.bindings[id];
@@ -709,8 +713,10 @@ export function inspectorClientScript(): string {
     }
     var path = bindField(id, session);
     if (binding.kind === 'widget') {
-      populateWidget(id, field, binding, shown);
+      populateWidget(id, field, binding, displayScreenTiming(id, shown));
+      placeScreenTimingRows(id, field, shown);
     } else if (binding.kind === 'scalar') {
+      prepareScreenField(id, field, shown);
       field.hidden = path === undefined;
       if (!field.hidden) populateScalar(id, field, binding, shown, path, session);
       else clearSource(id);
@@ -977,6 +983,7 @@ export function inspectorClientScript(): string {
       if (!session && matches.size === 1) matches.forEach(function (scope) { session = scope; });
     }
     if (!session) return;
+    if (!allowScreenHide(id, session.owner.record)) return;
     touch(session.state, id);
     if (session === primary && lastCollected) lastCollected.touched.add(id);
     var slot = fields[id] && fields[id].querySelector('[data-insp-widget-slot]');
@@ -994,6 +1001,7 @@ export function inspectorClientScript(): string {
       });
     } else {
       afterTouch(session);
+      refreshHiddenPart(id, session);
       var binding = session.bindings[id];
       if (binding && binding.kind === 'scalar' && session.draft && inputSessions[id] === session) {
         updateScalarSource(id, binding, scalarValue(binding, session.draft.record, binding.path),
@@ -1021,7 +1029,10 @@ export function inspectorClientScript(): string {
       }
       var impl = widgets[data.bindings[id].widget];
       var slot = fields[id].querySelector('[data-insp-widget-slot]');
-      if (slot && impl && impl.collect) impl.collect(scratch, slot, widgetContext(id));
+      if (slot && impl && impl.collect) {
+        if (id === '${screenControlIds.whenToMove}') collectScreenTiming(slot, scratch, function () { impl.collect(scratch, slot, widgetContext(id)); });
+        else impl.collect(scratch, slot, widgetContext(id));
+      }
     }, function (control, path, before, after) {
       if (session.clears && session.clears[control]) control = 'Back to the funnel default';
       var bound = session.rowPaths[path];

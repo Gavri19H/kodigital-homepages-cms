@@ -5785,6 +5785,13 @@ function withServerAttrs(node: DynamicComponentNode, html: string): string {
   });
 }
 
+function hiddenPartMarkup(node: DynamicComponentNode, state?: SectionRenderState): string {
+  if (state?.ctx?.studio_hidden_buttons !== true) return "";
+  const text = [node.props?.text, node.props?.label, node.props?.title].find(value => typeof value === "string" && value.trim());
+  return `<div data-lg-studio-hidden${attr("data-component-type", node.type)}${attr("data-question-id", node.question_id)} style="opacity:.6">` +
+    `Hidden on this screen${text ? " · " + esc(text) : ""}</div>`;
+}
+
 // Map a component node → its preset markup under the active design. The switch
 // is exhaustive over ComponentType (a new catalog type without a preset fails
 // typecheck at the `never` guard); unknown types are unreachable given
@@ -5802,7 +5809,7 @@ export function renderComponent(
 ): string {
   // K2-01 (L2-41): a part stored as hidden on this screen is left off the page; its text stays
   // stored. Data gate: no live part stores props.dyn.hidden, so their markup is unchanged.
-  if (isHiddenPart(raw)) return "";
+  if (isHiddenPart(raw)) return hiddenPartMarkup(raw, state);
   return withServerAttrs(raw, renderComponentMarkup(raw, design, depth, state, partId));
 }
 
@@ -6367,6 +6374,7 @@ function renderVisibleNodes(
   // (renderPlacedSiblings' fast path === map(renderOne).join("")).
   const renderOne = (node: LeadgenComponentNode): string => {
     if (typeof node !== "object" || node === null) return "";
+    if (isHiddenPart(node)) return hiddenPartMarkup(node, state);
     // R2 P1 §① the QUESTION grid: a real component (unlike a §8.5 layout
     // container it IS projected into /lg/config), but for THIS walk it behaves
     // like one — flattenComponents never yields the container itself, so its
@@ -6381,7 +6389,7 @@ function renderVisibleNodes(
         typeof child === "object" &&
         child !== null &&
         typeof child.question_id === "string" &&
-        visibleIds.has(child.question_id)
+        (visibleIds.has(child.question_id) || (state?.ctx?.studio_hidden_buttons === true && isHiddenPart(child)))
           ? wrapGridQuestion(child, renderComponent(child, design, depth + 1, state, partId))
           : "",
       );

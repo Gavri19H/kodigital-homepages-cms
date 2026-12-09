@@ -1,5 +1,9 @@
 import { CATALOGUE } from "../catalogue.generated";
-import type { ActionBinding, Binding, ControlId, ReadOnlyBinding, SpecFile } from "../types";
+import { FUNNEL_TOKEN_ROLES, FUNNEL_TOKEN_ROLE_LABELS, type FunnelTokenRole } from "../../../../public/leadgen/designs/theme";
+import { OUTLINE_NAME_MAX_LENGTH } from "../../../../public/leadgen/dynamic/keys/2";
+import { escapeHtml } from "../../../templates/layout";
+import { jsonForScriptTag } from "../../dynamic/l11/connectors-ui";
+import type { ActionBinding, Binding, ControlId, InspectorWidgetDef, ReadOnlyBinding, SpecFile } from "../types";
 
 const entries = ["screen-settings", "section-settings", "fn-outline", "fn-add-part", "fn-library", "fn-preview"] as const;
 
@@ -45,7 +49,20 @@ function computed(describe: string): ReadOnlyBinding {
 }
 
 const whenToMove = timing("When to move on");
+const seconds = timing("Move on after");
+const fills = timing("Button fills while it waits; a tap skips the wait");
+const afterVisual = timing("When the visual finishes");
+const appear = timing("Parts appear");
+const gap = timing("Gap between parts");
+const palette = colours("Section colours");
+const name = part("Name in the outline");
+const hidden = part("Hidden on this screen (its text is kept)");
+const pageName = screen("Screen name");
 const newSection = "/admin/leadgen/sections/new";
+
+function sectionScalar(path: string, options: { absentOption?: string; number?: { min: number; max: number }; seed?: { value: string } } = {}): Binding {
+  return { kind: "scalar", owner: "section", path, key: "existing:" + path + " (ui-section-studio.ts:20881–20894)", ...options };
+}
 
 const bindings: Record<ControlId, Binding> = {
   [look("Show as")]: {
@@ -54,22 +71,36 @@ const bindings: Record<ControlId, Binding> = {
   },
 
   [timing("Parts, in order (drag here or in the outline)")]: studio("outline:arrange"),
+  [appear]: { kind: "widget", widget: "section-settings", owner: "section", config: { key: "K7b-31" },
+    owns: ["dyn.reveal"], covers: [appear, gap] },
   // The existing section timing editor switches the whole discriminated object and uses
   // Studio's guarded writer for last-answer auto-advance (dynamic/l4/timing-inspector.ts:123).
   [whenToMove]: {
     kind: "widget", widget: "dyn-group", owner: "section", config: { groupKey: "continue_timing" },
-    owns: ["continue_timing", "continue_mode"], covers: [whenToMove],
+    owns: ["continue_timing", "continue_mode"], covers: [whenToMove, seconds, fills, afterVisual],
   },
   [timing("Screen timeline (read-only)")]: computed("studio:outline:screen-timeline"),
+  [palette]: { kind: "widget", widget: "section-settings", owner: "section",
+    owns: FUNNEL_TOKEN_ROLES.map(role => "design_overrides.palette." + role), covers: [palette] },
+  [colours("Answers per row on this section")]: sectionScalar("design_overrides.columnsDefault",
+    { absentOption: "Funnel default", number: { min: 1, max: 5 } }),
+  [colours("Gap between answers on this section")]: sectionScalar("design_overrides.gapDefault",
+    { absentOption: "Funnel default", seed: { value: "m" } }),
 
+  [name]: { kind: "scalar", owner: "part", path: "props.dyn.name", key: "K2-02", absentOption: "" },
   [part("Arrange")]: studio("outline:arrange"),
   [part("Group as")]: studio("outline:group-as"),
   [part("History")]: studio("outline:history"),
   [part("Next part goes")]: studio("outline:next-part-goes"),
-  [part("Hidden on this screen (its text is kept)")]: {
+  [hidden]: {
     kind: "scalar", owner: "part", path: "props.dyn.hidden", key: "K2-01",
   },
+  // L2-10 renames the selected variant page through Outline's guarded page writer.
+  [pageName]: studio("outline:screen-name"),
   [screen("Screen")]: studio("outline:screen"),
+  [section("Section name")]: sectionScalar("section_name"),
+  [section("Activity")]: sectionScalar("activity"),
+  [section("Vertical")]: sectionScalar("vertical"),
   [section("Used in (same usage data as today’s \"Used in N quotes\")")]: {
     kind: "readonly", source: "usage", describe: "usage", owner: "section", // GET /sections/:id/usage (router.ts:320)
   },
@@ -156,27 +187,326 @@ progressSteps(look("Count this screen in the progress (same as this screen being
 progressSteps(look("Counter"), "counter_hidden");
 progressSteps(look("Progress"), "progress_hidden");
 
-const sectionFields = "NEEDS: L1-41";
-const pendingReasons: Record<ControlId, string> = {
-  [part("Name in the outline")]: "NEEDS: L2-12 part-name field",
-  // L7b-17 accepts K7b-31 at reveal. The Studio exposes dyn.reveal, which rule 4 cannot match to that key.
-  [timing("Parts appear")]: sectionFields,
-  [timing("Gap between parts")]: sectionFields,
-  // Rule 4 probes these leaves without the required timer/visual mode. The legacy group
-  // reads its own inputs, so merely claiming the neighbouring rows in covers loses edits.
-  [timing("Move on after")]: sectionFields,
-  [timing("Button fills while it waits; a tap skips the wait")]: sectionFields,
-  [timing("When the visual finishes")]: sectionFields,
-  [colours("Section colours")]: sectionFields,
-  [colours("Answers per row on this section")]: sectionFields,
-  [colours("Gap between answers on this section")]: sectionFields,
-  // Flow's screen name comes from section_name (dynamic/l12/flow-routes.ts:38).
-  [screen("Screen name")]: sectionFields,
-  [section("Section name")]: sectionFields,
-  [section("Activity")]: sectionFields,
-  [section("Vertical")]: sectionFields,
+export const spec: SpecFile = {
+  lane: "2", entries, bindings, pending: [],
 };
 
-export const spec: SpecFile = {
-  lane: "2", entries, bindings, pending: Object.keys(pendingReasons), pendingReasons,
+const revealChoices = CATALOGUE.find(entry => entry.id === "section-settings")!.controls.find(c => c.id === appear)!.options!;
+const revealButtons = revealChoices.map(({ label }) =>
+  `<button type="button" data-insp-option="${escapeHtml(label)}" aria-pressed="false">${escapeHtml(label)}</button>`).join("");
+const roleOptions = FUNNEL_TOKEN_ROLES.map(role =>
+  `<option value="${role}">${escapeHtml(FUNNEL_TOKEN_ROLE_LABELS[role])}</option>`).join("");
+const mainRoles: Partial<Record<FunnelTokenRole, string>> = {
+  brand_primary: "Brand", card_background: "Cards and pop-ups", text_primary: "Text",
 };
+function paletteTable(roles: readonly FunnelTokenRole[]) {
+  const rows = roles.map(role => {
+    const label = escapeHtml(mainRoles[role] ?? FUNNEL_TOKEN_ROLE_LABELS[role]);
+    return `<tr><th scope="row">${label}</th><td><select class="form-select" aria-label="${label}" data-screen-role="${role}">
+      <option value="">Follows the theme</option>${roleOptions}</select></td></tr>`;
+  });
+  return '<table><thead><tr><th scope="col">Colour</th><th scope="col">Uses</th></tr></thead><tbody>' + rows.join("") + '</tbody></table>';
+}
+const paletteHtml = paletteTable(FUNNEL_TOKEN_ROLES.filter(role => mainRoles[role])) +
+  '<details><summary>All 14 colours</summary>' + paletteTable(FUNNEL_TOKEN_ROLES.filter(role => !mainRoles[role])) + '</details>';
+
+// Each reveal edit must produce a complete K7b-31 object. Palette edits own
+// individual roles so a change to one role never rewrites a sibling.
+export const sectionSettingsWidget: InspectorWidgetDef = {
+  id: "section-settings", lane: "2", owns: [],
+  source: { kind: "script", html: () => "", script: `
+    var api = window.__LG_INSPECTOR__;
+    function option(select, value, text) {
+      var el = document.createElement('option');
+      el.value = value;
+      el.textContent = text;
+      select.appendChild(el);
+      return el;
+    }
+    function selectStored(select, value) {
+      var prior = select.querySelector('[data-insp-custom-kept]');
+      if (prior) select.removeChild(prior);
+      if (!Array.prototype.some.call(select.querySelectorAll('option'), function (o) { return o.value === value; })) {
+        var kept = option(select, value, 'Custom (kept)');
+        kept.disabled = true;
+        kept.setAttribute('data-insp-custom-kept', '');
+      }
+      select.value = value;
+      select.screenOriginal = value;
+    }
+    function paintReveal(slot) {
+      slot.buttons.forEach(function (button, i) {
+        button.setAttribute('aria-pressed', String(slot.sequence === (i === 1)));
+      });
+      slot.kept.hidden = slot.sequence !== null;
+      slot.gapField.hidden = slot.sequence !== true;
+    }
+    api.widget('section-settings', {
+      mount: function (slot, ctx) {
+        if (ctx.controlId === '${palette}') {
+          slot.innerHTML = ${jsonForScriptTag(paletteHtml)};
+          return;
+        }
+        slot.innerHTML = ${jsonForScriptTag('<div class="lg-insp-chips">' + revealButtons + '<button type="button" disabled data-insp-custom-kept aria-pressed="true" hidden>Custom (kept)</button></div>')};
+        slot.buttons = Array.prototype.slice.call(slot.querySelectorAll('[data-insp-option]'));
+        slot.kept = slot.querySelector('[data-insp-custom-kept]');
+        slot.gapField = ctx.covered['${gap}'];
+        slot.gap = slot.gapField.querySelector('select');
+        for (var i = 1; i <= 50; i++) option(slot.gap, String(i / 10), (i / 10) + ' s');
+        slot.buttons.forEach(function (button, i) {
+          button.addEventListener('click', function () {
+            slot.sequence = i === 1;
+            paintReveal(slot);
+            api.onInput(ctx.controlId);
+          });
+        });
+      },
+      populate: function (section, slot, ctx) {
+        if (ctx.controlId === '${palette}') {
+          each(slot, '[data-screen-role]', function (input) {
+            var value = readPath(section, 'design_overrides.palette.' + input.getAttribute('data-screen-role'));
+            selectStored(input, value == null ? '' : String(value));
+          });
+          return;
+        }
+        var saved = readPath(section, 'dyn.reveal');
+        slot.sequence = saved === undefined ? false : saved && saved.reveal === 'one_by_one' ? true : null;
+        selectStored(slot.gap, String(saved && saved.gap_s !== undefined ? saved.gap_s : 0.4));
+        paintReveal(slot);
+      },
+      collect: function (section, slot, ctx) {
+        if (ctx.controlId === '${palette}') {
+          each(slot, '[data-screen-role]', function (input) {
+            if (input.value === input.screenOriginal) return;
+            writePath(section, 'design_overrides.palette.' + input.getAttribute('data-screen-role'), input.value || undefined);
+          });
+          return;
+        }
+        if (slot.sequence === null) return;
+        if (!slot.sequence) { writePath(section, 'dyn.reveal', undefined); return; }
+        var saved = readPath(section, 'dyn.reveal');
+        if (!saved || saved.reveal !== 'one_by_one') writePath(section, 'dyn.reveal', { reveal: 'one_by_one' });
+        if (slot.gap.value !== slot.gap.screenOriginal) writePath(section, 'dyn.reveal.gap_s', Number(slot.gap.value));
+      }
+    });` },
+};
+
+const studioPickers = {
+  [section("Activity")]: "lg-section-activity",
+  [section("Vertical")]: "lg-section-vertical",
+  [colours("Answers per row on this section")]: "lg-section-columns-default",
+  [colours("Gap between answers on this section")]: "lg-section-gap-default",
+};
+
+export const screensEditorFieldsScript = `
+  var screenPickers = ${jsonForScriptTag(studioPickers)};
+  function prepareScreenField(id, field, record) {
+    if (id === '${name}' || id === '${hidden}') field.querySelector('input').disabled = !record.type;
+    if (id === '${hidden}') {
+      var note = field.querySelector('[data-screen-hide-note]');
+      if (note) note.hidden = true;
+    }
+    if (id === '${name}') field.querySelector('input').setAttribute('maxlength', '${OUTLINE_NAME_MAX_LENGTH}');
+    var picker = screenPickers[id];
+    if (!picker) return;
+    var source = document.getElementById(picker);
+    var input = field.querySelector('select');
+    if (!source || !input) return;
+    input.setAttribute('data-insp-fixed-options', '');
+    function choices() {
+      var current = input.value;
+      var absent = data.bindings[id].absentOption;
+      input.textContent = '';
+      Array.prototype.forEach.call(source.querySelectorAll('option'), function (option) {
+        var item = document.createElement('option');
+        item.value = option.value || absent || '';
+        item.textContent = !option.value && absent ? absent : option.textContent;
+        input.appendChild(item);
+      });
+      if (current && !listedOption(input, current)) {
+        var kept = document.createElement('option');
+        kept.value = current;
+        kept.textContent = 'Custom (kept)';
+        kept.disabled = true;
+        kept.setAttribute('data-insp-record-option', '');
+        kept.setAttribute('data-insp-custom-kept', '');
+        input.appendChild(kept);
+      }
+      input.value = current;
+    }
+    choices();
+    // Studio loads activities and verticals asynchronously. Re-read the native
+    // picker's choices when the operator returns to this field.
+    if (!input.screenChoices) {
+      input.screenChoices = true;
+      input.addEventListener('focus', choices);
+    }
+  }
+  function allowScreenHide(id, node) {
+    if (id !== '${hidden}') return true;
+    var field = fields[id], input = field.querySelector('input');
+    if (!input.checked) return true;
+    var note = field.querySelector('[data-screen-hide-note]');
+    if (note) note.hidden = true;
+    var studio = window.__LG_INSPECTOR__.studio;
+    var section = studio && studio.state && studio.state();
+    var nodes = section && section.content && section.content.components;
+    // A button that opens a link or a pop-up is not a second Continue.
+    // l4/shared/types.ts:10–18 defines button_action.do; absent means Continue.
+    function isContinue(part) {
+      var action = part.props && part.props.dyn && part.props.dyn.button_action;
+      return part.type === 'AutoAdvanceButton' || (part.type === 'ContinueButton' && (!action || action.do === 'continue'));
+    }
+    function hasVisible(list, omitTarget, matches) {
+      return Array.isArray(list) && list.some(function (part) {
+        if (!part || (omitTarget && (part === node || (node.question_id && node.question_id === part.question_id))) ||
+          (part.props && part.props.dyn && part.props.dyn.hidden === true)) return false;
+        return matches(part) || hasVisible(part.children, omitTarget, matches);
+      });
+    }
+    if (!hasVisible([node], false, isContinue) || hasVisible(nodes, true, isContinue) ||
+      (Array.isArray(nodes) && !hasVisible(nodes, false, isContinue))) return true;
+    var sectionSession = sessions.section;
+    var settings = sectionSession ? draftRecord(sectionSession) : section;
+    var timing = settings && settings.continue_timing;
+    // Match the visitor's sectionTiming precedence and finish events (l4/client/timing.ts:58,237).
+    var gate = settings && settings.dyn && settings.dyn.continue_timing;
+    if (gate && gate.mode === 'valid_answers' && !(timing && timing.mode === 'visual' && (timing.part || timing.until))) timing = gate;
+    if (timing) {
+      if (timing.mode === 'timer') return true;
+      if (timing.mode === 'visual' && !timing.after && hasVisible(nodes, true, function (part) {
+        return (part.type === 'Visual' || part.type === 'LoadingSteps') && (!timing.part || part.question_id === timing.part);
+      })) return true;
+      if (timing.mode === 'slides' && hasVisible(nodes, true, function (part) {
+        var deck = part.props && part.props.dyn && part.props.dyn.show_as;
+        return deck && deck.mode === 'slides' && !deck.scroll_s && part.children && part.children.length;
+      })) return true;
+    } else if (settings && settings.continue_mode === 'auto_advance' && typeof sectionAutoAdvanceEligibility === 'function') {
+      var eligible = sectionAutoAdvanceEligibility();
+      if (eligible.eligible && hasVisible(nodes, true, function (part) { return part.question_id === eligible.producers[0].question_id; })) return true;
+    }
+    input.checked = false;
+    if (!note) {
+      note = document.createElement('p');
+      note.setAttribute('data-screen-hide-note', '');
+      note.setAttribute('role', 'alert');
+      field.appendChild(note);
+    }
+    note.textContent = 'This is the only Continue button. Add another Continue button or set the screen to move on automatically.';
+    note.hidden = false;
+    return false;
+  }
+  function displayScreenTiming(id, section) {
+    var value = section.continue_timing;
+    if (id !== '${whenToMove}' || !value || value.mode !== 'visual' || (!value.part && !value.until)) return section;
+    // The Button panel owns part and until. The original L4 group reads just its mode and after.
+    return Object.assign({}, section, { continue_timing: value.after === 'unlock' ?
+      { mode: 'visual', after: 'unlock' } : { mode: 'visual' } });
+  }
+  function refreshHiddenPart(id, session) {
+    if (id !== '${hidden}' || session !== primary || typeof selectedNode !== 'function' ||
+        typeof findRef !== 'function' || typeof scheduleCanvasRender !== 'function') return;
+    var node = selectedNode();
+    if (!node || node !== session.owner.record) return;
+    var path = data.bindings[id].path;
+    if (readPath(node, path) === readPath(draftRecord(session), path)) return;
+    var ref = findRef(node.question_id);
+    if (!ref || ref.node !== node) return;
+    // Commit through the same collection path as the Studio (ui-section-studio.ts:20776).
+    // The normal canvas repaint now sees the edit, including a revert before Save.
+    var result = collectRecord(node);
+    ref.list[ref.index] = result.record;
+    acceptCollected(result.record);
+    scheduleCanvasRender();
+  }
+  function placeScreenTimingRows(id, field, section) {
+    if (id !== '${whenToMove}') return;
+    var slot = field.querySelector('[data-insp-widget-slot]');
+    if (!slot || !slot.l4TimingInspector) return;
+    if (!slot.screenTimingRows) {
+      var timer = slot.querySelector('[data-l4-timer]'), visual = slot.querySelector('[data-l4-visual]');
+      var duration = fields['${seconds}'], fill = fields['${fills}'], after = fields['${afterVisual}'];
+      function useInput(row, input) {
+        var old = row.querySelector('[data-insp-input]');
+        input.setAttribute('aria-label', old.getAttribute('aria-label'));
+        input.setAttribute('data-insp-input', '');
+        var parent = old.parentNode;
+        if (old.nextSibling) parent.insertBefore(input, old.nextSibling);
+        else parent.appendChild(input);
+        parent.removeChild(old);
+      }
+      useInput(duration, timer.querySelector('[data-l4="move-seconds"]'));
+      useInput(fill, timer.querySelector('[data-l4="move-fill"]'));
+      duration.appendChild(timer.querySelector('#l4-move-seconds-error'));
+      var radios = visual.querySelectorAll('[data-l4="visual-after"]');
+      var buttons = after.querySelectorAll('[data-insp-option]');
+      var kept = document.createElement('button');
+      kept.type = 'button';
+      kept.disabled = true;
+      kept.textContent = 'Custom (kept)';
+      kept.setAttribute('data-insp-custom-kept', '');
+      slot.appendChild(kept);
+      Array.prototype.forEach.call(buttons, function (button, i) {
+        button.addEventListener('click', function () {
+          Array.prototype.forEach.call(radios, function (radio, j) { radio.checked = i === j; });
+        });
+      });
+      // The native group's cached controls and guarded collector still own the values.
+      timer.parentNode.removeChild(timer);
+      visual.parentNode.removeChild(visual);
+      slot.screenTimingRows = function () {
+        var selected = Array.prototype.find.call(slot.querySelectorAll('[data-l4="move-on"]'), function (r) { return r.checked; });
+        var mode = selected && selected.value;
+        kept.hidden = !!selected;
+        duration.hidden = fill.hidden = mode !== 'timer';
+        after.hidden = mode !== 'visual';
+        Array.prototype.forEach.call(buttons, function (button, i) { button.setAttribute('aria-pressed', String(radios[i].checked)); });
+      };
+      slot.addEventListener('change', slot.screenTimingRows);
+    }
+    // The legacy group presents On tap or After the last answer for an unknown
+    // stored timing. Keep that data until the operator chooses a replacement.
+    if (section.continue_timing) Array.prototype.forEach.call(slot.querySelectorAll('[data-l4="move-on"]'), function (radio) {
+      if (radio.value === 'tap' || radio.value === 'last_answer') radio.checked = false;
+    });
+    slot.screenTimingRows();
+  }
+  function collectScreenTiming(slot, section, collect) {
+    var before = section.continue_timing;
+    var selected = Array.prototype.find.call(slot.querySelectorAll('[data-l4="move-on"]'), function (r) { return r.checked; });
+    if (selected && selected.value === 'last_answer' && typeof sectionAutoAdvanceEligibility === 'function') {
+      section.continue_mode = sectionAutoAdvanceEligibility().eligible ? 'auto_advance' : 'button';
+    } else if (selected && selected.value !== 'last_answer' && section.continue_mode === 'auto_advance') {
+      section.continue_mode = 'button';
+    }
+    collect();
+    if (selected && selected.value === 'tap') delete section.continue_timing;
+    var next = section.continue_timing;
+    if (before && next && before.mode === next.mode) {
+      if (next.mode === 'visual') {
+        if (before.part !== undefined) next.part = before.part;
+        if (before.until !== undefined) next.until = before.until;
+      }
+      if (next.mode === 'timer' && before.fill === undefined && next.fill === true) delete next.fill;
+    }
+    if (slot.screenTimingRows) slot.screenTimingRows();
+  }`;
+
+export const screenControlIds = { name, whenToMove };
+
+export const outlineSettingsScript = `
+    var inspectorName = document.querySelector('[data-insp-control="${pageName}"] input');
+    var partNameInput = document.querySelector('[data-insp-control="${name}"] input');
+    if (partNameInput && studio.draftSection) partNameInput.addEventListener('input', function () {
+      Promise.resolve().then(function () {
+        refreshParts(Object.assign({}, studio.state(), { content: studio.draftSection().content }));
+      });
+    });
+    root.querySelector('[data-outline-settings]').addEventListener('click', function () {
+      if (inspector.openView) inspector.openView('fn-outline', studio.selected() || {}, { owner: 'part' });
+    });`;
+
+export function studioInspectorEntries(): string[] {
+  return CATALOGUE.filter(entry => entry.kind === "part" || entry.id === "section-settings" || entry.id === "fn-outline")
+    .map(entry => entry.id);
+}

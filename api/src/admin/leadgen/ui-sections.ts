@@ -66,6 +66,7 @@ import { resolveBrowserMapsKey } from "../../leadgen/maps";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynRuleFieldProviders } from "../../public/leadgen/dynamic/registry";
 import { studioSectionBootstrap } from "./inspector/studio-records";
+import { studioInspectorEntries } from "./inspector/spec/screens-editor";
 import type { LeadgenSectionApi } from "./db-types";
 import { idSelector } from "./offers-handlers";
 
@@ -1042,6 +1043,7 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
     }
   }
   const inspector = inspectorEnabled ? {
+    entries: studioInspectorEntries(),
     sectionPublicId: view.public_id,
     quoteId: quoteId || null,
     live,

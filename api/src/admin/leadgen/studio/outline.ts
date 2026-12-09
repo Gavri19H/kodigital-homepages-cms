@@ -4,6 +4,7 @@ import { OUTLINE_NAME_MAX_LENGTH } from "../../../public/leadgen/dynamic/keys/2"
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { CATALOGUE } from "../inspector/catalogue.generated";
 import { TYPE_MAPS } from "../inspector/spec";
+import { outlineSettingsScript } from "../inspector/spec/screens-editor";
 import type { StudioModule } from "../inspector/types";
 import { STUDIO_CHIP_LAYOUT, STUDIO_COLOR } from "../studio-tokens";
 
@@ -40,7 +41,7 @@ export const module: StudioModule = {
   region: "left",
   html: ctx => `<section class="studio-outline" aria-label="Outline"${ctx.quoteId ? ` data-outline-quote="${Number(ctx.quoteId)}"` : ""}>
     <div data-outline-identity></div>
-    <header><h3>Outline</h3><span class="studio-chip studio-chip-validation studio-chip-fit" data-outline-issue-chip role="status" title="Checking…">Checking…</span></header>
+    <header><h3><button type="button" class="btn btn-sm btn-outline" data-outline-settings>Outline</button></h3><span class="studio-chip studio-chip-validation studio-chip-fit" data-outline-issue-chip role="status" title="Checking…">Checking…</span></header>
     <p data-outline-general hidden></p>
     <div class="studio-outline-tools" role="group" aria-label="Part">
       <button type="button" data-outline-act="undo" aria-label="Undo">↶ Undo</button>
@@ -132,6 +133,7 @@ export const module: StudioModule = {
     var screenContext = null, selectedPageId = null, screenWrite = null;
     var screenTools = root.querySelector('[data-outline-screen-tools]');
     var screenName = screenTools.querySelector('[data-outline-screen-name]');
+    ${outlineSettingsScript}
     var retryCopy = null;
     var screenHistory = Object.create(null);
     var orderError = root.querySelector('[data-outline-order-error]');
@@ -323,7 +325,10 @@ export const module: StudioModule = {
         return;
       }
       if (label && label.getAttribute('data-outline-row') === 'part') selectPartRow(label);
-      else if (event.target.closest('[data-outline-current-section]') || (label && label.getAttribute('data-outline-row') === 'screen')) studio.select(null);
+      else if (event.target.closest('[data-outline-current-section]') || (label && label.getAttribute('data-outline-row') === 'screen')) {
+        studio.select(null);
+        if (inspector.openView && event.target.closest('[data-outline-current-section]')) inspector.openView('section-settings', {}, { owner: 'part' });
+      }
     });
 
     function renamePart(label) {
@@ -557,6 +562,7 @@ export const module: StudioModule = {
         previous.setAttribute('aria-pressed', 'false');
       }
       screenTools.hidden = !item;
+      if (!item && inspectorName) { inspectorName.value = ''; inspectorName.disabled = true; }
       if (!item) return;
       heading.setAttribute('data-outline-selected', '');
       heading.setAttribute('aria-pressed', 'true');
@@ -571,6 +577,7 @@ export const module: StudioModule = {
       }
       var locked = index < 0 || !screenContext.active_variant_public_id || !!screenWrite;
       screenName.disabled = locked;
+      if (inspectorName) { inspectorName.disabled = locked; inspectorName.value = screenName.value; }
       Array.prototype.forEach.call(screenTools.querySelectorAll('[data-outline-screen-act]'), function (button) {
         var act = button.getAttribute('data-outline-screen-act');
         var lastPage = !locked && act === 'delete' && pages.length === 1;
@@ -894,20 +901,23 @@ export const module: StudioModule = {
       var button = event.target.closest('[data-outline-screen-act]');
       if (button && !button.disabled) screenAction(button.getAttribute('data-outline-screen-act'));
     });
-    screenName.addEventListener('keydown', function (event) {
+    function editPageName(event) {
       if (event.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
       event.preventDefault();
       event.stopPropagation();
       var index = selectedPageIndex();
       if (index < 0 || screenName.disabled) return;
       var before = screenContext.active_variant_pages[index].name;
-      var value = screenName.value, after = value.trim() || null;
+      var value = event.target.value, after = value.trim() || null;
       selectedScreen().querySelector('[data-outline-row="screen"]').focus();
       screenName.value = before || '';
+      if (inspectorName) inspectorName.value = screenName.value;
       if (event.key === 'Enter' && value !== (before || '') && after !== before) {
         saveScreenStep(screenContext, { kind: 'rename', index: index, before: before, after: after }, 'edit');
       }
-    });
+    }
+    screenName.addEventListener('keydown', editPageName);
+    if (inspectorName) inspectorName.addEventListener('keydown', editPageName);
 
     function clearHint() {
       if (hint) hint.item.removeAttribute('data-outline-drop');

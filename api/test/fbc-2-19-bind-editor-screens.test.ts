@@ -309,6 +309,10 @@ describe.skipIf(!existsSync(sectionFile) && process.env.REQUIRE_LIVE_COPY !== "1
       if (!button) continue;
       const original = JSON.stringify(button);
       const ui = open(sample);
+      // contract Hidden on this screen, L2-40: the copied screen keeps a second way to continue.
+      ui.client.studio.state = () => ({ ...sample.section, content: { components: [
+        ...components, { type: "ContinueButton", question_id: "second_continue" },
+      ] } });
       ui.client.populate("fn-outline", button, { owner: "part" });
       const toggle = ui.field("fn-outline", "Hidden on this screen (its text is kept)").querySelector("[data-insp-input]")!;
       expect(toggle.checked).toBe(false);
