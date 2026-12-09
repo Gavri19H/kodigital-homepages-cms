@@ -1,8 +1,11 @@
 import { vaultList } from "../../../../leadgen/dyn-vault";
+import { flattenComponents, type DynamicComponentNode, type LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
+import { dynPartId } from "../../../../public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../../../../public/leadgen/dynamic";
+import { checkoutAccountEmailIssue, type CheckoutAccountEmailInput } from "../../../../public/leadgen/dynamic/l9/rules";
 import { dynProductOfferReader } from "../../../../public/leadgen/dynamic/registry";
-import type { CheckModel, CheckFinding, CheckRule, CheckContext, CheckTab } from "./traps";
-import { isRecord, walkNodes } from "./traps";
+import type { CheckModel, CheckFinding, CheckRule, CheckContext, CheckScreen } from "./traps";
+import { isRecord, pagesOf, walkNodes } from "./traps";
 
 async function paymentKeyProblem(id: string, ctx: CheckContext): Promise<string | null> {
   ensureDynamicRegistered();
@@ -48,4 +51,119 @@ export const paymentKeys: CheckRule = async (model: CheckModel, ctx) => {
   return findings;
 };
 
-export const RULES: readonly CheckRule[] = [paymentKeys];
+type EmailSources = Pick<CheckoutAccountEmailInput, "offers" | "auctionMembers">;
+type EmailOffer = EmailSources["offers"][string];
+
+async function readEmailSources(db: D1Database, ids: readonly string[]): Promise<EmailSources> {
+  // l8/store.ts:12-17 stores the offer's payment settings. The admin
+  // l8/sources-handler.ts:9-12 joins active splits to all their members.
+  const { results } = await db.prepare(`
+    WITH requested(id) AS (SELECT value FROM json_each(?))
+    SELECT o.public_id AS offer, o.status, a.public_id AS auction,
+      json_extract(CASE WHEN json_valid(o.settings_json) THEN o.settings_json END, '$.payment_settings.identity') AS identity
+    FROM leadgen_dyn_product_offers o
+    LEFT JOIN leadgen_dyn_auction_members m ON m.product_offer_id = o.id
+    LEFT JOIN leadgen_auctions a ON a.id = m.auction_id AND a.status = 'active'
+    WHERE o.public_id IN (SELECT id FROM requested) OR a.public_id IN (SELECT id FROM requested)
+  `).bind(JSON.stringify(ids)).all<{
+    offer: string; auction: string | null; status: EmailOffer["status"];
+    identity: NonNullable<EmailOffer["payment_settings"]>["identity"] | null;
+  }>();
+  const offers: Record<string, EmailOffer> = Object.create(null);
+  const auctionMembers: Record<string, string[]> = Object.create(null);
+  for (const { offer, auction, status, identity } of results) {
+    offers[offer] = { status, payment_settings: { identity: identity ?? undefined } };
+    if (auction) (auctionMembers[auction] ??= []).push(offer);
+  }
+  return { offers, auctionMembers };
+}
+
+async function missingEmailParts(db: D1Database, model: CheckModel, sources: EmailSources) {
+  const missing = new Map<string, { key: string; funnel: string; section: string; qid?: string }>();
+  const shared: CheckScreen[] = [];
+  const earlierByVariant = new Map<string, CheckScreen[]>();
+  let sharedOwners: string[] | undefined;
+  for (const page of pagesOf(model)) {
+    const { funnel, variant } = page[0]!;
+    const earlier = variant ? earlierByVariant.get(variant) ?? shared.slice() : shared;
+    if (variant) earlierByVariant.set(variant, earlier);
+    for (const screen of page) {
+      const parts: DynamicComponentNode[] = flattenComponents(screen.nodes as readonly LeadgenComponentNode[]);
+      if (!parts.some(part => part?.type === "Checkout")) continue;
+      // l9/rules.ts:53-72 owns B19 for direct offers, splits and nested contact
+      // boxes. Sibling sections on this page are not earlier visitor screens.
+      const issues = checkoutAccountEmailIssue({ ...sources, screens: [...earlier, screen] });
+      for (const { section, part } of issues) {
+        if (section !== screen.section) continue;
+        const qid = parts.find((node, index) => node?.type === "Checkout" && dynPartId(node, index) === part)?.question_id;
+        if (!funnel && !sharedOwners) {
+          // A shared checkout can be the only placement. An active funnel with
+          // no active version cannot serve it (quotes-handlers.ts:5148).
+          const { results } = await db.prepare(`SELECT DISTINCT f.public_id FROM leadgen_funnels f
+            JOIN leadgen_funnel_variants v ON v.funnel_id = f.id AND v.status = 'active'
+            WHERE f.quote_id = ? AND f.status = 'active' ORDER BY f.id`).bind(model.quote.id).all<{ public_id: string }>();
+          sharedOwners = results.map(row => row.public_id);
+        }
+        for (const owner of funnel ? [funnel] : sharedOwners!) {
+          const key = `email_before_checkout.${owner}.${section}.${qid || part}`;
+          missing.set(key, { key, funnel: owner, section, qid });
+        }
+      }
+    }
+    earlier.push(...page);
+  }
+  return [...missing.values()];
+}
+
+export const emailBeforeCheckout: CheckRule = async (model, { db }) => {
+  const ids = new Set<string>();
+  for (const screen of model.screens) {
+    if (screen.page === "popup") continue;
+    walkNodes(screen.nodes, node => {
+      const source = node.props?.source;
+      if (node.type !== "Checkout" || !isRecord(source)) return;
+      if (typeof source.offer === "string") ids.add(source.offer);
+      if (typeof source.auction === "string") ids.add(source.auction);
+    });
+  }
+  if (!ids.size) return [];
+  const sources = await readEmailSources(db, [...ids]);
+  return (await missingEmailParts(db, model, sources)).map(({ key, section, qid }) => ({
+    rule: "email_before_checkout", level: "block", message: "This offer needs the visitor’s email before the checkout",
+    tab: "content", key, section, qid,
+  }));
+};
+
+export async function offerFunnelsMissingEmail(db: D1Database, offerPublicId: string): Promise<Array<{
+  quote: string; funnel: string; section: string;
+}>> {
+  // Limit the rule's offer map to this offer: another member's identity must
+  // never put the split on this offer's readiness list.
+  const sources = await readEmailSources(db, [offerPublicId]);
+  if (!sources.offers[offerPublicId]) return [];
+  const ids = [offerPublicId, ...Object.keys(sources.auctionMembers)];
+  const { results: sections } = await db.prepare(`
+    SELECT s.id FROM leadgen_sections s WHERE EXISTS (
+      SELECT 1 FROM json_tree(CASE WHEN json_valid(s.content_json) THEN s.content_json END, '$.components') ref
+      WHERE ref.key IN ('offer', 'auction') AND ref.atom IN (SELECT value FROM json_each(?))
+    )
+  `).bind(JSON.stringify(ids)).all<{ id: number }>();
+  if (!sections.length) return [];
+  // The check index registers this module's RULES when loaded.
+  const { loadCheckModel, quotesPlacingSections } = await import("./index");
+  const quotes = await quotesPlacingSections(db, sections.map(s => s.id));
+  const rows = [];
+  for (const quote of quotes) {
+    const model = await loadCheckModel(db, quote);
+    const seen = new Set<string>();
+    for (const { funnel, section } of await missingEmailParts(db, model, sources)) {
+      const placement = `${funnel}.${section}`;
+      if (seen.has(placement)) continue;
+      seen.add(placement);
+      rows.push({ quote: quote.public_id, funnel, section });
+    }
+  }
+  return rows;
+}
+
+export const RULES: readonly CheckRule[] = [paymentKeys, emailBeforeCheckout];

@@ -5,7 +5,7 @@ import { getFunnelDesign } from "../../../../public/leadgen/designs/registry";
 import type { Problem } from "../../../../public/leadgen/designs/theme";
 import { checkoutTimedListWarning } from "../../../../public/leadgen/dynamic/l9/rules";
 import { resolveFrameComposition, type LeadgenFrameSource } from "../../../../public/leadgen/serve";
-import { parseJsonColumn } from "../../offers-handlers";
+import { idSelector, parseJsonColumn, type AdminContext } from "../../offers-handlers";
 import { RULES as CODE_RULES } from "./codes";
 import { fixUrl } from "./fix-links";
 import { isLiveQuote, levelFor, liveChangeRows } from "./live";
@@ -95,7 +95,10 @@ export async function loadCheckModel(db: D1Database, quote: Quote): Promise<Chec
     // quotes-handlers.ts:2905-2911,2918-2937. Keep every placement, including alternative candidates for one slot.
     db.prepare(`SELECT ${sectionColumns}, p.page_id AS pageId, p.position
       FROM leadgen_funnel_variant_sections p JOIN leadgen_sections s ON s.id = p.section_id
-      WHERE p.quote_id = ? ORDER BY p.position ASC, p.id ASC`)
+      WHERE p.quote_id = ?1 OR p.page_id IN (
+        SELECT pg.id FROM leadgen_funnel_pages pg WHERE pg.quote_id = ?1
+          AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_page_slots slot WHERE slot.page_id = pg.id)
+      ) ORDER BY p.position ASC, p.id ASC`)
       .bind(quote.id).all<SectionRow & Pick<Location, "pageId" | "position">>(),
     db.prepare(`SELECT ${sectionColumns}, f.public_id AS funnel, v.public_id AS variant, p.page_id AS pageId, p.position
       FROM leadgen_funnels f JOIN leadgen_funnel_variants v ON v.funnel_id = f.id
@@ -196,6 +199,52 @@ async function findingsFor(model: CheckModel, ctx: CheckContext): Promise<CheckF
 
 export async function runCheck(db: D1Database, quote: Quote, env?: Env): Promise<CheckFinding[]> {
   return findingsFor(await loadCheckModel(db, quote), { db, env });
+}
+
+export async function quotesPlacingSections(db: D1Database, sectionIds: readonly number[]): Promise<Quote[]> {
+  // readSectionUsageRows (sections-handlers.ts:2845-2864): variant placements,
+  // quote-owned placements and older shared pages whose sections have no slots.
+  const { results } = await db.prepare(`
+    WITH sections AS (
+      SELECT id, public_id FROM leadgen_sections WHERE id IN (SELECT value FROM json_each(?))
+    ), owners(quote_id) AS (
+      SELECT f.quote_id FROM leadgen_funnel_variant_sections p
+      JOIN leadgen_funnel_variants v ON v.id = p.variant_id JOIN leadgen_funnels f ON f.id = v.funnel_id
+      WHERE p.section_id IN (SELECT id FROM sections)
+      UNION ALL
+      SELECT p.quote_id FROM leadgen_funnel_variant_sections p WHERE p.section_id IN (SELECT id FROM sections)
+      UNION ALL
+      SELECT pg.quote_id FROM leadgen_funnel_variant_sections p JOIN leadgen_funnel_pages pg ON pg.id = p.page_id
+      WHERE p.section_id IN (SELECT id FROM sections) AND pg.quote_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_page_slots slot WHERE slot.page_id = pg.id)
+      UNION ALL
+      SELECT settings.quote_id FROM leadgen_dyn_quote_settings settings
+      JOIN json_each(CASE WHEN json_valid(settings.json) THEN settings.json END, '$.rules') rule
+      WHERE settings.area = 'popups' AND json_extract(CASE WHEN rule.type = 'object' THEN rule.value END, '$.popup')
+        IN (SELECT public_id FROM sections)
+    )
+    SELECT id, public_id, quote_name FROM leadgen_quotes WHERE id IN (SELECT quote_id FROM owners)
+    ORDER BY quote_name, id
+  `).bind(JSON.stringify(sectionIds)).all<Quote>();
+  return results;
+}
+
+export async function sectionCheckHandler(c: AdminContext): Promise<Response> {
+  const db = c.env.DB;
+  const selector = idSelector("section", c.req.param("id") ?? "");
+  const section = selector && await db.prepare(`SELECT id, public_id FROM leadgen_sections WHERE ${selector.column} = ?`)
+    .bind(selector.value).first<{ id: number; public_id: string }>();
+  if (!section) return c.json({ error: "Not Found" }, 404);
+  const quotes = await quotesPlacingSections(db, [section.id]);
+  const findings = [];
+  for (const quote of quotes) {
+    for (const finding of await runCheck(db, quote, c.env)) {
+      if (finding.section === section.public_id) findings.push({
+        ...finding, quote: quote.public_id, quote_name: quote.quote_name,
+      });
+    }
+  }
+  return c.json({ findings });
 }
 
 export async function checkQuoteProblems(db: D1Database, quote: Quote, env?: Env): Promise<Problem[]> {
