@@ -2064,6 +2064,10 @@ export class LgEngine {
       if (section !== undefined) this.applySectionDefaults(section);
     }
 
+/*LG_DYN*/ if (__LG_DYN__) {
+      // Boot paints twice. A goTo can also target a sibling already on this screen.
+      var openingScreen = fireView && this.currentSectionEl()?.hidden;
+    } /*END_LG_DYN*/
     const shownEls = render.showPageSections(this.root, visibleInPage);
     const [first] = shownEls;
     for (let k = 0; k < visibleInPage.length; k++) {
@@ -2128,6 +2132,9 @@ export class LgEngine {
       this.store.state.back_stack.length > 0 || this.historyFallbackArmed(),
     );
     if (focus && first && first.isConnected) render.focusSection(first);
+/*LG_DYN*/ if (__LG_DYN__) {
+      if (openingScreen) window.scrollTo?.({ top: 0, behavior: "instant" });
+    } /*END_LG_DYN*/
     // F18: {make}/{year} in the headlines (vehicle.ts vehicleNames).
     this.vNames();
     this.updateProgressUi();
