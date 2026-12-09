@@ -1458,29 +1458,7 @@ const THEMES_TAB_SCRIPT = `
     return e;
   }
 
-  // G-G3 (ruling R9 + R12): the first rail edit turns an applied saved theme
-  // into this quote's own inline copy, and an inline theme has no place for
-  // the theme record's dyn groups (designs/theme-dyn.ts; serve.ts reads them
-  // from a record only). Before that copy is made the operator is asked, in
-  // plain words; Cancel writes nothing. Asked ONLY when the record has one of
-  // the Theme manager's Motion / Pop-ups / Visuals / Checkout groups set
-  // ('toast' is the Pop-ups tab's Short messages section); otherwise the
-  // released one-GET-then-PUT path runs unchanged.
-  var THEME_COPY_DROPS = ['motion', 'popups', 'toast', 'visuals', 'checkout'];
-  var THEME_COPY_TEXT = 'This makes a copy of the theme for this funnel. The copy keeps colours, type and shapes, but not Motion, Pop-ups, Visuals and Checkout. To change those, edit the theme in Theme manager. Continue?';
-  function themeCopyDropsGroups(rec) {
-    var dyn = rec && rec.dyn;
-    var i;
-    if (!dyn || typeof dyn !== 'object') { return false; }
-    for (i = 0; i < THEME_COPY_DROPS.length; i++) {
-      var g = dyn[THEME_COPY_DROPS[i]];
-      if (g && typeof g === 'object' && hasAnyKey(g)) { return true; }
-    }
-    return false;
-  }
-  // The same single fail-closed preset read as presetInlineOrAbort (shared
-  // snippet), returning the record itself so its dyn groups can be checked;
-  // the inline values still come from the shared inlineThemeFromPreset.
+  // Read the preset once so the warning and the inline copy use the same record.
   function presetRecordOrAbort(themeId) {
     return fetch('/api/admin/leadgen/themes/' + encodeURIComponent(themeId), {
       credentials: 'same-origin', headers: { 'Accept': 'application/json' }
@@ -1497,7 +1475,7 @@ const THEMES_TAB_SCRIPT = `
   function closeThemeCopy(ok) {
     var answer = themeCopyAnswer;
     themeCopyAnswer = null;
-    if (themeCopyDialog) { themeCopyDialog.className = 'lg-board-guard lg-hidden'; }
+    if (themeCopyDialog) { themeCopyDialog.overlay.className = 'lg-board-guard lg-hidden'; }
     if (answer) { answer(ok); }
   }
   function buildThemeCopyDialog() {
@@ -1513,7 +1491,6 @@ const THEMES_TAB_SCRIPT = `
     body.className = 'lg-board-guard-body';
     body.setAttribute('id', 'lg-theme-copy-text');
     body.style.color = 'var(--c-text)';
-    body.textContent = THEME_COPY_TEXT;
     var foot = document.createElement('div');
     foot.className = 'lg-board-guard-foot';
     var cancel = document.createElement('button');
@@ -1537,16 +1514,17 @@ const THEMES_TAB_SCRIPT = `
     panel.appendChild(foot);
     overlay.appendChild(panel);
     document.body.appendChild(overlay);
-    return overlay;
+    return { overlay: overlay, body: body, cancel: cancel };
   }
   // Resolves true (Continue) or false (Cancel / Escape).
-  function askThemeCopy() {
+  function askThemeCopy(drops) {
     return new Promise(function (resolve) {
       if (!themeCopyDialog) { themeCopyDialog = buildThemeCopyDialog(); }
+      var names = drops.length === 1 ? drops[0] : drops.slice(0, -1).join(', ') + ' and ' + drops[drops.length - 1];
+      themeCopyDialog.body.textContent = 'Create a copy of this theme for this funnel without ' + names + '?';
       themeCopyAnswer = resolve;
-      themeCopyDialog.className = 'lg-board-guard';
-      var cancelBtn = themeCopyDialog.querySelector ? themeCopyDialog.querySelector('[data-theme-copy-cancel]') : null;
-      if (cancelBtn && cancelBtn.focus) { cancelBtn.focus(); }
+      themeCopyDialog.overlay.className = 'lg-board-guard';
+      themeCopyDialog.cancel.focus();
     });
   }
   function themeCopyCancelled() {
@@ -1597,18 +1575,16 @@ const THEMES_TAB_SCRIPT = `
         if (typeof current.theme_id === 'string' && current.theme_id !== '') {
           // FAIL-CLOSED (R2 P2 FIX-FIRST-2): an unreadable preset ABORTS here
           // — no PUT, stored theme untouched (see the shared snippet).
-          // G-G3: read the record once, ask before a copy that drops its
-          // Motion / Pop-ups / Visuals / Checkout groups; Cancel aborts here.
           return presetRecordOrAbort(current.theme_id).then(function (rec) {
-            var inlineCopy = inlineThemeFromPreset(rec);
-            if (!themeCopyDropsGroups(rec)) { return inlineCopy; }
+            var drops = presetCopyDrops(rec);
+            if (drops.length === 0) { return rec; }
             ownsThemeCopy = true;
             themeCopyBusy = true;
-            return askThemeCopy().then(function (ok) {
+            return askThemeCopy(drops).then(function (ok) {
               if (!ok) { throw themeCopyCancelled(); }
-              return inlineCopy;
+              return rec;
             });
-          });
+          }).then(inlineThemeFromPreset);
         }
         var inline = {};
         var k;

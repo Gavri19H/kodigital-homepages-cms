@@ -42,6 +42,7 @@ import { resolveTokens, type ThemeJson } from "../src/public/leadgen/designs/the
 import { mintPublicId } from "../src/leadgen/ids";
 import type { Env } from "../src/env";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
+import { miniDocument } from "./helpers/mini-dom";
 
 // ===========================================================================
 // MAJOR-2 — the theme's card layout owns the column axis (pure render unit)
@@ -391,6 +392,7 @@ async function json<T>(res: Response, label: string): Promise<T> {
 
 interface IslandHandle {
   fire(kind: "change" | "click", target: Record<string, unknown>): void;
+  continueThemeCopy(): void;
   // R2 P2 FIX-FIRST-2: the document-level palette seam quotes-tabs/funnel.ts
   // announces on (lg:palette-draft-change). `docListenerCount` proves the
   // island actually SUBSCRIBED (fail-before: zero listeners existed).
@@ -443,7 +445,9 @@ function bootThemesIsland(env: Env, funnelPublicId: string, variantPublicId: str
     getAttribute: (n: string) => (n === "data-is-control" ? "true" : null),
     querySelectorAll: () => [],
   };
+  const dialogs = miniDocument("<body></body>");
   const document = {
+    body: dialogs.body,
     querySelector(sel: string) {
       if (sel === "[data-lg-themes-tab]") return root;
       if (sel === "#lg-quote-editor") return editorRoot;
@@ -454,8 +458,8 @@ function bootThemesIsland(env: Env, funnelPublicId: string, variantPublicId: str
       if (stableById[id] === undefined) stableById[id] = el();
       return stableById[id];
     },
-    createElement: () => el(),
-    createTextNode: () => ({}),
+    createElement: dialogs.createElement,
+    createTextNode: dialogs.createTextNode,
     addEventListener(kind: string, fn: (ev: unknown) => void) {
       (docListeners[kind] ??= []).push(fn);
     },
@@ -491,6 +495,7 @@ function bootThemesIsland(env: Env, funnelPublicId: string, variantPublicId: str
     fire(kind, target) {
       for (const fn of listeners[kind] ?? []) fn({ target });
     },
+    continueThemeCopy() { dialogs.querySelector("[data-theme-copy-continue]")!.click(); },
     dispatchDoc(type, detail) {
       for (const fn of docListeners[type] ?? []) fn({ type, detail });
     },
@@ -554,6 +559,9 @@ describeDb("R2 P2 FIX-FIRST MINOR-1 — a preset survives the first control edit
     // Edit ONE control through the REAL rail listener: Corners = round.
     island.fire("change", { getAttribute: (n: string) => (n === "data-theme-key" ? "scales.radius" : null), value: "round" });
     island.flushTimer();
+    await island.settle();
+    // contract KEYS.md §9, L8b-41
+    island.continueThemeCopy();
     await island.settle();
 
     const after = await json<{ theme: Record<string, unknown> }>(await admin.request(`${API}/funnels/${funnel}/theme`, jsonInit("GET"), env), "read theme back");
@@ -1005,6 +1013,9 @@ describeDb("R2 P2 FIX-FIRST-2 FIX 2 — a preset's mappable fonts survive the fi
     island.flushTimer();
     await island.settle();
 
+    // contract KEYS.md §9, L8b-41
+    island.continueThemeCopy();
+    await island.settle();
     const after = await json<{ theme: Record<string, unknown> }>(
       await admin.request(`${API}/funnels/${funnel}/theme`, jsonInit("GET"), env),
       "read theme back",

@@ -3,8 +3,7 @@
 // inline copy, and that copy cannot carry the theme's Motion, Pop-ups,
 // Visuals and Checkout settings. Before that copy is made, the operator is
 // asked in plain words, with Continue / Cancel. Cancel = no save, nothing
-// changes. No dialog at all when the applied theme has none of those groups
-// set (released behaviour unchanged).
+// changes. The question names every setting that the inline copy will lose.
 //
 // Driven by EXECUTING the real served island script (renderThemesTabPanel) in
 // a node:vm context whose fetch is wired into the REAL admin router over a
@@ -22,8 +21,9 @@ import { createDb, env as sqliteEnv, hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const API = "/api/admin/leadgen";
 // contract C28, L10-02
+// contract KEYS.md §9, L8b-41
 const CONFIRM_TEXT =
-  "This makes a copy of the theme for this funnel. The copy keeps colours, type and shapes, but not Motion, Pop-ups, Visuals and Checkout. To change those, edit the theme in Theme manager. Continue?";
+  "Create a copy of this theme for this funnel without Base text size and Motion?";
 
 function memoryKv(): KVNamespace {
   const store = new Map<string, string>();
@@ -313,17 +313,21 @@ describe.skipIf(!hasSqlite)("G-G3 - confirm before the rail save copies a saved 
     });
   }
 
-  it("none of the 4 groups set (plain theme, or only Card look): no dialog, saves at once as released", async () => {
+  // contract KEYS.md §9, L8b-41
+  it("asks about Base text size on its own and alongside Card look before saving", async () => {
     for (const dyn of [null, { card_look: { picture: "round" } }]) {
       const { env, funnel, variant } = await setup(dyn);
       const island = bootIsland(env, funnel, variant);
       await island.settle();
-      const before = island.createdElements();
       island.edit("scales.radius", "round");
       island.flushTimer();
       await island.settle();
-      expect(island.dialog()).toBeNull();
-      expect(island.createdElements() - before).toBe(0);
+      const names = dyn ? "Base text size and Card look" : "Base text size";
+      expect(walk(island.dialog()!).map(n => n.textContent))
+        .toContain(`Create a copy of this theme for this funnel without ${names}?`);
+      expect(puts(island)).toHaveLength(0);
+      island.click("data-theme-copy-continue");
+      await island.settle();
       expect(puts(island)).toHaveLength(1);
       expect(await storedTheme(env, funnel)).toMatchObject({ palette: { brand_primary: "#0F1F3D" }, scales: { radius: "round" } });
     }
