@@ -3,7 +3,6 @@ import { ensureDynamicRegistered } from "../../../../../public/leadgen/dynamic";
 import { dynOptionGroups } from "../../../../../public/leadgen/dynamic/registry";
 import { allControlsOf, std } from "../../engine";
 import type { Binding, ControlId, ScalarBinding } from "../../types";
-import { WIDGET_ID as offerMapWidget } from "../../widgets/offer-map";
 import { vehicleSource, type EntrySpecPart } from "./shared";
 
 const choiceIds = allControlsOf(["part-choice"]);
@@ -29,7 +28,6 @@ const otherLabel = choiceId("other-label");
 const values = choiceId("values-from-answers");
 const answerLayout = choiceId("on-phones");
 const requiredWhen = choiceId("must-be-answered-only-when");
-const offerMap = choiceId("where-the-answer-goes");
 const afterAnswer = choiceId("after-an-answer");
 const spacing = getFunnelDesign(null).spacing; // The Studio's curatedTokenOptions (ui-section-studio.ts:1849).
 
@@ -98,9 +96,6 @@ const choiceBindings: Record<ControlId, Binding> = {
     kind: "widget", widget: "rules", covers: [requiredWhen], owns: ["props.requiredWhen"], config: { use: "required-when" },
   },
   [choiceId("if-it-is-not-answered-say")]: choiceField("props.dyn.messages.if_not_answered", "K5b-04", { absentOption: "" }),
-  [offerMap]: {
-    kind: "widget", widget: offerMapWidget, owner: "section", covers: [offerMap], owns: ["answer_maps"], config: { use: offerMapWidget },
-  },
   // The mode, delay, pop-up and answer-specific messages are collected together. Some modes require a companion field.
   [afterAnswer]: {
     kind: "widget", widget: "dyn-group", config: { groupKey: "after_answer" }, owns: ["props.dyn.after_answer"],
@@ -121,39 +116,40 @@ const choiceBindings: Record<ControlId, Binding> = {
   }),
 };
 
-const mediaReason = "Needs a widget over the answer_media group. A first edit needs both place and size, and answer buttons also need a media item.";
-const revealReason = "On Choice, switching to All together must remove the reveal and its gap together. A single field leaves an invalid limit group, and the current Limits editor also offers container-only settings.";
-const unitsReason = "The Choice units editor must preserve saved labels for retired answers, inactive custom units and an absent country list when editing another field (L3-10 follow-up).";
-const layoutRowReason = "Available inside On phones. A dedicated catalogue row needs the dynamic group adapter to forward edits to the corresponding choice_look input.";
-const afterAnswerRowReason = "Available inside After an answer. A dedicated catalogue row needs the dynamic group adapter to forward edits to the corresponding after_answer input.";
+const mediaReason = "NEEDS: a widget over the answer_media group. A first edit requires both place and size, and answer buttons also require a media item.";
+const revealReason = "NEEDS: a Choice editor for K5a-05 and K5a-06. All together must clear both reveal and gap. The current Limits editor also offers container-only settings.";
+const unitsReason = "NEEDS: Units widget must keep untouched unit settings (A/dynamic/l2/units.ts:249 collector deletes saved labels/custom pairs and writes an absent country list)";
+const layoutRowReason = "NEEDS: choice_look row support in the dynamic group adapter. On phones already exposes this setting.";
+const afterAnswerRowReason = "NEEDS: after_answer row support in the dynamic group adapter. After an answer already exposes this setting.";
 const choicePendingReasons: Record<ControlId, string> = {
-  [otherToggle]: "Use the checkbox inside Other list. Its Studio change handler creates the required first answer; the separate toggle needs to run that handler on enable.",
-  [choiceId("keep-only-this-answer-answers-and-other-last-when-shuffled")]: "A missing keep_special_last means On. This toggle needs support for default-on booleans without catalogue option labels (K5a-02).",
-  [choiceId("pre-picked-answer")]: "The picker must list this question’s answers and clear the legacy default on edit. The answers-table widget needs a use for the Studio’s choice default control.",
+  [otherToggle]: "NEEDS: answers-table support for forwarding this toggle to the Other list checkbox. Its Studio change handler creates the required first answer.",
+  [choiceId("keep-only-this-answer-answers-and-other-last-when-shuffled")]: "NEEDS: default-on toggles for K5a-02. A missing keep_special_last means On, and the catalogue supplies no option labels.",
+  [choiceId("pre-picked-answer")]: "NEEDS: answers-table support for the Studio’s choice default picker. It must list this question’s answers and clear the legacy default on edit.",
   [choiceId("units-for-these-answers/units")]: unitsReason,
   [choiceId("custom-pair-first-unit-saved-second-unit")]: unitsReason,
   [choiceId("follow-the-unit-picked-on")]: unitsReason,
   [choiceId("units-for-these-answers/start-in")]: unitsReason,
   [choiceId("countries-that-start-in-the-second-unit")]: unitsReason,
-  [choiceId("style/look")]: "Picking Buttons, Tall cards or Icon cards needs a part type switch in the same picture picker as the saved answer looks (lane 1).",
-  [choiceId("style/width")]: "Custom width needs the measured width from the canvas drag. It has no fixed chip value.",
-  [choiceId("picked-answer-looks")]: "The part stores a wash or a mark. Outline is a theme setting and has no picked-answer override.",
+  [choiceId("style/look")]: "NEEDS: lane 1 picture picker for K5a-13 that can also change the part type when picking Buttons, Tall cards or Icon cards.",
+  [choiceId("style/width")]: "NEEDS: measured width from the canvas drag for the Custom chip.",
+  [choiceId("picked-answer-looks")]: "NEEDS: a picked-answer override for Outline. The part stores a wash or a mark, and Outline is a theme setting.",
   [choiceId("pictures-and-icons-on-the-answers/place")]: mediaReason,
   [choiceId("pictures-and-icons-on-the-answers/size")]: mediaReason,
   [choiceId("picture-reaches-the-card-edge")]: mediaReason,
-  [choiceId("picture-fit")]: "The visitor reads props.image_fit on native picture grids. Neither Choice type uses it for answer media.",
-  [choiceId("answer-text-colour")]: "A role selection must replace any existing props.choice_text.text_color_hex. The section validator rejects a role and a hex together.",
+  [choiceId("picture-fit")]: "NEEDS: visitor support for picture fit on Choice answer media. The visitor reads props.image_fit on native picture grids.",
+  [choiceId("answer-text-colour")]: "NEEDS: a theme-role picker that clears any saved props.choice_text.text_color_hex. The section validator rejects a role and a hex together.",
   [choiceId("question-label-on-the-page")]: layoutRowReason,
   [choiceId("show-each-answer-s-small-line-under-its-label")]: layoutRowReason,
-  [choiceId("more-style/height")]: "Custom height needs its measured pixel value. It has no fixed chip value.",
-  [choiceId("side-by-side-with-the-next-part")]: "Pairing writes a shared row ID on adjacent parts and checks the three-part limit. It needs the Studio’s placement action.",
+  [choiceId("more-style/height")]: "NEEDS: measured height in pixels for the Custom chip.",
+  [choiceId("side-by-side-with-the-next-part")]: "NEEDS: the Studio’s placement action to assign a shared row ID to adjacent parts and check the three-part limit.",
   [choiceId("answers-come-in")]: revealReason,
   [choiceId("animation/gap-between-answers")]: revealReason,
+  [choiceId("where-the-answer-goes")]: "NEEDS: lane 1 — section-owned record read from the open Studio section, no request on open or on a blocked Save (fbc-1-w0f-6-live-lock)",
   [choiceId("wait-before-moving-on")]: afterAnswerRowReason,
   [choiceId("pop-up-to-open")]: afterAnswerRowReason,
   [choiceId("only-after-these-answers")]: afterAnswerRowReason,
   [choiceId("message-per-answer")]: afterAnswerRowReason,
-  [choiceId("next-screen-per-answer")]: "The After an answer editor offers Go to a screen. It needs a destination picker for each of this question’s saved answer values.",
+  [choiceId("next-screen-per-answer")]: "NEEDS: K5a-11 destination picker for each saved answer value. After an answer already offers Go to a screen.",
 };
 
 // The registered key alone does not guarantee the choice validator or visitor projection has landed.
@@ -180,7 +176,7 @@ function bindChoiceEnum(id: ControlId, binding: ScalarBinding, reason: string): 
 }
 
 ensureDynamicRegistered();
-const switchReason = "L5a-06b must validate and project this units switch setting on both Choice types. Their unit pairs currently use choice_units.";
+const switchReason = "NEEDS: L5a-06b to validate and project this units switch setting on both Choice types. Their unit pairs currently use choice_units.";
 bindChoiceEnum(choiceId("switch-sits"), choiceField("props.dyn.units.switch_place", "K5a-03", {
   valueMap: choices({ "Above the answers": "above_answers", "Under the headline": "under_headline" }), seed: "drawn",
 }), switchReason);
@@ -189,16 +185,16 @@ bindChoiceEnum(choiceId("unit-switch-on-the-page"), choiceField("props.dyn.units
 }), switchReason);
 bindChoiceEnum(choiceId("when-an-answer-is-picked"), choiceField("props.dyn.answer_motion.picked", "K5a-08", {
   valueMap: choices({ None: "none", Pop: "pop", "Tick draws in": "tick_draws", Glow: "glow" }), seed: "drawn",
-}), "L5a-06a must validate and project the picked motion on Choice.");
+}), "NEEDS: L5a-06a to validate and project the picked motion on Choice.");
 bindChoiceEnum(choiceId("when-the-answer-is-wrong"), choiceField("props.dyn.answer_motion.wrong", "K5a-10", {
   valueMap: choices({ None: "none", Shake: "shake" }), seed: "drawn",
-}), "L5a-07 must validate and project the wrong-answer motion on Choice.");
+}), "NEEDS: L5a-07 to validate and project the wrong-answer motion on Choice.");
 
 export const part: EntrySpecPart = {
   entry: "part-choice",
   bindings: {
     ...choiceBindings,
-    "part-choice/content/answers-come-from": vehicleSource("part-choice"),
+    [choiceId("answers-come-from")]: vehicleSource("part-choice"),
   },
   pendingReasons: choicePendingReasons,
   typeMap: { IconCardAnswerGrid: "part-choice" },

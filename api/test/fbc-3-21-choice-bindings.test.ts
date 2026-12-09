@@ -100,7 +100,7 @@ it("accounts for every catalogue control once, preserves the shared bindings, an
   const pending = spec.pending.filter(id => id.startsWith(prefix));
   expect([...claims, ...pending].sort()).toEqual([...ids].sort());
   expect(Object.keys(spec.pendingReasons ?? {}).filter(id => id.startsWith(prefix)).sort()).toEqual([...pending].sort());
-  for (const id of pending) expect(spec.pendingReasons?.[id]?.trim(), id).toBeTruthy();
+  for (const id of pending) expect(spec.pendingReasons?.[id], id).toMatch(/^NEEDS: \S/);
   for (const [id, shared] of Object.entries(engine.std(entry.id))) expect(spec.bindings[id], id).toEqual(shared);
   for (const item of drawn) {
     const binding = spec.bindings[item.id];
@@ -132,24 +132,23 @@ it("matches the Choice contract keys to their records and paths in the real regi
   }
 });
 
-it("routes answer rows, Other, rules, values and offer maps to the editors for their owning records", () => {
+it("routes answers, Other, vehicle, values and rules to their part editors", () => {
   const uses = [
-    ["Answers", "answers-table", "part", "choices"],
-    ['"Other" label', "answers-table", "part", "props.other"],
-    ['"Other" list (1–50 answers)', "answers-table", "part", "props.other"],
-    ["Answers come from", "vehicle", "part", "props.choice_source"],
-    ["Values from answers", "values", "part", "props.dyn.vars"],
-    ["Must be answered only when", "rules", "part", "props.requiredWhen"],
-    ["Where the answer goes", "offer-map", "section", "answer_maps"],
+    ["Answers", "answers-table", "choices"],
+    ['"Other" label', "answers-table", "props.other"],
+    ['"Other" list (1–50 answers)', "answers-table", "props.other"],
+    ["Answers come from", "vehicle", "props.choice_source"],
+    ["Values from answers", "values", "props.dyn.vars"],
+    ["Must be answered only when", "rules", "props.requiredWhen"],
   ] as const;
-  for (const [label, widget, owner, path] of uses) {
+  for (const [label, widget, path] of uses) {
     const id = control(label);
     const matches = Object.entries(spec.bindings).filter(([host, binding]) =>
       binding.kind === "widget" && (host === id || binding.covers.includes(id)));
     expect(matches, label).toHaveLength(1);
     const binding = matches[0]![1];
     expect(binding).toMatchObject({ kind: "widget", widget, owns: expect.arrayContaining([path]) });
-    if (binding.kind === "widget") expect(binding.owner ?? "part", label).toBe(owner);
+    if (binding.kind === "widget") expect(binding.owner ?? "part", label).toBe("part");
   }
 });
 
@@ -169,21 +168,36 @@ function openStudio({ row, content, node }: ReturnType<typeof copiedChoice>) {
   const document = miniDocument(`<html><body>${html}<script id="lg-section-data" type="application/json">${data}</script></body></html>`);
   const beforePaint = SECTION_STUDIO_SCRIPT.indexOf("  // --- first paint");
   expect(beforePaint).toBeGreaterThan(0);
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({}));
   const island = new Script(SECTION_STUDIO_SCRIPT.slice(0, beforePaint) + `
     return { select: selectComponent, collect: collectSection, mountParts: function () { mountStudioModule('add-part'); } }; }());`).runInNewContext({
     document, URL, URLSearchParams, setTimeout() {}, clearTimeout() {},
-    fetch: async () => Response.json({}), window: { location: { search: "?inspector=2", href: "https://studio.test/" }, addEventListener() {} },
+    fetch, window: { location: { search: "?inspector=2", href: "https://studio.test/" }, addEventListener() {} },
   }) as { select(id: string): void; collect(): { content_json: string }; mountParts(): void };
+  // Classic section slots can request their columns during bootstrap (dynamic/studio-slots.ts:238).
+  const requestsBeforeSelection = fetch.mock.calls.length;
   island.select(node.question_id);
   return {
     collect: () => island.collect().content_json,
     field: (label: string) => document.querySelector(`[data-insp-control="${control(label)}"]`)!,
+    requestsSinceSelection: () => fetch.mock.calls.slice(requestsBeforeSelection).map(([url]) => url),
     addChoice() {
       island.mountParts();
       document.querySelector(`button[data-part-id="${entry.id}"]`)!.click();
     },
   };
 }
+
+// contract ENGINE §5.6, L3-21 (conductor round 19)
+it.each(cases)("selects a copied $type without adding a section request for offer maps", example => {
+  const copy = copiedChoice(example);
+  const studio = openStudio(copy);
+  const label = "Where the answer goes";
+  expect(spec.pendingReasons?.[control(label)]).toContain("NEEDS: lane 1");
+  expect(studio.field(label).hasAttribute("data-insp-pending")).toBe(true);
+  expect(studio.collect()).toBe(copy.row.content_json);
+  expect(studio.requestsSinceSelection()).not.toContain(`/api/admin/leadgen/sections/${copy.row.public_id}`);
+});
 
 it("edits Other's label from its own catalogue row and keeps the answers in both lists", () => {
   const copy = copiedChoice(cases[0]);
@@ -305,6 +319,11 @@ it("preserves saved unit labels, dormant custom names and an implicit country li
   const editor = field("Units");
   expect(inspector.collect(node)).toEqual({ changed: false, record: node });
   if (editor.hasAttribute("data-insp-pending")) {
+    for (const label of ["Units", "Custom pair: first unit (saved), second unit", "Follow the unit picked on",
+      "Start in", "Countries that start in the second unit"]) {
+      expect(field(label).hasAttribute("data-insp-pending"), label).toBe(true);
+      expect(spec.pendingReasons?.[control(label)]).toContain("NEEDS: Units widget must keep untouched unit settings");
+    }
     expect(editor.querySelectorAll("[data-insp-option]").every(option => option.hasAttribute("disabled"))).toBe(true);
     const helper = field("Help line under the answers").querySelector("input")!;
     helper.value = "Choose a weight.";
