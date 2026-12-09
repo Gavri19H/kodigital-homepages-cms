@@ -578,10 +578,17 @@ export const PLAN_SCRIPT = String.raw`(function () {
       .map(function (item) { return item.value; });
   }
 
+  // A picker shows membership. A saved filter may repeat a value or use a different order.
+  function sameSelection(saved, picked) {
+    if (!saved) return false;
+    var values = new Set(picked);
+    return values.size === new Set(saved).size && saved.every(function (id) { return values.has(id); });
+  }
+
   function saveFilter(result, key, select) {
     var ids = selected(select);
     var saved = result[key];
-    if (saved && saved.length === ids.length && saved.every(function (id) { return ids.includes(id); })) return;
+    if (sameSelection(saved, ids)) return;
     if (saved || ids.length) result[key] = ids;
   }
 
@@ -737,9 +744,10 @@ export const PLAN_SCRIPT = String.raw`(function () {
     var existingBox = find('[data-l11-existing]');
     var existing = named(form, 'existing_accounts');
     var newOnly = named(form, 'new_accounts_only');
+    var initialExisting = base.rules.new_accounts_only ? 'none' : base.rules.existing_fields ? 'only' : 'all';
     function profileCell() { return account && action.value === 'profile'; }
     if (account) {
-      existing.value = base.rules.new_accounts_only ? 'none' : base.rules.existing_fields ? 'only' : 'all';
+      existing.value = initialExisting;
       syncExisting = function () {
         var profile = profileCell();
         existingBox.hidden = !profile;
@@ -772,12 +780,13 @@ export const PLAN_SCRIPT = String.raw`(function () {
             entries.forEach(function (entry) { if (entry.flags[key] && entry.originalName === name) names.push(entry.name); });
           });
           entries.forEach(function (entry) { if (entry.flags[key]) names.push(entry.name); });
-          return Array.from(new Set(names));
+          return sameSelection(saved, names) ? saved : Array.from(new Set(names));
         }
         var required = ticked(rules.require, 'skip');
         if (required.length || rules.require) rules.require = required;
-        if (profileCell() && existing.value === 'only') rules.existing_fields = ticked(rules.existing_fields, 'existing');
-        else delete rules.existing_fields;
+        if (profileCell() && (existing.value === 'only' || (existing.value === initialExisting && rules.existing_fields))) {
+          rules.existing_fields = ticked(rules.existing_fields, 'existing');
+        } else delete rules.existing_fields;
         var cell = Object.assign({}, base, { event: event, fields: fields, rules: rules });
         if (account && action.value) {
           cell.op = action.value;

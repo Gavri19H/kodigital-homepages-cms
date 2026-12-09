@@ -1,10 +1,19 @@
-import type { ScalarBinding, ValueMapEntry } from "../../types";
+import type { ScalarBinding, ValueMapEntry, WidgetBinding } from "../../types";
 import { controlId, type EntrySpecPart } from "./shared";
 
 const entry = "scr-connections";
 const id = (tab: string, label: string) => controlId(entry, tab, label);
-const form = "NEEDS: L9b-39 offers-legacy registration for the selected connector form";
-const vault = "NEEDS: L9b-39 offers-legacy registration for the connector vault editor";
+
+// edit() builds the fields for one connector when its card is opened. Vault inputs,
+// their Save key buttons and the header/pixel row readers must stay in that dialog.
+function editor(tab: string, label: string, connector: string, selector: string, field?: string): Record<string, WidgetBinding> {
+  const control = id(tab, label);
+  return { [control]: {
+    kind: "widget", widget: "offers-legacy", owner: "quote-area:connectors", covers: [control],
+    owns: field === "plan" ? ["plan"] : field ? ["connectors"] : [],
+    config: { connector, selector, field },
+  } };
+}
 
 function connectorField(field: string, valueMap?: ValueMapEntry[]): ScalarBinding {
   const path = "connectors.$row." + field;
@@ -39,6 +48,16 @@ export const connectorFields: Readonly<Record<string, ScalarBinding>> = {
 export const part: EntrySpecPart = {
   entry,
   bindings: {
+    ...editor("Amplitude", "API key", "amplitude", '[name="api_key"]'),
+    ...editor("Facebook", "Pixels", "facebook", '[name="pixel_id"]', "facebook.pixel_ids"),
+    ...editor("Facebook", "Access token", "facebook", '[name="capi_token"]'),
+    ...editor("Facebook", "Test event code", "facebook", '[name="test_event_code"]'),
+    // The connector editor applies this label to its own Purchase cells.
+    ...editor("Google", "Conversion label", "google_ads", '[name="conversion_label"]', "plan"),
+    ...editor("AppLovin and Loops", "Loops API key", "loops", '[name="api_key"]'),
+    ...editor("AppLovin and Loops", "Test email endings", "loops", '[name="test_address_pattern"]', "web.test_address_pattern"),
+    ...editor("Web address", "Headers", "web",
+      '[name="header_name"], [name="header_source"], [name="header_value"], [name="key_name"], h4 + div + button', "web.headers"),
     // The builder board edits the funnel pixel in Funnel settings (quotes-tabs/funnel.ts:5096).
     [id("Facebook", "Funnel pixel (from Funnels board › Funnel settings)")]: { kind: "link", to: "#tab=builder" },
     // Each row belongs to this quote's site link (dynamic/l11/tab.ts:24–36).
@@ -60,19 +79,11 @@ export const part: EntrySpecPart = {
     ...Object.fromEntries(Object.entries(connectorFields).map(([control, binding]) => [
       control, "NEEDS: lane 1 selected connector sample for conformance check 4 (" + binding.path + ")",
     ])),
-    [id("Amplitude", "API key")]: vault,
     [id("Amplitude", "Test email endings")]:
       "NEEDS: Amplitude test-email endings consumer and editor (test_address_pattern is used only for Loops)",
-    [id("Facebook", "Pixels")]: form,
-    [id("Facebook", "Access token")]: vault,
-    [id("Facebook", "Test event code")]: vault,
     [id("Facebook", "API version")]:
       "NEEDS: lane 1 selected Facebook sample and fixed select options (API version has drawn v20.0 but no catalogue options)",
-    [id("Google", "Conversion label")]: form + " (every Purchase cell of the selected connector)",
-    [id("AppLovin and Loops", "Loops API key")]: vault,
-    // The current editor also reads the older regular-expression encoding (dynamic/l11/tab.ts:38–42).
-    [id("AppLovin and Loops", "Test email endings")]: form,
-    [id("App account", "App internal key")]: vault,
-    [id("Web address", "Headers")]: form,
+    [id("App account", "App internal key")]:
+      "NEEDS: selected product offer for its app_internal_key vault editor (the App account connector has no key slot)",
   },
 };

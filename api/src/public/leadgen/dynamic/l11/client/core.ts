@@ -31,7 +31,7 @@ interface RunnerContext {
 export interface Runners {
   account(cell: ProjectedCell, ctx: RunnerContext & {
     quotePublicId: string; emit: LgDynRuntime["emit"]; answers: LgDynEngineApi["answers"];
-  }): Promise<void> | void;
+  }): Promise<true | void> | void;
   pixel(cell: ProjectedCell, ctx: RunnerContext & { eventId: string; test: boolean }): string[];
   // Shipped by the account pack, which the connectors area always loads with this one:
   // the main pack has no bytes left within its budget.
@@ -232,7 +232,9 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
     function allowed(cell: ProjectedCell) {
       const rules = cell.r;
       if (!rules) return true;
-      if (rules.screens?.length && (!screen || !rules.screens.includes(screen))) return false;
+      const cellScreen = moment === "button_tapped" && cell.op === "set_password" && typeof props.section === "string"
+        ? props.section : screen;
+      if (rules.screens?.length && (!cellScreen || !rules.screens.includes(cellScreen))) return false;
       if (rules.popups && popupMoments.includes(moment)
           && (typeof props.popup !== "string" || !rules.popups.includes(props.popup))) return false;
       const part = props.part_name ?? props.part ?? props.question_key;
@@ -322,9 +324,17 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
           const deadline = cell.op === "register" && seconds !== undefined
             ? new Promise<void>(resolve => { registerTimer = setTimeout(resolve, seconds * 1000); })
             : cap;
-          const account = Promise.race([runners.account(cell, {
+          let action = runners.account(cell, {
             plan, values, props, quotePublicId: quote, emit: runtime.emit, answers: () => engine.answers(),
-          }), deadline]);
+          });
+          if (moment === "button_tapped" && cell.op === "set_password" && cell.r?.how_often === "page") {
+            // Walk controller.ts:3245,3252–3258 unlocks the form after a rejected save.
+            // Keep the claim through the actual request, even if the dispatch deadline expires.
+            action = Promise.resolve(action).catch(() => undefined).then(saved => {
+              if (!saved) pageOnce.delete(cell.k);
+            });
+          }
+          const account = Promise.race([action, deadline]);
           // Walk 6620ff0 controller.ts:1495,1523–1526 and analytics.ts:1750–1771.
           // Start sign-up and dispatch the lead and identifies before opening the next screen.
           if (moment === "email_given" && !dispatched) dispatchPartners();

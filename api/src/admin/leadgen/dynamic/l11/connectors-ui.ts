@@ -97,6 +97,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
   var choices = ${jsonForScriptTag(choices)};
   var momentLabels = ${jsonForScriptTag(DYN_MOMENT_LABELS)};
   var pixelIds = JSON.parse(find('[data-l11-pixel-ids]').textContent);
+  var endingLabels = new Map(JSON.parse(find('[data-l11-loops-endings]').textContent));
   var list = find('[data-l11-list]');
   var picker = find('[data-l11-picker]');
   var editor = find('[data-l11-editor]');
@@ -435,7 +436,14 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       }
       showSource();
       source.addEventListener('change', showSource);
-      readers.set(row, function () { return read(); });
+      var initial = read();
+      readers.set(row, function () {
+        var next = read();
+        if (next.value === initial.value && next.vault === initial.vault) {
+          return next.name === initial.name ? header : Object.assign({}, header, { name: next.name });
+        }
+        return ('vault' in next) === ('vault' in header) ? Object.assign({}, header, next) : next;
+      });
       button(row, 'Remove header', function () {
         if (keyControl) keyControl.remove();
         readers.delete(row);
@@ -535,18 +543,21 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       fields.appendChild(document.importNode(find('[data-l11-measurement-ids]').content, true));
     }
     var facebook = draft.kind === 'facebook';
-    var original = !isNew && (facebook || draft.kind === 'app_account') ? JSON.stringify(draft) : undefined;
+    var original = isNew ? undefined : JSON.stringify(draft);
     var web = facebook ? draft.web || clone(choice.settings.web)
       : draft.kind === 'web' ? draft.web : undefined;
     if (draft.preset === 'loops') {
       var only = field(fields, 'Test mode: only send for test email addresses', 'test_addresses_only', 'checkbox', web.test_addresses_only);
-      var endings = field(fields, 'Test email endings', 'test_address_pattern', 'text', web.test_address_pattern);
+      var pattern = web.test_address_pattern;
+      var endings = field(fields, 'Test email endings', 'test_address_pattern', 'text', endingLabels.has(pattern) ? endingLabels.get(pattern) : pattern);
+      var initialEndings = endings.value;
       endings.placeholder = '@example.com, @test.com';
       var help = element(endings.parentNode, 'p', 'form-help', 'Separate endings with commas, for example @walk.invalid, @example.com.');
       help.setAttribute('id', endings.id + '-help');
       endings.setAttribute('aria-describedby', help.id);
       readers.push(function () {
         if (only.checked || web.test_addresses_only !== undefined) web.test_addresses_only = only.checked;
+        if (endings.value === initialEndings) return;
         if (endings.value.trim()) web.test_address_pattern = endings.value.trim();
         else delete web.test_address_pattern;
       });
@@ -567,14 +578,14 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       }
       var headers = headerRows(fields, web.headers, new Set(keyFields.map(function (key) { return key.name; })), keys.addKey);
       // Read-only tracking details must preserve an omitted web spec and the saved header encoding.
-      var initialHeaders = facebook || draft.preset === 'ga4_server' ? JSON.stringify(headers()) : undefined;
+      var initialHeaders = JSON.stringify(headers());
       var initialUrl = url.value;
       readers.push(function () {
         var nextHeaders = headers();
-        var headersChanged = initialHeaders === undefined || JSON.stringify(nextHeaders) !== initialHeaders;
-        if (facebook && !headersChanged && url.value === initialUrl) return;
+        var headersChanged = JSON.stringify(nextHeaders) !== initialHeaders;
+        if (!headersChanged && url.value === initialUrl) return;
         if (headersChanged) web.headers = nextHeaders;
-        if (!facebook || url.value !== initialUrl) web.url = url.value;
+        if (url.value !== initialUrl) web.url = url.value;
         draft.web = web;
       });
     }
@@ -600,7 +611,8 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     }
     if (draft.kind === 'applovin') {
       var key = field(fields, 'Event key', 'event_key', 'text', draft.applovin.event_key);
-      readers.push(function () { draft.applovin.event_key = key.value; });
+      var initialKey = key.value;
+      readers.push(function () { if (key.value !== initialKey) draft.applovin.event_key = key.value; });
     }
     if (draft.kind === 'app_account') {
       var base = field(fields, 'Address of the app account system', 'base_url', 'url', draft.app_account.base_url);
@@ -622,7 +634,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       }
       if (name.value !== initialName) draft.name = name.value;
       readers.forEach(function (read) { read(); });
-      if (original !== undefined && JSON.stringify(draft) === original) {
+      if (!isNew && plan === area.plan && JSON.stringify(draft) === original) {
         closeDialog(editor);
         return true;
       }

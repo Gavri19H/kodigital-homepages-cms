@@ -11,9 +11,7 @@
 //     failure is still reported;
 //   * one visitor click + one redirect click on the same Offer show as
 //     Clicks 2, Visitor clicks 1, Redirect clicks 1 (Visitor CTR = visitor
-//     clicks ÷ impressions) on the Offer's Analytics tab, and as
-//     "Redirect clicks" 1 in the Offers list — through the REAL admin router,
-//     the REAL endpoint and the list's REAL after-paint script (mini-DOM);
+//     clicks ÷ impressions) in the analytics endpoint and the Offer's stats cards.
 //   * "Clicks" and "CTR" keep counting every click.
 // ClickHouse is always a mock client (no connection).
 
@@ -21,13 +19,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { runInNewContext } from "node:vm";
 import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
 import { LeadgenChError, type LeadgenChClient } from "../src/leadgen/clickhouse";
 import { MIRRORS, chSelect, syncLeadgenAnalytics } from "../src/leadgen/mirror-sync";
-import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -329,7 +325,7 @@ describeDb("the stats copy (mirror-sync.ts) — lg_offer_daily.redirect_clicks �
 });
 
 // ===========================================================================
-// the endpoint + the Analytics tab + the Offers list
+// the endpoint + the Offer's stats cards
 // ===========================================================================
 
 // One visitor click + one redirect click on the same Offer, today, through
@@ -368,6 +364,8 @@ describeDb("Offers stats — one visitor click + one redirect click on the same 
     expect(analytics["rpc"]).toBeCloseTo(32.5, 10); // revenue still spread over every click
   });
 
+  // contract scr-offers-list/content/columns, L9b-INT6-1
+  // L9b-18 retired the analytics list columns. The offer's stats cards show the click breakdown.
   it("Offer → Analytics tab: 'Visitor clicks', 'Redirect clicks', 'Visitor CTR' right after 'Clicks', with the one-line help", async () => {
     const { env, offer } = await seedOneOfEach();
     const res = await admin.request(`/admin/leadgen/offers/${offer.public_id}/edit`, {}, env);
@@ -394,49 +392,6 @@ describeDb("Offers stats — one visitor click + one redirect click on the same 
     expect(help).toContain("Visitor clicks");
     expect(help).toContain("Visitor CTR");
     expect(help).toContain("countdown");
-  });
-
-  it("LeadGen → Offers list: a 'Redirect clicks' column right after 'Clicks', filled with 1 by the list's own after-paint script", async () => {
-    const { env, offer } = await seedOneOfEach();
-    const res = await admin.request("/admin/leadgen/offers", {}, env);
-    expect(res.status).toBe(200);
-    const html = await res.text();
-
-    const headers = [...html.matchAll(/<th scope="col"[^>]*>([^<]+)<\/th>/g)].map((m) => m[1]);
-    const clicksAt = headers.indexOf("Clicks");
-    expect(clicksAt).toBeGreaterThanOrEqual(0);
-    expect(headers[clicksAt + 1]).toBe("Redirect clicks");
-    expect(html).toContain('data-metric-col="redirect_clicks"');
-    expect(html).toContain('<td class="lg-num" data-metric="redirect_clicks"><span class="skel" aria-hidden="true"></span></td>');
-    // the empty row spans every column, the new one included
-    expect(headers.length).toBe(20);
-
-    // Run the list's REAL after-paint script against the REAL page and the REAL endpoint.
-    const doc = miniDocument(html);
-    const fnAt = html.indexOf("function fmtInt(v)");
-    const start = html.lastIndexOf("(function () {", fnAt);
-    const end = html.indexOf("}());", html.indexOf("window.lgUi = {")) + "}());".length;
-    expect(start).toBeGreaterThan(-1);
-    const script = html.slice(start, end);
-    const pending: Array<Promise<unknown>> = [];
-    const fetchStub = (url: string): Promise<Response> => {
-      const p = Promise.resolve(admin.request(url, {}, env));
-      pending.push(p);
-      return p;
-    };
-    const windowObj: Record<string, unknown> = { showToast: () => undefined };
-    runInNewContext(script, { window: windowObj, document: doc, fetch: fetchStub, console });
-    for (let i = 0; i < 50; i++) {
-      await Promise.all(pending.splice(0));
-      await new Promise((r) => setImmediate(r));
-    }
-    const row = doc.querySelector(`tr[data-offer-public-id="${offer.public_id}"]`) as MiniNode;
-    expect(row).not.toBeNull();
-    const cell = (metric: string) => (row.querySelector(`td[data-metric="${metric}"]`) as MiniNode).textContent;
-    expect(cell("clicks")).toBe("2");
-    expect(cell("redirect_clicks")).toBe("1");
-    expect(cell("offer_impressions")).toBe("10");
-    expect(cell("ctr")).toBe("20.00%");
   });
 
   it("an Offer with no stats yet: Redirect clicks 0, Visitor clicks 0, Visitor CTR '—'", async () => {

@@ -35,10 +35,13 @@ export async function renderConnectorsPanel(
       ? settings.ga4_measurement_id : null;
     return { label, id: typeof id === "string" && id.trim() !== "" ? id : null };
   });
-  for (const connector of area.connectors) {
-    if (connector.preset === "loops" && connector.web?.test_address_pattern !== undefined) {
-      connector.web.test_address_pattern = loopsTestEndings(connector.web.test_address_pattern).join(", ");
-    }
+  // The form shows email endings. The editable area keeps the exact stored pattern for Save.
+  const endingLabels = new Map<string, string>();
+  for (const { preset, web } of area.connectors) {
+    const pattern = web?.test_address_pattern;
+    if (preset !== "loops" || pattern === undefined) continue;
+    const label = loopsTestEndings(pattern).join(", ");
+    if (label !== pattern) endingLabels.set(pattern, label);
   }
   const tileLabels = new Map(dynLibraryTiles().map(tile => [tile.defaultType, tile.label]));
   const sections = rows.map(({ public_id, name, nodes, display_mode }) => ({
@@ -81,6 +84,7 @@ export async function renderConnectorsPanel(
   <div data-l11-plan>${extras.planHtml ?? ""}</div>
   <div data-l11-test-link>${extras.testLinkHtml ?? ""}</div>
   <script type="application/json" data-l11-area>${jsonForScriptTag(area)}</script>
+  <script type="application/json" data-l11-loops-endings>${jsonForScriptTag([...endingLabels])}</script>
   <script type="application/json" data-l11-sections>${jsonForScriptTag(popups.length ? { sections, popups } : { sections })}</script>
   <script type="application/json" data-l11-pixel-ids>${jsonForScriptTag(pixels.results.map(row => row.meta_pixel_id))}</script>
 </section>`;
