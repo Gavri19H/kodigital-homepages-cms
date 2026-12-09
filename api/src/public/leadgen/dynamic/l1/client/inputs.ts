@@ -19,7 +19,11 @@ type InputPart = LgComponentConfig & {
   dyn?: {
     input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands" };
     zip_town?: { show_town_under?: boolean };
-    date_look?: { look?: "day_month_year_boxes" | "scroll_wheels" | "calendar_on_page" | "year_only" };
+    date_look?: {
+      look?: "day_month_year_boxes" | "scroll_wheels" | "calendar_on_page" | "year_only";
+      add_no_specific?: boolean;
+      no_date_label?: string;
+    };
     group_look?: { look?: "label_left_right" | "label_above" | "two_per_row" | "labels_inside" | "underline"; line_between_questions?: boolean };
     slider_look?: {
       number_format?: string;
@@ -609,6 +613,55 @@ function bindRangeError(part: InputPart, sectionEl: HTMLElement): void {
   if (!slot(minField)) slot(base)?.setAttribute("data-lg-error-for", minField);
 }
 
+const noDateCss = `
+.l1-date-with-option{display:block}
+.l1-date-with-option:has(input[type=date][hidden]){display:none}
+.l1-date-with-option[data-l1-no-date]>:not(label){opacity:.55}
+.l1-date-with-option>label.lg-btn-answer{display:flex;width:100%;justify-content:flex-start;margin-block-start:var(--lg-space-sm);overflow-wrap:anywhere}
+.l1-date-with-option>label>input{flex:none;accent-color:var(--lg-dyn-role-button_primary_bg,var(--lg-role-button_primary_bg,var(--lg-primary)))}
+`;
+
+function mountNoSpecificDate(input: HTMLInputElement, label: string): void {
+  const control = input.closest(".lg-field-box") ?? input;
+  if (!control.parentNode || input.closest(".l1-date-with-option")) return;
+  const style = document.getElementById("lg-dyn-l1-inputs");
+  if (style && !style.hasAttribute("data-l1-no-date-styles")) {
+    style.appendChild(document.createTextNode(noDateCss));
+    style.setAttribute("data-l1-no-date-styles", "");
+  }
+  // Keep the row below the whole date control, including its icon, picker and Clear button.
+  const wrap = document.createElement("span");
+  wrap.className = "l1-date-with-option";
+  control.parentNode.replaceChild(wrap, control);
+  wrap.appendChild(control);
+  const row = wrap.appendChild(document.createElement("label"));
+  row.className = "lg-btn lg-btn-answer";
+  const checkbox = row.appendChild(document.createElement("input"));
+  checkbox.setAttribute("type", "checkbox");
+  checkbox.setAttribute("autocomplete", "off");
+  row.appendChild(document.createElement("span")).textContent = label;
+
+  function sync(checked: boolean) {
+    checkbox.checked = checked;
+    row.setAttribute("data-selected", String(checked));
+    if (checked) wrap.setAttribute("data-l1-no-date", "");
+    else wrap.removeAttribute("data-l1-no-date");
+  }
+  let clearing = false;
+  checkbox.addEventListener("change", () => {
+    sync(checkbox.checked);
+    if (!checkbox.checked) return;
+    clearing = true;
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    clearing = false;
+  });
+  const editDate = () => { if (checkbox.checked && !clearing) sync(false); };
+  input.addEventListener("input", editDate);
+  input.addEventListener("change", editDate);
+}
+
 function decorateDate(input: HTMLInputElement): void {
   if (!input.parentNode || input.closest(".l1-date-box")) return;
   const wrap = document.createElement("span");
@@ -937,11 +990,15 @@ export const hooks: Partial<LgDynHooks> = {
     } else if (part.type === "CurrencyInputQuestion" && part.dyn?.input_look?.format === "thousands" && !inputRefresh.has(part)) {
       const input = el.querySelector<HTMLInputElement>("input[data-lg-input]");
       if (input) mountAmount(part, input);
-    } else if (part.type === "DateQuestion" && (part.dyn?.date_look?.look || part.dyn?.input_look?.clear_button_box)) {
+    } else if (part.type === "DateQuestion") {
+      const date = part.dyn?.date_look;
+      const clear = part.dyn?.input_look?.clear_button_box;
+      if (!date?.look && !clear && !date?.add_no_specific) return;
       const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>('input[type="date"]');
       if (!input) return;
-      if (part.dyn.input_look?.clear_button_box) decorateDate(input);
-      if (part.dyn.date_look?.look && !inputRefresh.has(part)) mountDateLook(part, input, part.dyn.date_look.look);
+      if (date?.add_no_specific) mountNoSpecificDate(input, date.no_date_label ?? "No specific date");
+      if (clear) decorateDate(input);
+      if (date?.look && !inputRefresh.has(part)) mountDateLook(part, input, date.look);
     }
   },
 };

@@ -1919,6 +1919,14 @@ export class LgEngine {
     const failures = validateSection(section.components, this.evalAnswers(), deps.components);
     const sectionEl = render.sectionElementAt(this.root, index);
     if (sectionEl !== null) render.clearFieldErrors(sectionEl);
+    /*LG_DYN*/ if (__LG_DYN__ && sectionEl && failures.length) {
+      // The pack marks only an explicitly checked No specific date row for this visit.
+      sectionEl.querySelectorAll("[data-l1-no-date]").forEach(choice => {
+        const id = choice.querySelector('input[type="date"]')?.getAttribute("data-lg-question");
+        const required = failures.findIndex(failure => failure.question_id === id && failure.code === "required");
+        if (required !== -1) failures.splice(required, 1);
+      });
+    } /*END_LG_DYN*/
     if (failures.length === 0) return true;
 
     const seen = new Set<string>();

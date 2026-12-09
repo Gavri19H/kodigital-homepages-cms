@@ -118,16 +118,39 @@ const messages: DynOptionGroupDef = {
   project: value => readMessages(value, []),
 };
 
-const dateLooks = new Set<unknown>(["day_month_year_boxes", "scroll_wheels", "calendar_on_page", "year_only"]);
+const dateLooks = new Set(["day_month_year_boxes", "scroll_wheels", "calendar_on_page", "year_only"]);
+function readDateLook(raw: unknown, issues: DynIssue[]) {
+  const invalid = (path: string, message: string) => issues.push({ path, code: "invalid_date_look", message });
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) {
+    invalid("", "Choose a Date look or clear the setting.");
+    return undefined;
+  }
+  const settings: { look?: string; add_no_specific?: boolean; no_date_label?: string } = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === "add_no_specific") {
+      if (typeof value !== "boolean") invalid(key, "Turn the No specific date answer on or off.");
+      else if (value) settings.add_no_specific = true;
+    } else if (key === "no_date_label") {
+      if (typeof value !== "string" || [...value].length > 60) invalid(key, "Enter a label of up to 60 characters.");
+      else if (raw.add_no_specific === true && value.trim()) settings.no_date_label = value;
+    } else if (key === "look" && typeof value === "string" && dateLooks.has(value)) {
+      settings.look = value;
+    } else {
+      invalid(key, "Choose a Date look or clear the setting.");
+    }
+  }
+  return Object.keys(settings).length ? settings : undefined;
+}
+
 const dateLook: DynOptionGroupDef = {
   lane: "l1", key: "date_look", forTypes: ["DateQuestion"], packs: ["l1-inputs"],
   validate(value) {
-    if (value === undefined) return [];
-    const issue = (path: string) => ({ path, code: "invalid_date_look", message: "Choose a Date look or clear the setting." });
-    if (!isRecord(value)) return [issue("")];
-    return Object.keys(value).filter(key => key !== "look" || !dateLooks.has(value.look)).map(issue);
+    const issues: DynIssue[] = [];
+    readDateLook(value, issues);
+    return issues;
   },
-  project: value => isRecord(value) && dateLooks.has(value.look) ? { look: value.look } : undefined,
+  project: value => readDateLook(value, []),
 };
 
 const questionLooks = ["label_left_right", "label_above", "two_per_row"];
