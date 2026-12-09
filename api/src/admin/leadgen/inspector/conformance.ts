@@ -5,6 +5,7 @@ import { isThemeIdRef, validateTheme, type ThemeRecord } from "../../../public/l
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import type { KeyDef } from "../../../public/leadgen/dynamic/keys";
 import { defaultVisualProps, type VisualKind } from "../../../public/leadgen/dynamic/l6/visual-model";
+import { CHECKOUT_DEFAULTS } from "../../../public/leadgen/dynamic/l9/model";
 import { dynComponents, dynOptionGroups, dynQuoteAreas, dynSectionFields } from "../../../public/leadgen/dynamic/registry";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
 import { dynLibraryTiles } from "../dynamic/slots";
@@ -224,6 +225,9 @@ function sampleForType(type: string, mapKey: string): Sample {
   if (type === "Visual") {
     const kind = path === "props.kind" && typeof value === "string" ? value : "line";
     node.props = defaultVisualProps(kind as VisualKind);
+  } else if (type === "Checkout") {
+    // A saved Checkout needs a source. Its Show defaults also type the boolean routing predicate.
+    node.props = { ...CHECKOUT_DEFAULTS, source: { offer: "lgpo_01ARZ3NDEKTSV4RRFFQ69G5FAV" } };
   } else if (type === "BigNumber") {
     ensureDynamicRegistered();
     node.props = dynLibraryTiles().find(tile => tile.defaultType === type)?.defaultProps;

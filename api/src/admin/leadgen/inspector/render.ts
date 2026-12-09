@@ -230,13 +230,16 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
         const text = escapeHtml(option.label);
         const drawing = type === "pics" ? pictureDrawing(option) : "";
         const pressed = absentLabels.includes(option.label);
-        return `<button type="button" data-insp-option="${text}" aria-label="${text}" aria-pressed="${pressed}"${disabled}>${drawing}${text}</button>`;
+        const action = binding?.kind === "action" ? ` data-insp-action="${escapeHtml(binding.action)}" title="Not available yet"` : "";
+        return `<button type="button" data-insp-option="${text}" aria-label="${text}" aria-pressed="${pressed}"${action}${disabled}>${drawing}${text}</button>`;
       }).join("");
       return `<div class="studio-segmented lg-insp-${type}" role="group" aria-label="${label}">${buttons}</div>`;
     }
     case "btns": {
       const buttons = actionCaptions(control).map(caption => {
-        const action = binding?.kind === "action" ? binding.action : caption;
+        let action = binding?.kind === "action" ? binding.action : caption;
+        if (action === "look-save" && caption === "Apply a saved look") action = "look-apply";
+        if (action === "look-funnel-default" && caption === "Back to the funnel default") action = "look-funnel-reset";
         const title = binding?.kind === "action" ? ' title="Not available yet"' : "";
         return `<button type="button" data-insp-action="${escapeHtml(action)}"${title}${disabled}>${escapeHtml(caption)}</button>`;
       }).join("");
