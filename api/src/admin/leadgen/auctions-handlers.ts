@@ -371,6 +371,8 @@ const DEFAULT_SETTINGS: AuctionSettings = {
   status: "active",
 };
 
+export { asIntId, buildAuctionSettings, DEFAULT_SETTINGS, trimmedString };
+
 function rowToSettings(row: LeadgenAuctionRow): AuctionSettings {
   return {
     auction_type: row.auction_type,

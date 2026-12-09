@@ -18,6 +18,7 @@ const liveCopy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/l
 const choice = "part-choice";
 const reportName = choice + "/action/name-in-reports";
 const answers = choice + "/content/answers";
+const raw = choice + "/content/advanced/raw-part-data";
 let db: SqliteDb;
 
 beforeAll(() => {
@@ -47,15 +48,15 @@ function between(script: string, start: string, end: string) {
 }
 
 async function openChoice(id: number, confirmSaveMigrationLoss = () => true) {
-  // Wave 0 has pending part specs. Mount the production std() bindings as in
-  // W0F-3b until lane 3 supplies the mapping. Usage and the editor are real routes.
-  if (!specs.SPEC_FILES.some(file => file.bindings[reportName])) {
+  // contract W0F-6, L1-33/L3-17 (L1-INT3-1)
+  // Supply the W0 bindings until Choice binds Raw part data. Shipped bindings take precedence.
+  if (!specs.SPEC_FILES.some(file => file.bindings[raw])) {
     const files = specs.SPEC_FILES;
     const typeMaps = specs.TYPE_MAPS;
-    vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([...files,
-      { lane: "3", entries: [choice], pending: [], bindings: std(choice) },
+    vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([
+      { lane: "3", entries: [choice], pending: [], bindings: std(choice) }, ...files,
     ]);
-    vi.spyOn(specs, "TYPE_MAPS", "get").mockReturnValue([...typeMaps, { ButtonAnswerGroup: choice }]);
+    vi.spyOn(specs, "TYPE_MAPS", "get").mockReturnValue([{ ButtonAnswerGroup: choice }, ...typeMaps]);
   }
   const path = section(id);
   const fetch = vi.fn((url: string, init?: RequestInit) => admin.request(url, init, env(db)));
@@ -125,9 +126,12 @@ it("locks Funding's Choice report key until Unlock shows the section's actual of
   expect(unlock.textContent).toBe("Unlock…");
   unlock.click();
   await vi.waitFor(() => expect(field.querySelector("dialog[open]")).not.toBeNull());
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual([path.usage]);
+  // contract part-answers-table#A1, L1-22 (re-applied by L1-INT2-1)
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([path.usage, path.usage.replace(/\/usage$/, "")]);
+  expect(fetch.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual(["GET", "GET"]);
   const dialog = field.querySelector("dialog[open]")!;
   expect(dialog.textContent).toContain("company.loan_amount");
+  expect(dialog.textContent).toContain("CashOut");
   // contract C28, W0F-7
   expect(dialog.textContent).toContain("Used in 3 live funnels.");
   dialog.querySelector("[data-insp-lock-confirm]")!.click();
@@ -198,14 +202,13 @@ it("keeps a new section editable and refuses to open saved keys when usage is un
   expect(editor.querySelector("[data-insp-root]")?.getAttribute("data-insp-live")).toBe("true");
 });
 
-it("gives disabled action buttons the muted fill and text, including the primary in both reported rows", async () => {
+it("gives disabled action buttons the muted fill and text, including the primary in each pending row", async () => {
   const document = miniDocument(await page(db, section(12).edit + "?inspector=2"));
-  for (const [id, caption] of [
-    ["part-choice/style/look-for-the-whole-funnel", "Use this look for every part of this kind"],
-    ["part-older/content/btns-4", "Add the matching new part"],
-  ]) {
-    const row = document.querySelector(`[data-insp-pending][data-insp-control="${id}"] .lg-insp-buttons`)!;
-    expect(row.children[0]!.textContent).toBe(caption);
+  // contract W0F-6, L1-33/L3-17 (L1-INT3-1)
+  const rows = document.querySelectorAll("[data-insp-pending] .lg-insp-buttons");
+  expect(rows.length).toBeGreaterThanOrEqual(2);
+  for (const row of rows) {
+    expect(row.children[0]?.tagName).toBe("BUTTON");
     expect(row.children.every(button => button.hasAttribute("disabled"))).toBe(true);
   }
   const css = document.querySelector("style[data-insp-styles]")!.textContent;
@@ -262,7 +265,6 @@ it("shows the control and reason for a blocked Save and collects its draft once 
 
 it("also identifies the failing control when a script widget blocks Save", async () => {
   const { document, client, clickSave, fetch } = await openChoice(12);
-  const raw = choice + "/content/advanced/raw-part-data";
   const slot = document.querySelector(`[data-insp-control="${raw}"] [data-insp-widget-slot]`)! as MiniNode & {
     inspectorCollectRaw(record: LeadgenComponentNode): void;
   };

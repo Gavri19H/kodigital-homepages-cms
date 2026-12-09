@@ -28,8 +28,11 @@ it("maps every stored question and question group to an owned entry", () => {
   const types = Object.entries(COMPONENT_CATALOG)
     .filter(([, def]) => def.category === "question" || def.category === "question_group")
     .map(([type]) => type);
-  expect(Object.keys(typeMap).sort()).toEqual(types.sort());
-  for (const [type, entryId] of Object.entries(typeMap)) {
+  // predicate keys (L3-06, contract part-car) route stored nodes, not bare types
+  const bareTypes = Object.keys(typeMap).filter(key => !key.includes("?"));
+  expect(bareTypes.sort()).toEqual(types.sort());
+  for (const type of bareTypes) {
+    const entryId = typeMap[type]!;
     expect(spec.entries).toContain(entryId);
     expect(entryForNode({ type })).toBe(entryId);
   }

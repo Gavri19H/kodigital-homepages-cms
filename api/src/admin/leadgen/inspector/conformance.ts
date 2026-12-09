@@ -1,3 +1,5 @@
+import { containsPlaceholder, PLACEHOLDER_SAVE_ERROR } from "../../../ai/site-audience";
+import { validateOfferCreate } from "../../../leadgen/validation";
 import { LEADGEN_THEME_ROLES, REQUIRED_FIELDS, validateSectionContent } from "../../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG, type ComponentType } from "../../../public/leadgen/components/registry";
 import { validateFrameConfig } from "../../../public/leadgen/designs/frames";
@@ -8,7 +10,11 @@ import { defaultVisualProps, type VisualKind } from "../../../public/leadgen/dyn
 import { CHECKOUT_DEFAULTS } from "../../../public/leadgen/dynamic/l9/model";
 import { dynComponents, dynOptionGroups, dynQuoteAreas, dynSectionFields } from "../../../public/leadgen/dynamic/registry";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
+import { ALLOWED_SETTINGS_KEYS, validateScriptField } from "../../../settings/custom-html";
+import { asIntId, buildAuctionSettings, DEFAULT_SETTINGS as auctionDefaults, trimmedString } from "../auctions-handlers";
 import { dynLibraryTiles } from "../dynamic/slots";
+import { collectScalarUpdates } from "../offers-handlers";
+import { ADD_PART_TYPES } from "../studio/add-part";
 import { validateThemeBody } from "../themes-handlers";
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { entryForNode } from "./engine";
@@ -42,7 +48,7 @@ type Report = (check: ConformanceProblem["check"], lane: ExecLane | null, entry:
   control: ControlId | null, message: string) => void;
 type Fields = Record<string, unknown>;
 type Part = Fields & { type: string; props?: Fields };
-type Sample = { node: Part; content: Fields; nodePath: string };
+type Sample = { node: Part; content: Fields; nodePath: string; mapKey?: string };
 type LivePart = Sample & { entry: string | null; location: string };
 type Selection = { input: unknown; stored: unknown; path: string };
 
@@ -197,9 +203,18 @@ function selections(binding: ScalarBinding, control: CatalogueControl): Selectio
     .map(input => ({ input, stored: input, path }));
 }
 
+function mergeProps(base: Fields, overrides: Fields): Fields {
+  const props = { ...base, ...overrides };
+  for (const [key, value] of Object.entries(overrides)) {
+    const previous = base[key];
+    if (isObject(previous) && isObject(value)) props[key] = mergeProps(previous, value);
+  }
+  return props;
+}
+
 // For types absent from the copy, start with the fields used by the Studio's makeNode.
 // The section validator still decides acceptance.
-function sampleForType(type: string, mapKey: string): Sample {
+function sampleForType(type: string, mapKey: string, tileProps?: Fields): Sample {
   let node: Part = { type, question_id: "conformance" };
   if (Object.hasOwn(REQUIRED_FIELDS, type)) {
     const required = REQUIRED_FIELDS[type as ComponentType];
@@ -232,6 +247,7 @@ function sampleForType(type: string, mapKey: string): Sample {
     ensureDynamicRegistered();
     node.props = dynLibraryTiles().find(tile => tile.defaultType === type)?.defaultProps;
   }
+  if (tileProps) node.props = mergeProps(node.props ?? {}, tileProps);
   if (path) {
     const stored = readPath(node, path);
     if (value === true) {
@@ -248,7 +264,7 @@ function sampleForType(type: string, mapKey: string): Sample {
       node = withValue(node, path, replacement);
     }
   }
-  return { node, content: { components: [node] }, nodePath: "components.0" };
+  return { node, content: { components: [node] }, nodePath: "components.0", mapKey };
 }
 
 function samplesForEntry(entry: string, types: readonly string[], allowUnmapped = false): Sample[] {
@@ -310,10 +326,55 @@ function checkStoredValues<T extends Fields>(binding: ScalarBinding, control: Ca
   }
 }
 
+function checkOfferField(edited: Fields, path: string): string | undefined {
+  // Supply the other required create fields underneath the probe. A provider with a static bid
+  // lets either calls_provider_api or bid_source change independently (validation.ts:225).
+  const { errors, value } = validateOfferCreate({
+    offer_name: "Conformance", activity: "quote_funnel", vertical: "auto", placements: ["conformance"],
+    conversion_tracking_method: "s2s_postback", offer_type: "cpl", calls_provider_api: true,
+    bid_source: "static", cap_enabled: false, ...edited,
+  });
+  if (value === null) return Object.values(errors)[0];
+  if (Object.hasOwn(value, path)) return;
+
+  // Status and the other PATCH-only scalars use the offer editor's field checks (offers-handlers.ts:1166).
+  const updates = collectScalarUpdates(edited, errors);
+  return Object.values(errors)[0] ?? (updates.has(path) ? undefined : `Unknown offer field ${path}`);
+}
+
+function checkSplitField(edited: Fields, path: string): string | undefined {
+  // The split save checks its name and attribution separately from settings (auctions-handlers.ts:502-522).
+  if (path === "auction_name") return trimmedString(edited[path]) === null ? "auction_name is required" : undefined;
+  if (path === "quote_id" || path === "funnel_id" || path === "funnel_variant_id") {
+    const id = asIntId(edited[path]);
+    if (typeof id === "symbol" || (id === null && path === "quote_id")) return `${path} must be an integer id`;
+    return;
+  }
+  const { errors, value } = buildAuctionSettings(edited, auctionDefaults);
+  return Object.values(errors)[0] ?? (Object.hasOwn(value, path) ? undefined : `Unknown split setting ${path}`);
+}
+
+function checkSiteSetting(edited: Fields, path: string): string | undefined {
+  if (!ALLOWED_SETTINGS_KEYS.has(path)) return `unknown setting key: '${path}'`;
+  const value = edited[path];
+  if (typeof value !== "string") return `value for '${path}' must be a string`;
+  // PATCH /api/admin/settings checks placeholders on these four site texts (admin/api.ts:673,721).
+  if (["site_name", "audience", "tagline", "site_description"].includes(path) && containsPlaceholder(value)) {
+    return PLACEHOLDER_SAVE_ERROR;
+  }
+  return validateScriptField(path, value).reason;
+}
+
 function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry: string,
   parts: readonly LivePart[], input: ConformanceInput): string | undefined {
   ensureDynamicRegistered();
   const owner = binding.owner;
+  if (owner === "offer") {
+    const split = binding.key.startsWith("existing:leadgen_auctions.") ||
+      (entry === "scr-traffic-split" && binding.key === "existing:" + binding.path);
+    return checkStoredValues(binding, control, [{}], split ? checkSplitField : checkOfferField);
+  }
+  if (owner === "site") return checkStoredValues(binding, control, [{}], checkSiteSetting);
   if (owner === "theme") {
     return checkStoredValues(binding, control, [savedThemeSample], edited => {
       const first = Object.entries(validateThemeBody(edited).errors)[0];
@@ -375,10 +436,24 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
     if (group && group.forTypes !== "*" && !group.forTypes.includes(node.type)) {
       return `${group.key} is unavailable on ${node.type}`;
     }
-    const issues = group
-      ? group.validate(readPath(node, "props.dyn." + group.key), node)
-      : validateSectionContent(withValue(sample.content, sample.nodePath, node)).errors;
-    return issues[0] && `${issues[0].code} at ${issues[0].path} on ${node.type}`;
+    function validate(candidate: Part): string | undefined {
+      const [issue] = group
+        ? group.validate(readPath(candidate, "props.dyn." + group.key), candidate)
+        : validateSectionContent(withValue(sample.content, sample.nodePath, candidate)).errors;
+      return issue && `${issue.code} at ${issue.path} on ${candidate.type}`;
+    }
+    const problem = validate(node);
+    if (!problem || sample.mapKey === undefined) return problem;
+
+    // Only a refused synthetic sample can borrow the entry's Studio defaults.
+    // Replay the same selection so a tile cannot replace the value under test.
+    const defaults = ADD_PART_TYPES[entry]?.defaultProps;
+    if (!defaults) return problem;
+    const seeded = sampleForType(sample.node.type, sample.mapKey, defaults).node;
+    const paths = samplePaths(seeded, binding);
+    const targets = [...paths.values()];
+    if (!paths.has(binding.path) || !targets.includes(path)) return problem;
+    return validate(expectedSelection(seeded, targets, path, readPath(node, path)).record);
   });
 }
 

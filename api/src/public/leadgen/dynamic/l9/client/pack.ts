@@ -2,7 +2,7 @@ import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { DynMoment } from "../../shared/moments";
 import type { GuardEngine } from "./guards";
-import { EVENT_TIMER_END } from "../../l1/client/timers";
+import { EVENT_TIMER_END, timerDefinitions } from "../../l1/client/timers";
 import { EVENT_DYN_VARS } from "../../shared/actions";
 import {
   applyExtraList, canRetryOffer, choosePlan, chosenPlan, extraFor, initOfferPage,
@@ -25,6 +25,44 @@ const views: Record<number, ((leaving?: boolean) => void)[]> = {};
 const entered = new Set<number>();
 const seen = new Set<string>();
 const arrivals = new WeakMap<OfferAnswer, number>();
+let refreshTimerLines: ((rescan?: boolean) => void) | undefined;
+
+function watchCheckoutTimerLines(config: LgDynEngineApi["config"]) {
+  const timers: { id: string; at_zero?: string }[] = timerDefinitions(config);
+  // An explicit quote-wide "Hide timer parts" outcome belongs to the Values pack.
+  const refs = timers.filter(timer => timer.at_zero !== "hide_parts").map(timer => "timer:" + timer.id);
+  if (!refs.length) return;
+  const checkoutSections = config.sections.map(section => section.components.some(part => part.type === "Checkout"));
+  if (!checkoutSections.includes(true)) return;
+  let ended = new Set<string>();
+  let hidden = new Set<HTMLElement>();
+  let style: HTMLStyleElement | undefined;
+
+  return (rescan = false) => {
+    const expired = refs.filter(ref => runtime.c("ruleValue", ref) === 0);
+    if (!rescan && expired.length === ended.size && expired.every(ref => ended.has(ref))) return;
+    ended = new Set(expired);
+    const parts = new Set<HTMLElement>();
+    if (ended.size && [...entered].some(index => checkoutSections[index])) {
+      for (const index of entered) {
+        engine.sectionEl(index)?.querySelectorAll("[data-lg-var]").forEach(span => {
+          if (!ended.has(span.getAttribute("data-lg-var")!)) return;
+          // A timer inside the hidden Studio preview must never hide the Checkout that contains it.
+          const part = span.closest<HTMLElement>("[data-question-id],[data-lg-dyn-id],[hidden]");
+          if (part && (part.hasAttribute("data-question-id") || part.hasAttribute("data-lg-dyn-id"))) parts.add(part);
+        });
+      }
+    }
+    // Show-when owns the hidden attribute. Releasing this rule preserves its current verdict.
+    if (parts.size && !style) {
+      style = appendElement(document.head, "style");
+      style.textContent = "[data-l9-expired-line]{display:none!important}";
+    }
+    for (const part of hidden) if (!parts.has(part)) part.removeAttribute("data-l9-expired-line");
+    for (const part of parts) if (!hidden.has(part)) part.setAttribute("data-l9-expired-line", "");
+    hidden = parts;
+  };
+}
 
 function update(index: number, leaving?: boolean): void {
   for (const draw of views[index] || []) draw(leaving);
@@ -39,12 +77,18 @@ function emitOnce(index: number, name: DynMoment, facts: Record<string, unknown>
 // Timed price lists: redraw a Checkout only when its list starts or stops applying. The timer
 // pack announces its timers when it arrives (also after the prices drew), every tick and at the end.
 const timedChecks: (() => void)[] = [];
-const recheck = () => timedChecks.forEach(check => check());
+function recheck(event: Event): void {
+  timedChecks.forEach(check => check());
+  if (!refreshTimerLines) return;
+  const ids = (event as CustomEvent<{ ids?: string[] }>).detail?.ids;
+  if (!ids?.length || ids.some(id => id.startsWith("timer:"))) refreshTimerLines(!ids?.length);
+}
 window.addEventListener(EVENT_TIMER_END, recheck);
 window.addEventListener(EVENT_DYN_VARS, recheck);
 runtime.register("l9", {
   boot(api: GuardEngine & PaymentEngine) {
     engine = api;
+    refreshTimerLines = watchCheckoutTimerLines(api.config);
     initOfferPage(api.config.quote_id);
     guards = api.l9Guards;
     payment = api.l9Payment;
@@ -54,11 +98,17 @@ runtime.register("l9", {
       pageEnd: index => entered.has(index) ? Math.max(index, ...entered) : undefined });
     themeLook ||= installStyle();
   },
-  screenEnter(index) { entered.add(index); guards?.enter(index); update(index); },
+  screenEnter(index) {
+    entered.add(index);
+    guards?.enter(index);
+    update(index);
+    refreshTimerLines?.(true);
+  },
   screenLeave(index) {
     entered.delete(index);
     payment.leave(index, entered);
     guards?.leave(index);
+    refreshTimerLines?.(true);
   },
   ruleValue(id) { return payment?.offerRule(id) ?? guards?.ruleValue(id); },
   back() { return guards?.back(); },
