@@ -9,6 +9,7 @@ export const DYN_MOMENTS = [
   "scroll_depth",
   "time_on_screen",
   "popup_shown",
+  "popup_answered",
   "popup_closed",
   "popup_converted",
   "email_given",
@@ -28,6 +29,7 @@ export const DYN_MOMENTS = [
   "app_link_opened",
   "visual_started",
   "part_seen",
+  "scratch_revealed",
 ] as const;
 
 export type DynMoment = (typeof DYN_MOMENTS)[number];
@@ -43,6 +45,7 @@ export const DYN_MOMENT_LABELS = {
   scroll_depth: "Scroll depth",
   time_on_screen: "Time on screen",
   popup_shown: "Pop-up shown",
+  popup_answered: "Pop-up answered",
   popup_closed: "Pop-up closed",
   popup_converted: "Pop-up converted",
   email_given: "Email given",
@@ -62,6 +65,7 @@ export const DYN_MOMENT_LABELS = {
   app_link_opened: "App link opened",
   visual_started: "Visual started",
   part_seen: "Part seen",
+  scratch_revealed: "Scratch card revealed",
 } satisfies Record<DynMoment, string>;
 
 export interface DynEventEnvelope {
