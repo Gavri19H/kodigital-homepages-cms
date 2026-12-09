@@ -89,6 +89,12 @@ export interface ScalarBinding extends BindingTarget {
   multi?: true;
   /** C6: toggle only. On = the path holds any value. Switching on writes `on` (only when absent); off deletes it. */
   presence?: { on: unknown };
+  /** WC-4: picking one of these options (catalogue label, or absentOption) also deletes the listed paths that hold a
+   *  value, e.g. a gap the validator accepts only with One by one (l6/visual-model.ts:487–494). */
+  clears?: Readonly<Record<string, readonly string[]>>;
+  /** WC-4: an optional settings object the validator requires whole. A write under an absent `path` first stores
+   *  `value` there (l6/visual-model.ts:437–447: an older Visual can omit props.scale). */
+  parent?: { path: string; value: unknown };
 }
 
 export type WidgetId = string;

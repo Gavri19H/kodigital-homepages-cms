@@ -5,6 +5,7 @@ import type { EntrySpecPart } from "./shared";
 
 const entry = "part-cycle";
 const visual = { kind: "scalar", owner: "part", forTypes: ["Visual"] } as const;
+const wordsAppear = entry + "/animation/words-appear";
 const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) =>
   binding.kind !== "scalar" || !binding.forTypes || binding.forTypes.includes("Visual")));
 
@@ -44,8 +45,16 @@ export const part: EntrySpecPart = {
       ...cycleKey("K7a-27"), absentOption: "Medium",
       valueMap: [{ option: "Small", stored: "small" }, { option: "Medium", stored: "medium" }, { option: "Large", stored: "large" }],
     },
-    // l6/visual-model.ts:365–370 validates this interval in seconds for one-by-one reveal.
-    [entry + "/animation/gap-between-words"]: { ...cycleKey("K7a-28"), number: { min: 0.1, max: 5 } },
+    // l6/visual-model.ts:487–494 validates this interval in seconds for one-by-one reveal only.
+    [entry + "/animation/gap-between-words"]: {
+      ...cycleKey("K7a-28"), number: { min: 0.1, max: 5 }, showIf: { control: wordsAppear, equals: ["One by one"] },
+    },
+    // l6/visual-model.ts:469 requires reveal. All at once also deletes an authored gap (visual-model.ts:487–494).
+    [wordsAppear]: {
+      ...visual, path: "props.cycle.reveal", key: "existing:props.cycle.reveal",
+      valueMap: [{ option: "One by one", stored: "one_by_one" }, { option: "All at once", stored: "all" }],
+      clears: { "All at once": ["props.cycle.gap_between_words"] },
+    },
     [entry + "/animation/lines"]: {
       ...cycleKey("K7a-29"), absentOption: "Appear with the words",
       valueMap: [
@@ -73,7 +82,6 @@ export const part: EntrySpecPart = {
     [entry + "/style/more-placement/side-by-side-with-the-next-part"]: "NEEDS: the Studio row editor to assign the same layout.row to both parts.",
     [entry + "/style/more-placement/pull-up-over-the-part-above"]: "NEEDS: pull_up on Visual. This option group accepts containers (l3/options.ts:567).",
     [entry + "/style/look-for-the-whole-funnel"]: "NEEDS: a Visual funnel-default target and its apply/reset actions.",
-    [entry + "/animation/words-appear"]: "NEEDS: a reveal editor that clears an authored gap when switching to All at once (l6/visual-model.ts:365–370).",
     [entry + "/action/when-it-finishes"]: "NEEDS: an editor for the completion action and its destination. Continue timing belongs to the screen.",
     [entry + "/action/events-it-sends"]: "NEEDS: the link to this funnel's Event plan. The section Studio has no Event plan anchor.",
   },

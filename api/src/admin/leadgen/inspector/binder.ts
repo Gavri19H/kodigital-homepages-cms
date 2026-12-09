@@ -179,6 +179,7 @@ function collectEdits(
       }
     }
     var destination = path;
+    var picked = value;
     if (value === binding.absentOption) {
       value = undefined;
     } else if (binding.valueMap) {
@@ -205,6 +206,18 @@ function collectEdits(
       })) return;
       stored.edit(id, candidate, undefined);
     });
+    if (binding.clears && typeof picked === "string" && Object.prototype.hasOwnProperty.call(binding.clears, picked)) {
+      binding.clears[picked]!.forEach(function (template) {
+        var cleared = stored.path(template, scalarRow);
+        if (cleared !== undefined && stored.read(working, cleared) !== undefined) stored.edit(id, cleared, undefined);
+      });
+    }
+    if (value !== undefined && binding.parent) {
+      var parentPath = stored.path(binding.parent.path, scalarRow);
+      if (parentPath !== undefined && destination.indexOf(parentPath + ".") === 0 && stored.read(working, parentPath) === undefined) {
+        stored.edit(id, parentPath, binding.parent.value);
+      }
+    }
     if (value !== undefined) stored.edit(id, destination, value);
   });
 
