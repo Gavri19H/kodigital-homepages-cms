@@ -58,6 +58,7 @@ import {
   LEADGEN_MAX_CONTAINER_DEPTH,
   LEADGEN_NODE_BORDER_COLOR_ROLES,
   LEADGEN_NODE_CORNERS,
+  LEADGEN_PANEL_BACKGROUNDS,
   LEADGEN_STACK_ALIGNS,
   parsePhoneMaskPattern,
   resolveFieldSize,
@@ -5397,9 +5398,17 @@ export function renderStack(
   const alignProp = propStr(node, "align");
   const align =
     alignProp === "start" || alignProp === "center" || alignProp === "end" ? alignProp : "stretch";
+  const stackStyle: Record<string, string> = { gap: stackGapValue(design, propStr(node, "gap")) };
+  const background = propStr(node, "background");
+  if (background && LEADGEN_PANEL_BACKGROUNDS.some(value => value === background)) {
+    stackStyle.background = cardPanelBackgroundValue(design, background);
+    stackStyle.border = design.cardPanel.border;
+    stackStyle["border-radius"] = cardPanelRadiusValue(design, undefined);
+    stackStyle.padding = cardPanelPaddingValue(design, undefined);
+  }
   return (
     `<div class="lg-stack"${hydration(node)} data-direction="${direction}" data-align="${align}"` +
-    style({ gap: stackGapValue(design, propStr(node, "gap")) }) +
+    style(stackStyle) +
     `>` +
     renderNodes(containerChildren(node), design, depth + 1, state, partId) +
     `</div>`
