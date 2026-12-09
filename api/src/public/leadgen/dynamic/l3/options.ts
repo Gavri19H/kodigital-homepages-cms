@@ -29,6 +29,7 @@ export type MediaOptions =
 type CompareRow = { label: string; left: string | number; right: string | number; shown_as: "text" | "level_bars" };
 export type CompareOptions = {
   right: string;
+  look?: "slider" | "side_by_side";
   left_caption?: string;
   left_label?: string;
   right_caption?: string;
@@ -108,8 +109,9 @@ type L3Pack =
 // Save and projection read the same fields. Old or malformed stored data can
 // publish only the fields the reader accepts, even if it bypassed the save gate.
 function optionGroup<T extends object>(
-  key: string, pack: L3Pack | readonly L3Pack[] | null, forTypes: readonly string[], keys: readonly string[],
+  key: string, pack: L3Pack | readonly L3Pack[] | null, forTypes: DynOptionGroupDef["forTypes"], keys: readonly string[],
   read: (fields: Fields, report: Report, node: Fields) => T | undefined,
+  control = key.replace(/_/g, " "),
 ) {
   return {
     lane: "l3", key, forTypes, packs: pack === null ? [] : typeof pack === "string" ? [pack] : [...pack],
@@ -120,7 +122,7 @@ function optionGroup<T extends object>(
         checkKeys(value, keys, report);
         read(value, report, node);
       } else {
-        report("", `Choose settings for ${key.replace(/_/g, " ")}.`);
+        report("", `Choose settings for ${control}.`);
       }
       return issues;
     },
@@ -319,8 +321,10 @@ function compareSpans(value: unknown, used: Set<string>, report: Report, hasRows
 
 export const compareOption = optionGroup<CompareOptions>(
   "compare", "l3-compare", L3_IMAGE_TYPES,
-  ["right", ...compareTexts, ...compareChips, "gradient", "spans", "start", "rows_under_pictures", "shape", "handle_colour", "handle_hint"],
+  ["right", ...compareTexts, ...compareChips, "gradient", "spans", "start", "rows_under_pictures", "shape", "handle_colour", "handle_hint", "look"],
   (fields, report, node) => {
+    const look = fields.look === "slider" || fields.look === "side_by_side" ? fields.look : undefined;
+    if (fields.look !== undefined && look === undefined) report("look", "For Look, choose Drag handle or Side by side.");
     const props = isRecord(node.props) ? node.props : {};
     const media = isRecord(props.dyn) ? props.dyn.media : undefined;
     if (isRecord(media) && media.kind === "video") {
@@ -336,6 +340,7 @@ export const compareOption = optionGroup<CompareOptions>(
       return undefined;
     }
     const projected: CompareOptions = { right: fields.right };
+    if (look !== undefined) projected.look = look;
     const used = new Set<string>();
     for (const key of compareTexts) {
       const text = fields[key];
@@ -570,6 +575,38 @@ const pullUpOption: DynOptionGroupDef = {
   serverAttrs(value, node): Record<string, string> {
     const options = pullUp.project(value, node);
     return options ? { style: `position:relative;z-index:1;margin-block-start:calc(-1 * var(--lg-space-${options.step}))!important` } : {};
+  },
+};
+
+const spaceControl = "Space above and below (overrides the section gap)";
+const partSpaces = {
+  none: "0px",
+  xs: "var(--lg-space-xs)",
+  s: "var(--lg-space-sm)",
+  m: "var(--lg-space-md)",
+  l: "var(--lg-space-lg)",
+  xl: "var(--lg-space-xl)",
+};
+// The server owns the part's initial margins. The placement pack can also
+// reach a row wrapper, the facing margin of a sibling, and a container gutter.
+const spacing = optionGroup<{ space_above_below: keyof typeof partSpaces }>(
+  "spacing", "l3-place", "*", ["space_above_below"], ({ space_above_below }, report) => {
+    if (typeof space_above_below === "string" && Object.hasOwn(partSpaces, space_above_below)) {
+      return { space_above_below: space_above_below as keyof typeof partSpaces };
+    }
+    if (space_above_below !== undefined) {
+      report("space_above_below", `For ${spaceControl}, choose Section gap, None, Extra small, Small, Medium, Large or Extra large.`);
+    }
+    return undefined;
+  }, spaceControl,
+);
+const spacingOption: DynOptionGroupDef = {
+  ...spacing,
+  serverAttrs(value, node): Record<string, string> {
+    const options = spacing.project(value, node);
+    if (!options) return {};
+    const length = partSpaces[options.space_above_below];
+    return { "data-lg-part-space": length, style: `margin-block:${length}!important` };
   },
 };
 
@@ -870,4 +907,5 @@ const labelForInputOption: DynOptionGroupDef = {
 export const l3OptionGroups = [
   countUpOption, mediaOption, compareOption, showAsOption, limitOption, stickOption, pullUpOption, overPictureOption,
   highlightOption, clampOption, iconListOption, cornerOption, stepsOption, scratchOption, cardColourOption, labelForInputOption,
+  spacingOption,
 ];
