@@ -565,10 +565,27 @@ async function validateTemplateInput(
 
 // GET /frame-template-records — the saved (DB) templates.
 export async function listFrameTemplateRecordsHandler(c: AdminContext): Promise<Response> {
-  const rows = await c.env.DB.prepare(
-    "SELECT * FROM leadgen_frame_templates ORDER BY is_default DESC, id ASC",
-  ).all<LeadgenFrameTemplateRow>();
-  return c.json({ items: (rows.results ?? []).map(frameTemplateRowToApi) });
+  // Match the explicit funnel and variant references in deleteFrameTemplateHandler.
+  const rows = await c.env.DB.prepare(`
+    WITH template_refs AS (
+      SELECT frame_template_id, id AS funnel_id, NULL AS version_id
+      FROM leadgen_funnels WHERE frame_template_id IS NOT NULL
+      UNION ALL
+      SELECT frame_template_id, funnel_id, id AS version_id
+      FROM leadgen_funnel_variants WHERE frame_template_id IS NOT NULL
+    )
+    SELECT t.*, COUNT(DISTINCT r.funnel_id) AS funnel_count, COUNT(r.version_id) AS version_count
+    FROM leadgen_frame_templates AS t
+    LEFT JOIN template_refs AS r ON r.frame_template_id = t.id
+    GROUP BY t.id
+    ORDER BY t.is_default DESC, t.id ASC
+  `).all<LeadgenFrameTemplateRow & { funnel_count: number; version_count: number }>();
+  return c.json({
+    items: (rows.results ?? []).map(({ funnel_count, version_count, ...row }) => ({
+      ...frameTemplateRowToApi(row),
+      used_by: { funnels: funnel_count, versions: version_count },
+    })),
+  });
 }
 
 // GET /frame-template-records/:id

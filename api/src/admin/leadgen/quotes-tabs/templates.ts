@@ -1406,6 +1406,7 @@ const TPL_STYLES = `
 .lg-tpl2-chip-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1 1 auto}
 .lg-tpl2-tpl-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--c-border);border-radius:20px;padding:4px 10px;font-size:12px;background:var(--c-card,#fff);position:relative}
 .lg-tpl2-tpl-chip.is-default{border-color:var(--c-primary,#1B3A5C)}
+.lg-tpl2-tpl-usage{display:block;font-size:11px;color:var(--c-muted)}
 .lg-tpl2-tpl-chip-default-badge{font-size:9px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;background:var(--c-primary,#1B3A5C);color:#fff;border-radius:10px;padding:1px 6px}
 .lg-tpl2-tpl-chip button{background:none;border:0;cursor:pointer;color:var(--c-muted);font-size:11px;padding:0 2px}
 /* R2 P8 F1 (M10): the saved template's real band picture, sized for the chip.
@@ -2683,7 +2684,21 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
         chip.setAttribute('data-tpl-chip', tpl.public_id);
         var thumb = thumbFor(tpl);
         if (thumb) { chip.appendChild(thumb); }
-        chip.appendChild(text(tpl.name));
+        var caption = document.createElement('span');
+        caption.appendChild(text(tpl.name));
+        var counts = tpl.used_by;
+        if (counts) {
+          var label = counts.funnels === 0 ? 'Not used'
+            : 'Used by ' + counts.funnels + (counts.funnels === 1 ? ' funnel' : ' funnels');
+          if (counts.versions > 0) {
+            label += ' \\u00b7 ' + counts.versions + (counts.versions === 1 ? ' version' : ' versions');
+          }
+          var usage = document.createElement('span');
+          usage.className = 'lg-tpl2-tpl-usage';
+          usage.appendChild(text(label));
+          caption.appendChild(usage);
+        }
+        chip.appendChild(caption);
         if (isThisQuoteDefault) {
           var badge = document.createElement('span');
           badge.className = 'lg-tpl2-tpl-chip-default-badge';
