@@ -85,13 +85,49 @@ function readSections(value: unknown, issues: Issue[]): ProgressSettings["sectio
   };
 }
 
+function readCounter(value: unknown, issues: Issue[]): ProgressSettings["counter"] {
+  if (!checkRecord(value, "counter", ["hide_on", "place", "format", "side"], "the counter settings", issues)) {
+    return undefined;
+  }
+  const counter: NonNullable<ProgressSettings["counter"]> = {
+    hide_on: readScreens(value.hide_on, "counter.hide_on", issues),
+  };
+  if (value.place === undefined) {
+    for (const key of ["format", "side"]) {
+      if (value[key] !== undefined) {
+        issues.push(issue(`counter.${key}`, "Choose to show the counter in the header first."));
+      }
+    }
+    return counter;
+  }
+  if (value.place !== "header") {
+    issues.push(issue("counter.place", "Choose a counter for the header or turn it off."));
+    return counter;
+  }
+  counter.place = value.place;
+  if (value.format === "number" || value.format === "step_words") counter.format = value.format;
+  else if (value.format !== undefined) {
+    issues.push(issue("counter.format", 'Choose "5 / 52" or "Step 5 of 52" for the counter.'));
+  }
+  if (value.side === "left" || value.side === "right") counter.side = value.side;
+  else if (value.side !== undefined) {
+    issues.push(issue("counter.side", "Choose Left or Right for the counter."));
+  }
+  return counter;
+}
+
 function readProgress(value: unknown): { settings: ProgressSettings; issues: Issue[] } {
   const settings: ProgressSettings = {};
   const issues: Issue[] = [];
-  if (checkRecord(value, "", ["sections", "counter"], "the progress settings", issues)) {
+  if (checkRecord(value, "", ["sections", "counter", "fill"], "the progress settings", issues)) {
     if (value.sections !== undefined) settings.sections = readSections(value.sections, issues);
-    if (value.counter !== undefined && checkRecord(value.counter, "counter", ["hide_on"], "the counter settings", issues)) {
-      settings.counter = { hide_on: readScreens(value.counter.hide_on, "counter.hide_on", issues) };
+    if (value.counter !== undefined) settings.counter = readCounter(value.counter, issues);
+    if (value.fill !== undefined && checkRecord(value.fill, "fill", ["fills"], "the fill settings", issues)) {
+      const { fills } = value.fill;
+      if (fills === "steps_passed") settings.fill = { fills };
+      else if (fills !== undefined && fills !== "screens_passed") {
+        issues.push(issue("fill.fills", "Choose Screens passed or Steps passed."));
+      }
     }
   }
   return { settings, issues };

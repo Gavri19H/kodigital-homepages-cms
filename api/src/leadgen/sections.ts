@@ -493,14 +493,14 @@ export interface LeadgenAnswerMapEdge {
   send_as?: LeadgenAnswerSendAs | null;
 }
 
-// §12.4/§35: mapping into an archived / paused Offer, or an Offer whose
-// activity+vertical mismatch the Section, or an Offer with no active payload
-// schema (nowhere to pin payload_schema_id — a NOT NULL FK), is BLOCKED at
-// save. Field-keyed by the edge index. `offersById` is injected by the handler.
+// §12.4/§35: a new mapping requires an active Offer. R-N4 lets a PATCH keep
+// an existing binding to a paused Offer. The handler warns on each such row.
+// The activity, vertical and active payload schema checks still apply.
 export function validateMappingReferences(
   section: { activity: string; vertical: string },
   edges: readonly LeadgenAnswerMapEdge[],
   offersById: ReadonlyMap<number, OfferSchemaInfo>,
+  retainedPausedMaps?: ReadonlySet<number>,
 ): FieldErrors {
   const errors: FieldErrors = {};
   edges.forEach((edge, index) => {
@@ -510,7 +510,7 @@ export function validateMappingReferences(
       errors[`${base}.offer_id`] = `unknown offer id ${edge.offer_id}`;
       return;
     }
-    if (offer.status !== "active") {
+    if (offer.status !== "active" && !(offer.status === "paused" && retainedPausedMaps?.has(index))) {
       errors[`${base}.offer_id`] =
         `This Offer is ${offer.status} — a mapping can only send answers to an active Offer. Pick an active Offer, or activate this one.`;
       return;

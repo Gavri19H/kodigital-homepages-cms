@@ -8,6 +8,7 @@ declare const window: Window & { __LG_DYN__: LgDynRuntime };
 
 type CompareOptions = {
   right: string;
+  look?: "slider" | "side_by_side";
   start?: number;
   left_caption?: string;
   left_label?: string;
@@ -54,6 +55,13 @@ const compareStyle = `
 [data-lg-compare-chips=left]{left:var(--lg-space-md,1rem)}
 [data-lg-compare-chips=right]{right:var(--lg-space-md,1rem);justify-content:flex-end}
 [data-lg-compare-chips]>span{padding:.375rem .75rem;border-radius:var(--lg-radius-md,.625rem);background:color-mix(in srgb,var(--lg-dyn-role-text_primary,#000) 30%,transparent);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);color:var(--lg-dyn-role-button_primary_text,#fff);font-size:.6875em;font-weight:600;white-space:nowrap}`;
+
+const sideBySideStyle = `
+[data-lg-compare="side_by_side"]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;direction:ltr;cursor:auto;touch-action:auto;user-select:auto}
+[data-lg-compare-pane]{position:relative;overflow:hidden;min-width:0;min-height:0;border-radius:inherit}
+[data-lg-compare-pane]>img{display:block;width:100%;height:100%;object-fit:cover}
+[data-lg-compare-pane] [data-lg-compare-label],[data-lg-compare-pane] [data-lg-compare-chips]{max-width:calc(100% - 2 * var(--lg-space-md,1rem))}
+[data-lg-compare-pane] [data-lg-compare-chips]>span{max-width:100%;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere}`;
 
 function installStyle(id: string, css: string): void {
   if (document.getElementById(id)) return;
@@ -115,6 +123,18 @@ function addChips(box: HTMLElement, side: "left" | "right", options: CompareOpti
     row.appendChild(chip);
   }
   box.appendChild(row);
+}
+
+function addOverlays(box: HTMLElement, options: CompareOptions, sides: readonly ("left" | "right")[]): void {
+  if (options.gradient) {
+    const shadeLayer = document.createElement("div");
+    shadeLayer.setAttribute("data-lg-compare-shade", "");
+    box.appendChild(shadeLayer);
+  }
+  for (const side of sides) {
+    addLabel(box, side, options);
+    addChips(box, side, options);
+  }
 }
 
 function addRows(host: HTMLElement, rows: NonNullable<CompareOptions["rows_under_pictures"]>, spans: Record<string, VarSpan>): void {
@@ -270,35 +290,44 @@ export const compareHooks: Partial<LgDynHooks> = {
     if (!left || left.parentNode !== el || !path) return;
     installStyle("lg-l3-compare", compareStyle);
     const box = document.createElement("div");
-    box.setAttribute("data-lg-compare", "");
+    const sideBySide = options.look === "side_by_side";
+    box.setAttribute("data-lg-compare", sideBySide ? "side_by_side" : "");
     const right = document.createElement("img");
     right.className = left.className;
     right.style.objectFit = left.style.objectFit;
     right.style.objectPosition = left.style.objectPosition;
     if (options.shape) {
       const ratio = { square: "1 / 1", "4_3": "4 / 3", tall_3_4: "3 / 4" }[options.shape];
-      box.style.aspectRatio = left.style.aspectRatio = ratio;
-      // The in-flow picture still sizes the box to its responsive width.
-      left.style.width = "100%";
-      left.style.height = "auto";
+      box.style.aspectRatio = ratio;
+      if (!sideBySide) {
+        // The in-flow picture still sizes the slider to its responsive width.
+        left.style.aspectRatio = ratio;
+        left.style.width = "100%";
+        left.style.height = "auto";
+      }
       left.style.objectFit = right.style.objectFit = "cover";
     }
     right.setAttribute("alt", "");
     right.setAttribute("loading", left.getAttribute("loading") ?? "lazy");
     const prefix = /^(?:(?:https?:)?\/\/[^/?#]+)?(\/cdn-cgi\/image\/[^/?#]+)\//i.exec(left.getAttribute("src") ?? "")?.[1] ?? "";
     right.setAttribute("src", prefix + path);
-    box.appendChild(left);
-    box.appendChild(right);
-    if (options.gradient) {
-      const shadeLayer = document.createElement("div");
-      shadeLayer.setAttribute("data-lg-compare-shade", "");
-      box.appendChild(shadeLayer);
+    if (sideBySide) {
+      installStyle("lg-l3-compare-pair", sideBySideStyle);
+      for (const [side, img] of [["left", left], ["right", right]] as const) {
+        const pane = document.createElement("div");
+        pane.setAttribute("data-lg-compare-pane", side);
+        pane.setAttribute("dir", "auto");
+        img.setAttribute("draggable", "false");
+        pane.appendChild(img);
+        addOverlays(pane, options, [side]);
+        box.appendChild(pane);
+      }
+    } else {
+      box.appendChild(left);
+      box.appendChild(right);
+      addOverlays(box, options, ["left", "right"]);
+      addHandle(box, right, options);
     }
-    addLabel(box, "left", options);
-    addChips(box, "left", options);
-    addLabel(box, "right", options);
-    addChips(box, "right", options);
-    addHandle(box, right, options);
     el.appendChild(box);
     if (options.rows_under_pictures?.length) addRows(el, options.rows_under_pictures, options.spans ?? {});
   },

@@ -66,13 +66,15 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
   if (quizEnd >= 0) lastQuestion = quizEnd;
   let inQuiz = false;
 
-  const visits = new Map<number, { entered: number; leave: () => void }>();
+  const visits = new Map<number, { page: number; entered: number; leave: () => void }>();
   // A typed answer is reported once, with its final value, when the visitor moves on
   // (live sends one quiz answer per question). Keystrokes, the commit and a unit switch
   // all reach the answer hook. Answers picked from choices are reported at once.
-  const typed = new Map<string, [number, () => void]>();
-  // The email each question last reported, so a commit never repeats it.
-  const emailed = new Map<string, string>();
+  const typed = new Map<string, [number, (only?: "email") => void]>();
+  const reportsAnswers = Boolean(plan.m.answer?.length);
+  const emailed = new Map<Part, Set<string>>();
+  let submittingPage: number | undefined;
+  let shownPage = engine.current();
   let firstAnswer = true;
   let completed = false;
   let leftLastQuestion = false;
@@ -101,6 +103,12 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
 
   function screenEnter(index: number, section: LgSectionConfig, el: HTMLElement) {
     if (visits.has(index)) return;
+    if (shownPage !== engine.current()) {
+      shownPage = engine.current();
+      // showPageSections walks DOM order. A jump can show its destination before
+      // screenLeave runs on the email field. Capture that visit's email first.
+      commit(undefined, "email");
+    }
     if ((leftLastQuestion || (quizEnd >= 0 && inQuiz)) && index > lastQuestion) complete();
     if (index <= quizEnd) inQuiz = true;
     leftLastQuestion = false;
@@ -130,7 +138,7 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
       if (input && key) emailGiven(key, questionAt(key, index), input.value);
     }
     el.addEventListener("change", commitEmail);
-    visits.set(index, { entered, leave() {
+    visits.set(index, { page: engine.current(), entered, leave() {
       window.removeEventListener("scroll", scroll);
       el.removeEventListener("change", commitEmail);
       stopParts?.();
@@ -140,28 +148,43 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
 
   function emailGiven(key: string, question: ReturnType<typeof questionAt>, value: unknown) {
     const email = String(value).trim();
-    const id = question?.part.question_id;
     if (!question || secretKeys.has(key) || formatKindFor(question.part) !== "email" ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || emailed.get(id!) === email) return;
-    emailed.set(id!, email);
-    emit("email_given", { email }, question.index, id);
+      !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return;
+    const sent = emailed.get(question.part) ?? new Set<string>();
+    if (sent.has(email)) return;
+    sent.add(email);
+    emailed.set(question.part, sent);
+    emit("email_given", { email }, question.index, question.part.question_id);
   }
 
-  // The visitor moves on from the shown screens (Continue, auto-advance) or from one screen.
-  function commit(only?: number) {
+  function commit(section?: number, only?: "email") {
     typed.forEach(([at, send], key) => {
-      if (only === undefined ? visits.has(at) : at === only) {
-        typed.delete(key);
-        send();
+      if (section === undefined ? visits.has(at) : at === section) {
+        if (!only) typed.delete(key);
+        send(only);
       }
     });
+  }
+
+  function beforeNext() {
+    if (!typed.size) return;
+    if (!reportsAnswers) return commit();
+    // Walk controller.ts:1067,1106,1150,1168 reports the accepted answer with
+    // the move. A later beforeNext hook can still refuse this submission.
+    submittingPage = engine.current();
+    queueMicrotask(() => { submittingPage = undefined; });
+    commit(undefined, "email");
   }
 
   function screenLeave(index: number) {
     const visit = visits.get(index);
     if (!visit) return;
-    // Leaving forward without Continue (an action or a timer) still reports typed answers.
-    if (engine.current() > index) commit(index);
+    const current = engine.current();
+    const terminal = document.getElementById("lg-funnel-root")?.getAttribute("data-lg-auction") === "pending";
+    // A named Continue can take the visitor to an earlier page. A terminal
+    // submission hides the page with its index still current (engine.ts:2226).
+    const movedOn = current > visit.page || (current !== visit.page && submittingPage === visit.page) || terminal;
+    if (reportsAnswers ? movedOn : current > index) commit(index);
     visit.leave();
     visits.delete(index);
     emit("time_on_screen", { seconds: Math.round((Date.now() - visit.entered) / 1000) }, index);
@@ -169,7 +192,7 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
       leftLastQuestion = engine.current() === index;
       // Navigation sets current() before hiding the old screen. At terminal
       // completion the auction hides the final page without moving that index.
-      if (engine.current() > index || document.getElementById("lg-funnel-root")?.getAttribute("data-lg-auction") === "pending") complete();
+      if (engine.current() > index || terminal) complete();
     }
   }
 
@@ -177,19 +200,27 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
     const question = questionAt(key, engine.current());
     const index = question?.index ?? engine.current();
     const secret = secretKeys.has(key);
-    const send = () => {
+    const send = (only?: "email") => {
       // A link-filled email was never changed by the visitor: it is given when the
       // visitor moves on, as a typed one is on change (never twice).
       emailGiven(key, question, value);
+      if (only === "email") return;
       const first = firstAnswer && (secret || isAnswered(value));
       if (first) firstAnswer = false;
+      // Keep the reporting screen of the submitted page after current() moves,
+      // including a question in a sibling section of the same page.
+      const page = visits.get(index)?.page;
+      const screenId = reportsAnswers && page !== undefined && page !== engine.current()
+        ? engine.config.sections[page]?.section_public_id : undefined;
       emit("answer", {
         question_key: key, answer: secret ? "" : value,
         answer_words: secret ? "" : answerWords(question?.part, value),
         position: index + 1, first_answer: first,
+        ...(screenId && { screen_id: screenId }),
       }, index, question?.part.question_id);
     };
-    if (question && !question.part.choices?.length) typed.set(key, [index, send]);
+    // Grouped inputs can report their recorded field without a component key.
+    if (!question?.part.choices?.length && (question || reportsAnswers)) typed.set(key, [index, send]);
     else send();
   }
 
@@ -205,7 +236,6 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
   }
 
   return {
-    start, screenEnter, screenLeave, answer, secretKeys, pickedQuestion,
-    beforeNext: () => commit(),
+    start, screenEnter, screenLeave, answer, secretKeys, pickedQuestion, beforeNext,
   };
 }

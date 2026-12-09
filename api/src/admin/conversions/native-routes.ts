@@ -1,6 +1,6 @@
 // Three small CMS-only Conversions routes (not proxied to Core):
-//   POST /api/admin/conversions/double-count-check  read-only warning when a
-//        Meta destination shares a dataset with a LeadGen on-click Meta event
+//   POST /api/admin/conversions/double-count-check  read-only warnings for
+//        shared Meta datasets in Conversions and LeadGen
 //   GET|POST /api/admin/conversions/health-review   "Mark reviewed" on health
 //   POST /api/admin/conversions/test-postback       send one test postback to
 //        this engine's own inbound link, from the server
@@ -13,7 +13,8 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { AccessAuthVariables } from "../../auth/access-auth";
 import { isConversionsUiEnabled, type Env } from "../../env";
-import { clickoutMetaEventName } from "../../leadgen/clickout-meta";
+import { CLICKOUT_META_DATASET_RE, clickoutMetaEventName } from "../../leadgen/clickout-meta";
+import { getEnabledPlatformByTrafficSource, type MediaPlatformRow } from "../../leadgen/s2s-dispatch";
 import { createUuidV7 } from "./actor-envelope";
 import {
   PermanentAuthorityError,
@@ -137,6 +138,7 @@ export interface DoubleCountRequest {
   destinationConnectionIds: ReadonlyArray<string>;
   offerScope: { type: "all" | "offer" | "offer_group"; value: string };
   productScope: "listicles" | "leadgen" | "both";
+  pixelIds?: ReadonlyArray<string>;
 }
 
 export interface DoubleCountWarning {
@@ -147,13 +149,23 @@ export interface DoubleCountWarning {
   event_name: string;
 }
 
+export type PixelWarning = { dataset_id: string; message: string } & (
+  | { source: "meta_destination"; destination_connection_id: string; status: ProviderConnectionStatus }
+  | { source: "offer_click"; offer_id: string; offer_label: string; event_name: string }
+  | { source: "facebook_postback"; event_name: "Purchase" }
+);
+
 export function parseDoubleCountRequest(value: unknown): DoubleCountRequest {
   const invalid = () => new NativeRouteError(400, "invalid_request");
-  if (!isRecord(value) || !onlyKeys(value, ["destination_connection_ids", "offer_scope", "product_scope"])) throw invalid();
+  if (!isRecord(value) || !onlyKeys(value, ["destination_connection_ids", "offer_scope", "product_scope", "pixel_ids"])) throw invalid();
   const ids = value.destination_connection_ids;
   if (!Array.isArray(ids) || ids.length > DOUBLE_COUNT_MAX_DESTINATIONS
       || ids.some((id) => typeof id !== "string" || !UUID.test(id))
       || new Set(ids).size !== ids.length) throw invalid();
+  const pixels = value.pixel_ids;
+  if (pixels !== undefined && (!Array.isArray(pixels) || pixels.length > DOUBLE_COUNT_MAX_DESTINATIONS
+      || pixels.some(id => typeof id !== "string" || !CLICKOUT_META_DATASET_RE.test(id))
+      || new Set(pixels).size !== pixels.length)) throw invalid();
   const scope = value.offer_scope;
   if (!isRecord(scope) || Object.keys(scope).length !== 2 || !onlyKeys(scope, ["type", "value"])
       || (scope.type !== "all" && scope.type !== "offer" && scope.type !== "offer_group")
@@ -164,16 +176,35 @@ export function parseDoubleCountRequest(value: unknown): DoubleCountRequest {
     destinationConnectionIds: ids as string[],
     offerScope: { type: scope.type, value: scope.value },
     productScope: product,
+    ...(pixels !== undefined && { pixelIds: pixels as string[] }),
   };
+}
+
+function purchasePostbackPixel(platform: MediaPlatformRow | null): string | null {
+  if (!platform || !URL.canParse(platform.postback_url_template)) return null;
+  const url = new URL(platform.postback_url_template);
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  // s2s-dispatch.ts:208-209 defaults the configured event to Purchase.
+  const configuredEvent = platform.event_name?.trim() || "Purchase";
+  if ((url.hostname === "www.facebook.com" || url.hostname === "facebook.com") && /^\/tr\/?$/.test(url.pathname)) {
+    const event = url.searchParams.get("ev");
+    return (event === "{event_name}" ? configuredEvent : event) === "Purchase" ? url.searchParams.get("id") : null;
+  }
+  if (url.hostname === "graph.facebook.com" && configuredEvent === "Purchase") {
+    return /^\/(?:v\d+\.\d+\/)?(\d+)\/events\/?$/.exec(url.pathname)?.[1] ?? null;
+  }
+  return null;
 }
 
 export async function findDoubleCountWarnings(
   db: D1Database,
   workspaceId: string,
   request: DoubleCountRequest,
-): Promise<DoubleCountWarning[]> {
+): Promise<Array<DoubleCountWarning | PixelWarning>> {
   // On-click Meta events are a LeadGen feature; Listicles never send them.
-  if (request.productScope === "listicles" || request.destinationConnectionIds.length === 0) return [];
+  const pixels = new Set(request.pixelIds);
+  if (request.productScope === "listicles" || (!pixels.size && !request.destinationConnectionIds.length)) return [];
+  const pixelWarnings: PixelWarning[] = [];
   let heads: Array<Record<string, unknown>>;
   try {
     const result = await db.prepare(`SELECT h.destination_connection_id,h.workspace_id,h.status,v.adapter_type,v.snapshot_json
@@ -182,9 +213,11 @@ JOIN conversion_provider_connection_versions v
   ON v.destination_connection_id=h.destination_connection_id
  AND v.config_version=h.current_config_version
 WHERE h.workspace_id=?1 AND v.workspace_id=?1 AND v.adapter_type='meta'
-  AND h.destination_connection_id IN (SELECT value FROM json_each(?2))
+  AND (h.destination_connection_id IN (SELECT value FROM json_each(?2))
+    ${pixels.size ? "OR json_extract(v.snapshot_json,'$.connection.dataset_id') IN (SELECT value FROM json_each(?3))" : ""})
 ORDER BY h.destination_connection_id`)
-      .bind(workspaceId, JSON.stringify(request.destinationConnectionIds)).all<Record<string, unknown>>();
+      .bind(workspaceId, JSON.stringify(request.destinationConnectionIds), ...(pixels.size ? [JSON.stringify(request.pixelIds)] : []))
+      .all<Record<string, unknown>>();
     if (!result.success || !Array.isArray(result.results)) throw new Error("heads");
     heads = result.results;
   } catch {
@@ -205,22 +238,44 @@ ORDER BY h.destination_connection_id`)
     if (snapshot === undefined) continue;
     const datasetId = (snapshot.value.connection as Record<string, unknown>).dataset_id;
     if (typeof datasetId !== "string") continue;
-    destinationsByDataset.set(datasetId, [...(destinationsByDataset.get(datasetId) ?? []), connectionId]);
+    if (request.destinationConnectionIds.includes(connectionId)) {
+      destinationsByDataset.set(datasetId, [...(destinationsByDataset.get(datasetId) ?? []), connectionId]);
+    }
+    if (pixels.has(datasetId)) {
+      pixelWarnings.push({
+        source: "meta_destination", dataset_id: datasetId, destination_connection_id: connectionId,
+        status: snapshot.status,
+        message: `Conversions Meta destination ${connectionId} uses Facebook pixel ${datasetId}. A flow using it could also report Purchase.`,
+      });
+    }
   }
-  if (destinationsByDataset.size === 0) return [];
+  if (!destinationsByDataset.size && !pixels.size) return [];
+
+  if (pixels.size) {
+    const datasetId = purchasePostbackPixel(await getEnabledPlatformByTrafficSource(db, "facebook"));
+    if (datasetId && pixels.has(datasetId)) {
+      pixelWarnings.push({ source: "facebook_postback", dataset_id: datasetId, event_name: "Purchase",
+        message: `The Facebook postback is configured to report Purchase to pixel ${datasetId}.` });
+    }
+  }
 
   // Offer groups are not defined anywhere yet, so "offer_group" warns about every offer (conservative).
   const byOffer = request.offerScope.type === "offer";
+  const datasets = [...new Set([...destinationsByDataset.keys(), ...pixels])];
+  // In a mixed request, a large number of pixel-only offers must not crowd
+  // the original selected-destination warnings out of the bounded result.
+  const prioritizeSelected = pixels.size > 0 && destinationsByDataset.size > 0;
   let offers: Array<Record<string, unknown>>;
   try {
     const result = await db.prepare(`SELECT public_id,offer_name,offer_type,clickout_meta_dataset_id,clickout_meta_event_name
 FROM leadgen_offers
 WHERE clickout_meta_conversion=1 AND status!='archived'
-  AND clickout_meta_dataset_id IN (SELECT value FROM json_each(?1))
-  ${byOffer ? "AND public_id=?2" : ""}
-ORDER BY public_id
+  AND clickout_meta_dataset_id IN (SELECT value FROM json_each(?))
+  ${byOffer ? "AND public_id=?" : ""}
+ORDER BY ${prioritizeSelected ? "clickout_meta_dataset_id IN (SELECT value FROM json_each(?)) DESC, " : ""}public_id
 LIMIT ${DOUBLE_COUNT_MAX_WARNINGS}`)
-      .bind(...[JSON.stringify([...destinationsByDataset.keys()]), ...(byOffer ? [request.offerScope.value] : [])])
+      .bind(JSON.stringify(datasets), ...(byOffer ? [request.offerScope.value] : []),
+        ...(prioritizeSelected ? [JSON.stringify([...destinationsByDataset.keys()])] : []))
       .all<Record<string, unknown>>();
     if (!result.success || !Array.isArray(result.results)) throw new Error("offers");
     offers = result.results;
@@ -234,10 +289,18 @@ LIMIT ${DOUBLE_COUNT_MAX_WARNINGS}`)
       clickout_meta_event_name: typeof offer.clickout_meta_event_name === "string" ? offer.clickout_meta_event_name : null,
       offer_type: typeof offer.offer_type === "string" ? offer.offer_type : "",
     });
+    const label = typeof offer.offer_name === "string" ? offer.offer_name : offer.public_id;
+    if (pixels.has(offer.clickout_meta_dataset_id)) {
+      pixelWarnings.push({
+        source: "offer_click", offer_id: offer.public_id, offer_label: label,
+        dataset_id: offer.clickout_meta_dataset_id, event_name: eventName,
+        message: `Offer ${label} also reports ${eventName} to Facebook pixel ${offer.clickout_meta_dataset_id} when the visitor clicks.`,
+      });
+    }
     for (const connectionId of destinationsByDataset.get(offer.clickout_meta_dataset_id) ?? []) {
       warnings.push({
         offer_id: offer.public_id,
-        offer_label: typeof offer.offer_name === "string" ? offer.offer_name : offer.public_id,
+        offer_label: label,
         dataset_id: offer.clickout_meta_dataset_id,
         destination_connection_id: connectionId,
         event_name: eventName,
@@ -247,7 +310,7 @@ LIMIT ${DOUBLE_COUNT_MAX_WARNINGS}`)
   warnings.sort((a, b) => (a.offer_id < b.offer_id ? -1 : a.offer_id > b.offer_id ? 1
     : a.destination_connection_id < b.destination_connection_id ? -1
       : a.destination_connection_id > b.destination_connection_id ? 1 : 0));
-  return warnings.slice(0, DOUBLE_COUNT_MAX_WARNINGS);
+  return [...warnings, ...pixelWarnings].slice(0, DOUBLE_COUNT_MAX_WARNINGS);
 }
 
 conversionsNativeRoutes.post("/api/admin/conversions/double-count-check", guarded("conversions.view", async (c, authority) => {

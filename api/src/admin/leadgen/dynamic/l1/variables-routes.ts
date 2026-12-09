@@ -11,6 +11,12 @@ export const VARIABLES_REVISION_HEADER = "X-L1-Revision";
 export const STALE_SAVE_MESSAGE = "Someone else saved this funnel. Reload to see their changes.";
 const MAX_SETTINGS_BYTES = 256 * 1024;
 
+declare module "hono" {
+  interface ContextVariableMap {
+    l1SavedQuoteId?: number;
+  }
+}
+
 async function quoteId(c: AdminContext): Promise<number | null> {
   const { idSelector } = await import("../../offers-handlers");
   const selector = idSelector("quote", c.req.query("quote_id") ?? "");
@@ -295,13 +301,21 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
   const removedInTab = new Set(c.req.header(REMOVED_VARIABLES_HEADER)?.split(","));
   const used = await removalIssues(db, id, previous, settings as L1Settings, removedInTab);
   if (used.length) return c.json({ issues: used }, 409);
-  const write = await db.prepare(`
-    INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
-    ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = datetime('now')
-    WHERE leadgen_dyn_quote_settings.json = ?
-  `).bind(id, variablesArea.area, JSON.stringify(settings), row?.json ?? null).run();
-  if (write.meta.changes === 0) return c.json({ error: "Variables changed during this save. Reload the Variables tab and try again." }, 409);
-  return c.json({ settings }, 200, { [VARIABLES_REVISION_HEADER]: await variablesRevision(JSON.stringify(settings)) });
+  const json = JSON.stringify(settings);
+  const conflict = () => c.json({ error: "Variables changed during this save. Reload the Variables tab and try again." }, 409);
+  if (row?.json === json) {
+    // A concurrent edit during removal checks must still produce the guarded upsert's conflict.
+    if ((await storedRow(db, id))?.json !== json) return conflict();
+  } else {
+    const write = await db.prepare(`
+      INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
+      ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = datetime('now')
+      WHERE leadgen_dyn_quote_settings.json = ?
+    `).bind(id, variablesArea.area, json, row?.json ?? null).run();
+    if (write.meta.changes === 0) return conflict();
+    c.set("l1SavedQuoteId", id);
+  }
+  return c.json({ settings }, 200, { [VARIABLES_REVISION_HEADER]: await variablesRevision(json) });
 }
 
 async function example(c: AdminContext, id: number): Promise<Response> {
@@ -325,6 +339,9 @@ async function example(c: AdminContext, id: number): Promise<Response> {
 export function registerL1AdminRoutes(): void {
   const path = "l1/variables";
   registerDynAdminRoute({ lane: "l1", method: "GET", path, handler: withQuote(getVariables) });
-  registerDynAdminRoute({ lane: "l1", method: "PUT", path, handler: withQuote(putVariables), publicChange: { quoteId } });
+  registerDynAdminRoute({
+    lane: "l1", method: "PUT", path, handler: withQuote(putVariables),
+    publicChange: { quoteId: async c => c.get("l1SavedQuoteId") ?? null },
+  });
   registerDynAdminRoute({ lane: "l1", method: "POST", path: `${path}/example`, handler: withQuote(example) });
 }

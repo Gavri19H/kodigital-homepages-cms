@@ -116,12 +116,18 @@ export function evaluateCalc(node: CalcNode, scope: (ref: VarRef) => unknown): u
   return node.date;
 }
 
-export type VarSpan = { var: VarRef; format?: string };
+export type VarSpan = { var: VarRef; format?: string; fallback?: string };
 export const SPAN_TOKEN_RE = /\{\{v:([a-z0-9_]{1,32})\}\}/g;
 
 export function fillSpans(text: string, spans: Record<string, VarSpan>, scope: (ref: VarRef) => unknown): string {
   return text.replace(SPAN_TOKEN_RE, (_, key: string) => {
     const span = Object.prototype.hasOwnProperty.call(spans, key) ? spans[key] : undefined;
-    return span ? String(scope(span.var) ?? "") : "";
+    if (!span) return "";
+    const value = scope(span.var);
+    // Empty answer objects are unanswered in runtime/dependencies.ts:183.
+    if (span.fallback && value !== null && typeof value === "object" &&
+        !Array.isArray(value) && Object.keys(value).length === 0) return span.fallback;
+    const words = String(value ?? "");
+    return span.fallback && !words.trim() ? span.fallback : words;
   });
 }

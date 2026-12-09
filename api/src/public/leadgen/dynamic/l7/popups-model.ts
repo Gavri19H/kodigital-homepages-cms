@@ -23,6 +23,9 @@ export const POPUP_PANEL_TEXT = {
 export type PopupPanel = keyof typeof POPUP_PANEL_TEXT;
 export const popupPanels = Object.keys(POPUP_PANEL_TEXT) as PopupPanel[];
 
+const overlapChoices = ["wait_then_open", "skip_time", "replace", "open_top"] as const;
+type PopupOverlap = typeof overlapChoices[number];
+
 export interface PopupRule {
   id: string;
   popup: string;
@@ -36,6 +39,8 @@ export interface PopupRule {
   panel?: PopupPanel;
   // Absent = always. Otherwise the pop-up opens only while this condition holds (same shape as a condition trigger).
   show_when?: unknown;
+  // Existing rules skip a trigger that fires while a pop-up is open.
+  if_another_open?: PopupOverlap;
 }
 
 export interface PopupsSettings {
@@ -134,7 +139,7 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
     report("", "invalid_rule", "Enter a pop-up rule.");
     return;
   }
-  checkKeys(rule, ["id", "popup", "trigger", "where", "once", "shape", "panel", "show_when"], report);
+  checkKeys(rule, ["id", "popup", "trigger", "where", "once", "shape", "panel", "show_when", "if_another_open"], report);
   if (!matches(rule.id, /^[a-z0-9][a-z0-9-]{0,31}$/)) {
     report("id", "invalid_id", "Use 1 to 32 lowercase letters, numbers, or hyphens for the rule ID. Start with a letter or number.");
   } else if (ids.has(rule.id)) {
@@ -164,6 +169,9 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
   }
   if (rule.show_when !== undefined && !isCondition(rule.show_when)) {
     report("show_when", "invalid_show_when", "Choose a condition or group of conditions for Only when.");
+  }
+  if (rule.if_another_open !== undefined && !overlapChoices.includes(rule.if_another_open as PopupOverlap)) {
+    report("if_another_open", "invalid_if_another_open", "Choose whether to wait for the open pop-up to close, skip this time, replace it, or open on top.");
   }
 }
 
@@ -196,10 +204,10 @@ export function validatePopups(value: unknown): Issue[] {
 export function projectPopups(value: unknown): PopupsSettings {
   if (!checkSettings(value, [])) return { rules: [] };
   return {
-    // A rule without a shape, panel colour or Only when keeps its published bytes: each key is added only when chosen.
-    rules: value.rules.map(({ id, popup, trigger, where = [], once = true, shape, panel, show_when }) => ({
+    // Publish optional choices only when stored so existing rules keep their bytes.
+    rules: value.rules.map(({ id, popup, trigger, where = [], once = true, shape, panel, show_when, if_another_open }) => ({
       id, popup, trigger, where, once, ...(shape !== undefined && { shape }), ...(panel !== undefined && { panel }),
-      ...(show_when !== undefined && { show_when }),
+      ...(show_when !== undefined && { show_when }), ...(if_another_open !== undefined && { if_another_open }),
     })),
   };
 }

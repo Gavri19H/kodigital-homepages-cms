@@ -46,6 +46,9 @@ const ZIP_RE = /^\d{5}$/;
 // Shared "empty required field" copy — one literal, two emit sites
 // (validateValue + validateSection group-required); byte-identical to before.
 const REQUIRED_MSG = "This field is required.";
+/*LG_DYN*/
+export { REQUIRED_MSG };
+/*END_LG_DYN*/
 
 // The lowercased "type answer_type" token both format detectors match on —
 // one template literal instead of two identical inline copies.

@@ -50,6 +50,8 @@ type Cycle = {
   line_style?: "solid" | "dashed";
   arrows?: boolean;
   lines_appear?: "draw_between" | "with_words";
+  words_sit?: "pills" | "plain_text" | "circles";
+  lit_words?: "last_one_by_one" | "with_rest";
 };
 // Ring centre (live screen 03): an emoji or a picked picture above the number,
 // a small word under it. Absent = the ring draws only its number, as before.
@@ -309,6 +311,8 @@ const cycleFields = {
   line_style: optional(choice("cycle line style", ["solid", "dashed"] as const)),
   arrows: optional(flag("Cycle arrows")),
   lines_appear: optional(choice("cycle line animation", ["draw_between", "with_words"] as const)),
+  words_sit: optional(choice("cycle word shape", ["pills", "plain_text", "circles"] as const)),
+  lit_words: optional(choice("cycle lighting order", ["last_one_by_one", "with_rest"] as const)),
   repeat: optional((value, path, issues) => {
     const repeat = readCycleRepeat(value, path, issues);
     // Once uses the original visitor projection.

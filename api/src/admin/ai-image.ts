@@ -6,7 +6,7 @@
 // unique per-generation storage_key and a media row is inserted with
 // site_id + ai_generation_id. Generation returns 2xx only after the
 // media row exists — if the INSERT yields no row the endpoint fails the
-// receipt and responds 500. Each answer-set picture uses one site quota slot.
+// receipt and responds 500. Each set picture uses one site quota slot.
 // Estimates and set previews are read-only.
 
 import type { Context } from "hono";
@@ -29,6 +29,7 @@ import {
 } from "./ai-presets";
 import { containsPlaceholder } from "../ai/site-audience";
 import { sha256Hex } from "../leadgen/meta-hash";
+import { parseImageSize } from "../media/image-size";
 import {
   claimPersonaQuotaSlot,
   personaQuotaExceeded,
@@ -38,9 +39,16 @@ import {
   refundPersonaQuotaSlot,
 } from "./leadgen/assets-handlers";
 
-interface AnswerImageSet {
+const IMAGE_SIZE_BY_SHAPE = {
+  square: "1024x1024",
+  "4_3": "1536x1024",
+  "16_9": "1536x1024",
+  tall_3_4: "1024x1536",
+} as const;
+
+interface ImageSet {
   id: string;
-  kind: "answers";
+  kind: "answers" | "picture" | "pair";
   description: string;
   count: number;
   index: number;
@@ -51,11 +59,12 @@ interface AnswerImageSet {
 interface ImageBody {
   estimate?: boolean;
   count?: number;
-  set?: AnswerImageSet;
+  set?: ImageSet;
   preview?: boolean;
   prompt?: string;
   site_id?: string | null;
   size?: string;
+  shape?: keyof typeof IMAGE_SIZE_BY_SHAPE;
   alt_text?: string;
   // X06: the open Article's title. Used as the image description when
   // alt_text is missing or unusable.
@@ -72,11 +81,16 @@ const IMAGE_TASK = "admin-image";
 const IMAGE_PROMPT_VERSION = "v1";
 const SET_TARGET = "leadgen_ai_set";
 const SET_CONFLICT_MESSAGE = "Use the original description and style for this picture set.";
+// Earlier answer-set receipts have no kind or count. A null index skips the
+// occupied-member check for previews, answer sets and explicit redos.
 const SET_CONFLICT_SQL =
   "SELECT 1 FROM ai_generations WHERE target_type = ? AND target_id = ? AND (" +
   "json_extract(request_json, '$.set.description') IS NOT ? OR " +
   "json_extract(request_json, '$.redacted_description_hash') IS NOT ? OR " +
-  "json_extract(request_json, '$.set.preset_id') IS NOT ?) LIMIT 1";
+  "json_extract(request_json, '$.set.preset_id') IS NOT ? OR " +
+  "COALESCE(json_extract(request_json, '$.set.kind'), 'answers') IS NOT ? OR " +
+  "json_extract(request_json, '$.set.count') IS NOT ? OR " +
+  "(json_extract(request_json, '$.set.index') = ? AND status IN ('pending', 'success'))) LIMIT 1";
 
 // JSON prompt bodies only — 64 KiB is generous for text and blocks
 // accidental base64/image uploads to this endpoint.
@@ -102,22 +116,35 @@ export function pickAltText(body: { alt_text?: unknown; title?: unknown }, promp
   return usable(body.alt_text) || usable(body.title);
 }
 
-function setValidationError(set: AnswerImageSet): string | null {
-  if (!set || set.kind !== "answers") return "Choose an answer picture set.";
+function setValidationError(set: ImageSet): string | null {
+  if (!set || !["answers", "picture", "pair"].includes(set.kind)) {
+    return "Choose answer pictures, a picture set or a before/after pair.";
+  }
   if (typeof set.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(set.id)) {
     return "Use 1 to 64 letters, numbers, hyphens or underscores for the set ID.";
   }
   if (typeof set.description !== "string" || !set.description.trim() || Array.from(set.description).length > 1000) {
     return "Describe the set in 1 to 1,000 characters.";
   }
-  if (!Number.isInteger(set.count) || set.count < 1 || set.count > 50) {
-    return "The set must have 1 to 50 pictures.";
+  if (set.kind === "pair" && set.count !== 2) {
+    return "A before/after pair needs exactly two pictures.";
+  }
+  const maxCount = set.kind === "picture" ? 8 : 50;
+  if (!Number.isInteger(set.count) || set.count < 1 || set.count > maxCount) {
+    return `The set must have 1 to ${maxCount} pictures.`;
   }
   if (!Number.isInteger(set.index) || set.index < 0 || set.index >= set.count) {
     return "Choose a picture index within the set.";
   }
-  if (typeof set.variant !== "string" || !set.variant.trim() || Array.from(set.variant).length > 80) {
-    return "Describe the answer in 1 to 80 characters.";
+  if (set.kind === "answers") {
+    if (typeof set.variant !== "string" || !set.variant.trim() || Array.from(set.variant).length > 80) {
+      return "Describe the answer in 1 to 80 characters.";
+    }
+  } else {
+    const expected = set.kind === "picture"
+      ? `picture ${set.index + 1}, same person and style`
+      : ["before", "after"][set.index];
+    if (set.variant !== expected) return `Use “${expected}” for this picture.`;
   }
   if (set.change !== undefined && (typeof set.change !== "string" || Array.from(set.change).length > 200)) {
     return "Describe the change in up to 200 characters.";
@@ -132,7 +159,7 @@ async function estimateSitePictures(env: Env, siteId: string, pictures: number) 
 
 async function prepareSetPicture(
   c: Context<{ Bindings: Env }>,
-  set: AnswerImageSet,
+  set: ImageSet,
   siteId: string,
   preset: PresetRow | null,
   preview: boolean,
@@ -142,9 +169,15 @@ async function prepareSetPicture(
   // Receipt redaction can also match ordinary words such as "desk-lamp".
   // When it does, retain an exact comparison without storing the masked text in the clear.
   const descriptionHash = description === set.description ? null : await sha256Hex(set.description);
-  const conflictParams = [SET_TARGET, set.id, description, descriptionHash, presetId] as const;
+  const isAnswerSet = set.kind === "answers";
+  const newIndex = isAnswerSet || preview || set.change !== undefined ? null : set.index;
+  const conflictParams = [
+    SET_TARGET, set.id, description, descriptionHash, presetId, set.kind, isAnswerSet ? null : set.count, newIndex,
+  ] as const;
+  const conflictMessage = isAnswerSet ? SET_CONFLICT_MESSAGE
+    : "Keep the original set type, count, description and style. To make a picture again, use Redo.";
   if (await c.env.DB.prepare(SET_CONFLICT_SQL).bind(...conflictParams).first()) {
-    return c.json({ error: SET_CONFLICT_MESSAGE }, 409);
+    return c.json({ error: conflictMessage }, 409);
   }
   if (preview) {
     const cost = await estimateSitePictures(c.env, siteId, set.count);
@@ -164,24 +197,33 @@ async function prepareSetPicture(
     }
     style = filled.prompt;
   }
+  let variantPrompt = set.variant;
+  if (isAnswerSet) variantPrompt = `Picture for the answer “${set.variant}”.`;
+  if (set.kind === "pair") {
+    variantPrompt = `Create the ${set.variant} picture. Use the same person, pose and light in both pictures.`;
+  }
   const prompt = [
     set.description,
     style,
-    `Picture for the answer “${set.variant}”.`,
+    variantPrompt,
     set.change && `Change only this picture. ${set.change}`,
   ].filter(Boolean).join("\n\n");
   const selection = { id: set.id, index: set.index, variant: set.variant };
   return {
-    siteId, prompt, selection, conflictParams,
+    siteId, prompt, selection, conflictParams, conflictMessage,
     receiptFields: {
-      set: { ...selection, description: set.description, preset_id: presetId },
+      set: {
+        ...selection, description: set.description, preset_id: presetId,
+        ...(isAnswerSet ? {} : { kind: set.kind, count: set.count }),
+      },
       ...(descriptionHash ? { redacted_description_hash: descriptionHash } : {}),
     },
   };
 }
 
 // Two first pictures can both pass the read above. Test the same condition
-// inside the receipt INSERT so only one description/style can reach OpenAI.
+// inside the receipt INSERT so concurrent calls cannot change the set or
+// generate the same new member twice.
 async function startSetReceipt(
   env: Env,
   receipt: StartGenerationLogInput,
@@ -209,6 +251,10 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
     return c.json({ error: "Invalid JSON body" }, 400);
   }
   const set = body.set;
+  const shape = body.shape;
+  if (shape !== undefined && (typeof shape !== "string" || !Object.hasOwn(IMAGE_SIZE_BY_SHAPE, shape))) {
+    return c.json({ error: "Choose Square, 4:3, 16:9 or Tall 3:4 for the picture shape." }, 400);
+  }
   const requestedSite = typeof body.site_id === "string" ? body.site_id : "";
   const site_id = (set === undefined ? requestedSite : requestedSite.trim()) || null;
   if (body.preview !== undefined && typeof body.preview !== "boolean") {
@@ -235,13 +281,15 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
 
   const singlePrompt = !set && typeof body.prompt === "string" ? body.prompt.trim() : "";
   if (!set && !singlePrompt) return c.json({ error: "prompt is required" }, 400);
-  const size = typeof body.size === "string" && body.size !== "" ? body.size : undefined;
+  const requestedSize = typeof body.size === "string" && body.size !== "" ? body.size : undefined;
+  const size = shape === undefined ? requestedSize : IMAGE_SIZE_BY_SHAPE[shape];
+  const recordDimensions = shape !== undefined || set !== undefined;
 
   // T10 [BCL-011]: resolve the forwarded preset so hero-image generation is
   // preset-governed and traceable to the preset that drove it. Malformed -> 400,
   // unknown -> 404 (mirrors the chat endpoint); absent presetId keeps the
   // per-request default (no preset). Single images arrive with the interpolated
-  // prompt. For sets the server applies the saved preset to each answer.
+  // prompt. For sets the server applies the saved preset to each variant.
   let preset: PresetRow | null = null;
   const presetIdRaw =
     body.presetId === undefined || body.presetId === null
@@ -285,7 +333,10 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
     prompt_version: IMAGE_PROMPT_VERSION,
     idempotency_key,
     provider: "openai",
-    request_json: { prompt, size: size ?? null, preset_id: preset?.id ?? null, ...picture?.receiptFields },
+    request_json: {
+      prompt, size: size ?? null, preset_id: preset?.id ?? null, ...picture?.receiptFields,
+      ...(recordDimensions ? { shape: shape ?? null } : {}),
+    },
     target_type: picture ? SET_TARGET : null,
     target_id: picture?.selection.id ?? null,
   };
@@ -302,7 +353,7 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
   }
   try {
     if (picture && !(await startSetReceipt(c.env, receipt, picture.conflictParams))) {
-      return c.json({ error: SET_CONFLICT_MESSAGE }, 409);
+      return c.json({ error: picture.conflictMessage }, 409);
     }
     const client = createOpenAIClient(c.env);
     const result = await client.generateImage({ prompt, size });
@@ -324,9 +375,14 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
     });
 
     const alt_text = pickAltText(body, prompt);
+    const dimensions = recordDimensions ? parseImageSize(result.bytes) : null;
+    const details = recordDimensions
+      ? { width: dimensions?.width ?? null, height: dimensions?.height ?? null, shape: shape ?? null }
+      : undefined;
     const mediaRow = await c.env.DB.prepare(
-      "INSERT INTO media (filename, storage_key, mime_type, size_bytes, alt_text, folder, site_id, ai_generation_id) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+      "INSERT INTO media (filename, storage_key, mime_type, size_bytes, alt_text, folder, site_id, ai_generation_id" +
+        (details ? ", width, height) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" : ") VALUES (?, ?, ?, ?, ?, ?, ?, ?)") +
+        " RETURNING id",
     )
       .bind(
         `ai-admin-${ai_generation_id}.png`,
@@ -337,6 +393,7 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
         "ai/admin",
         site_id,
         ai_generation_id,
+        ...(details ? [details.width, details.height] : []),
       )
       .first<{ id: number }>();
 
@@ -367,6 +424,7 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
       storage_key,
       image_url: `/media/${storage_key}`,
       ai_generation_id,
+      ...details,
       ...(picture && reservation ? { set: picture.selection, quota: reservation.quota } : {}),
     });
     reservation = undefined;

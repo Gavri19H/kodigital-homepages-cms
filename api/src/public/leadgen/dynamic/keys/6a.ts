@@ -537,4 +537,13 @@ export const KEYS_6A: readonly KeyDef[] = [
     status: "new",
     backs: ["part-email/content/question-label", "part-phone/content/question-label"],
   },
+  {
+    id: "K6a-51",
+    record: "part-type:CardPanel",
+    path: "props.background",
+    type: "enum value added: outline (today: card / wash / ghost / transparent)",
+    owner: "6a",
+    status: "value",
+    backs: ["part-card/style/background"],
+  },
 ];
