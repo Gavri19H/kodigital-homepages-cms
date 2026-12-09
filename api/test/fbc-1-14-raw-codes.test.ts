@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
-import { knownRefs, rawCodes, RULES } from "../src/admin/leadgen/dynamic/check/codes";
+import { knownRefs, rawCodes, RULES, unknownValues } from "../src/admin/leadgen/dynamic/check/codes";
 import type { CheckModel, CheckNode, CheckScreen } from "../src/admin/leadgen/dynamic/check/traps";
 import { findUnknownCodes } from "../src/public/leadgen/dynamic/l1/codes";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
@@ -86,7 +86,7 @@ const finding = (section: string, qid: string, token: string, index: number) => 
 
 it("blocks the walk-fit headline typo and points to the part's Content tab", async () => {
   const id = await saveSection("Renewal", [headline("Renews at {{ minv:s1}}")]);
-  expect(RULES).toEqual([rawCodes]);
+  expect(RULES).toEqual([rawCodes, unknownValues]); // contract fn-values-picker#A5, L1-21: unknownValues is appended to RULES
   expect(await check()).toEqual([finding(id, "headline", "{{ minv:s1}}", 10)]);
 });
 
