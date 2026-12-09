@@ -116,12 +116,13 @@ async function openStudio(fixture: Fixture, publicId: string, inspector = false)
   // (ui-section-studio.ts:20859–20908), the offers panel's answer-key repair
   // (:19778–19783, :19804–19822), and its save collector (:20351–20468, :20739–20746).
   const start = script.indexOf("(function () {\n  var dataEl = document.getElementById('lg-section-data')");
-  const marker = "  var ROLE_VALUES =";
+  // The bound Choice widget reads the Studio's choice field tables during selection.
+  const marker = inspector ? "  // --- first paint" : "  var ROLE_VALUES =";
   const palette = script.match(/^  var CHOICE_EMOJI_PALETTE = .*;$/m);
   if (start < 0 || !script.includes(marker, start) || !palette) throw new Error("Missing Studio save bootstrap");
   const errors: unknown[][] = [];
   const studio = runInNewContext(script.slice(start).replace(marker, `
-    ${palette[0]}
+    ${inspector ? "" : palette[0]}
     currentInspectorTab = 'content';
     applyContinueModeEligibility();
     selectedQuestionId = findDefaultSelectionId();
@@ -140,7 +141,8 @@ async function openStudio(fixture: Fixture, publicId: string, inspector = false)
       collect: function () { fillNewChoicesOnLists(); return collectSection(); }
     };
   ` + marker), {
-    document, loadedOffers: await offers.json(), window: { document, location: new URL(path, "https://studio.test") }, URLSearchParams,
+    document, loadedOffers: await offers.json(), window: { document, location: new URL(path, "https://studio.test"), addEventListener() {} },
+    URL, URLSearchParams, setTimeout() {}, clearTimeout() {},
     Event, MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
     console: { error: (...args: unknown[]) => { errors.push(args.map(String)); } },
     fetch: (url: string, init?: RequestInit) => admin.request(url, init, fixture.bindings),
@@ -301,5 +303,5 @@ describe.skipIf(skip)("contract C22, L10-05b — Studio saves on the W0 live cop
     expect(writes.get()).toEqual(initial);
     expect(storedState(current.db)).toEqual(before);
     expect(current.purgeTags).not.toHaveBeenCalled();
-  });
+  }, 30_000); // This case initializes both complete Studio panels in the mini DOM.
 });
