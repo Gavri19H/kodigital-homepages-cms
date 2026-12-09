@@ -18,7 +18,7 @@ const palettes = {
 };
 let payments: Awaited<ReturnType<typeof startL10Mock>>;
 
-test.use({ baseURL: ORIGIN, serviceWorkers: "block", trace: "off", locale: "en-US", contextOptions: { reducedMotion: "reduce" },
+test.use({ baseURL: ORIGIN, serviceWorkers: "block", trace: "off", video: "on", locale: "en-US", contextOptions: { reducedMotion: "reduce" },
   launchOptions: { args: ["--host-resolver-rules=MAP *.e2e.test 127.0.0.1", "--unsafely-treat-insecure-origin-as-secure=*.e2e.test"] } });
 test.describe.configure({ timeout: 120_000 });
 
@@ -54,12 +54,14 @@ async function fixture(request: APIRequestContext, scheme: keyof typeof palettes
   // J3's offer displays the regular price. The mock app owns its lower first charge.
   delete plan.first_cents;
   const saved = await json<SavedOffer>(await request.put(path, { data: { ...doc, price_lists: [{
-    key: "timer_discount", name: "Timer discount", kind: "extra",
+    key: "timer_discount", name: "Timer discount", kind: "extra", label: "Timer saving",
     items: [{ product: plan.key, price_cents: timerCents, provider_ref: coupon }],
   }] } }), "save the regular and timer offer prices");
   const list = saved.price_lists[0]!;
   const checkout = await makeSection(request, "Checkout", [{ type: "Checkout", question_id: "b12_checkout", props: {
     source: { offer: offer.id }, mode: "buy", products: [plan.key], price_shown: "total", timed_list: { timer: "t1", list: list.key },
+    plan_cards_look: { tap_action: "picks_opens_checkout" }, items: { [plan.key]: { note: "Discount reserved for {{v:s1}}" } },
+    dyn: { vars: { spans: { s1: { var: "timer:t1", format: "mmss" } } } },
     texts: { pay: "Pay {amount}" },
   } }]);
   const receipt = await textSection(request, "Your membership");
@@ -122,17 +124,29 @@ for (const scheme of ["light", "dark"] as const) {
           await expect.poll(() => wall.evaluate(el => getComputedStyle(el).getPropertyValue("--lg-dyn-role-page_background").trim().toUpperCase()))
             .toBe(palettes[scheme].page_bg);
           await expect.soft(discount).toHaveText("Timer discount (32%)");
-          await info.attach("Timer running", { body: await page.screenshot(), contentType: "image/png" });
+          await expect(wall.locator("[data-l9-badge]")).toHaveText("Timer saving");
+          await expect(wall.locator("[data-l9-crossed], .l9-arrow")).toHaveCount(2);
+          await expect(wall.locator("[data-l9-note]")).toHaveText(/^Discount reserved for (?!00:00)\d{2}:\d{2}$/);
+          await info.attach("Timer running", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+          const card = wall.locator("[data-l9-plan]");
+          if (width === 390) await card.click();
+          else await card.press(scheme === "light" ? "Enter" : "Space");
+          const slot = wall.locator("[data-l9-pay]");
+          await expect.poll(() => slot.evaluate(el => el === document.activeElement || el.contains(document.activeElement))).toBe(true);
+          await expect(slot).toBeInViewport();
 
           const [regular] = await Promise.all([prepare(), page.clock.fastForward(seconds * 1000)]);
           expect(await regular.json()).toMatchObject({ amountCents: L10_PLANS.renewal.firstChargePrice, currency: "usd" });
           await expect(wall.locator("[data-l9-plan] [data-l9-price]")).toHaveText("$24.99");
+          await expect(wall.locator("[data-l9-badge], [data-l9-crossed], .l9-arrow")).toHaveCount(0);
+          await expect(wall.locator("[data-l9-note]")).toBeHidden();
           await expect(discount).toHaveCount(0);
           await expect(pay).toHaveText("Pay $12.99");
           await expect.soft(total).toHaveText("$12.99");
           const shown = await total.innerText();
           await info.attach("Checkout at zero", { body: await page.screenshot(), contentType: "image/png" });
-          for (const ref of ["A3/shots/J3-07-timer-ended.png", "A2/cmp-walk/39-00.png"]) {
+          await info.attach("Checkout at zero full page", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+          for (const ref of ["A3/shots/J3-07-timer-ended.png", "A2/cmp-walk/39-00.png", "A2/cmp-wf/13-full-00.png", "A2/cmp-wf/14-checkout-viewport-00.png"]) {
             await info.attach(ref, { path: fileURLToPath(new URL(ref, audit)), contentType: "image/png" });
           }
           const [finalized] = await Promise.all([page.waitForResponse(res =>

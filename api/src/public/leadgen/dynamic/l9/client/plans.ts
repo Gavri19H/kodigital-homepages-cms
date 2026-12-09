@@ -1,5 +1,5 @@
 import type { FunnelTokenRole } from "../../../designs/theme";
-import { appliedExtraKey, choosePlan, chosenPlan, extraFor, keyedValues, type OfferSource, type OfferState } from "./offer";
+import { appliedExtraKey, choosePlan, chosenPlan, extraFor, keyedValues, paymentInFlight, type OfferSource, type OfferState } from "./offer";
 import { formatMoney, perUnit, productPrice, type OfferProduct, type PriceShown } from "./price";
 import { appendElement, installPlanBadgeStyle, installPlanCardStyle, installPlanLookStyle, role } from "./style";
 
@@ -20,6 +20,7 @@ export type CheckoutProps = {
     most_popular_ribbon?: "still" | "gentle_pulse";
     size?: "compact" | "regular" | "large";
     line_under_button?: string;
+    tap_action?: "picks" | "picks_opens_checkout";
   };
   products?: string[];
   picked_first?: string;
@@ -58,8 +59,16 @@ function span(parent: HTMLElement, className: string): HTMLElement {
   return el;
 }
 
+type PlanOptions = {
+  activate?: () => void;
+  formatLine?: (text: string) => string | undefined;
+  formatLabel?: (text: string | undefined, fallback: string, defaultLabel?: string) => string;
+  preserveControlsBefore?: HTMLElement;
+};
+
 export function renderPlans(
   host: HTMLElement, props: CheckoutProps, state: OfferState, variantLabel: string, format: (text: string) => string,
+  options?: PlanOptions,
 ): void {
   const answer = state.answer!;
   const products = answer.products.filter(product => !product.addon && (!props.products || props.products.includes(product.key)));
@@ -104,16 +113,32 @@ export function renderPlans(
   const sideBySide = props.plan_cards_look?.columns_desktop === "side_side";
   const motion = props.plan_cards_look?.plan_picked;
   const animatePick = motion === "pop" || motion === "glow";
+  const activate = options?.activate;
+  const formatLine = options?.formatLine ?? format;
+  const formatLabel = options?.formatLabel ?? ((text, fallback) => format(text ?? fallback));
   if (sideBySide) host.setAttribute("data-l9-columns-desktop", "side_side");
   else host.removeAttribute("data-l9-columns-desktop");
   if (sideBySide || animatePick || circleLeft) installPlanCardStyle(host);
   const selectedAttr = tabs ? "aria-selected" : "aria-checked";
-  const group = appendElement(host, "div");
+  const anchor = options?.preserveControlsBefore;
+  const oldGroup = anchor && host.querySelector<HTMLElement>(".l9-plans");
+  const buttons = new Map<string, HTMLElement>();
+  if (oldGroup) {
+    for (const child of Array.from(oldGroup.children) as HTMLElement[]) {
+      if (child.dataset.l9Plan) buttons.set(child.dataset.l9Plan, child);
+      else oldGroup.removeChild(child);
+    }
+    const renewal = host.querySelector("[data-l9-renewal]");
+    renewal?.parentNode?.removeChild(renewal);
+  }
+  const group = oldGroup || appendElement(host, "div");
   group.className = "l9-plans l9-" + look;
   group.setAttribute("role", tabs ? "tablist" : "radiogroup");
-  group.setAttribute("aria-label", format(props.texts?.plans_label ?? "Plans"));
-  const panel = tabs && picked ? appendElement(host, "div") : undefined;
+  group.setAttribute("aria-label", formatLabel(props.texts?.plans_label, "Plans"));
+  const oldPanel = anchor && host.querySelector<HTMLElement>(".l9-panel");
+  const panel = tabs && picked ? oldPanel || appendElement(host, "div") : undefined;
   if (panel) {
+    if (oldPanel) oldPanel.textContent = "";
     // A product can occur in several Checkouts on the same page.
     const id = host.dataset.l9PanelId ||= "l9-plan-panel-" + ++tabGroupCount;
     panel.setAttribute("id", id);
@@ -123,13 +148,14 @@ export function renderPlans(
   }
 
   function select(product: OfferProduct, fromTap = false): void {
+    if (activate && paymentInFlight()) return;
     tapped.push(product.key);
     choosePlan(state, product.key);
     // All views redraw together. Keep focus in the picker the visitor used.
     const button = host.querySelector<HTMLElement>("[" + selectedAttr + "=true]");
     button?.focus();
-    if (fromTap && animatePick && product !== picked && button?.dataset.l9Plan === product.key) {
-      if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (fromTap && animatePick && product !== picked && button?.dataset.l9Plan === product.key &&
+        !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches)) {
       button.setAttribute("data-l9-pick-motion", motion);
       const clearMotion = (event: AnimationEvent) => {
         if (event.target === button && event.animationName === "l9-plan-" + motion) button.removeAttribute("data-l9-pick-motion");
@@ -137,6 +163,7 @@ export function renderPlans(
       button.addEventListener("animationend", clearMotion);
       button.addEventListener("animationcancel", clearMotion);
     }
+    if (fromTap) activate?.();
   }
 
   function writePrice(el: HTMLElement, text: string): void {
@@ -154,9 +181,10 @@ export function renderPlans(
 
   function part(parent: HTMLElement, name: string, text?: string, tag: "b" | "s" | "span" = "span") {
     if (!text) return;
+    const formatted = formatLine(text);
+    if (formatted === undefined) return;
     const el = appendElement(parent, tag);
     el.setAttribute("data-l9-" + name, "");
-    const formatted = format(text);
     if (name === "price") writePrice(el, formatted);
     else el.textContent = formatted;
     return el;
@@ -167,13 +195,16 @@ export function renderPlans(
     const item = items[key] || {};
     const name = item.name ?? product.name;
     const selected = product === picked;
+    const oldButton = buttons.get(key) as HTMLButtonElement | undefined;
     // The plan's heading sits above its card; with tabs, at the top of the picked plan's panel.
     if (!panel || selected) {
       const heading = part(panel ?? group, "heading", item.heading);
       // A plan can have a heading even when the columns on either side do not.
       if (heading && sideBySide && !panel) heading.setAttribute("style", "--l9-plan-column:" + (index + 1));
+      if (heading && oldButton && !panel) group.insertBefore(heading, oldButton);
     }
-    const button = appendElement(group, "button");
+    const button = oldButton ?? appendElement(group, "button");
+    if (oldButton) oldButton.textContent = "";
     button.type = "button";
     button.dataset.l9Plan = key;
     button.setAttribute("role", tabs ? "tab" : "radio");
@@ -181,6 +212,8 @@ export function renderPlans(
     button.tabIndex = selected ? 0 : -1;
     button.onclick = () => select(product, true);
     button.onkeydown = event => {
+      // Native buttons activate through click on Enter and Space.
+      if (activate && event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
       const moves: Record<string, number> = {
         ArrowLeft: index - 1, ArrowRight: index + 1,
         ...(tabs ? { Home: 0, End: products.length - 1 } : { ArrowUp: index - 1, ArrowDown: index + 1 }),
@@ -192,7 +225,7 @@ export function renderPlans(
     };
 
     if (panel) {
-      button.textContent = format(name);
+      button.textContent = formatLabel(item.name, product.name, "Plan");
       button.setAttribute("id", panel.id + "-" + key);
       button.setAttribute("aria-controls", panel.id);
       if (!selected) return;
@@ -215,11 +248,15 @@ export function renderPlans(
       const image = appendElement(row, "img");
       image.loading = "lazy";
       image.decoding = "async";
-      image.alt = format(item.media_alt ?? "");
+      image.alt = formatLabel(item.media_alt, "");
       image.src = item.media;
     }
     const info = span(row, "l9-info");
-    part(info, "name", name, "b");
+    if (name) {
+      const nameLabel = appendElement(info, "b");
+      nameLabel.setAttribute("data-l9-name", "");
+      nameLabel.textContent = formatLabel(item.name, product.name, "Plan");
+    }
     if (!addon) part(info, "badge", badge);
     const when = item.note_when;
     if ((!when || when.versions?.includes(variantLabel) || tapped.some(key => when.other_than && key !== when.other_than)) &&
@@ -245,7 +282,8 @@ export function renderPlans(
       unit.setAttribute("data-l9-unit", "");
       if (props.cross_unit && price.crossed !== undefined) part(unit, "crossed", money(perUnit(price.crossed, interval, shown)), "s");
       writePrice(appendElement(unit, "b"), money(perUnit(price.cents, interval, shown)));
-      appendElement(unit, "small").textContent = format(props.texts?.unit ?? (shown === "per_week" ? "per week" : "per day"));
+      const label = formatLine(props.texts?.unit ?? (shown === "per_week" ? "per week" : "per day"));
+      if (label !== undefined) appendElement(unit, "small").textContent = label;
     }
   });
 
@@ -263,9 +301,12 @@ export function renderPlans(
     return token;
   });
   // Walk controller.ts:1769–1770 puts centred fine print below the plan buttons.
+  const formatted = formatLine(text);
+  if (formatted === undefined) return;
   const line = appendElement(host, "small");
   line.setAttribute("data-l9-renewal", "");
   line.className = "lg-legal";
   line.setAttribute("style", `display:block;text-align:center;margin-block-start:var(--lg-space-md);color:var(--lg-dyn-ink-checkout-secondary,${role("text_muted")})`);
-  line.textContent = format(text);
+  line.textContent = formatted;
+  if (anchor) host.insertBefore(line, anchor);
 }
