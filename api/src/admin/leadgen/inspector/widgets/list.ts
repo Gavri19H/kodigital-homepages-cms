@@ -5,7 +5,10 @@ export const WIDGET_ID = "list";
 export type ListConfig =
   | { mode: "values"; path: string; max?: number; row?: "text" | "pair" }
   | { mode: "children" }
-  | { mode: "link"; to: string };
+  | { mode: "link"; to: string }
+  // Saved reviews (KEYS.md saved-reviews-library, no new stored key): one Reviews part per ordinary
+  // library section, created through POST /sections and picked back as a copy (router.ts GET/POST /sections).
+  | { mode: "library"; path: "props.reviews"; partType: "Reviews" };
 
 registerInspectorWidget({
   id: WIDGET_ID,
@@ -170,6 +173,136 @@ registerInspectorWidget({
     drawValues(draft);
   }
 
+  // Saved reviews library. The section library is today's sections list (GET/POST /api/admin/leadgen/sections).
+  // Saving creates one ordinary section holding one Reviews part; picking copies its reviews into this part only.
+  var SAVED_PREFIX = 'Saved reviews';
+  function stripValue(id) {
+    // ui-section-studio.ts collectSection reads the section strip selects #lg-section-activity / #lg-section-vertical.
+    var el = document.getElementById(id);
+    return el && typeof el.value === 'string' ? el.value.trim() : '';
+  }
+  function routeMessage(body, status) {
+    var text = body && typeof body.error === 'string' ? body.error : 'The request failed (' + status + ').';
+    var fields = body && body.fields && typeof body.fields === 'object' ? body.fields : null;
+    if (fields) {
+      var details = Object.keys(fields).map(function (key) { return String(fields[key]); }).filter(Boolean);
+      if (details.length) text += ': ' + details.join(' ');
+    }
+    return text;
+  }
+  function libraryRequest(path, init) {
+    return Promise.resolve().then(function () {
+      return fetch('/api/admin/leadgen/' + path, init);
+    }).then(function (response) {
+      return Promise.resolve(response.json()).catch(function () { return null; }).then(function (body) {
+        if (!response.ok) throw new Error(routeMessage(body, response.status));
+        return body;
+      });
+    });
+  }
+  function savedParts(components, partType, path, found) {
+    (Array.isArray(components) ? components : []).forEach(function (part) {
+      if (!part || typeof part !== 'object') return;
+      if (part.type === partType && Array.isArray(readPath(part, path))) found.push(part);
+      savedParts(part.children, partType, path, found);
+    });
+    return found;
+  }
+  function library(record, slot, host, ctx) {
+    var config = ctx.config;
+    var engineOwner = sessions[ctx.owner] && sessions[ctx.owner].owner;
+    var previous = slot.libraryDraft;
+    if (previous && previous.engineOwner === engineOwner && previous.host === host && host.firstChild) return;
+    slot.listDraft = null;
+    host.textContent = '';
+    var draft = { engineOwner: engineOwner, host: host, picked: undefined };
+    slot.libraryDraft = draft;
+    var actions = document.createElement('div');
+    actions.className = 'studio-pair';
+    host.appendChild(actions);
+    var panel = document.createElement('div');
+    host.appendChild(panel);
+    var message = document.createElement('p');
+    message.setAttribute('role', 'status');
+    message.setAttribute('data-insp-library-message', '');
+    host.appendChild(message);
+    function say(text) { message.textContent = text; }
+    function close() { panel.textContent = ''; }
+    function currentRows() {
+      var session = sessions[ctx.owner];
+      var current = session ? draftRecord(session) : record;
+      var path = resolveRowPath(current, config.path, ctx.row);
+      return path === undefined ? undefined : readPath(current, path);
+    }
+    button(actions, 'Pick from saved reviews', '', function () {
+      close();
+      say('Loading saved reviews…');
+      var query = 'search=' + encodeURIComponent(SAVED_PREFIX) + '&status=active&page_size=100';
+      var activity = stripValue('lg-section-activity');
+      if (activity) query += '&activity=' + encodeURIComponent(activity);
+      libraryRequest('sections?' + query, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function (body) {
+          var choices = [];
+          (body && Array.isArray(body.items) ? body.items : []).forEach(function (item) {
+            var content = item && item.content_json;
+            var parts = savedParts(content && content.components, config.partType, config.path, []);
+            if (parts.length) choices.push({ name: String(item.section_name || item.public_id || ''), rows: readPath(parts[0], config.path) });
+          });
+          say(choices.length ? '' : 'No saved reviews yet' + (activity ? ' for this activity.' : '.'));
+          if (!choices.length) return;
+          var list = document.createElement('ul');
+          panel.appendChild(list);
+          choices.forEach(function (choice) {
+            var row = document.createElement('li');
+            row.className = 'studio-pair';
+            list.appendChild(row);
+            button(row, choice.name, 'Use ' + choice.name, function () {
+              // A copy: later edits in this part never reach the saved section.
+              draft.picked = cloneRecord(choice.rows);
+              close();
+              say('Copied ' + choice.rows.length + ' reviews from “' + choice.name + '”.');
+              api.onInput(ctx.controlId);
+            });
+          });
+          button(panel, 'Cancel', 'Cancel picking saved reviews', function () { close(); say(''); });
+        })
+        .catch(function (error) { say(error && error.message ? error.message : 'Saved reviews could not be loaded.'); });
+    });
+    button(actions, 'Save these for other funnels', '', function () {
+      close();
+      say('');
+      var input = document.createElement('input');
+      input.setAttribute('type', 'text');
+      input.setAttribute('aria-label', 'Name for the saved reviews');
+      input.setAttribute('placeholder', 'Name');
+      input.className = 'form-input';
+      panel.appendChild(input);
+      var saving = false;
+      button(panel, 'Save', 'Save the reviews to the section library', function () {
+        if (saving) return;
+        var name = String(input.value || '').trim();
+        if (!name) { say('Give the saved reviews a name.'); return; }
+        var rows = currentRows();
+        if (!Array.isArray(rows) || !rows.length) { say('Add at least one review first.'); return; }
+        var title = SAVED_PREFIX + ' · ' + name;
+        var part = { type: config.partType, props: {} };
+        var source = sessions[ctx.owner] ? draftRecord(sessions[ctx.owner]) : record;
+        if (source && typeof source.question_id === 'string') part.question_id = source.question_id;
+        writePath(part, config.path, cloneRecord(rows));
+        var body = { section_name: title, headline_text: title, activity: stripValue('lg-section-activity'),
+          vertical: stripValue('lg-section-vertical'), status: 'active', content_json: { components: [part] } };
+        saving = true;
+        say('Saving…');
+        libraryRequest('sections', { method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) })
+          .then(function () { close(); say('Saved as “' + title + '”.'); })
+          .catch(function (error) { say(error && error.message ? error.message : 'The reviews could not be saved.'); })
+          .then(function () { saving = false; });
+      });
+      button(panel, 'Cancel', 'Cancel saving the reviews', function () { close(); say(''); });
+    });
+  }
+
   function children(record, host) {
     var list = document.createElement('ul');
     host.appendChild(list);
@@ -205,6 +338,7 @@ registerInspectorWidget({
       var config = ctx.config;
       var host = slot.querySelector('[data-insp-list]');
       if (config && config.mode === 'values') { values(record, slot, host, ctx); return; }
+      if (config && config.mode === 'library') { library(record, slot, host, ctx); return; }
       slot.listDraft = null;
       host.textContent = '';
       if (!config) return;
@@ -218,6 +352,13 @@ registerInspectorWidget({
       }
     },
     collect: function (scratch, slot, ctx) {
+      if (ctx.config && ctx.config.mode === 'library') {
+        var picked = slot.libraryDraft && slot.libraryDraft.picked;
+        if (picked === undefined) return;
+        var target = resolveRowPath(scratch, ctx.config.path, ctx.row);
+        if (target !== undefined) writePath(scratch, target, cloneRecord(picked));
+        return;
+      }
       var draft = slot.listDraft;
       if (!draft || !draft.edited || !ctx.config || ctx.config.mode !== 'values') return;
       var path = resolveRowPath(scratch, ctx.config.path, ctx.row);
