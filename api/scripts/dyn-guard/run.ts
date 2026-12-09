@@ -26,7 +26,7 @@ import type { ParsedQuoteRule } from "../../src/public/leadgen/resolver";
 import { shouldRedirectForSession } from "../../src/leadgen/funnel";
 import { sealOfferApiToken } from "../../src/leadgen/offer-api-token";
 import { normaliseHeaders, normaliseShell, shellTags } from "./normalise";
-import { kvPutCommands, snapshotSeedChunks, snapshotToSql } from "./seed-sql";
+import { kvPutCommands, snapshotToSql, writeSnapshotSeedFiles } from "./seed-sql";
 
 export const loopback = "127.0.0.1";
 export const dbName = "kodigital-homepages-cms-db";
@@ -1370,11 +1370,7 @@ async function main() {
     const pages = await guardPages(snapshot, builds[0]!.cwd);
     const kv = kvPutCommands(snapshot);
     temp = mkdtempSync(join(tmpdir(), "dyn-guard-"));
-    const seedFiles = snapshotSeedChunks(snapshot, await localOfferSql()).map((sql, i) => {
-      const file = join(temp!, `seed.${String(i + 1).padStart(3, "0")}.sql`);
-      writeFileSync(file, sql, { mode: 0o600 });
-      return file;
-    });
+    const seedFiles = writeSnapshotSeedFiles(temp, snapshot, await localOfferSql());
     for (const b of builds) {
       mkdirSync(b.state, { mode: 0o700 });
       seed(b, seedFiles, kv);

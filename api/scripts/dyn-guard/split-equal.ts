@@ -13,7 +13,7 @@ import { matchBucket, sortBuckets, type AuctionBucket, type AuctionShare } from 
 import { conditionsMatch } from "../../src/leadgen/auction-rules";
 import { ENTRY_KNOWN_ROUTING_FIELDS } from "../../src/leadgen/rule-checkpoint";
 import { dbName, health, localRequest, loopback, requireFreePort, seed, start, stop, wranglerEnv, type Build } from "./run";
-import { kvPutCommands, snapshotToSql } from "./seed-sql";
+import { kvPutCommands, writeSnapshotSeedFiles } from "./seed-sql";
 
 type Fields = Record<string, unknown>;
 type Pair<T> = [T, T];
@@ -450,12 +450,11 @@ async function main() {
   try {
     const cases = publishedCases(snapshot);
     temp = mkdtempSync(join(tmpdir(), "split-equal-"));
-    const seedFile = join(temp, "seed.sql");
-    writeFileSync(seedFile, snapshotToSql(snapshot) + isolateOffersSql + "\n", { mode: 0o600 });
+    const seedFiles = writeSnapshotSeedFiles(temp, snapshot, isolateOffersSql + "\n");
     const kv = kvPutCommands(snapshot);
     for (const b of builds) {
       mkdirSync(b.state, { mode: 0o700 });
-      seed(b, seedFile, kv);
+      seed(b, seedFiles, kv);
       const readback = JSON.parse(execFileSync(b.wrangler, ["d1", "execute", dbName, "--local", "--persist-to", b.state,
         "--command", verifyOffersSql, "--json"], { cwd: b.cwd, env: wranglerEnv, encoding: "utf8" }));
       assert(readback.length === 1 && readback[0].success === true && readback[0].results[0]?.unsafe === 0,

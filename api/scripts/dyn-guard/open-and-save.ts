@@ -19,7 +19,7 @@ import { SPAN_TOKEN_RE } from "../../src/public/leadgen/dynamic/shared/variables
 import { assetRefs, byteDiff, dbName, health, localRequest, loopback, publishedPages, requireFreePort, seed, start, stop,
   targetedVisitors, wranglerEnv, type Build } from "./run";
 import { shellTags } from "./normalise";
-import { kvPutCommands, snapshotToSql } from "./seed-sql";
+import { kvPutCommands, writeSnapshotSeedFiles } from "./seed-sql";
 
 type Row = Record<string, unknown>;
 export type Dump = Record<string, Row[]>;
@@ -652,10 +652,9 @@ async function main() {
   }
   try {
     temp = mkdtempSync(join(tmpdir(), "open-and-save-"));
-    const file = join(temp, "seed.sql");
-    writeFileSync(file, snapshotToSql(snapshot), { mode: 0o600 });
+    const files = writeSnapshotSeedFiles(temp, snapshot);
     mkdirSync(build.state, { mode: 0o700 });
-    seed(build, file, kvPutCommands(snapshot));
+    seed(build, files, kvPutCommands(snapshot));
     await requireFreePort(port);
     abort.signal.throwIfAborted();
     server = start(build);

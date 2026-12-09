@@ -12,6 +12,8 @@
  * Usage (from api/):
  *   node --import tsx scripts/build-dyn-legacy.ts --from <previous-release api dir>
  *   node --import tsx scripts/build-dyn-legacy.ts --from <dir> --check   # exit 1 if stale
+ *   node --import tsx scripts/build-dyn-legacy.ts --check   # (verify:all) committed file integrity:
+ *     every entry is a <name>.<hash8>.js whose sha256 matches its bytes, in sorted order
  *
  * The source dir is the previous release's api/ directory (a checkout of the
  * production commit). Its dyn-engine.generated.ts + packs.generated.ts are
@@ -80,6 +82,20 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const fromIdx = args.indexOf("--from");
   const from = fromIdx >= 0 ? args[fromIdx + 1] : undefined;
+  if (!from && args.includes("--check")) {
+    // No previous-release checkout (CI): the committed module must still be internally sound.
+    if (!existsSync(DYN_LEGACY_PATH)) {
+      console.error(`build-dyn-legacy: missing ${DYN_LEGACY_PATH}`);
+      process.exit(1);
+    }
+    const { LG_DYN_LEGACY_FILES: files } = await import(pathToFileURL(DYN_LEGACY_PATH).href) as { LG_DYN_LEGACY_FILES: Record<string, string> };
+    const names = Object.keys(files);
+    for (const file of names) assertHashed(file, files[file]!, DYN_LEGACY_PATH);
+    if (names.join("\n") !== [...names].sort().join("\n")) throw new Error(`${DYN_LEGACY_PATH}: entries are not sorted`);
+    if (!names.length) throw new Error(`${DYN_LEGACY_PATH}: no legacy files`);
+    console.log(`build-dyn-legacy: OK (${names.length} committed legacy files, every hash matches its bytes)`);
+    return;
+  }
   if (!from) {
     console.error("usage: build-dyn-legacy.ts --from <previous-release api dir> [--check]");
     process.exit(2);

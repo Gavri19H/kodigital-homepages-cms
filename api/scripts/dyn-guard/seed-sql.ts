@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -252,6 +252,15 @@ export function snapshotSeedChunks(dir: string, tail = ""): string[] {
     sim.close();
     ref.close();
   }
+}
+
+// Write snapshotSeedChunks() as dir/seed.NNN.sql (mode 0600) and return the paths in execution order.
+export function writeSnapshotSeedFiles(dir: string, snapshot: string, tail = ""): string[] {
+  return snapshotSeedChunks(snapshot, tail).map((sql, i) => {
+    const file = join(dir, `seed.${String(i + 1).padStart(3, "0")}.sql`);
+    writeFileSync(file, sql, { mode: 0o600 });
+    return file;
+  });
 }
 
 export function kvPutCommands(dir: string): { key: string; path: string }[] {
