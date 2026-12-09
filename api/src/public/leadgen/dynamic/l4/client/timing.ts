@@ -4,7 +4,7 @@ import { EVENT_SLIDES_FINISHED, EVENT_VISUAL_FINISHED } from "../../shared/actio
 import { parseTiming } from "../shared/timing-plan";
 import { L4_KEYS, type ContinueTiming } from "../shared/types";
 
-type TimedSection = LgSectionConfig & { [L4_KEYS.timing]?: unknown };
+type TimedSection = LgSectionConfig & { [L4_KEYS.timing]?: unknown; dyn?: { [L4_KEYS.timing]?: unknown } };
 interface Entry {
   index: number;
   sectionId: string;
@@ -21,6 +21,7 @@ interface Entry {
 }
 
 let engine: LgDynEngineApi;
+let answerGate: AnswerGate | undefined;
 const entries = new Map<number, Entry>();
 // Wait tokens on a Continue, shared with the L2 tick box: the theme greys the
 // button (aria-disabled) while any token remains.
@@ -28,11 +29,11 @@ const WAIT = "data-l2-wait";
 // L6 Visual hosts. Each one finishes after the screen opens.
 const VISUAL = '[data-lg-dyn="Visual"]';
 
-function hold(buttons: HTMLElement[], on: boolean): void {
+function hold(buttons: HTMLElement[], on: boolean, token = "visual"): void {
   for (const button of buttons) {
     const tokens = new Set(button.getAttribute(WAIT)?.match(/\S+/g));
-    if (on) tokens.add("visual");
-    else tokens.delete("visual");
+    if (on) tokens.add(token);
+    else tokens.delete(token);
     if (tokens.size) {
       button.setAttribute(WAIT, [...tokens].join(" "));
       button.setAttribute("aria-disabled", "true");
@@ -40,6 +41,59 @@ function hold(buttons: HTMLElement[], on: boolean): void {
       button.removeAttribute(WAIT);
       button.removeAttribute("aria-disabled");
     }
+  }
+}
+
+function sectionTiming(section: TimedSection): ContinueTiming | null {
+  // K5b-03 is a registered dyn_json field. The older timing controls have a direct column.
+  const nested = section.dyn?.[L4_KEYS.timing];
+  if (nested) {
+    const timing = parseTiming(nested);
+    if (timing?.mode === "valid_answers") return timing;
+  }
+  return parseTiming(section[L4_KEYS.timing]);
+}
+
+// A page enters one section at a time. Its Continue can belong to a sibling of the setting.
+class AnswerGate {
+  readonly sections = new Map<number, { el: HTMLElement; gated: boolean }>();
+  private readonly held = new Map<HTMLElement, boolean>();
+  private observer?: MutationObserver;
+
+  constructor(private readonly pageValid: () => boolean) {}
+
+  sync(): boolean {
+    const active = [...this.sections.values()].some(section => section.gated);
+    if (active && !this.observer && typeof MutationObserver !== "undefined") {
+      this.observer = new MutationObserver(() => this.sync());
+      // Rules can change in any section. Unchecking No specific date changes only its marker.
+      this.observer.observe(document.getElementById("lg-funnel-root") ?? document.documentElement, {
+        subtree: true, attributes: true, attributeFilter: ["hidden", "data-l1-no-date"],
+      });
+    } else if (!active && this.observer) {
+      this.observer.disconnect();
+      this.observer = undefined;
+    }
+    const blocked = active && !this.pageValid();
+    const buttons = new Set<HTMLElement>();
+    if (blocked) {
+      for (const { el } of this.sections.values()) {
+        el.querySelectorAll<HTMLElement>("[data-lg-continue]").forEach(button => buttons.add(button));
+      }
+    }
+    for (const [button, wasDisabled] of this.held) {
+      if (buttons.has(button)) continue;
+      if (!wasDisabled) button.removeAttribute("disabled");
+      hold([button], false, "valid_answers");
+      this.held.delete(button);
+    }
+    for (const button of buttons) {
+      if (this.held.has(button)) continue;
+      this.held.set(button, button.hasAttribute("disabled"));
+      button.setAttribute("disabled", "");
+      hold([button], true, "valid_answers");
+    }
+    return blocked;
   }
 }
 
@@ -173,12 +227,27 @@ export const hooks: Partial<LgDynHooks> = {
       window.addEventListener?.(EVENT_SLIDES_FINISHED, event => finished("slides", event));
     }
     for (const index of entries.keys()) stop(index);
+    if (answerGate) {
+      answerGate.sections.clear();
+      answerGate.sync();
+      answerGate = undefined;
+    }
     engine = api;
+    const validity = api as LgDynEngineApi & { pageValid?(): boolean; onRecheck?(cb: () => void): void };
+    if (typeof validity.pageValid === "function" && api.config.sections.some(section => sectionTiming(section)?.mode === "valid_answers")) {
+      const gate = new AnswerGate(validity.pageValid.bind(validity));
+      answerGate = gate;
+      validity.onRecheck?.(() => gate.sync());
+    }
   },
   screenEnter(index, section: TimedSection, el) {
     stop(index);
-    const timing = parseTiming(section[L4_KEYS.timing]);
-    if (!timing) return;
+    const timing = sectionTiming(section);
+    if (answerGate) {
+      answerGate.sections.set(index, { el, gated: timing?.mode === "valid_answers" });
+      answerGate.sync();
+    }
+    if (!timing || timing.mode === "valid_answers") return;
     const unlock = timing.mode === "visual" && timing.after === "unlock";
     const entry: Entry = { index, sectionId: section.section_public_id, el, mode: timing.mode, unlock, fills: new Map(), done: new Set() };
     entries.set(index, entry);
@@ -193,13 +262,22 @@ export const hooks: Partial<LgDynHooks> = {
     }
     if (timing.mode === "timer") void startTimer(entry, timing);
   },
+  answer() {
+    answerGate?.sync();
+  },
   // Continue may start an asynchronous route before screenLeave is delivered.
   // A Continue still locked by its visual does not move on.
   beforeNext(index) {
-    if (entries.get(index)?.locked) return false;
+    if (answerGate?.sync() || entries.get(index)?.locked) return false;
     stop(index);
   },
-  screenLeave: stop,
+  screenLeave(index) {
+    stop(index);
+    if (answerGate) {
+      answerGate.sections.delete(index);
+      answerGate.sync();
+    }
+  },
 };
 
 // The shared L4 pack mounts CSS through head.append when a rendering host is present.

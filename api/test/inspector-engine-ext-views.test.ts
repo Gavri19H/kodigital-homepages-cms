@@ -7,6 +7,7 @@ import { entryForNode, inspectorClientScript, renderInspectorV2 } from "../src/a
 import { renderTabStrip } from "../src/admin/leadgen/inspector/render";
 import * as specs from "../src/admin/leadgen/inspector/spec";
 import type { Binding, Owner, ScalarBinding, WidgetBinding } from "../src/admin/leadgen/inspector/types";
+import { VEHICLE_SOURCE_TYPES } from "../src/leadgen/vehicles/props";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
 const copy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/", import.meta.url);
@@ -99,7 +100,11 @@ describe("C2 catalogue panels and views", () => {
   });
 
   it("passes the config of each slot to the server HTML hook, including nested slots of the same widget", () => {
-    const widget = "list";
+    // L4-03 replaced the pinned state (L1-INT2-1)
+    const widget = "test-slot-hook";
+    if (!adapter.inspectorWidgets().some(def => def.id === widget)) {
+      adapter.registerInspectorWidget({ id: widget, lane: "1", owns: [], source: { kind: "script", html: () => "", script: "" } });
+    }
     const binding = (id: string, groupKey: string): WidgetBinding =>
       ({ kind: "widget", widget, owns: [], covers: [id], config: { groupKey } });
     const original = adapter.widgetServerHtml;
@@ -225,7 +230,7 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("C2 
     expect(JSON.stringify(theme)).toBe(before);
   });
 
-  it("routes only the marked TwoButtonYesNo and preserves the previous result for every other live-copy node", () => {
+  it("routes vehicle sources and the marked TwoButtonYesNo and preserves every other live-copy route", () => {
     const rows = fixture<{ id: number; content_json: string }[]>("sections.json");
     function walk(nodes: Part[]): Part[] {
       return nodes.flatMap(node => [node, ...walk(node.children ?? [])]);
@@ -236,19 +241,22 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("C2 
     expect([marked.type, marked.props?.selected_marker, plain.type, plain.props?.selected_marker])
       .toEqual(["TwoButtonYesNo", "wash", "TwoButtonYesNo", undefined]);
     const base: Record<string, string> = Object.assign(Object.create(null), ...specs.TYPE_MAPS, { TwoButtonYesNo: yesNo });
-    // The pre-C3 resolver at ee5d6c05 tried the stored kind and then the type.
-    const previous = all.map(({ node }) => {
+    const expectedEntries = all.map(({ section, node }) => {
+      // contract part-car, L3-17/L3-06 (L1-INT3-1)
+      if (VEHICLE_SOURCE_TYPES.has(node.type) && node.props?.choice_source === "vehicle") return "part-car";
+      if (section === 4 && node.question_id === marked.question_id) return labelled;
+      // The pre-C3 resolver at ee5d6c05 tried the stored kind and then the type.
       const kind = node.props?.kind;
       const variant = typeof kind === "string" ? base[node.type + ":" + kind] : undefined;
       return variant ?? base[node.type] ?? "part-older";
     });
     vi.spyOn(specs, "TYPE_MAPS", "get").mockReturnValue([base, { "TwoButtonYesNo?props.selected_marker": labelled }]);
-    const ui = page([...new Set([...previous, labelled])]);
+    const ui = page([...new Set(expectedEntries)]);
     expect(entryForNode(plain)).toBe(yesNo);
     expect(entryForNode(marked)).toBe(labelled);
-    for (const [i, { section, node }] of all.entries()) {
+    for (const [i, { node }] of all.entries()) {
       const before = JSON.stringify(node);
-      const expected = section === 4 && node.question_id === marked.question_id ? labelled : previous[i]!;
+      const expected = expectedEntries[i]!;
       expect(entryForNode(node), node.question_id).toBe(expected);
       ui.client.select(node);
       expect(ui.panel(expected).hidden, node.question_id).toBe(false);

@@ -6,11 +6,12 @@ import * as specs from "../src/admin/leadgen/inspector/spec";
 import admin from "../src/admin/router";
 import type { LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { miniDocument } from "./helpers/mini-dom";
-import { addSite, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
+import { addSite, call, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const sectionId = "lgs_00000000000000000000000001";
 const editPath = "/admin/leadgen/sections/" + sectionId + "/edit";
-const usagePath = "/api/admin/leadgen/sections/" + sectionId + "/usage";
+const sectionPath = "/api/admin/leadgen/sections/" + sectionId;
+const usagePath = sectionPath + "/usage";
 const entry = "part-choice";
 const reportName = entry + "/action/name-in-reports";
 const answerKey = entry + "/action/save-the-answer-as";
@@ -25,7 +26,7 @@ const part: LeadgenComponentNode = {
 let db: SqliteDb & Pick<DatabaseSync, "exec">;
 let bindings: ReturnType<typeof env>;
 
-beforeAll(() => {
+beforeAll(async () => {
   db = createDb() as typeof db;
   addSite(db, "test", "Test", "finance");
   db.prepare(`INSERT INTO leadgen_sections
@@ -37,15 +38,16 @@ beforeAll(() => {
   // One shared first page produces one placement row across three live funnels.
   db.exec(`
     INSERT INTO leadgen_quotes (id, public_id, quote_name, activity, verticals_json, status)
-      VALUES (1, 'q', 'Business', 'quote_funnel', '["finance"]', 'active');
-    INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES ('test', 1, 1);
+      VALUES (1, 'lgq_00000000000000000000000001', 'Business', 'quote_funnel', '["finance"]', 'active');
     INSERT INTO leadgen_funnels (id, public_id, quote_id, funnel_name, status) VALUES
       (1, 'f1', 1, 'Main', 'active'), (2, 'f2', 1, 'Renewal', 'active'), (3, 'f3', 1, 'Referral', 'active');
-    INSERT INTO leadgen_funnel_variants (id, public_id, funnel_id) VALUES (1, 'v1', 1), (2, 'v2', 2), (3, 'v3', 3);
+    INSERT INTO leadgen_funnel_variants (id, public_id, funnel_id) VALUES
+      (1, 'lgn_00000000000000000000000001', 1), (2, 'lgn_00000000000000000000000002', 2),
+      (3, 'lgn_00000000000000000000000003', 3);
     INSERT INTO leadgen_funnel_pages (id, public_id, quote_id, position) VALUES (1, 'p', 1, 0);
     INSERT INTO leadgen_funnel_variant_sections (quote_id, page_id, section_id, position) VALUES (1, 1, 1, 0);
     INSERT INTO leadgen_funnel_rules (public_id, variant_id, rule_type, conditions_json, conditions_hash, target_section_id)
-      VALUES ('r', 1, 'eligibility', '[]', 'test', 1);
+      VALUES ('r', 1, 'eligibility', '{"groups":[]}', 'test', 1);
     INSERT INTO leadgen_offers (id, public_id, offer_name, activity, vertical, conversion_tracking_method, offer_type)
       VALUES (1, 'o', 'Funding', 'quote_funnel', 'finance', 's2s_postback', 'cpl');
     INSERT INTO leadgen_offer_payload_schemas (id, public_id, offer_id, version, schema_json) VALUES (1, 's', 1, 1, '{}');
@@ -56,6 +58,12 @@ beforeAll(() => {
     VALUES (?, 1, ?, ?, ?, 'string', 1, 1, 's', ?, 'string')`);
   map.run("m1", part.question_id, part.question_key, part.internal_field, "company.revenue");
   map.run("m2", "q_other", "other_report", "other", "company.other");
+  const rule = await call(db, "POST", "/api/admin/leadgen/quotes/1/routing-rules", {
+    rule_name: "High revenue", target_funnel_id: 1,
+    conditions_json: { groups: [{ field: part.internal_field, op: "eq", value: "high" }] },
+  });
+  expect(rule.status, JSON.stringify(rule.json)).toBe(201);
+  db.prepare("INSERT INTO leadgen_site_quotes (site_id, quote_id, enabled) VALUES ('test', 1, 1)").run();
 });
 beforeEach(() => {
   db.exec("SAVEPOINT lock_polish");
@@ -105,10 +113,10 @@ async function openEditor() {
   panel.querySelector('[data-insp-tab-btn="Action"]')!.click();
   const field = (id: string) => panel.querySelector(`[data-insp-control="${id}"]`)!;
   const report = field(reportName);
-  async function openDialog() {
-    report.querySelector("[data-insp-lock] button")!.click();
-    await vi.waitFor(() => expect(report.querySelector("dialog[open]")).not.toBeNull());
-    return report.querySelector("dialog[open]")!;
+  async function openDialog(target = report) {
+    target.querySelector("[data-insp-lock] button")!.click();
+    await vi.waitFor(() => expect(target.querySelector("dialog[open]")).not.toBeNull());
+    return target.querySelector("dialog[open]")!;
   }
   return { document, viewport, fetch, api, panel, field, report, openDialog };
 }
@@ -122,17 +130,34 @@ it("lists this answer's maps, the routing rules and the current number of live f
   expect(reply.usage.rules).toHaveLength(1);
   const editor = await openEditor();
   const dialog = await editor.openDialog();
-  expect(dialog.querySelector("p")!.textContent).toBe([
-    "Offer maps for this answer", "company.revenue", "", "Routing rules that send visitors to this section",
-    reply.usage.rules[0]!.name, "", "Used in 3 live funnels.",
-  ].join("\n"));
+  // contract part-answers-table#A1, L1-22 (re-applied by L1-INT2-1)
+  expect(dialog.querySelector("p")!.textContent).toBe("Question name");
+  expect(dialog.querySelectorAll("li").map(row => row.textContent)).toEqual(["Offer map · Offer 1 · company.revenue"]);
+  expect(dialog.querySelectorAll("a").map(link => [link.textContent, link.getAttribute("href")])).toEqual([
+    ["Offer 1 · company.revenue", "/admin/leadgen/offers/1/edit#payload"],
+  ]);
+  expect(dialog.textContent).not.toContain(reply.usage.rules[0]!.name);
+  expect(dialog.querySelector("[data-insp-lock-scope]")!.textContent).toContain("Used in 3 live funnels.");
   dialog.querySelector("[data-insp-lock-cancel]")!.click();
+  expect(editor.report.querySelector("input")!.disabled).toBe(true);
   db.prepare("UPDATE leadgen_funnels SET status = 'archived' WHERE id IN (2, 3)").run();
   const next = await editor.openDialog();
-  expect(next.querySelector("p")!.textContent).toContain("Used in 1 live funnel.");
-  expect(editor.fetch.mock.calls.map(([url]) => url)).toEqual([usagePath, usagePath]);
+  expect(next.querySelector("[data-insp-lock-scope]")!.textContent).toContain("Used in 1 live funnel.");
+  expect(editor.fetch.mock.calls.map(([url]) => url)).toEqual([usagePath, sectionPath, usagePath, sectionPath]);
   next.querySelector("[data-insp-lock-confirm]")!.click();
   expect(editor.report.querySelector("input")!.disabled).toBe(false);
+
+  const key = editor.field(answerKey);
+  expect(key.getAttribute("data-insp-lock-path")).toBe("internal_field");
+  expect(key.querySelector("input")!.disabled).toBe(true);
+  const keyDialog = await editor.openDialog(key);
+  expect(keyDialog.querySelector("p")!.textContent).toBe("Answer key");
+  expect(keyDialog.querySelectorAll("li").map(row => row.textContent)).toEqual([
+    "Offer map · Offer 1 · company.revenue", "Routing rule · High revenue",
+  ]);
+  expect(editor.fetch.mock.calls.every(([, init]) => (init?.method ?? "GET") === "GET")).toBe(true);
+  keyDialog.querySelector("[data-insp-lock-cancel]")!.click();
+  expect(key.querySelector("input")!.disabled).toBe(true);
 });
 
 it("keeps the field locked when the Unlock reply omits the live count", async () => {
