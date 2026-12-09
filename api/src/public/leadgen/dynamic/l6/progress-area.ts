@@ -119,9 +119,16 @@ function readCounter(value: unknown, issues: Issue[]): ProgressSettings["counter
 function readProgress(value: unknown): { settings: ProgressSettings; issues: Issue[] } {
   const settings: ProgressSettings = {};
   const issues: Issue[] = [];
-  if (checkRecord(value, "", ["sections", "counter"], "the progress settings", issues)) {
+  if (checkRecord(value, "", ["sections", "counter", "fill"], "the progress settings", issues)) {
     if (value.sections !== undefined) settings.sections = readSections(value.sections, issues);
     if (value.counter !== undefined) settings.counter = readCounter(value.counter, issues);
+    if (value.fill !== undefined && checkRecord(value.fill, "fill", ["fills"], "the fill settings", issues)) {
+      const { fills } = value.fill;
+      if (fills === "steps_passed") settings.fill = { fills };
+      else if (fills !== undefined && fills !== "screens_passed") {
+        issues.push(issue("fill.fills", "Choose Screens passed or Steps passed."));
+      }
+    }
   }
   return { settings, issues };
 }
