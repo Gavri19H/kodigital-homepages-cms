@@ -1,6 +1,8 @@
 import { escapeHtml } from "../../templates/layout";
 import { dynComponents } from "../../../public/leadgen/dynamic/registry";
 import { dynInspectorGroups, dynLibraryTiles, type DynInspectorGroup } from "./slots";
+import type { DynLibraryTile } from "./slots";
+import { ADD_PART_TYPES, searchParts } from "../studio/add-part";
 
 export function studioDynLibraryGroups() {
   const tiles = dynLibraryTiles();
@@ -8,6 +10,16 @@ export function studioDynLibraryGroups() {
     key: "dynamic", label: "Dynamic", defaultOpen: false,
     subcopy: "Animations, visuals, checkout and more — styled by the theme", tiles,
   }] : [];
+}
+
+export function studioDynTilesByGroup(): Record<string, DynLibraryTile[]> {
+  const groups: Record<string, DynLibraryTile[]> = {};
+  for (const { group } of searchParts("")) groups[group] ??= [];
+  for (const tile of dynLibraryTiles()) {
+    const entry = searchParts(tile.label).find(({ entryId }) => ADD_PART_TYPES[entryId]?.type === tile.defaultType);
+    if (entry) groups[entry.group]!.push(tile);
+  }
+  return groups;
 }
 
 // The live issues list and selection header read the same metadata as the

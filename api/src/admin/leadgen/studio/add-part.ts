@@ -76,6 +76,8 @@ const storedParts: Readonly<Record<string, PartType>> = {
   "part-text": { type: "TextBlock", defaultProps: { role: "body" } },
   "part-highlight": dynamicTile("BigNumber"),
   "part-picture": { type: "ImageBlock" },
+  // The inspector uses the group to identify this tile. The CMS picker
+  // supplies its required right picture before either insertion or transfer.
   "part-beforeafter": { type: "ImageBlock", defaultProps: { dyn: { compare: {} } } },
   "part-table": dynamicTile("Table"),
   "part-divider": { type: "Spacer", defaultProps: { variant: "line" } },
@@ -420,6 +422,12 @@ export const module: StudioModule = {
       // Two older tiles are alternate insertions of the same catalogue entry.
       if (id === 'part-choice' && query === 'cards') seed = { type: 'IconCardAnswerGrid' };
       if (id === 'part-divider' && (query === 'spacer' || query === 'spacer gap')) seed = { type: 'Spacer' };
+      // addComponentAt merges props one level deep. Keep the inspector's other
+      // new-part option groups when the tile supplies a particular presentation.
+      if (seed.defaultProps && seed.defaultProps.dyn && window.__LG_INSPECTOR__.seedNewPart) {
+        var defaults = window.__LG_INSPECTOR__.seedNewPart(seed.type);
+        seed.defaultProps.dyn = Object.assign({}, defaults.dyn, seed.defaultProps.dyn);
+      }
       seed.where = selected ? where : 'end';
       if (seed.where !== 'end') seed.ref = selected.question_id;
       // The legacy starter appends to a selected question group, irrespective of a pointer hint.
@@ -447,6 +455,83 @@ export const module: StudioModule = {
       count.textContent = 'Choose the right picture for Before / after.';
       studio.openMediaPicker({ input: picture, onpick: function () { use(picture.value); } });
     }
+    var cardUsage;
+    function currentSection() { return studio.state && studio.state().public_id; }
+    function readCardUsage() {
+      var section = currentSection();
+      if (!section) return null;
+      if (cardUsage && cardUsage.section === section) return cardUsage;
+      var check = cardUsage = { section: section, count: null };
+      check.ready = (window.fetch || fetch)('/api/admin/leadgen/sections/' + encodeURIComponent(section) + '/usage', {
+        credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }
+      }).then(function (response) {
+        if (!response.ok) throw new Error();
+        return response.json();
+      }).then(function (reply) {
+        if (!Number.isSafeInteger(reply.live_funnels) || reply.live_funnels < 0) throw new Error();
+        check.count = reply.live_funnels;
+      }).catch(function () {
+        if (cardUsage === check) cardUsage = null;
+        count.textContent = 'Could not check where this screen is live. Try adding the card again.';
+      });
+      return check;
+    }
+    function approveCard(check) {
+      if (cardUsage === check) cardUsage = null;
+      if (check.section !== currentSection() || check.count === null) return false;
+      return check.count === 0 || window.confirm('This screen is live in ' + check.count +
+        (check.count === 1 ? ' funnel.' : ' funnels.') + ' A card brings in shared fixes. Add it?');
+    }
+    function addCard(add) {
+      if (cardUsage && !cardUsage.adding && cardUsage.count !== null) cardUsage = null;
+      var check = readCardUsage();
+      if (!check) { add(); return; }
+      if (check.adding) return;
+      check.adding = true;
+      check.ready.then(function () { if (approveCard(check)) add(); });
+    }
+    function allowCardDrag(event) {
+      var check = readCardUsage();
+      if (!check) return true;
+      if (check.count !== null) {
+        if (approveCard(check)) return true;
+      } else {
+        // The canvas can read only what was put on the native transfer during
+        // dragstart. A cold or slow lookup must finish before releasing a Card.
+        check.retryDrag = true;
+        check.ready.then(function () {
+          if (cardUsage === check && check.count !== null) count.textContent = 'Drag the card to place it.';
+        });
+      }
+      event.preventDefault();
+      return false;
+    }
+    function warmCardDrag(event) {
+      if (!event.target.closest('[data-part-id="part-card"],[data-add-component="CardPanel"]')) return;
+      if (cardUsage && !cardUsage.adding && !cardUsage.retryDrag) cardUsage = null;
+      readCardUsage();
+    }
+    root.addEventListener('pointerdown', warmCardDrag);
+    // The original palette and grouping buttons are also mounted in V2. Let
+    // their own handlers perform the insertion, with their original placement.
+    Array.prototype.forEach.call(document.querySelectorAll('[data-add-component="CardPanel"],[data-outline-wrap="CardPanel"],[data-studio-act="group-cardpanel"]'), function (button) {
+      var approved = false;
+      function ask(event) {
+        if (approved || !currentSection()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        addCard(function () {
+          approved = true;
+          try { button.click(); } finally { approved = false; }
+        });
+      }
+      button.addEventListener('click', ask);
+      if (button.hasAttribute('data-add-component')) {
+        button.addEventListener('pointerdown', warmCardDrag);
+        button.addEventListener('keydown', function (event) { if (event.key === 'Enter' || event.key === ' ') ask(event); });
+        button.addEventListener('dragstart', function (event) { if (!allowCardDrag(event)) event.stopPropagation(); });
+      }
+    });
     var dragPicture = '';
     root.addEventListener('click', function (event) {
       var button = event.target.closest('[data-part-id]');
@@ -454,12 +539,13 @@ export const module: StudioModule = {
       if (!button.hasAttribute('data-part-seed')) { count.textContent = button.getAttribute('data-part-hint'); return; }
       var spec = specFor(button);
       var id = button.getAttribute('data-part-id');
+      if (spec.type === 'CardPanel') { addCard(function () { insertSpec(spec, id); }); return; }
       if (id === 'part-beforeafter') {
         if (!dragPicture) {
-          pickRightPicture(function (key) { spec.defaultProps.dyn.compare.right = key; insertSpec(spec, id); });
+          pickRightPicture(function (key) { spec.defaultProps.dyn.compare = { right: key }; insertSpec(spec, id); });
           return;
         }
-        spec.defaultProps.dyn.compare.right = dragPicture;
+        spec.defaultProps.dyn.compare = { right: dragPicture };
         dragPicture = '';
       }
       insertSpec(spec, id);
@@ -485,6 +571,7 @@ export const module: StudioModule = {
       var button = event.target.closest('[data-part-seed]');
       if (!button || !event.dataTransfer) return;
       var spec = specFor(button);
+      if (spec.type === 'CardPanel' && !allowCardDrag(event)) return;
       if (button.getAttribute('data-part-id') === 'part-beforeafter') {
         // A native transfer is writable only during dragstart. Get the required
         // media key before handing the comparison to the canvas.
@@ -496,7 +583,7 @@ export const module: StudioModule = {
           });
           return;
         }
-        spec.defaultProps.dyn.compare.right = dragPicture;
+        spec.defaultProps.dyn.compare = { right: dragPicture };
         dragPicture = '';
       }
       dragged = { spec: spec, id: button.getAttribute('data-part-id'), count: partCount(studio.state().content.components) };
