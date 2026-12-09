@@ -19,6 +19,7 @@ const entries = [
 ] as const;
 
 const bindings: Record<ControlId, Binding> = {
+  "part-card/style/look-for-the-whole-funnel": { kind: "action", action: "look-funnel-default" },
   "part-group/style/direction": {
     kind: "scalar",
     owner: "part",

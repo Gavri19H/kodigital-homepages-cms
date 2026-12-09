@@ -311,6 +311,179 @@ export function widgetClientTable(): string {
         if (element.parentNode !== slot) slot.appendChild(element);
       });
     }
+    function mirrorAttributes(source, copy, names) {
+      names.forEach(function (name) {
+        var value = source.getAttribute(name);
+        if (value === copy.getAttribute(name)) return;
+        if (value === null) copy.removeAttribute(name);
+        else copy.setAttribute(name, value);
+      });
+    }
+    function copyFormValue(from, to) {
+      var changed = false;
+      if (from.tagName === 'INPUT' && from.checked !== to.checked) {
+        to.checked = from.checked;
+        changed = true;
+      }
+      if (from.tagName === 'SELECT' && from.multiple) {
+        Array.prototype.forEach.call(from.options, function (option, i) {
+          if (to.options[i].selected === option.selected) return;
+          to.options[i].selected = option.selected;
+          changed = true;
+        });
+      } else if (/^(INPUT|SELECT|TEXTAREA)$/.test(from.tagName) && from.type !== 'file' && to.value !== from.value) {
+        to.value = from.value;
+        changed = true;
+      }
+      return changed;
+    }
+    // A compound editor (e.g. featured makes) builds its own controls and handles
+    // clicks by delegation. Keep those originals, IDs and Studio selectors in the
+    // slot. The row holds display elements linked directly to their originals.
+    function mirrorNodes(nodes, host) {
+      var index = 0;
+      Array.prototype.forEach.call(nodes, function (child) {
+        if (child.nodeType !== 1 && child.nodeType !== 3) return;
+        var copy = host.childNodes[index++];
+        if (!copy || copy.inspectorLegacyTarget !== child || (child.nodeType === 3 && copy.textContent !== child.textContent)) {
+          var tag = /^(INPUT|SELECT|TEXTAREA|OPTION|OPTGROUP|BUTTON|LABEL|P|DIV|UL|OL|LI|TABLE|THEAD|TBODY|TR|TD|TH)$/.test(child.tagName)
+            ? child.tagName : 'span';
+          var replacement = child.nodeType === 3 ? child.cloneNode(false) : document.createElement(tag);
+          if (copy) host.replaceChild(replacement, copy);
+          else host.appendChild(replacement);
+          copy = replacement;
+          copy.inspectorLegacyTarget = child;
+        }
+        if (child.nodeType === 3) return;
+        mirrorAttributes(child, copy, ['class', 'title', 'aria-label', 'aria-pressed', 'role', 'type', 'value', 'label',
+          'min', 'max', 'step', 'maxlength', 'placeholder', 'readonly', 'multiple', 'hidden']);
+        if (child.tagName === 'BUTTON') copy.type = 'button';
+        if (!copy.hasAttribute('aria-label') && child.labels && child.labels[0]) {
+          copy.setAttribute('aria-label', child.labels[0].textContent.trim());
+        }
+        mirrorNodes(child.childNodes, copy);
+        copy.disabled = child.disabled;
+        copyFormValue(child, copy);
+        if (child.tagName === 'OPTION') copy.selected = child.selected;
+      });
+      while (host.childNodes.length > index) host.removeChild(host.childNodes[index]);
+    }
+    function mountRows(slot, use, ctx) {
+      var selectors = ctx.config && ctx.config.rows;
+      if (!selectors) return;
+      var ids = Object.keys(ctx.covered);
+      if (!ids.length) return;
+      function sourcesFor(id) {
+        var matches = [];
+        if (own(selectors, id) && selectors[id]) Array.prototype.forEach.call(use.elements, function (scope) {
+          if (scope.parentNode !== slot) return;
+          if (scope.closest(selectors[id]) === scope) matches.push(scope);
+          else each(scope, selectors[id], function (match) { matches.push(match); });
+        });
+        return matches;
+      }
+      function paint(id) {
+        var field = ctx.covered[id];
+        var matches = sourcesFor(id);
+        var source = matches[0];
+        availability(field, source ? null : 'The Studio control for this row is unavailable.');
+        if (!source) return;
+        field.hidden = matches.every(function (el) {
+          var hidden = el.closest('[hidden]');
+          return hidden && hidden.closest('[data-insp-widget-slot]') === slot;
+        });
+        var input = field.querySelector('[data-insp-input]');
+        if (input && matches.length === 1 && /^(INPUT|SELECT|TEXTAREA)$/.test(source.tagName)) {
+          // Some catalogue lookups have a text drawing but Studio supplies a
+          // select with distinct display names and stored IDs. Keep that picker.
+          if (input.tagName !== source.tagName) {
+            var picker = document.createElement(source.tagName);
+            picker.className = source.tagName === 'SELECT' ? 'form-select' : 'form-input';
+            picker.setAttribute('data-insp-input', '');
+            picker.setAttribute('aria-label', input.getAttribute('aria-label'));
+            input.parentNode.replaceChild(picker, input);
+            input = picker;
+          }
+          mirrorAttributes(source, input, ['type', 'placeholder', 'min', 'max', 'step', 'maxlength', 'readonly', 'multiple']);
+          if (source.tagName === 'SELECT') mirrorNodes(source.childNodes, input);
+          input.inspectorLegacyTarget = source;
+          input.disabled = !!(source.disabled || source.closest('[disabled], [inert]'));
+          copyFormValue(source, input);
+          return;
+        }
+        var buttons = field.querySelectorAll('[data-insp-option], [data-insp-action]');
+        var choices = source.closest('button, input[type="radio"], option') === source ? matches
+          : source.querySelectorAll('button, input[type="radio"], option');
+        if (buttons.length && buttons.length === choices.length) {
+          Array.prototype.forEach.call(buttons, function (button, index) {
+            var choice = choices[index];
+            button.inspectorLegacyTarget = choice;
+            button.disabled = !!(choice.disabled || choice.closest('[disabled]'));
+            var pressed = choice.getAttribute('aria-pressed') === 'true' || choice.checked || choice.selected;
+            if (button.hasAttribute('data-insp-option')) button.setAttribute('aria-pressed', String(!!pressed));
+          });
+          return;
+        }
+        var body = field.querySelector('[data-insp-widget-slot]') || field.inspectorLegacyBody;
+        if (!body) {
+          // The Studio editor may be a compound control even when the drawing is a single field.
+          var drawn = input || field.querySelector('.lg-insp-chips, .lg-insp-pics, .lg-insp-buttons');
+          body = document.createElement('div');
+          if (drawn) drawn.parentNode.replaceChild(body, drawn);
+          else field.appendChild(body);
+          field.inspectorLegacyBody = body;
+        }
+        mirrorNodes(matches, body);
+      }
+      function refresh() {
+        if (slot.closest('[data-insp-entry]') === panel && inputSessions[ctx.controlId]) ids.forEach(paint);
+      }
+      function forward(event) {
+        // Forward one edit through the owning use before the root sees the catalogue event.
+        event.stopPropagation();
+        var field = event.target.closest('[data-insp-covered-by]');
+        var control = event.target.closest('input, select, textarea, button');
+        var target = control && control.inspectorLegacyTarget;
+        if (populating || !target || field.hidden || control.disabled || target.disabled || target.closest('[disabled], [inert]') ||
+            field.closest('[data-insp-entry]') !== panel || !inputSessions[ctx.controlId] ||
+            typeof selectedNode !== 'function' || selectedNode() !== activeRecord ||
+            target.closest('[data-insp-widget-slot]') !== slot) return;
+        if (event.type === 'click') {
+          if (control.tagName !== 'BUTTON') return;
+          if (target.tagName === 'OPTION') {
+            var select = target.closest('select');
+            select.value = target.value;
+            changed(select, 'change');
+          } else {
+            slot.inspectorLegacyRowButton = target;
+            try { target.click(); } finally { slot.inspectorLegacyRowButton = null; }
+          }
+        } else {
+          if (target.type === 'file') target.files = control.files;
+          else if (!copyFormValue(control, target) && !use.direct && !slot.inspectorLegacyFailure) return;
+          changed(target, event.type);
+        }
+      }
+      function changed(target, type) {
+        if (use.direct) target.dispatchEvent(new Event(type, { bubbles: true }));
+        else {
+          // The save function can also be registered as a native Studio listener
+          // (collectPhoneFormat). Run it once against the binder's scratch.
+          slot.inspectorChanged = target;
+          onInput(ctx.controlId);
+          refresh();
+        }
+      }
+      ids.forEach(function (id) {
+        ['input', 'change', 'click'].forEach(function (type) { ctx.covered[id].addEventListener(type, forward); });
+      });
+      ['input', 'change', 'click'].forEach(function (type) { slot.addEventListener(type, refresh); });
+      // Studio can fill a link picker or a lookup result after populate returns.
+      if (typeof MutationObserver === 'function') {
+        new MutationObserver(refresh).observe(slot, { subtree: true, childList: true, attributes: true, characterData: true });
+      }
+      slot.inspectorSyncLegacyRows = refresh;
+    }
     function callArgs(args, record, slot, ctx) {
       return args.map(function (arg) {
         if (arg === 'record') return record;
@@ -358,7 +531,7 @@ export function widgetClientTable(): string {
       }
       keep(node, original, 0);
     }
-    function readOwned(scratch, slot, ctx) {
+    function readOwned(scratch, slot, ctx, editing) {
       var use = useFor(ctx);
       if (!use || (use === fallback && !use.elements.length) || (!use.direct && !use.collect)) return null;
       var paths = slot.inspectorLegacyPaths;
@@ -375,22 +548,35 @@ export function widgetClientTable(): string {
         paths.forEach(function (path) {
           if (readPath(node, path) === undefined) keepDirectParents(node, path, ctx);
         });
-        return ownedValues(node, paths);
+        var liveValues = ownedValues(node, paths);
+        if (!slot.inspectorSyncLegacyRows) return liveValues;
+        // A preview-only control can fire after another binding edited a sibling.
+        // Only the direct editor's changes since selection belong to this use.
+        var loaded = inputSessions[ctx.controlId].state.snapshot;
+        var accepted = { before: ownedValues(loaded, paths), after: liveValues };
+        if (editing) slot.inspectorLegacyEdits = accepted;
+        return ownedValues(widgetInput(scratch, paths, accepted), paths);
       }
-      // Studio's collectPhoneFormat writes selectedNode() (ui-section-studio.ts:12532).
+      // Studio's collectPhoneFormat writes selectedNode() (ui-section-studio.ts:12693).
       // Keep the original subtrees, including references held by the canvas.
-      var original = Object.assign(Object.create(null), node);
       var incremental = use.save.indexOf('changed') !== -1;
-      var before = incremental && ownedValues(scratch, paths);
       var input = widgetInput(scratch, paths, slot.inspectorLegacyEdits);
+      // A mirrored event already ran this Studio collector with its actual target.
+      // Preview, Save and selection flush replay just the accepted edits.
+      if (slot.inspectorSyncLegacyRows && !editing && slot.inspectorLegacyEdits && !slot.inspectorLegacyFailure) {
+        return ownedValues(input, paths);
+      }
       // Repainting the same selection resets the event target. An incremental
       // editor has already accepted those edits and needs a new element to run.
       if (incremental && !slot.inspectorChanged && slot.inspectorLegacyEdits) return ownedValues(input, paths);
+      var original = Object.assign(Object.create(null), node);
+      var remember = incremental || slot.inspectorSyncLegacyRows;
+      var before = remember && ownedValues(scratch, paths);
       try {
         replaceFields(node, cloneRecord(input));
         use.collect.apply(undefined, callArgs(use.save, node, slot, ctx));
         var values = ownedValues(node, paths);
-        if (incremental) slot.inspectorLegacyEdits = { before: before, after: values };
+        if (remember) slot.inspectorLegacyEdits = { before: before, after: values };
         return values;
       } finally { replaceFields(node, original); }
     }
@@ -401,6 +587,7 @@ export function widgetClientTable(): string {
         if (!use) return;
         slot.inspectorLegacyPaths = ownedPaths(use, ctx);
         if (use.direct) slot.setAttribute('data-insp-direct', '');
+        mountRows(slot, use, ctx);
         // selectComponent calls populateInspector before inspectorApi.select.
         // Capture a legacy edit while its controls still show this owner.
         slot.inspectorRememberEdit = function () {
@@ -409,7 +596,7 @@ export function widgetClientTable(): string {
             // changed-element collector against the binder snapshot so all its
             // individual edits survive a subsequent collect or selection flush.
             var base = use.save.indexOf('changed') === -1 ? activeRecord : inputSessions[ctx.controlId].state.snapshot;
-            var values = readOwned(base, slot, widgetContext(ctx.controlId));
+            var values = readOwned(base, slot, widgetContext(ctx.controlId), true);
             if (values) {
               slot.inspectorLegacyValues = values;
               slot.inspectorLegacyFailure = '';
@@ -425,7 +612,7 @@ export function widgetClientTable(): string {
         var use = useFor(ctx);
         move(slot, use);
         var session = inputSessions[ctx.controlId];
-        if (use === fallback || slot.inspectorLegacySession !== session) {
+        if ((use === fallback && !slot.inspectorSyncLegacyRows) || slot.inspectorLegacySession !== session) {
           slot.inspectorLegacyEdits = null;
           slot.inspectorLegacyValues = null;
         }
@@ -434,6 +621,7 @@ export function widgetClientTable(): string {
         if (use && use.populate && (use !== fallback || use.elements.length)) {
           use.populate.apply(undefined, callArgs(use.fill, record, slot, ctx));
         }
+        if (slot.inspectorSyncLegacyRows) slot.inspectorSyncLegacyRows();
       },
       collect: function (scratch, slot, ctx) {
         if (!useFor(ctx)) throw new Error('The editor for this control is unavailable. Reload the section to try again.');
@@ -459,7 +647,8 @@ export function widgetClientTable(): string {
           if (populating || slot.closest('[data-insp-entry]') !== panel || event.target.disabled) return;
           slot.inspectorChanged = event.target;
           // Input and change already reach onInput through the inspector root.
-          if ((event.type === 'click' || event.type === 'dragend') && slot.hasAttribute('data-insp-direct')) onInput(ctx.controlId); // contract part-address "drag to reorder", L3-12: a native drag commits on dragend
+          // contract part-address "drag to reorder", L3-12 (dragend) + L1-34 (legacy row button) — combined by the integrator
+          if ((event.type === 'click' || event.type === 'dragend') && (slot.hasAttribute('data-insp-direct') || slot.inspectorLegacyRowButton === event.target)) onInput(ctx.controlId);
           // contract scr-answer-offer-map, L3-39: Studio redrew the row during its own change handler, so the root never sees a control; commit from the slot
           if ((event.type === 'input' || event.type === 'change') && slot.hasAttribute('data-insp-direct') && slot.contains && !slot.contains(event.target)) onInput(ctx.controlId);
         }
