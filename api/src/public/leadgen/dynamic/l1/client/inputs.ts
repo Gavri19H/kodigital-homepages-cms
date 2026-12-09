@@ -1,23 +1,48 @@
 import { parseMapsConfig } from "../../../runtime/maps";
+import { SECTION_SEL, setFieldError } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import { REQUIRED_MSG, type LgValidationCode } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSection } from "../../client/hooks";
-import { countUpInTurn, parseNumberTokens, type CountText } from "../../l3/client/count-up-core";
-import { DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEXT } from "../../shared/actions";
+import type { Units } from "../../l2/shared/types";
+import { EVENT_DYN_VARS } from "../../shared/actions";
 import { isoDateMillis } from "../calc";
 import { formatValue } from "../formats";
-import { formatForRef } from "./fill";
+import type { Spans } from "./fill";
 
-declare const window: Window & {
-  __LG_DYN__: LgDynRuntime;
-  [DYN_READY_GLOBAL]?: Record<string, unknown>;
-  [GLOBAL_TEXT]?: { format(value: unknown, format: string, ref?: string): string };
-};
+declare const window: Window & { __LG_DYN__: LgDynRuntime };
 
 type LookupMotion = "none" | "one_by_one" | "fade";
-type InputPart = LgComponentConfig & {
+export type LiveLineUnder = { title?: string; line?: string; spans: Spans; shows?: string; shows_when?: string };
+export type PhoneCountry = {
+  picker: "flag_and_code";
+  starts_in?: "united_states" | "visitors_country";
+  countries_offered: {
+    iso: string;
+    pattern: string;
+    contract: { regex: string; normalize: string; message: string; scaffold?: string; digit_count?: number };
+  }[];
+};
+// The l1-stepper, l1-phone and l1-text packs share this part shape (type only).
+export type InputPart = LgComponentConfig & {
   dyn?: {
-    input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands" };
+    number_look?: { look: "big" | "stepper" };
+    units?: Units;
+    live_line?: {
+      live_line_under?: LiveLineUnder;
+      live_line_look?: "banner" | "card" | "plain_text";
+      live_line_appears?: "none" | "fade_up" | "slide_down" | "count_up";
+    };
+    input_look?: {
+      name_full?: boolean;
+      name_layout?: "side_by_side" | "stacked";
+      layout_boxes?: string;
+      clear_button_box?: boolean;
+      format?: "thousands";
+      text_box?: "centre";
+      box_size?: "several_lines";
+    };
+    email_check?: { blocked_domains?: string[]; suggest_fix_common?: boolean };
+    phone_country?: { country: PhoneCountry };
     zip_town?: { show_town_under?: boolean };
     date_look?: {
       look?: "day_month_year_boxes" | "scroll_wheels" | "calendar_on_page" | "year_only";
@@ -40,6 +65,14 @@ type InputPart = LgComponentConfig & {
 
 const row = '[data-l1-layout-boxes="street_then_city_state"] > .lg-address-fields';
 const box = row + " > .lg-address-field-wrap";
+const centred = '[data-l1-align="centre"]';
+// A typed box can be the marked input, a child of a composite, or one of the
+// Number unit inputs mounted beside the marked input (l2/client/units.ts:164).
+const centreCss = `
+.lg-input${centred},${centred} .lg-input,${centred} + .l2-number .lg-input{text-align:center}
+select${centred},${centred} select{text-align-last:center}
+input[type=date]${centred}::-webkit-date-and-time-value{text-align:center}
+`;
 export const css = `
 ${row}{flex-direction:row!important;flex-wrap:wrap}
 ${box}{min-width:0;max-width:100%;flex-grow:1;flex-shrink:1;flex-basis:4rem;overflow-wrap:anywhere}
@@ -200,330 +233,11 @@ function decorateGroup(part: InputPart, el: HTMLElement): void {
   }
 }
 
-const growingHandle = "l1-slider-handle-growing";
-// Add scale AFTER the handle's existing transform. Its centring translation,
-// and the radial handle's rotation and orbit, keep tracking the real value.
-const sliderCss = `
-@media (prefers-reduced-motion:no-preference){
-  @keyframes l1-slider-grow{from{transform:scale(1)}to{transform:scale(1.22)}}
-  .${growingHandle}{animation:l1-slider-grow min(240ms,calc(var(--lg-dyn-motion-ms,320ms) / 2)) ease-out both;animation-composition:add}
-}`;
-const wiredSliders = new WeakSet<HTMLElement>();
-const sliderAnswers = new Set<(key: string) => void>();
-
-const rulerCss = `
-.l1-slider-ruler{position:absolute;top:calc(100% + var(--lg-space-xs,.25rem));left:0;right:0;height:.5rem;pointer-events:none;color:var(--lg-dyn-role-text_muted,var(--lg-role-text_muted,currentColor))}
-.l1-slider-ruler>span{position:absolute;top:0;height:65%;border-left:1px solid currentColor}
-.l1-slider-ruler>span:nth-child(5n+1),.l1-slider-ruler>span:last-child{height:100%}
-`;
-
-// styles.ts:1353 supplies the native pill. Mirror its close-pair offset
-// (styles.ts:1425) above the handles when the operator chooses the bubble.
-const bubbleCss = `
-.l1-slider-bubble-row{display:flex;direction:ltr;pointer-events:none}
-.l1-slider-bubble-row::before,.l1-slider-bubble-row::after{content:"";flex-basis:0}
-.l1-slider-bubble-row::before{flex-grow:var(--l1-slider-position)}
-.l1-slider-bubble-row::after{flex-grow:calc(100 - var(--l1-slider-position))}
-.l1-slider-bubble-row>.lg-range-value.lg-range-handle-value{
-  position:static;transform:none;flex:none;box-sizing:border-box;max-width:100%;white-space:normal;overflow-wrap:anywhere;
-  margin:0 0 calc(var(--l1-thumb-height) / 2 + var(--lg-space-sm));font-family:inherit;
-  background:var(--lg-dyn-role-button_primary_bg,var(--lg-role-button_primary_bg,var(--lg-primary)));
-  color:var(--lg-dyn-role-button_primary_text,var(--lg-role-button_primary_text,var(--lg-card)))
-}
-.lg-range.l1-slider-bubbles .lg-range-handle .lg-range-handle-value{top:auto;bottom:calc(100% + var(--lg-space-sm))}
-@container lg-range-fill (max-width:96px){
-  .lg-range.l1-slider-bubbles .lg-range-handle-min .lg-range-handle-value{bottom:calc(100% + var(--lg-space-sm) + var(--lg-space-xl))}
-}
-`;
-
-function addSliderStyles(marker: string, rules: string): void {
+function addInputStyles(marker: string, rules: string): void {
   const style = document.getElementById("lg-dyn-l1-inputs");
   if (style && !style.hasAttribute(marker)) {
     style.appendChild(document.createTextNode(rules));
     style.setAttribute(marker, "");
-  }
-}
-
-function decorateRuler(track: HTMLElement, rail: HTMLInputElement): void {
-  const min = Number(rail.getAttribute("min")), max = Number(rail.getAttribute("max"));
-  const steps = (max - min) / Number(rail.getAttribute("step"));
-  if (!(steps > 0) || !Number.isFinite(steps)) return;
-  addSliderStyles("data-l1-ruler-styles", rulerCss);
-  const ruler = document.createElement("div");
-  ruler.className = "l1-slider-ruler";
-  ruler.setAttribute("aria-hidden", "true");
-  // Pick native step indices, including the last reachable one when max is
-  // off-grid. Bound the loop itself even for a very fine step.
-  const last = Math.floor(steps + Number.EPSILON * steps);
-  const intervals = Math.min(19, last);
-  for (let i = 0; i <= intervals; i++) {
-    const index = intervals ? Math.round(i / intervals * last) : 0;
-    const tick = ruler.appendChild(document.createElement("span"));
-    tick.style.left = Math.min(100, index / steps * 100) + "%";
-  }
-  track.appendChild(ruler);
-}
-
-function sliderFormatter(part: InputPart, el: HTMLElement, rails: HTMLInputElement[], id: string) {
-  const field = part.question_key || part.internal_field;
-  const ref = field ? "answer:" + field : undefined;
-  // A slider alone selects l1-inputs. In that case use the same Values
-  // formatter with the same ready store as l1/client/resolve.ts.
-  const resolve = (name: string) => window.__LG_DYN__.vars(name) ?? window[DYN_READY_GLOBAL]?.[name];
-  const values = (value: number, format: string) => window[GLOBAL_TEXT]?.format(value, format, ref)
-    ?? formatForRef(value, format, ref, resolve, inputEngine?.config);
-  const money = id === "money" || id === "money_whole";
-  const affix = el.getAttribute("data-format") === "currency";
-  let sign = "";
-  const format = (value: number) => (money ? "" : sign) + values(value, id);
-  function refreshCaptions() {
-    // The whole-money zero contains just the local zero and its currency
-    // affix. Keep codes such as CHF as well as symbols such as €.
-    if (affix) sign = values(0, "money_whole").replace(values(0, "thousands"), "").trim();
-    const ends = el.querySelector(".lg-range-minmax")?.children;
-    for (const [i, bound] of (["min", "max"] as const).entries()) {
-      const end = ends?.[i];
-      if (end && typeof part.props[bound + "Label"] !== "string") {
-        end.textContent = format(Number(rails[0]!.getAttribute(bound)));
-      }
-    }
-    if (affix) el.querySelectorAll(".lg-range-ft-field").forEach((box, i) => {
-      const caption = rails[i]?.getAttribute("aria-label");
-      const label = box.querySelector("label");
-      if (label && caption) {
-        const text = sign ? caption + " (" + sign + ")" : caption;
-        label.textContent = text;
-        box.querySelector("input")?.setAttribute("aria-label", text);
-      }
-    });
-  }
-  refreshCaptions();
-  return { format, refreshCaptions };
-}
-
-function sliderCountText(original: string, previous: string): CountText {
-  const tokens = parseNumberTokens(original);
-  const token = tokens[0];
-  if (token) {
-    // The engine formats all rails as en-US. Here 0.125 is a fraction,
-    // and a count crossing 1,000 still needs grouping in either direction.
-    const places = Math.max(original.split(".")[1]?.length ?? 0, previous.split(".")[1]?.length ?? 0);
-    if (places) {
-      token.value = Number(original.replace(/,/g, ""));
-      token.decimal = ".";
-      token.places = places;
-    }
-    token.groups = [{ mark: ",", width: 3 }];
-  }
-  return { original, tokens };
-}
-
-function sliderReadout(rail: HTMLInputElement, label: HTMLElement, keys: string[], prefix: string,
-  reduced?: MediaQueryList, format?: (value: number) => string) {
-  // syncDualRange publishes the exact typed/clamped value here even when the
-  // browser snaps the native rail to a coarser step (engine.ts:693–696).
-  const railValue = () => rail.getAttribute("aria-valuenow") ?? rail.value;
-  const readout = () => format ? railValue() : (label.textContent ?? "").slice(prefix.length);
-  let frame: number | undefined, lastFrame: number | undefined;
-  let goal: CountText | undefined, goalValue: string | null, releasedAt: string | null | undefined;
-  let shown = "", from = 0, start = 0, duration = 0;
-  let counting = false;
-
-  function schedule() {
-    if (frame === undefined) frame = requestAnimationFrame(draw);
-  }
-  function draw(now: number) {
-    frame = undefined;
-    const actual = railValue();
-    // A keyboard/typed edit after release owns both its value and its text.
-    if (releasedAt !== undefined && releasedAt !== actual) counting = false;
-    if (counting && actual !== goalValue) {
-      // Single, stepper and radial labels are written AFTER the answer hook.
-      // The dual pills already contain syncDualRange's clamped numbers.
-      goal = sliderCountText(readout(), shown);
-      goalValue = actual;
-      from = Number(shown.replace(/,/g, ""));
-      start = lastFrame ?? now;
-    }
-    if (!counting || !goal) {
-      if (format) label.textContent = format(Number(actual));
-      return;
-    }
-    const progress = duration && !reduced?.matches ? Math.min(1, (now - start) / duration) : 1;
-    // The CMS sequential counter also counts backwards for a single number.
-    shown = countUpInTurn([goal], from, progress)[0]!;
-    const text = format ? format(Number(shown.replace(/,/g, ""))) : prefix + shown;
-    if (label.textContent !== text) label.textContent = text;
-    if (progress < 1) {
-      lastFrame = now;
-      schedule();
-    } else {
-      lastFrame = undefined;
-    }
-  }
-  const answer = (changed: string) => { if (keys.includes(changed)) schedule(); };
-  if (format) {
-    label.textContent = format(Number(railValue()));
-    sliderAnswers.add(answer);
-  }
-  function startCount() {
-    const actual = railValue();
-    // Re-grabbing before the pending frame must keep an intervening keyboard
-    // or typed edit, just as draw() would have done after release.
-    if (frame !== undefined && releasedAt !== undefined && releasedAt !== actual) {
-      cancelAnimationFrame(frame);
-      frame = undefined;
-    }
-    if (!counting || frame === undefined) {
-      shown = readout();
-      goalValue = actual;
-      goal = undefined;
-      lastFrame = undefined;
-    }
-    const themeMs = parseFloat(getComputedStyle(rail).getPropertyValue("--lg-dyn-motion-ms"));
-    duration = themeMs >= 0 ? Math.min(240, themeMs / 2) : 160;
-    counting = true;
-    releasedAt = undefined;
-    if (!format) sliderAnswers.add(answer);
-    return () => {
-      releasedAt = railValue();
-      if (!format) sliderAnswers.delete(answer);
-    };
-  }
-  return { startCount, schedule };
-}
-
-function bindSliderDrag(surface: HTMLElement, start: () => () => void, reduced?: MediaQueryList) {
-  let held = false;
-  surface.addEventListener("pointerdown", down => {
-    if (held || down.button !== 0 || reduced?.matches) return;
-    held = true;
-    const finish = start();
-    function release(event: PointerEvent) {
-      // engine.ts:1264 also ends a dial drag when the pointer returns to
-      // the document with no buttons after a release outside the window.
-      if (event.pointerId === down.pointerId && (event.type !== "pointermove" || event.buttons === 0)) end();
-    }
-    function end() {
-      held = false;
-      finish();
-      document.removeEventListener("pointermove", release);
-      document.removeEventListener("pointerup", release);
-      document.removeEventListener("pointercancel", release);
-      surface.removeEventListener("lostpointercapture", release);
-      window.removeEventListener("blur", end);
-    }
-    document.addEventListener("pointermove", release);
-    document.addEventListener("pointerup", release);
-    document.addEventListener("pointercancel", release);
-    surface.addEventListener("lostpointercapture", release);
-    window.addEventListener("blur", end);
-  });
-}
-
-function decorateSliderValues(el: HTMLElement, track: HTMLElement, display: "bubble_over_handle" | "hidden",
-  rails: HTMLInputElement[], labels: NodeListOf<HTMLElement>, format?: (value: number) => string) {
-  const big = el.querySelector<HTMLElement>(".lg-range-value");
-  const fill = track.querySelector<HTMLElement>(".lg-range-fill");
-  if (display === "hidden") {
-    labels.forEach(label => { label.hidden = true; });
-  } else {
-    addSliderStyles("data-l1-slider-bubble-styles", bubbleCss);
-    el.classList.add("l1-slider-bubbles");
-    if (big) {
-      // Keep render.ts:158's actual write target. In flow above the track its
-      // full height clears the label (or the stepper buttons), even if it wraps.
-      const row = document.createElement("div");
-      row.className = "l1-slider-bubble-row";
-      track.before(row);
-      row.appendChild(big);
-      track.style.marginTop = ""; // The row now provides the stepper's clearance (presets.ts:1440).
-      big.classList.add("lg-range-handle-value");
-      big.style.color = "";
-      big.style.fontFamily = "";
-      big.style.setProperty("--l1-thumb-height", getComputedStyle(track.querySelector(".lg-range-handle")!).height);
-      big.setAttribute("aria-hidden", "true");
-      big.dir = "auto";
-    }
-  }
-  return () => {
-    // Split only the space left over after the pill. At 0 or 100 all that
-    // space goes to one side, so even a long formatted value stays on-card.
-    if (display === "bubble_over_handle" && big && fill) {
-      el.style.setProperty("--l1-slider-position", String(parseFloat(fill.style.width)));
-    }
-    rails.forEach((rail, i) => {
-      const text = format ? format(Number(rail.getAttribute("aria-valuenow"))) : labels[i]!.textContent;
-      rail.setAttribute("aria-valuetext", text ?? "");
-    });
-  };
-}
-
-function decorateSlider(part: InputPart, el: HTMLElement) {
-  const look = part.dyn?.slider_look;
-  if (!look || wiredSliders.has(el)) return;
-  const motion = look.while_dragging;
-  const track = el.querySelector<HTMLElement>(".lg-range-track");
-  const display = track && (look.value_shown === "bubble_over_handle" || look.value_shown === "hidden") ? look.value_shown : undefined;
-  const scale = look.track_thickness === "thin" ? 0.5 : look.track_thickness === "thick" ? 2 : 1;
-  if (!display && !(track && scale !== 1) && !look.number_format && look.look !== "ruler" &&
-      motion !== "number_counts" && motion !== "handle_grows") return;
-  const rails = Array.from(el.querySelectorAll<HTMLInputElement>(".lg-range-input"));
-  if (!rails.length) return;
-  wiredSliders.add(el);
-  if (track && scale !== 1) {
-    // styles.ts:1306–1333 gives the fill 100% height and centres the handle
-    // at 50%. Scaling just the theme's track height preserves that geometry.
-    track.style.setProperty("--l1-track-height", getComputedStyle(track).height);
-    track.style.height = "calc(var(--l1-track-height) * " + scale + ")";
-  }
-  const reduced = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : undefined;
-  const dial = el.querySelector<HTMLElement>(".lg-range-radial-outer");
-  if (look.look === "ruler") {
-    const surface = dial ?? track;
-    if (surface) decorateRuler(surface, rails[0]!);
-  }
-  if (motion === "handle_grows") {
-    addSliderStyles("data-l1-slider-styles", sliderCss);
-    const handles = el.querySelectorAll(".lg-range-handle,.lg-range-radial-handle");
-    rails.forEach((rail, index) => {
-      const handle = handles[index];
-      if (handle) bindSliderDrag(dial ?? rail, () => {
-        handle.classList.add(growingHandle);
-        return () => handle.classList.remove(growingHandle);
-      }, reduced);
-    });
-  }
-  if (!display && !look.number_format && motion !== "number_counts") return;
-  const formatter = look.number_format ? sliderFormatter(part, el, rails, look.number_format) : undefined;
-  const labels = el.querySelectorAll<HTMLElement>(".lg-range-value,.lg-range-handle-value");
-  const prefix = el.getAttribute("data-currency") ?? "";
-  const keys = rails.map(rail => part.question_key || rail.closest("[data-lg-field]")?.getAttribute("data-lg-field") || "");
-  const repaints: Array<() => void> = [];
-  if (track && display) {
-    const sync = decorateSliderValues(el, track, display, rails, labels, formatter?.format);
-    sync();
-    // engine.ts:1857–1870 dispatches answer before its single-rail paint.
-    // Read after that write, before number_counts can draw an intermediate value.
-    sliderAnswers.add(key => { if (keys.includes(key)) queueMicrotask(sync); });
-    if (formatter) repaints.push(sync);
-    if (!formatter && motion !== "number_counts") return;
-  }
-  rails.forEach((rail, i) => {
-    const label = labels[i];
-    if (!label) return;
-    // The engine rewrites BOTH pills when either field of a range changes.
-    const readout = sliderReadout(rail, label, formatter ? keys : [keys[i]!], prefix, reduced, formatter?.format);
-    if (motion === "number_counts" && keys[i]) bindSliderDrag(dial ?? rail, readout.startCount, reduced);
-    if (formatter) repaints.push(readout.schedule);
-  });
-  if (formatter) {
-    window.addEventListener(EVENT_DYN_VARS, event => {
-      const ids = (event as CustomEvent<{ ids?: string[] }>).detail?.ids;
-      if (ids?.length && !ids.some(id => id === "ready:currency" || id.startsWith("ready:unit_"))) return;
-      formatter.refreshCaptions();
-      repaints.forEach(paint => paint());
-    });
   }
 }
 
@@ -698,6 +412,117 @@ function decorateDate(input: HTMLInputElement): void {
 const inputRefresh = new WeakMap<InputPart, () => void>();
 let inputEngine: LgDynEngineApi;
 
+const emailChecks = new Map<HTMLElement, { part: InputPart; field: string; domains: string[] }>();
+
+function checkEmailEndings(): false | void {
+  if (!emailChecks.size) return;
+  const answers = inputEngine.answers();
+  let blocked = false;
+  for (const [input, { part, field, domains }] of emailChecks) {
+    const value = answers[field];
+    if (typeof value !== "string" || input.closest("[hidden]")) continue;
+    const at = value.lastIndexOf("@");
+    if (at === -1) continue;
+    const ending = value.slice(at + 1).trim().toLowerCase();
+    if (!domains.some(domain => domain === ending)) continue;
+    const section = input.closest(SECTION_SEL);
+    if (section) {
+      // config-dto.ts:463–465 projects props.error_text. The fallback is validation.ts:174.
+      const text = part.client_validation?.error_text;
+      const message = typeof text === "string" && text !== "" ? text : "Enter a valid email address.";
+      // engine.ts:1961–1968 formats authored copy with the failure code, including variable references.
+      const format: (name: "formatText", text: string, part: LgComponentConfig, code: LgValidationCode) =>
+        string | undefined = window.__LG_DYN__.c;
+      // The engine clears this same field error on the next edit (engine.ts:1908).
+      setFieldError(section, field, format("formatText", message, part, "email_format") ?? message);
+      blocked = true;
+    }
+  }
+  if (blocked) return false;
+}
+
+const commonEmailDomains = [
+  "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com",
+  "aol.com", "live.com", "msn.com", "comcast.net", "me.com",
+];
+
+function domainEditDistance(domain: string, candidate: string): number {
+  let previous = Array.from({ length: candidate.length + 1 }, (_, index) => index);
+  for (let row = 1; row <= domain.length; row++) {
+    const current = [row];
+    for (let col = 1; col <= candidate.length; col++) {
+      const substitution = domain[row - 1] === candidate[col - 1] ? 0 : 1;
+      current[col] = Math.min(previous[col]! + 1, current[col - 1]! + 1, previous[col - 1]! + substitution);
+    }
+    previous = current;
+  }
+  return previous[candidate.length]!;
+}
+
+function suggestedEmail(value: string, blocked: string[]): string | undefined {
+  const address = /^([^\s@]+)@([^\s@]+)$/.exec(value.trim());
+  if (!address) return;
+  const domain = address[2]!.toLowerCase();
+  if (commonEmailDomains.includes(domain)) return;
+
+  let closest: string | undefined;
+  let bestDistance = 3; // Accept up to two edits. Equal distances keep the list order.
+  for (const candidate of commonEmailDomains) {
+    if (blocked.includes(candidate) || Math.abs(domain.length - candidate.length) >= bestDistance) continue;
+    const distance = domainEditDistance(domain, candidate);
+    if (distance < bestDistance) {
+      closest = candidate;
+      bestDistance = distance;
+    }
+  }
+  if (closest) return address[1] + "@" + closest;
+}
+
+const emailFixCss = `
+.l1-email-fix:empty{position:absolute}
+.l1-email-fix:not(:empty):not([hidden]){display:block;margin-block-start:var(--lg-space-xs);color:var(--lg-dyn-role-text_muted,var(--lg-role-text_muted,inherit))}
+.l1-email-fix button{max-width:100%;overflow-wrap:anywhere;font:inherit;color:var(--lg-dyn-role-brand_primary,var(--lg-role-brand_primary,var(--lg-primary)));background:transparent;border:0;padding:0;text-decoration:underline;cursor:pointer}
+`;
+
+function mountEmailSuggestion(part: InputPart, input: HTMLInputElement, blocked: string[]): void {
+  addInputStyles("data-l1-email-fix-styles", emailFixCss);
+  const line = document.createElement("span");
+  line.className = "lg-field-help l1-email-fix";
+  line.setAttribute("aria-live", "polite");
+  line.setAttribute("aria-atomic", "true");
+  (input.closest(".lg-field-box") ?? input).after(line);
+
+  let offeredFor: string | undefined;
+  function clear() {
+    if (offeredFor === undefined) return;
+    line.textContent = "";
+    offeredFor = undefined;
+  }
+  function offer() {
+    const value = input.value;
+    if (value === offeredFor) return; // A change followed by blur must keep the same tappable button.
+    clear();
+    const correction = suggestedEmail(value, blocked);
+    if (!correction) return;
+    offeredFor = value;
+    line.textContent = "Did you mean ";
+    const button = line.appendChild(document.createElement("button"));
+    button.type = "button";
+    button.textContent = correction;
+    line.appendChild(document.createTextNode("?"));
+    button.addEventListener("click", () => {
+      if (input.value !== value) { clear(); return; }
+      input.value = correction;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+  input.addEventListener("input", clear);
+  input.addEventListener("change", offer);
+  input.addEventListener("blur", offer);
+  inputRefresh.set(part, clear);
+}
+
 function mountZipTown(part: InputPart, input: HTMLInputElement): void {
   const box = input.closest(".lg-field-box") ?? input;
   const line = document.createElement("div");
@@ -741,6 +566,23 @@ function mountZipTown(part: InputPart, input: HTMLInputElement): void {
   input.addEventListener("change", sync);
   inputRefresh.set(part, sync);
   if (!input.closest("[hidden]")) sync();
+}
+
+function mountSeveralLines(input: HTMLInputElement): void {
+  const box = document.createElement("textarea");
+  for (const { name, value } of Array.from(input.attributes)) box.setAttribute(name, value);
+  box.rows = 3;
+  box.defaultValue = input.defaultValue;
+  box.value = input.value;
+
+  // A deferred pack can arrive after autofill or while the visitor is typing.
+  const focused = document.activeElement === input;
+  const { selectionStart, selectionEnd, selectionDirection } = input;
+  input.replaceWith(box);
+  if (focused) {
+    box.focus({ preventScroll: true });
+    box.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+  }
 }
 
 function mountAmount(part: InputPart, input: HTMLInputElement): void {
@@ -1010,9 +852,11 @@ function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): 
 }
 
 export const hooks: Partial<LgDynHooks> = {
-  boot(api) { inputEngine = api; },
-  answer(key) { for (const repaint of sliderAnswers) repaint(key); },
-  screenEnter(_index, section) { for (const part of section.components) inputRefresh.get(part)?.(); },
+  boot(api) { inputEngine = api; emailChecks.clear(); },
+  beforeNext: checkEmailEndings,
+  screenEnter(_index, section) {
+    for (const part of section.components) inputRefresh.get(part)?.();
+  },
   decorateSection(section: LgDynSection, el) {
     // Flattening retains these child objects, including children with no dyn.
     for (const grid of section.lgGrids ?? []) {
@@ -1025,16 +869,27 @@ export const hooks: Partial<LgDynHooks> = {
     if (text === REQUIRED_MSG && (code === undefined || code === "required")) return requiredMessage(part);
   },
   decorateComponent(part: InputPart, el) {
+    if (part.dyn?.input_look?.text_box === "centre") addInputStyles("data-l1-align-styles", centreCss);
     if (part.type === "QuestionGrid" || part.type === "Stack") {
       decorateGroup(part, el);
-    } else if (part.type === "NumberRangeQuestion") {
-      decorateSlider(part, el);
     } else if (part.type === "AddressAutocompleteQuestion") {
       decorateLayout(part, el);
       decorateLookup(el, part.dyn?.answer_motion?.lookup_fills_boxes);
+    } else if (part.type === "EmailInputQuestion" && part.dyn?.email_check) {
+      const check = part.dyn.email_check;
+      if (part.internal_field && check.blocked_domains?.length) {
+        emailChecks.set(el, { part, field: part.internal_field, domains: check.blocked_domains });
+      }
+      if (check.suggest_fix_common === true && !inputRefresh.has(part)) {
+        const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>('input[type="email"]');
+        if (input) mountEmailSuggestion(part, input, check.blocked_domains ?? []);
+      }
     } else if (part.type === "ZIPInputQuestion" && part.dyn?.zip_town?.show_town_under === true && !inputRefresh.has(part)) {
       const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>("input[data-lg-input]");
       if (input) mountZipTown(part, input);
+    } else if (part.type === "FreeTextQuestion" && part.dyn?.input_look?.box_size === "several_lines") {
+      const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>("input[data-lg-input]");
+      if (input) mountSeveralLines(input);
     } else if (part.type === "CurrencyInputQuestion" && part.dyn?.input_look?.format === "thousands" && !inputRefresh.has(part)) {
       const input = el.querySelector<HTMLInputElement>("input[data-lg-input]");
       if (input) mountAmount(part, input);

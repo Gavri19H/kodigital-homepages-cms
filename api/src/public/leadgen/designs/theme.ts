@@ -775,6 +775,9 @@ export interface ThemeCardDefaults {
 // `.lg-input` box, byte-identical to before this axis existed.
 export interface ThemeFieldDefaults {
   min_height?: ThemeFieldMinHeight;
+  focus_role?: FunnelTokenRole;
+  look?: ThemeRecordFieldLook;
+  label?: ThemeRecordFieldLabel;
 }
 
 // Palette values: a #hex colour literal (allowed, but flagged as a warning —
@@ -1171,10 +1174,12 @@ export const THEME_RECORD_FIELD_LABELS = ["above_field", "inside_field"] as cons
 export type ThemeRecordFieldLabel = (typeof THEME_RECORD_FIELD_LABELS)[number];
 export { FUNNEL_TOKEN_ROLES as THEME_RECORD_FIELD_FOCUS_ROLES };
 
+type FieldControlExtras = Pick<ThemeRecordControls, "field_look" | "field_label" | "field_focus_role">;
+
 // Like readRecordHeadlineType, return only the authored picks and per-control
 // messages the save handler can show directly. A null pick clears that control.
 export function validateThemeControlsExtras(raw: unknown) {
-  const value: Pick<ThemeRecordControls, "field_look" | "field_label" | "field_focus_role"> = {};
+  const value: FieldControlExtras = {};
   const errors: Record<string, string> = {};
   if (!isRecord(raw)) {
     errors.controls = "Choose the field settings under Buttons & inputs.";
@@ -1207,7 +1212,15 @@ function applyRecordFieldDefaults(
     return controls;
   }
   const { field_look, field_label, field_focus_role, ...otherControls } = controls;
-  const { value } = validateThemeControlsExtras({ field_look, field_label, field_focus_role });
+  return { ...otherControls, ...applyFieldDefaults(design, roles, { field_look, field_label, field_focus_role }) };
+}
+
+function applyFieldDefaults(
+  design: EffectiveFunnelDesign,
+  roles: EffectiveTokens["roles"],
+  controls: FieldControlExtras,
+): FieldControlExtras {
+  const { value } = validateThemeControlsExtras(controls);
   const defaults: EffectiveFieldDefaults = {};
   if (value.field_look !== undefined) {
     defaults.look = value.field_look;
@@ -1220,7 +1233,7 @@ function applyRecordFieldDefaults(
     design.input.focusBorderColor = roles[value.field_focus_role];
   }
   if (Object.keys(defaults).length) Object.defineProperty(design, FIELD_DEFAULTS_STASH, { value: defaults });
-  return { ...otherControls, ...value };
+  return value;
 }
 
 // P0 STORED-XSS FIX (adversarial review): headline_font/body_font used to be
@@ -2156,11 +2169,21 @@ export function resolveTokens(
   } else {
     // R2 F-3: the forked (inline) funnel publishes the SAME node-tier
     // inherit-default the preset published — see inlineThemeControls.
-    const inlineControls = inlineThemeControls(theme);
+    const fields = theme.field_defaults;
+    const extras = fields ? applyFieldDefaults(design, roles, {
+      field_focus_role: fields.focus_role, field_look: fields.look, field_label: fields.label,
+    }) : {};
+    const inlineControls = inlineThemeControls(theme, extras);
     if (inlineControls !== undefined) result.theme_controls = inlineControls;
   }
   // Keep the renderer's decision on the resolved tokens, outside the public JSON.
   Object.defineProperty(result, FOLLOW_THEME_STASH, { value: followsTheme });
+  const { text_primary: text, text_muted: muted, card_background: card, page_background: page } = roles;
+  const textSurfaces = [page, card, design.questionCard.background];
+  // Inside-field captions use the subheadline ink, including on a light inline copy.
+  if (followsTheme || readFieldDefaults(design)?.label === "inside_field") {
+    design.subheadline.color = !readableOn(muted, ...textSurfaces) && readableOn(text, ...textSurfaces) ? text : muted;
+  }
   if (followTheme(result)) {
     // Inline part styles need to distinguish an inherited corner from a fixed
     // step. Keep that decision off the public design_tokens JSON.
@@ -2170,10 +2193,7 @@ export function resolveTokens(
         Object.defineProperty(design, "funnelShape", { value: shape });
       }
     }
-    const { text_primary: text, text_muted: muted, card_background: card, page_background: page } = roles;
-    const textSurfaces = [page, card, design.questionCard.background];
     design.headline.color = text;
-    design.subheadline.color = !readableOn(muted, ...textSurfaces) && readableOn(text, ...textSurfaces) ? text : muted;
 
     // The Back preset reads the gate from the design so its hover colour can come from CSS.
     Object.defineProperty(design, FOLLOW_THEME_STASH, { value: true });
@@ -2558,13 +2578,13 @@ function inlineFieldMinHeight(theme: ThemeJson): string | undefined {
 // design_overrides.size omits the height key keeps inheriting the operator's
 // chosen step after the fork. Absent inline axes ⇒ undefined ⇒ byte-identical
 // to before (the node tier's own DEFAULT_SIZE_THEME_CONTROLS still applies).
-function inlineThemeControls(theme: ThemeJson): ThemeRecordControls | undefined {
+function inlineThemeControls(theme: ThemeJson, extras: FieldControlExtras): ThemeRecordControls | undefined {
   const field: unknown = theme.field_defaults?.min_height;
   const button: unknown = theme.button_defaults?.min_height;
   const known =
     (typeof field === "string" && (THEME_FIELD_MIN_HEIGHTS as readonly string[]).includes(field)) ||
     (typeof button === "string" && (THEME_BUTTON_MIN_HEIGHTS as readonly string[]).includes(button));
-  if (!known) return undefined;
+  if (!known && Object.keys(extras).length === 0) return undefined;
   return {
     field_height: (typeof field === "string" && (THEME_FIELD_MIN_HEIGHTS as readonly string[]).includes(field)
       ? field
@@ -2573,6 +2593,7 @@ function inlineThemeControls(theme: ThemeJson): ThemeRecordControls | undefined 
       ? button
       : "m") as ThemeRecordButtonSize,
     corners: "rounded",
+    ...extras,
   };
 }
 
@@ -3248,7 +3269,10 @@ export function validateTheme(raw: unknown): ThemeValidation {
   // than its two siblings.
   validateComponentDefaults(raw["field_defaults"], "theme.field_defaults", "field", push, {
     min_height: "field_min_height",
-  });
+    focus_role: "role",
+    look: "field_look",
+    label: "field_label",
+  } satisfies Record<keyof ThemeFieldDefaults, DefaultsFieldKind>);
 
   const hasErrors = problems.some((p) => p.severity === "error");
   return { theme: hasErrors ? null : (raw as ThemeJson), problems };
@@ -3260,6 +3284,8 @@ type DefaultsFieldKind =
   | "shadow_step"
   | "min_height"
   | "field_min_height"
+  | "field_look"
+  | "field_label"
   | "casing"
   | "btn_fill"
   | "btn_layout"
@@ -3327,6 +3353,14 @@ function validateComponentDefaults(
     } else if (kind === "field_min_height") {
       if (!(THEME_FIELD_MIN_HEIGHTS as readonly string[]).includes(value as string)) {
         push("error", path, `The ${label} ${human} must be one of: ${THEME_FIELD_MIN_HEIGHTS.join(", ")}.`);
+      }
+    } else if (kind === "field_look") {
+      if (!(THEME_RECORD_FIELD_LOOKS as readonly string[]).includes(value as string)) {
+        push("error", path, "Choose Outline, Filled or Underline for the field look.");
+      }
+    } else if (kind === "field_label") {
+      if (!(THEME_RECORD_FIELD_LABELS as readonly string[]).includes(value as string)) {
+        push("error", path, "Choose Above the field or Inside the field for the label.");
       }
     } else if (kind === "btn_fill") {
       if (!(THEME_BUTTON_STYLES as readonly string[]).includes(value as string)) {

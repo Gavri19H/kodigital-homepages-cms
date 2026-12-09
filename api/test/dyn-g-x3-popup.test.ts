@@ -110,7 +110,7 @@ it("sends dismissed only (never converted) when the visitor taps the pop-up's No
   click(h.button("no_thanks"));
   vi.advanceTimersByTime(200);
   expect(moments(h.emit)).toEqual(["popup_shown", "button_tapped", "popup_closed"]);
-  expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "exit", reason: "action" });
+  expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "exit", source: "exit_intent", reason: "action" }); // contract pop-up moments, L7b-19 (L7b-INT3-1)
 });
 
 it("sends converted only (never dismissed) when Claim applies the price list and closes the pop-up", () => {

@@ -1,5 +1,6 @@
 import { formattedAmount, majorAmount } from "./money";
 import type { PaymentHost } from "../../client/hooks";
+import type { PaymentLook } from "./ui";
 import {
   PAY_RETURN, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, currentAccount, runtime, STRIPE_JS_URL,
   type Checkout, type PaymentSuccessExtra, type SavedAttempt, type StripeBankReturn, type StripeReceipt, type StripeServices,
@@ -449,8 +450,21 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     ui.status(walletHint);
   }
 
-  function elements(types: string[]) {
-    return stripe.elements({ mode: "subscription", amount: amountCents, currency, paymentMethodCreation: "manual", paymentMethodTypes: types });
+  function elements(types: string[], fields?: PaymentLook["card_fields"]) {
+    const options: Options = {
+      mode: "subscription", amount: amountCents, currency, paymentMethodCreation: "manual", paymentMethodTypes: types,
+    };
+    const theme = fields === "boxed" ? "stripe" : fields === "filled" ? "flat" : undefined;
+    if (theme) {
+      // Stripe's iframe needs concrete colours from this checkout's theme.
+      const style = typeof getComputedStyle === "function" ? getComputedStyle(ui.payment) : undefined;
+      const role = (name: string) => style?.getPropertyValue("--lg-role-" + name).trim() ||
+        style?.getPropertyValue("--lg-dyn-role-" + name).trim();
+      const colorBackground = role("card_background");
+      const colorText = role("text_primary");
+      options.appearance = colorBackground && colorText ? { theme, variables: { colorBackground, colorText } } : { theme };
+    }
+    return stripe.elements(options);
   }
 
   function destroyWallet() {
@@ -526,7 +540,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       stripe = factory(prepared.publishableKey);
       card?.destroy?.();
       ui.payment.textContent = "";
-      cardGroup = elements(["card"]);
+      cardGroup = elements(["card"], (req as { look?: PaymentLook }).look?.card_fields);
       mountWallet();
       const siteName = document.title?.trim();
       card = cardGroup.create("payment", {
@@ -540,7 +554,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
         if (!busy && draft?.method === "card") draft = undefined;
       });
       card.on("loaderror", () => loadFailed());
-      card.mount(ui.payment);
+      card.mount(ui.createCardMount?.() ?? ui.payment);
       if (!awaitingRetry) showMethods();
       if (authenticated && !checkedHold && !selection.use_fallback) {
         checkedHold = true;

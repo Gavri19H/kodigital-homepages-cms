@@ -1923,7 +1923,7 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     // contract theme-header#N6, L8a-12 — header.background_role adds one design key.
     // contract theme-header#N2, L8a-13
     // contract theme-header#N8, L8a-14 — header.tagline_source adds one design key
-    expect(ENUMERATED_TOTAL).toBe(161); // contract theme-fonts#A4, L8a-10
+    expect(ENUMERATED_TOTAL).toBe(163); // contract theme-frame#N1/#N2, L8a-11a
   });
 
   it("the probe page is a REAL funnel page — and renders none of the surfaces the mis-targeted keys hid behind", () => {
@@ -2060,7 +2060,7 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
     // Gap-fix G2 row 2: 74 -> 75 with `progress.sticky`.
     // contract theme-header#A7, L8a-12 — header.background_role adds one dotted frame member.
     // contract theme-header#N2, L8a-13
-    expect(frameMemberPaths.length, "every dotted frame member is scanned, not a subset").toBe(78); // contract theme-header#N8, L8a-14 — header.tagline_source adds one dotted frame member
+    expect(frameMemberPaths.length, "every dotted frame member is scanned, not a subset").toBe(80); // contract theme-frame#N1/#N2, L8a-11a
     const offeredFrameControls = frameMemberPaths.filter((k) => offeredIn(k).length > 0).sort();
     // The MEASURED set, pinned WHOLE rather than as a floor somebody chose: a
     // control added, renamed or deleted moves this list. Every entry was read
@@ -2160,14 +2160,14 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       expect(offeredFrameControls, `…so ${key} lands in the offered set`).toContain(key);
     }
     // THE CLAIM THE TWO section_slot EXEMPTIONS REST ON, re-measured over the
-    // WHOLE FrameSectionSlotConfig member set (all 9, not just the 2 exempted):
+    // WHOLE FrameSectionSlotConfig member set (including the two exemptions):
     // the admin plane offers no slot control at all. This is the zero-hit grep
     // the two reasons cite (`grep -rn '"section_slot' src/admin`), executed
     // through the scan that resolves every emission shape above. Add a slot
     // control in ANY of them and this goes red naming the key — and so does the
     // notOffered loop at the top of this test.
     const sectionSlotMembers = frameMemberPaths.filter((k) => k.startsWith("section_slot."));
-    expect(sectionSlotMembers.length, "the slot group's members are really being scanned").toBe(9);
+    expect(sectionSlotMembers.length, "the slot group's members are really being scanned").toBe(10); // contract theme-frame#N1, L8a-11a
     expect(
       sectionSlotMembers.filter((k) => offeredIn(k).length > 0),
       "no admin control offers ANY section_slot key",
@@ -2180,10 +2180,10 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
   });
 
   // R2 P8-4 FIX ROUND F12 — MINOR-4: two narrow checks a previous rewrite
-  // dropped, restored. `sectionSlotMembers` above can only ask about the 9
+  // dropped, restored. `sectionSlotMembers` above can only ask about the
   // members FrameSectionSlotConfig ALREADY declares (it is a member-driven
   // enumeration); it cannot see a leaf that is neither declared there NOR one
-  // of the 9 — a typo, a leaf added to a panel ahead of the interface, or a
+  // of those members — a typo, a leaf added to a panel ahead of the interface, or a
   // renamed field the interface forgot to drop. This leg is a RAW scan of the
   // quoted text itself, independent of the interface: it can never miss an
   // undeclared section_slot leaf because it never consults the interface at

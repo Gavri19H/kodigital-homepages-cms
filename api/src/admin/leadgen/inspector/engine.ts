@@ -10,10 +10,14 @@ import { widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapt
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
+import { buttonTimingFieldsScript } from "./spec/parts-button";
 import type {
   Binding, CatalogueControl, ControlId, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, WidgetBinding,
 } from "./types";
 import { inspectorWidgets } from "./widgets";
+import { numberRangeScript } from "./widgets/answers-table";
+
+const EXIT_OFFER_ENTRY = "part-exit-offer";
 
 function mergedBindings(): Record<ControlId, Binding> {
   return Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings));
@@ -135,6 +139,11 @@ export function inspectorClientScript(): string {
   var views = [], backButton;
   var primary, primaryOwner = 'part';
   var providers = Object.create(null);
+  var popupOwner = 'quote-area:popups';
+  var search = window.location && window.location.search;
+  var requestedRule = search && typeof URLSearchParams !== 'undefined' && new URLSearchParams(search).get('popup_rule');
+  var initialPopupRule = requestedRule && /^[A-Za-z0-9_-]{1,64}$/.test(requestedRule) ? requestedRule : null;
+  var popupRuleNotice, popupLookup;
   var sessions = Object.create(null);
   var inputSessions = Object.create(null);
   var saveQueue = Promise.resolve();
@@ -674,6 +683,7 @@ export function inspectorClientScript(): string {
       if (session) populateReadOnly(id, fields[id], binding, draftRecord(session));
     });
   }
+  ${buttonTimingFieldsScript}
   function showField(id, session, shown) {
     var field = fields[id];
     var binding = data.bindings[id];
@@ -690,6 +700,11 @@ export function inspectorClientScript(): string {
     if (!session) {
       clearSource(id);
       if (binding.kind === 'readonly') populateReadOnly(id, field, binding, null);
+      return;
+    }
+    if (!prepareButtonTimingField(binding, field, shown)) {
+      field.hidden = true;
+      clearSource(id);
       return;
     }
     var path = bindField(id, session);
@@ -729,14 +744,13 @@ export function inspectorClientScript(): string {
       var value;
       try { value = owner.provider.read(); } catch (_) { return null; }
       if (value && typeof value.then === 'function') {
-        owner.loading = true;
         var loaded = function (record) {
           if (providers[name] !== owner) return;
           owner.loading = false;
           owner.record = record && cloneRecord(record);
           showOwner(name, owner.record && startSession(owner));
         };
-        Promise.resolve(value).then(loaded, function () { loaded(null); });
+        owner.loading = Promise.resolve(value).then(loaded, function () { loaded(null); });
         return null;
       }
       if (!value) return null;
@@ -752,6 +766,44 @@ export function inspectorClientScript(): string {
     if (prior && (prior.paths.size || prior.saving)) prior.provider = provider;
     else providers[name] = { name: name, provider: provider, record: null, paths: new Map() };
     if (name !== primaryOwner && own(sessions, name)) showOwner(name, providerSession(name));
+    if (name === popupOwner && initialPopupRule) {
+      var ruleId = initialPopupRule;
+      initialPopupRule = null;
+      window.__LG_INSPECTOR__.openPopupRule(ruleId);
+    }
+  }
+  function popupRuleNotFound() {
+    populate(null, null);
+    if (!popupRuleNotice) {
+      popupRuleNotice = document.createElement('p');
+      popupRuleNotice.setAttribute('role', 'status');
+      popupRuleNotice.textContent = 'This pop-up rule was not found. Open Funnel tools › Pop-ups.';
+      root.appendChild(popupRuleNotice);
+    }
+    popupRuleNotice.hidden = false;
+    return false;
+  }
+  function openPopupRule(ruleId) {
+    var owner = providers[popupOwner];
+    if (owner && !owner.record) providerSession(popupOwner);
+    var lookup = Promise.resolve(owner && owner.loading).then(function () {
+      if (popupLookup !== lookup) return false;
+      popupLookup = null;
+      // The Studio installs its state API and first selection after registering its providers.
+      var inspector = window.__LG_INSPECTOR__;
+      var studio = inspector.studio;
+      var section = studio && studio.state && studio.state();
+      var record = owner && owner === providers[popupOwner] && owner.record;
+      if (!ruleId || !section || !section.public_id || !record || !Array.isArray(record.rules)) return popupRuleNotFound();
+      var row = record.rules.findIndex(function (rule) {
+        return rule && rule.id === ruleId && rule.popup === section.public_id;
+      });
+      if (row < 0 || !entries['${EXIT_OFFER_ENTRY}']) return popupRuleNotFound();
+      inspector.populate('${EXIT_OFFER_ENTRY}', record, { owner: popupOwner, row: row });
+      return true;
+    });
+    popupLookup = lookup;
+    return lookup;
   }
   function flushSession(session) {
     if (session && session.state.touched.size) applyEdits(session, session.owner.record, session.draft || edits(session));
@@ -761,7 +813,8 @@ export function inspectorClientScript(): string {
     var row = target && target.row;
     var name = (target && target.owner) || 'part';
     var studio = window.__LG_INSPECTOR__.studio;
-    var content = studio && studio.state && studio.state().content;
+    var section = studio && studio.state && studio.state();
+    var content = section && section.content;
     // Studio Undo and Redo replace the content tree before selecting again
     // (ui-section-studio.ts restoreSnapshot / refreshAfterHistory).
     var restored = typeof lastSnapshot === 'string' && studioContent && content !== studioContent;
@@ -794,6 +847,7 @@ export function inspectorClientScript(): string {
     } else if (navigation === 'back') views.pop();
     else if (selecting || panel !== next || record !== activeRecord || name !== primaryOwner) views.length = 0;
     if (panel && panel !== next) panel.hidden = true;
+    if (popupRuleNotice) popupRuleNotice.hidden = true;
     if (switching || !state) {
       lastCollected = null;
       primary = null;
@@ -947,14 +1001,29 @@ export function inspectorClientScript(): string {
       }
     }
   }
+  // The choice_look validator requires at least one field. Only an edit to
+  // Look can clear this group here, and a sibling from the canvas still wins.
+  function removeEmptyAnswerLook(record, paths) {
+    if (paths.indexOf('props.dyn.choice_look.look') === -1) return;
+    var layout = readPath(record, 'props.dyn.choice_look');
+    if (layout && typeof layout === 'object' && !Array.isArray(layout) && !Object.keys(layout).length) {
+      delete record.props.dyn.choice_look;
+    }
+  }
   function edits(session) {
     var owner = session.owner;
     var writes = new Map(session.selectionWrites);
-    var result = binderCollect(session.state, session.bindings, readControl, function (id, scratch) {
+    var bindings = session.clears ? Object.assign(Object.create(null), session.bindings, session.clears) : session.bindings;
+    var result = binderCollect(session.state, bindings, readControl, function (id, scratch) {
+      if (session.clears && session.clears[id]) {
+        session.clears[id].owns.forEach(function (path) { writePath(scratch, path, undefined); });
+        return;
+      }
       var impl = widgets[data.bindings[id].widget];
       var slot = fields[id].querySelector('[data-insp-widget-slot]');
       if (slot && impl && impl.collect) impl.collect(scratch, slot, widgetContext(id));
     }, function (control, path, before, after) {
+      if (session.clears && session.clears[control]) control = 'Back to the funnel default';
       var bound = session.rowPaths[path];
       var initial = pathForRecord(owner.snapshot, path, bound);
       if (initial === undefined) initial = path;
@@ -970,6 +1039,7 @@ export function inspectorClientScript(): string {
       if (JSON.stringify(readPath(owner.snapshot, initial)) === JSON.stringify(after)) writes.delete(initial);
       else writes.set(initial, { control: control, path: path, bound: bound });
     }, owner.snapshot);
+    removeEmptyAnswerLook(result.record, result.paths);
     owner.paths = writes;
     session.draft = result;
     return result;
@@ -995,6 +1065,7 @@ export function inspectorClientScript(): string {
         writePath(record, destination, undefined);
       }
     });
+    removeEmptyAnswerLook(record, result.paths);
   }
   function projectEdits(session, record, result) {
     // The canvas may have edited siblings or children since this selection.
@@ -1230,6 +1301,39 @@ export function inspectorClientScript(): string {
     var retained = new Set(undoStack.concat(redoStack, lastSnapshot));
     historyWrites.forEach(function (_, key) { if (!retained.has(key)) historyWrites.delete(key); });
   }
+  function clearPaths(paths) {
+    if (!primary || primaryOwner !== 'part' || !paths.length) return;
+    if (lastCollected && typeof selectedNode === 'function') acceptCollected(selectedNode());
+    var current = draftRecord(primary);
+    if (!paths.some(function (path) { return readPath(current, path) !== undefined; })) return;
+
+    // A reset is one ordered scratch edit. A later scalar or raw edit can set
+    // the same path again, and the binder preserves loaded parents and siblings.
+    var id = 'clear:' + JSON.stringify(paths);
+    if (!primary.clears) primary.clears = Object.create(null);
+    primary.clears[id] = { kind: 'widget', widget: id, covers: [id], owns: paths.slice() };
+    touch(state, id);
+    if (lastCollected) lastCollected.touched.add(id);
+    primary.draft = null;
+    var shown = draftRecord(primary);
+    function cleared(path) {
+      return path && paths.some(function (parent) { return path === parent || path.indexOf(parent + '.') === 0; });
+    }
+    Object.keys(primary.bindings).forEach(function (control) {
+      var binding = primary.bindings[control];
+      if (binding.kind === 'scalar' && (cleared(binding.path) ||
+          (binding.valueMap || []).some(function (option) { return cleared(option.path); }))) {
+        showField(control, primary, shown);
+      }
+    });
+    updateVisibility();
+    var clearedStoredValue = paths.some(function (path) {
+      return readPath(current, path) !== undefined && primary.owner.paths.has(path);
+    });
+    afterTouch(primary);
+    if (clearedStoredValue && typeof markDirty === 'function') markDirty();
+    else if (typeof emitStudioEvent === 'function') emitStudioEvent('change');
+  }
   function collectRecord(record) {
     acceptCollected(record);
     if (!state || record !== activeRecord) return { record: record, changed: false };
@@ -1295,6 +1399,15 @@ export function inspectorClientScript(): string {
   }
   root.addEventListener('input', edited);
   root.addEventListener('change', edited);
+  var studioSave = document.getElementById('lg-section-save');
+  if (studioSave) studioSave.addEventListener('click', function (event) {
+    // The Studio would otherwise submit a section PATCH even for an untouched rule.
+    var rulePanel = primaryOwner === popupOwner && panel === entries['${EXIT_OFFER_ENTRY}'];
+    if (!popupLookup && !rulePanel && !(popupRuleNotice && !popupRuleNotice.hidden)) return;
+    if ((typeof dirty !== 'undefined' && dirty) || canSave()) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
   root.addEventListener('click', function (event) {
     if (!activeRecord || !panel || event.target.closest('[data-insp-entry]') !== panel || populating) return;
     if (event.target.closest('[data-insp-back]')) { back(); return; }
@@ -1344,10 +1457,15 @@ export function inspectorClientScript(): string {
     onInput(id);
   });
   window.__LG_INSPECTOR__ = { widget: widget, select: select, populate: populate, openView: openView, back: back, onInput: onInput,
-    collect: collectRecord, records: records, collectOwners: collectOwners, saveOwners: saveOwners,
+    collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
+    collectOwners: collectOwners, saveOwners: saveOwners,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf };
   ${widgetClientTable()}
+  ${numberRangeScript}
+  if (initialPopupRule) Promise.resolve().then(function () {
+    if (initialPopupRule) popupRuleNotFound();
+  });
 }());`;
 }
 
@@ -1365,8 +1483,11 @@ export function inspectorBootstrapJson(): string {
   return jsonForScriptTag({ entries, bindings: mergedBindings(), typeMap: mergedTypeMap(), widgets });
 }
 
-export function entryForNode(node: { type: string; props?: Record<string, unknown> }): string | null {
-  return resolveEntry(mergedTypeMap(), node);
+export function entryForNode(
+  node: { type: string; props?: Record<string, unknown> },
+  ctx: { popupRule?: string } = {},
+): string | null {
+  return ctx.popupRule ? EXIT_OFFER_ENTRY : resolveEntry(mergedTypeMap(), node);
 }
 
 interface StdForm {
@@ -1418,7 +1539,7 @@ export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
     },
     "Extra wait before it starts": { t: "num", binding: timeline },
     "Keeps drawing attention": { t: "chips", options: ["No", "Pulse", "Shine", "Float"], binding: timeline },
-    "Show when": { t: "rule", binding: { kind: "widget", widget: "rules", owns: ["conditional"] } },
+    "Show when": { t: "rule", binding: { kind: "widget", widget: "rules", owns: ["conditional"], config: { use: "show-when" } } }, // contract ENGINE-EXT C7, L3-08
     "Name in reports": {
       t: "text",
       // Studio clears a blank Analytics label (ui-section-studio.ts:10378–10380, 10423).

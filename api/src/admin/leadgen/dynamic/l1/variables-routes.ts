@@ -170,9 +170,10 @@ function dynRuleVariable(field: string): string | undefined {
   if (timer) return `timer:${timer[1]}`;
 }
 
-async function removalIssues(
+async function checkRemovals(
   db: D1Database, id: number, previous: L1Settings, next: L1Settings, removedInTab: ReadonlySet<string>,
-): Promise<DynIssue[]> {
+): Promise<{ issues: DynIssue[]; withheldSamples: Set<string> }> {
+  const withheldSamples = new Set<string>();
   const remaining = definitions(next);
   const removed = definitions(previous);
   for (const ref of remaining.keys()) {
@@ -213,9 +214,10 @@ async function removalIssues(
     const questions = questionSamples(sections, previous.samples, new Date().toISOString().slice(0, 10));
     for (const ref of questions.hiddenRefs) {
       if (Object.hasOwn(next.samples, ref)) {
-        return [{ path: "samples", code: "hidden_answer", message: "Hidden answers cannot have saved samples." }];
+        return { issues: [{ path: "samples", code: "hidden_answer", message: "Hidden answers cannot have saved samples." }], withheldSamples };
       }
-      removed.delete(ref);
+      // GET omitted this stored sample. Its absence from the draft isn't a removal.
+      if (removed.delete(ref)) withheldSamples.add(ref);
     }
     if (removed.size) {
       ruleAnswers = questions.answerRefsByField;
@@ -261,9 +263,10 @@ async function removalIssues(
     }
     visit(calc.tree);
   }
-  return [...uses].map(([ref, places]) => ({
+  const issues = [...uses].map(([ref, places]) => ({
     path: ref, code: "variable_in_use", message: `${removed.get(ref)} is used in: ${[...places].join(", ")}`,
   }));
+  return { issues, withheldSamples };
 }
 
 async function putVariables(c: AdminContext, id: number): Promise<Response> {
@@ -300,14 +303,24 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
   // The editor may reuse an ID after Remove. Preserve that removal intent, even
   // when the submitted list already contains a new calculation or timer with the ID.
   const removedInTab = new Set(c.req.header(REMOVED_VARIABLES_HEADER)?.split(","));
-  const used = await removalIssues(db, id, previous, settings as L1Settings, removedInTab);
+  const next = settings as L1Settings;
+  const { issues: used, withheldSamples } = await checkRemovals(db, id, previous, next, removedInTab);
   if (used.length) return c.json({ issues: used }, 409);
-  const json = JSON.stringify(settings);
+  let toStore = next;
+  if (withheldSamples.size) {
+    // Keep surviving keys in stored order so opening and saving yields the same JSON.
+    const retained = Object.entries(previous.samples).filter(([ref]) => withheldSamples.has(ref) || Object.hasOwn(next.samples, ref));
+    toStore = { ...next, samples: { ...Object.fromEntries(retained), ...next.samples } };
+    const issues = variablesArea.validate(toStore);
+    if (issues.length) return c.json({ issues }, 400);
+  }
+  const json = JSON.stringify(toStore);
   const conflict = () => c.json({ error: "Variables changed during this save. Reload the Variables tab and try again." }, 409);
   if (row?.json === json) {
     // A concurrent edit during removal checks must still produce the guarded upsert's conflict.
     if ((await storedRow(db, id))?.json !== json) return conflict();
   } else {
+    if (withheldSamples.size && new TextEncoder().encode(json).byteLength > MAX_SETTINGS_BYTES) return tooLarge();
     const write = await db.prepare(`
       INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
       ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = datetime('now')

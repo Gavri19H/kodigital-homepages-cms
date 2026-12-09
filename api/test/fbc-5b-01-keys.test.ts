@@ -10,7 +10,8 @@ it("exports the stored IDs, record paths and backing control IDs in registry ord
     "dropdown", "number", "date", "email", "phone", "name", "address", "zip", "free-text", "amount",
   ].map(part => `part-${part}/style/text-in-the-box`);
 
-  expect(KEYS_5B).toHaveLength(36);
+  // contract fn-values-picker/format/round-to, L5b-41
+  expect(KEYS_5B).toHaveLength(41);
   expect(KEYS_5B.map(({ id, record, path, backs }) => [id, record, path, backs])).toEqual([
     ["K5b-01", "part", "props.dyn.button_look.sub_line", ["part-button/content/small-line-under-the-label"]],
     ["K5b-02", "part", "props.dyn.button_look.look", []],
@@ -58,6 +59,11 @@ it("exports the stored IDs, record paths and backing control IDs in registry ord
     ["K5b-39", "quote-area:variables", "calcs[].tree.op", [
       "fn-values/calculation/words-for-each-answer-when-chosen", "fn-values/calculation/kind",
     ]],
+    ["K5b-41", "part", "props.dyn.button_look.letters", ["part-button/style/letters"]],
+    ["K5b-42", "part", "props.dyn.button_look.width", ["part-button/style/width"]],
+    ["K5b-43", "section", "continue_timing.part", ["part-button/action/which-part"]],
+    ["K5b-44", "section", "continue_timing.until", ["part-button/action/until-then"]],
+    ["K5b-45", "part", "props.dyn.vars.spans.*.round", ["fn-values-picker/format/round-to"]],
   ]);
 });
 
@@ -135,5 +141,12 @@ it("preserves the documented types and optional drawn starts", () => {
     "K5b-39": [
       "CalcNode `op` values added: answer_words (args: answer var + map answer value → words), points_total (args: answer vars + points per answer); at any depth of the tree",
     ],
+    // contract part-button Style and Action, L5b-40
+    "K5b-41": ["enum: as_typed / caps_spaced", "CAPITALS, spaced"],
+    "K5b-42": ["enum: fit / full", "Full width"],
+    "K5b-43": ["string: question_id of a part on this screen"],
+    "K5b-44": ["enum: dimmed / hidden", "Dimmed"],
+    // contract fn-values-picker/format/round-to, L5b-41
+    "K5b-45": ["enum: whole / dec1 / dec2", "Whole"],
   });
 });

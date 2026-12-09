@@ -104,5 +104,55 @@ export const clampHooks: Partial<LgDynHooks> = {
   },
 };
 
+function installDividerStyle(id: string, css: string): void {
+  if (document.getElementById(id)) return;
+  const sheet = document.createElement("style");
+  sheet.setAttribute("id", id);
+  sheet.textContent = css;
+  document.head.appendChild(sheet);
+}
+
+const dividerColourStyle = ".lg-spacer-line.lg-divider-colour > span{border-top-color:var(--lg-divider-line-colour)!important}";
+const dividerLookStyle = `
+.lg-spacer-line[data-lg-divider-width="short_centred"] > span{width:50%!important;margin-inline:auto}
+.lg-spacer-line .lg-divider-stroke{border-top-color:var(--lg-divider-line-colour,var(--lg-dyn-role-border))!important}
+.lg-spacer-line[data-lg-divider-line="thin"] .lg-divider-stroke{border-top-width:1px!important;border-top-style:solid!important}
+.lg-spacer-line[data-lg-divider-line="thick"] .lg-divider-stroke{border-top-width:3px!important;border-top-style:solid!important}
+.lg-spacer-line[data-lg-divider-line="dashed"] .lg-divider-stroke{border-top-width:1px!important;border-top-style:dashed!important}
+.lg-spacer-line[data-lg-divider-word]{min-height:min-content}
+.lg-spacer-line > .lg-divider-row{display:flex;align-items:center;gap:min(.5em,3%);border-top:0!important}
+.lg-divider-row > .lg-divider-stroke{flex:1 1 0;min-width:0}
+.lg-divider-row > .lg-divider-word{max-width:70%;overflow-wrap:anywhere;text-align:center;color:var(--lg-dyn-role-text_muted)}
+`;
+
+const dividerHooks: Partial<LgDynHooks> = {
+  decorateComponent(component, el) {
+    if (component.type !== "Spacer" || !el.classList.contains("lg-spacer-line")) return;
+    const word = el.getAttribute("data-lg-divider-word");
+    if (!word && !el.hasAttribute("data-lg-divider-line") && !el.hasAttribute("data-lg-divider-width")) {
+      if (el.classList.contains("lg-divider-colour")) installDividerStyle("lg-l3-divider-colour", dividerColourStyle);
+      return;
+    }
+    const track = el.querySelector("span");
+    if (!track || track.classList.contains("lg-divider-row")) return;
+    installDividerStyle("lg-l3-divider-look", dividerLookStyle);
+    if (!word) {
+      track.classList.add("lg-divider-stroke");
+      return;
+    }
+    // Keep the preset span as the draw-animation target and its themed border on both strokes.
+    const stroke = track.cloneNode(false) as HTMLElement;
+    stroke.className = "lg-divider-stroke";
+    const label = document.createElement("span");
+    label.className = "lg-divider-word";
+    label.textContent = word;
+    track.classList.add("lg-divider-row");
+    track.appendChild(stroke);
+    track.appendChild(label);
+    track.appendChild(stroke.cloneNode(false));
+    el.removeAttribute("aria-hidden");
+  },
+};
+
 // Compare loads in its own pack (pack-compare.ts, l3-compare).
-export const partHooks: Partial<LgDynHooks>[] = [countUpHooks, mediaHooks, clampHooks];
+export const partHooks: Partial<LgDynHooks>[] = [countUpHooks, mediaHooks, clampHooks, dividerHooks];

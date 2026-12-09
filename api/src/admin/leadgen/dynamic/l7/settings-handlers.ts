@@ -238,7 +238,9 @@ export const getPopupSettingsRoute: DynAdminRoute = {
       storedPopupRow(db, id),
       quoteSections(db, id),
     ]);
-    const { rules } = projectPopups(parseJsonColumn(stored?.json ?? null));
+    // The editor round-trips these rules, including any omitted optional settings.
+    const saved = parseJsonColumn(stored?.json ?? null);
+    const rules = validatePopups(saved).length ? [] : (saved as { rules: { popup: string }[] }).rules;
     const ruleTargets = rules.map(rule => rule.popup);
     const [{ results: library }, partPopups, questions] = await Promise.all([
       db.prepare(`
@@ -272,10 +274,10 @@ export const putPopupSettingsRoute: DynAdminRoute = {
     const issues = validatePopups(body);
     const error = "Check the pop-up rules.";
     if (issues.length) return c.json({ error, issues }, 400);
-    const settings = projectPopups(body);
-    const json = JSON.stringify(settings);
+    const { rules } = projectPopups(body);
+    const json = JSON.stringify(body);
     const db = c.env.DB;
-    if (!settings.rules.length) {
+    if (!rules.length) {
       const stored = await storedPopupRow(db, id);
       if (stored && stored.json !== json) {
         const deletion = await db.prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ? AND json <> ?")
@@ -290,14 +292,14 @@ export const putPopupSettingsRoute: DynAdminRoute = {
          OR (s.display_mode IS NOT ? AND s.id IN (
            SELECT p.section_id FROM leadgen_funnel_variant_sections p WHERE ${inQuote} OR ${onSlotlessSharedPage}
          ))
-    `).bind("popup", "active", JSON.stringify(settings.rules.map(rule => rule.popup)), "popup", id, id, id)
+    `).bind("popup", "active", JSON.stringify(rules.map(rule => rule.popup)), "popup", id, id, id)
       .all<{ public_id: string; display_mode: string | null }>();
     const isPopup = new Map(results.map(row => [row.public_id, row.display_mode === "popup"]));
-    for (const [i, rule] of settings.rules.entries()) {
+    for (const [i, rule] of rules.entries()) {
       if (isPopup.get(rule.popup) !== true) issues.push({
         path: `rules[${i}].popup`, code: "invalid_popup", message: `Rule ${i + 1}: Choose a pop-up section.`,
       });
-      for (const [j, screen] of rule.where.entries()) {
+      for (const [j, screen] of (rule.where ?? []).entries()) {
         if (isPopup.get(screen) !== false) issues.push({
           path: `rules[${i}].where[${j}]`, code: "invalid_screen", message: `Rule ${i + 1}: Choose a screen from this funnel.`,
         });

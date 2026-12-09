@@ -14,10 +14,15 @@ it("registers the L2 options on their supported component types", () => {
 
   const singleChoice = ["ButtonAnswerGroup", "IconCardAnswerGrid", "ImageCardAnswerGrid"];
   const expectedTypes: Record<string, string[]> = {
-    answer_media: [...singleChoice, "MultiChoiceCardGroup"],
+    answer_media: [...singleChoice, "MultiChoiceCardGroup", "TwoButtonYesNo"], // contract E06, L5a-12
     picture: ["ImageBlock"], // contract §7, L6b-19
     only_this: ["MultiChoiceCardGroup"],
     answer_order: [...singleChoice, "MultiChoiceCardGroup"], // contract E07, L5a-03
+    answer_motion: [ // contract K5a-10/K5a-18, L5a-07
+      ...singleChoice, "MultiChoiceCardGroup", "TwoButtonYesNo", "DropdownQuestion", "SearchableDropdownQuestion",
+      "FreeTextQuestion", "NumberInputQuestion", "CurrencyInputQuestion", "EmailInputQuestion", "PhoneInputQuestion",
+      "DateQuestion", "ZIPInputQuestion", "AddressAutocompleteQuestion", "NameFieldsGroup", "QuestionGrid",
+    ],
     after_answer: [
       ...singleChoice, "TwoButtonYesNo", "MultiChoiceCardGroup", "DropdownQuestion", "SearchableDropdownQuestion",
       "NumberInputQuestion", "NumberRangeQuestion", "DateQuestion", "EmailInputQuestion", "PhoneInputQuestion",
@@ -47,7 +52,7 @@ it("registers the L2 options on their supported component types", () => {
       : key === "units" || key === "choice_units" ? ["l1", "l2-units"]
       : key === "after_answer" ? ["l1", "l2"]
       : key === "number_look" ? ["l2-units"]
-      : key === "choice_look" ? ["l2-choice"] : ["l2"];
+      : key === "choice_look" || key === "answer_motion" ? ["l2-choice"] : ["l2"]; // contract K5a-08, L5a-06a
     expect(packs, key).toEqual(expectedPacks);
     expect([...forTypes].sort(), key).toEqual(expectedTypes[key]?.sort());
   }

@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
 import { PublicPage } from "../src/edge/public-page";
 import { mintPublicId } from "../src/leadgen/ids";
-import { projectPopups } from "../src/public/leadgen/dynamic/l7/popups-model";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
 import { ctxCapture } from "./helpers/leadgen-analytics-harness";
 import { addSite, createDb, env, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -31,7 +30,6 @@ const settings = {
       { id: "c2", label: "Total", tree: { var: "calc:c1" } },
     ], timers: [], samples: { "answer:email": "visitor@example.test" },
   }),
-  // Projection supplies the omitted "once" setting before storage.
   popups: (seconds: number) => ({
     rules: [{ id: "offer", popup, trigger: { kind: "time_on_screen", seconds }, where: [screen] }],
   }),
@@ -122,7 +120,7 @@ async function saveChange(area: Area, body: unknown, headers?: Record<string, st
     writes: ["INSERT", "UPDATE", "INSERT"], publicChange: onePublicChange,
   });
   expect(stored(area)).toEqual({
-    json: JSON.stringify(area === "popups" ? projectPopups(body) : body), updated_at: expect.any(String),
+    json: JSON.stringify(body), updated_at: expect.any(String), // contract red line 8, L10-44
   });
   return result.reply;
 }
@@ -179,7 +177,7 @@ it.each([
   expect(published()).toEqual({ content_version: before.content_version + 1, purge_count: before.purge_count + 1 });
   expect(cachePurge).toHaveBeenCalledTimes(1);
   if (operation === "delete") expect(stored(area)).toBeUndefined();
-  else expect(stored(area)?.json).toBe(JSON.stringify(area === "popups" ? projectPopups(body) : body));
+  else expect(stored(area)?.json).toBe(JSON.stringify(body)); // contract red line 8, L10-44
 });
 
 it.each([

@@ -173,8 +173,8 @@ it("saves a custom colour through the existing form and switches back to a palet
   await vi.waitFor(() => expect(JSON.parse(form.getAttribute("data-dyn-values")!).fill).toBe("#020305"));
   expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
   const stored = await getThemeRecord(kv, theme.id);
-  // contract C6 changed-only save, L8b-07 (L8b-INT3-1)
-  expect(stored).toEqual({ ...theme, dyn: { visuals: { fill: "#020305" } } });
+  // contract red line 8, L4-40; contract C6 changed-only save, L8b-07 (L8b-INT3-1)
+  expect(stored).toStrictEqual({ ...theme, dyn: { visuals: { fill: "#020305" } } });
   expect(visualsThemeGroup.cssVars(stored!.dyn!.visuals!))
     .toEqual(visualsThemeGroup.cssVars({ ...defaults, fill: "#020305" }));
   select.value = "text";
@@ -184,8 +184,8 @@ it("saves a custom colour through the existing form and switches back to a palet
   form.fire("submit");
   await vi.waitFor(() => expect(JSON.parse(form.getAttribute("data-dyn-values")!).fill).toBe("text"));
   expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
-  // contract C6 changed-only save, L8b-07 (L8b-INT3-1)
-  expect(await getThemeRecord(kv, theme.id)).toEqual({ ...theme, dyn: { visuals: { fill: "text" } } });
+  // contract red line 8, L4-40; contract C6 changed-only save, L8b-07 (L8b-INT3-1)
+  expect(await getThemeRecord(kv, theme.id)).toStrictEqual({ ...theme, dyn: { visuals: { fill: "text" } } });
 });
 
 it("submits the untouched Visuals form without a request and preserves the stored theme", async () => {
