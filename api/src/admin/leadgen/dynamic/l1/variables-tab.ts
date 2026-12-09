@@ -95,6 +95,7 @@ export const L1_TAB_SCRIPT = `
   var screen = timerEditor.querySelector('select');
   var minutes = timerEditor.querySelector('[aria-label="Minutes"]');
   var seconds = timerEditor.querySelector('[aria-label="Seconds"]');
+  var timerInputs = [timerName, screen, minutes, seconds];
   var dash = '\\u2014';
 
   // The two editor scripts register synchronously immediately after this script.
@@ -113,6 +114,7 @@ export const L1_TAB_SCRIPT = `
   var removedRows = new Map();
   var editingCalc = null;
   var editingTimer = null;
+  var initialTimerValues;
   var kind;
 
   function element(tag, text) {
@@ -520,13 +522,18 @@ export const L1_TAB_SCRIPT = `
     var length = timer ? timer.seconds : 0;
     minutes.value = String(Math.floor(length / 60));
     seconds.value = String(length % 60);
+    initialTimerValues = timerInputs.map(function (input) { return input.value; });
     timerEditor.hidden = false;
     timerName.focus();
   }
 
-  newTimer.addEventListener('click', function () { openTimer(null); });
-  timerEditor.querySelector('[data-l1-cancel]').addEventListener('click', function () { timerEditor.hidden = true; });
-  find('[data-l1-save-timer]').addEventListener('click', function () {
+  function hasTimerEdits() {
+    return !timerEditor.hidden && timerInputs.some(function (input, index) {
+      return input.value !== initialTimerValues[index];
+    });
+  }
+
+  function applyTimer() {
     var label = timerName.value.trim();
     var start = screen.value;
     var min = Number(minutes.value);
@@ -534,18 +541,24 @@ export const L1_TAB_SCRIPT = `
     var total = min * 60 + sec;
     if (!label || !start) {
       status.textContent = label ? 'Choose when the timer starts.' : 'Enter a timer name.';
-      return;
+      return false;
     }
     if (min < 0 || sec < 0 || !Number.isInteger(total) || total < 1 || total > 604800) {
       status.textContent = 'Use a whole number of seconds from 1 to 604800.';
-      return;
+      return false;
     }
     timerEditor.hidden = true;
     saveRow(vars.settings.timers, 't', editingTimer, { label: label, start: start, seconds: total });
     editingTimer = null;
-  });
+    return true;
+  }
+
+  newTimer.addEventListener('click', function () { openTimer(null); });
+  timerEditor.querySelector('[data-l1-cancel]').addEventListener('click', function () { timerEditor.hidden = true; });
+  find('[data-l1-save-timer]').addEventListener('click', applyTimer);
 
   save.addEventListener('click', function () {
+    if (hasTimerEdits() && !applyTimer()) return;
     var savingRevision = revision;
     var submitted = JSON.parse(JSON.stringify(vars.settings));
     save.disabled = true;
@@ -556,7 +569,7 @@ export const L1_TAB_SCRIPT = `
           if (removedAt <= savingRevision) removedRows.delete(ref);
         });
         vars.data.settings = submitted;
-        return ['Saved'];
+        return [hasTimerEdits() ? 'Unsaved changes' : 'Saved'];
       }
       return response.json().then(function (result) {
         if (result.issues && result.issues.length) return result.issues.map(function (issue) { return issue.message; });

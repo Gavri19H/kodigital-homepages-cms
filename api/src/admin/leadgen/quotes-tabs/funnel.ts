@@ -694,6 +694,8 @@ function funnelSettingsForBlob(f: FunnelNode): Record<string, unknown> | null {
 function boardDataBlob(structure: StructureBody, available: AvailableSection[], templates: FrameTemplateItem[]): string {
   const data = {
     quote_public_id: structure.quote.public_id,
+    activity: structure.quote.activity,
+    vertical: structure.quote.verticals_json?.[0] ?? null,
     default_funnel_id: structure.quote.default_funnel_id ?? null,
     shared_page_id: structure.shared_page?.page_id ?? null,
     shared_sections: (structure.shared_page?.sections ?? []).map((s) => s.section_public_id),
@@ -5703,9 +5705,38 @@ export const QUOTE_EDITOR_SCRIPT = `
     addSectionToFunnelPage(f, (f.pages.length - 1), sectionPublicId, anchorEl);
   }
   function sectionItems() {
-    var secs = BOARD.sections || []; var out = []; var i;
-    for (i = 0; i < secs.length; i++) { out.push({ label: secs[i].name, value: secs[i].public_id }); }
-    return out;
+    var items = [{ label: '+ New section', value: null }];
+    var secs = BOARD.sections || []; var i;
+    for (i = 0; i < secs.length; i++) { items.push({ label: secs[i].name, value: secs[i].public_id }); }
+    return items;
+  }
+  function openSectionPicker(anchor, addSection) {
+    openPopoverList(anchor, sectionItems(), function (pub) {
+      if (pub !== null) { addSection(pub); return; }
+      if (anchor.getAttribute('aria-busy') === 'true' || boardSaveBlocked(anchor)) { return; }
+      if (!BOARD.activity || !BOARD.vertical) {
+        showInlineErr(anchor, 'Set an activity and a vertical for this funnel before creating a section.');
+        return;
+      }
+      anchor.setAttribute('aria-busy', 'true');
+      var name = 'New section';
+      req('POST', API + '/sections', {
+        section_name: name, activity: BOARD.activity, vertical: BOARD.vertical,
+        headline_text: name, content_json: { components: [{ type: 'ContinueButton', question_id: 'continue' }] }
+      }).then(function (res) {
+        anchor.removeAttribute('aria-busy');
+        var section = res.body;
+        if (!res.ok || !section || !section.public_id) { showInlineErr(anchor, firstFieldError(section)); return; }
+        // Creation has committed. Keep the section selectable even if placement is refused.
+        if (!BOARD.sections.some(function (s) { return s.public_id === section.public_id; })) {
+          BOARD.sections.push({ public_id: section.public_id, name: section.section_name, activity: section.activity, vertical: section.vertical });
+        }
+        addSection(section.public_id);
+      }, function () {
+        anchor.removeAttribute('aria-busy');
+        showInlineErr(anchor, 'Could not confirm section creation. Reload the board to check the section library.');
+      });
+    }, true);
   }
   /* ============ PREVIEW (POST /variants/:id/preview -> new tab, Blob) ======= */
   function previewFunnel(funnel) {
@@ -6739,12 +6770,28 @@ export const QUOTE_EDITOR_SCRIPT = `
     var addSec = t.closest('[data-add-section]');
     if (addSec) {
       ev.stopPropagation();
-      var f2 = funnelOfEl(addSec); var pi2 = pageIndexOfEl(addSec);
-      if (f2 && f2.model) { openPopoverList(addSec, sectionItems(), function (pub) { addSectionToFunnelPage(f2.model, pi2, pub, addSec); }); }
+      var f2 = funnelOfEl(addSec);
+      var targetPage = f2 && f2.model && f2.model.pages[pageIndexOfEl(addSec)];
+      if (targetPage) {
+        openSectionPicker(addSec, function (pub) {
+          // A save may move or replace the page while the section POST is in flight.
+          var current = funnelByPublic(f2.pub); var i;
+          for (i = 0; current && i < current.pages.length; i++) {
+            var page = current.pages[i];
+            if (page === targetPage || (targetPage.page_id && page.page_id === targetPage.page_id)) {
+              addSectionToFunnelPage(current, i, pub, current === f2.model ? addSec : null);
+              return;
+            }
+          }
+          showInlineErr(null, 'The page changed. Choose the saved section from the menu on the page you want.');
+        });
+      }
       return;
     }
-    var addShared = t.closest('[data-add-shared-section]');
-    if (addShared) { ev.stopPropagation(); openPopoverList(addShared, sectionItems(), function (pub) { addSectionToShared(pub, addShared); }); return; }
+    var fixButton = t.closest('[data-publish-fix-sel]');
+    var fixTarget = fixButton && fixButton.getAttribute('data-publish-fix-sel');
+    var addShared = fixTarget === '[data-shared-col] [data-add-shared-section]' ? document.querySelector(fixTarget) : t.closest('[data-add-shared-section]');
+    if (addShared) { ev.stopPropagation(); openSectionPicker(addShared, function (pub) { addSectionToShared(pub, addShared); }); return; }
     var addPageEl = t.closest('[data-add-page]');
     if (addPageEl) { ev.stopPropagation(); addPage(addPageEl); return; }
     if (t.closest('[data-add-funnel]')) { ev.stopPropagation(); addFunnel(); return; }
