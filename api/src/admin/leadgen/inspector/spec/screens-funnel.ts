@@ -48,12 +48,10 @@ bind({
   covers: [
     ...picker("Insert", "Values from answers", "Search values", "Answers (only from screens before this one)",
       "Calculations", "Timers", "Ready-made", "Clear value"),
-    ...picker("Format", "Show it as", "Unit", "Letters"),
+    ...picker("Format", "Show it as", "Round to", "Unit", "Letters", "If there is no answer, show"),
     ...picker("Preview", "Sample visitor", "Shows"),
   ],
 });
-defer(picker("Format", "Round to", "If there is no answer, show"),
-  "NEEDS: L10-43 (per-span Round to and no-answer text in the values editor; today one format select, studio-vars.ts:443)");
 
 // These blocks already save through the quote editor's routes. They own no inspector paths.
 bind({
