@@ -73,13 +73,19 @@ async function followForceLink(source: CheckoutSource, force: string, warns: boo
   const expected = {
     url: `https://builder.example/lg/checkout?${OFFER_FORCE_PARAM}=${token}`,
     expires_at: "2026-12-16T12:00:00.000Z",
+    explainer: "This link opens the funnel without marking the visit as a test. " +
+      `It requests offer ${force} at checkouts that can show it. ` +
+      "It keeps this funnel’s saved progress, answers and timers in this browser. " +
+      "The link expires on Wed, 16 Dec 2026 12:00:00 GMT.",
   };
   if (warns) {
+    // contract scr-test-links#A3, L9b-22
     expect(reply).toEqual({
       ...expected,
       warning: expect.stringContaining("No checkout in this funnel can show the selected offer"),
     });
   } else {
+    // contract scr-test-links#A3, L9b-22
     expect(raw).toBe(JSON.stringify(expected));
   }
 

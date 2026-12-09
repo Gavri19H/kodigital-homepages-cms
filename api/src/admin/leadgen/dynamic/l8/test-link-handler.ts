@@ -13,11 +13,12 @@ const enabledActivations = `
 export async function testLinkHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (!body) return c.json({ error: "Send the test link options as a JSON object." }, 400);
-  const { quote, site, mark, force } = body;
+  const { quote, site, mark, force, fresh } = body;
   if (typeof quote !== "string" || !quote.startsWith("lgq_")) return c.json({ error: "Choose a funnel." }, 400);
   if (site !== undefined && typeof site !== "string") return c.json({ error: "Choose a site by its ID." }, 400);
   if (typeof mark !== "boolean") return c.json({ error: "Choose whether to mark this as a test visit." }, 400);
-  if (!mark && force === undefined) return c.json({ error: "Mark the visit as a test or choose an offer to force." }, 400);
+  if (fresh !== undefined && typeof fresh !== "boolean") return c.json({ error: "Choose whether to start fresh." }, 400);
+  if (!mark && force === undefined && !fresh) return c.json({ error: "Mark the visit as a test, choose an offer to force, or start fresh." }, 400);
   const offerError = { error: "Choose an active product offer to force." };
   if (force !== undefined && typeof force !== "string") return c.json(offerError, 400);
 
@@ -35,11 +36,22 @@ export async function testLinkHandler(c: AdminContext): Promise<Response> {
   const secret = await testVisitSecret(c.env);
   if (secret === null) return c.json({ error: "Test links need the signing key." }, 503);
   const nowSec = Math.floor(Date.now() / 1000);
-  const token = await mintTestToken(secret, activation.id, { test: mark, forceOffer: force }, nowSec);
+  const token = await mintTestToken(secret, activation.id, { test: mark, forceOffer: force, fresh }, nowSec);
   const path = activation.slug ? `/lg/${encodeURIComponent(activation.slug)}` : "/lg";
   const url = new URL(path, `https://${activation.domain}`);
-  url.searchParams.set(mark ? TEST_VISIT_PARAM : OFFER_FORCE_PARAM, token);
-  const reply = { url: url.href, expires_at: new Date((nowSec + TEST_LINK_SECONDS) * 1000).toISOString() };
+  url.searchParams.set(mark || fresh ? TEST_VISIT_PARAM : OFFER_FORCE_PARAM, token);
+  const expires = new Date((nowSec + TEST_LINK_SECONDS) * 1000);
+  const explainer = [
+    mark
+      ? "This link marks the visit as a test. Browser pixels stay off, Facebook gets its test event code, and Loops sends only to test email addresses. Checkout follows the offer’s payment settings."
+      : "This link opens the funnel without marking the visit as a test.",
+    force === undefined ? "The funnel chooses its usual offer." : `It requests offer ${force} at checkouts that can show it.`,
+    fresh
+      ? "Each time you open this link, you start fresh. It clears this funnel’s saved progress, answers and timers in this browser."
+      : "It keeps this funnel’s saved progress, answers and timers in this browser.",
+    `The link expires on ${expires.toUTCString()}.`,
+  ].join(" ");
+  const reply = { url: url.href, expires_at: expires.toISOString(), explainer };
   if (force !== undefined && !await quoteCanReachOffer(c.env.DB, activation.id, force)) {
     return c.json({
       ...reply,
