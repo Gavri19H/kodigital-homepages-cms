@@ -36,6 +36,7 @@
 import { escapeHtml } from "../../../editor/sanitize";
 import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
+import { TILE_SIZE_PX, type TileSize } from "../dynamic/l2/shared/media-markup";
 import { dynComponents, dynOptionGroups } from "../dynamic/registry";
 import { COMPONENT_CATALOG } from "./registry";
 import type { ComponentType } from "./registry";
@@ -97,7 +98,7 @@ import {
 // author-opted case ONLY (selectedMarkStyleBlock below). Import direction is
 // presets → designs (the same direction as the tokens/theme imports above);
 // styles.ts imports nothing from this module, so no cycle is introduced.
-import { backButtonInk, selectedMarkCardRules, selectedMarkRules, vehicleQuestionCss, type BackButtonSurface } from "../designs/default-funnel/styles";
+import { backButtonInk, pictureTileCss, selectedMarkCardRules, selectedMarkRules, vehicleQuestionCss, type BackButtonSurface } from "../designs/default-funnel/styles";
 import type { EffectiveFunnelDesign, FunnelTokenRole, ThemeRecordControls } from "../designs/theme";
 import type { LeadgenContinueMode } from "../../../admin/leadgen/db-types";
 // OWNER DEFECT (2026-08-10, "image issue in the cards"): D1 stores the BARE R2
@@ -2032,7 +2033,7 @@ function renderCardGrid(
           ? `<span class="lg-card-img-placeholder" aria-hidden="true">Image</span>`
           : !hasImage
           ? iconSlot(emoji ?? c.icon)
-          : `<img class="lg-card-img" ${funnelImageAttrs(imageHref, imageAlt, 32, 32)}` +
+          : `<img class="lg-card-img" ${funnelImageAttrs(imageHref, imageAlt, imagePixels, imagePixels, tileSize === undefined ? "height" : "width")}` +
             style({ "object-fit": fit }) +
             ` loading="lazy">`
         : iconSlot(emoji ?? c.icon);
@@ -2100,9 +2101,14 @@ function renderCardGrid(
         ` aria-expanded="false" aria-haspopup="listbox"><span class="lg-card-title"${choiceTextLabelStyle(otherText, "card", design)}>${esc(other.label)}</span>${otherChevronSvg(design)}</button>` +
         otherSelectMarkup(other) +
         (vh?.search ?? "");
+  const storedTileSize = kind === "image" && vh === undefined ? dynOption(node, "answer_media")?.tile_size : undefined;
+  const tileSize = typeof storedTileSize === "string" && Object.hasOwn(TILE_SIZE_PX, storedTileSize)
+    ? storedTileSize as TileSize : undefined;
+  const imagePixels = tileSize === undefined ? 32 : TILE_SIZE_PX[tileSize];
   const cards = choices.map(card).join("") + otherHtml + (vh === undefined ? "" : vh.tail);
   return (
     labelLine(node) +
+    (tileSize === undefined ? "" : `<style>${pictureTileCss(tileSize, imagePixels)}</style>`) +
     // Rework §6.6: data-card-select is now "mark" whenever ANY card resolves to
     // mark (theme OR a per-choice/per-node override) — the CSS gate must be
     // OPEN for any card that wants to show its badge, not just when the theme
