@@ -23,6 +23,7 @@ export function renderAnalyticsPanel(): string {
         <tbody id="lg-analytics-body"><tr><td colspan="10" class="form-help">Loading…</td></tr></tbody>
       </table>
     </div>
+    <a href="/admin/reporting" class="btn btn-sm btn-outline">Conversion reports ›</a>
   </div>
 </div>`;
 }
