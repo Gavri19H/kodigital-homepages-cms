@@ -55,6 +55,7 @@ interface Delivery {
 }
 
 const endpoint = "/lg/dyn/events";
+const popupMoments: readonly DynMoment[] = ["popup_shown", "popup_answered", "popup_closed", "popup_converted"];
 function stored(key: string): string | null {
   try { return window.sessionStorage.getItem(key); } catch { return null; }
 }
@@ -232,6 +233,8 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
       const rules = cell.r;
       if (!rules) return true;
       if (rules.screens?.length && (!screen || !rules.screens.includes(screen))) return false;
+      if (rules.popups && popupMoments.includes(moment)
+          && (typeof props.popup !== "string" || !rules.popups.includes(props.popup))) return false;
       const part = props.part_name ?? props.part ?? props.question_key;
       if (rules.parts?.length && !rules.parts.some(id => id === part || id === source?.partId)) return false;
       if (rules.first_purchase_only && props.first_purchase !== "first") return false;

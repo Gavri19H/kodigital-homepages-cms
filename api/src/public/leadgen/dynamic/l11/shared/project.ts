@@ -38,7 +38,7 @@ function isStringList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(item => typeof item === "string");
 }
 
-function publicFilter(value: unknown): boolean {
+function publicFilter(value: unknown): value is string[] | undefined {
   return value === undefined || (isStringList(value) && !value.some(hasVaultReference));
 }
 
@@ -85,6 +85,7 @@ function publicRules(cell: Cell, kind: ConnectorKind): CellRules {
   }
   if (isStringList(rules.screens)) result.screens = [...rules.screens];
   if (isStringList(rules.parts)) result.parts = [...rules.parts];
+  if (isStringList(rules.popups)) result.popups = [...rules.popups];
   if (kind === "app_account") {
     if (cell.op === "register" && (rules.on_existing === "reset_password" || rules.on_existing === "none")) {
       result.on_existing = rules.on_existing;
@@ -214,6 +215,8 @@ export function projectConnectorsArea(area: ConnectorsArea): PublicConnectorsPla
         return undefined;
       }
       cellKeys.add(cell.key);
+      const { popups } = cell.rules;
+      if (!publicFilter(popups) || popups?.some(id => !id.trim())) continue;
       const connector = connectors.get(cell.connector_id);
       if (!connector || !isCellEvent(cell.event, connector.kind, cell.op) || hasVaultReference(cell.key)
           || hasVaultReference(cell.rules.how_often) || !publicFilter(cell.rules.screens) || !publicFilter(cell.rules.parts)) continue;
