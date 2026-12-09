@@ -889,8 +889,9 @@ describeDb("Gate 2 strings — forbidden vocabulary on Themes manager (extends l
     const { html } = await getHtml(env, "/admin/leadgen/themes");
     const tmShell = extractBalancedDivRegion(html, '<div class="tm-shell">');
     const stripped = stripThemesAdvanced(tmShell);
-    expect(tmShell).toContain('data-role="brand_primary"');
-    expect(stripped).not.toContain('data-role="brand_primary"');
+    // contract C6, L8b-01
+    expect(tmShell).toMatch(/<input data-tm-hex [^>]*data-role="brand_primary"/);
+    expect(stripped).not.toMatch(/<input data-tm-hex [^>]*data-role="brand_primary"/);
     expect(stripped.length).toBeLessThan(tmShell.length);
   });
 });
