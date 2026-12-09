@@ -72,7 +72,10 @@ async function loadAttempts(): Promise<Factory> {
       const failure = error instanceof StripeScriptError ? error : new StripeScriptError("Payment system failed to load.");
       try {
         const nav = window.navigator as Navigator & { connection?: { effectiveType?: string } };
-        runtime.emit(PAYMENT_FORM_FAILED, {
+        // Walk controller.ts:314 / analytics.ts:1715–1716. A configured failure row reports the first script error of this load.
+        const plan: PublicConnectorsPlan | undefined = attempt === 0 ? undefined
+          : JSON.parse(document.getElementById("lg-config")?.textContent || "null")?.dyn?.quote?.connectors;
+        if (!plan?.m.payment_form_failed?.length) runtime.emit(PAYMENT_FORM_FAILED, {
           provider, reason: "load_failure", attempt_number: attempt + 1, total_attempts: 3,
           user_agent: nav?.userAgent, connection_type: nav?.connection?.effectiveType ?? "unknown", error_message: failure.message,
         });

@@ -115,6 +115,8 @@ async function walkRequests(key: PresetKey, sample: Sample, live: LiveEnvelope, 
   expect(matches, key + " walk cell on " + sample.moment).toHaveLength(1);
   const cell = { ...matches![0]!, key: "walk-cell", connector_id: c.id };
   const values: Values = {
+    // contract B1, L9b-24. The browser core reads the site's measurement ID from the published config.
+    "ready:ga4_measurement_id": env.GA4_MEASUREMENT_ID,
     // contract B7, L9b-04: the walk's step is the screen name picked in Flow.
     "ready:language": "en", "ready:screen_report_name": sample.step, "ready:device_id": device, "ready:session_id": session,
     "ready:visitor_id": visitor, "ready:ad_ids": ads, "ready:ad_first_source": "social", "ready:ad_first_medium": "paid",

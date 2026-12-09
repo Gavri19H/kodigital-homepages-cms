@@ -59,6 +59,7 @@ import {
 } from "./auction-client";
 import { lgSearch, vehicleNames, vehicleQs, vehicleScan } from "./vehicle";
 /*LG_DYN*/ import type { LgDynEngineApi, LgDynRuntime, LgDynSection } from "../dynamic/client/hooks";
+import type { PublicConnectorsPlan } from "../dynamic/l11/shared/project";
 import { validateValue, type LgSectionValidationFailure } from "./validation";
 import type { PopupSection } from "../dynamic/l7/client/popup";
 import { usesVariableSettings } from "../dynamic/l1/client/rules"; /*END_LG_DYN*/
@@ -2034,6 +2035,26 @@ export class LgEngine {
     })) return;
     /*LG_DYN*/ if (__LG_DYN__) {
       if (dynamic.c("beforeNext", this.si) === false) return;
+      // Walk controller.ts:3245–3256 starts the password save on a valid form submit.
+      const quote = (this.config as LgPublicConfig & { dyn?: { quote?: { connectors?: PublicConnectorsPlan } } }).dyn?.quote;
+      const taps = quote?.connectors?.m.button_tapped;
+      const submit = taps && button.closest("[data-lg-continue]");
+      const part = submit?.getAttribute("data-question-id");
+      const screen = submit?.closest(render.SECTION_SEL)?.getAttribute("data-lg-section-id") ?? section?.section_public_id;
+      if (submit && part && screen && taps?.some(cell => {
+        if (cell.op !== "set_password" || (cell.r?.screens?.length && !cell.r.screens.includes(screen)) ||
+          (cell.r?.parts?.length && !cell.r.parts.includes(part))) return false;
+        if (cell.r?.screens?.length || cell.r?.parts?.length) return true;
+        const source = cell.f?.find(field => field.n === "password")?.s;
+        if (!source || !("template" in source)) return false;
+        const picked = Object.values(source.spans).map(span => span.var);
+        const namesFor = (dynamic as LgDynRuntime & { answerRefNames?: (input: LgComponentConfig) => string[] }).answerRefNames;
+        return this.visiblePageIndices().some(i => flattenGridChildren(this.config.sections[i]!.components)
+          .some(input => namesFor?.(input).some(name => picked.includes("answer:" + name))));
+      })) {
+        dynamic.emit("button_tapped", { section: screen, part, action: "continue",
+          label: (submit.querySelector(".lg-btn-label") ?? submit).textContent ?? "" });
+      }
     } /*END_LG_DYN*/
     // Round-4 P4a (D-2): a routing-enabled funnel (checkpoint pages present)
     // routes the page-complete through the /lg/ck evaluation first

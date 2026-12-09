@@ -333,7 +333,7 @@ function visitFields(fields: Fields, ads: AdIds | undefined): Fields {
   return visit;
 }
 
-export async function runAccountCell(cell: ProjectedCell, ctx: Context): Promise<void> {
+export async function runAccountCell(cell: ProjectedCell, ctx: Context): Promise<true | void> {
   if (cell.c !== "app" || !ctx.plan.app?.base_url) return;
   const base = ctx.plan.app.base_url.replace(/\/+$/, "");
   const key = "lg-dyn-acct:" + ctx.quotePublicId;
@@ -383,6 +383,7 @@ export async function runAccountCell(cell: ProjectedCell, ctx: Context): Promise
           try {
             ctx.emit("account_made", { email, first_name: typeof name === "string" ? name : "" });
           } finally { announcingAccount = false; }
+          return true;
         }
     }
   } catch { /* A missing answer, denied storage or failed account operation cannot stop the funnel. */ }
