@@ -23,6 +23,7 @@ import { mintPublicId } from "../../leadgen/ids";
 import { idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "./offers-handlers";
 import { resolveAuctionRow, validateConditions } from "./auctions-handlers";
 import type { LeadgenRuleConditionGroup, LeadgenRuleConditions } from "./db-types";
+import { questionRuleFields, VISITOR_RULE_FIELDS } from "./rule-fields";
 
 const MAX_SHARES = 10;
 const MAX_NAME = 80;
@@ -95,11 +96,19 @@ function bpOf(pct: number): number {
 // Reads
 // ---------------------------------------------------------------------------
 
-async function readBuckets(db: D1Database, auctionId: number): Promise<AuctionBucketApi[]> {
+type StoredBucketConditions = Pick<BucketRow, "public_id" | "name" | "conditions_json">;
+
+function readBuckets(db: D1Database, auctionId: number): Promise<AuctionBucketApi[]>;
+function readBuckets(db: D1Database, auctionId: number, view: "conditions"): Promise<StoredBucketConditions[]>;
+async function readBuckets(db: D1Database, auctionId: number, view?: "conditions") {
+  const columns = view === "conditions" ? "public_id, name, conditions_json" : "*";
+  const bucketQuery = db.prepare(
+    `SELECT ${columns} FROM leadgen_auction_buckets WHERE auction_id = ? AND deleted_at IS NULL ORDER BY position ASC, id ASC`,
+  ).bind(auctionId);
+  // The overview needs the stored conditions before the editor's catch-all fallback.
+  if (view === "conditions") return (await bucketQuery.all<StoredBucketConditions>()).results;
   const [bucketRes, shareRes, ruleRes, turnRes] = await db.batch([
-    db
-      .prepare("SELECT * FROM leadgen_auction_buckets WHERE auction_id = ? AND deleted_at IS NULL ORDER BY position ASC, id ASC")
-      .bind(auctionId),
+    bucketQuery,
     db
       .prepare(
         `SELECT s.id, s.public_id, s.bucket_id, s.name, s.share_pct, s.position
@@ -278,6 +287,14 @@ function comparisonValues(group: LeadgenRuleConditionGroup): unknown[] {
   return [group.value];
 }
 
+function storedComparisonGroups(raw: string): LeadgenRuleConditionGroup[] | null {
+  const parsed = parseJsonColumn(raw);
+  // A saved catch-all has { groups: [] }. A missing envelope is a damaged row.
+  if (parsed === null || typeof parsed !== "object" || !("groups" in parsed)) return null;
+  const { conditions, error } = validateConditions(parsed);
+  return error === null ? conditions.groups : null;
+}
+
 export async function listQuoteAnswerBucketsHandler(c: AdminContext): Promise<Response> {
   const db = c.env.DB;
   const selector = idSelector("quote", c.req.param("quote_id") ?? "");
@@ -300,17 +317,14 @@ export async function listQuoteAnswerBucketsHandler(c: AdminContext): Promise<Re
   const fields = new Map<string, AnswerBucketField>();
   const skipped: string[] = [];
   for (const { conditions_json, ...bucket } of rows.results) {
-    const parsed = parseJsonColumn(conditions_json);
-    // A saved catch-all has { groups: [] }. A missing envelope is a damaged row.
-    const validated = parsed !== null && typeof parsed === "object" && "groups" in parsed
-      ? validateConditions(parsed) : null;
-    if (!validated || validated.error !== null) {
+    const groups = storedComparisonGroups(conditions_json);
+    if (groups === null) {
       skipped.push(bucket.bucket_public_id);
       continue;
     }
 
     const href = `/admin/leadgen/auction/${encodeURIComponent(bucket.auction_public_id)}/edit?tab=rules`;
-    for (const group of validated.conditions.groups) {
+    for (const group of groups) {
       const values = comparisonValues(group);
       // Different comparisons on the same question must keep their own links.
       const key = JSON.stringify([group.field, values]);
@@ -325,6 +339,73 @@ export async function listQuoteAnswerBucketsHandler(c: AdminContext): Promise<Re
     }
   }
   return c.json({ fields: [...fields.values()], ...(skipped.length ? { skipped } : {}) });
+}
+
+// GET /dyn/l8/split-overview
+async function overviewBuckets(db: D1Database, auctionId: number, skipped: string[]) {
+  const rows = await readBuckets(db, auctionId, "conditions");
+  const buckets = rows.flatMap(row => {
+    const groups = storedComparisonGroups(row.conditions_json);
+    if (groups !== null) return [{ name: row.name, groups }];
+    skipped.push(row.public_id);
+    return [];
+  });
+
+  const labels = new Map(VISITOR_RULE_FIELDS.map(field => [field.internal_field, field.label]));
+  if (buckets.some(bucket => bucket.groups.length > 0)) {
+    // Match the auction rule builder's variant and shared-page order (rule-fields.ts:185,250).
+    const sections = await db.prepare(`
+      SELECT s.id, s.section_name, s.content_json
+      FROM leadgen_funnel_variants v
+      JOIN leadgen_funnels f ON f.id = v.funnel_id
+      JOIN leadgen_funnel_variant_sections p ON p.variant_id = v.id OR p.quote_id = f.quote_id
+      JOIN leadgen_sections s ON s.id = p.section_id
+      WHERE v.auction_id = ?
+      ORDER BY v.id, (p.quote_id IS NULL), p.position, p.id
+    `).bind(auctionId).all<{ id: number; section_name: string; content_json: string | null }>();
+    for (const field of questionRuleFields(sections.results)) labels.set(field.internal_field, field.label);
+  }
+  return buckets.map(({ name, groups }) => ({
+    name,
+    fields: groups.map(group => ({
+      field: group.field, label: labels.get(group.field) ?? group.field, op: group.op, values: comparisonValues(group),
+    })),
+  }));
+}
+
+export async function splitOverviewHandler(c: AdminContext): Promise<Response> {
+  const db = c.env.DB;
+  const auctions = await db.prepare(`
+    SELECT a.id, a.public_id, a.auction_name,
+      EXISTS (SELECT 1 FROM leadgen_dyn_auction_members m WHERE m.auction_id = a.id) AS has_product_members,
+      (SELECT json_group_array(json_object('id', o.public_id, 'name', o.offer_name) ORDER BY o.offer_name COLLATE NOCASE, o.id)
+       FROM leadgen_offers o WHERE o.id IN (
+         SELECT ao.offer_id FROM leadgen_auction_offers ao WHERE ao.auction_id = a.id
+       )) AS lead_offers
+    FROM leadgen_auctions a ORDER BY a.id
+  `).all<{ id: number; public_id: string; auction_name: string; has_product_members: number; lead_offers: string }>();
+
+  const splits = [];
+  const skipped: string[] = [];
+  for (const auction of auctions.results) {
+    const id = encodeURIComponent(auction.public_id);
+    const editor = `/admin/leadgen/auction/${id}/edit`;
+    const kind = auction.has_product_members ? "product" : "lead";
+    const offers = JSON.parse(auction.lead_offers) as Array<{ id: string; name: string }>;
+    splits.push({
+      auction_public_id: auction.public_id,
+      name: auction.auction_name,
+      kind,
+      buckets: await overviewBuckets(db, auction.id, skipped),
+      links: {
+        split: kind === "product" ? `/admin/leadgen/dyn/l8/auctions/${id}` : editor,
+        funnel_rules: editor + "?tab=rules",
+        offers: offers.map(offer => ({ name: offer.name, href: `/admin/leadgen/offers/${encodeURIComponent(offer.id)}/edit` })),
+      },
+    });
+  }
+  if (skipped.length) c.header("X-Skipped-Buckets", skipped.join(", "));
+  return c.json({ splits });
 }
 
 // ---------------------------------------------------------------------------
