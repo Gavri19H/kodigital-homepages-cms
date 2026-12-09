@@ -1675,6 +1675,13 @@ export const QUOTE_EDITOR_SCRIPT = `
     e.lgOperatorMessage = msg;
     return e;
   }
+  function askBeforePresetCopy(rec) {
+    var drops = presetCopyDrops(rec);
+    if (drops.length && !window.confirm('Make a copy of the theme for this funnel without ' + drops.join(', ') + '?')) {
+      throw new Error('Theme copy cancelled. Your edit is still unsaved.');
+    }
+    return inlineThemeFromPreset(rec);
+  }
   function normalizedThemePut(funnelBase) {
     return fetch(funnelBase + '/theme', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }, function () { return { ok: false, body: null }; }); })
@@ -1684,12 +1691,17 @@ export const QUOTE_EDITOR_SCRIPT = `
         }
         var current = getRes.body.theme || {};
         if (typeof current.theme_id === 'string' && current.theme_id !== '') {
-          // R2 P2 FIX-FIRST-2 (fail-closed): a preset that cannot be read
-          // REJECTS here — the one-Save chain's own catch surfaces the
-          // message, themeDirty stays set, and no theme PUT is ever sent (the
-          // old code turned an unreadable preset into an EMPTY inline theme
-          // and PUT it, wiping the funnel's look with no error).
-          return presetInlineOrAbort(current.theme_id);
+          // Check and copy the same record. A failed read or a cancelled copy
+          // rejects before the PUT, leaving the edit available for the next Save.
+          return fetch('/api/admin/leadgen/themes/' + encodeURIComponent(current.theme_id), {
+            credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+          }).then(function (rp) {
+            if (!rp.ok) { throw presetLoadError(); }
+            return rp.json().then(function (pb) {
+              if (!pb || !pb.item) { throw presetLoadError(); }
+              return askBeforePresetCopy(pb.item);
+            }, function () { throw presetLoadError(); });
+          }, function () { throw presetLoadError(); });
         }
         var inline = {};
         var k;

@@ -1053,7 +1053,9 @@ describeDb("R2 P2 FIX-FIRST-2 FIX 2 — a preset's mappable fonts survive the fi
       sliceIslandFunction(island, "presetFontId"),
       sliceIslandFunction(island, "inlineThemeFromPreset"),
       sliceIslandFunction(island, "presetLoadError"),
-      sliceIslandFunction(island, "presetInlineOrAbort"),
+      // contract KEYS.md §9, L10-46: exercise the operator-approved copy.
+      sliceIslandFunction(island, "presetCopyDrops"),
+      sliceIslandFunction(island, "askBeforePresetCopy"),
       sliceIslandFunction(island, "isRecordVal"),
       sliceIslandFunction(island, "deepMerge"),
       sliceIslandFunction(island, "putJson"),
@@ -1068,6 +1070,10 @@ describeDb("R2 P2 FIX-FIRST-2 FIX 2 — a preset's mappable fonts survive the fi
       Number,
       encodeURIComponent,
       fetch: fetchShim,
+      window: { confirm(question: string) {
+        expect(question).toContain("Base text size");
+        return true;
+      } },
       // P8-1 J1 (review #4, F-1) MANIFEST ENTRY: normalizedThemePut now
       // REJECTS an unreadable theme GET through this helper (quotes-tabs/
       // funnel.ts) instead of merging onto {} and PUTting the funnel's whole
