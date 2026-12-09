@@ -34,17 +34,24 @@ function watchVisibility(comp: LgComponentConfig, host: LgDynSectionHost, render
 
 // "Count to the new price": a drawn amount runs from the old to the new value and ends on its exact text.
 // It ships here with the summary to keep the base Checkout pack within its budget.
-function countAmount(node: HTMLElement, from: number, to: number, currency: OfferCurrency, start: number): void {
+function countAmount(node: HTMLElement, from: number, to: number, currency: OfferCurrency, start: number,
+  draw?: (cents: number) => void): void {
+  const progress = () => (Date.now() - start) / 600;
+  const initial = progress();
+  if (initial >= 1 || (typeof matchMedia == "function" && matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
   const end = node.textContent;
-  if (typeof matchMedia == "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  function frame(t: number, done = false): void {
+    const cents = done ? to : Math.round(from + (to - from) * t * (2 - t));
+    if (draw) draw(cents);
+    else node.textContent = done ? end : formatMoney(cents, currency);
+  }
   const timer = setInterval(() => {
-    const done = Date.now() - start >= 600 || !node.isConnected;
-    const t = (Date.now() - start) / 600;
-    node.textContent = done ? end : formatMoney(Math.round(from + (to - from) * t * (2 - t)), currency);
+    const t = progress();
+    const done = t >= 1 || !node.isConnected;
+    frame(t, done);
     if (done) clearInterval(timer);
   }, 32);
-  const t = Math.min(1, (Date.now() - start) / 600);
-  node.textContent = formatMoney(Math.round(from + (to - from) * t * (2 - t)), currency);
+  frame(initial);
 }
 
 function paymentServices(engine: LgDynEngineApi) {

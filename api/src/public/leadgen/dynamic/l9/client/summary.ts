@@ -52,7 +52,9 @@ export function buildSummaryLines(
       }).trim();
     let wording = label;
     if (!list && label === DEFAULT_DISCOUNT_LABEL) wording = "Introductory discount ({%})";
-    else if (props.texts?.discount_line === undefined && /discount\s*$/i.test(values.list)) wording = "{list} ({%})";
+    else if (/discount\s*$/i.test(values.list)) {
+      wording = label.replace(/(\{list\})\s+discount\b/gi, (match, token: string) => token === "{list}" ? token : match);
+    }
     lines.push([{ kind: "discount", amount: fillPattern(amountPattern, values) }, fillPattern(wording, values).trim()]);
   }
   if (props.show_day_total && extras && product.interval.unit !== "once") {

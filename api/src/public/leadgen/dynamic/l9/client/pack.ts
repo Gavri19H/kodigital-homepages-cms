@@ -13,7 +13,7 @@ import {
 } from "./offer";
 import type { AddonSettings, OneTapHost, OneTapPack } from "./onetap";
 import type { PaymentEngine } from "./pack-payment";
-import { pickedProduct, renderPlans, type CheckoutProps } from "./plans";
+import { countsPriceChange, createPlanPriceCounter, pickedProduct, renderPlans, type CheckoutProps } from "./plans";
 import { formatMoney, productPrice, type OfferAnswer, type OfferProduct } from "./price";
 import { appendElement, checkoutPart, installDiscountColour, installStyle, installSummaryLook, role } from "./style";
 import type { SummarySettings } from "./summary";
@@ -270,6 +270,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
   function formatLabel(raw: string | undefined, fallback: string, defaultLabel = ""): string {
     return (raw === undefined ? undefined : formatLine(raw)) ?? formatLine(fallback) ?? defaultLabel;
   }
+  const planOptions = { formatLine, formatLabel, countPrice: createPlanPriceCounter(props.summary_look, payment.count) };
   const data = host.dataset;
   data.l9Checkout = "";
   data.l9Mode = props.mode;
@@ -312,7 +313,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const exit = extraFor({}) !== claimed;
     claimed = extraFor({});
     if (shownCents !== undefined && shownCents !== cents) {
-      const count = exit && look?.new_price ? look.new_price === "count_down_old_price" : look?.total_changes === "count_new_price";
+      const count = countsPriceChange(look, exit);
       countFrom = shownCents;
       countStart = count ? Date.now() : 0;
     }
@@ -361,7 +362,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const add = host.querySelector<HTMLElement>("[data-l9-add]");
     const skip = host.querySelector<HTMLElement>("[data-l9-skip]");
     if (!add || !skip || !addonPicker.answer) return;
-    renderPlans(host, props, addonPicker, variantLabel, format, { formatLine, formatLabel, preserveControlsBefore: add });
+    renderPlans(host, props, addonPicker, variantLabel, format, { ...planOptions, preserveControlsBefore: add });
     add.textContent = formatLabel(props.texts?.button, "Add to my plan");
     skip.textContent = formatLabel(props.texts?.skip, "No thanks");
   }
@@ -476,7 +477,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     if (!addon) {
       if (show.plans) {
         const picker = tapOpensCheckout ? state! : { ...state!, onPick: () => render(true) };
-        renderPlans(host, props, picker, variantLabel, format, { formatLine, formatLabel, activate: tapOpensCheckout ? openCheckout : undefined });
+        renderPlans(host, props, picker, variantLabel, format, { ...planOptions, activate: tapOpensCheckout ? openCheckout : undefined });
       }
       let total = retainedSlot ? totals.get(host) : undefined;
       if (!total && product && price && (show.summary || show.payment)) {
@@ -537,7 +538,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       }
       addon.render(host, { ...props, texts }, state!, picker, addons.products, addons.picked, price ?? undefined,
         runtime, engine, format, current, once, facts, receivedAt, index, {
-          renderPlans: (el, settings, plans, label, format) => renderPlans(el, settings, plans, label, format, { formatLine, formatLabel }),
+          renderPlans: (el, settings, plans, label, format) => renderPlans(el, settings, plans, label, format, planOptions),
           mountPayment: mount, allowNext: () => payment.allowAddon(host),
         });
     }
