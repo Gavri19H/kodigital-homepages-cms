@@ -26,6 +26,7 @@
 import type { ResolvedActivatedFunnel, ResolvedFunnelSection } from "./resolver";
 import { ensureDynamicRegistered } from "./dynamic";
 import { dynComponents, dynOptionGroups, dynSectionFields, usesDynamic } from "./dynamic/registry";
+import type { PhoneCountrySettings } from "./dynamic/l1/inputs";
 import type { L12Screen } from "./dynamic/l12/area";
 import { projectScreenReportNames } from "./dynamic/l12/report-name";
 import type { FunnelDesign } from "./designs/registry";
@@ -419,6 +420,22 @@ function buildPhoneContract(node: LeadgenComponentNode): CompiledPhoneContract |
   return undefined;
 }
 
+// K5b-22 selects the same contracts as props.phone_format. A custom choice
+// refers to the part's own mask (or a saved legacy rule). The seven-digit
+// choice uses the Studio's existing "3-4" mask chip (ui-section-studio.ts:2552).
+function compilePhoneCountries(node: LeadgenComponentNode, { country }: PhoneCountrySettings) {
+  const offers = [];
+  for (const offer of country.countries_offered) {
+    let format: unknown = offer.pattern;
+    if (format === "custom") format = node.props?.phone_format;
+    if (format === "seven_digits") format = { mask: { pattern: "3-4" } };
+    const contract = buildPhoneContract({ ...node, props: { phone_format: format } });
+    if (!contract) return undefined;
+    offers.push({ ...offer, contract });
+  }
+  return { country: { ...country, countries_offered: offers } };
+}
+
 function buildClientValidation(
   node: LeadgenComponentNode,
   todayIso: string,
@@ -598,7 +615,11 @@ function projectInSection(
   const dyn = projectDynamicFields(node.props.dyn, (key, value) => {
     const group = dynOptionGroups().find(def => def.key === key);
     if (group && (group.forTypes === "*" || group.forTypes.includes(node.type))) {
-      return group.project(value, node);
+      const projected = group.project(value, node);
+      if (key === "phone_country" && node.type === "PhoneInputQuestion" && projected) {
+        return compilePhoneCountries(node as LeadgenComponentNode, projected as PhoneCountrySettings);
+      }
+      return projected;
     }
   }) ?? (groupPattern ? {} : undefined);
   if (dyn === undefined) delete component.dyn;

@@ -30,7 +30,8 @@ it("registers the variable spans, quote settings, picker entries, rule fields an
   // contract K5b-28, L5b-31
   // contract K5b-21, L5b-16
   // contract K5b-06, L5b-22
-  expect(dynOptionGroups().filter(fromL1).map(group => group.key)).toEqual(["vars", "input_look", "messages", "date_look", "live_line", "group_look", "slider_look", "zip_town", "email_check"]);
+  // contract K5b-22, L5b-24
+  expect(dynOptionGroups().filter(fromL1).map(group => group.key)).toEqual(["vars", "input_look", "messages", "date_look", "live_line", "group_look", "slider_look", "zip_town", "email_check", "phone_country"]);
   expect(dynQuoteAreas().filter(fromL1).map(area => area.area)).toEqual(["variables"]);
   expect(dynReadyVariables().filter(fromL1).map(variable => variable.id)).toEqual([
     "ready:today", "ready:current_year", "ready:visitor_country", "ready:visitor_region",

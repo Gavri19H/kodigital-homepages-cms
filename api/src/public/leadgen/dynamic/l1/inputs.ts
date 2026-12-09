@@ -1,4 +1,4 @@
-import { LEADGEN_ADDRESS_FIELD_KINDS } from "../../components/content-schema";
+import { LEADGEN_ADDRESS_FIELD_KINDS, LEADGEN_PHONE_FORMAT_PRESETS, type LeadgenPhoneFormatPreset } from "../../components/content-schema";
 import { hiddenAnswerOptions } from "../l2/shared/secret-rules";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef } from "../shared/variables";
@@ -459,4 +459,86 @@ const emailCheck: DynOptionGroupDef = {
   project: value => readEmailCheck(value, []),
 };
 
-export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages, dateLook, liveLine, groupLook, sliderLook, zipTown, emailCheck];
+export type PhoneCountrySettings = {
+  country: {
+    picker: "flag_and_code";
+    starts_in?: "united_states" | "visitors_country";
+    countries_offered: { iso: string; pattern: LeadgenPhoneFormatPreset | "seven_digits" | "custom" }[];
+  };
+};
+
+function readPhoneCountry(raw: unknown, node: Record<string, unknown>, issues: DynIssue[]): PhoneCountrySettings | undefined {
+  const invalid = (path: string, message: string) => issues.push({ path, code: "invalid_phone_country", message });
+  if (raw === undefined) return;
+  if (!isRecord(raw)) {
+    invalid("", "Choose country picker settings for this Phone part.");
+    return;
+  }
+  for (const key of Object.keys(raw)) {
+    if (key !== "country") invalid(key, "This phone setting is unavailable.");
+  }
+  const country = raw.country;
+  if (country === undefined) return;
+  if (!isRecord(country)) {
+    invalid("country", "Choose country picker settings for this Phone part.");
+    return;
+  }
+  for (const key of Object.keys(country)) {
+    if (!["picker", "starts_in", "countries_offered"].includes(key)) invalid("country." + key, "This country setting is unavailable.");
+  }
+  const { picker, starts_in, countries_offered } = country;
+  if (picker !== undefined && picker !== "hidden" && picker !== "flag_and_code") {
+    invalid("country.picker", "Choose Hidden or Flag and code.");
+  }
+  if (starts_in !== undefined && starts_in !== "united_states" && starts_in !== "visitors_country") {
+    invalid("country.starts_in", "Choose United States or The visitor’s country.");
+    return;
+  }
+  if (countries_offered === undefined && picker !== "flag_and_code") return;
+  if (!Array.isArray(countries_offered) || (picker === "flag_and_code" && !countries_offered.length)) {
+    invalid("country.countries_offered", "Offer at least one country with a typing pattern.");
+    return;
+  }
+
+  const offers: PhoneCountrySettings["country"]["countries_offered"] = [];
+  const seen = new Set<string>();
+  const format = isRecord(node.props) ? node.props.phone_format : undefined;
+  for (const [index, entry] of countries_offered.entries()) {
+    const path = `country.countries_offered[${index}]`;
+    if (!isRecord(entry) || Object.keys(entry).some(key => key !== "iso" && key !== "pattern")) {
+      invalid(path, "Choose a country and its typing pattern.");
+      continue;
+    }
+    const iso = entry.iso;
+    if (typeof iso !== "string" || !/^[A-Z]{2}$/.test(iso) || seen.has(iso)) {
+      invalid(path + ".iso", "Use a distinct two-letter country code in capitals.");
+      continue;
+    }
+    seen.add(iso);
+    const pattern = entry.pattern === "seven_digits" || entry.pattern === "custom" ? entry.pattern :
+      LEADGEN_PHONE_FORMAT_PRESETS.find(preset => preset === entry.pattern);
+    if (pattern === undefined) {
+      invalid(path + ".pattern", "Choose one of the Phone part’s typing patterns.");
+    } else if (pattern === "custom" && !(isRecord(format) && (isRecord(format.mask) || isRecord(format.custom)))) {
+      invalid(path + ".pattern", "Set the Phone part’s custom pattern first.");
+    } else {
+      offers.push({ iso, pattern });
+    }
+  }
+  if (!issues.length && picker === "flag_and_code") {
+    return { country: { picker, ...(starts_in !== undefined && { starts_in }), countries_offered: offers } };
+  }
+}
+
+const phoneCountry: DynOptionGroupDef = {
+  lane: "l1", key: "phone_country", forTypes: ["PhoneInputQuestion"], packs: ["l1-inputs"],
+  valuePacks: value => isRecord(value) && isRecord(value.country) && value.country.starts_in !== "united_states" ? ["l1"] : [],
+  validate(value, node) {
+    const issues: DynIssue[] = [];
+    readPhoneCountry(value, node, issues);
+    return issues;
+  },
+  project: (value, node) => readPhoneCountry(value, node, []),
+};
+
+export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages, dateLook, liveLine, groupLook, sliderLook, zipTown, emailCheck, phoneCountry];
