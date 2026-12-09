@@ -35,7 +35,7 @@ import type { Env } from "../../env";
 import { isConversionsUiEnabled } from "../../env";
 import type { AccessAuthVariables } from "../../auth/access-auth";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
-import { dynAdminPages } from "./dynamic/slots";
+import { dynAdminPages, dynOfferKinds } from "./dynamic/slots";
 import leadgenApi, { dispatchDynAdmin, type Paging } from "./router";
 import * as data from "../data";
 import {
@@ -176,7 +176,7 @@ export function pageParam(c: UiContext): string {
 // Shared tab-shell building blocks (03 §9.1)
 // ---------------------------------------------------------------------------
 
-type LeadgenTab = "offers" | "sections" | "quotes" | "auction";
+type LeadgenTab = "offers" | "sections" | "quotes" | "auction" | "product";
 
 const TABS: ReadonlyArray<{ key: LeadgenTab; href: string; label: string }> = [
   { key: "offers", href: "/admin/leadgen/offers", label: "Offers" },
@@ -185,17 +185,19 @@ const TABS: ReadonlyArray<{ key: LeadgenTab; href: string; label: string }> = [
   { key: "auction", href: "/admin/leadgen/auction", label: "Auction" },
 ];
 
-// Four sub-tabs — Offers · Sections · Funnels · Auction.
 // F21: the list pages pass their date window ("?range=3d" / "?from=…&to=…",
-// date-window.ts dateWindowSuffix) so the chosen dates follow the operator
-// from tab to tab; every other page passes nothing and keeps plain links.
+// date-window.ts dateWindowSuffix) between the four reporting tabs.
 export function renderLeadgenTabs(active: LeadgenTab, dateSuffix = ""): string {
-  const items = TABS.map((t) => {
+  const tabs = TABS.map(t => ({ ...t, href: t.href + dateSuffix }));
+  ensureDynamicRegistered();
+  const product = dynOfferKinds().find(kind => kind.key === "product");
+  if (product) tabs.push({ key: "product", href: product.href, label: product.label });
+  const items = tabs.map((t) => {
     const cls = t.key === active ? "leadgen-tab active" : "leadgen-tab";
     const aria = t.key === active ? ' aria-current="page"' : "";
-    return `<a href="${escapeHtml(t.href + dateSuffix)}" class="${cls}"${aria}>${escapeHtml(t.label)}</a>`;
+    return `<a href="${escapeHtml(t.href)}" class="${cls}"${aria}>${escapeHtml(t.label)}</a>`;
   }).join("");
-  return `<nav class="leadgen-tabs" aria-label="LeadGen sections">${items}</nav>`;
+  return `<nav class="leadgen-tabs" aria-label="LeadGen sections"${product ? ' style="flex-wrap:wrap"' : ""}>${items}</nav>`;
 }
 
 export const LEADGEN_STYLES = `
