@@ -9,7 +9,7 @@ const typedParts = [
 ] as const;
 
 type BoxLayout = "street_then_city_state" | "one_under_another" | "one_box_only";
-type InputLook = { layout_boxes?: BoxLayout; clear_button_box?: boolean; format?: "thousands" };
+type InputLook = { layout_boxes?: BoxLayout; clear_button_box?: boolean; format?: "thousands"; text_box?: "centre" };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -49,10 +49,14 @@ function readInputLook(raw: unknown, node: Record<string, unknown>, issues: DynI
     return undefined;
   }
   for (const key of Object.keys(raw)) {
-    if (key !== "layout_boxes" && key !== "clear_button_box" && key !== "format") invalid(key, "This setting is unavailable for this input.");
+    if (key !== "layout_boxes" && key !== "clear_button_box" && key !== "format" && key !== "text_box") {
+      invalid(key, "This setting is unavailable for this input.");
+    }
   }
   const look: InputLook = {};
-  const { layout_boxes: layout, clear_button_box: clear, format } = raw;
+  const { layout_boxes: layout, clear_button_box: clear, format, text_box: align } = raw;
+  if (align === "centre") look.text_box = align;
+  else if (align !== undefined && align !== "left") invalid("text_box", "Choose Left or Centre for the text in the box.");
   if (layout !== undefined) {
     if (node.type !== "AddressAutocompleteQuestion") {
       invalid("layout_boxes", "Layout of the boxes is for Address parts only.");
@@ -97,8 +101,11 @@ export const inputLook: DynOptionGroupDef = {
   },
   project: (value, node) => readInputLook(value, node, []),
   serverAttrs(value, node): Record<string, string> {
-    const layout = readInputLook(value, node, [])?.layout_boxes;
-    return layout ? { "data-l1-layout-boxes": layout } : {};
+    const look = readInputLook(value, node, []);
+    const attrs: Record<string, string> = {};
+    if (look?.layout_boxes) attrs["data-l1-layout-boxes"] = look.layout_boxes;
+    if (look?.text_box === "centre") attrs["data-l1-align"] = "centre";
+    return attrs;
   },
 };
 
@@ -258,4 +265,45 @@ const zipTown: DynOptionGroupDef = {
   project: value => isRecord(value) && value.show_town_under === true ? { show_town_under: true } : undefined,
 };
 
-export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages, dateLook, groupLook, sliderLook, zipTown];
+// Same dotted hostname and label bounds as admin/sites-handlers.ts:128–130.
+const domainShape = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+function readEmailCheck(raw: unknown, issues: DynIssue[]) {
+  const invalid = (path: string, message: string) => issues.push({ path, code: "invalid_email_check", message });
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) {
+    invalid("", "Choose email settings or clear them.");
+    return undefined;
+  }
+  for (const key of Object.keys(raw)) {
+    if (key !== "blocked_domains") invalid(key, "This email setting is unavailable.");
+  }
+  const entries = raw.blocked_domains;
+  if (entries === undefined) return undefined;
+  if (!Array.isArray(entries) || entries.length < 1 || entries.length > 50) {
+    invalid("blocked_domains", "Enter between 1 and 50 email endings.");
+    return undefined;
+  }
+  const domains = new Set<string>();
+  for (const [index, entry] of entries.entries()) {
+    const domain = typeof entry === "string" ? entry.replace(/^@/, "").toLowerCase() : "";
+    if (domain.length > 253 || !domainShape.test(domain)) {
+      invalid(`blocked_domains[${index}]`, "Enter a domain up to 253 characters long, such as @example.com.");
+    } else {
+      domains.add(domain);
+    }
+  }
+  return issues.length ? undefined : { blocked_domains: [...domains] };
+}
+
+const emailCheck: DynOptionGroupDef = {
+  lane: "l1", key: "email_check", forTypes: ["EmailInputQuestion"], packs: ["l1-inputs"],
+  validate(value) {
+    const issues: DynIssue[] = [];
+    readEmailCheck(value, issues);
+    return issues;
+  },
+  project: value => readEmailCheck(value, []),
+};
+
+export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages, dateLook, groupLook, sliderLook, zipTown, emailCheck];

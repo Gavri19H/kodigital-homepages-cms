@@ -1,4 +1,5 @@
 import { parseMapsConfig } from "../../../runtime/maps";
+import { SECTION_SEL, setFieldError } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import { REQUIRED_MSG, type LgValidationCode } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSection } from "../../client/hooks";
@@ -17,7 +18,8 @@ declare const window: Window & {
 type LookupMotion = "none" | "one_by_one" | "fade";
 type InputPart = LgComponentConfig & {
   dyn?: {
-    input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands" };
+    input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands"; text_box?: "centre" };
+    email_check?: { blocked_domains?: string[] };
     zip_town?: { show_town_under?: boolean };
     date_look?: {
       look?: "day_month_year_boxes" | "scroll_wheels" | "calendar_on_page" | "year_only";
@@ -40,6 +42,14 @@ type InputPart = LgComponentConfig & {
 
 const row = '[data-l1-layout-boxes="street_then_city_state"] > .lg-address-fields';
 const box = row + " > .lg-address-field-wrap";
+const centred = '[data-l1-align="centre"]';
+// A typed box can be the marked input, a child of a composite, or one of the
+// Number unit inputs mounted beside the marked input (l2/client/units.ts:164).
+const centreCss = `
+.lg-input${centred},${centred} .lg-input,${centred} + .l2-number .lg-input{text-align:center}
+select${centred},${centred} select{text-align-last:center}
+input[type=date]${centred}::-webkit-date-and-time-value{text-align:center}
+`;
 export const css = `
 ${row}{flex-direction:row!important;flex-wrap:wrap}
 ${box}{min-width:0;max-width:100%;flex-grow:1;flex-shrink:1;flex-basis:4rem;overflow-wrap:anywhere}
@@ -236,7 +246,7 @@ const bubbleCss = `
 }
 `;
 
-function addSliderStyles(marker: string, rules: string): void {
+function addInputStyles(marker: string, rules: string): void {
   const style = document.getElementById("lg-dyn-l1-inputs");
   if (style && !style.hasAttribute(marker)) {
     style.appendChild(document.createTextNode(rules));
@@ -248,7 +258,7 @@ function decorateRuler(track: HTMLElement, rail: HTMLInputElement): void {
   const min = Number(rail.getAttribute("min")), max = Number(rail.getAttribute("max"));
   const steps = (max - min) / Number(rail.getAttribute("step"));
   if (!(steps > 0) || !Number.isFinite(steps)) return;
-  addSliderStyles("data-l1-ruler-styles", rulerCss);
+  addInputStyles("data-l1-ruler-styles", rulerCss);
   const ruler = document.createElement("div");
   ruler.className = "l1-slider-ruler";
   ruler.setAttribute("aria-hidden", "true");
@@ -428,7 +438,7 @@ function decorateSliderValues(el: HTMLElement, track: HTMLElement, display: "bub
   if (display === "hidden") {
     labels.forEach(label => { label.hidden = true; });
   } else {
-    addSliderStyles("data-l1-slider-bubble-styles", bubbleCss);
+    addInputStyles("data-l1-slider-bubble-styles", bubbleCss);
     el.classList.add("l1-slider-bubbles");
     if (big) {
       // Keep render.ts:158's actual write target. In flow above the track its
@@ -484,7 +494,7 @@ function decorateSlider(part: InputPart, el: HTMLElement) {
     if (surface) decorateRuler(surface, rails[0]!);
   }
   if (motion === "handle_grows") {
-    addSliderStyles("data-l1-slider-styles", sliderCss);
+    addInputStyles("data-l1-slider-styles", sliderCss);
     const handles = el.querySelectorAll(".lg-range-handle,.lg-range-radial-handle");
     rails.forEach((rail, index) => {
       const handle = handles[index];
@@ -697,6 +707,34 @@ function decorateDate(input: HTMLInputElement): void {
 
 const inputRefresh = new WeakMap<InputPart, () => void>();
 let inputEngine: LgDynEngineApi;
+const emailChecks = new Map<HTMLElement, { part: InputPart; field: string; domains: string[] }>();
+
+function checkEmailEndings(): false | void {
+  if (!emailChecks.size) return;
+  const answers = inputEngine.answers();
+  let blocked = false;
+  for (const [input, { part, field, domains }] of emailChecks) {
+    const value = answers[field];
+    if (typeof value !== "string" || input.closest("[hidden]")) continue;
+    const at = value.lastIndexOf("@");
+    if (at === -1) continue;
+    const ending = value.slice(at + 1).trim().toLowerCase();
+    if (!domains.some(domain => domain === ending)) continue;
+    const section = input.closest(SECTION_SEL);
+    if (section) {
+      // config-dto.ts:463–465 projects props.error_text. The fallback is validation.ts:174.
+      const text = part.client_validation?.error_text;
+      const message = typeof text === "string" && text !== "" ? text : "Enter a valid email address.";
+      // engine.ts:1961–1968 formats authored copy with the failure code, including variable references.
+      const format: (name: "formatText", text: string, part: LgComponentConfig, code: LgValidationCode) =>
+        string | undefined = window.__LG_DYN__.c;
+      // The engine clears this same field error on the next edit (engine.ts:1908).
+      setFieldError(section, field, format("formatText", message, part, "email_format") ?? message);
+      blocked = true;
+    }
+  }
+  if (blocked) return false;
+}
 
 function mountZipTown(part: InputPart, input: HTMLInputElement): void {
   const box = input.closest(".lg-field-box") ?? input;
@@ -1010,7 +1048,8 @@ function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): 
 }
 
 export const hooks: Partial<LgDynHooks> = {
-  boot(api) { inputEngine = api; },
+  boot(api) { inputEngine = api; emailChecks.clear(); },
+  beforeNext: checkEmailEndings,
   answer(key) { for (const repaint of sliderAnswers) repaint(key); },
   screenEnter(_index, section) { for (const part of section.components) inputRefresh.get(part)?.(); },
   decorateSection(section: LgDynSection, el) {
@@ -1025,6 +1064,7 @@ export const hooks: Partial<LgDynHooks> = {
     if (text === REQUIRED_MSG && (code === undefined || code === "required")) return requiredMessage(part);
   },
   decorateComponent(part: InputPart, el) {
+    if (part.dyn?.input_look?.text_box === "centre") addInputStyles("data-l1-align-styles", centreCss);
     if (part.type === "QuestionGrid" || part.type === "Stack") {
       decorateGroup(part, el);
     } else if (part.type === "NumberRangeQuestion") {
@@ -1032,6 +1072,8 @@ export const hooks: Partial<LgDynHooks> = {
     } else if (part.type === "AddressAutocompleteQuestion") {
       decorateLayout(part, el);
       decorateLookup(el, part.dyn?.answer_motion?.lookup_fills_boxes);
+    } else if (part.type === "EmailInputQuestion" && part.internal_field && part.dyn?.email_check?.blocked_domains?.length) {
+      emailChecks.set(el, { part, field: part.internal_field, domains: part.dyn.email_check.blocked_domains });
     } else if (part.type === "ZIPInputQuestion" && part.dyn?.zip_town?.show_town_under === true && !inputRefresh.has(part)) {
       const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>("input[data-lg-input]");
       if (input) mountZipTown(part, input);
