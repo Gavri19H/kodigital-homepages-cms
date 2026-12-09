@@ -46,6 +46,7 @@ type Cycle = {
   reveal: "one_by_one" | "all";
   word_middle?: string;
   gap_between_words?: number;
+  repeat?: "once" | "glow_keeps_travelling_round";
 };
 // Ring centre (live screen 03): an emoji or a picked picture above the number,
 // a small word under it. Absent = the ring draws only its number, as before.
@@ -294,12 +295,19 @@ const readScale = object("Scale settings", defaultScale, {
   you_label: text("The scale marker label", 40),
 });
 
+const readCycleRepeat = choice("cycle repeat option", ["once", "glow_keeps_travelling_round"]);
+
 const cycleFields = {
   nodes: list(3, 8, "The cycle needs between 3 and 8 nodes.", object<CycleNode>("Each cycle node", () => ({
     label: "", lit: { always: true },
   }), { label: text("The cycle node label", 40), lit: readCondition })),
   reveal: choice("cycle reveal setting", ["one_by_one", "all"]),
   word_middle: optional(text("The word in the middle", 40)),
+  repeat: optional((value, path, issues) => {
+    const repeat = readCycleRepeat(value, path, issues);
+    // Once uses the original visitor projection.
+    return repeat === "once" ? undefined : repeat;
+  }),
 };
 
 const readCycle: Reader<Cycle> = (value, path, issues) => readFields<Cycle>(value, path, issues, "Cycle settings", {
