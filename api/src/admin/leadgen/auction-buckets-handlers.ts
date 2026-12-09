@@ -22,7 +22,7 @@ import { conditionsHash } from "../../leadgen/auction-rules";
 import { mintPublicId } from "../../leadgen/ids";
 import { idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "./offers-handlers";
 import { resolveAuctionRow, validateConditions } from "./auctions-handlers";
-import type { LeadgenRuleConditions } from "./db-types";
+import type { LeadgenRuleConditionGroup, LeadgenRuleConditions } from "./db-types";
 
 const MAX_SHARES = 10;
 const MAX_NAME = 80;
@@ -256,6 +256,75 @@ export async function listAuctionBucketsHandler(c: AdminContext): Promise<Respon
     .bind(auction.id)
     .first<{ n: number }>();
   return c.json({ items, auction_rule_count: Number(outside?.n ?? 0) });
+}
+
+// GET /dyn/l8/quotes/:quote_id/answer-buckets
+type AnswerBucket = {
+  auction_public_id: string;
+  auction_name: string;
+  bucket_public_id: string;
+  bucket_name: string;
+};
+
+type AnswerBucketField = {
+  field: string;
+  values: unknown[];
+  buckets: Array<AnswerBucket & { op: string; href: string }>;
+};
+
+function comparisonValues(group: LeadgenRuleConditionGroup): unknown[] {
+  if (group.op === "range") return [group.from, group.to];
+  if (group.op === "in" || group.op === "not_in") return group.values!;
+  return [group.value];
+}
+
+export async function listQuoteAnswerBucketsHandler(c: AdminContext): Promise<Response> {
+  const db = c.env.DB;
+  const selector = idSelector("quote", c.req.param("quote_id") ?? "");
+  const quote = selector && await db.prepare(`SELECT id FROM leadgen_quotes WHERE ${selector.column} = ?`)
+    .bind(selector.value).first<{ id: number }>();
+  if (!quote) return c.json({ error: "Not Found" }, 404);
+
+  const rows = await db.prepare(
+    `SELECT a.public_id AS auction_public_id, a.auction_name,
+            b.public_id AS bucket_public_id, b.name AS bucket_name, b.conditions_json
+       FROM leadgen_auctions a JOIN leadgen_auction_buckets b ON b.auction_id = a.id
+      WHERE b.deleted_at IS NULL AND a.id IN (
+        SELECT v.auction_id FROM leadgen_funnel_variants v
+        JOIN leadgen_funnels f ON f.id = v.funnel_id
+        WHERE f.quote_id = ? AND v.status = 'active'
+      )
+      ORDER BY a.id, b.position, b.id`,
+  ).bind(quote.id).all<AnswerBucket & Pick<BucketRow, "conditions_json">>();
+
+  const fields = new Map<string, AnswerBucketField>();
+  const skipped: string[] = [];
+  for (const { conditions_json, ...bucket } of rows.results) {
+    const parsed = parseJsonColumn(conditions_json);
+    // A saved catch-all has { groups: [] }. A missing envelope is a damaged row.
+    const validated = parsed !== null && typeof parsed === "object" && "groups" in parsed
+      ? validateConditions(parsed) : null;
+    if (!validated || validated.error !== null) {
+      skipped.push(bucket.bucket_public_id);
+      continue;
+    }
+
+    const href = `/admin/leadgen/auction/${encodeURIComponent(bucket.auction_public_id)}/edit?tab=rules`;
+    for (const group of validated.conditions.groups) {
+      const values = comparisonValues(group);
+      // Different comparisons on the same question must keep their own links.
+      const key = JSON.stringify([group.field, values]);
+      let entry = fields.get(key);
+      if (!entry) {
+        entry = { field: group.field, values, buckets: [] };
+        fields.set(key, entry);
+      }
+      if (!entry.buckets.some(link => link.bucket_public_id === bucket.bucket_public_id && link.op === group.op)) {
+        entry.buckets.push({ ...bucket, op: group.op, href });
+      }
+    }
+  }
+  return c.json({ fields: [...fields.values()], ...(skipped.length ? { skipped } : {}) });
 }
 
 // ---------------------------------------------------------------------------
