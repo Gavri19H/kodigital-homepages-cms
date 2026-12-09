@@ -5322,6 +5322,7 @@ function cardPanelBackgroundValue(design: DefaultFunnelDesign, token: string | u
   switch (token) {
     case "wash": return p.backgroundWash;
     case "ghost": return p.backgroundGhost;
+    case "outline":
     case "transparent": return p.backgroundTransparent;
     default: return p.backgroundCard;
   }
@@ -5461,11 +5462,13 @@ export function renderCardPanel(
 ): string {
   if (depth > LEADGEN_MAX_CONTAINER_DEPTH) return "";
   const width = propStr(node, "width") ?? "full";
+  const background = propStr(node, "background");
   return (
     `<div class="lg-card-panel"${hydration(node)} data-width="${esc(width)}"` +
     style({
       "max-width": cardPanelWidthValue(design, propStr(node, "width")),
-      background: cardPanelBackgroundValue(design, propStr(node, "background")),
+      background: cardPanelBackgroundValue(design, background),
+      border: background === "outline" ? design.cardPanel.border : undefined,
       "box-shadow": cardPanelShadowValue(design, propStr(node, "shadow")),
       "border-radius": cardPanelRadiusValue(design, propStr(node, "radius")),
       padding: cardPanelPaddingValue(design, propStr(node, "padding")),
