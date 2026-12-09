@@ -118,6 +118,7 @@ export const hooks: Partial<LgDynHooks> = {
     sectionId = section.section_public_id;
   },
   decorateComponent(comp: ButtonComponent, el) {
+    if (comp.type === "GetApp") return; // The get-app pack handles its store links.
     const action = comp.dyn?.[L4_KEYS.action];
     if (action?.do !== "link" && action?.do !== "copy") return;
     const section = sectionId;

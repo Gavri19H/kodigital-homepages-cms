@@ -94,9 +94,11 @@ function validate(value: unknown, node?: Record<string, unknown>): DynIssue[] {
   if (!isRecord(value)) return [issue("", "Choose a button action.")];
   const hasSecret = copiesSecret(node);
   const action = BUTTON_DOS.find(name => name === value.do);
+  const isGetApp = node?.type === "GetApp";
+  if (isGetApp && action !== "link") return [issue("do", "The Get the app part can only open a link.")];
   if (!action) return [issue("do", "Choose a supported button action.")];
-  const fields = FIELDS[action];
-  const issues = unexpectedFields(value, ["do", "icon", ...fields]);
+  const fields: readonly (keyof ButtonAction)[] = isGetApp ? ["links", "new_tab"] : FIELDS[action];
+  const issues = unexpectedFields(value, isGetApp ? ["do", ...fields] : ["do", "icon", ...fields]);
   for (const key of fields) {
     const entry = value[key];
     switch (key) {
@@ -149,7 +151,7 @@ function validate(value: unknown, node?: Record<string, unknown>): DynIssue[] {
         break;
     }
   }
-  if (value.icon !== undefined) {
+  if (!isGetApp && value.icon !== undefined) {
     const { icon } = value;
     if (!isRecord(icon)) return [...issues, issue("icon", "Choose an icon and its position.")];
     issues.push(...unexpectedFields(icon, ["name", "place"], "icon"));
@@ -164,7 +166,7 @@ function validate(value: unknown, node?: Record<string, unknown>): DynIssue[] {
 export const group: DynOptionGroupDef = {
   lane: "l4",
   key: L4_KEYS.action,
-  forTypes: ["ContinueButton"],
+  forTypes: ["ContinueButton", "GetApp"],
   packs: ["l4"],
   validate,
   project(value, node) {

@@ -207,6 +207,7 @@ export const hooks: Partial<LgDynHooks> = {
     jump = undefined;
   },
   decorateComponent(comp: ButtonComponent, el) {
+    if (comp.type === "GetApp") return;
     const action = comp.dyn?.[L4_KEYS.action];
     if (!action) return;
     const label = el.querySelector(".lg-btn-label");
