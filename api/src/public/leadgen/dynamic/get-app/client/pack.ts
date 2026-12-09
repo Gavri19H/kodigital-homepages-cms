@@ -32,9 +32,12 @@ runtime.register("get-app", {
   renderComponent(part: GetAppPart, host) {
     if (part.type !== "GetApp") return false;
     markRuleHost(part, host);
+    const platform = visitorPlatform();
+    if (part.props.buttons_shown === "visitor_store" && platform !== "other") host.setAttribute("data-lg-get-app-platform", platform);
+    else host.removeAttribute("data-lg-get-app-platform");
     const action = part.dyn?.[L4_KEYS.action];
     if (action?.do === "link" && action.links) {
-      const url = pickLink(action.links, visitorPlatform());
+      const url = pickLink(action.links, platform);
       host.querySelectorAll<HTMLAnchorElement>("a[data-lg-get-app-store]").forEach(anchor => {
         // Native link gestures, including long-press, should use the visitor's destination too.
         anchor.setAttribute("href", url);

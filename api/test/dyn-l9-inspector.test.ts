@@ -27,9 +27,10 @@ const sources = {
 const copyLabels = ["Button text", "Skip text", "Most popular text", "Guarantee text", "Discount line", "Total text", "Save line"];
 const visitorCopy = [
   { key: "unit", label: "Unit text", placeholder: "per day", authored: "al día" },
-  { key: "load_error", label: "Price loading error text", placeholder: "Prices could not load. Please try again.", authored: "No se pudieron cargar los precios." },
-  { key: "retry", label: "Retry button text", placeholder: "Retry", authored: "Reintentar" },
-  { key: "no_offer", label: "Text when no offer is available", placeholder: "This offer isn't available right now.", authored: "Esta oferta no está disponible." },
+  // contract C5 messages, L9a-20: these three rows now carry the catalogue's "Shown when" labels in Loading problems.
+  { key: "load_error", label: "Prices did not load", placeholder: "Prices could not load. Please try again.", authored: "No se pudieron cargar los precios." },
+  { key: "retry", label: "Prices: retry button", placeholder: "Retry", authored: "Reintentar" },
+  { key: "no_offer", label: "No offer available", placeholder: "This offer isn't available right now.", authored: "Esta oferta no está disponible." },
   { key: "plans_label", label: "Plans label", placeholder: "Plans", authored: "Planes" },
 ] as const;
 type Props = Partial<CheckoutProps> & { dyn?: { vars?: { spans: Record<string, VarSpan> }; [key: string]: unknown } };
@@ -281,19 +282,22 @@ it("offers every English payment placeholder and saves only the wording edited i
   const ui = mount(async () => Response.json(sources), document);
   const node = checkout({ source: { offer }, texts: { retry: "Recargar precios" } });
   ui.populate(node);
-  const wording = ui.root.querySelectorAll("details").find(el => el.querySelector("summary")?.textContent === "Payment wording")!;
+  // contract C5 messages, L9a-20: the folded "Payment wording" list is split into the catalogue's message groups,
+  // which also hold the three price-loading texts.
+  const groups = ui.root.querySelectorAll("details").filter(el => el.hasAttribute("data-l9-messages"));
   const defaults = Object.entries(paymentTextDefaults);
-  expect(wording.querySelectorAll("textarea")).toHaveLength(defaults.length);
+  expect(groups.flatMap(group => group.querySelectorAll("textarea"))).toHaveLength(defaults.length + 3);
   for (const [key, placeholder] of defaults) {
-    const field = wording.querySelector("#l9-payment-" + key.replace(/_/g, "-"))!;
+    const group = groups.find(el => el.querySelector("#l9-payment-" + key.replace(/_/g, "-")))!;
+    const field = group.querySelector("#l9-payment-" + key.replace(/_/g, "-"))!;
     expect(field.value).toBe("");
     expect(field.getAttribute("placeholder")).toBe(placeholder);
-    expect(wording.querySelector('label[for="' + field.id + '"]')?.textContent).toMatch(/\S/);
+    expect(group.querySelector('label[for="' + field.id + '"]')?.textContent).toMatch(/\S/);
   }
   ui.collect(node);
   expect(node.props.texts).toEqual({ retry: "Recargar precios" });
   ui.field("Pay button").value = "Pagar";
-  ui.field("Retry payment button").value = "Reintentar el pago";
+  ui.field("Try again button").value = "Reintentar el pago"; // contract C5 messages, L9a-20 (was "Retry payment button")
   ui.field("Pay button with amount").value = "{amount}を支払う";
   ui.collect(node);
   const expected = { retry: "Recargar precios", pay: "Pagar", payment_retry: "Reintentar el pago", pay_amount: "{amount}を支払う" };

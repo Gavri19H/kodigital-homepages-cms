@@ -3,6 +3,21 @@ import type { PaymentText } from "../shared/texts";
 export interface PaymentLook {
   card_brand_logos?: boolean;
   card_fields?: "funnel_default" | "boxed" | "filled";
+  legal_line_above?: string;
+  messages_show?: "under_pay_button" | "box_above_form";
+  pay_button?: "funnel_default" | "full_width_large";
+  while_paying?: "spinner_button" | "dim_form";
+  payment_method_picked?: "none" | "wallet" | "card" | "paypal";
+  wallet_buttons?: "above_card" | "below_card";
+}
+
+// The site name is the page's own tab title (serve.ts funnelTabTitle: the site's name, else its host),
+// the same source the Stripe card form uses for its merchant text. It is never typed by the operator.
+function legalLine(form: HTMLElement, line: string) {
+  const legal = append(form, "div", "legal");
+  legal.style.cssText = "min-width:0;overflow-wrap:anywhere;font-size:.875em;" +
+    "color:var(--lg-dyn-ink-checkout-secondary," + role("text_muted") + ")";
+  legal.textContent = line.replace(/\{site[ _]name\}/gi, () => document.title?.trim() ?? "");
 }
 
 const role = (name: string) => "var(--lg-role-" + name + ",var(--lg-dyn-role-" + name + "))";
@@ -49,6 +64,28 @@ function cardMountWithLogos(parent: HTMLElement) {
   return append(parent, "div", "card-element");
 }
 
+// A look only: the same submit, lock and events run while it shows. Pay stays disabled with "Processing"
+// in the status line (walk controller.ts:2937 disables Pay and shows "Processing").
+function whilePaying(look: NonNullable<PaymentLook["while_paying"]>, form: HTMLElement, pay: HTMLElement, on: boolean) {
+  if (look === "dim_form") {
+    form.style.opacity = on ? ".6" : "";
+    form.style.pointerEvents = on ? "none" : "";
+    return;
+  }
+  const old = pay.querySelector(".lg-dyn-pay-spinner");
+  if (!on || old) {
+    if (!on) old?.parentNode?.removeChild(old);
+    return;
+  }
+  const spinner = append(pay, "span", "spinner");
+  spinner.setAttribute("aria-hidden", "true");
+  spinner.style.cssText = "display:inline-block;box-sizing:border-box;inline-size:1em;block-size:1em;vertical-align:-.15em;" +
+    "margin-inline-start:var(--lg-space-xs);border:2px solid currentColor;border-inline-end-color:transparent;border-radius:50%";
+  if (!(typeof matchMedia == "function" && matchMedia("(prefers-reduced-motion: reduce)").matches)) {
+    spinner.animate?.([{ transform: "rotate(0turn)" }, { transform: "rotate(1turn)" }], { duration: 800, iterations: Infinity });
+  }
+}
+
 function button(parent: HTMLElement, name: string, label: string): HTMLButtonElement {
   const node = append(parent, "button", name);
   node.type = "button";
@@ -90,11 +127,22 @@ export function feedback(parent: HTMLElement, retryLabel: string) {
 
 export function createPayUI(el: HTMLElement, text: PaymentText, look?: PaymentLook) {
   el.textContent = "";
+  // "In a box above the form": the messages sit before the whole form, so the method-choice layout never moves them.
+  const above = look?.messages_show === "box_above_form" ? feedback(el, text("retry")) : undefined;
+  if (above) {
+    (el.firstChild as HTMLElement).style.cssText += ";margin-block-start:var(--lg-space-md);padding:var(--lg-space-sm) var(--lg-space-md);" +
+      "border:1px solid " + role("error") + ";border-radius:var(--lg-dyn-checkout-radius,var(--lg-radius-md))";
+  }
   const form = append(el, "div", "form");
   form.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr);min-width:0;overflow-wrap:anywhere;" +
     "padding-block-start:var(--lg-space-md);gap:var(--lg-space-md)";
+  // Read by the "As a choice" layout (choice.ts) to pick the first method.
+  if (look?.payment_method_picked) form.setAttribute("data-lg-pay-picked", look.payment_method_picked);
+  // Wallets sit above the card (walk controller.ts:2930); "Below the card" moves the same block after it.
+  const below = look?.wallet_buttons === "below_card";
+  const cardFirst = below ? append(form, "div", "card") : undefined;
   const express = append(form, "div", "express");
-  const payment = append(form, "div", "card");
+  const card = cardFirst ?? append(form, "div", "card");
   const total = append(form, "div", "total");
   total.setAttribute("role", "status");
   total.setAttribute("aria-live", "polite");
@@ -102,12 +150,16 @@ export function createPayUI(el: HTMLElement, text: PaymentText, look?: PaymentLo
   const notice = append(form, "div", "status");
   notice.setAttribute("role", "status");
   notice.hidden = true;
+  if (look?.legal_line_above) legalLine(form, look.legal_line_above);
   const pay = button(form, "submit", text("pay"));
   pay.setAttribute("data-lg-pay-confirm", "true");
+  // Walk controller.ts:2937 draws Pay full width and about 49px tall; here in theme sizes.
+  if (look?.pay_button === "full_width_large") pay.style.cssText += ";inline-size:100%;min-block-size:var(--lg-space-xxl);font-size:1.125em";
+  const messages = above ?? feedback(form, text("retry"));
   return {
-    express, payment, pay, ...feedback(form, text("retry")),
+    express, payment: card, pay, ...messages,
     // Only the Stripe card form mounts a field. PayPro, add-ons and receipt recovery have none.
-    createCardMount: look?.card_brand_logos === true ? () => cardMountWithLogos(payment) : undefined,
+    createCardMount: look?.card_brand_logos === true ? () => cardMountWithLogos(card) : undefined,
     status(message: string) {
       notice.textContent = message;
       notice.hidden = !message;
@@ -119,6 +171,7 @@ export function createPayUI(el: HTMLElement, text: PaymentText, look?: PaymentLo
     busy(on: boolean) {
       pay.disabled = on;
       pay.setAttribute("aria-busy", String(on));
+      if (look?.while_paying) whilePaying(look.while_paying, form, pay, on);
     },
   };
 }

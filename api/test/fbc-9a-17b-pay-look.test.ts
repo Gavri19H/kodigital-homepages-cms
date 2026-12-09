@@ -172,7 +172,8 @@ describe("the mounted payment form", () => {
     const { slot, sdk, mounted, base, request } = await mountCheckout(look);
     expect(structuredClone(request)).toStrictEqual({
       offerId: source.offer, planId: "plan", mode: "buy", ticket: "signed", amountCents: 1234,
-      currency: "USD", productKey: "monthly", variantLabel: "B", quote: "quote", emit_moments: false, ...(look && { look }),
+      // contract B3, L9a-41
+      currency: "USD", productKey: "monthly", variantLabel: "B", quote: "quote", emit_moments: true, checkoutSource: source.offer, ...(look && { look }),
     });
     if (!look) expect(request).toBe(base);
     const common = { mode: "subscription", amount: 1234, currency: "usd", paymentMethodCreation: "manual" };

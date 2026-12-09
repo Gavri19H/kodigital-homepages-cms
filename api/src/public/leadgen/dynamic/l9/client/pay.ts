@@ -14,6 +14,7 @@ const STORAGE = "lg_dyn_l9_";
 type Price = ReturnType<typeof productPrice>;
 type PaymentReqExtra = {
   ticket: string; amountCents: number; currency: string; productKey: string; variantLabel: string; quote: string;
+  emit_moments?: boolean; checkoutSource?: string;
 };
 type PaymentSuccessExtra = {
   planName?: string;
@@ -59,10 +60,10 @@ export function buildPaymentRequest(
   answer: OfferAnswer, product: OfferProduct, { cents, list }: Price,
   config: Pick<LgDynEngineApi["config"], "quote_id" | "variant_label">, mode: "buy" | "one_tap" = "buy",
 ) {
-  const req: Parameters<PaymentHost["mount"]>[1] & PaymentReqExtra & { emit_moments: false } = {
+  const req: Parameters<PaymentHost["mount"]>[1] & PaymentReqExtra = {
     offerId: answer.offer.id, planId: product.id, ...(list && { priceListId: list.id }), mode,
     ticket: answer.ticket, amountCents: cents, currency: answer.currency.code, productKey: product.key,
-    variantLabel: config.variant_label, quote: config.quote_id, emit_moments: false,
+    variantLabel: config.variant_label, quote: config.quote_id, emit_moments: true, checkoutSource: answer.offer.id,
   };
   return req;
 }
@@ -324,7 +325,8 @@ export function mountPayment(
   const section = engine.config.sections[sectionIndex];
   const id = slot.closest<HTMLElement>("[data-lg-dyn-id]")?.dataset.lgDynId;
   const component = section?.components.find(part => "dyn_id" in part && part.dyn_id === id);
-  const choices = req.mode === "buy" ? checkoutChoices(section, req.quote, req, req.productKey) : undefined;
+  // PayPro can return just the offer and plan. Remember the submitting part when those match multiple sources.
+  const choices = req.mode === "buy" ? checkoutChoices(section, req.quote, { offerId: req.offerId, planId: req.planId }, req.productKey) : undefined;
   const marker = choices && !choices.common && component && choices.candidates.includes(component) ? choices.key : undefined;
   let restoring = !!marker && !submittedHere.has(marker) && pendingOrigins(marker).length > 0;
   let submitted = false;
@@ -349,7 +351,12 @@ export function mountPayment(
   try {
     const texts = checkoutPaymentTexts(component, runtime);
     const look = component?.props.pay_look as PaymentLook | undefined;
-    const request = texts || look ? { ...req, ...(texts && { texts }), ...(look && { look }) } : req;
+    const checkoutSource = "offer" in source ? source.offer : source.auction;
+    // Older Checkout companions supplied a hard-coded false and no source. The mounted part owns that request too.
+    const olderCheckout = component?.type === "Checkout" && req.emit_moments === false && req.checkoutSource === undefined;
+    const origin = (req.emit_moments === true || olderCheckout) && req.checkoutSource !== checkoutSource
+      ? { emit_moments: true, checkoutSource } : undefined;
+    const request = texts || look || origin ? { ...req, ...origin, ...(texts && { texts }), ...(look && { look }) } : req;
     if (onRevisedTotal && typeof MutationObserver !== "undefined") watchRevisedTotal(child, texts, onRevisedTotal);
     runtime.payment.mount(child, request, {
       success(result) {

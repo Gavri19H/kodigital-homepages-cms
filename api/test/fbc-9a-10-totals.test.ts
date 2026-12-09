@@ -307,8 +307,9 @@ it("keeps a regular checkout's summary markup and request bytes", async () => {
   expect(page.find("[data-l9-summary]")!.innerHTML).toBe('<div data-l9-line=""><span data-l9-label="">Four weeks</span>' +
     '<span data-l9-amount="">$24.99</span></div><div data-l9-total=""><span data-l9-label="">Total today:</span>' +
     '<span data-l9-amount="">$24.99</span></div>');
+  // contract B3, L9a-41
   expect(JSON.stringify(page.requests)).toBe(JSON.stringify([{ offerId, planId, mode: "buy",
-    ticket: "signed", amountCents: 2499, currency: "USD", productKey: "month", variantLabel: "A", quote: "walk", emit_moments: false }]));
+    ticket: "signed", amountCents: 2499, currency: "USD", productKey: "month", variantLabel: "A", quote: "walk", emit_moments: true, checkoutSource: offerId }]));
   expect(page.pay().textContent).toBe("Pay");
   await page.purchase();
   expect(page.charges).toEqual([2499]);

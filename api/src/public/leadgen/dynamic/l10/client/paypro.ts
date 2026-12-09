@@ -449,6 +449,13 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
     ctx.fail(active ? "already_purchased" : "technical");
   }
 
+  function reportPaymentInfo(current: PayProAttempt, method: "paypro" | "hosted_checkout") {
+    runtime.emit(PAYMENT_INFO_ADDED, {
+      provider, payment_method: method, plan_id: current.appPlanId, plan_type: current.planType,
+      amount: majorAmount(prepared.amountCents, prepared.currency, provider), currency: prepared.currency.toUpperCase(),
+    });
+  }
+
   async function mint(replaces?: string, refresh = false) {
     if (ended || !ctx.active()) return;
     replaces ??= addon?.replacement(ctx, key);
@@ -481,10 +488,7 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
       ...(addon && { mode: "one_tap", addonRoute: prepared.addonRoute }),
     };
     ctx.beginSubmission();
-    if (emitMoments) runtime.emit(PAYMENT_INFO_ADDED, {
-      provider, payment_method: provider, plan_id: attempt.appPlanId, plan_type: attempt.planType,
-      amount: majorAmount(prepared.amountCents, prepared.currency, provider), currency: prepared.currency.toUpperCase(),
-    });
+    if (emitMoments && req.emit_moments !== true) reportPaymentInfo(attempt, provider);
     if (!addon) saveAttempt(quote, attempt);
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 15000);
@@ -532,6 +536,8 @@ export const mountPayPro: PayProMount = (el, req, ctx, prepared, addon) => {
           return;
         }
       }
+      // Walk controller.ts:2165,2190–2195 reports the hosted checkout at handoff.
+      if (req.emit_moments === true) reportPaymentInfo(attempt, "hosted_checkout");
       if (result.delivery === "redirect") window.location.assign(url.href);
       else openFrame(url);
     } catch (error) {
