@@ -56,7 +56,7 @@ import {
   LEADGEN_REQUEST_METHODS,
   LEADGEN_TOKEN_PLACEMENTS,
 } from "../../leadgen/validation";
-import { eligibilityReasonLabel, eligibilityReasonLine } from "./ui-offers";
+import { eligibilityReasonLabel, renderEligibilityReasons } from "./ui-offers";
 import type {
   LeadgenOfferApi,
   LeadgenOfferHeaderApi,
@@ -1007,7 +1007,7 @@ export function renderPayloadPanel(props: PayloadPanelProps): string {
         <h4 class="form-label">Live JSON preview</h4>
         <pre id="lg-schema-preview" class="lg-json-pre" data-pb-preview aria-label="Payload schema JSON preview"></pre>
         <h4 class="form-label">Validation</h4>
-        <div id="lg-pb-validation" class="lg-validation-panel" data-pb-validation>
+        <div id="lg-pb-validation" class="lg-validation-panel" data-pb-validation tabindex="-1">
           <p id="lg-pb-validation-summary" data-pb-validation-summary class="form-help">No issues found yet.</p>
           <div id="lg-pb-validation-list" data-pb-validation-list></div>
           <details id="lg-pb-validation-codes" class="lg-pb-codes"><summary>Blocking error codes (Save and Test stay blocked while any exists)</summary><ul>${blockingCodes}</ul></details>
@@ -1222,7 +1222,7 @@ export function renderRequestPanel(
   <div class="card">
     <div class="card-header"><h3 class="card-title">Headers</h3></div>
     <p class="form-help">${escapeHtml(HEADER_KIND_HELP)}</p>
-    <div id="lg-headers-rows">${existingRows}</div>
+    <div id="lg-headers-rows" tabindex="-1">${existingRows}</div>
     <button type="button" id="lg-header-add" class="btn btn-secondary">+ Add header</button>
     ${fieldError("headers")}
   </div>
@@ -1375,9 +1375,8 @@ export function renderTestPanel(
   const eligibility = offer.eligibility ?? null;
   const eligibilityNote =
     eligibility !== null && !eligibility.eligible
-      ? `<p class="form-help" data-test-eligibility>Blocked from live auction: ${escapeHtml(
-          eligibility.reasons.map((code) => eligibilityReasonLine(code, offer)).join(" · "),
-        )}</p>`
+      ? `<div class="form-help" data-test-eligibility>Blocked from live auction:
+          ${renderEligibilityReasons(eligibility.reasons, offer)}</div>`
       : "";
   const contextInputs = PAYLOAD_TEST_CONTEXT_DEFAULTS.map(
     (f) => `<div><label class="form-label">${escapeHtml(f.label)}</label>
@@ -1462,7 +1461,7 @@ export function renderTestPanel(
       <h4 class="form-label">Extracted carriers</h4>
       <div id="lg-test-carriers"></div>
       <h4 class="form-label">Response fields (macro chips)</h4>
-      <p class="form-help">Click a chip to copy its {response:&#8230;} macro for the banner URL template.</p>
+      <p class="form-help">Choose a field to insert its value into the click link. On a page without a click link, choosing a field copies its token.</p>
       <div id="lg-test-chips" class="macro-chips"></div>
       <div id="lg-test-macro-flags"></div>
     </div>
@@ -5467,27 +5466,33 @@ export const PAYLOAD_BUILDER_SCRIPT = `
     }
   }
 
-  // §10.5: chips for every discovered response field; flag REQUIRED
-  // {response:path} macros in the banner template with no source among them.
-  function renderChips(paths) {
-    var box = document.getElementById('lg-test-chips');
-    var flags = document.getElementById('lg-test-macro-flags');
+  function renderResponseChoices(box, paths, emptyMessage) {
     if (!box) { return; }
     clearChildren(box);
-    if (flags) { clearChildren(flags); }
-    var i, chip;
-    if (!paths || paths.length === 0) {
-      textP(box, 'form-help', 'No response fields discovered (non-JSON or empty response).');
-    } else {
-      for (i = 0; i < paths.length; i++) {
-        chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'macro-chip';
-        chip.setAttribute('data-response-macro', paths[i]);
-        chip.appendChild(document.createTextNode('{response:' + paths[i] + '}'));
-        box.appendChild(chip);
-      }
+    if (paths.length === 0) {
+      textP(box, 'form-help', emptyMessage);
+      return;
     }
+    for (var i = 0; i < paths.length; i++) {
+      var chip = el('button', 'macro-chip', '{response:' + paths[i] + '}');
+      chip.type = 'button';
+      chip.setAttribute('data-response-macro', paths[i]);
+      box.appendChild(chip);
+    }
+  }
+  var replyChoices = document.getElementById('lg-link-reply-values');
+  renderResponseChoices(replyChoices, (bootstrap.active_schema || {}).sample_paths || [],
+    'Run a test with a JSON reply to see its values here.');
+
+  // A fresh Test reply replaces the saved sample choices on Card as well.
+  // The required-macro warnings still use the same response_field_paths.
+  function renderChips(paths) {
+    var emptyMessage = 'No response fields discovered (non-JSON or empty response).';
+    renderResponseChoices(replyChoices, paths, emptyMessage);
+    renderResponseChoices(document.getElementById('lg-test-chips'), paths, emptyMessage);
+    var flags = document.getElementById('lg-test-macro-flags');
+    if (!flags) { return; }
+    clearChildren(flags);
     var bannerInput = document.querySelector('[name="banner_url_template"]');
     var template = bannerInput ? String(bannerInput.value || '') : '';
     var required = [];
@@ -5496,23 +5501,51 @@ export const PAYLOAD_BUILDER_SCRIPT = `
       return all;
     });
     var have = {};
-    for (i = 0; i < (paths || []).length; i++) { have[paths[i]] = 1; }
+    var i;
+    for (i = 0; i < paths.length; i++) { have[paths[i]] = 1; }
     for (i = 0; i < required.length; i++) {
-      if (!have[required[i]] && flags) {
+      if (!have[required[i]]) {
         textP(flags, 'form-error', 'Required response macro {response:' + required[i] + '} has no source in the last test response (\\u00a710.5) \\u2014 the carrier would be dropped at runtime.');
       }
     }
   }
 
-  var chipsBox = document.getElementById('lg-test-chips');
-  if (chipsBox) {
-    chipsBox.addEventListener('click', function (e) {
-      var chip = e.target && e.target.closest ? e.target.closest('[data-response-macro]') : null;
-      if (!chip) { return; }
-      var token = '{response:' + chip.getAttribute('data-response-macro') + '}';
-      copyText(token, 'Copied ' + token);
-    });
+  var linkPickers = root.querySelectorAll('#lg-link-values [aria-controls]');
+  function showLinkChoices(listId) {
+    for (var i = 0; i < linkPickers.length; i++) {
+      var picker = linkPickers[i];
+      var id = picker.getAttribute('aria-controls');
+      document.getElementById(id).hidden = id !== listId;
+      picker.setAttribute('aria-expanded', id === listId ? 'true' : 'false');
+    }
   }
+  root.addEventListener('click', function (e) {
+    if (!e.target || !e.target.closest) { return; }
+    var picker = e.target.closest('#lg-link-values [aria-controls]');
+    if (picker) {
+      showLinkChoices(picker.getAttribute('aria-expanded') === 'true' ? null : picker.getAttribute('aria-controls'));
+      return;
+    }
+    var chip = e.target.closest('[data-visit-macro], [data-response-macro]');
+    if (!chip) { return; }
+    var path = chip.getAttribute('data-response-macro');
+    var token = path === null ? '{' + chip.getAttribute('data-visit-macro') + '}' : '{response:' + path + '}';
+    var input = document.querySelector('[name="banner_url_template"]');
+    if (!input) {
+      if (path !== null) { copyText(token, 'Copied ' + token); }
+      return;
+    }
+    var start = input.selectionStart;
+    input.value = input.value.slice(0, start) + token + input.value.slice(input.selectionEnd);
+    input.selectionStart = input.selectionEnd = start + token.length;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    showLinkChoices(null);
+    if (chip.closest('#lg-test-chips')) {
+      if (window.showToast) { window.showToast('Inserted ' + token + ' into the click link', 'success'); }
+    } else {
+      input.focus();
+    }
+  });
 
   if (runBtn) {
     runBtn.addEventListener('click', function () {

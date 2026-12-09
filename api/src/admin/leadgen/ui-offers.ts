@@ -52,7 +52,9 @@ import {
   LEADGEN_REGION_DIMENSIONS,
   LEADGEN_RULE_ACTIONS,
   LEADGEN_TRACKING_METHODS,
+  type LeadgenDynamicIneligibilityReason,
 } from "../../leadgen/validation";
+import { CANONICAL_MACROS } from "../../leadgen/macros";
 import { inferSchemaFromExample } from "../../leadgen/payload";
 import {
   CLICKOUT_META_EVENT_NAMES,
@@ -220,6 +222,19 @@ export const LEADGEN_ELIGIBILITY_REASON_LABELS: Readonly<Record<string, string>>
   invalid_headers: "A request header cannot resolve (empty name or missing macro/secret reference)",
   carrier_parse_missing: "Response parsing (carrier parse) is not configured",
   carrier_parse_invalid: "Response parsing (carrier parse) configuration is invalid",
+};
+
+// Navigation for reasons returned by the offer GET. The fields themselves
+// identify their editor tab, including the reply parser within Test.
+const ELIGIBILITY_FIX_FIELDS: Readonly<Record<LeadgenDynamicIneligibilityReason, string>> = {
+  no_active_schema: "lg-pb-add-field",
+  schema_validation_errors: "lg-pb-validation",
+  test_untested: "lg-test-environment",
+  test_failed: "lg-test-environment",
+  endpoint_missing: "lg-endpoint-production",
+  invalid_headers: "lg-headers-rows",
+  carrier_parse_missing: "lg-parse-carriers-path",
+  carrier_parse_invalid: "lg-parse-carriers-path",
 };
 
 export function eligibilityReasonLabel(code: string): string {
@@ -756,6 +771,7 @@ const LG_OFFERS_STYLES = `
 .macro-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .macro-chip{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:2px 8px;border:1px solid var(--c-border);border-radius:9999px;background:var(--c-bg-alt);color:var(--c-text);cursor:pointer}
 .macro-chip:hover{border-color:var(--c-primary);color:var(--c-primary)}
+#lg-link-values [hidden]{display:none}
 .lg-usage-list{margin:8px 0 8px 18px}
 .lg-usage-list li{margin-bottom:4px}
 .lg-retry{margin-left:6px}
@@ -2017,6 +2033,58 @@ function renderBasicsPanel(o: OfferDetail, clickoutMeta: ClickoutMetaStatusView)
 </section>`;
 }
 
+const VISIT_VALUE_LABELS: Readonly<Record<string, string>> = {
+  click_id: "Click ID",
+  utm_medium: "UTM medium",
+  utm_content: "UTM content",
+  utm_campaign: "UTM campaign",
+  utm_source: "UTM source",
+  traffic_source: "Traffic source",
+  placement: "Placement ID",
+  lander_v: "Landing page version",
+  offer_id: "Offer ID",
+  offer_name: "Offer name",
+  page: "Page path",
+  device: "Device",
+  os: "Operating system",
+  os_version: "Operating system version",
+  browser: "Browser",
+  browser_version: "Browser version",
+  country: "Country",
+  state: "State or region",
+  city: "City",
+  ip: "IP address",
+  ua: "User agent",
+  sub1: "Sub ID 1",
+  sub2: "Sub ID 2",
+  sub3: "Sub ID 3",
+  sub4: "Sub ID 4",
+  sub5: "Sub ID 5",
+  url: "Current URL",
+  referer: "Referrer URL",
+  language: "Language",
+  cpc: "Cost per click",
+  session_id: "Session ID",
+  fbc: "Facebook click cookie",
+  fbclid: "Facebook click ID",
+  feed_name: "Traffic tag",
+};
+
+function renderLinkValuePickers(): string {
+  const visitValues = CANONICAL_MACROS.map((name) =>
+    `<button type="button" class="macro-chip" data-visit-macro="${escapeHtml(name)}">${escapeHtml(VISIT_VALUE_LABELS[name] ?? name.replace(/_/g, " "))}</button>`,
+  ).join("");
+  return `<div id="lg-link-values" role="group" aria-labelledby="lg-link-values-label">
+        <span class="form-label" id="lg-link-values-label">Insert a value into the link</span>
+        <div class="lg-pb-actions-row">
+          <button type="button" class="btn btn-secondary btn-sm" aria-controls="lg-link-visit-values" aria-expanded="false">+ Value</button>
+          <button type="button" class="btn btn-secondary btn-sm" aria-controls="lg-link-reply-values" aria-expanded="false">Values from the last test reply ›</button>
+        </div>
+        <div id="lg-link-visit-values" class="macro-chips" hidden>${visitValues}</div>
+        <div id="lg-link-reply-values" class="macro-chips" hidden></div>
+      </div>`;
+}
+
 function renderStaticPanel(o: OfferDetail): string {
   const hidden = o.bid_source === "static" || !o.calls_provider_api ? "" : " hidden";
   return `<section class="lg-editor-panel" data-lg-tab-panel="static"${hidden} hidden>
@@ -2040,7 +2108,8 @@ function renderStaticPanel(o: OfferDetail): string {
     <div class="form-group">
       <label for="lg-edit-banner-template" class="form-label">Banner URL template</label>
       <textarea id="lg-edit-banner-template" name="banner_url_template" class="form-textarea" rows="2" placeholder="https://provider.example/c?cid={click_id}&amp;slug={response:slug}">${escapeHtml(o.banner_url_template ?? "")}</textarea>
-      <span class="form-help">Resolves the 32 canonical macros + {response:&lt;path&gt;}. A required response macro missing at runtime drops the carrier; suffix ? marks a macro optional (e.g. {response:promo?}).</span>
+      ${renderLinkValuePickers()}
+      <span class="form-help">The link can use ${CANONICAL_MACROS.length} visit values and fields from the partner’s reply, such as {response:slug}. A missing required reply value hides the card. Add ? to make a reply value optional, for example {response:promo?}.</span>
       ${fieldError("banner_url_template")}
     </div>
     <div class="form-group">
@@ -2333,6 +2402,16 @@ function renderCapPanel(o: OfferDetail, cap: OfferCapBody["cap"] | null, capErro
 </section>`;
 }
 
+export function renderEligibilityReasons(
+  reasons: readonly string[],
+  offer: Pick<OfferDetail, "last_test_at" | "last_test_source">,
+): string {
+  const lines = reasons.map((code) =>
+    `<li data-eligibility-reason="${escapeHtml(code)}">${escapeHtml(eligibilityReasonLine(code, offer))}</li>`,
+  );
+  return `<ul class="lg-eligibility-reasons">${lines.join("")}</ul>`;
+}
+
 // 05 §5.1 site 1 (R4): the PERSISTENT auction-eligibility banner on DYNAMIC
 // offers (calls_provider_api). Server-verdict-driven — renders the additive
 // `eligibility` field off the offer GET; never re-derives rules client-side.
@@ -2345,15 +2424,9 @@ function renderEligibilityBanner(o: OfferDetail): string {
   if (verdict.eligible) {
     return `<div class="lg-eligibility-banner lg-eligible" data-eligibility-banner="eligible" role="status">Eligible for live auction</div>`;
   }
-  const reasons = verdict.reasons
-    .map(
-      (code) =>
-        `<li data-eligibility-reason="${escapeHtml(code)}">${escapeHtml(eligibilityReasonLine(code, o))}</li>`,
-    )
-    .join("");
   return `<div class="lg-eligibility-banner lg-blocked" data-eligibility-banner="blocked" role="alert">
   <strong>Blocked from live auction:</strong>
-  <ul class="lg-eligibility-reasons">${reasons}</ul>
+  ${renderEligibilityReasons(verdict.reasons, o)}
   <div class="lg-eligibility-links">
     <button type="button" class="btn btn-sm btn-secondary" data-eligibility-fix="payload">Open Payload Schema</button>
     <button type="button" class="btn btn-sm btn-secondary" data-eligibility-fix="test">Open Test tab</button>
@@ -2562,13 +2635,33 @@ const LG_EDITOR_SCRIPT = `
     }
     if (activeHidden) { activateTab('basics'); }
   }
+  var fixFields = ${JSON.stringify(ELIGIBILITY_FIX_FIELDS)};
+  var reasonLines = root.querySelectorAll('[data-eligibility-reason]');
+  for (var r = 0; r < reasonLines.length; r++) {
+    var line = reasonLines[r];
+    var target = document.getElementById(fixFields[line.getAttribute('data-eligibility-reason')]);
+    var panel = target && target.closest('[data-lg-tab-panel]');
+    if (!panel) { continue; }
+    var link = document.createElement('a');
+    link.setAttribute('href', '#' + target.id);
+    link.setAttribute('data-eligibility-fix', panel.getAttribute('data-lg-tab-panel'));
+    link.setAttribute('aria-label', 'Fix ' + line.textContent);
+    link.textContent = 'Fix ›';
+    line.appendChild(document.createTextNode(' '));
+    line.appendChild(link);
+  }
   document.addEventListener('click', function (e) {
     var btn = e.target && e.target.closest ? e.target.closest('[data-lg-tab-btn]') : null;
     if (btn && !btn.hidden) { activateTab(btn.getAttribute('data-lg-tab-btn')); }
-    // 05 5.1 eligibility-banner fix links: jump to the schema editor
-    // (Payload) tab / the Test tab.
     var fix = e.target && e.target.closest ? e.target.closest('[data-eligibility-fix]') : null;
-    if (fix) { activateTab(fix.getAttribute('data-eligibility-fix')); }
+    if (fix) {
+      activateTab(fix.getAttribute('data-eligibility-fix'));
+      var href = fix.getAttribute('href');
+      if (href) {
+        e.preventDefault();
+        document.getElementById(href.slice(1)).focus();
+      }
+    }
   });
   // 0058/0064: the Facebook click-event fieldset shows for every Offer; its
   // detail block only while the switch is on.
