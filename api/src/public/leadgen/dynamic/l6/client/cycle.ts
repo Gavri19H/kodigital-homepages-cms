@@ -32,12 +32,12 @@ function onCircle(angle: number, radius: number): Point {
   return { x: 150 + radius * Math.cos(angle), y: 150 + radius * Math.sin(angle) };
 }
 
-function arrowEndpoint(node: Point, control: Point): Point {
-  // Leave space for the pill while keeping the arrowhead pointed at its centre.
+function arrowEndpoint(node: Point, control: Point, inset: number): Point {
+  // Leave space for the word while keeping the arrowhead pointed at its centre.
   const dx = control.x - node.x;
   const dy = control.y - node.y;
-  const inset = 32 / Math.hypot(dx, dy);
-  return { x: node.x + dx * inset, y: node.y + dy * inset };
+  const fraction = inset / Math.hypot(dx, dy);
+  return { x: node.x + dx * fraction, y: node.y + dy * fraction };
 }
 
 function between(a: Point, b: Point, t: number): Point {
@@ -54,14 +54,35 @@ function curvePath(start: Point, control: Point, end: Point, fraction = 1): stri
   return `M${start.x} ${start.y} Q${control.x} ${control.y} ${end.x} ${end.y}`;
 }
 
+const circleLineHeight = 1.1;
+function circleFontSize(label: string): string {
+  const columns = Math.max(1, Math.ceil(Math.sqrt(label.length)));
+  let rows = 0;
+  let used = columns;
+  for (const word of label.match(/\S+/g) ?? []) {
+    if (used + 1 + word.length <= columns) {
+      used += 1 + word.length;
+    } else {
+      const wordRows = Math.ceil(word.length / columns);
+      rows += wordRows;
+      used = word.length - (wordRows - 1) * columns;
+    }
+  }
+  // A square 16% of the chart width fits inside the 25% circle, including room for its border.
+  return `min(0.875em, ${16 / Math.max(columns, rows * circleLineHeight)}cqi)`;
+}
+
 let markerNumber = 0;
 registerDrawer("cycle", ctx => {
   const cycle = ctx.props.cycle;
   if (!cycle?.nodes.length) return { frame() {} };
   const { nodes, reveal } = cycle;
   const { svg, color } = ctx;
+  const plain = cycle.words_sit === "plain_text";
+  const circles = cycle.words_sit === "circles";
   const chart = visualRoot(ctx.host).appendChild(document.createElement("div"));
   chart.style.position = "relative";
+  if (circles) chart.style.containerType = "inline-size";
   const arrows = chart.appendChild(svg("svg", {
     viewBox: "0 0 300 300", width: "100%", style: "display:block;height:auto", "aria-hidden": "true",
   }));
@@ -95,19 +116,44 @@ registerDrawer("cycle", ctx => {
   const track = color("track");
   // Probe with a literal colour. A var() in the probe can defer validation.
   const canMix = typeof CSS !== "undefined" && CSS.supports?.("background-color", "color-mix(in srgb, currentColor 15%, transparent)");
+  const litStyle = {
+    ...(plain ? {} : { borderColor: highlight }),
+    color: plain || !canMix ? highlight : labels, opacity: "1",
+    ...(!plain && canMix ? { backgroundColor: `color-mix(in srgb, ${highlight} 15%, transparent)` } : {}),
+  };
+  // Circles occupy a quarter of the square chart. Inset their centres and arrow tips to match.
+  const circleDiameter = 75;
+  const radius = circles ? 150 - circleDiameter / 2 : 120;
+  const lineInset = circles ? circleDiameter / 2 + 2 : 32;
   const step = 2 * Math.PI / nodes.length;
   const drawBetween = cycle.lines_appear === "draw_between" && reveal === "one_by_one";
-  const gapTimes = reveal === "one_by_one" && cycle.gap_between_words !== undefined
-    ? revealTimes(drawBetween ? nodes.length + 1 : nodes.length, cycle.gap_between_words) : undefined;
-  const wordTime = (index: number) => gapTimes ? gapTimes[index]! / 1000 : (index + 1) / (nodes.length + 1);
+  const delayed = cycle.lit_words === "last_one_by_one" ? nodes.map(node => isLit(node.lit)) : undefined;
+  const lightCount = delayed?.filter(Boolean).length ?? 0;
+  const gap = reveal === "one_by_one" ? cycle.gap_between_words : undefined;
+  const gapTimes = gap === undefined ? undefined : revealTimes(drawBetween ? nodes.length + 1 : nodes.length, gap);
   const duration = gapTimes ? ctx.props.fill.seconds : 1;
+  const beats = nodes.length + Math.max(1, lightCount);
+  const revealTime = (index: number) => gapTimes ? gapTimes[index]! / 1000 : (index + 1) / beats;
+  const lastReveal = reveal === "all" ? 0 : revealTime(nodes.length - 1);
+  // Leave at least one 60 Hz frame per highlight, even for eight matches on a 0.2 s fill.
+  const latestReveal = duration * (1 - lightCount / (60 * ctx.props.fill.seconds));
+  let revealScale = 1;
+  if (lightCount && lastReveal > latestReveal) {
+    const wordBeats = gapTimes ? nodes.length - 1 : nodes.length;
+    const evenlySpacedEnd = duration * wordBeats / (wordBeats + lightCount);
+    revealScale = Math.min(evenlySpacedEnd, latestReveal) / lastReveal;
+  }
+  const wordTime = (index: number) => revealTime(index) * revealScale;
+  const lastWordTime = lastReveal * revealScale;
+  const lightInterval = lightCount ? (duration - lastWordTime) / lightCount : 0;
+  const pendingLights: HTMLSpanElement[] = [];
   const parts = nodes.map((node, i) => {
     const angle = i * step - Math.PI / 2;
-    const position = onCircle(angle, 120);
-    const previous = onCircle(angle - step, 120);
+    const position = onCircle(angle, radius);
+    const previous = onCircle(angle - step, radius);
     const control = onCircle(angle - step / 2, 75);
-    const start = arrowEndpoint(previous, control);
-    const end = arrowEndpoint(position, control);
+    const start = arrowEndpoint(previous, control, lineInset);
+    const end = arrowEndpoint(position, control, lineInset);
     const arrow = arrows.appendChild(svg("path", {
       d: curvePath(start, control, end), fill: "none", stroke: line, "stroke-width": 2,
     }));
@@ -129,45 +175,59 @@ registerDrawer("cycle", ctx => {
         if (fraction > 0) arrow.setAttribute("d", curvePath(start, control, end, fraction));
       };
     }
-    const lit = isLit(node.lit);
-    const pill = chart.appendChild(document.createElement("span"));
+    const lit = delayed ? delayed[i] : isLit(node.lit);
+    const word = chart.appendChild(document.createElement("span"));
     const left = position.x / 3;
-    // A centred pill can use twice its distance to the nearer edge.
+    // A centred label can use twice its distance to the nearer edge.
     const maxWidth = Math.min(28, 2 * left, 2 * (100 - left));
-    pill.dir = "auto";
-    pill.textContent = ctx.text(node.label);
-    Object.assign(pill.style, {
+    word.dir = "auto";
+    word.textContent = ctx.text(node.label);
+    Object.assign(word.style, {
       position: "absolute", left: `${left}%`, top: `${position.y / 3}%`, transform: "translate(-50%, -50%)",
       width: "max-content", maxWidth: `${maxWidth}%`,
       boxSizing: "border-box", textAlign: "center", fontSize: "0.875em",
-      lineHeight: "1.2", whiteSpace: "normal", overflowWrap: "anywhere", padding: "var(--lg-space-xs)",
-      borderRadius: "var(--lg-radius-full)", border: "1px solid", borderColor: lit ? highlight : track,
-      color: lit && !canMix ? highlight : labels, opacity: lit ? "1" : "0.6",
+      lineHeight: "1.2", whiteSpace: "normal", overflowWrap: "anywhere",
+      ...(plain ? {} : { padding: "var(--lg-space-xs)", borderRadius: "var(--lg-radius-full)", border: "1px solid", borderColor: track }),
+      color: labels, opacity: "0.6",
     });
-    if (middle) {
+    if (circles) {
+      const diameter = `${circleDiameter / 3}%`;
+      Object.assign(word.style, {
+        width: diameter, height: diameter, borderRadius: "50%", display: "grid", placeItems: "center",
+        padding: "3%", lineHeight: String(circleLineHeight), fontSize: circleFontSize(word.textContent),
+      });
+    } else if (middle) {
       // A 28%-wide, 28%-tall label fits clear of the middle on the 40% radius.
-      pill.style.maxHeight = "28%";
-      pill.style.overflow = "auto";
+      word.style.maxHeight = "28%";
+      word.style.overflow = "auto";
     }
-    if (lit && canMix) pill.style.backgroundColor = `color-mix(in srgb, ${highlight} 15%, transparent)`;
-    return { pill, arrow, threshold: wordTime(i), drawLine };
+    if (lit) {
+      if (delayed) pendingLights.push(word);
+      else Object.assign(word.style, litStyle);
+    }
+    return { word, arrow, threshold: wordTime(i), drawLine };
   });
 
+  let nextLight = 0;
   let glowPending = cycle.repeat === "glow_keeps_travelling_round";
   return {
     frame(t) {
       const complete = ctx.reduced || t === 1;
       // Explicit gaps use seconds. The original thresholds use a fraction of the fill.
       const progress = (complete ? 1 : t) * duration;
-      for (const { pill, arrow, threshold, drawLine } of parts) {
+      for (const { word, arrow, threshold, drawLine } of parts) {
         const visible = complete || (reveal === "all" ? t > 0 : progress >= threshold);
         const visibility = visible ? "visible" : "hidden";
-        if (pill.style.visibility !== visibility) {
-          pill.style.visibility = visibility;
+        if (word.style.visibility !== visibility) {
+          word.style.visibility = visibility;
           if (!drawLine) arrow.style.visibility = visibility;
-          if (middle && pill === parts[0]!.pill) middle.style.visibility = visibility;
+          if (middle && word === parts[0]!.word) middle.style.visibility = visibility;
         }
         drawLine?.(progress);
+      }
+      while (nextLight < pendingLights.length && (complete || progress >= lastWordTime + (nextLight + 1) * lightInterval)) {
+        Object.assign(pendingLights[nextLight]!.style, litStyle);
+        nextLight++;
       }
       if (glowPending && t === 1 && !ctx.reduced) {
         glowPending = false;
