@@ -9,7 +9,6 @@ export const part: EntrySpecPart = {
     "part-car/content/answers-come-from": vehicleSource("part-car"),
   },
   pendingReasons: {
-    "part-car/action/name-in-reports": "Bound with the car part once conformance can build a valid car sample without the live copy (Vehicle database needs “This question asks for”; lane 1 conformance).",
     "part-car/content/this-question-asks-for": vehiclePendingReason,
     "part-car/content/the-make-comes-from": vehiclePendingReason,
     "part-car/content/the-year-comes-from": vehiclePendingReason,
