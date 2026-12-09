@@ -1,6 +1,6 @@
 const looks = ["plain", "boxes", "flip_cards", "bar_empties", "banner"] as const;
 export type TimerLook = (typeof looks)[number];
-export type TimerProps = { timer_id?: string; digits_look?: TimerLook };
+export type TimerProps = { timer_id?: string; digits_look?: TimerLook; bar_that_empties?: "smoothly" | "second" };
 type Issue = { path: string; code: string; message: string };
 
 export function readTimerProps(props: unknown = {}, issues?: Issue[]): TimerProps {
@@ -23,6 +23,9 @@ export function readTimerProps(props: unknown = {}, issues?: Issue[]): TimerProp
       else issues?.push({
         path: "props.digits_look", code: "invalid_timer", message: "Choose Plain, Boxes, Flip cards, Bar that empties or Banner.",
       });
+    } else if (key === "bar_that_empties") {
+      if (value === "smoothly" || value === "second") result.bar_that_empties = value;
+      else issues?.push({ path: "props.bar_that_empties", code: "invalid_timer", message: "Choose Smoothly or Each second for the Timer bar." });
     } else if (key !== "timer_id" && key !== "dyn") {
       issues?.push({ path: "props." + key, code: "invalid_timer", message: "This part only picks the timer and its look." });
     }

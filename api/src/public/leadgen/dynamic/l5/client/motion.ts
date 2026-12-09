@@ -1,9 +1,10 @@
 import type { LgComponentConfig } from "../../../runtime/state";
-import type { LgDynHooks, LgDynSection } from "../../client/hooks";
+import type { LgDynHooks, LgDynSection, LgDynSectionHost } from "../../client/hooks";
 import { EVENT_PART_ENTER } from "../../shared/actions";
 import { scheduleParts, type SchedulePart } from "./schedule";
 
 type TurnOn = "pulse_once" | "glow";
+type QuestionReveal = "slide_down" | "fade";
 type Part = LgComponentConfig & {
   dyn_id?: string;
   dyn?: {
@@ -13,6 +14,7 @@ type Part = LgComponentConfig & {
       delay_s?: number;
       loop?: "pulse" | "shine" | "float";
       turns?: "none" | TurnOn;
+      hidden_question_appears?: "none" | QuestionReveal;
       line_draws?: "no" | "left" | "centre";
       picture_motion?: "none" | "slow_zoom";
     };
@@ -45,13 +47,14 @@ function sectionParts(section: LgDynSection): Part[] {
   return [...section.components, ...(section.lgGrids ?? [])];
 }
 
-// A turn-on effect waits for the button. An inactive picture choice also
-// leaves entry timing alone, including when the two settings occur together.
+// Button turns and child reveals have their own triggers. Neither schedules
+// an entrance on its host, even alongside an inactive picture choice.
 function entryMotion(part: Part) {
   const motion = part.dyn?.motion;
-  if (motion?.turns || motion?.picture_motion) {
+  if (motion?.turns || motion?.picture_motion || motion?.hidden_question_appears) {
     const zooms = part.type === "ImageBlock" && motion.picture_motion === "slow_zoom";
-    if (Object.keys(motion).every(key => key === "turns" || (key === "picture_motion" && !zooms))) return;
+    if (Object.keys(motion).every(key => key === "turns" || key === "hidden_question_appears" ||
+      (key === "picture_motion" && !zooms))) return;
   }
   return motion;
 }
@@ -169,6 +172,63 @@ function applyRootEnter(el: HTMLElement): () => void {
   };
 }
 
+function onQuestionVisibility(host: LgDynSectionHost, changed: (visible: boolean) => void): () => void {
+  const previous = host.lgShow;
+  if (!previous && host.hasAttribute("data-lg-question")) {
+    // An inherited rule can target the bare control. Leave toggleHidden's boxed field and caption handling in charge.
+    let hidden = host.hidden;
+    const observer = new MutationObserver(() => {
+      if (hidden === host.hidden) return;
+      hidden = host.hidden;
+      changed(!hidden);
+    });
+    observer.observe(host, { attributes: true, attributeFilter: ["hidden"] });
+    return () => observer.disconnect();
+  }
+  let watching = true;
+  const show = (visible: boolean) => {
+    const wasHidden = host.hidden;
+    previous?.call(host, visible);
+    if (!watching || wasHidden !== visible) return;
+    // toggleHidden calls us before removing hidden. Reveal the block before measuring it.
+    if (visible) host.hidden = false;
+    changed(visible);
+  };
+  host.lgShow = show;
+  return () => {
+    watching = false;
+    if (host.lgShow === show) {
+      if (previous) host.lgShow = previous;
+      else delete host.lgShow;
+    }
+  };
+}
+
+function watchQuestionReveal(host: LgDynSectionHost, look: QuestionReveal, duration: number, easing: string): () => void {
+  const block = host.closest<HTMLElement>(".lg-qgrid-q") ?? host;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  let animation: Animation | undefined;
+  const cancel = () => {
+    animation?.cancel();
+    animation = undefined;
+  };
+  const release = onQuestionVisibility(host, visible => {
+    cancel();
+    if (!visible || reduced.matches) return;
+    const frames = look === "fade" ? [{ opacity: 0 }, { opacity: 1 }] : [
+      { height: "0px", opacity: 0, overflow: "hidden" },
+      { height: block.scrollHeight + "px", opacity: 1, overflow: "hidden" },
+    ];
+    animation = block.animate(frames, { duration, easing });
+  });
+  reduced.addEventListener("change", cancel);
+  return () => {
+    release();
+    reduced.removeEventListener("change", cancel);
+    cancel();
+  };
+}
+
 function drawDivider(el: HTMLElement, direction: "left" | "centre", duration: number, theme: CSSStyleDeclaration) {
   const line = el.classList.contains("lg-spacer-line") && el.querySelector("span");
   if (!line || !line.animate) return;
@@ -233,12 +293,31 @@ function enterScreen(sectionIndex: number, section: LgDynSection, root: HTMLElem
   }
 
   for (const part of parts) {
-    const turns = part.dyn?.motion?.turns;
-    if (part.type !== "ContinueButton" || (turns !== "pulse_once" && turns !== "glow")) continue;
+    const motion = part.dyn?.motion;
+    if (!motion) continue;
     const el = hosts.get(part);
-    if (el) cleanup.push(watchTurnOn(el, turns));
+    if (!el) continue;
+    const turns = motion.turns;
+    if (part.type === "ContinueButton" && (turns === "pulse_once" || turns === "glow")) {
+      cleanup.push(watchTurnOn(el, turns));
+    }
+    const reveal = motion.hidden_question_appears;
+    if (part.type === "QuestionGrid" && (reveal === "slide_down" || reveal === "fade")) {
+      // Let the engine finish this visit's initial conditional visibility pass before listening.
+      queueMicrotask(() => {
+        if (!active) return;
+        const easing = style.getPropertyValue("--lg-dyn-motion-ease").trim() || "ease-out";
+        for (const child of part.children ?? []) {
+          if (!child.conditional) continue;
+          const id = CSS.escape(child.question_id);
+          // Use the same first match as applyComponentVisibility (runtime/render.ts:105).
+          const host = el.querySelector<LgDynSectionHost>(`[data-lg-node="${id}"],[data-lg-question="${id}"]`);
+          if (host && typeof host.animate === "function") cleanup.push(watchQuestionReveal(host, reveal, enterMs, easing));
+        }
+      });
+    }
   }
-  // The theme or a turn-on choice can load this pack without any part entries.
+  // The theme, button turns and child reveals can run without a scheduled part entrance.
   if (!parts.some(entryMotion)) return;
 
   function schedule(): void {
