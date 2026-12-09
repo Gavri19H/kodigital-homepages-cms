@@ -1,4 +1,5 @@
-import type { LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
+import { flattenComponents, type LeadgenComponentNode, type LeadgenSectionContent } from "../../../../public/leadgen/components/content-schema";
+import { COMPONENT_CATALOG } from "../../../../public/leadgen/components/registry";
 import { L2_KEYS, type AfterAnswer } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import { groups as afterAnswerEditors } from "../../dynamic/l2/after-answer";
 import { allControlsOf } from "../engine";
@@ -56,6 +57,13 @@ export const typeMap: Readonly<Record<string, string>> = {
   "Visual:line": "part-line-chart",
   InPageProgress: "part-in-page-progress",
 };
+
+export function popupQuestionOf(content: LeadgenSectionContent): { qid: string; type: string } | null {
+  const question = flattenComponents(content.components).find(
+    part => part && COMPONENT_CATALOG[part.type]?.category === "question",
+  );
+  return question ? { qid: question.question_id, type: question.type } : null;
+}
 
 export function toastViewOf(node: LeadgenComponentNode): { questionId: string; answers: string[] } | null {
   const target = afterAnswerEditors.find(group => group.key === L2_KEYS.afterAnswer)?.target;
