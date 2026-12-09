@@ -84,10 +84,14 @@ describe("empty admin registries", () => {
 
 // DOM order in .tm-shell at 0b92e92a, before the theme strip. The hex inputs
 // and segmented controls have no IDs, so their groups are checked separately.
-// Gap-fix row 3 added the Type tab's two headline pickers after the fonts.
-const originalIds = [
-  "tm-new-theme", "tm-error", "tm-theme-name", "tm-headline-font", "tm-body-font",
-  "tm-headline-px", "tm-headline-weight",
+// contract theme-colours#N2, theme-fonts#A2, L8b-10: the editor includes colour and type subtabs.
+const editorIds = [
+  "tm-new-theme", "tm-error", "tm-theme-name",
+  "tm-colours-main-tab", "tm-colours-readable-tab", "tm-colours-links-tab", "tm-colours-main",
+  "tm-read-warning", "tm-read-quick-fix", "tm-readability", "tm-read-results", "tm-warn-readability", "tm-read-error", "tm-read-retry",
+  "tm-colours-links", "tm-type-fonts-tab", "tm-type-sizes-tab", "tm-type-fonts",
+  "tm-headline-font", "tm-body-font", "tm-headline-weight",
+  "tm-type-sizes", "tm-body-px", "tm-body-px-range", "tm-body-px-error", "tm-headline-px",
   "tm-adv-toggle", "tm-adv-chevron", "tm-adv-body", "tm-delete-theme",
 ];
 const tabLabels = { motion: "Motion", popups: "Pop-ups", visuals: "Visuals", checkout: "Checkout" } as const;
@@ -119,7 +123,7 @@ function browser(doc: MiniDocument) {
 }
 
 describe("theme editor tabs", () => {
-  it.each([false, true])("preserves the pre-strip editor order and visibility with registered slots = %s", async populated => {
+  it.each([false, true])("preserves the editor order and initial subtab visibility with registered slots = %s", async populated => {
     if (populated) registerThemeSlots();
     const doc = miniDocument(await page("themes?embed=1"));
     const [strip, row] = doc.querySelector('[data-pin="8.4-center-pane"]')!.children;
@@ -127,11 +131,14 @@ describe("theme editor tabs", () => {
     expect(row!.children.map(column => column.getAttribute("data-pin"))).toEqual(["8.4-editor-controls", "8.4-live-canvas"]);
     expect(doc.querySelectorAll(".tm-shell [id]")
       .filter(el => !el.closest(".tm-tabs") && !el.id.startsWith("tm-panel-"))
-      .map(el => el.id)).toEqual(originalIds);
+      .map(el => el.id)).toEqual(editorIds);
     const editor = doc.getElementById("tm-panel-editor")!;
     expect(editor.closest("[hidden]")).toBeNull();
     // Advanced starts collapsed. The font selects also hide unoffered legacy options.
-    expect(editor.querySelectorAll("[hidden]").filter(el => el.tagName !== "OPTION").map(el => el.id)).toEqual(["tm-adv-body"]);
+    expect(editor.querySelectorAll("[hidden]").filter(el => el.tagName !== "OPTION").map(el => el.id)).toEqual([
+      "tm-read-warning", "tm-read-quick-fix", "tm-readability", "tm-read-error", "tm-colours-links",
+      "tm-type-sizes", "tm-body-px-error", "tm-adv-body",
+    ]);
 
     const tabs = doc.querySelectorAll('[role="tab"]');
     expect(tabs.map(tab => tab.textContent)).toEqual(["Colours", "Type", "Shapes", ...(populated ? Object.values(tabLabels) : [])]);
@@ -152,7 +159,7 @@ describe("theme editor tabs", () => {
       "border", "text_muted", "button_primary_bg", "button_primary_text", "button_secondary_bg",
     ]);
     expect(doc.querySelectorAll("[data-tm-hex]")).toHaveLength(14);
-    expect(doc.querySelectorAll("#tm-panel-type select").map(el => el.id)).toEqual(["tm-headline-font", "tm-body-font", "tm-headline-px", "tm-headline-weight"]);
+    expect(doc.querySelectorAll("#tm-panel-type select").map(el => el.id)).toEqual(["tm-headline-font", "tm-body-font", "tm-headline-weight", "tm-headline-px"]);
     const groups = {
       type: { display_size: ["m", "l", "xl", "xxl"] },
       shapes: { field_height: ["small", "medium", "large"], button_size: ["s", "m", "l"], corners: ["sharp", "rounded", "pill"],

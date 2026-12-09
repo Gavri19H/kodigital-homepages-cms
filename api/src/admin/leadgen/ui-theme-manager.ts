@@ -48,6 +48,11 @@ import { escapeHtml } from "../templates/layout";
 import { apiJson, leadgenPageShell, leadgenStandalonePageShell, branding, type UiContext } from "./ui";
 import { parseJsonColumn } from "./offers-handlers";
 import { colourBaseData, colourLinksHtml, colourModeHtml, COLOUR_TOOLS_SCRIPT, COLOUR_TOOLS_STYLE } from "./inspector/widgets/colour";
+import {
+  FONT_NOT_SERVED_NOTE, THEME_FONT_PREVIEW_CSS, THEME_HEADING_FONT_PICTURES, THEME_RECORD_FONT_LEGACY_NAMES,
+} from "./inspector/widgets/font";
+export { FONT_NOT_SERVED_NOTE, THEME_RECORD_FONT_LEGACY_NAMES };
+import { getFunnelDesign } from "../../public/leadgen/designs/registry";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { DYN_THEME_GROUP_KEYS } from "../../public/leadgen/dynamic/shared/theme-groups";
 import {
@@ -68,6 +73,7 @@ import {
   THEME_BUTTON_LAYOUTS,
   THEME_BUTTON_SELECTED_STYLES,
   THEME_BUTTON_STYLES,
+  FUNNEL_TOKEN_ROLES,
   THEME_DISPLAY_SIZE_SCALES,
   THEME_HEADLINE_PX_OPTIONS,
   THEME_HEADLINE_WEIGHT_LABELS,
@@ -81,7 +87,12 @@ import {
   THEME_RECORD_FONT_STACKS,
   THEME_RECORD_ROLE_KEYS,
   THEME_RECORD_ROLE_TO_TOKEN_ROLE,
+  WCAG_AA_MIN_CONTRAST,
+  contrastRatioAA,
   funnelTokenRoleLabel,
+  parseHexColor,
+  resolveTokens,
+  themeFooterPalette,
   winningThemeId,
   type FunnelTokenRole,
   type ThemeButtonLayout,
@@ -96,7 +107,7 @@ import {
   type ThemeRecordFontName,
   type ThemeRecordRoleKey,
 } from "../../public/leadgen/designs/theme";
-import type { ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
+import { dynThemeCssVars, type ThemeRecordDyn } from "../../public/leadgen/designs/theme-dyn";
 
 // ---------------------------------------------------------------------------
 // Colour / geometry constants — literal hex copied from the golden (line
@@ -174,35 +185,8 @@ const TM_COLOR = {
   errText: "#B23A2C",
 } as const;
 
-// Admin-preview font stacks — a CLOSED lookup keyed by the SAME
-// THEME_RECORD_FONT_NAMES whitelist theme.ts's THEME_RECORD_FONT_STACKS
-// gates on write; this is a SEPARATE table (admin-preview CSS, never the
-// served runtime <style>) but reuses the identical closed-enum discipline —
-// no raw font-name string is ever interpolated into a style attribute here.
-// P6b (round 2 — the P6a ThemeRecord widening's exhaustiveness signal):
-// THEME_RECORD_FONT_NAMES grew from 3 to 11 (the 8 new self-hosted families,
-// commit 0992752), so this Record's exhaustiveness check demanded all 11 keys
-// — the 3 original entries keep their EXISTING literal strings unchanged (a
-// deliberately separate admin-preview table, per this const's own doc
-// comment, not required to match THEME_RECORD_FONT_STACKS byte-for-byte); the
-// 8 new entries mirror THEME_RECORD_FONT_STACKS's values directly (no
-// hand-retyped literals — same "reuse verbatim for parity" discipline
-// theme.ts's own THEME_RECORD_FONT_STACKS widening already used against
-// THEME_FONT_STACKS).
-const TM_FONT_PREVIEW_STACK: Record<ThemeRecordFontName, string> = {
-  Newsreader: "Newsreader,serif",
-  Inter: "Inter,system-ui,Arial,sans-serif",
-  "Roboto Mono": "'Roboto Mono',monospace",
-  Poppins: THEME_RECORD_FONT_STACKS.Poppins,
-  "Space Grotesk": THEME_RECORD_FONT_STACKS["Space Grotesk"],
-  Fraunces: THEME_RECORD_FONT_STACKS.Fraunces,
-  "Playfair Display": THEME_RECORD_FONT_STACKS["Playfair Display"],
-  Manrope: THEME_RECORD_FONT_STACKS.Manrope,
-  "DM Sans": THEME_RECORD_FONT_STACKS["DM Sans"],
-  "Work Sans": THEME_RECORD_FONT_STACKS["Work Sans"],
-  Lexend: THEME_RECORD_FONT_STACKS.Lexend,
-  Roboto: THEME_RECORD_FONT_STACKS.Roboto,
-};
+// Samples and both selects use the visitor renderer's exact fallback stacks.
+const TM_FONT_PREVIEW_STACK = THEME_RECORD_FONT_STACKS;
 
 // ---------------------------------------------------------------------------
 // Defense in depth (mirrors theme-store.ts's isThemeRecordShape /
@@ -596,6 +580,149 @@ function buildThemesHref(themeId: string, from: string): string {
   return `/admin/leadgen/themes?${params.toString()}`;
 }
 
+function nearestReadableColour(foreground: string, background: string): { hex: string; ratio: number } | null {
+  const rgb = parseHexColor(foreground);
+  if (!rgb) return null;
+  const minimum = Math.min(...rgb);
+  const originalChroma = Math.max(...rgb) - minimum;
+  const chromas = new Set([originalChroma]);
+  if (originalChroma > 0) {
+    for (let chroma = 0; chroma <= 255; chroma++) chromas.add(chroma);
+  }
+  let bestDistance = Infinity;
+  let best: { hex: string; ratio: number } | null = null;
+  for (const chroma of chromas) {
+    // Chroma is the distance between the smallest and largest channel.
+    // Scale the channel offsets together to keep the hue, rounding to bytes.
+    const offsets = rgb.map(channel => originalChroma ? Math.round((channel - minimum) * chroma / originalChroma) : 0);
+    const maxLevel = 255 - chroma;
+    const shifts = rgb.map((channel, i) => channel - offsets[i]!);
+    const distanceAt = (level: number) => shifts.reduce((sum, shift) => sum + (level - shift) ** 2, 0);
+    // The common channel offset nearest the original RGB is their mean.
+    const closest = Math.max(0, Math.min(maxLevel, Math.round((shifts[0]! + shifts[1]! + shifts[2]!) / 3)));
+    if (distanceAt(closest) >= bestDistance) continue;
+
+    const consider = (level: number): boolean => {
+      const hex = "#" + offsets.map(channel => (channel + level).toString(16).padStart(2, "0")).join("");
+      const measured = contrastRatioAA(hex, background);
+      if (!measured?.passes) return false;
+      const distance = distanceAt(level);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = { hex, ratio: measured.ratio };
+      }
+      return true;
+    };
+    if (consider(closest)) continue;
+    // On either side of a failing shade the first passing level is closest.
+    // Each channel increases with level, so the publish verdict has at most
+    // one such boundary on each side.
+    for (const end of [0, maxLevel]) {
+      if (end === closest || !consider(end)) continue;
+      let failing = closest, passing = end;
+      while (Math.abs(passing - failing) > 1) {
+        const middle = Math.floor((passing + failing) / 2);
+        if (consider(middle)) passing = middle;
+        else failing = middle;
+      }
+    }
+  }
+  return best;
+}
+
+function renderReadability(theme: ThemeRecord, funnelId: string | undefined): string {
+  const { roles, design } = resolveTokens(getFunnelDesign(), { theme_id: theme.id }, null, theme);
+  const backgrounds = {
+    ...roles, reassurance_badge: design.reassuranceBadge.background, tooltip: design.color.primaryDark,
+    range_label: design.rangeQuestion.filledTrackColor, button_hover: design.primaryButton.hoverBackground,
+    header: design.header.backgroundColor,
+  };
+  type Background = keyof typeof backgrounds;
+  const pairs: Array<[FunnelTokenRole, Background]> = [
+    // The two publish pairs, plus the page, card, link, field and category
+    // colours. A control's optional role is resolved just as it is in preview.
+    ["text_primary", "page_background"], ["text_primary", "card_background"],
+    ["text_muted", "page_background"], ["text_muted", "card_background"],
+    ["button_primary_text", "button_primary_bg"], ["brand_primary", "page_background"],
+    ["button_primary_text", "button_hover"], ["accent", "header"],
+    ["error", "card_background"], ["error", "page_background"],
+    ["accent", "page_background"], ["accent", "card_background"],
+    // Range steppers, hovered answer cards and top-bar disclosures
+    // (default-funnel/styles.ts). A solid highlight uses primary text on brand.
+    ["brand_primary", "card_background"], ["brand_primary", "button_secondary_bg"],
+    ["text_primary", "button_secondary_bg"], ["text_muted", "button_secondary_bg"],
+    ["text_primary", "brand_primary"], ["text_primary", "surface_wash"], ["text_muted", "surface_wash"],
+    // The percent label crosses the progress fill and its unfilled track
+    // (styles.ts:4156–4166). Numbered active steps use the same ink on brand.
+    ["card_background", "brand_primary"], ["card_background", "border"],
+    ["card_background", "tooltip"], ["card_background", "range_label"],
+    ["success", "reassurance_badge"],
+  ];
+  // The footer may choose a different readable ink or surface for this
+  // theme. Reuse its actual selections and list each role pair only once.
+  function addPair(foreground: FunnelTokenRole, background: FunnelTokenRole) {
+    if (foreground !== background && !pairs.some(([fg, bg]) => fg === foreground && bg === background)) {
+      pairs.push([foreground, background]);
+    }
+  }
+  const footer = themeFooterPalette(roles);
+  addPair(footer.text, footer.background);
+  addPair(footer.link, footer.background);
+
+  // Checkout can substitute a readable ink when the operator's chosen pair
+  // fails. Show the authored colours before that fallback and offer a fix.
+  const checkout = dynThemeCssVars(theme);
+  const checkoutColour = (field: string) => FUNNEL_TOKEN_ROLES.find(role =>
+    checkout[`--lg-dyn-checkout-${field}`] === `var(--lg-dyn-role-${role})`);
+  const badge = checkoutColour("badge"), crossed = checkoutColour("crossed-colour");
+  if (badge && crossed) {
+    const surfaces: FunnelTokenRole[] = ["card_background"];
+    if (checkout["--lg-dyn-checkout-selected"] === "filled") surfaces.push("button_secondary_bg");
+    for (const surface of surfaces) {
+      addPair("success", surface);
+      if (checkout["--lg-dyn-checkout-crossed"] === "strike_colour") addPair(crossed, surface);
+    }
+    addPair("button_primary_text", badge);
+    addPair("button_primary_text", "accent");
+  }
+  const labels = {
+    page_background: "Page", card_background: "Cards", reassurance_badge: "Reassurance badge",
+    tooltip: "Tooltip", range_label: "Range label", button_hover: "Button on hover", header: "Header",
+  };
+  function label(role: Background): string {
+    return Object.hasOwn(labels, role) ? labels[role as keyof typeof labels] : funnelTokenRoleLabel(role);
+  }
+  const suggestions = new Map<string, ReturnType<typeof nearestReadableColour>>();
+  const rows = pairs.map(([fg, bg]) => {
+    const colour = roles[fg], surface = backgrounds[bg];
+    const verdict = contrastRatioAA(colour, surface);
+    const combination = colour + "/" + surface;
+    if (verdict && !verdict.passes && !suggestions.has(combination)) {
+      suggestions.set(combination, nearestReadableColour(colour, surface));
+    }
+    const suggestion = suggestions.get(combination);
+    const id = `${fg}-${bg}`;
+    let ink = label(fg);
+    if (fg === "card_background") ink = bg === "tooltip" || bg === "range_label" ? "Label text (Cards)" : "Progress numbers (Cards)";
+    if (fg === "brand_primary" && bg === "page_background") ink = "Brand (as link text)";
+    const ratio = verdict ? `${verdict.ratio} : 1` : "Unavailable";
+    const result = verdict ? (verdict.passes ? "Readable" : "Hard to read") : "Cannot measure";
+    return `<tr data-tm-read-pair="${id}" data-tm-fg="${fg}" data-tm-bg="${bg}" data-fg-colour="${escapeHtml(colour)}" data-bg-colour="${escapeHtml(surface)}" data-ratio="${verdict?.ratio ?? ""}" tabindex="-1">
+      <td>${ink}</td><td>${label(bg)}</td><td>${ratio}</td><td data-tm-read-result>${result}</td></tr>
+      ${suggestion ? `<tr data-tm-suggestion-for="${id}"><td colspan="4">Suggested ${label(fg)} colour <strong>${suggestion.hex}</strong> (${suggestion.ratio} : 1).
+        <div><button type="button" data-tm-use-colour="${suggestion.hex}" data-role="${fg}">Use it</button>
+        <button type="button" data-tm-ignore-pair="${id}">Ignore for this funnel</button></div></td></tr>` : ""}`;
+  }).join("");
+  return `<section id="tm-readability" role="region" aria-labelledby="tm-colours-readable-tab" data-theme-id="${escapeHtml(theme.id)}" data-scope="${escapeHtml(funnelId ?? theme.id)}" data-href="${escapeHtml(buildThemesHref(theme.id, ""))}" hidden>
+    <div id="tm-read-results"><table><caption>Readability check (every text on its background)</caption>
+      <thead><tr><th scope="col">Text</th><th scope="col">On</th><th scope="col">Ratio</th><th scope="col">Result</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+    <label><input type="checkbox" id="tm-warn-readability" checked> Warn me while I pick a colour (same check as the publish check)</label>
+    <p>The publish check uses the same ${WCAG_AA_MIN_CONTRAST} : 1 minimum.</p>
+    <p id="tm-read-error" role="status" hidden>The readability check could not be refreshed. <button type="button" id="tm-read-retry">Try again</button></p>
+  </section>`;
+}
+
 // ---------------------------------------------------------------------------
 // TOP BAR (golden :631-636)
 // ---------------------------------------------------------------------------
@@ -776,7 +903,6 @@ export const EXTRA_ROLE_META: ReadonlyArray<{ key: ThemeRecordExtraRoleKey; labe
 // wording, same mechanism, on the rail (quotes-tabs/themes.ts
 // THEME_FONT_LABELS) — the two were deliberately converged; do not let them
 // drift apart again.
-const THEME_RECORD_FONT_LEGACY_NAMES: ReadonlySet<ThemeRecordFontName> = new Set(["Newsreader", "Inter", "Roboto Mono"]);
 // Fresh (self-hosted) choices first, unavailable-labelled last — DISPLAY
 // ORDER only; every name THEME_RECORD_FONT_NAMES carries is still present
 // and still the exact PATCH value (I1: values never change, only what is
@@ -829,7 +955,6 @@ const THEME_RECORD_FONT_SELECT_NAMES: readonly ThemeRecordFontName[] = [
 // that markup lives in quotes-tabs/themes.ts, not in this file. So: one
 // vocabulary, one sentence, two registers, each forced by where the sentence
 // has to sit. If the rail ever gains a server-known stored id, converge them.
-const FONT_NOT_SERVED_NOTE = "Shows as default font";
 
 // FIX ROUND F3 (MINOR-1) — ONE FONT VOCABULARY, FINISHED.
 // N20 asks for one vocabulary across this manager and the funnel-theme rail.
@@ -848,7 +973,7 @@ function fontOptionsHtml(selected: ThemeRecordFontName): string {
   const optionFor = (name: ThemeRecordFontName): string => {
     const isSelected = name === selected;
     const notOffered = THEME_RECORD_FONT_LEGACY_NAMES.has(name) && !isSelected ? " hidden" : "";
-    return `<option value="${escapeHtml(name)}"${isSelected ? " selected" : ""}${notOffered}>${escapeHtml(name)}</option>`;
+    return `<option value="${escapeHtml(name)}"${isSelected ? " selected" : ""}${notOffered} style="font-family:${escapeHtml(TM_FONT_PREVIEW_STACK[name])}">${escapeHtml(name)}</option>`;
   };
   const offered = THEME_RECORD_FONT_SELECT_NAMES.filter((n) => !THEME_RECORD_FONT_LEGACY_NAMES.has(n)).map(optionFor).join("");
   const notServed = THEME_RECORD_FONT_SELECT_NAMES.filter((n) => THEME_RECORD_FONT_LEGACY_NAMES.has(n)).map(optionFor).join("");
@@ -867,12 +992,24 @@ function fontSelectRow(id: string, label: string, current: ThemeRecordFontName, 
   const note = THEME_RECORD_FONT_LEGACY_NAMES.has(current)
     ? `<div data-tm-font-note="${escapeHtml(id)}" style="font-size:11.5px;color:${TM_COLOR.subtitle};margin-top:5px">${escapeHtml(FONT_NOT_SERVED_NOTE)}</div>`
     : "";
-  return `<div><div style="font-size:12px;font-weight:600;color:${TM_COLOR.fieldLabel};margin-bottom:5px">${escapeHtml(label)}</div>
+  return `<div><label for="${id}" style="display:block;font-size:12px;font-weight:600;color:${TM_COLOR.fieldLabel};margin-bottom:5px">${escapeHtml(label)}</label>
           <div class="tm-font-select-wrap" style="position:relative;display:flex;align-items:center;justify-content:space-between;padding:9px 12px;border:1px solid ${TM_COLOR.lineControl};border-radius:8px">
-            <select id="${id}" data-theme-id="${escapeHtml(themeId)}" style="appearance:none;-webkit-appearance:none;border:0;background:transparent;outline:none;font-family:${TM_FONT_PREVIEW_STACK[current]};font-size:14px;color:${TM_COLOR.fontPreview};width:100%;cursor:pointer">${fontOptionsHtml(current)}</select>
+            <select id="${id}" data-theme-id="${escapeHtml(themeId)}" ${id === "tm-headline-font" ? 'title="Headline font" ' : ""}style="appearance:none;-webkit-appearance:none;border:0;background:transparent;outline:none;font-family:${TM_FONT_PREVIEW_STACK[current]};font-size:14px;color:${TM_COLOR.fontPreview};width:100%;cursor:pointer">${fontOptionsHtml(current)}</select>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" style="pointer-events:none;flex:0 0 auto"><path d="M6 9l6 6 6-6" stroke="${TM_COLOR.chevron}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </div>${note}
         </div>`;
+}
+
+function fontPictures(current: ThemeRecordFontName): string {
+  return `<fieldset class="tm-font-pictures"><legend>Heading font</legend><div>${THEME_HEADING_FONT_PICTURES.map(name => {
+    const fallback = THEME_RECORD_FONT_LEGACY_NAMES.has(name) ? ` title="Uses the default font when ${escapeHtml(name)} is unavailable."` : "";
+    return `<button type="button" data-tm-font-picture="${escapeHtml(name)}" aria-pressed="${name === current}" style="font-family:${escapeHtml(TM_FONT_PREVIEW_STACK[name])}"${fallback}>
+      <b aria-hidden="true">Aa</b>${escapeHtml(name)}</button>`;
+  }).join("")}</div></fieldset>`;
+}
+
+function themeSubtab(id: string, panelId: string, name: string, selected = false): string {
+  return `<button type="button" id="${id}" aria-controls="${panelId}" aria-pressed="${selected}">${name}</button>`;
 }
 
 // Gap-fix G row 3 - "Headline size (px)" and "Headline weight" in the Type
@@ -1285,7 +1422,13 @@ function renderCenterEditor(
       <div style="font-size:12.5px;color:${TM_COLOR.themeUse};margin-bottom:24px">${escapeHtml(themeUseLine(matches))}</div>
 
       <div id="tm-panel-colours">
-      <div data-colour-tabs></div><div data-colour-main>
+      <div data-colour-tabs data-tm-subtabs role="group" aria-label="Colour settings">
+        ${themeSubtab("tm-colours-main-tab", "tm-colours-main", "Main", true)}
+        ${themeSubtab("tm-colours-readable-tab", "tm-readability", "Readable")}
+        ${themeSubtab("tm-colours-links-tab", "tm-colours-links", "Links")}
+      </div><div data-colour-main id="tm-colours-main" role="region" aria-labelledby="tm-colours-main-tab">
+      <div role="status" aria-live="polite"><button type="button" id="tm-read-warning" aria-controls="tm-readability" hidden></button>
+        <button type="button" id="tm-read-quick-fix" hidden>Use it</button></div>
       <div style="font-size:11px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:${TM_COLOR.sectionEyebrow};margin-bottom:13px">Colors — semantic roles</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px 22px;margin-bottom:11px">
         ${colorRows}
@@ -1298,15 +1441,29 @@ function renderCenterEditor(
       </div>
       ${colourModeHtml(theme.extra_roles?.button_primary_bg?.toLowerCase() === theme.roles.brand_primary.toLowerCase())}
       </div>
-      ${colourLinksHtml(false)}
+      ${renderReadability(theme, primaryUsage(matches)?.funnelPublicId)}
+      <div id="tm-colours-links" role="region" aria-labelledby="tm-colours-links-tab" hidden>${colourLinksHtml(false)}</div>
       </div>
 
       <div id="tm-panel-type">
       <div style="font-size:11px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:${TM_COLOR.sectionEyebrow};margin-bottom:13px">Typography</div>
+      <div data-tm-subtabs role="group" aria-label="Typography settings">
+        ${themeSubtab("tm-type-fonts-tab", "tm-type-fonts", "Fonts", true)}
+        ${themeSubtab("tm-type-sizes-tab", "tm-type-sizes", "Sizes")}
+      </div>
+      <div id="tm-type-fonts" role="region" aria-labelledby="tm-type-fonts-tab">
+      ${fontPictures(theme.typography.headline_font)}
       <div data-pin="8.4-typography-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-bottom:14px">
-        ${fontSelectRow("tm-headline-font", "Headline font", theme.typography.headline_font, theme.id)}
+        ${fontSelectRow("tm-headline-font", "All heading fonts", theme.typography.headline_font, theme.id)}
         ${fontSelectRow("tm-body-font", "Body font", theme.typography.body_font, theme.id)}
       </div>
+      ${headlineTypeSelectRow("tm-headline-weight", "Headline weight", "headline_weight", HEADLINE_WEIGHT_OPTS, theme.typography.headline_weight, theme.id)}
+      </div>
+      <div id="tm-type-sizes" role="region" aria-labelledby="tm-type-sizes-tab" hidden>
+      <label for="tm-body-px">Body text size, exact</label>
+      <div class="tm-body-size"><input type="number" id="tm-body-px" min="10" max="24" step="any" value="${theme.typography.base_px}" data-theme-id="${escapeHtml(theme.id)}" aria-describedby="tm-body-px-range">
+        <span id="tm-body-px-range">px (10–24)</span></div>
+      <div id="tm-body-px-error" role="status" hidden>Enter a size from 10 to 24 px.</div>
       <!-- P6b round 2 (deliverable 3) — the display-only size ramp
            (theme.ts ThemeRecordTypography.display_size), mirroring the
            inline theme editor's SAME "Display size" control (Round-4 P6b
@@ -1314,9 +1471,9 @@ function renderCenterEditor(
       <div style="max-width:50%;margin-bottom:24px"><div style="font-size:12px;font-weight:600;color:${TM_COLOR.fieldLabel};margin-bottom:6px">Display size</div>${segmentedControl("typography", "display_size", DISPLAY_SIZE_OPTS, theme.typography.display_size ?? "m", theme.id)}</div>
       <div data-pin="g-headline-type" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:6px">
         ${headlineTypeSelectRow("tm-headline-px", "Headline size (px)", "headline_px", HEADLINE_PX_OPTS, theme.typography.headline_px, theme.id)}
-        ${headlineTypeSelectRow("tm-headline-weight", "Headline weight", "headline_weight", HEADLINE_WEIGHT_OPTS, theme.typography.headline_weight, theme.id)}
       </div>
       <div style="font-size:11.5px;color:${TM_COLOR.subtitle};line-height:1.45;margin-bottom:24px">An exact headline size replaces the Display size above for question headlines on every screen width.</div>
+      </div>
       </div>
 
       <div id="tm-panel-shapes">
@@ -1357,14 +1514,6 @@ function renderCenterEditor(
           ${extraAdvRows}
       </div>
       <div style="height:1px;background:${TM_COLOR.topbarBorder};margin:20px 0 16px"></div>
-      <!-- P6b (deliverable 1 — the operator's explicit demand, no golden line
-           ref: DELETE was out of scope for the original v3.1 §10.1 CRUD).
-           IN-USE guard lives server-side (themes-handlers.ts deleteTheme-
-           Handler); this button just surfaces it + relays a 409's plain-
-           language funnel listing through the SAME #tm-error banner every
-           other failure here already uses (showError). Reuses TM_COLOR.
-           errText + the EXISTING literal #FBEEEC (the #tm-error banner's own
-           background, THEME_MGR_STYLES below) -- zero new hex introduced. -->
       <button type="button" id="tm-delete-theme" class="tm-delete-theme" data-tm-delete-theme="${escapeHtml(theme.id)}" data-tm-delete-theme-name="${escapeHtml(theme.name)}" style="display:inline-flex;align-items:center;gap:7px;padding:8px 13px;border:1px solid ${TM_COLOR.cardBorder};border-radius:8px;cursor:pointer;background:transparent;color:${TM_COLOR.errText};font-weight:600;font-size:12.5px">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M4 7h16M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2m2 0v13a1 1 0 01-1 1H8a1 1 0 01-1-1V7h10z" stroke="${TM_COLOR.errText}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Delete theme
@@ -1491,6 +1640,24 @@ function renderRightPanel(
 // 1280: scrollTop 1470 brings the A/B rail into the viewport).
 export const THEME_MGR_STYLES = `
 ${COLOUR_TOOLS_STYLE}
+${THEME_FONT_PREVIEW_CSS}
+[data-tm-subtabs]{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 12px}
+[data-tm-subtabs] button{font:inherit;color:inherit;background:transparent;border:0;padding:4px 9px;cursor:pointer}
+[data-tm-subtabs] [aria-pressed="true"]{font-weight:700;box-shadow:inset 0 -2px currentColor}
+#tm-readability{font-size:13px}
+#tm-read-results table{border-collapse:collapse;width:100%;margin-bottom:12px}
+#tm-read-results caption,.tm-font-pictures legend{font-weight:700;text-align:left;margin-bottom:8px}
+#tm-read-results th,#tm-read-results td{text-align:left;padding:6px 3px;vertical-align:top;border-bottom:1px solid ${TM_COLOR.divider}}
+#tm-read-results [data-tm-suggestion-for] button{margin:4px 4px 0 0}
+#tm-read-warning{font:inherit;text-align:left;background:transparent;color:inherit;border:0;padding:0;margin-bottom:12px;text-decoration:underline;cursor:pointer}
+.tm-font-pictures{border:0;padding:0;margin:0 0 12px}
+.tm-font-pictures div{display:flex;gap:5px;flex-wrap:wrap}
+.tm-font-pictures button{border:1px solid ${TM_COLOR.lineControl};border-radius:7px;background:transparent;color:inherit;padding:6px 9px;cursor:pointer}
+.tm-font-pictures b{display:block;font-size:18px}
+.tm-font-pictures [aria-pressed="true"]{outline:2px solid currentColor;outline-offset:-2px}
+.tm-font-note{font-size:11.5px;color:${TM_COLOR.subtitle};margin-top:5px}
+.tm-body-size{display:flex;align-items:center;gap:8px;margin:5px 0 16px}
+.tm-body-size input{width:6em}
 .tm-tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:18px;border-bottom:1px solid ${TM_COLOR.divider}}
 .tm-tabs [role="tab"]{border:0;border-bottom:2px solid transparent;background:transparent;color:${TM_COLOR.fieldLabel};padding:7px 9px;cursor:pointer;font:inherit;text-decoration:none}
 .tm-tabs [aria-selected="true"]{border-bottom-color:${TM_COLOR.navy};color:${TM_COLOR.navy};font-weight:700}
@@ -1602,6 +1769,8 @@ export const THEME_MGR_SCRIPT = `
   var canvasError = document.querySelectorAll('.lg-theme-canvas-error')[0];
   var previewVersion = 0;
   var saveQueue = Promise.resolve();
+  var readability;
+  var recordColourRoles = ${JSON.stringify({ ...THEME_RECORD_ROLE_TO_TOKEN_ROLE, ...THEME_RECORD_EXTRA_ROLE_TO_TOKEN_ROLE })};
 
   function refreshCanvas(version) {
     fetch('${CANVAS_PREVIEW_PATH}', {
@@ -1632,6 +1801,7 @@ export const THEME_MGR_SCRIPT = `
 
     var record = reply && reply.item;
     if (!record) { return; }
+    if (readability) { readability.saved(patch); }
     var segs = document.querySelectorAll('[data-tm-seg]');
     for (var i = 0; i < segs.length; i++) {
       var seg = segs[i];
@@ -1728,19 +1898,84 @@ export const THEME_MGR_SCRIPT = `
   function wireFontSelect(id, field) {
     var el = document.getElementById(id);
     if (!el) { return; }
-    el.addEventListener('change', function () {
-      var themeId = el.getAttribute('data-theme-id');
+    var stacks = ${JSON.stringify(TM_FONT_PREVIEW_STACK)};
+    var legacy = ${JSON.stringify([...THEME_RECORD_FONT_LEGACY_NAMES])};
+    var pictures = field === 'headline_font' ? document.querySelectorAll('[data-tm-font-picture]') : [];
+    var confirmed = el.value, requested = confirmed;
+    function paint(font) {
+      el.style.fontFamily = stacks[font];
+      Array.prototype.forEach.call(pictures, function (button) {
+        button.setAttribute('aria-pressed', String(button.getAttribute('data-tm-font-picture') === font));
+      });
+    }
+    function updateOptions(font) {
+      var isLegacy = legacy.indexOf(font) !== -1;
+      var note = document.querySelector('[data-tm-font-note="' + id + '"]');
+      var group = el.querySelector('optgroup');
+      if (isLegacy && !note) {
+        var picture = document.querySelector('[data-tm-font-picture="' + font + '"]');
+        note = document.createElement('div');
+        note.setAttribute('data-tm-font-note', id);
+        note.className = 'tm-font-note';
+        note.textContent = picture ? picture.getAttribute('title') : '';
+        el.parentNode.parentNode.appendChild(note);
+      }
+      if (note) note.hidden = !isLegacy;
+      if (isLegacy && !group) {
+        group = document.createElement('optgroup');
+        group.setAttribute('label', note.textContent);
+        el.appendChild(group);
+      }
+      Array.prototype.forEach.call(el.querySelectorAll('option'), function (option) {
+        if (legacy.indexOf(option.value) === -1) return;
+        option.hidden = option.value !== font;
+        if (group && option.parentNode !== group) group.appendChild(option);
+      });
+      if (group) group.hidden = !isLegacy;
+      el.value = font;
+    }
+    function pick() {
+      var font = el.value;
+      if (font === requested) return;
+      requested = font;
+      paint(font);
       var patch = { typography: {} };
-      patch.typography[field] = el.value;
-      patchTheme(themeId, patch, function (record) {
-        var font = record.typography[field];
-        if (el.value !== font) { return; }
-        el.style.fontFamily = ${JSON.stringify(TM_FONT_PREVIEW_STACK)}[font];
-        var note = document.querySelector('[data-tm-font-note="' + id + '"]');
-        if (note && ${JSON.stringify([...THEME_RECORD_FONT_LEGACY_NAMES])}.indexOf(font) === -1) {
-          note.hidden = true;
-          el.querySelector('optgroup').hidden = true;
-        }
+      patch.typography[field] = font;
+      patchTheme(el.getAttribute('data-theme-id'), patch, function (record) {
+        confirmed = record.typography[field];
+        if (el.value === confirmed) updateOptions(confirmed);
+      }, function () {
+        if (el.value !== font) return;
+        requested = el.value = confirmed;
+        paint(confirmed);
+      });
+    }
+    el.addEventListener('change', pick);
+    Array.prototype.forEach.call(pictures, function (button) {
+      button.addEventListener('click', function () {
+        el.value = button.getAttribute('data-tm-font-picture');
+        pick();
+      });
+    });
+  }
+
+  function wireBodySize() {
+    var el = document.getElementById('tm-body-px');
+    if (!el) return;
+    var error = document.getElementById('tm-body-px-error');
+    var confirmed = Number(el.value), requested = confirmed;
+    el.addEventListener('change', function () {
+      var size = Number(el.value);
+      var valid = el.value !== '' && isFinite(size) && size >= Number(el.min || 10) && size <= Number(el.max || 24);
+      el.setAttribute('aria-invalid', String(!valid));
+      error.hidden = valid;
+      if (!valid || size === requested) return;
+      requested = size;
+      patchTheme(el.getAttribute('data-theme-id'), { typography: { base_px: size } }, function (record) {
+        confirmed = record.typography.base_px;
+        el.setAttribute('value', String(confirmed));
+      }, function () {
+        if (size === requested) requested = confirmed;
       });
     });
   }
@@ -1749,16 +1984,185 @@ export const THEME_MGR_SCRIPT = `
     return value.replace(${SHORT_HEX}, '${EXPANDED_HEX}').toLowerCase();
   }
 
+  function wireSubtabs() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-tm-subtabs]'), function (strip) {
+      var buttons = strip.querySelectorAll('button');
+      Array.prototype.forEach.call(buttons, function (button) {
+        button.addEventListener('click', function () {
+          Array.prototype.forEach.call(buttons, function (other) {
+            var selected = button === other;
+            other.setAttribute('aria-pressed', String(selected));
+            document.getElementById(other.getAttribute('aria-controls')).hidden = !selected;
+          });
+          if (readability && button.id === 'tm-colours-readable-tab') readability.opened();
+        });
+      });
+    });
+  }
+
+  function mountReadability(save, isSaving) {
+    var panel = document.getElementById('tm-readability');
+    if (!panel) return;
+    var results = document.getElementById('tm-read-results');
+    var warn = document.getElementById('tm-warn-readability');
+    var warning = document.getElementById('tm-read-warning');
+    var quickFix = document.getElementById('tm-read-quick-fix');
+    var error = document.getElementById('tm-read-error');
+    var readableTab = document.getElementById('tm-colours-readable-tab');
+    var pref = 'lg-theme.warn-readability';
+    var scope = 'lg-theme.ignored.' + panel.getAttribute('data-scope') + '.' + panel.getAttribute('data-theme-id') + '.';
+    var memory = {}, version = 0, stale = false, loading = false, fixing = false;
+    var pickedRoles = [], mainSuggestion, focusAfterFix;
+    function preference(key) {
+      if (Object.prototype.hasOwnProperty.call(memory, key)) return memory[key];
+      try { return window.localStorage.getItem(key); } catch (err) { return null; }
+    }
+    function remember(key, value) {
+      memory[key] = value;
+      try { window.localStorage.setItem(key, value); } catch (err) {}
+    }
+    function coloursOf(row) {
+      return (row.getAttribute('data-fg-colour') + '/' + row.getAttribute('data-bg-colour')).toLowerCase();
+    }
+    function pairRow(id) { return results.querySelector('[data-tm-read-pair="' + id + '"]'); }
+    function paint() {
+      var count = 0, first, affected;
+      Array.prototype.forEach.call(results.querySelectorAll('[data-tm-suggestion-for]'), function (action) {
+        var pair = action.getAttribute('data-tm-suggestion-for'), row = pairRow(pair);
+        action.hidden = preference(scope + pair) === coloursOf(row);
+        action.querySelector('[data-tm-use-colour]').disabled = stale || loading || isSaving();
+        if (action.hidden) {
+          row.querySelector('[data-tm-read-result]').textContent = 'Ignored for this funnel';
+        } else {
+          count++;
+          if (!first) first = row;
+          if (!affected && (pickedRoles.indexOf(row.getAttribute('data-tm-fg')) !== -1 ||
+              pickedRoles.indexOf(row.getAttribute('data-tm-bg')) !== -1)) affected = row;
+        }
+      });
+      var shown = affected || first;
+      mainSuggestion = shown && results.querySelector('[data-tm-suggestion-for="' + shown.getAttribute('data-tm-read-pair') + '"]').querySelector('[data-tm-use-colour]');
+      quickFix.hidden = !warn.checked || !mainSuggestion || stale;
+      quickFix.disabled = quickFix.hidden || isSaving();
+      warning.hidden = !warn.checked || (error.hidden && (!count || stale));
+      if (!error.hidden) {
+        warning.textContent = 'The readability check could not be refreshed. Try again in Readable.';
+      } else if (!warning.hidden) {
+        var cells = shown.querySelectorAll('td');
+        warning.textContent = cells[0].textContent + ' on ' + cells[1].textContent + ' (' + cells[2].textContent +
+          ') is hard to read. Suggested ' + mainSuggestion.getAttribute('data-tm-use-colour') + '. ' +
+          (count > 1 ? 'Review all ' + count + ' warnings' : 'Review warning') + ' in Readable.';
+      }
+    }
+    function refresh() {
+      var Parser = typeof DOMParser === 'function' ? DOMParser : window.DOMParser;
+      var current = ++version;
+      stale = true;
+      error.hidden = true;
+      if (!Parser) { error.hidden = false; paint(); return; }
+      loading = true;
+      results.setAttribute('aria-busy', 'true');
+      paint();
+      fetch(panel.getAttribute('data-href'), { method: 'GET', cache: 'no-store' }).then(function (response) {
+        if (!response.ok) throw new Error();
+        return response.text();
+      }).then(function (html) {
+        if (version !== current) return;
+        var fresh = new Parser().parseFromString(html, 'text/html').getElementById('tm-readability');
+        if (!fresh || fresh.getAttribute('data-theme-id') !== panel.getAttribute('data-theme-id') ||
+            fresh.getAttribute('data-scope') !== panel.getAttribute('data-scope')) throw new Error();
+        var incoming = fresh.querySelector('#tm-read-results');
+        if (!incoming) throw new Error();
+        // Move just the server-rendered table. The picker, toggle and tab
+        // keep their focus and listeners throughout the live apply.
+        results.textContent = '';
+        while (incoming.firstChild) results.appendChild(incoming.firstChild);
+        stale = false;
+      }).catch(function () {
+        if (version === current) error.hidden = false;
+      }).then(function () {
+        if (version !== current) return;
+        loading = false;
+        results.setAttribute('aria-busy', 'false');
+        paint();
+        if (focusAfterFix && !stale) {
+          var active = document.activeElement;
+          if (!active || active === document.body || active === focusAfterFix.button) {
+            if (focusAfterFix.main && !document.getElementById('tm-colours-main').closest('[hidden]')) {
+              (warning.hidden ? document.getElementById('tm-colours-main-tab') : warning).focus();
+            } else if (!focusAfterFix.main && !panel.closest('[hidden]')) {
+              (pairRow(focusAfterFix.pair) || readableTab).focus();
+            }
+          }
+          focusAfterFix = null;
+        }
+      });
+    }
+    warn.checked = preference(pref) !== 'off';
+    warn.addEventListener('change', function () {
+      remember(pref, warn.checked ? 'on' : 'off');
+      if (!warn.checked) {
+        version++;
+        loading = false;
+        results.setAttribute('aria-busy', 'false');
+      }
+      if (warn.checked && stale) refresh();
+      else paint();
+    });
+    warning.addEventListener('click', function () { readableTab.click(); readableTab.focus(); });
+    function useSuggestion(button, trigger) {
+      if (!button || stale || loading || isSaving() || button.disabled) return;
+      var changes = {};
+      changes[button.getAttribute('data-role')] = button.getAttribute('data-tm-use-colour');
+      focusAfterFix = { button: trigger, main: trigger === quickFix,
+        pair: button.closest('[data-tm-suggestion-for]').getAttribute('data-tm-suggestion-for') };
+      fixing = true;
+      // A suggestion edits its one role. Manual brand picks follow the
+      // operator's Brand and buttons link.
+      save(changes, trigger, function () { focusAfterFix = null; }).then(function () { fixing = false; });
+    }
+    quickFix.addEventListener('click', function () {
+      if (!quickFix.disabled) useSuggestion(mainSuggestion, quickFix);
+    });
+    document.getElementById('tm-read-retry').addEventListener('click', refresh);
+    results.addEventListener('click', function (event) {
+      var button = event.target.closest('button');
+      if (!button || stale || isSaving()) return;
+      var ignore = button.getAttribute('data-tm-ignore-pair');
+      if (ignore) {
+        var row = pairRow(ignore);
+        remember(scope + ignore, coloursOf(row));
+        paint();
+        row.focus();
+      } else if (button.hasAttribute('data-tm-use-colour')) {
+        useSuggestion(button, button);
+      }
+    });
+    paint();
+    return {
+      paint: paint,
+      opened: function () { if (stale && !loading) refresh(); },
+      saved: function (patch) {
+        if (patch.roles || patch.extra_roles) {
+          pickedRoles = Object.keys(patch.roles || {}).concat(Object.keys(patch.extra_roles || {}))
+            .map(function (role) { return recordColourRoles[role]; });
+        }
+        stale = true;
+        if (warn.checked || fixing || !panel.closest('[hidden]')) refresh();
+        else { version++; loading = false; paint(); }
+      }
+    };
+  }
+
   ${COLOUR_TOOLS_SCRIPT}
   function wireHexInputs() {
     var inputs = document.querySelectorAll('[data-tm-hex], [data-tm-colour]');
     if (!inputs.length) return;
     var panel = document.getElementById('tm-panel-colours');
     var themeId = inputs[0].getAttribute('data-theme-id');
-    var tokens = ${JSON.stringify({ ...THEME_RECORD_ROLE_TO_TOKEN_ROLE, ...THEME_RECORD_EXTRA_ROLE_TO_TOKEN_ROLE })};
     var exact = {}, pending = {};
     Array.prototype.forEach.call(inputs, function (el) {
-      var role = tokens[el.getAttribute('data-role')];
+      var role = recordColourRoles[el.getAttribute('data-role')];
       if (el.hasAttribute('data-tm-hex')) exact[role] = el;
       el.addEventListener('change', function () {
         var previous = pending[role] ? pending[role][role] : el.getAttribute('value');
@@ -1768,7 +2172,7 @@ export const THEME_MGR_SCRIPT = `
     function read(role) {
       return pending[role] ? pending[role][role] : exact[role].getAttribute('value') || undefined;
     }
-    function save(changes, origin) {
+    function save(changes, origin, onError) {
       var patch = {};
       var edited = Object.keys(changes);
       edited.forEach(function (role) {
@@ -1777,7 +2181,8 @@ export const THEME_MGR_SCRIPT = `
         patch[top][field.getAttribute('data-role')] = changes[role];
         pending[role] = changes;
       });
-      patchTheme(themeId, patch, function (record) {
+      if (readability) readability.paint();
+      return patchTheme(themeId, patch, function (record) {
         edited.forEach(function (role) {
           var field = exact[role], key = field.getAttribute('data-role');
           var hex = record[field.getAttribute('data-top')][key];
@@ -1797,12 +2202,13 @@ export const THEME_MGR_SCRIPT = `
           });
           if (key === 'brand_primary') document.querySelector('[data-tm-brand-code]').textContent = 'brand ' + hex;
         });
-      }).then(function () {
+      }, onError).then(function () {
         edited.forEach(function (role) { if (pending[role] === changes) delete pending[role]; });
         tools.refresh();
+        if (readability) readability.paint();
       });
     }
-    mountColourTabs(panel, 'tm-colours');
+    readability = mountReadability(save, function () { return Object.keys(pending).length > 0; });
     var tools = mountColourTools(panel, read, save);
     tools.populate(false, JSON.parse(document.querySelector('[data-colour-base]').textContent));
   }
@@ -2206,11 +2612,13 @@ export const THEME_MGR_SCRIPT = `
     });
   }
   wireThemeTabs();
+  wireSubtabs();
   wireSegments();
   wireFontSelect('tm-headline-font', 'headline_font');
   wireFontSelect('tm-body-font', 'body_font');
   wireHeadlineSelect('tm-headline-px');
   wireHeadlineSelect('tm-headline-weight');
+  wireBodySize();
   wireHexInputs();
   wireColourSources();
   wireNameInput();
