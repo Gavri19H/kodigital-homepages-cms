@@ -200,7 +200,7 @@ const wiredSliders = new WeakSet<HTMLElement>();
 const sliderAnswers = new Set<(key: string) => void>();
 
 const rulerCss = `
-.l1-slider-ruler{position:absolute;top:calc(100% + var(--lg-space-xs,.25rem));left:0;right:0;height:.5rem;pointer-events:none;color:var(--lg-dyn-role-text_secondary,var(--lg-role-text_secondary,currentColor))}
+.l1-slider-ruler{position:absolute;top:calc(100% + var(--lg-space-xs,.25rem));left:0;right:0;height:.5rem;pointer-events:none;color:var(--lg-dyn-role-text_muted,var(--lg-role-text_muted,currentColor))}
 .l1-slider-ruler>span{position:absolute;top:0;height:65%;border-left:1px solid currentColor}
 .l1-slider-ruler>span:nth-child(5n+1),.l1-slider-ruler>span:last-child{height:100%}
 `;
