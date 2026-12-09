@@ -13,6 +13,13 @@ const defaults = {
   line: "primary", fill: "primary-wash", good: "success", mid: "accent",
   bad: "error", labels: "text", track: "border", highlight: "accent",
 } satisfies Record<VisualToken, PaletteName>;
+export const themedChartDefaults = {
+  // getComputedStyle resolves these to hex for themeColor. The fallback
+  // palette names also supply the Studio canvas colours.
+  fill: `var(--lg-dyn-ink-wash,${defaults.fill})`,
+  track: `var(--lg-dyn-role-text_muted,${defaults.track})`,
+  line: `var(--lg-dyn-ink-on-wash,${defaults.line})`,
+};
 
 function isVisualColour(value: unknown): value is VisualColour {
   return typeof value === "string" &&

@@ -1,7 +1,9 @@
 import { ensureDynamicRegistered } from "../dynamic";
+import { RATING_COLOURS } from "../dynamic/l6/rating";
+import { themedChartDefaults } from "../dynamic/l6/theme-visuals";
 import { dynThemeGroups, type DynThemeGroupDef } from "../dynamic/registry";
 import { getFunnelDesign } from "./registry";
-import { FUNNEL_TOKEN_ROLES, resolveTokens, type EffectiveTokens, type ThemeRecord } from "./theme";
+import { contrastRatioAA, FUNNEL_TOKEN_ROLES, isDarkPage, resolveTokens, type EffectiveTokens, type ThemeRecord } from "./theme";
 
 export type ThemeRecordDyn = { dyn?: Record<string, Record<string, unknown>> };
 type DynamicTheme = ThemeRecord & ThemeRecordDyn;
@@ -39,12 +41,101 @@ function cssVarBlock(names: readonly string[], values: Record<string, string>, p
   return declarations.length ? `:root{${declarations.join(";")}}` : "";
 }
 
+// Mix the RGB channels of resolved role colours, including shorthand hex.
+function mixHex(from: string, to: string, amount: number): string {
+  const rgb = (colour: string) => {
+    const hex = colour.trim().slice(1);
+    const digits = hex.length <= 4 ? [...hex.slice(0, 3)].map(digit => digit + digit).join("") : hex.slice(0, 6);
+    return Number.parseInt(digits, 16);
+  };
+  const start = rgb(from);
+  const end = rgb(to);
+  return "#" + [16, 8, 0].map(shift => {
+    const a = (start >> shift) & 255;
+    const b = (end >> shift) & 255;
+    return Math.round(a + (b - a) * amount).toString(16).padStart(2, "0");
+  }).join("");
+}
+
+function backdropColour(page: string, text: string): string {
+  const black = "#000000";
+  const original = mixHex(page, black, 0);
+  if (original === black) return black;
+  const onBlack = contrastRatioAA(text, black);
+  let best = black;
+  let bestRatio = onBlack?.ratio ?? 0;
+  // Start at 35% black. If the text needs a lighter shade, approach the
+  // page again while keeping the backdrop darker.
+  const step = onBlack?.passes ? 1 : -1;
+  for (let percent = 35; percent > 0 && percent <= 100; percent += step) {
+    const shade = mixHex(page, black, percent / 100);
+    if (shade === original) continue;
+    const contrast = contrastRatioAA(text, shade);
+    if (contrast?.passes) return shade;
+    if (contrast && contrast.ratio > bestRatio) {
+      best = shade;
+      bestRatio = contrast.ratio;
+    }
+  }
+  return best;
+}
+
+// --lg-dyn-ink-on-<role> is a palette ink for each of the 14 backgrounds.
+// The wash, on-wash and backdrop variables are shared by the dynamic packs.
+function themeInks(roles: EffectiveTokens["roles"]): Record<string, string> {
+  const palette = new Set([roles.text_primary, ...FUNNEL_TOKEN_ROLES.map(role => roles[role])]);
+  function inkOn(...backgrounds: string[]): string {
+    let best = roles.text_primary;
+    let bestRatio = 0;
+    for (const colour of palette) {
+      const ratio = Math.min(...backgrounds.map(background => contrastRatioAA(colour, background)?.ratio ?? 0));
+      if (ratio > bestRatio) {
+        best = colour;
+        bestRatio = ratio;
+      }
+    }
+    return best;
+  }
+
+  const inks: Record<string, string> = {};
+  for (const role of FUNNEL_TOKEN_ROLES) inks[`on-${role}`] = inkOn(roles[role]);
+  // Half-stars paint the same glyph across the chosen fill and the border.
+  for (const role of RATING_COLOURS) inks[`on-${role}-and-border`] = inkOn(roles[role], roles.border);
+  const page = roles.page_background;
+  // Prefer a distinct surface below the 3:1 threshold for foreground graphics.
+  const surfaces = [roles.surface_wash, roles.card_background, roles.button_secondary_bg, roles.border];
+  const wash = surfaces.find(colour => {
+    const ratio = contrastRatioAA(colour, page)?.ratio ?? 0;
+    return ratio > 1 && ratio < 3;
+  }) ?? mixHex(page, inks["on-page_background"]!, 0.12);
+  inks.wash = wash;
+  inks["on-wash"] = inkOn(wash);
+  inks.backdrop = backdropColour(page, roles.text_primary);
+  return inks;
+}
+
 export function dynThemeCss(record: DynamicTheme | null = null, resolvedRoles?: EffectiveTokens["roles"]): string {
   const vars = dynThemeCssVars(record);
   const groups = dynThemeGroups();
   if (groups.length === 0 && record === null) return "";
+  const roles = resolvedRoles ?? resolveTokens(getFunnelDesign(), null, null, record).roles;
+  let inkBlock = "";
+  if (record !== null || isDarkPage(roles.page_background)) {
+    const inks = themeInks(roles);
+    inkBlock = cssVarBlock(Object.keys(inks), inks, "--lg-dyn-ink-");
+    const setChartDefault = (token: keyof typeof themedChartDefaults) => {
+      const key = `--lg-dyn-visuals-${token}`;
+      if (Object.hasOwn(vars, key) && !Object.hasOwn(record?.dyn?.visuals ?? {}, token)) {
+        vars[key] = themedChartDefaults[token];
+      }
+    };
+    setChartDefault("fill");
+    if ((contrastRatioAA(roles.border, roles.page_background)?.ratio ?? 0) >= 3) setChartDefault("track");
+    if ([roles.page_background, roles.card_background, inks.wash!].some(
+      background => (contrastRatioAA(roles.brand_primary, background)?.ratio ?? 0) < 3,
+    )) setChartDefault("line");
+  }
   const declarations = cssVarBlock(Object.keys(vars).sort(), vars);
   const rules = groups.map(group => group.css?.(groupValue(group, record)) ?? "").join("");
-  const roles = resolvedRoles ?? resolveTokens(getFunnelDesign(), null, null, record).roles;
-  return declarations + rules + cssVarBlock(FUNNEL_TOKEN_ROLES, roles, "--lg-dyn-role-");
+  return declarations + rules + cssVarBlock(FUNNEL_TOKEN_ROLES, roles, "--lg-dyn-role-") + inkBlock;
 }

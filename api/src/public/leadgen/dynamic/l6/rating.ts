@@ -93,7 +93,9 @@ const role = (name: string, token: string) => `var(--lg-dyn-role-${name},var(--l
 const STAR_PATH = "M7 1L8.8 5.1L13 5.6L9.9 8.4L10.8 12.5L7 10.3L3.2 12.5L4.1 8.4L1 5.6L5.2 5.1L7 1Z";
 
 function square(fill: "full" | "half", colour: string): string {
-  const ink = role("card_background", "card");
+  const inkRole = colour === role("accent", "accent") ? "accent" : "success";
+  const surface = fill === "half" ? `${inkRole}-and-border` : inkRole;
+  const ink = `var(--lg-dyn-ink-on-${surface},${role("card_background", "card")})`;
   const half = fill === "half"
     ? `<span style="position:absolute;inset-block:0;inset-inline-start:0;width:50%;background:${colour}"></span>` : "";
   const background = fill === "full" ? colour : role("border", "border");
@@ -114,8 +116,8 @@ export function renderRating(props: RatingProps): string {
   if (props.show !== "stars" && props.avatar) {
     const letter = "letter" in props.avatar ? props.avatar.letter : "";
     parts.push(`<span data-lg-rating-avatar aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;` +
-      `flex:none;width:2.5em;height:2.5em;border-radius:var(--lg-radius-full,50%);background:${role("surface_wash", "primary-wash")};` +
-      `color:${role("text_primary", "text")};font-weight:700;line-height:1">${escapeHtml(letter)}</span>`);
+      `flex:none;width:2.5em;height:2.5em;border-radius:var(--lg-radius-full,50%);background:var(--lg-dyn-ink-wash,${role("surface_wash", "primary-wash")});` +
+      `color:var(--lg-dyn-ink-on-wash,${role("text_primary", "text")});font-weight:700;line-height:1">${escapeHtml(letter)}</span>`);
   }
   if (props.show !== "avatar") {
     const full = Math.floor(props.stars);

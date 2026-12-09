@@ -67,7 +67,9 @@ it("emits exactly eight raw CSS variables, preserving hex case and palette names
 
 it("emits all eight defaults in dynamic CSS for a theme without Visuals settings", () => {
   const css = dynThemeCss(theme);
-  const declarations = Object.entries(defaultVars).map(([key, value]) => `${key}:${value}`);
+  // theme roles on charts (contract A1/G-23, L8a-04a)
+  const pageDefaults = { ...defaultVars, "--lg-dyn-visuals-fill": "var(--lg-dyn-ink-wash,primary-wash)" };
+  const declarations = Object.entries(pageDefaults).map(([key, value]) => `${key}:${value}`);
   expect(css.match(/--lg-dyn-visuals-[^;}]+/g)?.sort()).toEqual(declarations.sort());
 });
 

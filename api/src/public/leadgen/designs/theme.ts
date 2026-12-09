@@ -2622,7 +2622,7 @@ function relativeLuminance(rgb: [number, number, number]): number {
   );
 }
 
-function isDarkPage(background: string): boolean {
+export function isDarkPage(background: string): boolean {
   const rgb = parseHexColor(background);
   return rgb !== null && relativeLuminance(rgb) < 0.4;
 }
