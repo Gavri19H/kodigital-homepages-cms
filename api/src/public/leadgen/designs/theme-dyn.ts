@@ -1,6 +1,6 @@
 import { ensureDynamicRegistered } from "../dynamic";
 import { RATING_COLOURS } from "../dynamic/l6/rating";
-import { themedChartDefaults } from "../dynamic/l6/theme-visuals";
+import { themedChartDefaults, VISUAL_PALETTE } from "../dynamic/l6/theme-visuals";
 import { dynThemeGroups, type DynThemeGroupDef } from "../dynamic/registry";
 import { getFunnelDesign } from "./registry";
 import { contrastRatioAA, FUNNEL_TOKEN_ROLES, isDarkPage, resolveTokens, type EffectiveTokens, type FunnelTokenRole, type ThemeRecord } from "./theme";
@@ -80,7 +80,12 @@ function backdropColour(page: string, text: string): string {
   return best;
 }
 
-// --lg-dyn-ink-on-<role> is a palette ink for each of the 14 backgrounds.
+const scaleFillRoles = {
+  primary: "brand_primary", "primary-dark": "primary-dark", accent: "accent", card: "card_background",
+  border: "border", success: "success", error: "error", "primary-wash": "surface_wash", text: "text_primary",
+} as const satisfies Record<(typeof VISUAL_PALETTE)[number], FunnelTokenRole | "primary-dark">;
+
+// --lg-dyn-ink-on-<role> and --lg-dyn-ink-on-primary-dark are palette inks.
 // The wash, on-wash and backdrop variables are shared by the dynamic packs.
 function themeInks(roles: EffectiveTokens["roles"], vars: Record<string, string>) {
   const palette = new Set([roles.text_primary, ...FUNNEL_TOKEN_ROLES.map(role => roles[role])]);
@@ -111,6 +116,27 @@ function themeInks(roles: EffectiveTokens["roles"], vars: Record<string, string>
   inks.wash = wash;
   inks["on-wash"] = inkOn(wash);
   inks.backdrop = backdropColour(page, roles.text_primary);
+
+  const primaryDark = getFunnelDesign().color.primaryDark;
+  inks["on-primary-dark"] = inkOn(primaryDark);
+  const fill = vars["--lg-dyn-visuals-fill"];
+  if (fill) {
+    const name = VISUAL_PALETTE.find(name => name === fill);
+    const surface = name ? scaleFillRoles[name] : fill === themedChartDefaults.fill ? "wash" : undefined;
+    // A literal Visuals fill is already a validated hex colour.
+    const background = surface ? { ...roles, wash, "primary-dark": primaryDark }[surface] : fill;
+    const ink = surface ? inks[`on-${surface}`]! : inkOn(background);
+    if (contrastRatioAA(ink, background)?.passes) {
+      inks["on-scale-fill"] = surface ? `var(--lg-dyn-ink-on-${surface})` : ink;
+    } else {
+      const black = contrastRatioAA("#000000", background)?.ratio ?? 0;
+      const white = contrastRatioAA("#FFFFFF", background)?.ratio ?? 0;
+      inks["on-scale-fill"] = black >= white ? "#000000" : "#FFFFFF";
+    }
+    // themeColor("text") uses currentColor. Keep the text-coloured fill when
+    // the pill gets its own contrasting foreground.
+    if (name === "text") inks["scale-fill"] = "var(--lg-dyn-role-text_primary)";
+  }
 
   const checkout: Record<string, string> = {};
   // Read the checkout group's validated choices, including its defaults.
@@ -156,9 +182,6 @@ export function dynThemeCss(record: DynamicTheme | null = null, resolvedRoles?: 
   const roles = resolvedRoles ?? resolveTokens(getFunnelDesign(), null, null, record).roles;
   let inkBlock = "";
   if (record !== null || isDarkPage(roles.page_background)) {
-    const { inks, checkout } = themeInks(roles, vars);
-    inkBlock = cssVarBlock(Object.keys(inks), inks, "--lg-dyn-ink-") +
-      cssVarBlock(Object.keys(checkout), checkout, "--lg-dyn-ink-checkout-", '[data-lg-dyn="Checkout"]');
     const setChartDefault = (token: keyof typeof themedChartDefaults) => {
       const key = `--lg-dyn-visuals-${token}`;
       if (Object.hasOwn(vars, key) && !Object.hasOwn(record?.dyn?.visuals ?? {}, token)) {
@@ -166,6 +189,9 @@ export function dynThemeCss(record: DynamicTheme | null = null, resolvedRoles?: 
       }
     };
     setChartDefault("fill");
+    const { inks, checkout } = themeInks(roles, vars);
+    inkBlock = cssVarBlock(Object.keys(inks), inks, "--lg-dyn-ink-") +
+      cssVarBlock(Object.keys(checkout), checkout, "--lg-dyn-ink-checkout-", '[data-lg-dyn="Checkout"]');
     if ((contrastRatioAA(roles.border, roles.page_background)?.ratio ?? 0) >= 3) setChartDefault("track");
     if ([roles.page_background, roles.card_background, inks.wash!].some(
       background => (contrastRatioAA(roles.brand_primary, background)?.ratio ?? 0) < 3,

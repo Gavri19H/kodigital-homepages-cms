@@ -27,8 +27,8 @@ function installStyle(): void {
   const style = document.createElement("style");
   style.setAttribute("id", "lg-l3-fold");
   style.textContent = `
-[data-lg-fold-toggle]{display:flex;align-items:center;justify-content:space-between;gap:var(--lg-space-sm, .75em);width:100%;padding:var(--lg-space-md, .75em) 0;border:0;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}
-[data-lg-show-as="collapsible"]>*+*>[data-lg-fold-toggle]{border-block-start:1px solid var(--lg-dyn-role-border, #d8dde6)}
+[data-lg-fold-toggle]{display:flex;align-items:center;justify-content:space-between;gap:var(--lg-space-sm, .75em);width:100%;padding:var(--lg-space-md, .75em) 0;border:0;background:transparent;color:var(--lg-dyn-ink-on-card_background,inherit);font:inherit;text-align:start;cursor:pointer}
+[data-lg-show-as="collapsible"]>*+*>[data-lg-fold-toggle]{border-block-start:1px solid var(--lg-dyn-ink-on-page_background,var(--lg-dyn-role-border, #d8dde6))}
 [data-lg-fold-toggle]>svg{flex:none;width:1.25em;height:1.25em}
 [data-lg-fold-toggle][aria-expanded="true"]>svg{transform:rotate(180deg)}
 [data-lg-fold-body]:not([hidden]){display:grid;grid-template-rows:0fr}

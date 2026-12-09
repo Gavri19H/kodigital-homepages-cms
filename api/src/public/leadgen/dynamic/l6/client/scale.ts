@@ -22,7 +22,8 @@ function drawMarker(ctx: VisualCtx, chart: HTMLElement, bar: HTMLElement, captio
   pill.dir = "auto";
   Object.assign(pill.style, {
     position: "relative", width: "max-content", maxWidth: "100%", boxSizing: "border-box",
-    overflowWrap: "anywhere", textAlign: "center", fontWeight: "700", backgroundColor: ctx.color("fill"),
+    overflowWrap: "anywhere", textAlign: "center", fontWeight: "700",
+    backgroundColor: `var(--lg-dyn-ink-scale-fill,${ctx.color("fill")})`, color: "var(--lg-dyn-ink-on-scale-fill,inherit)",
     borderRadius: "var(--lg-radius-full)", padding: "var(--lg-space-xs) var(--lg-space-sm)",
     marginBottom: "var(--lg-space-xs)",
   });
