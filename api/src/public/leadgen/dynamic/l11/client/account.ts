@@ -44,7 +44,7 @@ let announcingAccount = false;
 const successMoments = new WeakSet<Fields>();
 // The last sign-up that truly failed (no reply, an error or no account in the reply;
 // never a known address, which is a 401/409 answer).
-let failed: { email: string; registration: number } | undefined;
+let failed: { email: string; registration: number; message: string } | undefined;
 let retryAt = -1;
 let retryInput: HTMLInputElement | undefined;
 let showExistingAccountMessage: ((email: string, message: string) => void) | undefined;
@@ -249,7 +249,7 @@ function readRegisterMessages(cell: ProjectedCell) {
 }
 
 async function signUp(cell: ProjectedCell, fields: Fields, base: string, key: string, registration: number) {
-  const { already_has_account: existingMessage } = readRegisterMessages(cell);
+  const { already_has_account: existingMessage, signup_failed: failureMessage = SIGN_UP_FAILED } = readRegisterMessages(cell);
   const reply = await request(base, "/auth/register", "POST", { name: "", ...fields }, undefined, SIGN_UP_WAIT_MS);
   if (registration !== latestRegistration) return;
   if (reply.status === 401 || reply.status === 409) {
@@ -265,7 +265,7 @@ async function signUp(cell: ProjectedCell, fields: Fields, base: string, key: st
   const userId = user?.id ?? user?._id;
   if (!reply.ok || typeof data?.accessToken !== "string" || !data.accessToken
       || typeof userId !== "string" || !userId || typeof user?.email !== "string" || !user.email) {
-    failed = { email: String(fields.email).trim(), registration };
+    failed = { email: String(fields.email).trim(), registration, message: failureMessage };
     return;
   }
   failed = undefined;
@@ -410,7 +410,7 @@ export const signUpRetry: NonNullable<Runners["signup"]> = {
     window.addEventListener("payment_failed", event => {
       if ((event as CustomEvent<Fields>).detail?.reason !== "account_missing" || !failed
         || failed.registration !== latestRegistration || window[GLOBAL_ACCOUNT]) return;
-      showMessage(failed.email, SIGN_UP_FAILED, true);
+      showMessage(failed.email, failed.message, true);
     });
   },
   beforeNext(index) {
