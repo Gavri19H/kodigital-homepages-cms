@@ -25,6 +25,25 @@ export interface Product {
   plan_type_label?: string;
 }
 
+type PlanTypeProduct = Pick<Product, "kind" | "renews_into" | "plan_type_label" | "period"> & {
+  id?: string;
+  key?: string;
+  addon?: boolean;
+  interval?: { unit: "week" | "month" | "once"; count: number };
+};
+
+export function planTypeOf(product: PlanTypeProduct, interval = product.interval ?? product.period): string {
+  if (product.plan_type_label !== undefined) return product.plan_type_label;
+  const kind = product.addon ? "addon" : product.kind;
+  const { unit, count } = interval ?? {};
+  if (kind !== "subscription" || unit === "once" || unit === undefined || count === undefined) return kind;
+
+  // Renewals use catalogue keys in storage. The payment reader translates both references to public IDs.
+  const reference = product.key ?? product.id;
+  if (unit === "week" && count === 1 && product.renews_into && product.renews_into !== reference) return "1_week_trial";
+  return `${count}_${unit}`;
+}
+
 export interface PriceList {
   id: string;
   // Stable list key chosen by the operator (L8); payment matches a fallback offer's list by it.

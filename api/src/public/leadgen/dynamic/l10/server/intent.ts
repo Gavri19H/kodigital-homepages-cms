@@ -5,7 +5,7 @@ import { readEnvSecret, type Env } from "../../../../../env";
 import { safeErrorName } from "../../../../../safety/safe-error";
 import { LG_DYN_PACKS } from "../../packs.generated";
 import type { DynPaymentOffer } from "../../registry";
-import type { Product } from "../../shared/product-offer";
+import { planTypeOf, type Product } from "../../shared/product-offer";
 import { base64UrlDecode, base64UrlEncode } from "../../shared/test-visit";
 import {
   firstAcquisitionFromSubscriptions, isFirstTimeFromList, listCustomerSubscriptions, matchesFailedCreate, selectFailedCreateMatch,
@@ -196,17 +196,11 @@ function publicAppBase(base: string | undefined): string | undefined {
   return undefined;
 }
 
-function checkoutPlanType(product: Product, unit = product.period?.unit, count = product.period?.count): string {
-  if (product.plan_type_label !== undefined) return product.plan_type_label;
-  if (product.kind !== "subscription" || unit === undefined || count === undefined) return product.kind;
-  return product.renews_into && product.renews_into !== product.id && unit === "week" && count === 1
-    ? "1_week_trial" : `${count}_${unit}`;
-}
-
 async function preparePrice(env: Env, selection: Selection) {
   const { offer, product, priceListId, regularPriceOnly } = selection;
   const currency = offer.currency_display.toLowerCase();
   const listItem = listItemFor(offer, priceListId, product.id);
+  const offerPlanType = planTypeOf(product);
   // A standalone CMS saved-card charge has no signed L8 price selection and uses the catalog's regular price.
   const standaloneSavedCard = selection.body.mode === "one_tap" && !selection.body.ticket && offer.provider === "stripe" && !product.addon_route;
   const productPrice = regularPriceOnly || standaloneSavedCard ? product.regular_cents : product.first_cents ?? product.regular_cents;
@@ -215,20 +209,21 @@ async function preparePrice(env: Env, selection: Selection) {
       selection.body.mode !== "one_tap" && (product.trial_days ?? 0) > 0;
     return {
       amountCents: trial ? 0 : listItem?.price_cents ?? productPrice,
-      currency, planType: checkoutPlanType(product),
+      currency, planType: offerPlanType,
     };
   }
   // Price the same branch as intent. Preview uses no buyer identity and sends no Stripe parameters.
   const plans = await requestedPlans(env, offer, product);
-  const { planType } = plans;
   const { expectedFirstCharge } = buildSubscriptionParams({
     ...plans, trialDays: selection.body.mode === "one_tap" ? undefined : plans.trialDays,
     couponId: listItem?.provider_ref, isFirstTime: !regularPriceOnly, checkout: {},
     static: offer.label_settings, userId: "",
   });
+  // App pricing can supply a missing period. Offer pricing applies a four-week billing default.
+  const useAppPeriod = !product.period && offer.payment_settings?.plan_source === "app_account";
   return {
     amountCents: expectedFirstCharge.amount ?? productPrice,
-    currency: expectedFirstCharge.currency.toLowerCase(), planType,
+    currency: expectedFirstCharge.currency.toLowerCase(), planType: useAppPeriod ? plans.planType : offerPlanType,
   };
 }
 
@@ -413,7 +408,8 @@ async function requestedPlans(env: Env, offer: DynPaymentOffer, product: Product
   const renewal = product.renews_into && product.renews_into !== product.id ? findProduct(offer, product.renews_into) : undefined;
   if (renewal && renewal.kind !== "subscription") throw new OfferError("PLAN_TYPE_UNSUPPORTED", 400);
   const renewalPlan = renewal && await resolveOfferPlan(env, offer, renewal);
-  return { plan, renewalPlan, planType: checkoutPlanType(product, plan.interval, plan.intervalCount), trialDays: product.trial_days };
+  const planType = planTypeOf(product, { unit: plan.interval, count: plan.intervalCount });
+  return { plan, renewalPlan, planType, trialDays: product.trial_days };
 }
 
 type CheckoutPlans = Awaited<ReturnType<typeof requestedPlans>>;
