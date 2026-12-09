@@ -8,7 +8,7 @@ import { escapeHtml } from "../../templates/layout";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
-import { createControlRenderer, multiChoiceLabels, renderTabStrip } from "./render";
+import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import type {
   Binding, CatalogueControl, ControlId, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, WidgetBinding,
@@ -97,6 +97,9 @@ export function renderInspectorV2(ctx: InspectorContext, options: InspectorRende
 
 export function inspectorClientScript(): string {
   const bindings = mergedBindings();
+  const sourceSwitchId = "existing-funnels/when-it-opens/show-where-each-setting-comes-from-theme-template-or-the-par";
+  const sourceSwitch = CATALOGUE.find(entry => entry.id === "existing-funnels")?.controls.find(c => c.id === sourceSwitchId);
+  const sourceSection = sourceSwitch && `<h3>${escapeHtml(sourceSwitch.tab)}</h3>${renderControl(sourceSwitch, undefined)}`;
   const drawn: Record<string, unknown> = Object.create(null);
   for (const entry of CATALOGUE) {
     for (const control of flattenControls(entry.controls)) {
@@ -153,6 +156,57 @@ export function inspectorClientScript(): string {
   var fields = Object.create(null);
   var coveredFields = Object.create(null);
   var populating = false;
+  var sourceSwitch, sources = Object.create(null);
+  var sourceKey = 'lg-inspector-show-sources';
+  var sourcesOn = false;
+  try { sourcesOn = window.localStorage.getItem(sourceKey) === '1'; } catch (_) {}
+  var sourceLabels = { part: 'This part', section: 'This screen', theme: 'Theme', 'saved-theme': 'Saved theme',
+    'funnel-theme': "This funnel's theme", template: 'Template', funnel: 'Funnel', kept: 'Kept (old value)' };
+
+  function sourceOf(id) {
+    var source = sources[id];
+    return source === 'saved-theme' || source === 'funnel-theme' ? 'theme' : source || null;
+  }
+  function paintSource(id) {
+    var slot = fields[id].querySelector('[data-lg-source]');
+    if (!slot) return;
+    var label = sourcesOn && sourceLabels[sources[id]];
+    slot.textContent = label || '';
+    slot.hidden = !label;
+  }
+  function clearSource(id) {
+    if (sources[id]) {
+      delete sources[id];
+      paintSource(id);
+    }
+  }
+  function showSources(on) {
+    sourcesOn = !!on;
+    if (sourceSwitch) sourceSwitch.checked = sourcesOn;
+    try { window.localStorage.setItem(sourceKey, sourcesOn ? '1' : '0'); } catch (_) {}
+    Object.keys(sources).forEach(paintSource);
+  }
+  function mountSourceSwitch() {
+    var row = root.querySelector('[data-insp-control="${sourceSwitchId}"]');
+    // The section Studio requests part panels only. Put the same catalogue
+    // control beside its shared save summary when its own tab is absent.
+    if (!row && changeList && labels['${sourceSwitchId}']) {
+      var section = document.createElement('section');
+      section.innerHTML = ${jsonForScriptTag(sourceSection ?? "")};
+      root.appendChild(section);
+      root.appendChild(changeList.closest('section'));
+      row = section.querySelector('[data-insp-control]');
+    }
+    if (!row) return;
+    var pending = row.querySelector('[data-insp-pending-note]');
+    if (pending) row.removeChild(pending);
+    row.removeAttribute('data-insp-pending');
+    row.removeAttribute('aria-disabled');
+    sourceSwitch = row.querySelector('[data-insp-input]');
+    sourceSwitch.removeAttribute('disabled');
+    sourceSwitch.checked = sourcesOn;
+    sourceSwitch.addEventListener('change', function () { showSources(sourceSwitch.checked); });
+  }
 
   function each(el, selector, fn) {
     Array.prototype.forEach.call(el.querySelectorAll(selector), fn);
@@ -279,8 +333,7 @@ export function inspectorClientScript(): string {
     alternatives.forEach(function (item) { add(item.path, resolveRowPath(session.owner.record, item.path, activeRow)); });
     return paths;
   }
-  function populateScalar(id, field, binding, record, path, session) {
-    restorePlainField(field);
+  function scalarValue(binding, record, path) {
     var stored = readPath(record, path);
     var value = stored === undefined ? binding.absentOption : stored;
     var custom = false;
@@ -302,6 +355,44 @@ export function inspectorClientScript(): string {
     } else if (typeof stored === 'number' && binding.number && binding.number.scale) {
       value = stored / binding.number.scale;
     }
+    return { stored: stored, value: value, custom: custom };
+  }
+  function listedOption(select, value) {
+    return Array.prototype.some.call(select.querySelectorAll('option'), function (option) {
+      return !option.hasAttribute('data-insp-record-option') && option.value === value;
+    });
+  }
+  function scalarSource(binding, reading, input) {
+    var owner = binding.owner || 'part';
+    if (owner === 'offer' || owner === 'site') return null;
+    var stored = reading.stored;
+    // Fixed selects can acquire their "Custom (kept)" option later, when the
+    // Studio display script decorates the selected part.
+    if (reading.custom || (stored != null && input && input.hasAttribute('data-insp-fixed-options') &&
+        !listedOption(input, typeof stored === 'string' ? stored : JSON.stringify(stored)))) return 'kept';
+    if (owner === 'theme') return stored === undefined ? 'theme' : 'saved-theme';
+    if (owner === 'funnel-theme') return stored === undefined ? 'theme' : owner;
+    if (owner === 'frame') return 'template';
+    if (owner.indexOf('quote-area:') === 0) return 'funnel';
+    if (stored !== undefined) return owner;
+    switch (binding.absentOption) {
+      case 'Section gap': case 'With the section timing': return 'section';
+      case 'Template': case 'The page frame': return 'template';
+      case 'Funnel default': case 'Funnel setting': return 'funnel';
+      default: return 'theme';
+    }
+  }
+  function updateScalarSource(id, binding, reading, input) {
+    var source = scalarSource(binding, reading, input);
+    if (source) {
+      sources[id] = source;
+      paintSource(id);
+    } else clearSource(id);
+  }
+  function populateScalar(id, field, binding, record, path, session) {
+    restorePlainField(field);
+    var reading = scalarValue(binding, record, path);
+    var stored = reading.stored, value = reading.value, custom = reading.custom;
     var lockPath = live && binding.lock && scalarLockPaths(session, binding).find(function (key) {
       return !session.state.touched.has('unlock:' + key);
     });
@@ -328,8 +419,7 @@ export function inspectorClientScript(): string {
         if (previous) input.removeChild(previous);
         if (stored != null) {
           value = typeof stored === 'string' ? stored : JSON.stringify(stored);
-          var known = Array.prototype.some.call(input.querySelectorAll('option'), function (option) { return option.value === value; });
-          if (!known) {
+          if (!listedOption(input, value)) {
             var option = document.createElement('option');
             option.value = value;
             option.textContent = value;
@@ -357,6 +447,7 @@ export function inspectorClientScript(): string {
         widgets.lock.populate(record, field, { controlId: id, path: lockPath, fields: binding.lock.fields });
       }
     }
+    updateScalarSource(id, binding, reading, input);
   }
   function matchingSwap(binding, record) {
     return binding.options.find(function (item) {
@@ -597,6 +688,7 @@ export function inspectorClientScript(): string {
       availability(coveredFields[id][control], reason);
     });
     if (!session) {
+      clearSource(id);
       if (binding.kind === 'readonly') populateReadOnly(id, field, binding, null);
       return;
     }
@@ -606,6 +698,7 @@ export function inspectorClientScript(): string {
     } else if (binding.kind === 'scalar') {
       field.hidden = path === undefined;
       if (!field.hidden) populateScalar(id, field, binding, shown, path, session);
+      else clearSource(id);
     } else if (binding.kind === 'swap') {
       populateSwap(id, field, binding, shown);
     } else if (binding.kind === 'readonly') {
@@ -734,6 +827,7 @@ export function inspectorClientScript(): string {
       }
       if (backButton.parentNode !== panel) panel.insertBefore(backButton, panel.firstChild);
     } else if (backButton && backButton.parentNode) backButton.parentNode.removeChild(backButton);
+    Object.keys(sources).forEach(clearSource);
     fields = Object.create(null);
     coveredFields = Object.create(null);
     inputSessions = Object.create(null);
@@ -844,7 +938,14 @@ export function inspectorClientScript(): string {
       Promise.resolve().then(function () {
         if (sessions[session.owner.name] === session) afterTouch(session);
       });
-    } else afterTouch(session);
+    } else {
+      afterTouch(session);
+      var binding = session.bindings[id];
+      if (binding && binding.kind === 'scalar' && session.draft && inputSessions[id] === session) {
+        updateScalarSource(id, binding, scalarValue(binding, session.draft.record, binding.path),
+          fields[id].querySelector('[data-insp-input]'));
+      }
+    }
   }
   function edits(session) {
     var owner = session.owner;
@@ -1180,7 +1281,9 @@ export function inspectorClientScript(): string {
   }
 
   each(root, '[data-insp-entry]', function (el) { entries[el.getAttribute('data-insp-entry')] = el; });
+  mountSourceSwitch();
   function edited(event) {
+    if (event.target === sourceSwitch) return;
     var field = event.target.closest('[data-insp-control]');
     if (!field || field.closest('[data-insp-entry]') !== panel || event.target.disabled || event.target.closest('[disabled]')) return;
     var id = field.getAttribute('data-insp-control');
@@ -1243,7 +1346,7 @@ export function inspectorClientScript(): string {
   window.__LG_INSPECTOR__ = { widget: widget, select: select, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, records: records, collectOwners: collectOwners, saveOwners: saveOwners,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
-    action: action, readonly: readonly, textFields: textFields };
+    action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf };
   ${widgetClientTable()}
 }());`;
 }

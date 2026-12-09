@@ -294,7 +294,8 @@ export function renderControl(
   const note = pending ? '<span class="form-help" data-insp-pending-note>Not available yet</span>' : "";
   const readout = readOnly && !["text", "area", "select", "color", "table", "list"].includes(control.t)
     ? '<output data-insp-readonly-value></output>' : "";
-  return `<div class="form-group lg-inspector-field lg-insp-control" data-insp-control="${id}" data-insp-type="${escapeHtml(control.t)}"${state}>${caption}${body}${readout}${note}</div>`;
+  const source = pending ? "" : "<span data-lg-source hidden></span>";
+  return `<div class="form-group lg-inspector-field lg-insp-control" data-insp-control="${id}" data-insp-type="${escapeHtml(control.t)}"${state}>${caption}${body}${readout}${note}${source}</div>`;
 }
 
 // The engine populates scalars from its bound record. Read-only decorations run
