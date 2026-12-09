@@ -112,7 +112,7 @@ export function generateCatalogue(specsDir: string): { entries: CatalogueEntry[]
     "export const CATALOGUE: readonly CatalogueEntry[] = [",
     ...entries.map(entry => `  ${JSON.stringify(entry)},`),
     "];",
-    `export const CATALOGUE_SHA = "${sha}";`,
+    `export const CATALOGUE_SHA: string = "${sha}";`,
     "",
   ].join("\n");
   return { entries, sha, text };
