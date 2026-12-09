@@ -1,6 +1,6 @@
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks } from "../../client/hooks";
-import { countUpHooks } from "./count-up";
+import { countUpHooks, typedHooks } from "./count-up";
 import { mediaHooks } from "./media";
 
 export { countUpIsOn } from "./count-up";
@@ -155,4 +155,5 @@ const dividerHooks: Partial<LgDynHooks> = {
 };
 
 // Compare loads in its own pack (pack-compare.ts, l3-compare).
-export const partHooks: Partial<LgDynHooks>[] = [countUpHooks, mediaHooks, clampHooks, dividerHooks];
+// L6a-30: typedHooks (Words appear: Typed out) acts only on Text parts that store it.
+export const partHooks: Partial<LgDynHooks>[] = [countUpHooks, mediaHooks, clampHooks, dividerHooks, typedHooks];
