@@ -202,7 +202,11 @@ const LG_SECTIONS_STYLES = `
 ${SECTION_STUDIO_STYLES}
 `;
 
-const SECTION_PLACEMENT_STYLES = `
+const SECTION_LIST_STYLES = `
+.lg-section-filters{align-items:center;flex-wrap:wrap;max-width:100%}
+.lg-section-filters select{width:auto;max-width:100%}
+.lg-section-used{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+.lg-section-used .btn{border-radius:999px}
 .lg-section-placement{margin:auto;width:min(30rem,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;color:var(--c-text)}
 .lg-section-placement::backdrop{background:rgba(0,0,0,.35)}
 .lg-section-placement h2{margin:0 0 4px}
@@ -367,7 +371,7 @@ function renderSectionListRow(s: SectionListItem): string {
 }
 
 function renderSectionsToolbar(
-  filters: { search: string; activity: string; vertical: string; status: string },
+  filters: { search: string; activity: string; vertical: string; status: string; used: string },
   verticals: string[],
   activities: string[],
   dateWindow: DateWindow,
@@ -377,13 +381,25 @@ function renderSectionsToolbar(
     values
       .map((v) => `<option value="${escapeHtml(v)}"${v === selected ? " selected" : ""}>${escapeHtml(v)}</option>`)
       .join("");
+  function usedChip(value: string, label: string): string {
+    const next = new URLSearchParams(currentQuery);
+    next.delete("page");
+    if (value === "") next.delete("used");
+    else next.set("used", value);
+    const active = filters.used === value;
+    return `<a href="?${escapeHtml(next.toString())}" class="btn btn-sm ${active ? "btn-primary" : "btn-outline"}"${active ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
+  }
   return `<div class="toolbar">
   <a href="/admin/leadgen/sections/new" class="btn btn-primary" data-create-section>+ Create a Section</a>
   <div class="toolbar-search"><input type="search" name="search" class="form-input" placeholder="Search sections…" value="${escapeHtml(filters.search)}" aria-label="Search sections" /></div>
-  <div class="toolbar-filters">
+  <div class="toolbar-filters lg-section-filters">
     <select name="activity" class="form-select" aria-label="Activity"><option value="">All activities</option>${options(activities, filters.activity)}</select>
     <select name="vertical" class="form-select" aria-label="Vertical"><option value="">All verticals</option>${options(verticals, filters.vertical)}</select>
     <select name="status" class="form-select" aria-label="Status"><option value="">All statuses</option><option value="active"${filters.status === "active" ? " selected" : ""}>active</option><option value="archived"${filters.status === "archived" ? " selected" : ""}>archived</option></select>
+    <div class="lg-section-used" role="group" aria-labelledby="lg-section-used-label">
+      <span id="lg-section-used-label">Used</span>
+      ${usedChip("", "Anywhere")}${usedChip("live", "In a live funnel")}${usedChip("none", "Not used")}
+    </div>
   </div>
   ${renderDateWindowControl(dateWindow, currentQuery)}
 </div>`;
@@ -826,6 +842,7 @@ export async function leadgenSectionsListPage(c: UiContext): Promise<Response> {
   const activity = c.req.query("activity")?.trim() ?? "";
   const vertical = c.req.query("vertical")?.trim() ?? "";
   const status = c.req.query("status")?.trim() ?? "";
+  const used = c.req.query("used") ?? "";
   const timeframe = resolveDateWindow({ range: c.req.query("range"), from: c.req.query("from"), to: c.req.query("to") });
   const currentQuery = new URL(c.req.url).searchParams;
 
@@ -835,6 +852,7 @@ export async function leadgenSectionsListPage(c: UiContext): Promise<Response> {
   if (activity !== "") qs.set("activity", activity);
   if (vertical !== "") qs.set("vertical", vertical);
   if (status !== "") qs.set("status", status);
+  if (used !== "") qs.set("used", used);
   const query = qs.toString();
 
   const [listed, verticalsRes, activitiesRes, funnels] = await Promise.all([
@@ -862,7 +880,7 @@ export async function leadgenSectionsListPage(c: UiContext): Promise<Response> {
 
   const content = `${renderLeadgenTabs("sections", dateWindowSuffix(timeframe))}
 ${loadErrorHtml}
-${renderSectionsToolbar({ search, activity, vertical, status }, verticalsRes.ok ? verticalsRes.body.items : [], activitiesRes.ok ? activitiesRes.body.items : [], timeframe, currentQuery)}
+${renderSectionsToolbar({ search, activity, vertical, status, used }, verticalsRes.ok ? verticalsRes.body.items : [], activitiesRes.ok ? activitiesRes.body.items : [], timeframe, currentQuery)}
 <div class="card">
   <div class="table-wrapper">
     <table class="table table--sticky-edges leadgen-sections-list" aria-label="Sections list" data-lg-analytics data-analytics-url-prefix="/api/admin/leadgen/sections/" data-analytics-from="${escapeHtml(timeframe.from)}" data-analytics-to="${escapeHtml(timeframe.to)}">
@@ -872,7 +890,7 @@ ${renderSectionsToolbar({ search, activity, vertical, status }, verticalsRes.ok 
   </div>
 </div>
 ${renderSectionPlacementDialog(funnels)}
-${renderListPager({ page: paging.page, per_page: paging.page_size, total: paging.total }, { search, activity, vertical, status, ...dateWindowParams(timeframe) })}`;
+${renderListPager({ page: paging.page, per_page: paging.page_size, total: paging.total }, { search, activity, vertical, status, used, ...dateWindowParams(timeframe) })}`;
 
   return c.html(
     leadgenPageShell({
@@ -880,7 +898,7 @@ ${renderListPager({ page: paging.page, per_page: paging.page_size, total: paging
       userEmail: branding(c).userEmail,
       conversionsUiEnabled: branding(c).conversionsUiEnabled,
       content,
-      styles: LG_SECTIONS_STYLES + SECTION_PLACEMENT_STYLES + LG_DATE_WINDOW_STYLES,
+      styles: LG_SECTIONS_STYLES + SECTION_LIST_STYLES + LG_DATE_WINDOW_STYLES,
       scripts: kebabMenuScript + SECTION_LIST_SCRIPT + SECTION_PLACEMENT_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT,
     }),
   );
