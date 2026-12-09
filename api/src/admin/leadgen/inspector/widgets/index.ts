@@ -3,6 +3,7 @@ import "./custom-kept";
 import "./lock";
 import "./advanced";
 import "./answers-table";
+import "./saved-values";
 import "./rules";
 import "./values";
 import "./units";
@@ -27,6 +28,7 @@ export const WIDGET_IDS: readonly string[] = Object.freeze([
   "lock",
   "advanced",
   "answers-table",
+  "saved-values",
   "rules",
   "values",
   "units",
