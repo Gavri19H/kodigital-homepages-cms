@@ -25,13 +25,20 @@ export const dropdownAnswers = control("content/answers");
 const labelOnPage = control("question-label-on-the-page");
 const requiredWhen = control("must-be-answered-only-when");
 const mapping = control("where-the-answer-goes");
-const hasOfferMap = WIDGET_IDS.includes("offer-map");
+// Read lazily: widgets/index.ts reaches this module through a circular import, so WIDGET_IDS is not initialised at load.
+function hasOfferMap(): boolean { return WIDGET_IDS.includes("offer-map"); }
 const afterAnswer = control("after-an-answer");
 const afterAnswerRow = "NEEDS: after_answer widget support for forwarding this catalogue row to its editor inside After an answer.";
 
 export const part: EntrySpecPart = {
   entry,
-  bindings: {
+  get bindings() { return buildBindings(hasOfferMap()); },
+  get pendingReasons() { return buildPendingReasons(hasOfferMap()); },
+  typeMap: { SearchableDropdownQuestion: entry },
+};
+
+function buildBindings(hasOfferMap: boolean): EntrySpecPart["bindings"] {
+  return {
     ...std(entry),
     [control("question-label")]: existing("props.label", "ui-section-studio.ts:3012", { absentOption: "" }),
     [control("placeholder")]: existing("props.placeholder", "ui-section-studio.ts:488", { absentOption: "" }),
@@ -96,8 +103,11 @@ export const part: EntrySpecPart = {
     [control("stays-for")]: existing("dyn.popups.toast_seconds", "dynamic/l7/theme-popups.ts:37", {
       owner: "theme", number: { min: 2, max: 10, step: 0.1 },
     }),
-  },
-  pendingReasons: {
+  };
+}
+
+function buildPendingReasons(hasOfferMap: boolean): EntrySpecPart["pendingReasons"] {
+  return {
     ...(!hasOfferMap && { [mapping]: "NEEDS: L3-39 integrator registration of offer-map in inspector/widgets/index.ts." }),
     [control("search-inside-the-list")]: "NEEDS: a toggle swap that calls toggleSearchableDropdown. The Studio swap binding accepts only an Accept format.",
     [control("pre-picked-answer")]: "NEEDS: a record-backed default picker over this part’s choices that reads props.default and clears it when editing props.defaultValue.",
@@ -113,6 +123,5 @@ export const part: EntrySpecPart = {
     [control("only-after-these-answers")]: afterAnswerRow,
     [control("next-screen-per-answer")]: "NEEDS: a K5a-11 destination picker for the question’s saved answer values and the funnel’s screens.",
     [control("message-per-answer")]: afterAnswerRow,
-  },
-  typeMap: { SearchableDropdownQuestion: entry },
-};
+  };
+}
