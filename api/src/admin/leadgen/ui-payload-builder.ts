@@ -56,7 +56,7 @@ import {
   LEADGEN_REQUEST_METHODS,
   LEADGEN_TOKEN_PLACEMENTS,
 } from "../../leadgen/validation";
-import { eligibilityReasonLabel, eligibilityReasonLine } from "./ui-offers";
+import { eligibilityReasonLabel, renderEligibilityReasons } from "./ui-offers";
 import type {
   LeadgenOfferApi,
   LeadgenOfferHeaderApi,
@@ -575,19 +575,19 @@ function renderEditorTemplate(): string {
       <div class="lg-pb-required-cell"><label class="form-label lg-pb-required"><input type="checkbox" data-pb-field="required" /> Required</label></div>
     </div>
     <div class="form-group">
-      <label class="form-label">Source</label>
+      <label data-old-label="Source" class="form-label">Value from</label>
       ${renderSourcePicker()}
       <p class="form-help" data-pb-source-help></p>
     </div>
 
     <div data-pb-panel="answer" hidden>
-      <label class="form-label">Filled by a funnel question</label>
+      <label data-old-label="Filled by a funnel question" class="form-label">Filled by</label>
       <div data-pb-answer-mapped></div>
       <p class="form-help" data-pb-answer-meta></p>
     </div>
 
     <div data-pb-panel="static" hidden>
-      <label class="form-label">Static value *</label>
+      <label data-old-label="Static value *" class="form-label">Fixed value</label>
       <input type="text" class="form-input" data-pb-static="text" aria-label="Static text value" />
       <input type="number" class="form-input" data-pb-static="number" aria-label="Static number value" hidden />
       <select class="form-select" data-pb-static="boolean" aria-label="Static boolean value" hidden>
@@ -606,9 +606,9 @@ function renderEditorTemplate(): string {
       <p class="form-help" data-pb-freetext-note hidden>This field is in free-text mode — mapping is disabled.</p>
       <div data-pb-freetext-constraints hidden>
         <div class="lg-pb-grid-2">
-          <div><label class="form-label">Max length (optional)</label>
+          <div><label data-old-label="Max length (optional)" class="form-label">Longest text accepted</label>
             <input type="number" min="1" step="1" class="form-input" data-pb-field="free_text_max_length" aria-label="Free text max length" placeholder="No limit" /></div>
-          <div><label class="form-label">Pattern (optional)</label>
+          <div><label data-old-label="Pattern (optional)" class="form-label">My own pattern</label>
             <select class="form-select" data-pb-field="free_text_pattern" aria-label="Free text pattern preset">
               <option value="none">None</option>
               <option value="letters">Letters only</option>
@@ -622,14 +622,14 @@ function renderEditorTemplate(): string {
     </div>
 
     <div data-pb-panel="valuemap" hidden>
-      <h4 class="form-label">Value map</h4>
+      <h4 data-old-label="Value map" class="form-label">Value per answer</h4>
       <div class="lg-pb-vm-compact-wrap"><table class="lg-pb-vm-table lg-pb-vm-compact" data-pb-valuemap-compact aria-label="Value map (compact)">
-        <thead><tr><th>Internal normalized value</th><th>Provider output value</th><th>Main choice?</th></tr></thead>
+        <thead><tr><th data-old-label="Internal normalized value">Answer value</th><th data-old-label="Provider output value">Sent to the partner</th><th data-old-label="Main choice?">Main choice</th></tr></thead>
         <tbody></tbody>
       </table></div>
       <p class="form-help" data-pb-valuemap-empty hidden>No mapped values yet — open the editor to add rows, paste many, or import a CSV.</p>
       <div class="lg-pb-actions-row">
-        <button type="button" class="btn btn-secondary btn-sm" data-pb-valuemap-open>Open value map editor</button>
+        <button data-old-label="Open value map editor" type="button" class="btn btn-secondary btn-sm" data-pb-valuemap-open>Open the value list ›</button>
         <span class="lg-pb-chip" data-pb-choice-chips hidden></span>
       </div>
       <p class="alert alert-warning" data-pb-main-warn hidden></p>
@@ -637,30 +637,30 @@ function renderEditorTemplate(): string {
     </div>
 
     <div data-pb-panel="validvalues" hidden>
-      <h4 class="form-label">Valid values (allow-list)</h4>
+      <h4 data-old-label="Valid values (allow-list)" class="form-label">Allowed values</h4>
       <div class="lg-pb-chips" data-pb-validvalues-chips></div>
       <input type="text" class="form-input" data-pb-validvalues-input placeholder="Type a value and press Enter" aria-label="Add valid value" />
       <p class="form-help">Optional for text fields; required for legacy choice-list fields. A value outside the list is invalid &#8658; fallback.</p>
     </div>
 
     <div data-pb-panel="date" hidden>
-      <h4 class="form-label">Date output format</h4>
+      <h4 data-old-label="Date output format" class="form-label">Date sent as</h4>
       <select class="form-select" data-pb-field="date_format" aria-label="Provider date format">${dateFormatOptions}</select>
       <input type="text" class="form-input" data-pb-field="date_format_custom" placeholder="e.g. YYYY/MM/DD HH:mm" aria-label="Custom date format" hidden />
       <p class="form-help">Tokens: YYYY MM DD HH mm ss (UTC). Stored as the formatDate transform — no JSON to type.</p>
       <div class="lg-pb-grid-2">
-        <div><label class="form-label">Try a sample date</label><input type="date" class="form-input" data-pb-date-sample aria-label="Sample date input" /></div>
+        <div><label data-old-label="Try a sample date" class="form-label">Try a date</label><input type="date" class="form-input" data-pb-date-sample aria-label="Sample date input" /></div>
         <div><label class="form-label">Output preview</label><span class="lg-pb-chip" data-pb-date-preview>&#8212;</span></div>
       </div>
       <p class="form-help" data-pb-date-invalid-note hidden>An invalid or empty date is INVALID at runtime &#8658; the field's fallback is sent instead.</p>
     </div>
 
     <div data-pb-panel="boolean" hidden>
-      <h4 class="form-label">Boolean output</h4>
+      <h4 data-old-label="Boolean output" class="form-label">Yes / no sent as</h4>
       <select class="form-select" data-pb-field="bool_preset" aria-label="Boolean output preset">${booleanPresetOptions}</select>
       <div class="lg-pb-grid-2" data-pb-bool-custom hidden>
-        <div><label class="form-label">When yes / true send</label><input type="text" class="form-input" data-pb-bool-true aria-label="Custom true output" /></div>
-        <div><label class="form-label">When no / false send</label><input type="text" class="form-input" data-pb-bool-false aria-label="Custom false output" /></div>
+        <div><label data-old-label="When yes / true send" class="form-label">For yes send</label><input type="text" class="form-input" data-pb-bool-true aria-label="Custom true output" /></div>
+        <div><label data-old-label="When no / false send" class="form-label">For no send</label><input type="text" class="form-input" data-pb-bool-false aria-label="Custom false output" /></div>
         <p class="form-help">Typed by the field type: number fields send numbers, text fields send text.</p>
       </div>
       <p class="form-help">Preview: yes &#8594; <span class="lg-pb-chip" data-pb-bool-chip-true></span> &#183; no &#8594; <span class="lg-pb-chip" data-pb-bool-chip-false></span></p>
@@ -700,7 +700,7 @@ function renderEditorTemplate(): string {
          as text. The funnel stores phones as 10 digits, so "+1" reaches an
          Offer only where this format is picked. -->
     <div data-pb-panel="outputformat" hidden>
-      <h4 class="form-label">Output format</h4>
+      <h4 data-old-label="Output format" class="form-label">Change before sending</h4>
       <select class="form-select" data-pb-field="output_format" aria-label="Output format">
         <option value="">As entered (no formatting)</option>
         <option value="formatCurrency">Currency string ($170,000)</option>
@@ -712,7 +712,7 @@ function renderEditorTemplate(): string {
       <p class="form-help">Stored as the transform pipeline (formatCurrency / toNumber / toString / removeSpecial / formatPhoneE164) &#8212; no JSON to type. The pick sets the type the provider receives too, so what you choose here is what the auction sends.</p>
       <p class="form-help" data-pb-outputformat-type-note hidden></p>
       <div class="lg-pb-grid-2">
-        <div><label class="form-label">Try a sample value</label><input type="text" inputmode="text" class="form-input" data-pb-outputformat-sample aria-label="Sample input value" /></div>
+        <div><label data-old-label="Try a sample value" class="form-label">Try a value</label><input type="text" inputmode="text" class="form-input" data-pb-outputformat-sample aria-label="Sample input value" /></div>
         <div><label class="form-label">Output preview</label><span class="lg-pb-chip" data-pb-outputformat-preview>&#8212;</span></div>
       </div>
       <p class="form-help">Sent to the provider as: <span class="lg-pb-chip" data-pb-outputformat-json>&#8212;</span> (exactly these JSON bytes &#8212; quotes mean a string).</p>
@@ -721,20 +721,20 @@ function renderEditorTemplate(): string {
 
     <div data-pb-panel="object" hidden>
       <p class="form-help">A group of nested fields. Children ride under it in the tree.</p>
-      <button type="button" class="btn btn-secondary btn-sm" data-pb-add-child>+ Add child field</button>
+      <button data-old-label="+ Add child field" type="button" class="btn btn-secondary btn-sm" data-pb-add-child>+ Add field inside</button>
       <h4 class="form-label">Generated JSON for this group</h4>
       <pre class="lg-json-pre lg-pb-subtree" data-pb-subtree-preview aria-label="Subtree JSON preview"></pre>
     </div>
 
     <div data-pb-panel="array" hidden>
       <div class="lg-pb-grid-2">
-        <div><label class="form-label">Item type</label>
+        <div><label data-old-label="Item type" class="form-label">List items are</label>
           <select class="form-select" data-pb-field="array_item_type" aria-label="Array item type">
             <option value="string">Text</option><option value="number">Number</option>
             <option value="boolean">Yes / No</option><option value="date">Date</option>
             <option value="object">Object</option>
           </select></div>
-        <div><label class="form-label">List source</label>
+        <div><label data-old-label="List source" class="form-label">List comes from</label>
           <select class="form-select" data-pb-field="array_source" aria-label="Array source">
             <option value="static_list">Static list</option>
             <option value="multi_answer">Multi-select answer</option>
@@ -759,7 +759,7 @@ function renderEditorTemplate(): string {
     <div data-pb-panel="defaults" hidden>
       <div class="lg-pb-grid-2">
         <div>
-          <h4 class="form-label">Default when absent</h4>
+          <h4 data-old-label="Default when absent" class="form-label">When it has no value, send</h4>
           <select class="form-select" data-pb-default-mode aria-label="Default mode">${defaultModeOptions}</select>
           <div data-pb-default-inputs hidden>
             <input type="text" class="form-input" data-pb-default-value="text" aria-label="Default text value" />
@@ -779,7 +779,7 @@ function renderEditorTemplate(): string {
           <p class="form-help" data-pb-default-loose hidden></p>
         </div>
         <div>
-          <h4 class="form-label">Fallback when invalid</h4>
+          <h4 data-old-label="Fallback when invalid" class="form-label">When it is not valid, send</h4>
           <select class="form-select" data-pb-fallback-mode aria-label="Fallback mode">${defaultModeOptions}</select>
           <div data-pb-fallback-inputs hidden>
             <input type="text" class="form-input" data-pb-fallback-value="text" aria-label="Fallback text value" />
@@ -803,7 +803,7 @@ function renderEditorTemplate(): string {
     </div>
 
     <div data-pb-panel="condition" hidden>
-      <h4 class="form-label">Send this field only when&#8230;</h4>
+      <h4 data-old-label="Send this field only when&#8230;" class="form-label">Send this field only when</h4>
       <select data-pb-cond-op-template hidden aria-hidden="true">${conditionOpOptions}</select>
       <div data-pb-condition-rows></div>
       <button type="button" class="btn btn-secondary btn-sm" data-pb-condition-add>+ Add condition</button>
@@ -817,11 +817,11 @@ function renderEditorTemplate(): string {
     </div>
 
     <details class="lg-advanced-drawer" data-lg-advanced data-pb-advanced>
-      <summary>Advanced raw JSON (this field)</summary>
+      <summary data-old-label="Advanced raw JSON (this field)">Raw field data</summary>
       <p class="form-help">The stored field object — value_map / transform / conditional included. While this drawer is open the Source list also offers the full Advanced-macro groups. Edits round-trip into the visual editors; anything they cannot represent keeps riding the schema untouched and flags the field advanced-managed.</p>
       <textarea class="form-textarea" rows="8" data-pb-field-raw data-raw-json aria-label="Raw field JSON"></textarea>
       <span class="form-error" data-pb-field-raw-error hidden></span>
-      <div class="modal-actions"><button type="button" class="btn btn-secondary btn-sm" data-pb-field-raw-apply>Apply raw JSON to this field</button></div>
+      <div class="modal-actions"><button data-old-label="Apply raw JSON to this field" type="button" class="btn btn-secondary btn-sm" data-pb-field-raw-apply>Apply to this field</button></div>
     </details>
 
     <div class="lg-pb-editor-actions">
@@ -869,7 +869,7 @@ function renderValueMapModal(): string {
     <div class="lg-pb-actions-row">
       <button type="button" class="btn btn-secondary btn-sm" data-vm-add>Add value</button>
       <button type="button" class="btn btn-secondary btn-sm" data-vm-add-many>Add many</button>
-      <button type="button" class="btn btn-secondary btn-sm" data-vm-bulk>Bulk paste</button>
+      <button data-old-label="Bulk paste" type="button" class="btn btn-secondary btn-sm" data-vm-bulk>Paste a list</button>
       <label class="btn btn-secondary btn-sm lg-pb-file-btn">Import CSV<input type="file" id="lg-pb-vm-csv" data-vm-csv accept=".csv,text/csv" hidden aria-label="Import value map CSV" /></label>
       <input type="search" class="form-input lg-pb-vm-search" data-vm-search placeholder="Search values…" aria-label="Search value map rows" />
     </div>
@@ -881,9 +881,9 @@ function renderValueMapModal(): string {
     <div data-vm-csv-map hidden>
       <p class="form-help">Map the CSV columns, then import. The first row is treated as headers.</p>
       <div class="lg-pb-grid-2">
-        <div><label class="form-label">Internal value column</label><select class="form-select" data-vm-csv-col="internal"></select></div>
-        <div><label class="form-label">Provider output column</label><select class="form-select" data-vm-csv-col="output"></select></div>
-        <div><label class="form-label">Main-choice column (optional)</label><select class="form-select" data-vm-csv-col="main"></select></div>
+        <div><label data-old-label="Internal value column" class="form-label">CSV: answer value column</label><select class="form-select" data-vm-csv-col="internal"></select></div>
+        <div><label data-old-label="Provider output column" class="form-label">CSV: sent value column</label><select class="form-select" data-vm-csv-col="output"></select></div>
+        <div><label data-old-label="Main-choice column (optional)" class="form-label">CSV: main choice column (optional)</label><select class="form-select" data-vm-csv-col="main"></select></div>
       </div>
       <div class="modal-actions"><button type="button" class="btn btn-secondary btn-sm" data-vm-csv-apply>Import rows</button></div>
     </div>
@@ -987,15 +987,15 @@ export function renderPayloadPanel(props: PayloadPanelProps): string {
   return `<section class="lg-editor-panel" data-lg-tab-panel="payload" hidden>
   <div class="card">
     ${loadErrorHtml}
-    <div class="card-header"><h3 class="card-title">Payload builder</h3>
+    <div class="card-header"><h3 data-old-label="Payload builder" class="card-title">What it sends</h3>
       <span id="lg-payload-meta" class="form-help">${escapeHtml(metaText)}</span></div>
     <p class="form-help">Build the provider payload visually — every save creates a NEW immutable schema version and makes it active. No JSON to type; raw JSON lives only behind the Advanced drawers.</p>
     <div class="lg-pb-shell" data-pb-shell>
       <div class="lg-pb-pane lg-pb-tree-pane" data-pb-pane="tree">
         <div class="lg-pb-toolbar">
           <button type="button" id="lg-pb-add-field" class="btn btn-secondary btn-sm" data-pb-add="field">+ Field</button>
-          <button type="button" id="lg-pb-add-object" class="btn btn-secondary btn-sm" data-pb-add="object">+ Object</button>
-          <button type="button" id="lg-pb-add-array" class="btn btn-secondary btn-sm" data-pb-add="array">+ Array</button>
+          <button data-old-label="+ Object" type="button" id="lg-pb-add-object" class="btn btn-secondary btn-sm" data-pb-add="object">+ Group</button>
+          <button data-old-label="+ Array" type="button" id="lg-pb-add-array" class="btn btn-secondary btn-sm" data-pb-add="array">+ List</button>
         </div>
         <input type="search" id="lg-pb-search" class="form-input" placeholder="Search fields…" aria-label="Search payload fields" />
         <div id="lg-pb-tree" role="tree" aria-label="Payload tree"></div>
@@ -1004,10 +1004,10 @@ export function renderPayloadPanel(props: PayloadPanelProps): string {
         <div id="lg-pb-editor"><p class="form-help">Select a field in the tree — or add one — to edit it here.</p></div>
       </div>
       <div class="lg-pb-pane lg-pb-side-pane" data-pb-pane="side">
-        <h4 class="form-label">Live JSON preview</h4>
+        <h4 data-old-label="Live JSON preview" class="form-label">Example of what is sent</h4>
         <pre id="lg-schema-preview" class="lg-json-pre" data-pb-preview aria-label="Payload schema JSON preview"></pre>
-        <h4 class="form-label">Validation</h4>
-        <div id="lg-pb-validation" class="lg-validation-panel" data-pb-validation>
+        <h4 data-old-label="Validation" class="form-label">Checks</h4>
+        <div id="lg-pb-validation" class="lg-validation-panel" data-pb-validation tabindex="-1">
           <p id="lg-pb-validation-summary" data-pb-validation-summary class="form-help">No issues found yet.</p>
           <div id="lg-pb-validation-list" data-pb-validation-list></div>
           <details id="lg-pb-validation-codes" class="lg-pb-codes"><summary>Blocking error codes (Save and Test stay blocked while any exists)</summary><ul>${blockingCodes}</ul></details>
@@ -1018,31 +1018,31 @@ export function renderPayloadPanel(props: PayloadPanelProps): string {
       </div>
     </div>
     <div class="lg-builder-actions">
-      <button type="button" id="lg-schema-save" class="btn btn-primary">Save schema version</button>
-      <button type="button" id="lg-schema-copy" class="btn btn-outline">Copy JSON</button>
+      <button data-old-label="Save schema version" type="button" id="lg-schema-save" class="btn btn-primary">Save a new version</button>
+      <button data-old-label="Copy JSON" type="button" id="lg-schema-copy" class="btn btn-outline">Copy as code</button>
     </div>
     <details id="lg-schema-advanced" class="lg-advanced-drawer" data-lg-advanced>
-      <summary>Advanced raw JSON (whole schema)</summary>
+      <summary data-old-label="Advanced raw JSON (whole schema)">Whole list as raw data</summary>
       <p class="form-help">The full schema object. Applying re-loads the visual editor; anything it cannot represent is preserved and flagged advanced-managed.</p>
       <textarea id="lg-schema-raw" class="form-textarea" rows="10" data-raw-json aria-label="Raw schema JSON"></textarea>
       <span id="lg-schema-raw-error" class="form-error" hidden></span>
-      <div class="modal-actions"><button type="button" id="lg-schema-raw-apply" class="btn btn-secondary">Apply raw JSON to the tree</button></div>
+      <div class="modal-actions"><button data-old-label="Apply raw JSON to the tree" type="button" id="lg-schema-raw-apply" class="btn btn-secondary">Apply to the list</button></div>
       <div class="lg-example-panel" id="lg-example-panel">
-        <h4 class="form-label">Generate from an example provider payload</h4>
+        <h4 data-old-label="Generate from an example provider payload" class="form-label">Build from a partner example</h4>
         <textarea id="lg-example-input" class="form-textarea" rows="6" placeholder='{"data":{"zip":"10001"},"meta":{"click_id":"abc"}}' aria-label="Example provider payload"></textarea>
         <span id="lg-example-error" class="form-error" hidden></span>
-        <div class="modal-actions"><button type="button" id="lg-example-generate" class="btn btn-secondary">Generate schema from example</button></div>
+        <div class="modal-actions"><button data-old-label="Generate schema from example" type="button" id="lg-example-generate" class="btn btn-secondary">Build the list from this example</button></div>
       </div>
     </details>
     <details class="lg-advanced-drawer" data-lg-advanced id="lg-dryrun-advanced">
       <summary>Advanced: dry run with raw JSON answers</summary>
       <div id="lg-dryrun-panel" class="lg-dryrun-panel">
-        <h4 class="form-label">Test with sample answers (dry run)</h4>
+        <h4 data-old-label="Test with sample answers (dry run)" class="form-label">Try with typed answers (nothing is sent)</h4>
         <p class="form-help">Builds the payload from the ACTIVE saved schema + your sample answers, with headers/token resolved and masked exactly like the Test tool — no request is sent, nothing is persisted or logged. Save the schema first to test unsaved edits.</p>
         <label for="lg-dryrun-answers" class="form-label">Sample answers (JSON object)</label>
         <textarea id="lg-dryrun-answers" class="form-textarea" rows="4" data-raw-json placeholder='{"zip":"10001","homeowner":true}' aria-label="Dry-run sample answers"></textarea>
         <span id="lg-dryrun-answers-error" class="form-error" hidden></span>
-        <div class="modal-actions"><button type="button" id="lg-dryrun-run" class="btn btn-secondary">Test with sample answers</button></div>
+        <div class="modal-actions"><button data-old-label="Test with sample answers" type="button" id="lg-dryrun-run" class="btn btn-secondary">Try with these answers</button></div>
         <p id="lg-dryrun-error" class="alert alert-error" hidden role="alert"></p>
         <div id="lg-dryrun-results" hidden>
           <div class="lg-test-grid">
@@ -1144,7 +1144,7 @@ function renderSendOnlyCard(offer: LeadgenOfferApi, samplePaths: ReadonlyArray<s
   const radio = (name: string, value: string, checked: boolean, id: string, label: string): string =>
     `<label class="form-label lg-radio" for="${id}"><input id="${id}" type="radio" name="${name}" value="${value}"${checked ? " checked" : ""} /> ${label}</label>`;
   return `<div class="card lg-send-only" data-lg-send-only data-lg-sample-paths="${escapeHtml(JSON.stringify(samplePaths))}"${modeVisible ? "" : " hidden"}>
-    <div class="card-header"><h3 class="card-title">Lead delivery</h3></div>
+    <div class="card-header"><h3 data-old-label="Lead delivery" class="card-title">Lead delivery (fixed price with a request)</h3></div>
     <fieldset class="form-group">
       <legend class="form-label">What the visitor sees</legend>
       ${radio("send_only_display", "card", !sendOnly, "lg-send-only-display-card", "Show a card")}
@@ -1168,7 +1168,7 @@ function renderSendOnlyCard(offer: LeadgenOfferApi, samplePaths: ReadonlyArray<s
           ${fieldError("send_only_accept_field")}
         </div>
         <div class="form-group">
-          <label for="lg-send-only-value" class="form-label">Value</label>
+          <label data-old-label="Value" for="lg-send-only-value" class="form-label">Equals</label>
           <input id="lg-send-only-value" name="send_only_accept_value" type="text" class="form-input" maxlength="200" autocomplete="off" placeholder="accepted" value="${escapeHtml(fieldRule?.value ?? "")}" />
           <span class="form-help">Capital letters don’t matter.</span>
           ${fieldError("send_only_accept_value")}
@@ -1199,42 +1199,42 @@ export function renderRequestPanel(
   <div class="card">
     <div class="card-header"><h3 class="card-title">Endpoints</h3></div>
     <div class="form-group">
-      <label for="lg-endpoint-production" class="form-label">Production endpoint</label>
+      <label data-old-label="Production endpoint" for="lg-endpoint-production" class="form-label">Live address</label>
       <input id="lg-endpoint-production" name="endpoint_production" type="text" class="form-input" placeholder="https://provider.example/api/quotes" value="${escapeHtml(offer.endpoint_production ?? "")}" />
       ${fieldError("endpoint_production")}
     </div>
     <div class="form-group">
-      <label for="lg-endpoint-staging" class="form-label">Staging endpoint (optional)</label>
+      <label data-old-label="Staging endpoint (optional)" for="lg-endpoint-staging" class="form-label">Test address</label>
       <input id="lg-endpoint-staging" name="endpoint_staging" type="text" class="form-input" placeholder="https://staging.provider.example/api/quotes" value="${escapeHtml(offer.endpoint_staging ?? "")}" />
       ${fieldError("endpoint_staging")}
     </div>
     <div class="form-group">
-      <label for="lg-request-method" class="form-label">Request method</label>
+      <label data-old-label="Request method" for="lg-request-method" class="form-label">Method</label>
       <select id="lg-request-method" name="request_method" class="form-select">${options(LEADGEN_REQUEST_METHODS, offer.request_method ?? "", "Default (POST)")}</select>
       ${fieldError("request_method")}
     </div>
   </div>
   <div class="card">
-    <div class="card-header"><h3 class="card-title">Execution mode</h3></div>
+    <div class="card-header"><h3 data-old-label="Execution mode" class="card-title">Who calls the partner</h3></div>
     <div class="form-group">${modeInputs}${fieldError("request_execution_mode")}</div>
     <p id="lg-client-mode-warning" class="alert alert-warning"${clientWarningHidden}>Client mode: the request runs in the browser. No secret is ever exposed — remove secret_ref headers and the API token secret; endpoints must be https and CORS-enabled (validated on save).</p>
   </div>
   <div class="card">
     <div class="card-header"><h3 class="card-title">Headers</h3></div>
     <p class="form-help">${escapeHtml(HEADER_KIND_HELP)}</p>
-    <div id="lg-headers-rows">${existingRows}</div>
+    <div id="lg-headers-rows" tabindex="-1">${existingRows}</div>
     <button type="button" id="lg-header-add" class="btn btn-secondary">+ Add header</button>
     ${fieldError("headers")}
   </div>
   <div class="card">
     <div class="card-header"><h3 class="card-title">API token</h3></div>
     <div class="form-group">
-      <label for="lg-token-placement" class="form-label">Token placement</label>
+      <label data-old-label="Token placement" for="lg-token-placement" class="form-label">API token goes in</label>
       <select id="lg-token-placement" name="api_token_placement" class="form-select">${options(LEADGEN_TOKEN_PLACEMENTS, offer.api_token_placement ?? "", "No token")}</select>
       ${fieldError("api_token_placement")}
     </div>
     <div class="form-group">
-      <label for="lg-token-param" class="form-label">Header / query param name</label>
+      <label data-old-label="Header / query param name" for="lg-token-param" class="form-label">Header or link name</label>
       <input id="lg-token-param" name="api_token_param_name" type="text" class="form-input" placeholder="authorization" value="${escapeHtml(offer.api_token_param_name ?? "")}" />
       ${fieldError("api_token_param_name")}
     </div>
@@ -1269,18 +1269,18 @@ export function renderRequestPanel(
 // identity row edits the config's `provider_id` source (it FEEDS carrier_key
 // — 07 §18.8 carrier_key_source='provider_id'); carrier_key itself is
 // derived, never authored.
-const CARRIER_PARSE_FIELDS: ReadonlyArray<{ key: string; label: string }> = [
-  { key: "provider_id", label: "Carrier key (provider_id)" },
-  { key: "carrier_name", label: "Carrier name" },
-  { key: "carrier_logo", label: "Carrier logo" },
+const CARRIER_PARSE_FIELDS: ReadonlyArray<{ key: string; label: string; oldLabel?: string }> = [
+  { key: "provider_id", label: "Partner key", oldLabel: "Carrier key (provider_id)" },
+  { key: "carrier_name", label: "Partner name", oldLabel: "Carrier name" },
+  { key: "carrier_logo", label: "Logo", oldLabel: "Carrier logo" },
   { key: "bid", label: "Bid" },
   { key: "bid_currency", label: "Bid currency" },
-  { key: "click_url", label: "Click URL" },
+  { key: "click_url", label: "Click link", oldLabel: "Click URL" },
   { key: "tracking_id", label: "Tracking id" },
   { key: "headline", label: "Headline" },
   { key: "subheadline", label: "Subheadline" },
-  { key: "disclaimer", label: "Disclaimer" },
-  { key: "pricing_model", label: "Pricing model" },
+  { key: "disclaimer", label: "Small print", oldLabel: "Disclaimer" },
+  { key: "pricing_model", label: "Paid by", oldLabel: "Pricing model" },
 ];
 
 // Defensive read of the ACTIVE version's authored parse config into display
@@ -1321,7 +1321,7 @@ function renderResponseParsingPanel(activeSchema: PayloadBuilderSchemaInfo | nul
   const rows = CARRIER_PARSE_FIELDS.map((field) => {
     const value = fieldText[field.key] ?? "";
     return `<div class="lg-parse-row" data-parse-field="${field.key}">
-      <span class="form-label">${escapeHtml(field.label)}</span>
+      <span class="form-label"${field.oldLabel !== undefined ? ` data-old-label="${escapeHtml(field.oldLabel)}"` : ""}>${escapeHtml(field.label)}</span>
       <input type="text" class="form-input" data-parse-input aria-label="${escapeHtml(field.label)} response paths" placeholder="dotted.path, fallback.path" value="${escapeHtml(value)}" />
     </div>`;
   }).join("");
@@ -1336,19 +1336,19 @@ function renderResponseParsingPanel(activeSchema: PayloadBuilderSchemaInfo | nul
           .join("")
       : `<p class="form-help">No sample response saved yet — run the Test tool; a 2xx JSON response is persisted as the sample and its field paths appear here.</p>`;
   return `<div class="card">
-    <div class="card-header"><h3 class="card-title">Response parsing</h3>
+    <div class="card-header"><h3 data-old-label="Response parsing" class="card-title">Reading the reply</h3>
       <span class="form-help">carrier_parse_json versions WITH the payload schema (a column on the schema-version row)</span></div>
     <p class="form-help">Maps the provider response onto the canonical Carrier fields before the auction/banner layer sees it. Each field takes one or more dotted paths — comma-separated, first match wins. Saving creates the NEXT immutable schema version carrying this parser.</p>
     <p class="form-help">A list of carriers is read item by item: with Carriers path empty, when the carrier's id or name and its bid or click URL all run through the same list at item 0 (e.g. <code>response.listingset.listing.0.cpc</code>), each item of that list becomes its own carrier; a field outside any list (e.g. <code>response.listingset.searchid</code>) is shared by all of them. If a field points into a different list, or at a specific item other than 0, the response is read as one carrier — set Carriers path to choose the list explicitly.</p>
     <div class="form-group">
-      <label for="lg-parse-carriers-path" class="form-label">Carriers path</label>
+      <label data-old-label="Carriers path" for="lg-parse-carriers-path" class="form-label">Where the list of cards is</label>
       <input id="lg-parse-carriers-path" type="text" class="form-input" placeholder="carriers (empty = response root)" value="${escapeHtml(carriersPath)}" />
     </div>
     <div id="lg-parse-rows">${rows}</div>
-    <h4 class="form-label">Pick-source chips (from the saved sample response)</h4>
+    <h4 data-old-label="Pick-source chips (from the saved sample response)" class="form-label">Reply fields from the sample reply</h4>
     <p class="form-help">Click a chip to append its path to the last-focused field row (or copy it when none is focused).</p>
     <div id="lg-parse-chips" class="macro-chips">${chips}</div>
-    <div class="modal-actions"><button type="button" id="lg-parse-save" class="btn btn-primary">Save response parser (new schema version)</button></div>
+    <div class="modal-actions"><button data-old-label="Save response parser (new schema version)" type="button" id="lg-parse-save" class="btn btn-primary">Save the reading (new version)</button></div>
     <div id="lg-parse-errors"></div>
   </div>`;
 }
@@ -1375,9 +1375,8 @@ export function renderTestPanel(
   const eligibility = offer.eligibility ?? null;
   const eligibilityNote =
     eligibility !== null && !eligibility.eligible
-      ? `<p class="form-help" data-test-eligibility>Blocked from live auction: ${escapeHtml(
-          eligibility.reasons.map((code) => eligibilityReasonLine(code, offer)).join(" · "),
-        )}</p>`
+      ? `<div class="form-help" data-test-eligibility>Blocked from live auction:
+          ${renderEligibilityReasons(eligibility.reasons, offer)}</div>`
       : "";
   const contextInputs = PAYLOAD_TEST_CONTEXT_DEFAULTS.map(
     (f) => `<div><label class="form-label">${escapeHtml(f.label)}</label>
@@ -1402,18 +1401,18 @@ export function renderTestPanel(
     <p class="form-help">Runs server-side so secrets stay masked ([REDACTED]) in everything echoed below. A 2xx JSON response is persisted as the schema's sample response.</p>
     ${eligibilityNote}
     <div class="form-group">
-      <h4 class="form-label">Sample answers (generated from the active schema)</h4>
+      <h4 data-old-label="Sample answers (generated from the active schema)" class="form-label">Sample answers</h4>
       <p class="form-help">One input per answer field — dropdowns for choice lists, yes/no pairs for booleans, date pickers for dates. Edits are saved as this Offer's draft.</p>
       <div id="lg-test-form" data-test-form></div>
       <p id="lg-test-form-status" class="form-help" role="status">Loading the answer form&#8230;</p>
       <div class="lg-pb-actions-row">
-        <button type="button" id="lg-test-regenerate" class="btn btn-secondary btn-sm">Regenerate sample answers</button>
+        <button data-old-label="Regenerate sample answers" type="button" id="lg-test-regenerate" class="btn btn-secondary btn-sm">Start the answers again</button>
         <button type="button" id="lg-test-save-draft" class="btn btn-secondary btn-sm">Save draft</button>
         <span id="lg-test-draft-status" class="form-help" role="status"></span>
       </div>
     </div>
     <details id="lg-test-context" class="lg-test-context" data-test-context>
-      <summary>Simulated visitor context (US defaults)</summary>
+      <summary data-old-label="Simulated visitor context (US defaults)">Pretend visitor (US defaults)</summary>
       <p class="form-help">These values feed the SAME runtime context builder the live auction uses — Test and runtime cannot drift. Blank fields fall back to the request's real values.</p>
       <div class="lg-pb-grid" data-test-context-grid>${contextInputs}</div>
     </details>
@@ -1423,7 +1422,7 @@ export function renderTestPanel(
       <span class="form-help">This Offer has ${placements.length} placements — the default is pre-selected; the one used is echoed in the result.</span>
     </div>
     <div class="form-group">
-      <label for="lg-test-environment" class="form-label">Environment</label>
+      <label data-old-label="Environment" for="lg-test-environment" class="form-label">Send to</label>
       <select id="lg-test-environment" class="form-select" data-confirm-production="1">
         <option value="staging">staging (${escapeHtml(stagingState)})</option>
         <option value="production">production (${escapeHtml(prodState)})</option>
@@ -1431,15 +1430,15 @@ export function renderTestPanel(
       <p class="form-help" data-test-env-help>Only a production run changes whether this Offer can enter the live auction.</p>
       <span class="form-help">Production runs ask for an explicit confirmation.</span>
     </div>
-    <div class="modal-actions"><button type="button" id="lg-test-run" class="btn btn-primary">Run test</button></div>
+    <div class="modal-actions"><button data-old-label="Run test" type="button" id="lg-test-run" class="btn btn-primary">Send a test</button></div>
     <div id="lg-test-schema-errors" class="lg-validation-panel" data-test-schema-errors hidden></div>
     <p id="lg-test-error" class="alert alert-error" hidden role="alert"></p>
     <details class="lg-advanced-drawer" data-lg-advanced id="lg-test-advanced">
-      <summary>Advanced raw JSON answers</summary>
+      <summary data-old-label="Advanced raw JSON answers">Raw sample answers</summary>
       <p class="form-help">The generated form is the normal path — this editor round-trips with it: copy the form into JSON, edit, apply back.</p>
       <div class="lg-pb-actions-row">
-        <button type="button" id="lg-test-form-to-json" class="btn btn-outline btn-sm">Copy form &#8594; JSON</button>
-        <button type="button" id="lg-test-json-to-form" class="btn btn-outline btn-sm">Apply JSON &#8594; form</button>
+        <button data-old-label="Copy form &#8594; JSON" type="button" id="lg-test-form-to-json" class="btn btn-outline btn-sm">Copy form &#8594; raw data</button>
+        <button data-old-label="Apply JSON &#8594; form" type="button" id="lg-test-json-to-form" class="btn btn-outline btn-sm">Apply raw data &#8594; form</button>
       </div>
       <textarea id="lg-test-answers" class="form-textarea" rows="5" data-raw-json placeholder='{"zip":"10001","homeowner":true}' aria-label="Raw JSON sample answers"></textarea>
       <span id="lg-test-answers-error" class="form-error" hidden></span>
@@ -1449,20 +1448,20 @@ export function renderTestPanel(
       <p id="lg-test-status-line" class="lg-test-status"></p>
       <p id="lg-test-saved-note" class="form-help" data-test-saved-note role="status" hidden></p>
       <div id="lg-test-notes"></div>
-      <h4 class="form-label">Context used</h4>
+      <h4 data-old-label="Context used" class="form-label">Visit values used</h4>
       <div id="lg-test-context-used" data-test-context-used></div>
       <div class="lg-test-grid">
-        <div><h4 class="form-label">Request payload sent</h4><pre id="lg-test-request-payload" class="lg-json-pre"></pre></div>
-        <div><h4 class="form-label">Request headers (masked)</h4><pre id="lg-test-request-headers" class="lg-json-pre"></pre></div>
+        <div><h4 data-old-label="Request payload sent" class="form-label">Data sent</h4><pre id="lg-test-request-payload" class="lg-json-pre"></pre></div>
+        <div><h4 data-old-label="Request headers (masked)" class="form-label">Headers sent (hidden values)</h4><pre id="lg-test-request-headers" class="lg-json-pre"></pre></div>
       </div>
-      <h4 class="form-label">Response body</h4>
+      <h4 data-old-label="Response body" class="form-label">Partner’s reply</h4>
       <pre id="lg-test-response-body" class="lg-json-pre"></pre>
-      <h4 class="form-label">Parse errors</h4>
+      <h4 data-old-label="Parse errors" class="form-label">Reading problems</h4>
       <div id="lg-test-parse-errors"></div>
-      <h4 class="form-label">Extracted carriers</h4>
+      <h4 data-old-label="Extracted carriers" class="form-label">Cards read from the reply</h4>
       <div id="lg-test-carriers"></div>
-      <h4 class="form-label">Response fields (macro chips)</h4>
-      <p class="form-help">Click a chip to copy its {response:&#8230;} macro for the banner URL template.</p>
+      <h4 data-old-label="Response fields (macro chips)" class="form-label">Values from the reply</h4>
+      <p class="form-help">Choose a field to insert its value into the click link. On a page without a click link, choosing a field copies its token.</p>
       <div id="lg-test-chips" class="macro-chips"></div>
       <div id="lg-test-macro-flags"></div>
     </div>
@@ -5467,27 +5466,33 @@ export const PAYLOAD_BUILDER_SCRIPT = `
     }
   }
 
-  // §10.5: chips for every discovered response field; flag REQUIRED
-  // {response:path} macros in the banner template with no source among them.
-  function renderChips(paths) {
-    var box = document.getElementById('lg-test-chips');
-    var flags = document.getElementById('lg-test-macro-flags');
+  function renderResponseChoices(box, paths, emptyMessage) {
     if (!box) { return; }
     clearChildren(box);
-    if (flags) { clearChildren(flags); }
-    var i, chip;
-    if (!paths || paths.length === 0) {
-      textP(box, 'form-help', 'No response fields discovered (non-JSON or empty response).');
-    } else {
-      for (i = 0; i < paths.length; i++) {
-        chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'macro-chip';
-        chip.setAttribute('data-response-macro', paths[i]);
-        chip.appendChild(document.createTextNode('{response:' + paths[i] + '}'));
-        box.appendChild(chip);
-      }
+    if (paths.length === 0) {
+      textP(box, 'form-help', emptyMessage);
+      return;
     }
+    for (var i = 0; i < paths.length; i++) {
+      var chip = el('button', 'macro-chip', '{response:' + paths[i] + '}');
+      chip.type = 'button';
+      chip.setAttribute('data-response-macro', paths[i]);
+      box.appendChild(chip);
+    }
+  }
+  var replyChoices = document.getElementById('lg-link-reply-values');
+  renderResponseChoices(replyChoices, (bootstrap.active_schema || {}).sample_paths || [],
+    'Run a test with a JSON reply to see its values here.');
+
+  // A fresh Test reply replaces the saved sample choices on Card as well.
+  // The required-macro warnings still use the same response_field_paths.
+  function renderChips(paths) {
+    var emptyMessage = 'No response fields discovered (non-JSON or empty response).';
+    renderResponseChoices(replyChoices, paths, emptyMessage);
+    renderResponseChoices(document.getElementById('lg-test-chips'), paths, emptyMessage);
+    var flags = document.getElementById('lg-test-macro-flags');
+    if (!flags) { return; }
+    clearChildren(flags);
     var bannerInput = document.querySelector('[name="banner_url_template"]');
     var template = bannerInput ? String(bannerInput.value || '') : '';
     var required = [];
@@ -5496,23 +5501,51 @@ export const PAYLOAD_BUILDER_SCRIPT = `
       return all;
     });
     var have = {};
-    for (i = 0; i < (paths || []).length; i++) { have[paths[i]] = 1; }
+    var i;
+    for (i = 0; i < paths.length; i++) { have[paths[i]] = 1; }
     for (i = 0; i < required.length; i++) {
-      if (!have[required[i]] && flags) {
+      if (!have[required[i]]) {
         textP(flags, 'form-error', 'Required response macro {response:' + required[i] + '} has no source in the last test response (\\u00a710.5) \\u2014 the carrier would be dropped at runtime.');
       }
     }
   }
 
-  var chipsBox = document.getElementById('lg-test-chips');
-  if (chipsBox) {
-    chipsBox.addEventListener('click', function (e) {
-      var chip = e.target && e.target.closest ? e.target.closest('[data-response-macro]') : null;
-      if (!chip) { return; }
-      var token = '{response:' + chip.getAttribute('data-response-macro') + '}';
-      copyText(token, 'Copied ' + token);
-    });
+  var linkPickers = root.querySelectorAll('#lg-link-values [aria-controls]');
+  function showLinkChoices(listId) {
+    for (var i = 0; i < linkPickers.length; i++) {
+      var picker = linkPickers[i];
+      var id = picker.getAttribute('aria-controls');
+      document.getElementById(id).hidden = id !== listId;
+      picker.setAttribute('aria-expanded', id === listId ? 'true' : 'false');
+    }
   }
+  root.addEventListener('click', function (e) {
+    if (!e.target || !e.target.closest) { return; }
+    var picker = e.target.closest('#lg-link-values [aria-controls]');
+    if (picker) {
+      showLinkChoices(picker.getAttribute('aria-expanded') === 'true' ? null : picker.getAttribute('aria-controls'));
+      return;
+    }
+    var chip = e.target.closest('[data-visit-macro], [data-response-macro]');
+    if (!chip) { return; }
+    var path = chip.getAttribute('data-response-macro');
+    var token = path === null ? '{' + chip.getAttribute('data-visit-macro') + '}' : '{response:' + path + '}';
+    var input = document.querySelector('[name="banner_url_template"]');
+    if (!input) {
+      if (path !== null) { copyText(token, 'Copied ' + token); }
+      return;
+    }
+    var start = input.selectionStart;
+    input.value = input.value.slice(0, start) + token + input.value.slice(input.selectionEnd);
+    input.selectionStart = input.selectionEnd = start + token.length;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    showLinkChoices(null);
+    if (chip.closest('#lg-test-chips')) {
+      if (window.showToast) { window.showToast('Inserted ' + token + ' into the click link', 'success'); }
+    } else {
+      input.focus();
+    }
+  });
 
   if (runBtn) {
     runBtn.addEventListener('click', function () {

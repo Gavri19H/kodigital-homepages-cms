@@ -343,11 +343,20 @@ function checklistClient(): string {
       });
     }
     function refresh(check, plan) {
-      if (!requestKey) { activation(null); connectors(null); return; }
+      if (!requestKey) { setStep(7, unreadable, 'unknown'); activation(null); connectors(null); return; }
       var needId = !publicId;
       if (plan && !needId) readPlan();
       if (!check && !needId) return;
       var version = ++checkVersion;
+      read('/api/admin/leadgen/dyn/l8/quotes/' + encodeURIComponent(publicId || requestKey) + '/test-visits?summary=1').then(function (visits) {
+        if (version !== checkVersion) return;
+        var at = visits && visits.last_reached_offer_at;
+        if (visits && at === null) setStep(7, 'No test visit reached an offer in the last 7 days', 'open');
+        else if (typeof at === 'number' && isFinite(at)) {
+          setStep(7, 'Last test visit reached an offer at ' + new Date(at * 1000).toUTCString(), 'done');
+        } else setStep(7, unreadable, 'unknown');
+        suggest();
+      });
       read('/api/admin/leadgen/quotes/' + encodeURIComponent(publicId || requestKey) + '/activation').then(function (result) {
         if (version !== checkVersion) return;
         var pub = result && typeof result.quote_id === 'string' && result.quote_id;
@@ -417,8 +426,6 @@ function checklistClient(): string {
       fixes = [];
       configureLinks();
       rows.forEach(function (row, i) { setStep(i, 'Checking…', 'loading'); });
-      // No saved test-visit reader on this HEAD. Never infer completion from a minted URL.
-      setStep(7, unreadable, 'unknown');
       suggest();
       watchSaves();
       refresh(true, true);

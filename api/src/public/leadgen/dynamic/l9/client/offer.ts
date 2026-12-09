@@ -1,6 +1,7 @@
 import { DYN_READY_GLOBAL, GLOBAL_TEST_TOKEN } from "../../shared/actions";
 import type { LinkCodes } from "../../shared/attribution";
-import type { LgDynRuntime } from "../../client/hooks";
+import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
+import { stripSecretAnswers } from "../../l12/client/progress";
 import type { OfferAnswer } from "./price";
 
 export type OfferSource = { auction: string } | { offer: string };
@@ -26,6 +27,7 @@ let planStorageKey: string;
 let choices: Record<string, string>;
 let force: string | undefined;
 let pageVisitor: string | undefined;
+let testVisit: { id: string; sent: boolean } | undefined;
 export let appliedExtraKey: string | undefined;
 const paymentLocks = new Map<HTMLElement, () => boolean>();
 
@@ -65,6 +67,7 @@ function readJson<T>(key: string, local = false): T | undefined {
 export function initOfferPage(quoteId: string): void {
   if (quote === quoteId) return;
   quote = quoteId;
+  testVisit = undefined;
   offers = keyedValues();
   paymentLocks.clear();
   planStorageKey = "lg_dyn_l9_plan:" + quote;
@@ -90,6 +93,22 @@ export function visitorKey(): string {
   const stored = readJson<{ exp: number; v: string }>("lg_dyn_vid", true);
   if (stored && stored.exp > Date.now() && typeof stored.v === "string" && stored.v) return stored.v;
   return pageVisitor ||= "lgv_" + visitorUuid();
+}
+
+export function reportReachedOffer(engine: LgDynEngineApi, offer: string): void {
+  const test = window[GLOBAL_TEST_TOKEN];
+  if (!test || testVisit?.sent) return;
+  const visit = testVisit ??= { id: visitorUuid(), sent: false };
+  const snapshot = { id: visit.id, variant_id: engine.config.funnel_variant_id, answers: { ...engine.answers() } };
+  stripSecretAnswers(engine.config, snapshot);
+  visit.sent = true;
+  void fetch("/lg/dyn/l8/offer?reached=1", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      quote, source: { offer }, visitor: visitorKey(), test,
+      visit: snapshot,
+    }),
+  }).then(response => { visit.sent = response.ok; }, () => { visit.sent = false; });
 }
 
 const notify = (state: OfferState): void => state.views.forEach(render => render());
