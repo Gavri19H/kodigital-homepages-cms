@@ -1978,6 +1978,9 @@ const CONTAINER_PROP_SPECS: Record<string, Record<string, ContainerPropSpec>> = 
   ImageCardAnswerGrid: {
     image_fit: enumSpec(LEADGEN_IMAGE_FIT_MODES),
   },
+  ImageBlock: {
+    image_fit: enumSpec(LEADGEN_IMAGE_FIT_MODES),
+  },
   // R2 P1 §①: the QuestionGrid's ONLY authorable container prop is the spacing
   // between its stacked questions (the design pin's stacked labeled questions).
   // Nothing question-bearing lives here — that is the whole point of the type.
@@ -1988,6 +1991,9 @@ const CONTAINER_PROP_SPECS: Record<string, Record<string, ContainerPropSpec>> = 
     direction: enumSpec(LEADGEN_STACK_DIRECTIONS),
     gap: enumSpec(LEADGEN_GAP_TOKENS),
     align: enumSpec(LEADGEN_STACK_ALIGNS),
+    background: enumSpec(LEADGEN_PANEL_BACKGROUNDS),
+    shadow: enumSpec(LEADGEN_PANEL_SHADOWS),
+    padding: enumSpec(LEADGEN_PANEL_PADDINGS),
   },
   GridContainer: {
     columnsDesktop: intSpec(2, 5),
@@ -1999,6 +2005,8 @@ const CONTAINER_PROP_SPECS: Record<string, Record<string, ContainerPropSpec>> = 
   Columns: {
     ratio: enumSpec(LEADGEN_COLUMN_RATIOS),
     mobile: enumSpec(LEADGEN_COLUMN_MOBILE_MODES),
+    align: enumSpec(LEADGEN_STACK_ALIGNS),
+    gap: enumSpec(LEADGEN_GAP_TOKENS),
   },
   CardPanel: {
     width: enumSpec(LEADGEN_PANEL_WIDTHS),
@@ -2434,14 +2442,18 @@ function validatePlacementLayout(
       `The ${leadgenComponentName(type)} belongs to the funnel frame, not to this Section, so it can't be placed on the Section canvas. Remove its position, or move the component to the Quote Builder.`,
     );
   }
-  if (PLACEMENT_EXCLUDED_TYPE_SET.has(type)) {
+  const layoutKeys = Object.keys(value);
+  // The Button's "Width in its row" goes through the shared width checks below.
+  const buttonWidthOnly = type === "ContinueButton" && layoutKeys.length === 1
+    && layoutKeys[0] === "width" && value["width"] !== undefined;
+  if (PLACEMENT_EXCLUDED_TYPE_SET.has(type) && !buttonWidthOnly) {
     push(
       "invalid_placement",
       path,
       `The ${leadgenComponentName(type)}'s position is set in the Quote Builder, not here. Remove its position from this Section and set it in the Quote Builder.`,
     );
   }
-  for (const key of Object.keys(value)) {
+  for (const key of layoutKeys) {
     if (!PLACEMENT_LAYOUT_KEY_SET.has(key)) {
       push(
         "invalid_placement",

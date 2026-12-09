@@ -225,7 +225,7 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
   if (shape !== "toast") {
     const backdrop = document.createElement("div");
     backdrop.className = "lg-dyn-popup-backdrop";
-    backdrop.style.backgroundColor = `color-mix(in srgb, var(--lg-dyn-role-text_primary, #000) ${settings.backdrop}%, transparent)`;
+    backdrop.style.backgroundColor = `color-mix(in srgb, var(--lg-dyn-ink-backdrop,var(--lg-dyn-role-text_primary, #000)) ${settings.backdrop}%, transparent)`;
     host.appendChild(backdrop);
     const x = document.createElement("button");
     x.type = "button";

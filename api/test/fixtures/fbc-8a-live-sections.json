@@ -1,0 +1,642 @@
+[
+  {
+    "id": 3,
+    "public_id": "lgs_01KXXCAB3X2YCYWNCA7TY3P325",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mrrvvr8x_c580\",\"required\":true,\"choices\":[{\"label\":\"18-24\",\"value\":\"18-24\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":18,\"unit\":\"years\"},\"analytics_id\":\"18-24\"},{\"label\":\"25-34\",\"value\":\"25-34\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":25,\"unit\":\"years\"},\"analytics_id\":\"25-34\"},{\"label\":\"35-44\",\"value\":\"35-44\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":35,\"unit\":\"years\"},\"analytics_id\":\"35-44\"},{\"label\":\"45-54\",\"value\":\"45-54\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":45,\"unit\":\"years\"},\"analytics_id\":\"45-54\"},{\"label\":\"55-64\",\"value\":\"55-64\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":55,\"unit\":\"years\"},\"analytics_id\":\"55-64\"},{\"label\":\"65+\",\"value\":\"65+\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":65,\"unit\":\"years\"},\"analytics_id\":\"65+\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mrrvvr8x_c580\"}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 4,
+    "public_id": "lgs_01KXXCGACYP8HEA01SYXHYGHXS",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_muv6sanm_1nmn\",\"answer_type\":\"boolean\",\"type\":\"TwoButtonYesNo\",\"question_id\":\"q_muv6sanm_1nmn\",\"required\":true,\"props\":{\"selected_marker\":\"wash\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 5,
+    "public_id": "lgs_01KXXD1D9NHZ0VJWK2FZ2BTXC0",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mrrwg0xm_amfn\",\"required\":true,\"choices\":[{\"label\":\"1\",\"value\":\"1\",\"analytics_id\":\"1\"},{\"label\":\"2\",\"value\":\"2\",\"analytics_id\":\"2\"},{\"label\":\"3\",\"value\":\"3\",\"analytics_id\":\"3\"},{\"label\":\"4+\",\"value\":\"4+\",\"analytics_id\":\"4+\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mrrwg0xm_amfn\"}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 6,
+    "public_id": "lgs_01KXXD4117HTABERHGFNJYW1W8",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mrrx441d_188p\",\"required\":true,\"choices\":[{\"label\":\"Yes\",\"value\":\"Yes\",\"analytics_id\":\"Yes\",\"icon\":\"home\"},{\"label\":\"No\",\"value\":\"No\",\"analytics_id\":\"No\",\"icon\":\"receipt\"}],\"answer_type\":\"enum\",\"type\":\"IconCardAnswerGrid\",\"question_id\":\"q_mrrx441d_188p\"}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 7,
+    "public_id": "lgs_01KXXD78MSJ7QJVZNAE89PDTT6",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mrrwlisv_jzgj\",\"answer_type\":\"boolean\",\"type\":\"TwoButtonYesNo\",\"question_id\":\"q_mrrwlisv_jzgj\",\"props\":{\"yesLabel\":\"Yes, I'm interested\",\"noLabel\":\"No, thanks\"},\"required\":true}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 8,
+    "public_id": "lgs_01KXXD9198YKCYP4V157C86130",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mrrwnhe5_csqm\",\"answer_type\":\"boolean\",\"type\":\"TwoButtonYesNo\",\"question_id\":\"q_mrrwnhe5_csqm\",\"required\":true}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 9,
+    "public_id": "lgs_01KXXDDV6YVZC99RYWB1HRT3TN",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mrrwp6pf_44wd\",\"required\":true,\"choices\":[{\"label\":\"Excellent (750+)\",\"value\":\"Excellent (750+)\",\"analytics_id\":\"Excellent\"},{\"label\":\"Good (670-749)\",\"value\":\"Good (670-749)\",\"analytics_id\":\"good\"},{\"label\":\"Fair (580-669)\",\"value\":\"Fair (580-669)\",\"analytics_id\":\"Fair\"},{\"label\":\"Poor (below 580)\",\"value\":\"Poor (below 580)\",\"analytics_id\":\"Poor\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mrrwp6pf_44wd\"}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 10,
+    "public_id": "lgs_01KXXDG1W0WA949HM5V14E4D00",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"required\":true,\"internal_field\":\"address\",\"answer_type\":\"object\",\"type\":\"AddressAutocompleteQuestion\",\"question_id\":\"q_muv6ls98_gc7e\",\"props\":{\"fields\":[{\"field\":\"zip\",\"mode\":\"manual\",\"validation\":\"zip5\"}],\"icon\":\"location\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mu2ks2u1_ckn0\",\"props\":{\"label\":\"Get Started \"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 11,
+    "public_id": "lgs_01KY214MVF634HYGG32H9YG7EZ",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"TextBlock\",\"question_id\":\"q_mt77h9n2_c673\",\"props\":{\"role\":\"heading\",\"text\":\"How much do you need?\"},\"layout\":{\"align\":\"center\"}},{\"answer_type\":\"number\",\"type\":\"NumberRangeQuestion\",\"question_id\":\"q_mrugobc6_4oyj\",\"internal_field\":\"field_mrugobc6_4oyj\",\"props\":{\"min\":5000,\"max\":1000000,\"currency\":\"$\",\"minLabel\":\"$5,000\",\"maxLabel\":\"$1,000,000\",\"defaultValue\":500000,\"default\":500000}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mrugodxg_6g98\",\"props\":{\"label\":\"Compare Offers\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mruh4230_8i4\",\"props\":{\"role\":\"secure_badge\",\"text\":\" It’s free & won’t affect your credit score\"},\"layout\":{\"width\":\"s\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 12,
+    "public_id": "lgs_01KY25EGMXJ3F2D94A8VF66SKF",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mrujgpg7_5n4f\",\"required\":false,\"choices\":[{\"label\":\"Under $10,000\",\"value\":\"5000\",\"analytics_id\":\"5000\"},{\"label\":\"$10,000-$50,000\",\"value\":\"30000\",\"analytics_id\":\"30000\"},{\"label\":\"$50,000-$100,000\",\"value\":\"75000\",\"analytics_id\":\"75000\"},{\"label\":\"$100,000-$250,000\",\"value\":\"175000\",\"analytics_id\":\"175000\"},{\"label\":\"$250,000+\",\"value\":\"250000\",\"analytics_id\":\"250000\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mrujgpg7_5n4f\",\"design_overrides\":{\"corners\":\"rounded\",\"columns\":1,\"gridGap\":\"2rem\",\"size\":{\"width\":\"s\",\"height\":\"large\"}},\"layout\":{\"align\":\"center\",\"width\":\"m\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 13,
+    "public_id": "lgs_01KY25WJYW6PWJHKEWYN6Y5BZP",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mrujqnc5_2e5a\",\"required\":false,\"choices\":[{\"label\":\"2+ Years\",\"value\":\"2\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":2,\"unit\":\"years\",\"mixed\":true,\"date_offer_ids\":[5]},\"analytics_id\":\"2\"},{\"label\":\"1-2 Years\",\"value\":\"1\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":1,\"unit\":\"years\",\"mixed\":true,\"date_offer_ids\":[5]},\"analytics_id\":\"1\"},{\"label\":\"6-12 Months\",\"value\":\"0.5\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":6,\"unit\":\"months\",\"mixed\":true,\"date_offer_ids\":[5]},\"analytics_id\":\"0.5\"},{\"label\":\"Haven't started yet\",\"value\":\"0\",\"analytics_id\":\"0\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mrujqnc5_2e5a\",\"design_overrides\":{\"columns\":1}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 14,
+    "public_id": "lgs_01KY264C0XPBN5V7XY0MKZZG5Z",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mruk20kn_l4q4\",\"required\":false,\"choices\":[{\"label\":\"Yes\",\"value\":\"true\",\"analytics_id\":\"true\"},{\"label\":\"No\",\"value\":\"false\",\"analytics_id\":\"false\"},{\"label\":\"Opening one soon\",\"value\":\"false\",\"analytics_id\":\"false\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mruk20kn_l4q4\",\"design_overrides\":{\"columns\":1}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 15,
+    "public_id": "lgs_01KY26PMWQE8QAGMG717VMNKKQ",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_msrdb5kx_eb3i\",\"required\":true,\"choices\":[{\"label\":\"Starting a business\",\"value\":\"starting_a_business\",\"analytics_id\":\"starting_a_business\"},{\"label\":\"Expanding a business\",\"value\":\"expanding_a_business\",\"analytics_id\":\"expanding_a_business\"},{\"label\":\"Buying Equipment or inventory\",\"value\":\"buying_equipment_or_inventory\",\"analytics_id\":\"buying_equipment_or_inventory\"},{\"label\":\"Refinancing debt\",\"value\":\"refinancing_debt\",\"analytics_id\":\"refinancing_debt\"},{\"label\":\"Hiring employees\",\"value\":\"hiring_employees\",\"analytics_id\":\"hiring_employees\"},{\"label\":\"Marketing\",\"value\":\"marketing\",\"analytics_id\":\"marketing\"},{\"label\":\"Working capital\",\"value\":\"working_capital\",\"analytics_id\":\"working_capital\"},{\"label\":\"Other\",\"value\":\"other\",\"analytics_id\":\"other\"}],\"answer_type\":\"enum\",\"type\":\"DropdownQuestion\",\"question_id\":\"q_msrdb5kx_eb3i\",\"props\":{\"placeholder\":\"Select One\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_msrdck0x_jnk5\",\"props\":{\"label\":\"Next\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 16,
+    "public_id": "lgs_01KY27QHYYFWP091063X4VY75Y",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_msrdoy3j_1dip\",\"required\":true,\"choices\":[{\"label\":\"Sole Proprietorship\",\"value\":\"sole_proprietorship\",\"analytics_id\":\"sole_proprietorship\"},{\"label\":\"Company Partnership\",\"value\":\"company_partnership\",\"analytics_id\":\"company_partnership\"},{\"label\":\"Limited Liability Partnership\",\"value\":\"limited_liability_partnership\",\"analytics_id\":\"limited_liability_partnership\"},{\"label\":\"LLC\",\"value\":\"llc\",\"analytics_id\":\"llc\"},{\"label\":\"C Corporation\",\"value\":\"c_corporation\",\"analytics_id\":\"c_corporation\"},{\"label\":\"S Corporation\",\"value\":\"s_corporation\",\"analytics_id\":\"s_corporation\"},{\"label\":\"Nonprofit\",\"value\":\"nonprofit\",\"analytics_id\":\"nonprofit\"},{\"label\":\"Other\",\"value\":\"other\",\"analytics_id\":\"other\"}],\"answer_type\":\"enum\",\"type\":\"DropdownQuestion\",\"question_id\":\"q_msrdoy3j_1dip\",\"props\":{\"placeholder\":\"Select One\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_msrdp4as_4kox\",\"props\":{\"label\":\"Next\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 17,
+    "public_id": "lgs_01KY2977W4KZ5C88DZ6G7ZGHVM",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mrulh4c7_6g4v\",\"required\":false,\"choices\":[{\"label\":\"Construction\",\"value\":\"construction\",\"analytics_id\":\"construction\"},{\"label\":\"Restaurants & Food Services\",\"value\":\"restaurants_food_services\",\"analytics_id\":\"restaurants_food_services\"},{\"label\":\"Retail & E-commerce\",\"value\":\"retail_e_commerce\",\"analytics_id\":\"retail_e_commerce\"},{\"label\":\"Transportation & Logistics\",\"value\":\"transportation_logistics\",\"analytics_id\":\"transportation_logistics\"},{\"label\":\"Professional Services\",\"value\":\"professional_services\",\"analytics_id\":\"professional_services\"},{\"label\":\"Consulting, Marketing, Legal, IT Services\",\"value\":\"consulting_marketing_legal_it_services\",\"analytics_id\":\"consulting_marketing_legal_it_services\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mrulh4c7_6g4v\",\"props\":{\"requiredWhen\":{\"when\":\"field_mruowmxs_2wim\",\"op\":\"eq\",\"value\":\"\"}},\"design_overrides\":{\"columns\":1,\"gridGap\":\"2rem\",\"size\":{\"height\":\"small\"}}},{\"internal_field\":\"field_mruowmxs_2wim\",\"required\":false,\"choices\":[{\"label\":\"Accommodation (Hotels, BnBs, Short-Term Rentals)\",\"value\":\"accommodation_hotels_bnbs_short_term_rentals\",\"analytics_id\":\"accommodation_hotels_bnbs_short_term_rentals\"},{\"label\":\"Administration (HR, Payroll)\",\"value\":\"administration_hr_payroll\",\"analytics_id\":\"administration_hr_payroll\"},{\"label\":\"Agriculture & Environmental (Farming, Landscaping)\",\"value\":\"agriculture_environmental_farming_landscaping\",\"analytics_id\":\"agriculture_environmental_farming_landscaping\"},{\"label\":\"Arts, Entertainment & Recreation\",\"value\":\"arts_entertainment_recreation\",\"analytics_id\":\"arts_entertainment_recreation\"},{\"label\":\"Consumer Goods & Services\",\"value\":\"consumer_goods_services\",\"analytics_id\":\"consumer_goods_services\"},{\"label\":\"Education\",\"value\":\"education\",\"analytics_id\":\"education\"},{\"label\":\"Finance\",\"value\":\"finance\",\"analytics_id\":\"finance\"},{\"label\":\"Gaming (Online Gambling, Streaming, eSports)\",\"value\":\"gaming_online_gambling_streaming_esports\",\"analytics_id\":\"gaming_online_gambling_streaming_esports\"},{\"label\":\"General Automotive Repair\",\"value\":\"general_automotive_repair\",\"analytics_id\":\"general_automotive_repair\"},{\"label\":\"Industrial & Manufacturing\",\"value\":\"industrial_manufacturing\",\"analytics_id\":\"industrial_manufacturing\"},{\"label\":\"Information & Technology\",\"value\":\"information_technology\",\"analytics_id\":\"information_technology\"},{\"label\":\"Real Estate\",\"value\":\"real_estate\",\"analytics_id\":\"real_estate\"},{\"label\":\"Utilities\",\"value\":\"utilities\",\"analytics_id\":\"utilities\"},{\"label\":\"Other\",\"value\":\"other\",\"analytics_id\":\"other\"}],\"answer_type\":\"enum\",\"type\":\"DropdownQuestion\",\"question_id\":\"q_mruowmxs_2wim\",\"props\":{\"placeholder\":\"Other\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_msrdvvr4_h4vv\",\"props\":{\"label\":\"Next\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 18,
+    "public_id": "lgs_01KY29TZY27BN7GZ36W98KA82E",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mrum8ruj_2sau\",\"required\":false,\"choices\":[{\"label\":\"Over $50,000\",\"value\":\"600000\",\"analytics_id\":\"600000\"},{\"label\":\"$30,000 – $50,000\",\"value\":\"360000\",\"analytics_id\":\"360000\"},{\"label\":\"$20,000 – $30,000\",\"value\":\"240000\",\"analytics_id\":\"240000\"},{\"label\":\"$10,000 – $20,000\",\"value\":\"120000\",\"analytics_id\":\"120000\"},{\"label\":\"$5,000 – $10,000\",\"value\":\"105000\",\"analytics_id\":\"105000\"},{\"label\":\"Under $5,000\",\"value\":\"30000\",\"analytics_id\":\"30000\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mrum8ruj_2sau\",\"design_overrides\":{\"columns\":1}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 19,
+    "public_id": "lgs_01KY29Y5MBGH9SEMM4A93A42H5",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mrumft0a_kks3\",\"required\":false,\"choices\":[{\"label\":\"Excellent (720+)\",\"value\":\"excellent_720\",\"analytics_id\":\"excellent_720\"},{\"label\":\"Good (660 – 719)\",\"value\":\"good_660_719\",\"analytics_id\":\"good_660_719\"},{\"label\":\"Fair (600 – 659)\",\"value\":\"fair_600_659\",\"analytics_id\":\"fair_600_659\"},{\"label\":\"Poor (550 – 599)\",\"value\":\"poor_550_599\",\"analytics_id\":\"poor_550_599\"},{\"label\":\"Unsure / Below 550\",\"value\":\"unsure_below_550\",\"analytics_id\":\"unsure_below_550\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mrumft0a_kks3\",\"design_overrides\":{\"columns\":1}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 20,
+    "public_id": "lgs_01KY2ARKCNR850R01X6P8W6N55",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"required\":true,\"internal_field\":\"address\",\"answer_type\":\"object\",\"type\":\"AddressAutocompleteQuestion\",\"question_id\":\"q_mutqyzr5_514\",\"props\":{\"fields\":[{\"field\":\"zip\",\"mode\":\"manual\",\"label\":\"Business Postal Code\",\"validation\":\"zip5\",\"required\":true}],\"icon\":\"map-pin\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mrumyy69_dw6u\",\"props\":{\"label\":\"Next\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 21,
+    "public_id": "lgs_01KY2B312JNFBHPHR3KDFPQ6NS",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"required\":false,\"answer_type\":\"object\",\"type\":\"NameFieldsGroup\",\"question_id\":\"q_mrun7kvo_e12b\",\"props\":{\"firstPlaceholder\":\"First name\",\"lastPlaceholder\":\"Last name\",\"firstLabel\":\" \",\"lastLabel\":\" \"}},{\"internal_field\":\"field_mvnslr7m_3dzy\",\"required\":true,\"answer_type\":\"string\",\"type\":\"FreeTextQuestion\",\"question_id\":\"q_mvnslr7m_3dzy\",\"props\":{\"placeholder\":\"Business Name\"}},{\"internal_field\":\"field_mrun7kvo_e2ao\",\"required\":false,\"answer_type\":\"string\",\"type\":\"EmailInputQuestion\",\"question_id\":\"q_mrun7kvo_e2ao\",\"props\":{\"placeholder\":\"Email\",\"icon\":\"mail\"}},{\"internal_field\":\"field_mrun7kvo_l2s0\",\"required\":false,\"answer_type\":\"string\",\"type\":\"PhoneInputQuestion\",\"question_id\":\"q_mrun7kvo_l2s0\",\"props\":{\"placeholder\":\"Phone Number\",\"icon\":\"phone\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mrun6a16_vo\",\"props\":{\"label\":\"Get My Quote\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 22,
+    "public_id": "lgs_01KZ18T46WAPWY3HXPT665X76A",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_msbrrr2s_dnpv\",\"required\":false,\"choices\":[{\"label\":\"Buick\",\"value\":\"buick\",\"analytics_id\":\"buick\",\"imageMediaId\":\"2026/08/02/6bc8e670-f5d6-4ebf-a7e7-eabc94f485c0.png\",\"image_alt\":\"buick\"},{\"label\":\"Cadillac\",\"value\":\"cadillac\",\"analytics_id\":\"cadillac\",\"icon\":\"★\",\"imageMediaId\":\"2026/08/02/9a20492b-b89a-4420-8604-d5deb0524ac7.png\",\"image_alt\":\"cadillac\"},{\"label\":\"Chevrolet\",\"value\":\"chevrolet\",\"analytics_id\":\"chevrolet\",\"imageMediaId\":\"2026/08/02/112978ca-33c1-4572-9e07-d773a8066687.png\",\"image_alt\":\"chevrolet\"},{\"label\":\"Chrysler\",\"value\":\"chrysler\",\"analytics_id\":\"chrysler\",\"imageMediaId\":\"2026/08/02/0274c179-df2c-4df3-96bd-a13cf087b8a7.png\",\"image_alt\":\"chrysler\"},{\"label\":\"Dodge\",\"value\":\"dodge\",\"analytics_id\":\"dodge\",\"imageMediaId\":\"2026/08/02/d38139fb-2742-4629-8116-f0a2514ed6d2.png\",\"image_alt\":\"dodge\"},{\"label\":\"Ford\",\"value\":\"ford\",\"analytics_id\":\"ford\",\"imageMediaId\":\"2026/08/02/34c9f2f5-80e7-4df5-b545-74e65ba82c9e.png\",\"image_alt\":\"ford\"},{\"label\":\"GMC\",\"value\":\"gmc\",\"analytics_id\":\"gmc\",\"imageMediaId\":\"2026/08/02/0fb16aa8-cc4d-4df3-a017-9b38c8dbd592.png\",\"image_alt\":\"gmc\"},{\"label\":\"Honda\",\"value\":\"honda\",\"analytics_id\":\"honda\",\"imageMediaId\":\"2026/08/02/06fdae82-b8f8-42da-9d3c-8e09ef6c149d.png\",\"image_alt\":\"honda\"},{\"label\":\"Hyundai\",\"value\":\"hyundai\",\"analytics_id\":\"hyundai\",\"imageMediaId\":\"2026/08/02/02dec5b4-6c81-4236-b87c-d72f1b27a065.png\",\"image_alt\":\"hyundai\"},{\"label\":\"Jeep\",\"value\":\"jeep\",\"analytics_id\":\"jeep\",\"imageMediaId\":\"2026/08/02/6a76d15a-82c5-4840-b65d-1a3d4005e8bd.png\",\"image_alt\":\"jeep\"},{\"label\":\"Kia\",\"value\":\"kia\",\"analytics_id\":\"kia\",\"imageMediaId\":\"2026/08/02/a5f98535-0c4c-42f9-bae2-8fe931335890.png\",\"image_alt\":\"kia\"},{\"label\":\"Mazda\",\"value\":\"mazda\",\"analytics_id\":\"mazda\",\"imageMediaId\":\"2026/08/02/f3f9c926-1a0a-43d6-acb1-2ad2c652906f.png\",\"image_alt\":\"mazda\"},{\"label\":\"Nissan\",\"value\":\"nissan\",\"analytics_id\":\"nissan\",\"imageMediaId\":\"2026/08/02/ac1f3cbb-fae1-49cd-8b95-d65cc4899dcc.png\",\"image_alt\":\"nissan\"},{\"label\":\"Pontiac\",\"value\":\"pontiac\",\"analytics_id\":\"pontiac\",\"imageMediaId\":\"2026/08/02/e9312804-8d0b-4570-b627-fad4c975785c.png\",\"image_alt\":\"pontiac\"},{\"label\":\"Toyota\",\"value\":\"toyota\",\"analytics_id\":\"toyota\",\"imageMediaId\":\"2026/08/02/60648e18-659d-49be-bc4c-5e9d8adc5dfd.png\",\"image_alt\":\"toyota\"},{\"label\":\"Volkswagen\",\"value\":\"volkswagen\",\"analytics_id\":\"volkswagen\",\"imageMediaId\":\"2026/08/02/56569208-e9f0-46f3-aefe-a5be65d9a4cc.png\",\"image_alt\":\"volkswagen\"}],\"answer_type\":\"enum\",\"type\":\"ImageCardAnswerGrid\",\"question_id\":\"q_msbrrr2s_dnpv\"},{\"internal_field\":\"field_msbsjmy2_507g\",\"required\":false,\"choices\":[{\"label\":\"Acura\",\"value\":\"acura\",\"analytics_id\":\"acura\"},{\"label\":\"Alfa\",\"value\":\"alfa\",\"analytics_id\":\"alfa\"},{\"label\":\"American\",\"value\":\"american\",\"analytics_id\":\"american\"},{\"label\":\"American\",\"value\":\"american\",\"analytics_id\":\"american\"},{\"label\":\"Aro\",\"value\":\"aro\",\"analytics_id\":\"aro\"},{\"label\":\"Aston\",\"value\":\"aston\",\"analytics_id\":\"aston\"},{\"label\":\"Audi\",\"value\":\"audi\",\"analytics_id\":\"audi\"},{\"label\":\"Automobili\",\"value\":\"automobili\",\"analytics_id\":\"automobili\"},{\"label\":\"Avanti\",\"value\":\"avanti\",\"analytics_id\":\"avanti\"},{\"label\":\"Azure\",\"value\":\"azure\",\"analytics_id\":\"azure\"},{\"label\":\"Bentley\",\"value\":\"bentley\",\"analytics_id\":\"bentley\"},{\"label\":\"BMW\",\"value\":\"bmw\",\"analytics_id\":\"bmw\"},{\"label\":\"Brightdrop\",\"value\":\"brightdrop\",\"analytics_id\":\"brightdrop\"},{\"label\":\"Bugatti\",\"value\":\"bugatti\",\"analytics_id\":\"bugatti\"},{\"label\":\"Bugatti\",\"value\":\"bugatti\",\"analytics_id\":\"bugatti\"},{\"label\":\"Buick\",\"value\":\"buick\",\"analytics_id\":\"buick\"},{\"label\":\"Byd\",\"value\":\"byd\",\"analytics_id\":\"byd\"},{\"label\":\"Cadillac\",\"value\":\"cadillac\",\"analytics_id\":\"cadillac\"},{\"label\":\"Chanje\",\"value\":\"chanje\",\"analytics_id\":\"chanje\"},{\"label\":\"Chevrolet\",\"value\":\"chevrolet\",\"analytics_id\":\"chevrolet\"},{\"label\":\"Chrysler\",\"value\":\"chrysler\",\"analytics_id\":\"chrysler\"},{\"label\":\"Cruise\",\"value\":\"cruise\",\"analytics_id\":\"cruise\"},{\"label\":\"Daewoo\",\"value\":\"daewoo\",\"analytics_id\":\"daewoo\"},{\"label\":\"Daihatsu\",\"value\":\"daihatsu\",\"analytics_id\":\"daihatsu\"},{\"label\":\"Datsun\",\"value\":\"datsun\",\"analytics_id\":\"datsun\"},{\"label\":\"Dodge\",\"value\":\"dodge\",\"analytics_id\":\"dodge\"},{\"label\":\"Eagle\",\"value\":\"eagle\",\"analytics_id\":\"eagle\"},{\"label\":\"Ferrari\",\"value\":\"ferrari\",\"analytics_id\":\"ferrari\"},{\"label\":\"Fiat\",\"value\":\"fiat\",\"analytics_id\":\"fiat\"},{\"label\":\"Fisker\",\"value\":\"fisker\",\"analytics_id\":\"fisker\"},{\"label\":\"Fisker\",\"value\":\"fisker\",\"analytics_id\":\"fisker\"},{\"label\":\"Ford\",\"value\":\"ford\",\"analytics_id\":\"ford\"},{\"label\":\"Freightliner\",\"value\":\"freightliner\",\"analytics_id\":\"freightliner\"},{\"label\":\"Genesis\",\"value\":\"genesis\",\"analytics_id\":\"genesis\"},{\"label\":\"Geo\",\"value\":\"geo\",\"analytics_id\":\"geo\"},{\"label\":\"Global\",\"value\":\"global\",\"analytics_id\":\"global\"},{\"label\":\"Gm\",\"value\":\"gm\",\"analytics_id\":\"gm\"},{\"label\":\"GMC\",\"value\":\"gmc\",\"analytics_id\":\"gmc\"},{\"label\":\"Honda\",\"value\":\"honda\",\"analytics_id\":\"honda\"},{\"label\":\"Hummer\",\"value\":\"hummer\",\"analytics_id\":\"hummer\"},{\"label\":\"Hyundai\",\"value\":\"hyundai\",\"analytics_id\":\"hyundai\"},{\"label\":\"Ineos\",\"value\":\"ineos\",\"analytics_id\":\"ineos\"},{\"label\":\"Infiniti\",\"value\":\"infiniti\",\"analytics_id\":\"infiniti\"},{\"label\":\"International\",\"value\":\"international\",\"analytics_id\":\"international\"},{\"label\":\"Isuzu\",\"value\":\"isuzu\",\"analytics_id\":\"isuzu\"},{\"label\":\"Iveco\",\"value\":\"iveco\",\"analytics_id\":\"iveco\"},{\"label\":\"Jaguar\",\"value\":\"jaguar\",\"analytics_id\":\"jaguar\"},{\"label\":\"Jeep\",\"value\":\"jeep\",\"analytics_id\":\"jeep\"},{\"label\":\"Karma\",\"value\":\"karma\",\"analytics_id\":\"karma\"},{\"label\":\"Kia\",\"value\":\"kia\",\"analytics_id\":\"kia\"},{\"label\":\"Laforza\",\"value\":\"laforza\",\"analytics_id\":\"laforza\"},{\"label\":\"Lamborghini\",\"value\":\"lamborghini\",\"analytics_id\":\"lamborghini\"},{\"label\":\"Lancia\",\"value\":\"lancia\",\"analytics_id\":\"lancia\"},{\"label\":\"Land\",\"value\":\"land\",\"analytics_id\":\"land\"},{\"label\":\"Lexus\",\"value\":\"lexus\",\"analytics_id\":\"lexus\"},{\"label\":\"Lincoln\",\"value\":\"lincoln\",\"analytics_id\":\"lincoln\"},{\"label\":\"Lordstown\",\"value\":\"lordstown\",\"analytics_id\":\"lordstown\"},{\"label\":\"Lotus\",\"value\":\"lotus\",\"analytics_id\":\"lotus\"},{\"label\":\"Lucid\",\"value\":\"lucid\",\"analytics_id\":\"lucid\"},{\"label\":\"Mahindra\",\"value\":\"mahindra\",\"analytics_id\":\"mahindra\"},{\"label\":\"Maserati\",\"value\":\"maserati\",\"analytics_id\":\"maserati\"},{\"label\":\"Maybach\",\"value\":\"maybach\",\"analytics_id\":\"maybach\"},{\"label\":\"Mazda\",\"value\":\"mazda\",\"analytics_id\":\"mazda\"},{\"label\":\"Mclaren\",\"value\":\"mclaren\",\"analytics_id\":\"mclaren\"},{\"label\":\"Mercedes\",\"value\":\"mercedes\",\"analytics_id\":\"mercedes\"},{\"label\":\"Mercury\",\"value\":\"mercury\",\"analytics_id\":\"mercury\"},{\"label\":\"Merkur\",\"value\":\"merkur\",\"analytics_id\":\"merkur\"},{\"label\":\"Mini\",\"value\":\"mini\",\"analytics_id\":\"mini\"},{\"label\":\"Mitsubishi\",\"value\":\"mitsubishi\",\"analytics_id\":\"mitsubishi\"},{\"label\":\"Nissan\",\"value\":\"nissan\",\"analytics_id\":\"nissan\"},{\"label\":\"Oldsmobile\",\"value\":\"oldsmobile\",\"analytics_id\":\"oldsmobile\"},{\"label\":\"Peugeot\",\"value\":\"peugeot\",\"analytics_id\":\"peugeot\"},{\"label\":\"Plymouth\",\"value\":\"plymouth\",\"analytics_id\":\"plymouth\"},{\"label\":\"Polestar\",\"value\":\"polestar\",\"analytics_id\":\"polestar\"},{\"label\":\"Pontiac\",\"value\":\"pontiac\",\"analytics_id\":\"pontiac\"},{\"label\":\"Porsche\",\"value\":\"porsche\",\"analytics_id\":\"porsche\"},{\"label\":\"Ram\",\"value\":\"ram\",\"analytics_id\":\"ram\"},{\"label\":\"Renault\",\"value\":\"renault\",\"analytics_id\":\"renault\"},{\"label\":\"Rivian\",\"value\":\"rivian\",\"analytics_id\":\"rivian\"},{\"label\":\"Rolls\",\"value\":\"rolls\",\"analytics_id\":\"rolls\"},{\"label\":\"Saab\",\"value\":\"saab\",\"analytics_id\":\"saab\"},{\"label\":\"Saturn\",\"value\":\"saturn\",\"analytics_id\":\"saturn\"},{\"label\":\"Smart\",\"value\":\"smart\",\"analytics_id\":\"smart\"},{\"label\":\"Spartan\",\"value\":\"spartan\",\"analytics_id\":\"spartan\"},{\"label\":\"Sprinter\",\"value\":\"sprinter\",\"analytics_id\":\"sprinter\"},{\"label\":\"Sterling\",\"value\":\"sterling\",\"analytics_id\":\"sterling\"},{\"label\":\"Subaru\",\"value\":\"subaru\",\"analytics_id\":\"subaru\"},{\"label\":\"Suzuki\",\"value\":\"suzuki\",\"analytics_id\":\"suzuki\"},{\"label\":\"Tesla\",\"value\":\"tesla\",\"analytics_id\":\"tesla\"},{\"label\":\"Toyota\",\"value\":\"toyota\",\"analytics_id\":\"toyota\"},{\"label\":\"Triumph\",\"value\":\"triumph\",\"analytics_id\":\"triumph\"},{\"label\":\"Tvr\",\"value\":\"tvr\",\"analytics_id\":\"tvr\"},{\"label\":\"Vinfast\",\"value\":\"vinfast\",\"analytics_id\":\"vinfast\"},{\"label\":\"Volkswagen\",\"value\":\"volkswagen\",\"analytics_id\":\"volkswagen\"},{\"label\":\"Volvo\",\"value\":\"volvo\",\"analytics_id\":\"volvo\"},{\"label\":\"Yugo\",\"value\":\"yugo\",\"analytics_id\":\"yugo\"},{\"label\":\"Zeekr\",\"value\":\"zeekr\",\"analytics_id\":\"zeekr\"}],\"answer_type\":\"enum\",\"type\":\"DropdownQuestion\",\"question_id\":\"q_msbsjmy2_507g\",\"props\":{\"placeholder\":\"Other Make\",\"label\":\"Vehicle Brand\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_msbsqp5p_79sh\"},{\"type\":\"TextBlock\",\"question_id\":\"q_msbrog62_jisc\",\"props\":{\"role\":\"heading\",\"text\":\"Vehicle Make\"},\"design_overrides\":{\"featureColor\":\"brand_primary\"},\"layout\":{\"align\":\"center\",\"width\":\"s\",\"nudge_x\":48,\"nudge_y\":-48}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 23,
+    "public_id": "lgs_01KZ1ADKHBEBRTVCGN400N4RHE",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"TextBlock\",\"question_id\":\"q_msbtnujv_a9ju\",\"props\":{\"role\":\"heading\",\"text\":\"Vehicle Year\"},\"design_overrides\":{\"featureColor\":\"text_primary\"},\"layout\":{\"align\":\"end\",\"nudge_x\":48,\"width\":\"m\"}},{\"internal_field\":\"field_msbtui4l_6ziu\",\"required\":false,\"choices\":[{\"label\":\"2027\",\"value\":\"2027\",\"analytics_id\":\"2027\"},{\"label\":\"2026\",\"value\":\"2026\",\"analytics_id\":\"2026\"},{\"label\":\"2025\",\"value\":\"2025\",\"analytics_id\":\"2025\"},{\"label\":\"2024\",\"value\":\"2024\",\"analytics_id\":\"2024\"},{\"label\":\"2023\",\"value\":\"2023\",\"analytics_id\":\"2023\"},{\"label\":\"2022\",\"value\":\"2022\",\"analytics_id\":\"2022\"},{\"label\":\"2021\",\"value\":\"2021\",\"analytics_id\":\"2021\"},{\"label\":\"2020\",\"value\":\"2020\",\"analytics_id\":\"2020\"},{\"label\":\"2019\",\"value\":\"2019\",\"analytics_id\":\"2019\"},{\"label\":\"2018\",\"value\":\"2018\",\"analytics_id\":\"2018\"},{\"label\":\"2017\",\"value\":\"2017\",\"analytics_id\":\"2017\"},{\"label\":\"2016\",\"value\":\"2016\",\"analytics_id\":\"2016\"},{\"label\":\"2015\",\"value\":\"2015\",\"analytics_id\":\"2015\"},{\"label\":\"2014\",\"value\":\"2014\",\"analytics_id\":\"2014\"},{\"label\":\"2013\",\"value\":\"2013\",\"analytics_id\":\"2013\"},{\"label\":\"2012\",\"value\":\"2012\",\"analytics_id\":\"2012\"},{\"label\":\"2011\",\"value\":\"2011\",\"analytics_id\":\"2011\"},{\"label\":\"2010\",\"value\":\"2010\",\"analytics_id\":\"2010\"},{\"label\":\"2009\",\"value\":\"2009\",\"analytics_id\":\"2009\"},{\"label\":\"2008\",\"value\":\"2008\",\"analytics_id\":\"2008\"},{\"label\":\"2007\",\"value\":\"2007\",\"analytics_id\":\"2007\"},{\"label\":\"2006\",\"value\":\"2006\",\"analytics_id\":\"2006\"},{\"label\":\"2005\",\"value\":\"2005\",\"analytics_id\":\"2005\"},{\"label\":\"2004\",\"value\":\"2004\",\"analytics_id\":\"2004\"},{\"label\":\"2003\",\"value\":\"2003\",\"analytics_id\":\"2003\"},{\"label\":\"2002\",\"value\":\"2002\",\"analytics_id\":\"2002\"},{\"label\":\"2001\",\"value\":\"2001\",\"analytics_id\":\"2001\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_msbtui4l_6ziu\"},{\"internal_field\":\"field_msbtwpmr_hcig\",\"required\":false,\"choices\":[{\"label\":\"2000\",\"value\":\"2000\",\"analytics_id\":\"2000\"},{\"label\":\"1999\",\"value\":\"1999\",\"analytics_id\":\"1999\"},{\"label\":\"1998\",\"value\":\"1998\",\"analytics_id\":\"1998\"},{\"label\":\"1997\",\"value\":\"1997\",\"analytics_id\":\"1997\"},{\"label\":\"1996\",\"value\":\"1996\",\"analytics_id\":\"1996\"},{\"label\":\"1995\",\"value\":\"1995\",\"analytics_id\":\"1995\"},{\"label\":\"1994\",\"value\":\"1994\",\"analytics_id\":\"1994\"},{\"label\":\"1993\",\"value\":\"1993\",\"analytics_id\":\"1993\"},{\"label\":\"1992\",\"value\":\"1992\",\"analytics_id\":\"1992\"},{\"label\":\"1991\",\"value\":\"1991\",\"analytics_id\":\"1991\"},{\"label\":\"1990\",\"value\":\"1990\",\"analytics_id\":\"1990\"},{\"label\":\"1989\",\"value\":\"1989\",\"analytics_id\":\"1989\"},{\"label\":\"1988\",\"value\":\"1988\",\"analytics_id\":\"1988\"},{\"label\":\"1987\",\"value\":\"1987\",\"analytics_id\":\"1987\"},{\"label\":\"1986\",\"value\":\"1986\",\"analytics_id\":\"1986\"},{\"label\":\"1985\",\"value\":\"1985\",\"analytics_id\":\"1985\"},{\"label\":\"1984\",\"value\":\"1984\",\"analytics_id\":\"1984\"},{\"label\":\"1983\",\"value\":\"1983\",\"analytics_id\":\"1983\"},{\"label\":\"1982\",\"value\":\"1982\",\"analytics_id\":\"1982\"},{\"label\":\"1981\",\"value\":\"1981\",\"analytics_id\":\"1981\"}],\"answer_type\":\"enum\",\"type\":\"DropdownQuestion\",\"question_id\":\"q_msbtwpmr_hcig\",\"props\":{\"placeholder\":\"Prior Years\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 24,
+    "public_id": "lgs_01KZ1B997QA2H4T28SGAMT1W9Q",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"TextBlock\",\"question_id\":\"q_msbug137_6zeh\",\"props\":{\"role\":\"heading\",\"text\":\"Save Additional 20%\"},\"layout\":{\"width\":\"m\",\"nudge_x\":48,\"align\":\"end\",\"nudge_y\":-16}},{\"internal_field\":\"field_msbuib26_ey9o\",\"answer_type\":\"boolean\",\"type\":\"TwoButtonYesNo\",\"question_id\":\"q_msbuib26_ey9o\"}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 25,
+    "public_id": "lgs_01KZJXSJTX2C4YX85N01NKE1B0",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"TextBlock\",\"question_id\":\"q_msllkdep_1ybe\",\"props\":{\"role\":\"heading\",\"text\":\"Enter Your Zip Code\"},\"layout\":{\"align\":\"start\",\"width\":\"s\"}},{\"required\":false,\"internal_field\":\"address\",\"answer_type\":\"object\",\"type\":\"AddressAutocompleteQuestion\",\"question_id\":\"q_mslll307_b3an\",\"props\":{\"fields\":[{\"field\":\"zip\",\"mode\":\"manual\",\"validation\":\"zip5\",\"required\":true}],\"icon\":\"map-pin\",\"maps\":{\"enabled\":true,\"jobs\":{\"validate\":false,\"auction\":true,\"autocomplete\":false}}}},{\"type\":\"ContinueButton\",\"question_id\":\"q_msllmqon_f5ma\",\"props\":{\"label\":\"Get Started\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 26,
+    "public_id": "lgs_01KZJXY5EKSB8GZZZ3VEA2QVSG",
+    "content_json": "{\"components\":[{\"type\":\"Subheadline\",\"question_id\":\"q_mtldaoez_kvnx\",\"bind\":\"section_subheadline\"},{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"internal_field\":\"field_mrrx441d_188p\",\"required\":true,\"choices\":[{\"label\":\"Own\",\"value\":\"1\",\"analytics_id\":\"1\",\"icon\":\"home\"},{\"label\":\"Rent\",\"value\":\"0\",\"analytics_id\":\"0\",\"icon\":\"door\"}],\"answer_type\":\"enum\",\"type\":\"IconCardAnswerGrid\",\"question_id\":\"q_mrrx441d_188p\",\"props\":{\"selected_marker\":\"wash\"},\"design_overrides\":{\"columns\":1}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 27,
+    "public_id": "lgs_01KZJYBS5W5MS75402KV2KPFYY",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mrujqnc5_2e5a\",\"required\":false,\"choices\":[{\"label\":\"Single-Family Home\",\"value\":\"Single-Family Home\",\"analytics_id\":\"Single-Family Home\",\"icon\":\"home\"},{\"label\":\"Condo\",\"value\":\"Condo\",\"analytics_id\":\"Condo\",\"icon\":\"building\"},{\"label\":\"Townhome\",\"value\":\"Townhome\",\"analytics_id\":\"Townhome\",\"icon\":\"home-2\"},{\"label\":\"Mobile Home\",\"value\":\"Mobile Home\",\"analytics_id\":\"Mobile Home\",\"icon\":\"truck-delivery\"}],\"answer_type\":\"enum\",\"type\":\"IconCardAnswerGrid\",\"question_id\":\"q_mrujqnc5_2e5a\",\"props\":{\"selected_marker\":\"wash\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 28,
+    "public_id": "lgs_01KZJYP50VZ5N0HB3Y4E8J11C9",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_msbsjmy2_507g\",\"required\":true,\"choices\":[{\"label\":\"Before 1950\",\"value\":\"1950\",\"analytics_id\":\"1950\"},{\"label\":\"1950-1959\",\"value\":\"1959\",\"analytics_id\":\"1959\"},{\"label\":\"1960-1969\",\"value\":\"1969\",\"analytics_id\":\"1969\"},{\"label\":\"1970-1979\",\"value\":\"1979\",\"analytics_id\":\"1979\"},{\"label\":\"1980-1989\",\"value\":\"1989\",\"analytics_id\":\"1989\"},{\"label\":\"1990-1999\",\"value\":\"1999\",\"analytics_id\":\"1999\"},{\"label\":\"2000-2009\",\"value\":\"2009\",\"analytics_id\":\"2009\"},{\"label\":\"2010-2019\",\"value\":\"2019\",\"analytics_id\":\"2019\"},{\"label\":\"2020-2026\",\"value\":\"2026\",\"analytics_id\":\"2026\"}],\"answer_type\":\"enum\",\"type\":\"DropdownQuestion\",\"question_id\":\"q_msbsjmy2_507g\",\"props\":{\"placeholder\":\"Select Your Range\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_msbsqp5p_79sh\",\"props\":{\"label\":\"Next\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 29,
+    "public_id": "lgs_01KZK18AERNRHVGHQEJFKFHQ2Z",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mrrw52az_66n5\",\"required\":false,\"choices\":[{\"label\":\"Yes\",\"value\":\"1\",\"analytics_id\":\"1\"},{\"label\":\"No\",\"value\":\"0\",\"analytics_id\":\"0\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mrrw52az_66n5\",\"props\":{\"selected_marker\":\"wash\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 31,
+    "public_id": "lgs_01KZK1B88ZM3EBVK4HFGDG665Q",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mslo16pp_4qmj\",\"required\":false,\"choices\":[{\"label\":\"1\",\"value\":\"1\",\"analytics_id\":\"1\"},{\"label\":\"2\",\"value\":\"2\",\"analytics_id\":\"2\"},{\"label\":\"3\",\"value\":\"3\",\"analytics_id\":\"3\"},{\"label\":\"4+\",\"value\":\"4\",\"analytics_id\":\"4\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mslo16pp_4qmj\",\"props\":{\"selected_marker\":\"wash\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 32,
+    "public_id": "lgs_01KZK1FQPJRA269JPMWE6HV4GG",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mrrvvr8x_c580\",\"required\":false,\"choices\":[{\"label\":\"18-20\",\"value\":\"18-20\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":18,\"unit\":\"years\"},\"analytics_id\":\"18-20\"},{\"label\":\"21-24\",\"value\":\"21-24\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":21,\"unit\":\"years\"},\"analytics_id\":\"21-24\"},{\"label\":\"25-34\",\"value\":\"25-34\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":25,\"unit\":\"years\"},\"analytics_id\":\"25-34\"},{\"label\":\"35-44\",\"value\":\"35-44\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":35,\"unit\":\"years\"},\"analytics_id\":\"35-44\"},{\"label\":\"45-54\",\"value\":\"45-54\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":45,\"unit\":\"years\"},\"analytics_id\":\"45-54\"},{\"label\":\"55-64\",\"value\":\"55-64\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":55,\"unit\":\"years\"},\"analytics_id\":\"55-64\"},{\"label\":\"65+\",\"value\":\"65+\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":65,\"unit\":\"years\"},\"analytics_id\":\"65+\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mrrvvr8x_c580\"},{\"type\":\"TextBlock\",\"question_id\":\"q_mslo4xxi_cf41\",\"props\":{\"role\":\"heading\",\"text\":\"Why do we ask?\"}},{\"type\":\"Spacer\",\"question_id\":\"q_mslo5751_5any\",\"props\":{\"variant\":\"line\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mslo59ad_egjo\",\"props\":{\"role\":\"body\",\"text\":\"Some insurers offer lower home insurance prices when additional coverage options may be relevant\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 34,
+    "public_id": "lgs_01KZK1QXB6B0CZNQ8MYXZMNH78",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mslo16pp_4qmj\",\"required\":false,\"choices\":[{\"label\":\"1\",\"value\":\"1\",\"analytics_id\":\"1\"},{\"label\":\"2\",\"value\":\"2\",\"analytics_id\":\"2\"},{\"label\":\"3\",\"value\":\"3\",\"analytics_id\":\"3\"},{\"label\":\"4+\",\"value\":\"4\",\"analytics_id\":\"4\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mslo16pp_4qmj\"}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 35,
+    "public_id": "lgs_01KZK1VT4DE9PM0VRX9KBRXCMP",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mrrwp6pf_44wd\",\"required\":false,\"choices\":[{\"label\":\"Excellent (720+)\",\"value\":\"Excellent (750+)\",\"analytics_id\":\"Excellent\"},{\"label\":\"Good (650-719)\",\"value\":\"Good (650-719)\",\"analytics_id\":\"good\"},{\"label\":\"Fair (550-649)\",\"value\":\"Fair (550-649)\",\"analytics_id\":\"Fair\"},{\"label\":\"Poor (500-549)\",\"value\":\"Poor (500-549)\",\"analytics_id\":\"Poor\"},{\"label\":\"Very Poor - (below 499)\",\"value\":\"very_poor_below_499\",\"analytics_id\":\"very_poor_below_499\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mrrwp6pf_44wd\",\"props\":{\"selected_marker\":\"wash\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mslodg8c_gdls\",\"props\":{\"role\":\"heading\",\"text\":\"Why do we ask?\"}},{\"type\":\"Spacer\",\"question_id\":\"q_mslodl8b_hhui\",\"props\":{\"variant\":\"line\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_mslodmcy_dc8s\",\"props\":{\"role\":\"body\",\"text\":\"This helps us match you with providers and plans that fit your profile.\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 37,
+    "public_id": "lgs_01M07MW2QG0Y01CZE1QYX71AJD",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"TextBlock\",\"question_id\":\"q_msx3bk0g_cab4\",\"props\":{\"role\":\"heading\",\"text\":\"Which property are you protecting?\"},\"layout\":{\"align\":\"center\",\"width\":\"s\"}},{\"internal_field\":\"field_msx38j6f_algs\",\"required\":true,\"choices\":[{\"label\":\"Owned\",\"value\":\"Homeowner\",\"analytics_id\":\"Homeowner\",\"icon\":\"home\",\"image_alt\":\"Owned\"},{\"label\":\"Rented\",\"value\":\"Rental\",\"analytics_id\":\"Rental\",\"icon\":\"key\",\"image_alt\":\"Rented\"}],\"answer_type\":\"enum\",\"type\":\"IconCardAnswerGrid\",\"question_id\":\"q_msx38j6f_algs\",\"design_overrides\":{\"corners\":\"rounded\",\"size\":{\"height\":\"small\",\"width\":\"full\"},\"columns\":1,\"gridGap\":\"2rem\"},\"props\":{\"selected_marker\":\"wash\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 38,
+    "public_id": "lgs_01M0A11C202671M49MQ5BRTVG0",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"required\":false,\"internal_field\":\"address\",\"answer_type\":\"object\",\"type\":\"AddressAutocompleteQuestion\",\"question_id\":\"q_msyf7pev_ev8y\",\"props\":{\"fields\":[{\"field\":\"zip\",\"mode\":\"manual\",\"validation\":\"zip5\"}],\"icon\":\"map-pin\",\"placeholder\":\"Zip Code\",\"maps\":{\"enabled\":true,\"jobs\":{\"validate\":false,\"auction\":true,\"autocomplete\":false}}}},{\"type\":\"ContinueButton\",\"question_id\":\"q_msyf9id1_j1j0\",\"props\":{\"label\":\"Next\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 39,
+    "public_id": "lgs_01M0A1DP9WKSNQRE2G15YDG4Z5",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_msyff0y3_6ee3\",\"required\":false,\"choices\":[{\"label\":\"Professional Installation\",\"value\":\"Professional installation\",\"analytics_id\":\"Professional installation\"},{\"label\":\"Self-installation\",\"value\":\"Self installation\",\"analytics_id\":\"Self installation\"},{\"label\":\"No preference\",\"value\":\"No preference\",\"analytics_id\":\"No preference\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_msyff0y3_6ee3\",\"props\":{\"selected_marker\":\"wash\"},\"design_overrides\":{\"columns\":1}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 40,
+    "public_id": "lgs_01M0A1S73J04J09KNN3PFW45QX",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_msyflduv_153f\",\"choices\":[{\"label\":\"Cameras\",\"value\":\"security camera\",\"analytics_id\":\"security camera\"},{\"label\":\"Motion sensors\",\"value\":\"motion sensors\",\"analytics_id\":\"motion sensors\"},{\"label\":\"Glass break sensors\",\"value\":\"glass break sensors\",\"analytics_id\":\"glass break sensors\"},{\"label\":\"Doorbell cameras\",\"value\":\"doorbell_cameras\",\"analytics_id\":\"Video doorbell\"}],\"answer_type\":\"array\",\"type\":\"MultiChoiceCardGroup\",\"question_id\":\"q_msyflduv_153f\",\"required\":true,\"design_overrides\":{\"size\":{\"width\":\"s\",\"height\":\"medium\"},\"corners\":\"rounded\",\"border_color\":\"neutral\",\"gridGap\":\"2rem\",\"columns\":1},\"props\":{\"selected_marker\":\"wash\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_msyfm27m_axm2\",\"props\":{\"label\":\"Next\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 41,
+    "public_id": "lgs_01M0A2VZ40S2K4T0EY3JQAC4XT",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_msyff0y3_6ee3\",\"required\":false,\"choices\":[{\"label\":\"Only burglar/intrusion\",\"value\":\"burglarintrusion\",\"analytics_id\":\"burglarintrusion\",\"icon\":\"★\",\"imageMediaId\":\"__pending__\",\"image_alt\":\"Only burglar/intrusion\"},{\"label\":\" Fire detection\",\"value\":\"fire detection\",\"analytics_id\":\"fire detection\",\"icon\":\"★\",\"imageMediaId\":\"__pending__\",\"image_alt\":\" Fire detection\"},{\"label\":\"Both burglar and fire detection\",\"value\":\"both_burglar_and_fire_detection\",\"analytics_id\":\"both burglar and fire detection\",\"icon\":\"★\",\"imageMediaId\":\"__pending__\",\"image_alt\":\"Both burglar and fire detection\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_msyff0y3_6ee3\",\"design_overrides\":{\"size\":{\"width\":\"s\",\"height\":\"small\"},\"columns\":1},\"layout\":{\"align\":\"center\"},\"props\":{\"selected_marker\":\"wash\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 42,
+    "public_id": "lgs_01M0A38YB31SMGBQ3KKRVR00AK",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"required\":false,\"internal_field\":\"address\",\"answer_type\":\"object\",\"type\":\"AddressAutocompleteQuestion\",\"question_id\":\"q_msygmf7y_e55n\",\"props\":{\"fields\":[{\"field\":\"street\",\"mode\":\"manual\",\"label\":\"Enter your address\"},{\"field\":\"city\",\"mode\":\"autofill\"}],\"maps\":{\"enabled\":true,\"jobs\":{\"validate\":false,\"auction\":true,\"autocomplete\":true},\"fills\":{\"street\":\"address_street\"}}}},{\"type\":\"ContinueButton\",\"question_id\":\"q_msygnrpl_aejy\",\"props\":{\"label\":\"Next\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 43,
+    "public_id": "lgs_01M0A3MFTHYKZ3PE9Z77A4EY1J",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"Stack\",\"question_id\":\"q_msygrr88_l7r8\",\"children\":[{\"required\":true,\"answer_type\":\"object\",\"type\":\"NameFieldsGroup\",\"question_id\":\"q_msygrr88_b216\"},{\"internal_field\":\"field_msygrr88_5u7q\",\"required\":true,\"answer_type\":\"string\",\"type\":\"EmailInputQuestion\",\"question_id\":\"q_msygrr88_5u7q\",\"props\":{\"label\":\"E-mail\"}},{\"internal_field\":\"field_msygrr88_h6j5\",\"required\":true,\"answer_type\":\"string\",\"type\":\"PhoneInputQuestion\",\"question_id\":\"q_msygrr88_h6j5\",\"props\":{\"label\":\"Phone\",\"phone_format\":{\"mask\":{\"pattern\":\"3 3 4\"}},\"format\":\"phone\"}}]},{\"type\":\"ContinueButton\",\"question_id\":\"q_msygw8qw_cr2y\",\"props\":{\"label\":\"Submit\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 44,
+    "public_id": "lgs_01M0SX4X59ABNDVMEYB48107D2",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mt78f80a_8w68\",\"required\":false,\"choices\":[{\"label\":\"Immediately\",\"value\":\"1\",\"analytics_id\":\"1\"},{\"label\":\"1-2 Weeks\",\"value\":\"7\",\"analytics_id\":\"7\"},{\"label\":\"30 Days\",\"value\":\"30\",\"analytics_id\":\"30\"},{\"label\":\"Over 30 Days\",\"value\":\"0\",\"analytics_id\":\"0\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mt78f80a_8w68\",\"design_overrides\":{\"columns\":1}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 45,
+    "public_id": "lgs_01M0SXB28HXQNMFB4KNQTYB1X6",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mt78k6g9_a1fx\",\"required\":false,\"choices\":[{\"label\":\"Short term\",\"value\":\"short_term\",\"analytics_id\":\"short_term\"},{\"label\":\"Long term\",\"value\":\"long_term\",\"analytics_id\":\"long_term\"},{\"label\":\"Low rate\",\"value\":\"low_rate\",\"analytics_id\":\"low_rate\"},{\"label\":\"Fast funds\",\"value\":\"fast_funds\",\"analytics_id\":\"fast_funds\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mt78k6g9_a1fx\",\"design_overrides\":{\"columns\":1}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 46,
+    "public_id": "lgs_01M0SY3P3Y4SEQ4KCBK776PZMF",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"type\":\"TextBlock\",\"question_id\":\"q_mt7964rl_3usm\",\"props\":{\"role\":\"body\",\"text\":\"More than 12% of the SMBs we support identified short loan term as their top priority\"},\"layout\":{\"align\":\"center\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mt78p77v_6aug\"}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 47,
+    "public_id": "lgs_01M0SYR25G8B9W1MGMMRRGGPHS",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mt79cdhb_fa24\",\"required\":false,\"choices\":[{\"label\":\"2026\",\"value\":\"2026\",\"analytics_id\":\"2026\"},{\"label\":\"2025\",\"value\":\"2025\",\"analytics_id\":\"2025\"},{\"label\":\"2024\",\"value\":\"2024\",\"analytics_id\":\"2024\"},{\"label\":\"2023\",\"value\":\"2023\",\"analytics_id\":\"2023\"},{\"label\":\"2022\",\"value\":\"2022\",\"analytics_id\":\"2022\"},{\"label\":\"2021\",\"value\":\"2021\",\"analytics_id\":\"2021\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mt79cdhb_fa24\"},{\"internal_field\":\"field_mt79d4ss_fblp\",\"required\":false,\"answer_type\":\"enum\",\"type\":\"DropdownQuestion\",\"question_id\":\"q_mt79d4ss_fblp\",\"props\":{\"placeholder\":\"Select here\"},\"choices\":[{\"label\":\"2020\",\"value\":\"2020\",\"analytics_id\":\"2020\"},{\"label\":\"2019\",\"value\":\"2019\",\"analytics_id\":\"2019\"},{\"label\":\"2018\",\"value\":\"2018\",\"analytics_id\":\"2018\"},{\"label\":\"2017\",\"value\":\"2017\",\"analytics_id\":\"2017\"},{\"label\":\"2016\",\"value\":\"2016\",\"analytics_id\":\"2016\"},{\"label\":\"2015\",\"value\":\"2015\",\"analytics_id\":\"2015\"},{\"label\":\"2014\",\"value\":\"2014\",\"analytics_id\":\"2014\"},{\"label\":\"2013\",\"value\":\"2013\",\"analytics_id\":\"2013\"},{\"label\":\"2012\",\"value\":\"2012\",\"analytics_id\":\"2012\"},{\"label\":\"2011\",\"value\":\"2011\",\"analytics_id\":\"2011\"},{\"label\":\"2010\",\"value\":\"2010\",\"analytics_id\":\"2010\"},{\"label\":\"2009\",\"value\":\"2009\",\"analytics_id\":\"2009\"},{\"label\":\"2008\",\"value\":\"2008\",\"analytics_id\":\"2008\"},{\"label\":\"2007\",\"value\":\"2007\",\"analytics_id\":\"2007\"},{\"label\":\"2006\",\"value\":\"2006\",\"analytics_id\":\"2006\"},{\"label\":\"2005\",\"value\":\"2005\",\"analytics_id\":\"2005\"},{\"label\":\"2004\",\"value\":\"2004\",\"analytics_id\":\"2004\"},{\"label\":\"2003\",\"value\":\"2003\",\"analytics_id\":\"2003\"},{\"label\":\"2002\",\"value\":\"2002\",\"analytics_id\":\"2002\"},{\"label\":\"2001\",\"value\":\"2001\",\"analytics_id\":\"2001\"},{\"label\":\"2000\",\"value\":\"2000\",\"analytics_id\":\"2000\"},{\"label\":\"1999\",\"value\":\"1999\",\"analytics_id\":\"1999\"},{\"label\":\"1998\",\"value\":\"1998\",\"analytics_id\":\"1998\"},{\"label\":\"1997\",\"value\":\"1997\",\"analytics_id\":\"1997\"},{\"label\":\"1996\",\"value\":\"1996\",\"analytics_id\":\"1996\"},{\"label\":\"1995\",\"value\":\"1995\",\"analytics_id\":\"1995\"},{\"label\":\"1994\",\"value\":\"1994\",\"analytics_id\":\"1994\"},{\"label\":\"1993\",\"value\":\"1993\",\"analytics_id\":\"1993\"},{\"label\":\"1992\",\"value\":\"1992\",\"analytics_id\":\"1992\"},{\"label\":\"1991\",\"value\":\"1991\",\"analytics_id\":\"1991\"},{\"label\":\"1990\",\"value\":\"1990\",\"analytics_id\":\"1990\"},{\"label\":\"1989\",\"value\":\"1989\",\"analytics_id\":\"1989\"},{\"label\":\"1988\",\"value\":\"1988\",\"analytics_id\":\"1988\"},{\"label\":\"1987\",\"value\":\"1987\",\"analytics_id\":\"1987\"},{\"label\":\"1986\",\"value\":\"1986\",\"analytics_id\":\"1986\"},{\"label\":\"1985\",\"value\":\"1985\",\"analytics_id\":\"1985\"},{\"label\":\"1984\",\"value\":\"1984\",\"analytics_id\":\"1984\"},{\"label\":\"1983\",\"value\":\"1983\",\"analytics_id\":\"1983\"},{\"label\":\"1982\",\"value\":\"1982\",\"analytics_id\":\"1982\"},{\"label\":\"1981\",\"value\":\"1981\",\"analytics_id\":\"1981\"},{\"label\":\"1980\",\"value\":\"1980\",\"analytics_id\":\"1980\"},{\"label\":\"1979\",\"value\":\"1979\",\"analytics_id\":\"1979\"},{\"label\":\"1978\",\"value\":\"1978\",\"analytics_id\":\"1978\"},{\"label\":\"1977\",\"value\":\"1977\",\"analytics_id\":\"1977\"},{\"label\":\"1976\",\"value\":\"1976\",\"analytics_id\":\"1976\"}]},{\"type\":\"ContinueButton\",\"question_id\":\"q_mt79gesa_fhe1\"},{\"type\":\"TextBlock\",\"question_id\":\"q_mt79gz3j_3kvc\",\"props\":{\"role\":\"helper\",\"text\":\"The years you’ve built into your business can help unlock stronger offers.\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 48,
+    "public_id": "lgs_01M0SZ4WQX12V0DV15H62SRBVG",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mt79owu7_70q6\",\"required\":false,\"choices\":[{\"label\":\"January\",\"value\":\"january\",\"analytics_id\":\"january\",\"icon\":\"★\",\"imageMediaId\":\"__pending__\",\"image_alt\":\"January\"},{\"label\":\"February\",\"value\":\"february\",\"analytics_id\":\"february\",\"icon\":\"★\",\"imageMediaId\":\"__pending__\",\"image_alt\":\"February\"},{\"label\":\"March\",\"value\":\"march\",\"analytics_id\":\"march\",\"icon\":\"★\",\"imageMediaId\":\"__pending__\",\"image_alt\":\"March\"},{\"label\":\"April\",\"value\":\"april\",\"analytics_id\":\"april\",\"icon\":\"★\",\"imageMediaId\":\"__pending__\",\"image_alt\":\"April\"},{\"label\":\"May\",\"value\":\"may\",\"analytics_id\":\"may\",\"icon\":\"★\",\"imageMediaId\":\"__pending__\",\"image_alt\":\"May\"},{\"label\":\"June\",\"value\":\"june\",\"analytics_id\":\"june\",\"icon\":\"★\",\"imageMediaId\":\"__pending__\",\"image_alt\":\"June\"},{\"label\":\"July\",\"value\":\"july\",\"analytics_id\":\"july\",\"icon\":\"★\",\"imageMediaId\":\"__pending__\",\"image_alt\":\"July\"},{\"label\":\"August\",\"value\":\"august\",\"analytics_id\":\"august\",\"icon\":\"★\",\"imageMediaId\":\"__pending__\",\"image_alt\":\"August\"},{\"label\":\"September\",\"value\":\"september\",\"analytics_id\":\"september\",\"icon\":\"★\",\"imageMediaId\":\"__pending__\",\"image_alt\":\"September\"},{\"label\":\"October\",\"value\":\"october\",\"analytics_id\":\"october\",\"icon\":\"★\",\"imageMediaId\":\"__pending__\",\"image_alt\":\"October\"},{\"label\":\"November\",\"value\":\"november\",\"analytics_id\":\"november\",\"icon\":\"★\",\"imageMediaId\":\"__pending__\",\"image_alt\":\"November\"},{\"label\":\"December\",\"value\":\"december\",\"analytics_id\":\"december\",\"icon\":\"★\",\"imageMediaId\":\"__pending__\",\"image_alt\":\"December\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mt79owu7_70q6\",\"design_overrides\":{\"columns\":3}},{\"type\":\"TextBlock\",\"question_id\":\"q_mt79pjzx_2c8h\",\"props\":{\"role\":\"helper\",\"text\":\"An estimate is perfectly fine.\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 49,
+    "public_id": "lgs_01M0SZJ0W60A4R8BJGQEJW3WYG",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mt79tch4_9wt5\",\"required\":false,\"answer_type\":\"number\",\"type\":\"NumberRangeQuestion\",\"question_id\":\"q_mt79tch4_9wt5\",\"props\":{\"defaultValue\":10000,\"default\":10000,\"currency_affix\":true,\"min\":1000,\"max\":1000000}},{\"type\":\"TextBlock\",\"question_id\":\"q_mt79yluj_lbic\",\"props\":{\"role\":\"body\",\"text\":\"--- or pick a range instead ---\"},\"layout\":{\"align\":\"center\",\"width\":\"s\"}},{\"internal_field\":\"field_mt79unmg_jfhe\",\"required\":false,\"choices\":[{\"label\":\"Less than $5,000\",\"value\":\"less_than_5_000\",\"analytics_id\":\"less_than_5_000\"},{\"label\":\"$5,000-$8,000\",\"value\":\"5_000_8_000\",\"analytics_id\":\"5_000_8_000\"},{\"label\":\"$8,000-$13,000\",\"value\":\"8_000_13_000\",\"analytics_id\":\"8_000_13_000\"},{\"label\":\"$13,000-$20,000\",\"value\":\"13_000_20_000\",\"analytics_id\":\"13_000_20_000\"},{\"label\":\"$20,000-$100,000\",\"value\":\"20_000_100_000\",\"analytics_id\":\"20_000_100_000\"},{\"label\":\"Above $100,000\",\"value\":\"above_100_000\",\"analytics_id\":\"above_100_000\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mt79unmg_jfhe\"},{\"type\":\"ContinueButton\",\"question_id\":\"q_mt79zk1a_efpi\"}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 50,
+    "public_id": "lgs_01M1TYC0J6Y5H7DFQPTK7G7YTZ",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mtpkodmz_81ck\",\"required\":true,\"answer_type\":\"string\",\"type\":\"FreeTextQuestion\",\"question_id\":\"q_mtpkodmz_81ck\",\"props\":{\"label\":\"First Name\",\"icon\":\"user\"}},{\"internal_field\":\"field_mtpkpdwz_1ec8\",\"required\":true,\"answer_type\":\"string\",\"type\":\"FreeTextQuestion\",\"question_id\":\"q_mtpkpdwz_1ec8\",\"props\":{\"label\":\"Last Name\",\"icon\":\"user\"}},{\"type\":\"Stack\",\"question_id\":\"q_mtpkbiip_aop\",\"children\":[{\"internal_field\":\"field_mtpkbiip_hhs8\",\"required\":true,\"answer_type\":\"string\",\"type\":\"EmailInputQuestion\",\"question_id\":\"q_mtpkbiip_hhs8\",\"props\":{\"label\":\"Email\",\"icon\":\"email\"}},{\"internal_field\":\"field_mtpkbiip_e74h\",\"required\":true,\"answer_type\":\"string\",\"type\":\"PhoneInputQuestion\",\"question_id\":\"q_mtpkbiip_e74h\",\"props\":{\"icon\":\"phone\",\"label\":\"Phone\",\"phone_format\":{\"mask\":{\"pattern\":\"(3) 3-4\"}}}}]},{\"internal_field\":\"field_mtplis7y_ik90\",\"required\":true,\"answer_type\":\"string\",\"type\":\"DateQuestion\",\"question_id\":\"q_mtplis7y_ik90\",\"props\":{\"label\":\"Date Of Birth\",\"format\":\"date\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mtpkh8pw_81o3\",\"props\":{\"label\":\"Submit\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 51,
+    "public_id": "lgs_01M3VTSWP3RXVT9Z8QD32HC8CC",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"internal_field\":\"field_mupksp32_goe4\",\"required\":false,\"choices\":[{\"label\":\"Right Away\",\"value\":\"Immediately\",\"analytics_id\":\"Immediately\"},{\"label\":\"1-2 Weeks\",\"value\":\"In 1-2 weeks\",\"analytics_id\":\"In 1-2 weeks\"},{\"label\":\"1-2 Months\",\"value\":\"Over a month\",\"analytics_id\":\"Over a month\"},{\"label\":\"3+ Months / Browsing\",\"value\":\"No preference\",\"analytics_id\":\"No preference\"}],\"answer_type\":\"enum\",\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mupksp32_goe4\",\"design_overrides\":{\"corners\":\"pill\",\"size\":{\"height\":\"medium\",\"width\":\"full\"},\"gridGap\":\"1rem\",\"columns\":1},\"props\":{\"selected_marker\":\"wash\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 53,
+    "public_id": "lgs_01M43CJB1RQJM4N4DMK70X8J5E",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_bound_headline\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_bound_subheadline\",\"bind\":\"section_subheadline\"},{\"required\":true,\"internal_field\":\"address\",\"answer_type\":\"object\",\"type\":\"AddressAutocompleteQuestion\",\"question_id\":\"q_mutrpw9q_8arl\",\"props\":{\"fields\":[{\"field\":\"street\",\"mode\":\"manual\",\"required\":true},{\"field\":\"city\",\"mode\":\"manual\",\"required\":true},{\"field\":\"state\",\"mode\":\"manual\",\"required\":true},{\"field\":\"zip\",\"mode\":\"manual\",\"validation\":\"zip5\",\"required\":true}]}},{\"type\":\"Stack\",\"question_id\":\"q_mvf9gpia_fdc9\",\"children\":[]},{\"internal_field\":\"field_mwc2i4xi_6ey1\",\"required\":true,\"answer_type\":\"string\",\"type\":\"DateQuestion\",\"question_id\":\"q_mwc2i4xi_6ey1\",\"props\":{\"max\":\"-216m\",\"min\":\"-1200m\",\"label\":\"Date of birth\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_mutrpym1_e9xq\",\"props\":{\"label\":\"Continue\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 54,
+    "public_id": "lgs_01M86V8689SK78Z35AD9K2573W",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_h\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_sh\",\"bind\":\"section_subheadline\"},{\"type\":\"ZIPInputQuestion\",\"question_id\":\"q_zip\",\"internal_field\":\"address_zip\",\"required\":true,\"props\":{\"placeholder\":\"ZIP code\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_go\",\"props\":{\"label\":\"Continue\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_trust\",\"props\":{\"role\":\"reassurance\",\"text\":\"Free · No obligation · Your information is secure\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 55,
+    "public_id": "lgs_01M86V8H4SPG7WE5E7M3RF18YJ",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_h\",\"bind\":\"section_headline\"},{\"type\":\"ImageCardAnswerGrid\",\"question_id\":\"q_make\",\"internal_field\":\"car_make\",\"required\":true,\"design_overrides\":{\"columns\":3,\"size\":{\"height\":\"small\"},\"border_color\":\"neutral\"},\"props\":{\"choice_source\":\"vehicle\",\"vehicle_asks\":\"make\",\"vehicle_featured_makes\":[452,467,476,460,472,474,498,483,499,473,478,496,523,441,448,482],\"vehicle_other_label\":\"Other make\",\"choice_text\":{\"size\":\"s\"}}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 56,
+    "public_id": "lgs_01M86V8J0C75ZGT7WTN5HZKQXA",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_h\",\"bind\":\"section_headline\"},{\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_year\",\"internal_field\":\"car_year\",\"required\":true,\"design_overrides\":{\"columns\":4},\"props\":{\"choice_source\":\"vehicle\",\"vehicle_asks\":\"year\",\"vehicle_make_field\":\"car_make\",\"vehicle_year_cards\":12,\"vehicle_other_label\":\"Older year\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 57,
+    "public_id": "lgs_01M86V8JW8QXY5KSC7FMF9DHRY",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_h\",\"bind\":\"section_headline\"},{\"type\":\"DropdownQuestion\",\"question_id\":\"q_model\",\"internal_field\":\"car_model\",\"required\":true,\"props\":{\"choice_source\":\"vehicle\",\"vehicle_asks\":\"model\",\"vehicle_make_field\":\"car_make\",\"vehicle_year_field\":\"car_year\",\"vehicle_other_label\":\"Other model\",\"placeholder\":\"Choose a model\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_go\",\"props\":{\"label\":\"Continue\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 58,
+    "public_id": "lgs_01M86V9EKYWHGSF9YQKEZG3G9J",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_h\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_sh\",\"bind\":\"section_subheadline\"},{\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_second\",\"internal_field\":\"car_second\",\"required\":true,\"design_overrides\":{\"columns\":2},\"choices\":[{\"label\":\"No, just one car\",\"value\":\"no\",\"analytics_id\":\"second_no\"},{\"label\":\"Yes, add a car\",\"value\":\"yes\",\"analytics_id\":\"second_yes\"}]},{\"type\":\"DropdownQuestion\",\"question_id\":\"q_make2\",\"internal_field\":\"car2_make\",\"required\":true,\"conditional\":{\"when\":\"car_second\",\"op\":\"eq\",\"value\":\"yes\"},\"props\":{\"choice_source\":\"vehicle\",\"vehicle_asks\":\"make\",\"vehicle_other_label\":\"Other make\",\"placeholder\":\"Make\"}},{\"type\":\"DropdownQuestion\",\"question_id\":\"q_year2\",\"internal_field\":\"car2_year\",\"required\":true,\"conditional\":{\"when\":\"car_second\",\"op\":\"eq\",\"value\":\"yes\"},\"props\":{\"choice_source\":\"vehicle\",\"vehicle_asks\":\"year\",\"vehicle_make_field\":\"car2_make\",\"vehicle_other_label\":\"Older year\",\"placeholder\":\"Year\"}},{\"type\":\"DropdownQuestion\",\"question_id\":\"q_model2\",\"internal_field\":\"car2_model\",\"required\":true,\"conditional\":{\"when\":\"car_second\",\"op\":\"eq\",\"value\":\"yes\"},\"props\":{\"choice_source\":\"vehicle\",\"vehicle_asks\":\"model\",\"vehicle_make_field\":\"car2_make\",\"vehicle_year_field\":\"car2_year\",\"vehicle_other_label\":\"Other model\",\"placeholder\":\"Model\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_go\",\"props\":{\"label\":\"Continue\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 59,
+    "public_id": "lgs_01M86V9FGWYW3K89GZTMR9VRM6",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_h\",\"bind\":\"section_headline\"},{\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_ins\",\"internal_field\":\"car_insured\",\"required\":true,\"design_overrides\":{\"columns\":2},\"props\":{\"label\":\"Do you have car insurance now?\"},\"choices\":[{\"label\":\"Yes\",\"value\":\"yes\",\"analytics_id\":\"ins_yes\"},{\"label\":\"No\",\"value\":\"no\",\"analytics_id\":\"ins_no\"}]},{\"type\":\"DropdownQuestion\",\"question_id\":\"q_insurer\",\"internal_field\":\"car_insurer\",\"required\":true,\"conditional\":{\"when\":\"car_insured\",\"op\":\"eq\",\"value\":\"yes\"},\"props\":{\"label\":\"Who insures you?\",\"placeholder\":\"Choose your insurer\"},\"choices\":[{\"label\":\"State Farm\",\"value\":\"State Farm\",\"analytics_id\":\"ins_0\"},{\"label\":\"Progressive\",\"value\":\"Progressive\",\"analytics_id\":\"ins_1\"},{\"label\":\"GEICO\",\"value\":\"GEICO\",\"analytics_id\":\"ins_2\"},{\"label\":\"Allstate\",\"value\":\"Allstate\",\"analytics_id\":\"ins_3\"},{\"label\":\"USAA\",\"value\":\"USAA\",\"analytics_id\":\"ins_4\"},{\"label\":\"Liberty Mutual\",\"value\":\"Liberty Mutual\",\"analytics_id\":\"ins_5\"},{\"label\":\"Farmers\",\"value\":\"Farmers\",\"analytics_id\":\"ins_6\"},{\"label\":\"Nationwide\",\"value\":\"Nationwide\",\"analytics_id\":\"ins_7\"},{\"label\":\"Travelers\",\"value\":\"Travelers\",\"analytics_id\":\"ins_8\"},{\"label\":\"American Family\",\"value\":\"American Family\",\"analytics_id\":\"ins_9\"},{\"label\":\"Erie Insurance\",\"value\":\"Erie Insurance\",\"analytics_id\":\"ins_10\"},{\"label\":\"AAA\",\"value\":\"AAA\",\"analytics_id\":\"ins_11\"},{\"label\":\"The General\",\"value\":\"The General\",\"analytics_id\":\"ins_12\"},{\"label\":\"Safeco\",\"value\":\"Safeco\",\"analytics_id\":\"ins_13\"},{\"label\":\"Mercury\",\"value\":\"Mercury\",\"analytics_id\":\"ins_14\"},{\"label\":\"Other\",\"value\":\"Other\",\"analytics_id\":\"ins_15\"}]},{\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_acc\",\"internal_field\":\"car_incidents\",\"required\":true,\"design_overrides\":{\"columns\":2},\"props\":{\"label\":\"Any accidents or tickets in the last 3 years?\"},\"choices\":[{\"label\":\"Yes\",\"value\":\"yes\",\"analytics_id\":\"acc_yes\"},{\"label\":\"No\",\"value\":\"no\",\"analytics_id\":\"acc_no\"}]},{\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_credit\",\"internal_field\":\"car_credit\",\"required\":true,\"design_overrides\":{\"columns\":2},\"props\":{\"label\":\"How is your credit?\"},\"choices\":[{\"label\":\"Excellent\",\"value\":\"excellent\",\"analytics_id\":\"cr_ex\"},{\"label\":\"Good\",\"value\":\"good\",\"analytics_id\":\"cr_good\"},{\"label\":\"Fair\",\"value\":\"fair\",\"analytics_id\":\"cr_fair\"},{\"label\":\"Poor\",\"value\":\"poor\",\"analytics_id\":\"cr_poor\"}]},{\"type\":\"ContinueButton\",\"question_id\":\"q_go\",\"props\":{\"label\":\"Continue\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 60,
+    "public_id": "lgs_01M86V9GC4TJXMBPMDTCM2VZER",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_h\",\"bind\":\"section_headline\"},{\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_home\",\"internal_field\":\"car_home\",\"required\":true,\"design_overrides\":{\"columns\":2},\"props\":{\"label\":\"Do you own or rent your home?\"},\"choices\":[{\"label\":\"Own\",\"value\":\"own\",\"analytics_id\":\"home_own\"},{\"label\":\"Rent\",\"value\":\"rent\",\"analytics_id\":\"home_rent\"}]},{\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_married\",\"internal_field\":\"car_married\",\"required\":true,\"design_overrides\":{\"columns\":2},\"props\":{\"label\":\"Are you married?\"},\"choices\":[{\"label\":\"Yes\",\"value\":\"yes\",\"analytics_id\":\"mar_yes\"},{\"label\":\"No\",\"value\":\"no\",\"analytics_id\":\"mar_no\"}]},{\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_gender\",\"internal_field\":\"car_gender\",\"required\":true,\"design_overrides\":{\"columns\":2},\"props\":{\"label\":\"Gender\"},\"choices\":[{\"label\":\"Male\",\"value\":\"male\",\"analytics_id\":\"g_m\"},{\"label\":\"Female\",\"value\":\"female\",\"analytics_id\":\"g_f\"}]},{\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mil\",\"internal_field\":\"car_military\",\"required\":true,\"design_overrides\":{\"columns\":2},\"props\":{\"label\":\"Have you or your spouse served in the military?\"},\"choices\":[{\"label\":\"Yes\",\"value\":\"yes\",\"analytics_id\":\"mil_yes\"},{\"label\":\"No\",\"value\":\"no\",\"analytics_id\":\"mil_no\"}]},{\"type\":\"ContinueButton\",\"question_id\":\"q_go\",\"props\":{\"label\":\"Continue\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 61,
+    "public_id": "lgs_01M86V9H7RAKCSE084CG55H55H",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_h\",\"bind\":\"section_headline\"},{\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_age\",\"internal_field\":\"car_age\",\"required\":true,\"design_overrides\":{\"columns\":2},\"choices\":[{\"label\":\"18–24\",\"value\":\"18-24\",\"analytics_id\":\"age_18\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":18,\"unit\":\"years\"}},{\"label\":\"25–34\",\"value\":\"25-34\",\"analytics_id\":\"age_25\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":25,\"unit\":\"years\"}},{\"label\":\"35–44\",\"value\":\"35-44\",\"analytics_id\":\"age_35\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":35,\"unit\":\"years\"}},{\"label\":\"45–54\",\"value\":\"45-54\",\"analytics_id\":\"age_45\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":45,\"unit\":\"years\"}},{\"label\":\"55–64\",\"value\":\"55-64\",\"analytics_id\":\"age_55\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":55,\"unit\":\"years\"}},{\"label\":\"65+\",\"value\":\"65+\",\"analytics_id\":\"age_65\",\"value_calc\":{\"kind\":\"date_ago\",\"amount\":65,\"unit\":\"years\"}}]},{\"type\":\"TextBlock\",\"question_id\":\"q_why\",\"props\":{\"role\":\"helper\",\"text\":\"Why we ask: insurers set prices by age group.\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 62,
+    "public_id": "lgs_01M86VA9RDT9F2SYGQ43573623",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_h\",\"bind\":\"section_headline\"},{\"type\":\"NameFieldsGroup\",\"question_id\":\"q_name\",\"required\":true,\"props\":{\"fields\":[\"car_first_name\",\"car_last_name\"]}},{\"type\":\"EmailInputQuestion\",\"question_id\":\"q_email\",\"internal_field\":\"car_email\",\"required\":true,\"props\":{\"label\":\"Email\"}},{\"type\":\"PhoneInputQuestion\",\"question_id\":\"q_phone\",\"internal_field\":\"car_phone\",\"required\":true,\"props\":{\"label\":\"Phone\",\"phone_format\":{\"mask\":{\"pattern\":\"3 3 4\"}},\"format\":\"phone\"}},{\"type\":\"ContinueButton\",\"question_id\":\"q_go\",\"props\":{\"label\":\"Get my quotes\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_legal\",\"props\":{\"role\":\"legal\",\"text\":\"By clicking \\\"Get my quotes\\\" I provide my express written consent to insurissimo and its Marketing Partners (listed at insurissimo.com/marketing-partners) to contact me at the number provided above (including through automated technology, e.g. auto-dialing, text and pre-recorded messaging) via telephone, mobile device (including SMS and MMS), and/or email, even if I am on a Do Not Call registry, for marketing purposes. I also agree to the Privacy Policy (insurissimo.com/privacy-policy) and Terms of Service (insurissimo.com/terms). I understand that my consent is not a condition of purchase. Message and data rates may apply.\"}},{\"type\":\"TextBlock\",\"question_id\":\"q_secure\",\"props\":{\"role\":\"secure_badge\",\"text\":\"Your information is secure\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 63,
+    "public_id": "lgs_01M86VAAMC47H81W4239M95TBA",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_h\",\"bind\":\"section_headline\"},{\"type\":\"Subheadline\",\"question_id\":\"q_sh\",\"bind\":\"section_subheadline\"},{\"type\":\"AddressAutocompleteQuestion\",\"question_id\":\"q_addr\",\"internal_field\":\"car_address\",\"required\":true,\"props\":{\"fields\":[{\"field\":\"street\"},{\"field\":\"city\"}]}},{\"type\":\"ContinueButton\",\"question_id\":\"q_go\",\"props\":{\"label\":\"See my offers\"}}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 64,
+    "public_id": "lgs_01M86YFZAFN4JA3V2Y4BA18FM7",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_h\",\"bind\":\"section_headline\"},{\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_insurer\",\"internal_field\":\"car_insurer\",\"required\":true,\"design_overrides\":{\"columns\":2},\"choices\":[{\"label\":\"State Farm\",\"value\":\"State Farm\",\"analytics_id\":\"ins_0\"},{\"label\":\"Progressive\",\"value\":\"Progressive\",\"analytics_id\":\"ins_1\"},{\"label\":\"GEICO\",\"value\":\"GEICO\",\"analytics_id\":\"ins_2\"},{\"label\":\"Allstate\",\"value\":\"Allstate\",\"analytics_id\":\"ins_3\"},{\"label\":\"USAA\",\"value\":\"USAA\",\"analytics_id\":\"ins_4\"},{\"label\":\"Liberty Mutual\",\"value\":\"Liberty Mutual\",\"analytics_id\":\"ins_5\"},{\"label\":\"Farmers\",\"value\":\"Farmers\",\"analytics_id\":\"ins_6\"},{\"label\":\"Nationwide\",\"value\":\"Nationwide\",\"analytics_id\":\"ins_7\"},{\"label\":\"Other insurer\",\"value\":\"Other\",\"analytics_id\":\"ins_other\"},{\"label\":\"I don't have car insurance\",\"value\":\"none\",\"analytics_id\":\"ins_none\"}]}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 65,
+    "public_id": "lgs_01M86YG07BJNXH08WF6TYQ1KW4",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_h\",\"bind\":\"section_headline\"},{\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_acc\",\"internal_field\":\"car_incidents\",\"required\":true,\"design_overrides\":{\"columns\":2},\"choices\":[{\"label\":\"Yes\",\"value\":\"yes\",\"analytics_id\":\"acc_yes\"},{\"label\":\"No\",\"value\":\"no\",\"analytics_id\":\"acc_no\"}]}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 66,
+    "public_id": "lgs_01M86YG147H9GABGTRAXE0SV73",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_h\",\"bind\":\"section_headline\"},{\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_credit\",\"internal_field\":\"car_credit\",\"required\":true,\"design_overrides\":{\"columns\":2},\"choices\":[{\"label\":\"Excellent\",\"value\":\"excellent\",\"analytics_id\":\"cr_ex\"},{\"label\":\"Good\",\"value\":\"good\",\"analytics_id\":\"cr_good\"},{\"label\":\"Fair\",\"value\":\"fair\",\"analytics_id\":\"cr_fair\"},{\"label\":\"Poor\",\"value\":\"poor\",\"analytics_id\":\"cr_poor\"}]}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 67,
+    "public_id": "lgs_01M86YG1YNSDAVQGX4M5GFDDRF",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_h\",\"bind\":\"section_headline\"},{\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_home\",\"internal_field\":\"car_home\",\"required\":true,\"design_overrides\":{\"columns\":2},\"choices\":[{\"label\":\"Own\",\"value\":\"own\",\"analytics_id\":\"home_own\"},{\"label\":\"Rent\",\"value\":\"rent\",\"analytics_id\":\"home_rent\"}]}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 68,
+    "public_id": "lgs_01M86YG2ST47S4XJQDXAWJN3S2",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_h\",\"bind\":\"section_headline\"},{\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_married\",\"internal_field\":\"car_married\",\"required\":true,\"design_overrides\":{\"columns\":2},\"choices\":[{\"label\":\"Yes\",\"value\":\"yes\",\"analytics_id\":\"mar_yes\"},{\"label\":\"No\",\"value\":\"no\",\"analytics_id\":\"mar_no\"}]}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 69,
+    "public_id": "lgs_01M86YG3KQAF34N4JZKHM7AGG0",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_h\",\"bind\":\"section_headline\"},{\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_gender\",\"internal_field\":\"car_gender\",\"required\":true,\"design_overrides\":{\"columns\":2},\"choices\":[{\"label\":\"Male\",\"value\":\"male\",\"analytics_id\":\"g_m\"},{\"label\":\"Female\",\"value\":\"female\",\"analytics_id\":\"g_f\"}]}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  },
+  {
+    "id": 70,
+    "public_id": "lgs_01M86YG4DX8NTBNY994NCXFGSZ",
+    "content_json": "{\"components\":[{\"type\":\"QuestionHeadline\",\"question_id\":\"q_h\",\"bind\":\"section_headline\"},{\"type\":\"ButtonAnswerGroup\",\"question_id\":\"q_mil\",\"internal_field\":\"car_military\",\"required\":true,\"design_overrides\":{\"columns\":2},\"choices\":[{\"label\":\"Yes\",\"value\":\"yes\",\"analytics_id\":\"mil_yes\"},{\"label\":\"No\",\"value\":\"no\",\"analytics_id\":\"mil_no\"}]}]}",
+    "validation_at_a1019481": {
+      "ok": true,
+      "errors": [],
+      "warnings": []
+    }
+  }
+]
