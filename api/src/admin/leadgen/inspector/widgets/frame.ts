@@ -9,7 +9,10 @@ import {
   BENEFIT_BAR_ICONS, enumOptions, frameCheck, frameControl, frameInput, frameSelect, frameTextarea,
   mediaFieldMarkup, mediaPickerControl, roleLabel,
 } from "../../quotes-tabs/shared";
-import { backHistoryToggle, PROGRESS_STYLE_LABELS } from "../../quotes-tabs/templates";
+import {
+  backHistoryToggle, BENEFIT_BAR_LABEL, CTA_CONDITION_HELP_HTML, FREE_TEXT_LEVEL_DEFAULT, FUNNEL_LOGO_PICK_SCRIPT,
+  funnelLogoControls, hideFooterOnPhonesControl, PROGRESS_STYLE_LABELS, questionCardControl, REMOVE_QUESTION_CARD,
+} from "../../quotes-tabs/templates";
 import { registerInspectorWidget } from "../adapter";
 
 export const WIDGET_ID = "frame";
@@ -51,7 +54,7 @@ function renderFrame(): string {
     group("Content area",
       frameSelect("Width on desktop", "section_slot.max_width", frame.FRAME_SIZES, sizes),
       frameSelect("Alignment", "section_slot.align", frame.FRAME_SLOT_ALIGNS),
-      frameSelect("Card around the questions", "section_slot.card", frame.FRAME_SLOT_CARDS, { bare: "None", card: "Card" }),
+      questionCardControl(),
       frameSelect("Padding", "section_slot.padding", frame.FRAME_SIZES, sizes),
       frameSelect("Vertical offset", "section_slot.offset_y", frame.FRAME_SLOT_OFFSETS),
       frameCheck("Allow section card", "section_slot.allow_section_card"),
@@ -60,8 +63,7 @@ function renderFrame(): string {
       frameSelect("Continue button style", "section_slot.continue_style_role", frame.FRAME_CONTINUE_STYLE_ROLES)),
     group("Header",
       frameCheck("Show header", "header.enabled"),
-      frameSelect("Logo source", "header.logo_source", ["site", "cms_fallback"], { site: "Site logo", cms_fallback: "CMS fallback" }),
-      mediaPickerControl("Logo file", "header.logo_media_id"),
+      funnelLogoControls(),
       frameSelect("Logo size", "header.logo_size", frame.FRAME_SIZES, sizes),
       frameSelect("Alignment", "header.logo_align", frame.FRAME_LOGO_ALIGNS),
       frameInput("Tagline", "header.tagline"), frameCheck("Show secure badge", "header.secure_badge.enabled"),
@@ -99,7 +101,7 @@ function renderFrame(): string {
       frameCheck("Show the trust strip", "trust_strip.enabled"), frameSelect("Trust strip logos from", "trust_strip.source", frame.FRAME_TRUST_SOURCES),
       frameSelect("Trust strip placement", "trust_strip.placement", frame.FRAME_TRUST_PLACEMENTS),
       frameSelect("Logos on phones", "trust_strip.mobile", frame.FRAME_TRUST_MOBILE_MODES),
-      list("trust_strip.logos", "Trust strip logos", "Add a logo"), frameCheck("Show the benefit bar", "benefit_bar.enabled"),
+      list("trust_strip.logos", "Trust strip logos", "Add a logo"), frameCheck(BENEFIT_BAR_LABEL, "benefit_bar.enabled"),
       frameSelect("Benefit bar placement", "benefit_bar.placement", frame.FRAME_BENEFIT_PLACEMENTS),
       list("benefit_bar.items", "Benefits", "Add a benefit")),
     group("Footer",
@@ -112,7 +114,7 @@ function renderFrame(): string {
       list("footer.blocks", "Footer blocks", "Add a footer block"),
       frameSelect("Links source", "footer.links_source", frame.FRAME_FOOTER_LINKS_SOURCES), list("footer.links", "Footer links", "Add a link"),
       frameTextarea("Description", "footer.description"), frameInput("Trust text", "footer.trust_text"),
-      frameCheck("Show logo", "footer.show_logo"), frameCheck("Hide the footer on phones", "footer.hide_on_mobile")),
+      frameCheck("Show logo", "footer.show_logo"), hideFooterOnPhonesControl()),
     group("Buttons", list("cta_slots", "Call or link buttons", "Add a button")),
     group("Free text", list("free_text", "Free text", "Add free text")),
     group("Redirect",
@@ -129,7 +131,6 @@ function renderFrame(): string {
       frameCheck("Show the seconds", "redirect.show_seconds"), redirect("only_headline", "Animation-only headline"),
       redirect("only_message", "Animation-only message"), redirect("only_link", "Animation-only link")),
     group("Mobile",
-      frameCheck("Hide footer", "mobile.hide_footer"),
       frameSelect("Progress position", "mobile.progress_position", frame.FRAME_PROGRESS_POSITIONS),
       frameSelect("Logo size", "mobile.logo_size", frame.FRAME_SIZES, sizes),
       frameSelect("Trust strip", "mobile.trust_strip_mobile", frame.FRAME_TRUST_MOBILE_MODES)),
@@ -157,7 +158,9 @@ const script = String.raw`
   var progressLabels = ${jsonForScriptTag(PROGRESS_STYLE_LABELS)};
   var redirectDefaults = ${jsonForScriptTag(REDIRECT_LOOK_DEFAULTS)};
   var ownerGroups = ${jsonForScriptTag(owns)};
+  var templateCards = ${jsonForScriptTag(Object.fromEntries(Object.entries(frame.FRAME_TEMPLATES).map(([id, t]) => [id, t.defaults.section_slot.card])))};
   var inspector = window.__LG_INSPECTOR__;
+  ${FUNNEL_LOGO_PICK_SCRIPT}
 
   function each(scope, selector, visit) {
     Array.prototype.forEach.call(scope.querySelectorAll(selector), visit);
@@ -374,10 +377,12 @@ const script = String.raw`
     var body = form.input(prefix + 'text', 'Text', source.html || source.text, null, hasBody, true);
     var items = form.input(prefix + 'items', 'List items, one per line', (source.items || []).join('\n'), null, is('list'), true);
     var style = form.input(prefix + 'liststyle', 'List style', source.list_style || source.style || 'unordered', choices.styles, is('list'));
+    var defaultLevel = footer ? 3 : '';
+    var levelChoices = footer ? ['1','2','3','4','5','6'] : ['', '1','2','3','4'];
+    var level = form.input(prefix + 'level', 'Heading level', source.level == null ? defaultLevel : source.level, levelChoices, is('heading'));
     if (source.html && source.text && source.html.replace(/<[^>]*>/g, '') !== source.text) form.details('Plain text', source.text);
     if (footer) {
       var blockAlign = form.input(prefix + 'align', 'Alignment', source.align || 'left', choices.align, function () { return type() !== 'divider'; });
-      var level = form.input(prefix + 'level', 'Heading level', source.level || 3, ['1','2','3','4','5','6'], is('heading'));
       var logoSource = form.input(prefix + 'logosource', 'Logo source', source.logo_source || 'site', { site: 'Site logo', manual: 'Manual' }, is('logo'));
       var manualLogo = function () { return type() === 'logo' && logoSource() === 'manual'; };
       var media = form.input('list-field="logo_media_id"', 'Logo image', source.logo_media_id, null, manualLogo);
@@ -387,7 +392,7 @@ const script = String.raw`
       var links = form.rows('footer_link_row', 'Link', source.links, 'footer-block-link-add', function () { return type() === 'link_row' && linksSource() === 'manual'; });
       var picks = form.rows('footer_pick_row', 'Page', source.picks, 'footer-pick-add', function () { return type() === 'link_row' && linksSource() === 'picked'; });
       var socials = form.rows('footer_social', 'Social link', source.socials, 'footer-social-add', is('socials'));
-    } else if (source.level !== undefined) { form.details('Heading level', source.level); }
+    }
     // quotes-tabs/funnel.ts:3509 collectFooterBlocks and collectFooterBlocksRaw:
     // a divider carries only its type. Rich text and its plain projection are separate fields.
     return function () {
@@ -398,7 +403,7 @@ const script = String.raw`
         if (!body()) return null;
         if (type() !== 'address') b.html = body();
         if (footer && type() !== 'heading') b.text = type() === 'address' ? body() : body().replace(/<[^>]*>/g, '');
-        if (footer && type() === 'heading') b.level = Number(level());
+        if (type() === 'heading' && level() !== '') b.level = Number(level());
       } else if (type() === 'list') {
         b.items = lines(items());
         if (!b.items.length) return null;
@@ -511,8 +516,9 @@ const script = String.raw`
         var attr = marker.split('=');
         el.setAttribute('data-' + attr[0], attr.length === 1 ? '' : attr[1].replace(/"/g, ''));
         if (options) {
+          var blank = marker === 'ft-block-level' ? ${jsonForScriptTag(FREE_TEXT_LEVEL_DEFAULT)} : 'Theme default';
           (Array.isArray(options) ? options : Object.keys(options)).forEach(function (key) {
-            option(el, key, Array.isArray(options) ? (key ? key.replace(/_/g, ' ') : 'Theme default') : options[key]);
+            option(el, key, Array.isArray(options) ? (key ? key.replace(/_/g, ' ') : blank) : options[key]);
           });
         }
       }
@@ -537,7 +543,9 @@ const script = String.raw`
     }
     function rows(key, label, items, addAttr, show) {
       var wrap = element('fieldset');
-      wrap.appendChild(element('legend', label));
+      var legend = element('legend', label);
+      if (key === 'cta_cond_row') legend.innerHTML = ${jsonForScriptTag(CTA_CONDITION_HELP_HTML)};
+      wrap.appendChild(legend);
       var box = element('div');
       wrap.appendChild(box);
       row.appendChild(wrap);
@@ -611,6 +619,11 @@ const script = String.raw`
   var brandDefaults = { enabled: false, layout: 'row', slot: 'below_section', align: 'left' };
   function displayValue(state, path) {
     var value = get(state.effective, path);
+    if (value === undefined && path === 'section_slot.card') {
+      return get(templateCards, state.effective.template || '') || templateCards['${frame.DEFAULT_FRAME_TEMPLATE_ID}'];
+    }
+    if (value === undefined && path === 'header.logo_source') return '${frame.FRAME_TEMPLATES[frame.DEFAULT_FRAME_TEMPLATE_ID].defaults.header.logo_source}';
+    if (path === 'footer.hide_on_mobile') return value === true || get(state.effective, 'mobile.hide_footer') === true;
     if (value === undefined && path === 'back.history_fallback') {
       return ${frame.FRAME_TEMPLATES[frame.DEFAULT_FRAME_TEMPLATE_ID].defaults.back.history_fallback};
     }
@@ -649,6 +662,7 @@ const script = String.raw`
     // inspector can still show and edit the stored media reference.
     el.framePicking = false;
     el.setAttribute('type', state.quotePicker ? 'hidden' : 'text');
+    if (el.getAttribute('data-frame-key') === 'header.logo_media_id') el.readOnly = !state.quotePicker;
     media.querySelector('[data-media-choose]').hidden = !state.quotePicker;
     syncMedia(el);
   }
@@ -713,6 +727,14 @@ const script = String.raw`
     paint(state, path, value);
   }
   function mount(slot) {
+    var logoFile = slot.querySelector('[data-frame-key="header.logo_media_id"]');
+    if (logoFile) onFunnelLogoPicked(logoFile, function (value) {
+      var state = slot.frameState;
+      if (!state || !logoFile.framePicking) return;
+      state.pickedLogo = value;
+      remember(state, 'header.logo_source', 'manual');
+      notify(state);
+    });
     function edited(event) {
       var state = slot.frameState;
       var el = event.target;
@@ -724,6 +746,14 @@ const script = String.raw`
       }
       var key = el.framePath;
       if (!key || (el.getAttribute('type') === 'radio' && !el.checked)) return;
+      if (key === 'section_slot.card') {
+        if (event.type === 'input') return;
+        var previous = state.edits[key] ? state.edits[key]() : state.initial[key];
+        if (previous === 'card' && el.value === 'bare' && !window.confirm(${jsonForScriptTag(REMOVE_QUESTION_CARD)})) {
+          paint(state, key, previous);
+          return;
+        }
+      }
       remember(state, key, scalarValue(el, key));
     }
     slot.addEventListener('input', edited);
@@ -744,6 +774,10 @@ const script = String.raw`
         var media = button.closest('[data-media-field]');
         var field = media && media.querySelector('input');
         if (!field || (!field.framePath && !field.frameEdit)) return;
+        if (field === logoFile && button.hasAttribute('data-media-clear')) {
+          var source = state.controls['header.logo_source'];
+          if (source && source[0].value === 'manual') remember(state, 'header.logo_source', 'site');
+        }
         if (button.hasAttribute('data-media-clear')) { field.value = ''; syncMedia(field); }
         field.framePicking = true;
         if (field.frameEdit) field.frameEdit();
@@ -775,6 +809,10 @@ const script = String.raw`
       control(el, el.getAttribute('data-frame-key'));
     });
     each(slot, '[data-role-pick-for]', function (el) { control(el, el.getAttribute('data-role-pick-for')); });
+    each(slot, '[data-footer-hide-mobile]', function (el) {
+      control(el, 'footer.hide_on_mobile');
+      state.initial['mobile.hide_footer'] = get(state.effective, 'mobile.hide_footer');
+    });
     var brand = slot.querySelector('[data-tplbox-panel="brand_logos"]');
     if (brand) Object.keys(brandDefaults).forEach(function (key) {
       var el = brand.querySelector('[data-bl-' + key + ']');
@@ -837,7 +875,16 @@ const script = String.raw`
     var needsFrameMetadata = false;
     Object.keys(state.edits).forEach(function (path) {
       var value = state.edits[path]();
-      if (same(value, state.initial[path]) || same(value, get(scratch, path))) return;
+      if (same(value, state.initial[path])) return;
+      if (path === 'header.logo_source' && value === 'manual' && !get(scratch, 'header.logo_media_id')) {
+        var readFile = state.edits['header.logo_media_id'];
+        var file = readFile && readFile();
+        if (!file || (file === state.initial['header.logo_media_id'] && file !== state.pickedLogo)) return;
+        put(scratch, 'header.logo_media_id', file);
+      }
+      if (path === 'footer.hide_on_mobile' && !value && get(state.effective, 'mobile.hide_footer') === true) {
+        put(scratch, 'mobile.hide_footer', false);
+      } else if (same(value, get(scratch, path))) return;
       // validateBrandLogos requires these three fields together on creation.
       // Optional siblings (slot, align, pages) stay sparse.
       if (path.indexOf('brand_logos.') === 0 && !object(scratch.brand_logos)) {

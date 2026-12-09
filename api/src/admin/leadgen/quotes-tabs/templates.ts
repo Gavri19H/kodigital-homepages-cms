@@ -89,6 +89,7 @@ import {
   FRAME_FREE_TEXT_LIST_STYLES,
   FRAME_FREE_TEXT_SLOTS,
   FRAME_LOGO_ALIGNS,
+  FRAME_LOGO_SOURCES,
   FRAME_PAGE_TARGET_MODES,
   FRAME_PROGRESS_ALIGNS,
   FRAME_PROGRESS_ICONS,
@@ -170,6 +171,50 @@ export const PROGRESS_STYLE_LABELS: Readonly<Record<(typeof FRAME_PROGRESS_STYLE
 // the SAME A/B duplicate-but-agreeing pattern to `progress.*`.
 // ---------------------------------------------------------------------------
 
+export const REMOVE_QUESTION_CARD = "Remove the card around the questions for this funnel?";
+export const BENEFIT_BAR_LABEL = "Benefit bar (icons with short benefits)";
+export const FREE_TEXT_LEVEL_DEFAULT = "As today (heading 2)";
+export const CTA_CONDITION_HELP_HTML = "<strong>Show this button when</strong> &mdash; the live page shows the button only when these conditions match.";
+
+export function questionCardControl(): string {
+  return frameSelect("Card around the questions", "section_slot.card", ["bare", "card"], { bare: "None", card: "Card" });
+}
+
+export function funnelLogoControls(): string {
+  return frameSelect("Logo", "header.logo_source", FRAME_LOGO_SOURCES, {
+    site: "Site logo (auto)", cms_fallback: "CMS fallback", manual: "Another image from the Media library",
+  }) + mediaPickerControl("Logo file (CMS Media library)", "header.logo_media_id");
+}
+
+// The CMS picker writes the hidden file input directly and then updates its
+// thumbnail. All three actions (choose, upload, generate) finish the same way.
+export const FUNNEL_LOGO_PICK_SCRIPT = `
+  function onFunnelLogoPicked(file, picked) {
+    var media = file.closest('[data-media-field]');
+    var picker = document.getElementById('lg-media-picker');
+    if (!media || !picker || typeof MutationObserver !== 'function') { return; }
+    var observer = null;
+    function endPick() {
+      if (observer) { observer.disconnect(); observer = null; }
+    }
+    media.querySelector('[data-media-choose]').addEventListener('click', function () {
+      endPick();
+      observer = new MutationObserver(function () {
+        if (!picker.classList.contains('lg-hidden')) { return; }
+        endPick();
+        if (file.value) { picked(file.value); }
+      });
+      observer.observe(media.querySelector('[data-media-thumb]'), { attributes: true, attributeFilter: ['src'] });
+    });
+    var close = document.getElementById('lg-media-picker-close');
+    if (close) { close.addEventListener('click', endPick); }
+    document.addEventListener('lg:target-funnel-frame', endPick);
+  }`;
+
+export function hideFooterOnPhonesControl(): string {
+  return '<label class="lg-check"><input type="checkbox" data-footer-hide-mobile /> Hide the footer on phones</label>';
+}
+
 function renderTplBoxBackground(): string {
   return `<div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="background">
   <h3>A &middot; Background</h3>
@@ -177,33 +222,21 @@ function renderTplBoxBackground(): string {
   ${frameControl("Color", renderRoleStrip("background.role"))}
   ${mediaPickerControl("Background image (optional, from the Media library)", "background.image_media_id")}
   ${frameSelect("Style", "background.style", FRAME_BACKGROUND_STYLES, { flat: "Flat", brand: "Brand", brand_gradient: "Brand gradient" })}
+  ${questionCardControl()}
+  ${frameCheck(BENEFIT_BAR_LABEL, "benefit_bar.enabled")}
+  ${renderFrameList("benefit_bar.items", "+ Add a benefit", [
+    { field: "icon", label: "Icon", kind: "icon_select" }, { field: "text", label: "Benefit" },
+  ])}
 </div>`;
 }
 
 
-// R2 P8 S4.2 — two copy defects lived in this box.
-//   * §6 M9.1: the trailing help sentence sent the operator to "the Header
-//     region on the canvas (Funnel builder tab) -> Advanced" for a manual logo
-//     override. That canvas was DELETED at the owner's request, and no admin
-//     surface writes `header.logo_media_id` any more (0 hits under src/admin
-//     outside the FOOTER logo block's own `logo_media_id` list field), so the
-//     sentence named a place AND an affordance that do not exist. Removed
-//     rather than replaced: this box offers the two sources that do exist.
-//   * §7 N12 (settled in P8 FIX ROUND F1): Alignment here offered Left/Center
-//     while Progress's Alignment offered Left/Center/Right. The cause was the
-//     STYLESHEET — default-funnel/styles.ts declared `.lg-frame-header--left`
-//     and `--center` and no `--right`, so Right could not have been honoured
-//     (§4 R3 corollary) and offering it would have been the defect, not the
-//     fix. The `--right` rule now exists (the one-property mirror of `--left`
-//     on the same flex `.lg-header-inner`, plus the extras band's mirror) and
-//     frames.ts FRAME_LOGO_ALIGNS carries "right", so the two Alignment
-//     controls now speak one vocabulary and this select offers all three.
 function renderTplBoxLogo(): string {
   return `<div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="logo">
   <h3>B &middot; Logo</h3>
   <p class="form-help">The header logo &mdash; sourced from the selected preview site's branding by default.</p>
   ${toggleControl("Show header", "header.enabled", "Turn off to show no logo bar at all. The progress bar and back button keep their own settings.")}
-  ${frameSelect("Logo source", "header.logo_source", ["site", "cms_fallback"], { site: "Site logo (auto)", cms_fallback: "CMS fallback" })}
+  ${funnelLogoControls()}
   ${frameSelect("Logo size", "header.logo_size", FRAME_SIZES, { s: "Small", m: "Medium", l: "Large" })}
   ${frameSelect("Alignment", "header.logo_align", FRAME_LOGO_ALIGNS, { left: "Left", center: "Center", right: "Right" }, "Where the logo sits in the header bar.")}
 </div>`;
@@ -276,7 +309,7 @@ function renderCtaSlotRowTemplate(answerFields: readonly QuoteRulesRailAnswerFie
     </div>
     <button type="button" class="btn btn-sm btn-secondary" data-cta-cond-toggle aria-expanded="false">+ Add a condition</button>
     <div class="lg-tplbox-cond lg-hidden" data-cta-cond-box>
-      <p class="form-help">Shown only when this holds (a compiled condition &mdash; toggling isn't wired live yet, but the config authors and round-trips today).</p>
+      <p class="form-help">${CTA_CONDITION_HELP_HTML}</p>
       <div class="form-group"><label class="form-label">Match</label>
         <select class="form-select form-select-sm" data-cta-cond-match aria-label="Match all or any of these">
           <option value="all">All of these</option>
@@ -367,6 +400,7 @@ function renderFreeTextBlockRowTemplate(): string {
   return `<div class="lg-tplbox-block" data-ft-block-row>
     <div class="lg-list-row">
       <select class="form-select form-select-sm" data-ft-block-type aria-label="Text block type">${enumOptions(FRAME_FREE_TEXT_BLOCK_TYPES, { paragraph: "Paragraph", heading: "Heading", list: "List" })}</select>
+      <label data-ft-heading-level>Heading level <select class="form-select form-select-sm" data-ft-block-level aria-label="Heading level"><option value="">${FREE_TEXT_LEVEL_DEFAULT}</option>${enumOptions(["1", "2", "3", "4"])}</select></label>
       <select class="form-select form-select-sm lg-hidden" data-ft-block-liststyle aria-label="List style">${enumOptions(FRAME_FREE_TEXT_LIST_STYLES, { unordered: "Bulleted", ordered: "Numbered", check: "Checklist" })}</select>
       <button type="button" class="btn btn-sm btn-outline" data-ft-block-remove aria-label="Remove text block">&#10005;</button>
     </div>
@@ -620,6 +654,7 @@ function renderTplBoxFooter(): string {
   <p class="form-help">Bottom-of-page blocks (company details / links / disclosure / logo / address / socials / heading / list), with their own palette, font family and sizes &mdash; independent of the main template.</p>
   <p class="form-help">Free text and company details are the same block here &mdash; "Company details" takes rich text (bold, italic, links).</p>
   ${frameControl("Show the footer", frameCheck("Render the footer at the bottom of every funnel page", "footer.enabled"))}
+  ${hideFooterOnPhonesControl()}
   <h4>Palette &amp; typography scope</h4>
   <div class="lg-scalars">
     ${frameControl("Background", renderRoleStrip("footer.palette_scope.background"))}
@@ -1236,6 +1271,7 @@ function renderAbTemplatesDialog(): string {
 // ---------------------------------------------------------------------------
 
 const TPL_STYLES = `
+[data-ft-block-type]:not(:has(option[value="heading"]:checked)) ~ [data-ft-heading-level]{display:none}
 .lg-tpl2-eyebrow{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--c-muted);margin:10px 0 8px}
 .lg-tpl2-shell{display:flex;gap:12px;align-items:flex-start;min-height:520px}
 .lg-tpl2-left{flex:0 0 292px;min-width:0}
@@ -1624,7 +1660,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     // An absent draft lets the server compose the saved funnel, including a
     // theme preset's minimal frame. Navigation also arms the list readers.
     var stored = (boot.frame && boot.frame.frame_config) || {};
-    if (cleanPanelFields !== null && (!sameLeaf(myFrame, stored) || (arraysArmed && panelFrameFieldsJson() !== cleanPanelFields))) {
+    if (cleanPanelFields !== null && (!sameLeaf(myFrame, stored) || (arraysArmed && !sameLeaf(panelFrameFields(), cleanPanelFields)))) {
       body.draft_frame_config = currentEffectiveFrameForDraft();
     }
     var draftTheme = currentDraftTheme();
@@ -1686,9 +1722,50 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     if (el.type === 'checkbox') { return el.checked; }
     return el.value === '' ? null : el.value;
   }
+  ${FUNNEL_LOGO_PICK_SCRIPT}
+  function wireFrameChoices() {
+    var panel = panelRoot();
+    var card = q(panel, '[data-frame-key="section_slot.card"]');
+    if (card) card.addEventListener('change', function (ev) {
+      if (card.value === 'bare' && !window.confirm(${JSON.stringify(REMOVE_QUESTION_CARD)})) {
+        card.value = 'card';
+        ev.stopPropagation();
+      }
+    });
+    var source = q(panel, '[data-frame-key="header.logo_source"]');
+    var file = q(panel, '[data-frame-key="header.logo_media_id"]');
+    if (!source || !file) { return; }
+    var media = file.closest('[data-media-field]');
+    var choose = q(media, '[data-media-choose]');
+    if (!choose || !byId('lg-media-picker')) { return; }
+    onFunnelLogoPicked(file, function (value) {
+      setPath(myFrame, 'header.logo_media_id', value);
+      source.value = 'manual';
+      rdFire(source, 'change');
+    });
+    source.addEventListener('change', function (ev) {
+      if (source.value === 'manual' && !getPath(myFrame, 'header.logo_media_id')) {
+        ev.stopPropagation();
+        source.value = getPath(myFrame, 'header.logo_source') || getPath(boot, 'frame.effective_frame.header.logo_source') || 'site';
+        choose.click();
+      }
+    });
+    q(media, '[data-media-clear]').addEventListener('click', function () {
+      setPath(myFrame, 'header.logo_media_id', null);
+      if (source.value === 'manual') { source.value = 'site'; rdFire(source, 'change'); }
+      scheduleCanvasPreview();
+    });
+  }
   function onFrameKeyChange(ev) {
     var el = ev.target;
     if (!el || !el.getAttribute) { return; }
+    if (el.getAttribute('data-footer-hide-mobile') !== null) {
+      // The quote island has already resolved the effective per-group overrides.
+      setPath(myFrame, 'footer.hide_on_mobile', el.checked);
+      if (el.getAttribute('data-footer-cleared-mobile') === 'true') { setPath(myFrame, 'mobile.hide_footer', false); }
+      scheduleCanvasPreview();
+      return;
+    }
     var key = el.getAttribute('data-frame-key');
     if (key === null) { return; }
     if (el.type === 'radio' && !el.checked) { return; }
@@ -1819,7 +1896,10 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
       } else {
         var html = valOf(rows[i], '[data-ft-block-text]');
         if (html === '') { continue; }
-        out.push({ type: type, html: html });
+        var block = { type: type, html: html };
+        var level = valOf(rows[i], '[data-ft-block-level]');
+        if (type === 'heading' && level !== '') { block.level = Number(level); }
+        out.push(block);
       }
     }
     return out;
@@ -2108,15 +2188,22 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
   // operator has edited in this panel (arraysArmed) — before that the rows
   // may not be populated yet and an empty read would WIPE stored elements
   // out of the preview.
-  function overlayListGroups(draft) {
+  function overlayListGroups(draft, snapshot) {
     if (!panelRoot()) { return; }
     setPath(draft, 'cta_slots', collectCtaSlots());
     setPath(draft, 'disclosure.entries', collectDisclosureEntries());
     setPath(draft, 'free_text', collectFreeText());
     var bl = collectBrandLogos();
     if (bl !== null) { setPath(draft, 'brand_logos', bl); }
-    setPath(draft, 'footer.blocks', collectFooterBlocks());
+    overlayPanelField(draft, 'footer.blocks', collectFooterBlocks(), snapshot);
     setPath(draft, 'images', collectImages());
+    var benefits = [];
+    qa(panelRoot(), '[data-frame-list="benefit_bar.items"] .lg-list-row').forEach(function (row) {
+      var icon = valOf(row, '[data-list-field="icon"]');
+      var benefit = valOf(row, '[data-list-field="text"]');
+      if (icon && benefit) { benefits.push({ icon: icon, text: benefit }); }
+    });
+    overlayPanelField(draft, 'benefit_bar.items', benefits, snapshot);
   }
 
   // A media pick writes a hidden [data-frame-key] input DIRECTLY (no native
@@ -2128,18 +2215,23 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     var i;
     for (i = 0; i < inputs.length; i++) {
       var key = inputs[i].getAttribute('data-frame-key');
-      if (!key) { continue; }
+      if (!key || key === 'header.logo_media_id') { continue; }
       setPath(draft, key, inputs[i].value === '' ? null : inputs[i].value);
     }
   }
 
   // Lists and media picks live in the controls, outside myFrame. Compare
   // their populated values so empty rows and inherited defaults stay clean.
-  function panelFrameFieldsJson() {
+  function overlayPanelField(draft, path, value, snapshot) {
+    if (snapshot || (cleanPanelFields && !sameLeaf(getPath(cleanPanelFields, path), value))) {
+      setPath(draft, path, value);
+    }
+  }
+  function panelFrameFields() {
     var fields = {};
-    overlayListGroups(fields);
+    overlayListGroups(fields, true);
     overlayHiddenFrameKeys(fields);
-    return JSON.stringify(fields);
+    return fields;
   }
 
   // Every edit inside the Templates panel — typing (input), select/checkbox
@@ -3028,7 +3120,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
         myFrame = deepClone(res.body.frame_config || {}) || {};
         if (boot) { boot.frame = res.body; }
         announceTargetFunnelFrame(targetFunnel, res.body);${hasControls ? "\n        syncProgressIconRow();" : ""}
-        cleanPanelFields = panelFrameFieldsJson();
+        cleanPanelFields = panelFrameFields();
       }
       renderCanvasPreview();
     });
@@ -3226,11 +3318,12 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
   function init() {
     boot = loadBoot();
     myFrame = deepClone((boot && boot.frame && boot.frame.frame_config) || {}) || {};
-    cleanPanelFields = panelFrameFieldsJson();
+    cleanPanelFields = panelFrameFields();
     lastRealProgressStyle = (boot && boot.frame && boot.frame.effective_frame && boot.frame.effective_frame.progress && boot.frame.effective_frame.progress.style !== 'hidden')
       ? boot.frame.effective_frame.progress.style
       : 'bar';
 
+    wireFrameChoices();
     document.addEventListener('change', onFrameKeyChange);
     document.addEventListener('click', onRolePickClick);
     // R2 §3 ② — every Templates-panel edit re-renders the canvas (the C-H

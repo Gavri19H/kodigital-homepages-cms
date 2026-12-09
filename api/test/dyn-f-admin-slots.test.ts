@@ -70,12 +70,14 @@ async function page(path: string): Promise<string> {
 // contract A12, L8b-22
 // contract theme-frame#N5/#A6, L8b-11. Removing the Back toggle and restoring
 // its previous help reproduces the prior Templates digest (305fe225…).
+// contract theme-frame#N3/#N7/#N10/#N11/#A2/#A5/#A7 + theme-header#A1, L8b-12. The frame controls added to the
+// Templates tab change this digest; removing them reproduces the prior one (0597b1ba…).
 describe("empty admin registries", () => {
   it.each([
     ["offers", "9b9e0195657610b3aceea4543c481fb3ec9c60b0c4c04b3a870c82e2c1b5b3d8"],
     ["auction", "dab1614db1913cfe7803b4d794d4e555ed1085d8824c7c0ba4ada8f363c1dd4f"],
     [auctionPath, "fdd9dbd9d0b625b5e69a79b03add4ea80c647182086e1650caadde8a899e647c"],
-    ["templates", "0597b1ba545c9fa8d43289ec5b310dcdbbf35648aa502d75fdd6fe3c1c9a8aca"],
+    ["templates", "8303f3ea0c25f21341030afd048e3d956201bd01dfddf86d3071355eb34ae9b0"],
   ])("preserves the pre-slot bytes for %s", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 1));
