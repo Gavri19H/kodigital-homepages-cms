@@ -180,7 +180,7 @@ it("opens a copied live Choice with no picture selected and saves identical JSON
   expect(JSON.stringify(saved.record)).toBe(before);
 });
 
-it("renders the stored Choice look as compact, start-aligned radio rows", () => {
+it("renders the stored Choice look as compact, left-aligned radio rows with theme padding", () => {
   const node = withLayout(choice, { look: "list_circles" });
   validateLook(node, "list_circles");
   const html = renderComponent(node, defaultFunnelDesign);
@@ -188,14 +188,18 @@ it("renders the stored Choice look as compact, start-aligned radio rows", () => 
   const elements = parseDom(`<main data-funnel-design="default-funnel">${html}</main>`);
   const rows = elements.filter(el => el.attrs.get("role") === "radio");
   expect(rows.map(row => row.attrs.get("data-lg-choice"))).toEqual(["sitting", "walking"]);
-  const sheets = [funnelChromeCss(defaultFunnelDesign), answerMediaPreviewCss([node])];
+  const chrome = funnelChromeCss(defaultFunnelDesign);
+  const look = answerMediaPreviewCss([node]);
   for (const viewport of ["mobile", "desktop"] as const) {
-    const rules = sheets.flatMap(css => rulesFor(css, viewport));
+    const themeRules = rulesFor(chrome, viewport);
+    const rules = [...themeRules, ...rulesFor(look, viewport)];
     for (const row of rows) {
       const { own, pseudos } = computedLayers(rules, row, elements);
       expect(own.get("grid-column")?.value).toBe("1 / -1");
-      expect(own.get("min-height")?.value).toBe("2.75rem");
-      expect(own.get("text-align")?.value).toBe("start");
+      // contract L5a-13, L3-INT6-1. The label and theme padding set the row height.
+      expect(own.get("min-height")?.value).toBe("0");
+      expect(own.get("padding")?.value).toBe(computedLayers(themeRules, row, elements).own.get("padding")!.value);
+      expect(own.get("text-align")?.value).toBe("left");
       const circle = pseudos.get("::before");
       expect(circle?.get("content")?.value).toBe('""');
       expect(circle?.get("border-radius")?.value).toBe("50%");

@@ -65,8 +65,9 @@ function savedUnits(key: UnitKey) {
   return {
     switch_look: "text_links", follow: "previous_length",
     custom: { b: "ft", note: ["  as saved  "], a: "yd", ...(key === "units" && { factor: 3 }) },
-    start: "country", pair: "kg_lbs", switch_place: "under_headline",
-    ...(key === "choice_units" && { labels: { retired: "Old answer", short: "Short in feet" } }),
+    start: "country", pair: "kg_lbs",
+    // contract K5a-03, L3-INT6-1. Only Choice has a switch placement.
+    ...(key === "choice_units" && { switch_place: "under_headline", labels: { retired: "Old answer", short: "Short in feet" } }),
   };
 }
 
@@ -179,12 +180,13 @@ it("retains unrecognised pair, start and Look choices until explicitly replaced"
   expect(node.props.dyn.number_look).toEqual({ metadata: ["keep"], look: "big" });
 });
 
-it("restores a group that originally had only switch settings when the pair returns to None", () => {
-  const saved = { switch_place: "under_headline", switch_look: "text_links" };
+it("restores a Number's original switch look when the pair returns to None", () => {
+  const saved = { switch_look: "text_links" }; // contract K5a-03, L3-INT6-1
   const node = question("units", saved);
   const { root } = editor("units", node);
   choose(root, "pair", "kg_lbs");
   expect(node.props.dyn.units).toEqual({ ...saved, pair: "kg_lbs", start: "a" });
+  expect(visitorGroups.find(group => group.key === "units")!.validate(node.props.dyn.units, node)).toEqual([]);
   choose(root, "pair", "");
   expect(JSON.stringify(node.props.dyn.units)).toBe(JSON.stringify(saved));
 });

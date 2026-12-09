@@ -9,12 +9,18 @@ import { spec } from "../src/admin/leadgen/inspector/spec/parts-questions";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
 import { renderSectionStudio, SECTION_STUDIO_SCRIPT, seededNewSectionContent, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
 import type { VehicleLinkField } from "../src/admin/leadgen/vehicles-handlers";
+import * as vehicleStore from "../src/leadgen/vehicles/store";
 import { flattenComponents, validateSectionContent, type LeadgenComponentNode, type LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
 import { miniDocument } from "./helpers/mini-dom";
 import { call, createDb, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
+// contract K5a-01, L3-INT6-1. Studio validates the answer order seeded on new Buttons.
+vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
+
 const sourceEntries = ["part-choice", "part-picture-answers", "part-dropdown", "part-car"];
-const vehiclePendingReason = "Set in the car database editor under “Answers come from” until covered rows can drive a Studio editor (lane 1).";
+const vehicleList = {
+  snapshot: "2026-10-05", makes: [{ make_id: 448, name: "Toyota", slug: "toyota" }], default_featured: [448],
+};
 const copy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/", import.meta.url);
 type SectionRow = Omit<StudioSectionView, "content" | "address_validation_enabled" | "public_id"> & {
   id: number; public_id: string; content_json: string; address_validation_enabled: number;
@@ -40,7 +46,7 @@ beforeAll(() => {
   const render = engine.renderInspectorV2;
   vi.spyOn(engine, "renderInspectorV2").mockImplementation(ctx => render(ctx, { entries: sourceEntries }));
 });
-afterAll(() => vi.restoreAllMocks());
+afterAll(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 interface StudioIsland {
   api: {
@@ -64,7 +70,7 @@ function openStudio(view: StudioSectionView, fields: VehicleLinkField[] = []) {
   const document = miniDocument(`<html><body>${html}<script type="application/json" id="lg-section-data">${data}</script></body></html>`);
   const fetch = vi.fn(async (url: string) => {
     if (url === "/api/admin/leadgen/vehicles/live") return Response.json({
-      snapshot: "copied-list-test", makes: [{ make_id: 448, name: "Toyota" }], make_count: 1, default_featured: [448],
+      ...vehicleList, make_count: vehicleList.makes.length,
     });
     if (url === `/api/admin/leadgen/sections/${view.public_id}/vehicle-fields`) return Response.json({ fields });
     throw new Error("Unexpected Studio request " + url);
@@ -74,7 +80,7 @@ function openStudio(view: StudioSectionView, fields: VehicleLinkField[] = []) {
   expect(firstPaint).toBeGreaterThan(0);
   const island: StudioIsland = runInNewContext(SECTION_STUDIO_SCRIPT.slice(0, firstPaint)
     + "return { api: inspectorApi, collectSection: collectSection }; }());", {
-    document, fetch, URLSearchParams, window: { location: { search: "?inspector=2" }, addEventListener() {} },
+    document, fetch, URLSearchParams, Event, window: { location: { search: "?inspector=2" }, addEventListener() {} },
     setTimeout() {}, clearTimeout() {},
   });
   function sourceSlot(entry: string) {
@@ -85,19 +91,20 @@ function openStudio(view: StudioSectionView, fields: VehicleLinkField[] = []) {
   return { ...island, sourceSlot, document };
 }
 
-it("binds the four Answers come from controls and keeps the eight separate car settings pending", () => {
+it("binds the four Answers come from controls and covers all eight car settings with the vehicle widget", () => {
   const widget = inspectorWidgets().find(def => def.id === "vehicle")!;
-  for (const entry of sourceEntries) {
-    const id = entry + "/content/answers-come-from";
-    expect(spec.bindings[id]).toMatchObject({ kind: "widget", widget: "vehicle", config: { use: "vehicle" }, owns: widget.owns, covers: [id] });
-    expect(spec.pending).not.toContain(id);
-  }
+  // contract part-car Content, L3-INT6-1
   const carSettings = engine.allControlsOf(["part-car"]).filter(id => id.startsWith("part-car/content/")
     && !id.startsWith("part-car/content/advanced/") && id !== "part-car/content/answers-come-from");
   expect(carSettings).toHaveLength(8);
-  for (const id of carSettings) {
-    expect(spec.pending).toContain(id);
-    expect(spec.pendingReasons?.[id]).toBe(vehiclePendingReason);
+  for (const entry of sourceEntries) {
+    const id = entry + "/content/answers-come-from";
+    const covers = entry === "part-car" ? [id, ...carSettings] : [id];
+    expect(spec.bindings[id]).toMatchObject({ kind: "widget", widget: "vehicle", config: { use: "vehicle" }, owns: widget.owns, covers });
+    for (const control of covers) {
+      expect(spec.pending).not.toContain(control);
+      expect(spec.pendingReasons?.[control]).toBeUndefined();
+    }
   }
 });
 
@@ -140,7 +147,7 @@ describe.skipIf(!existsSync(sectionsFile) && process.env.REQUIRE_LIVE_COPY !== "
     const props = node.props!;
     expect(slot.querySelector('[data-set-choice-source="vehicle"]')?.getAttribute("aria-pressed")).toBe("true");
     expect(slot.querySelector(`[data-set-vehicle-asks="${props.vehicle_asks}"]`)?.getAttribute("aria-pressed")).toBe("true");
-    await vi.waitFor(() => expect(slot.querySelector("[data-vehicle-live-line]")?.textContent).toContain("copied-list-test"));
+    await vi.waitFor(() => expect(slot.querySelector("[data-vehicle-live-line]")?.textContent).toContain(vehicleList.snapshot));
     for (const asks of ["make", "year"] as const) {
       const link = props[`vehicle_${asks}_field`];
       if (link === undefined) continue;
@@ -154,21 +161,25 @@ describe.skipIf(!existsSync(sectionsFile) && process.env.REQUIRE_LIVE_COPY !== "
     expect(ui.collectSection().content_json).toBe(row.content_json);
   });
 
-  it("edits S56's year-card count under Answers come from and keeps its separate catalogue row disabled", () => {
+  it("edits S56's year-card count from its catalogue row through the vehicle widget", () => {
     const { row, node } = carParts.find(part => part.section === 56 && part.question === "q_year")!;
     const ui = openStudio(copiedView(row));
     ui.api.studio.select(node.question_id);
     const id = "part-car/content/show-the-newest-years-as-cards";
-    const pendingRow = ui.document.querySelector(`[data-insp-control="${id}"]`)!;
-    expect(pendingRow.getAttribute("aria-disabled")).toBe("true");
-    expect(pendingRow.querySelector('input[type="number"]')?.hasAttribute("disabled")).toBe(true);
-    expect(spec.pendingReasons?.[id]).toBe(vehiclePendingReason);
-
-    const input = ui.sourceSlot("part-car").querySelector("[data-vehicle-year-cards]")!;
+    // contract part-car Content / Show the newest years as cards, L3-INT6-1
+    const rowControl = ui.document.querySelector(`[data-insp-control="${id}"]`)!;
+    expect(rowControl.getAttribute("data-insp-covered-by")).toBe("part-car/content/answers-come-from");
+    expect(rowControl.hasAttribute("aria-disabled")).toBe(false);
+    const input = rowControl.querySelector('input[type="number"]')!;
+    expect(input.disabled).toBe(false);
     expect(input.closest("[hidden]")).toBeNull();
     expect(input.value).toBe("12");
+    // Deliver the catalogue row's forwarded DOM event to the Studio widget's real listener.
+    const widgetInput = ui.sourceSlot("part-car").querySelector("[data-vehicle-year-cards]")!;
+    Object.assign(widgetInput, { dispatchEvent: (event: Event) => !widgetInput.fire(event.type).defaultPrevented });
     input.value = "4";
     input.fire("change");
+    expect(widgetInput.value).toBe("4");
     const saved: LeadgenSectionContent = JSON.parse(ui.collectSection().content_json);
     const edited = flattenComponents(saved.components).find(part => part.question_id === node.question_id)!;
     expect(edited).toEqual({ ...node, props: { ...node.props, vehicle_year_cards: 4 } });
@@ -176,7 +187,7 @@ describe.skipIf(!existsSync(sectionsFile) && process.env.REQUIRE_LIVE_COPY !== "
   });
 });
 
-it("picks the car database on new Buttons and validates the collected section", async () => {
+it("picks the car database on new Buttons and saves the collected section", async () => {
   const ui = openStudio({
     public_id: null, section_name: "Vehicle source", activity: "quote_funnel", vertical: "auto", status: "draft",
     headline_text: "Choose a make", subheadline_text: null, continue_mode: "button",
@@ -189,11 +200,20 @@ it("picks the car database on new Buttons and validates the collected section", 
   expect(slot.querySelector('[data-set-choice-source="typed"]')?.getAttribute("aria-pressed")).toBe("true");
   slot.querySelector('[data-set-choice-source="vehicle"]')!.click();
   await vi.waitFor(() => expect(ui.api.studio.selected().props?.vehicle_featured_makes).toEqual([448]));
-  const saved: LeadgenSectionContent = JSON.parse(ui.collectSection().content_json);
+  const body = ui.collectSection();
+  const saved: LeadgenSectionContent = JSON.parse(body.content_json);
   const part = saved.components.find(node => node.question_id === buttons.question_id)!;
+  expect(part.props?.dyn).toMatchObject({ answer_order: { order: "as_listed" } });
   expect(part).toEqual({
     ...original, props: { ...original.props, choice_source: "vehicle", vehicle_asks: "make", vehicle_featured_makes: [448] },
   });
   expect(validateSectionContent(saved)).toMatchObject({ ok: true, errors: [] });
   expect(engine.entryForNode(part)).toBe("part-car");
+  const db = createDb();
+  try {
+    // The save handler renders the stored HTML from the same vehicle list the picker used.
+    vi.spyOn(vehicleStore, "loadVehicleRenderData").mockResolvedValueOnce({ ...vehicleList, logos: {}, sample: null });
+    const created = await call(db, "POST", "/api/admin/leadgen/sections", body);
+    expect(created.status, JSON.stringify(created.json.fields)).toBe(201);
+  } finally { db.close(); }
 });

@@ -63,7 +63,7 @@ async function openStudio(db: SqliteDb, { classic = false, newDraft = false } = 
   const legacy = document.querySelector('[data-studio-panel="offers"]')!;
   const rows = legacy.querySelector(rowsSelector)!;
   const button = legacy.querySelector(buttonSelector)!;
-  const patches: { body: Body; status: number; response: unknown }[] = [];
+  const patches: { body: Partial<Body>; status: number; response: unknown }[] = [];
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
@@ -201,6 +201,8 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("W0 
     const old = await openStudio(db, { classic: true });
     const studio = await openStudio(db);
     const before = storedMaps(db);
+    const sectionContent = db.prepare("SELECT content_json FROM leadgen_sections WHERE public_id = ?");
+    const contentBefore = sectionContent.get(publicId);
     const oldPath = "company.credit_score";
     for (const editor of [old, studio]) pickFunderaField(editor.rows, oldPath, path);
     const expected = old.ui.collectSection().answer_maps;
@@ -212,9 +214,13 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("W0 
     expect(studio.ui.api.studio.state().answer_maps).toEqual(expected);
     const changes = studio.ui.api.collectOwners();
     const body = await studio.save();
-    expect(body.answer_maps).toEqual(expected);
-    expect(body.selected_offers).toEqual(studio.input.selected_offers);
-    expect(body.content_json).toBe(JSON.stringify(studio.input.content));
+    // contract red line 8, L3-INT6-1. Editing a destination submits only the mappings.
+    expect(body).toEqual({ answer_maps: expected });
+    expect(sectionContent.get(publicId)).toEqual(contentBefore);
+    const selectedOffers = db.prepare(
+      "SELECT offer_id FROM leadgen_section_available_offers WHERE section_id = 19 AND selected = 1 ORDER BY offer_id",
+    ).all();
+    expect(selectedOffers).toEqual(studio.input.selected_offers.map(offer_id => ({ offer_id })));
     expect(changes.map(change => [change.owner, change.paths])).toEqual([["section", ["answer_maps"]]]);
     expect(changes[0]!.record.answer_maps).toEqual(expected);
     const stored = storedMaps(db);
@@ -236,7 +242,7 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("W0 
     expect(studio.ui.api.studio.state().answer_maps).toEqual(expected);
     const changes = studio.ui.api.collectOwners();
     const body = await studio.save();
-    expect(body.answer_maps).toEqual(expected);
+    expect(body).toEqual({ answer_maps: expected }); // contract red line 8, L3-INT6-1
     expect(changes.map(change => [change.owner, change.paths])).toEqual([["section", ["answer_maps"]]]);
     expect(changes[0]!.record.answer_maps).toEqual(expected);
     expect(storedMaps(db).map(edge => edge.offer_payload_field_path)).toEqual(["credit_score", "company.industry"]);
