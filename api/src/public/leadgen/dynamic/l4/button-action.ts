@@ -1,7 +1,8 @@
+import { THEME_BUTTON_STYLES } from "../../designs/theme";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef, SPAN_TOKEN_RE } from "../shared/variables";
 import { buttonIconSvg } from "./icons";
-import { BUTTON_DOS, L4_KEYS, type ButtonAction, type ButtonDo } from "./shared/types";
+import { BUTTON_DOS, L4_KEYS, type ButtonAction, type ButtonDo, type ButtonLook } from "./shared/types";
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const FIELDS: Record<ButtonDo, readonly (keyof ButtonAction)[]> = {
@@ -171,5 +172,50 @@ export const group: DynOptionGroupDef = {
     const { icon, ...action } = value as ButtonAction;
     if (icon) return { ...action, icon_svg: buttonIconSvg(icon.name), icon_place: icon.place };
     return action.do === "continue" ? undefined : action;
+  },
+};
+
+const buttonLooks = [...THEME_BUTTON_STYLES, "text_link"] as const;
+
+function readButtonLook(value: unknown, issues: DynIssue[]): ButtonLook | undefined {
+  const invalid = (path: string, message: string) => issues.push({ path, code: "invalid_button_look", message });
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) {
+    invalid("", "Choose a button look or enter a small line.");
+    return undefined;
+  }
+  for (const key of Object.keys(value)) {
+    if (key !== "look" && key !== "sub_line") invalid(key, "This setting is unavailable for the button look.");
+  }
+  const result: ButtonLook = {};
+  if (value.look !== undefined) {
+    const look = buttonLooks.find(choice => choice === value.look);
+    if (look) result.look = look;
+    else invalid("look", "Choose Filled, Outline, Soft or Text link.");
+  }
+  if (value.sub_line !== undefined) {
+    if (typeof value.sub_line !== "string" || Array.from(value.sub_line).length > 60) {
+      invalid("sub_line", "Enter up to 60 characters for the small line under the label.");
+    } else if (value.sub_line.trim()) {
+      result.sub_line = value.sub_line;
+    }
+  }
+  return issues.length === 0 && (result.look || result.sub_line) ? result : undefined;
+}
+
+export const buttonLookGroup: DynOptionGroupDef = {
+  lane: "l4",
+  key: L4_KEYS.look,
+  forTypes: ["ContinueButton"],
+  packs: ["l4"],
+  validate(value) {
+    const issues: DynIssue[] = [];
+    readButtonLook(value, issues);
+    return issues;
+  },
+  project: value => readButtonLook(value, []),
+  serverAttrs(value): Record<string, string> {
+    const look = readButtonLook(value, [])?.look;
+    return look ? { "data-l4-look": look } : {};
   },
 };
