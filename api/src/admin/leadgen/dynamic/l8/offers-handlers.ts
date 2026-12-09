@@ -7,6 +7,9 @@ import {
   createProductOffer, deleteProductOffer, duplicateProductOffer, InvalidProductOffer,
   listProductOffers, loadProductOffer, saveProductOffer,
 } from "../../../../public/leadgen/dynamic/l8/store";
+import { PaymentInputError } from "../../../../public/leadgen/dynamic/l10/server/identity";
+import { resolvePlanFromAppAccount } from "../../../../public/leadgen/dynamic/l10/server/plans";
+import { createStripeApi, stripeApiBase, StripeApiError, type StripeApi } from "../../../../public/leadgen/dynamic/l10/server/stripe-api";
 import type { AdminContext } from "../../offers-handlers";
 
 function missingOffer(c: AdminContext): Response {
@@ -97,6 +100,193 @@ export async function readOfferHandler(c: AdminContext): Promise<Response> {
     gaps: price_list_gaps,
   }));
   return c.json({ ...doc, split });
+}
+
+type StripeIdKind = "stripe_price" | "stripe_coupon";
+type OfferId = { path: string; kind: StripeIdKind | "paypro_product" | "app_plan"; id: string };
+type IdResult = { status: "found" | "not_found" | "not_checked"; name?: string; reason?: string };
+export type OfferIdCheck = {
+  offer: string;
+  verdict: "ok" | "problems" | "unchecked";
+  rows: Array<OfferId & IdResult>;
+};
+
+function storedOfferIds(doc: OfferDoc): OfferId[] {
+  const ids: OfferId[] = [];
+  function add(path: string, kind: OfferId["kind"], id?: string) {
+    if (typeof id === "string" && id.trim()) ids.push({ path, kind, id });
+  }
+  doc.products.forEach((product, i) => {
+    add(`products[${i}].provider_ref`, doc.provider === "stripe" ? "stripe_price" : "paypro_product", product.provider_ref);
+    add(`products[${i}].intro_provider_ref`, "stripe_price", product.intro_provider_ref);
+    add(`products[${i}].app_plan_id`, "app_plan", product.app_plan_id);
+  });
+  doc.price_lists.forEach((list, i) => list.items.forEach((item, j) => {
+    add(`price_lists[${i}].items[${j}].provider_ref`, doc.provider === "stripe" ? "stripe_coupon" : "paypro_product", item.provider_ref);
+  }));
+  return ids;
+}
+
+// The payment lookup uses this offer's vault slot, mode-specific base and timeout (l10/server/promo.ts:60–62).
+async function offerStripeApi(env: Env, doc: OfferDoc, fetchImpl: typeof fetch): Promise<StripeApi | string> {
+  try {
+    const key = doc.id && await vaultGet(env.DB, env, { kind: "product_offer", id: doc.id }, "stripe_secret_key");
+    if (!key) return "The Stripe secret key (stripe_secret_key) is missing.";
+    return createStripeApi(key, { base: stripeApiBase(env, doc.mode), timeoutMs: 5000, fetchImpl });
+  } catch (error) {
+    if (error instanceof VaultError && error.status === 503) return "The vault encryption key needed to read the Stripe secret key is missing.";
+    return "The Stripe secret key could not be read.";
+  }
+}
+
+type StripeItem = {
+  id?: string;
+  name?: string;
+  nickname?: string;
+  product?: string | { name?: string };
+  active?: boolean;
+  valid?: boolean;
+  deleted?: boolean;
+};
+
+function stripeItemName(kind: StripeIdKind, item: StripeItem): string | undefined {
+  const product = typeof item.product === "object" ? item.product?.name : undefined;
+  const names = kind === "stripe_coupon" ? [item.name] : [item.nickname, product];
+  return names.find(name => typeof name === "string" && name.trim());
+}
+
+async function checkStripeId(api: StripeApi, kind: StripeIdKind, id: string): Promise<IdResult> {
+  const price = kind === "stripe_price";
+  try {
+    const item = await api.call<StripeItem>({
+      method: "GET", path: `/v1/${price ? "prices" : "coupons"}/${encodeURIComponent(id)}`,
+      params: price ? { expand: ["product"] } : undefined,
+    });
+    if (item?.id !== id) return { status: "not_checked", reason: "Stripe returned an unexpected record." };
+    if (item.deleted === true) return { status: "not_found" };
+    return { status: "found", name: stripeItemName(kind, item) ?? id };
+  } catch (error) {
+    if (error instanceof StripeApiError) {
+      if (error.status === 404) return { status: "not_found" };
+      if (error.code === "timeout") return { status: "not_checked", reason: "The Stripe request timed out." };
+      if (error.status >= 200 && error.status < 300) return { status: "not_checked", reason: "Stripe returned an unreadable response." };
+      if (error.status) return { status: "not_checked", reason: `Stripe returned HTTP ${error.status}.` };
+    }
+    return { status: "not_checked", reason: "The Stripe request failed." };
+  }
+}
+
+async function checkAppPlan(base: string | undefined, id: string, fetchImpl: typeof fetch): Promise<IdResult> {
+  if (!base) return { status: "not_checked", reason: "The app API base (app_api_base) is missing." };
+  let reason = "The app plan list could not be read.";
+  try {
+    // Checkout decides which app plans exist (l10/server/offer.ts:131, plans.ts:86–105).
+    const plan = await resolvePlanFromAppAccount(base, id, async (url, init) => {
+      const response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(5000) });
+      if (!response.ok) reason = `The app returned HTTP ${response.status}.`;
+      return response;
+    });
+    return { status: "found", name: plan.name };
+  } catch (error) {
+    if (error instanceof PaymentInputError) {
+      if (error.code === "PLAN_NOT_FOUND") return { status: "not_found" };
+      if (error.cause instanceof Error && (error.cause.name === "TimeoutError" || error.cause.name === "AbortError")) {
+        reason = "The app plan request timed out.";
+      }
+    }
+    return { status: "not_checked", reason };
+  }
+}
+
+export async function checkOfferIds(env: Env, doc: OfferDoc, opts?: { fetchImpl?: typeof fetch }): Promise<OfferIdCheck> {
+  const fetchImpl = opts?.fetchImpl ?? fetch;
+  const rows: OfferIdCheck["rows"] = [];
+  let stripe: StripeApi | string | undefined;
+  const stripeChecks = new Map<string, IdResult>();
+  async function lookupStripe(kind: StripeIdKind, id: string): Promise<IdResult> {
+    const key = kind + ":" + id;
+    const prior = stripeChecks.get(key);
+    if (prior) return prior;
+    stripe ??= await offerStripeApi(env, doc, fetchImpl);
+    const result: IdResult = typeof stripe === "string" ? { status: "not_checked", reason: stripe } : await checkStripeId(stripe, kind, id);
+    stripeChecks.set(key, result);
+    return result;
+  }
+
+  // One app list serves every plan on this offer. A failed list read applies to all its rows.
+  let appListFailure: IdResult | undefined;
+  for (const field of storedOfferIds(doc)) {
+    let result: IdResult;
+    if (field.kind === "paypro_product") {
+      result = { status: "not_checked", reason: "PayPro offers no product lookup" };
+    } else if (field.kind === "app_plan") {
+      result = appListFailure ?? await checkAppPlan(doc.payment_settings?.app_api_base, field.id, fetchImpl);
+      if (result.status === "not_checked") appListFailure = result;
+    } else {
+      result = await lookupStripe(field.kind, field.id);
+      if (field.kind === "stripe_coupon" && result.status === "not_found") {
+        // Checkout sends a list item's ID as a coupon (l10/server/offer.ts:123–124, intent.ts:685).
+        result = await lookupStripe("stripe_price", field.id);
+        if (result.status === "found") field.kind = "stripe_price";
+      }
+    }
+    rows.push({ ...field, ...result });
+  }
+  const verdict = rows.some(row => row.status === "not_found") ? "problems"
+    : rows.some(row => row.status === "not_checked") ? "unchecked" : "ok";
+  return { offer: doc.id ?? "", verdict, rows };
+}
+
+export async function readOfferIdCheckHandler(c: AdminContext): Promise<Response> {
+  const doc = await loadProductOffer(c.env.DB, c.req.param("id")!);
+  return doc ? c.json(await checkOfferIds(c.env, doc)) : missingOffer(c);
+}
+
+type IdChoice = { id: string; name: string };
+async function stripeIdChoices(api: StripeApi, kind: StripeIdKind): Promise<IdChoice[] | undefined> {
+  const price = kind === "stripe_price";
+  try {
+    const list = await api.call<{ data: StripeItem[] }>({
+      method: "GET", path: price ? "/v1/prices" : "/v1/coupons",
+      params: price ? { limit: 100, active: true, expand: ["data.product"] } : { limit: 100 },
+    });
+    if (!Array.isArray(list?.data)) return;
+    return list.data.slice(0, 100).flatMap(item => {
+      if (typeof item?.id !== "string" || !item.id || item.deleted || item.active === false || item.valid === false) return [];
+      return [{ id: item.id, name: stripeItemName(kind, item) ?? item.id }];
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+async function appPlanChoices(base?: string): Promise<IdChoice[] | undefined> {
+  if (!base) return;
+  try {
+    const response = await fetch(base.replace(/\/+$/u, "") + "/stripe/plans", {
+      method: "GET", redirect: "manual", signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return;
+    const list = await response.json<{ success?: boolean; data?: Array<{ _id?: string; name?: string }> }>();
+    if (list?.success !== true || !Array.isArray(list.data)) return;
+    return list.data.flatMap(plan => typeof plan?._id === "string" && plan._id && typeof plan.name === "string"
+      ? [{ id: plan._id, name: plan.name }] : []);
+  } catch {
+    return undefined;
+  }
+}
+
+export async function readOfferIdListsHandler(c: AdminContext): Promise<Response> {
+  const doc = await loadProductOffer(c.env.DB, c.req.param("id")!);
+  if (!doc) return missingOffer(c);
+  // The intro field always holds a Stripe price, including offers switched to PayPro (shared/product-offer.ts:19).
+  const stripe = await offerStripeApi(c.env, doc, fetch);
+  const [stripe_prices, stripe_coupons, app_plans] = await Promise.all([
+    typeof stripe === "object" ? stripeIdChoices(stripe, "stripe_price") : undefined,
+    doc.provider === "stripe" && typeof stripe === "object" ? stripeIdChoices(stripe, "stripe_coupon") : undefined,
+    appPlanChoices(doc.payment_settings?.app_api_base),
+  ]);
+  return c.json({ stripe_prices, stripe_coupons, app_plans });
 }
 
 export async function writeOfferHandler(c: AdminContext): Promise<Response> {
