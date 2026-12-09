@@ -2,6 +2,7 @@ import { parseMapsConfig } from "../../../runtime/maps";
 import type { LgComponentConfig } from "../../../runtime/state";
 import { REQUIRED_MSG, type LgValidationCode } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynHooks, LgDynSection } from "../../client/hooks";
+import { countUpInTurn, parseNumberTokens, type CountText } from "../../l3/client/count-up-core";
 import { isoDateMillis } from "../calc";
 import { formatValue } from "../formats";
 
@@ -11,6 +12,7 @@ type InputPart = LgComponentConfig & {
     input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands" };
     date_look?: { look?: "day_month_year_boxes" | "scroll_wheels" | "calendar_on_page" | "year_only" };
     group_look?: { look?: "label_left_right" | "label_above" | "two_per_row" | "labels_inside" | "underline"; line_between_questions?: boolean };
+    slider_look?: { while_dragging?: "none" | "number_counts" | "handle_grows" };
     answer_motion?: { lookup_fills_boxes?: LookupMotion };
     messages?: { if_not_answered?: string };
   };
@@ -175,6 +177,155 @@ function decorateGroup(part: InputPart, el: HTMLElement): void {
       el.querySelectorAll(".lg-label").forEach(label => label.parentElement?.classList.add("l1-question-fields"));
     }
     if (group.line_between_questions) decorateQuestionLines(el, group.look === "two_per_row");
+  }
+}
+
+const growingHandle = "l1-slider-handle-growing";
+// Add scale AFTER the handle's existing transform. Its centring translation,
+// and the radial handle's rotation and orbit, keep tracking the real value.
+const sliderCss = `
+@media (prefers-reduced-motion:no-preference){
+  @keyframes l1-slider-grow{from{transform:scale(1)}to{transform:scale(1.22)}}
+  .${growingHandle}{animation:l1-slider-grow min(240ms,calc(var(--lg-dyn-motion-ms,320ms) / 2)) ease-out both;animation-composition:add}
+}`;
+const wiredSliders = new WeakSet<HTMLElement>();
+const draggingCounters = new Set<(key: string) => void>();
+
+function sliderCountText(original: string, previous: string): CountText {
+  const tokens = parseNumberTokens(original);
+  const token = tokens[0];
+  if (token) {
+    // The engine formats all rails as en-US. Here 0.125 is a fraction,
+    // and a count crossing 1,000 still needs grouping in either direction.
+    const places = Math.max(original.split(".")[1]?.length ?? 0, previous.split(".")[1]?.length ?? 0);
+    if (places) {
+      token.value = Number(original.replace(/,/g, ""));
+      token.decimal = ".";
+      token.places = places;
+    }
+    token.groups = [{ mark: ",", width: 3 }];
+  }
+  return { original, tokens };
+}
+
+function sliderCounter(rail: HTMLInputElement, label: HTMLElement, key: string, prefix: string, reduced?: MediaQueryList) {
+  const readout = () => (label.textContent ?? "").slice(prefix.length);
+  const railValue = () => rail.getAttribute("aria-valuenow");
+  let frame: number | undefined, lastFrame: number | undefined;
+  let goal: CountText | undefined, goalValue: string | null, releasedAt: string | null | undefined;
+  let shown = "", from = 0, start = 0, duration = 0;
+
+  function schedule() {
+    if (frame === undefined) frame = requestAnimationFrame(draw);
+  }
+  function draw(now: number) {
+    frame = undefined;
+    const actual = railValue();
+    // A keyboard/typed edit after release owns both its value and its text.
+    if (releasedAt !== undefined && releasedAt !== actual) return;
+    if (actual !== goalValue) {
+      // Single, stepper and radial labels are written AFTER the answer hook.
+      // The dual pills already contain syncDualRange's clamped numbers.
+      goal = sliderCountText(readout(), shown);
+      goalValue = actual;
+      from = Number(shown.replace(/,/g, ""));
+      start = lastFrame ?? now;
+    }
+    if (!goal) return;
+    const progress = duration && !reduced?.matches ? Math.min(1, (now - start) / duration) : 1;
+    // The CMS sequential counter also counts backwards for a single number.
+    shown = countUpInTurn([goal], from, progress)[0]!;
+    if (label.textContent !== prefix + shown) label.textContent = prefix + shown;
+    if (progress < 1) {
+      lastFrame = now;
+      schedule();
+    } else {
+      lastFrame = undefined;
+    }
+  }
+  const answer = (changed: string) => { if (changed === key) schedule(); };
+  return () => {
+    const actual = railValue();
+    // Re-grabbing before the pending frame must keep an intervening keyboard
+    // or typed edit, just as draw() would have done after release.
+    if (frame !== undefined && releasedAt !== undefined && releasedAt !== actual) {
+      cancelAnimationFrame(frame);
+      frame = undefined;
+    }
+    if (frame === undefined) {
+      shown = readout();
+      goalValue = actual;
+      goal = undefined;
+      lastFrame = undefined;
+    }
+    const themeMs = parseFloat(getComputedStyle(rail).getPropertyValue("--lg-dyn-motion-ms"));
+    duration = themeMs >= 0 ? Math.min(240, themeMs / 2) : 160;
+    releasedAt = undefined;
+    draggingCounters.add(answer);
+    return () => {
+      releasedAt = railValue();
+      draggingCounters.delete(answer);
+    };
+  };
+}
+
+function bindSliderDrag(surface: HTMLElement, start: () => () => void, reduced?: MediaQueryList) {
+  let held = false;
+  surface.addEventListener("pointerdown", down => {
+    if (held || down.button !== 0 || reduced?.matches) return;
+    held = true;
+    const finish = start();
+    function release(event: PointerEvent) {
+      // engine.ts:1264 also ends a dial drag when the pointer returns to
+      // the document with no buttons after a release outside the window.
+      if (event.pointerId === down.pointerId && (event.type !== "pointermove" || event.buttons === 0)) end();
+    }
+    function end() {
+      held = false;
+      finish();
+      document.removeEventListener("pointermove", release);
+      document.removeEventListener("pointerup", release);
+      document.removeEventListener("pointercancel", release);
+      surface.removeEventListener("lostpointercapture", release);
+      window.removeEventListener("blur", end);
+    }
+    document.addEventListener("pointermove", release);
+    document.addEventListener("pointerup", release);
+    document.addEventListener("pointercancel", release);
+    surface.addEventListener("lostpointercapture", release);
+    window.addEventListener("blur", end);
+  });
+}
+
+function decorateSlider(part: InputPart, el: HTMLElement) {
+  const motion = part.dyn?.slider_look?.while_dragging;
+  if ((motion !== "number_counts" && motion !== "handle_grows") || wiredSliders.has(el)) return;
+  wiredSliders.add(el);
+  const reduced = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : undefined;
+  const dial = el.querySelector<HTMLElement>(".lg-range-radial-outer");
+  const rails = el.querySelectorAll<HTMLInputElement>(".lg-range-input");
+  if (motion === "handle_grows") {
+    const style = document.getElementById("lg-dyn-l1-inputs");
+    if (style && !style.hasAttribute("data-l1-slider-styles")) {
+      style.appendChild(document.createTextNode(sliderCss));
+      style.setAttribute("data-l1-slider-styles", "");
+    }
+    const handles = el.querySelectorAll(".lg-range-handle,.lg-range-radial-handle");
+    rails.forEach((rail, index) => {
+      const handle = handles[index];
+      if (handle) bindSliderDrag(dial ?? rail, () => {
+        handle.classList.add(growingHandle);
+        return () => handle.classList.remove(growingHandle);
+      }, reduced);
+    });
+  } else {
+    const labels = el.querySelectorAll<HTMLElement>(".lg-range-value,.lg-range-handle-value");
+    const prefix = el.getAttribute("data-currency") ?? "";
+    rails.forEach((rail, index) => {
+      const key = part.question_key || rail.closest("[data-lg-field]")?.getAttribute("data-lg-field");
+      const label = labels[index];
+      if (key && label) bindSliderDrag(dial ?? rail, sliderCounter(rail, label, key, prefix, reduced), reduced);
+    });
   }
 }
 
@@ -521,6 +672,7 @@ function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): 
 
 export const hooks: Partial<LgDynHooks> = {
   boot(api) { inputEngine = api; },
+  answer(key) { for (const count of draggingCounters) count(key); },
   screenEnter(_index, section) { for (const part of section.components) inputRefresh.get(part)?.(); },
   decorateSection(section: LgDynSection, el) {
     // Flattening retains these child objects, including children with no dyn.
@@ -536,6 +688,8 @@ export const hooks: Partial<LgDynHooks> = {
   decorateComponent(part: InputPart, el) {
     if (part.type === "QuestionGrid" || part.type === "Stack") {
       decorateGroup(part, el);
+    } else if (part.type === "NumberRangeQuestion") {
+      decorateSlider(part, el);
     } else if (part.type === "AddressAutocompleteQuestion") {
       decorateLayout(part, el);
       decorateLookup(el, part.dyn?.answer_motion?.lookup_fills_boxes);

@@ -166,4 +166,20 @@ const groupLook: DynOptionGroupDef = {
   project: (value, node) => readGroupLook(value, node, []),
 };
 
-export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages, dateLook, groupLook];
+const sliderLook: DynOptionGroupDef = {
+  lane: "l1", key: "slider_look", forTypes: ["NumberRangeQuestion"], packs: ["l1-inputs"],
+  validate(value) {
+    if (value === undefined) return [];
+    const issue = (path: string) => ({ path, code: "invalid_slider_look", message: "Choose None, Number counts or Handle grows." });
+    if (!isRecord(value)) return [issue("")];
+    const motion = value.while_dragging;
+    return Object.keys(value).filter(key => key !== "while_dragging" ||
+      (motion !== "none" && motion !== "number_counts" && motion !== "handle_grows")).map(issue);
+  },
+  project(value) {
+    const motion = isRecord(value) && value.while_dragging;
+    return motion === "number_counts" || motion === "handle_grows" ? { while_dragging: motion } : undefined;
+  },
+};
+
+export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages, dateLook, groupLook, sliderLook];

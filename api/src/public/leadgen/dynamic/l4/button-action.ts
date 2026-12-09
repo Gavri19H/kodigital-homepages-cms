@@ -5,7 +5,7 @@ import { buttonIconSvg } from "./icons";
 import { BUTTON_DOS, L4_KEYS, type ButtonAction, type ButtonDo, type ButtonLook } from "./shared/types";
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
-const PART_TAP_TYPES: readonly string[] = ["ImageBlock"];
+const PART_TAP_TYPES: readonly string[] = ["ImageBlock", "Rating"];
 const FIELDS: Record<ButtonDo, readonly (keyof ButtonAction)[]> = {
   continue: [],
   go_to: ["screen"],
@@ -103,8 +103,9 @@ function validate(value: unknown, node?: Record<string, unknown>): DynIssue[] {
   if (isGetApp && action !== "link") return [issue("do", "The Get the app part can only open a link.")];
   if (!action) return [issue("do", "Choose a supported button action.")];
   const partTap = hasPartTap(node);
-  if (partTap && action !== "continue" && action !== "link" && action !== "popup_open") {
-    return [issue("do", "Choose Open a link, Open a pop-up or Go to the next screen.")];
+  if (partTap && action !== "link" && action !== "popup_open") {
+    if (node?.type === "Rating") return [issue("do", "Choose Open a pop-up or Open a link.")];
+    if (action !== "continue") return [issue("do", "Choose Open a link, Open a pop-up or Go to the next screen.")];
   }
   const fields: readonly (keyof ButtonAction)[] = isGetApp ? ["links", "new_tab"] : FIELDS[action];
   const allowIcon = !isGetApp && !partTap;

@@ -177,11 +177,18 @@ function perform(action: PublishedAction, el: HTMLElement): void {
 
 // A placeholder has no tap target. A rendered picture supplies its accessible
 // text, including the site name when the renderer draws the logo as text.
-export function tapLabel(comp: LgComponentConfig, el: HTMLElement, label: Element | null): string | undefined {
+export function tapLabel(comp: ButtonComponent, el: HTMLElement, label: Element | null): string | undefined {
   if (comp.type === "ContinueButton") {
     return typeof comp.props?.label === "string" ? comp.props.label : (label ?? el).textContent ?? "";
   }
   if (el.getAttribute("data-placeholder") === "true") return undefined;
+  if (comp.type === "Rating") {
+    const action = comp.dyn?.[L4_KEYS.action]?.do;
+    if (action !== "link" && action !== "popup_open") return undefined;
+    const rating = el.querySelector(".lg-dyn-rating") ?? el;
+    // Stars carry their own accessible name. The avatar alone is decorative.
+    return rating.getAttribute("aria-label") || (action === "link" ? "Open a link" : "Open a pop-up");
+  }
   return el.querySelector("img")?.getAttribute("alt") ?? el.textContent ?? "";
 }
 
@@ -241,6 +248,7 @@ export const hooks: Partial<LgDynHooks> = {
     } else {
       el.setAttribute("role", "button");
       el.setAttribute("tabindex", "0");
+      if (comp.type === "Rating") el.setAttribute("aria-label", authoredLabel);
       el.style.cursor = "pointer";
       el.addEventListener("keydown", event => {
         if (event.target !== el || (event.key !== "Enter" && event.key !== " ")) return;
