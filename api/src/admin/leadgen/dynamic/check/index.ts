@@ -1,0 +1,260 @@
+import type { Env } from "../../../../env";
+import { parseSectionComponents } from "../../../../public/leadgen/config-dto";
+import { parseSavedFrameTemplateDefaults } from "../../../../public/leadgen/designs/frames";
+import { getFunnelDesign } from "../../../../public/leadgen/designs/registry";
+import type { Problem } from "../../../../public/leadgen/designs/theme";
+import { checkoutTimedListWarning } from "../../../../public/leadgen/dynamic/l9/rules";
+import { resolveFrameComposition, type LeadgenFrameSource } from "../../../../public/leadgen/serve";
+import { idSelector, parseJsonColumn, type AdminContext } from "../../offers-handlers";
+import { RULES as CODE_RULES } from "./codes";
+import { fixUrl } from "./fix-links";
+import { isLiveQuote, levelFor, liveChangeRows } from "./live";
+import { RULES as PAYMENT_RULES } from "./payment";
+import { popupOpeners, RULES as POPUP_RULES } from "./popups";
+import { RULES as READABLE_RULES } from "./readable";
+import { RULES as SCREEN_RULES } from "./screens";
+import {
+  isRecord, pagesOf, RULES as TRAP_RULES, walkNodes,
+  type CheckContext, type CheckFinding, type CheckModel, type CheckNode, type CheckRule, type CheckScreen,
+} from "./traps";
+
+type Quote = { id: number; public_id: string; quote_name: string };
+type Funnel = CheckModel["funnels"][number];
+type Placement = CheckScreen["continuePlacement"];
+type RouteRow = Funnel & LeadgenFrameSource & {
+  variant: string | null; funnel_design_id: string | null; frame_json: string | null;
+};
+type SectionRow = Pick<CheckScreen, "section" | "sectionName" | "continueMode" | "displayMode"> & {
+  content_json: string; continue_timing_json: string | null; dyn_json: string | null;
+};
+type Location = Pick<CheckScreen, "funnel" | "variant" | "pageId" | "position">;
+const sectionColumns = `s.public_id AS section, s.section_name AS sectionName, s.continue_mode AS continueMode,
+  s.display_mode AS displayMode, s.content_json, s.continue_timing_json, s.dyn_json`;
+
+function screenAt(row: SectionRow, location: Location, continuePlacement: Placement): CheckScreen {
+  const dyn = parseJsonColumn(row.dyn_json);
+  return {
+    ...location, page: row.displayMode === "popup" ? "popup" : location.variant === null ? "shared" : "funnel",
+    section: row.section, sectionName: row.sectionName, continueMode: row.continueMode, displayMode: row.displayMode,
+    continuePlacement, nodes: parseSectionComponents(row.content_json),
+    timing: parseJsonColumn(row.continue_timing_json), dyn: isRecord(dyn) ? dyn : null,
+  };
+}
+
+async function referencedPopups(db: D1Database, model: CheckModel): Promise<CheckScreen[]> {
+  const ids = new Set<string>();
+  const area = model.areas.popups;
+  if (isRecord(area) && Array.isArray(area.rules)) {
+    for (const rule of area.rules) if (isRecord(rule) && typeof rule.popup === "string") ids.add(rule.popup);
+  }
+  for (const id of popupOpeners(model).keys()) ids.add(id);
+  const placed = new Set(model.screens.map(screen => screen.section));
+  for (const id of placed) ids.delete(id);
+  if (!ids.size) return [];
+
+  // resolver.ts:2046-2057 loads active, unplaced pop-ups by public id. A pop-up
+  // can itself open another one. Fetch candidate destinations in the same trip
+  // (UNION breaks cycles), then follow only the real popupOpeners edges below.
+  const rows = await db.prepare(`WITH RECURSIVE targets(id) AS (
+    SELECT value FROM json_each(?)
+    UNION
+    SELECT ref.atom FROM targets
+    JOIN leadgen_sections parent ON parent.public_id = targets.id
+    JOIN json_tree(CASE WHEN json_valid(parent.content_json) THEN parent.content_json END, '$.components') ref
+    WHERE parent.display_mode = 'popup' AND parent.status = 'active'
+      AND ref.key IN ('popup', 'then_popup') AND ref.type = 'text'
+  )
+  SELECT ${sectionColumns} FROM targets JOIN leadgen_sections s ON s.public_id = targets.id
+  WHERE s.display_mode = 'popup' AND s.status = 'active'`).bind(JSON.stringify([...ids])).all<SectionRow>();
+  const byId = new Map(rows.results.map(row => [row.section, row]));
+  const popups: CheckScreen[] = [];
+  for (const id of ids) {
+    const row = byId.get(id);
+    if (!row) continue;
+    const popup = screenAt(row, { funnel: null, variant: null, pageId: null, position: model.screens.length + popups.length }, null);
+    popups.push(popup);
+    for (const target of popupOpeners({ ...model, screens: [popup] }).keys()) {
+      if (!placed.has(target)) ids.add(target);
+    }
+  }
+  return popups;
+}
+
+export async function loadCheckModel(db: D1Database, quote: Quote): Promise<CheckModel> {
+  // quotes-handlers.ts:1555-1581,7603-7626: all funnels in id order, active versions in label/id order.
+  // Its saved-template reader (:7784-7811) and composed preview (:6387-6391) use variant, funnel,
+  // then quote default. Joining their single winning row avoids a frame read per version.
+  const [routes, shared, variants, settings, live] = await Promise.all([
+    db.prepare(`SELECT f.public_id, f.funnel_name AS name, f.status, f.meta_pixel_id,
+        f.frame_config_json, f.theme_json, v.public_id AS variant, v.funnel_design_id, v.frame_overrides_json, ft.frame_json
+      FROM leadgen_funnels f
+      LEFT JOIN leadgen_funnel_variants v ON v.funnel_id = f.id AND f.status = 'active' AND v.status = 'active'
+      LEFT JOIN leadgen_quote_default_template qdt ON qdt.quote_public_id = ?
+      LEFT JOIN leadgen_frame_templates ft ON ft.id = COALESCE(v.frame_template_id, f.frame_template_id, qdt.frame_template_id)
+      WHERE f.quote_id = ? ORDER BY f.id ASC, v.variant_label ASC, v.id ASC`)
+      .bind(quote.public_id, quote.id).all<RouteRow>(),
+    // quotes-handlers.ts:2905-2911,2918-2937. Keep every placement, including alternative candidates for one slot.
+    db.prepare(`SELECT ${sectionColumns}, p.page_id AS pageId, p.position
+      FROM leadgen_funnel_variant_sections p JOIN leadgen_sections s ON s.id = p.section_id
+      WHERE p.quote_id = ?1 OR p.page_id IN (
+        SELECT pg.id FROM leadgen_funnel_pages pg WHERE pg.quote_id = ?1
+          AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_page_slots slot WHERE slot.page_id = pg.id)
+      ) ORDER BY p.position ASC, p.id ASC`)
+      .bind(quote.id).all<SectionRow & Pick<Location, "pageId" | "position">>(),
+    db.prepare(`SELECT ${sectionColumns}, f.public_id AS funnel, v.public_id AS variant, p.page_id AS pageId, p.position
+      FROM leadgen_funnels f JOIN leadgen_funnel_variants v ON v.funnel_id = f.id
+      JOIN leadgen_funnel_variant_sections p ON p.variant_id = v.id JOIN leadgen_sections s ON s.id = p.section_id
+      WHERE f.quote_id = ? AND f.status = 'active' AND v.status = 'active'
+      ORDER BY v.variant_label ASC, v.id ASC, p.position ASC, p.id ASC`)
+      .bind(quote.id).all<SectionRow & Location & { variant: string }>(),
+    db.prepare("SELECT area, json FROM leadgen_dyn_quote_settings WHERE quote_id = ?")
+      .bind(quote.id).all<{ area: string; json: string }>(),
+    isLiveQuote(db, quote.id),
+  ]);
+
+  const funnels = new Map<string, Funnel>();
+  const placements = new Map<string, Placement>();
+  for (const row of routes.results) {
+    const { public_id, name, status, meta_pixel_id } = row;
+    funnels.set(public_id, { public_id, name, status, meta_pixel_id });
+    if (row.variant === null) continue;
+    // serve.ts:960-963,1066-1069: the rendered frame supplies the Continue slot.
+    const frame = resolveFrameComposition({
+      ...row, saved_template_defaults: parseSavedFrameTemplateDefaults(row.frame_json),
+    }, getFunnelDesign(row.funnel_design_id));
+    placements.set(row.variant, frame?.frame.section_slot.continue_placement ?? null);
+  }
+  // A shared screen occurs once in the check, but visitors can enter it in any active version.
+  // It can rely on the frame's below-unit Continue only if every version supplies one.
+  const frames = [...placements.values()];
+  const withoutButton = frames.find(placement => placement !== "below_unit");
+  const sharedPlacement = withoutButton === undefined ? frames[0] ?? null : withoutButton;
+  const screens = [
+    ...shared.results.map(row => screenAt(row, {
+      funnel: null, variant: null, pageId: row.pageId, position: row.position,
+    }, sharedPlacement)),
+    ...variants.results.map(row => screenAt(row, {
+      funnel: row.funnel, variant: row.variant, pageId: row.pageId, position: row.position,
+    }, placements.get(row.variant) ?? null)),
+  ];
+  const model: CheckModel = {
+    quote: { id: quote.id, public_id: quote.public_id, name: quote.quote_name }, live,
+    funnels: [...funnels.values()], screens,
+    areas: Object.fromEntries(settings.results.map(row => [row.area, parseJsonColumn(row.json)])),
+  };
+  return { ...model, screens: screens.concat(await referencedPopups(db, model)) };
+}
+
+export const timerWaiting: CheckRule = model => {
+  const variables = model.areas.variables;
+  const timers = isRecord(variables) && Array.isArray(variables.timers) ? variables.timers : [];
+  const timerIds = timers.flatMap(timer => isRecord(timer) && typeof timer.id === "string" ? [timer.id] : []);
+  const popups = model.screens.filter(screen => screen.page === "popup" || screen.displayMode === "popup");
+  const screens = [...pagesOf(model).flat(), ...popups];
+  const findings: CheckFinding[] = [];
+  for (const [section, screen] of new Map(screens.map(screen => [screen.section, screen]))) {
+    let checkoutNumber = 0;
+    walkNodes(screen.nodes, node => {
+      if (node.type !== "Checkout") return;
+      checkoutNumber++;
+      // l9/rules.ts:15-18 checks the saved list, including one whose timer was never picked.
+      if (!checkoutTimedListWarning(node.props ?? {}, timerIds)) return;
+      findings.push({
+        rule: "timer_waiting", key: `timer_waiting.${section}.${node.question_id || `#${checkoutNumber}`}`,
+        level: "warning", message: "A timer discount is waiting for a timer: the price list is kept; pick a timer",
+        section, qid: node.question_id, tab: "content",
+      });
+    });
+  }
+  return findings;
+};
+
+export const CHECK_RULES: readonly CheckRule[] = [
+  ...TRAP_RULES, ...SCREEN_RULES, ...POPUP_RULES, ...CODE_RULES, ...PAYMENT_RULES, liveChangeRows, timerWaiting,
+  ...READABLE_RULES,
+];
+
+async function findingsFor(model: CheckModel, ctx: CheckContext): Promise<CheckFinding[]> {
+  const screens = new Map(model.screens.map(screen => [screen.section, screen]));
+  const parts = new Map<string, Map<string, CheckNode>>();
+  if (model.live) {
+    for (const [section, screen] of screens) {
+      const byId = new Map<string, CheckNode>();
+      walkNodes(screen.nodes, node => { if (node.question_id) byId.set(node.question_id, node); });
+      parts.set(section, byId);
+    }
+  }
+  const groups = await Promise.all(CHECK_RULES.map(async rule => {
+    try {
+      const findings = await rule(model, ctx);
+      return findings.map(finding => {
+        const screen = finding.section ? screens.get(finding.section) ?? null : null;
+        const part = screen && finding.qid ? parts.get(screen.section)?.get(finding.qid) ?? null : null;
+        return { ...finding, ...levelFor(finding, model.live, part, screen) };
+      });
+    } catch {
+      return []; // A failed rule contributes no rows of its own.
+    }
+  }));
+  return groups.flat();
+}
+
+export async function runCheck(db: D1Database, quote: Quote, env?: Env): Promise<CheckFinding[]> {
+  return findingsFor(await loadCheckModel(db, quote), { db, env });
+}
+
+export async function quotesPlacingSections(db: D1Database, sectionIds: readonly number[]): Promise<Quote[]> {
+  // readSectionUsageRows (sections-handlers.ts:2845-2864): variant placements,
+  // quote-owned placements and older shared pages whose sections have no slots.
+  const { results } = await db.prepare(`
+    WITH sections AS (
+      SELECT id, public_id FROM leadgen_sections WHERE id IN (SELECT value FROM json_each(?))
+    ), owners(quote_id) AS (
+      SELECT f.quote_id FROM leadgen_funnel_variant_sections p
+      JOIN leadgen_funnel_variants v ON v.id = p.variant_id JOIN leadgen_funnels f ON f.id = v.funnel_id
+      WHERE p.section_id IN (SELECT id FROM sections)
+      UNION ALL
+      SELECT p.quote_id FROM leadgen_funnel_variant_sections p WHERE p.section_id IN (SELECT id FROM sections)
+      UNION ALL
+      SELECT pg.quote_id FROM leadgen_funnel_variant_sections p JOIN leadgen_funnel_pages pg ON pg.id = p.page_id
+      WHERE p.section_id IN (SELECT id FROM sections) AND pg.quote_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_page_slots slot WHERE slot.page_id = pg.id)
+      UNION ALL
+      SELECT settings.quote_id FROM leadgen_dyn_quote_settings settings
+      JOIN json_each(CASE WHEN json_valid(settings.json) THEN settings.json END, '$.rules') rule
+      WHERE settings.area = 'popups' AND json_extract(CASE WHEN rule.type = 'object' THEN rule.value END, '$.popup')
+        IN (SELECT public_id FROM sections)
+    )
+    SELECT id, public_id, quote_name FROM leadgen_quotes WHERE id IN (SELECT quote_id FROM owners)
+    ORDER BY quote_name, id
+  `).bind(JSON.stringify(sectionIds)).all<Quote>();
+  return results;
+}
+
+export async function sectionCheckHandler(c: AdminContext): Promise<Response> {
+  const db = c.env.DB;
+  const selector = idSelector("section", c.req.param("id") ?? "");
+  const section = selector && await db.prepare(`SELECT id, public_id FROM leadgen_sections WHERE ${selector.column} = ?`)
+    .bind(selector.value).first<{ id: number; public_id: string }>();
+  if (!section) return c.json({ error: "Not Found" }, 404);
+  const quotes = await quotesPlacingSections(db, [section.id]);
+  const findings = [];
+  for (const quote of quotes) {
+    for (const finding of await runCheck(db, quote, c.env)) {
+      if (finding.section === section.public_id) findings.push({
+        ...finding, quote: quote.public_id, quote_name: quote.quote_name,
+      });
+    }
+  }
+  return c.json({ findings });
+}
+
+export async function checkQuoteProblems(db: D1Database, quote: Quote, env?: Env): Promise<Problem[]> {
+  const model = await loadCheckModel(db, quote);
+  const findings = await findingsFor(model, { db, env });
+  // quotes-handlers.ts:7051-7055 drops and recomputes activation.* rows on a stored verdict.
+  return findings.map(finding => ({
+    path: `activation.check.${finding.key}`, scope: finding.qid ? "component" : "section",
+    severity: finding.level === "block" ? "error" : "warning", message: finding.message, fix_url: fixUrl(finding, model),
+  }));
+}

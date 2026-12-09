@@ -72,7 +72,8 @@ describe("dynamic fields in quote activation dependencies", () => {
     expect(quote.advisory).toMatchObject({ ok: true, blocks: [] });
     expect(await activate(quote.id)).toMatchObject({ enabled: true, activation_preflight: { ok: true, blocks: [] } });
     expect(value).not.toHaveBeenCalled();
-    expect(fields).not.toHaveBeenCalled();
+    // contract fn-check, L1-27: the checker reads field names on save and enable.
+    expect(fields).toHaveBeenCalledTimes(2);
   });
 
   it("checks exact provider IDs once per quote across its variants", async () => {
@@ -91,7 +92,12 @@ describe("dynamic fields in quote activation dependencies", () => {
     const blocked = await activate(other.id, 409);
     expect(blocked.error).toBe("quote_activation_blocked");
     expect(blocked.blocks).toEqual([missingField(other.section.publicId, field)]);
-    expect(fields.mock.calls.map(([ctx]) => ctx.quoteId)).toEqual([listed.id, listed.id, other.id]);
+    // contract fn-check, L1-27: each action reads field names for both the dependency check and the publish rows.
+    expect(fields.mock.calls.map(([ctx]) => ctx.quoteId)).toEqual([
+      listed.id, listed.id, // Save the alternate variant.
+      listed.id, listed.id, // Enable the listed quote.
+      other.id, other.id,   // Try to enable the other quote.
+    ]);
   });
 
   it("reports only the missing references in a group of answer and dynamic fields", async () => {

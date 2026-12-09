@@ -1,7 +1,18 @@
+import { fixUrl } from "../../dynamic/check/fix-links";
 import { registerInspectorWidget } from "../adapter";
 
 export const WIDGET_ID = "advanced";
 const owns = ["props", "layout", "conditional"];
+
+// The section route returns CheckFindings. Build their possible Studio links
+// with the publish check's fixUrl; the selected record supplies the IDs.
+const linkModel = { quote: { id: 0, public_id: "", name: "" }, live: false, funnels: [], screens: [], areas: {} };
+const linkFinding = { rule: "part-warnings", key: "", level: "warning", message: "", section: "__SECTION__" } as const;
+const warningLinks = {
+  section: fixUrl(linkFinding, linkModel),
+  ...Object.fromEntries(([undefined, "content", "style", "animation", "action"] as const).map(tab =>
+    [tab ?? "part", fixUrl({ ...linkFinding, qid: "__QID__", tab }, linkModel)])),
+};
 
 registerInspectorWidget({
   id: WIDGET_ID,
@@ -25,6 +36,62 @@ registerInspectorWidget({
     return parent != null && Object.prototype.hasOwnProperty.call(parent, key) ? parent[key] : undefined;
   }
   function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+
+  function warningsView(ctx) { return ctx && ctx.config && ctx.config.view === 'part-warnings'; }
+  var warningLinks = ${JSON.stringify(warningLinks)};
+  function warningHref(row) {
+    // fix-links.ts:5-7,18-19: a legacy question ID unsuitable for a deep link opens its section.
+    var template = /^[A-Za-z0-9_-]+$/.test(row.qid) ? warningLinks[row.tab] || warningLinks.part : warningLinks.section;
+    return template.replace(/__SECTION__|__QID__/g, function (key) {
+      return encodeURIComponent(key === '__SECTION__' ? row.section : row.qid);
+    });
+  }
+  // Catalogue 60-offers.js:37,138. Other part checks use the shared Fix link.
+  var warningFixes = {
+    email_before_checkout: ['No screen before this one asks for an email', 'Add an Email part on an earlier screen ›'],
+    timer_waiting: ['Price list "Timer discount" is kept', 'Pick a timer ›'],
+    nothing_after_payment: ['', 'Pick where the visitor goes after paying (Action › After payment go to) ›']
+  };
+  function populateWarnings(record, slot, ctx) {
+    var state = api.studio && api.studio.state && api.studio.state();
+    var section = ctx.sectionPublicId || (state && state.public_id);
+    var qid = record && record.question_id;
+    slot.textContent = '';
+    var status = document.createElement('div');
+    status.setAttribute('role', 'status');
+    slot.appendChild(status);
+    if (!section || !qid) { status.textContent = 'No warnings'; return; }
+    status.textContent = 'Checking warnings…';
+    return fetch('/api/admin/leadgen/dyn/check/section/' + encodeURIComponent(section), { credentials: 'same-origin' })
+      .then(function (response) {
+        if (!response.ok) throw new Error('Section check failed');
+        return response.json();
+      }).then(function (result) {
+        if (status.parentNode !== slot) return; // A later selection owns the slot.
+        var rows = result.findings.filter(function (row) { return row.qid === qid; });
+        if (!rows.length) { status.textContent = 'No warnings'; return; }
+        var list = document.createElement('ul');
+        list.setAttribute('aria-label', 'Warnings on this part');
+        rows.forEach(function (row) {
+          var item = document.createElement('li');
+          var message = document.createElement('strong');
+          message.textContent = row.message;
+          item.appendChild(message);
+          var fix = document.createElement('div');
+          fix.className = 'form-help';
+          var words = warningFixes[row.rule] || ['', 'Fix ›'];
+          if (words[0]) fix.textContent = words[0] + ' · ';
+          var link = document.createElement('a');
+          link.setAttribute('href', warningHref(row));
+          link.textContent = words[1];
+          fix.appendChild(link);
+          item.appendChild(fix);
+          list.appendChild(item);
+        });
+        status.textContent = '';
+        status.appendChild(list);
+      }).catch(function () { status.textContent = 'Warnings could not be loaded.'; });
+  }
 
   function check(before, after, slot, live, node) {
     if (!object(after)) return 'Raw part data must be a JSON object.';
@@ -79,6 +146,14 @@ registerInspectorWidget({
 
   api.widget('${WIDGET_ID}', {
     mount: function (slot, ctx) {
+      if (warningsView(ctx)) {
+        slot.textContent = '';
+        if (api.studio && api.studio.on) api.studio.on('saved', function () {
+          var panel = slot.closest('[data-insp-entry]');
+          if (panel && !panel.hidden) populateWarnings(api.studio.selected(), slot, ctx);
+        });
+        return;
+      }
       var preview = slot.querySelector('[data-raw-preview]');
       var editor = slot.querySelector('[data-raw-editor]');
       var apply = slot.querySelector('[data-raw-apply]');
@@ -166,8 +241,13 @@ registerInspectorWidget({
         view();
       });
     },
-    populate: function (record, slot) { slot.inspectorPopulateRaw(record); },
-    collect: function (scratch, slot) { slot.inspectorCollectRaw(scratch); }
+    populate: function (record, slot, ctx) {
+      if (warningsView(ctx)) return populateWarnings(record, slot, ctx);
+      slot.inspectorPopulateRaw(record);
+    },
+    collect: function (scratch, slot, ctx) {
+      if (!warningsView(ctx)) slot.inspectorCollectRaw(scratch);
+    }
   });`,
   },
 });
