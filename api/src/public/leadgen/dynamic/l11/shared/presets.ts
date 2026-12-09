@@ -1,4 +1,5 @@
 import type { DynMoment } from "../../shared/moments";
+import { SCREEN_REPORT_NAME } from "../../l12/client/back";
 import type { EventContext, PresetDef } from "../server/build";
 import { SKIP_RETURNING_PURCHASE, skipsReturningPurchase, type Cell, type CellField, type CellRules, type FacebookSpec, type FieldSource,
   type PresetKey, type Transform, type WebSpec } from "./model";
@@ -66,7 +67,8 @@ const hashed: Transform[] = ["trim", "lower", "sha256"];
 const version = fixed("funnel_version", "v3");
 const funnelSource = "Join-funnel";
 const walkContext = [
-  ready("locale", "language"), ready("step", "screen_id"), fixed("funnel_source", funnelSource),
+  // Walk 6620ff0, analytics.ts:1149 and runtime.ts:432 use the current screen's readable name.
+  ready("locale", "language"), picked("step", SCREEN_REPORT_NAME), fixed("funnel_source", funnelSource),
   fixed("funnel_version", "v3", "custom"),
   ready("attribution", "ad_ids"), fact("page_referrer", "referrer"),
 ];
@@ -395,7 +397,8 @@ const canonicalWalk: WalkPlan = {
   answer: [
     walkCell("funnel_started", [version, moment("motivation", "answer"), ...firstUtms,
       { ...fact("referrer", "referrer"), transforms: [{ default: "direct" }] }, fact("device_type", "user_agent")], { ...perPage, screens: ["motivation"] }),
-    walkCell("quiz_answer", [version, moment("step_name", "question_key"), moment("step_number", "position"), moment("answer")],
+    // Walk analytics.ts:1595–1598 uses the same screen for step_name.
+    walkCell("quiz_answer", [version, picked("step_name", SCREEN_REPORT_NAME), moment("step_number", "position"), moment("answer")],
       { screens: quizScreens }),
   ],
   quote_completed: [walkCell("quiz_completed", [version, ...quizTraits, answer("main_barrier"), answer("reward_preference"),

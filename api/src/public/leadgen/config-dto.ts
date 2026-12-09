@@ -27,6 +27,7 @@ import type { ResolvedActivatedFunnel, ResolvedFunnelSection } from "./resolver"
 import { ensureDynamicRegistered } from "./dynamic";
 import { dynComponents, dynOptionGroups, dynSectionFields, usesDynamic } from "./dynamic/registry";
 import type { L12Screen } from "./dynamic/l12/area";
+import { projectScreenReportNames } from "./dynamic/l12/report-name";
 import type { FunnelDesign } from "./designs/registry";
 // v2.5 09 §9.2: on the FRAME path the config bakes the EFFECTIVE design
 // (resolveTokens(...).design — same structure, widened leaves) so #lg-config
@@ -970,7 +971,8 @@ export function buildPublicConfig(
   const funnel_variant_id = toFunnelVariantId(resolved.variant.public_id);
   const quote_id = toQuoteId(resolved.quote.public_id);
 
-  const sections: PublicSectionConfig[] = [...resolved.sections, ...(resolved.popups ?? [])].map((rs, index) => {
+  const sectionRows = [...resolved.sections, ...(resolved.popups ?? [])];
+  const sections: PublicSectionConfig[] = sectionRows.map((rs, index) => {
     // §8.5: flatten-then-project. For flat legacy content the walk is the
     // identity, so the projected shape is byte-identical to pre-§8.5; for
     // nested content the config lists every LEAF (questions/chrome/affordances
@@ -1039,6 +1041,7 @@ export function buildPublicConfig(
       section.components = section.components.filter(c => !isLayoutContainerType(c.type) || c.dyn !== undefined);
     }
   } else {
+    projectScreenReportNames(config, sectionRows);
     applyContainerRules(sections);
   }
   applyScreenRules(sections, config.dyn);

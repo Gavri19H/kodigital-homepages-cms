@@ -4,13 +4,18 @@ import { isAnswered } from "../../../runtime/dependencies";
 import { formatKindFor } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import type { answerRefNames } from "../../l1/answer-key";
+import { SCREEN_REPORT_NAME } from "../../l12/client/back";
 import { hiddenAnswerOptions } from "../../l2/shared/secret-rules";
+import { DYN_READY_GLOBAL } from "../../shared/actions";
 import type { PublicConnectorsPlan } from "../shared/project";
 import type { PartWatcher } from "./parts";
 
 type Emit = (moment: Parameters<LgDynRuntime["emit"]>[0], props: Record<string, unknown>, index?: number, partId?: string) => void;
 type Part = LgComponentConfig & { dyn?: Record<string, unknown> };
-declare const window: Window & { __LG_DYN__?: LgDynRuntime & { answerRefNames?: typeof answerRefNames } };
+declare const window: Window & {
+  __LG_DYN__?: LgDynRuntime & { answerRefNames?: typeof answerRefNames };
+  [DYN_READY_GLOBAL]?: Record<string, unknown>;
+};
 
 function answerWords(part: Part | undefined, value: unknown): string {
   const selected = Array.isArray(value) ? value : [value];
@@ -54,7 +59,7 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
   // (the last screen with a question). Live sends quiz completed on entering the
   // screen after the quiz (scout analytics.ts:1563), so reaching any later screen
   // after a quiz screen also completes it, even when the picked screen is skipped.
-  const flow = (engine.config as { dyn?: { quote?: { flow?: { screens?: Array<{ section?: string; quiz_end?: true }> } } } })
+  const flow = (engine.config as { dyn?: { quote?: { flow?: { screens?: Array<{ section: string; report_name?: string; quiz_end?: true }> } } } })
     .dyn?.quote?.flow;
   const endId = flow?.screens?.find(screen => screen.quiz_end)?.section;
   const quizEnd = endId === undefined ? -1 : engine.config.sections.findIndex(section => section.section_public_id === endId);
@@ -188,8 +193,19 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
     else send();
   }
 
+  function start() {
+    // Connectors can emit page_view before the Flow pack's boot hook installs its getter.
+    const ready = window[DYN_READY_GLOBAL];
+    if (ready && !(SCREEN_REPORT_NAME in ready)) {
+      const section = engine.config.sections[engine.current()]?.section_public_id;
+      const name = flow?.screens?.find(screen => screen.section === section)?.report_name;
+      if (name) ready[SCREEN_REPORT_NAME] = name;
+    }
+    emit("quote_started", {});
+  }
+
   return {
-    start: () => emit("quote_started", {}), screenEnter, screenLeave, answer, secretKeys, pickedQuestion,
+    start, screenEnter, screenLeave, answer, secretKeys, pickedQuestion,
     beforeNext: () => commit(),
   };
 }
