@@ -439,6 +439,8 @@ describe("Build checklist", () => {
       "renderScopeHeader", "updateCanvasToolbar", "emitStudioEvent", "deleteSelectedWithUndo", "afterModelChange", "computeIssues"];
     const studio = runInNewContext([
       inspectorClientScript(), "var inspectorApi = window.__LG_INSPECTOR__, selectedQuestionId = null, scopeState, selectedChoiceValue;",
+      // Include the shipped input bindings, withSectionInputs and STUDIO_SECTION_RECORD used by studio.state().
+      between("  var sectionInputs = {", "  var hasSectionLoader ="),
       between("  function findRefIn(", "  function breadcrumbText("),
       between("  function visibleInspectorEntry() {", "  // Set at boot when"),
       between("  function selectComponent(qid)", "  // §6.2/§6.4 per-choice selection:"),
