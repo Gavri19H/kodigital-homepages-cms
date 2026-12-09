@@ -1,6 +1,6 @@
 import { isConditionGroup, type LgConditionGroup } from "../../../runtime/dependencies";
 import { applyComponentVisibility } from "../../../runtime/render";
-import type { LgConditional } from "../../../runtime/state";
+import type { LgComponentConfig, LgConditional, LgPublicConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynRuntime, LgDynSection } from "../../client/hooks";
 import { matchShowWhen } from "../cond";
 
@@ -8,6 +8,22 @@ declare const window: Window & { __LG_DYN__: LgDynRuntime };
 // Calculation and timer values change without an answer: a date picked, a timer tick.
 const VALUE_RULE = /^dyn:l1:(calc|timer)_/;
 const checked = new WeakMap<object, string>();
+
+// Other packs also load l1 for formatting. Only saved variable settings opt
+// the funnel into answer-driven visibility.
+export function usesVariableSettings(config: LgPublicConfig & { dyn?: { quote?: { variables?: unknown } } }): boolean {
+  function partUsesVars(part: LgComponentConfig & { dyn?: { vars?: unknown } }): boolean {
+    return Boolean(part.dyn?.vars || part.children?.some(partUsesVars));
+  }
+  return Boolean(config.dyn?.quote?.variables) || config.sections.some((section: LgDynSection & { dyn?: { vars_section?: unknown } }) =>
+    section.dyn?.vars_section || section.components.some(partUsesVars) || section.lgGrids?.some(partUsesVars));
+}
+
+export function changedAnswerKey(event: Event): string | undefined {
+  const ids = (event as CustomEvent<{ ids?: string[] }>).detail?.ids;
+  const id = ids?.length === 1 ? ids[0] : undefined;
+  if (typeof id === "string" && id.startsWith("answer:")) return id.slice(7);
+}
 
 function fieldsOf(condition: LgConditional | LgConditionGroup): string[] {
   if (isConditionGroup(condition)) return condition.conditions.flatMap(fieldsOf);
@@ -25,9 +41,9 @@ export function numberBounds(node: unknown): void {
   }
 }
 
-// Re-check the screen's show rules that read a calculation or a timer. Unless forced,
-// a rule is checked again only when one of those values changed since its last check.
-export function reapplyValueRules(engine: LgDynEngineApi, index: number, force?: boolean): void {
+// Clock events concern calculated/timer rules. Answer edits also concern rules
+// on picked references and internal fields, including in mixed all/any groups.
+export function reapplyValueRules(engine: LgDynEngineApi, index: number, reason?: "answer" | "force"): void {
   const section: LgDynSection | undefined = engine.config.sections[index];
   const host = engine.sectionEl(index);
   if (!section || !host) return;
@@ -41,16 +57,17 @@ export function reapplyValueRules(engine: LgDynEngineApi, index: number, force?:
     return (answers ??= engine.answers())[field];
   };
   const visibility = [];
-  for (const { question_id, conditional } of components) {
+  for (const component of components) {
+    const { question_id, conditional } = component;
     if (!conditional) continue;
     const fields = fieldsOf(conditional);
     if (fields.some(field => !field || field.startsWith("__"))) continue;
-    const read = fields.filter(field => VALUE_RULE.test(field));
-    if (!read.length) continue;
-    const values = JSON.stringify(read.map(valueOf));
-    if (!force && checked.get(conditional) === values) continue;
-    checked.set(conditional, values);
-    visibility.push({ question_id, visible: matchShowWhen(conditional, valueOf) });
+    if (!fields.some(field => VALUE_RULE.test(field) || (reason === "answer" && !field.startsWith("dyn:")))) continue;
+    const values = Object.fromEntries(fields.map(field => [field, valueOf(field)]));
+    const signature = JSON.stringify(values);
+    if (reason !== "force" && checked.get(component) === signature) continue;
+    checked.set(component, signature);
+    visibility.push({ question_id, visible: matchShowWhen(conditional, field => values[field]) });
   }
   applyComponentVisibility(host, visibility);
 }

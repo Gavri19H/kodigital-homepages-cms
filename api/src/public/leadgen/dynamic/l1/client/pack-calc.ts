@@ -4,7 +4,7 @@ import { evaluateTree } from "../calc";
 import { EVENT_DYN_VARS } from "../../shared/actions";
 import type { answerRefNames } from "../answer-key";
 import { CALC_RULE_PREFIX, indexQuestions, notifyVars } from "./resolve";
-import { numberBounds, reapplyValueRules } from "./rules";
+import { changedAnswerKey, numberBounds, reapplyValueRules } from "./rules";
 import { createTimers, EVENT_TIMER_END, quoteVariables, timerDefinitions } from "./timers";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime & { answerRefNames: typeof answerRefNames } };
@@ -90,11 +90,13 @@ function resolveCalc(ref: string): unknown {
 // The variables area loads this pack for timer definitions as well as calculations.
 if (window.addEventListener) {
   window.addEventListener(EVENT_TIMER_END, () => {
-    if (engine) reapplyValueRules(engine, engine.current(), true);
+    if (engine) reapplyValueRules(engine, engine.current(), "force");
   });
   // A timer tick or another value change: show rules on calculations and timers follow it.
   // A calculation preview without screens (the admin example) boots a partial engine.
-  window.addEventListener(EVENT_DYN_VARS, () => {
+  window.addEventListener(EVENT_DYN_VARS, event => {
+    // The base variables pack has already checked the screen on an answer.
+    if (changedAnswerKey(event) !== undefined) return;
     if (engine?.current) reapplyValueRules(engine, engine.current());
   });
   // "Starts when a button applies a price list": L4 announces every button tap with
@@ -102,7 +104,7 @@ if (window.addEventListener) {
   window.addEventListener("button_tapped", event => {
     if ((event as CustomEvent<{ action?: string }>).detail.action === "price_list" && timers && engine) {
       timers.restart();
-      reapplyValueRules(engine, engine.current(), true);
+      reapplyValueRules(engine, engine.current(), "force");
     }
   });
 }
@@ -123,7 +125,7 @@ runtime.register("l1-calc", {
   },
   screenEnter(index, section) {
     timers?.enter(section);
-    if (engine) reapplyValueRules(engine, index, true);
+    if (engine) reapplyValueRules(engine, index, "force");
   },
 });
 
