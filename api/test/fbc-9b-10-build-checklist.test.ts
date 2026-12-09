@@ -137,7 +137,8 @@ function openChecklist(host: "inspector" | "topbar", publicId = quote.public_id,
   const document = miniDocument(host === "inspector" ? source.html
     : editorHtml ?? '<div id="lg-quote-editor" data-quote-id="' + quote.id + '" data-quote-public-id="' + publicId
       + '"><div class="lg-editor-head"></div></div>');
-  if (host === "topbar") {
+  // contract scr-build-path#N1/#A1, L10-30: real editor pages already carry the host.
+  if (host === "topbar" && !editorHtml) {
     const slot = document.createElement("div");
     slot.innerHTML = source.html;
     document.querySelector(".lg-editor-head")!.appendChild(slot);
