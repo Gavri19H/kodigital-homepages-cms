@@ -182,6 +182,13 @@ function groupLabel(group: string): string {
   return group.replace(/^Parts · /, "");
 }
 
+const placements = {
+  after: "After the selected part",
+  before: "Before the selected part",
+  inside: "Inside the selected group",
+  end: "At the end of the section",
+} as const;
+
 function renderParts(ctx: InspectorContext): string {
   ensureDynamicRegistered();
   const groups = new Map<string, string[]>();
@@ -202,10 +209,15 @@ function renderParts(ctx: InspectorContext): string {
   }
   const sections = Array.from(groups, ([group, buttons]) =>
     `<details open data-part-group="${escapeHtml(group)}"><summary>${escapeHtml(groupLabel(group))}</summary><div class="studio-part-tiles">${buttons.join("")}</div></details>`);
+  const chips = Object.entries(placements).map(([where, label]) =>
+    `<button type="button" class="studio-chip" data-part-where="${where}" aria-pressed="${where === "after"}"${where === "inside" ? " hidden" : ""}>${label}</button>`);
   return `<section class="studio-parts" aria-label="Parts">
     <h3>Parts</h3>
     <input class="form-input" type="search" aria-label="Search parts" placeholder="Search parts…" data-part-search>
     <small data-part-count role="status">${parts.length} parts</small>
+    <details open><summary>Where it goes</summary>
+      <fieldset class="studio-part-placement"><legend>New part lands</legend>${chips.join("")}</fieldset>
+    </details>
     <div data-part-results role="region" aria-label="Search results" hidden></div>
     <div data-part-groups>${sections.join("")}</div>
     <script type="application/json" data-part-index>${JSON.stringify(searchRows()).replace(/</g, "\\u003c")}</script>
@@ -217,6 +229,8 @@ export const module: StudioModule = {
   region: "left",
   html: renderParts,
   css: `.studio-parts details{margin-block:10px}.studio-parts summary{cursor:pointer;font-weight:600}
+    .studio-part-placement{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0;padding:0;border:0}
+    .studio-part-placement legend{padding:0;margin-bottom:4px}.studio-part-placement [aria-pressed="true"]{background:var(--c-primary);color:#fff}
     .studio-part-tiles,.studio-parts [data-part-results]:not([hidden]){display:grid;gap:4px;margin-top:4px}
     .studio-part-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
     .studio-parts [data-part-id]{font:inherit;text-align:start;cursor:pointer;padding:6px 8px;color:inherit;background:var(--c-bg,#fff);border:1px solid var(--c-border,#ccc);border-radius:5px}
@@ -229,6 +243,49 @@ export const module: StudioModule = {
     var results = root.querySelector('[data-part-results]');
     var groups = root.querySelector('[data-part-groups]');
     var count = root.querySelector('[data-part-count]');
+    var chips = Array.prototype.slice.call(root.querySelectorAll('[data-part-where]'));
+    var meta = document.getElementById('lg-studio-meta');
+    var types = meta ? JSON.parse(meta.textContent || '{}').types || {} : {};
+    var storageKey = 'lg-studio-new-part-lands';
+    var preferred = 'after';
+    try {
+      var saved = window.localStorage.getItem(storageKey);
+      if (chips.some(function (chip) { return chip.getAttribute('data-part-where') === saved; })) preferred = saved;
+    } catch (e) {}
+
+    function groupType(selected) {
+      return selected && types[selected.type] || {};
+    }
+    function placementFor(type) {
+      return preferred === 'inside' && !type.container && !type.question_group ? 'after' : preferred;
+    }
+    function refreshPlacement() {
+      var type = groupType(studio.selected());
+      var where = placementFor(type);
+      chips.forEach(function (chip) {
+        var value = chip.getAttribute('data-part-where');
+        chip.hidden = value === 'inside' && !type.container && !type.question_group;
+        chip.setAttribute('aria-pressed', String(value === where));
+      });
+    }
+    chips.forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        if (chip.hidden) return;
+        preferred = chip.getAttribute('data-part-where');
+        try { window.localStorage.setItem(storageKey, preferred); } catch (e) {}
+        refreshPlacement();
+      });
+    });
+    if (studio.on) {
+      studio.on('select', refreshPlacement);
+      studio.on('change', refreshPlacement);
+    }
+    // Canvas choice selection updates its scope pill without emitting 'select'.
+    var choiceScope = document.querySelector('[data-scope-pill="choice"]');
+    if (choiceScope && typeof MutationObserver !== 'undefined') {
+      new MutationObserver(refreshPlacement).observe(choiceScope, { attributeFilter: ['aria-pressed'] });
+    }
+    refreshPlacement();
     var buttons = Object.create(null);
     Array.prototype.forEach.call(groups.querySelectorAll('[data-part-id]'), function (button) {
       buttons[button.getAttribute('data-part-id')] = button;
@@ -257,16 +314,18 @@ export const module: StudioModule = {
       var seed = JSON.parse(button.getAttribute('data-part-seed'));
       var id = button.getAttribute('data-part-id');
       var query = normalize(search.value);
-      // The QuestionGrid starter owns its two labels and independent answer fields.
-      if (id === 'part-question-group') {
+      var selected = studio.selected();
+      var type = groupType(selected);
+      var where = placementFor(type);
+      var target = selected && where !== 'end' ? { where: where, ref: selected.question_id } : { where: 'end' };
+      // The legacy starter appends its two questions to a selected question group.
+      if (id === 'part-question-group' && (!selected || (where === 'inside' && type.question_group))) {
         var starter = document.querySelector('[data-studio-library] [data-add-starter="questions_one_screen"]');
         if (starter) { starter.click(); return; }
       }
       // Two older tiles are alternate insertions of the same catalogue entry.
       if (id === 'part-choice' && query === 'cards') seed = { type: 'IconCardAnswerGrid' };
       if (id === 'part-divider' && (query === 'spacer' || query === 'spacer gap')) seed = { type: 'Spacer' };
-      var selected = studio.selected();
-      var target = selected ? { where: 'after', ref: selected.question_id } : { where: 'end' };
       function insert() {
         var node = studio.insert(seed.type, target, seed.childTypes, seed.defaultProps);
         if (node) studio.select(node.question_id);

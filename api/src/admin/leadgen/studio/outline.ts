@@ -71,6 +71,60 @@ export const module: StudioModule = {
       if (row) studio.select(row.getAttribute('data-outline-qid'));
     });
 
+    var duplicateButton = document.querySelector('[data-studio-act="duplicate"]');
+    function editingField(target) {
+      if (!target || !target.closest) return false;
+      var editable = target.closest('[contenteditable]');
+      return target.isContentEditable || target.closest('input, textarea, select') ||
+        (editable && editable.getAttribute('contenteditable').toLowerCase() !== 'false');
+    }
+    function deleteKey(event) {
+      return event.key === 'Delete' || event.key === 'Backspace';
+    }
+    function partShortcut(event, allowDelete) {
+      if (event.defaultPrevented || event.isComposing) return;
+      var remove = allowDelete && deleteKey(event);
+      var duplicate = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey &&
+        (event.key === 'd' || event.key === 'D');
+      if ((!remove && !duplicate) || editingField(event.target)) return;
+      var selected = studio.selected();
+      if (!selected || (duplicate && (!duplicateButton || duplicateButton.disabled))) return;
+      event.preventDefault();
+      if (remove) studio.remove(selected.question_id);
+      else duplicateButton.click();
+    }
+    document.addEventListener('keydown', function (event) {
+      var target = event.target;
+      if (!target || event.defaultPrevented) return;
+      if (target.closest && target.closest('#lg-studio-canvas, #lg-studio-canvas-frame')) return;
+      if (target === document.body || target === document.documentElement || target === root ||
+          (target.closest && target.closest('.studio-outline, [data-studio-canvas]'))) partShortcut(event, true);
+    });
+
+    // onCanvasKeyDown (ui-section-studio.ts:17332) owns canvas deletion. Let a
+    // focused field keep native deletion even outside a Studio inline edit.
+    function keepFieldKey(event) {
+      if (deleteKey(event) && editingField(event.target)) event.stopPropagation();
+    }
+    function canvasShortcut(event) { partShortcut(event, false); }
+    var surface = document.getElementById('lg-studio-canvas');
+    if (surface) {
+      surface.addEventListener('keydown', keepFieldKey, true);
+      surface.addEventListener('keydown', canvasShortcut);
+    }
+    var frame = document.getElementById('lg-studio-canvas-frame');
+    function bindFrameKeys() {
+      var doc = frame.contentDocument;
+      if (doc && doc.body) {
+        doc.body.addEventListener('keydown', keepFieldKey);
+        doc.addEventListener('keydown', canvasShortcut);
+      }
+    }
+    if (frame) {
+      frame.addEventListener('load', bindFrameKeys);
+      bindFrameKeys();
+    }
+
     // Same walk as componentByProblemPath in ui-section-studio.ts:20485.
     function partForField(content, field) {
       if (field.indexOf('content.components[') !== 0) return null;
