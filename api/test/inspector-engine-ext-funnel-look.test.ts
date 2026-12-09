@@ -35,11 +35,11 @@ function fixture<T>(name: string): T {
 
 function example(kind: "Button" | "Card" | "Headline") {
   if (kind === "Card") {
-    // Production Studio capture B/B3a/data-36.json, copied into this tracked fixture.
-    const { s36 } = fixture<{ s36: { public_id: string; components: Part[] } }>("dyn-g-t10-walk-screens");
-    const part = s36.components[1]!;
-    expect(part.question_id).toBe("q_mxdycz7a_1vkq");
-    return { part, sectionId: s36.public_id };
+    // contract part-slides, L4-19. Screen 36's CardPanel opens Slides. This saved Card in B/B3a/data-37.json has motion to preserve.
+    const { s37 } = fixture<{ s37: { public_id: string; components: Part[] } }>("dyn-g-t10-walk-screens");
+    const part = s37.components.find(node => node.question_id === "q_mxdyqlzv_alen")!;
+    expect(entryForNode(part)).toBe("part-card");
+    return { part, sectionId: s37.public_id };
   }
   const section = fixture<Section[]>("fbc-8a-live-sections").find(item => item.id === 28)!;
   const part: Part = JSON.parse(section.content_json).components[kind === "Button" ? 3 : 0];

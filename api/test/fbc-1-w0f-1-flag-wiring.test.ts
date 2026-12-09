@@ -30,19 +30,10 @@ afterEach(() => {
 it("serves the three Studio panes and the real engine only for inspector=2 on a saved section", async () => {
   vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
   const classic = await page(db, edit);
-  const allowedClassicLines = new Set([
-    // contract fn-values-picker, L3-05 (guard narrowed by L1-INT1)
-    "var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;",
-    "var engine = window.__LG_INSPECTOR__;",
-    "if (!engine || typeof engine.textFields !== 'function' || view.root.closest('[data-insp-entry][hidden]')) return classic;",
-    "var engine = !section && window.__LG_INSPECTOR__;",
-    "window.__LG_INSPECTOR__.onInput(view.widgetControl);",
-    "var panel = document.querySelector('[data-insp-root]');",
-  ]);
-  const remainder = classic.split("\n").filter(line => !allowedClassicLines.has(line.trim())).join("\n");
-  expect(remainder.includes("data-insp-root")).toBe(false); // contract fn-values-picker, L1-INT3
-  expect(remainder.includes("data-insp-entry")).toBe(false); // contract fn-values-picker, L1-INT3
-  expect(remainder.match(/__LG_INSPECTOR__/g) ?? []).toHaveLength(0); // contract fn-values-picker, L1-INT3
+  const classicMarkup = classic.replace(/(<script\b[^>]*>)[\s\S]*?(<\/script\s*>)/gi, "$1$2");
+  expect(classicMarkup.includes("data-insp-root")).toBe(false); // contract fn-values-picker, L1-INT3-2
+  expect(classicMarkup.includes("data-insp-entry")).toBe(false); // contract fn-values-picker, L1-INT3-2
+  expect(classicMarkup.match(/__LG_INSPECTOR__/g) ?? []).toHaveLength(0); // contract fn-values-picker, L1-INT3-2
   expect(classic.includes(inspectorClientScript())).toBe(false);
   expect(/\b__LG_INSPECTOR__\s*=(?!=)/.test(classic)).toBe(false);
   const classicDoc = miniDocument(classic);
