@@ -46,8 +46,15 @@ function vehicleSource(entry: string): WidgetBinding {
   };
 }
 
+const dropdownAnswers = "part-dropdown/content/answers";
+const rangeGroup = "part-dropdown/content/fill-answers-from-a-number-range";
+
 // The visitor reads these fields in public/leadgen/components/presets.ts:3590 and :3937–3938.
 const bindings: Record<ControlId, Binding> = {
+  [dropdownAnswers]: {
+    kind: "widget", widget: "answers-table", owns: ["choices"], config: { use: "range" },
+    covers: [dropdownAnswers, ...["from", "to", "step", "order"].map(name => `${rangeGroup}/${name}`)],
+  },
   "part-answers-table/style/show-saved-values-on-the-preview-editor-only": {
     kind: "widget", widget: "saved-values", covers: ["part-answers-table/style/show-saved-values-on-the-preview-editor-only"], owns: [],
   },
@@ -146,6 +153,7 @@ export const typeMap: Readonly<Record<string, string>> = {
   ...Object.fromEntries(Object.entries(tilesWithOwnType).map(([entryId, tile]) => [tile.defaultType, entryId])),
   IconCardAnswerGrid: "part-choice",
   SearchableDropdownQuestion: "part-dropdown",
+  [`TwoButtonYesNo?props.dyn.${L2_KEYS.tickBox}`]: "part-tick-box",
   ...Object.fromEntries(Array.from(VEHICLE_SOURCE_TYPES, type => [`${type}?props.choice_source=vehicle`, "part-car"])),
 };
 
@@ -153,7 +161,7 @@ export const typeMap: Readonly<Record<string, string>> = {
 const tileDefaults: Readonly<Record<string, TileDefaults>> = {
   ...tilesWithOwnType,
   "part-car": { defaultType: "DropdownQuestion", defaultProps: { choice_source: "vehicle", vehicle_asks: "make" } },
-  "part-tick-box": { defaultType: "TwoButtonYesNo", defaultProps: { dyn: { [L2_KEYS.tickBox]: { must_tick: true } } } },
+  "part-tick-box": { defaultType: "TwoButtonYesNo", defaultProps: ADD_PART_TYPES["part-tick-box"]!.defaultProps },
   "part-contact": { defaultType: "Stack", childTypes: ["NameFieldsGroup", "EmailInputQuestion", "PhoneInputQuestion"] },
 };
 

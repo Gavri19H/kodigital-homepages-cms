@@ -15,6 +15,7 @@ import type {
   Binding, CatalogueControl, ControlId, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, WidgetBinding,
 } from "./types";
 import { inspectorWidgets } from "./widgets";
+import { numberRangeScript } from "./widgets/answers-table";
 
 function mergedBindings(): Record<ControlId, Binding> {
   return Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings));
@@ -1366,6 +1367,7 @@ export function inspectorClientScript(): string {
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf };
   ${widgetClientTable()}
+  ${numberRangeScript}
 }());`;
 }
 
