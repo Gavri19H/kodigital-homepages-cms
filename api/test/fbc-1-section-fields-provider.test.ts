@@ -85,8 +85,9 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("Stu
     const fetch = vi.fn((path: string, init: RequestInit) => admin.request(path, init, localEnv));
     const ui: Island = runInNewContext(script.slice(start, end) +
       "populateSectionOverrides(); return { api: inspectorApi, provider: sectionProvider, submit: submitInspectorSection }; }());", {
-      document, fetch, URLSearchParams, setTimeout: vi.fn(), clearTimeout: vi.fn(),
-      window: { location: { search: "?inspector=2" }, addEventListener() {} },
+      // L9b-10 build-checklist reads location with URL at Studio load (L1-INT6-1)
+      document, fetch, URL, URLSearchParams, setTimeout: vi.fn(), clearTimeout: vi.fn(),
+      window: { location: { search: "?inspector=2", href: "https://admin.test/admin/leadgen/sections/s/edit?inspector=2" }, addEventListener() {} },
     });
     const part = ui.api.studio.state().content.components[0]!;
     const panel = (entry: string) => ui.api.populate(entry, part);

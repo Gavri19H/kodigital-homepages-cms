@@ -11,6 +11,7 @@ import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import { buttonTimingFieldsScript } from "./spec/parts-button";
+import { FUNNEL_DEFAULT_TARGETS } from "./spec/screens-theme";
 import type {
   Binding, CatalogueControl, ControlId, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, WidgetBinding,
 } from "./types";
@@ -101,6 +102,8 @@ export function renderInspectorV2(ctx: InspectorContext, options: InspectorRende
 
 export function inspectorClientScript(): string {
   const bindings = mergedBindings();
+  const themePathsByEntry = Object.fromEntries(Object.entries(FUNNEL_DEFAULT_TARGETS).map(([entry, targets]) =>
+    [entry, targets.map(target => target.from)]));
   const sourceSwitchId = "existing-funnels/when-it-opens/show-where-each-setting-comes-from-theme-template-or-the-par";
   const sourceSwitch = CATALOGUE.find(entry => entry.id === "existing-funnels")?.controls.find(c => c.id === sourceSwitchId);
   const sourceSection = sourceSwitch && `<h3>${escapeHtml(sourceSwitch.tab)}</h3>${renderControl(sourceSwitch, undefined)}`;
@@ -121,6 +124,7 @@ export function inspectorClientScript(): string {
   var boot = document.getElementById('lg-inspector-bootstrap');
   if (!root || !boot) return;
   var data = JSON.parse(boot.textContent);
+  var themePathsByEntry = ${jsonForScriptTag(themePathsByEntry)};
   var drawnSeeds = ${jsonForScriptTag(drawn)};
   var resolveEntry = ${resolveEntry.toString()};
   var multiChoiceLabels = ${multiChoiceLabels.toString()};
@@ -371,7 +375,7 @@ export function inspectorClientScript(): string {
       return !option.hasAttribute('data-insp-record-option') && option.value === value;
     });
   }
-  function scalarSource(binding, reading, input) {
+  function scalarSource(id, binding, reading, input) {
     var owner = binding.owner || 'part';
     if (owner === 'offer' || owner === 'site') return null;
     var stored = reading.stored;
@@ -388,11 +392,19 @@ export function inspectorClientScript(): string {
       case 'Section gap': case 'With the section timing': return 'section';
       case 'Template': case 'The page frame': return 'template';
       case 'Funnel default': case 'Funnel setting': return 'funnel';
-      default: return 'theme';
+      case 'Theme': case 'Role colour (theme)': return 'theme';
     }
+    var themePaths = themePathsByEntry[id.split('/')[0]] || [];
+    if (owner === 'section' || themePaths.indexOf(binding.path) !== -1 ||
+        (input && input.hasAttribute('data-insp-inherited-colour')) ||
+        (binding.absentOption || '').indexOf('Theme:') === 0) return 'theme';
+    // These unset visual overrides inherit the design. An optional part value such as helper copy has no provider.
+    if (binding.absentOption !== undefined && binding.absentOption !== 'Auto') return null;
+    return binding.path.indexOf('design_overrides.') === 0 || binding.path.indexOf('props.choice_text.') === 0 ||
+      binding.path === 'layout.width' || binding.path === 'layout.align' ? 'theme' : null;
   }
   function updateScalarSource(id, binding, reading, input) {
-    var source = scalarSource(binding, reading, input);
+    var source = scalarSource(id, binding, reading, input);
     if (source) {
       sources[id] = source;
       paintSource(id);

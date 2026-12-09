@@ -1,6 +1,18 @@
+import { fixUrl } from "../../dynamic/check/fix-links";
+import { jsonForScriptTag } from "../../dynamic/l11/connectors-ui";
 import { registerInspectorWidget } from "../adapter";
+import { CATALOGUE } from "../catalogue.generated";
 
 export const WIDGET_ID = "lock";
+
+const mapping = CATALOGUE.find(entry => entry.id === "scr-answer-offer-map")!;
+const actions = mapping.controls.find(control => control.id === mapping.id + "/mapping/btns-10")!;
+const values = mapping.controls.find(control => control.id === mapping.id + "/mapping/value-per-answer-allstate")!;
+// The browser supplies the selected IDs. The Studio route and tab token come from the check's link builder.
+const partActionUrl = fixUrl(
+  { section: "__SECTION__", qid: "__QUESTION__", tab: "action", rule: mapping.id, key: actions.id, level: "warning", message: "" },
+  { quote: { id: 0, public_id: "", name: "" }, live: false, funnels: [], screens: [], areas: {} },
+);
 
 registerInspectorWidget({
   id: WIDGET_ID,
@@ -60,6 +72,8 @@ registerInspectorWidget({
   // bound row identifies one choice (Studio choiceIndexOf, ui-section-studio.ts:5046).
   function permissionKey(qid, field, value, boundRow) {
     var state = studioState();
+    // A mapping can show a different section with the very same question ID and saved value.
+    if (context.sectionId && (!state || state.public_id !== context.sectionId)) return null;
     var key = [state && state.public_id, qid, field];
     var node = findPart(state && state.content && state.content.components, qid);
     if (!node && inspector.studio && inspector.studio.selected) {
@@ -101,8 +115,13 @@ registerInspectorWidget({
     return items;
   }
 
-  function checkedUsage(body) {
+  function liveFunnelCount(body) {
     if (!Number.isSafeInteger(body.live_funnels) || body.live_funnels < 0) throw new Error('Incomplete section usage');
+    return body.live_funnels;
+  }
+
+  function checkedUsage(body) {
+    liveFunnelCount(body);
     rows(body.usage.variants);
     rows(body.usage.rules).forEach(function (rule) {
       if (!rule.name || !rule.public_id || !rule.link) throw new Error('Incomplete rule reference');
@@ -440,6 +459,95 @@ registerInspectorWidget({
     if (pending && !pending.current()) pending.cancel();
   }
 
+  function offerValueLocked(sectionContext, qid, value) {
+    // isLocked is synchronous. Scope just this check to the mapping's usage reply so Studio keeps its own context.
+    var studioContext = context;
+    context = sectionContext;
+    try { return inspector.lock.isLocked(qid, 'value', value); }
+    finally { context = studioContext; }
+  }
+
+  // The offer screen supplies its current question with section_public_id, or the Studio supplies the
+  // section through state(). The table owns its rows. This view decorates their Saved value cells.
+  function populateOfferMap(record, slot, ctx) {
+    var state = studioState();
+    var sectionId = record.section_public_id || ctx.sectionPublicId || (state && state.public_id);
+    var qid = record.question_id;
+    var quoteId = ctx.quoteId || record.quote_id;
+    if (!quoteId && window.location && window.location.search) quoteId = new URLSearchParams(window.location.search).get('quote_id');
+    var panel = slot.closest('[data-insp-entry]');
+    var table = panel && panel.querySelector('[data-insp-control="${values.id}"]');
+    if (slot.offerMapObserver) {
+      slot.offerMapObserver.disconnect();
+      slot.offerMapObserver = null;
+    }
+    slot.textContent = '';
+    var status = document.createElement('span');
+    status.setAttribute('role', 'status');
+    status.className = 'form-help';
+    slot.appendChild(status);
+    if (table) Array.prototype.forEach.call(table.querySelectorAll('[data-insp-offer-map-lock]'), function (icon) {
+      icon.parentNode.removeChild(icon);
+    });
+    if (!sectionId || !qid) {
+      status.textContent = 'Choose a saved question to open its Action tab.';
+      return;
+    }
+
+    var href = ${jsonForScriptTag(partActionUrl)}.replace(/__SECTION__|__QUESTION__/g, function (token) {
+      return encodeURIComponent(token === '__SECTION__' ? sectionId : qid);
+    });
+    if (quoteId) href += '&quote_id=' + encodeURIComponent(quoteId);
+    var buttons = document.createElement('div');
+    buttons.className = 'lg-insp-buttons';
+    ${jsonForScriptTag(actions.options!.map(option => option.label))}.forEach(function (label) {
+      var link = document.createElement('a');
+      link.setAttribute('href', href);
+      link.textContent = label;
+      buttons.appendChild(link);
+    });
+    slot.appendChild(buttons);
+    if (!table) return;
+
+    function showLocks(live, message) {
+      if (status.parentNode !== slot) return; // A newer selection owns the table.
+      status.textContent = message;
+      var sectionContext = { live: live, sectionId: sectionId };
+      function paint() {
+        if (status.parentNode !== slot) return;
+        Array.prototype.forEach.call(table.querySelectorAll('tbody tr'), function (row) {
+          var cell = row.children[${values.cols!.indexOf("Saved value")}];
+          if (!cell || cell.tagName !== 'TD') return;
+          var icon = cell.querySelector('[data-insp-offer-map-lock]');
+          var value = Array.prototype.map.call(cell.childNodes, function (child) {
+            return child === icon ? '' : child.textContent;
+          }).join('');
+          if (offerValueLocked(sectionContext, qid, value)) {
+            if (icon) return;
+            icon = document.createElement('span');
+            icon.setAttribute('data-insp-offer-map-lock', '');
+            icon.setAttribute('role', 'img');
+            icon.setAttribute('aria-label', 'Locked');
+            icon.textContent = '🔒 ';
+            cell.insertBefore(icon, cell.firstChild);
+          } else if (icon) cell.removeChild(icon);
+        });
+      }
+      paint();
+      // The table's own widget can replace its rows after the lock widget has populated.
+      if (live && typeof MutationObserver === 'function') {
+        slot.offerMapObserver = new MutationObserver(paint);
+        slot.offerMapObserver.observe(table, { childList: true, subtree: true, characterData: true });
+      }
+    }
+    status.textContent = 'Checking where this section is used…';
+    get('sections/' + encodeURIComponent(sectionId) + '/usage').then(liveFunnelCount).then(function (count) {
+      showLocks(count > 0, '');
+    }, function () {
+      showLocks(true, 'Could not check where this section is used. Saved values stay locked.');
+    });
+  }
+
   inspector.lock = {
     isLocked: function (qid, field, value) {
       return !!context.live && !granted.has(permissionKey(qid, field, value));
@@ -458,8 +566,14 @@ registerInspectorWidget({
   };
 
   inspector.widget('${WIDGET_ID}', {
-    mount: function (slot, ctx) { rememberContext(ctx); },
+    mount: function (slot, ctx) {
+      if (!ctx.config || ctx.config.view !== 'offer-map') rememberContext(ctx);
+    },
     populate: function (record, field, ctx) {
+      if (ctx.config && ctx.config.view === 'offer-map') {
+        populateOfferMap(record, field, ctx);
+        return;
+      }
       rememberContext(ctx);
       dismissStale();
       if (!context.live || !ctx.path) return;
