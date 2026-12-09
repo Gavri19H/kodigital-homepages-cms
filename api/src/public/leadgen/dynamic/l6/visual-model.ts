@@ -32,6 +32,10 @@ type Line = {
   points: number;
   // "words": the two words below at the first and last point, no numbers (walk-fit 051).
   labels: "ends" | "every" | "none" | "words";
+  point_labels?: "bubble" | "plain_text";
+  point_markers?: "dot" | "ring" | "none";
+  middle_points?: "line_colour" | "grey";
+  side_label?: string;
   start_word?: string;
   end_word?: string;
   area: boolean;
@@ -281,6 +285,10 @@ const readLine = object("Line settings", defaultLine, {
   points: (value, path, issues) => isNumber(value) && Number.isInteger(value) && value >= 2 && value <= 12
     ? value : invalid(path, "The line needs a whole number of points between 2 and 12.", issues),
   labels: choice("line label setting", ["ends", "every", "none", "words"]),
+  point_labels: optional(choice("point label style", ["bubble", "plain_text"])),
+  point_markers: optional(choice("point marker style", ["dot", "ring", "none"])),
+  middle_points: optional(choice("middle point colour", ["line_colour", "grey"])),
+  side_label: optional(text("The side label")),
   start_word: optional(text("The word at the start", 40)),
   end_word: optional(text("The word at the end", 40)),
   area: flag("The line area"),
