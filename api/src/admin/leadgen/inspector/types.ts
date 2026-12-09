@@ -59,7 +59,12 @@ export type LockRule = {
   when: "live";
 };
 
-export interface ScalarBinding {
+export interface BindingTarget {
+  /** Zero-based list index supplied by the row picker for a $row path. */
+  row?: number;
+}
+
+export interface ScalarBinding extends BindingTarget {
   kind: "scalar";
   owner: Owner;
   path: string;
@@ -77,7 +82,7 @@ export interface ScalarBinding {
 
 export type WidgetId = string;
 
-export interface WidgetBinding {
+export interface WidgetBinding extends BindingTarget {
   kind: "widget";
   widget: WidgetId;
   covers: readonly ControlId[];

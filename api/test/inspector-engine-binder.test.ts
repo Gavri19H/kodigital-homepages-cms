@@ -78,7 +78,7 @@ describe.skipIf(skipLiveCopy)("inspector binder on the live section copy", () =>
     }
   });
 
-  it("maps a width selection and removes only width on Auto, preserving every original layout object", () => {
+  it("maps a width selection and removes a layout emptied by Auto", () => {
     for (const node of nodes) {
       const input = JSON.stringify(node);
       const state = load(node, { live: true });
@@ -91,8 +91,12 @@ describe.skipIf(skipLiveCopy)("inspector binder on the live section copy", () =>
       });
 
       const cleared = structuredClone(node);
-      if (cleared.layout) delete cleared.layout.width;
       const hadWidth = node.layout?.width !== undefined;
+      // L1-31: absent stays absent
+      if (hadWidth && cleared.layout) {
+        delete cleared.layout.width;
+        if (Object.keys(cleared.layout).length === 0) delete cleared.layout;
+      }
       expect(collect(state, bindings, () => "Auto", unexpected)).toEqual({
         record: cleared, changed: hadWidth, paths: hadWidth ? ["layout.width"] : [],
       });
@@ -122,7 +126,7 @@ describe.skipIf(skipLiveCopy)("inspector binder on the live section copy", () =>
     }
   });
 
-  it("keeps an original layout that was removed by a widget and recreated by a scalar in the same collect", () => {
+  it("prunes the layout a widget removes and a scalar recreates then empties in the same collect", () => {
     const node = nodes.find(n => n.layout?.width !== undefined)!;
     const state = load(node, { live: true });
     const placement: WidgetBinding = { kind: "widget", widget: "placement", covers: ["reset"], owns: ["layout"] };
@@ -131,7 +135,10 @@ describe.skipIf(skipLiveCopy)("inspector binder on the live section copy", () =>
     const result = collect(state, controls, id => id === "set" ? "Large" : "Auto", (_id, scratch) => {
       delete (scratch as LeadgenComponentNode).layout;
     });
-    expect(result).toEqual({ record: { ...node, layout: {} }, changed: true, paths: ["layout", "layout.width"] });
+    // L1-31: absent stays absent
+    const expected = structuredClone(node);
+    delete expected.layout;
+    expect(result).toEqual({ record: expected, changed: true, paths: ["layout", "layout.width"] });
   });
 
   it("keeps an unmatched stored width byte for byte until an exact mapped label replaces it", () => {

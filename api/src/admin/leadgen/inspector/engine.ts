@@ -7,7 +7,7 @@ import { dynComponents, dynOptionGroups } from "../../../public/leadgen/dynamic/
 import { escapeHtml } from "../../templates/layout";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { widgetClientTable, widgetServerHtml } from "./adapter";
-import { collect, isUnchanged, load, touch } from "./binder";
+import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { renderControl, renderTabStrip } from "./render";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import type { Binding, CatalogueControl, ControlId, InspectorContext, WidgetBinding } from "./types";
@@ -77,14 +77,16 @@ export function inspectorClientScript(): string {
   var load = ${load.toString()};
   var touch = ${touch.toString()};
   var isUnchanged = ${isUnchanged.toString()};
+  var resolveRowPath = ${resolveRowPath.toString()};
   var binderCollect = ${collect.toString()};
   var live = root.getAttribute('data-insp-live') === 'true';
   var quote = root.getAttribute('data-insp-quote-id');
   var widgets = Object.create(null);
   var entries = Object.create(null);
-  var activeRecord, panel, state, lastCollected;
+  var activeRecord, activeRow, panel, state, lastCollected;
   var fields = Object.create(null);
   var bindings = Object.create(null);
+  var rowPaths = Object.create(null);
   var populating = false;
 
   function each(el, selector, fn) {
@@ -97,6 +99,8 @@ export function inspectorClientScript(): string {
     return record != null && Object.prototype.hasOwnProperty.call(record, key);
   }
   function readPath(record, path) {
+    path = resolveRowPath(record, path, activeRow);
+    if (path === undefined) return undefined;
     return path.split('.').reduce(function (parent, key) {
       return own(parent, key) ? parent[key] : undefined;
     }, record);
@@ -105,6 +109,8 @@ export function inspectorClientScript(): string {
     Object.defineProperty(record, key, { value: value, writable: true, configurable: true, enumerable: true });
   }
   function writePath(record, path, value) {
+    path = resolveRowPath(record, path, activeRow);
+    if (path === undefined) return;
     var keys = path.split('.');
     for (var i = 0; i < keys.length - 1; i++) {
       var key = keys[i];
@@ -126,8 +132,10 @@ export function inspectorClientScript(): string {
     widgets[id] = impl;
   }
   function widgetContext(id) {
-    return { owner: 'part', quoteId: quote === null ? null : Number(quote), live: live,
+    var ctx = { owner: 'part', quoteId: quote === null ? null : Number(quote), live: live,
       controlId: id, config: data.bindings[id].config };
+    if (activeRow !== undefined) ctx.row = activeRow;
+    return ctx;
   }
   function populateWidget(id, field, binding, record) {
     var slot = field.querySelector('[data-insp-widget-slot]');
@@ -148,14 +156,14 @@ export function inspectorClientScript(): string {
       button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option') === label));
     });
   }
-  function populateScalar(id, field, binding, record) {
+  function populateScalar(id, field, binding, record, path) {
     // Decorations belong to one value/selection. Start the next populate
     // from the renderer's original scalar before asking the widgets again.
     if (field.inspectorPlainHtml !== undefined) {
       field.innerHTML = field.inspectorPlainHtml;
       delete field.inspectorPlainHtml;
     }
-    var stored = readPath(record, binding.path);
+    var stored = readPath(record, path);
     var value = stored === undefined ? binding.absentOption : stored;
     var custom = false;
     if (stored !== undefined && binding.valueMap) {
@@ -167,9 +175,13 @@ export function inspectorClientScript(): string {
     } else if (typeof stored === 'number' && binding.number && binding.number.scale) {
       value = stored / binding.number.scale;
     }
-    var locked = live && binding.lock && !state.touched.has('unlock:' + binding.path);
+    var locked = live && binding.lock && !state.touched.has('unlock:' + path);
     if (custom || locked) field.inspectorPlainHtml = field.innerHTML;
     var input = field.querySelector('[data-insp-input]');
+    if (input && path !== binding.path) {
+      if (input.hasAttribute('data-insp-unmapped-path')) input.setAttribute('data-insp-unmapped-path', path);
+      if (input.hasAttribute('data-insp-default-on-path')) input.setAttribute('data-insp-default-on-path', path);
+    }
     var type = field.getAttribute('data-insp-type');
     if (type === 'chips' || type === 'pics') press(field, value);
     else if (input && type === 'toggle') input.checked = stored === true;
@@ -180,7 +192,7 @@ export function inspectorClientScript(): string {
     if (locked) {
       each(field, '[data-insp-input], [data-insp-option]', function (el) { el.setAttribute('disabled', ''); });
       if (widgets.lock && widgets.lock.populate) {
-        widgets.lock.populate(record, field, { controlId: id, path: binding.path, fields: binding.lock.fields });
+        widgets.lock.populate(record, field, { controlId: id, path: path, fields: binding.lock.fields });
       }
     }
   }
@@ -210,17 +222,75 @@ export function inspectorClientScript(): string {
       if (condition) fields[id].hidden = condition.equals.indexOf(readControl(condition.control)) === -1;
     });
   }
-  function populate(entryId, record) {
+  function ownedPath(record, path) {
+    if (path.indexOf('$row') === -1) return path;
+    var owners = [];
+    var bound = resolveRowPath(record, path, function (list) {
+      owners.push({ list: list, item: list[activeRow] });
+      return activeRow;
+    });
+    if (bound !== undefined && owners.length) rowPaths[bound] = { template: path, owners: owners };
+    return bound;
+  }
+  // Replay pending fields against the same list item if the canvas moved it.
+  function currentPath(path) {
+    var bound = rowPaths[path];
+    if (!bound) return path;
+    var depth = 0;
+    return resolveRowPath(activeRecord, bound.template, function (list) {
+      var owner = bound.owners[depth++];
+      if (list[activeRow] === owner.item) return activeRow;
+      var index = list.indexOf(owner.item);
+      if (index !== -1 || list === owner.list) return index;
+      // Studio can rebuild the choice objects. Use its saved index/value rule
+      // (ui-section-studio.ts:5038–5056) only when the list has been rebuilt.
+      if (list === activeRecord.choices && typeof choiceIndexOf === 'function' && owner.item &&
+          !list.some(function (item) { return owner.list.indexOf(item) !== -1; })) {
+        return choiceIndexOf(activeRecord, { index: activeRow, value: owner.item.value });
+      }
+      return -1;
+    });
+  }
+  function bindField(id, record) {
+    var binding = data.bindings[id];
+    if (!binding) return;
+    if (binding.kind === 'widget') {
+      var owns = binding.owns.filter(function (path) { return ownedPath(record, path) !== undefined; });
+      // The callback key identifies the slot even when two slots use one widget.
+      if (owns.length || !binding.owns.length) {
+        bindings[id] = { kind: 'widget', widget: id, covers: [id].concat(binding.covers), owns: owns, row: activeRow };
+      }
+    } else if (binding.kind === 'scalar' && acceptsType(binding, record.type)) {
+      var path = ownedPath(record, binding.path);
+      if (path !== undefined) bindings[id] = path === binding.path ? binding : Object.assign({}, binding, { row: activeRow });
+      return path;
+    }
+  }
+  function populate(entryId, record, target) {
     var next = entries[entryId];
+    var row = target && target.row;
+    if (!target && typeof selectedChoiceObject === 'function') {
+      var choice = selectedChoiceObject(record);
+      row = choice ? record.choices.indexOf(choice) : undefined;
+    }
+    if (state && record === activeRecord && panel === next && row !== activeRow) {
+      // Collect the outgoing row while its fields and widget context still belong to it.
+      var focused = document.activeElement;
+      if (focused && panel && panel.contains(focused)) focused.blur();
+      applyEdits(record, edits());
+      state = null;
+    }
     if (panel && panel !== next) panel.hidden = true;
     if (record !== activeRecord || panel !== next || !state) {
       state = record ? load(record, { live: live }) : null;
       lastCollected = null;
     }
     activeRecord = record;
+    activeRow = row;
     panel = next;
     fields = Object.create(null);
     bindings = Object.create(null);
+    rowPaths = Object.create(null);
     if (!record || !panel) return;
     panel.hidden = false;
     populating = true;
@@ -230,17 +300,12 @@ export function inspectorClientScript(): string {
         var binding = data.bindings[id];
         fields[id] = field;
         if (!binding) return;
+        var path = bindField(id, record);
         if (binding.kind === 'widget') {
-          // The binder calls back by widget key. Scope it to this slot so
-          // two uses of one widget can have different controls and config.
-          bindings[id] = { kind: 'widget', widget: id, covers: [id].concat(binding.covers), owns: binding.owns };
           populateWidget(id, field, binding, record);
         } else if (binding.kind === 'scalar') {
-          field.hidden = !acceptsType(binding, record.type);
-          if (!field.hidden) {
-            bindings[id] = binding;
-            populateScalar(id, field, binding, record);
-          }
+          field.hidden = path === undefined;
+          if (!field.hidden) populateScalar(id, field, binding, record, path);
         }
       });
       updateVisibility();
@@ -254,6 +319,12 @@ export function inspectorClientScript(): string {
     state = load(record, { live: live });
     state.touched = lastCollected.touched;
     activeRecord = record;
+    if (Object.keys(rowPaths).length) {
+      activeRow = lastCollected.row;
+      rowPaths = Object.create(null);
+      bindings = Object.create(null);
+      Object.keys(fields).forEach(function (id) { bindField(id, record); });
+    }
     lastCollected = null;
   }
   function onInput(id) {
@@ -273,7 +344,23 @@ export function inspectorClientScript(): string {
     });
   }
   function applyEdits(record, result) {
-    result.paths.forEach(function (path) { writePath(record, path, readPath(result.record, path)); });
+    result.paths.forEach(function (path) {
+      var destination = currentPath(path);
+      if (destination === undefined) return;
+      var value = readPath(result.record, path);
+      if (value === undefined && readPath(record, destination) === undefined) return;
+      writePath(record, destination, value);
+      // Carry a binder clear through selection changes and concurrent canvas edits.
+      // A sibling added on the canvas still owns its parent.
+      while (value === undefined && path.lastIndexOf('.') !== -1) {
+        path = path.slice(0, path.lastIndexOf('.'));
+        destination = destination.slice(0, destination.lastIndexOf('.'));
+        var parent = readPath(record, destination);
+        if (!parent || typeof parent !== 'object' || Array.isArray(parent) || Object.keys(parent).length ||
+            readPath(result.record, path) !== undefined) break;
+        writePath(record, destination, undefined);
+      }
+    });
   }
   function collectRecord(record) {
     acceptCollected(record);
@@ -281,15 +368,28 @@ export function inspectorClientScript(): string {
     var result = edits();
     // The canvas may have edited siblings or children since this selection.
     // Preserve those edits when the Studio takes the returned record.
-    if (!isUnchanged(state, record)) {
+    var moved = result.paths.some(function (path) { return currentPath(path) !== path; });
+    if (moved || !isUnchanged(state, record)) {
       var current = cloneRecord(record);
       applyEdits(current, result);
+      if (moved) result.changed = JSON.stringify(current) !== JSON.stringify(record);
       result.record = current;
     }
     if (result.changed) {
       var touched = new Set();
-      state.touched.forEach(function (id) { if (id.indexOf('unlock:') === 0) touched.add(id); });
-      lastCollected = { record: result.record, touched: touched };
+      state.touched.forEach(function (id) {
+        if (id.indexOf('unlock:') !== 0) return;
+        var path = currentPath(id.slice('unlock:'.length));
+        if (path !== undefined) touched.add('unlock:' + path);
+      });
+      var row = activeRow;
+      var fieldPath = Object.keys(rowPaths)[0];
+      if (fieldPath !== undefined) {
+        var destination = currentPath(fieldPath);
+        var segment = rowPaths[fieldPath].template.split('.').indexOf('$row');
+        row = destination === undefined ? undefined : Number(destination.split('.')[segment]);
+      }
+      lastCollected = { record: result.record, touched: touched, row: row };
     }
     return { record: result.record, changed: result.changed };
   }
@@ -314,7 +414,7 @@ export function inspectorClientScript(): string {
       var id = control.id;
       var binding = data.bindings[id];
       if (!binding || binding.kind !== 'scalar' || !binding.seed || binding.owner !== 'part' ||
-          binding.path.indexOf('props.') !== 0 || !acceptsType(binding, type)) return;
+          binding.path.indexOf('props.') !== 0 || binding.path.split('.').indexOf('$row') !== -1 || !acceptsType(binding, type)) return;
       if (binding.seed === 'drawn') {
         fromDrawing[id] = binding;
         values[id] = inputValue(control.t, drawnSeeds[id], binding);
