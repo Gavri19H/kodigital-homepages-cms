@@ -54,7 +54,9 @@ import {
 export { FONT_NOT_SERVED_NOTE, THEME_RECORD_FONT_LEGACY_NAMES };
 import { getFunnelDesign } from "../../public/leadgen/designs/registry";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
+import { dynThemeGroups } from "../../public/leadgen/dynamic/registry";
 import { DYN_THEME_GROUP_KEYS } from "../../public/leadgen/dynamic/shared/theme-groups";
+import { themeLinkColour } from "../../public/leadgen/dynamic/theme-page";
 import {
   dynThemeShapesOptions, dynThemeTabs, dynThemeTabSections, type DynThemeTab,
   type DynThemeTabSection, type DynThemeShapesOption,
@@ -88,8 +90,10 @@ import {
   THEME_RECORD_ROLE_KEYS,
   THEME_RECORD_ROLE_TO_TOKEN_ROLE,
   WCAG_AA_MIN_CONTRAST,
+  compositeHexOver,
   contrastRatioAA,
   funnelTokenRoleLabel,
+  isFunnelTokenRole,
   parseHexColor,
   resolveTokens,
   themeFooterPalette,
@@ -692,9 +696,17 @@ function renderReadability(theme: ThemeRecord, funnelId: string | undefined): st
   function label(role: Background): string {
     return Object.hasOwn(labels, role) ? labels[role as keyof typeof labels] : funnelTokenRoleLabel(role);
   }
+  const linksAvailable = dynThemeGroups().some(group => group.key === "links");
+  const storedLink = linksAvailable ? theme.dyn?.links?.colour : undefined;
+  const linkRole = isFunnelTokenRole(storedLink) ? storedLink : undefined;
+  const linkHex = linkRole ? undefined : themeLinkColour(storedLink);
+  const linkTarget = linkHex ? "links" : linkRole ?? "brand_primary";
+  const linkColour = linkHex ? compositeHexOver(linkHex, roles.page_background) ?? linkHex : roles[linkRole ?? "brand_primary"];
   const suggestions = new Map<string, ReturnType<typeof nearestReadableColour>>();
   const rows = pairs.map(([fg, bg]) => {
-    const colour = roles[fg], surface = backgrounds[bg];
+    const isLink = fg === "brand_primary" && bg === "page_background";
+    const target = isLink ? linkTarget : fg;
+    const colour = isLink ? linkColour : roles[fg], surface = backgrounds[bg];
     const verdict = contrastRatioAA(colour, surface);
     const combination = colour + "/" + surface;
     if (verdict && !verdict.passes && !suggestions.has(combination)) {
@@ -702,15 +714,17 @@ function renderReadability(theme: ThemeRecord, funnelId: string | undefined): st
     }
     const suggestion = suggestions.get(combination);
     const id = `${fg}-${bg}`;
-    let ink = label(fg);
+    const colourLabel = target === "links" ? "Link text" : label(target);
+    let ink = colourLabel;
     if (fg === "card_background") ink = bg === "tooltip" || bg === "range_label" ? "Label text (Cards)" : "Progress numbers (Cards)";
-    if (fg === "brand_primary" && bg === "page_background") ink = "Brand (as link text)";
+    if (isLink && target !== "links") ink = `${target === "brand_primary" ? "Brand" : colourLabel} (as link text)`;
     const ratio = verdict ? `${verdict.ratio} : 1` : "Unavailable";
     const result = verdict ? (verdict.passes ? "Readable" : "Hard to read") : "Cannot measure";
-    return `<tr data-tm-read-pair="${id}" data-tm-fg="${fg}" data-tm-bg="${bg}" data-fg-colour="${escapeHtml(colour)}" data-bg-colour="${escapeHtml(surface)}" data-ratio="${verdict?.ratio ?? ""}" tabindex="-1">
+    return `<tr data-tm-read-pair="${id}" data-tm-fg="${target}" data-tm-bg="${bg}" data-fg-colour="${escapeHtml(colour)}" data-bg-colour="${escapeHtml(surface)}" data-ratio="${verdict?.ratio ?? ""}" tabindex="-1">
       <td>${ink}</td><td>${label(bg)}</td><td>${ratio}</td><td data-tm-read-result>${result}</td></tr>
-      ${suggestion ? `<tr data-tm-suggestion-for="${id}"><td colspan="4">Suggested ${label(fg)} colour <strong>${suggestion.hex}</strong> (${suggestion.ratio} : 1).
-        <div><button type="button" data-tm-use-colour="${suggestion.hex}" data-role="${fg}">Use it</button>
+      ${suggestion ? `<tr data-tm-suggestion-for="${id}"><td colspan="4">Suggested ${colourLabel} colour <strong>${suggestion.hex}</strong> (${suggestion.ratio} : 1).
+        <div><button type="button" data-tm-use-colour="${suggestion.hex}" data-role="${target}">Use it</button>
+        ${isLink && linksAvailable ? `<button type="button" data-tm-use-colour="${suggestion.hex}" data-role="links">Use it for links only</button>` : ""}
         <button type="button" data-tm-ignore-pair="${id}">Ignore for this funnel</button></div></td></tr>` : ""}`;
   }).join("");
   return `<section id="tm-readability" role="region" aria-labelledby="tm-colours-readable-tab" data-theme-id="${escapeHtml(theme.id)}" data-scope="${escapeHtml(funnelId ?? theme.id)}" data-href="${escapeHtml(buildThemesHref(theme.id, ""))}" hidden>
@@ -2029,10 +2043,11 @@ export const THEME_MGR_SCRIPT = `
     function pairRow(id) { return results.querySelector('[data-tm-read-pair="' + id + '"]'); }
     function paint() {
       var count = 0, first, affected;
+      var busy = stale || loading || fixing || isSaving();
       Array.prototype.forEach.call(results.querySelectorAll('[data-tm-suggestion-for]'), function (action) {
         var pair = action.getAttribute('data-tm-suggestion-for'), row = pairRow(pair);
         action.hidden = preference(scope + pair) === coloursOf(row);
-        action.querySelector('[data-tm-use-colour]').disabled = stale || loading || isSaving();
+        Array.prototype.forEach.call(action.querySelectorAll('[data-tm-use-colour]'), function (button) { button.disabled = busy; });
         if (action.hidden) {
           row.querySelector('[data-tm-read-result]').textContent = 'Ignored for this funnel';
         } else {
@@ -2045,7 +2060,7 @@ export const THEME_MGR_SCRIPT = `
       var shown = affected || first;
       mainSuggestion = shown && results.querySelector('[data-tm-suggestion-for="' + shown.getAttribute('data-tm-read-pair') + '"]').querySelector('[data-tm-use-colour]');
       quickFix.hidden = !warn.checked || !mainSuggestion || stale;
-      quickFix.disabled = quickFix.hidden || isSaving();
+      quickFix.disabled = quickFix.hidden || busy;
       warning.hidden = !warn.checked || (error.hidden && (!count || stale));
       if (!error.hidden) {
         warning.textContent = 'The readability check could not be refreshed. Try again in Readable.';
@@ -2113,15 +2128,22 @@ export const THEME_MGR_SCRIPT = `
     });
     warning.addEventListener('click', function () { readableTab.click(); readableTab.focus(); });
     function useSuggestion(button, trigger) {
-      if (!button || stale || loading || isSaving() || button.disabled) return;
-      var changes = {};
-      changes[button.getAttribute('data-role')] = button.getAttribute('data-tm-use-colour');
+      if (!button || stale || loading || fixing || isSaving() || button.disabled) return;
+      var role = button.getAttribute('data-role'), colour = button.getAttribute('data-tm-use-colour');
       focusAfterFix = { button: trigger, main: trigger === quickFix,
         pair: button.closest('[data-tm-suggestion-for]').getAttribute('data-tm-suggestion-for') };
       fixing = true;
-      // A suggestion edits its one role. Manual brand picks follow the
-      // operator's Brand and buttons link.
-      save(changes, trigger, function () { focusAfterFix = null; }).then(function () { fixing = false; });
+      paint();
+      function failed() { focusAfterFix = null; }
+      var saved;
+      if (role === 'links') {
+        saved = patchTheme(panel.getAttribute('data-theme-id'), { dyn: { links: { colour: colour } } }, null, failed);
+      } else {
+        var changes = {};
+        changes[role] = colour;
+        saved = save(changes, trigger, failed);
+      }
+      saved.then(function () { fixing = false; paint(); });
     }
     quickFix.addEventListener('click', function () {
       if (!quickFix.disabled) useSuggestion(mainSuggestion, quickFix);
@@ -2129,7 +2151,7 @@ export const THEME_MGR_SCRIPT = `
     document.getElementById('tm-read-retry').addEventListener('click', refresh);
     results.addEventListener('click', function (event) {
       var button = event.target.closest('button');
-      if (!button || stale || isSaving()) return;
+      if (!button || stale || fixing || isSaving()) return;
       var ignore = button.getAttribute('data-tm-ignore-pair');
       if (ignore) {
         var row = pairRow(ignore);
