@@ -11,6 +11,8 @@ export type ControlId = string;
 export interface CatalogueOption {
   label: string;
   isNew: boolean;
+  m?: string;
+  html?: string;
 }
 
 export interface CatalogueControl {
@@ -22,6 +24,8 @@ export interface CatalogueControl {
   options?: readonly CatalogueOption[];
   /** The catalogue value used to seed a new part. */
   drawn?: unknown;
+  swatch?: string;
+  open?: boolean;
   cols?: readonly string[];
   unit?: string;
   suffix?: string;

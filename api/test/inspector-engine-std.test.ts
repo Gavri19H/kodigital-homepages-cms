@@ -4,6 +4,7 @@ import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { checkConformance, type ConformanceProblem } from "../src/admin/leadgen/inspector/conformance";
 import { allControlsOf, std } from "../src/admin/leadgen/inspector/engine";
 import { ENTRY_OWNER, SPEC_FILES, TYPE_MAPS } from "../src/admin/leadgen/inspector/spec";
+import { PENDING_CONTROLS } from "../src/admin/leadgen/inspector/spec/pending";
 import type { Binding, CatalogueControl, ControlId } from "../src/admin/leadgen/inspector/types";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
 import { LEADGEN_GAP_TOKENS, validateSectionContent } from "../src/public/leadgen/components/content-schema";
@@ -73,13 +74,29 @@ describe("shared inspector bindings", () => {
   });
 
   it("claims exactly the standard forms in every eligible entry, using that entry's own control IDs", () => {
-    const actualCounts: Record<string, number> = {};
+    const node = { type: "TextBlock", question_id: "spacing", props: { text: "Body" } };
+    expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
+    const spacingKey = ALL_KEYS.find(key => key.id === "K6a-01");
+    const spacingSupported = spacingKey?.record === "part" && spacingKey.path === "props.dyn.spacing.space_above_below"
+      && ["none", ...LEADGEN_GAP_TOKENS].every(stored => {
+        const props = { ...node.props, dyn: { spacing: { space_above_below: stored } } };
+        return validateSectionContent({ components: [{ ...node, props }] }).ok;
+      });
+    const actualCounts: Record<string, number> = { [space]: 0 };
+    let drawnSpacing = 0;
     expect(sharedForms.size).toBe(Object.keys(counts).length);
     for (const entry of parts) {
       const controls = fields(entry.controls);
-      const expected = controls.filter(c => matchesSharedForm(c) && !(entry.id === "part-button" && c.label === width));
+      const expected = controls.filter(c => matchesSharedForm(c) && (spacingSupported || c.label !== space)
+        && !(entry.id === "part-button" && c.label === width));
       const bindings = std(entry.id);
       const claimed = claimedIds(bindings);
+      for (const control of controls.filter(c => matchesSharedForm(c) && c.label === space)) {
+        drawnSpacing++;
+        if (!spacingSupported) {
+          expect(PENDING_CONTROLS[control.id], control.id).toBe("validator does not accept dyn.spacing yet (K6a-01)");
+        }
+      }
       // Comparing arrays also detects a control claimed by two bindings.
       expect(claimed.sort(), entry.id).toEqual(expected.map(c => c.id).sort());
       for (const [id, binding] of Object.entries(bindings)) {
@@ -94,7 +111,8 @@ describe("shared inspector bindings", () => {
         { kind: "widget", widget: "timeline", covers, owns: ["props.dyn.motion"] },
       ] : []);
     }
-    expect(actualCounts).toEqual(counts);
+    expect(drawnSpacing).toBe(59);
+    expect(actualCounts).toEqual({ ...counts, [space]: spacingSupported ? 59 : 0 });
   });
 
   it("uses the node fields, actions and widget ownership from the Studio", () => {
@@ -169,7 +187,7 @@ describe("shared inspector bindings", () => {
     }
   });
 
-  it("reports exactly the missing spacing key and unmapped component samples in the real conformance checks", () => {
+  it("reports exactly the unmapped component samples in the real conformance checks", () => {
     const specs = SPEC_FILES.map(spec => {
       if (!spec.entries.some(id => parts.some(entry => entry.id === id))) return spec;
       const bindings = Object.assign({}, ...spec.entries.map(std)) as Record<ControlId, Binding>;
@@ -178,15 +196,12 @@ describe("shared inspector bindings", () => {
     });
     const problems = checkConformance({ catalogue: CATALOGUE, specs, widgets: inspectorWidgets(), keys: ALL_KEYS, liveSections: [] });
     const mappedEntries = new Set(TYPE_MAPS.flatMap(map => Object.values(map)));
-    const missingSpacingKey = !ALL_KEYS.some(key => key.id === "K6a-01");
     const expected: ConformanceProblem[] = [];
     for (const entry of parts) {
       const noSample = wave0UnmappedEntries.has(entry.id) && !mappedEntries.has(entry.id);
       for (const control of fields(entry.controls).filter(matchesSharedForm)) {
         let message: string;
-        if (missingSpacingKey && control.label === space) {
-          message = 'Key "K6a-01" does not match part at props.dyn.spacing.space_above_below.';
-        } else if (noSample && control.label === "Name in reports") {
+        if (noSample && control.label === "Name in reports") {
           message = `No component type to validate question_key for ${entry.id}.`;
         } else if (noSample && control.label === width && entry.id !== "part-button") {
           message = `No component type to validate layout.width for ${entry.id}.`;

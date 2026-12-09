@@ -36,8 +36,10 @@ export function widgetClientTable(): string {
   const registrations = inspectorWidgets().map(({ id, owns, source }) => {
     const key = jsonForScriptTag(id);
     switch (source.kind) {
-      case "dyn-group":
-        return `widget(${key}, dynGroupWidget(${jsonForScriptTag(source.groupKey)}));`;
+      case "dyn-group": {
+        const group = dynInspectorGroups().find(item => item.key === source.groupKey);
+        return `widget(${key}, dynGroupWidget(${jsonForScriptTag(source.groupKey)}, ${jsonForScriptTag(group?.title ?? source.groupKey)}));`;
+      }
       case "legacy-dom":
         return `widget(${key}, legacyWidget(${jsonForScriptTag(source.selector)}, ${jsonForScriptTag(owns)},
       ${islandFunction(source.populate)}, ${islandFunction(source.collect)}));`;
@@ -50,26 +52,60 @@ export function widgetClientTable(): string {
   // group gets a stable scratch identity: existing collectors such as
   // l6_visual_kind repopulate (discarding edits) if given a different object.
   return `
-  function dynGroupWidget(key) {
+  function dynGroupWidget(key, title) {
     function group() {
       var registry = window.__LG_STUDIO_DYN__;
       return registry && registry._groups[key];
+    }
+    function clearFieldError(slot) {
+      var alert = slot.querySelector('[data-insp-group-error]');
+      if (alert) slot.removeChild(alert);
+    }
+    function showError(slot, action, alert, hint) {
+      var caption = slot.closest('[data-insp-control]').querySelector('.form-label');
+      var name = (caption && caption.textContent.trim()) || title;
+      var message = 'Could not ' + action + ' “' + name + '”.' + (hint || '');
+      if (!alert) {
+        clearFieldError(slot);
+        alert = document.createElement('p');
+        alert.setAttribute('data-insp-group-error', '');
+        alert.setAttribute('role', 'alert');
+        alert.className = 'alert alert-error';
+        slot.appendChild(alert);
+      }
+      alert.textContent = message;
+      alert.hidden = false;
+      return message;
+    }
+    function saveError(slot) {
+      var save = document.getElementById('lg-section-save');
+      // Save disables its button before collecting. A direct retry is safe
+      // unless selectComponent already moved the Studio to another record.
+      var moved = typeof selectedNode === 'function' && selectedNode() !== activeRecord;
+      if (save) save.disabled = moved;
+      slot.inspectorBlockedSave = moved && save;
+      return new Error(showError(slot, 'save', document.getElementById('lg-section-error'),
+        moved ? ' Reselect the part to try again.' : ''));
     }
     return {
       populate: function (record, slot) {
         var impl = group();
         slot.inspectorGroupDraft = null;
+        clearFieldError(slot);
         if (!impl) return;
         try {
           var scratch = cloneRecord(record);
           impl.populate(scratch, slot);
           slot.inspectorGroupDraft = scratch;
-        } catch (error) { console.error('Studio group', key, 'populate', error); }
+        } catch (error) {
+          console.error('Studio group', key, 'populate', error);
+          showError(slot, 'load');
+        }
       },
       collect: function (record, slot) {
         var impl = group();
         var scratch = slot.inspectorGroupDraft;
-        if (!impl || !scratch) return;
+        if (!impl || !scratch) throw saveError(slot);
         replaceFields(scratch, cloneRecord(record));
         // studio-slots.ts:168-188. Publish only a successful collection.
         try {
@@ -78,6 +114,12 @@ export function widgetClientTable(): string {
         } catch (error) {
           replaceFields(scratch, cloneRecord(record));
           console.error('Studio group', key, 'collect', error);
+          throw saveError(slot);
+        }
+        clearFieldError(slot);
+        if (slot.inspectorBlockedSave) {
+          slot.inspectorBlockedSave.disabled = false;
+          slot.inspectorBlockedSave = null;
         }
       }
     };

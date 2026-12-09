@@ -6,7 +6,8 @@ import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
 import { checkConformance, formatProblems, type ConformanceInput } from "../src/admin/leadgen/inspector/conformance";
 import * as engine from "../src/admin/leadgen/inspector/engine";
 import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
-import type { Binding, ScalarBinding, SpecFile } from "../src/admin/leadgen/inspector/types";
+import { PENDING_CONTROLS } from "../src/admin/leadgen/inspector/spec/pending";
+import type { Binding, CatalogueControl, ScalarBinding, SpecFile } from "../src/admin/leadgen/inspector/types";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
 import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
 import { ALL_KEYS, type KeyDef } from "../src/public/leadgen/dynamic/keys";
@@ -14,6 +15,9 @@ import { ALL_KEYS, type KeyDef } from "../src/public/leadgen/dynamic/keys";
 const path = fileURLToPath(new URL(
   "../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/sections.json", import.meta.url,
 ));
+const hasLiveCopy = existsSync(path);
+const skipLiveCopy = !hasLiveCopy && process.env.REQUIRE_LIVE_COPY !== "1";
+if (skipLiveCopy) console.warn(`Skipping live-section conformance checks because the section copy is missing at ${path}.`);
 const button = "part-button";
 const label = button + "/content/label";
 const corners = button + "/style/corners";
@@ -27,21 +31,28 @@ function real(liveSections: readonly unknown[] = []): ConformanceInput {
 function editSpec(input: ConformanceInput, entry: string, edit: (spec: SpecFile) => SpecFile): ConformanceInput {
   const index = input.specs.findIndex(spec => spec.entries.includes(entry));
   expect(index).toBeGreaterThanOrEqual(0);
-  let subject = input.specs[index]!;
-  // Later waves bind these controls. Recreate the pending starting point only in
-  // the copy under mutation. The real-input assertions always use SPEC_FILES as shipped.
-  if (subject === SPEC_FILES[index] && Object.keys(subject.bindings).length) {
-    subject = { ...subject, bindings: {}, pending: engine.allControlsOf(subject.entries) };
-  }
-  const changed = edit(subject);
+  const changed = edit(input.specs[index]!);
   return { ...input, specs: input.specs.map((spec, i) => i === index ? changed : spec) };
 }
 
+// A mutation replaces only its target claims, whether they ship pending, bound individually,
+// or inside a widget. Keep the rest of an affected widget's coverage present in the fixture.
+function withoutClaims(spec: SpecFile, ids: readonly string[]): SpecFile {
+  const bindings: Record<string, Binding> = {};
+  for (const [id, binding] of Object.entries(spec.bindings)) {
+    const covered = binding.kind === "widget" ? [id, ...binding.covers] : [id];
+    if (covered.some(control => ids.includes(control))) {
+      for (const control of covered) if (!ids.includes(control)) bindings[control] = readOnly;
+    } else bindings[id] = binding;
+  }
+  return { ...spec, bindings, pending: spec.pending.filter(id => !ids.includes(id)) };
+}
+
 function bind(input: ConformanceInput, entry: string, id: string, binding: Binding): ConformanceInput {
-  const bound = new Set([id, ...(binding.kind === "widget" ? binding.covers : [])]);
-  return editSpec(input, entry, spec => ({
-    ...spec, bindings: { ...spec.bindings, [id]: binding }, pending: spec.pending.filter(key => !bound.has(key)),
-  }));
+  return editSpec(input, entry, spec => {
+    const base = withoutClaims(spec, binding.kind === "widget" ? [id, ...binding.covers] : [id]);
+    return { ...base, bindings: { ...base.bindings, [id]: binding } };
+  });
 }
 
 function scalar(path: string, changes: Partial<ScalarBinding> = {}): ScalarBinding {
@@ -53,9 +64,8 @@ function expectGreen(input: ConformanceInput): void {
   expect(problems, formatProblems(problems)).toEqual([]);
 }
 
-// The standard test setup disables dynamic packs for filenames outside dyn-*.test.ts.
-// Exercise the real option-group validators without resetting the shared widget registry.
-beforeAll(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
+// Spec modules can call std() on import. Resolve their bindings with the production validators.
+vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 afterAll(() => { vi.unstubAllGlobals(); });
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -66,16 +76,36 @@ describe("inspector catalogue conformance", () => {
     expectGreen(real());
   });
 
-  it("1 — names the owner and nested control missing from pending", () => {
+  it("lists exactly the unbound drawn controls as explicit pending exceptions with reasons", () => {
+    const unbound = new Set<string>();
+    function addDrawings(controls: readonly CatalogueControl[]): void {
+      for (const control of controls) {
+        if (control.t !== "note" && control.t !== "group") unbound.add(control.id);
+        if (control.items) addDrawings(control.items);
+      }
+    }
+    for (const entry of CATALOGUE) addDrawings(entry.controls);
+    for (const spec of SPEC_FILES) {
+      for (const [id, binding] of Object.entries(spec.bindings)) {
+        unbound.delete(id);
+        if (binding.kind === "widget") for (const id of binding.covers) unbound.delete(id);
+      }
+    }
+    expect(new Set(Object.keys(PENDING_CONTROLS))).toEqual(unbound);
+    expect(Object.entries(PENDING_CONTROLS).filter(([, reason]) => !reason?.trim())).toEqual([]);
+  });
+
+  it("1 — names the owner and nested control with no claim", () => {
     const id = button + "/content/advanced/part-id";
-    const input = editSpec(real(), button, spec => ({ ...spec, pending: spec.pending.filter(p => p !== id) }));
+    const input = editSpec(real(), button, spec => withoutClaims(spec, [id]));
     expect(checkConformance(input)).toEqual([expect.objectContaining({ check: 1, lane: "3", entry: button, control: id })]);
   });
 
   it("1 — rejects a control both bound and pending, and a repeated pending id", () => {
-    const input = editSpec(real(), button, spec => ({
-      ...spec, bindings: { ...spec.bindings, [label]: readOnly }, pending: [...spec.pending, corners],
-    }));
+    const input = editSpec(real(), button, spec => {
+      const base = withoutClaims(spec, [label, corners]);
+      return { ...base, bindings: { ...base.bindings, [label]: readOnly }, pending: [...base.pending, label, corners, corners] };
+    });
     expect(checkConformance(input)).toEqual([label, corners].map(control =>
       expect.objectContaining({ check: 1, lane: "3", entry: button, control })));
   });
@@ -99,7 +129,7 @@ describe("inspector catalogue conformance", () => {
   });
 
   it("3 — rejects a binding moved to another spec even when both files share a lane", () => {
-    const removed = editSpec(real(), button, spec => ({ ...spec, pending: spec.pending.filter(id => id !== label) }));
+    const removed = editSpec(real(), button, spec => withoutClaims(spec, [label]));
     const moved = bind(removed, "part-choice", label, readOnly);
     expect(checkConformance(moved)).toEqual([expect.objectContaining({ check: 3, lane: "3", entry: button, control: label })]);
   });
@@ -166,7 +196,7 @@ describe("inspector catalogue conformance", () => {
     const widget = { kind: "widget", widget: "advanced", covers: [label, corners], owns: [] } as const;
     const input = bind(real(), button, label, widget);
     expectGreen(input);
-    const overlap = bind(input, button, corners, readOnly);
+    const overlap = editSpec(input, button, spec => ({ ...spec, bindings: { ...spec.bindings, [corners]: readOnly } }));
     expect(checkConformance(overlap)).toEqual([expect.objectContaining({ check: 1, lane: "3", entry: button, control: corners })]);
     expect(checkConformance(bind(real(), button, label, { ...widget, widget: "nope" }))).toEqual([
       expect.objectContaining({ check: 6, lane: "3", entry: button, control: label, message: expect.stringContaining("nope") }),
@@ -187,7 +217,7 @@ describe("inspector catalogue conformance", () => {
     let input = bind(real(), button, extra, readOnly);
     const other = "part-headline/content/not-in-catalogue";
     input = bind(input, "part-headline", other, readOnly);
-    input = editSpec(input, button, spec => ({ ...spec, pending: spec.pending.filter(id => id !== label) }));
+    input = editSpec(input, button, spec => withoutClaims(spec, [label]));
     const output = formatProblems(checkConformance(input));
     expect(output.match(/^Lane .+$/gm)).toEqual(["Lane 3", "Lane 4"]);
     const [lane3, lane4] = output.split("Lane 4");
@@ -204,10 +234,13 @@ describe("inspector catalogue conformance", () => {
   });
 });
 
-describe.skipIf(!existsSync(path))("inspector conformance on the live section copy", () => {
+describe.skipIf(skipLiveCopy)("inspector conformance on the live section copy", () => {
   type Row = { id: number; content_json: string };
   let rows: Row[];
-  beforeAll(() => { rows = JSON.parse(readFileSync(path, "utf8")); });
+  beforeAll(() => {
+    if (!hasLiveCopy) throw new Error(`REQUIRE_LIVE_COPY=1 requires the live section copy for conformance checks at ${path}.`);
+    rows = JSON.parse(readFileSync(path, "utf8"));
+  });
 
   it("returns zero problems for checks 1–7 on the real inputs and every copied section", () => {
     expect(rows.length).toBeGreaterThan(0);

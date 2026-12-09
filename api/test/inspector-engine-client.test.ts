@@ -259,7 +259,9 @@ describe("the shipped inspector in the Studio island", () => {
       scratch.props = { dyn: { choice_look: { partial: true } } };
       throw new Error("Incomplete group");
     });
-    expect(ui.client.collect(node)).toEqual({ record: node, changed: false });
+    // W0 review m6/m7: a partial collection must stop Save and name the control.
+    expect(() => ui.client.collect(node)).toThrow("Could not save “Answers”.");
+    expect(ui.field(answers).querySelector('[role="alert"]')?.textContent).toBe("Could not save “Answers”.");
     expect(ui.errors).toHaveBeenCalledOnce();
     expect(ui.client.collect(node)).toEqual({
       record: { ...node, props: { dyn: { choice_look: { phone_cols: 2 } } } }, changed: true,

@@ -54,9 +54,13 @@ describe("shipped inspector catalogue", () => {
     expect(controls.get("part-button/content/advanced/part-id")).toMatchObject({
       label: "Part id", groupPath: ["Advanced"], drawn: "c_7f3a2c", suffix: "read-only",
     });
-    expect(controls.get("part-button/style/look")?.options).toEqual(
-      ["Filled", "Outline", "Soft", "Text link"].map(label => ({ label, isNew: false })),
-    );
+    // catalogue drawings ship (W0 review M5)
+    expect(controls.get("part-button/style/look")?.options).toEqual([
+      { label: "Filled", isNew: false, m: "m-bf" },
+      { label: "Outline", isNew: false, m: "m-bo" },
+      { label: "Soft", isNew: false, m: "m-bs" },
+      { label: "Text link", isNew: false, m: "m-bl" },
+    ]);
     expect(controls.get("part-button/action/can-be-tapped")?.options).toContainEqual({
       label: "When the answers on this screen are valid", isNew: true,
     });

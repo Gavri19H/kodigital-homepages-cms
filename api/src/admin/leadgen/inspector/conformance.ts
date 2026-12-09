@@ -6,6 +6,7 @@ import { dynComponents, dynOptionGroups } from "../../../public/leadgen/dynamic/
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
 import { collect, isUnchanged, load, touch } from "./binder";
 import { entryForNode } from "./engine";
+import { PENDING_CONTROLS } from "./spec/pending";
 import type {
   Binding, CatalogueControl, CatalogueEntry, ControlId, ExecLane, InspectorWidgetDef, ScalarBinding, SpecFile,
 } from "./types";
@@ -315,6 +316,7 @@ export function checkConformance(input: ConformanceInput): ConformanceProblem[] 
   const keys = new Map(input.keys.map(key => [key.id, key]));
   const widgets = new Set(input.widgets.map(widget => widget.id));
   const claims = new Map<ControlId, number>();
+  const pendingWithoutReason = new Set<ControlId>();
   const parts = readLiveParts(input.liveSections, report);
   for (const spec of input.specs) {
     function claim(id: ControlId): void {
@@ -330,7 +332,10 @@ export function checkConformance(input: ConformanceInput): ConformanceProblem[] 
           : "This spec claims a control whose entry has no owner.");
       }
     }
-    for (const id of spec.pending) claim(id);
+    for (const id of spec.pending) {
+      claim(id);
+      if (!Object.hasOwn(PENDING_CONTROLS, id) || !PENDING_CONTROLS[id]?.trim()) pendingWithoutReason.add(id);
+    }
     const byEntry = new Map<string, Record<ControlId, Binding>>();
     for (const [id, binding] of Object.entries(spec.bindings)) {
       claim(id);
@@ -371,10 +376,14 @@ export function checkConformance(input: ConformanceInput): ConformanceProblem[] 
     }
   }
   for (const [id, control] of controls) {
-    if (control.t === "note" || control.t === "group" || claims.get(id) === 1) continue;
+    if (control.t === "note" || control.t === "group") continue;
+    const count = claims.get(id) ?? 0;
+    if (count === 1 && !pendingWithoutReason.has(id)) continue;
     const entry = entryOf.get(id)!;
     for (const lane of new Set(owners.get(entry) ?? [null])) {
-      report(1, lane, entry, id, `Expected one binding or pending slot, found ${claims.get(id) ?? 0}.`);
+      report(1, lane, entry, id, count === 1
+        ? "Pending control needs an explicit, nonblank reason in PENDING_CONTROLS."
+        : `Expected one binding or pending slot, found ${count}.`);
     }
   }
   return problems;
