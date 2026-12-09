@@ -129,10 +129,10 @@ async function putConnectors(c: AdminContext, validate: typeof validateConnector
   if (!quote) return c.json({ error: "Funnel not found." }, 404);
   const db = c.env.DB;
   const ifMatch = c.req.header("If-Match")?.trim();
+  const snapshot = await readConnectorsSnapshot(db, quote.id);
   let guard = "";
   let expected: (string | number)[] = [];
   if (ifMatch !== undefined && ifMatch !== "*") {
-    const snapshot = await readConnectorsSnapshot(db, quote.id);
     if (!snapshot) return staleSettings(c);
     const etag = connectorsEtag(snapshot.area);
     // The edge can weaken a GET tag. Use the progress route's comparison (l6/progress-handlers.ts:105–109).
@@ -160,6 +160,12 @@ async function putConnectors(c: AdminContext, validate: typeof validateConnector
   const issues = validate(body, { secretAnswerKeys, popupIds });
   if (issues.length) return c.json({ issues }, 400);
   const area = editableArea(body as ConnectorsArea);
+  const json = JSON.stringify(body);
+  if (snapshot) {
+    // Opening the default empty area on a quote without a row must leave it absent.
+    const stored = snapshot.json ?? JSON.stringify({ ...snapshot.area, secret_answers: secretAnswerKeys });
+    if (json === stored) return c.json(snapshot.area);
+  }
 
   // A copy shares its source's connector IDs and keys. Read the previous
   // membership, check the other quotes and replace this area in one D1 write.
@@ -189,7 +195,7 @@ async function putConnectors(c: AdminContext, validate: typeof validateConnector
       INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at)
       ${source}
       ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at
-    `).bind(quote.id, JSON.stringify(body), ...expected),
+    `).bind(quote.id, json, ...expected),
   ]);
   if (guard && results[1]!.meta.changes === 0) return staleSettings(c);
   // The next visit served by this isolate uses the saved settings at once.

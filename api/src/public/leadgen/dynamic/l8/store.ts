@@ -224,8 +224,7 @@ function clearPricesAndCodes(db: D1Database, publicId: string, scope: string): D
   ];
 }
 
-async function writeOffer(db: D1Database, doc: OfferToWrite, storedSettings?: string): Promise<boolean> {
-  const settings = JSON.stringify(settingsForStorage(doc));
+async function writeOffer(db: D1Database, doc: OfferToWrite, settings = JSON.stringify(settingsForStorage(doc)), storedSettings?: string): Promise<boolean> {
   const fromLink = Number(doc.codes.from_link);
   // Bound JSON arrays keep the number of bindings constant as the catalog grows.
   const products = JSON.stringify(doc.products);
@@ -292,13 +291,25 @@ export async function createProductOffer(db: D1Database, value: unknown): Promis
   return doc;
 }
 
+function catalogText({ name, provider, mode, status, products, price_lists, codes }: OfferDoc): string {
+  // Product columns have a fixed storage order. Payment fields travel in settings_json.
+  // Keep the order of rows and of the JSON values within each row.
+  const rows = products.map(p => [
+    p.id, p.key, p.name, p.kind, p.addon, p.regular_cents, p.first_cents, p.interval.unit, p.interval.count,
+    p.renews_into, p.trial_days, p.provider_ref, p.labels,
+  ]);
+  return JSON.stringify([name, provider, mode, status, rows, price_lists, codes]);
+}
+
 export async function saveProductOffer(db: D1Database, publicId: string, value: unknown): Promise<OfferDoc | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const saved = await readOfferSnapshot(db, publicId);
     if (!saved) return null;
     const doc = identifyOffer(validatedEdit(value, saved.doc), saved.doc);
+    const settings = JSON.stringify(settingsForStorage(doc));
+    if (settings === saved.storedSettings && catalogText(doc) === catalogText(saved.doc)) return saved.doc;
     try {
-      return await writeOffer(db, doc, saved.storedSettings) ? loadProductOffer(db, publicId) : null;
+      return await writeOffer(db, doc, settings, saved.storedSettings) ? loadProductOffer(db, publicId) : null;
     } catch (error) {
       const message = error instanceof Error ? `${error.message} ${error.cause ?? ""}` : String(error);
       if (!message.includes("NOT NULL constraint failed: leadgen_dyn_product_offers.settings_json")) throw error;
