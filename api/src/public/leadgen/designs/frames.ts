@@ -257,6 +257,7 @@ export interface FrameHeaderCtaConfig {
 
 export interface FrameHeaderConfig {
   enabled: boolean;
+  background_role?: FunnelTokenRole;
   logo_source: (typeof FRAME_LOGO_SOURCES)[number];
   logo_media_id: string | null; // manual only
   logo_size: (typeof FRAME_SIZES)[number];
@@ -1210,6 +1211,7 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
     label: "header",
     fields: {
       enabled: bool,
+      background_role: role,
       logo_source: oneOf(FRAME_LOGO_SOURCES),
       logo_media_id: { kind: "media_id_or_null" },
       logo_size: oneOf(FRAME_SIZES),

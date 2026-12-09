@@ -67,7 +67,7 @@ import type { EffectiveTokens } from "./theme";
 // enum -> pre-vetted CSS-stack lookup (the SAME table headline_font/
 // body_font already render through); the footer's independent font family
 // reuses it rather than inventing a second lookup.
-import { baseTokenForRole, followTheme, themeFooterPalette, THEME_RECORD_FONT_STACKS } from "./theme";
+import { baseTokenForRole, followTheme, isFunnelTokenRole, themeFooterPalette, THEME_RECORD_FONT_STACKS } from "./theme";
 import type {
   EffectiveFrameConfig,
   FrameBackgroundConfig,
@@ -353,6 +353,12 @@ function logoNodeProps(
 // ---------------------------------------------------------------------------
 // Region renderers (config → synthesized preset nodes)
 // ---------------------------------------------------------------------------
+
+function renderHeaderBackgroundStyle(header: FrameHeaderConfig): string {
+  if (!header.enabled || !isFunnelTokenRole(header.background_role)) return "";
+  const band = "#lg-funnel-root .lg-frame-header";
+  return `<style>${band},${band} .lg-header,${band} .lg-frame-header-extras{background-color:var(--lg-role-${header.background_role})}</style>`;
+}
 
 // Header call-CTA (§3.3 header.cta {label, href|tel}) — href derivation
 // mirrors renderHeaderBar's CTA leg (tel: prefixed when the raw tel lacks it);
@@ -1557,6 +1563,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     ` data-quote-id="${escapeHtml(root.quoteId)}"` +
     ` data-content-version="${escapeHtml(String(root.contentVersion))}"` +
     ` data-frame-template="${escapeHtml(frame.template)}">` +
+    renderHeaderBackgroundStyle(frame.header) +
     renderBackExtrasStyle(frame, design) +
     renderProgressStickyStyle(frame, design) +
     renderBackgroundRegion(frame.background) +
