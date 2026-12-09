@@ -18,6 +18,7 @@ const DEFAULT_DISCOUNT_LINE = DEFAULT_DISCOUNT_LABEL + " " + DEFAULT_DISCOUNT_AM
 
 export function buildSummaryLines(
   answer: OfferAnswer, product: OfferProduct, { cents, list, crossed, savingPct }: ReturnType<typeof productPrice>, props: SummarySettings,
+  payable?: string,
 ): SummaryLine[] {
   const money = (value: number) => formatMoney(value, answer.currency);
   const { name = product.name, summary_name = name } = keyedValues(props.items)[product.key] || {};
@@ -40,7 +41,9 @@ export function buildSummaryLines(
         amountPattern = token;
         return before || after;
       }).trim();
-    const wording = !list && label === DEFAULT_DISCOUNT_LABEL ? "Introductory discount ({%})" : label;
+    let wording = label;
+    if (!list && label === DEFAULT_DISCOUNT_LABEL) wording = "Introductory discount ({%})";
+    else if (props.texts?.discount_line === undefined && /discount\s*$/i.test(values.list)) wording = "{list} ({%})";
     lines.push([{ kind: "discount", amount: fillPattern(amountPattern, values) }, fillPattern(wording, values).trim()]);
   }
   if (props.show_day_total && extras && product.interval.unit !== "once") {
@@ -48,7 +51,8 @@ export function buildSummaryLines(
   }
   // "{amount}" in the Total text places the total inside the sentence.
   const inline = total.includes("{amount}");
-  lines.push([{ kind: "total", amount: inline ? "" : money(cents) }, inline ? total.split("{amount}").join(money(cents)) : total]);
+  const amount = payable ?? money(cents);
+  lines.push([{ kind: "total", amount: inline ? "" : amount }, inline ? total.split("{amount}").join(amount) : total]);
   if (props.show_save_line && extras) lines.push(["save", fillPattern(save_line, values)]);
   return lines;
 }

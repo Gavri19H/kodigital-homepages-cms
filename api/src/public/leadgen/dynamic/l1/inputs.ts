@@ -141,7 +141,13 @@ export const inputLook: DynOptionGroupDef = {
   lane: "l1",
   key: "input_look",
   forTypes: typedParts,
-  packs: ["l1-inputs"],
+  // Name looks draw in l1-text; every other input look draws in l1-inputs (L5b-INT4-1).
+  packs: [],
+  valuePacks(value) {
+    const keys = isRecord(value) ? Object.keys(value) : [];
+    const text = keys.filter(key => key === "name_full" || key === "name_layout").length;
+    return [...(text < keys.length || !keys.length ? ["l1-inputs"] : []), ...(text ? ["l1-text"] : [])];
+  },
   validate(value, node) {
     const issues: DynIssue[] = [];
     readInputLook(value, node, issues);
@@ -302,7 +308,7 @@ function readLiveLine(raw: unknown, node: Record<string, unknown>, issues: DynIs
 }
 
 const liveLine: DynOptionGroupDef = {
-  lane: "l1", key: "live_line", forTypes: ["NumberInputQuestion", "DateQuestion"], packs: ["l1-inputs"],
+  lane: "l1", key: "live_line", forTypes: ["NumberInputQuestion", "DateQuestion"], packs: ["l1-stepper"],
   valuePacks(value) {
     const under = (value as { live_line_under?: LiveLineUnder })?.live_line_under;
     const calculation = under?.shows || under?.band ||
@@ -393,7 +399,7 @@ function readSliderLook(raw: unknown, issues: DynIssue[]) {
 }
 
 const sliderLook: DynOptionGroupDef = {
-  lane: "l1", key: "slider_look", forTypes: ["NumberRangeQuestion"], packs: ["l1-inputs"],
+  lane: "l1", key: "slider_look", forTypes: ["NumberRangeQuestion"], packs: ["l1-slider"],
   validate(value) {
     const issues: DynIssue[] = [];
     readSliderLook(value, issues);
@@ -531,7 +537,7 @@ function readPhoneCountry(raw: unknown, node: Record<string, unknown>, issues: D
 }
 
 const phoneCountry: DynOptionGroupDef = {
-  lane: "l1", key: "phone_country", forTypes: ["PhoneInputQuestion"], packs: ["l1-inputs"],
+  lane: "l1", key: "phone_country", forTypes: ["PhoneInputQuestion"], packs: ["l1-phone"],
   valuePacks: value => isRecord(value) && isRecord(value.country) && value.country.starts_in !== "united_states" ? ["l1"] : [],
   validate(value, node) {
     const issues: DynIssue[] = [];

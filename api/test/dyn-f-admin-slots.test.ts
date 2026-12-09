@@ -72,13 +72,20 @@ async function page(path: string): Promise<string> {
 // its previous help reproduces the prior Templates digest (305fe225…).
 // contract theme-frame#N3/#N7/#N10/#N11/#A2/#A5/#A7 + theme-header#A1, L8b-12. The frame controls added to the
 // Templates tab change this digest; removing them reproduces the prior one (0597b1ba…).
+// contract theme-header#A4/#A5/#A6, L8b-13. The Logo box now exposes header extras and phone sizing.
+// Rendering templates.ts from the lane base reproduces the previous digest (8303f3ea…).
+// contract theme-progress#N2/#A2, theme-templates#N1/#A2, L8b-15. The Templates tab now renders phone position and apply scope.
+// contract theme-templates#A1, L8b-16. Restoring the prior caption and removing its usage style reproduces the old digest (d1474fc1…).
 describe("empty admin registries", () => {
   it.each([
-    ["offers", "9b9e0195657610b3aceea4543c481fb3ec9c60b0c4c04b3a870c82e2c1b5b3d8"],
+    // contract scr-offers-list#A1, L9b-18
+    // With empty registries the unified list includes the seeded traffic split.
+    // The earlier 6cd20e09 change to this digest was solely the editor's link-picker CSS.
+    ["offers", "b131eda8fc4686f60a2f93fb4c98fafde3720e7da74b7cdfe19ed8bbc26fa0d5"],
     ["auction", "dab1614db1913cfe7803b4d794d4e555ed1085d8824c7c0ba4ada8f363c1dd4f"],
     [auctionPath, "fdd9dbd9d0b625b5e69a79b03add4ea80c647182086e1650caadde8a899e647c"],
-    ["templates", "8303f3ea0c25f21341030afd048e3d956201bd01dfddf86d3071355eb34ae9b0"],
-  ])("preserves the pre-slot bytes for %s", async (path, digest) => {
+    ["templates", "0899fa080fa345e9d93b43350337da96810b01257aa0d2fa1d70ae83648f2a45"],
+  ])("preserves the full page bytes for %s with empty registries", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 1));
     const html = path === "templates" ? renderTemplatesTabPanel(true, []) : await page(path);
@@ -257,17 +264,26 @@ describe("theme editor tabs", () => {
   });
 });
 
-it("places one link per offer kind beside Create on both list entry points", async () => {
+it("shows the kind chips and create links on both Offers list entry points", async () => {
   const kinds = [
     { lane: "l8", key: "product", label: "New product offer", href: "/admin/leadgen/dyn/products" },
     { lane: "f", key: "other", label: "Other & more", href: "/admin/leadgen/dyn/other?a=1&b=2" },
   ] as const;
   kinds.forEach(registerDynOfferKind);
   for (const path of ["offers", "offers/new"]) {
-    const toolbar = miniDocument(await page(path)).querySelector(".toolbar")!;
-    const actions = toolbar.childNodes.filter(el => el.nodeType === 1).slice(0, 3);
-    expect(actions[0]!.hasAttribute("data-open-offer-modal")).toBe(true);
-    expect(actions.slice(1).map(el => [el.textContent, el.getAttribute("href")])).toEqual(kinds.map(kind => [kind.label, kind.href]));
+    // contract scr-offers-list#A1, L9b-18
+    const toolbar = miniDocument(await page(path)).querySelector(".lg-offers-toolbar")!;
+    const list = "/admin/leadgen/offers";
+    const show = toolbar.querySelector('[aria-label="Show"]')!.querySelectorAll("a");
+    expect(show.map(link => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["All", list], ["Product offers", list + "?show=product"], ["Lead offers", list + "?show=lead"],
+      ["Traffic splits", list + "?show=split"], ["Archived", list + "?status=archived"],
+    ]);
+    const create = toolbar.querySelector(".lg-offer-create")!.querySelectorAll("a");
+    expect(create.map(link => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["+ Product offer", kinds[0].href + "/new"], ["+ Lead offer", list + "/new"],
+      ["+ Traffic split", "/admin/leadgen/auction/new"], [kinds[1].label, kinds[1].href],
+    ]);
   }
 });
 

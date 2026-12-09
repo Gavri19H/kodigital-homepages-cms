@@ -108,7 +108,8 @@ it("accepts Stepper on Number, keeps Big number on Number and Amount, and loads 
   const amount: LeadgenComponentNode = { ...number(), type: "CurrencyInputQuestion" };
   expect(validateSectionContent({ components: [number()] }).errors).toEqual([]);
   expect(projectSectionComponents([number()])[0]!.dyn).toEqual(stepper);
-  expect(packsFor(configFor([number()])).first).toContain("l1-inputs");
+  // contract L5b-INT4-1 (pack split), L5b-INT4-1: the stepper draws in l1-stepper.
+  expect(packsFor(configFor([number()])).first).toContain("l1-stepper");
   expect(validateSectionContent({ components: [amount] }).errors).toContainEqual(expect.objectContaining({
     path: "components[0].props.dyn.number_look.look", code: "invalid_number_look", message: expect.stringMatching(/Big number.*Stepper/),
   }));

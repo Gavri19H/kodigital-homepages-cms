@@ -147,7 +147,8 @@ it.each(formats)("paints %s from Values at boot, zero and max, preserving the na
     default: 12500, step: 1, currency_affix: id === "money_whole", currency: "£",
   })], true);
   expect(readouts(page.root)).toEqual([formatValue(12500, id, context)]);
-  expect(page.packs).toEqual(expect.arrayContaining(["l1", "l1-inputs"]));
+  // contract L5b-INT4-1 (pack split), L5b-INT4-1: slider looks draw in l1-slider.
+  expect(page.packs).toEqual(expect.arrayContaining(["l1", "l1-slider"]));
   expect(page.answers()).toEqual({ budget: 12500 }); // The engine records the authored default on entry.
   const rail = page.root.querySelector(".lg-range-input")!;
   for (const value of [0, 500000]) {

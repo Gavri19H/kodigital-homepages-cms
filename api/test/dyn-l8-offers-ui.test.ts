@@ -98,13 +98,17 @@ async function openEditor(id: string) {
 }
 
 describe("product offer admin pages", () => {
-  it("adds the Product offers link to the Offers toolbar only with L8 registered", async () => {
+  it("shows the Product offers chip and create link only with L8 registered", async () => {
     for (const registered of [false, true]) {
       __resetDynamicRegistryForTests();
       registerDynamicLanes(registered ? [l8] : []);
-      const doc = miniDocument(await page("/admin/leadgen/offers"));
-      const links = doc.querySelectorAll(".toolbar a").filter(a => a.textContent === "Product offers");
-      expect(links.map(a => a.getAttribute("href"))).toEqual(registered ? [listPath] : []);
+      // contract scr-offers-list#A1, L9b-18
+      const list = "/admin/leadgen/offers";
+      const doc = miniDocument(await page(list));
+      const chips = doc.querySelectorAll('.toolbar [aria-label="Show"] a').filter(a => a.textContent === "Product offers");
+      expect(chips.map(a => a.getAttribute("href"))).toEqual(registered ? [list + "?show=product"] : []);
+      const create = doc.querySelectorAll(".lg-offer-create a").filter(a => a.textContent === "+ Product offer");
+      expect(create.map(a => a.getAttribute("href"))).toEqual(registered ? [listPath + "/new"] : []);
     }
   });
 
