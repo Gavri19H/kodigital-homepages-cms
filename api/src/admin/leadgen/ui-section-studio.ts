@@ -3870,11 +3870,13 @@ export function renderSectionStudio(
   // I-F3: buttons visitors don't see are painted (faded) only when a lane can
   // give a ContinueButton an action — see studioDynEditsButtons.
   const editsButtons = studioDynEditsButtons();
-  // Saved Phone parts also need the lossless collector in the classic Studio.
-  // The empty, flag-off Studio still serves its original script.
-  studioPageScript = inspector || dyn || hasPartTiles || hasRuleFields
-    || flattenComponents(view.content.components).some(node => node?.type === "PhoneInputQuestion")
-    ? SECTION_STUDIO_SCRIPT(dyn, hasPartTiles, hasRuleFields, editsButtons, inspector, true) : BASE_STUDIO_SCRIPT;
+  // Saved Phone and Address parts need their lossless collectors in the classic Studio, too.
+  const parts = flattenComponents(view.content.components);
+  if (inspector || dyn || hasPartTiles || hasRuleFields || parts.some(node => node?.type === "PhoneInputQuestion")) {
+    studioPageScript = SECTION_STUDIO_SCRIPT(true, dyn, hasPartTiles, hasRuleFields, editsButtons, inspector, true);
+  } else {
+    studioPageScript = parts.some(node => node?.type === "AddressAutocompleteQuestion") ? ADDRESS_STUDIO_SCRIPT : BASE_STUDIO_SCRIPT;
+  }
   const design = getFunnelDesign(null);
   const legacy = renderStudioInspector(design, view.public_id);
   const inspectorHtml = inspector
@@ -4892,7 +4894,10 @@ function studioInspectorClient(live: boolean): string {
 `.replace(/<\/script/gi, "<\\/script");
 }
 
-const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPartTiles = false, hasRuleFields = false, editsButtons = false, inspector?: InspectorContext, editPhoneFields = false): string => `
+const SECTION_STUDIO_SCRIPT = (
+  editAddressFields: boolean, dyn?: ReturnType<typeof studioDynClient>, hasPartTiles = false,
+  hasRuleFields = false, editsButtons = false, inspector?: InspectorContext, editPhoneFields = false,
+): string => `
 (function () {
   var dataEl = document.getElementById('lg-section-data');
   if (!dataEl) { return; }
@@ -16365,7 +16370,14 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     rm.appendChild(document.createTextNode('Remove'));
     rm.addEventListener('click', function () { var p = wrap.parentNode; if (p) { p.removeChild(wrap); } collectAddressFields(); renderAddressAddMenu(selectedNode()); });
     wrap.appendChild(rm);
-    wrap.appendChild(customWrap);
+    wrap.appendChild(customWrap);${editAddressFields ? `
+    // Carry the original JSON with its row through a reorder. A displayed
+    // default (e.g. Autofill) can represent an absent key on that same row.
+    wrap.addressSpecJson = JSON.stringify(fieldSpec);
+    wrap.addressShown = {
+      field: fieldSel.value, label: labelInp.value, mode: modeSel.value, validation: valSel.value,
+      pattern: patInp.value, message: msgInp.value, required: reqCb.checked
+    };` : ""}
     return wrap;
   }
   function usedAddressKinds(listEl) {
@@ -16432,7 +16444,9 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     var listEl = document.querySelector('[data-address-rows]');
     if (listEl) {
       clearChildren(listEl);
-      var fields = addressFieldsOf(node);
+      var fields = addressFieldsOf(node);${editAddressFields ? `
+      listEl.addressDefaults = fields === ADDRESS_DEFAULT_FIELDS
+        ? { originalFields: node.props && node.props.fields, keepProps: !!node.props } : null;` : ""}
       var mapsOn = addressMapsEnabled(node);
       var i;
       for (i = 0; i < fields.length; i++) { listEl.appendChild(buildAddressRow(fields[i], mapsOn)); }
@@ -16474,7 +16488,31 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       var modeEl = rows[i].querySelector('[data-address-field-mode]');
       var valEl = rows[i].querySelector('[data-address-field-validation]');
       var reqEl = rows[i].querySelector('[data-address-field-required]');
-      var f = { field: kindEl ? kindEl.value : 'street', mode: (modeEl && modeEl.value === 'autofill') ? 'autofill' : 'manual' };
+      ${editAddressFields ? `var f = JSON.parse(rows[i].addressSpecJson);
+      var shown = rows[i].addressShown;
+      if (kindEl.value !== shown.field) { f.field = kindEl.value; }
+      if (modeEl.value !== shown.mode) { f.mode = modeEl.value; }
+      if (labEl.value !== shown.label) {
+        var label = trimStr(labEl.value);
+        if (label) { f.label = label; } else { delete f.label; }
+      }
+      if (valEl.value !== shown.validation) {
+        if (valEl.value === 'zip5') { f.validation = 'zip5'; }
+        else if (valEl.value === 'custom') { f.validation = { regex: '' }; }
+        else { delete f.validation; }
+      }
+      if (valEl.value === 'custom') {
+        var patEl = rows[i].querySelector('[data-address-field-pattern]');
+        var msgEl = rows[i].querySelector('[data-address-field-pattern-message]');
+        if (patEl.value !== shown.pattern) { f.validation.regex = trimStr(patEl.value); }
+        if (msgEl.value !== shown.message) {
+          var message = trimStr(msgEl.value);
+          if (message) { f.validation.message = message; } else { delete f.validation.message; }
+        }
+      }
+      if (reqEl.checked !== shown.required) {
+        if (reqEl.checked) { f.required = true; } else { delete f.required; }
+      }` : `var f = { field: kindEl ? kindEl.value : 'street', mode: (modeEl && modeEl.value === 'autofill') ? 'autofill' : 'manual' };
       if (labEl && trimStr(labEl.value) !== '') { f.label = trimStr(labEl.value); }
       if (valEl && valEl.value === 'zip5') { f.validation = 'zip5'; }
       // R2 P8 M4: the custom rule writes the SAME {regex, message} object
@@ -16490,12 +16528,21 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
         if (msgEl && trimStr(msgEl.value) !== '') { custom.message = trimStr(msgEl.value); }
         f.validation = custom;
       }
-      if (reqEl && reqEl.checked) { f.required = true; }
+      if (reqEl && reqEl.checked) { f.required = true; }`}
       fields.push(f);
     }
+    ${editAddressFields ? `// If the default boxes were only displayed, restoring them restores the original absence, too.
+    var defaults = listEl.addressDefaults;
+    var next = fields.length ? fields : undefined;
+    if (defaults && JSON.stringify(fields) === JSON.stringify(ADDRESS_DEFAULT_FIELDS)) { next = defaults.originalFields; }
+    if (JSON.stringify(next) === JSON.stringify(node.props && node.props.fields)) { return; }
     var props = ensureObj(node, 'props');
+    if (next !== undefined) { props.fields = next; } else {
+      delete props.fields;
+      if (!defaults || !defaults.keepProps) { cleanupEmpty(node, 'props'); }
+    }` : `var props = ensureObj(node, 'props');
     if (fields.length > 0) { props.fields = fields; } else { delete props.fields; }
-    cleanupEmpty(node, 'props');
+    cleanupEmpty(node, 'props');`}
     afterModelChange();
   }
   function collectChoices() {
@@ -21365,8 +21412,9 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
 }());
 `;
 
-const BASE_STUDIO_SCRIPT = SECTION_STUDIO_SCRIPT();
+const BASE_STUDIO_SCRIPT = SECTION_STUDIO_SCRIPT(false);
+const ADDRESS_STUDIO_SCRIPT = SECTION_STUDIO_SCRIPT(true);
 // The page shell reads this live string immediately after renderSectionStudio
 // returns. It contains only registry code shared by every section in the isolate.
-let studioPageScript = BASE_STUDIO_SCRIPT;
+let studioPageScript = ADDRESS_STUDIO_SCRIPT;
 export { studioPageScript as SECTION_STUDIO_SCRIPT };
