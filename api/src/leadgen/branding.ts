@@ -58,6 +58,7 @@ import { mediaUrl } from "../public/view-models/media-url";
 import { isSafeUrl } from "../editor/sanitize";
 import { LEGAL_PAGE_TYPES } from "../admin/pages-crud-handlers";
 import { withoutAiSetupLogo, siteFaviconUrl, siteBrandColor } from "../public/site-brand";
+import { buildSocialLinks, SOCIAL_PLATFORMS, type SocialLink } from "../public/templates/components";
 
 function parseBrandTokensSafe(raw: string | undefined): Record<string, string> {
   if (typeof raw !== "string" || raw === "") return {};
@@ -150,6 +151,7 @@ export interface SiteBranding {
   // (D2, element J), in which case this is the resolvePickedLegalPageLinks
   // result instead (REPLACES, never merges with, the site_settings derivation).
   legal_links: SiteBrandingLegalLink[];
+  social_links?: SocialLink[];
   // §11.3 `trust_strip.source:"site_logo_set"` plumb: the OPTIONAL
   // `site_settings.trust_logo_media_ids` JSON list, defensively parsed.
   // Missing / corrupt / non-array / nothing resolvable → null (the frame
@@ -428,6 +430,7 @@ export const LEADGEN_BRANDING_SETTINGS_KEYS: ReadonlySet<string> = new Set<strin
   // X14 v2: the tab icon and the brand color are baked into the funnel shell.
   "favicon_media_id",
   "brand_tokens_json",
+  ...SOCIAL_PLATFORMS.map(({ key }) => key),
 ]);
 
 // True when a settings save touches at least one SiteBranding input key.
@@ -537,6 +540,7 @@ export async function siteBrandingFromSettings(
   const picks = legalPagePicks ?? [];
   const legalLinks =
     picks.length > 0 ? await resolvePickedLegalPageLinks(db, siteId, picks) : deriveLegalLinks(settings);
+  const socialLinks = buildSocialLinks(settings);
 
   return {
     site_name: siteName,
@@ -545,6 +549,7 @@ export async function siteBrandingFromSettings(
     brand_color: siteBrandColor(parseBrandTokensSafe(settings.brand_tokens_json)),
     tagline: tagline !== "" ? tagline : null,
     legal_links: legalLinks,
+    ...(socialLinks.length > 0 ? { social_links: socialLinks } : {}),
     trust_logos: parseTrustLogos(settings.trust_logo_media_ids),
   };
 }
