@@ -16,6 +16,7 @@
 //     render, unchanged);
 //   - validateTheme — typed, path-precise `problems[]` per 03 §3.6.
 
+import type { FramePaletteScope } from "./frames";
 import type { FunnelDesign } from "./registry";
 
 // ---------------------------------------------------------------------------
@@ -1358,6 +1359,24 @@ export function followTheme(tokens: EffectiveTokens): boolean {
   return tokens[FOLLOW_THEME_STASH] === true;
 }
 
+function readableOn(ink: string, ...backgrounds: string[]): boolean {
+  return backgrounds.every(background => contrastRatioAA(ink, background)?.passes === true);
+}
+
+// Both footer renderers use these defaults. An authored footer scope takes
+// precedence, including when only its background was picked.
+export function themeFooterPalette(
+  roles: EffectiveTokens["roles"],
+  scope: FramePaletteScope = {},
+): Required<FramePaletteScope> {
+  const readableWash = readableOn(roles.text_muted, roles.surface_wash) || readableOn(roles.text_primary, roles.surface_wash);
+  const background = scope.background ?? (readableWash ? "surface_wash" : "page_background");
+  const inks = ["text_muted", "text_primary", "page_background", "card_background"] as const;
+  const text = scope.text ?? inks.find(role => readableOn(roles[role], roles[background])) ?? "text_primary";
+  const link = scope.link ?? (readableOn(roles.brand_primary, roles[background]) ? "brand_primary" : text);
+  return { background, text, link };
+}
+
 // ---------------------------------------------------------------------------
 // resolveTokens — §9.2 priority layers 1 → 3, one pure function.
 // ---------------------------------------------------------------------------
@@ -1908,6 +1927,45 @@ export function resolveTokens(
   }
   // Keep the renderer's decision on the resolved tokens, outside the public JSON.
   Object.defineProperty(result, FOLLOW_THEME_STASH, { value: followsTheme });
+  if (followTheme(result)) {
+    const { text_primary: text, text_muted: muted, card_background: card, page_background: page } = roles;
+    const textSurfaces = [page, card, design.questionCard.background];
+    design.headline.color = text;
+    design.subheadline.color = !readableOn(muted, ...textSurfaces) && readableOn(text, ...textSurfaces) ? text : muted;
+
+    // Answer buttons and picture/multi-choice cards share their state colours.
+    // Their labels use primary text and their descriptions use muted text.
+    const answerSurface = (preferred: string) => {
+      const surfaces = [preferred, card, page];
+      return surfaces.find(bg => readableOn(text, bg) && readableOn(muted, bg))
+        ?? surfaces.find(bg => readableOn(text, bg)) ?? preferred;
+    };
+    const wash = answerSurface(roles.surface_wash);
+    const ghost = answerSurface(roles.button_secondary_bg);
+    design.iconCard.background = card;
+    design.iconCard.titleColor = text;
+    design.iconCard.iconColor = readableOn(roles.brand_primary, card, wash, ghost) ? roles.brand_primary : text;
+    design.iconCard.hoverBackground = ghost;
+    design.iconCard.hoverBorderColor = roles.brand_primary;
+    design.iconCard.selectedBackground = wash;
+    design.iconCard.selectedBorderColor = roles.brand_primary;
+    design.cardPanel.backgroundCard = card;
+    design.cardPanel.backgroundWash = wash;
+    design.cardPanel.backgroundGhost = ghost;
+
+    const footer = themeFooterPalette(roles);
+    design.footerBar.background = roles[footer.background];
+    design.footerBar.textColor = roles[footer.text];
+    design.footerBar.trustColor = roles[footer.text];
+    design.footerBar.linkColor = roles[footer.link];
+    design.footerBar.borderTop = `1px solid ${roles.border}`;
+    // Footer disclosures and field helpers read the same token.
+    design.validation.helperColor = readableOn(muted, ...textSurfaces, design.footerBar.background) ? muted : text;
+
+    design.progress.trackColor = roles.border;
+    design.progress.fillColor = roles.brand_primary;
+    design.progress.textColor = text;
+  }
   return result;
 }
 
