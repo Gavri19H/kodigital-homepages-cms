@@ -1,4 +1,5 @@
 import { contrastRatioAA, FUNNEL_TOKEN_ROLES } from "../../../designs/theme";
+import { conditionMet } from "../../../runtime/dependencies";
 import { registerDrawer, visualRoot, type VisualCtx } from "./core";
 
 const tones = ["good", "mid", "line", "highlight"] as const;
@@ -108,7 +109,9 @@ registerDrawer("bars", ctx => {
   const behindLabel = bars?.direction === "behind_label";
   const shares = bars?.shares ?? false;
   const ticks = bars?.tick === true;
+  let answers: Readonly<Record<string, unknown>> | undefined;
   const items = (bars?.items ?? []).flatMap(item => {
+    if (item.conditional && !conditionMet(item.conditional, answers ??= ctx.answers())) return [];
     const label = ctx.text(item.label);
     const value = ctx.value(item.value);
     const nonnumeric = value === undefined && fill.show === "number" ? ctx.nonnumericLabel(item.value) : undefined;
@@ -264,7 +267,9 @@ registerDrawer("bars", ctx => {
         tip.style[up ? "marginBottom" : "marginInlineStart"] = "var(--lg-space-xs)";
       }
     }
-    return { index, bar, tip, tick, lastShown: undefined as number | undefined };
+    const countUp = tip && numbers && source.value !== undefined
+      ? ctx.countUp?.(tip, ctx.format(source.value, source.item.value, undefined, numbers.format(source.value))) : undefined;
+    return { index, bar, tip, tick, countUp, lastShown: undefined as number | undefined };
   });
 
   return {
@@ -284,6 +289,10 @@ registerDrawer("bars", ctx => {
         if (movingNumber) {
           tip.style.insetInlineStart = bar.style[length];
           tip.style.transform = `translateX(${rtl ? "" : "-"}${filledPercent}%)`;
+        }
+        if (row.countUp) {
+          row.countUp(progress);
+          return;
         }
         const { value, item } = items[index]!;
         // Cap each moving percentage at its apportioned final share.

@@ -1,16 +1,18 @@
 import { registerDrawer, visualRoot, type VisualCtx } from "./core";
-import { drawLineExtras, linePointIndex, zoneStart } from "./line-extras";
+import { drawLineExtras, drawPointBubble, linePointIndex, popIn, zoneStart } from "./line-extras";
 
 const width = 340;
 const padding = 16;
 const plotWidth = width - 2 * padding;
-const baseline = 168;
-const zoneHeight = (baseline - padding) * 0.2;
 const plotRight = width - padding;
 const labelObservers = new WeakMap<HTMLElement, ResizeObserver>();
 let drawingId = 0;
 
-export function linePoints(ctx: VisualCtx): Array<{ x: number; y: number; value: number }> {
+function plotBaseline(ctx: VisualCtx): number {
+  return ctx.props.height === "short" ? 120 : ctx.props.height === "tall" ? 232 : 168;
+}
+
+export function linePoints(ctx: VisualCtx, baseline = plotBaseline(ctx)): Array<{ x: number; y: number; value: number }> {
   const { start, end, line } = ctx.props;
   const from = ctx.value(start) ?? 0;
   const to = ctx.value(end) ?? 0;
@@ -18,13 +20,16 @@ export function linePoints(ctx: VisualCtx): Array<{ x: number; y: number; value:
   const zoneAtEnd = linePointIndex(line?.zone?.after, count) === count - 1;
   const span = zoneAtEnd ? plotWidth * 0.58 : plotWidth;
   // Higher values sit higher on screen. Equal endpoints share the midline.
-  const verticalSpan = Math.sign(from - to) * 124;
+  const top = 26;
+  const bottom = baseline - 18;
+  const middle = (top + bottom) / 2;
+  const verticalSpan = Math.sign(from - to) * (bottom - top);
   return Array.from({ length: count }, (_, i) => {
     const x = i / (count - 1);
     const fraction = (line?.shape ?? "ease_out") === "ease_out" ? 1 - (1 - x) ** 3 : x;
     return {
       x: padding + span * x,
-      y: 88 + verticalSpan * (fraction - 0.5),
+      y: middle + verticalSpan * (fraction - 0.5),
       value: from === to ? from : from * (1 - fraction) + to * fraction,
     };
   });
@@ -82,8 +87,15 @@ function monthAxis(ctx: VisualCtx, startX: number, endX: number, y: number, labe
 
 registerDrawer("line", ctx => {
   const { svg, color } = ctx;
-  const { shape = "ease_out", area, gradient, labels = "ends", zone, callout, start_word, end_word } = ctx.props.line ?? {};
-  const points = linePoints(ctx);
+  const {
+    shape = "ease_out", area, gradient, labels = "ends", zone, callout, start_word, end_word,
+    point_labels, point_markers, middle_points, side_label,
+  } = ctx.props.line ?? {};
+  const sideText = side_label ? ctx.text(side_label) : "";
+  const hasSideLabel = !!sideText.trim();
+  const baseline = plotBaseline(ctx);
+  const zoneHeight = (baseline - padding) * 0.2;
+  const points = linePoints(ctx, baseline);
   const first = points[0]!;
   const last = points[points.length - 1]!;
   const span = last.x - first.x;
@@ -99,7 +111,7 @@ registerDrawer("line", ctx => {
   const stackedGoalY = zonePoint && zone?.label && labels !== "none" &&
     goalY + 4 > zonePoint.y && goalY - 14 < zonePoint.y + zoneHeight
     ? zonePoint.y + zoneHeight + 16 : undefined;
-  const axisBaseline = Math.max(191, (stackedGoalY ?? 0) + 36);
+  const axisBaseline = Math.max(baseline + 23, (stackedGoalY ?? 0) + 36);
   const height = axisBaseline + 9;
   let d = `M${first.x} ${first.y}`;
   if (shape === "ease_out") {
@@ -113,13 +125,14 @@ registerDrawer("line", ctx => {
   }
 
   const root = visualRoot(ctx.host);
+  if (ctx.props.height === "short") root.style.minHeight = `${height}px`;
   // The numeric endpoint already labels the last dot. Keep a separate count when it supplies other information.
   const count = root.querySelector<HTMLElement>("[data-lg-dyn-count]");
   if (count) count.hidden = ctx.props.fill.show === "number" && (labels === "ends" || labels === "every");
   // The callout's containing block ends with the chart, above shared captions.
   let frame = root;
-  if (calloutIndex >= 0) {
-    root.style.display = "flow-root"; // Keep the chart's top margin inside the visual.
+  if (calloutIndex >= 0 || hasSideLabel) {
+    if (calloutIndex >= 0) root.style.display = "flow-root"; // Keep the chart's top margin inside the visual.
     frame = root.appendChild(document.createElement("div"));
   }
   frame.style.position = "relative";
@@ -127,6 +140,17 @@ registerDrawer("line", ctx => {
     width: "100%", height, viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: "none", style: "display:block",
   }));
   const plot = chart.appendChild(svg("g", { "data-lg-dyn-plot": "" }));
+  const grid = ctx.props.grid_lines;
+  if (grid === "light" || grid === "dashed") {
+    const stroke = color("track");
+    for (let row = 0; row < 4; row++) {
+      const y = padding + (baseline - padding) * row / 3;
+      plot.appendChild(svg("line", {
+        x1: padding, x2: plotRight, y1: y, y2: y, stroke, "stroke-width": 1, "stroke-opacity": 0.65,
+        "vector-effect": "non-scaling-stroke", ...(grid === "dashed" ? { "stroke-dasharray": "4 4" } : {}),
+      }));
+    }
+  }
   // A separate viewport stretches the text positions with the plot, but keeps
   // the glyphs at their inherited font size and aspect ratio.
   const words = frame.appendChild(svg("svg", {
@@ -134,15 +158,32 @@ registerDrawer("line", ctx => {
     style: "position:absolute;top:0;left:0;pointer-events:none",
   }));
   const rtl = getComputedStyle(words).direction === "rtl";
-  const labelsToFit: Array<{ el: SVGTextElement; x: number; axis: boolean; anchor: TextAnchor }> = [];
+  let side: SVGTextElement | undefined;
+  if (hasSideLabel) {
+    // The text layer uses 0.8em. Its vertical label occupies one 1.25-line-height gutter.
+    frame.style.marginInlineStart = "1em";
+    words.style.overflow = "visible";
+    side = words.appendChild(svg("text", {
+      "data-lg-dyn-line-side-label": "", x: rtl ? "100%" : "0%", dx: rtl ? "0.625em" : "-0.625em",
+      y: (baseline + padding) / 2, "text-anchor": "middle", "dominant-baseline": "central", "writing-mode": "vertical-rl",
+    })) as SVGTextElement;
+    side.style.lineHeight = "1.25";
+    side.textContent = sideText;
+  }
+  const labelsToFit: Array<{
+    el: SVGTextElement; x: number; axis: boolean; anchor: TextAnchor; bubble?: ReturnType<typeof drawPointBubble>;
+  }> = [];
   function logicalAnchor(anchor: TextAnchor): TextAnchor {
     return rtl && anchor !== "middle" ? (anchor === "start" ? "end" : "start") : anchor;
   }
-  function label(x: number, y: number, text: string, anchor: TextAnchor): SVGElement {
-    const el = words.appendChild(svg("text", { x: `${100 * x / width}%`, y, "text-anchor": logicalAnchor(anchor) })) as SVGTextElement;
+  function label(x: number, y: number, text: string, anchor: TextAnchor, point?: { y: number; paint: string }): SVGElement {
+    const bubble = point && text.trim() ? drawPointBubble(ctx, words, point.paint, point.y, y) : undefined;
+    const el = (bubble?.group ?? words).appendChild(svg("text", {
+      x: `${100 * x / width}%`, y, "text-anchor": logicalAnchor(anchor),
+    })) as SVGTextElement;
     el.textContent = text;
-    labelsToFit.push({ el, x, axis: y === axisBaseline, anchor });
-    return el;
+    labelsToFit.push({ el, x, axis: y === axisBaseline, anchor, bubble });
+    return bubble?.group ?? el;
   }
 
   const part = ctx.comp.dyn_id ?? ctx.host.getAttribute("data-lg-dyn-id") ?? "line";
@@ -163,8 +204,10 @@ registerDrawer("line", ctx => {
   }
 
   // User-space gradients also paint horizontal lines, whose bounding box has no height.
+  // Point bubbles share the paint from a viewport in CSS pixels, so express its endpoints in both viewports' proportions.
+  const gradientX = (x: number) => point_labels === "bubble" ? `${100 * x / width}%` : x;
   const stroke = gradient ? paint("stroke", {
-    gradientUnits: "userSpaceOnUse", x1: first.x, x2: last.x, y1: 0, y2: 0,
+    gradientUnits: "userSpaceOnUse", x1: gradientX(first.x), x2: gradientX(last.x), y1: 0, y2: 0,
   }, color("bad"), color("good")) : color("line");
   let clipRect: SVGElement | undefined;
   if (area) {
@@ -183,11 +226,24 @@ registerDrawer("line", ctx => {
     pathLength: 1, "stroke-dasharray": 1,
   }));
   const extras = drawLineExtras(ctx, points, { group: plot, frame, width, height, right: plotRight, zoneHeight });
+  const noteText = ctx.props.note_under_chart && ctx.text(ctx.props.note_under_chart);
+  if (noteText?.trim()) {
+    const note = root.appendChild(document.createElement("div"));
+    note.setAttribute("data-lg-dyn-line-note", "");
+    note.textContent = noteText;
+    Object.assign(note.style, {
+      color: color("labels"), fontSize: "0.75em", textAlign: "center", marginTop: "var(--lg-space-xs)", overflowWrap: "anywhere",
+    });
+  }
   const { start, end } = ctx.props;
   const seriesRef = start && "var" in start ? start : end;
   const marks = points.map(({ x, y, value }, i) => {
-    const dot = plot.appendChild(svg("circle", { cx: x, cy: y, r: 3.5, fill: stroke }));
     const ends = i === 0 || i === points.length - 1;
+    const pointPaint = !ends && middle_points === "grey" ? color("track") : stroke;
+    const dot = point_markers === "none" ? undefined : plot.appendChild(svg("circle", {
+      cx: x, cy: y, r: 3.5, ...(point_markers === "ring"
+        ? { fill: color("card_background"), stroke: pointPaint, "stroke-width": 1.5 } : { fill: pointPaint }),
+    }));
     const labelled = labels === "every" || ((labels === "ends" || labels === "words") && ends);
     const anchor = i === 0 ? "start" : i === points.length - 1 ? "end" : "middle";
     const valueY = i === points.length - 1 ? stackedGoalY ?? goalY
@@ -195,8 +251,12 @@ registerDrawer("line", ctx => {
     const endpoint = i === 0 ? start : i === points.length - 1 ? end : undefined;
     const ref = endpoint && "var" in endpoint ? endpoint : seriesRef;
     // "Words at start and end": the operator's two words replace the numbers.
-    const text = labelled ? label(x, valueY, labels === "words" ? ctx.text(i ? end_word : start_word)
-      : ctx.nonnumericLabel(endpoint) ?? ctx.format(value, ref, "unit_visitor", String(Number(value.toFixed(1)))), anchor) : undefined;
+    let text: SVGElement | undefined;
+    if (labelled) {
+      const caption = labels === "words" ? ctx.text(i ? end_word : start_word)
+        : ctx.nonnumericLabel(endpoint) ?? ctx.format(value, ref, "unit_visitor", String(Number(value.toFixed(1))));
+      text = label(x, valueY, caption, anchor, point_labels === "bubble" ? { y, paint: pointPaint } : undefined);
+    }
     return { x, dot, text };
   });
   if (ctx.props.axis_ticks?.weeks) {
@@ -214,13 +274,24 @@ registerDrawer("line", ctx => {
     const scale = words.getBoundingClientRect().width / width;
     if (!scale) return false;
     extras.fit();
+    const obstacle = point_labels === "bubble" ? extras.calloutBounds?.(width * scale) : undefined;
+    if (side) {
+      side.removeAttribute("textLength");
+      side.removeAttribute("lengthAdjust");
+      if ((side.getComputedTextLength?.() ?? 0) > baseline - padding) {
+        side.setAttribute("textLength", String(baseline - padding));
+        side.setAttribute("lengthAdjust", "spacingAndGlyphs");
+      }
+    }
     // Measure the unclamped glyphs together before positioning either axis row.
     for (const { el } of labelsToFit) el.removeAttribute("textLength");
-    const lengths = labelsToFit.map(({ el }) => el.getComputedTextLength?.() ?? 0);
+    const measured = labelsToFit.map(({ el, bubble }) => ({
+      length: el.getComputedTextLength?.() ?? 0, glyphs: bubble && el.getBBox?.(),
+    }));
     const available = plotWidth * scale;
     const ticks: { el: SVGTextElement; left: number; right: number }[] = [];
-    labelsToFit.forEach(({ el, x, axis, anchor }, index) => {
-      const natural = lengths[index]!;
+    labelsToFit.forEach(({ el, x, axis, anchor, bubble }, index) => {
+      const { length: natural, glyphs } = measured[index]!;
       const length = Math.min(natural, available);
       if (natural > available) {
         el.setAttribute("textLength", String(available));
@@ -237,6 +308,7 @@ registerDrawer("line", ctx => {
       const left = position - (align === "start" ? 0 : align === "middle" ? length / 2 : length);
       const inside = Math.max(0, Math.min(left, available - length));
       el.setAttribute("dx", String(inside - left));
+      bubble?.fit(el, glyphs, x * scale, padding * scale + inside, length, height, obstacle);
       if (axis) ticks.push({ el, left: inside, right: inside + length });
     });
     const start = ticks.shift();
@@ -262,7 +334,7 @@ registerDrawer("line", ctx => {
   if (!fitLabels()) void Promise.resolve().then(() => { if (words.isConnected) fitLabels(); });
   labelObservers.get(ctx.host)?.disconnect();
   labelObservers.delete(ctx.host);
-  if ((labelsToFit.length || zonePoint || extras.bubble) && typeof ResizeObserver === "function") {
+  if ((labelsToFit.length || side || zonePoint || extras.bubble) && typeof ResizeObserver === "function") {
     const observer = new ResizeObserver(() => {
       if (words.isConnected) fitLabels();
       else {
@@ -278,18 +350,30 @@ registerDrawer("line", ctx => {
     void document.fonts.ready.then(() => { if (words.isConnected) fitLabels(); });
   }
 
+  const allAtEnd = ctx.props.line?.points_appear === "at_end";
+  const calloutWithLine = calloutIndex >= 0 && ctx.props.line?.callout_timing === "with_line";
+  let pointsShownAtEnd = false;
   return {
     frame(t, refreshing = false) {
+      if ((allAtEnd || calloutWithLine) && ctx.reduced) t = 1;
       const progress = zonePoint ? Math.min(1, t / zoneStart) : t;
       const edge = zonePoint ? first.x + progress * span : progress * width;
       path.setAttribute("stroke-dashoffset", String(1 - progress));
       clipRect?.setAttribute("width", String(edge));
+      const showAtEnd = allAtEnd && t === 1;
+      const popPoints = showAtEnd && !pointsShownAtEnd && !refreshing && !ctx.reduced;
       for (const mark of marks) {
-        const visibility = mark.x <= edge ? "visible" : "hidden";
-        mark.dot.setAttribute("visibility", visibility);
+        const visible = allAtEnd ? showAtEnd : mark.x <= edge;
+        const visibility = visible ? "visible" : "hidden";
+        mark.dot?.setAttribute("visibility", visibility);
         mark.text?.setAttribute("visibility", visibility);
+        if (popPoints) {
+          if (mark.dot) popIn(mark.dot);
+          if (mark.text) popIn(mark.text);
+        }
       }
-      extras.frame(t, refreshing);
+      pointsShownAtEnd = showAtEnd;
+      extras.frame(t, refreshing, edge);
     },
   };
 });
