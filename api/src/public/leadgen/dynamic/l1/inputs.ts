@@ -276,10 +276,15 @@ function readEmailCheck(raw: unknown, issues: DynIssue[]) {
     return undefined;
   }
   for (const key of Object.keys(raw)) {
-    if (key !== "blocked_domains") invalid(key, "This email setting is unavailable.");
+    if (key !== "blocked_domains" && key !== "suggest_fix_common") invalid(key, "This email setting is unavailable.");
   }
+  const suggest = raw.suggest_fix_common;
+  if (suggest !== undefined && typeof suggest !== "boolean") {
+    invalid("suggest_fix_common", "Turn the common typo suggestion on or off.");
+  }
+  const suggestion = suggest === true ? { suggest_fix_common: true } : undefined;
   const entries = raw.blocked_domains;
-  if (entries === undefined) return undefined;
+  if (entries === undefined) return issues.length ? undefined : suggestion;
   if (!Array.isArray(entries) || entries.length < 1 || entries.length > 50) {
     invalid("blocked_domains", "Enter between 1 and 50 email endings.");
     return undefined;
@@ -293,7 +298,7 @@ function readEmailCheck(raw: unknown, issues: DynIssue[]) {
       domains.add(domain);
     }
   }
-  return issues.length ? undefined : { blocked_domains: [...domains] };
+  return issues.length ? undefined : { ...suggestion, blocked_domains: [...domains] };
 }
 
 const emailCheck: DynOptionGroupDef = {

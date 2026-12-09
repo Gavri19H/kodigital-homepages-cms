@@ -19,7 +19,7 @@ type LookupMotion = "none" | "one_by_one" | "fade";
 type InputPart = LgComponentConfig & {
   dyn?: {
     input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands"; text_box?: "centre" };
-    email_check?: { blocked_domains?: string[] };
+    email_check?: { blocked_domains?: string[]; suggest_fix_common?: boolean };
     zip_town?: { show_town_under?: boolean };
     date_look?: {
       look?: "day_month_year_boxes" | "scroll_wheels" | "calendar_on_page" | "year_only";
@@ -736,6 +736,88 @@ function checkEmailEndings(): false | void {
   if (blocked) return false;
 }
 
+const commonEmailDomains = [
+  "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com",
+  "aol.com", "live.com", "msn.com", "comcast.net", "me.com",
+];
+
+function domainEditDistance(domain: string, candidate: string): number {
+  let previous = Array.from({ length: candidate.length + 1 }, (_, index) => index);
+  for (let row = 1; row <= domain.length; row++) {
+    const current = [row];
+    for (let col = 1; col <= candidate.length; col++) {
+      const substitution = domain[row - 1] === candidate[col - 1] ? 0 : 1;
+      current[col] = Math.min(previous[col]! + 1, current[col - 1]! + 1, previous[col - 1]! + substitution);
+    }
+    previous = current;
+  }
+  return previous[candidate.length]!;
+}
+
+function suggestedEmail(value: string, blocked: string[]): string | undefined {
+  const address = /^([^\s@]+)@([^\s@]+)$/.exec(value.trim());
+  if (!address) return;
+  const domain = address[2]!.toLowerCase();
+  if (commonEmailDomains.includes(domain)) return;
+
+  let closest: string | undefined;
+  let bestDistance = 3; // Accept up to two edits. Equal distances keep the list order.
+  for (const candidate of commonEmailDomains) {
+    if (blocked.includes(candidate) || Math.abs(domain.length - candidate.length) >= bestDistance) continue;
+    const distance = domainEditDistance(domain, candidate);
+    if (distance < bestDistance) {
+      closest = candidate;
+      bestDistance = distance;
+    }
+  }
+  if (closest) return address[1] + "@" + closest;
+}
+
+const emailFixCss = `
+.l1-email-fix:empty{position:absolute}
+.l1-email-fix:not(:empty):not([hidden]){display:block;margin-block-start:var(--lg-space-xs);color:var(--lg-dyn-role-text_muted,var(--lg-role-text_muted,inherit))}
+.l1-email-fix button{max-width:100%;overflow-wrap:anywhere;font:inherit;color:var(--lg-dyn-role-brand_primary,var(--lg-role-brand_primary,var(--lg-primary)));background:transparent;border:0;padding:0;text-decoration:underline;cursor:pointer}
+`;
+
+function mountEmailSuggestion(part: InputPart, input: HTMLInputElement, blocked: string[]): void {
+  addInputStyles("data-l1-email-fix-styles", emailFixCss);
+  const line = document.createElement("span");
+  line.className = "lg-field-help l1-email-fix";
+  line.setAttribute("aria-live", "polite");
+  line.setAttribute("aria-atomic", "true");
+  (input.closest(".lg-field-box") ?? input).after(line);
+
+  let offeredFor: string | undefined;
+  function clear() {
+    if (offeredFor === undefined) return;
+    line.textContent = "";
+    offeredFor = undefined;
+  }
+  function offer() {
+    const value = input.value;
+    if (value === offeredFor) return; // A change followed by blur must keep the same tappable button.
+    clear();
+    const correction = suggestedEmail(value, blocked);
+    if (!correction) return;
+    offeredFor = value;
+    line.textContent = "Did you mean ";
+    const button = line.appendChild(document.createElement("button"));
+    button.type = "button";
+    button.textContent = correction;
+    line.appendChild(document.createTextNode("?"));
+    button.addEventListener("click", () => {
+      if (input.value !== value) { clear(); return; }
+      input.value = correction;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+  input.addEventListener("input", clear);
+  input.addEventListener("change", offer);
+  input.addEventListener("blur", offer);
+  inputRefresh.set(part, clear);
+}
+
 function mountZipTown(part: InputPart, input: HTMLInputElement): void {
   const box = input.closest(".lg-field-box") ?? input;
   const line = document.createElement("div");
@@ -1072,8 +1154,15 @@ export const hooks: Partial<LgDynHooks> = {
     } else if (part.type === "AddressAutocompleteQuestion") {
       decorateLayout(part, el);
       decorateLookup(el, part.dyn?.answer_motion?.lookup_fills_boxes);
-    } else if (part.type === "EmailInputQuestion" && part.internal_field && part.dyn?.email_check?.blocked_domains?.length) {
-      emailChecks.set(el, { part, field: part.internal_field, domains: part.dyn.email_check.blocked_domains });
+    } else if (part.type === "EmailInputQuestion" && part.dyn?.email_check) {
+      const check = part.dyn.email_check;
+      if (part.internal_field && check.blocked_domains?.length) {
+        emailChecks.set(el, { part, field: part.internal_field, domains: check.blocked_domains });
+      }
+      if (check.suggest_fix_common === true && !inputRefresh.has(part)) {
+        const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>('input[type="email"]');
+        if (input) mountEmailSuggestion(part, input, check.blocked_domains ?? []);
+      }
     } else if (part.type === "ZIPInputQuestion" && part.dyn?.zip_town?.show_town_under === true && !inputRefresh.has(part)) {
       const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>("input[data-lg-input]");
       if (input) mountZipTown(part, input);
