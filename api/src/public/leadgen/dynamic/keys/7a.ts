@@ -470,4 +470,11 @@ export const KEYS_7A: readonly KeyDef[] = [
     drawnStart: "Pills",
     backs: [],
   },
+  {
+    id: "K7a-75", record: "part-type:Visual", path: "props.ring.look",
+    type: "enum: ring / dot / half",
+    owner: "7a", status: "new",
+    drawnStart: "Ring",
+    backs: ["part-ring-loader/style/look"],
+  },
 ];
