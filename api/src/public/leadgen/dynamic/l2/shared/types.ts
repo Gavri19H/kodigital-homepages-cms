@@ -7,8 +7,15 @@ export interface AnswerMediaItem { kind: "emoji" | "icon" | "picture"; emoji?: s
 export interface AnswerMedia { place: "left" | "right" | "top" | "background"; size: "s" | "m" | "l" | "xl"; bleed?: true;
   items?: Record<string, AnswerMediaItem> }                                    // key = String(choice.value)
 export interface OnlyThis { values: string[] }
-export interface AfterAnswer { then: "move_after" | "message_move" | "message_stay" | "popup"; delay_ms?: number;
-  messages?: Record<string, SpanText>; popup?: string; popup_for?: string[] }  // popup = section_public_id
+export interface AfterAnswer {
+  then?: "move_after" | "message_move" | "message_stay" | "popup" | "go_to";
+  delay_ms?: number;
+  messages?: Record<string, SpanText>;
+  popup?: string;
+  popup_for?: string[];
+  go_to?: Record<string, string>; // Saved answer value → section public id. "*" means Any answer.
+  icon?: "message" | "tick" | "none";
+}
 export interface Units { pair: "kg_lbs" | "cm_ftin" | "custom"; custom?: { a: string; b: string; factor: number };
   start: "a" | "b" | "country"; b_countries?: string[];                        // stored unit = a (kg, cm, custom a)
   follow?: string }                     // internal field of another number question whose unit choice this one shares

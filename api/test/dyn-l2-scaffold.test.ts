@@ -16,7 +16,11 @@ it("registers the L2 options on their supported component types", () => {
   const expectedTypes: Record<string, string[]> = {
     answer_media: [...singleChoice, "MultiChoiceCardGroup"],
     only_this: ["MultiChoiceCardGroup"],
-    after_answer: [...singleChoice, "TwoButtonYesNo", "MultiChoiceCardGroup"],
+    after_answer: [
+      ...singleChoice, "TwoButtonYesNo", "MultiChoiceCardGroup", "DropdownQuestion", "SearchableDropdownQuestion",
+      "NumberInputQuestion", "NumberRangeQuestion", "DateQuestion", "EmailInputQuestion", "PhoneInputQuestion",
+      "NameFieldsGroup", "AddressAutocompleteQuestion", "ZIPInputQuestion", "FreeTextQuestion", "CurrencyInputQuestion", "QuestionGrid",
+    ],
     units: ["NumberInputQuestion"],
     number_look: ["NumberInputQuestion"],
     hidden_typing: ["FreeTextQuestion"],
