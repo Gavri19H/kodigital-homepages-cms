@@ -38,7 +38,7 @@ function newestSessionSnapshot(session: SessionStore, matches: (tuple: LgBinding
   return newest;
 }
 
-function stripSecretAnswers(config: ProgressConfig, snapshot: LgPersistedSnapshot): void {
+export function stripSecretAnswers(config: Pick<ProgressConfig, "sections">, snapshot: { answers: Record<string, unknown> }): void {
   const visit = ({ internal_field, dyn, children }: LgComponentConfig & { dyn?: Record<string, unknown> }): void => {
     if (internal_field && dyn && ("hidden_typing" in dyn || dyn.secret === true)) {
       delete snapshot.answers[internal_field];

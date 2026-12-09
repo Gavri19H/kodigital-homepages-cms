@@ -112,7 +112,7 @@ export function studioDynInspectorPanels() {
 
 // Inserted inside the Studio island, after it reads the section and before its
 // first selection. Only registered lane code goes into this script.
-export function studioDynClient() {
+export function studioDynClient(inspectorEnabled = false) {
   const groups = dynInspectorGroups();
   if (!groups.length) return undefined;
   const scripts = groups.map(group => {
@@ -229,10 +229,11 @@ ${group.script.replace(/<\/script/gi, "<\\/script")}
   var dynSectionKeys = ['dyn', 'display_mode', 'continue_timing'];
   var dynSavedKeys = [];
   var hasSectionGroups = dynBlocks.some(function (block) { return block.section; });
-  var dynSectionReady = hasSectionGroups && !state.public_id;
+  var dynSectionReady = hasSectionGroups && ${inspectorEnabled ? "(!state.public_id || state.section_settings_loaded === true)" : "!state.public_id"};
   function rememberDynSection(section) {
     dynSavedKeys = dynSectionKeys.filter(function (key) { return section[key] != null; });
-  }
+  }${inspectorEnabled ? `
+  if (dynSectionReady) { rememberDynSection(state); }` : ""}
   // The legacy SSR bootstrap contains the component tree. Read the optional
   // section columns from the existing detail endpoint only for a section slot.
   if (hasSectionGroups && !dynSectionReady) {

@@ -10,6 +10,8 @@ import admin from "../src/admin/router";
 import { parseClientUa } from "../src/analytics/listicle-quality";
 import { mintPublicId } from "../src/leadgen/ids";
 import { pickVariantByBucket } from "../src/public/leadgen/ab-hash";
+import { renderBanners } from "../src/public/leadgen/auction/banner";
+import { getBannerDesign } from "../src/public/leadgen/designs/registry";
 import * as resolver from "../src/public/leadgen/resolver";
 import publicRouter from "../src/public/leadgen/runtime-routes";
 import { createDb, env, addSite, type SqliteDb } from "./helpers/x06-a2-sqlite";
@@ -81,11 +83,12 @@ function fixture(db: SqliteDb, dir: string) {
     return { type: response.headers.get("Content-Type")?.split(";")[0] ?? "", bytes: Buffer.from(await response.arrayBuffer()),
       headers: [...response.headers], status: response.status, cookie: response.headers.get("Set-Cookie")?.split(";")[0] ?? headers.Cookie ?? "" };
   };
-  return { page: publishedPages(dir, routing)[0]!, serve, previewVersion };
+  return { page: publishedPages(dir, routing)[0]!, serve, previewVersion, offer };
 }
 
 describe("contract §1 measure 5, L10-22", () => {
   let dir: string, db: SqliteDb, source: ReturnType<typeof fixture>;
+  let pairedRead: Read;
   let equal: Awaited<ReturnType<typeof checkPage>>, changed: typeof equal;
   const noNetwork = vi.fn(() => { throw new Error("Unexpected outbound fetch"); });
   beforeAll(async () => {
@@ -96,14 +99,17 @@ describe("contract §1 measure 5, L10-22", () => {
     // Pair each actual response with a copy of itself. An independent mint
     // on the candidate side would introduce an unrelated random identifier.
     const pairs = new Map<string, Promise<Reply>>();
+    pairedRead = async (side, h, visitor, post) => {
+      const key = JSON.stringify([h, visitor, post]);
+      if (side === "old") pairs.set(key, source.serve("https://" + h + visitor.path,
+        { "User-Agent": visitor.ua ?? "", ...(visitor.cookie && { Cookie: visitor.cookie }) }, post));
+      return pairs.get(key)!;
+    };
     async function check(mutate: boolean) {
       const evidence = join(dir, mutate ? "changed" : "equal");
       mkdirSync(evidence);
       const read: Read = async (side, h, visitor, post) => {
-        const key = JSON.stringify([h, visitor, post]);
-        if (side === "old") pairs.set(key, source.serve("https://" + h + visitor.path,
-          { "User-Agent": visitor.ua ?? "", ...(visitor.cookie && { Cookie: visitor.cookie }) }, post));
-        const r = await pairs.get(key)!;
+        const r = await pairedRead(side, h, visitor, post);
         if (!mutate || side === "old") return r;
         if (visitor.path === "/lg/auction") {
           const json = JSON.parse(r.bytes.toString());
@@ -133,12 +139,126 @@ describe("contract §1 measure 5, L10-22", () => {
     expect(noNetwork).not.toHaveBeenCalled();
   });
 
+  function checkAuctionReplies(label: string, change: (reply: Reply, side: Parameters<Read>[0], variant: unknown, ua?: string) => Reply, page = source.page) {
+    const evidence = join(dir, label);
+    mkdirSync(evidence);
+    return checkPage(page, evidence, async (side, h, visitor, post) => {
+      const reply = await pairedRead(side, h, visitor, post);
+      return visitor.path === "/lg/auction" ? change(reply, side, post?.funnel_variant_id, visitor.ua) : reply;
+    });
+  }
+
+  // INT-M13: even an empty auction returns a nonempty rendered banner wrapper.
+  function noBid(reply: Reply): Reply {
+    const { banner_render_id } = JSON.parse(reply.bytes.toString());
+    const empty = renderBanners([], {}, { mode: "automatic" }, getBannerDesign(), { mintId: () => banner_render_id });
+    const payload = { status: "no_bid", unfilled: true, unfilled_reason: "carriers_unparsed", banners_html: empty.html, banners: empty.slots };
+    return { ...reply, bytes: Buffer.from(JSON.stringify(payload)) };
+  }
+
   it("accepts the identical served shells, previews, banners, redirect screen and replies", () => {
     expect(equal.comparisons.filter(r => !r.equal).map(r => [r.path, r.errors]).slice(0, 5)).toEqual([]);
     expect(equal.errors).toEqual([]);
+    expect(equal.coverage_gaps).toEqual([]);
     for (const part of ["headers", "status", "offers.html", "redirect.html", "reply.json", "preview.css", "asset.js", "config.json"]) {
       expect(equal.comparisons.some(r => r.part === part && r.equal), part).toBe(true);
     }
+  });
+
+  it.each(["old", "new"] as const)("fails when only the %s build witnesses a terminal screen", async witnessed => {
+    const report = await checkAuctionReplies("only-" + witnessed, (reply, side, variant, ua) => {
+      if (side === witnessed) return reply;
+      if (variant === source.previewVersion || ua?.includes("iPhone")) return noBid(reply);
+      // The desktop witness still counts when its counterpart cannot be parsed.
+      return { ...reply, bytes: Buffer.from("invalid JSON") };
+    });
+    const expected = trafficSamples(source.page).flatMap(({ ua }) => [
+      ...[...source.page.variants].map(id => `No offers or banners witnessed for ${id} on ${host}${path} (${ua})`),
+      `No redirect screen for ${source.page.funnelRules[0]!.public_id} on ${host}${path} (${ua})`,
+    ]);
+    expect(report.errors.sort()).toEqual(expected.sort());
+    expect(report.coverage_gaps).toEqual([]);
+    expect(report.comparisons.some(row => row.path === "POST /lg/auction" && row.part === "reply.json" && !row.equal)).toBe(true);
+  });
+
+  it("retains per-side witnesses on different probes for the same UA and reports their unequal bytes", async () => {
+    const [id] = source.page.publicRequired;
+    const rule = source.page.funnelRules[0]!.public_id;
+    const replies = (report: typeof equal) => report.comparisons.filter(row =>
+      row.variant_id === id && row.path === "POST /lg/auction" && row.part === "reply.json");
+    const redirect = replies(equal).map(row => readFileSync(row.files.old!))
+      .find(bytes => JSON.parse(bytes.toString()).redirect_after?.rule_public_id === rule)!;
+    const report = await checkAuctionReplies("shifted-witness", (reply, side, variant) => {
+      if (variant !== id) return reply;
+      const matchesRule = JSON.parse(reply.bytes.toString()).redirect_after?.rule_public_id === rule;
+      if (matchesRule) return side === "new" ? reply : noBid(reply);
+      return side === "old" ? { ...reply, bytes: redirect } : noBid(reply);
+    });
+
+    for (const { ua } of trafficSamples(source.page)) {
+      const witnessed = new Set<string>();
+      for (const row of replies(report).filter(row => row.sample.includes(ua!))) {
+        expect(row.equal).toBe(false);
+        const sides = (["old", "new"] as const).filter(side => {
+          const payload = JSON.parse(readFileSync(row.files[side]!, "utf8"));
+          return payload.banners.length && payload.redirect_after?.rule_public_id === rule;
+        });
+        expect(sides).toHaveLength(1);
+        witnessed.add(sides[0]!);
+      }
+      expect(witnessed).toEqual(new Set(["old", "new"]));
+    }
+    expect(report.errors).toEqual([]);
+    expect(report.coverage_gaps).toEqual([]);
+  });
+
+  it("records one gap per missing witness and UA for the paired INT-M13 auction replies", async () => {
+    // Replay a card page from the real unrouted auction, with a different
+    // offer ID in its card, click link and JSON (the configured target is absent).
+    const auction = equal.comparisons.find(row => row.variant_id === source.previewVersion && row.path === "POST /lg/auction" && row.part === "reply.json")!;
+    const cardReply = readFileSync(auction.files.old!, "utf8");
+    expect(JSON.parse(cardReply).banners[0].offer_public_id).toBe(source.offer);
+    const otherCards = Buffer.from(cardReply.replaceAll(source.offer, mintPublicId("offer")));
+    const report = await checkAuctionReplies("both-gaps", (reply, _side, variant) =>
+      variant === source.previewVersion ? noBid(reply) : { ...reply, bytes: otherCards });
+
+    const expected = trafficSamples(source.page).flatMap(({ ua }) => [
+      `Base also shows no offers for ${source.previewVersion} on ${host}${path} (${ua}): carriers_unparsed`,
+      `Base also shows no redirect for ${source.page.funnelRules[0]!.public_id} on ${host}${path} (${ua}): target ${source.offer} not among the cards`,
+    ]);
+    expect(report.coverage_gaps.sort()).toEqual(expected.sort());
+    expect(report.errors).toEqual([]);
+    expect(report.comparisons.filter(row => !row.equal)).toEqual([]);
+    expect(report.comparisons.some(row => row.path === "POST /lg/auction" && row.part === "offers.html")).toBe(true);
+  });
+
+  it("checks the sampled OS independently and distinguishes an empty auction from a failed read", async () => {
+    const osRule: resolver.ParsedQuoteRule = {
+      public_id: "guard-os", hash: "guard", priority: 1, match_mode: "all", entry_only: true,
+      conditions: { groups: [{ field: "os", op: "eq", value: "macos" }] }, target_funnel_id: null, feed_name: null,
+      value_multiplier: null, redirect_pct: null, target_offer_id: null, force_offer_id: null,
+      redirect_url: null, redirect_url_allowlisted: false,
+    };
+    const page = { ...source.page, rules: [osRule] };
+    const mac = "Mozilla/5.0 (Mac OS X)", linux = "Mozilla/5.0 (X11; Linux)", android = "Mozilla/5.0 (Android) Mobile";
+    const report = await checkAuctionReplies("sampled-os", (reply, side, _variant, ua) => {
+      if (ua === linux || (ua === mac && side === "new")) return noBid(reply);
+      if (ua === android) throw new Error("fixture auction unavailable");
+      return reply;
+    }, page);
+    const [id] = page.publicRequired;
+    const rule = page.funnelRules[0]!.public_id;
+    expect(report.errors).toEqual([
+      `No offers or banners witnessed for ${id} on ${host}${path} (${mac})`,
+      `No redirect screen for ${rule} on ${host}${path} (${mac})`,
+    ]);
+    expect(report.coverage_gaps.sort()).toEqual([
+      `Base also shows no offers for ${id} on ${host}${path} (${linux}): carriers_unparsed`,
+      `Base also shows no redirect for ${rule} on ${host}${path} (${linux}): target ${source.offer} not among the cards`,
+      `Base auction reply unavailable to check offers for ${id} on ${host}${path} (${android}) (candidate auction reply unavailable)`,
+      `Base auction reply unavailable to check redirect for ${rule} on ${host}${path} (${android}) (candidate auction reply unavailable)`,
+    ].sort());
+    expect(report.comparisons.some(row => !row.equal && row.errors?.includes("old: fixture auction unavailable"))).toBe(true);
   });
 
   it("opens every composed screen and checks the real auction on a version with no public route", () => {

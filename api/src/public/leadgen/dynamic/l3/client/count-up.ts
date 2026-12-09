@@ -127,3 +127,120 @@ export const countUpHooks: Partial<LgDynHooks> = {
     }
   },
 };
+
+// L6a-30 K6a-07: "Words appear: Typed out" (TextBlock). The words show one by one
+// once per screen visit, starting when the part's appear motion has finished
+// (the count-up wait above). The words still to come stay in the page, drawn
+// invisibly, so screen readers and the layout have the full text from the start.
+// Reduced motion shows every word at once; leaving restores the original text.
+type TypedComponent = LgComponentConfig & { dyn?: { text_motion?: { words_appear?: "typed_out" } } };
+const WORD_MS = 90;
+const typers = new Map<HTMLElement, { visit?: { index: number; leave(): void } }>();
+
+function enterTyping(el: HTMLElement): () => void {
+  let frame: number | undefined;
+  const texts: { node: Text; original: string; ends: number[]; rest: HTMLElement }[] = [];
+
+  function restore() {
+    for (const { node, original, rest } of texts) {
+      rest.parentNode?.removeChild(rest);
+      node.data = original;
+    }
+    texts.length = 0;
+  }
+
+  function show(count: number) {
+    let left = count;
+    for (const { node, original, ends, rest } of texts) {
+      const take = Math.min(left, ends.length);
+      left -= take;
+      const cut = take ? ends[take - 1]! : 0;
+      node.data = original.slice(0, cut);
+      rest.textContent = original.slice(cut);
+    }
+  }
+
+  function start(started: number) {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    let current: Node | null;
+    while ((current = walker.nextNode())) nodes.push(current as Text);
+    for (const node of nodes) {
+      const original = node.data;
+      const ends: number[] = [];
+      original.replace(/\S+/g, (word: string, at: number) => { ends.push(at + word.length); return word; });
+      if (!ends.length) continue;
+      const rest = document.createElement("span");
+      rest.setAttribute("data-lg-typed-rest", "");
+      rest.style.opacity = "0";
+      node.parentNode!.insertBefore(rest, node.nextSibling);
+      texts.push({ node, original, ends, rest });
+    }
+    const total = texts.reduce((sum, text) => sum + text.ends.length, 0);
+    if (total < 2 || reducedMotion()) {
+      restore();
+      el.dataset.lgTyped = "done";
+      return;
+    }
+    el.dataset.lgTyped = "running";
+    function draw(now: number) {
+      const count = Math.floor((now - started) / WORD_MS) + 1;
+      if (count >= total) {
+        frame = undefined;
+        restore();
+        el.dataset.lgTyped = "done";
+        return;
+      }
+      show(count);
+      frame = requestAnimationFrame(draw);
+    }
+    draw(started);
+  }
+
+  function partEntered(event: Event) {
+    if (event.target !== el) return;
+    el.removeEventListener(EVENT_PART_ENTER, partEntered);
+    start(performance.now());
+  }
+
+  function waitingForMotion(): boolean {
+    if (el.dataset.lgMotion !== "pending") return false;
+    el.addEventListener(EVENT_PART_ENTER, partEntered);
+    return true;
+  }
+
+  if (reducedMotion()) {
+    el.dataset.lgTyped = "done";
+  } else if (!waitingForMotion()) {
+    frame = requestAnimationFrame(now => {
+      frame = undefined;
+      if (!waitingForMotion()) start(now);
+    });
+  }
+
+  return () => {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    el.removeEventListener(EVENT_PART_ENTER, partEntered);
+    restore();
+    delete el.dataset.lgTyped;
+  };
+}
+
+export const typedHooks: Partial<LgDynHooks> = {
+  decorateComponent(comp: TypedComponent, el) {
+    if (comp.type === "TextBlock" && comp.dyn?.text_motion?.words_appear === "typed_out") typers.set(el, {});
+  },
+  screenEnter(index, _section, root) {
+    for (const [el, typer] of typers) {
+      if (!typer.visit && root.contains(el)) typer.visit = { index, leave: enterTyping(el) };
+    }
+  },
+  screenLeave(index) {
+    for (const typer of typers.values()) {
+      if (typer.visit?.index === index) {
+        typer.visit.leave();
+        delete typer.visit;
+      }
+    }
+  },
+};

@@ -458,7 +458,7 @@ function pickedNumber(fields: Fields, key: "transition_s" | "scroll_s" | "start_
 }
 
 export const showAsOption = optionGroup<ShowAsOptions>(
-  "show_as", ["l3-containers", "l3-fold"], L3_CONTAINER_TYPES, ["mode", ...slideFields, ...collapsibleFields], (fields, report) => {
+  "show_as", ["l3-containers", "l3-fold"], [...L3_CONTAINER_TYPES, "Story"], ["mode", ...slideFields, ...collapsibleFields], (fields, report) => {
     const { mode } = fields;
     if (mode !== "slides" && mode !== "collapsible") {
       report("mode", "Choose Slides or Collapsible for the display mode.");
@@ -613,7 +613,9 @@ export const limitOption = optionGroup<LimitOptions>(
 
 export const stickOption = optionGroup<StickOptions>(
   // The classic three-position picker uses L3_STICK_TYPES. Legal's Position only offers the bottom edge.
-  "stick", "l3-stick", [...L3_STICK_TYPES, "LegalNote"], ["to", "leave_room", "arrives", "hide"], (fields, report, node) => {
+  // L6a-37 (gap L1-G4-17): a Timer stores it itself (part-timer › Position); not added to
+  // L3_STICK_TYPES, so the flag-off Studio's stick group keeps today's part list.
+  "stick", "l3-stick", [...L3_STICK_TYPES, "LegalNote", "Timer"], ["to", "leave_room", "arrives", "hide"], (fields, report, node) => {
     const { to, arrives, hide } = fields;
     // L6a-28: the sticky area's room, arrival and hiding; only values other than today's are published.
     const room = booleanField(fields, "leave_room", report);
@@ -836,19 +838,37 @@ export const highlightOption = optionGroup<HighlightOptions>(
 );
 
 const headlineWeights = { regular: 400, bold: 700, extra_bold: 800 };
-type TextLook = { look?: "band" | "strong"; weight?: keyof typeof headlineWeights };
+type TextLook = {
+  look?: "band" | "small_caps" | "strong"; weight?: keyof typeof headlineWeights;
+  // L6a-30 K6a-05 / K6a-06 (Text part): absent = no box / Box.
+  background?: "soft_box_theme_colour"; box_shape?: "pill";
+};
 
 // Project the active look so the public shell supplies the band's theme roles.
 const textLook = optionGroup<TextLook>(
-  "text_look", null, ["QuestionHeadline", "Subheadline"], ["look", "weight"], ({ look, weight }, report, node) => {
+  "text_look", null, ["QuestionHeadline", "Subheadline", "TextBlock"], ["look", "weight", "background", "box_shape"], (fields, report, node) => {
+    const { look, weight, background, box_shape } = fields;
     const projected: TextLook = {};
     const headline = node.type === "QuestionHeadline";
-    if ((headline && look === "band") || (node.type === "Subheadline" && look === "strong")) {
+    const textPart = node.type === "TextBlock";
+    if ((headline && look === "band") || (node.type === "Subheadline" && (look === "small_caps" || look === "strong"))) {
       projected.look = look;
     } else if (look !== undefined && look !== "plain") {
       report("look", headline
         ? "For Headline look, choose Plain or In a band."
-        : "For Subheadline look, choose Muted line or Strong.");
+        : textPart ? "Look is available on the Headline and Subheadline."
+          : "For Subheadline look, choose Muted line, Small capitals or Strong.");
+    }
+    // L6a-30 K6a-05 / K6a-06: the Text part's soft box and its shape.
+    if (background !== undefined && background !== "none") {
+      if (!textPart) report("background", "Background is available on the Text part.");
+      else if (background === "soft_box_theme_colour") projected.background = background;
+      else report("background", "For Background, choose None or Soft box in a theme colour.");
+    }
+    if (box_shape !== undefined) {
+      if (box_shape !== "box" && box_shape !== "pill") report("box_shape", "For Shape, choose Box or Pill.");
+      else if (background !== "soft_box_theme_colour") report("box_shape", "Choose Soft box in a theme colour before its shape.");
+      else if (box_shape === "pill" && projected.background) projected.box_shape = box_shape;
     }
     if (weight !== undefined) {
       if (!headline) report("weight", "Weight is available on the Headline.");
@@ -868,12 +888,30 @@ const textLookOption: DynOptionGroupDef = {
         "background:var(--lg-dyn-role-brand_primary);color:var(--lg-dyn-role-button_primary_text);" +
         "padding:var(--lg-space-sm) var(--lg-space-md);border-radius:var(--lg-radius-md)");
     }
+    // L6a-30 K6a-05 / K6a-06: the Card colour tint (Brand role) box, Box or Pill.
+    if (options?.background === "soft_box_theme_colour") {
+      styles.push(`background:${cardTint("brand_primary", CARD_TINT_FILL)};`
+        + `border-radius:var(--lg-radius-${options.box_shape === "pill" ? "full" : "md"});padding:var(--lg-space-sm) var(--lg-space-md)`);
+    }
+    if (options?.look === "small_caps") styles.push("font-variant-caps:all-small-caps;font-weight:600;letter-spacing:.1em");
     // L6a-29 K6a-04: Subheadline "Strong" = the text role at weight 600.
     if (options?.look === "strong") styles.push("color:var(--lg-dyn-role-text_primary);font-weight:600");
     if (options?.weight) styles.push(`font-weight:${headlineWeights[options.weight]}`);
     return styles.length ? { style: styles.join(";") } : {};
   },
 };
+
+// L6a-30 K6a-07: part-text › Animation › "Words appear"; Typed out runs in the
+// l3 pack (client/count-up.ts typedHooks). All at once is today and publishes nothing.
+const textMotionOption = optionGroup<{ words_appear: "typed_out" }>(
+  "text_motion", "l3", ["TextBlock"], ["words_appear"], ({ words_appear }, report) => {
+    if (words_appear === "typed_out") return { words_appear };
+    if (words_appear !== undefined && words_appear !== "all_once") {
+      report("words_appear", "Choose All at once or Typed out for how the words appear.");
+    }
+    return undefined;
+  }, "Words appear",
+);
 
 function iconListMedia(value: unknown, path: string, report: Report): PublicMediaItem | undefined {
   if (!isRecord(value)) {
@@ -1184,5 +1222,5 @@ const labelForInputOption: DynOptionGroupDef = {
 export const l3OptionGroups = [
   countUpOption, mediaOption, compareOption, showAsOption, limitOption, stickOption, pullUpOption, overPictureOption,
   highlightOption, clampOption, iconListOption, cornerOption, stepsOption, scratchOption, cardColourOption, labelForInputOption,
-  spacingOption, dividerLookOption, textLookOption,
+  spacingOption, dividerLookOption, textLookOption, textMotionOption,
 ];

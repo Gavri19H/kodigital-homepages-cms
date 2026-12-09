@@ -355,6 +355,9 @@ const script = `(function () {
       });
     },
     collect: function (node, root) {
+      // The V2 wrapper tracks real input events for this slot. A pristine
+      // slot must not normalize saved flags, text order, or variable spans.
+      if (root.checkoutInputs && !root.checkoutInputs.size) return;
       var props = node.props || (node.props = {});
       var vars = props.dyn && props.dyn.vars;
       var savedTexts = props.texts || {};

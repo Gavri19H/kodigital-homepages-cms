@@ -174,7 +174,8 @@ it("picks Band in the theme's Card look, saves it, serves it, and reopens with B
   form.fire("submit");
   await vi.waitFor(() => expect(fetch.mock.calls.map(([, init]) => init.method)).toEqual(["PATCH", "POST"]));
   expect(reload).not.toHaveBeenCalled(); // contract C6, L8b-01
-  const settings = { picture: "square", label: "band", selected_band: "accent", selected_tick: true };
+  // contract §5 "Theme controls write only what you touch", L8b-07 (standing ruling 1)
+  const settings = { label: "band", selected_band: "accent", selected_tick: true };
   expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toEqual({ dyn: { card_look: settings } });
   const stored = await getThemeRecord(env.CACHE, theme.id);
   expect(stored).toEqual({ ...theme, dyn: { card_look: settings } });

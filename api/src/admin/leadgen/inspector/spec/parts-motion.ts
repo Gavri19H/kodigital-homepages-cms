@@ -1,8 +1,9 @@
-import type { LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
+import { flattenComponents, type LeadgenComponentNode, type LeadgenSectionContent } from "../../../../public/leadgen/components/content-schema";
+import { COMPONENT_CATALOG } from "../../../../public/leadgen/components/registry";
 import { L2_KEYS, type AfterAnswer } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import { groups as afterAnswerEditors } from "../../dynamic/l2/after-answer";
 import { allControlsOf } from "../engine";
-import type { SpecFile } from "../types";
+import type { Binding, ControlId, SpecFile } from "../types";
 
 const entries = [
   "part-loading-steps",
@@ -22,14 +23,47 @@ const entries = [
   "part-story",
 ] as const;
 
+const bindings: Record<ControlId, Binding> = {
+  "part-in-page-progress/style/done-steps": {
+    kind: "scalar",
+    owner: "part",
+    path: "props.done_steps",
+    key: "K7b-37",
+    forTypes: ["InPageProgress"],
+    absentOption: "Tick",
+    valueMap: [
+      { option: "Tick", stored: "tick" },
+      { option: "Filled", stored: "filled" },
+      { option: "Number stays", stored: "number" },
+    ],
+  },
+};
+const claimed = new Set(Object.entries(bindings).flatMap(([id, binding]) =>
+  binding.kind === "widget" ? [id, ...binding.covers] : [id]));
+
 export const spec: SpecFile = {
   lane: "4",
   entries,
-  bindings: {},
-  pending: allControlsOf(entries),
+  bindings,
+  pending: allControlsOf(entries).filter(id => !claimed.has(id)),
+  pendingReasons: {
+    "part-line-chart/style/line-shape":
+      "A valid line Visual may omit props.line (visual-model.ts:405). Writing only line.shape fails validateVisualProps " +
+      "(visual-model.ts:270). The conductor register tracks the required complete-line write.",
+  },
 };
 
-export const typeMap: Readonly<Record<string, string>> = {};
+export const typeMap: Readonly<Record<string, string>> = {
+  "Visual:line": "part-line-chart",
+  InPageProgress: "part-in-page-progress",
+};
+
+export function popupQuestionOf(content: LeadgenSectionContent): { qid: string; type: string } | null {
+  const question = flattenComponents(content.components).find(
+    part => part && COMPONENT_CATALOG[part.type]?.category === "question",
+  );
+  return question ? { qid: question.question_id, type: question.type } : null;
+}
 
 export function toastViewOf(node: LeadgenComponentNode): { questionId: string; answers: string[] } | null {
   const target = afterAnswerEditors.find(group => group.key === L2_KEYS.afterAnswer)?.target;
