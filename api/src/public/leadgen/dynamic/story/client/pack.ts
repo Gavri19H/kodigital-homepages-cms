@@ -4,11 +4,68 @@ import type { ScopedVars } from "../../l1/client/fill";
 import { EVENT_DYN_VARS } from "../../shared/actions";
 import { markRuleHost } from "../../shared/part-rule";
 
-type StoryPart = LgComponentConfig & { props: { slides?: { text: string }[] }; dyn?: Record<string, unknown> };
+type StoryPart = LgComponentConfig & {
+  props: { slides?: { text: string }[]; story_bars?: boolean; logo_photo_slides?: "shown" | "hidden" };
+  dyn?: Record<string, unknown>;
+};
 type Caption = { text: string; part: StoryPart };
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 const runtime = window.__LG_DYN__;
 const captions = new Map<HTMLElement, Caption>();
+const mountedBars = new WeakSet<HTMLElement>();
+
+const barCss = `
+[data-lg-story-bars]{display:flex;gap:min(4px,1%);width:100%;margin-block-end:var(--lg-space-xs,.25rem)}
+[data-lg-story-bar]{flex:1 1 0;min-width:0;height:3px;border-radius:2px;overflow:hidden;background:var(--lg-dyn-role-border,var(--lg-border))}
+[data-lg-story-bar]>span{display:block;height:100%;width:0;background:var(--lg-dyn-role-text_primary,var(--lg-text,currentColor))}
+[data-lg-story-bar=full]>span,[data-lg-story-bar=current]>span{width:100%}
+[data-lg-story-bar=current]>span{animation:lg-story-fill var(--lg-story-time) linear both}
+@keyframes lg-story-fill{from{width:0}to{width:100%}}
+[hidden] [data-lg-story-bar=current]>span,[inert] [data-lg-story-bar=current]>span{animation:none}
+@media (prefers-reduced-motion:reduce){[data-lg-story-bar=current]>span{animation:none}}`;
+
+function followDeck(host: HTMLElement): void {
+  const row = host.querySelector<HTMLElement>("[data-lg-story-bars]");
+  if (!row || mountedBars.has(row)) return;
+  mountedBars.add(row);
+  if (!document.getElementById("lg-story-bars-style")) {
+    const style = document.createElement("style");
+    style.id = "lg-story-bars-style";
+    style.textContent = barCss;
+    document.head.appendChild(style);
+  }
+  const slides = Array.from(host.querySelectorAll<HTMLElement>("[data-lg-story-slide]"));
+  const bars = row.querySelectorAll<HTMLElement>("[data-lg-story-bar]");
+  const sync = () => {
+    const track = slides[0]?.parentElement;
+    if (!track?.hasAttribute("data-lg-slide-track")) return;
+    if (row.parentElement !== host) host.insertBefore(row, host.firstChild);
+    const active = slides.findIndex(slide => slide.hasAttribute("data-lg-slide-active"));
+    bars.forEach((bar, index) => {
+      bar.dataset.lgStoryBar = index === active ? "current" : index < active ? "full" : "empty";
+    });
+  };
+  // L3's paint() marks the active item on autoplay, a swipe, a dot tap and screen entry.
+  new MutationObserver(sync).observe(host, { subtree: true, attributes: true, attributeFilter: ["data-lg-slide-active"] });
+  sync();
+}
+
+function copyPhotoLogos(host: HTMLElement): void {
+  const image = host.closest("#lg-funnel-root")?.querySelector(".lg-frame-header header.lg-header img.lg-logo-img");
+  if (!image) return;
+  // The frame can use different image sources at the mobile breakpoint.
+  const source = image.closest("picture") ?? image;
+  host.querySelectorAll<HTMLElement>("[data-lg-story-photo-logo]").forEach(slide => {
+    if (slide.querySelector("[data-lg-story-logo]")) return;
+    const logo = source.cloneNode(true) as HTMLElement;
+    logo.setAttribute("data-lg-story-logo", "");
+    logo.setAttribute("aria-hidden", "true");
+    slide.style.position = "relative";
+    Object.assign(logo.style, { position: "absolute", insetBlockStart: "0", justifySelf: "center",
+      maxWidth: "100%", pointerEvents: "none", zIndex: "1" });
+    slide.insertBefore(logo, slide.firstChild);
+  });
+}
 
 function fillCaption({ text, part }: Caption, el: HTMLElement): void {
   const vars = runtime.vars as ScopedVars;
@@ -41,6 +98,8 @@ runtime.register("story", {
     markRuleHost(part, host);
     const options = host.querySelector<HTMLElement>("[data-lg-story-deck]")?.dataset.lgStoryDeck;
     if (options) part.dyn = { ...part.dyn, show_as: JSON.parse(options) };
+    if (part.props.story_bars) followDeck(host);
+    if (part.props.logo_photo_slides === "shown") copyPhotoLogos(host);
     const elements = host.querySelectorAll<HTMLElement>("[data-lg-story-text]");
     part.props.slides?.forEach(({ text }, i) => {
       const el = elements[i];

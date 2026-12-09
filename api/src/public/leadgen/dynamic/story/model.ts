@@ -10,6 +10,8 @@ export interface StorySlide {
 
 export interface StoryProps {
   slides: StorySlide[];
+  story_bars?: boolean;
+  logo_photo_slides?: "shown" | "hidden";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -31,7 +33,16 @@ export function readStoryProps(props: unknown, issues?: DynIssue[]): StoryProps 
     return result;
   }
   for (const key of Object.keys(props)) {
-    if (key !== "slides" && key !== "dyn") issue("props." + key, `The Story has no setting named '${key}'.`);
+    if (key === "story_bars") {
+      if (typeof props.story_bars === "boolean") result.story_bars = props.story_bars;
+      else issue("props.story_bars", "Choose whether to show story bars at the top.");
+    } else if (key === "logo_photo_slides") {
+      const logo = props.logo_photo_slides;
+      if (logo === "shown" || logo === "hidden") result.logo_photo_slides = logo;
+      else issue("props.logo_photo_slides", "Choose Shown or Hidden for the logo on photo slides.");
+    } else if (key !== "slides" && key !== "dyn") {
+      issue("props." + key, `The Story has no setting named '${key}'.`);
+    }
   }
   const rows = props.slides;
   if (!Array.isArray(rows) || !rows.length || rows.length > 50) {
