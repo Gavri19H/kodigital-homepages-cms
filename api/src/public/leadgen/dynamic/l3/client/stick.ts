@@ -2,7 +2,9 @@ import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks } from "../../client/hooks";
 
 type Edge = "top" | "bottom";
-type StickComponent = LgComponentConfig & { dyn?: { stick?: { to?: Edge | "bottom_after_first" } } };
+type StickComponent = LgComponentConfig & {
+  dyn?: { stick?: { to?: Edge | "bottom_after_first"; leave_room?: false; arrives?: "slides"; hide?: "scrolls_end" } };
+};
 type ScreenLook = {
   section: string;
   background?: "role" | "image";
@@ -40,6 +42,22 @@ function installStyle(temporary = false): HTMLStyleElement | undefined {
 [data-lg-stick-placement]{transform:none!important;position:relative;left:var(--lg-stick-x);top:var(--lg-stick-y)}`;
   (document.head ?? document.documentElement).appendChild(style);
   return style;
+}
+
+// L6a-28 K6a-32 / K6a-33: added to the sheet only when a part stores Slides in
+// or Hide when scrolled to the end (other funnels keep today's sheet).
+const arriveCss = `
+@keyframes lg-stick-in-bottom{from{transform:translateY(100%)}}
+@keyframes lg-stick-in-top{from{transform:translateY(-100%)}}
+[data-lg-stick-arriving=bottom]{animation:lg-stick-in-bottom var(--lg-dyn-motion-ms,300ms) var(--lg-dyn-motion-ease,ease-out)}
+[data-lg-stick-arriving=top]{animation:lg-stick-in-top var(--lg-dyn-motion-ms,300ms) var(--lg-dyn-motion-ease,ease-out)}
+@media (prefers-reduced-motion:reduce){[data-lg-stick-arriving]{animation:none}}`;
+const hideCss = `
+[data-lg-stick-hidden]{visibility:hidden!important;pointer-events:none!important}`;
+
+function addCss(css: string): void {
+  const style = document.getElementById("lg-l3-stick");
+  if (style && !style.textContent?.includes(css)) style.textContent += css;
 }
 
 function applyScreenFrame(screen: ScreenLook, root: HTMLElement): () => void {
@@ -131,6 +149,10 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
   const original = { top: root.style.paddingTop, bottom: root.style.paddingBottom };
   const priority = { top: root.style.getPropertyPriority("padding-top"), bottom: root.style.getPropertyPriority("padding-bottom") };
   const base = { top: 0, bottom: 0 };
+  // L6a-28: the room this visit added at each edge, parts that slid in, parts that hide at the end.
+  const added = { top: 0, bottom: 0 };
+  const arrived = new Set<HTMLElement>();
+  const hiding = parts.filter(el => el.hasAttribute("data-lg-stick-hide"));
   let active = true;
   const delayed = parts.filter(el => el !== timer && el.dataset.lgStick === "bottom_after_first");
   const first = delayed.length ? root.querySelector("[data-component-type],[data-lg-dyn]") : null;
@@ -182,18 +204,37 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
     root.style.setProperty("--lg-stick-width", rect.width + "px");
     for (const edge of edges) {
       let height = 0;
+      // L6a-28: an overlaying part (Leave room off) or one hidden at the end reserves no room.
+      let room = 0;
       for (const el of fixed[edge]) {
         el.style.setProperty("--lg-stick-offset", height + "px");
-        height += el.getBoundingClientRect().height;
+        const size = el.getBoundingClientRect().height;
+        height += size;
+        if (!el.hasAttribute("data-lg-stick-overlay") && !el.hasAttribute("data-lg-stick-hidden")) room += size;
       }
       if (edge === "bottom") {
         // The outermost part's resolved inset includes the safe area once
         // for the whole stack, independently of the part's own padding.
-        if (height) height += parseFloat(getComputedStyle(fixed.bottom[0]!).bottom) || 0;
-        reservePageEnd(height);
+        if (room) room += parseFloat(getComputedStyle(fixed.bottom[0]!).bottom) || 0;
+        reservePageEnd(room);
       }
-      root.style.setProperty("padding-" + edge, height ? base[edge] + height + "px" : original[edge], priority[edge]);
+      added[edge] = room;
+      root.style.setProperty("padding-" + edge, room ? base[edge] + room + "px" : original[edge], priority[edge]);
     }
+  }
+
+  // L6a-28 K6a-33: hidden while the bottom of the screen's content is in view.
+  function checkEnd() {
+    if (!active || root.hidden) return;
+    const atEnd = root.getBoundingClientRect().bottom - added.bottom <= window.innerHeight + 1;
+    let changed = false;
+    for (const el of hiding) {
+      const hide = atEnd && el.hasAttribute("data-lg-stick-active");
+      if (el.hasAttribute("data-lg-stick-hidden") === hide) continue;
+      el.toggleAttribute("data-lg-stick-hidden", hide);
+      changed = true;
+    }
+    if (changed) layout();
   }
 
   function checkNested() {
@@ -223,6 +264,7 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
     if (root.hidden) {
       reservePageEnd(0);
       window.removeEventListener("scroll", checkNested);
+      if (hiding.length) window.removeEventListener("scroll", checkEnd);
       return;
     }
     pastFirst = firstGone();
@@ -253,9 +295,22 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
     }
     // The last authored bottom part is nearest the viewport edge.
     fixed.bottom.reverse();
+    // L6a-28 K6a-32: Slides in, once per screen visit, when the part is first fixed to its edge.
+    for (const edge of edges) {
+      for (const el of fixed[edge]) {
+        if (arrived.has(el) || !el.hasAttribute("data-lg-stick-arrive")) continue;
+        arrived.add(el);
+        el.setAttribute("data-lg-stick-arriving", edge);
+        el.addEventListener("animationend", () => el.removeAttribute("data-lg-stick-arriving"), { once: true });
+      }
+    }
     layout();
     if (nested.size || first) window.addEventListener("scroll", checkNested, { passive: true });
     else window.removeEventListener("scroll", checkNested);
+    if (hiding.length) {
+      window.addEventListener("scroll", checkEnd, { passive: true });
+      checkEnd();
+    }
   }
 
   const observer = new ResizeObserver(() => { if (first) checkNested(); layout(); });
@@ -284,6 +339,11 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
     visibility.disconnect();
     window.removeEventListener("resize", configure);
     window.removeEventListener("scroll", checkNested);
+    if (hiding.length) window.removeEventListener("scroll", checkEnd);
+    for (const el of parts) {
+      el.removeAttribute("data-lg-stick-arriving");
+      el.removeAttribute("data-lg-stick-hidden");
+    }
     reset();
     reservePageEnd(0);
     for (const el of delayed) el.setAttribute("data-lg-stick-wait", "");
@@ -305,6 +365,17 @@ export const stickHooks: Partial<LgDynHooks> = {
     if (edge !== "top" && edge !== "bottom" && edge !== "bottom_after_first") return;
     installStyle();
     el.dataset.lgStick = edge;
+    // L6a-28 K6a-31 / K6a-32 / K6a-33, only when stored.
+    const stick = comp.dyn!.stick!;
+    if (stick.leave_room === false) el.setAttribute("data-lg-stick-overlay", "");
+    if (stick.arrives === "slides") {
+      el.setAttribute("data-lg-stick-arrive", "");
+      addCss(arriveCss);
+    }
+    if (stick.hide === "scrolls_end") {
+      el.setAttribute("data-lg-stick-hide", "");
+      addCss(hideCss);
+    }
     if (edge === "bottom_after_first") el.setAttribute("data-lg-stick-wait", "");
   },
   screenEnter(index, section, root) {

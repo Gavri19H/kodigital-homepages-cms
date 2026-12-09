@@ -77,7 +77,11 @@ export type LimitOptions = {
   min?: number; max?: number; reveal?: "one_by_one"; gap_s?: number; ranked?: true; colour_by_position?: true;
   tap_order?: string; tap_rows?: Record<string, string>;
 };
-export type StickOptions = { to: "top" | "bottom" | "bottom_after_first" };
+export type StickOptions = {
+  to: "top" | "bottom" | "bottom_after_first";
+  // L6a-28 K6a-31 / K6a-32 / K6a-33: absent = room is left / Already there / Never (today).
+  leave_room?: false; arrives?: "slides"; hide?: "scrolls_end";
+};
 // T9: where the content sits on the picture (Top unless picked) and what is
 // behind it (the dark gradient unless "card": a theme card hugging the content).
 export type OverPictureOptions = { picture: "first"; place?: "middle" | "bottom"; backing?: "card" };
@@ -175,6 +179,7 @@ const fieldNames = {
   in_turn: "Numbers count one after another", times: "Time on each slide", transition: "Slide change",
   transition_s: "Slide change time", scroll_s: "Continuous scroll", open_title: "Title while open",
   space_between_slides: "Space between slides", dot_tab_colour: "Dot and tab colour", pause_while_touched: "Pause while touched",
+  leave_room: "Leave room so nothing is covered",
   start_s: "Wait before the first slide", gradient: "Dark gradient behind the text",
   hint: "Show a hand hint", confetti: "Celebrate on reveal: confetti",
 };
@@ -608,12 +613,26 @@ export const limitOption = optionGroup<LimitOptions>(
 
 export const stickOption = optionGroup<StickOptions>(
   // The classic three-position picker uses L3_STICK_TYPES. Legal's Position only offers the bottom edge.
-  "stick", "l3-stick", [...L3_STICK_TYPES, "LegalNote"], ["to"], ({ to }, report, node) => {
+  "stick", "l3-stick", [...L3_STICK_TYPES, "LegalNote"], ["to", "leave_room", "arrives", "hide"], (fields, report, node) => {
+    const { to, arrives, hide } = fields;
+    // L6a-28: the sticky area's room, arrival and hiding; only values other than today's are published.
+    const room = booleanField(fields, "leave_room", report);
+    if (arrives !== undefined && arrives !== "slides" && arrives !== "already_there") {
+      report("arrives", "Choose Already there or Slides in for how it arrives.");
+    }
+    if (hide !== undefined && hide !== "scrolls_end" && hide !== "never") {
+      report("hide", "Choose Never or The visitor scrolls to the end for when it hides.");
+    }
+    const more: Omit<StickOptions, "to"> = {
+      ...(room === false && { leave_room: false as const }),
+      ...(arrives === "slides" && { arrives }),
+      ...(hide === "scrolls_end" && { hide }),
+    };
     if (node.type === "LegalNote" && to !== "bottom") {
       report("to", "Place the Legal line after the parts or at the bottom of the screen.");
       return undefined;
     }
-    if (to === "top" || to === "bottom" || to === "bottom_after_first") return { to };
+    if (to === "top" || to === "bottom" || to === "bottom_after_first") return { to, ...more };
     report("to", "Choose the top or bottom edge to stick to.");
     return undefined;
   },
