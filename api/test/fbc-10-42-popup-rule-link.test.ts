@@ -1,0 +1,122 @@
+import { runInNewContext } from "node:vm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { popupsQuoteTab } from "../src/admin/leadgen/dynamic/l7/popups-tab";
+import admin from "../src/admin/router";
+import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+import { call, createDb, env, hasSqlite, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+
+type Entity = { id: number; public_id: string };
+type Quote = Entity & { funnels: Entity[] };
+const api = "/api/admin/leadgen";
+let db: SqliteDb;
+let quote: Quote;
+let shared: string;
+let other: string;
+const settingsPath = () => api + "/dyn/l7/settings?quote=" + quote.public_id;
+
+async function request<T>(method: string, path: string, body: unknown, status: number) {
+  const reply = await call(db, method, path, body);
+  expect(reply.status, JSON.stringify(reply.json)).toBe(status);
+  return reply.json as T;
+}
+
+async function popup(name: string) {
+  const section = await request<Entity>("POST", api + "/sections", {
+    section_name: name, headline_text: name, activity: "quote_funnel", vertical: "life", display_mode: "popup",
+    content_json: { components: [{ type: "TextBlock", question_id: "offer", props: { text: name } }] },
+  }, 201);
+  return section.public_id;
+}
+
+async function openTab(linkedPopup?: string) {
+  const query = linkedPopup ? "?popup=" + encodeURIComponent(linkedPopup) : "";
+  const location = new URL("/admin/leadgen/quotes/" + quote.public_id + "/edit" + query + "#tab=dyn-popups", "https://cms.test");
+  const html = await page(db, location.pathname + location.search);
+  const document = miniDocument(html);
+  const fetch = vi.fn((path: string, init?: RequestInit) => admin.request(path, init, env(db)));
+  const script = popupsQuoteTab.script!;
+  expect(html).toContain(script);
+  runInNewContext(script, { document, window: { location }, URLSearchParams, fetch });
+  const save = document.querySelector("[data-l7-save]")!;
+  await vi.waitFor(() => expect(save.disabled).toBe(false));
+  return { document, rows: document.querySelector("[data-l7-rows]")!, location, fetch, save };
+}
+
+function pickPopup(row: MiniNode, section: string) {
+  const picker = row.querySelector('[name="popup"]')!;
+  picker.value = section;
+  picker.fire("change");
+}
+
+describe.skipIf(!hasSqlite)("L10-42 Pop-ups tab Section Studio links", () => {
+  beforeEach(async () => {
+    db = createDb();
+    vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
+    quote = await request<Quote>("POST", api + "/quotes", {
+      activity: "quote_funnel", quote_name: "Membership", verticals: ["life"],
+    }, 201);
+    shared = await popup("Membership offer");
+    other = await popup("Renewal offer");
+    await request("PUT", settingsPath(), { rules: [
+      { id: "on-leave", popup: shared, trigger: { kind: "leave" } },
+      { id: "on-back", popup: shared, trigger: { kind: "back_press" } },
+    ] }, 200);
+  });
+  afterEach(() => { db.close(); vi.unstubAllGlobals(); });
+
+  it("links each saved rule to its own address and leaves a preselected draft unlinked with zero writes on open", async () => {
+    await request("POST", api + "/quotes/" + quote.public_id + "/funnels", { funnel_name: "Second funnel" }, 201);
+    const changes = () => db.prepare("SELECT total_changes() AS writes").get();
+    const before = changes();
+    const { rows, location, fetch } = await openTab(other);
+    expect(rows.children).toHaveLength(3);
+    expect(rows.querySelectorAll("a")).toHaveLength(2);
+
+    for (const id of ["on-leave", "on-back"]) {
+      const row = rows.querySelector('[data-l7-rule="' + id + '"]')!;
+      const link = row.querySelector("a")!;
+      expect(link.textContent).toBe("Edit this pop-up ›");
+      const target = new URL(link.getAttribute("href")!, location);
+      expect(target.origin).toBe(location.origin);
+      expect(target.pathname).toBe("/admin/leadgen/sections/" + shared + "/edit");
+      expect(target.searchParams.get("popup_rule")).toBe(id);
+      expect(target.searchParams.get("inspector")).toBe("2");
+      expect(target.searchParams.get("quote_id")).toBe(quote.public_id);
+      expect(target.searchParams.get("funnel")).toBe(quote.funnels[0]!.public_id);
+    }
+    const draft = rows.children[2]!;
+    expect(draft.getAttribute("data-l7-rule")).toBeTruthy();
+    expect(draft.querySelector('[name="popup"]')!.value).toBe(other);
+    expect(draft.querySelector("a")).toBeNull();
+    expect(fetch.mock.calls).toEqual([[settingsPath()]]);
+    expect(changes()).toEqual(before);
+  });
+
+  it("updates the links for a reassigned section and a new rule only after a successful Save", async () => {
+    const { document, rows, save, location } = await openTab();
+    const existing = rows.children[0]!;
+    const originalHref = existing.querySelector("a")!.getAttribute("href");
+    pickPopup(existing, "");
+    expect(existing.querySelector("a")).toBeNull();
+    pickPopup(existing, shared);
+    expect(existing.querySelector("a")!.getAttribute("href")).toBe(originalHref);
+    pickPopup(existing, other);
+    document.querySelector("[data-l7-add]")!.click();
+    const draft = rows.children[2]!;
+    const status = document.querySelector("[data-l7-status]")!;
+    save.click();
+    await vi.waitFor(() => expect(status.textContent).toBe("Check the pop-up rules."));
+    expect(existing.querySelector("a")).toBeNull();
+    pickPopup(draft, other);
+    expect(draft.querySelector("a")).toBeNull();
+
+    save.click();
+    await vi.waitFor(() => expect(status.textContent).toBe("Saved"));
+    expect(rows.querySelectorAll("a")).toHaveLength(3);
+    for (const row of [existing, draft]) {
+      const target = new URL(row.querySelector("a")!.getAttribute("href")!, location);
+      expect(target.pathname).toBe("/admin/leadgen/sections/" + other + "/edit");
+      expect(target.searchParams.get("popup_rule")).toBe(row.getAttribute("data-l7-rule"));
+    }
+  });
+});
