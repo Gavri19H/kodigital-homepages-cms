@@ -1918,7 +1918,13 @@ export class LgEngine {
     const seen = new Set<string>();
     for (const failure of failures) {
       /*LG_DYN*/ if (__LG_DYN__) {
-        const text = dynamic.c("formatText", failure.message, this.componentByQuestionId(section, failure.question_id)!);
+        // Earlier formatters can produce the required literal from a wrong-answer template.
+        // The registry forwards the failure code to formatters that distinguish the two.
+        const formatValidationText: (
+          name: "formatText", text: string, part: LgComponentConfig, code: typeof failure.code
+        ) => string | undefined = dynamic.c;
+        const part = this.componentByQuestionId(section, failure.question_id)!;
+        const text = formatValidationText("formatText", failure.message, part, failure.code);
         if (text !== undefined) failure.message = text;
       } /*END_LG_DYN*/
       const { internal_field, question_id, message, code } = failure;
