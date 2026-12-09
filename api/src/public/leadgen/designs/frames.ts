@@ -384,6 +384,7 @@ export interface FrameFooterBlock {
   // 3rd arg); frame.ts's link_row case reads branding.legal_links for BOTH
   // "site" and "picked" (the resolution already happened by the time it runs).
   picks?: FrameFooterLegalPagePick[];
+  socials_source?: (typeof FRAME_FOOTER_LINKS_SOURCES)[number]; // socials; absent uses the block's list
   socials?: FrameFooterSocialLink[]; // socials
   align?: (typeof FRAME_ELEMENT_ALIGNS)[number];
   // R2 P3 (element J) — about_paragraph/disclosure/heading rich text: author
@@ -1790,6 +1791,13 @@ function validateFooterBlocks(value: unknown, path: string, _label: string, push
             push("error", `${pkp}.manual_url`, "A picked page's fallback URL needs a web address (https://…) or a page path (/…).");
           }
         });
+      }
+    }
+    if (block["socials_source"] !== undefined) {
+      if (block["type"] !== "socials") {
+        push("error", `${p}.socials_source`, "Only a Social links block can choose a social link source.");
+      } else if (!inEnum(block["socials_source"], FRAME_FOOTER_LINKS_SOURCES)) {
+        push("error", `${p}.socials_source`, "Choose site social links or different links for this funnel.");
       }
     }
     if (block["socials"] !== undefined) {

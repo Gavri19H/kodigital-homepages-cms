@@ -1396,6 +1396,7 @@ function renderFooterBlock(block: FrameFooterBlock, branding: SiteBranding | nul
       return `<div class="lg-frame-footer2-links"${alignA}>${anchors}</div>`;
     }
     case "socials":
+      // The "site" source falls back to the block's list until SiteBranding carries social links.
       return renderSocials(block, alignA);
     default:
       return "";
