@@ -208,10 +208,10 @@ function screenHooks(hooks: Partial<LgDynHooks>, flow: ScreenFlow, store: Record
     if (plan.names.size) {
       Object.defineProperty(store, SCREEN_REPORT_NAME, {
         configurable: true, enumerable: true, get() {
-          // The answer moment carries its source position even after the engine
-          // advances. Keep its Flow name on quiz_answer (Walk analytics.ts:1596).
-          const position = typeof store["ready:m_question_key"] === "string" && store["ready:m_position"];
-          return plan.names.get(typeof position === "number" ? position - 1 : engine.current());
+          // A deferred answer carries the page it left. Walk analytics.ts:1596
+          // attributes quiz_answer to the question's step.
+          const source = typeof store["ready:m_question_key"] === "string" && store["ready:m_screen_id"];
+          return typeof source === "string" ? flow.screens?.find(s => s.section === source)?.report_name : plan.names.get(engine.current());
         },
       });
     }
