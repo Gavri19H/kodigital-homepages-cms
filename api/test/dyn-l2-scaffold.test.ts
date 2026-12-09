@@ -18,7 +18,11 @@ it("registers the L2 options on their supported component types", () => {
     picture: ["ImageBlock"], // contract §7, L6b-19
     only_this: ["MultiChoiceCardGroup"],
     answer_order: [...singleChoice, "MultiChoiceCardGroup"], // contract E07, L5a-03
-    answer_motion: [...singleChoice, "MultiChoiceCardGroup", "TwoButtonYesNo", "AddressAutocompleteQuestion"], // contract K5a-08/K5a-09/K5b-27, L5a-06a
+    answer_motion: [ // contract K5a-10/K5a-18, L5a-07
+      ...singleChoice, "MultiChoiceCardGroup", "TwoButtonYesNo", "DropdownQuestion", "SearchableDropdownQuestion",
+      "FreeTextQuestion", "NumberInputQuestion", "CurrencyInputQuestion", "EmailInputQuestion", "PhoneInputQuestion",
+      "DateQuestion", "ZIPInputQuestion", "AddressAutocompleteQuestion", "NameFieldsGroup", "QuestionGrid",
+    ],
     after_answer: [
       ...singleChoice, "TwoButtonYesNo", "MultiChoiceCardGroup", "DropdownQuestion", "SearchableDropdownQuestion",
       "NumberInputQuestion", "NumberRangeQuestion", "DateQuestion", "EmailInputQuestion", "PhoneInputQuestion",
