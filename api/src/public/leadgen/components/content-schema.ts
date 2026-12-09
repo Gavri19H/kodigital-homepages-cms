@@ -15,6 +15,7 @@
 
 import { FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel } from "../designs/theme";
 import { ensureDynamicRegistered } from "../dynamic";
+import { ALL_KEYS } from "../dynamic/keys";
 import { dynComponents, dynOptionGroups, dynServerRuleEvaluators, type DynIssue } from "../dynamic/registry";
 import { COMPONENT_CATALOG, COMPONENT_CAPABILITIES } from "./registry";
 import type { ComponentType, ComponentScope, ComponentCapabilitySpec } from "./registry";
@@ -4010,6 +4011,8 @@ function validateQuestionGridDependencies(
 // validateSectionContent
 // ---------------------------------------------------------------------------
 
+const ITEM_RULE_KEYS = ALL_KEYS.filter(key => /^part rule\b/.test(key.type));
+
 // Validate a Section's parsed `content_json`. I/O-free; returns every problem
 // found (never throws). `ok` is true iff `errors` is empty. Non-mutating (the
 // Round-4 orphan-shared-choice prune was removed with §10's grid retirement).
@@ -4121,6 +4124,24 @@ export function validateSectionContent(
     const dynamicPart = dynamicParts.find(def => def.type === type);
     if (dynamicPart) {
       addDynamicIssues(base, dynamicPart.validate(raw));
+      for (const { record, path } of ITEM_RULE_KEYS) {
+        if (record !== `part-type:${dynamicPart.type}`) continue;
+        const [listPath, ruleKey] = path.split("[].");
+        if (!listPath || !ruleKey) continue;
+        let items: unknown = raw;
+        for (const key of listPath.split(".")) {
+          items = isRecord(items) ? items[key] : undefined;
+        }
+        if (!Array.isArray(items)) continue;
+        for (const [index, item] of items.entries()) {
+          if (!isRecord(item) || item[ruleKey] === undefined) continue;
+          const rulePath = `${base}.${listPath}[${index}].${ruleKey}`;
+          // The part reader reports shape errors. Field errors belong to the item's Show when control.
+          validateConditional(item[ruleKey], rulePath, knownFields, (code, _path, message) => {
+            if (code === "conditional_unknown_field") push(code, rulePath, message);
+          });
+        }
+      }
       return;
     }
     if (!isKnownComponentType(type)) {

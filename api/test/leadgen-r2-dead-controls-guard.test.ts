@@ -1540,11 +1540,15 @@ function paintedForInlineKey(spec: KeySpec, value: unknown): SweepPage {
 
 function paintedForRecordKey(spec: KeySpec, value: unknown): SweepPage {
   const record = setDotted(SWEEP_RECORD_BASE() as unknown as Record<string, unknown>, spec.key, value);
+  let nodes: LeadgenComponentNode[] | undefined;
+  if (spec.key === "controls.field_label") nodes = PROBE_NODES;
+  // contract theme-fonts#N4, L8a-10
+  if (spec.key === "typography.small_labels") nodes = [CATEGORY_NODE as LeadgenComponentNode];
   const page = sweepPage({
     theme: { theme_id: (record["id"] as string) },
     record: record as unknown as ThemeRecord,
     frame: roleInUseFrame(spec.key),
-    nodes: spec.key === "controls.field_label" ? PROBE_NODES : undefined,
+    nodes,
   });
   // Drive the focused state of the real field at the same specificity as :focus.
   if (spec.key === "controls.field_focus_role") page.css = page.css.replaceAll(".lg-input:focus{", ".lg-input[data-lg-input]{");
@@ -1845,9 +1849,9 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
       roles: 7,
       spacing: 1,
       // Gap-fix G row 3: 4 -> 6 with typography.headline_px / headline_weight.
-      typography: 6,
+      typography: 9, // contract theme-fonts#A4, L8a-10
     });
-    expect(RECORD_KEYS.length).toBe(39); // contract dead-controls guard, L8a-42
+    expect(RECORD_KEYS.length).toBe(42); // contract theme-fonts#A4, L8a-10
     expect(THEME_RECORD_NON_KEYS.map((n) => n.member).sort()).toEqual(["id", "name"]);
     expect(() => expandRoleMap("Record<string, string>")).toThrow('role map key type "string" resolves to no exported vocabulary');
   });
@@ -1855,7 +1859,7 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
   it("pins the combined inline and saved theme universe and the declared record control count", () => {
     // OWNER 2026-08-23: 59 -> 68 with the nine px axes.
     // Gap-fix G row 3: 68 -> 70 with the two record headline keys.
-    expect(INLINE_KEYS.length + RECORD_KEYS.length).toBe(82); // contract dead-controls guard, L8a-42
+    expect(INLINE_KEYS.length + RECORD_KEYS.length).toBe(85); // contract theme-fonts#A4, L8a-10
     expect(declaredFields(THEME_FILE, "ThemeRecordControls").length).toBe(6); // contract dead-controls guard, L8a-42
   });
 
@@ -1919,7 +1923,7 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     // contract theme-header#N6, L8a-12 — header.background_role adds one design key.
     // contract theme-header#N2, L8a-13
     // contract theme-header#N8, L8a-14 — header.tagline_source adds one design key
-    expect(ENUMERATED_TOTAL).toBe(158); // contract dead-controls guard, L8a-42
+    expect(ENUMERATED_TOTAL).toBe(161); // contract theme-fonts#A4, L8a-10
   });
 
   it("the probe page is a REAL funnel page — and renders none of the surfaces the mis-targeted keys hid behind", () => {

@@ -155,6 +155,7 @@ export type EffectiveFunnelDesign = WidenLeaves<FunnelDesign> & {
   readonly numberedStepInk?: string;
   readonly [FIELD_DEFAULTS_STASH]?: EffectiveFieldDefaults;
   readonly [FONT_MEDIA_STASH]?: string;
+  readonly [TEXT_STYLE_STASH]?: ThemeTextStyle;
 };
 
 export function funnelPartShape(design: EffectiveFunnelDesign) {
@@ -1298,11 +1299,16 @@ export const THEME_RECORD_FONT_STACKS: Record<ThemeRecordFontName, string> = {
   Roboto: THEME_FONT_STACKS.roboto,
 };
 
+export const THEME_RECORD_LINE_HEIGHTS = ["tight", "normal", "airy"] as const;
+export const THEME_RECORD_SMALL_LABELS = ["as_written", "capitals_spaced"] as const;
+
 export interface ThemeRecordTypography {
   headline_font: ThemeRecordFontName;
   body_font: ThemeRecordFontName;
   base_px: number;
   font_media?: string;
+  line_height?: (typeof THEME_RECORD_LINE_HEIGHTS)[number];
+  small_labels?: (typeof THEME_RECORD_SMALL_LABELS)[number];
   // P6 THEME v2 (follow-on ruling) — mirrors inline theme_json.typography.
   // display_size exactly (the SAME THEME_DISPLAY_SIZE_SCALES/_FACTORS table,
   // SAME scaleDisplayFontSizes call — resolveTokens below). OPTIONAL; absent
@@ -1322,6 +1328,8 @@ export interface ThemeRecordTypography {
 
 export const THEME_OWN_FONT_FAMILY = '"lg-own-font"';
 const FONT_MEDIA_STASH = Symbol("lgFontMedia");
+const TEXT_STYLE_STASH = Symbol("lgTextStyle");
+type ThemeTextStyle = Pick<ThemeRecordTypography, "line_height" | "small_labels">;
 const FONT_MEDIA_FORMATS = new Map([
   [".woff2", "woff2"],
   [".woff", "woff"],
@@ -1340,20 +1348,47 @@ function parseFontMedia(ref: unknown) {
 }
 
 export function validateThemeTypographyExtras(raw: unknown) {
-  const value: Pick<ThemeRecordTypography, "font_media"> = {};
+  const value: Pick<ThemeRecordTypography, "font_media" | "line_height" | "small_labels"> = {};
   const errors: Record<string, string> = {};
   if (!isRecord(raw)) {
     errors.typography = "Choose the font settings under Typography.";
-  } else if (raw.font_media != null) {
+    return { value, errors };
+  }
+  if (raw.font_media != null) {
     const font = parseFontMedia(raw.font_media);
     if (font) value.font_media = font.ref;
     else errors["typography.font_media"] = "Choose a font file from the media library.";
+  }
+  if (raw.line_height != null) {
+    const height = THEME_RECORD_LINE_HEIGHTS.find(choice => choice === raw.line_height);
+    if (height !== undefined) value.line_height = height;
+    else errors["typography.line_height"] = "Choose Tight, Normal or Airy for line height.";
+  }
+  if (raw.small_labels != null) {
+    const labels = THEME_RECORD_SMALL_LABELS.find(choice => choice === raw.small_labels);
+    if (labels !== undefined) value.small_labels = labels;
+    else errors["typography.small_labels"] = "Choose As written or CAPITALS, spaced for small labels.";
   }
   return { value, errors };
 }
 
 export function readThemeFontMedia(design: FunnelDesign | EffectiveFunnelDesign) {
   return FONT_MEDIA_STASH in design ? parseFontMedia(design[FONT_MEDIA_STASH]) : undefined;
+}
+
+export function readThemeTextStyle(design: FunnelDesign | EffectiveFunnelDesign) {
+  return TEXT_STYLE_STASH in design ? design[TEXT_STYLE_STASH] : undefined;
+}
+
+function applyRecordTextStyle(design: EffectiveFunnelDesign, typography: ThemeRecordTypography): ThemeRecordTypography {
+  if (typography.line_height === undefined && typography.small_labels === undefined) return typography;
+  const { line_height, small_labels, ...other } = typography;
+  const { value } = validateThemeTypographyExtras({ line_height, small_labels });
+  // Explicit defaults have the same public bytes as an inherited choice.
+  if (value.line_height === "normal") delete value.line_height;
+  if (value.small_labels === "capitals_spaced") delete value.small_labels;
+  if (value.line_height || value.small_labels) Object.defineProperty(design, TEXT_STYLE_STASH, { value });
+  return { ...other, ...value };
 }
 
 // Gap-fix G row 3 - the closed pick lists behind headline_px/headline_weight.
@@ -2117,6 +2152,7 @@ export function resolveTokens(
       const { font_media, ...typography } = record.typography;
       result.theme_typography = typography;
     }
+    result.theme_typography = applyRecordTextStyle(design, result.theme_typography);
   } else {
     // R2 F-3: the forked (inline) funnel publishes the SAME node-tier
     // inherit-default the preset published — see inlineThemeControls.
