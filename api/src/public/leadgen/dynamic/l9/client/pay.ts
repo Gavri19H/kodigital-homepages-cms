@@ -1,6 +1,9 @@
 import type { LgDynEngineApi, LgDynRuntime, PaymentHost } from "../../client/hooks";
+import type { LgComponentConfig, LgSectionConfig } from "../../../runtime/state";
 import { paymentTextDefaults, type PaymentTextKey, type PaymentTexts } from "../../l10/shared/texts";
+import type { Returned } from "./guards";
 import type { OfferSource, OfferState } from "./offer";
+import type { CheckoutProps } from "./plans";
 import type { productPrice, OfferAnswer, OfferProduct } from "./price";
 import { appendElement } from "./style";
 
@@ -28,6 +31,7 @@ export const paymentState: { purchase?: Purchase; lastError?: string; subscriber
   subscribers: new Set(),
 };
 const transactions = new Set<string>();
+const submittedHere = new Set<string>();
 const buyForms = new Map<HTMLElement, { current: () => boolean; start: () => void; pending: () => boolean; planId: string }>();
 type PaymentOffers = Pick<typeof import("./offer"), "loadOffer" | "setPaymentInFlight">;
 let offers: PaymentOffers;
@@ -62,10 +66,7 @@ export function buildPaymentRequest(
   return req;
 }
 
-function checkoutPaymentTexts(slot: HTMLElement, sectionIndex: number, engine: LgDynEngineApi, runtime: LgDynRuntime): PaymentTexts | undefined {
-  // Two Checkouts can share an offer and still have different wording and variable bindings.
-  const id = slot.closest<HTMLElement>("[data-lg-dyn-id]")?.dataset.lgDynId;
-  const component = engine.config.sections[sectionIndex]?.components.find(part => "dyn_id" in part && part.dyn_id === id);
+function checkoutPaymentTexts(component: LgComponentConfig | undefined, runtime: LgDynRuntime): PaymentTexts | undefined {
   if (!component?.props.texts) return;
   const texts = component.props.texts as PaymentTexts & { payment_retry?: string };
   const overrides: PaymentTexts = {};
@@ -74,6 +75,80 @@ function checkoutPaymentTexts(slot: HTMLElement, sectionIndex: number, engine: L
     if (typeof value === "string") overrides[key] = runtime.c("formatText", value, component) ?? value;
   }
   return Object.keys(overrides).length ? overrides : undefined;
+}
+
+function destinationOf(component?: LgComponentConfig): string | undefined {
+  const group = component?.props.after_payment as { after_payment_go?: unknown } | undefined;
+  if (typeof group?.after_payment_go === "string") return group.after_payment_go;
+}
+
+export function nextAfterPayment(engine: LgDynEngineApi, destination?: string): void {
+  if (destination) engine.next(destination);
+  else engine.next();
+}
+
+type PaymentSelection = Pick<Returned, "offerId" | "planId" | "checkoutSource">;
+
+function checkoutChoices(section: LgSectionConfig | undefined, quote: string, selection: PaymentSelection, planKey: string) {
+  if (!section) return;
+  const candidates = section.components.filter(part => {
+    if (part.type !== "Checkout") return false;
+    const props = part.props as Partial<CheckoutProps>;
+    const source = props.source;
+    if (props.mode === "one_tap" || !props.show?.payment || !source) return false;
+    if (planKey && props.products && !props.products.includes(planKey)) return false;
+    if ("offer" in source && source.offer !== selection.offerId) return false;
+    return !selection.checkoutSource || selection.checkoutSource === ("offer" in source ? source.offer : source.auction);
+  });
+  if (!candidates.some(destinationOf)) return;
+  const first = destinationOf(candidates[0]);
+  const common = candidates.every(part => destinationOf(part) === first) ? first : undefined;
+  return { candidates, common, key: [STORAGE + "submitted", quote, section.section_public_id, selection.offerId, selection.planId].join(":") };
+}
+
+// A bank receipt can identify the offer and plan without distinguishing two
+// Checkout parts on one screen. Remember the submitting part only for that case.
+function pendingOrigins(key: string): string[] {
+  try {
+    const ids: unknown = JSON.parse(sessionStorage.getItem(key) || "[]");
+    if (Array.isArray(ids) && ids.every(id => typeof id === "string")) return ids;
+  } catch { /* An old tab can have no usable routing information. */ }
+  return [];
+}
+
+function saveOrigins(key: string, ids: string[]): void {
+  try {
+    if (ids.length) sessionStorage.setItem(key, JSON.stringify(ids));
+    else sessionStorage.removeItem(key);
+  } catch { /* Restricted storage still allows an unambiguous receipt to navigate. */ }
+}
+
+function settleOrigin(key: string, candidates: LgComponentConfig[]): LgComponentConfig | undefined {
+  const ids = pendingOrigins(key);
+  const partId = (part: LgComponentConfig) => "dyn_id" in part ? part.dyn_id : undefined;
+  const possible = ids.filter(id => !id || candidates.some(part => partId(part) === id));
+  if (!possible.length) return;
+  const id = candidates.length === 1 ? partId(candidates[0]!) :
+    possible.every(entry => entry === possible[0]) ? possible[0] : undefined;
+  const index = typeof id === "string" && id ? ids.indexOf(id) : -1;
+  if (index >= 0 || candidates.length === 1) {
+    ids.splice(index >= 0 ? index : ids.indexOf(""), 1);
+    saveOrigins(key, ids);
+  } else {
+    // One competing attempt settled. Its peers remain unattributed until each
+    // settles, so a later submit cannot claim any of their receipts.
+    const others = ids.filter(entry => !possible.includes(entry));
+    saveOrigins(key, others.concat(possible.slice(1).map(() => "")));
+  }
+  if (typeof id === "string" && id) return candidates.find(part => partId(part) === id);
+}
+
+export function returnedDestination(engine: LgDynEngineApi, receipt: Returned, planKey: string): string | undefined {
+  const section = engine.config.sections[receipt.sectionIndex ?? engine.current()];
+  const choices = checkoutChoices(section, engine.config.quote_id, receipt, planKey);
+  if (!choices) return;
+  const origin = settleOrigin(choices.key, choices.candidates);
+  return choices.common ?? destinationOf(origin);
 }
 
 // L10 may carry provider-internal data alongside the documented receipt.
@@ -203,17 +278,33 @@ export function mountPayment(
   }
   const child = appendElement(slot, "div");
   const current = () => child.isConnected && entered();
+  const section = engine.config.sections[sectionIndex];
+  const id = slot.closest<HTMLElement>("[data-lg-dyn-id]")?.dataset.lgDynId;
+  const component = section?.components.find(part => "dyn_id" in part && part.dyn_id === id);
+  const choices = req.mode === "buy" ? checkoutChoices(section, req.quote, req, req.productKey) : undefined;
+  const marker = choices && !choices.common && component && choices.candidates.includes(component) ? choices.key : undefined;
+  let restoring = !!marker && !submittedHere.has(marker) && pendingOrigins(marker).length > 0;
+  let submitted = false;
   let settle: () => void;
   if (req.mode === "one_tap") {
     // One-tap submits immediately. A buy mount only presents a form.
     offers.setPaymentInFlight(child, true);
     settle = () => offers.setPaymentInFlight(child, false);
   } else {
-    settle = trackBuyForm(child, req.planId, current, onSubmit);
+    let start = onSubmit;
+    if (marker && id) start = () => {
+      if (!submitted) {
+        submitted = true;
+        submittedHere.add(marker);
+        saveOrigins(marker, [...pendingOrigins(marker), id]);
+      }
+      onSubmit?.();
+    };
+    settle = trackBuyForm(child, req.planId, current, start);
   }
   save(STORAGE + "pending", { quote: req.quote, sectionIndex });
   try {
-    const texts = checkoutPaymentTexts(slot, sectionIndex, engine, runtime);
+    const texts = checkoutPaymentTexts(component, runtime);
     const request = texts ? { ...req, texts } : req;
     runtime.payment.mount(child, request, {
       success(result) {
@@ -225,10 +316,23 @@ export function mountPayment(
           onSubmit?.();
           runtime.emit("purchase", { ...facts, ...buildPurchaseProps(result, req.productKey) });
         }
-        if (status && current()) engine.next();
+        if (status) {
+          let origin = component;
+          if (marker && component && choices) {
+            // L10 can redeliver a bank receipt to a matching, remounted form.
+            // A fresh submission in this document belongs to its own host.
+            if (restoring && !submitted) origin = settleOrigin(marker, choices.candidates);
+            else settleOrigin(marker, [component]);
+          }
+          if (current()) nextAfterPayment(engine, req.mode === "buy" ? destinationOf(origin) : undefined);
+        }
       },
       fail(reason) {
         settle();
+        if (reason === "declined" && marker && component && choices && (restoring || submitted)) {
+          settleOrigin(marker, restoring && !submitted ? choices.candidates : [component]);
+          restoring = submitted = false;
+        }
         if (current()) notify(reason);
       },
     });

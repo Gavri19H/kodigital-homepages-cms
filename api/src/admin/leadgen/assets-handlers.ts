@@ -186,6 +186,20 @@ export function personaQuotaPeriodYm(): string {
   return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
+const SELECT_PERSONA_QUOTA_USED =
+  "SELECT used FROM leadgen_persona_quota WHERE site_id = ? AND period_ym = ?";
+
+export async function readPersonaQuota(
+  env: Env,
+  siteId: string,
+): Promise<{ used: number; limit: number; period: string }> {
+  const period = personaQuotaPeriodYm();
+  const row = await env.DB.prepare(SELECT_PERSONA_QUOTA_USED)
+    .bind(siteId, period)
+    .first<{ used: number }>();
+  return { used: row?.used ?? 0, limit: personaQuotaLimit(env), period };
+}
+
 interface PersonaQuotaClaim {
   claimed: boolean;
   used: number;
@@ -236,9 +250,7 @@ async function claimPersonaQuotaSlot(
   // ONLY — never used to gate anything (a concurrent claim/refund may shift
   // it by the time it's read; that race is harmless here, it only affects a
   // human-facing number in a rejection message).
-  const row = await env.DB.prepare(
-    "SELECT used FROM leadgen_persona_quota WHERE site_id = ? AND period_ym = ?",
-  )
+  const row = await env.DB.prepare(SELECT_PERSONA_QUOTA_USED)
     .bind(siteId, period)
     .first<{ used: number }>();
   return { claimed: false, used: row?.used ?? limit };

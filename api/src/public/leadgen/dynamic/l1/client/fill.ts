@@ -1,8 +1,10 @@
 import type { LgPublicConfig } from "../../../runtime/state";
 import type { VarScope } from "../../client/hooks";
 import { SPAN_TOKEN_RE, type VarSpan } from "../../shared/variables";
+import { findUnknownCodes } from "../codes";
 import { formatValue, ownValue } from "../formats";
 import { questionsFor } from "./resolve";
+import { usesVariableSettings } from "./rules";
 import { quoteVariables } from "./timers";
 
 export type Spans = Record<string, VarSpan>;
@@ -63,20 +65,108 @@ export function formatRef(ref: string, format: string | undefined, resolver: Var
 }
 
 
-export function fillText(raw: string, spans: Spans, resolver: VarScope, config?: LgPublicConfig): string {
-  return raw.replace(SPAN_TOKEN_RE, (_, key: string) => {
-    // The same reference can occur twice with different formats. Look up each token by its own span key.
-    const span = ownValue(spans, key);
-    return span ? formatRef(span.var, span.format, resolver, config) : "";
+export type TextParts = Array<string | VarSpan>;
+type CodeRange = { start: number; end: number; span?: VarSpan };
+
+function codeRanges(raw: string, spans: Spans, checkUnknown: boolean): CodeRange[] {
+  const ranges: CodeRange[] = [];
+  const findings = checkUnknown ? findUnknownCodes(raw, key => Boolean(ownValue(spans, key))) : [];
+  const valueToken = new RegExp(SPAN_TOKEN_RE.source, "y");
+  let offset = 0;
+  let missingCloses = 0;
+  let literalDepth = 0;
+  // A single close can have its mate displaced into later prose in saved text.
+  // Keep braces belonging to literal pairs or to another value.
+  function readText(end: number): void {
+    for (let i = offset; i < end; i++) {
+      if (raw[i] === "{") {
+        valueToken.lastIndex = i;
+        const match = valueToken.exec(raw);
+        if (match) {
+          ranges.push({ start: i, end: valueToken.lastIndex, span: ownValue(spans, match[1]!) });
+          i = valueToken.lastIndex - 1;
+        } else literalDepth++;
+      } else if (raw[i] === "}") {
+        if (literalDepth) literalDepth--;
+        else if (missingCloses) {
+          ranges.push({ start: i, end: i + 1 });
+          missingCloses--;
+        }
+      }
+    }
+  }
+  for (const { index, token } of findings) {
+    // Nested findings end at the same first close. Omit the whole reported
+    // range once, including any value-shaped text inside it.
+    if (index < offset) continue;
+    readText(index);
+    offset = index + token.length;
+    ranges.push({ start: index, end: offset });
+    for (let i = index; i < offset; i++) {
+      if (raw[i] === "{") missingCloses++;
+      else if (raw[i] === "}") missingCloses--;
+    }
+  }
+  readText(raw.length);
+  return ranges;
+}
+
+// A highlight can split one authored value code across several text nodes.
+// Keep each ordinary character in its original node and render a picked span
+// where its opening delimiter was. Unaffected nodes need no DOM write.
+export function parseTextFragments(fragments: string[], spans: Spans, checkUnknown = true): Array<TextParts | undefined> {
+  const raw = fragments.join("");
+  if (!raw.includes("{{")) return [];
+  const ranges = codeRanges(raw, spans, checkUnknown);
+  let start = 0;
+  let index = 0;
+  return fragments.map(fragment => {
+    const end = start + fragment.length;
+    let cursor = start;
+    start = end;
+    if (!ranges[index] || ranges[index]!.start >= end || !fragment) return;
+    const parts: TextParts = [];
+    while (index < ranges.length && ranges[index]!.start < end) {
+      const range = ranges[index]!;
+      if (cursor < range.start) parts.push(raw.slice(cursor, range.start));
+      if (range.span && cursor <= range.start) parts.push(range.span);
+      cursor = range.end;
+      if (cursor > end) break;
+      index++;
+    }
+    if (cursor < end) parts.push(raw.slice(cursor, end));
+    return parts;
   });
+}
+
+function asText(parts: TextParts, resolver: VarScope, config?: LgPublicConfig): string {
+  return parts.map(part => typeof part === "string" ? part : formatRef(part.var, part.format, resolver, config)).join("");
+}
+
+function parseText(raw: string, spans: Spans, config?: LgPublicConfig, checkUnknown?: boolean) {
+  if (raw.includes("{{")) {
+    // Other packs use this formatter even when the funnel has no variable settings.
+    return parseTextFragments([raw], spans, checkUnknown ?? (!config || usesVariableSettings(config)))[0];
+  }
+}
+
+export function fillText(raw: string, spans: Spans, resolver: VarScope, config?: LgPublicConfig, checkUnknown?: boolean): string {
+  const parts = parseText(raw, spans, config, checkUnknown);
+  return parts ? asText(parts, resolver, config) : raw;
 }
 
 export function renderInto(
   target: Node, raw: string, spans: Spans, resolver: VarScope, config?: LgPublicConfig,
 ): Node {
+  return renderTextParts(target, parseText(raw, spans, config) ?? (raw ? [raw] : []), resolver, config);
+}
+
+export function renderTextParts(
+  target: Node, parts: TextParts, resolver: VarScope, config?: LgPublicConfig,
+): Node {
   const doc = target.ownerDocument ?? globalThis.document;
   if (!doc) {
-    target.textContent = fillText(raw, spans, resolver, config);
+    target.textContent = asText(parts, resolver, config);
     return target;
   }
   if (target.nodeType === Node.TEXT_NODE) {
@@ -87,21 +177,15 @@ export function renderInto(
   }
   target.textContent = "";
   (resolver as ScopedVars).at = target as Element;
-  const tokens = new RegExp(SPAN_TOKEN_RE);
-  let offset = 0;
-  let match: RegExpExecArray | null;
-  while ((match = tokens.exec(raw)) !== null) {
-    if (offset < match.index) target.appendChild(doc.createTextNode(raw.slice(offset, match.index)));
-    const span = ownValue(spans, match[1]!);
-    if (span) {
+  for (const part of parts) {
+    if (typeof part === "string") target.appendChild(doc.createTextNode(part));
+    else {
       const el = doc.createElement("span");
-      el.setAttribute("data-lg-var", span.var);
-      el.textContent = formatRef(span.var, span.format, resolver, config);
+      el.setAttribute("data-lg-var", part.var);
+      el.textContent = formatRef(part.var, part.format, resolver, config);
       target.appendChild(el);
     }
-    offset = tokens.lastIndex;
   }
-  if (offset < raw.length) target.appendChild(doc.createTextNode(raw.slice(offset)));
   (resolver as ScopedVars).at = 0;
   return target;
 }

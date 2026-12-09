@@ -16,7 +16,6 @@
 //     render, unchanged);
 //   - validateTheme — typed, path-precise `problems[]` per 03 §3.6.
 
-import type { FramePaletteScope } from "./frames";
 import type { FunnelDesign } from "./registry";
 
 // ---------------------------------------------------------------------------
@@ -1363,6 +1362,12 @@ function readableOn(ink: string, ...backgrounds: string[]): boolean {
   return backgrounds.every(background => contrastRatioAA(ink, background)?.passes === true);
 }
 
+export interface FramePaletteScope {
+  background?: FunnelTokenRole;
+  text?: FunnelTokenRole;
+  link?: FunnelTokenRole;
+}
+
 // Both footer renderers use these defaults. An authored footer scope takes
 // precedence, including when only its background was picked.
 export function themeFooterPalette(
@@ -2622,7 +2627,7 @@ function relativeLuminance(rgb: [number, number, number]): number {
   );
 }
 
-function isDarkPage(background: string): boolean {
+export function isDarkPage(background: string): boolean {
   const rgb = parseHexColor(background);
   return rgb !== null && relativeLuminance(rgb) < 0.4;
 }
