@@ -13,6 +13,8 @@ export interface StoryProps {
   look?: "big_text" | "full_screen_photo" | "card";
   story_bars?: boolean;
   logo_photo_slides?: "shown" | "hidden";
+  photo_motion?: "still" | "slow_zoom";
+  visitor_can?: ("tap_skip" | "swipe")[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -45,6 +47,17 @@ export function readStoryProps(props: unknown, issues?: DynIssue[]): StoryProps 
       const logo = props.logo_photo_slides;
       if (logo === "shown" || logo === "hidden") result.logo_photo_slides = logo;
       else issue("props.logo_photo_slides", "Choose Shown or Hidden for the logo on photo slides.");
+    } else if (key === "photo_motion") {
+      const motion = props.photo_motion;
+      if (motion === "still" || motion === "slow_zoom") result.photo_motion = motion;
+      else issue("props.photo_motion", "Choose Still or Slow zoom for the Story photo.");
+    } else if (key === "visitor_can") {
+      const value = props.visitor_can;
+      const choices: unknown[] | undefined = Array.isArray(value) && value.length <= 2 ? [...value] : undefined;
+      if (choices && choices.every(choice => choice === "tap_skip" || choice === "swipe")
+        && new Set(choices).size === choices.length) {
+        result.visitor_can = choices;
+      } else issue("props.visitor_can", "Choose Tap to skip ahead, Swipe, both, or neither. Choose each option only once.");
     } else if (key !== "slides" && key !== "dyn") {
       issue("props." + key, `The Story has no setting named '${key}'.`);
     }
