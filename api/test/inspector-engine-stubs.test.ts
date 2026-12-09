@@ -83,7 +83,8 @@ describe("settings engine contract", () => {
     expectTypeOf(renderInspectorV2).toEqualTypeOf<(ctx: InspectorContext, options?: InspectorRenderOptions) => string>();
     expectTypeOf(inspectorClientScript).toEqualTypeOf<() => string>();
     expectTypeOf(inspectorBootstrapJson).toEqualTypeOf<() => string>();
-    expectTypeOf(entryForNode).toEqualTypeOf<(node: { type: string; props?: Record<string, unknown> }) => string | null>();
+    // contract ENGINE-EXT, L1-38 (popup rule address)
+    expectTypeOf(entryForNode).toEqualTypeOf<(node: { type: string; props?: Record<string, unknown> }, ctx?: { popupRule?: string }) => string | null>();
     expectTypeOf(std).toEqualTypeOf<(entryId: string) => Readonly<Record<ControlId, Binding>>>();
     expectTypeOf(allControlsOf).toEqualTypeOf<(entries: readonly string[]) => ControlId[]>();
     expectTypeOf(load).toEqualTypeOf<(record: unknown, ctx: { live: boolean }) => BinderState>();

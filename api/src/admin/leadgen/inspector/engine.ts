@@ -15,6 +15,8 @@ import type {
 } from "./types";
 import { inspectorWidgets } from "./widgets";
 
+const EXIT_OFFER_ENTRY = "part-exit-offer";
+
 function mergedBindings(): Record<ControlId, Binding> {
   return Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings));
 }
@@ -135,6 +137,11 @@ export function inspectorClientScript(): string {
   var views = [], backButton;
   var primary, primaryOwner = 'part';
   var providers = Object.create(null);
+  var popupOwner = 'quote-area:popups';
+  var search = window.location && window.location.search;
+  var requestedRule = search && typeof URLSearchParams !== 'undefined' && new URLSearchParams(search).get('popup_rule');
+  var initialPopupRule = requestedRule && /^[A-Za-z0-9_-]{1,64}$/.test(requestedRule) ? requestedRule : null;
+  var popupRuleNotice, popupLookup;
   var sessions = Object.create(null);
   var inputSessions = Object.create(null);
   var saveQueue = Promise.resolve();
@@ -729,14 +736,13 @@ export function inspectorClientScript(): string {
       var value;
       try { value = owner.provider.read(); } catch (_) { return null; }
       if (value && typeof value.then === 'function') {
-        owner.loading = true;
         var loaded = function (record) {
           if (providers[name] !== owner) return;
           owner.loading = false;
           owner.record = record && cloneRecord(record);
           showOwner(name, owner.record && startSession(owner));
         };
-        Promise.resolve(value).then(loaded, function () { loaded(null); });
+        owner.loading = Promise.resolve(value).then(loaded, function () { loaded(null); });
         return null;
       }
       if (!value) return null;
@@ -752,6 +758,44 @@ export function inspectorClientScript(): string {
     if (prior && (prior.paths.size || prior.saving)) prior.provider = provider;
     else providers[name] = { name: name, provider: provider, record: null, paths: new Map() };
     if (name !== primaryOwner && own(sessions, name)) showOwner(name, providerSession(name));
+    if (name === popupOwner && initialPopupRule) {
+      var ruleId = initialPopupRule;
+      initialPopupRule = null;
+      window.__LG_INSPECTOR__.openPopupRule(ruleId);
+    }
+  }
+  function popupRuleNotFound() {
+    populate(null, null);
+    if (!popupRuleNotice) {
+      popupRuleNotice = document.createElement('p');
+      popupRuleNotice.setAttribute('role', 'status');
+      popupRuleNotice.textContent = 'This pop-up rule was not found. Open Funnel tools › Pop-ups.';
+      root.appendChild(popupRuleNotice);
+    }
+    popupRuleNotice.hidden = false;
+    return false;
+  }
+  function openPopupRule(ruleId) {
+    var owner = providers[popupOwner];
+    if (owner && !owner.record) providerSession(popupOwner);
+    var lookup = Promise.resolve(owner && owner.loading).then(function () {
+      if (popupLookup !== lookup) return false;
+      popupLookup = null;
+      // The Studio installs its state API and first selection after registering its providers.
+      var inspector = window.__LG_INSPECTOR__;
+      var studio = inspector.studio;
+      var section = studio && studio.state && studio.state();
+      var record = owner && owner === providers[popupOwner] && owner.record;
+      if (!ruleId || !section || !section.public_id || !record || !Array.isArray(record.rules)) return popupRuleNotFound();
+      var row = record.rules.findIndex(function (rule) {
+        return rule && rule.id === ruleId && rule.popup === section.public_id;
+      });
+      if (row < 0 || !entries['${EXIT_OFFER_ENTRY}']) return popupRuleNotFound();
+      inspector.populate('${EXIT_OFFER_ENTRY}', record, { owner: popupOwner, row: row });
+      return true;
+    });
+    popupLookup = lookup;
+    return lookup;
   }
   function flushSession(session) {
     if (session && session.state.touched.size) applyEdits(session, session.owner.record, session.draft || edits(session));
@@ -761,7 +805,8 @@ export function inspectorClientScript(): string {
     var row = target && target.row;
     var name = (target && target.owner) || 'part';
     var studio = window.__LG_INSPECTOR__.studio;
-    var content = studio && studio.state && studio.state().content;
+    var section = studio && studio.state && studio.state();
+    var content = section && section.content;
     // Studio Undo and Redo replace the content tree before selecting again
     // (ui-section-studio.ts restoreSnapshot / refreshAfterHistory).
     var restored = typeof lastSnapshot === 'string' && studioContent && content !== studioContent;
@@ -794,6 +839,7 @@ export function inspectorClientScript(): string {
     } else if (navigation === 'back') views.pop();
     else if (selecting || panel !== next || record !== activeRecord || name !== primaryOwner) views.length = 0;
     if (panel && panel !== next) panel.hidden = true;
+    if (popupRuleNotice) popupRuleNotice.hidden = true;
     if (switching || !state) {
       lastCollected = null;
       primary = null;
@@ -1334,6 +1380,15 @@ export function inspectorClientScript(): string {
   }
   root.addEventListener('input', edited);
   root.addEventListener('change', edited);
+  var studioSave = document.getElementById('lg-section-save');
+  if (studioSave) studioSave.addEventListener('click', function (event) {
+    // The Studio would otherwise submit a section PATCH even for an untouched rule.
+    var rulePanel = primaryOwner === popupOwner && panel === entries['${EXIT_OFFER_ENTRY}'];
+    if (!popupLookup && !rulePanel && !(popupRuleNotice && !popupRuleNotice.hidden)) return;
+    if ((typeof dirty !== 'undefined' && dirty) || canSave()) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
   root.addEventListener('click', function (event) {
     if (!activeRecord || !panel || event.target.closest('[data-insp-entry]') !== panel || populating) return;
     if (event.target.closest('[data-insp-back]')) { back(); return; }
@@ -1383,10 +1438,14 @@ export function inspectorClientScript(): string {
     onInput(id);
   });
   window.__LG_INSPECTOR__ = { widget: widget, select: select, populate: populate, openView: openView, back: back, onInput: onInput,
-    collect: collectRecord, clearPaths: clearPaths, records: records, collectOwners: collectOwners, saveOwners: saveOwners,
+    collect: collectRecord, clearPaths: clearPaths, records: records, openPopupRule: openPopupRule,
+    collectOwners: collectOwners, saveOwners: saveOwners,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf };
   ${widgetClientTable()}
+  if (initialPopupRule) Promise.resolve().then(function () {
+    if (initialPopupRule) popupRuleNotFound();
+  });
 }());`;
 }
 
@@ -1404,8 +1463,11 @@ export function inspectorBootstrapJson(): string {
   return jsonForScriptTag({ entries, bindings: mergedBindings(), typeMap: mergedTypeMap(), widgets });
 }
 
-export function entryForNode(node: { type: string; props?: Record<string, unknown> }): string | null {
-  return resolveEntry(mergedTypeMap(), node);
+export function entryForNode(
+  node: { type: string; props?: Record<string, unknown> },
+  ctx: { popupRule?: string } = {},
+): string | null {
+  return ctx.popupRule ? EXIT_OFFER_ENTRY : resolveEntry(mergedTypeMap(), node);
 }
 
 interface StdForm {
