@@ -5,12 +5,234 @@ import { parseSectionContinueVisibleWhen } from "../../../public/leadgen/config-
 import { LG_DYN_ENGINE_JS } from "../../../public/leadgen/dynamic/client/dyn-engine.generated";
 import { LG_DYN_PACKS } from "../../../public/leadgen/dynamic/packs.generated";
 import { ACTION_OPEN_POPUP } from "../../../public/leadgen/dynamic/shared/actions";
+import { LEADGEN_COMPONENT_OPERATOR_NAMES } from "../../../public/leadgen/components/content-schema";
+import { COMPONENT_CATALOG, type ComponentType } from "../../../public/leadgen/components/registry";
+import { LEADGEN_PREVIEW_SIM_STATES, type LeadgenPreviewSimState } from "../preview-sim";
+
+const stateLabels: Record<LeadgenPreviewSimState, string> = {
+  default: "Normal", selected: "Picked", error: "Error", dependency: "Waiting on another answer",
+  validation_success: "Valid", validation_error: "Not valid",
+};
+const questionTypes = Object.fromEntries(Object.entries(COMPONENT_CATALOG)
+  .filter(([, component]) => component.produces)
+  .map(([type, component]) => [type, { label: LEADGEN_COMPONENT_OPERATOR_NAMES[type as ComponentType], kind: component.produces }]));
 
 // The section endpoint inlines packs for a single section. Quote settings
 // can require additional visitor scripts, even when every section is classic.
 const quotePackNames = ["l1", "l1-calc", "l7", "l7-triggers", "l3-prefetch", "l12"];
 const inlineSource = (js: string) => js.replace(/<\/script/gi, "<\\/script");
 const quotePackScripts = Object.fromEntries(quotePackNames.map(name => [name, inlineSource(LG_DYN_PACKS[name]!.js)]));
+
+// Mounted only in the V2 Play module. The table keeps draft edits local until
+// Apply. Stored choice values can be strings, numbers, booleans or a list.
+const sampleTable = `
+    var toolsPanel = root.querySelector('#lg-test-tools');
+    var questionRows = root.querySelector('[data-sample-questions]');
+    var extraRows = root.querySelector('[data-sample-extra]');
+    var names = root.querySelector('#lg-sample-question-names');
+    var sampleStatus = root.querySelector('[data-sample-status]');
+    var legacySamples = document.getElementById('lg-dependency-answers');
+    var applied = Object.create(null), knownFields = [], otherQuestions = [];
+    var shape, questionsReady = false, simState = 'default', extraVariant;
+    var types = ${jsonForScriptTag(questionTypes)};
+    function appliedAnswers() {
+      if (!legacySamples) return applied;
+      try {
+        var parsed = JSON.parse(legacySamples.value);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return Object.assign(Object.create(null), parsed);
+      } catch (_) {}
+      return Object.create(null);
+    }
+    function append(parent, tag, text) {
+      var el = document.createElement(tag);
+      if (text !== undefined) el.textContent = text;
+      parent.appendChild(el);
+      return el;
+    }
+    function option(select, label, value) {
+      var el = append(select, 'option', label);
+      el.value = value;
+      return el;
+    }
+    function answerEditor(cell, field, value) {
+      var target = cell;
+      if (field.caption) target = append(cell, 'label', field.caption + ' ');
+      var choices = (field.choices || []).slice();
+      var list = field.kind === 'array';
+      var picked = value === undefined ? [] : Array.isArray(value) ? value : [value];
+      if (choices.length) {
+        picked.forEach(function (stored) {
+          if (!choices.some(function (choice) { return choice.value === stored; })) choices.push({ label: 'Custom (kept)', value: stored });
+        });
+      }
+      var input;
+      if (choices.length) {
+        input = append(target, 'select');
+        if (list) input.setAttribute('multiple', '');
+        else option(input, 'Choose an answer', '');
+        choices.forEach(function (choice) {
+          // Encoded values distinguish, for example, false from the text "false".
+          var opt = option(input, choice.label, JSON.stringify(choice.value));
+          opt.selected = picked.indexOf(choice.value) !== -1;
+        });
+        if (!list) input.value = picked.length ? JSON.stringify(picked[0]) : '';
+      } else {
+        input = append(target, 'input');
+        var numeric = field.kind === 'number' || field.kind === 'currency';
+        input.setAttribute('type', numeric ? 'number' : 'text');
+        if (numeric) input.setAttribute('step', 'any');
+        input.value = value === undefined ? '' : String(value);
+      }
+      input.className = 'form-input';
+      input.setAttribute('aria-label', field.label);
+      input.setAttribute('data-sample-field', field.key);
+      if (field.member) input.setAttribute('data-sample-member', field.member);
+    }
+    function collectSamples(body) {
+      var result = Object.create(null);
+      Array.prototype.forEach.call(body.querySelectorAll('[data-sample-field]'), function (input) {
+        var key = input.getAttribute('data-sample-field');
+        if (!key) return;
+        var value = input.value;
+        if (input.hasAttribute('multiple')) {
+          value = Array.prototype.filter.call(input.querySelectorAll('option'), function (item) { return item.selected; })
+            .map(function (item) { return JSON.parse(item.value); });
+          if (!value.length) return;
+        } else if (value === '') return;
+        else if (input.tagName === 'SELECT') value = JSON.parse(value);
+        else if (input.getAttribute('type') === 'number') value = Number(value);
+        var member = input.getAttribute('data-sample-member');
+        if (member) {
+          if (!result[key] || typeof result[key] !== 'object') result[key] = Object.create(null);
+          result[key][member] = value;
+        } else result[key] = value;
+      });
+      return result;
+    }
+    function updateNames() {
+      names.textContent = '';
+      knownFields.concat(otherQuestions).forEach(function (field) { option(names, field.label, field.label); });
+    }
+    function addSampleRow(name, initialValue) {
+      var row = append(extraRows, 'tr');
+      var label = append(append(row, 'td'), 'input');
+      label.className = 'form-input';
+      label.setAttribute('aria-label', 'Question');
+      label.setAttribute('list', names.id);
+      label.value = name;
+      var cell = append(row, 'td'), lastField;
+      function choose(value) {
+        var key = label.value.trim();
+        var field = knownFields.concat(otherQuestions).find(function (item) { return item.label === key || item.key === key; });
+        field = field || { key: key, label: key || 'Answer' };
+        if (lastField === field.key) return;
+        lastField = field.key;
+        cell.textContent = '';
+        answerEditor(cell, field, value);
+      }
+      label.addEventListener('input', function () { choose(); });
+      label.addEventListener('change', function () { choose(); });
+      choose(initialValue);
+      return label;
+    }
+    function renderQuestions(model, rendered) {
+      var questions = [], counts = Object.create(null);
+      function visit(node, headline) {
+        var type = types[node.type];
+        if (!type) return;
+        var props = node.props || {}, key = node.internal_field;
+        var base = (props.label || '').trim() || headline || type.label;
+        counts[base] = (counts[base] || 0) + 1;
+        var label = counts[base] === 1 ? base : base + ' (' + counts[base] + ')';
+        var fields = [];
+        function part(field, caption, kind, member) {
+          if (fields.some(function (other) { return other.key === field && other.member === member; })) return;
+          fields.push({ key: field, caption: caption, label: label + ' · ' + caption, kind: kind, member: member });
+        }
+        if (node.type === 'NameFieldsGroup') {
+          ['first', 'last'].forEach(function (slot, i) {
+            var field = (props.fields || [])[i] || slot;
+            part(key || field, props[slot + 'Label'] || (i ? 'Surname' : 'First name'), 'string', key && slot);
+          });
+        } else if (node.type === 'AddressAutocompleteQuestion' ||
+            (node.type === 'NumberRangeQuestion' && (props.slider_type === 'dual_range' || props.slider_type === 'from_to'))) {
+          // The visitor renderer has already resolved the address fill names,
+          // sibling collisions and slider bounds. Read precisely its input keys.
+          var element = rendered && rendered[node.question_id];
+          if (element) Array.prototype.forEach.call(element.querySelectorAll('[data-lg-field]'), function (wrap) {
+            var input = wrap.querySelector('[data-lg-input]');
+            if (!input) return;
+            var caption = wrap.querySelector('label') || wrap.querySelector('.lg-label');
+            part(wrap.getAttribute('data-lg-field'), (caption && caption.textContent.trim()) ||
+              input.getAttribute('aria-label') || input.getAttribute('placeholder') || label,
+              node.type === 'NumberRangeQuestion' ? 'number' : 'string');
+          });
+        } else if (key) {
+          var choices = node.choices || [];
+          if (props.other && props.other.enabled && props.other.choices) choices = choices.concat(props.other.choices);
+          if (!choices.length && node.valid_values) choices = node.valid_values.map(function (v) { return { label: String(v), value: v }; });
+          if (props.choice_source === 'vehicle') {
+            var vehicle = rendered && rendered[node.question_id];
+            choices = vehicle ? Array.prototype.filter.call(vehicle.querySelectorAll('option'), function (o) { return o.value !== ''; })
+              .map(function (o) { return { label: o.textContent, value: o.value }; }) : [];
+          }
+          if (node.type === 'TwoButtonYesNo') choices = [{ label: props.yesLabel || 'Yes', value: true }, { label: props.noLabel || 'No', value: false }];
+          fields.push({ key: key, label: label, kind: node.answer_type || type.kind,
+            choices: choices.map(function (choice) { return { label: choice.label, value: choice.value }; }) });
+        }
+        questions.push({ label: label, fields: fields });
+      }
+      // A question can be labelled by the Question headline above it. As in
+      // ui-quotes.ts headlinesOfLeaves, each column or grid cell has its own scope.
+      function walk(nodes, headline, cells) {
+        nodes.forEach(function (node) {
+          if (node.type === 'QuestionHeadline' && !cells) headline = (node.props && node.props.text || '').trim() || headline;
+          if (node.children) walk(node.children, headline, node.type === 'Columns' || node.type === 'GridContainer');
+          visit(node, headline);
+        });
+      }
+      walk(model.content.components, model.headline_text, false);
+      var next = JSON.stringify(questions);
+      if (next === shape) return;
+      var saved = Object.assign(Object.create(null), appliedAnswers());
+      knownFields.forEach(function (field) { delete saved[field.key]; });
+      Object.assign(saved, collectSamples(questionRows));
+      shape = next;
+      knownFields = [];
+      questionRows.textContent = '';
+      questions.forEach(function (question) {
+        var row = append(questionRows, 'tr');
+        append(row, 'th', question.label).setAttribute('scope', 'row');
+        var cell = append(row, 'td');
+        question.fields.forEach(function (field) {
+          var value = saved[field.key];
+          answerEditor(cell, field, field.member && value ? value[field.member] : value);
+          knownFields.push(field);
+        });
+      });
+      updateNames();
+    }
+    root.querySelector('[data-sample-add]').addEventListener('click', function () {
+      var label = addSampleRow('');
+      label.focus();
+      var version = preview && preview.querySelector('[data-preview-version]');
+      var variant = version && version.value;
+      if (!variant || variant === extraVariant) return;
+      extraVariant = variant;
+      otherQuestions = [];
+      updateNames();
+      read('/variants/' + encodeURIComponent(variant) + '/rule-fields').then(function (reply) {
+        if (version.value !== variant || extraVariant !== variant) return;
+        otherQuestions = reply.fields.filter(function (q) { return q.group === 'question' &&
+          !knownFields.some(function (f) { return f.key === q.internal_field; }); }).map(function (q) {
+          return { key: q.internal_field, label: q.label, kind: q.value_type,
+            choices: q.stored_choices ? q.stored_choices.map(function (c) { return { label: c.label, value: c.stored }; }) : q.choices };
+        });
+        updateNames();
+      }).catch(function () {
+        if (extraVariant === variant) { extraVariant = null; sampleStatus.textContent = 'Could not load the other questions in this funnel.'; }
+      });
+    });`;
 
 // There is no engine-wide pause. Capture the painted state in the opaque
 // runtime document. Its parent replaces the frame, destroying its timers.
@@ -84,7 +306,7 @@ window.parent.postMessage({ type: 'lg-play-ready' }, '*');
 export const module: StudioModule = {
   key: "play",
   region: "top",
-  html: () => `<div data-play-controls role="group" aria-label="Play">
+  html: () => `<div data-play-controls id="lg-play-panel" role="tabpanel" aria-labelledby="lg-play-tab">
     <button type="button" class="btn btn-sm btn-primary" data-play-screen>▶ Play this screen</button>
     <button type="button" class="btn btn-sm btn-secondary" data-play-start>Play from the start</button>
     <button type="button" class="btn btn-sm btn-secondary" data-play-pause disabled>Pause</button>
@@ -95,10 +317,35 @@ export const module: StudioModule = {
     </div>
     <span data-play-status role="status"></span>
     <p class="form-help">Play runs animations, timers, pop-ups and Continue rules exactly as visitors see them. No events are sent.</p>
-  </div>`,
+  </div>
+  <div data-play-tabs role="tablist" aria-label="Preview and Play">
+    <button type="button" role="tab" id="lg-play-tab" aria-controls="lg-play-panel" aria-selected="true">Play</button>
+    <button type="button" role="tab" id="lg-test-tools-tab" aria-controls="lg-test-tools" aria-selected="false" tabindex="-1">Test tools</button>
+  </div>
+  <section id="lg-test-tools" role="tabpanel" aria-labelledby="lg-test-tools-tab" hidden>
+    <fieldset><legend>Show the part as</legend>${LEADGEN_PREVIEW_SIM_STATES.map(state =>
+      `<button type="button" class="btn btn-sm" data-play-state="${state}" aria-pressed="${state === "default"}">${stateLabels[state]}</button>`).join("")}</fieldset>
+    <table><caption>Sample answers</caption><thead><tr><th scope="col">Question</th><th scope="col">Answer</th></tr></thead>
+      <tbody data-sample-questions></tbody><tbody data-sample-extra></tbody>
+    </table>
+    <datalist id="lg-sample-question-names"></datalist>
+    <button type="button" class="btn btn-sm" data-sample-add>+ Add an answer</button>
+    <button type="button" class="btn btn-sm btn-primary" data-sample-apply>Apply sample answers</button>
+    <span data-sample-status role="status"></span>
+  </section>`,
   css: `[data-play-controls]{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
     [data-play-answers]{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
-    [data-play-mode][aria-pressed="true"]{font-weight:700;background:var(--c-primary,#1b3a5c);color:#fff}
+    [data-play-mode][aria-pressed="true"],[data-play-state][aria-pressed="true"]{font-weight:700;background:var(--c-primary,#1b3a5c);color:#fff}
+    [data-play-controls][hidden],#lg-test-tools[hidden]{display:none}
+    [data-play-tabs]{display:flex;gap:4px;margin-bottom:6px}
+    [data-play-tabs] button{font:inherit;cursor:pointer;padding:4px 8px;border:0;background:transparent}
+    [data-play-tabs] [aria-selected="true"]{font-weight:700;border-bottom:2px solid var(--c-primary)}
+    #lg-test-tools fieldset{border:0;margin:0;padding:0}
+    #lg-test-tools table{border-collapse:collapse;margin:8px 0}
+    #lg-test-tools caption,#lg-test-tools th{text-align:start}
+    #lg-test-tools th,#lg-test-tools td{padding:3px 10px 3px 0}
+    #lg-test-tools label{display:block}
+    .studio-root .lg-states-simulator,.studio-root [data-dependency-panel] :is(label,textarea,#lg-dependency-apply){display:none}
     [data-play-controls] p{flex-basis:100%;margin:0}
     .studio-play-host{position:relative}
     .studio-play-surface{position:absolute;inset:0;z-index:2;overflow:hidden;background:var(--c-surface,#fff)}
@@ -114,6 +361,7 @@ export const module: StudioModule = {
     var surface = document.createElement('div');
     surface.className = 'studio-play-surface';
     var frame, request, pendingHtml, width;
+    ${sampleTable}
 
     var modeKey = 'lg-studio-play-answers';
     var mode = 'sample';
@@ -137,12 +385,8 @@ export const module: StudioModule = {
     });
     function answersForPlay() {
       if (mode === 'ask') return null;
-      var field = document.getElementById('lg-dependency-answers');
-      if (!field || !field.value.trim()) return null;
-      try {
-        var answers = JSON.parse(field.value);
-        return answers && typeof answers === 'object' && !Array.isArray(answers) && Object.keys(answers).length ? answers : null;
-      } catch (_) { return null; }
+      var answers = appliedAnswers();
+      return Object.keys(answers).length ? answers : null;
     }
 
     function stop() {
@@ -155,6 +399,7 @@ export const module: StudioModule = {
       if (host) host.classList.remove('studio-play-host');
       pause.disabled = true;
       status.textContent = '';
+      sampleStatus.textContent = '';
     }
     function fit() {
       if (!frame || !surface.clientWidth) return;
@@ -164,6 +409,23 @@ export const module: StudioModule = {
       frame.style.transform = 'translateX(-50%) scale(' + scale + ')';
     }
     if (host && window.ResizeObserver) new window.ResizeObserver(fit).observe(host);
+
+    function viewport() {
+      var button = preview && preview.querySelector('[data-preview-device][aria-pressed="true"]');
+      var desktop = button && button.getAttribute('data-preview-device') === 'desktop';
+      width = desktop ? 1280 : 390;
+      return desktop ? 'desktop' : 'mobile';
+    }
+    function showFrame(title, sandbox, html) {
+      frame = document.createElement('iframe');
+      frame.setAttribute('title', title);
+      frame.setAttribute('sandbox', sandbox);
+      frame.setAttribute('srcdoc', html);
+      host.classList.add('studio-play-host');
+      host.appendChild(surface);
+      surface.appendChild(frame);
+      fit();
+    }
 
     function read(path, signal, body) {
       var init = { credentials: 'same-origin', signal: signal, headers: { Accept: 'application/json' } };
@@ -197,12 +459,12 @@ export const module: StudioModule = {
         });
       });
     }
-    function screenDocument(id, model, device, signal, answers) {
-      // frame_context returns composed markup before the handler's runtime branch.
-      var body = buildBody({ content: model.content, viewport: device, funnelPublicId: null });
+    function sectionBody(id, model, device, inFrame) {
+      var version = preview && preview.querySelector('[data-preview-version]');
+      var site = preview && preview.querySelector('[data-preview-site]');
+      var body = buildBody({ content: model.content, viewport: device, funnelPublicId: inFrame && picker ? picker.value : null,
+        variantPublicId: inFrame && version ? version.value : null, siteId: inFrame && site ? site.value : null });
       if (id) body.section_public_id = id;
-      body.runtime = true;
-      if (answers) body.sim = { answers: answers };
       body.headline = model.headline_text;
       body.subheadline = model.subheadline_text;
       body.continue_mode = model.continue_mode;
@@ -211,6 +473,13 @@ export const module: StudioModule = {
       body.continue_timing = model.continue_timing;
       body.dyn = model.dyn;
       body.display_mode = model.display_mode;
+      return body;
+    }
+    function screenDocument(id, model, device, signal, answers) {
+      // frame_context returns composed markup before the handler's runtime branch.
+      var body = sectionBody(id, model, device, false);
+      body.runtime = true;
+      if (answers) body.sim = { answers: answers };
       return read('/sections/preview', signal, body).then(function (reply) {
         if (!reply.preview || !reply.preview.events_html) throw new Error('The runtime preview is unavailable.');
         var doc = new DOMParser().parseFromString(reply.preview.events_html, 'text/html');
@@ -223,6 +492,89 @@ export const module: StudioModule = {
         return { doc: doc, config: config, section: section, el: shell.querySelector('[data-lg-section]') };
       });
     }
+    function questionElements(doc) {
+      var found = Object.create(null);
+      if (doc) Array.prototype.forEach.call(doc.querySelectorAll('[data-lg-question]'), function (node) {
+        found[node.getAttribute('data-lg-question')] = node;
+      });
+      return found;
+    }
+    function simulate(refreshQuestions) {
+      stop();
+      var model = studio.draftSection();
+      var toggle = preview && preview.querySelector('[data-preview-frame]');
+      var body = sectionBody(studio.state().public_id, model, viewport(), toggle && toggle.checked);
+      var controller = request = new AbortController();
+      var answers = appliedAnswers();
+      var sim = { state: simState };
+      if (Object.keys(answers).length || simState !== 'default') sim.answers = answers;
+      function render(simulation) { return read('/sections/preview', controller.signal, Object.assign({}, body, { sim: simulation })); }
+      var result;
+      if (refreshQuestions || !questionsReady) {
+        questionsReady = false;
+        // Start with the editable screen, including unsaved questions. The
+        // normal render supplies every compound input, including hidden branches.
+        if (shape === undefined) {
+          var editor = document.getElementById('lg-studio-canvas-frame');
+          renderQuestions(model, questionElements(editor && editor.contentDocument));
+        }
+        result = render({ state: 'default' }).then(function (normal) {
+          if (request !== controller) return;
+          var doc = new DOMParser().parseFromString(normal.preview.html, 'text/html');
+          renderQuestions(model, questionElements(doc));
+          questionsReady = true;
+          return simState === 'default' && !sim.answers ? normal : render(sim);
+        });
+      } else result = render(sim);
+      sampleStatus.textContent = 'Loading preview…';
+      result.then(function (reply) {
+        if (request !== controller) return;
+        if (host) showFrame('Test tools preview', '', '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;overflow-wrap:anywhere}</style><style>' +
+          reply.preview.css + '</style></head><body>' + reply.preview.html + '</body></html>');
+        sampleStatus.textContent = '';
+      }).catch(function () {
+        if (request === controller) sampleStatus.textContent = 'Could not load the test preview. Try again.';
+      });
+    }
+    var playPanel = root.querySelector('[data-play-controls]');
+    var tabs = root.querySelector('[data-play-tabs]').querySelectorAll('[role="tab"]');
+    playPanel.parentNode.appendChild(playPanel);
+    Array.prototype.forEach.call(tabs, function (tab, index) {
+      tab.addEventListener('click', function () {
+        var testing = index === 1;
+        Array.prototype.forEach.call(tabs, function (item) {
+          item.setAttribute('aria-selected', String(item === tab));
+          item.setAttribute('tabindex', item === tab ? '0' : '-1');
+        });
+        playPanel.hidden = testing;
+        toolsPanel.hidden = !testing;
+        if (testing) simulate(true);
+        else stop();
+      });
+      tab.addEventListener('keydown', function (event) {
+        var next;
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') next = tabs[1 - index];
+        else if (event.key === 'Home') next = tabs[0];
+        else if (event.key === 'End') next = tabs[1];
+        else return;
+        event.preventDefault();
+        next.focus();
+        next.click();
+      });
+    });
+    var states = root.querySelectorAll('[data-play-state]');
+    Array.prototype.forEach.call(states, function (button) {
+      button.addEventListener('click', function () {
+        simState = button.getAttribute('data-play-state');
+        Array.prototype.forEach.call(states, function (item) { item.setAttribute('aria-pressed', String(item === button)); });
+        simulate(false);
+      });
+    });
+    root.querySelector('[data-sample-apply]').addEventListener('click', function () {
+      applied = collectSamples(toolsPanel);
+      if (legacySamples) legacySamples.value = JSON.stringify(applied);
+      simulate(false);
+    });
     function assemble(units, quote, openPopup) {
       var first = units[0], doc = first.doc, mount = doc.querySelector('[data-lg-mount]');
       var banners = mount.querySelector('[data-lg-banners]');
@@ -308,9 +660,7 @@ export const module: StudioModule = {
       var editedId = studio.state().public_id;
       var draft = studio.draftSection();
       var answers = answersForPlay();
-      var deviceButton = preview && preview.querySelector('[data-preview-device][aria-pressed="true"]');
-      var device = deviceButton && deviceButton.getAttribute('data-preview-device') === 'desktop' ? 'desktop' : 'mobile';
-      width = device === 'desktop' ? 1280 : 390;
+      var device = viewport();
       status.textContent = 'Loading Play…';
       function unit(id) {
         if (id === editedId) return screenDocument(id, draft, device, signal, answers);
@@ -375,14 +725,7 @@ export const module: StudioModule = {
       result.then(function (html) {
         if (request !== controller) return;
         pendingHtml = html;
-        frame = document.createElement('iframe');
-        frame.setAttribute('title', 'Play this screen');
-        frame.setAttribute('sandbox', 'allow-scripts');
-        frame.setAttribute('srcdoc', ${jsonForScriptTag(playShell)});
-        host.classList.add('studio-play-host');
-        host.appendChild(surface);
-        surface.appendChild(frame);
-        fit();
+        showFrame('Play this screen', 'allow-scripts', ${jsonForScriptTag(playShell)});
       }).catch(function (error) {
         if (request !== controller) return;
         stop();
@@ -432,12 +775,24 @@ export const module: StudioModule = {
       }, true);
       var edit = preview.querySelector('.studio-preview-edit');
       if (edit) edit.addEventListener('click', stop);
-      if (picker) picker.addEventListener('change', stop);
-      Array.prototype.forEach.call(preview.querySelectorAll('[data-preview-device]'), function (device) { device.addEventListener('click', stop); });
+      function contextChanged() {
+        extraVariant = null;
+        otherQuestions = [];
+        updateNames();
+        if (toolsPanel.hidden) stop();
+        else simulate(true);
+      }
+      Array.prototype.forEach.call(preview.querySelectorAll('[data-preview-in],[data-preview-version],[data-preview-site],[data-preview-frame]'),
+        function (control) { control.addEventListener('change', contextChanged); });
+      Array.prototype.forEach.call(preview.querySelectorAll('[data-preview-device]'), function (device) { device.addEventListener('click', contextChanged); });
     }
-    studio.on('change', stop);
-    studio.on('saved', stop);
+    function draftChanged() {
+      if (toolsPanel.hidden) stop();
+      else simulate(true);
+    }
+    studio.on('change', draftChanged);
+    studio.on('saved', draftChanged);
     // Inspector controls publish pending edits before the Studio tree is saved.
-    if (window.__LG_INSPECTOR__.on) window.__LG_INSPECTOR__.on('changes', stop);
+    if (window.__LG_INSPECTOR__.on) window.__LG_INSPECTOR__.on('changes', draftChanged);
   }});`,
 };
