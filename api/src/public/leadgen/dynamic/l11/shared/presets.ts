@@ -728,8 +728,8 @@ export const PRESETS: Record<PresetKey, L11Preset> = {
     defaultCells: {
       email_given: [accountCell("register", { ...needsEmail, on_existing: "reset_password" }), accountCell("profile", {}, afterRegistration)],
       checkout_opened: [accountCell("checkout_opened")],
-      // A successful update can itself emit account_made.
-      account_made: [accountCell("set_password", { ...perPage, require: ["password"] })],
+      // Walk 6620ff0 controller.ts:3245–3256 saves on submit and announces account creation after success.
+      button_tapped: [accountCell("set_password", { ...perPage, require: ["password"] })],
     },
   },
 };
