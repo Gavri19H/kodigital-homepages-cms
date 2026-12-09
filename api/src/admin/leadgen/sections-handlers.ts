@@ -59,7 +59,9 @@ import { getThemeRecord } from "../../public/leadgen/designs/theme-store";
 import {
   CURATED_DESIGN_OVERRIDE_KEYS,
   flattenComponents,
+  onlyOutlineNamesChanged,
   parsePhoneMaskPattern,
+  withoutOutlineName,
 } from "../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG } from "../../public/leadgen/components/registry";
 import type {
@@ -1503,6 +1505,16 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
   }
 
   const contentChanged = value.content_json !== existing.content_json;
+  if (contentChanged && !mappingWrites.length &&
+      sameSectionValues({ ...merged, content_json: existing.content_json }, value, existing) &&
+      onlyOutlineNamesChanged(parseJsonColumn(existing.content_json), value.content, sameJsonValue)) {
+    // The edit is private to Studio. Preserve the visitor's content, mapping
+    // and variant versions, and refuse to overwrite a concurrent content edit.
+    const renamed = await c.env.DB.prepare(`UPDATE leadgen_sections SET content_json = ?, updated_at = unixepoch()
+      WHERE id = ? AND content_json = ? RETURNING *`).bind(value.content_json, existing.id, existing.content_json).first<LeadgenSectionRow>();
+    if (!renamed) return c.json({ error: "The section changed. Reload it before saving the outline name." }, 409);
+    return c.json({ ...(await sectionDetailJson(c.env.DB, renamed)), problems: prepared.problems });
+  }
   const dynamicChanged = (["display_mode", "continue_timing_json", "dyn_json"] as const)
     .some(key => value[key] !== undefined && value[key] !== (existing[key] ?? null));
   const mappingProvided = body["answer_maps"] !== undefined || body["selected_offers"] !== undefined;
@@ -2283,7 +2295,7 @@ function previewObject(raw: unknown): Record<string, unknown> | null {
 // A draft may use options on a layout container that disappears in the public
 // projection. Give the registry its usual component.dyn shape for pack lookup.
 function draftPackComponents(nodes: LeadgenComponentNode[]): PublicSectionComponent[] {
-  return nodes.map(node => ({
+  return nodes.map(node => withoutOutlineName(node)).map(node => ({
     type: node.type,
     question_id: node.question_id,
     props: {},

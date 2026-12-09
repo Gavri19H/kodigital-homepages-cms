@@ -63,6 +63,7 @@ import {
   LEADGEN_STACK_ALIGNS,
   parsePhoneMaskPattern,
   resolveFieldSize,
+  withoutOutlineName,
 } from "./content-schema";
 import type {
   DynamicComponentNode,
@@ -5829,7 +5830,8 @@ function renderComponentMarkup(
   const dynamicPart = dynComponents().find(def => def.type === raw.type);
   if (dynamicPart) {
     const id = partId ? partId(raw) : dynPartId(raw, 0);
-    return `<div${attr("data-lg-dyn", raw.type)}${attr("data-lg-dyn-id", id)}>${dynamicPart.renderServer?.(raw) ?? ""}</div>`;
+    const part = withoutOutlineName(raw, { omitEmptyOptions: true });
+    return `<div${attr("data-lg-dyn", raw.type)}${attr("data-lg-dyn-id", id)}>${dynamicPart.renderServer?.(part) ?? ""}</div>`;
   }
   // Unregistered stored types still reach the catalog switch's retired-part fallback.
   const node = raw as LeadgenComponentNode;
@@ -5913,7 +5915,7 @@ function renderComponentMarkup(
       if (state.suppressContinue || state.continueSeen) {
         // Action buttons stay at their authored position even when the section
         // advances on an answer or already has a primary Continue.
-        const dyn = node.props?.dyn;
+        const dyn = withoutOutlineName(node).props?.dyn;
         if (typeof dyn !== "object" || dyn === null || Array.isArray(dyn) || Object.keys(dyn).length === 0) {
           return state.ctx?.studio_hidden_buttons === true ? renderStudioHiddenButton(node, design, state.ctx) : "";
         }

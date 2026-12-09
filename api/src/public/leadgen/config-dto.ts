@@ -61,6 +61,7 @@ import {
   resolveDateBound,
   isPhoneTypedComponent,
   parsePhoneMaskPattern,
+  withoutOutlineName,
 } from "./components/content-schema";
 import { COMPONENT_CATALOG } from "./components/registry";
 import type {
@@ -586,19 +587,20 @@ export function toPublicComponent(node: DynamicComponentNode, index = 0): Public
 function projectInSection(node: LeadgenComponentNode, claims: AnswerKeyClaims | undefined, partId: SectionPartId): PublicSectionComponent;
 function projectInSection(node: DynamicComponentNode, claims: AnswerKeyClaims | undefined, partId: SectionPartId): PublicDynamicPart;
 function projectInSection(
-  node: DynamicComponentNode,
+  storedNode: DynamicComponentNode,
   claims: AnswerKeyClaims | undefined,
   partId: SectionPartId,
 ): PublicSectionComponent | PublicDynamicPart {
   ensureDynamicRegistered();
-  const dynamicPart = dynComponents().find(def => def.type === node.type);
+  const dynamicPart = dynComponents().find(def => def.type === storedNode.type);
+  const node = dynamicPart ? withoutOutlineName(storedNode, { omitEmptyOptions: true }) : storedNode;
   const component: PublicSectionComponent | PublicDynamicPart = dynamicPart
     ? {
         type: node.type,
         ...(node.question_id === undefined ? {} : { question_id: node.question_id }),
         ...(node.question_key === undefined ? {} : { question_key: node.question_key }),
         ...dynamicPart.project(node),
-        dyn_id: partId(node),
+        dyn_id: partId(storedNode),
       }
     : projectCatalogComponent(node as LeadgenComponentNode, claims, partId);
   // Name subfields need the dynamic engine's group check even when the preset
