@@ -23,6 +23,7 @@ interface Popup {
   screenRelay?: LgDynSectionHost["lgShow"];
   placeholder: Comment;
   host: HTMLElement;
+  closeTarget: HTMLElement;
   closeButton?: HTMLButtonElement;
   focus: Element | null;
   overflow: string;
@@ -136,7 +137,7 @@ function dialog(level: number): HTMLElement {
     if (select && active?.host === host && isOpen()) submit(active, select, select.value);
   });
   host.addEventListener("animationend", event => {
-    if (event.target === host && event.animationName === "lg-dyn-l7-out") finishClose();
+    if (event.target === active?.closeTarget && event.animationName === "lg-dyn-l7-out") finishClose();
   });
   return host;
 }
@@ -160,6 +161,8 @@ function theme() {
     shadow: shadow === "none" ? "none" : shadow === "strong" ? "var(--lg-shadow-xl)" : "var(--lg-shadow-md)",
     backdrop: Math.min(90, Math.max(0, number("backdrop", 60))),
     toastSeconds: number("toast-seconds", 4),
+    takes: read("takes"),
+    blur: read("page-behind") === "dims_blurs",
   };
 }
 
@@ -229,6 +232,7 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
   const host = dialog(under ? 1 : 0);
   const popup: Popup = {
     index, screen: engine.current(), section, rule, el, screenRelay: el.lgShow, host,
+    closeTarget: settings.takes || settings.blur ? el : host,
     placeholder: document.createComment("lg-dyn-l7"),
     focus: document.activeElement, overflow: document.body.style.overflow,
     radius: el.style.borderRadius, shadow: el.style.boxShadow, visibility: [], converted: false, held: false,
@@ -244,6 +248,7 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
     const backdrop = document.createElement("div");
     backdrop.className = "lg-dyn-popup-backdrop";
     backdrop.style.backgroundColor = `color-mix(in srgb, var(--lg-dyn-ink-backdrop,var(--lg-dyn-role-text_primary, #000)) ${settings.backdrop}%, transparent)`;
+    if (settings.blur) Object.assign(backdrop.style, { webkitBackdropFilter: "blur(4px)", backdropFilter: "blur(4px)" });
     host.appendChild(backdrop);
     const x = document.createElement("button");
     x.type = "button";
@@ -441,7 +446,7 @@ export function close(reason: string): void {
     finishClose();
   } else if (starting) {
     // CSSOM serializes the resolved animation duration in seconds.
-    const seconds = parseFloat(getComputedStyle(popup.host).animationDuration);
+    const seconds = parseFloat(getComputedStyle(popup.closeTarget).animationDuration);
     popup.timer = window.setTimeout(finishClose, Number.isFinite(seconds) ? seconds * 1000 : closeMs);
   }
 }
