@@ -159,7 +159,8 @@ it("validates picked calculations, text chips and timing on their supported part
     expect(validateSectionContent({ components: [part] }).errors).toEqual([]);
     const { config } = render([[part]], calculations);
     expect(config.sections[0]!.components[0]!.dyn?.live_line).toMatchObject({ live_line_under: under });
-    expect(packsFor(config).first).toEqual(expect.arrayContaining(["l1", "l1-calc", "l1-inputs"]));
+    // contract L5b-INT4-1 (pack split), L5b-INT4-1: the live line draws in l1-stepper.
+    expect(packsFor(config).first).toEqual(expect.arrayContaining(["l1", "l1-calc", "l1-stepper"]));
   }
   expect(group!.valuePacks!({ live_line_under: weeks })).toContain("l1-calc");
   expect(group!.valuePacks!({ live_line_under: { line: "{{v:a}}", spans: { a: { var: "answer:goal" } } } })).not.toContain("l1-calc");

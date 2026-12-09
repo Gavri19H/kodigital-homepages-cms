@@ -107,7 +107,8 @@ it("validates and projects the two Name settings independently, with the existin
     expect(validateSectionContent({ components: [part] }).errors).toEqual([]);
     const { config } = screen(part);
     expect(config.sections[0]!.components[0]!.dyn).toEqual({ input_look: look });
-    expect(packsFor(config)).toEqual({ first: ["l1-inputs"], later: [] });
+    // contract L5b-INT4-1 (pack split), L5b-INT4-1: Name looks load l1-text; centring still loads l1-inputs.
+    expect(packsFor(config)).toEqual({ first: "text_box" in look ? ["l1-inputs", "l1-text"] : ["l1-text"], later: [] });
   }
   expect(inputLook.validate({ name_full: false }, namePart())).toEqual([]);
   expect(inputLook.project({ name_full: false }, namePart())).toBeUndefined();
@@ -244,7 +245,8 @@ it("includes a prefilled given name in the first full-name edit without writing 
 it.each(["side_by_side", "stacked"])("marks the rendered group for %s and keeps both themed fields and the group error slot", async layout => {
   const page = await visit(namePart({ name_layout: layout }));
   expect(page.group.getAttribute("data-l1-name-layout")).toBe(layout);
-  expect(page.document.getElementById("lg-dyn-l1-inputs")!.hasAttribute("data-l1-name-layout-styles")).toBe(true);
+  // contract L5b-INT4-1 (pack split), L5b-INT4-1: the Name styles live in the l1-text style element.
+  expect(page.document.getElementById("lg-dyn-l1-text")!.hasAttribute("data-l1-name-layout-styles")).toBe(true);
   expect(page.full).toBeNull();
   expect(page.group.querySelectorAll(".lg-field .lg-input")).toEqual([page.first, page.last]);
   expect(page.first.closest("[hidden]")).toBeNull();
@@ -260,6 +262,8 @@ it.each(["side_by_side", "stacked"])("marks the rendered group for %s and keeps 
 it("keeps both original fields when the input pack only centres the text", async () => {
   const page = await visit(namePart({ text_box: "centre" }));
   expect(page.document.getElementById("lg-dyn-l1-inputs")!.hasAttribute("data-l1-name-layout-styles")).toBe(false);
+  // contract L5b-INT4-1 (pack split), L5b-INT4-1: centring alone never loads the Name pack.
+  expect(page.document.getElementById("lg-dyn-l1-text")).toBeNull();
   expect(page.group.hasAttribute("data-l1-name-layout")).toBe(false);
   expect(page.group.querySelectorAll("input")).toEqual([page.first, page.last]);
   expect(page.first.closest("[hidden]")).toBeNull();

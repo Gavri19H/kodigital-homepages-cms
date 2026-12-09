@@ -127,7 +127,7 @@ export const groups: DynOptionGroupDef[] = [
     key: L2_KEYS.numberLook,
     forTypes: ["NumberInputQuestion", "CurrencyInputQuestion"],
     packs: ["l2-units"],
-    valuePacks: value => isRecord(value) && value.look === "stepper" ? ["l1-inputs"] : [],
+    valuePacks: value => isRecord(value) && value.look === "stepper" ? ["l1-stepper"] : [],
     validate(value, node) {
       const result = readLook(value, node);
       return "code" in result ? [result] : [];
