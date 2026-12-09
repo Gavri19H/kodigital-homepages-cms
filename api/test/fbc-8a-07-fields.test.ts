@@ -67,8 +67,15 @@ describe("saved field controls", () => {
         "controls.field_focus_role": "Choose a theme colour for the focused field.",
       },
     });
-    expect(validateTheme({ field_defaults: { label: "inside_field" } })).toMatchObject({
-      theme: null, problems: [{ path: "theme.field_defaults.label", severity: "error" }],
+    // L8a-44 (1b356a3a) lets an inline theme keep field_defaults.label, so only an off-vocabulary label is refused.
+    expect(validateTheme({ field_defaults: { label: "inside_field" } })).toEqual({
+      theme: { field_defaults: { label: "inside_field" } }, problems: [],
+    });
+    expect(validateTheme({ field_defaults: { label: "beside" } })).toMatchObject({
+      theme: null, problems: [{
+        path: "theme.field_defaults.label", severity: "error",
+        message: "Choose Above the field or Inside the field for the label.",
+      }],
     });
   });
 
