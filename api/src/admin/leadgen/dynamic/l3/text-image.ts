@@ -4,6 +4,47 @@ import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variabl
 import type { DynInspectorGroup } from "../slots";
 import { renderVarPickerButton, VAR_PICKER_SCRIPT } from "../var-picker";
 
+// A dyn-group owns the compound setting. In V2 its detail inputs are the catalogue rows
+// beside the widget slot. The classic group uses the controls in its own root.
+const catalogueDetails = `
+    function syncDetails(root, fields, enabled, populate) {
+      if (!root.hasAttribute('data-insp-widget-slot')) { return; }
+      var panel = root.closest('[data-insp-entry]');
+      var entry = panel.getAttribute('data-insp-entry');
+      var caption = root.parentNode.querySelector('.form-label');
+      var toggle = root.querySelector('label.lg-check');
+      if (populate && caption && toggle && caption.parentNode !== toggle) {
+        var checkbox = toggle.querySelector('input');
+        toggle.textContent = '';
+        toggle.appendChild(checkbox);
+        toggle.appendChild(caption);
+      }
+      fields.forEach(function (field) {
+        var row = panel.querySelector('[data-insp-control="' + entry + '/' + field.path + '"]');
+        if (!row || !row.hasAttribute('data-insp-covered-by')) { return; }
+        var source = root.querySelector(field.selector);
+        source.closest('.form-group').hidden = true;
+        if (field.choices) {
+          var prop = source.getAttribute('type') === 'checkbox' ? 'checked' : 'value';
+          row.querySelectorAll('[data-insp-option]').forEach(function (button) {
+            var value = field.choices[button.getAttribute('data-insp-option')];
+            button.disabled = !enabled;
+            if (populate) { button.setAttribute('aria-pressed', String(source[prop] === value)); }
+            else if (button.getAttribute('aria-pressed') === 'true') { source[prop] = value; }
+          });
+        } else {
+          var input = row.querySelector('[data-insp-input]');
+          input.disabled = !enabled;
+          if (populate) {
+            ['min', 'max', 'step', 'maxlength', 'placeholder'].forEach(function (attr) {
+              if (source.hasAttribute(attr)) { input.setAttribute(attr, source.getAttribute(attr)); }
+            });
+            input.value = source.value;
+          } else { source.value = input.value; }
+        }
+      });
+    }`;
+
 const countUp: DynInspectorGroup = {
   lane: "l3", key: "count_up", target: { kind: "component", forTypes: L3_TEXT_TYPES },
   tab: "motion", title: "Count up",
@@ -23,7 +64,13 @@ const countUp: DynInspectorGroup = {
       <label class="lg-check"><input type="checkbox" data-count-up-in-turn disabled /> Numbers count one after another</label>
       <p class="form-hint">Each number starts from the one before. Text after a number shows when the next number starts.</p>
     </div>`,
-  script: `
+  script: `${catalogueDetails}
+    var countUpDetails = [
+      { path: 'animation/count-up-from', selector: '#lg-count-up-from' },
+      { path: 'animation/count-up-time', selector: '#lg-count-up-seconds' },
+      { path: 'animation/several-numbers', selector: '[data-count-up-in-turn]',
+        choices: { 'Count together': false, 'Count one after another': true } }
+    ];
     function countUpNumbers(root, enabled, visit) {
       ['from', 'seconds'].forEach(function (key) {
         var input = root.querySelector('#lg-count-up-' + key);
@@ -34,28 +81,45 @@ const countUp: DynInspectorGroup = {
     window.__LG_STUDIO_DYN__.group('count_up', {
       populate: function (node, root) {
         var saved = node.props && node.props.dyn && node.props.dyn.count_up;
+        var shown = root.countUpShown = { on: !!saved, in_turn: !!(saved && saved.in_turn === true) };
         root.querySelector('[type="checkbox"]').checked = !!saved;
         countUpNumbers(root, !!saved, function (key, input, fallback) {
           input.value = saved && saved[key] != null ? saved[key] : fallback;
+          shown[key] = input.value;
         });
         var inTurn = root.querySelector('[data-count-up-in-turn]');
-        inTurn.checked = !!(saved && saved.in_turn === true);
+        inTurn.checked = shown.in_turn;
         inTurn.disabled = !saved;
+        syncDetails(root, countUpDetails, !!saved, true);
       },
       collect: function (node, root) {
         var enabled = root.querySelector('[type="checkbox"]').checked;
         var dyn = node.props && node.props.dyn;
         var saved = dyn && dyn.count_up;
-        var next = {};
+        var shown = root.countUpShown;
+        var changed = enabled !== shown.on;
+        var starting = changed && enabled && !saved;
+        var next = Object.assign({}, saved);
+        syncDetails(root, countUpDetails, enabled, false);
         countUpNumbers(root, enabled, function (key, input, fallback) {
+          if (!starting && input.value === shown[key]) { return; }
+          changed = true;
+          shown[key] = input.value;
           var value = Number(input.value);
           if (input.value !== '' && (value !== fallback || (saved && key in saved))) {
             next[key] = value;
-          }
+          } else { delete next[key]; }
         });
         var inTurn = root.querySelector('[data-count-up-in-turn]');
         inTurn.disabled = !enabled;
-        if (inTurn.checked) { next.in_turn = true; }
+        if (inTurn.checked !== shown.in_turn || starting) {
+          if (inTurn.checked) { next.in_turn = true; }
+          else { delete next.in_turn; }
+          changed = true;
+        }
+        if (!changed) { return; }
+        shown.on = enabled;
+        shown.in_turn = inTurn.checked;
         if (enabled) {
           node.props = node.props || {};
           node.props.dyn = dyn || {};
@@ -362,22 +426,36 @@ const highlight: DynInspectorGroup = {
       var store = root.querySelector('[data-l3-highlight-words]');
       var struckStore = root.querySelector('[data-l3-highlight-struck]');
       var list = root.querySelector('[data-l3-highlight-list]');
+      var panel = root.closest('[data-insp-entry="part-text"]');
+      var table = panel && panel.querySelector('[data-insp-control="part-text/content/highlight-words/highlighted"] tbody');
       if (struck === undefined) { struck = highlightWords(root, 'struck'); }
       if (colours === undefined) { colours = highlightColours(root); }
       var kept = {};
       words.forEach(function (word) { if (colours[word]) { kept[word] = colours[word]; } });
       store.value = JSON.stringify(words);
       struckStore.value = JSON.stringify(struck);
-      root.querySelector('[data-l3-highlight-colours]').value = JSON.stringify(kept);
+      var colourStore = root.querySelector('[data-l3-highlight-colours]');
+      colourStore.value = JSON.stringify(kept);
+      if (!changed) {
+        [store, struckStore, colourStore].forEach(function (input) { input.highlightShown = input.value; });
+      }
       list.textContent = '';
+      if (table) { list.hidden = true; table.textContent = ''; }
       function row(word, index, style) {
-        var item = document.createElement('li');
-        var label = document.createElement('span');
+        var item = document.createElement(table ? 'tr' : 'li');
+        var label = document.createElement(table ? 'td' : 'span');
         var remove = document.createElement('button');
         label.textContent = word;
         item.appendChild(label);
         var noteText = style === 'struck' ? 'struck through' : (kept[word] ? highlightRoleLabels[kept[word]] : '');
-        if (noteText) {
+        if (table) {
+          var how = document.createElement('td');
+          how.textContent = style === 'struck' ? 'Struck through' : 'Bold, in colour';
+          item.appendChild(how);
+          var colour = document.createElement('td');
+          colour.textContent = style === 'struck' ? '' : highlightRoleLabels[kept[word] || 'accent'];
+          item.appendChild(colour);
+        } else if (noteText) {
           var note = document.createElement('small');
           note.textContent = ' (' + noteText + ') ';
           item.appendChild(note);
@@ -391,8 +469,8 @@ const highlight: DynInspectorGroup = {
           (style === 'struck' ? crossed : bold).splice(index, 1);
           showHighlights(root, bold, true, crossed, kept);
         });
-        item.appendChild(remove);
-        list.appendChild(item);
+        (table ? label : item).appendChild(remove);
+        (table || list).appendChild(item);
       }
       words.forEach(function (word, index) { row(word, index, 'bold'); });
       struck.forEach(function (word, index) { row(word, index, 'struck'); });
@@ -426,7 +504,10 @@ const highlight: DynInspectorGroup = {
           add.setAttribute('data-bound', '');
           root.querySelector('[data-l3-highlight-style]').addEventListener('change', function () { showColourRow(root); });
           add.addEventListener('click', function () {
-            var word = selectedWords(document.getElementById('lg-content-text'));
+            var panel = root.closest('[data-insp-entry="part-text"]');
+            var field = panel ? panel.querySelector('[data-insp-control="part-text/content/text"] textarea')
+              : document.getElementById('lg-content-text');
+            var word = selectedWords(field);
             var hint = root.querySelector('[data-l3-highlight-hint]');
             hint.hidden = word !== '';
             if (!word) { return; }
@@ -445,15 +526,20 @@ const highlight: DynInspectorGroup = {
         }
       },
       collect: function (node, root) {
-        var words = highlightWords(root, 'bold');
-        var struck = highlightWords(root, 'struck');
-        var colours = highlightColours(root);
         var dyn = node.props && node.props.dyn;
-        if (words.length || struck.length) {
-          var next = {};
-          if (words.length) { next.words = words; }
-          if (struck.length) { next.struck = struck; }
-          if (Object.keys(colours).length) { next.colours = colours; }
+        var next = Object.assign({}, dyn && dyn.highlight);
+        var changed = false;
+        ['words', 'struck', 'colours'].forEach(function (key) {
+          var input = root.querySelector('[data-l3-highlight-' + key + ']');
+          if (input.value === input.highlightShown) { return; }
+          var value = JSON.parse(input.value);
+          if (Object.keys(value).length) { next[key] = value; }
+          else { delete next[key]; }
+          input.highlightShown = input.value;
+          changed = true;
+        });
+        if (!changed) { return; }
+        if ((next.words && next.words.length) || (next.struck && next.struck.length)) {
           node.props = node.props || {};
           node.props.dyn = dyn || {};
           node.props.dyn.highlight = next;
@@ -494,7 +580,13 @@ const clamp: DynInspectorGroup = {
         <input class="form-input" id="lg-l3-clamp-less" type="text" maxlength="40" placeholder="less" />
       </div>
     </div>`,
-  script: `
+  script: `${catalogueDetails}
+    var clampDetails = [
+      { path: 'content/shorten-long-text/shorten-after', selector: '#lg-l3-clamp-max' },
+      { path: 'content/shorten-long-text/count-by', selector: '#lg-l3-clamp-unit', choices: { Lines: 'lines', Characters: 'characters' } },
+      { path: 'content/shorten-long-text/more-label', selector: '#lg-l3-clamp-more' },
+      { path: 'content/shorten-long-text/less-label', selector: '#lg-l3-clamp-less' }
+    ];
     function clampFields(root) {
       return {
         on: root.querySelector('[data-l3-clamp-on]'), settings: root.querySelector('[data-l3-clamp-settings]'),
@@ -512,22 +604,38 @@ const clamp: DynInspectorGroup = {
         f.unit.value = saved && saved.unit === 'characters' ? 'characters' : 'lines';
         f.more.value = (saved && saved.more) || '';
         f.less.value = (saved && saved.less) || '';
+        root.clampShown = { on: f.on.checked, max: f.max.value, unit: f.unit.value, more: f.more.value, less: f.less.value };
+        syncDetails(root, clampDetails, !!saved, true);
       },
       collect: function (node, root) {
         var f = clampFields(root);
         var dyn = node.props && node.props.dyn;
+        var shown = root.clampShown;
+        var saved = dyn && dyn.clamp;
+        syncDetails(root, clampDetails, f.on.checked, false);
         f.settings.hidden = !f.on.checked;
         if (!f.on.checked) {
-          if (dyn) {
+          if (shown.on && dyn) {
             delete dyn.clamp;
             if (!Object.keys(dyn).length) { delete node.props.dyn; }
           }
+          shown.on = false;
           return;
         }
-        var next = { max: Math.max(1, Math.round(Number(f.max.value)) || 3) };
-        if (f.unit.value === 'characters') { next.unit = 'characters'; }
-        if (f.more.value !== '') { next.more = f.more.value; }
-        if (f.less.value !== '') { next.less = f.less.value; }
+        var starting = !shown.on && !saved;
+        var changed = !shown.on;
+        var next = Object.assign({}, saved);
+        ['max', 'unit', 'more', 'less'].forEach(function (key) {
+          var value = f[key].value;
+          if (!starting && value === shown[key]) { return; }
+          shown[key] = value;
+          changed = true;
+          if (key === 'max') { next.max = Math.max(1, Math.round(Number(value)) || 3); }
+          else if (value === '' || (key === 'unit' && value === 'lines')) { delete next[key]; }
+          else { next[key] = value; }
+        });
+        shown.on = true;
+        if (!changed) { return; }
         node.props = node.props || {};
         node.props.dyn = dyn || {};
         node.props.dyn.clamp = next;
@@ -558,13 +666,18 @@ const iconList: DynInspectorGroup = {
         var saved = node.props && node.props.dyn && node.props.dyn.icon_list;
         root.querySelector('[data-l3-icon-list-on]').checked = !!saved;
         root.querySelector('[data-l3-icon-list-settings]').hidden = !saved;
-        root.querySelector('#lg-l3-icon-list-colour').value = saved && saved.colour === 'accent' ? 'accent' : 'success';
+        var colour = root.querySelector('#lg-l3-icon-list-colour');
+        colour.value = saved && saved.colour === 'accent' ? 'accent' : 'success';
+        root.iconListShown = { on: !!saved, colour: colour.value };
       },
       collect: function (node, root) {
         var on = root.querySelector('[data-l3-icon-list-on]').checked;
         var colour = root.querySelector('#lg-l3-icon-list-colour').value;
         var dyn = node.props && node.props.dyn;
         root.querySelector('[data-l3-icon-list-settings]').hidden = !on;
+        var shown = root.iconListShown;
+        if (on === shown.on && colour === shown.colour) { return; }
+        root.iconListShown = { on: on, colour: colour };
         if (!on) {
           if (dyn) {
             delete dyn.icon_list;
@@ -572,9 +685,15 @@ const iconList: DynInspectorGroup = {
           }
           return;
         }
+        var saved = dyn && dyn.icon_list;
+        var next = Object.assign({}, saved);
+        if (colour !== shown.colour || !saved) {
+          if (colour === 'accent') { next.colour = colour; }
+          else { delete next.colour; }
+        }
         node.props = node.props || {};
         node.props.dyn = dyn || {};
-        node.props.dyn.icon_list = colour === 'accent' ? { colour: 'accent' } : {};
+        node.props.dyn.icon_list = next;
       }
     });`,
 };
