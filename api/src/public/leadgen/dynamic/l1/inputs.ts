@@ -11,6 +11,8 @@ const typedParts = [
 
 type BoxLayout = "street_then_city_state" | "one_under_another" | "one_box_only";
 type InputLook = {
+  name_full?: boolean;
+  name_layout?: "side_by_side" | "stacked";
   layout_boxes?: BoxLayout;
   clear_button_box?: boolean;
   format?: "thousands";
@@ -27,6 +29,15 @@ function hasSingleAddressBox(node: Record<string, unknown>): boolean {
   const fields = isRecord(node.props) ? node.props.fields : undefined;
   return Array.isArray(fields) && fields.length === 1 && isRecord(fields[0]) &&
     LEADGEN_ADDRESS_FIELD_KINDS.some(kind => kind === fields[0].field);
+}
+
+function hasNameAnswerPair(node: Record<string, unknown>): boolean {
+  // engine.ts:1801–1821 gives a scalar internal_field precedence over the name slots.
+  if (node.internal_field) return false;
+  const fields = isRecord(node.props) ? node.props.fields : undefined;
+  if (!Array.isArray(fields) || fields.length === 0) return true; // Default first/last.
+  return fields.length === 2 && fields.every(field => typeof field === "string" && field.trim() !== "") &&
+    fields[0] !== fields[1];
 }
 
 function readMessages(raw: unknown, issues: DynIssue[]): { if_not_answered: string } | undefined {
@@ -56,12 +67,27 @@ function readInputLook(raw: unknown, node: Record<string, unknown>, issues: DynI
     return undefined;
   }
   for (const key of Object.keys(raw)) {
-    if (key !== "layout_boxes" && key !== "clear_button_box" && key !== "format" && key !== "text_box" && key !== "box_size") {
+    if (!["name_full", "name_layout", "layout_boxes", "clear_button_box", "format", "text_box", "box_size"].includes(key)) {
       invalid(key, "This setting is unavailable for this input.");
     }
   }
   const look: InputLook = {};
   const { layout_boxes: layout, clear_button_box: clear, format, text_box: align, box_size: size } = raw;
+  if (raw.name_full !== undefined) {
+    if (node.type !== "NameFieldsGroup" || typeof raw.name_full !== "boolean") {
+      invalid("name_full", "Choose Full name in one box on a Name part.");
+    } else if (raw.name_full) {
+      if (hasNameAnswerPair(node)) look.name_full = true;
+      else invalid("name_full", "Full name in one box needs separate first and last answer keys.");
+    }
+  }
+  if (raw.name_layout !== undefined) {
+    if (node.type === "NameFieldsGroup" && (raw.name_layout === "side_by_side" || raw.name_layout === "stacked")) {
+      look.name_layout = raw.name_layout;
+    } else {
+      invalid("name_layout", "Choose Side by side or Stacked on a Name part.");
+    }
+  }
   if (align === "centre") look.text_box = align;
   else if (align !== undefined && align !== "left") invalid("text_box", "Choose Left or Centre for the text in the box.");
   if (size !== undefined) {
@@ -122,6 +148,7 @@ export const inputLook: DynOptionGroupDef = {
   serverAttrs(value, node): Record<string, string> {
     const look = readInputLook(value, node, []);
     const attrs: Record<string, string> = {};
+    if (look?.name_layout && !look.name_full) attrs["data-l1-name-layout"] = look.name_layout;
     if (look?.layout_boxes) attrs["data-l1-layout-boxes"] = look.layout_boxes;
     if (look?.text_box === "centre") attrs["data-l1-align"] = "centre";
     return attrs;
