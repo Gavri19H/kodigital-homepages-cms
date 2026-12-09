@@ -65,6 +65,7 @@ export const paymentTextDefaults = /* @__PURE__ */ Object.assign({}, hostTextDef
   addon_owned: "You already own this add-on.",
   addon_sign_in: "Sign in to your account to add this item.",
   addon_declined: "Your payment was declined. Please try again.",
+  addon_no_card: "We couldn't charge this add-on because no card is saved. No purchase was made. Please continue with the skip button.",
   addon_failed: "We couldn't confirm this add-on. Please try again.",
   addon_unconfirmed: "We couldn't confirm this add-on. Check your account for the purchase.",
   addon_bank_unverified: "We couldn't verify the bank result. Check your account for the purchase.",
