@@ -10,6 +10,7 @@ type InputPart = LgComponentConfig & {
   dyn?: {
     input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands" };
     date_look?: { look?: "day_month_year_boxes" | "scroll_wheels" | "calendar_on_page" | "year_only" };
+    group_look?: { look?: "label_left_right" | "label_above" | "two_per_row" | "labels_inside" | "underline"; line_between_questions?: boolean };
     answer_motion?: { lookup_fills_boxes?: LookupMotion };
     messages?: { if_not_answered?: string };
   };
@@ -47,6 +48,135 @@ ${box}[data-l1-box="zip"]{order:3}
 .l1-date-look:has(+button:not([hidden])):not([data-look=calendar_on_page]),.l1-date-look:has(+button:not([hidden])) .l1-date-nav{padding-inline-end:44px}
 .l1-date-box>.l1-date-look+button{width:44px;height:44px}
 `;
+
+const pairedGrid = '.lg-qgrid[data-l1-group-look="two_per_row"]';
+const groupBorder = "1px solid var(--lg-dyn-role-border,var(--lg-role-border,var(--lg-border)))";
+const columnLine = `border-block-start:0;padding-block-start:0;border-inline-start:${groupBorder};padding-inline-start:var(--lg-space-sm)`;
+const groupCss = `
+.lg-qgrid[data-l1-group-look] .lg-qgrid-q{overflow-wrap:anywhere}
+.lg-qgrid[data-l1-group-look] .lg-qgrid-q :is(.lg-label,.lg-field-box,.lg-field-boxed,.lg-input,.lg-btn,[data-lg-question]){box-sizing:border-box;min-width:0;max-width:100%}
+@media (min-width:390px){
+  .l1-question-fields:not([hidden]){display:grid!important;grid-template-columns:minmax(0,2fr) minmax(0,3fr);column-gap:var(--lg-space-sm);align-items:start}
+  .l1-question-fields>.lg-label{grid-column:1;align-self:center;margin-block:0}
+  .l1-question-fields>:not(.lg-label){grid-column:2;min-width:0;max-width:100%}
+}
+${pairedGrid}{container:l1-questions / inline-size;grid-template-columns:repeat(2,minmax(0,1fr))}
+${pairedGrid}>.lg-el-row:not([hidden]),${pairedGrid}>.lg-el:not([hidden]),${pairedGrid}>.lg-el-row>.lg-el:not([hidden]){display:contents}
+${pairedGrid} .lg-qgrid-q{grid-column:1/-1}
+.lg-qgrid-q[data-l1-line-before]{border-block-start:${groupBorder};padding-block-start:var(--lg-space-sm)}
+@container l1-questions (min-width:28rem){
+  ${pairedGrid} .lg-qgrid-q{grid-column:auto}
+  .lg-qgrid-q[data-l1-line-before="column"]{${columnLine}}
+}
+@media (min-width:481px){
+  .lg-qgrid-q[data-l1-line-before="placed"]{${columnLine}}
+}
+.lg-qgrid:is([data-l1-group-look],[data-l1-question-lines]) .lg-el:has(>.lg-qgrid-q[hidden]),
+.lg-qgrid:is([data-l1-group-look],[data-l1-question-lines])>.lg-el-row:not(:has(.lg-qgrid-q:not([hidden]))){display:none}
+.lg-input.l1-contact-underline{border-width:0 0 1px;border-bottom-style:solid;border-radius:0!important;background:none;box-shadow:none}
+.l1-contact-inside:not([hidden]){display:grid!important;grid-template-columns:minmax(0,1fr)}
+.l1-contact-inside>.lg-label,.l1-contact-inside>input,.l1-contact-inside>:has(input[data-lg-input]){grid-area:1/1}
+.l1-contact-inside>.lg-label{align-self:start;font-size:.75em;line-height:1.2;z-index:1;pointer-events:none;margin:.25em 0 0;padding-inline:var(--lg-space-md);box-sizing:border-box;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.l1-contact-inside:has(input:placeholder-shown:not(:focus))>.lg-label{align-self:center;margin-block:0;font-size:inherit}
+.l1-contact-inside:has(.lg-field-icon)>.lg-label{padding-left:42px}
+.l1-contact-inside input.lg-input{padding-block:1.1em .25em;min-width:0;max-width:100%}
+.l1-contact-inside input:not(:focus)::placeholder{opacity:0}
+`;
+
+function decorateQuestionLines(grid: HTMLElement, paired: boolean): void {
+  if (grid.hasAttribute("data-l1-question-lines")) return;
+  grid.setAttribute("data-l1-question-lines", "");
+  const blocks = Array.from(grid.querySelectorAll<HTMLElement>(".lg-qgrid-q"));
+  // A placed question has its own .lg-el slot inside a possible .lg-el-row.
+  // Count the renderer's hide targets, independent of those layout wrappers.
+  function sync() {
+    let visible = 0;
+    let previousRow: Element | null = null;
+    for (const block of blocks) {
+      if (block.hidden) {
+        block.removeAttribute("data-l1-line-before");
+        continue;
+      }
+      const row = block.closest(".lg-el-row");
+      if (visible === 0) block.removeAttribute("data-l1-line-before");
+      else {
+        let edge = "row";
+        if (paired && visible % 2 === 1) edge = "column";
+        if (!paired && row?.parentElement === grid && row === previousRow) edge = "placed";
+        block.setAttribute("data-l1-line-before", edge);
+      }
+      previousRow = row;
+      visible++;
+    }
+  }
+  sync();
+  if (typeof MutationObserver !== "undefined") {
+    const observer = new MutationObserver(sync);
+    for (const block of blocks) observer.observe(block, { attributes: true, attributeFilter: ["hidden"] });
+  }
+}
+
+function decorateContact(stack: HTMLElement, look: string): void {
+  for (const input of Array.from(stack.querySelectorAll<HTMLInputElement>("input[data-lg-input]"))) {
+    const part = input.closest("[data-component-type]");
+    if (part?.parentElement?.closest("[data-component-type]") !== stack) continue;
+    const type = part.getAttribute("data-component-type");
+    if (type !== "NameFieldsGroup" && type !== "EmailInputQuestion" && type !== "PhoneInputQuestion") continue;
+    if (look === "underline") {
+      input.classList.add("l1-contact-underline");
+      continue;
+    }
+    // presets.ts renders one .lg-field per name, and a .lg-field-boxed or a
+    // bare input for email/phone. Keep the input, its helpers and its error slot.
+    const control = input.closest<HTMLElement>(".lg-field-box") ?? input;
+    let field = input.closest<HTMLElement>(".lg-field,.lg-field-boxed");
+    if (!field) {
+      field = document.createElement("span");
+      field.className = "lg-field-boxed";
+      control.parentNode!.insertBefore(field, control);
+      field.appendChild(control);
+    }
+    let label = field.querySelector<HTMLElement>(".lg-label");
+    if (!label) {
+      label = document.createElement("label");
+      label.className = "lg-label";
+      // Use the same bare contact captions as contactInputLabel in presets.ts.
+      label.textContent = input.getAttribute("aria-label") || (type === "PhoneInputQuestion" ? "Phone" : "Email");
+      if (!input.id) input.setAttribute("id", "lg-contact-" + crypto.randomUUID());
+      label.setAttribute("for", input.id);
+      field.insertBefore(label, field.firstChild);
+    } else if (field.tagName !== "LABEL" && label.tagName !== "LABEL" && !input.hasAttribute("aria-labelledby") && !input.hasAttribute("aria-label")) {
+      input.setAttribute("aria-label", label.textContent ?? "");
+    }
+    if (look !== "labels_inside") continue;
+    field.classList.add("l1-contact-inside");
+    // :placeholder-shown follows typing, browser autofill and restored values
+    // without a second control or an input listener. Keep any authored hint.
+    if (!input.getAttribute("placeholder")) input.setAttribute("placeholder", " ");
+    for (const prop of ["width", "marginLeft", "marginRight"] as const) {
+      if (control.style[prop]) label.style[prop] = control.style[prop];
+    }
+  }
+}
+
+function decorateGroup(part: InputPart, el: HTMLElement): void {
+  const group = part.dyn?.group_look;
+  if (!group || (!group.look && !group.line_between_questions)) return;
+  const style = document.getElementById("lg-dyn-l1-inputs");
+  if (style && !style.hasAttribute("data-l1-group-styles")) {
+    style.appendChild(document.createTextNode(groupCss));
+    style.setAttribute("data-l1-group-styles", "");
+  }
+  if (group.look) el.setAttribute("data-l1-group-look", group.look);
+  if (part.type === "Stack") {
+    if (group.look) decorateContact(el, group.look);
+  } else {
+    if (group.look === "label_left_right") {
+      el.querySelectorAll(".lg-label").forEach(label => label.parentElement?.classList.add("l1-question-fields"));
+    }
+    if (group.line_between_questions) decorateQuestionLines(el, group.look === "two_per_row");
+  }
+}
 
 // The renderer keeps authored order and uses these four fields for an absent or
 // malformed list (presets.ts:3978,4034). Answer keys and labels can be renamed.
@@ -404,7 +534,9 @@ export const hooks: Partial<LgDynHooks> = {
     if (text === REQUIRED_MSG && (code === undefined || code === "required")) return requiredMessage(part);
   },
   decorateComponent(part: InputPart, el) {
-    if (part.type === "AddressAutocompleteQuestion") {
+    if (part.type === "QuestionGrid" || part.type === "Stack") {
+      decorateGroup(part, el);
+    } else if (part.type === "AddressAutocompleteQuestion") {
       decorateLayout(part, el);
       decorateLookup(el, part.dyn?.answer_motion?.lookup_fills_boxes);
     } else if (part.type === "CurrencyInputQuestion" && part.dyn?.input_look?.format === "thousands" && !inputRefresh.has(part)) {

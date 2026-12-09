@@ -129,4 +129,41 @@ const dateLook: DynOptionGroupDef = {
   project: value => isRecord(value) && dateLooks.has(value.look) ? { look: value.look } : undefined,
 };
 
-export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages, dateLook];
+const questionLooks = ["label_left_right", "label_above", "two_per_row"];
+const contactLooks = ["label_above", "labels_inside", "underline"];
+
+function readGroupLook(raw: unknown, node: Record<string, unknown>, issues: DynIssue[]) {
+  const invalid = (path: string, message: string) => issues.push({ path, code: "invalid_group_look", message });
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) {
+    invalid("", "Choose settings for this group, or clear them.");
+    return undefined;
+  }
+  const settings: { look?: string; line_between_questions?: boolean } = {};
+  const looks = node.type === "QuestionGrid" ? questionLooks : node.type === "Stack" ? contactLooks : [];
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === "look") {
+      if (typeof value === "string" && looks.includes(value)) settings.look = value;
+      else invalid(key, "Choose a Look available for this group.");
+    } else if (key === "line_between_questions") {
+      if (node.type !== "QuestionGrid") invalid(key, "Line between questions is for Questions on one screen only.");
+      else if (typeof value !== "boolean") invalid(key, "Turn Line between questions on or off.");
+      else settings.line_between_questions = value;
+    } else {
+      invalid(key, "This setting is unavailable for this group.");
+    }
+  }
+  return Object.keys(settings).length ? settings : undefined;
+}
+
+const groupLook: DynOptionGroupDef = {
+  lane: "l1", key: "group_look", forTypes: ["QuestionGrid", "Stack"], packs: ["l1-inputs"],
+  validate(value, node) {
+    const issues: DynIssue[] = [];
+    readGroupLook(value, node, issues);
+    return issues;
+  },
+  project: (value, node) => readGroupLook(value, node, []),
+};
+
+export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages, dateLook, groupLook];
