@@ -17,6 +17,7 @@ interface PopupApi {
 type Section = LgSectionConfig & { display_mode?: string };
 type PopupButton = Section["components"][number] & { dyn?: { button_action?: ButtonAction } };
 type PopupConfig = { dyn?: { quote?: { popups?: PopupsSettings } } };
+type OpenedRule = { rule: PopupRule; from: number };
 type Shown = Record<string, number>;
 const visitorMemory = new Map<string, Shown>();
 const retention = 90 * 24 * 60 * 60 * 1000;
@@ -111,19 +112,28 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
 
   let screen = -1;
   let opening: PopupRule | undefined;
-  const unconverted = new Map<string, { rule: PopupRule; from: number }>();
+  const unconverted = new Map<string, OpenedRule>();
   let dismissedScreen = -1;
+  let blockedExitScreen = -1;
   let closingScreen = -1;
   let thenScreen: string | undefined;
 
-  function onDismissedVisit(): boolean {
+  function onDismissedVisit(freshExit = false): boolean {
     const current = engine.current();
+    if (freshExit) return current === blockedExitScreen;
     return current === dismissedScreen || (closingScreen >= 0 && current !== closingScreen) ||
       (thenScreen !== undefined && config.sections[current]?.section_public_id === thenScreen);
   }
 
+  function blocksAfterDecline({ rule, from }: OpenedRule, reason?: string): boolean {
+    const setting = rule.exit?.never_right_after;
+    if (setting !== undefined) return setting && reason !== "screen" && reason !== "timeout";
+    // Older rules keep their exitShown guard (origin/main:src/client/controller.ts:1836) and dismissal navigation.
+    return engine.current() !== from || exitRule(rule) || reason === "back" || thenScreen !== undefined;
+  }
+
   function fire(rule: PopupRule, freshExit = false): boolean {
-    if (closingScreen >= 0 || (!freshExit && onDismissedVisit())) return false;
+    if (closingScreen >= 0 || onDismissedVisit(freshExit)) return false;
     const wait = rule.if_another_open === "wait_then_open";
     // A synchronous hook inside open() can queue a different rule before open() returns.
     if (waiting.has(rule) || opening === rule || (opening && !wait)) return false;
@@ -133,7 +143,7 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
     // during that gap must not replace the exiting dialog and preempt its dismissal.
     if (!busy && unconverted.size) {
       for (const popup of unconverted.values()) {
-        if (exitRule(popup.rule) || popup.from !== engine.current() || thenScreen !== undefined) return false;
+        if (blocksAfterDecline(popup)) return false;
       }
     }
     // "Only when" is read at the moment the trigger fires; a false check leaves the trigger armed.
@@ -215,7 +225,13 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
 
   function popupShown(event: Event): void {
     const { rule, popup } = (event as CustomEvent<{ rule?: string; popup: string }>).detail;
-    if (opening && opening.id === rule) unconverted.set(popup, { rule: opening, from: engine.current() });
+    let source: PopupRule | undefined;
+    if (rule === undefined) {
+      // Button opens use the section's first manual rule, as in popup.ts's popupRule().
+      const manual = rules.find(item => item.popup === popup && item.trigger.kind === "manual");
+      if (manual?.exit?.never_right_after) source = manual;
+    } else if (opening?.id === rule) source = opening;
+    if (source) unconverted.set(popup, { rule: source, from: engine.current() });
   }
 
   function partPercent(event: Event): void {
@@ -248,7 +264,8 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
   function closeButton(event: Event): void {
     const { action, section, part } = (event as CustomEvent<{ action: string; section: string; part: string }>).detail;
     thenScreen = undefined;
-    if (action !== "popup_close" || !unconverted.has(section)) return;
+    const opened = unconverted.get(section);
+    if (action !== "popup_close" || !opened || opened.rule.exit?.never_right_after === false) return;
     const popup = config.sections.find(item => item.section_public_id === section);
     const button: PopupButton | undefined = popup?.components.find(item => item.question_id === part);
     // Close then go to can wait for the engine to bind the attempt. Keep its authored
@@ -267,17 +284,16 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
     unconverted.delete(popup);
     if (closed && event.type === "popup_closed" && reason !== "replaced") {
       const current = engine.current();
-      const exit = exitRule(closed.rule) || reason === "back";
-      // Live openExit's exitShown (origin/main:src/client/controller.ts:1836) protects
-      // the page after dismissal. Keep this mark local to the actual screen visit.
-      if (current !== closed.from || exit || thenScreen !== undefined) {
+      const setting = closed.rule.exit?.never_right_after;
+      if (blocksAfterDecline(closed, reason)) {
         dismissedScreen = current;
+        if (setting === true && current === closed.from) blockedExitScreen = current;
         waiting.clear();
         stopPolling();
       }
       // A close may resume a held navigation synchronously after emitting this event.
       // A queued timed dialog closed in place still releases its ordinary waiters.
-      if (dismissedScreen === current || reason === "x" || reason === "backdrop") {
+      if (setting !== false && (dismissedScreen === current || reason === "x" || reason === "backdrop")) {
         closingScreen = current;
         void Promise.resolve().then(() => { closingScreen = -1; });
       }
@@ -316,6 +332,7 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
       const leaving = config.sections[screen]?.section_public_id;
       bootPercents = bootPercents.filter(event => (event as CustomEvent<{ section: string }>).detail?.section !== leaving);
     }
+    if (blockedExitScreen === screen) blockedExitScreen = -1;
     screen = -1;
     pendingPercent?.clear();
     waiting.clear();
