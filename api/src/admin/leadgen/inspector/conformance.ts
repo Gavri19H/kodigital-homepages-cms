@@ -382,6 +382,14 @@ function checkSiteSetting(edited: Fields, path: string): string | undefined {
   return validateScriptField(path, value).reason;
 }
 
+// The record a quote area's editor starts from when no copied row is supplied.
+// Flow: GET /dyn/l12/flow falls back to { v: 1 } (dynamic/l12/area.ts readL12Settings); like the
+// synthesized choice rows in sampleForType, one saved link gives links.$row.* a row to probe (L10-25).
+function emptyQuoteArea(area: string): Fields {
+  if (area === "flow") return { v: 1, links: [{ id: "intro", section: "welcome", who: "returning" }] };
+  return {};
+}
+
 function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry: string,
   parts: readonly LivePart[], input: ConformanceInput): string | undefined {
   ensureDynamicRegistered();
@@ -441,7 +449,7 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
     if (!area) return `Unknown quote area "${key}" for ${binding.path}.`;
     const records = (input.liveQuoteAreas ?? []).filter(isObject).filter(row => row.area === key)
       .map(row => objectColumn(row, "json")).filter(isObject);
-    return checkStoredValues(binding, control, records.length ? records : [{}], edited => {
+    return checkStoredValues(binding, control, records.length ? records : [emptyQuoteArea(key)], edited => {
       const issue = area.validate(edited)[0];
       return issue && `${issue.code} at ${owner}${issue.path ? "." + issue.path : ""}: ${issue.message}`;
     });
