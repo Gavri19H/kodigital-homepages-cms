@@ -12,7 +12,7 @@ export const popupsQuoteTab: DynQuoteTab = {
   async render({ db, quoteId }) {
     const quote = await db.prepare("SELECT public_id FROM leadgen_quotes WHERE id = ?")
       .bind(quoteId).first<{ public_id: string }>();
-    if (!quote) return '<p class="form-error" role="alert">Quote not found.</p>';
+    if (!quote) return '<p class="form-error" role="alert">Funnel not found.</p>';
     const fields = await popupConditionFields(db, quoteId);
     const builder = renderRulesBuilderPanel({ rules: [], fields, offers: [], target_input_id: "lg-l7-cond-input" });
     // The mount API takes the typed answer choices and field groups that the SSR panel omits.

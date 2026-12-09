@@ -13,7 +13,7 @@ export async function testLinkHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (!body) return c.json({ error: "Send the test link options as a JSON object." }, 400);
   const { quote, site, mark, force } = body;
-  if (typeof quote !== "string" || !quote.startsWith("lgq_")) return c.json({ error: "Choose a quote." }, 400);
+  if (typeof quote !== "string" || !quote.startsWith("lgq_")) return c.json({ error: "Choose a funnel." }, 400);
   if (site !== undefined && typeof site !== "string") return c.json({ error: "Choose a site by its ID." }, 400);
   if (typeof mark !== "boolean") return c.json({ error: "Choose whether to mark this as a test visit." }, 400);
   if (!mark && force === undefined) return c.json({ error: "Mark the visit as a test or choose an offer to force." }, 400);
@@ -28,7 +28,7 @@ export async function testLinkHandler(c: AdminContext): Promise<Response> {
     ORDER BY s.id LIMIT 1
   `).bind(force ?? null, 1, quote, site ?? null, site ?? null)
     .first<{ id: number; domain: string; slug: string | null; active_offer: number }>();
-  if (!activation) return c.json({ error: "This quote has no enabled activation on a matching site." }, 404);
+  if (!activation) return c.json({ error: "This funnel has no enabled activation on a matching site." }, 404);
   if (force !== undefined && !activation.active_offer) return c.json(offerError, 400);
 
   const secret = await testVisitSecret(c.env);

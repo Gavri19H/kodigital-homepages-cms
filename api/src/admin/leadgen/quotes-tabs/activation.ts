@@ -30,7 +30,7 @@ function preflightCodeLabel(code: string): string {
 export function problemFixLabel(fixUrl: string): string {
   if (fixUrl.startsWith("/admin/settings")) return "Open site settings";
   if (fixUrl.includes("/sections/")) return "Edit Section";
-  if (fixUrl.includes("/quotes/")) return "Open Quote Builder";
+  if (fixUrl.includes("/quotes/")) return "Open Funnel Builder";
   return "Fix";
 }
 
@@ -134,7 +134,7 @@ function renderPreflightPanelBody(preflight: ActivationPreflight | null): string
 <ul class="lg-preflight-pass">${items}</ul>${problemsHtml}`;
   }
   const cards = preflight.blocks.map(renderPreflightBlockCard).join("");
-  return `<p class="lg-preflight-blocked-title">Cannot activate this Quote.</p>${cards}${problemsHtml}`;
+  return `<p class="lg-preflight-blocked-title">Cannot activate this funnel.</p>${cards}${problemsHtml}`;
 }
 
 
@@ -303,7 +303,7 @@ function renderPublishReasons(preflight: ActivationPreflight): string {
   const rows = reasons
     .map((r) => `<li data-publish-reason>${escapeHtml(r.text)}${renderPublishReasonFix(r)}</li>`)
     .join("");
-  return `<div id="lg-publish-why" class="lg-publish-why" data-publish-why-count="${reasons.length}" role="group" aria-label="Why this Quote cannot be published"><span class="lg-publish-why-title">To publish, fix ${reasons.length === 1 ? "this" : `these ${reasons.length}`}:</span><ol class="lg-publish-why-list">${rows}</ol></div>`;
+  return `<div id="lg-publish-why" class="lg-publish-why" data-publish-why-count="${reasons.length}" role="group" aria-label="Why this funnel cannot be published"><span class="lg-publish-why-title">To publish, fix ${reasons.length === 1 ? "this" : `these ${reasons.length}`}:</span><ol class="lg-publish-why-list">${rows}</ol></div>`;
 }
 
 

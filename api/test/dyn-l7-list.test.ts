@@ -91,9 +91,10 @@ it("lists up to 200 active pop-ups by name globally, including unplaced sections
   expect(await call(sqlite, "GET", endpoint)).toEqual({ status: 200, json: { items: items.slice(0, 200) } });
 });
 
-it("returns Quote not found for unknown or invalid quote IDs", async () => {
+it("returns Funnel not found for unknown or invalid quote IDs", async () => {
   for (const id of [mintPublicId("quote"), "999", "invalid", ""]) {
     expect(await call(sqlite, "GET", endpoint + "?quote=" + id))
-      .toEqual({ status: 404, json: { error: "Quote not found" } });
+      // contract C28, L10-02
+      .toEqual({ status: 404, json: { error: "Funnel not found" } });
   }
 });

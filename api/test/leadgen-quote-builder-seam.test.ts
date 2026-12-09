@@ -1223,7 +1223,8 @@ describeDb("quote builder EXECUTED island — (d) publish chip equals the server
     // …and the preflight panel the island rebuilt carries the server block
     const panel = studio.byId("lg-preflight-panel");
     expect(panel.attrs["data-preflight-state"]).toBe("blocked");
-    expect(textOf(panel)).toContain("Cannot activate this Quote.");
+    // contract C28, L10-02
+    expect(textOf(panel)).toContain("Cannot activate this funnel.");
     expect(textOf(panel)).toContain("Missing required provider fields");
     expect(textOf(panel)).toContain("data.zip");
 
@@ -1354,7 +1355,8 @@ describeDb("Quote Builder studio seams — DEV-60 (b) quote-name rename PATCH", 
     // the title re-renders from the server response; the rename's OWN save
     // path never arms the §4.7 dirty flags (beforeunload stays quiet)
     expect(textOf(studio.byId("lg-quote-title"))).toBe("Renamed by seam");
-    expect(studio.byId("lg-quote-ok").textContent).toBe("Quote renamed.");
+    // contract C28, L10-02
+    expect(studio.byId("lg-quote-ok").textContent).toBe("Funnel renamed.");
     expect(studio.probe.dirty).toBe(false);
     expect(studio.probe.variantDirty).toBe(false);
     expect(studio.probe.frameDirty).toBe(false);
@@ -1373,7 +1375,8 @@ describeDb("Quote Builder studio seams — DEV-60 (b) quote-name rename PATCH", 
     await studio.settle();
 
     expect(studio.calls.slice(before).filter((c) => c.method === "PATCH")).toEqual([]);
-    expect(studio.byId("lg-quote-error").textContent).toBe("Quote name cannot be empty.");
+    // contract C28, L10-02
+    expect(studio.byId("lg-quote-error").textContent).toBe("Funnel name cannot be empty.");
 
     // the stored name is untouched
     const detail = await getJson<{ quote_name: string }>(h.env, `${API}/quotes/${h.quotePublicId}`);

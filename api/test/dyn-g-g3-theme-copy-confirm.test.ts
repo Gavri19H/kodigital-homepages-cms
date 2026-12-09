@@ -21,8 +21,9 @@ import type { Env } from "../src/env";
 import { createDb, env as sqliteEnv, hasSqlite } from "./helpers/x06-a2-sqlite";
 
 const API = "/api/admin/leadgen";
+// contract C28, L10-02
 const CONFIRM_TEXT =
-  "This makes a copy of the theme for this quote. The copy keeps colours, type and shapes, but not Motion, Pop-ups, Visuals and Checkout. To change those, edit the theme in Theme manager. Continue?";
+  "This makes a copy of the theme for this funnel. The copy keeps colours, type and shapes, but not Motion, Pop-ups, Visuals and Checkout. To change those, edit the theme in Theme manager. Continue?";
 
 function memoryKv(): KVNamespace {
   const store = new Map<string, string>();

@@ -98,7 +98,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
       choices.push([q.question_key, q.label]);
       if (q.question_key === trigger.question) current = q;
     });
-    var question = picker(parent, 'question', 'Question', choices, trigger.question || '', 'Question no longer on this quote');
+    var question = picker(parent, 'question', 'Question', choices, trigger.question || '', 'Question no longer on this funnel');
     question.addEventListener('change', function () {
       if (question.value) trigger.question = question.value;
       else delete trigger.question;
@@ -179,7 +179,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     loadTimers().then(function (groups) {
       if (!stillOpen()) return;
       if (!groups.length) {
-        host.textContent = 'This quote has no timers yet. Add one in Quote \u203a Variables.';
+        host.textContent = 'This funnel has no timers yet. Add one in Funnel \u203a Variables.';
         return;
       }
       host.textContent = '';

@@ -3075,7 +3075,7 @@ function renderQuoteRuleActions(data: QuoteRulesRailData): string {
     .join("");
   const feedListId = "lg-qr-feeds";
   const feedOpts = data.feed_values.map((v) => `<option value="${escapeHtml(v)}"></option>`).join("");
-  const feedHelp = data.feed_values.length > 0 ? `Used in this quote: ${escapeHtml(data.feed_values.join(" · "))}` : "No traffic tags used yet.";
+  const feedHelp = data.feed_values.length > 0 ? `Used in this funnel: ${escapeHtml(data.feed_values.join(" · "))}` : "No traffic tags used yet.";
 
   return (
     `<div data-pin="4.3-9-actions">` +

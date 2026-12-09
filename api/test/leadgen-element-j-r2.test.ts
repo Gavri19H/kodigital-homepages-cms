@@ -582,7 +582,8 @@ describe("R2 P7 FIX-FIRST — every blocking reason points at the control that c
     const html = renderPublishBadge(OWNER) ?? "";
     // the exact <a href=".../edit">Open Quote Builder</a> the owner was shown
     expect(html).not.toContain(`href="${SELF}"`);
-    expect(html).not.toContain(">Open Quote Builder<");
+    // contract C28, L10-02
+    expect(html).not.toContain(">Open Funnel Builder<");
     expect(isQuoteEditorSelfLink(SELF)).toBe(true);
   });
 
@@ -626,7 +627,8 @@ describe("R2 P7 FIX-FIRST — every blocking reason points at the control that c
     const html = renderPublishBadge(pf(AUDIT.map(([p]) => problem(p, `msg ${p}`)))) ?? "";
     expect((html.match(/data-publish-reason/g) ?? []).length).toBe(AUDIT.length);
     expect(html).not.toContain(`href="${SELF}"`);
-    expect(html).not.toContain(">Open Quote Builder<");
+    // contract C28, L10-02
+    expect(html).not.toContain(">Open Funnel Builder<");
     // the one audited no-target path ships no affordance at all rather than a
     // link that lands nowhere
     expect((html.match(/data-publish-fix-sel=/g) ?? []).length).toBe(AUDIT.length - 1);

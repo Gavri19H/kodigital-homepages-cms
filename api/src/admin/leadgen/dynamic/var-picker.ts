@@ -15,7 +15,7 @@ export const VAR_PICKER_SCRIPT = `(function () {
     dialog.setAttribute('id', '${dialogId}');
     dialog.setAttribute('aria-label', 'Insert a variable');
     dialog.innerHTML = '<input class="form-input" type="search" aria-label="Search variables" placeholder="Search variables">' +
-      '<p data-dyn-var-note hidden>Open this section from a quote to pick its answers</p>' +
+      '<p data-dyn-var-note hidden>Open this section from a funnel to pick its answers</p>' +
       '<p role="status"></p><div data-dyn-var-list></div><button class="btn btn-secondary btn-sm" type="button" data-dyn-var-close>Close</button>';
     document.body.appendChild(dialog);
     var search = dialog.querySelector('input');

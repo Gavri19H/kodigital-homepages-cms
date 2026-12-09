@@ -167,7 +167,7 @@ export const getPopupSettingsRoute: DynAdminRoute = {
   lane: "l7", method: "GET", path: "l7/settings",
   async handler(c) {
     const id = await quoteId(c);
-    if (id === null) return c.json({ error: "Quote not found" }, 404);
+    if (id === null) return c.json({ error: "Funnel not found" }, 404);
     const db = c.env.DB;
     const [stored, { screens, placedPopups: unlistedPlacements }] = await Promise.all([
       db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
@@ -196,7 +196,7 @@ export const putPopupSettingsRoute: DynAdminRoute = {
   lane: "l7", method: "PUT", path: "l7/settings", publicChange: { quoteId },
   async handler(c) {
     const id = await quoteId(c);
-    if (id === null) return c.json({ error: "Quote not found" }, 404);
+    if (id === null) return c.json({ error: "Funnel not found" }, 404);
     const body = await readJsonBody(c);
     const issues = validatePopups(body);
     const error = "Check the pop-up rules.";
@@ -223,7 +223,7 @@ export const putPopupSettingsRoute: DynAdminRoute = {
       });
       for (const [j, screen] of rule.where.entries()) {
         if (isPopup.get(screen) !== false) issues.push({
-          path: `rules[${i}].where[${j}]`, code: "invalid_screen", message: `Rule ${i + 1}: Choose a screen from this quote.`,
+          path: `rules[${i}].where[${j}]`, code: "invalid_screen", message: `Rule ${i + 1}: Choose a screen from this funnel.`,
         });
       }
     }

@@ -131,7 +131,8 @@ describe("F6 Flow routes: screen rule fields", () => {
     const refused = await request<{ issues: Array<{ path: string; code: string; message: string }> }>("PUT", path, settings, 400);
     expect(refused.issues).toEqual([{
       path: "screens[0].show_when.conditions[0].when", code: "no_app_account_screen_rule_field",
-      message: "\"Email is already a customer\" needs an App account connector on this quote (Connectors tab) for condition 1.",
+      // contract C28, L10-02
+      message: "\"Email is already a customer\" needs an App account connector on this funnel (Connectors tab) for condition 1.",
     }]);
     await connectors(made.public_id, appAccount);
     expect(await request("PUT", path, settings)).toEqual({ settings });

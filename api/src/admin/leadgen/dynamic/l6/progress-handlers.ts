@@ -58,7 +58,7 @@ function checkMembership(settings: ProgressSettings, screens: Screen[]) {
   function check(ids: string[], field: string, group: string) {
     for (const id of ids) picked.add(id);
     if (ids.some(id => !eligible.has(id))) {
-      issues.push({ path: field, code: "screen_not_in_quote", message: `For ${group}, choose screens from this quote's screen list.` });
+      issues.push({ path: field, code: "screen_not_in_quote", message: `For ${group}, choose screens from this funnel's screen list.` });
     }
   }
   if (settings.sections) {
@@ -83,7 +83,7 @@ export const progressGetRoute: DynAdminRoute = {
   lane: "l6", method: "GET", path,
   async handler(c) {
     const snapshot = await readSnapshot(c);
-    if (!snapshot) return c.json({ error: "Quote not found" }, 404);
+    if (!snapshot) return c.json({ error: "Funnel not found" }, 404);
     c.header("ETag", snapshot.etag);
     return c.json(snapshot.data);
   },
@@ -94,7 +94,7 @@ export const progressPutRoute: DynAdminRoute = {
   publicChange: { quoteId: resolveQuoteId },
   async handler(c) {
     const snapshot = await readSnapshot(c);
-    if (!snapshot) return c.json({ error: "Quote not found" }, 404);
+    if (!snapshot) return c.json({ error: "Funnel not found" }, 404);
     const body = await readJsonBody(c);
     const issues = progressArea.validate(body);
     if (issues.length) return invalidSettings(c, issues);
@@ -123,7 +123,7 @@ export const progressPutRoute: DynAdminRoute = {
     if (result.meta.changes === 0) {
       if (conditional) return staleSettings(c);
       return invalidSettings(c, [{
-        path: "", code: "screen_not_in_quote", message: "A screen you picked is no longer available. Choose screens from this quote's current list.",
+        path: "", code: "screen_not_in_quote", message: "A screen you picked is no longer available. Choose screens from this funnel's current list.",
       }]);
     }
     return c.json(settings);

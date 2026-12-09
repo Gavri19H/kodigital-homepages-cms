@@ -277,7 +277,7 @@ function renderQuoteListRow(q: QuoteListItem): string {
   <td><div class="table-actions">
     <a href="/admin/leadgen/quotes/${escapeHtml(q.public_id)}/edit" class="btn btn-sm btn-secondary">Edit</a>
     ${renderKebabOpen(name)}<button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate="${escapeHtml(q.public_id)}" data-entity-name="${name}">Duplicate</button>
-    <button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate-screens="${escapeHtml(q.public_id)}" title="The copy gets its own screens, so editing it never changes this quote">Duplicate with its own screens</button>
+    <button type="button" class="lg-kebab-item" role="menuitem" data-quote-duplicate-screens="${escapeHtml(q.public_id)}" title="The copy gets its own screens, so editing it never changes this funnel">Duplicate with its own screens</button>
     <button type="button" class="lg-kebab-item" role="menuitem" data-quote-usage="${escapeHtml(q.public_id)}" aria-expanded="false">Usage</button>
     ${archiveOrReactivate}
     <button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-quote-delete="${escapeHtml(q.public_id)}" data-entity-name="${name}">Delete</button>${KEBAB_CLOSE}
@@ -300,8 +300,8 @@ function renderQuotesToolbar(
       .map((v) => `<option value="${escapeHtml(v)}"${v === selected ? " selected" : ""}>${escapeHtml(v)}</option>`)
       .join("");
   return `<div class="toolbar">
-  <a href="/admin/leadgen/quotes/new" class="btn btn-primary" data-create-quote>+ Create a Quote</a>
-  <div class="toolbar-search"><input type="search" name="search" class="form-input" placeholder="Search quotes…" value="${escapeHtml(filters.search)}" aria-label="Search quotes" /></div>
+  <a href="/admin/leadgen/quotes/new" class="btn btn-primary" data-create-quote>+ Create a funnel</a>
+  <div class="toolbar-search"><input type="search" name="search" class="form-input" placeholder="Search funnels…" value="${escapeHtml(filters.search)}" aria-label="Search funnels" /></div>
   <div class="toolbar-filters">
     <select name="activity" class="form-select" aria-label="Activity"><option value="">All activities</option>${options(activities, filters.activity)}</select>
     <select name="status" class="form-select" aria-label="Status"><option value="">All statuses</option><option value="draft"${filters.status === "draft" ? " selected" : ""}>draft</option><option value="active"${filters.status === "active" ? " selected" : ""}>active</option><option value="archived"${filters.status === "archived" ? " selected" : ""}>archived</option></select>
@@ -401,7 +401,7 @@ const QUOTE_LIST_SCRIPT = `
     var archiveId = el.getAttribute('data-quote-archive');
     if (archiveId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      if (!window.confirm('Archive this Quote?')) { return; }
+      if (!window.confirm('Archive this funnel?')) { return; }
       fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(archiveId), {
         method: 'PATCH', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -417,7 +417,7 @@ const QUOTE_LIST_SCRIPT = `
     var reactivateId = el.getAttribute('data-quote-reactivate');
     if (reactivateId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      if (!window.confirm('Reactivate this Quote?')) { return; }
+      if (!window.confirm('Reactivate this funnel?')) { return; }
       fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(reactivateId), {
         method: 'PATCH', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -433,7 +433,7 @@ const QUOTE_LIST_SCRIPT = `
     var deleteId = el.getAttribute('data-quote-delete');
     if (deleteId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      var deleteName = el.getAttribute('data-entity-name') || 'this quote';
+      var deleteName = el.getAttribute('data-entity-name') || 'this funnel';
       if (!window.confirm('Delete ' + deleteName + '?')) { return; }
       fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(deleteId), {
         method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }
@@ -524,7 +524,7 @@ export async function leadgenQuotesListPage(c: UiContext): Promise<Response> {
   const paging: Paging = listed.ok ? listed.body.paging : EMPTY_PAGING;
   const rows =
     items.length === 0
-      ? `<tr><td colspan="${QUOTE_LIST_COLUMNS.length}"><div class="empty-state"><p>No quotes yet.</p><p class="form-help">Create a Quote to build a funnel.</p></div></td></tr>`
+      ? `<tr><td colspan="${QUOTE_LIST_COLUMNS.length}"><div class="empty-state"><p>No funnels yet.</p><p class="form-help">Create a funnel to get started.</p></div></td></tr>`
       : items.map(renderQuoteListRow).join("");
 
   const headerCells = QUOTE_LIST_COLUMNS.map((col) => {
@@ -541,7 +541,7 @@ ${loadErrorHtml}
 ${renderQuotesToolbar({ search, activity, status }, activitiesRes.ok ? activitiesRes.body.items : [], timeframe, currentQuery)}
 <div class="card">
   <div class="table-wrapper">
-    <table class="table table--sticky-edges leadgen-quotes-list" aria-label="Quotes list" data-lg-analytics data-analytics-from="${escapeHtml(timeframe.from)}" data-analytics-to="${escapeHtml(timeframe.to)}">
+    <table class="table table--sticky-edges leadgen-quotes-list" aria-label="Funnels list" data-lg-analytics data-analytics-from="${escapeHtml(timeframe.from)}" data-analytics-to="${escapeHtml(timeframe.to)}">
       <thead><tr>${headerCells}</tr></thead>
       <tbody>${rows}</tbody>
     </table>
@@ -666,15 +666,15 @@ export async function leadgenQuotesNewPage(c: UiContext): Promise<Response> {
   const verticalOptions = verticals.map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
   const content = `${renderLeadgenTabs("quotes")}
 <div class="lg-editor-head">
-  <a href="/admin/leadgen/quotes" class="btn btn-outline">&#8592; Quotes</a>
-  <h2 class="lg-editor-title">New Quote</h2>
+  <a href="/admin/leadgen/quotes" class="btn btn-outline">&#8592; Funnels</a>
+  <h2 class="lg-editor-title">New funnel</h2>
 </div>
 <p id="lg-quote-new-error" class="alert alert-error" hidden role="alert"></p>
 <div class="card">
   <form id="lg-quote-new-form" novalidate>
     <div class="lg-scalars">
       <div class="form-group">
-        <label class="form-label" for="lg-q-name">Quote name *</label>
+        <label class="form-label" for="lg-q-name">Funnel name *</label>
         <input id="lg-q-name" name="quote_name" class="form-input" required aria-required="true" />
       </div>
       <div class="form-group">
@@ -696,8 +696,8 @@ export async function leadgenQuotesNewPage(c: UiContext): Promise<Response> {
       </div>
       <span class="form-help">Hold Ctrl/Cmd to select more than one, or type a new one and "+ Add".</span>
     </div>
-    <button type="submit" id="lg-quote-new-save" class="btn btn-primary">Create Quote</button>
-    <span class="form-help">A funnel with one variant is created automatically (every Quote has at least one variant).</span>
+    <button type="submit" id="lg-quote-new-save" class="btn btn-primary">Create funnel</button>
+    <span class="form-help">Every funnel starts with one variant.</span>
   </form>
 </div>`;
   return c.html(
@@ -798,11 +798,11 @@ function quoteEditorHtml(
   // REMOVED from this bar — the A/B tab (renderAbPanel) now owns variant
   // switching + creation, and the funnel board never exposes a raw variant.
   const head = `<div class="lg-editor-head">
-    <a href="/admin/leadgen/quotes" class="btn btn-outline">&#8592; Quotes</a>
+    <a href="/admin/leadgen/quotes" class="btn btn-outline">&#8592; Funnels</a>
     <h2 class="lg-editor-title" id="lg-quote-title">${escapeHtml(q.quote_name)}</h2>
-    <button type="button" class="btn btn-sm btn-outline" id="lg-quote-rename" aria-label="Rename this quote" title="Rename">&#9998;</button>
+    <button type="button" class="btn btn-sm btn-outline" id="lg-quote-rename" aria-label="Rename this funnel" title="Rename">&#9998;</button>
     <span class="lg-rename-editor lg-hidden" id="lg-quote-rename-editor">
-      <input class="form-input" id="lg-quote-rename-input" aria-label="Quote name" />
+      <input class="form-input" id="lg-quote-rename-input" aria-label="Funnel name" />
       <button type="button" class="btn btn-sm btn-primary" id="lg-quote-rename-save">Save name</button>
       <button type="button" class="btn btn-sm btn-outline" id="lg-quote-rename-cancel">Cancel</button>
     </span>
@@ -833,7 +833,7 @@ function quoteEditorHtml(
   // confirmed zero real callers anywhere; the board's own §8.2 M5 per-
   // funnel-column template picker is the current, live mechanism (quotes-
   // tabs/funnel.ts's `data-template-picker` pickchip).
-  const subtabs = `<nav class="lg-qtabs" aria-label="Quote editor tabs">
+  const subtabs = `<nav class="lg-qtabs" aria-label="Funnel editor tabs">
   <button type="button" class="lg-qtab active" data-tab="builder">Funnel builder</button>
   <button type="button" class="lg-qtab" data-tab="templates">Templates</button>
   <button type="button" class="lg-qtab" data-tab="themes">Themes</button>
@@ -881,8 +881,8 @@ function quoteEditorHtml(
 function quoteNotFoundPage(brand: LeadgenBranding): string {
   const content = `${renderLeadgenTabs("quotes")}
 <div class="card"><div class="empty-state">
-  <p>Quote not found.</p>
-  <a href="/admin/leadgen/quotes" class="btn btn-primary">Back to Quotes</a>
+  <p>Funnel not found.</p>
+  <a href="/admin/leadgen/quotes" class="btn btn-primary">Back to Funnels</a>
 </div></div>`;
   return leadgenPageShell({
     activePath: "/admin/leadgen/quotes",

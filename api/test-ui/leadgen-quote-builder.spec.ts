@@ -542,7 +542,8 @@ test.describe.serial("LeadGen v2.5 Quote Builder frame studio — §15.3 rows", 
     const chromeProblem = blockedBody.problems.find((p) => p.path === `section.${cq.sectionPublicId}.content`);
     expect(chromeProblem?.severity).toBe("error");
 
-    await expect(page.locator("#lg-quote-error")).toContainText("Cannot activate this Quote");
+    // contract C28, L10-02
+    await expect(page.locator("#lg-quote-error")).toContainText("Cannot activate this funnel");
     await expect(page.locator("#lg-preflight-panel")).toHaveAttribute("data-preflight-state", "blocked");
     const problemRow = page.locator(`#lg-preflight-problems [data-problem-scope="section"] [data-problem-path="section.${cq.sectionPublicId}.content"]`);
     await expect(problemRow).toBeVisible();

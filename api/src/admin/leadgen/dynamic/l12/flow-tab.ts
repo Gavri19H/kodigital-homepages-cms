@@ -243,7 +243,7 @@ const FLOW_SCRIPT = `(function () {
     });
     fieldSelect.appendChild(answers);
     fieldSelect.appendChild(dynamic);
-    if (saved && !ruleInfo[saved.when]) addOption(fieldSelect, saved.when, 'Field no longer on this quote');
+    if (saved && !ruleInfo[saved.when]) addOption(fieldSelect, saved.when, 'Field no longer on this funnel');
     ['rule_field', 'rule_op', 'rule_value', 'rule_text', 'rule_from', 'rule_to'].forEach(function (name) {
       rule.querySelector('[name="' + name + '"]').setAttribute('aria-label',
         rule.querySelector('[name="' + name + '"]').getAttribute('aria-label') + ' - ' + screen.name);
@@ -356,7 +356,7 @@ const FLOW_SCRIPT = `(function () {
     if (saved) {
       row.querySelector('[name="prefill_param"]').value = saved.param;
       var known = questions.some(function (item) { return item.id === saved.question; });
-      if (!known) addOption(question, saved.question, 'Question no longer on this quote');
+      if (!known) addOption(question, saved.question, 'Question no longer on this funnel');
       question.value = saved.question;
     }
     row.querySelector('[data-l12-prefill-remove]').addEventListener('click', function () { prefillRows.removeChild(row); });
@@ -458,20 +458,20 @@ export function registerL12FlowTab(): void {
     </div>
     <h3 class="card-title">Links to a screen</h3>
     <div data-l12-links></div>
-    <p class="form-help" data-l12-no-sites hidden>Turn the quote on for a site to get its link.</p>
+    <p class="form-help" data-l12-no-sites hidden>Turn the funnel on for a site to get its link.</p>
     <div class="form-group"><button type="button" class="btn btn-secondary" data-l12-add>Add a link</button></div>
     <h3 class="card-title">Screens</h3>
-    <p class="form-help">Back goes to: the previous shown screen, or the screen you pick. Stay on this screen: no back button, and the browser Back button keeps the visitor on this screen. Name in reports: the value of the "Screen name for reports" variable on this screen. Address name: while this screen is on view, the page address ends with ?screen=name (lowercase letters, numbers and dashes). The quiz ends after this screen: Quote completed is sent when the visitor moves on from this screen (one screen; none ticked = after the last screen with a question).</p>
-    <p class="form-help" data-l12-no-screens hidden>Place screens on the quote's pages to set them here.</p>
+    <p class="form-help">Back goes to: the previous shown screen, or the screen you pick. Stay on this screen: no back button, and the browser Back button keeps the visitor on this screen. Name in reports: the value of the "Screen name for reports" variable on this screen. Address name: while this screen is on view, the page address ends with ?screen=name (lowercase letters, numbers and dashes). The quiz ends after this screen: Funnel completed is sent when the visitor moves on from this screen (one screen; none ticked = after the last screen with a question).</p>
+    <p class="form-help" data-l12-no-screens hidden>Place screens on the funnel's pages to set them here.</p>
     <div data-l12-screens></div>
-    <p class="form-help">Show this screen only when: the screen is skipped, going forward and on Back, unless its conditions match. Pick answers from earlier screens or dynamic fields. "Email is already a customer" is offered when the quote has an App account connector. Rule field "Opened with Back" (Yes or No): Yes while the visitor came to the screen with Back. A screen shown when it is Yes opens on Back even when it is skipped going forward.</p>
+    <p class="form-help">Show this screen only when: the screen is skipped, going forward and on Back, unless its conditions match. Pick answers from earlier screens or dynamic fields. "Email is already a customer" is offered when the funnel has an App account connector. Rule field "Opened with Back" (Yes or No): Yes while the visitor came to the screen with Back. A screen shown when it is Yes opens on Back even when it is skipped going forward.</p>
     <h3 class="card-title">A/B version names in reports</h3>
     <p class="form-help">The value of the "A/B version name for reports" variable for a visitor on this version. Left empty, it is the version label.</p>
-    <p class="form-help" data-l12-no-versions hidden>Add a funnel to the quote to name its versions.</p>
+    <p class="form-help" data-l12-no-versions hidden>Add a funnel to the board to name its versions.</p>
     <div data-l12-versions></div>
     <h3 class="card-title">Fill answers from the link</h3>
     <p class="form-help">When the link has this parameter, its value fills the question if the question has no answer yet. Example: parameter email fills the Email question from a link ending in ?email=name@example.com. Hidden-typing questions are never filled.</p>
-    <p class="form-help" data-l12-no-questions hidden>Place typed-answer questions on the quote's pages to fill them from the link.</p>
+    <p class="form-help" data-l12-no-questions hidden>Place typed-answer questions on the funnel's pages to fill them from the link.</p>
     <div data-l12-prefill></div>
     <div class="form-group"><button type="button" class="btn btn-secondary" data-l12-prefill-add>Add a link answer</button></div>
     <div class="form-group">

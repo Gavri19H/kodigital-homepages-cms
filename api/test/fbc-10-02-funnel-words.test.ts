@@ -1,0 +1,118 @@
+import { runInNewContext } from "node:vm";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import admin from "../src/admin/router";
+import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
+import { miniDocument } from "./helpers/mini-dom";
+import { call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+
+const listPath = "/admin/leadgen/quotes";
+const apiPath = "/api/admin/leadgen/quotes";
+let db: SqliteDb;
+
+beforeEach(() => { db = createDb(); });
+afterEach(() => {
+  db.close();
+  vi.unstubAllGlobals();
+  __resetDynamicRegistryForTests();
+});
+
+it("opens LeadGen on the Funnels list and keeps the four tab destinations in order", async () => {
+  const landing = await admin.request("/admin/leadgen", { redirect: "manual" }, env(db));
+  expect(landing.status).toBe(302);
+  expect(landing.headers.get("location")).toBe(listPath);
+  const doc = miniDocument(await page(db, listPath));
+  const tabs = doc.querySelectorAll(".leadgen-tabs a");
+  expect(tabs.map(tab => [tab.textContent, tab.getAttribute("href")])).toEqual([
+    ["Offers", "/admin/leadgen/offers"],
+    ["Sections", "/admin/leadgen/sections"],
+    ["Funnels", listPath],
+    ["Auction", "/admin/leadgen/auction"],
+  ]);
+  expect(doc.querySelector('.leadgen-tabs [aria-current="page"]')?.textContent).toBe("Funnels");
+  const list = doc.querySelector("table.leadgen-quotes-list")!;
+  expect(list.getAttribute("aria-label")).toBe("Funnels list");
+  expect(list.querySelector(".empty-state p")?.textContent).toBe("No funnels yet.");
+  expect(doc.querySelector("[data-create-quote]")?.getAttribute("href")).toBe(listPath + "/new");
+  expect(doc.querySelector("[data-create-quote]")?.textContent).toBe("+ Create a funnel");
+});
+
+it("labels the new funnel form and the link back to its list", async () => {
+  const doc = miniDocument(await page(db, listPath + "/new"));
+  expect(doc.querySelector(".lg-editor-title")?.textContent).toBe("New funnel");
+  expect(doc.querySelector(`.lg-editor-head a[href="${listPath}"]`)?.textContent).toBe("← Funnels");
+  expect(doc.querySelector('label[for="lg-q-name"]')?.textContent).toBe("Funnel name *");
+  expect(doc.getElementById("lg-q-name")?.getAttribute("name")).toBe("quote_name");
+  expect(doc.querySelector('#lg-quote-new-form [type="submit"]')?.textContent).toBe("Create funnel");
+});
+
+it.each(["Weight loss", "Existing activity"])("submits and stores the activity %s through the new form", async activity => {
+  const seed = await call(db, "POST", apiPath, {
+    quote_name: "First funnel", activity: "Existing activity", verticals: ["Health"],
+  });
+  expect(seed.status).toBe(201);
+  const doc = miniDocument(await page(db, listPath + "/new"));
+  const location = { href: listPath + "/new" };
+  const fetch = vi.fn((url: string, init: RequestInit) => admin.request(url, init, env(db)));
+  runInNewContext(doc.querySelector("script")!.textContent, { document: doc, window: { location }, fetch });
+
+  const picker = doc.querySelector('select[name="activity"]')!;
+  const name = doc.getElementById("lg-q-activity-new")!;
+  expect(picker.querySelectorAll("option").find(option => option.value === "Existing activity")?.textContent).toBe("Existing activity");
+  expect(picker.querySelector('option[value="__new__"]')?.textContent).toBe("+ Add a new activity…");
+  expect(name.classList.contains("lg-hidden")).toBe(true);
+  picker.value = "__new__";
+  picker.fire("change");
+  expect(name.classList.contains("lg-hidden")).toBe(false);
+  expect(name.focused).toBe(true);
+  name.value = "Weight loss";
+  if (activity === "Existing activity") {
+    picker.value = activity;
+    picker.fire("change");
+    expect(name.classList.contains("lg-hidden")).toBe(true);
+  }
+  doc.getElementById("lg-q-name")!.value = "Wellness";
+  const verticals = doc.querySelector('select[name="verticals"]')!;
+  // mini-dom exposes the rendered option nodes but lacks native multi-select properties.
+  Object.assign(verticals, { options: verticals.querySelectorAll("option") });
+  Object.assign(verticals.querySelector('option[value="Health"]')!, { selected: true });
+  doc.getElementById("lg-quote-new-form")!.fire("submit");
+
+  expect(fetch).toHaveBeenCalledOnce();
+  const [url, init] = fetch.mock.calls[0]!;
+  expect([url, init.method, JSON.parse(String(init.body))]).toEqual([
+    apiPath, "POST", { quote_name: "Wellness", activity, verticals: ["Health"] },
+  ]);
+  expect((await fetch.mock.results[0]!.value).status).toBe(201);
+  const row = db.prepare("SELECT public_id, activity FROM leadgen_quotes WHERE quote_name = ?")
+    .get("Wellness") as { public_id: string; activity: string };
+  expect(row.activity).toBe(activity);
+  await vi.waitFor(() => expect(location.href).toBe(listPath + "/" + row.public_id + "/edit"));
+  const next = miniDocument(await page(db, listPath + "/new"));
+  expect(next.querySelectorAll("#lg-q-activity option").find(option => option.value === activity)?.textContent).toBe(activity);
+});
+
+it("uses funnel wording throughout the mounted editor, including accessible labels", async () => {
+  vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
+  const created = await call(db, "POST", apiPath, { quote_name: "Wellness", activity: "Health", verticals: ["Health"] });
+  expect(created.status).toBe(201);
+  const doc = miniDocument(await page(db, listPath + "/" + created.json.public_id + "/edit"));
+  expect(doc.querySelector(`.lg-editor-head a[href="${listPath}"]`)?.textContent).toBe("← Funnels");
+  expect(doc.querySelector(".lg-qtabs")?.getAttribute("aria-label")).toBe("Funnel editor tabs");
+  expect(doc.getElementById("lg-quote-rename")?.getAttribute("aria-label")).toBe("Rename this funnel");
+  expect(doc.getElementById("lg-quote-rename-input")?.getAttribute("aria-label")).toBe("Funnel name");
+  expect(doc.querySelector("[data-l12-no-sites]")?.textContent).toBe("Turn the funnel on for a site to get its link.");
+
+  const words = doc.root.all().filter(node => node.tagName !== "SCRIPT" && node.tagName !== "STYLE").flatMap(node => [
+    ...node.childNodes.filter(child => child.nodeType === 3).map(child => child.textContent),
+    ...["aria-label", "title", "placeholder", "alt"].map(attr => node.getAttribute(attr) ?? ""),
+  ]);
+  expect(words.filter(text => /\bquotes?\b/i.test(text))).toEqual([]);
+});
+
+it("sends an operator back to Funnels from a missing funnel", async () => {
+  const response = await admin.request(listPath + "/123456/edit", {}, env(db));
+  expect(response.status).toBe(404);
+  const doc = miniDocument(await response.text());
+  expect(doc.querySelector(".empty-state p")?.textContent).toBe("Funnel not found.");
+  expect(doc.querySelector(`.empty-state a[href="${listPath}"]`)?.textContent).toBe("Back to Funnels");
+});

@@ -148,7 +148,7 @@ async function screenRuleIssues(db: D1Database, quoteId: number, screens: NonNul
       if (!field) {
         issues.push(condition.when === ALREADY_CUSTOMER_FIELD
           ? { path: `${path}.when`, code: "no_app_account_screen_rule_field",
-            message: `"Email is already a customer" needs an App account connector on this quote (Connectors tab) for condition ${at + 1}.` }
+            message: `"Email is already a customer" needs an App account connector on this funnel (Connectors tab) for condition ${at + 1}.` }
           : { path: `${path}.when`, code: "unknown_screen_rule_field",
             message: `Choose a field from the list for condition ${at + 1}.` });
         continue;
@@ -206,7 +206,7 @@ async function quoteQuestions(db: D1Database, quoteId: number) {
 
 async function getFlow(c: AdminContext): Promise<Response> {
   const quote = await resolveQuote(c);
-  if (!quote) return c.json({ error: "Quote not found" }, 404);
+  if (!quote) return c.json({ error: "Funnel not found" }, 404);
   const db = c.env.DB;
   const [settings, screens, activations, secret, versions, questions, ruleFields] = await Promise.all([
     readL12Settings(db, quote.id),
@@ -253,7 +253,7 @@ async function readSettingsText(request: Request): Promise<string | null> {
 
 async function putFlow(c: AdminContext): Promise<Response> {
   const quote = await resolveQuote(c);
-  if (!quote) return c.json({ error: "Quote not found" }, 404);
+  if (!quote) return c.json({ error: "Funnel not found" }, 404);
   const text = await readSettingsText(c.req.raw);
   if (text === null) return c.json({ error: "Flow settings exceed 64 KB." }, 413);
   const settings = parseJsonColumn(text);
@@ -269,7 +269,7 @@ async function putFlow(c: AdminContext): Promise<Response> {
           message: `A hidden-typing question is never filled from the link (row ${index + 1}).` });
       } else if (!ids.has(row.question)) {
         issues.push({ path: `prefill[${index}].question`, code: "unknown_prefill_question",
-          message: `Choose a typed-answer question of this quote for link answer row ${index + 1}.` });
+          message: `Choose a typed-answer question from this funnel for link answer row ${index + 1}.` });
       }
     }
   }
@@ -278,7 +278,7 @@ async function putFlow(c: AdminContext): Promise<Response> {
     for (const [index, row] of abNames.entries()) {
       if (!versionIds.has(row.variant)) {
         issues.push({ path: `ab_names[${index}].variant`, code: "unknown_ab_version",
-          message: `Choose an A/B version of this quote for name row ${index + 1}.` });
+          message: `Choose an A/B version from this funnel for name row ${index + 1}.` });
       }
     }
   }
@@ -288,17 +288,17 @@ async function putFlow(c: AdminContext): Promise<Response> {
     for (const [index, link] of (links ?? []).entries()) {
       if (!screenIds.has(link.section)) {
         issues.push({ path: `links[${index}].section`, code: "unknown_link_section",
-          message: `Choose a screen from this quote for link ${index + 1}.` });
+          message: `Choose a screen from this funnel for link ${index + 1}.` });
       }
     }
     for (const [index, screen] of (screenSettings ?? []).entries()) {
       if (!screenIds.has(screen.section)) {
         issues.push({ path: `screens[${index}].section`, code: "unknown_screen_section",
-          message: `Choose a screen from this quote for screen row ${index + 1}.` });
+          message: `Choose a screen from this funnel for screen row ${index + 1}.` });
       }
       if (screen.back !== undefined && !screenIds.has(screen.back)) {
         issues.push({ path: `screens[${index}].back`, code: "unknown_back_screen",
-          message: `Choose a screen from this quote for Back on screen row ${index + 1}.` });
+          message: `Choose a screen from this funnel for Back on screen row ${index + 1}.` });
       }
     }
     if (screenSettings?.length) issues.push(...await screenRuleIssues(c.env.DB, quote.id, screenSettings));

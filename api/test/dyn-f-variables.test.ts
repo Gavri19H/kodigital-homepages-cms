@@ -229,7 +229,8 @@ describe("GET dynamic variables", () => {
     expect(source).not.toHaveBeenCalled();
     const note = dialog.querySelector("[data-dyn-var-note]")!;
     expect(note.hidden).toBe(false);
-    expect(note.textContent).toBe("Open this section from a quote to pick its answers");
+    // contract C28, L10-02
+    expect(note.textContent).toBe("Open this section from a funnel to pick its answers");
     search.value = "name";
     search.fire("input");
     expect(list.querySelectorAll("button")).toHaveLength(0);

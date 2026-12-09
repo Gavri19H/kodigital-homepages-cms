@@ -95,7 +95,7 @@ export const CONDITION_EDITOR_SCRIPT = CONDITION_CONVERSION_SCRIPT + String.raw`
       for (var i = 0; i < conditionFields.length; i++) {
         if (conditionFields[i].internal_field === key) return conditionFields[i].label;
       }
-      return 'Field no longer on this quote';
+      return 'Field no longer on this funnel';
     }
     return builder.cardSentence(parsed.rows, labelOf, builder.makeValueOf(conditionFields),
       condition.match === 'any' ? 'or' : 'and').replace(/^Matches when /, 'When ');

@@ -19,9 +19,10 @@ describe("P8 M9.2 — Fix label 'Review slide' → 'Edit Section'", () => {
       expect(result).toBe("Open site settings");
     });
 
-    it("returns 'Open Quote Builder' for /quotes/ URLs", () => {
+    it("returns 'Open Funnel Builder' for /quotes/ URLs", () => {
       const result = problemFixLabel("/admin/leadgen/quotes/lgf_quote_456/edit");
-      expect(result).toBe("Open Quote Builder");
+      // contract C28, L10-02
+      expect(result).toBe("Open Funnel Builder");
     });
 
     it("returns 'Fix' for unknown URLs", () => {
@@ -36,8 +37,8 @@ describe("P8 M9.2 — Fix label 'Review slide' → 'Edit Section'", () => {
     });
 
     it("does NOT match /sections/ inside a path component", () => {
-      // Verify that /quotes/ patterns still return "Open Quote Builder"
-      expect(problemFixLabel("/admin/leadgen/quotes/lgf_abc/edit")).toBe("Open Quote Builder");
+      // contract C28, L10-02
+      expect(problemFixLabel("/admin/leadgen/quotes/lgf_abc/edit")).toBe("Open Funnel Builder");
       // Verify that /admin/settings returns the correct label
       expect(problemFixLabel("/admin/settings/leadgen")).toBe("Open site settings");
     });
@@ -68,7 +69,8 @@ describe("P8 M9.2 — Fix label 'Review slide' → 'Edit Section'", () => {
 
       // Verify other labels remain unchanged
       expect(problemFixLabel("/admin/settings")).toBe("Open site settings");
-      expect(problemFixLabel("/admin/leadgen/quotes/123/edit")).toBe("Open Quote Builder");
+      // contract C28, L10-02
+      expect(problemFixLabel("/admin/leadgen/quotes/123/edit")).toBe("Open Funnel Builder");
     });
 
     it("verifies product vocabulary: sections are called 'Sections' everywhere", () => {

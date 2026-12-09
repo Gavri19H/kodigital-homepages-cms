@@ -63,12 +63,12 @@ export async function listVariablesHandler(c: AdminContext): Promise<Response> {
   let quote: { id: number } | null = null;
   if (quoteId) {
     const selector = idSelector("quote", quoteId);
-    if (!selector) return c.json({ error: "Quote not found" }, 404);
+    if (!selector) return c.json({ error: "Funnel not found" }, 404);
     quote = await db.prepare(selector.column === "id"
       ? "SELECT id FROM leadgen_quotes WHERE id = ?"
       : "SELECT id FROM leadgen_quotes WHERE public_id = ?"
     ).bind(selector.value).first<{ id: number }>();
-    if (!quote) return c.json({ error: "Quote not found" }, 404);
+    if (!quote) return c.json({ error: "Funnel not found" }, 404);
 
     // The first page belongs to the quote directly. Other placements, including
     // slot candidates, belong to one of its funnels' variants.

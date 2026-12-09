@@ -153,7 +153,8 @@ const ready = [
   ["language", "Language", "text"], ["page_url", "Page address", "text"], ["referrer", "Came from (referrer)", "text"],
   ["user_agent", "Browser", "text"], ["ab_variant", "A/B variant", "text"], ["screen_number", "Screen number", "number"],
   ["screen_id", "Screen id", "text"], ["questions_answered", "Questions answered", "number"],
-  ["seconds_on_screen", "Seconds on this screen", "number"], ["seconds_in_quote", "Seconds in the quote", "number"],
+  // contract C28, L10-02
+  ["seconds_on_screen", "Seconds on this screen", "number"], ["seconds_in_quote", "Seconds in the funnel", "number"],
 ].map(([name, label, valueType]) => ({ id: "ready:" + name, label, valueType, lane: "l1", group: "Ready-made" }));
 
 it("registers exactly one Variables area, the 17 L1 ready-made values, and the L1 source", () => {

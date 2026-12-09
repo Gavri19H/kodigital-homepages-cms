@@ -1011,7 +1011,7 @@ async function buildRoutingRuleFields(
     if (raw === null || raw === "") targetFunnelId = null;
     else {
       const f = await resolveFunnelRow(db, String(raw));
-      if (f === null || f.quote_id !== quote.id) errors["target_funnel_id"] = "The target funnel is not a funnel of this quote.";
+      if (f === null || f.quote_id !== quote.id) errors["target_funnel_id"] = "Choose a target funnel from this board.";
       else targetFunnelId = f.id;
     }
   }
@@ -1711,7 +1711,7 @@ function validateQuoteCreate(body: Record<string, unknown>): {
 } {
   const errors: FieldErrors = {};
   const quoteName = trimmedString(body["quote_name"]);
-  if (quoteName === null) errors["quote_name"] = "quote_name is required";
+  if (quoteName === null) errors["quote_name"] = "Funnel name is required";
   const activity = trimmedString(body["activity"]);
   if (activity === null) errors["activity"] = "Activity is required";
   const verticals = parseStringArray(body["verticals"] ?? body["verticals_json"]);
@@ -1843,7 +1843,7 @@ export async function patchQuoteHandler(c: AdminContext): Promise<Response> {
 
   if (body["quote_name"] !== undefined) {
     const v = trimmedString(body["quote_name"]);
-    if (v === null) errors["quote_name"] = "quote_name cannot be empty";
+    if (v === null) errors["quote_name"] = "Funnel name cannot be empty";
     else { quoteName = v; touched = true; }
   }
   if (body["activity"] !== undefined) {
@@ -1969,7 +1969,7 @@ export async function deleteQuoteHandler(c: AdminContext): Promise<Response> {
   const history = await quoteLiveHistory(c.env.DB, row);
   if (history.site_activations > 0 || history.analytics_rows > 0) {
     return c.json(
-      { error: "This quote has live history — archive it instead", usage: history },
+      { error: "This funnel has live history — archive it instead", usage: history },
       409,
     );
   }
@@ -2691,13 +2691,13 @@ export async function reorderQuoteFunnelsHandler(c: AdminContext): Promise<Respo
     let f: LeadgenFunnelRow | undefined;
     if (typeof raw === "number" && Number.isInteger(raw)) f = byId.get(raw);
     else if (typeof raw === "string") f = /^\d+$/.test(raw.trim()) ? byId.get(parseInt(raw.trim(), 10)) : byPublic.get(raw.trim());
-    if (f === undefined) return c.json({ error: "Validation failed", fields: { order: `funnel '${String(raw)}' is not in this quote` } }, 400);
+    if (f === undefined) return c.json({ error: "Validation failed", fields: { order: `Funnel '${String(raw)}' is not on this board` } }, 400);
     if (seen.has(f.id)) return c.json({ error: "Validation failed", fields: { order: "order must not repeat a funnel" } }, 400);
     seen.add(f.id);
     orderedIds.push(f.id);
   }
   if (orderedIds.length !== funnels.length) {
-    return c.json({ error: "Validation failed", fields: { order: "order must list every funnel of the quote exactly once" } }, 400);
+    return c.json({ error: "Validation failed", fields: { order: "List each funnel on this board exactly once" } }, 400);
   }
   await c.env.DB.batch(
     orderedIds.map((id, idx) =>
@@ -2722,7 +2722,7 @@ export async function setQuoteDefaultFunnelHandler(c: AdminContext): Promise<Res
   if (raw !== null && raw !== undefined && raw !== "") {
     const funnel = await resolveFunnelRow(c.env.DB, String(raw));
     if (funnel === null || funnel.quote_id !== quote.id) {
-      return c.json({ error: "Validation failed", fields: { funnel_id: "funnel does not belong to this quote" } }, 400);
+      return c.json({ error: "Validation failed", fields: { funnel_id: "Choose a funnel from this board" } }, 400);
     }
     if (funnel.status !== "active") {
       return c.json({ error: "Validation failed", fields: { funnel_id: "the default funnel must be active" } }, 400);
@@ -3041,7 +3041,7 @@ export async function createSharedPageHandler(c: AdminContext): Promise<Response
   const quote = await resolveQuoteRow(c.env.DB, c.req.param("id") ?? "");
   if (quote === null) return c.json({ error: "Not Found" }, 404);
   if ((await readSharedPageRow(c.env.DB, quote.id)) !== null) {
-    return c.json({ error: "This quote already has a shared first page — a quote has exactly one." }, 409);
+    return c.json({ error: "This funnel already has a shared first page." }, 409);
   }
   const body = (await readJsonBody(c)) ?? {};
   const name = trimmedString(body["name"]);
@@ -3287,7 +3287,7 @@ async function pickFunnelForNewVariant(
   const explicit = body["funnel_id"];
   if (explicit !== undefined && explicit !== null && explicit !== "") {
     const f = await resolveFunnelRow(db, String(explicit));
-    if (f === null || f.quote_id !== quote.id) return { error: "funnel_id does not belong to this quote" };
+    if (f === null || f.quote_id !== quote.id) return { error: "Choose a funnel from this board" };
     return f;
   }
   const funnels = await readQuoteFunnels(db, quote.id);
@@ -3348,7 +3348,7 @@ export async function createQuoteVariantHandler(c: AdminContext): Promise<Respon
   if (quote === null) return c.json({ error: "Not Found" }, 404);
   const body = (await readJsonBody(c)) ?? {};
   const funnel = await pickFunnelForNewVariant(c.env.DB, quote, body);
-  if (funnel === null) return c.json({ error: "Validation failed", fields: { funnel_id: "quote has no funnel to attach the variant to" } }, 400);
+  if (funnel === null) return c.json({ error: "Validation failed", fields: { funnel_id: "Add a funnel to the board before adding a variant" } }, 400);
   if ("error" in funnel) return c.json({ error: "Validation failed", fields: { funnel_id: funnel.error } }, 400);
   return createVariantUnderFunnel(c, funnel, body);
 }
@@ -3412,7 +3412,7 @@ interface SectionOrderItem {
 // ("'X' is archived — …", no article).
 function describeVerticalMismatch(section: LeadgenSectionRow, allowedVerticals: Set<string>): string {
   const allowed = [...allowedVerticals].join(", ");
-  return `'${section.section_name}' is in the ${section.vertical} Vertical, but this quote's Verticals only include ${allowed} — pick a section in one of those verticals, or add ${section.vertical} to the quote's Verticals.`;
+  return `'${section.section_name}' is in the ${section.vertical} Vertical, but this funnel's Verticals only include ${allowed} — pick a section in one of those verticals, or add ${section.vertical} to the funnel's Verticals.`;
 }
 
 // M5 remediation (P8-5 FIX-FIRST round 2, MAJOR-1): the sibling activity-
@@ -3433,7 +3433,7 @@ function describeVerticalMismatch(section: LeadgenSectionRow, allowedVerticals: 
 // as describeVerticalMismatch above — see that note for why the article is
 // removed rather than computed.)
 function describeActivityMismatch(section: LeadgenSectionRow, quoteActivity: string): string {
-  return `'${section.section_name}' is under the ${section.activity} Activity, but this quote's Activity is ${quoteActivity} — pick a section under ${quoteActivity}, or change the quote's Activity to ${section.activity}.`;
+  return `'${section.section_name}' is under the ${section.activity} Activity, but this funnel's Activity is ${quoteActivity} — pick a section under ${quoteActivity}, or change the funnel's Activity to ${section.activity}.`;
 }
 
 // M5 remediation (P8-5 FIX-FIRST round 2, H2b): the inactive-section check
@@ -7283,7 +7283,7 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
     } else {
       const df = funnels.find((f) => f.id === defId) ?? null;
       if (df === null || df.status !== "active") {
-        out.push(mk("activation.default_funnel", "The default funnel must be an active funnel of this quote."));
+        out.push(mk("activation.default_funnel", "Choose an active funnel from this board as the default."));
       }
     }
 
@@ -7500,7 +7500,7 @@ async function computeFunnelV25Problems(
         scope: "frame",
         severity: "error",
         message:
-          "The funnel's layout has an invalid setting: the stored funnel-layout settings are not readable. Open the Quote Builder and re-save the funnel layout.",
+          "The funnel's layout has an invalid setting: the stored funnel-layout settings are not readable. Open the Funnel Builder and re-save the funnel layout.",
         fix_url: fixQuote,
       });
     } else {
@@ -7552,7 +7552,7 @@ async function computeFunnelV25Problems(
         scope: "theme",
         severity: "error",
         message:
-          "The funnel theme has an invalid value: the stored theme settings are not readable. Open the Quote Builder and re-save the theme.",
+          "The funnel theme has an invalid value: the stored theme settings are not readable. Open the Funnel Builder and re-save the theme.",
         fix_url: fixQuote,
       });
     } else {
@@ -7953,7 +7953,7 @@ async function computeVariantV25Problems(
         path: "frame",
         scope: "frame",
         severity: "error",
-        message: `Variant '${variant.variant_label}' has unreadable funnel-layout overrides — re-save its overrides in the Quote Builder.`,
+        message: `Variant '${variant.variant_label}' has unreadable funnel-layout overrides — re-save its overrides in the Funnel Builder.`,
         fix_url: fixQuote,
       });
     } else {
@@ -8241,7 +8241,7 @@ export async function putActivationHandler(c: AdminContext): Promise<Response> {
   // for a site (it would serve while listed as archived). Turning off stays open.
   if (enabled && quote.status === "archived") {
     return c.json(
-      { error: `${quote.quote_name} is archived. Reactivate it first (Quotes list → ⋮ → Reactivate), then turn it on.` },
+      { error: `${quote.quote_name} is archived. Reactivate it first (Funnels list → ⋮ → Reactivate), then turn it on.` },
       409,
     );
   }
@@ -8422,7 +8422,7 @@ export async function createQuoteExperimentHandler(c: AdminContext): Promise<Res
   if (quote === null) return c.json({ error: "Not Found" }, 404);
   const body = (await readJsonBody(c)) ?? {};
   const funnel = await pickFunnelForNewVariant(c.env.DB, quote, body);
-  if (funnel === null) return c.json({ error: "Validation failed", fields: { funnel_id: "quote has no funnel for the experiment" } }, 400);
+  if (funnel === null) return c.json({ error: "Validation failed", fields: { funnel_id: "Add a funnel to the board before creating an A/B test" } }, 400);
   if ("error" in funnel) return c.json({ error: "Validation failed", fields: { funnel_id: funnel.error } }, 400);
   return createAbTest(c, funnel, body);
 }

@@ -155,7 +155,9 @@ it("shows every foundation moment in order and follows the connector cards' name
   const loops = partner("loops"), fb = partner("facebook_server");
   const ui = await mount([loops, fb]);
   expect(ui.grid.querySelector("caption")!.textContent).toBe("Event plan");
-  expect(ui.grid.querySelectorAll('th[scope="row"]').map(th => th.textContent)).toEqual(DYN_MOMENTS.map(m => DYN_MOMENT_LABELS[m]));
+  // contract C28, L10-02
+  const headers = { ...DYN_MOMENT_LABELS, quote_started: "Funnel started", quote_completed: "Funnel completed" };
+  expect(ui.grid.querySelectorAll('th[scope="row"]').map(th => th.textContent)).toEqual(DYN_MOMENTS.map(m => headers[m]));
   expect(ui.grid.querySelectorAll('th[scope="col"]').map(th => th.textContent)).toEqual(["Moment", loops.name, fb.name]);
   for (const row of ui.grid.querySelector("tbody")!.querySelectorAll("tr")) expect(row.querySelectorAll("td")).toHaveLength(2);
   ui.access.set({ ...ui.access.get(), connectors: [{ ...fb, name: "Our <b>pixel</b>" }] });

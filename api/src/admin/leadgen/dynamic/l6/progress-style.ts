@@ -53,7 +53,7 @@ const editorScript = String.raw`
         }
         var issues = body && body.issues;
         var messages = Array.isArray(issues) ? issues.map(function (issue) { return issue.message; }).join(' ') : '';
-        var error = new Error(messages || (body && body.error) || (response.status === 404 ? 'Quote not found.' : fallback));
+        var error = new Error(messages || (body && body.error) || (response.status === 404 ? 'Funnel not found.' : fallback));
         error.status = response.status;
         throw error;
       });
@@ -65,7 +65,7 @@ const editorScript = String.raw`
   }
 
   function showScreens(list, screens, picked) {
-    list.textContent = screens.length ? '' : 'No screens in this quote.';
+    list.textContent = screens.length ? '' : 'No screens in this funnel.';
     screens.forEach(function (screen) {
       var label = document.createElement('label');
       label.className = 'form-label';

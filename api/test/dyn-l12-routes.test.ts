@@ -183,8 +183,9 @@ describe("Flow settings through the dynamic admin dispatcher", () => {
     ] });
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ issues: [
-      { path: "links[1].section", code: "unknown_link_section", message: "Choose a screen from this quote for link 2." },
-      { path: "links[2].section", code: "unknown_link_section", message: "Choose a screen from this quote for link 3." },
+      // contract C28, L10-02
+      { path: "links[1].section", code: "unknown_link_section", message: "Choose a screen from this funnel for link 2." },
+      { path: "links[2].section", code: "unknown_link_section", message: "Choose a screen from this funnel for link 3." },
     ] });
     expect(stored()).toEqual(previous);
     expect(invalidation.invalidateOnQuoteActivation).not.toHaveBeenCalled();
@@ -246,7 +247,8 @@ describe.each([["GET", "flow", undefined], ["PUT", "flow", { v: 1 }]] as const)(
       for (const id of [99, mintPublicId("quote"), "invalid", ""]) {
         const res = await request(method, route, id, body);
         expect(res.status).toBe(404);
-        expect(await res.json()).toEqual({ error: "Quote not found" });
+        // contract C28, L10-02
+        expect(await res.json()).toEqual({ error: "Funnel not found" });
       }
     });
 

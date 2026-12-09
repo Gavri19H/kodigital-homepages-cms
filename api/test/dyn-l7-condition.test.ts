@@ -360,7 +360,8 @@ describe("Pop-ups tab trigger pickers", () => {
     const ui = await openTab();
     const row = ui.rows()[1]!;
     button(row, /set timer/i).click();
-    await vi.waitFor(() => expect(row.textContent).toContain("This quote has no timers yet. Add one in Quote › Variables."));
+    // contract C28, L10-02
+    await vi.waitFor(() => expect(row.textContent).toContain("This funnel has no timers yet. Add one in Funnel › Variables."));
     expect(row.querySelector('option[value="timer:offer"]')).toBeNull();
     expect(await ui.saveRules()).toEqual(rules);
     expect((await put([rule("bad", { kind: "timer_end", timer: "offer" })])).status).toBe(400);

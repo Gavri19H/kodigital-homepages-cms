@@ -61,14 +61,14 @@ async function quoteForRequest(c: AdminContext) {
 
 async function getConnectors(c: AdminContext): Promise<Response> {
   const quote = await quoteForRequest(c);
-  if (!quote) return c.json({ error: "Quote not found." }, 404);
+  if (!quote) return c.json({ error: "Funnel not found." }, 404);
   const area = await readConnectorsArea(c.env.DB, quote.id);
   return area ? c.json(area) : c.json({ error: UNREADABLE_AREA }, 500);
 }
 
 async function putConnectors(c: AdminContext, validate: typeof validateConnectorsForSave): Promise<Response> {
   const quote = await quoteForRequest(c);
-  if (!quote) return c.json({ error: "Quote not found." }, 404);
+  if (!quote) return c.json({ error: "Funnel not found." }, 404);
   const db = c.env.DB;
   const [input, sections] = await Promise.all([readJsonBody(c), readConnectorSections(db, quote.id)]);
   const dynamicAnswers = new Set(dynComponents().filter(({ catalog }) =>

@@ -560,8 +560,9 @@ describe("T10 Flow tab: Show this screen only when", () => {
     expect(rules[1]!.querySelector('[name="rule_value"]')!.querySelectorAll("option")
       .find(option => option.value === rules[1]!.querySelector('[name="rule_value"]')!.value)!.textContent).toBe("No");
     expect(rules[2]!.querySelector('[name="rule_from"]')!.value).toBe("2");
+    // contract C28, L10-02
     expect(rules[3]!.querySelector('[name="rule_field"]')!.querySelectorAll("option")
-      .find(option => option.value === "gone_field")!.textContent).toBe("Field no longer on this quote");
+      .find(option => option.value === "gone_field")!.textContent).toBe("Field no longer on this funnel");
     expect(await save()).toEqual(saved);
   });
 

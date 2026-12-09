@@ -13,7 +13,11 @@ export const PLAN_SCRIPT = String.raw`(function () {
   var access = window[${JSON.stringify(L11_AREA_GLOBAL)}];
   if (!grid || !access) return;
   var moments = ${jsonForScriptTag(DYN_MOMENTS)};
-  var labels = ${jsonForScriptTag(DYN_MOMENT_LABELS)};
+  var labels = ${jsonForScriptTag({
+    ...DYN_MOMENT_LABELS,
+    quote_started: "Funnel started",
+    quote_completed: "Funnel completed",
+  })};
   var fieldGroups = ${jsonForScriptTag(fieldGroups)};
   var pixelFields = ${jsonForScriptTag(PIXEL_FIELDS)};
   var pixelFieldIssue = ${pixelFieldIssue.toString()};

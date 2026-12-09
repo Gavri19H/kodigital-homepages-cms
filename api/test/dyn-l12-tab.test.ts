@@ -293,8 +293,9 @@ it("shows the activation instructions for screen and test links when the quote h
   expect(namedFields(panel, "Link")).toHaveLength(0);
   const notice = panel.querySelector("[data-l12-no-sites]")!;
   expect(notice.hidden).toBe(false);
-  expect(notice.textContent).toBe("Turn the quote on for a site to get its link.");
-  const error = "This quote has no enabled activation on a matching site.";
+  // contract C28, L10-02
+  expect(notice.textContent).toBe("Turn the funnel on for a site to get its link.");
+  const error = "This funnel has no enabled activation on a matching site.";
   fetch.mockResolvedValueOnce(Response.json({ error }, { status: 404 }));
   button(panel, "Make a test link").click();
   await settleRequests();
@@ -348,9 +349,11 @@ it("protects saved settings while the initial read is pending and if it fails", 
   const controls = panel.querySelector("fieldset")!;
   expect(controls.hasAttribute("disabled")).toBe(true);
   button(panel, "Save flow settings").click();
-  finish(Response.json({ error: "Quote not found" }, { status: 404 }));
+  // contract C28, L10-02
+  finish(Response.json({ error: "Funnel not found" }, { status: 404 }));
   await settleRequests();
-  expect(status.textContent).toBe("Quote not found");
+  // contract C28, L10-02
+  expect(status.textContent).toBe("Funnel not found");
   expect(controls.hasAttribute("disabled")).toBe(true);
   button(panel, "Save flow settings").click();
   expect(writes("PUT")).toEqual([]);
