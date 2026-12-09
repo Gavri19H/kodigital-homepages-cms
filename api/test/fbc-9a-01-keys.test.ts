@@ -41,7 +41,7 @@ it("exports exactly the 37 stored lane 9a IDs and their paths in registry order"
     ["K9a-27", "part", "props.dyn.button_look.look"],
     ["K9a-28", "quote-area:popups", "rules[].exit.never_right_after"],
     ["K9a-29", "part-type:Checkout", "props.addon_look.steps_shown"],
-    ["K9a-30", "quote-area:connectors", "plan[].cells[op=register].messages.{signup_failed, already_has_account, taking_too_long, paypro_pending}"],
+    ["K9a-30", "quote-area:connectors", "plan[].cells[op=register].messages"],
     ["K9a-33", "part-type:GetApp", "props.buttons_shown"],
     ["K9a-34", "part-type:GetApp", "props.app_store_rating"],
     ["K9a-35", "part-type:GetApp", "props.google_play_rating"],

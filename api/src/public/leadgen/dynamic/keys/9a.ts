@@ -289,8 +289,8 @@ export const KEYS_9A: readonly KeyDef[] = [
   {
     id: "K9a-30",
     record: "quote-area:connectors",
-    path: "plan[].cells[op=register].messages.{signup_failed, already_has_account, taking_too_long, paypro_pending}",
-    type: "object of strings (absent = today's words, `SIGN_UP_FAILED` `l11/client/account.ts:48`, …)",
+    path: "plan[].cells[op=register].messages",
+    type: "object: { signup_failed?, already_has_account?, taking_too_long?, paypro_pending? }, each a string (absent = today's words, `SIGN_UP_FAILED` `l11/client/account.ts:48`, …); stored and validated as one object",
     owner: "9a",
     validator: "9b",
     status: "new",
