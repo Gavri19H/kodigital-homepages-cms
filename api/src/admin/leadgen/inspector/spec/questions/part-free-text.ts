@@ -13,7 +13,7 @@ function control(leaf: string): ControlId {
 }
 
 function existing(path: string, source: string, options: Partial<Pick<ScalarBinding,
-  "absentOption" | "valueMap" | "colour" | "lock">> = {}): ScalarBinding {
+  "absentOption" | "valueMap" | "colour" | "lock" | "number">> = {}): ScalarBinding {
   return { kind: "scalar", owner: "part", path, key: `existing:${path} (${source})`, ...options };
 }
 
@@ -33,6 +33,10 @@ export const part: EntrySpecPart = {
     [control("question-label")]: existing("props.label", "ui-section-studio.ts:3012", { absentOption: "" }),
     [control("placeholder")]: existing("props.placeholder", "ui-section-studio.ts:499", { absentOption: "" }),
     [control("help-line-under-the-box")]: existing("props.helper", "ui-section-studio.ts:499", { absentOption: "" }),
+    // WC-3. Studio's Max length field (ui-section-studio.ts:3111, vprop maxLen); presets.ts:3621 reads it.
+    [control("longest-answer")]: existing("props.maxLen", "ui-section-studio.ts:3111", {
+      number: { min: 1, step: 1 }, absentOption: "",
+    }),
     [control("if-the-answer-is-wrong-say")]: existing("props.error_text", "ui-section-studio.ts:3120", { absentOption: "" }),
     [control("box-size")]: {
       kind: "scalar", owner: "part", key: "K5b-29", path: "props.dyn.input_look.box_size",
@@ -98,7 +102,6 @@ export const part: EntrySpecPart = {
   pendingReasons: {
     [control("kind-of-answer")]: "NEEDS: conformance support for the eight Studio type-swap choices. This catalogue select supplies a drawn value only.",
     [control("icon-in-the-box")]: "NEEDS: Studio leading-icon picker. The select has no catalogue options and needs the registered icon names for props.icon.",
-    [control("longest-answer")]: "NEEDS: lane 1 numeric input clearing for props.maxLen. Studio deletes a blank limit, but the V2 client drops the empty edit.",
     [control("allowed")]: patternEditor,
     [control("custom-rule")]: patternEditor,
     [control("show-a-show-hide-button")]: passwordRow,

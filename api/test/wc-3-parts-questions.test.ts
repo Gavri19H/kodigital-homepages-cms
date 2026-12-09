@@ -153,3 +153,27 @@ it("Walk 10: a label edit keeps the stored only_this untouched", () => {
   expect(ui.paths()).toEqual(["choices"]);
   expect(ui.contentJson()).toBe(JSON.stringify(copy.content));
 });
+
+// ---- part-free-text/content/longest-answer (Walk 40 create_account, Full name maxLen 200) ----
+const longest = "part-free-text/content/longest-answer";
+
+it("Walk 40: Longest answer shows the stored 200, saves untouched, and an edit writes only props.maxLen", () => {
+  expect(pending.has(longest)).toBe(false);
+  const copy = copyPart(100, "fullName");
+  const ui = openStudio(copy, "part-free-text");
+  const input = ui.control(longest).querySelector("[data-insp-input]")!;
+  expect(input.value).toBe("200");
+  expect(ui.collect().changed).toBe(false);
+  expect(ui.paths()).toEqual([]);
+  expect(ui.contentJson()).toBe(copy.row.content_json);
+  edit(input, "120");
+  (copy.part.props as Record<string, unknown>).maxLen = 120;
+  expect(ui.collect()).toEqual({ changed: true, record: copy.part });
+  expect(ui.paths()).toEqual(["props.maxLen"]);
+  expect(ui.contentJson()).toBe(JSON.stringify(copy.content));
+  // Studio deletes a blank limit; the new editor does the same.
+  edit(input, "");
+  delete (copy.part.props as Record<string, unknown>).maxLen;
+  expect(ui.collect()).toEqual({ changed: true, record: copy.part });
+  expect(ui.contentJson()).toBe(JSON.stringify(copy.content));
+});
