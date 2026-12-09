@@ -91,6 +91,10 @@ const bindings: Record<ControlId, Binding> = {
   }),
   [control("when-it-sits-in-a-row-with-other-parts")]: { kind: "action", action: "remove-from-row" },
   [control("look-for-the-whole-funnel")]: { kind: "action", action: "look-funnel-default" },
+  [control("when-an-answer-is-picked")]: {
+    kind: "scalar", owner: "part", path: "props.dyn.answer_motion.picked", key: "K5a-08", forTypes: L2_CHOICE_TYPES,
+    valueMap: choices({ None: "none", Pop: "pop", "Tick draws in": "tick_draws", Glow: "glow" }), seed: "drawn",
+  },
 
   [control("save-the-answer-as")]: existing("internal_field", "ui-section-studio.ts:10656", {
     absentOption: "", lock: { when: "live", fields: ["internal_field"] },
@@ -134,7 +138,6 @@ const pendingReasons: Record<ControlId, string> = {
   [control("side-by-side-with-the-next-part")]: "NEEDS: Studio row placement to assign a shared row ID to adjacent parts and enforce the three-part limit.",
   [control("answers-come-in")]: reveal,
   [control("animation/gap-between-answers")]: reveal,
-  [control("when-an-answer-is-picked")]: "NEEDS: L5a-06 / K5a-08 picked-answer motion validator.",
   [control("when-the-answer-is-wrong")]: "NEEDS: L5a-07 / K5a-10 wrong-answer motion validator.",
   [control("wait-before-moving-on")]: "NEEDS: L1-G3-11 to connect this row to the delay picker in After an answer.",
   [control("pop-up-to-open")]: "NEEDS: L1-G3-11 to connect this row to the saved pop-up picker in After an answer.",

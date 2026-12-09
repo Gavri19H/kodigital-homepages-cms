@@ -26,6 +26,7 @@ const otherList = choiceId("other-list-1-50-answers");
 const otherToggle = choiceId("add-an-other-answer-that-opens-a-longer-list");
 const otherLabel = choiceId("other-label");
 const values = choiceId("values-from-answers");
+const unitPair = choiceId("units-for-these-answers/units");
 const answerLayout = choiceId("on-phones");
 const requiredWhen = choiceId("must-be-answered-only-when");
 const afterAnswer = choiceId("after-an-answer");
@@ -34,6 +35,7 @@ const spacing = getFunnelDesign(null).spacing; // The Studio's curatedTokenOptio
 const choiceBindings: Record<ControlId, Binding> = {
   // The Choice spec already includes the full std() group.
   ...std("part-choice"),
+  [unitPair]: { kind: "widget", widget: "units", covers: [unitPair], owns: ["props.dyn.choice_units"] },
   [answers]: {
     kind: "widget", widget: "answers-table", covers: [answers], owns: ["choices"], config: { use: "answers" },
   },
@@ -118,14 +120,13 @@ const choiceBindings: Record<ControlId, Binding> = {
 
 const mediaReason = "NEEDS: a widget over the answer_media group. A first edit requires both place and size, and answer buttons also require a media item.";
 const revealReason = "NEEDS: a Choice editor for K5a-05 and K5a-06. All together must clear both reveal and gap. The current Limits editor also offers container-only settings.";
-const unitsReason = "NEEDS: Units widget must keep untouched unit settings (A/dynamic/l2/units.ts:249 collector deletes saved labels/custom pairs and writes an absent country list)";
+const unitsReason = "NEEDS: units widget row placement for choice_units so this field can use the unit pair editor’s draft.";
 const layoutRowReason = "NEEDS: choice_look row support in the dynamic group adapter. On phones already exposes this setting.";
 const afterAnswerRowReason = "NEEDS: after_answer row support in the dynamic group adapter. After an answer already exposes this setting.";
 const choicePendingReasons: Record<ControlId, string> = {
   [otherToggle]: "NEEDS: answers-table support for forwarding this toggle to the Other list checkbox. Its Studio change handler creates the required first answer.",
   [choiceId("keep-only-this-answer-answers-and-other-last-when-shuffled")]: "NEEDS: default-on toggles for K5a-02. A missing keep_special_last means On, and the catalogue supplies no option labels.",
   [choiceId("pre-picked-answer")]: "NEEDS: answers-table support for the Studio’s choice default picker. It must list this question’s answers and clear the legacy default on edit.",
-  [choiceId("units-for-these-answers/units")]: unitsReason,
   [choiceId("custom-pair-first-unit-saved-second-unit")]: unitsReason,
   [choiceId("follow-the-unit-picked-on")]: unitsReason,
   [choiceId("units-for-these-answers/start-in")]: unitsReason,

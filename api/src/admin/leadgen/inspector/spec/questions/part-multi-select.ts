@@ -25,6 +25,8 @@ const values = control("values-from-answers");
 const phoneColumns = control("on-phones");
 const requiredWhen = control("must-be-answered-only-when");
 const afterAnswer = control("after-an-answer");
+const mapping = control("where-the-answer-goes");
+const unitPair = control("units-for-these-answers/units");
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
   [control("least-picks")]: existing("props.min", "ui-section-studio.ts:10706", { absentOption: "", number: { min: 0, step: 1 } }),
@@ -36,6 +38,7 @@ const bindings: Record<ControlId, Binding> = {
     valueMap: options({ "As listed": "as_listed", "Shuffled for each visitor": "shuffled" }),
   },
   [values]: { kind: "widget", widget: "values", covers: [values], owns: ["props.dyn.vars"] },
+  [unitPair]: { kind: "widget", widget: "units", covers: [unitPair], owns: ["props.dyn.choice_units"] },
   [control("saved-looks")]: { kind: "action", action: "look-apply" },
 
   [control("answers-per-row")]: existing("design_overrides.columns", "components/presets.ts:2197", {
@@ -72,6 +75,10 @@ const bindings: Record<ControlId, Binding> = {
   }),
   [control("when-it-sits-in-a-row-with-other-parts")]: { kind: "action", action: "remove-from-row" },
   [control("look-for-the-whole-funnel")]: { kind: "action", action: "look-funnel-default" },
+  [control("when-an-answer-is-picked")]: {
+    kind: "scalar", owner: "part", path: "props.dyn.answer_motion.picked", key: "K5a-08", seed: "drawn",
+    valueMap: options({ None: "none", Pop: "pop", "Tick draws in": "tick_draws", Glow: "glow" }),
+  },
 
   [control("save-the-answer-as")]: existing("internal_field", "ui-section-studio.ts:10656", {
     absentOption: "", lock: { when: "live", fields: ["internal_field"] },
@@ -86,6 +93,9 @@ const bindings: Record<ControlId, Binding> = {
   [afterAnswer]: {
     kind: "widget", widget: "dyn-group", config: { groupKey: "after_answer" },
     owns: ["props.dyn.after_answer"], covers: [afterAnswer],
+  },
+  [mapping]: {
+    kind: "widget", widget: "offer-map", owner: "section", config: { use: "offer-map" }, covers: [mapping], owns: ["answer_maps"],
   },
   [control("message-look")]: existing("dyn.toast.style", "dynamic/l5/looks.ts:32", {
     owner: "theme", absentOption: "Soft", valueMap: options({ Soft: "soft", Solid: "solid", Outline: "outline" }),
@@ -102,7 +112,7 @@ const bindings: Record<ControlId, Binding> = {
   }),
 };
 
-const units = "NEEDS: L3-10 to preserve retired answers’ unit labels, inactive custom units and an implicit country list when another unit field is edited.";
+const units = "NEEDS: units widget row placement for choice_units so this field can use the unit pair editor’s draft.";
 const media = "NEEDS: a widget over the answer_media group. Multi-select requires a media item, placement and size together.";
 const reveal = "NEEDS: K5a-05/K5a-06 choice reveal editor. All together must clear the saved gap and the empty limit group. The gap starts at 0.1 seconds on new parts.";
 const afterRow = "NEEDS: L1-G3-11 to connect this catalogue row to the corresponding record-based field in the After an answer editor.";
@@ -111,10 +121,9 @@ export const part: EntrySpecPart = {
   entry,
   bindings,
   pendingReasons: {
-    [control("content/answers")]: "NEEDS: L3-42 live saved-value and analytics locks on answers-table, and the only_this.values checkboxes on its rows.",
+    [control("content/answers")]: "NEEDS: only_this.values checkboxes on the multi-select rows in the answers-table editor.",
     [control("pre-picked-answers")]: "NEEDS: validated multi-answer defaults and a picker for this part’s saved answers. Section validation rejects props.defaultValue on Multi-select.",
     [control("keep-only-this-answer-answers-and-other-last-when-shuffled")]: "NEEDS: K5a-02 default-on toggle. An absent setting keeps special answers last and the first Off edit must store false.",
-    [control("units-for-these-answers/units")]: units,
     [control("custom-pair-first-unit-saved-second-unit")]: units,
     [control("follow-the-unit-picked-on")]: units,
     [control("units-for-these-answers/start-in")]: units,
@@ -136,9 +145,7 @@ export const part: EntrySpecPart = {
     [control("side-by-side-with-the-next-part")]: "NEEDS: a placement action that assigns one layout.row to the adjacent parts and enforces the three-part limit.",
     [control("answers-come-in")]: reveal,
     [control("animation/gap-between-answers")]: reveal,
-    [control("when-an-answer-is-picked")]: "NEEDS: L5a-06 / K5a-08 validation and projection of answer_motion.picked, including Tick draws in.",
     [control("when-the-answer-is-wrong")]: "NEEDS: L5a-07 / K5a-10 validation and projection of answer_motion.wrong.",
-    [control("where-the-answer-goes")]: "NEEDS: L3-39 offer-map registration and a section owner that can read the open Studio answer_maps without fetching on selection.",
     [control("pop-up-to-open")]: afterRow,
     [control("only-after-these-answers")]: afterRow,
     [control("then-go-to")]: "NEEDS: K5a-11 picker for a screen from this funnel. Multi-select stores one destination for Any answer under go_to.*.",

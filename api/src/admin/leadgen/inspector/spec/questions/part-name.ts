@@ -40,6 +40,10 @@ const bindings: Record<ControlId, Binding> = {
   [control("if-a-name-is-missing-say")]: existing("props.error_text", "ui-section-studio.ts:3121", copy),
   [control("personal-data-store-it-scrambled-hashed")]: existing("props.pii", "ui-section-studio.ts:3026"),
   [control("saved-looks")]: { kind: "action", action: "look-apply" },
+  [control("style/layout")]: {
+    kind: "scalar", owner: "part", path: "props.dyn.input_look.name_layout", key: "K5b-25", seed: "drawn",
+    valueMap: choices({ "Side by side": "side_by_side", Stacked: "stacked" }),
+  },
   [control("box-height")]: existing("design_overrides.size.height", "components/content-schema.ts:592", {
     valueMap: choices({ Small: "small", Medium: "medium", Large: "large" }),
   }),
@@ -85,7 +89,6 @@ const pendingReasons: Record<ControlId, string> = {
   [control("letters-only-the-cms-letters-rule")]: "NEEDS: a part binding for the CMS letters rule. free_text_pattern belongs to the offer payload. L5b-19's visitor pattern_preset is a separate setting.",
   [rawData]: "NEEDS: L1-12 live protection for NameFieldsGroup.props.fields in Raw part data. The widget owns props, including both answer keys.",
   [control("style/look")]: "NEEDS: a NameFieldsGroup look setting for Label above, Label inside, Box only and Underline. K5b-32 applies to QuestionGrid and Stack.",
-  [control("style/layout")]: "NEEDS: L5b-20 (K5b-25) to validate and project input_look.name_layout on NameFieldsGroup.",
   [control("style/width")]: "NEEDS: a width picker that uses the canvas measurement for Custom (drag the edge).",
   [control("question-label-on-the-page")]: "NEEDS: NameFieldsGroup label visibility. The choice_look validator excludes this type.",
   [control("more-style/height")]: "NEEDS: a height picker that uses the canvas measurement for Custom (drag the edge).",
