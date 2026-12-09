@@ -102,7 +102,9 @@ const checkoutBindings: Record<string, Binding> = {
     kind: "widget", widget: "checkout",
     covers: [checkoutContent + "offer-from", checkoutContent + "show"],
     owns: ["props.source", "props.show.plans", "props.show.summary", "props.show.payment", "props.show.guarantee",
-      "props.products", "props.picked_first", "props.most_popular", "props.picked_first_by_variant"],
+      "props.products", "props.picked_first", "props.most_popular", "props.picked_first_by_variant",
+      // The slot's Price list / Timer pair (inspector-plans.ts:27–34) times the payment sheet's own price (l9/client/pay.ts:73).
+      "props.timed_list"],
   },
   // l9/model.ts:31–45, 318–328. An empty saved override can suppress default
   // copy. The binder keeps it on open and clears the path on an explicit clear.
