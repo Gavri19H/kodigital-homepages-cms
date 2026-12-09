@@ -10,6 +10,7 @@ import { widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapt
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
+import { buttonTimingFieldsScript } from "./spec/parts-button";
 import type {
   Binding, CatalogueControl, ControlId, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, WidgetBinding,
 } from "./types";
@@ -674,6 +675,7 @@ export function inspectorClientScript(): string {
       if (session) populateReadOnly(id, fields[id], binding, draftRecord(session));
     });
   }
+  ${buttonTimingFieldsScript}
   function showField(id, session, shown) {
     var field = fields[id];
     var binding = data.bindings[id];
@@ -690,6 +692,11 @@ export function inspectorClientScript(): string {
     if (!session) {
       clearSource(id);
       if (binding.kind === 'readonly') populateReadOnly(id, field, binding, null);
+      return;
+    }
+    if (!prepareButtonTimingField(binding, field, shown)) {
+      field.hidden = true;
+      clearSource(id);
       return;
     }
     var path = bindField(id, session);
