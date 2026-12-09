@@ -85,9 +85,14 @@ async function mount(settings: ConnectorsArea) {
   runInNewContext(CONNECTORS_SCRIPT, { window, document, fetch, crypto });
   const get = (selector: string) => document.querySelector(selector)!;
   const open = (connector: Connector) => get('[data-l11-card="' + connector.id + '"] [data-l11-edit]').click();
-  const save = async () => {
+  const save = async (changed = true) => {
     get("[data-l11-save]").click();
     await vi.waitFor(() => expect(get("[data-l11-status]").textContent).toBe("Saved"));
+    if (!changed) {
+      // L9b-43 (f87b64e8): closing an editor without a change leaves nothing to write.
+      expect(fetch.mock.calls.filter(([, init]) => init?.method === "PUT")).toEqual([]);
+      return JSON.stringify(window[L11_AREA_GLOBAL].get());
+    }
     expect(fetch).toHaveBeenCalledWith("/api/admin/leadgen/dyn/l11/quotes/" + quote + "/connectors",
       expect.objectContaining({ method: "PUT" }));
     return fetch.mock.calls.at(-1)![1]!.body;
@@ -120,7 +125,7 @@ it("shows this quote's linked sites in both Google editors and PUTs the original
   }
   expect(ui.html).not.toMatch(/G-OTHERQUOTE|G-SITEDEFAULT|private-override/);
   expect(JSON.stringify(ui.draft())).toBe(before);
-  expect(await ui.save()).toBe(before);
+  expect(await ui.save(false)).toBe(before);
   expect(db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = 1").get())
     .toEqual({ json: JSON.stringify({ ...settings, secret_answers: [] }) });
 });
@@ -135,7 +140,7 @@ it("keeps missing or unreadable site overrides empty and leaves a connector with
     .toEqual(Array(2).fill("none: no Google Analytics on this funnel there"));
   expect(ui.get('[name="conversion_label"]').disabled).toBe(true);
   expect(ui.get("[data-l11-editor]").textContent).toContain("Add a Purchase cell");
-  expect(await ui.save()).toBe(JSON.stringify(settings));
+  expect(await ui.save(false)).toBe(JSON.stringify(settings));
 });
 
 it.each(["uniform", "mixed"])("edits %s Purchase labels only for the chosen connector, after Done", async mode => {
