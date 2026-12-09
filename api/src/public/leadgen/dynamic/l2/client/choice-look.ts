@@ -1,8 +1,10 @@
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks } from "../../client/hooks";
 import { isChoiceType } from "../shared/answer-label";
-import { ANSWER_BUTTONS, ANSWER_GAP, ANSWER_INDEX, answerRevealCss, CHOICE_LOOK_KEY, choiceLookCss } from "../shared/choice-look-css";
-import type { ChoiceLook } from "../shared/types";
+import {
+  ANSWER_BUTTONS, ANSWER_GAP, ANSWER_INDEX, answerRevealCss, CHOICE_LOOK_KEY,
+  choiceLookAttribute, choiceLookCss, type ChoiceLook,
+} from "../shared/choice-look-css";
 
 type Component = LgComponentConfig & {
   choices?: Array<{ value: unknown; subtitle?: unknown }>;
@@ -30,7 +32,8 @@ export const hooks: Partial<LgDynHooks> = {
     if (!look) return;
     if (look.label) el.setAttribute("data-l2-label", look.label);
     if (look.phone_cols) el.setAttribute("data-l2-phone-cols", String(look.phone_cols));
-    if (look.car_look) el.setAttribute("data-l2-look", look.car_look);
+    const layout = choiceLookAttribute(look);
+    if (layout) el.setAttribute("data-l2-look", layout);
     if (!look.subtitles) return;
     el.setAttribute("data-l2-subtitles", "");
     const subtitles = new Map<string, string>();
