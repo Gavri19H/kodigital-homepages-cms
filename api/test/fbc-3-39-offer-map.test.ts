@@ -82,8 +82,9 @@ async function openStudio(db: SqliteDb, { classic = false, newDraft = false } = 
     return { select: selectComponent, loadOffers: loadOffers, hasOffers: function () { return !!offersData; },
       api: window.__LG_INSPECTOR__, collectSection: collectSection };
   }());`, {
-    document, fetch, URLSearchParams, setTimeout: vi.fn(), clearTimeout: vi.fn(),
-    window: { location: { search, href: "" }, addEventListener() {} },
+    // L9b-10 build-checklist reads location with URL at Studio load (L3-INT3-1)
+    document, fetch, URL, URLSearchParams, setTimeout: vi.fn(), clearTimeout: vi.fn(),
+    window: { location: { search, href: "https://admin.test/admin/leadgen/sections/s/edit" + search }, addEventListener() {} },
   });
   ui.select(questionId);
   ui.loadOffers();

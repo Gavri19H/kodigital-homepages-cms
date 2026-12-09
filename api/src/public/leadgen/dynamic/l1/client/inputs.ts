@@ -18,7 +18,7 @@ declare const window: Window & {
 type LookupMotion = "none" | "one_by_one" | "fade";
 type InputPart = LgComponentConfig & {
   dyn?: {
-    input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands"; text_box?: "centre" };
+    input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands"; text_box?: "centre"; box_size?: "several_lines" };
     email_check?: { blocked_domains?: string[]; suggest_fix_common?: boolean };
     zip_town?: { show_town_under?: boolean };
     date_look?: {
@@ -863,6 +863,23 @@ function mountZipTown(part: InputPart, input: HTMLInputElement): void {
   if (!input.closest("[hidden]")) sync();
 }
 
+function mountSeveralLines(input: HTMLInputElement): void {
+  const box = document.createElement("textarea");
+  for (const { name, value } of Array.from(input.attributes)) box.setAttribute(name, value);
+  box.rows = 3;
+  box.defaultValue = input.defaultValue;
+  box.value = input.value;
+
+  // A deferred pack can arrive after autofill or while the visitor is typing.
+  const focused = document.activeElement === input;
+  const { selectionStart, selectionEnd, selectionDirection } = input;
+  input.replaceWith(box);
+  if (focused) {
+    box.focus({ preventScroll: true });
+    box.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+  }
+}
+
 function mountAmount(part: InputPart, input: HTMLInputElement): void {
   const context = { locale: document.documentElement.lang || navigator.language || "en-US" };
   const format = (value: string) => formatValue(value, "thousands", context);
@@ -1166,6 +1183,9 @@ export const hooks: Partial<LgDynHooks> = {
     } else if (part.type === "ZIPInputQuestion" && part.dyn?.zip_town?.show_town_under === true && !inputRefresh.has(part)) {
       const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>("input[data-lg-input]");
       if (input) mountZipTown(part, input);
+    } else if (part.type === "FreeTextQuestion" && part.dyn?.input_look?.box_size === "several_lines") {
+      const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>("input[data-lg-input]");
+      if (input) mountSeveralLines(input);
     } else if (part.type === "CurrencyInputQuestion" && part.dyn?.input_look?.format === "thousands" && !inputRefresh.has(part)) {
       const input = el.querySelector<HTMLInputElement>("input[data-lg-input]");
       if (input) mountAmount(part, input);

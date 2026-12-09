@@ -147,7 +147,10 @@ it("opens a copied ContinueButton, saves byte-identical content untouched, and r
   content.components[index] = untouched.record;
   expect(JSON.stringify(content)).toBe(section.content_json);
   expect(client.changes()).toEqual([]);
-  expect(client.seedNewPart(node.type)).toEqual({ dyn: { button_look: { look: "fill" }, motion: { turns: "pulse_once" } } });
+  // contract part-button Style › Letters and Width, L3-20b
+  expect(client.seedNewPart(node.type)).toEqual({
+    dyn: { button_look: { look: "fill", letters: "caps_spaced", width: "full" }, motion: { turns: "pulse_once" } },
+  });
 
   label.value = "Review my answers";
   label.fire("input");

@@ -1,8 +1,28 @@
-import { VEHICLE_SOURCE_TYPES } from "../../../../leadgen/vehicles/props";
-import { L2_KEYS } from "../../../../public/leadgen/dynamic/l2/shared/types";
+import { ADD_PART_TYPES } from "../../studio/add-part";
 import { CATALOGUE } from "../catalogue.generated";
 import { allControlsOf, std } from "../engine";
-import type { Binding, ControlId, ScalarBinding, SpecFile, WidgetBinding } from "../types";
+import type { Binding, ControlId, LinkBinding, SpecFile } from "../types";
+import type { EntrySpecPart } from "./questions/shared";
+import { part as choice } from "./questions/part-choice";
+import { part as pictureAnswers } from "./questions/part-picture-answers";
+import { part as multiSelect } from "./questions/part-multi-select";
+import { part as yesNo } from "./questions/part-yes-no";
+import { dropdownAnswers, part as dropdown } from "./questions/part-dropdown";
+import { part as number } from "./questions/part-number";
+import { part as slider } from "./questions/part-slider";
+import { part as date } from "./questions/part-date";
+import { part as email } from "./questions/part-email";
+import { part as phone } from "./questions/part-phone";
+import { part as name } from "./questions/part-name";
+import { part as address } from "./questions/part-address";
+import { part as zip } from "./questions/part-zip";
+import { part as freeText } from "./questions/part-free-text";
+import { part as amount } from "./questions/part-amount";
+import { part as car } from "./questions/part-car";
+import { part as tickBox } from "./questions/part-tick-box";
+import { part as answersTable } from "./questions/part-answers-table";
+import { part as questionGroup } from "./questions/part-question-group";
+import { part as contact } from "./questions/part-contact";
 
 const entries = [
   "part-choice",
@@ -27,72 +47,66 @@ const entries = [
   "part-contact",
 ] as const;
 
-function drawnLabel(path: string): ScalarBinding {
-  return { kind: "scalar", owner: "part", path, key: `existing:${path}`, seed: "drawn" };
-}
+const questionParts: readonly EntrySpecPart[] = [
+  choice, pictureAnswers, multiSelect, yesNo, dropdown, number, slider, date, email, phone, name,
+  address, zip, freeText, amount, car, tickBox, answersTable, questionGroup, contact,
+];
 
-function vehicleSource(entry: string): WidgetBinding {
-  return {
-    kind: "widget",
-    widget: "vehicle",
-    config: { use: "vehicle" },
-    covers: [`${entry}/content/answers-come-from`],
-    // setChoiceSource parks/restores this whole group (ui-section-studio.ts:11689).
-    owns: [
-      "props.choice_source", "props.vehicle_asks", "props.vehicle_make_field", "props.vehicle_year_field",
-      "props.vehicle_featured_makes", "props.vehicle_year_cards", "props.vehicle_other_label",
-    ],
-  };
-}
-
-// The visitor reads these fields in public/leadgen/components/presets.ts:3590 and :3937–3938.
-const bindings: Record<ControlId, Binding> = {
-  "part-answers-table/style/show-saved-values-on-the-preview-editor-only": {
-    kind: "widget", widget: "saved-values", covers: ["part-answers-table/style/show-saved-values-on-the-preview-editor-only"], owns: [],
-  },
-  "part-email/content/question-label": drawnLabel("props.label"),
-  "part-phone/content/question-label": drawnLabel("props.label"),
-  "part-name/content/first-name/label": drawnLabel("props.firstLabel"),
-  "part-name/content/last-name/label": drawnLabel("props.lastLabel"),
-  "part-choice/content/answers-come-from": vehicleSource("part-choice"),
-  "part-picture-answers/content/answers-come-from": vehicleSource("part-picture-answers"),
-  "part-dropdown/content/answers-come-from": vehicleSource("part-dropdown"),
-  "part-car/content/answers-come-from": vehicleSource("part-car"),
+const fullAnswersTable = { kind: "link", to: "view:part-answers-table", label: "Full answers table ›" } as const;
+// The catalogue draws this link below the rows, independently of their editing widget.
+export const questionAnswersLinks: Readonly<Partial<Record<ControlId, LinkBinding & { label: string }>>> = {
+  "part-choice/content/answers": fullAnswersTable,
+  "part-picture-answers/content/answers": fullAnswersTable,
+  "part-multi-select/content/answers": fullAnswersTable,
+  [dropdownAnswers]: fullAnswersTable,
 };
 
-const pendingReportNames = {
-  "part-car/action/name-in-reports": "Bound with the car part once conformance can build a valid car sample without the live copy (Vehicle database needs “This question asks for”; lane 1 conformance).",
-  "part-tick-box/action/name-in-reports": "Bound when a stored tick box opens this panel (tick-box routing, L3-16).",
-  "part-contact/action/name-in-reports": "Bound when a stored Contact group opens this panel (Contact routing, lane 1 L1-G3-9).",
-};
-for (const entry of entries) {
-  const id = `${entry}/action/name-in-reports`;
-  if (Object.hasOwn(pendingReportNames, id)) continue;
-  const reportName = std(entry)[id];
-  if (reportName) bindings[id] = reportName;
+export function assembleQuestionParts(parts: readonly EntrySpecPart[]) {
+  const bindings: Record<ControlId, Binding> = {};
+  const pendingReasons: Record<ControlId, string> = {};
+  const ownedIds = new Set<ControlId>();
+  for (const [index, part] of parts.entries()) {
+    const expected = entries[index];
+    if (part.entry !== expected) {
+      throw new Error(`Unexpected question entry "${part.entry}" at index ${index} (expected "${expected ?? "end of list"}").`);
+    }
+    const ids = new Set(Object.keys(part.pendingReasons));
+    for (const [id, binding] of Object.entries(part.bindings)) {
+      ids.add(id);
+      if (binding.kind === "widget") for (const covered of binding.covers) ids.add(covered);
+    }
+    for (const id of ids) {
+      if (ownedIds.has(id)) throw new Error(`Duplicate question control "${id}" in "${part.entry}".`);
+      if (!id.startsWith(part.entry + "/")) throw new Error(`Question control "${id}" belongs outside "${part.entry}".`);
+      ownedIds.add(id);
+    }
+    for (const [type, entry] of Object.entries(part.typeMap)) {
+      if (entry !== part.entry) throw new Error(`Question type "${type}" maps to "${entry}" outside "${part.entry}".`);
+    }
+    Object.assign(bindings, part.bindings);
+    Object.assign(pendingReasons, part.pendingReasons);
+  }
+  if (parts.length < entries.length) throw new Error(`Missing question entry "${entries[parts.length]}".`);
+
+  for (const entry of entries) {
+    const id = `${entry}/action/name-in-reports`;
+    if (ownedIds.has(id)) continue;
+    const reportName = std(entry)[id];
+    if (reportName) bindings[id] = reportName;
+  }
+  return { bindings, pendingReasons };
 }
 
+const { bindings, pendingReasons } = assembleQuestionParts(questionParts);
 const claimed = new Set(Object.entries(bindings).flatMap(([id, binding]) =>
   binding.kind === "widget" ? [id, ...binding.covers] : [id]));
-
-const vehiclePendingReason = "Set in the car database editor under “Answers come from” until covered rows can drive a Studio editor (lane 1).";
 
 export const spec: SpecFile = {
   lane: "3",
   entries,
   bindings,
   pending: allControlsOf(entries).filter(id => !claimed.has(id)),
-  pendingReasons: {
-    ...pendingReportNames,
-    "part-car/content/this-question-asks-for": vehiclePendingReason,
-    "part-car/content/the-make-comes-from": vehiclePendingReason,
-    "part-car/content/the-year-comes-from": vehiclePendingReason,
-    "part-car/content/featured-makes-shown-first-required": vehiclePendingReason,
-    "part-car/content/show-the-newest-years-as-cards": vehiclePendingReason,
-    "part-car/content/other-card-label": vehiclePendingReason,
-    "part-car/content/try-it/look-up-a-make": vehiclePendingReason,
-    "part-car/content/try-it/year": vehiclePendingReason,
-  },
+  pendingReasons,
 };
 
 interface QuestionTile {
@@ -107,9 +121,9 @@ interface QuestionTile {
 type TileDefaults = Pick<QuestionTile, "defaultType" | "defaultProps" | "childTypes">;
 
 const tilesWithOwnType = {
-  "part-choice": { defaultType: "ButtonAnswerGroup" },
+  "part-choice": { defaultType: "ButtonAnswerGroup", defaultProps: ADD_PART_TYPES["part-choice"]!.defaultProps },
   "part-picture-answers": { defaultType: "ImageCardAnswerGrid" },
-  "part-multi-select": { defaultType: "MultiChoiceCardGroup" },
+  "part-multi-select": { defaultType: "MultiChoiceCardGroup", defaultProps: ADD_PART_TYPES["part-multi-select"]!.defaultProps },
   "part-yes-no": { defaultType: "TwoButtonYesNo" },
   "part-dropdown": { defaultType: "DropdownQuestion" },
   "part-number": { defaultType: "NumberInputQuestion" },
@@ -129,16 +143,16 @@ const tilesWithOwnType = {
 
 export const typeMap: Readonly<Record<string, string>> = {
   ...Object.fromEntries(Object.entries(tilesWithOwnType).map(([entryId, tile]) => [tile.defaultType, entryId])),
-  IconCardAnswerGrid: "part-choice",
-  SearchableDropdownQuestion: "part-dropdown",
-  ...Object.fromEntries(Array.from(VEHICLE_SOURCE_TYPES, type => [`${type}?props.choice_source=vehicle`, "part-car"])),
+  // resolveEntry keeps the first predicate on a tie. The tick-box row precedes the vehicle predicates.
+  ...Object.fromEntries(questionParts.filter(part => part !== car).flatMap(part => Object.entries(part.typeMap))),
+  ...car.typeMap,
 };
 
 // These tiles share a stored type with another part.
 const tileDefaults: Readonly<Record<string, TileDefaults>> = {
   ...tilesWithOwnType,
   "part-car": { defaultType: "DropdownQuestion", defaultProps: { choice_source: "vehicle", vehicle_asks: "make" } },
-  "part-tick-box": { defaultType: "TwoButtonYesNo", defaultProps: { dyn: { [L2_KEYS.tickBox]: { must_tick: true } } } },
+  "part-tick-box": { defaultType: "TwoButtonYesNo", defaultProps: ADD_PART_TYPES["part-tick-box"]!.defaultProps },
   "part-contact": { defaultType: "Stack", childTypes: ["NameFieldsGroup", "EmailInputQuestion", "PhoneInputQuestion"] },
 };
 

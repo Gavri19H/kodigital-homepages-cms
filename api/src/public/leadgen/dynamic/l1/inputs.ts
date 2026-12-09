@@ -1,4 +1,5 @@
 import { LEADGEN_ADDRESS_FIELD_KINDS } from "../../components/content-schema";
+import { hiddenAnswerOptions } from "../l2/shared/secret-rules";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { FORMAT_DEFS } from "./formats";
 
@@ -9,7 +10,13 @@ const typedParts = [
 ] as const;
 
 type BoxLayout = "street_then_city_state" | "one_under_another" | "one_box_only";
-type InputLook = { layout_boxes?: BoxLayout; clear_button_box?: boolean; format?: "thousands"; text_box?: "centre" };
+type InputLook = {
+  layout_boxes?: BoxLayout;
+  clear_button_box?: boolean;
+  format?: "thousands";
+  text_box?: "centre";
+  box_size?: "several_lines";
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -49,14 +56,26 @@ function readInputLook(raw: unknown, node: Record<string, unknown>, issues: DynI
     return undefined;
   }
   for (const key of Object.keys(raw)) {
-    if (key !== "layout_boxes" && key !== "clear_button_box" && key !== "format" && key !== "text_box") {
+    if (key !== "layout_boxes" && key !== "clear_button_box" && key !== "format" && key !== "text_box" && key !== "box_size") {
       invalid(key, "This setting is unavailable for this input.");
     }
   }
   const look: InputLook = {};
-  const { layout_boxes: layout, clear_button_box: clear, format, text_box: align } = raw;
+  const { layout_boxes: layout, clear_button_box: clear, format, text_box: align, box_size: size } = raw;
   if (align === "centre") look.text_box = align;
   else if (align !== undefined && align !== "left") invalid("text_box", "Choose Left or Centre for the text in the box.");
+  if (size !== undefined) {
+    if (node.type !== "FreeTextQuestion") {
+      invalid("box_size", "Box size is for Free text parts only.");
+    } else if (size === "several_lines" && isRecord(node.props) && hiddenAnswerOptions(node.props.dyn)) {
+      // The password decorator captures the original input (l2/client/secret.ts:142).
+      invalid("box_size", "Choose One line for a password box.");
+    } else if (size === "several_lines") {
+      look.box_size = size;
+    } else if (size !== "one_line") {
+      invalid("box_size", "Choose One line or Several lines.");
+    }
+  }
   if (layout !== undefined) {
     if (node.type !== "AddressAutocompleteQuestion") {
       invalid("layout_boxes", "Layout of the boxes is for Address parts only.");

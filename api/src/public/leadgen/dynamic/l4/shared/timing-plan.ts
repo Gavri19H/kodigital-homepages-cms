@@ -1,8 +1,8 @@
-import type { ContinueTiming } from "./types";
+import { isButtonPartId, type ContinueTiming, type VisualTiming } from "./types";
 
 export const TIMER_DEFAULT_SECONDS = 7;
 
-type TimingProblem = "mode" | "fields" | "seconds" | "precision" | "fill";
+type TimingProblem = "mode" | "fields" | "seconds" | "precision" | "fill" | "part" | "until";
 
 export function checkTiming(value: unknown): ContinueTiming | TimingProblem {
   if (!value || typeof value !== "object" || Array.isArray(value)) return "mode";
@@ -11,8 +11,24 @@ export function checkTiming(value: unknown): ContinueTiming | TimingProblem {
 
   const settings = value as Record<string, unknown>;
   const mode = settings.mode;
-  if (mode === "visual" && keys.length === 2 && settings.after === "unlock") return { mode, after: "unlock" };
-  if (mode === "visual" || mode === "slides" || mode === "valid_answers") return keys.length === 1 ? { mode } : "fields";
+  if (mode === "visual") {
+    if (keys.some(key => key !== "mode" && key !== "after" && key !== "part" && key !== "until")) return "fields";
+    const timing: VisualTiming = { mode };
+    if (keys.includes("after")) {
+      if (settings.after !== "unlock") return "fields";
+      timing.after = settings.after;
+    }
+    if (keys.includes("part")) {
+      if (!isButtonPartId(settings.part) || !settings.part.trim()) return "part";
+      timing.part = settings.part;
+    }
+    if (keys.includes("until")) {
+      if (settings.until !== "dimmed" && settings.until !== "hidden") return "until";
+      timing.until = settings.until;
+    }
+    return timing;
+  }
+  if (mode === "slides" || mode === "valid_answers") return keys.length === 1 ? { mode } : "fields";
   if (mode !== "timer") return "mode";
   if (keys.some(key => key !== "mode" && key !== "seconds" && key !== "fill")) return "fields";
 

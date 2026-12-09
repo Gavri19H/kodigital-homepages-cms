@@ -10,10 +10,12 @@ import { widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapt
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { createControlRenderer, multiChoiceLabels, renderControl, renderTabStrip } from "./render";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
+import { buttonTimingFieldsScript } from "./spec/parts-button";
 import type {
   Binding, CatalogueControl, ControlId, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, WidgetBinding,
 } from "./types";
 import { inspectorWidgets } from "./widgets";
+import { numberRangeScript } from "./widgets/answers-table";
 
 function mergedBindings(): Record<ControlId, Binding> {
   return Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings));
@@ -674,6 +676,7 @@ export function inspectorClientScript(): string {
       if (session) populateReadOnly(id, fields[id], binding, draftRecord(session));
     });
   }
+  ${buttonTimingFieldsScript}
   function showField(id, session, shown) {
     var field = fields[id];
     var binding = data.bindings[id];
@@ -690,6 +693,11 @@ export function inspectorClientScript(): string {
     if (!session) {
       clearSource(id);
       if (binding.kind === 'readonly') populateReadOnly(id, field, binding, null);
+      return;
+    }
+    if (!prepareButtonTimingField(binding, field, shown)) {
+      field.hidden = true;
+      clearSource(id);
       return;
     }
     var path = bindField(id, session);
@@ -947,6 +955,15 @@ export function inspectorClientScript(): string {
       }
     }
   }
+  // The choice_look validator requires at least one field. Only an edit to
+  // Look can clear this group here, and a sibling from the canvas still wins.
+  function removeEmptyAnswerLook(record, paths) {
+    if (paths.indexOf('props.dyn.choice_look.look') === -1) return;
+    var layout = readPath(record, 'props.dyn.choice_look');
+    if (layout && typeof layout === 'object' && !Array.isArray(layout) && !Object.keys(layout).length) {
+      delete record.props.dyn.choice_look;
+    }
+  }
   function edits(session) {
     var owner = session.owner;
     var writes = new Map(session.selectionWrites);
@@ -970,6 +987,7 @@ export function inspectorClientScript(): string {
       if (JSON.stringify(readPath(owner.snapshot, initial)) === JSON.stringify(after)) writes.delete(initial);
       else writes.set(initial, { control: control, path: path, bound: bound });
     }, owner.snapshot);
+    removeEmptyAnswerLook(result.record, result.paths);
     owner.paths = writes;
     session.draft = result;
     return result;
@@ -995,6 +1013,7 @@ export function inspectorClientScript(): string {
         writePath(record, destination, undefined);
       }
     });
+    removeEmptyAnswerLook(record, result.paths);
   }
   function projectEdits(session, record, result) {
     // The canvas may have edited siblings or children since this selection.
@@ -1348,6 +1367,7 @@ export function inspectorClientScript(): string {
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf };
   ${widgetClientTable()}
+  ${numberRangeScript}
 }());`;
 }
 

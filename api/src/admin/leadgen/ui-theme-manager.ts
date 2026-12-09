@@ -47,6 +47,7 @@ import type { Env } from "../../env";
 import { escapeHtml } from "../templates/layout";
 import { apiJson, leadgenPageShell, leadgenStandalonePageShell, branding, type UiContext } from "./ui";
 import { parseJsonColumn } from "./offers-handlers";
+import { colourBaseData, colourLinksHtml, colourModeHtml, COLOUR_TOOLS_SCRIPT, COLOUR_TOOLS_STYLE } from "./inspector/widgets/colour";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { DYN_THEME_GROUP_KEYS } from "../../public/leadgen/dynamic/shared/theme-groups";
 import {
@@ -1284,6 +1285,7 @@ function renderCenterEditor(
       <div style="font-size:12.5px;color:${TM_COLOR.themeUse};margin-bottom:24px">${escapeHtml(themeUseLine(matches))}</div>
 
       <div id="tm-panel-colours">
+      <div data-colour-tabs></div><div data-colour-main>
       <div style="font-size:11px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:${TM_COLOR.sectionEyebrow};margin-bottom:13px">Colors — semantic roles</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px 22px;margin-bottom:11px">
         ${colorRows}
@@ -1294,7 +1296,9 @@ function renderCenterEditor(
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px 22px;margin-bottom:24px">
         ${extraColorRows}
       </div>
-
+      ${colourModeHtml(theme.extra_roles?.button_primary_bg?.toLowerCase() === theme.roles.brand_primary.toLowerCase())}
+      </div>
+      ${colourLinksHtml(false)}
       </div>
 
       <div id="tm-panel-type">
@@ -1486,6 +1490,7 @@ function renderRightPanel(
 // Every wrapped column is reached by .tm-body's own overflow-y:auto (driven at
 // 1280: scrollTop 1470 brings the A/B rail into the viewport).
 export const THEME_MGR_STYLES = `
+${COLOUR_TOOLS_STYLE}
 .tm-tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:18px;border-bottom:1px solid ${TM_COLOR.divider}}
 .tm-tabs [role="tab"]{border:0;border-bottom:2px solid transparent;background:transparent;color:${TM_COLOR.fieldLabel};padding:7px 9px;cursor:pointer;font:inherit;text-decoration:none}
 .tm-tabs [aria-selected="true"]{border-bottom-color:${TM_COLOR.navy};color:${TM_COLOR.navy};font-weight:700}
@@ -1744,48 +1749,62 @@ export const THEME_MGR_SCRIPT = `
     return value.replace(${SHORT_HEX}, '${EXPANDED_HEX}').toLowerCase();
   }
 
+  ${COLOUR_TOOLS_SCRIPT}
   function wireHexInputs() {
     var inputs = document.querySelectorAll('[data-tm-hex], [data-tm-colour]');
-    var pending = {};
-    var i;
-    for (i = 0; i < inputs.length; i++) {
-      (function (el) {
-        el.addEventListener('change', function () {
-          var value = el.value;
-          var top = el.getAttribute('data-top') || 'roles';
-          var role = el.getAttribute('data-role');
-          var themeId = el.getAttribute('data-theme-id');
-          var code = colourCode(value);
-          if (code === (pending[role] ? pending[role].code : colourCode(el.getAttribute('value')))) { return; }
-          var edit = { code: code };
-          pending[role] = edit;
-          var patch = {};
-          patch[top] = {};
-          patch[top][role] = value;
-          patchTheme(themeId, patch, function (record) {
-            var hex = record[top][role];
-            var pickerValue = colourCode(hex);
-            for (var j = 0; j < inputs.length; j++) {
-              var peer = inputs[j];
-              if (peer.getAttribute('data-role') !== role) { continue; }
-              var display = peer.hasAttribute('data-tm-colour') ? pickerValue : hex;
-              // An operator may already be typing the next exact code.
-              if (colourCode(peer.value) === colourCode(peer === el ? value : peer.getAttribute('value'))) { peer.value = display; }
-              peer.setAttribute('value', display);
-            }
-            var defaultNote = document.querySelector('[data-tm-default="' + role + '"]');
-            if (defaultNote) { defaultNote.hidden = true; }
-            var swatches = document.querySelectorAll('[data-tm-swatch="' + role + '"]');
-            for (var k = 0; k < swatches.length; k++) {
-              if (swatches[k].getAttribute('data-theme-id') === themeId) { swatches[k].style.backgroundColor = hex; }
-            }
-            if (role === 'brand_primary') {
-              document.querySelector('[data-tm-brand-code]').textContent = 'brand ' + hex;
-            }
-          }).then(function () { if (pending[role] === edit) { delete pending[role]; } });
-        });
-      })(inputs[i]);
+    if (!inputs.length) return;
+    var panel = document.getElementById('tm-panel-colours');
+    var themeId = inputs[0].getAttribute('data-theme-id');
+    var tokens = ${JSON.stringify({ ...THEME_RECORD_ROLE_TO_TOKEN_ROLE, ...THEME_RECORD_EXTRA_ROLE_TO_TOKEN_ROLE })};
+    var exact = {}, pending = {};
+    Array.prototype.forEach.call(inputs, function (el) {
+      var role = tokens[el.getAttribute('data-role')];
+      if (el.hasAttribute('data-tm-hex')) exact[role] = el;
+      el.addEventListener('change', function () {
+        var previous = pending[role] ? pending[role][role] : el.getAttribute('value');
+        if (colourCode(el.value) !== colourCode(previous)) tools.edit(role, el.value, el);
+      });
+    });
+    function read(role) {
+      return pending[role] ? pending[role][role] : exact[role].getAttribute('value') || undefined;
     }
+    function save(changes, origin) {
+      var patch = {};
+      var edited = Object.keys(changes);
+      edited.forEach(function (role) {
+        var field = exact[role], top = field.getAttribute('data-top');
+        if (!patch[top]) patch[top] = {};
+        patch[top][field.getAttribute('data-role')] = changes[role];
+        pending[role] = changes;
+      });
+      patchTheme(themeId, patch, function (record) {
+        edited.forEach(function (role) {
+          var field = exact[role], key = field.getAttribute('data-role');
+          var hex = record[field.getAttribute('data-top')][key];
+          Array.prototype.forEach.call(inputs, function (peer) {
+            if (peer.getAttribute('data-role') !== key) return;
+            var display = peer.hasAttribute('data-tm-colour') ? colourCode(hex) : hex;
+            // Preserve any newer text the operator is still typing.
+            var previous = peer === origin ? changes[role] : peer.getAttribute('value');
+            if (colourCode(peer.value) === colourCode(previous)) peer.value = display;
+            peer.setAttribute('value', display);
+          });
+          var defaultNote = document.querySelector('[data-tm-default="' + key + '"]');
+          if (defaultNote) defaultNote.hidden = true;
+          var swatches = document.querySelectorAll('[data-tm-swatch="' + key + '"]');
+          Array.prototype.forEach.call(swatches, function (swatch) {
+            if (swatch.getAttribute('data-theme-id') === themeId) swatch.style.backgroundColor = hex;
+          });
+          if (key === 'brand_primary') document.querySelector('[data-tm-brand-code]').textContent = 'brand ' + hex;
+        });
+      }).then(function () {
+        edited.forEach(function (role) { if (pending[role] === changes) delete pending[role]; });
+        tools.refresh();
+      });
+    }
+    mountColourTabs(panel, 'tm-colours');
+    var tools = mountColourTools(panel, read, save);
+    tools.populate(false, JSON.parse(document.querySelector('[data-colour-base]').textContent));
   }
 
   function logoColours(image) {
@@ -2279,7 +2298,7 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
     ${centerHtml}
     ${rightHtml}
   </div>
-</div>`;
+</div>${selected ? colourBaseData() : ""}`;
 
   // F13 (MAJOR-2): the clip reveal's include moved UP, out of this page and
   // out of quotes-tabs/themes.ts, into the two leadgen shells below — one
