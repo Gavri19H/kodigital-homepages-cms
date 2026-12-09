@@ -8,7 +8,7 @@ const MAX_TEXT = 1000;
 const MAX_NAME = 80;
 const OPTIONAL_TEXT_LIMITS = { date: 40, country: 80 } as const;
 const REVIEW_FIELDS = ["stars", "text", "name", "photo_letter", "date", "country", "verified_tag"] as const;
-const PART_KEYS = new Set(["reviews", "fields", "layout", "name_place", "card", "columns_desktop", "dyn"]);
+const PART_KEYS = new Set(["reviews", "fields", "order", "stars_shown", "layout", "name_place", "card", "columns_desktop", "dyn"]);
 const ROW_KEYS = new Set(["stars", "text", "name", "photo", "date", "country", "verified"]);
 
 type ReviewField = (typeof REVIEW_FIELDS)[number];
@@ -28,6 +28,8 @@ interface Review {
 export interface ReviewsProps {
   reviews: Review[];
   fields?: ReviewField[];
+  order?: "as_listed" | "shuffled";
+  stars_shown?: boolean;
   layout?: "stack" | "carousel" | "grid";
   name_place?: "under_text" | "above_photo";
   card?: "plain" | "outline" | "filled";
@@ -158,6 +160,15 @@ export function readReviewsProps(props: unknown, issues?: DynIssue[]): ReviewsPr
   if (Object.hasOwn(props, "fields")) {
     const fields = readFields(props.fields, issue);
     if (fields) result.fields = fields;
+  }
+  if (Object.hasOwn(props, "order")) {
+    const order = props.order;
+    if (order === "as_listed" || order === "shuffled") result.order = order;
+    else issue("props.order", "Choose As listed or Shuffled for each visitor.");
+  }
+  if (Object.hasOwn(props, "stars_shown")) {
+    if (typeof props.stars_shown === "boolean") result.stars_shown = props.stars_shown;
+    else issue("props.stars_shown", "Choose Shown or Hidden for the stars.");
   }
   const rows = props.reviews;
   if (!Array.isArray(rows) || rows.length === 0) {

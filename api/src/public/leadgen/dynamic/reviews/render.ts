@@ -14,8 +14,11 @@ function renderAvatar(photo: string | undefined, name: string | undefined): stri
   return renderRating({ ...RATING_DEFAULTS, show: "avatar", avatar: photo ? { picture: photo } : { letter } });
 }
 
-export function renderReviews({ reviews, fields: selectedFields, layout = "stack", name_place, dyn }: ReviewsProps): string {
+export function renderReviews({
+  reviews, fields: selectedFields, layout = "stack", name_place, order, stars_shown, dyn,
+}: ReviewsProps): string {
   const fields = selectedFields ?? ["stars", "text", "name"];
+  const showStars = stars_shown !== false && fields.includes("stars");
   const showAvatar = selectedFields ? fields.includes("photo_letter") : name_place === "above_photo";
   const cards: string[] = [];
   // An authored show_as already loads and configures the shared Slides pack.
@@ -34,7 +37,7 @@ export function renderReviews({ reviews, fields: selectedFields, layout = "stack
     const byline = name ? `<${nameTag} data-lg-review-name style="font-weight:600;white-space:pre-wrap">${escapeHtml(name)}</${nameTag}>` : "";
     const content = [
       nameAbove ? `<figcaption style="display:flex;align-items:center;gap:var(--lg-space-sm)">${avatar}${byline}</figcaption>` : avatar,
-      fields.includes("stars") && stars !== undefined ? renderRating({ stars, colour: RATING_DEFAULTS.colour, show: "stars" }) : "",
+      showStars && stars !== undefined ? renderRating({ stars, colour: RATING_DEFAULTS.colour, show: "stars" }) : "",
       fields.includes("text") ? quote : "",
       !nameAbove && fields.includes("name") ? byline : "",
       details,
@@ -42,7 +45,8 @@ export function renderReviews({ reviews, fields: selectedFields, layout = "stack
     if (!content) continue;
     const spacing = layout === "stack" && cards.length > 0 ? ";margin-block-start:var(--lg-space-sm)" : "";
     const deck = deckPack && cards.length === 0 ? ` data-lg-review-slides="/lg/runtime/dyn/${escapeHtml(deckPack.file)}"` : "";
-    cards.push(`<figure data-lg-review-card${deck} style="${cardStyle}${spacing}">${content}</figure>`);
+    const shuffle = deck && order === "shuffled" ? " data-lg-review-shuffle" : "";
+    cards.push(`<figure data-lg-review-card${deck}${shuffle} style="${cardStyle}${spacing}">${content}</figure>`);
   }
   if (layout === "grid" && cards.length > 0) {
     return `<div class="lg-grid-container" style="--lg-gc-cols-d:2;--lg-gc-cols-m:1;gap:var(--lg-space-sm);margin:0">${cards.join("")}</div>`;
