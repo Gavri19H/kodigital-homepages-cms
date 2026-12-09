@@ -1,7 +1,7 @@
 {
   "ALL /*": {
     "effect": "none",
-    "reason": "Host gates, request logging and tenant resolution run as middleware (src/index.ts:86, src/index.ts:130, src/public/middleware.ts:79)."
+    "reason": "Host gates, request logging and tenant resolution run as middleware (src/index.ts:98, src/index.ts:140, src/public/middleware.ts:79)."
   },
   "ALL /admin": {
     "effect": "none",
@@ -13,7 +13,7 @@
   },
   "ALL /admin/conversions/*": {
     "effect": "none",
-    "reason": "Adds an access warning to authenticated Conversions HTML (src/admin/conversions/bootstrap-warning.ts:58)."
+    "reason": "Adds an access warning to authenticated Conversions HTML (src/admin/conversions/bootstrap-warning.ts:62)."
   },
   "ALL /admin/leadgen": {
     "effect": "none",
@@ -33,11 +33,11 @@
   },
   "POST /admin/media": {
     "effect": "none",
-    "reason": "Adds a library asset under a fresh storage key. Attaching it is a separate write (src/media/upload.ts:87)."
+    "reason": "Adds a library asset under a fresh storage key. Attaching it is a separate write (src/media/upload.ts:88)."
   },
   "ALL /admin/reporting/*": {
     "effect": "none",
-    "reason": "Adds an access warning to authenticated Reporting HTML (src/admin/conversions/bootstrap-warning.ts:58)."
+    "reason": "Adds an access warning to authenticated Reporting HTML (src/admin/conversions/bootstrap-warning.ts:62)."
   },
   "ALL /api/admin/*": {
     "effect": "none",
@@ -141,11 +141,11 @@
   },
   "PUT /api/admin/conversions/provider-connections/:connection_id/meta": {
     "effect": "none",
-    "reason": "Saves private Meta provider configuration for conversion delivery (src/admin/conversions/router.ts:245)."
+    "reason": "Saves private Meta provider configuration for conversion delivery (src/admin/conversions/router.ts:270)."
   },
   "ALL /api/admin/conversions/v1/*": {
     "effect": "none",
-    "reason": "Forwards authorized Conversions operations to the private Core service (src/admin/conversions/proxy.ts:742)."
+    "reason": "Forwards authorized Conversions operations to the private Core service (src/admin/conversions/proxy.ts:796)."
   },
   "PATCH /api/admin/domains/:id": {
     "effect": "purges",
@@ -203,31 +203,31 @@
   },
   "POST /api/admin/leadgen/auctions/:id/buckets": {
     "effect": "none",
-    "reason": "F27: adds an Auction Bucket and its shares, read only by the visitor's results request; never touches leadgen_auctions or a fingerprinted column (src/admin/leadgen/auction-buckets-handlers.ts:375)."
+    "reason": "F27: adds an Auction Bucket and its shares, read only by the visitor's results request; never touches leadgen_auctions or a fingerprinted column (src/admin/leadgen/auction-buckets-handlers.ts:456)."
   },
   "PUT /api/admin/leadgen/auctions/:id/buckets/order": {
     "effect": "none",
-    "reason": "F27: reorders an Auction's Buckets, read only by the visitor's results request (src/admin/leadgen/auction-buckets-handlers.ts:546)."
+    "reason": "F27: reorders an Auction's Buckets, read only by the visitor's results request (src/admin/leadgen/auction-buckets-handlers.ts:627)."
   },
   "PATCH /api/admin/leadgen/auctions/:id/buckets/:bucket_id": {
     "effect": "none",
-    "reason": "F27: edits a Bucket and its shares, read only by the visitor's results request; never touches leadgen_auctions or a fingerprinted column (src/admin/leadgen/auction-buckets-handlers.ts:506)."
+    "reason": "F27: edits a Bucket and its shares, read only by the visitor's results request; never touches leadgen_auctions or a fingerprinted column (src/admin/leadgen/auction-buckets-handlers.ts:587)."
   },
   "DELETE /api/admin/leadgen/auctions/:id/buckets/:bucket_id": {
     "effect": "none",
-    "reason": "F27: soft-deletes a Bucket and its shares, read only by the visitor's results request (src/admin/leadgen/auction-buckets-handlers.ts:570)."
+    "reason": "F27: soft-deletes a Bucket and its shares, read only by the visitor's results request (src/admin/leadgen/auction-buckets-handlers.ts:651)."
   },
   "POST /api/admin/leadgen/auctions/:id/simulate": {
     "effect": "none",
-    "reason": "Runs an admin simulation using sample answers and context (src/admin/leadgen/auctions-handlers.ts:2142)."
+    "reason": "Runs an admin simulation using sample answers and context (src/admin/leadgen/auctions-handlers.ts:2267)."
   },
   "POST /api/admin/leadgen/component-presets": {
     "effect": "none",
-    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:3668)."
+    "reason": "Saves a reusable component in the Studio preset library (src/admin/leadgen/sections-handlers.ts:3675)."
   },
   "DELETE /api/admin/leadgen/component-presets/:name": {
     "effect": "none",
-    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:3678)."
+    "reason": "Removes the named preset from the Studio library (src/admin/leadgen/sections-handlers.ts:3685)."
   },
   "ALL /api/admin/leadgen/dyn/*": {
     "effect": "purges",
@@ -334,15 +334,15 @@
   },
   "POST /api/admin/leadgen/offers/:id/payload-schemas": {
     "effect": "none",
-    "reason": "Updates provider payload mappings in place. Cached shells use mapping row IDs (src/admin/leadgen/offers-handlers.ts:2996, src/public/leadgen/config-dto.ts:871)."
+    "reason": "Updates provider payload mappings in place. Cached shells use mapping row IDs (src/admin/leadgen/offers-handlers.ts:3021, src/public/leadgen/config-dto.ts:892)."
   },
   "POST /api/admin/leadgen/offers/:id/payload-schemas/from-example": {
     "effect": "none",
-    "reason": "Creates the outbound provider payload schema from a sample (src/admin/leadgen/offers-handlers.ts:3045)."
+    "reason": "Creates the outbound provider payload schema from a sample (src/admin/leadgen/offers-handlers.ts:3070)."
   },
   "POST /api/admin/leadgen/offers/:id/payload/sample-answers": {
     "effect": "none",
-    "reason": "Builds sample answers for the operator’s provider test (src/admin/leadgen/payload-builder-handlers.ts:1055)."
+    "reason": "Builds sample answers for the operator’s provider test (src/admin/leadgen/payload-builder-handlers.ts:1082)."
   },
   "PUT /api/admin/leadgen/offers/:id/payload/sample-answers": {
     "effect": "none",
@@ -350,7 +350,7 @@
   },
   "POST /api/admin/leadgen/offers/:id/test": {
     "effect": "none",
-    "reason": "Runs a provider test and records the sample response and diagnostics (src/admin/leadgen/payload-builder-handlers.ts:682)."
+    "reason": "Runs a provider test and records the sample response and diagnostics (src/admin/leadgen/payload-builder-handlers.ts:683)."
   },
   "POST /api/admin/leadgen/quotes": {
     "effect": "purges",
@@ -435,7 +435,7 @@
   "PATCH /api/admin/leadgen/sections/:id": {
     "effect": "purges",
     "proof": "edge-purge-leadgen-bundle-inputs.test.ts",
-    "reason": "Each placed section’s full row and its answer-map version feed the prepared funnel (src/public/leadgen/resolver.ts:2199, src/public/leadgen/config-dto.ts:871)."
+    "reason": "Each placed section’s full row and its answer-map version feed the prepared funnel (src/public/leadgen/resolver.ts:2240, src/public/leadgen/config-dto.ts:892)."
   },
   "POST /api/admin/leadgen/sections/:id/check-save": {
     "effect": "none",
@@ -447,7 +447,7 @@
   },
   "POST /api/admin/leadgen/sections/:id/validate-payload": {
     "effect": "none",
-    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:3394)."
+    "reason": "Returns validation results for a sample section payload (src/admin/leadgen/sections-handlers.ts:3405)."
   },
   "POST /api/admin/leadgen/sections/check-save": {
     "effect": "none",
@@ -455,7 +455,7 @@
   },
   "POST /api/admin/leadgen/sections/preview": {
     "effect": "none",
-    "reason": "Renders draft components with preview settings for the Studio (src/admin/leadgen/sections-handlers.ts:2522)."
+    "reason": "Renders draft components with preview settings for the Studio (src/admin/leadgen/sections-handlers.ts:2529)."
   },
   "POST /api/admin/leadgen/themes": {
     "effect": "purges",
@@ -687,7 +687,7 @@
   },
   "HEAD /assets/admin/conversions/:fileName": {
     "effect": "none",
-    "reason": "Reads headers for a pinned Conversions admin asset (src/admin/conversions/router.ts:187)."
+    "reason": "Reads headers for a pinned Conversions admin asset (src/admin/conversions/router.ts:210)."
   },
   "ALL /assets/admin/reporting/*": {
     "effect": "none",
@@ -695,7 +695,7 @@
   },
   "HEAD /assets/admin/reporting/:fileName": {
     "effect": "none",
-    "reason": "Reads headers for a pinned Reporting admin asset (src/admin/conversions/router.ts:187)."
+    "reason": "Reads headers for a pinned Reporting admin asset (src/admin/conversions/router.ts:210)."
   },
   "ALL /lg": {
     "effect": "none",
@@ -735,11 +735,11 @@
   },
   "ALL /api/admin/conversions/people": {
     "effect": "none",
-    "reason": "src/admin/conversions/people.ts:384 is an access guard for the CMS-only Conversions team list (D1 conversion people tables); it changes no public page or cached asset."
+    "reason": "src/admin/conversions/people.ts:406 is an access guard for the CMS-only Conversions team list (D1 conversion people tables); it changes no public page or cached asset."
   },
   "ALL /api/admin/conversions/people/*": {
     "effect": "none",
-    "reason": "src/admin/conversions/people.ts:389 is an access guard for the CMS-only Conversions team routes; it changes no public page or cached asset."
+    "reason": "src/admin/conversions/people.ts:145 is an access guard for the CMS-only Conversions team routes; it changes no public page or cached asset."
   },
   "POST /api/admin/conversions/double-count-check": {
     "effect": "none",
@@ -763,6 +763,6 @@
   },
   "PUT /api/admin/conversions/provider-connections/:connection_id/platform/:adapter_type": {
     "effect": "none",
-    "reason": "src/admin/conversions/router.ts:311 saves an ad platform sending approval in the CMS provider tables; no public page or cached asset changes."
+    "reason": "src/admin/conversions/router.ts:326 saves an ad platform sending approval in the CMS provider tables; no public page or cached asset changes."
   }
 }

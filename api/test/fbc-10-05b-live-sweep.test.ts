@@ -116,22 +116,16 @@ async function openStudio(fixture: Fixture, publicId: string, inspector = false)
   // (ui-section-studio.ts:20859–20908), the offers panel's answer-key repair
   // (:19778–19783, :19804–19822), and its save collector (:20351–20468, :20739–20746).
   const start = script.indexOf("(function () {\n  var dataEl = document.getElementById('lg-section-data')");
-  const marker = "  var ROLE_VALUES =";
-  const palette = script.match(/^  var CHOICE_EMOJI_PALETTE = .*;$/m);
-  if (start < 0 || !script.includes(marker, start) || !palette) throw new Error("Missing Studio save bootstrap");
+  // L9b-10 URL at load; select after the island's initialisers (L10-INT3-1)
+  const firstPaint = script.indexOf("  // --- first paint", start);
+  if (start < 0 || firstPaint < 0) throw new Error("Missing Studio save bootstrap");
   const errors: unknown[][] = [];
-  const studio = runInNewContext(script.slice(start).replace(marker, `
-    ${palette[0]}
-    currentInspectorTab = 'content';
+  const studio = runInNewContext(script.slice(start, firstPaint) + `
     applyContinueModeEligibility();
     selectedQuestionId = findDefaultSelectionId();
     scopeState = selectedQuestionId ? 'component' : 'section';
     if (typeof inspectorApi !== 'undefined' && inspectorApi.select) inspectorApi.select(selectedNode());
-    providerBaseline = {};
     walkTree(state.content.components, 1, snapshotProviderValues);
-    undoStack = [];
-    redoStack = [];
-    answerKeyRepairs = {};
     offersData = loadedOffers;
     repairStaleAnswerKeys();
     return {
@@ -139,8 +133,9 @@ async function openStudio(fixture: Fixture, publicId: string, inspector = false)
       ready: function () { return !hasSectionGroups || dynSectionReady; },
       collect: function () { fillNewChoicesOnLists(); return collectSection(); }
     };
-  ` + marker), {
-    document, loadedOffers: await offers.json(), window: { document, location: new URL(path, "https://studio.test") }, URLSearchParams,
+  }());`, {
+    document, loadedOffers: await offers.json(), window: { document, location: new URL(path, "https://studio.test"), addEventListener() {} },
+    URL, URLSearchParams,
     Event, MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
     console: { error: (...args: unknown[]) => { errors.push(args.map(String)); } },
     fetch: (url: string, init?: RequestInit) => admin.request(url, init, fixture.bindings),

@@ -4870,7 +4870,7 @@ export const QUOTE_EDITOR_SCRIPT = `
         var analyticsChanged = siteAnalyticsEdited(analytics);
         if (analyticsChanged) {
           if (overrides !== null && !isRecordVal(overrides)) {
-            showMsg('lg-quote-error', 'The saved site settings must be a JSON object to change the Analytics ID.');
+            showMsg('lg-quote-error', 'We could not read the saved settings for this site, so you cannot change its Analytics ID here.');
             return;
           }
           var nextId = draft.trim();
