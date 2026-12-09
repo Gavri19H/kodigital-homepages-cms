@@ -8,7 +8,7 @@ const typedParts = [
 ] as const;
 
 type BoxLayout = "street_then_city_state" | "one_under_another" | "one_box_only";
-type InputLook = { layout_boxes?: BoxLayout };
+type InputLook = { layout_boxes?: BoxLayout; clear_button_box?: boolean };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -21,6 +21,25 @@ function hasSingleAddressBox(node: Record<string, unknown>): boolean {
     LEADGEN_ADDRESS_FIELD_KINDS.some(kind => kind === fields[0].field);
 }
 
+function readMessages(raw: unknown, issues: DynIssue[]): { if_not_answered: string } | undefined {
+  const invalid = (path: string, message: string) => issues.push({ path, code: "invalid_messages", message });
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) {
+    invalid("", "Choose message settings for this question, or clear them.");
+    return undefined;
+  }
+  for (const key of Object.keys(raw)) {
+    if (key !== "if_not_answered") invalid(key, "This message setting is unavailable.");
+  }
+  const text = raw.if_not_answered;
+  if (text === undefined) return undefined;
+  if (typeof text !== "string" || [...text].length > 120) {
+    invalid("if_not_answered", "Enter a message of up to 120 characters.");
+    return undefined;
+  }
+  return text.trim() ? { if_not_answered: text } : undefined;
+}
+
 function readInputLook(raw: unknown, node: Record<string, unknown>, issues: DynIssue[]): InputLook | undefined {
   const invalid = (path: string, message: string) => issues.push({ path, code: "invalid_input_look", message });
   if (raw === undefined) return undefined;
@@ -29,20 +48,31 @@ function readInputLook(raw: unknown, node: Record<string, unknown>, issues: DynI
     return undefined;
   }
   for (const key of Object.keys(raw)) {
-    if (key !== "layout_boxes") invalid(key, "This setting is unavailable for this input.");
+    if (key !== "layout_boxes" && key !== "clear_button_box") invalid(key, "This setting is unavailable for this input.");
   }
-  const layout = raw.layout_boxes;
-  if (layout === undefined) return undefined;
-  if (node.type !== "AddressAutocompleteQuestion") {
-    invalid("layout_boxes", "Layout of the boxes is for Address parts only.");
-  } else if (layout !== "street_then_city_state" && layout !== "one_under_another" && layout !== "one_box_only") {
-    invalid("layout_boxes", "Choose Street, then city · state · ZIP, One under another, or One box only.");
-  } else if (layout === "one_box_only" && !hasSingleAddressBox(node)) {
-    invalid("layout_boxes", "One box only needs a single address box. Use Plain text address, or pick another layout.");
-  } else {
-    return { layout_boxes: layout };
+  const look: InputLook = {};
+  const { layout_boxes: layout, clear_button_box: clear } = raw;
+  if (layout !== undefined) {
+    if (node.type !== "AddressAutocompleteQuestion") {
+      invalid("layout_boxes", "Layout of the boxes is for Address parts only.");
+    } else if (layout !== "street_then_city_state" && layout !== "one_under_another" && layout !== "one_box_only") {
+      invalid("layout_boxes", "Choose Street, then city · state · ZIP, One under another, or One box only.");
+    } else if (layout === "one_box_only" && !hasSingleAddressBox(node)) {
+      invalid("layout_boxes", "One box only needs a single address box. Use Plain text address, or pick another layout.");
+    } else {
+      look.layout_boxes = layout;
+    }
   }
-  return undefined;
+  if (clear !== undefined) {
+    if (node.type !== "DateQuestion") {
+      invalid("clear_button_box", "Clear (×) button in the box is for Date parts only.");
+    } else if (typeof clear !== "boolean") {
+      invalid("clear_button_box", "Turn the Clear (×) button on or off.");
+    } else if (clear) {
+      look.clear_button_box = true;
+    }
+  }
+  return Object.keys(look).length ? look : undefined;
 }
 
 export const inputLook: DynOptionGroupDef = {
@@ -62,4 +92,20 @@ export const inputLook: DynOptionGroupDef = {
   },
 };
 
-export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook];
+const messages: DynOptionGroupDef = {
+  lane: "l1",
+  key: "messages",
+  forTypes: [
+    ...typedParts, "ButtonAnswerGroup", "TwoButtonYesNo", "IconCardAnswerGrid", "ImageCardAnswerGrid",
+    "MultiChoiceCardGroup", "NumberRangeQuestion", "QuestionGrid",
+  ],
+  packs: ["l1-inputs"],
+  validate(value) {
+    const issues: DynIssue[] = [];
+    readMessages(value, issues);
+    return issues;
+  },
+  project: value => readMessages(value, []),
+};
+
+export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages];
