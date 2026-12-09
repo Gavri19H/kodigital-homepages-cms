@@ -1,10 +1,69 @@
+import { CHOICE_UNITS_KEY, L2_KEYS } from "../../../../public/leadgen/dynamic/l2/shared/types";
+import { escapeHtml } from "../../../templates/layout";
+import { groups } from "../../dynamic/l2/units";
 import { registerInspectorWidget } from "../adapter";
 
 export const WIDGET_ID = "units";
 
+function unitsHtml(): string {
+  return groups.map(({ key, target, html }) => {
+    if (key !== L2_KEYS.units && key !== CHOICE_UNITS_KEY) return "";
+    if (target.kind !== "component" || target.forTypes === "*") return "";
+    return `<template data-insp-units="${key}" data-types="${escapeHtml(target.forTypes.join(" "))}"><div>${html()}</div></template>`;
+  }).join("");
+}
+
 registerInspectorWidget({
   id: WIDGET_ID,
   lane: "3",
-  owns: [],
-  source: { kind: "script", html: () => "", script: "" },
+  owns: [`props.dyn.${L2_KEYS.units}`, `props.dyn.${CHOICE_UNITS_KEY}`],
+  source: {
+    kind: "script",
+    html: unitsHtml,
+    // adapter.ts:39–47 binds one fixed key or runs a script in the inspector closure.
+    // Its dynGroupWidget (99–138) calls the registered Studio group on a scratch copy.
+    script: `
+  window.__LG_INSPECTOR__.widget('${WIDGET_ID}', {
+    mount: function (slot, ctx) {
+      if (ctx.quoteId !== null) slot.setAttribute('data-quote-id', String(ctx.quoteId));
+      slot.unitsEditors = Array.from(slot.querySelectorAll('template[data-insp-units]'), function (template) {
+        var key = template.getAttribute('data-insp-units');
+        var panel = template.content.querySelector('div');
+        // Radio groups and help IDs share the document with the classic inspector and other parts.
+        ['name', 'id', 'aria-describedby'].forEach(function (attr) {
+          panel.querySelectorAll('[' + attr + ']').forEach(function (el) {
+            el.setAttribute(attr, ctx.controlId + '-' + el.getAttribute(attr));
+          });
+        });
+        slot.removeChild(template);
+        return { panel: panel, types: template.getAttribute('data-types').split(' '),
+          path: 'props.dyn.' + key, group: dynGroupWidget(key, 'Units') };
+      });
+      // Like studio-slots.ts:138–145, run the collector on input/change. It reveals
+      // the custom fields, updates labels and keeps the last valid edit as the user types.
+      slot.inspectorRememberEdit = function () {
+        if (slot.unitsEditor && slot.inspectorGroupDraft) slot.unitsEditor.group.collect(slot.unitsDraft, slot);
+      };
+    },
+    populate: function (record, slot) {
+      var editor = slot.unitsEditors.find(function (item) { return item.types.indexOf(record.type) !== -1; });
+      if (slot.unitsEditor !== editor) {
+        if (slot.unitsEditor) slot.removeChild(slot.unitsEditor.panel);
+        if (editor) slot.appendChild(editor.panel);
+        slot.unitsEditor = editor;
+      }
+      if (!editor) return;
+      slot.unitsDraft = cloneRecord(record);
+      editor.group.populate(record, slot);
+    },
+    collect: function (scratch, slot) {
+      var editor = slot.unitsEditor;
+      if (!editor || editor.types.indexOf(scratch.type) === -1) return;
+      // The group skips a DOM state it already collected (l2/units.ts:249–263).
+      // Keep its draft across input, Save and selection flushes, each with a fresh binder scratch.
+      editor.group.collect(slot.unitsDraft, slot);
+      writePath(scratch, editor.path, readPath(slot.unitsDraft, editor.path));
+    }
+  });`,
+  },
 });
