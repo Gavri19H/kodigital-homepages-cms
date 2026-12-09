@@ -67,7 +67,7 @@ import type { EffectiveTokens } from "./theme";
 // enum -> pre-vetted CSS-stack lookup (the SAME table headline_font/
 // body_font already render through); the footer's independent font family
 // reuses it rather than inventing a second lookup.
-import { THEME_RECORD_FONT_STACKS } from "./theme";
+import { followTheme, themeFooterPalette, THEME_RECORD_FONT_STACKS } from "./theme";
 import type {
   EffectiveFrameConfig,
   FrameBackConfig,
@@ -744,6 +744,7 @@ function renderFooterRegion(
   branding: SiteBranding | null,
   extraInner: string,
   sectionCount: number,
+  themePalette?: FrameFooterConfig["palette_scope"],
 ): string {
   const f = frame.footer;
   if (!f.enabled || f.show_on === "never") return "";
@@ -751,7 +752,7 @@ function renderFooterRegion(
   // model with its own palette/typography scope. ABSENT → the legacy FooterBar
   // composition below is byte-identical.
   if ((f.blocks ?? []).length > 0 || f.palette_scope !== undefined || f.typography_scope !== undefined) {
-    return renderFooterV2(frame, design, branding, extraInner, sectionCount);
+    return renderFooterV2(frame, design, branding, extraInner, sectionCount, footerScopeStyle(f, themePalette));
   }
   const hideMobile = f.hide_on_mobile || frame.mobile.hide_footer === true;
   const classes =
@@ -761,7 +762,7 @@ function renderFooterRegion(
     "footer",
     classes,
     renderFooterLegacyInner(f, design, branding) + extraInner,
-    ` data-show-on="${f.show_on}"${bakedHidden}`,
+    ` data-show-on="${f.show_on}"${bakedHidden}${themePalette ? footerScopeStyle(f, themePalette) : ""}`,
   );
 }
 
@@ -1107,9 +1108,8 @@ function renderDisclosureEntriesAt(d: FrameDisclosureConfig, location: "top" | "
 // 10H footer v2 — block model with an own palette/typography SCOPE (CSS custom
 // properties on the footer element only). Renders when footer.blocks is present;
 // the legacy FooterBar composition (renderFooterRegion) is untouched otherwise.
-function footerScopeStyle(f: FrameFooterConfig): string {
+function footerScopeStyle(f: FrameFooterConfig, ps = f.palette_scope): string {
   const pairs: string[] = [];
-  const ps = f.palette_scope;
   if (ps?.background !== undefined) pairs.push(`--lg-footer-bg:var(--lg-role-${ps.background})`);
   if (ps?.text !== undefined) pairs.push(`--lg-footer-fg:var(--lg-role-${ps.text})`);
   if (ps?.link !== undefined) pairs.push(`--lg-footer-link:var(--lg-role-${ps.link})`);
@@ -1306,6 +1306,7 @@ function renderFooterV2(
   branding: SiteBranding | null,
   extraInner: string,
   sectionCount: number,
+  scopeStyle: string,
 ): string {
   const f = frame.footer;
   if (!f.enabled || f.show_on === "never") return "";
@@ -1340,7 +1341,7 @@ function renderFooterV2(
   const bakedHidden = f.show_on === "final" && sectionCount > 1 ? " hidden" : "";
   return (
     `<div class="lg-frame-region ${classes}" data-frame-region="footer"` +
-    ` data-show-on="${f.show_on}"${bakedHidden}${footerScopeStyle(f)}>` +
+    ` data-show-on="${f.show_on}"${bakedHidden}${scopeStyle}>` +
     inner +
     extraInner +
     `</div>`
@@ -1551,6 +1552,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     branding,
     trustAt.footer + discFooter + backAt.footer + ctaFooter,
     sectionCount,
+    followTheme(effectiveTokens) ? themeFooterPalette(effectiveTokens.roles, frame.footer.palette_scope) : undefined,
   );
   // A footer-positioned back/trust must not vanish with a disabled footer —
   // exactly one affordance per config (§11.2): fall back to standalone regions

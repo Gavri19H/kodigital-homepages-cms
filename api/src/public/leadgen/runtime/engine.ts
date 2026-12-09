@@ -58,7 +58,8 @@ import {
   type LgAuctionResponse,
 } from "./auction-client";
 import { lgSearch, vehicleNames, vehicleQs, vehicleScan } from "./vehicle";
-/*LG_DYN*/ import type { LgDynRuntime, LgDynSection } from "../dynamic/client/hooks"; /*END_LG_DYN*/
+/*LG_DYN*/ import type { LgDynRuntime, LgDynSection } from "../dynamic/client/hooks";
+import { usesVariableSettings } from "../dynamic/l1/client/rules"; /*END_LG_DYN*/
 /*LG_DYN*/ if (__LG_DYN__) {
   var dynamic = (window as unknown as { __LG_DYN__?: LgDynRuntime }).__LG_DYN__!;
 } /*END_LG_DYN*/
@@ -834,6 +835,25 @@ export class LgEngine {
     }, tuple);
     if (hit) store.adoptSnapshot(hit.snapshot);
     /*LG_DYN*/ if (__LG_DYN__) {
+      if (usesVariableSettings(config)) {
+        // Resolve picker references for the engine's own dependency and Continue
+        // checks. The answer store stays keyed by the recorded field.
+        const evalAnswers = this.evalAnswers.bind(this);
+        this.evalAnswers = () => new Proxy(evalAnswers(), {
+          get(target, key) {
+            if (typeof key === "string" && key.startsWith("answer:")) return dynamic.vars(key);
+            return Reflect.get(target, key);
+          },
+        });
+        // The component pass runs immediately before the page/section Continue gate.
+        // Keep each ruled button's own verdict when the latter permits Continue.
+        const applyContinue = this.applyContinueVisibility.bind(this);
+        this.applyContinueVisibility = (section, el, last) => {
+          const hidden = last ? el.querySelectorAll("[data-lg-continue][data-lg-node][hidden]") : [];
+          applyContinue(section, el, last);
+          hidden.forEach(button => render.toggleHidden(button, false));
+        };
+      }
       dynamic.c("boot", {
         config,
         answers: () => store.answerValues(),
