@@ -3,9 +3,10 @@ import {
   primitiveViewOfNode, rewriteRetiredNodeToPrimitive, type LeadgenComponentNode,
 } from "../../../../public/leadgen/components/content-schema";
 import { funnelTokenRoleLabel } from "../../../../public/leadgen/designs/theme";
+import { KEYS_6A } from "../../../../public/leadgen/dynamic/keys/6a";
 import { isPendingMediaRef } from "../../../../public/view-models/media-url";
-import { allControlsOf } from "../engine";
-import type { Binding, ControlId, SpecFile } from "../types";
+import { allControlsOf, std } from "../engine";
+import type { Binding, ControlId, ScalarBinding, SpecFile } from "../types";
 
 const entries = [
   "part-divider",
@@ -18,7 +19,68 @@ const entries = [
   "part-sticky",
 ] as const;
 
+const groupBackground = KEYS_6A.find(key => key.id === "K6a-19")!;
+const spaces = { Small: "s", Medium: "m", Large: "l" };
+const cardSizes = { Small: "sm", Medium: "md", Large: "lg", "Extra large": "xl" };
+
+function choices(values: Readonly<Record<string, unknown>>) {
+  return Object.entries(values).map(([option, stored]) => ({ option, stored }));
+}
+
+function existing(type: "CardPanel" | "Stack", path: string,
+  options: Pick<ScalarBinding, "valueMap" | "absentOption" | "number" | "colour">): ScalarBinding {
+  return { kind: "scalar", owner: "part", forTypes: [type], key: "existing:" + path, path, ...options };
+}
+
+function containerBindings(entry: "part-card" | "part-group", type: "CardPanel" | "Stack"): Record<ControlId, Binding> {
+  const children = entry + "/content/parts-inside";
+  const limit = { min: 1, max: 50, step: 1 };
+  return {
+    [children]: { kind: "widget", widget: "list", covers: [children], owns: [], config: { mode: "children" } },
+    // dynamic/l3/options.ts:851–859 accepts an empty steps group and defaults its line to Border.
+    [entry + "/content/settings-for-the-chosen-way/steps-line-between-the-steps"]:
+      existing(type, "props.dyn.steps.colour", { colour: "theme-role", absentOption: "Theme: Border" }),
+    // dynamic/l3/container.ts:852–862 removes the whole one-field group for No.
+    [entry + "/style/more-placement/stick-to-the-screen"]: existing(type, "props.dyn.stick", {
+      absentOption: "No",
+      valueMap: choices({
+        Top: { to: "top" }, Bottom: { to: "bottom" },
+        "Bottom, after the first part scrolls away": { to: "bottom_after_first" },
+      }),
+    }),
+    // dynamic/l3/options.ts:514–517 also checks that the minimum does not exceed the maximum.
+    [entry + "/action/limits-and-reveal/show-at-most"]: existing(type, "props.dyn.limit.max", { number: limit }),
+    [entry + "/action/limits-and-reveal/show-at-least"]: existing(type, "props.dyn.limit.min", { number: limit }),
+  };
+}
+
 const bindings: Record<ControlId, Binding> = {
+  ...std("part-card"),
+  ...std("part-group"),
+  ...containerBindings("part-card", "CardPanel"),
+  ...containerBindings("part-group", "Stack"),
+  // content-schema.ts:2020 and presets.ts:5330–5338. An absent shadow uses the medium token.
+  "part-card/style/shadow": existing("CardPanel", "props.shadow", {
+    absentOption: "Medium", valueMap: choices({ None: "none", ...cardSizes }),
+  }),
+  // content-schema.ts:2021
+  "part-card/style/corners": existing("CardPanel", "props.radius", {
+    absentOption: "Funnel default", valueMap: choices(cardSizes),
+  }),
+  // content-schema.ts:2022 and presets.ts:5349–5355
+  "part-card/style/inner-space": existing("CardPanel", "props.padding", {
+    absentOption: "Medium", valueMap: choices(spaces),
+  }),
+  // content-schema.ts:2018 and presets.ts:5464
+  "part-card/style/width": existing("CardPanel", "props.width", {
+    absentOption: "Full", valueMap: choices({ ...spaces, Full: "full" }),
+  }),
+  // ui-section-studio.ts:12252–12258, 12317–12325. With no alignment, the Studio selects no segment.
+  "part-card/style/more-placement/alignment": existing("CardPanel", "layout.align", {
+    valueMap: choices({ Left: "start", Centre: "center", Right: "end" }),
+  }),
+  // screens-theme.ts:16–20 supplies the Card's funnel-default paths.
+  "part-card/style/look-for-the-whole-funnel": { kind: "action", action: "look-funnel-default" },
   "part-group/style/direction": {
     kind: "scalar",
     owner: "part",
@@ -30,6 +92,19 @@ const bindings: Record<ControlId, Binding> = {
       { option: "Top to bottom", stored: "vertical" },
       { option: "Side by side", stored: "horizontal" },
     ],
+  },
+  // content-schema.ts:1998 and presets.ts:5281–5289. Absent and explicit m draw the same gap.
+  "part-group/style/space-between-parts": existing("Stack", "props.gap", {
+    absentOption: "Medium", valueMap: choices({ "Extra small": "xs", ...spaces, "Extra large": "xl" }),
+  }),
+  // content-schema.ts:1999 and presets.ts:5389–5391
+  "part-group/style/align-parts": existing("Stack", "props.align", {
+    absentOption: "Stretch", valueMap: choices({ Start: "start", Centre: "center", End: "end", Stretch: "stretch" }),
+  }),
+  "part-group/style/background": {
+    kind: "scalar", owner: "part", key: groupBackground.id, path: groupBackground.path,
+    forTypes: [groupBackground.record.slice("part-type:".length)], absentOption: "None",
+    valueMap: choices({ Card: "card", "Soft wash": "wash" }),
   },
   "part-columns/style/split": {
     kind: "scalar",
@@ -62,11 +137,53 @@ const bindings: Record<ControlId, Binding> = {
 const claimed = new Set(Object.entries(bindings).flatMap(([id, binding]) =>
   binding.kind === "widget" ? [id, ...binding.covers] : [id]));
 
+function containerPending(entry: "part-card" | "part-group"): Record<ControlId, string> {
+  const settings = entry + "/content/settings-for-the-chosen-way/";
+  const overPicture = "NEEDS: L1-G4-21. Over-picture settings require picture=first.";
+  const ranked = "NEEDS: L1-G4-21. Tap order requires Ranked list and a picked multi-choice answer.";
+  const scratch = "NEEDS: L1-G4-21. Scratch settings require a saved cover.";
+  return {
+    [entry + "/content/show-the-parts-as"]:
+      "NEEDS: L1-G4-21. Changing modes must clear conflicting display groups while retaining unrelated limits.",
+    [settings + "over-picture-place"]: overPicture,
+    [settings + "over-picture-backing"]: overPicture,
+    [settings + "ranked-list-order"]: ranked,
+    [settings + "ranked-list-colour-by-position"]: "NEEDS: L1-G4-21. Colour by position requires ranked=true.",
+    [settings + "ranked-list-multi-choice-answer"]: ranked,
+    [settings + "scratch-text-on-the-cover"]: scratch,
+    [settings + "scratch-cover"]:
+      "NEEDS: L1-G4-21. A picture cover requires an ImageBlock child. A theme-colour cover requires a picked role.",
+    [settings + "scratch-hand-hint-until-the-first-touch"]: scratch,
+    [settings + "scratch-confetti-on-reveal"]: scratch,
+    [settings + "scratch-when-revealed-open"]: scratch,
+    [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions to apply and save a part look.",
+    [entry + "/style/more-placement/sit-on-a-corner-of-the-part-above"]:
+      "NEEDS: L1-G4-21. Picking a corner also clears an existing pull_up (dynamic/l3/container.ts:712–716).",
+    [entry + "/style/more-placement/height"]: "NEEDS: the height from dragging the edge for the Custom choice.",
+    [entry + "/style/more-placement/side-by-side-with-the-next-part"]:
+      "NEEDS: a Studio row operation that assigns the same layout.row to the adjacent parts.",
+    [entry + "/animation/parts-inside-appear"]:
+      "NEEDS: L1-G4-21. All at once must clear any gap_s and remove the limit group if reveal was its only setting.",
+    [entry + "/animation/gap-between-them"]: "NEEDS: L1-G4-21. The gap requires reveal=one_by_one.",
+  };
+}
+
 export const spec: SpecFile = {
   lane: "4",
   entries,
   bindings,
   pending: allControlsOf(entries).filter(id => !claimed.has(id)),
+  pendingReasons: {
+    ...containerPending("part-card"),
+    ...containerPending("part-group"),
+    "part-card/style/background": "NEEDS: the Card background picker owned by L4-04.",
+    "part-card/style/card-colour":
+      "NEEDS: L1-G4-21. Theme card clears card_colour, including any solid strength and text override (dynamic/l3/container.ts:895–897).",
+    "part-card/style/strength": "NEEDS: L1-G4-21. Strength requires a card colour. Light tint must also clear any solid text override.",
+    "part-card/style/text-colour-on-the-card": "NEEDS: L1-G4-21. Text colour requires a card colour with solid strength.",
+    "part-card/style/border": "NEEDS: a CardPanel border setting that supports all five choices.",
+    "part-group/style/look-for-the-whole-funnel": "NEEDS: L1-G4-2 / L8b-07. Group has no funnel-default target.",
+  },
 };
 
 export const typeMap: Readonly<Record<string, string>> = {
