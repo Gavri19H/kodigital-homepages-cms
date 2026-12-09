@@ -1,5 +1,7 @@
-import { conditionMet } from "../../../runtime/dependencies";
+import { conditionMet, evaluateComponents, isAnswered } from "../../../runtime/dependencies";
+import { clearFieldErrors, setFieldError } from "../../../runtime/render";
 import type { LgConditional, LgSectionConfig } from "../../../runtime/state";
+import { groupSubfields, validateSection } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSectionHost } from "../../client/hooks";
 import { POPUP_ENDED_EVENT, POPUP_PANEL_TEXT, type PopupRule, type PopupsSettings } from "../popups-model";
 
@@ -30,6 +32,7 @@ interface Popup {
   panel?: [string, string];
   visibility: [HTMLElement, boolean][];
   converted: boolean;
+  choiceClick?: { event: MouseEvent; choice: Element; value: string };
   held: boolean;
   reason?: string;
   leaveRelayed?: boolean;
@@ -119,6 +122,7 @@ function dialog(level: number): HTMLElement {
     document.addEventListener("keydown", event => {
       if (event.key === "Escape" && isOpen()) close("escape");
     });
+    document.addEventListener("click", afterChoice);
   }
   const host = hosts[level] = document.createElement("div");
   host.className = "lg-dyn-popup-host";
@@ -126,6 +130,11 @@ function dialog(level: number): HTMLElement {
   host.setAttribute("aria-modal", "true");
   host.setAttribute("tabindex", "-1");
   host.addEventListener("click", onClick, true);
+  host.addEventListener("change", event => {
+    // The choice group's Other list records on the engine's root change capture.
+    const select = event.target instanceof Element && event.target.closest<HTMLSelectElement>("select[data-lg-other-panel]");
+    if (select && active?.host === host && isOpen()) submit(active, select, select.value);
+  });
   host.addEventListener("animationend", event => {
     if (event.target === host && event.animationName === "lg-dyn-l7-out") finishClose();
   });
@@ -288,10 +297,72 @@ function converted(popup: Popup): void {
   runtime.emit("popup_converted", momentProps(popup));
 }
 
+function submission(popup: Popup, control: Element, picked?: string): "convert" | "skip" | "invalid" {
+  const nodes = Array.from(popup.el.querySelectorAll("[data-lg-question],[data-lg-field]"))
+    .filter(node => {
+      const hidden = node.closest("[hidden]");
+      return node.closest("[data-lg-question]") && (!hidden || hidden === popup.el);
+    });
+  const ids = new Set(nodes.map(node => node.getAttribute("data-lg-question")));
+  // The dialog has already revealed these questions. Its synthetic off-page gate is
+  // for navigation only. Keep the questions' normal required/format/count rules.
+  const questions = popup.section.components.filter(part => ids.has(part.question_id))
+    .map(part => ({ ...part, conditional: undefined }));
+  if (!questions.length) return picked === undefined ? "convert" : "invalid";
+  if (control.closest("[data-lg-section]") !== popup.el) return "invalid";
+  const answers = engine!.answers();
+  if (picked !== undefined) {
+    const question = questions[0]!;
+    const id = control.closest("[data-lg-question]")?.getAttribute("data-lg-question");
+    const multiple = question.answer_type === "array" || question.props?.multiple === true;
+    if (questions.length !== 1 || question.question_id !== id || multiple) return "invalid";
+    const field = question.internal_field ?? control.closest("[data-lg-field]")?.getAttribute("data-lg-field");
+    const saved = field ? answers[field] : undefined;
+    // Multi-select taps edit an array. The visitor submits it with Continue.
+    if (!isAnswered(saved) || Array.isArray(saved) || String(saved) !== picked) return "invalid";
+  }
+  const failures = validateSection(questions, answers, evaluateComponents(questions, answers).components);
+  clearFieldErrors(popup.el);
+  const marked = new Set<string>();
+  for (const failure of failures) {
+    if (marked.has(failure.internal_field)) continue;
+    marked.add(failure.internal_field);
+    const question = questions.find(part => part.question_id === failure.question_id)!;
+    const message = runtime.c("formatText", failure.message, question) ?? failure.message;
+    setFieldError(popup.el, failure.internal_field, message);
+  }
+  if (failures.length) return "invalid";
+  if (picked !== undefined) return "convert";
+  // An optional question can be skipped. Only a stored answer counts as a conversion.
+  const fields = nodes.map(node => node.getAttribute("data-lg-field"));
+  for (const question of questions) {
+    if (question.internal_field) fields.push(question.internal_field);
+    if (question.type === "NameFieldsGroup") fields.push(...(groupSubfields(question) ?? []));
+  }
+  return fields.some(field => field !== null && isAnswered(answers[field])) ? "convert" : "skip";
+}
+
+function submit(popup: Popup, control: Element, picked?: string): void {
+  const result = submission(popup, control, picked);
+  if (result === "invalid") return;
+  if (result === "convert" && !control.closest("[data-lg-dyn-close]")) converted(popup);
+  if (active === popup) close(picked === undefined ? "continue" : "answer");
+}
+
+// Bubble at the document, after the engine's root click delegate has stored the
+// choice and broadcast the answer to the still-held visual (engine.ts:1505–1507).
+function afterChoice(event: MouseEvent): void {
+  const popup = active;
+  const tap = popup?.choiceClick;
+  if (!popup || !tap || tap.event !== event || !isOpen()) return;
+  popup.choiceClick = undefined;
+  submit(popup, tap.choice, tap.value);
+}
+
 function onClick(event: MouseEvent): void {
   const target = event.target;
   if (!(target instanceof Element)) return;
-  const proceed = target.closest("[data-lg-continue]");
+  const proceed = target.closest("[data-lg-continue],[data-lg-vgo]");
   if (proceed) {
     // The root also delegates Continue. This click belongs to the dialog, even during its exit animation.
     event.preventDefault();
@@ -301,8 +372,15 @@ function onClick(event: MouseEvent): void {
   if (!popup || !isOpen()) return;
   if (target.closest("[data-lg-dyn-popup-x]")) return close("x");
   if (target.classList.contains("lg-dyn-popup-backdrop")) return close("backdrop");
-  if ((proceed || target.closest("button,a[href]")) && !target.closest("[data-lg-dyn-close]")) converted(popup);
-  if (proceed && active === popup) close("continue");
+  if (proceed) return submit(popup, target);
+  if (target.closest("[data-lg-question]")) {
+    const choice = target.closest("[data-lg-choice]");
+    if (choice && choice.localName !== "option" && choice.closest("[data-lg-section]") === popup.el) {
+      popup.choiceClick = { event, choice, value: choice.getAttribute("data-lg-choice")! };
+    }
+    return;
+  }
+  if (target.closest("button,a[href]") && !target.closest("[data-lg-dyn-close]")) converted(popup);
 }
 
 function finishClose(): void {
@@ -349,7 +427,7 @@ function finishClose(): void {
 export function close(reason: string): void {
   const popup = active;
   if (!popup) return;
-  if (reason === "continue" || reason === "screen") popup.held = false;
+  if (reason === "answer" || reason === "continue" || reason === "screen") popup.held = false;
   const starting = popup.reason === undefined;
   if (starting) {
     popup.reason = reason;

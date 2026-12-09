@@ -88,8 +88,11 @@ registerInspectorWidget({
       lock.appendChild(status);
       field.appendChild(lock);
       if (document.getElementById('lg-section-usage-warning')) {
+        var noticeId = 'lg-insp-lock-notice-' + ctx.controlId;
+        status.setAttribute('id', noticeId);
+        status.textContent = 'Could not check where this section is used';
         button.disabled = true;
-        button.setAttribute('aria-describedby', 'lg-section-usage-warning');
+        button.setAttribute('aria-describedby', noticeId);
         return;
       }
 
