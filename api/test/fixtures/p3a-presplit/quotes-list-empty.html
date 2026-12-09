@@ -471,11 +471,11 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
         <h1 class="page-title">LeadGen</h1>
         <div class="header-actions"></div>
       </header>
-      <div class="admin-content"><nav class="leadgen-tabs" aria-label="LeadGen sections"><a href="/admin/leadgen/offers" class="leadgen-tab">Offers</a><a href="/admin/leadgen/sections" class="leadgen-tab">Sections</a><a href="/admin/leadgen/quotes" class="leadgen-tab active" aria-current="page">Quotes</a><a href="/admin/leadgen/auction" class="leadgen-tab">Auction</a></nav>
+      <div class="admin-content"><nav class="leadgen-tabs" aria-label="LeadGen sections"><a href="/admin/leadgen/offers" class="leadgen-tab">Offers</a><a href="/admin/leadgen/sections" class="leadgen-tab">Sections</a><a href="/admin/leadgen/quotes" class="leadgen-tab active" aria-current="page">Funnels</a><a href="/admin/leadgen/auction" class="leadgen-tab">Auction</a></nav>
 
 <div class="toolbar">
-  <a href="/admin/leadgen/quotes/new" class="btn btn-primary" data-create-quote>+ Create a Quote</a>
-  <div class="toolbar-search"><input type="search" name="search" class="form-input" placeholder="Search quotes…" value="" aria-label="Search quotes" /></div>
+  <a href="/admin/leadgen/quotes/new" class="btn btn-primary" data-create-quote>+ Create a funnel</a>
+  <div class="toolbar-search"><input type="search" name="search" class="form-input" placeholder="Search funnels…" value="" aria-label="Search funnels" /></div>
   <div class="toolbar-filters">
     <select name="activity" class="form-select" aria-label="Activity"><option value="">All activities</option></select>
     <select name="status" class="form-select" aria-label="Status"><option value="">All statuses</option><option value="draft">draft</option><option value="active">active</option><option value="archived">archived</option></select>
@@ -496,9 +496,9 @@ button.lg-publish-why-fix:focus-visible{outline:2px solid currentColor;outline-o
 </div>
 <div class="card">
   <div class="table-wrapper">
-    <table class="table table--sticky-edges leadgen-quotes-list" aria-label="Quotes list" data-lg-analytics data-analytics-from="2026-10-11" data-analytics-to="2026-11-09">
+    <table class="table table--sticky-edges leadgen-quotes-list" aria-label="Funnels list" data-lg-analytics data-analytics-from="2026-10-11" data-analytics-to="2026-11-09">
       <thead><tr><th scope="col">Name</th><th scope="col">Status</th><th scope="col">Activity</th><th scope="col">Verticals</th><th scope="col" class="lg-num">Variants</th><th scope="col">A/B status</th><th scope="col" class="lg-num">Active sites</th><th scope="col" class="lg-num">Visits</th><th scope="col" class="lg-num">Completion rate</th><th scope="col" class="lg-num">Avg RPS</th><th scope="col" class="lg-num">Unfilled rate</th><th scope="col" class="lg-num">Revenue</th><th scope="col">Actions</th></tr></thead>
-      <tbody><tr><td colspan="13"><div class="empty-state"><p>No quotes yet.</p><p class="form-help">Create a Quote to build a funnel.</p></div></td></tr></tbody>
+      <tbody><tr><td colspan="13"><div class="empty-state"><p>No funnels yet.</p><p class="form-help">Create a funnel to get started.</p></div></td></tr></tbody>
     </table>
   </div>
 </div>
@@ -861,7 +861,7 @@ if (!document.getElementById('toast-animations')) {
     var archiveId = el.getAttribute('data-quote-archive');
     if (archiveId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      if (!window.confirm('Archive this Quote?')) { return; }
+      if (!window.confirm('Archive this funnel?')) { return; }
       fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(archiveId), {
         method: 'PATCH', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -877,7 +877,7 @@ if (!document.getElementById('toast-animations')) {
     var reactivateId = el.getAttribute('data-quote-reactivate');
     if (reactivateId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      if (!window.confirm('Reactivate this Quote?')) { return; }
+      if (!window.confirm('Reactivate this funnel?')) { return; }
       fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(reactivateId), {
         method: 'PATCH', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -893,7 +893,7 @@ if (!document.getElementById('toast-animations')) {
     var deleteId = el.getAttribute('data-quote-delete');
     if (deleteId) {
       if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
-      var deleteName = el.getAttribute('data-entity-name') || 'this quote';
+      var deleteName = el.getAttribute('data-entity-name') || 'this funnel';
       if (!window.confirm('Delete ' + deleteName + '?')) { return; }
       fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(deleteId), {
         method: 'DELETE', credentials: 'same-origin', headers: { 'Accept': 'application/json' }

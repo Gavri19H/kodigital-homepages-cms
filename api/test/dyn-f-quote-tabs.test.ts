@@ -29,6 +29,7 @@ afterEach(() => {
 it("renders the pre-slot quote editor byte-for-byte with an empty registry", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2026, 11, 1, 12));
+  // contract C1/C28, L10-01f: this capture includes L10-01's "+ New section" action and L10-02's Funnel wording.
   const golden = readFileSync(new URL("./fixtures/dyn-f-quote-golden.html", import.meta.url), "utf8");
   expect(await page(sql, editorPath)).toBe(golden);
 });
