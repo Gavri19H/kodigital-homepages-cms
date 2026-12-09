@@ -186,7 +186,8 @@ it("previews edits locally and saves the named controls through the existing the
   form.querySelector('[name="toast_seconds"]')!.value = "7.5";
   expect(await manager.stored()).toEqual(theme);
   form.fire("submit");
-  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(JSON.parse(form.getAttribute("data-dyn-values")!).shape).toBe("toast"));
+  expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
   expect(await manager.stored()).toEqual({
     ...theme, dyn: { popups: { shape: "toast", corner: "small", shadow: "strong", backdrop: 0, toast_seconds: 7.5 } },
   });
@@ -213,13 +214,15 @@ it("keeps a saved backdrop between slider steps until the slider is edited", asy
   const reload = startManager(document, manager.env);
   choose(form, "shape", "sheet");
   form.fire("submit");
-  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(JSON.parse(form.getAttribute("data-dyn-values")!).shape).toBe("sheet"));
+  expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
   expect(await manager.stored()).toMatchObject({ dyn: { popups: { shape: "sheet", backdrop: 37 } } });
   expect(backdrop.getAttribute("name")).toBe("backdrop");
 
   backdrop.value = "40";
   backdrop.fire("input");
   form.fire("submit");
-  await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(JSON.parse(form.getAttribute("data-dyn-values")!).backdrop).toBe(40));
+  expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
   expect(await manager.stored()).toMatchObject({ dyn: { popups: { backdrop: 40 } } });
 });

@@ -25,6 +25,8 @@ export function renderLoadingSteps(props: Partial<LoadingStepsProps>): string {
   const look = props.look ?? "bar_under_label";
   const marker = stepTrack(look, props.bar_ends);
   const bar = look === "bar_under_label";
+  const hideWaiting = props.steps_not_started === "hidden_until_their_turn";
+  const gap = ".875rem";
   const graphemes = new Intl.Segmenter();
   const rows = props.steps.map((raw, index) => {
     const label = raw.trim();
@@ -32,7 +34,10 @@ export function renderLoadingSteps(props: Partial<LoadingStepsProps>): string {
     // Keep flags, keycaps, skin tones and joined emoji together. Ordinary digits are labels.
     const icon = /\p{Extended_Pictographic}|\p{Emoji_Presentation}|\u20e3/u.test(first) ? first : "";
     const text = label.slice(icon.length).trimStart();
-    return `<li><div role="progressbar" aria-label="${escapeHtml(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="opacity:${index === 0 ? 1 : 0.72}">` +
+    const waiting = hideWaiting && index > 0;
+    // Growing the row also grows its gap, so the next turn starts at zero height.
+    const spacing = waiting ? `;padding-block-start:${gap}` : "";
+    return `<li${waiting ? " hidden" : ""}><div role="progressbar" aria-label="${escapeHtml(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="opacity:${index === 0 ? 1 : 0.72}${spacing}">` +
       `<div style="display:flex;align-items:center;gap:.5em">${bar ? "" : marker}` +
       (icon ? `<span data-lg-step-icon aria-hidden="true">${escapeHtml(icon)}</span>` : "") +
       `<span data-lg-step-label style="flex:1;min-width:0;overflow-wrap:anywhere">${escapeHtml(text)}</span>` +
@@ -40,6 +45,6 @@ export function renderLoadingSteps(props: Partial<LoadingStepsProps>): string {
       `${bar ? marker : ""}</div></li>`;
   });
   return `<ol data-lg-loading-steps="${look}" role="list" aria-label="Loading steps" style="list-style:none;padding:0;margin:0;` +
-    "display:grid;gap:.875rem;color:var(--lg-dyn-role-text_primary,var(--lg-text));--lg-step-success:var(--lg-dyn-role-success,var(--lg-success))" +
+    `display:grid;gap:${hideWaiting ? "0" : gap};color:var(--lg-dyn-role-text_primary,var(--lg-text));--lg-step-success:var(--lg-dyn-role-success,var(--lg-success))` +
     `">${rows.join("")}</ol>`;
 }

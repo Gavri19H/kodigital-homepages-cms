@@ -62,6 +62,8 @@ export interface CellRules {
   only_if_browser_fired?: boolean;
   screens?: string[];
   parts?: string[];
+  /** Selected pop-up section public IDs. Omit to match any pop-up. */
+  popups?: string[];
   require?: string[];
   /** App-account profile saves: for an existing account, send only these field names. */
   existing_fields?: string[];
@@ -73,11 +75,17 @@ export function skipsReturningPurchase(rules: CellRules, moment: DynMoment, acqu
   return moment === "purchase" && rules.on_existing === SKIP_RETURNING_PURCHASE && acquisition === "returning";
 }
 
+export const REGISTER_MESSAGE_KEYS = ["signup_failed", "already_has_account", "taking_too_long", "paypro_pending"] as const;
+
 export interface Cell {
   key: string;
   connector_id: string;
   event: string;
   op?: "event" | "identify" | "register" | "profile" | "checkout_opened" | "set_password";
+  /** Overrides for individual visitor messages during app account registration. */
+  messages?: Partial<Record<(typeof REGISTER_MESSAGE_KEYS)[number], string>>;
+  /** Maximum time in seconds to wait for this app account registration. */
+  wait_s?: number;
   fields: CellField[];
   rules: CellRules;
 }
@@ -100,6 +108,14 @@ export const BROWSER_KINDS: ReadonlySet<ConnectorKind> = new Set(["google_ads", 
 
 export function hasVaultReference(value: unknown): boolean {
   return typeof value === "string" && value.includes("{{vault:");
+}
+
+export function isRegisterMessageText(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0 && [...value].length <= 120;
+}
+
+export function isRegisterWait(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 120;
 }
 
 export function isConnectorUrl(value: unknown, publicAccount = false): boolean {

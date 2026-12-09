@@ -33,7 +33,8 @@ function errors(props: Record<string, unknown>) {
 }
 
 it("selects the Table pack only for sections that contain a Table", () => {
-  expect(dynComponents().filter(def => def.type === "Table")).toMatchObject([{ lane: "table", packs: ["table"] }]);
+  // contract part-table, L6b-26
+  expect(dynComponents().filter(def => def.type === "Table")).toMatchObject([{ lane: "table", packs: ["table", "l1"] }]);
   const plain = toPublicComponent({ type: "TextBlock", question_id: "intro", props: { text: "Comparison" } });
   const part = toPublicComponent(table({ columns, rows }));
   const config = (...sections: object[][]) => ({ sections: sections.map(components => ({ components })) }) as LeadgenPublicConfig;
@@ -66,7 +67,8 @@ it("renders headings and row labels as escaped text and preserves each cell's ow
   const host = doc.querySelector('[data-lg-dyn="Table"][data-lg-dyn-id="comparison"]')!;
   expect(host.querySelectorAll("thead th[scope=col]").map(cell => cell.textContent)).toEqual(props.columns);
   expect(host.querySelector("tbody th[scope=row]")?.textContent).toBe("<b>Weight</b>");
-  expect(host.querySelectorAll("tbody td").map(cell => cell.textContent)).toEqual(["", text]);
+  // contract part-table, L6b-26
+  expect(host.querySelectorAll("tbody td").map(cell => cell.textContent)).toEqual(["", "  & <em>kg</em> "]);
   expect(host.querySelector("script,em,b,[hidden]")).toBeNull();
   expect(host.innerHTML).not.toMatch(/opacity:\s*0|visibility:\s*hidden|display:\s*none/);
 });

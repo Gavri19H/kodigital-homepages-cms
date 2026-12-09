@@ -31,7 +31,7 @@ const slides = {
   mode: "slides", nav: "tabs", peek: true, autoplay_s: 1.25, labels: ["Start", "", "Finish"], continue_through: true,
 };
 const fixtures = [
-  { key: "count_up", pack: "l3", types: ["TextBlock", "QuestionHeadline", "Subheadline"], additionalTypes: ["Visual", "Rating"],
+  { key: "count_up", pack: "l3", types: ["TextBlock", "QuestionHeadline", "Subheadline"], additionalTypes: ["Visual", "Rating", "BigNumber"], // contract part-big-number, L6b-13
     value: { from: -3.5, seconds: 2.75 } },
   { key: "media", pack: "l3", types: ["ImageBlock"], value: { kind: "video", video, loop: false } },
   // R5: Compare has its own pack.

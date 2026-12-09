@@ -17,7 +17,10 @@ afterEach(__resetDynamicRegistryForTests);
 
 it("registers the Continue button option, screen timing, quote copy step and screens route for L4", () => {
   expect(dynOptionGroups()).toContainEqual(expect.objectContaining({
-    lane: "l4", key: "button_action", forTypes: ["ContinueButton"], packs: ["l4"],
+    // contract K9a-37, L5b-32
+    // contract E14, L5b-25
+    // contract E14, L5b-27
+    lane: "l4", key: "button_action", forTypes: ["ContinueButton", "GetApp", "ImageBlock", "Rating"], packs: ["l4"],
   }));
   expect(dynSectionFields()).toContainEqual(expect.objectContaining({
     lane: "l4", key: "continue_timing", packs: ["l4-timing"],

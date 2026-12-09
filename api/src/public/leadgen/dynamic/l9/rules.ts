@@ -2,7 +2,7 @@ import { flattenComponents, type DynamicComponentNode, type LeadgenComponentNode
 import { dynPartId } from "../../config-dto";
 import type { OfferDoc } from "../l8/model";
 import type { DynReadyVariable, DynRuleFieldProvider, DynServerRuleEvaluator } from "../registry";
-import { projectCheckout } from "./model";
+import { projectCheckout, type CheckoutProps } from "./model";
 
 export const HAS_PURCHASED_FIELD = "dyn:l9:has_purchased";
 export const OFFER_AVAILABLE_FIELD = "dyn:l9:offer_available";
@@ -10,6 +10,13 @@ export const BACK_FROM_PAYMENT_FIELD = "dyn:l9:back_from_payment";
 // Page memory: an extra price list (exit pop-up) was applied / the offer applied a code from the link.
 export const EXIT_CLAIMED_FIELD = "dyn:l9:exit_claimed";
 export const COUPON_APPLIED_FIELD = "dyn:l9:coupon_applied";
+
+/** Read the saved Checkout props, before the visitor projection omits an unpaired list. */
+export function checkoutTimedListWarning(
+  { timed_list }: Pick<CheckoutProps, "timed_list">, timerIds: readonly string[],
+): "Pick a timer" | undefined {
+  if (timed_list?.list && (!timed_list.timer || !timerIds.includes(timed_list.timer))) return "Pick a timer";
+}
 
 export async function quoteHasCheckout(db: D1Database, quoteId: number): Promise<boolean> {
   const row = await db.prepare(`
@@ -51,7 +58,8 @@ export function checkoutAccountEmailIssue({ screens, offers, auctionMembers }: C
     for (const [index, part] of parts.entries()) {
       if (part?.type !== "Checkout") continue;
       const { source } = projectCheckout(part).props;
-      if (!source) continue;
+      // contract B9, L9a-15: a follow-payment add-on reuses the paid checkout's offer; that checkout carries the email check
+      if (!source || source.follow_payment) continue;
       const candidates = source.offer !== undefined ? [source.offer]
         : auctionMembers[source.auction]?.filter(id => offers[id]?.status !== "archived");
       if (candidates?.some(id => offers[id]?.payment_settings?.identity === "app_account")) {

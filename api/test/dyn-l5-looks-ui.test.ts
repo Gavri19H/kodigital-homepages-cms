@@ -104,7 +104,8 @@ it("saves Big number through the Shapes form independently of the toast settings
   });
   for (const input of numberLook.querySelectorAll('input[name="look"]')) input.checked = input.value === "big";
   numberLook.fire("submit");
-  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(JSON.parse(numberLook.getAttribute("data-dyn-values")!).look).toBe("big"));
+  expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
   expect(await getThemeRecord(env.CACHE, theme.id)).toEqual({ ...theme, dyn: { toast, number_look: { look: "big" } } });
   expect(checked((await openEditor(env)).numberLook)).toEqual([["look", "big"]]);
 });

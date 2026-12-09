@@ -1,0 +1,98 @@
+import { ensureDynamicRegistered } from "../../../../public/leadgen/dynamic";
+import { dynComponents } from "../../../../public/leadgen/dynamic/registry";
+import type { CheckModel, CheckScreen, CheckNode, CheckFinding, CheckLevel, CheckRule, CheckContext } from "./traps";
+import { isRecord, walkNodes } from "./traps";
+
+export async function isLiveQuote(db: D1Database, quoteId: number): Promise<boolean> {
+  // quotes-handlers.ts:6659-6665 reads the site links; :8407-8419 stores enabled as 1 or 0.
+  return Boolean(await db.prepare(
+    "SELECT 1 FROM leadgen_site_quotes WHERE quote_id = ? AND enabled = 1 LIMIT 1",
+  ).bind(quoteId).first());
+}
+
+function partUsesNewFeature(node: CheckNode): boolean {
+  const dyn = node.props?.dyn;
+  return (isRecord(dyn) && Object.keys(dyn).length > 0) || dynComponents().some(def => def.type === node.type);
+}
+
+export function usesNewFeature(node: CheckNode | null, screen: CheckScreen | null): boolean {
+  // registry.ts:258-274 tests projected dynamic keys and registered component types.
+  // A finding on one part belongs to that part, even when a sibling uses the new engine.
+  ensureDynamicRegistered();
+  if (node) return partUsesNewFeature(node);
+  if (!screen) return false;
+  if (screen.displayMode === "popup" || screen.timing != null || (screen.dyn && Object.keys(screen.dyn).length > 0)) {
+    return true;
+  }
+  let found = false;
+  walkNodes(screen.nodes, part => { if (partUsesNewFeature(part)) found = true; });
+  return found;
+}
+
+const liveChange = "live_change";
+
+export function levelFor(
+  f: CheckFinding, live: boolean, node: CheckNode | null, screen: CheckScreen | null,
+): { level: CheckLevel; message: string } {
+  if (live && f.rule !== liveChange && !usesNewFeature(node, screen)) {
+    return { level: "warning", message: "Old finding on a live funnel: " + f.message };
+  }
+  return { level: f.level, message: f.message };
+}
+
+async function sharedSectionWarnings(db: D1Database, screens: readonly CheckScreen[]): Promise<CheckFinding[]> {
+  const sections = [...new Set(screens.map(screen => screen.section))];
+  if (!sections.length) return [];
+
+  // sections-handlers.ts:1102-1122, SECTION_VARIANTS_SQL. Correlate its section ID
+  // with each requested section, so the whole check uses one count query.
+  const hasSettings = await db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .bind("leadgen_dyn_quote_settings").first();
+  const settingsUsage = hasSettings ? ` OR f.quote_id IN (
+    SELECT quote_id FROM leadgen_dyn_quote_settings WHERE instr(json, '"' || section.public_id || '"') > 0
+  )` : "";
+  const sectionVariants = `SELECT v.id FROM leadgen_funnel_variants v
+    JOIN leadgen_funnels f ON f.id = v.funnel_id
+    WHERE v.status = 'active' AND f.status = 'active' AND (
+      v.id IN (SELECT variant_id FROM leadgen_funnel_variant_sections WHERE section_id = section.id)
+      OR f.quote_id IN (
+        SELECT quote_id FROM leadgen_funnel_variant_sections WHERE section_id = section.id
+        UNION SELECT p.quote_id FROM leadgen_funnel_variant_sections s JOIN leadgen_funnel_pages p ON p.id = s.page_id
+          WHERE s.section_id = section.id AND p.quote_id IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_page_slots slot WHERE slot.page_id = p.id)
+      )${settingsUsage}
+    )`;
+
+  // sections-handlers.ts:2820-2826, the count returned by GET /sections/:id/usage.
+  const counts = await db.prepare(`SELECT section.public_id, (
+    SELECT COUNT(DISTINCT f.id)
+    FROM leadgen_funnel_variants v
+    JOIN leadgen_funnels f ON f.id = v.funnel_id
+    JOIN leadgen_quotes q ON q.id = f.quote_id
+    JOIN leadgen_site_quotes sq ON sq.quote_id = q.id AND sq.enabled = 1
+    WHERE v.id IN (${sectionVariants})
+  ) AS live_funnels
+  FROM json_each(?) requested JOIN leadgen_sections section ON section.public_id = requested.value
+  ORDER BY requested.key`).bind(JSON.stringify(sections)).all<{ public_id: string; live_funnels: number }>();
+  return counts.results.filter(row => row.live_funnels > 1).map(row => ({
+    rule: liveChange, level: "warning", section: row.public_id, key: `live_change.section.${row.public_id}`,
+    message: `This section is used in ${row.live_funnels} live funnels`,
+  }));
+}
+
+export const liveChangeRows: CheckRule = async (model: CheckModel, { db }: CheckContext) => {
+  if (!model.live) return [];
+  const rows = await sharedSectionWarnings(db, model.screens);
+  const firstDynamic = model.screens.find(screen => usesNewFeature(null, screen));
+  if (firstDynamic) {
+    rows.push({ rule: liveChange, level: "warning", key: "live_change.engine", section: firstDynamic.section,
+      message: "This switches the page to the new page engine" });
+  }
+  const area = model.areas.connectors;
+  if (model.funnels.some(funnel => funnel.meta_pixel_id?.trim()) && isRecord(area) && Array.isArray(area.connectors)
+      && area.connectors.some(connector => isRecord(connector) && connector.kind === "facebook")) {
+    rows.push({ rule: liveChange, level: "warning", key: "live_change.facebook",
+      message: "Facebook tracking will move from the funnel pixel to the connection" });
+  }
+  return rows;
+};

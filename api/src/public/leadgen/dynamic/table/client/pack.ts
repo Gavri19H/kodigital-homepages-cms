@@ -1,16 +1,61 @@
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import type { ScopedVars } from "../../l1/client/fill";
+import type { SpanMap, SpanText } from "../../l2/shared/types";
 import { scheduleParts } from "../../l5/client/schedule";
+import { EVENT_DYN_VARS, GLOBAL_TEXT } from "../../shared/actions";
 import { markRuleHost } from "../../shared/part-rule";
 
-declare const window: Window & { __LG_DYN__?: LgDynRuntime };
+declare const window: Window & {
+  __LG_DYN__?: LgDynRuntime;
+  [GLOBAL_TEXT]?: { fill(text: string, spans: SpanMap): string };
+};
 
 const revealAttribute = "data-lg-table-reveal";
 const visits = new Map<number, () => void>();
+const boundCells = new Map<Element, Required<SpanText>>();
 
-function mountTable(comp: LgComponentConfig, host: HTMLElement): boolean {
+function fillCell(cell: Required<SpanText>, element: Element): void {
+  // When l1 boots later, its first lg:dyn-vars event fills the server-rendered placeholders.
+  const filler = window[GLOBAL_TEXT];
+  if (!filler) return;
+  // Ranked-list position and count read the element being filled (l1/client/fill.ts).
+  const vars = window.__LG_DYN__!.vars as ScopedVars;
+  const previous = vars.at;
+  vars.at = element;
+  try {
+    const text = filler.fill(cell.text, cell.spans);
+    if (element.textContent !== text) element.textContent = text;
+  } finally {
+    vars.at = previous;
+  }
+}
+
+function refillCells(): void {
+  boundCells.forEach(fillCell);
+}
+
+function bindCells(rows: SpanText[][] | undefined, host: HTMLElement): void {
+  if (!rows?.some(row => row.some(cell => cell.spans))) return;
+  const body = host.querySelector(".lg-dyn-table tbody");
+  if (!body) return;
+  window.addEventListener(EVENT_DYN_VARS, refillCells);
+  rows.forEach((row, i) => {
+    const elements = body.children[i]?.children;
+    row.forEach(({ text, spans }, column) => {
+      const element = elements?.[column];
+      if (!spans || !element) return;
+      const cell = { text, spans };
+      boundCells.set(element, cell);
+      fillCell(cell, element);
+    });
+  });
+}
+
+function mountTable(comp: LgComponentConfig & { props?: { rows?: SpanText[][] } }, host: HTMLElement): boolean {
   if (comp.type !== "Table") return false;
   markRuleHost(comp, host);
+  bindCells(comp.props?.rows, host);
   if (comp.props?.rows_appear === "one_by_one") host.setAttribute(revealAttribute, "");
   else host.removeAttribute(revealAttribute);
   return true;
@@ -21,12 +66,18 @@ function leave(index: number): void {
 }
 
 const hooks: Partial<LgDynHooks> = {
+  boot() {
+    if (boundCells.size) window.removeEventListener(EVENT_DYN_VARS, refillCells);
+    boundCells.clear();
+  },
   // Flat Table props take the runtime's renderComponent path. A Table with
   // option groups also receives decorateComponent during hydration.
   renderComponent: mountTable,
   decorateComponent: mountTable,
   screenEnter(index, _section, root) {
     leave(index);
+    // Screen values change on navigation. Read them after l1 has entered the new screen.
+    if (boundCells.size) void Promise.resolve().then(refillCells);
     const tables = root.querySelectorAll<HTMLElement>(`[data-lg-dyn="Table"][${revealAttribute}]`);
     if (!tables.length || typeof matchMedia !== "function") return;
 

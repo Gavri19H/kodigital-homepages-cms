@@ -1,11 +1,21 @@
+import type { LgConditionGroup } from "../../runtime/dependencies";
 import type { LgConditional } from "../../runtime/state";
 import { FORMAT_DEFS } from "../l1/formats";
+import { varsOption } from "../l1/vars-option";
 import type { ValueRef } from "../l6/visual-model";
 import type { DynIssue } from "../registry";
 import { parseVarRef, type VarSpan } from "../shared/variables";
 
 export const HIGHLIGHT_LOOKS = ["plain", "card", "soft_tint", "circle", "solid_panel", "tiles_row", "number_and_tiles"] as const;
 export const HIGHLIGHT_TILES_PER_ROW = [1, 2, 3, 4] as const;
+
+export type HighlightTile = {
+  label: string;
+  value: string;
+  spans?: Record<string, VarSpan>;
+  icon?: string;
+  rule?: LgConditional | LgConditionGroup;
+};
 
 export type BigNumberProps = {
   number: ValueRef;
@@ -15,13 +25,7 @@ export type BigNumberProps = {
   small_line?: string;
   number_mode?: "one" | "range";
   number_to?: ValueRef;
-  tiles_under_number?: {
-    label: string;
-    value: string;
-    spans?: Record<string, VarSpan>;
-    icon?: string;
-    rule?: LgConditional;
-  }[];
+  tiles_under_number?: HighlightTile[];
   inside_tile?: "value_over_label" | "label_above_value_icon";
   look?: (typeof HIGHLIGHT_LOOKS)[number];
   tiles_per_row?: (typeof HIGHLIGHT_TILES_PER_ROW)[number];
@@ -84,6 +88,79 @@ export function readValueRef(value: unknown): ValueRef | undefined {
   }
 }
 
+function issue(issues: DynIssue[] | undefined, path: string, message: string): void {
+  issues?.push({ path, code: "invalid_highlight_setting", message });
+}
+
+// Match the part rule shape in components/content-schema.ts validateConditional.
+// L1 also accepts a calculation bound stored as text and normalizes it at boot.
+function isTileRule(rule: unknown): rule is NonNullable<HighlightTile["rule"]> {
+  if (!isRecord(rule)) return false;
+  if (Array.isArray(rule.conditions)) {
+    return (rule.match === undefined || rule.match === "all" || rule.match === "any") && rule.conditions.every(isTileRule);
+  }
+  if (typeof rule.when !== "string" || !rule.when.trim()) return false;
+  switch (rule.op) {
+    case "eq": case "neq": case "lt": case "lte": case "gt": case "gte":
+      return true;
+    case "in": case "not_in":
+      return Array.isArray(rule.values);
+    case "range":
+      return Number.isFinite(rule.from) && Number.isFinite(rule.to);
+    default:
+      return false;
+  }
+}
+
+function readTileSpans(spans: unknown, path: string, issues?: DynIssue[]): HighlightTile["spans"] {
+  if (isRecord(spans)) {
+    for (const [key, pick] of Object.entries(spans)) {
+      if (!isRecord(pick)) continue;
+      const extra = Object.keys(pick).find(field => field !== "var" && field !== "format");
+      if (extra !== undefined) {
+        issue(issues, `${path}.spans.${key}.${extra}`, "Choose a value and, optionally, its format.");
+        return;
+      }
+    }
+    if (!Object.keys(spans).length) return {};
+  }
+  const option = { spans };
+  if (issues) {
+    for (const problem of varsOption.validate(option, {})) issues.push({ ...problem, path: path + "." + problem.path });
+  }
+  const picked = varsOption.project(option, {}) as Pick<HighlightTile, "spans"> | undefined;
+  return picked?.spans;
+}
+
+function readTile(raw: unknown, path: string, issues?: DynIssue[]): HighlightTile | undefined {
+  if (!isRecord(raw)) {
+    issue(issues, path, "Enter a label and a value for this tile.");
+    return;
+  }
+  const { label, value, spans, icon, rule } = raw;
+  if (typeof label !== "string") issue(issues, path + ".label", "Enter text for the tile label.");
+  if (typeof value !== "string") issue(issues, path + ".value", "Enter text or pick an answer for the tile value.");
+  if (icon !== undefined && typeof icon !== "string") issue(issues, path + ".icon", "Choose an icon or leave it empty.");
+  if (issues) {
+    for (const key of Object.keys(raw)) {
+      if (!["label", "value", "spans", "icon", "rule"].includes(key)) {
+        issue(issues, path + "." + key, `A tile has no setting named '${key}'.`);
+      }
+    }
+  }
+  const picked = spans === undefined ? undefined : readTileSpans(spans, path, issues);
+  if (rule !== undefined && !isTileRule(rule)) {
+    issue(issues, path + ".rule", "Choose a field, a comparison and its value in the Show-when rule builder.");
+    return; // A malformed show rule must never turn its tile into an unconditional tile.
+  }
+  if (typeof label !== "string" || typeof value !== "string") return;
+  const tile: HighlightTile = { label, value };
+  if (typeof icon === "string") tile.icon = icon;
+  if (rule !== undefined) tile.rule = rule;
+  if (picked) tile.spans = picked;
+  return tile;
+}
+
 export function projectHighlightProps(node: Record<string, unknown>, issues?: DynIssue[]): Partial<BigNumberProps> {
   const props = storedProps(node, issues);
   const number = readValueRef(props.number);
@@ -97,5 +174,29 @@ export function projectHighlightProps(node: Record<string, unknown>, issues?: Dy
     const text = props[key];
     if (typeof text === "string") result[key] = text;
   }
+  const { number_mode, number_to, tiles_under_number, inside_tile } = props;
+  if (number_mode === "one" || number_mode === "range") result.number_mode = number_mode;
+  else if (number_mode !== undefined) issue(issues, "number_mode", "Choose One number or A range.");
+  if (number_to !== undefined) {
+    if (number_mode === "range") {
+      const far = readValueRef(number_to);
+      if (far) result.number_to = far;
+      else issue(issues, "number_to", "Enter the number at the end of the range or pick a value from the list.");
+    } else issue(issues, "number_to", "Choose A range to set its second number.");
+  }
+  if (tiles_under_number !== undefined) {
+    if (!Array.isArray(tiles_under_number) || tiles_under_number.length < 1 || tiles_under_number.length > 6) {
+      issue(issues, "tiles_under_number", "Add between 1 and 6 tiles under the number.");
+    } else {
+      const tiles: HighlightTile[] = [];
+      for (const [index, raw] of tiles_under_number.entries()) {
+        const tile = readTile(raw, `tiles_under_number[${index}]`, issues);
+        if (tile) tiles.push(tile);
+      }
+      if (tiles.length) result.tiles_under_number = tiles;
+    }
+  }
+  if (inside_tile === "value_over_label" || inside_tile === "label_above_value_icon") result.inside_tile = inside_tile;
+  else if (inside_tile !== undefined) issue(issues, "inside_tile", "Choose Value over label or Label above, value with icon.");
   return result;
 }

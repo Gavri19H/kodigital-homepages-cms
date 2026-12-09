@@ -3,11 +3,11 @@ import { registerInspectorWidget } from "../src/admin/leadgen/inspector/adapter"
 import { inspectorWidgets, WIDGET_IDS } from "../src/admin/leadgen/inspector/widgets/index";
 
 describe("inspector widget registry", () => {
-  it("loads all 22 widgets in contract order with their owner lanes", () => {
+  // contract ENGINE-EXT C8 (L1-X06) + L10-28 funnel widgets (L10-WREG) — integrator merge
+  it("loads all 24 widgets in contract order with their owner lanes", () => {
     const widgets = inspectorWidgets();
 
-    // contract L10-28 funnel widgets, L10-WREG
-    expect(widgets).toHaveLength(22);
+    expect(widgets).toHaveLength(24);
     expect(widgets.map(({ id }) => id)).toEqual(WIDGET_IDS);
     expect(widgets.map(({ id, lane }) => [id, lane])).toEqual([
       ["custom-kept", "1"],
@@ -29,6 +29,8 @@ describe("inspector widget registry", () => {
       ["frame", "8b"],
       ["ai-pictures", "6b"],
       ["build-checklist", "9b"],
+      ["dyn-group", "1"],
+      ["value-ref", "1"],
       ["funnel-board", "10"],
       ["funnel-routing", "10"],
       ["funnel-ab", "10"],
@@ -42,7 +44,7 @@ describe("inspector widget registry", () => {
       owns: [],
       source: { kind: "script", html: () => "", script: "" },
     })).toThrow(new Error('Duplicate dynamic inspector widget "ai-pictures"'));
-    // contract L10-28 funnel widgets, L10-WREG
-    expect(inspectorWidgets()).toHaveLength(22);
+    // contract ENGINE-EXT C8 (L1-X06: dyn-group, value-ref) + L10-28 funnel widgets (L10-WREG) — integrator merge
+    expect(inspectorWidgets()).toHaveLength(24);
   });
 });

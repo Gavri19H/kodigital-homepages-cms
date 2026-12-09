@@ -770,7 +770,11 @@ export async function listSectionsHandler(c: AdminContext): Promise<Response> {
   const activity = c.req.query("activity")?.trim() ?? "";
   const vertical = c.req.query("vertical")?.trim() ?? "";
   const status = c.req.query("status")?.trim() ?? "";
+  const used = c.req.query("used") ?? "";
 
+  if (used !== "" && used !== "live" && used !== "none") {
+    return c.json({ error: "Validation failed", fields: { used: "used must be one of live|none" } }, 400);
+  }
   if (status !== "" && !(SECTION_STATUSES as readonly string[]).includes(status)) {
     return c.json(
       { error: "Validation failed", fields: { status: `status must be one of ${SECTION_STATUSES.join("|")}` } },
@@ -789,6 +793,13 @@ export async function listSectionsHandler(c: AdminContext): Promise<Response> {
     { when: vertical !== "", clause: "vertical = ?", params: [vertical] },
     { when: status !== "", clause: "status = ?", params: [status] },
   ];
+  if (used !== "") {
+    const includeSettings = await hasSectionQuoteSettings(c.env.DB);
+    const usageClause = used === "live"
+      ? `EXISTS (SELECT 1 ${liveSectionFunnelsFromSql("s.id", includeSettings)})`
+      : unusedSectionSql("s.id", includeSettings);
+    filters.push({ when: true, clause: usageClause, params: [] });
+  }
   const { clause, params } = buildWhereClause(filters);
   const { page, pageSize, offset } = parsePaging(c);
 
@@ -802,7 +813,7 @@ export async function listSectionsHandler(c: AdminContext): Promise<Response> {
   )
     .bind(...params, pageSize, offset)
     .all<SectionListRow>();
-  const totalRow = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM leadgen_sections WHERE ${clause}`)
+  const totalRow = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM leadgen_sections s WHERE ${clause}`)
     .bind(...params)
     .first<{ n: number }>();
   const total = Number(totalRow?.n ?? 0);
@@ -1144,28 +1155,49 @@ export async function getSectionHandler(c: AdminContext): Promise<Response> {
 // PATCH /sections/:id — merge-then-revalidate + derived rebuild (§12.1)
 // ---------------------------------------------------------------------------
 
-// A quote-level trigger references the section's whole, quoted public ID. All
-// three consumers (cache invalidation, usage and deletion) bind the section ID at ?1.
-const SECTION_SETTINGS_QUOTE_IDS_SQL = `SELECT quote_id FROM leadgen_dyn_quote_settings
-  WHERE instr(json, '"' || (SELECT public_id FROM leadgen_sections WHERE id = ?1) || '"') > 0`;
+// Single-section queries bind ?1. The library correlates the same predicates to its current row.
+type SectionIdSql = "?1" | "s.id";
+
+// A quote-level trigger references the section's whole, quoted public ID.
+function sectionSettingsQuoteIdsSql(sectionId: SectionIdSql): string {
+  const publicId = sectionId === "s.id" ? "s.public_id" : "(SELECT public_id FROM leadgen_sections WHERE id = ?1)";
+  return `SELECT quote_id FROM leadgen_dyn_quote_settings
+    WHERE instr(json, '"' || ${publicId} || '"') > 0`;
+}
+
+function unusedSectionSql(sectionId: SectionIdSql, includeSettings: boolean): string {
+  const settingsGuard = includeSettings
+    ? ` AND NOT EXISTS (SELECT 1 FROM leadgen_quotes WHERE id IN (${sectionSettingsQuoteIdsSql(sectionId)}))`
+    : "";
+  return `NOT EXISTS (SELECT 1 FROM leadgen_funnel_variant_sections WHERE section_id = ${sectionId})
+    AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_rules WHERE target_section_id = ${sectionId})${settingsGuard}`;
+}
+
+async function hasSectionQuoteSettings(db: D1Database): Promise<boolean> {
+  return Boolean(await db.prepare(
+    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+  ).bind("leadgen_dyn_quote_settings").first());
+}
 
 // Shared pages and rule-only pop-ups belong to every active variant of their quote.
 // Before 0084 only the placement branches apply. SELECT * on the patched section
 // already tells us which schema is in use.
-const SECTION_VARIANTS_SQL = async (db: D1Database, hasQuoteSettings?: boolean): Promise<string> => {
-  const includeSettings = hasQuoteSettings ?? Boolean(await db.prepare(
-    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-  ).bind("leadgen_dyn_quote_settings").first());
-  return `SELECT v.id FROM leadgen_funnel_variants v
-  JOIN leadgen_funnels f ON f.id = v.funnel_id
-  WHERE v.status = 'active' AND f.status = 'active' AND (
-    v.id IN (SELECT variant_id FROM leadgen_funnel_variant_sections WHERE section_id = ?1)
+function activeSectionVariantSql(sectionId: SectionIdSql, includeSettings: boolean): string {
+  return `v.status = 'active' AND f.status = 'active' AND (
+    v.id IN (SELECT variant_id FROM leadgen_funnel_variant_sections WHERE section_id = ${sectionId})
     OR f.quote_id IN (
-      SELECT quote_id FROM leadgen_funnel_variant_sections WHERE section_id = ?1
-      UNION SELECT p.quote_id FROM leadgen_funnel_variant_sections s JOIN leadgen_funnel_pages p ON p.id = s.page_id
-        WHERE s.section_id = ?1 AND p.quote_id IS NOT NULL
+      SELECT quote_id FROM leadgen_funnel_variant_sections WHERE section_id = ${sectionId}
+      UNION SELECT p.quote_id FROM leadgen_funnel_variant_sections fvs JOIN leadgen_funnel_pages p ON p.id = fvs.page_id
+        WHERE fvs.section_id = ${sectionId} AND p.quote_id IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_page_slots slot WHERE slot.page_id = p.id)
-    )` + (includeSettings ? " OR f.quote_id IN (" + SECTION_SETTINGS_QUOTE_IDS_SQL + ")" : "") + ")";
+    )` + (includeSettings ? ` OR f.quote_id IN (${sectionSettingsQuoteIdsSql(sectionId)})` : "") + ")";
+}
+
+const SECTION_VARIANTS_SQL = async (db: D1Database, hasQuoteSettings?: boolean): Promise<string> => {
+  const includeSettings = hasQuoteSettings ?? await hasSectionQuoteSettings(db);
+  return `SELECT v.id FROM leadgen_funnel_variants v
+    JOIN leadgen_funnels f ON f.id = v.funnel_id
+    WHERE ${activeSectionVariantSql("?1", includeSettings)}`;
 };
 
 async function evictSectionKv(c: AdminContext, sectionId: number): Promise<void> {
@@ -1588,16 +1620,8 @@ export async function deleteSectionHandler(c: AdminContext): Promise<Response> {
   const row = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
   if (row === null) return c.json({ error: "Not Found" }, 404);
 
-  const settingsGuard = "dyn_json" in row
-    ? " AND NOT EXISTS (SELECT 1 FROM leadgen_quotes WHERE id IN (" + SECTION_SETTINGS_QUOTE_IDS_SQL + "))"
-    : "";
   const attempt = await c.env.DB
-    .prepare(
-      `DELETE FROM leadgen_sections
-       WHERE id = ?1
-         AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_variant_sections WHERE section_id = ?1)
-         AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_rules WHERE target_section_id = ?1)` + settingsGuard,
-    )
+    .prepare(`DELETE FROM leadgen_sections WHERE id = ?1 AND ${unusedSectionSql("?1", "dyn_json" in row)}`)
     .bind(row.id)
     .run();
 
@@ -2792,8 +2816,8 @@ interface SectionUsageRow {
   position: number | null; // Detached pop-ups have no page position (D5).
 }
 
-// GET /usage and the DELETE conflict share these rows. Keep each variant and
-// shared-page placement, then add one row per quote used only through settings.
+// GET /usage and the DELETE conflict share these rows. Keep quote-wide triggers
+// alongside variant placements unless a shared placement already covers the quote.
 async function readSectionUsageRows(db: D1Database, section: LeadgenSectionRow): Promise<SectionUsageRow[]> {
   const placements = `SELECT DISTINCT q.id AS quote_id, q.public_id AS quote_public_id, q.quote_name, q.status AS quote_status,
               f.public_id AS funnel_public_id, f.funnel_name,
@@ -2810,8 +2834,10 @@ async function readSectionUsageRows(db: D1Database, section: LeadgenSectionRow):
               NULL AS variant_public_id, NULL AS variant_label, NULL AS variant_status,
               fvs.position
        FROM leadgen_funnel_variant_sections fvs
-       JOIN leadgen_quotes q ON q.id = fvs.quote_id
-       WHERE fvs.section_id = ?1 AND fvs.quote_id IS NOT NULL`;
+       LEFT JOIN leadgen_funnel_pages p ON p.id = fvs.page_id AND p.quote_id IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_page_slots slot WHERE slot.page_id = p.id)
+       JOIN leadgen_quotes q ON q.id IN (fvs.quote_id, p.quote_id)
+       WHERE fvs.section_id = ?1`;
   const usageSql = "dyn_json" in section
     ? "WITH placements AS (" + placements + `)
        SELECT * FROM placements
@@ -2820,7 +2846,7 @@ async function readSectionUsageRows(db: D1Database, section: LeadgenSectionRow):
               NULL AS funnel_public_id, NULL AS funnel_name,
               NULL AS variant_public_id, NULL AS variant_label, NULL AS variant_status, NULL AS position
        FROM leadgen_quotes q
-       WHERE q.id IN (` + SECTION_SETTINGS_QUOTE_IDS_SQL + " EXCEPT SELECT quote_id FROM placements)"
+        WHERE q.id IN (${sectionSettingsQuoteIdsSql("?1")} EXCEPT SELECT quote_id FROM placements WHERE variant_public_id IS NULL)`
     : placements;
   const usage = await db.prepare(usageSql + " ORDER BY quote_name ASC, variant_label ASC, position ASC")
     .bind(section.id)
@@ -2866,20 +2892,22 @@ async function readSectionRuleReferences(db: D1Database, sectionId: number): Pro
   return result.results ?? [];
 }
 
+// L10-07 follows resolver.ts:2159–2163. Both the library and the usage count use this live rule.
+function liveSectionFunnelsFromSql(sectionId: SectionIdSql, includeSettings: boolean): string {
+  return `FROM leadgen_funnel_variants v
+    JOIN leadgen_funnels f ON f.id = v.funnel_id
+    JOIN leadgen_quotes q ON q.id = f.quote_id
+    JOIN leadgen_site_quotes sq ON sq.quote_id = q.id AND sq.enabled = 1
+    WHERE ${activeSectionVariantSql(sectionId, includeSettings)}`;
+}
+
 export async function sectionUsageHandler(c: AdminContext): Promise<Response> {
   const row = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
   if (row === null) return c.json({ error: "Not Found" }, 404);
-  const sectionVariants = await SECTION_VARIANTS_SQL(c.env.DB, "dyn_json" in row);
-  // resolver.ts:2118-2122 requires an active funnel, an active variant and an enabled site link.
   const [variants, rules, count] = await Promise.all([
     readSectionUsageRows(c.env.DB, row),
     readSectionRuleReferences(c.env.DB, row.id),
-    c.env.DB.prepare(`SELECT COUNT(DISTINCT f.id) AS live_funnels
-      FROM leadgen_funnel_variants v
-      JOIN leadgen_funnels f ON f.id = v.funnel_id
-      JOIN leadgen_quotes q ON q.id = f.quote_id
-      JOIN leadgen_site_quotes sq ON sq.quote_id = q.id AND sq.enabled = 1
-      WHERE v.id IN (${sectionVariants})`)
+    c.env.DB.prepare(`SELECT COUNT(DISTINCT f.id) AS live_funnels ${liveSectionFunnelsFromSql("?1", "dyn_json" in row)}`)
       .bind(row.id).first<{ live_funnels: number }>(),
   ]);
   return c.json({ usage: { variants, rules }, live_funnels: count?.live_funnels ?? 0 });

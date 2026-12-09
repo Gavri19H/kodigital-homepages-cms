@@ -46,7 +46,8 @@ it("reports invalid groups, values and unknown keys at the setting that needs an
     expect(projectPartMotion(value)).toBeUndefined();
   }
   for (const [path, value] of [
-    ["enter", "fade_up"], ["start", "after"], ["loop", "none"], ["loop", true],
+    // contract ENGINE-EXT L1-G4-5, L7b-20
+    ["start", "after"], ["loop", "none"], ["loop", true],
     ["delay_s", "2"], ["delay_s", -0.1], ["delay_s", 30.1], ["delay_s", NaN], ["delay_s", Infinity],
     ["speed", "quick"], ["constructor", 1],
   ] as const) {

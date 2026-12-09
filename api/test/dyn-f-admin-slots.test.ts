@@ -65,12 +65,15 @@ async function page(path: string): Promise<string> {
 // Offers and both auction pages reproduces their prior digests. On Templates,
 // reversing the wording of the default badge, menu item and error does the same.
 // Each digest covers the entire render, including scripts.
+// Substituting only templates.ts from 0297ed66 at the same fixed date
+// reproduces 11027804… (the pre-A12 digest). The canvas now omits an untouched frame draft.
+// contract A12, L8b-22
 describe("empty admin registries", () => {
   it.each([
     ["offers", "9b9e0195657610b3aceea4543c481fb3ec9c60b0c4c04b3a870c82e2c1b5b3d8"],
     ["auction", "dab1614db1913cfe7803b4d794d4e555ed1085d8824c7c0ba4ada8f363c1dd4f"],
     [auctionPath, "fdd9dbd9d0b625b5e69a79b03add4ea80c647182086e1650caadde8a899e647c"],
-    ["templates", "11027804b2ef75a744ee3f32aa763f3c553f949d9623299650d83b2f440db2fe"],
+    ["templates", "305fe225bc178288d73b166d4b2296a63d4e16bee0c4e6c41beb6be1193610b8"],
   ])("preserves the pre-slot bytes for %s", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 1));
@@ -221,8 +224,10 @@ describe("theme editor tabs", () => {
     const duration = panel.querySelector('[name="duration"]')!;
     expect(duration.value).toBe("25");
     duration.value = "0";
-    panel.querySelector("form")!.fire("submit");
-    await vi.waitFor(() => expect(ctx.window.location.reload).toHaveBeenCalledTimes(1));
+    const motionForm = panel.querySelector("form")!;
+    motionForm.fire("submit");
+    await vi.waitFor(() => expect(JSON.parse(motionForm.getAttribute("data-dyn-values")!).duration).toBe(0));
+    expect(ctx.window.location.reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
     const [url, init] = ctx.fetch.mock.calls[0]!;
     expect([url, init.method, JSON.parse(String(init.body))]).toEqual([
       "/api/admin/leadgen/themes/" + theme.id, "PATCH", { dyn: { motion: { duration: 0, easing: "linear" } } },
@@ -232,7 +237,8 @@ describe("theme editor tabs", () => {
     expect(doc.getElementById("tm-panel-shapes")!.getAttribute("data-ready")).toBe("yes");
     shape.querySelector("input")!.checked = true;
     shape.fire("submit");
-    await vi.waitFor(() => expect(ctx.window.location.reload).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(JSON.parse(shape.getAttribute("data-dyn-values")!).round).toBe(true));
+    expect(ctx.window.location.reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
     const records = JSON.parse((await bindings.CACHE.get(LEADGEN_THEMES_KV_KEY))!);
     expect(records[theme.id].dyn).toEqual({ ...prior, motion: { duration: 0, easing: "linear" }, card_look: { round: true } });
   });

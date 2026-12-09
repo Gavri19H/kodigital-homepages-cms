@@ -1,5 +1,6 @@
 import { LEADGEN_ADDRESS_FIELD_KINDS } from "../../components/content-schema";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
+import { FORMAT_DEFS } from "./formats";
 
 const typedParts = [
   "DropdownQuestion", "SearchableDropdownQuestion", "NumberInputQuestion", "DateQuestion",
@@ -117,16 +118,144 @@ const messages: DynOptionGroupDef = {
   project: value => readMessages(value, []),
 };
 
-const dateLooks = new Set<unknown>(["day_month_year_boxes", "scroll_wheels", "calendar_on_page", "year_only"]);
+const dateLooks = new Set(["day_month_year_boxes", "scroll_wheels", "calendar_on_page", "year_only"]);
+function readDateLook(raw: unknown, issues: DynIssue[]) {
+  const invalid = (path: string, message: string) => issues.push({ path, code: "invalid_date_look", message });
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) {
+    invalid("", "Choose a Date look or clear the setting.");
+    return undefined;
+  }
+  const settings: {
+    look?: string;
+    date_order?: "day_month_year" | "month_day_year" | "by_country";
+    add_no_specific?: boolean;
+    no_date_label?: string;
+  } = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === "add_no_specific") {
+      if (typeof value !== "boolean") invalid(key, "Turn the No specific date answer on or off.");
+      else if (value) settings.add_no_specific = true;
+    } else if (key === "no_date_label") {
+      if (typeof value !== "string" || [...value].length > 60) invalid(key, "Enter a label of up to 60 characters.");
+      else if (raw.add_no_specific === true && value.trim()) settings.no_date_label = value;
+    } else if (key === "date_order") {
+      if (value === "day_month_year" || value === "month_day_year" || value === "by_country") settings.date_order = value;
+      else invalid(key, "Choose Day / Month / Year, Month / Day / Year, or By the visitor’s country.");
+    } else if (key === "look" && typeof value === "string" && dateLooks.has(value)) {
+      settings.look = value;
+    } else {
+      invalid(key, "Choose a Date look or clear the setting.");
+    }
+  }
+  return Object.keys(settings).length ? settings : undefined;
+}
+
 const dateLook: DynOptionGroupDef = {
   lane: "l1", key: "date_look", forTypes: ["DateQuestion"], packs: ["l1-inputs"],
+  valuePacks: value => isRecord(value) && value.date_order === "by_country" ? ["l1"] : [],
   validate(value) {
-    if (value === undefined) return [];
-    const issue = (path: string) => ({ path, code: "invalid_date_look", message: "Choose a Date look or clear the setting." });
-    if (!isRecord(value)) return [issue("")];
-    return Object.keys(value).filter(key => key !== "look" || !dateLooks.has(value.look)).map(issue);
+    const issues: DynIssue[] = [];
+    readDateLook(value, issues);
+    return issues;
   },
-  project: value => isRecord(value) && dateLooks.has(value.look) ? { look: value.look } : undefined,
+  project: value => readDateLook(value, []),
 };
 
-export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages, dateLook];
+const questionLooks = ["label_left_right", "label_above", "two_per_row"];
+const contactLooks = ["label_above", "labels_inside", "underline"];
+
+function readGroupLook(raw: unknown, node: Record<string, unknown>, issues: DynIssue[]) {
+  const invalid = (path: string, message: string) => issues.push({ path, code: "invalid_group_look", message });
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) {
+    invalid("", "Choose settings for this group, or clear them.");
+    return undefined;
+  }
+  const settings: { look?: string; line_between_questions?: boolean } = {};
+  const looks = node.type === "QuestionGrid" ? questionLooks : node.type === "Stack" ? contactLooks : [];
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === "look") {
+      if (typeof value === "string" && looks.includes(value)) settings.look = value;
+      else invalid(key, "Choose a Look available for this group.");
+    } else if (key === "line_between_questions") {
+      if (node.type !== "QuestionGrid") invalid(key, "Line between questions is for Questions on one screen only.");
+      else if (typeof value !== "boolean") invalid(key, "Turn Line between questions on or off.");
+      else settings.line_between_questions = value;
+    } else {
+      invalid(key, "This setting is unavailable for this group.");
+    }
+  }
+  return Object.keys(settings).length ? settings : undefined;
+}
+
+const groupLook: DynOptionGroupDef = {
+  lane: "l1", key: "group_look", forTypes: ["QuestionGrid", "Stack"], packs: ["l1-inputs"],
+  validate(value, node) {
+    const issues: DynIssue[] = [];
+    readGroupLook(value, node, issues);
+    return issues;
+  },
+  project: (value, node) => readGroupLook(value, node, []),
+};
+
+function readSliderLook(raw: unknown, issues: DynIssue[]) {
+  const invalid = (path: string, message: string) => issues.push({ path, code: "invalid_slider_look", message });
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) {
+    invalid("", "Choose settings for this Slider, or clear them.");
+    return undefined;
+  }
+  const settings: {
+    number_format?: string;
+    look?: "ruler";
+    while_dragging?: "number_counts" | "handle_grows";
+    value_shown?: "bubble_over_handle" | "hidden";
+    track_thickness?: "thin" | "thick";
+  } = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === "number_format") {
+      if (typeof value === "string" && FORMAT_DEFS.some(def => def.id === value && def.for.includes("number"))) {
+        settings.number_format = value;
+      } else invalid(key, "Choose a number format from Funnel › Values.");
+    } else if (key === "look") {
+      if (value === "ruler") settings.look = value;
+      else invalid(key, "Choose Ruler, or clear the look.");
+    } else if (key === "while_dragging") {
+      if (value === "number_counts" || value === "handle_grows") settings.while_dragging = value;
+      else if (value !== "none") invalid(key, "Choose None, Number counts or Handle grows.");
+    } else if (key === "value_shown") {
+      if (value === "bubble_over_handle" || value === "hidden") settings.value_shown = value;
+      else if (value !== "big_above") invalid(key, "Choose Big above, Bubble over the handle or Hidden.");
+    } else if (key === "track_thickness") {
+      if (value === "thin" || value === "thick") settings.track_thickness = value;
+      else if (value !== "medium") invalid(key, "Choose Thin, Medium or Thick.");
+    } else {
+      invalid(key, "This setting is unavailable for a Slider.");
+    }
+  }
+  return Object.keys(settings).length ? settings : undefined;
+}
+
+const sliderLook: DynOptionGroupDef = {
+  lane: "l1", key: "slider_look", forTypes: ["NumberRangeQuestion"], packs: ["l1-inputs"],
+  validate(value) {
+    const issues: DynIssue[] = [];
+    readSliderLook(value, issues);
+    return issues;
+  },
+  project: value => readSliderLook(value, []),
+};
+
+const zipTown: DynOptionGroupDef = {
+  lane: "l1", key: "zip_town", forTypes: ["ZIPInputQuestion"], packs: ["l1-inputs"],
+  validate(value) {
+    if (value === undefined) return [];
+    const issue = (path: string) => ({ path, code: "invalid_zip_town", message: "Turn Show the town under the box on or off." });
+    if (!isRecord(value)) return [issue("")];
+    return Object.keys(value).filter(key => key !== "show_town_under" || typeof value[key] !== "boolean").map(issue);
+  },
+  project: value => isRecord(value) && value.show_town_under === true ? { show_town_under: true } : undefined,
+};
+
+export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages, dateLook, groupLook, sliderLook, zipTown];
