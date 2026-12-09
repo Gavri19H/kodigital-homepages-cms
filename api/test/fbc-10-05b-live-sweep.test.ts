@@ -135,7 +135,7 @@ async function openStudio(fixture: Fixture, publicId: string, inspector = false)
     };
   }());`, {
     document, loadedOffers: await offers.json(), window: { document, location: new URL(path, "https://studio.test"), addEventListener() {} },
-    URL, URLSearchParams,
+    URL, URLSearchParams, setTimeout() {}, clearTimeout() {},
     Event, MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
     console: { error: (...args: unknown[]) => { errors.push(args.map(String)); } },
     fetch: (url: string, init?: RequestInit) => admin.request(url, init, fixture.bindings),
@@ -296,5 +296,5 @@ describe.skipIf(skip)("contract C22, L10-05b — Studio saves on the W0 live cop
     expect(writes.get()).toEqual(initial);
     expect(storedState(current.db)).toEqual(before);
     expect(current.purgeTags).not.toHaveBeenCalled();
-  });
+  }, 30_000); // This case initializes both complete Studio panels in the mini DOM.
 });

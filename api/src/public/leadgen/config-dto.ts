@@ -322,8 +322,10 @@ export function parseSectionDesignOverrides(
 // ^[0-9]+$) so the client validateValue pattern rule enforces the preset's
 // promise. `custom` keeps its authored props.pattern (copied below); `none`/
 // absent contributes nothing.
+const LETTERS_HYPHEN_APOSTROPHE = "letters_hyphen_apostrophe";
 const PATTERN_PRESET_REGEX: Readonly<Record<string, string>> = {
   letters: "^[A-Za-z ]+$",
+  [LETTERS_HYPHEN_APOSTROPHE]: "^[A-Za-z '’-]+$",
   digits: "^[0-9]+$",
 };
 
@@ -581,7 +583,10 @@ function projectInSection(
         dyn_id: partId(node),
       }
     : projectCatalogComponent(node as LeadgenComponentNode, claims, partId);
-  if (!node.props || !Object.hasOwn(node.props, "dyn")) return component;
+  // Name subfields need the dynamic engine's group check even when the preset
+  // is the only setting. An empty public dyn selects that engine without a pack.
+  const groupPattern = node.type === "NameFieldsGroup" && node.props?.pattern_preset === LETTERS_HYPHEN_APOSTROPHE;
+  if (!node.props || (!Object.hasOwn(node.props, "dyn") && !groupPattern)) return component;
 
   // Even a part that projects its props verbatim must publish options only
   // through their group. Copy the props before removing the authored bag.
@@ -594,7 +599,7 @@ function projectInSection(
     if (group && (group.forTypes === "*" || group.forTypes.includes(node.type))) {
       return group.project(value, node);
     }
-  });
+  }) ?? (groupPattern ? {} : undefined);
   if (dyn === undefined) delete component.dyn;
   else component.dyn = dyn;
   return component;
