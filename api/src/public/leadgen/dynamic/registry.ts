@@ -29,6 +29,8 @@ export interface DynOptionGroupDef {
   validate(value: unknown, node: Record<string, unknown>): DynIssue[];
   project(value: unknown, node: Record<string, unknown>): unknown;
   serverAttrs?(value: unknown, node: Record<string, unknown>): Record<string, string>;
+  // packs chosen by the stored value (contract part-date "By the visitor's country", L5b-15)
+  valuePacks?(value: unknown): readonly string[];
   packs: string[];
 }
 
@@ -290,6 +292,7 @@ function* sectionPacks(section: PublicSectionConfig): Generator<string> {
     if (!options) continue;
     for (const group of dynOptionGroups()) {
       if (Object.hasOwn(options, group.key) && (group.forTypes === "*" || group.forTypes.includes(component.type))) {
+        if (group.valuePacks) yield* group.valuePacks(options[group.key]);
         yield* group.packs;
       }
     }
