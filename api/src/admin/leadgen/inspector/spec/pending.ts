@@ -1657,7 +1657,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-grid/content/advanced/part-id": layout,
   "part-grid/content/advanced/raw-part-data": layout,
   "part-grid/content/advanced/saved-looks": layout,
-  "part-grid/style/columns-on-phones": layout,
   "part-grid/style/columns-on-tablets": layout,
   "part-grid/style/columns-on-desktop": layout,
   "part-grid/style/space-between-tiles": layout,

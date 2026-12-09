@@ -205,8 +205,12 @@ describe("shared inspector bindings", () => {
   it("reports exactly the unmapped component samples in the real conformance checks", () => {
     const specs = SPEC_FILES.map(spec => {
       if (!spec.entries.some(id => parts.some(entry => entry.id === id))) return spec;
-      const bindings = Object.assign({}, ...spec.entries.map(std)) as Record<ControlId, Binding>;
-      const claimed = new Set(claimedIds(bindings));
+      // L4-04 replaced the pinned state (L1-INT2-1)
+      const shared = Object.assign({}, ...spec.entries.map(std)) as Record<ControlId, Binding>;
+      const sharedIds = new Set(claimedIds(shared));
+      const laneBindings = Object.entries(spec.bindings).filter(([id]) => !sharedIds.has(id));
+      const bindings = { ...Object.fromEntries(laneBindings), ...shared };
+      const claimed = new Set([...Object.keys(bindings), ...claimedIds(bindings)]);
       return { ...spec, bindings, pending: allControlsOf(spec.entries).filter(id => !claimed.has(id)) };
     });
     const problems = checkConformance({ catalogue: CATALOGUE, specs, widgets: inspectorWidgets(), keys: ALL_KEYS, liveSections: [] });
