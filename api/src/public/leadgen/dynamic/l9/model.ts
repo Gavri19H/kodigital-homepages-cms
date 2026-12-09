@@ -71,8 +71,8 @@ export interface CheckoutProps {
   items?: Record<string, CheckoutItem>;
   texts?: Partial<Record<(typeof TEXT_FIELDS)[number], string>>;
   show_save_line?: boolean;
-  // Off unless picked: an Extra price list of the offer applies until a quote timer ends.
-  timed_list?: { list: string; timer: string };
+  // A list can be saved before its timer is picked. Only a paired list can apply.
+  timed_list?: { list: string; timer?: string };
   cross_unit?: boolean;
   show_day_total?: boolean;
   only_on_discount?: boolean;
@@ -310,9 +310,10 @@ function readCheckout(node: Record<string, unknown>, issues?: DynIssue[]): Proje
   if (raw.timed_list !== undefined) {
     const timed = raw.timed_list;
     if (isRecord(timed) && typeof timed.list === "string" && PRODUCT_KEY.test(timed.list) &&
-      typeof timed.timer === "string" && TIMER_ID.test(timed.timer)) {
+      (!("timer" in timed) || (typeof timed.timer === "string" && TIMER_ID.test(timed.timer)))) {
       checkFields(timed, ["list", "timer"], "props.timed_list", issues);
-      props.timed_list = { list: timed.list, timer: timed.timer };
+      props.timed_list = { list: timed.list };
+      if (typeof timed.timer === "string") props.timed_list.timer = timed.timer;
     } else issue(issues, "props.timed_list", "Choose a price list and a timer.");
   }
   return props;
