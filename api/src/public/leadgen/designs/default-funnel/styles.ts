@@ -758,6 +758,17 @@ export function vehicleQuestionCss(design: DefaultFunnelDesign | EffectiveFunnel
   );
 }
 
+export function pictureTileCss(tileSize: import("../../dynamic/l2/shared/media-markup").TileSize, pixels: number): string {
+  return rule(`.lg-card-grid[data-l2-tile="${tileSize}"] > .lg-card > .lg-card-img`, {
+    width: tileSize === "fill_row" ? "100%" : `${pixels}px`,
+    "max-width": "100%",
+    height: "auto",
+    "max-height": "none",
+    "aspect-ratio": "1",
+    "object-fit": "cover!important",
+  });
+}
+
 // tokens → the full scoped chrome stylesheet for one funnel design. `scope`
 // defaults to the default-funnel scope; a different design passes its own.
 // Accepts the registry's literal design OR a resolveTokens() EffectiveTokens

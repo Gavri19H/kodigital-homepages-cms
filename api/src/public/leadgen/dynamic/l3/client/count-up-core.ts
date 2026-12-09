@@ -67,14 +67,26 @@ function formatValue(value: number, token: NumberToken): string {
   return sign + whole + grouped + token.decimal + fraction.padEnd(token.places, "0");
 }
 
-export function countUpText(text: string, tokens: readonly NumberToken[], from: number, progress: number): string {
+export type CountUpSpeed = "steady" | "slows_end";
+
+// With no endpoints this returns eased progress. For a text value, use the
+// original remaining fraction directly so a nonzero start rounds as before.
+export function countUpEase(progress: number, speed?: CountUpSpeed, from = 0, to = 1): number {
+  const elapsed = Math.max(0, Math.min(1, progress));
+  if (speed === "steady") return from * (1 - elapsed) + to * elapsed;
+  const remaining = (1 - elapsed) ** 2;
+  return from * remaining + to * (1 - remaining);
+}
+
+export function countUpText(
+  text: string, tokens: readonly NumberToken[], from: number, progress: number, speed?: CountUpSpeed,
+): string {
   if (progress >= 1) return text;
-  const remaining = (1 - Math.max(0, progress)) ** 2;
   let result = "";
   let cursor = 0;
   for (const token of tokens) {
     if (token.value <= from) continue;
-    const value = from * remaining + token.value * (1 - remaining);
+    const value = countUpEase(progress, speed, from, token.value);
     result += text.slice(cursor, token.start) + formatValue(value, token);
     cursor = token.end;
   }
@@ -87,7 +99,7 @@ export interface CountText { original: string; tokens: NumberToken[] }
 // Each number counts from the one before (the first from `from`), so the whole
 // chain eases as one count. Text between two numbers appears when the second
 // starts; text after the last number appears when the last one starts.
-export function countUpInTurn(texts: readonly CountText[], from: number, progress: number): string[] {
+export function countUpInTurn(texts: readonly CountText[], from: number, progress: number, speed?: CountUpSpeed): string[] {
   const values = texts.flatMap(text => text.tokens.map(token => token.value));
   let total = 0;
   let prev = from;
@@ -96,7 +108,7 @@ export function countUpInTurn(texts: readonly CountText[], from: number, progres
     prev = value;
   }
   if (progress >= 1 || !(total > 0)) return texts.map(text => text.original);
-  let left = (1 - (1 - Math.max(0, progress)) ** 2) * total;
+  let left = countUpEase(progress, speed) * total;
   let turn = 0;
   prev = from;
   while (turn < values.length - 1 && left >= Math.abs(values[turn]! - prev)) {

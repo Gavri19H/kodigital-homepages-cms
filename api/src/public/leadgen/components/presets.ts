@@ -36,6 +36,7 @@
 import { escapeHtml } from "../../../editor/sanitize";
 import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
+import { TILE_SIZE_PX, type TileSize } from "../dynamic/l2/shared/media-markup";
 import { dynComponents, dynOptionGroups } from "../dynamic/registry";
 import { COMPONENT_CATALOG } from "./registry";
 import type { ComponentType } from "./registry";
@@ -53,9 +54,14 @@ import {
   isIsoDate,
   isLayoutContainerType,
   isQuestionGridType,
+  LEADGEN_GAP_TOKENS,
   LEADGEN_MAX_CONTAINER_DEPTH,
   LEADGEN_NODE_BORDER_COLOR_ROLES,
   LEADGEN_NODE_CORNERS,
+  LEADGEN_PANEL_BACKGROUNDS,
+  LEADGEN_PANEL_PADDINGS,
+  LEADGEN_PANEL_SHADOWS,
+  LEADGEN_STACK_ALIGNS,
   parsePhoneMaskPattern,
   resolveFieldSize,
 } from "./content-schema";
@@ -97,7 +103,7 @@ import {
 // author-opted case ONLY (selectedMarkStyleBlock below). Import direction is
 // presets → designs (the same direction as the tokens/theme imports above);
 // styles.ts imports nothing from this module, so no cycle is introduced.
-import { backButtonInk, selectedMarkCardRules, selectedMarkRules, vehicleQuestionCss, type BackButtonSurface } from "../designs/default-funnel/styles";
+import { backButtonInk, pictureTileCss, selectedMarkCardRules, selectedMarkRules, vehicleQuestionCss, type BackButtonSurface } from "../designs/default-funnel/styles";
 import type { EffectiveFunnelDesign, FunnelTokenRole, ThemeRecordControls } from "../designs/theme";
 import type { LeadgenContinueMode } from "../../../admin/leadgen/db-types";
 // OWNER DEFECT (2026-08-10, "image issue in the cards"): D1 stores the BARE R2
@@ -1231,10 +1237,11 @@ export function renderQuestionHeadline(
   // use; absent override falls to the SAME design.headline.color already
   // unconditionally emitted here (byte-identical when unauthored).
   const color = ovColor(node, "featureColor", design, ctx) ?? design.headline.color;
+  const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
     `<h1 class="lg-headline"${hydration(node)}` +
     style({ "font-family": design.headline.fontFamily, color }) +
-    `>${esc(text)}</h1>`
+    `>${content}</h1>`
   );
 }
 
@@ -1252,9 +1259,10 @@ export function renderSubheadline(
   );
   // v3.1 R3b E2-C1: wire the pre-existing Style-tab "Text color role" control.
   const color = ovColor(node, "featureColor", design, ctx) ?? design.subheadline.color;
+  const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
     `<p class="lg-subheadline"${hydration(node)}${style({ color })}>` +
-    `${esc(text)}</p>`
+    `${content}</p>`
   );
 }
 
@@ -2032,7 +2040,7 @@ function renderCardGrid(
           ? `<span class="lg-card-img-placeholder" aria-hidden="true">Image</span>`
           : !hasImage
           ? iconSlot(emoji ?? c.icon)
-          : `<img class="lg-card-img" ${funnelImageAttrs(imageHref, imageAlt, 32, 32)}` +
+          : `<img class="lg-card-img" ${funnelImageAttrs(imageHref, imageAlt, imagePixels, imagePixels, tileSize === undefined ? "height" : "width")}` +
             style({ "object-fit": fit }) +
             ` loading="lazy">`
         : iconSlot(emoji ?? c.icon);
@@ -2100,9 +2108,14 @@ function renderCardGrid(
         ` aria-expanded="false" aria-haspopup="listbox"><span class="lg-card-title"${choiceTextLabelStyle(otherText, "card", design)}>${esc(other.label)}</span>${otherChevronSvg(design)}</button>` +
         otherSelectMarkup(other) +
         (vh?.search ?? "");
+  const storedTileSize = kind === "image" && vh === undefined ? dynOption(node, "answer_media")?.tile_size : undefined;
+  const tileSize = typeof storedTileSize === "string" && Object.hasOwn(TILE_SIZE_PX, storedTileSize)
+    ? storedTileSize as TileSize : undefined;
+  const imagePixels = tileSize === undefined ? 32 : TILE_SIZE_PX[tileSize];
   const cards = choices.map(card).join("") + otherHtml + (vh === undefined ? "" : vh.tail);
   return (
     labelLine(node) +
+    (tileSize === undefined ? "" : `<style>${pictureTileCss(tileSize, imagePixels)}</style>`) +
     // Rework §6.6: data-card-select is now "mark" whenever ANY card resolves to
     // mark (theme OR a per-choice/per-node override) — the CSS gate must be
     // OPEN for any card that wants to show its badge, not just when the theme
@@ -5389,9 +5402,27 @@ export function renderStack(
   const alignProp = propStr(node, "align");
   const align =
     alignProp === "start" || alignProp === "center" || alignProp === "end" ? alignProp : "stretch";
+  const stackStyle: Record<string, string> = { gap: stackGapValue(design, propStr(node, "gap")) };
+  const background = propStr(node, "background");
+  if (background && LEADGEN_PANEL_BACKGROUNDS.some(value => value === background)) {
+    stackStyle.background = cardPanelBackgroundValue(design, background);
+    stackStyle.border = design.cardPanel.border;
+    stackStyle["border-radius"] = cardPanelRadiusValue(design, undefined);
+    stackStyle.padding = cardPanelPaddingValue(design, undefined);
+  }
+  // L6a-29 K6a-29 / K6a-30: the Card part's shadow and inner space (CardPanel tokens);
+  // absent = today. Only Stacks that store them change.
+  const shadow = propStr(node, "shadow");
+  if (shadow && LEADGEN_PANEL_SHADOWS.some(value => value === shadow)) {
+    stackStyle["box-shadow"] = cardPanelShadowValue(design, shadow);
+  }
+  const padding = propStr(node, "padding");
+  if (padding && LEADGEN_PANEL_PADDINGS.some(value => value === padding)) {
+    stackStyle.padding = cardPanelPaddingValue(design, padding);
+  }
   return (
     `<div class="lg-stack"${hydration(node)} data-direction="${direction}" data-align="${align}"` +
-    style({ gap: stackGapValue(design, propStr(node, "gap")) }) +
+    style(stackStyle) +
     `>` +
     renderNodes(containerChildren(node), design, depth + 1, state, partId) +
     `</div>`
@@ -5427,9 +5458,8 @@ export function renderGridContainer(
   );
 }
 
-// Columns (§8.5): ratio preset + mobile stacking — both data attributes; the
-// grid-template per ratio and the mobile stack collapse live entirely in the
-// scoped chrome CSS (no inline style at all).
+// Ratio, mobile stacking and desktop width use the scoped Columns CSS.
+// Only a picked alignment or gap adds an inline grid declaration.
 export function renderColumns(
   node: LeadgenComponentNode,
   design: DefaultFunnelDesign,
@@ -5442,8 +5472,11 @@ export function renderColumns(
   const ratio =
     ratioProp === "60/40" || ratioProp === "40/60" || ratioProp === "70/30" ? ratioProp : "50/50";
   const mobile = propStr(node, "mobile") === "keep" ? "keep" : "stack";
+  const align = LEADGEN_STACK_ALIGNS.find(value => value === node.props?.align);
+  const gap = LEADGEN_GAP_TOKENS.find(value => value === node.props?.gap);
   return (
-    `<div class="lg-columns"${hydration(node)} data-ratio="${ratio}" data-mobile="${mobile}">` +
+    `<div class="lg-columns"${hydration(node)} data-ratio="${ratio}" data-mobile="${mobile}"` +
+    style({ "align-items": align, gap: gap && stackGapValue(design, gap) }) + ">" +
     renderNodes(containerChildren(node), design, depth + 1, state, partId) +
     `</div>`
   );
