@@ -2,7 +2,10 @@ import { fieldsOf } from "../../../../leadgen/answers";
 import { readVehicleSource } from "../../../../leadgen/vehicles/props";
 import { flattenComponents, type LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
 import { collectAnswerKeyClaims, foreignAnswerKeysIn } from "../../../../public/leadgen/components/presets";
-import { parseSectionComponents } from "../../../../public/leadgen/config-dto";
+import { parseSectionComponents, projectSectionComponents } from "../../../../public/leadgen/config-dto";
+import type { AfterAnswer, LinkedWords } from "../../../../public/leadgen/dynamic/l2/shared/types";
+import type { ScratchOptions } from "../../../../public/leadgen/dynamic/l3/options";
+import type { ButtonAction } from "../../../../public/leadgen/dynamic/l4/shared/types";
 import { projectPopups, validatePopups } from "../../../../public/leadgen/dynamic/l7/popups-model";
 import type { DynAdminRoute } from "../../../../public/leadgen/dynamic/registry";
 import { idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "../../offers-handlers";
@@ -146,7 +149,58 @@ async function quoteSections(db: D1Database, id: number) {
     if (row.display_mode === "popup") placedPopups.set(row.section_public_id, row.section_name);
     else screens.set(row.section_public_id, row);
   }
-  return { screens: [...screens.values()], placedPopups };
+  return { screens: [...screens.values()], placedPopups, placements: results };
+}
+
+type PartScreen = Pick<PlacementRow, "section_public_id" | "section_name" | "content_json">;
+type PartPopup = { popup: string; opened_by: string; screen: string; screen_name: string };
+
+function screenPartPopups(screen: PartScreen): PartPopup[] {
+  const refs: PartPopup[] = [];
+  function add(popup: string | undefined, opened_by: string) {
+    if (popup) refs.push({ popup, opened_by, screen: screen.section_public_id, screen_name: screen.section_name });
+  }
+  // The visitor projection keeps scratch containers and projects a question grid with its children.
+  const parts = projectSectionComponents(parseSectionComponents(screen.content_json ?? ""));
+  for (const part of parts.flatMap(part => part.children ?? [part])) {
+    const dyn = part.dyn;
+    if (!dyn) continue;
+    const links = dyn.linked_words as LinkedWords | undefined;
+    if (links) {
+      for (const popup of new Set(links.links.map(link => link.popup))) add(popup, "Linked words");
+    }
+    const answer = dyn.after_answer as AfterAnswer | undefined;
+    if (answer?.then === "popup") add(answer.popup, "After an answer");
+    const button = dyn.button_action as ButtonAction | undefined;
+    if (button?.do === "popup_open") add(button.popup, "A button");
+    if (button?.do === "price_list") add(button.then_popup, "After a button applies a price list");
+    add((dyn.scratch as ScratchOptions | undefined)?.popup, "A scratch card is revealed");
+  }
+  return refs;
+}
+
+async function partPopupRows(db: D1Database, id: number, placements: PartScreen[], ruleTargets: string[]) {
+  // A part may also sit inside a rule's detached pop-up or a legacy shared-page placement
+  // owned by another variant. Neither is a reason to expand the rule's screen picker.
+  const { results: extra } = await db.prepare(`
+    SELECT s.public_id AS section_public_id, s.section_name, s.content_json FROM leadgen_sections s
+    WHERE (s.display_mode = 'popup' AND s.status = 'active' AND s.public_id IN (SELECT value FROM json_each(?)))
+       OR (s.display_mode IS NOT 'popup' AND s.id IN (
+         SELECT p.section_id FROM leadgen_funnel_variant_sections p WHERE ${onSlotlessSharedPage}
+       ))
+    ORDER BY s.id
+  `).bind(JSON.stringify(ruleTargets), id).all<PartScreen>();
+  const sources = new Map([...placements, ...extra].map(screen => [screen.section_public_id, screen]));
+  const refs = [...sources.values()].flatMap(screenPartPopups);
+  if (!refs.length) return [];
+  // The rule picker is limited to 200 active sections. Resolve every authored target independently.
+  const targets = [...new Set(refs.map(ref => ref.popup))];
+  const { results } = await db.prepare(`
+    SELECT public_id AS section_public_id, section_name AS name FROM leadgen_sections
+    WHERE public_id IN (SELECT value FROM json_each(?))
+  `).bind(JSON.stringify(targets)).all<PopupItem>();
+  const names = new Map(results.map(item => [item.section_public_id, item.name]));
+  return refs.map(ref => ({ ...ref, name: names.get(ref.popup) ?? "Pop-up no longer available" }));
 }
 
 export async function popupConditionFields(db: D1Database, quoteId: number): Promise<RuleBuilderField[]> {
@@ -180,24 +234,30 @@ export const getPopupSettingsRoute: DynAdminRoute = {
     const id = await quoteId(c);
     if (id === null) return c.json({ error: "Funnel not found" }, 404);
     const db = c.env.DB;
-    const [stored, { screens, placedPopups: unlistedPlacements }] = await Promise.all([
+    const [stored, { screens, placedPopups: unlistedPlacements, placements }] = await Promise.all([
       storedPopupRow(db, id),
       quoteSections(db, id),
     ]);
     const { rules } = projectPopups(parseJsonColumn(stored?.json ?? null));
-    const { results: library } = await db.prepare(`
-      SELECT public_id AS section_public_id, section_name AS name FROM leadgen_sections
-      WHERE display_mode = ? AND status = ?
-      ORDER BY (public_id IN (SELECT value FROM json_each(?))) DESC, id DESC
-      LIMIT ?
-    `).bind("popup", "active", JSON.stringify(rules.map(rule => rule.popup)), 200).all<PopupItem>();
+    const ruleTargets = rules.map(rule => rule.popup);
+    const [{ results: library }, partPopups, questions] = await Promise.all([
+      db.prepare(`
+        SELECT public_id AS section_public_id, section_name AS name FROM leadgen_sections
+        WHERE display_mode = ? AND status = ?
+        ORDER BY (public_id IN (SELECT value FROM json_each(?))) DESC, id DESC
+        LIMIT ?
+      `).bind("popup", "active", JSON.stringify(ruleTargets), 200).all<PopupItem>(),
+      partPopupRows(db, id, placements, ruleTargets),
+      screenQuestions(screens),
+    ]);
     // Placements outside the picker limit still need removal warnings.
     const popups = library.map(item => ({ ...item, placed: unlistedPlacements.delete(item.section_public_id) }));
     return c.json({
       rules, popups,
+      part_popups: partPopups,
       ...(unlistedPlacements.size ? { otherPlacedPopupNames: [...unlistedPlacements.values()] } : {}),
       screens: screens.map(row => ({ section_public_id: row.section_public_id, name: row.section_name })),
-      questions: await screenQuestions(screens),
+      questions,
     });
   },
 };

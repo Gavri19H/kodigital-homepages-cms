@@ -1,10 +1,15 @@
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks } from "../../client/hooks";
 import { EVENT_PART_ENTER } from "../../shared/actions";
-import { countUpInTurn, countUpText, parseNumberTokens, type NumberToken } from "./count-up-core";
+import { countUpInTurn, countUpText, parseNumberTokens, type CountUpSpeed, type NumberToken } from "./count-up-core";
 
-type CountUpComponent = LgComponentConfig & { dyn?: { count_up?: { from?: number; seconds?: number; in_turn?: boolean } } };
-type Counter = { from: number; seconds: number; inTurn: boolean; visit?: { index: number; leave(): void } };
+type CountUpComponent = LgComponentConfig & {
+  dyn?: { count_up?: { from?: number; seconds?: number; in_turn?: boolean; speed?: CountUpSpeed } };
+};
+type Counter = {
+  from: number; seconds: number; inTurn: boolean; speed?: CountUpSpeed; scoreOnly: boolean;
+  visit?: { index: number; leave(): void };
+};
 const counters = new Map<HTMLElement, Counter>();
 
 export function countUpIsOn(value: unknown): value is { on: true } {
@@ -16,7 +21,7 @@ function reducedMotion(): boolean {
     && getComputedStyle(document.documentElement).getPropertyValue("--lg-dyn-motion-reduce").trim() !== "0";
 }
 
-function enterCounter(el: HTMLElement, { from, seconds, inTurn }: Counter): () => void {
+function enterCounter(el: HTMLElement, { from, seconds, inTurn, speed, scoreOnly }: Counter): () => void {
   let frame: number | undefined;
   const texts: { node: Text; original: string; tokens: NumberToken[] }[] = [];
 
@@ -26,10 +31,11 @@ function enterCounter(el: HTMLElement, { from, seconds, inTurn }: Counter): () =
   }
 
   function start(started: number) {
-    // L1 has marked the filled values by this frame. Leave their surrounding
-    // copy intact, including standalone digits such as the day of a plan.
-    const picked = el.querySelectorAll("[data-lg-var]");
-    for (const source of picked.length ? Array.from(picked) : [el]) {
+    // L1 has filled picked values by this frame. A Rating can also have picks
+    // in its caption, so only its score elements participate.
+    const sources = Array.from(el.querySelectorAll(scoreOnly ? "[data-lg-rating-score]" : "[data-lg-var]"));
+    if (!scoreOnly && sources.length === 0) sources.push(el);
+    for (const source of sources) {
       const walker = document.createTreeWalker(source, NodeFilter.SHOW_TEXT);
       let current: Node | null;
       while ((current = walker.nextNode())) {
@@ -40,7 +46,7 @@ function enterCounter(el: HTMLElement, { from, seconds, inTurn }: Counter): () =
         if (inTurn || tokens.some(token => token.value > from)) texts.push({ node, original, tokens });
       }
     }
-    if (inTurn && countUpInTurn(texts, from, 0).every((value, i) => value === texts[i]!.original)) texts.length = 0;
+    if (inTurn && countUpInTurn(texts, from, 0, speed).every((value, i) => value === texts[i]!.original)) texts.length = 0;
     if (!texts.length || reducedMotion()) {
       texts.length = 0;
       el.dataset.lgCountup = "done";
@@ -56,9 +62,9 @@ function enterCounter(el: HTMLElement, { from, seconds, inTurn }: Counter): () =
         el.dataset.lgCountup = "done";
         return;
       }
-      const values = inTurn ? countUpInTurn(texts, from, progress) : [];
+      const values = inTurn ? countUpInTurn(texts, from, progress, speed) : [];
       texts.forEach(({ node, original, tokens }, i) => {
-        const value = inTurn ? values[i]! : countUpText(original, tokens, from, progress);
+        const value = inTurn ? values[i]! : countUpText(original, tokens, from, progress, speed);
         if (node.data !== value) node.data = value;
       });
       frame = requestAnimationFrame(draw);
@@ -101,7 +107,10 @@ export const countUpHooks: Partial<LgDynHooks> = {
     if (comp.type === "Visual" || comp.type === "BigNumber") return; // its own pack owns the numbers
     const option = comp.dyn?.count_up;
     if (countUpIsOn(option)) {
-      counters.set(el, { from: option.from ?? 0, seconds: option.seconds ?? 1.5, inTurn: option.in_turn === true });
+      counters.set(el, {
+        from: option.from ?? 0, seconds: option.seconds ?? 1.5, inTurn: option.in_turn === true,
+        speed: option.speed, scoreOnly: comp.type === "Rating",
+      });
     }
   },
   screenEnter(index, _section, root) {

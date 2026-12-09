@@ -19,6 +19,7 @@ interface Popup {
   screen: number;
   section: LgSectionConfig;
   rule?: string;
+  source: string;
   el: LgDynSectionHost;
   screenRelay?: LgDynSectionHost["lgShow"];
   placeholder: Comment;
@@ -240,7 +241,7 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
   const shape = frame === "sheet_card" ? (window.matchMedia?.(desktop).matches ? "card" : "sheet") : frame;
   const host = dialog(under ? 1 : 0);
   const popup: Popup = {
-    index, screen: engine.current(), section, rule, el, screenRelay: el.lgShow, host,
+    index, screen: engine.current(), section, rule, source, el, screenRelay: el.lgShow, host,
     closeTarget: settings.takes || settings.blur ? el : host,
     tapOutsideCloses: settings.tapOutsideCloses,
     placeholder: document.createComment("lg-dyn-l7"),
@@ -310,7 +311,7 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
     });
   };
   runtime.c("screenEnter", index, section, el);
-  runtime.emit("popup_shown", { popup: sectionPublicId, rule, source });
+  runtime.emit("popup_shown", momentProps(popup));
   if (active === popup && isOpen()) {
     if (shape === "toast") popup.timer = window.setTimeout(() => close("timeout"), settings.toastSeconds * 1000);
     focusFirst(popup);
@@ -322,8 +323,8 @@ export function isOpen(): boolean {
   return active !== undefined && active.reason === undefined;
 }
 
-function momentProps({ section, rule }: Popup) {
-  return { popup: section.section_public_id, ...(rule !== undefined && { rule }) };
+function momentProps({ section, rule, source }: Popup) {
+  return { popup: section.section_public_id, ...(rule !== undefined && { rule }), source };
 }
 
 function converted(popup: Popup): void {
@@ -493,6 +494,24 @@ export function closeFromAction(section?: string, countConversion?: boolean): vo
 
 export const popupHooks: Partial<LgDynHooks> = {
   boot,
+  answer(key) {
+    const popup = active;
+    if (!popup || !isOpen()) return;
+    // The engine broadcasts question_key first, then the actual field for unkeyed
+    // questions (engine.ts:1507,1857). A range or address can own several rendered fields.
+    const field = popup.el.querySelector(`[data-lg-question] [data-lg-field="${CSS.escape(key)}"]`);
+    const fieldOwner = field?.closest("[data-lg-question]")?.getAttribute("data-lg-question");
+    const matches = popup.section.components.some(part => {
+      if ((part.question_key || part.internal_field) === key) {
+        // Validation messages can reference a field. Only its question records answers.
+        return popup.el.querySelector(`[data-lg-question="${CSS.escape(part.question_id)}"]`) !== null;
+      }
+      if (part.question_key) return false;
+      return (fieldOwner != null && part.question_id === fieldOwner) ||
+        (part.type === "NameFieldsGroup" && groupSubfields(part)?.includes(key));
+    });
+    if (matches) runtime.emit("popup_answered", momentProps(popup));
+  },
   ruleValue: field => field === gateField ? false : undefined,
   beforeNext() {
     if (active && isOpen()) {
