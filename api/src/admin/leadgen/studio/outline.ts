@@ -1,5 +1,6 @@
 import { groups as afterAnswerGroups } from "../../../public/leadgen/dynamic/l2/after-answer";
 import { L2_KEYS } from "../../../public/leadgen/dynamic/l2/shared/types";
+import { OUTLINE_NAME_MAX_LENGTH } from "../../../public/leadgen/dynamic/keys/2";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { CATALOGUE } from "../inspector/catalogue.generated";
 import { TYPE_MAPS } from "../inspector/spec";
@@ -77,6 +78,9 @@ export const module: StudioModule = {
     .studio-outline ul{list-style:none;margin:4px 0;padding:0}.studio-outline li>ul{padding-inline-start:12px;border-inline-start:1px solid var(--c-border)}
     .studio-outline button{display:block;max-width:100%;text-align:start;font:inherit;color:inherit;background:none;border:0;padding:4px 0;cursor:pointer;overflow-wrap:anywhere}
     .studio-outline .studio-outline-name{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .studio-outline [data-outline-row][hidden]{display:none}
+    .studio-outline [data-outline-name-editor]{display:block;margin-inline-start:20px;font-size:12px}
+    .studio-outline [data-outline-name-editor] input{display:block;width:100%;min-width:0;box-sizing:border-box}
     .studio-outline [data-outline-row="screen"],.studio-outline [data-outline-current-section]{font-weight:600}
     .studio-outline [data-outline-screen]>small{display:block;color:${STUDIO_COLOR.mutedLabel}}
     .studio-outline li{position:relative}
@@ -111,6 +115,7 @@ export const module: StudioModule = {
     }
     var general = root.querySelector('[data-outline-general]');
     var parts = root.querySelector('[data-outline-parts]');
+    var breadcrumb = document.querySelector('[data-studio-breadcrumb]');
     var meta = document.getElementById('lg-studio-meta');
     var studioMeta = meta ? JSON.parse(meta.textContent || '{}') : {};
     var types = studioMeta.types || {};
@@ -130,7 +135,7 @@ export const module: StudioModule = {
     var retryCopy = null;
     var screenHistory = Object.create(null);
     var orderError = root.querySelector('[data-outline-order-error]');
-    var rowsById, rowsByPath;
+    var rowsById, rowsByPath, namesById;
     var checked = [];
     var saveOnly = [];
     var pendingSave = null;
@@ -151,8 +156,14 @@ export const module: StudioModule = {
       if (typeof kind === 'string' && own(catalogue.names, variant)) return catalogue.names[variant];
       return own(catalogue.names, node.type) ? catalogue.names[node.type] : null;
     }
+    function outlineName(node) {
+      var name = node.props && node.props.dyn && node.props.dyn.name;
+      return typeof name === 'string' ? name.trim() : '';
+    }
     function partName(node, entry) {
       var props = node.props || {};
+      var name = outlineName(node);
+      if (name) return name;
       if (typeof props.label === 'string' && props.label.trim()) return props.label;
       if (typeof props.text === 'string' && props.text.trim()) return props.text;
       return entry || (types[node.type] || {}).label || catalogue.older;
@@ -195,11 +206,12 @@ export const module: StudioModule = {
         item.setAttribute('data-outline-path', path);
         var row = document.createElement('div');
         var entry = entryName(node);
-        var label = rowLabel(partName(node, entry), node.question_id);
+        var label = rowLabel(partName(node, entry), true);
         label.classList.add('studio-outline-name');
+        label.setAttribute('aria-keyshortcuts', 'Enter');
         if (!entry) {
           row.setAttribute('data-outline-kept', '');
-          label.setAttribute('aria-label', label.textContent + ' (kept, read-only)');
+          label.setAttribute('aria-label', label.textContent + ' (kept, read-only settings)');
         }
         row.appendChild(label);
         addHandle(row, label, 'part', entry && node.question_id);
@@ -207,6 +219,7 @@ export const module: StudioModule = {
         if (node.question_id) {
           row.setAttribute('data-outline-qid', node.question_id);
           (rowsById[node.question_id] || (rowsById[node.question_id] = [])).push(row);
+          namesById[node.question_id] = outlineName(node);
         }
         item.appendChild(row);
         var hasToast = catalogue.afterAnswerTypes.indexOf(node.type) !== -1;
@@ -224,6 +237,7 @@ export const module: StudioModule = {
       clearDrag();
       rowsById = Object.create(null);
       rowsByPath = Object.create(null);
+      namesById = Object.create(null);
       parts.textContent = '';
       var foundCurrent = false;
       var currentName = (sectionName && sectionName.value) || state.section_name;
@@ -290,7 +304,7 @@ export const module: StudioModule = {
       restoreFocus(focus);
     }
     parts.addEventListener('click', function (event) {
-      if (event.target.closest('[data-outline-screen-tools]')) return;
+      if (event.target.closest('[data-outline-screen-tools], [data-outline-name-editor]')) return;
       var label = outlineRow(event.target);
       selectScreenContext(label);
       var view = event.target.closest('[data-outline-view]');
@@ -308,9 +322,77 @@ export const module: StudioModule = {
         }
         return;
       }
-      var row = event.target.closest('[data-outline-qid]');
-      if (row) studio.select(row.getAttribute('data-outline-qid'));
+      if (label && label.getAttribute('data-outline-row') === 'part') selectPartRow(label);
       else if (event.target.closest('[data-outline-current-section]') || (label && label.getAttribute('data-outline-row') === 'screen')) studio.select(null);
+    });
+
+    function renamePart(label) {
+      if (label.hidden) return;
+      var path = label.closest('[data-outline-path]').getAttribute('data-outline-path');
+      var ref = partForField(studio.state().content, 'content.' + path);
+      if (!ref || ref.path !== path) return;
+      var node = ref.node;
+      function isBag(value) { return value && typeof value === 'object' && !Array.isArray(value); }
+      if ((node.props !== undefined && !isBag(node.props)) ||
+          (node.props && own(node.props, 'dyn') && !isBag(node.props.dyn))) {
+        orderError.textContent = 'This part’s stored settings must be repaired before it can be renamed.';
+        orderError.hidden = false;
+        return;
+      }
+      selectPartRow(label);
+      var editor = document.createElement('label');
+      editor.setAttribute('data-outline-name-editor', '');
+      editor.textContent = 'Name in the outline';
+      var input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'form-input';
+      input.setAttribute('placeholder', 'Type a name');
+      input.setAttribute('maxlength', '${OUTLINE_NAME_MAX_LENGTH}');
+      var original = label.textContent;
+      var previousName = outlineName(node);
+      input.value = original;
+      editor.appendChild(input);
+      label.parentNode.appendChild(editor);
+      label.hidden = true;
+      function close(focus) {
+        if (!editor.parentNode) return;
+        input.removeEventListener('blur', cancel);
+        editor.parentNode.removeChild(editor);
+        label.hidden = false;
+        if (focus) label.focus();
+      }
+      function cancel() { close(false); }
+      input.addEventListener('blur', cancel);
+      input.addEventListener('keydown', function (event) {
+        if (event.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        var name = input.value.trim();
+        close(true);
+        if (event.key === 'Escape' || name === previousName || (!previousName && name === original.trim()) ||
+            name.length > ${OUTLINE_NAME_MAX_LENGTH}) return;
+        if (name) {
+          if (!node.props) node.props = {};
+          if (!node.props.dyn) node.props.dyn = {};
+          node.props.dyn.name = name;
+        } else {
+          delete node.props.dyn.name;
+          if (!Object.keys(node.props.dyn).length) delete node.props.dyn;
+          if (!Object.keys(node.props).length) delete node.props;
+        }
+        studio.afterModelChange();
+        if (rowsByPath[path]) selectPartRow(rowsByPath[path][0].querySelector('[data-outline-row="part"]'));
+      });
+      input.focus();
+      if (input.select) input.select();
+    }
+    parts.addEventListener('dblclick', function (event) {
+      if (editingField(event.target)) return;
+      var row = outlineRow(event.target);
+      if (row && row.getAttribute('data-outline-row') === 'part') {
+        event.preventDefault();
+        renamePart(row);
+      }
     });
 
     var maxDepth = studioMeta.max_depth || 4;
@@ -369,7 +451,23 @@ export const module: StudioModule = {
         if (original) historyObserver.observe(original, { attributes: true, attributeFilter: ['disabled'] });
       });
     }
+    function syncBreadcrumb() {
+      if (!breadcrumb) return;
+      Array.prototype.forEach.call(breadcrumb.querySelectorAll('button[data-crumb]'), function (button) {
+        var name = namesById[button.getAttribute('data-crumb')];
+        if (name) {
+          if (!button.hasAttribute('data-outline-original')) button.setAttribute('data-outline-original', button.textContent);
+          button.textContent = name;
+        } else if (button.hasAttribute('data-outline-original')) {
+          button.textContent = button.getAttribute('data-outline-original');
+          button.removeAttribute('data-outline-original');
+        }
+      });
+    }
+    // Choice scope also rebuilds the Studio's crumb buttons without selecting another part.
+    if (breadcrumb && typeof MutationObserver !== 'undefined') new MutationObserver(syncBreadcrumb).observe(breadcrumb, { childList: true });
     function syncSelection(detail) {
+      syncBreadcrumb();
       var selected = studio.selected && studio.selected();
       var qid = detail ? detail.qid : (selected && selected.question_id);
       if (detail && qid) selectScreenContext(null);
@@ -507,12 +605,45 @@ export const module: StudioModule = {
       var row = same[focus.occurrence] || rows[Math.min(focus.index, rows.length - 1)];
       if (row) row.focus();
     }
+    function selectPartRow(label) {
+      var qid = label.parentNode.getAttribute('data-outline-qid');
+      studio.select(qid);
+      if (qid || !breadcrumb) return;
+      // Registered parts can have no question ID. Build their outline trail
+      // from the rendered tree without assigning an ID or selecting a different part.
+      var section = breadcrumb.querySelector('button[data-crumb=""]');
+      if (!section) return;
+      section.classList.remove('studio-crumb-current');
+      var trail = [];
+      for (var item = label.closest('[data-outline-path]'); item; item = item.parentNode.closest('[data-outline-path]')) {
+        trail.unshift(item.querySelector('[data-outline-row="part"]'));
+      }
+      trail.forEach(function (row) {
+        var sep = document.createElement('span');
+        sep.textContent = ' › ';
+        breadcrumb.appendChild(sep);
+        var crumb = document.createElement(row === label ? 'span' : 'button');
+        crumb.textContent = row.textContent;
+        crumb.title = row.textContent;
+        if (row === label) {
+          crumb.className = 'studio-crumb-current';
+          crumb.setAttribute('data-outline-path-crumb', '');
+        } else {
+          crumb.type = 'button';
+          var id = row.parentNode.getAttribute('data-outline-qid');
+          if (id) crumb.setAttribute('data-crumb', id);
+          crumb.addEventListener('click', function () { selectPartRow(row); });
+        }
+        breadcrumb.appendChild(crumb);
+      });
+    }
     function selectRow(row) {
       var kind = row.getAttribute('data-outline-row');
       selectScreenContext(row);
       row.focus();
       if (kind === 'view') row.click();
-      else studio.select(kind === 'part' ? row.parentNode.getAttribute('data-outline-qid') : null);
+      else if (kind === 'part') selectPartRow(row);
+      else studio.select(null);
     }
 
     // As in the board's slotToPut and funnelPagesToPut (quotes-tabs/funnel.ts:5569,5585).
@@ -953,6 +1084,13 @@ export const module: StudioModule = {
       }
       if (event.defaultPrevented) return;
       var row = outlineRow(target);
+      if (key === 'Enter' && row && row === target && row.getAttribute('data-outline-row') === 'part' &&
+          !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        renamePart(row);
+        return;
+      }
       if (row && target === row && row.getAttribute('data-outline-row') === 'screen' && !event.altKey && !event.shiftKey) {
         if (key === 'Enter' && !event.ctrlKey && !event.metaKey && funnelFor(row) && !screenWrite) {
           event.preventDefault();
@@ -1161,6 +1299,7 @@ export const module: StudioModule = {
     }
     function change() {
       var state = studio.state();
+      if (breadcrumb && breadcrumb.querySelector('[data-outline-path-crumb]')) studio.select(null);
       refreshParts(state);
       idleText = state.public_id ? 'Checking…' : 'Save to check';
       if (state.public_id) checked = [];

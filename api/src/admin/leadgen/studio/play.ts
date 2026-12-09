@@ -88,10 +88,17 @@ export const module: StudioModule = {
     <button type="button" class="btn btn-sm btn-primary" data-play-screen>▶ Play this screen</button>
     <button type="button" class="btn btn-sm btn-secondary" data-play-start>Play from the start</button>
     <button type="button" class="btn btn-sm btn-secondary" data-play-pause disabled>Pause</button>
+    <div data-play-answers role="group" aria-label="Answers while playing">
+      <span>Answers while playing</span>
+      <button type="button" class="btn btn-sm" data-play-mode="ask" aria-pressed="false">Ask me</button>
+      <button type="button" class="btn btn-sm" data-play-mode="sample" aria-pressed="true">Use sample answers</button>
+    </div>
     <span data-play-status role="status"></span>
     <p class="form-help">Play runs animations, timers, pop-ups and Continue rules exactly as visitors see them. No events are sent.</p>
   </div>`,
   css: `[data-play-controls]{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+    [data-play-answers]{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+    [data-play-mode][aria-pressed="true"]{font-weight:700;background:var(--c-primary,#1b3a5c);color:#fff}
     [data-play-controls] p{flex-basis:100%;margin:0}
     .studio-play-host{position:relative}
     .studio-play-surface{position:absolute;inset:0;z-index:2;overflow:hidden;background:var(--c-surface,#fff)}
@@ -107,6 +114,36 @@ export const module: StudioModule = {
     var surface = document.createElement('div');
     surface.className = 'studio-play-surface';
     var frame, request, pendingHtml, width;
+
+    var modeKey = 'lg-studio-play-answers';
+    var mode = 'sample';
+    try { if (window.localStorage.getItem(modeKey) === 'ask') mode = 'ask'; } catch (_) {}
+    var modes = root.querySelectorAll('[data-play-mode]');
+    function showMode() {
+      Array.prototype.forEach.call(modes, function (button) {
+        button.setAttribute('aria-pressed', String(button.getAttribute('data-play-mode') === mode));
+      });
+    }
+    showMode();
+    Array.prototype.forEach.call(modes, function (button) {
+      button.addEventListener('click', function () {
+        var next = button.getAttribute('data-play-mode');
+        if (next === mode) return;
+        stop();
+        mode = next;
+        try { window.localStorage.setItem(modeKey, mode); } catch (_) {}
+        showMode();
+      });
+    });
+    function answersForPlay() {
+      if (mode === 'ask') return null;
+      var field = document.getElementById('lg-dependency-answers');
+      if (!field || !field.value.trim()) return null;
+      try {
+        var answers = JSON.parse(field.value);
+        return answers && typeof answers === 'object' && !Array.isArray(answers) && Object.keys(answers).length ? answers : null;
+      } catch (_) { return null; }
+    }
 
     function stop() {
       if (request) request.abort();
@@ -160,11 +197,12 @@ export const module: StudioModule = {
         });
       });
     }
-    function screenDocument(id, model, device, signal) {
+    function screenDocument(id, model, device, signal, answers) {
       // frame_context returns composed markup before the handler's runtime branch.
       var body = buildBody({ content: model.content, viewport: device, funnelPublicId: null });
       if (id) body.section_public_id = id;
       body.runtime = true;
+      if (answers) body.sim = { answers: answers };
       body.headline = model.headline_text;
       body.subheadline = model.subheadline_text;
       body.continue_mode = model.continue_mode;
@@ -269,16 +307,17 @@ export const module: StudioModule = {
       var signal = controller.signal;
       var editedId = studio.state().public_id;
       var draft = studio.draftSection();
+      var answers = answersForPlay();
       var deviceButton = preview && preview.querySelector('[data-preview-device][aria-pressed="true"]');
       var device = deviceButton && deviceButton.getAttribute('data-preview-device') === 'desktop' ? 'desktop' : 'mobile';
       width = device === 'desktop' ? 1280 : 390;
       status.textContent = 'Loading Play…';
       function unit(id) {
-        if (id === editedId) return screenDocument(id, draft, device, signal);
+        if (id === editedId) return screenDocument(id, draft, device, signal, answers);
         return read('/sections/' + encodeURIComponent(id), signal).then(function (row) {
           row.content = row.content_json;
           row.design_overrides = row.design_overrides_json;
-          return screenDocument(id, row, device, signal);
+          return screenDocument(id, row, device, signal, answers);
         });
       }
       var result;

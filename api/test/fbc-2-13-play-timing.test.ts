@@ -316,8 +316,9 @@ const samplePage = '<!doctype html><html><head></head><body><div id="lg-funnel-r
 
 it("keeps the events list local to the active frame and replaces its running screen on Pause", async () => {
   const view = mountPlay(null, { content }, async () => Response.json({ preview: { events_html: samplePage } }));
+  // contract fn-preview "Answers while playing", L2-12
   expect(view.document.querySelectorAll("[data-play-controls] button").map(button => button.textContent))
-    .toEqual(["▶ Play this screen", "Play from the start", "Pause"]);
+    .toEqual(["▶ Play this screen", "Play from the start", "Pause", "Ask me", "Use sample answers"]);
   expect(view.document.querySelector("[data-play-controls] p")!.textContent)
     .toBe("Play runs animations, timers, pop-ups and Continue rules exactly as visitors see them. No events are sent.");
   view.click("screen");

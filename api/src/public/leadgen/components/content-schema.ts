@@ -982,6 +982,52 @@ export interface LeadgenSectionContent {
   continue_visible_when?: LeadgenComponentConditional;
 }
 
+// K2-02 belongs to the editor. Registered parts can derive settings when
+// no options were authored. An old empty bag and a sole name both mean that.
+export function withoutOutlineName<T extends Record<string, unknown>>(node: T, { omitEmptyOptions = false } = {}): T {
+  if (!isRecord(node.props) || !isRecord(node.props.dyn)) return node;
+  if (!Object.hasOwn(node.props.dyn, "name") && !(omitEmptyOptions && Object.keys(node.props.dyn).length === 0)) return node;
+  const props = { ...node.props };
+  const dyn = { ...node.props.dyn };
+  delete dyn.name;
+  if (Object.keys(dyn).length) props.dyn = dyn;
+  else delete props.dyn;
+  if (Object.keys(props).length) return { ...node, props };
+  const copy = { ...node };
+  delete copy.props;
+  return copy;
+}
+
+// A name-only save must keep the versions embedded in the visitor shell.
+// Compare every other authored field (including section rules and nested
+// parts). Only naming a part can create its otherwise absent props bag.
+export function onlyOutlineNamesChanged(before: unknown, after: LeadgenSectionContent, equal: (a: unknown, b: unknown) => boolean): boolean {
+  if (!isRecord(before) || !Array.isArray(before.components)) return false;
+  let renamed = false;
+  function name(node: Record<string, unknown>): unknown {
+    return isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn.name : undefined;
+  }
+  function samePart(left: unknown, right: unknown): boolean {
+    if (!isRecord(left) || !isRecord(right)) return equal(left, right);
+    const nameChanged = name(left) !== name(right);
+    const { children: oldChildren, ...oldPart } = nameChanged ? withoutOutlineName(left, { omitEmptyOptions: true }) : left;
+    const { children: newChildren, ...newPart } = nameChanged ? withoutOutlineName(right, { omitEmptyOptions: true }) : right;
+    if (nameChanged) {
+      renamed = true;
+      if (oldPart.props === undefined) oldPart.props = {};
+      if (newPart.props === undefined) newPart.props = {};
+    }
+    return equal(oldPart, newPart) && sameChildren(oldChildren, newChildren);
+  }
+  function sameChildren(a: unknown, b: unknown): boolean {
+    if (!Array.isArray(a) || !Array.isArray(b)) return equal(a, b);
+    return a.length === b.length && a.every((part, i) => samePart(part, b[i]));
+  }
+  const { components: oldParts, ...oldSection } = before;
+  const { components: newParts, ...newSection } = after;
+  return equal(oldSection, newSection) && sameChildren(oldParts, newParts) && renamed;
+}
+
 // ---------------------------------------------------------------------------
 // §8.5 layout containers — the container-type vocabulary + the ONE canonical
 // flatten helper every answer/dependency/config consumer shares.
@@ -4100,9 +4146,9 @@ export function validateSectionContent(
     }
 
     const type = raw["type"];
-    const props = isRecord(raw["props"]) ? raw["props"] : {};
-    if (Object.hasOwn(props, "dyn")) {
-      const options = props["dyn"];
+    const authoredProps = isRecord(raw.props) ? raw.props : {};
+    if (Object.hasOwn(authoredProps, "dyn")) {
+      const options = authoredProps.dyn;
       const path = `${base}.props.dyn`;
       if (!isRecord(options)) {
         push("dynamic_options_invalid", path, "This component's dynamic options must be an object.");
@@ -4118,9 +4164,11 @@ export function validateSectionContent(
         }
       }
     }
+    const part = withoutOutlineName(raw);
+    const props = isRecord(part.props) ? part.props : {};
     const dynamicPart = dynamicParts.find(def => def.type === type);
     if (dynamicPart) {
-      addDynamicIssues(base, dynamicPart.validate(raw));
+      addDynamicIssues(base, dynamicPart.validate(part));
       return;
     }
     if (!isKnownComponentType(type)) {
