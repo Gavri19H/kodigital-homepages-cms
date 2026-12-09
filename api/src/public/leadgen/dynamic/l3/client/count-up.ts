@@ -98,6 +98,7 @@ function enterCounter(el: HTMLElement, { from, seconds, inTurn }: Counter): () =
 
 export const countUpHooks: Partial<LgDynHooks> = {
   decorateComponent(comp: CountUpComponent, el) {
+    if (comp.type === "Visual") return; // Its drawer owns the numbers inside the chart.
     const option = comp.dyn?.count_up;
     if (countUpIsOn(option)) {
       counters.set(el, { from: option.from ?? 0, seconds: option.seconds ?? 1.5, inTurn: option.in_turn === true });

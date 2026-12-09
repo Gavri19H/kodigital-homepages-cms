@@ -1,6 +1,7 @@
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSection } from "../../client/hooks";
 import type { ScopedVars } from "../../l1/client/fill";
+import { isChoiceType } from "../../l2/shared/answer-label";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS, EVENT_PART_ENTER } from "../../shared/actions";
 import { RANK_COUNT_REF, RANK_POSITION_REF } from "./rank-refs";
 
@@ -508,7 +509,7 @@ export const limitHooks: Partial<LgDynHooks> = {
   },
   decorateComponent(comp: LimitComponent, el) {
     const options = comp.dyn?.limit;
-    if (!options || lists.has(el)) return;
+    if (!options || isChoiceType(comp.type) || lists.has(el)) return;
     if (options.max === undefined && options.min === undefined && !options.ranked && options.reveal !== "one_by_one") return;
     installStyle();
     if (options.ranked) installRankValues();

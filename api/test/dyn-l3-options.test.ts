@@ -31,13 +31,16 @@ const slides = {
   mode: "slides", nav: "tabs", peek: true, autoplay_s: 1.25, labels: ["Start", "", "Finish"], continue_through: true,
 };
 const fixtures = [
-  { key: "count_up", pack: "l3", types: ["TextBlock", "QuestionHeadline", "Subheadline"], value: { from: -3.5, seconds: 2.75 } },
+  { key: "count_up", pack: "l3", types: ["TextBlock", "QuestionHeadline", "Subheadline"], additionalTypes: ["Visual", "Rating"],
+    value: { from: -3.5, seconds: 2.75 } },
   { key: "media", pack: "l3", types: ["ImageBlock"], value: { kind: "video", video, loop: false } },
   // R5: Compare has its own pack.
   { key: "compare", pack: "l3-compare", types: ["ImageBlock"], value: comparison },
   // R3: the collapsible container has its own pack; Show as loads both.
   { key: "show_as", pack: ["l3-containers", "l3-fold"], types: containers, value: slides },
-  { key: "limit", pack: "l3-layout", types: containers, value: { max: 7, reveal: "one_by_one", gap_s: 0.25 } },
+  { key: "limit", pack: "l3-layout", types: containers,
+    additionalTypes: ["ButtonAnswerGroup", "IconCardAnswerGrid", "ImageCardAnswerGrid", "MultiChoiceCardGroup"],
+    value: { max: 7, reveal: "one_by_one", gap_s: 0.25 } },
   { key: "stick", pack: "l3-stick", types: [...containers, "ContinueButton"], value: { to: "bottom" } },
   { key: "pull_up", pack: null, types: containers, value: { step: "md" } },
   { key: "over_picture", pack: "l3-picture", types: containers, value: { picture: "first" } },
@@ -48,7 +51,7 @@ const fixtures = [
   { key: "scratch", pack: "l3-scratch", types: containers, value: { cover: "success", text: "Scratch to get your gift!", popup: "woohoo1" } },
   // T9 (d): Card colour is drawn by the server on the Card part; no pack.
   { key: "card_colour", pack: null, types: ["CardPanel"], value: { colour: "success" } },
-] satisfies { key: string; pack: string | string[] | null; types: readonly PartType[]; value: Fields }[];
+] satisfies { key: string; pack: string | string[] | null; types: readonly PartType[]; additionalTypes?: string[]; value: Fields }[];
 
 function part(type: PartType, dyn?: Fields, props: Fields = {}): LeadgenComponentNode {
   const copy = ["TextBlock", "QuestionHeadline", "Subheadline"].includes(type) ? { text: "Day 12" } : {};
@@ -81,12 +84,12 @@ describe("registered L3 options on existing parts", () => {
     expect(keys.sort()).toEqual([...fixtures.map(row => row.key), "highlight", "icon_list"].sort());
   });
 
-  for (const { key, pack, types, value } of fixtures) {
+  for (const { key, pack, types, additionalTypes = [], value } of fixtures) {
     const expected = key === "count_up" ? { ...value, on: true } : value;
 
     it(`saves and projects ${key} on each supported part`, () => {
       const group = definition(key);
-      expect(group.forTypes).toEqual(types);
+      expect(group.forTypes).toEqual([...types, ...additionalTypes]);
       expect(group.packs).toEqual(pack === null ? [] : [pack].flat());
       for (const type of types) {
         const node = part(type, { [key]: value });
