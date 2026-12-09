@@ -9,7 +9,13 @@ declare const window: Window & { __LG_DYN__: LgDynRuntime };
 const runtime = window.__LG_DYN__;
 const gateField = "dyn:l7:gate";
 const gate = { when: gateField, op: "eq", value: true } as const;
-const originals = new Map<number, (LgConditional | undefined)[]>();
+
+export interface PopupSection extends LgSectionConfig {
+  display_mode?: string;
+  lgPopupConditions?: Map<string, LgConditional | undefined>;
+  lgPopupOpened?: boolean;
+}
+
 let engine: LgDynEngineApi | undefined;
 // T5: [main host, host of a pop-up stacked over the main one].
 const hosts: HTMLElement[] = [];
@@ -17,7 +23,7 @@ const hosts: HTMLElement[] = [];
 interface Popup {
   index: number;
   screen: number;
-  section: LgSectionConfig;
+  section: PopupSection;
   rule?: string;
   source: string;
   el: LgDynSectionHost;
@@ -50,19 +56,20 @@ function boot(api: LgDynEngineApi): void {
   engine = api;
   if (sameSections) return;
   close("screen");
-  originals.clear();
-  api.config.sections.forEach((section: LgSectionConfig & { display_mode?: string }, index) => {
+  api.config.sections.forEach((section: PopupSection, index) => {
     if (section.display_mode !== "popup") return;
     if (!section.components.length) {
       section.components.push({ type: "lg-dyn-l7-gate", question_id: "lg-dyn-l7-gate", props: {} });
     }
-    originals.set(index, section.components.map(component => {
+    const conditions = new Map<string, LgConditional | undefined>();
+    section.lgPopupConditions = conditions;
+    for (const component of section.components) {
       const original = component.conditional;
+      conditions.set(component.question_id, original);
       component.conditional = {
         match: "all", conditions: original ? [gate, original] : [gate],
       } as unknown as LgConditional;
-      return original;
-    }));
+    }
     const el = api.sectionEl(index);
     if (el?.getAttribute("data-lg-section-id") === section.section_public_id) el.hidden = true;
   });
@@ -195,8 +202,8 @@ function panelStyle(popup: Popup, declarations: string, media?: string): void {
 
 function revealComponents(popup: Popup, answers: Record<string, unknown>): void {
   const hiddenIds = new Set<string>();
-  originals.get(popup.index)?.forEach((condition, position) => {
-    if (condition && !conditionMet(condition, answers)) hiddenIds.add(popup.section.components[position]!.question_id);
+  popup.section.lgPopupConditions?.forEach((condition, questionId) => {
+    if (condition && !conditionMet(condition, answers)) hiddenIds.add(questionId);
   });
   popup.el.querySelectorAll<HTMLElement>("[data-lg-question],[data-lg-node],[data-lg-continue]").forEach(node => {
     const id = node.getAttribute("data-lg-question") ?? node.getAttribute("data-lg-node") ?? node.getAttribute("data-question-id");
@@ -219,8 +226,8 @@ function focusFirst(popup: Popup): void {
 export function open(sectionPublicId: string | undefined, source: string, rule?: string, stack?: boolean): boolean {
   if (!engine || typeof sectionPublicId !== "string" || !sectionPublicId) return false;
   const index = engine.config.sections.findIndex(section => section.section_public_id === sectionPublicId);
-  const section = engine.config.sections[index];
-  if (section && !originals.has(index)) return false;
+  const section: PopupSection | undefined = engine.config.sections[index];
+  if (section && !section.lgPopupConditions) return false;
   if (active?.section === section && isOpen()) return false;
   const el = section ? engine.sectionEl(index) as LgDynSectionHost | null : null;
   if (!section || !el?.parentNode || el.getAttribute("data-lg-section-id") !== sectionPublicId) {
@@ -301,6 +308,7 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
     el.style.color = `var(--lg-dyn-role-${text})`;
   }
   el.hidden = false;
+  section.lgPopupOpened = true;
   revealComponents(popup, engine.answers());
   document.body.style.overflow = "hidden";
   // The engine hides off-page sections even when repainting the same screen.
@@ -512,6 +520,7 @@ export const popupHooks: Partial<LgDynHooks> = {
     });
     if (matches) runtime.emit("popup_answered", momentProps(popup));
   },
+  // Opening a dialog never inserts its section into the ordinary step walk.
   ruleValue: field => field === gateField ? false : undefined,
   beforeNext() {
     if (active && isOpen()) {
@@ -525,7 +534,7 @@ export const popupHooks: Partial<LgDynHooks> = {
       return true;
     }
   },
-  screenLeave(index) {
-    if (active?.screen === index && !originals.has(index)) close("screen");
+  screenLeave(index, section: PopupSection) {
+    if (active?.screen === index && section.display_mode !== "popup") close("screen");
   },
 };
