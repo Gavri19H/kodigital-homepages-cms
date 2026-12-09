@@ -192,6 +192,9 @@ function load(): void {
   // A failed load is reported like a failed hook (client/registry.ts): a warning naming the pack.
   if (flow.nav_pack) window.__LG_DYN__.loadPack(flow.nav_pack).catch(error => console.warn("l12-nav", error));
   if ("progress_pack" in flow && typeof flow.progress_pack === "string" && !document.querySelector(`script[src="${flow.progress_pack}"]`)) window.__LG_DYN__.loadPack(flow.progress_pack).catch(error => console.warn("l6-progress", error));
+  if ("stick_pack" in flow && typeof flow.stick_pack === "string" && !document.querySelector(`script[src="${flow.stick_pack}"]`)) {
+    window.__LG_DYN__.loadPack(flow.stick_pack).catch(error => console.warn("l3-stick", error));
+  }
 }
 
 function screenHooks(hooks: Partial<LgDynHooks>, flow: ScreenFlow, store: Record<string, unknown>, byBack: boolean): void {
