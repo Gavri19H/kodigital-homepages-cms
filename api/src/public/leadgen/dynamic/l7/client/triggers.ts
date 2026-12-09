@@ -16,6 +16,7 @@ interface PopupApi {
 }
 type Section = LgSectionConfig & { display_mode?: string };
 type PopupButton = Section["components"][number] & { dyn?: { button_action?: ButtonAction } };
+type PopupConfig = { dyn?: { quote?: { popups?: PopupsSettings } } };
 type Shown = Record<string, number>;
 const visitorMemory = new Map<string, Shown>();
 const retention = 90 * 24 * 60 * 60 * 1000;
@@ -30,11 +31,39 @@ const onPointer = (kind: string) => kind === "leave" || kind === "leave_pointer"
 const onBack = (kind: string) => kind === "leave" || kind === "back_press";
 const exitRule = (rule: PopupRule) => onPointer(rule.trigger.kind) || onBack(rule.trigger.kind);
 
+// A first-screen Visual can boot before L7. With reduced motion its only report
+// is synchronous. Keep those reports until the engine has bound the pop-up sections.
+function captureBootPercents(): (() => Event[]) | undefined {
+  const raw = typeof document !== "undefined" && document.getElementById?.("lg-config")?.textContent;
+  if (!raw || !raw.includes('"part_percent"')) return;
+  const root = document.getElementById("lg-funnel-root");
+  if (!root || root.getAttribute("data-lg-ready") === "1") return;
+  try {
+    const config: PopupConfig = JSON.parse(raw);
+    if (!config.dyn?.quote?.popups?.rules.some(rule => rule.trigger.kind === "part_percent")) return;
+  } catch { return; }
+  const reports: Event[] = [];
+  const collect = (event: Event) => { reports.push(event); };
+  window.addEventListener("part_percent", collect);
+  return () => {
+    window.removeEventListener("part_percent", collect);
+    return reports;
+  };
+}
+let takeBootPercents = captureBootPercents();
+
 export function createTriggers(engine: LgDynEngineApi, { open, isOpen, conditionMet }: PopupApi) {
-  const config = engine.config as typeof engine.config & { dyn?: { quote?: { popups?: PopupsSettings } } };
+  const config = engine.config as typeof engine.config & PopupConfig;
   const rules = config.dyn?.quote?.popups?.rules ?? [];
   const polled = rules.filter(({ trigger }) => trigger.kind === "condition" || trigger.kind === "timer_end");
   const polledWhileOpen = polled.filter(handlesOverlap);
+  const percentRules = rules.flatMap(rule => {
+    const trigger = rule.trigger;
+    return trigger.kind === "part_percent" ? [{ rule, trigger }] : [];
+  });
+  let pendingPercent: Set<typeof percentRules[number]> | undefined;
+  let bootPercents = takeBootPercents?.();
+  takeBootPercents = undefined;
   const canWait = rules.some(rule => rule.if_another_open === "wait_then_open");
   const waiting = new Set<PopupRule>();
   // A closing dialog (including one underneath a stack) leaves at the end of its animation.
@@ -189,6 +218,33 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
     if (opening && opening.id === rule) unconverted.set(popup, { rule: opening, from: engine.current() });
   }
 
+  function partPercent(event: Event): void {
+    if (bootPercents) {
+      bootPercents.push(event);
+      return;
+    }
+    const pending = pendingPercent;
+    const detail = (event as CustomEvent<{ part: string; section: string; percent: number }>).detail;
+    if (!pending?.size || screen !== engine.current() || !detail || detail.section !== config.sections[screen]?.section_public_id ||
+        !Number.isInteger(detail.percent) || detail.percent > 100) return;
+    for (const entry of pending) {
+      if (entry.trigger.part !== detail.part || entry.trigger.percent > detail.percent) continue;
+      // Consume the crossing before open() can synchronously run other hooks.
+      pending.delete(entry);
+      fire(entry.rule);
+    }
+  }
+
+  function visualStarted(event: Event): void {
+    const index = engine.current();
+    if (bootPercents || index === screen) return;
+    const section: Section | undefined = config.sections[index];
+    const detail = (event as CustomEvent<{ part: string; section: string }>).detail;
+    // L6 announces entry before reporting a percent, even when its screenEnter hook runs first.
+    if (section && section.display_mode !== "popup" && section.section_public_id === detail?.section &&
+        percentRules.some(({ trigger }) => trigger.part === detail.part)) screenEnter(index, section);
+  }
+
   function closeButton(event: Event): void {
     const { action, section, part } = (event as CustomEvent<{ action: string; section: string; part: string }>).detail;
     thenScreen = undefined;
@@ -238,6 +294,15 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
   }
   const observePopups = rules.length > 0 && typeof window.addEventListener === "function";
   if (observePopups) {
+    if (percentRules.length) {
+      window.addEventListener("visual_started", visualStarted);
+      window.addEventListener("part_percent", partPercent);
+      if (bootPercents) void Promise.resolve().then(() => {
+        const reports = bootPercents;
+        bootPercents = undefined;
+        reports?.forEach(partPercent);
+      });
+    }
     window.addEventListener("button_tapped", closeButton);
     // Observe the lifecycle before another moment listener reacts to the same gesture.
     window.addEventListener("popup_shown", popupShown, true);
@@ -247,7 +312,12 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
   }
 
   function endScreen(): void {
+    if (screen >= 0 && bootPercents?.length) {
+      const leaving = config.sections[screen]?.section_public_id;
+      bootPercents = bootPercents.filter(event => (event as CustomEvent<{ section: string }>).detail?.section !== leaving);
+    }
     screen = -1;
+    pendingPercent?.clear();
     waiting.clear();
     shownThisVisit.clear();
     for (const timeout of timeouts) window.clearTimeout(timeout);
@@ -267,6 +337,7 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
     endScreen();
     screen = index;
     if (dismissedScreen === index) return;
+    if (percentRules.length) pendingPercent = new Set(percentRules);
     for (const rule of rules) {
       const trigger = rule.trigger;
       if (trigger.kind === "timer_end") lastMet.delete(rule);
@@ -340,8 +411,13 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
       return handledBack || undefined;
     },
     dispose() {
+      bootPercents = undefined;
       endScreen();
       if (observePopups) {
+        if (percentRules.length) {
+          window.removeEventListener("visual_started", visualStarted);
+          window.removeEventListener("part_percent", partPercent);
+        }
         window.removeEventListener("button_tapped", closeButton);
         window.removeEventListener("popup_shown", popupShown, true);
         window.removeEventListener("popup_converted", popupConverted, true);
