@@ -11,6 +11,7 @@ type ScratchOptions = {
   how_opens?: "tap_flip" | "tap_open"; gift_appears?: "pops" | "fades";
   on_reveal?: RevealAction[];
   reveal_at_percent?: number; saved_as?: string;
+  under_cover?: "text" | "picture"; size?: "small" | "medium";
 };
 type RevealAction =
   | { do: "continue" } | { do: "price_list"; list: string; then_screen?: string } | { do: "go_to"; screen: string };
@@ -41,6 +42,10 @@ interface Card {
 const cell = 12;
 const revealAt = 0.5;
 const cards: Card[] = [];
+// L6a-26 K6a-37: Small and Medium shares of the content width (Full width = today).
+const sizes = { small: "60%", medium: "80%" };
+// L6a-26 K6a-34: the text parts (L3_TEXT_TYPES in ../options.ts).
+const textTypes = ["TextBlock", "QuestionHeadline", "Subheadline"];
 // L6a-24: "Turn on Continue" marks the card while it is still covered.
 const CONTINUE_MARK = "data-lg-scratch-continue";
 let engine: LgDynEngineApi | undefined;
@@ -384,19 +389,36 @@ export const scratchHooks: Partial<LgDynHooks> = {
     const options = comp.dyn?.scratch;
     if (!options || cards.some(card => card.host === host)) return;
     const canvas = document.createElement("canvas");
+    const part = "[data-component-type],[data-lg-dyn]";
+    // A part as the page shows it: inside its layout wrapper when it has one.
+    const box = (el: HTMLElement) => (el.parentElement?.classList.contains("lg-el") ? el.parentElement : el);
     const card: Card = {
       host, part: comp.dyn_id || comp.question_id, options, canvas, cells: [], cols: 0, count: 0, width: 0, height: 0,
     };
+    let coverPicture: HTMLElement | undefined;
     if (options.cover === "picture") {
-      const part = "[data-component-type],[data-lg-dyn]";
       const picture = Array.from(host.querySelectorAll<HTMLElement>('[data-component-type="ImageBlock"]'))
         .find(el => el.parentElement?.closest(part) === host);
       const image = picture?.querySelector("img");
       if (!picture || !image) return;
       image.loading = "eager";
       card.image = image;
-      (picture.parentElement?.classList.contains("lg-el") ? picture.parentElement : picture).hidden = true;
+      box(picture).hidden = true;
+      coverPicture = picture;
     }
+    // L6a-26 K6a-34: only the chosen own parts are under the cover; the others are
+    // hidden on the page while this card is shown (the stored section keeps them).
+    const under = options.under_cover;
+    if (under === "text" || under === "picture") {
+      for (const el of Array.from(host.querySelectorAll<HTMLElement>(part))) {
+        if (el.parentElement?.closest(part) !== host || el === coverPicture) continue;
+        const type = el.getAttribute("data-component-type") ?? "";
+        if (under === "text" ? !textTypes.includes(type) : type !== "ImageBlock") box(el).hidden = true;
+      }
+    }
+    // L6a-26 K6a-37: a smaller card, centred; the cover always fills the card box.
+    const size = options.size && sizes[options.size];
+    if (size) Object.assign(host.style, { width: size, marginLeft: "auto", marginRight: "auto" });
     cards.push(card);
     if (options.on_reveal?.some(action => action.do === "continue")) host.setAttribute(CONTINUE_MARK, "");
     if (getComputedStyle(host).position === "static") host.style.position = "relative";

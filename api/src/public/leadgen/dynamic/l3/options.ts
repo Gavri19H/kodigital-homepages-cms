@@ -94,6 +94,8 @@ export type ScratchOptions = {
   on_reveal?: RevealAction[];
   // L6a-25 K6a-38 / K6a-40: absent = opens at half (today) / nothing sent.
   reveal_at_percent?: number; saved_as?: string;
+  // L6a-26 K6a-34 / K6a-37: absent = all the container's parts / Full width (today).
+  under_cover?: "text" | "picture"; size?: "small" | "medium";
 };
 // K6a-42: a ButtonAction (l4/shared/types.ts) limited to Turn on Continue, Apply a
 // price list (then go to a screen) and Go to a screen; "Open a pop-up" stays `popup`.
@@ -996,7 +998,7 @@ export const stepsOption = optionGroup<Required<StepsOptions>>(
 // under its own key so only scratch containers load its pack (client scratch.ts).
 // At half scratched the content shows and the picked pop-up (if any) opens.
 export const scratchOption = optionGroup<ScratchOptions>(
-  "scratch", "l3-scratch", L3_CONTAINER_TYPES, ["cover", "cover_pattern", "text", "popup", "hint", "confetti", "how_opens", "gift_appears", "on_reveal", "reveal_at_percent", "saved_as"], (fields, report, node) => {
+  "scratch", "l3-scratch", L3_CONTAINER_TYPES, ["cover", "cover_pattern", "text", "popup", "hint", "confetti", "how_opens", "gift_appears", "on_reveal", "reveal_at_percent", "saved_as", "under_cover", "size"], (fields, report, node) => {
     const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
     if (dyn && (Object.hasOwn(dyn, "show_as") || Object.hasOwn(dyn, "over_picture"))) {
       report("cover", "Choose one way to show this container.");
@@ -1054,6 +1056,25 @@ export const scratchOption = optionGroup<ScratchOptions>(
       if (typeof saved_as === "string" && saved_as.length <= 64) {
         if (projected && saved_as.trim() !== "") projected.saved_as = saved_as;
       } else report("saved_as", "Use up to 64 characters for Saved as.");
+    }
+    // L6a-26 K6a-34: "Under the cover"; the parts it names must be there (like the cover picture check above).
+    const { under_cover, size } = fields;
+    if (under_cover === "text" || under_cover === "picture") {
+      const own = Array.isArray(node.children) ? node.children.filter(isRecord) : [];
+      const pictures = own.filter(child => child.type === "ImageBlock").length - (cover === "picture" ? 1 : 0);
+      if (under_cover === "picture" && pictures < 1) {
+        report("under_cover", "Add a picture under the cover (not the cover picture) to show a picture.");
+      } else if (under_cover === "text" && !own.some(child => (L3_TEXT_TYPES as readonly unknown[]).includes(child.type))) {
+        report("under_cover", "Add a text part under the cover to show text.");
+      } else if (projected) projected.under_cover = under_cover;
+    } else if (under_cover !== undefined && under_cover !== "parts_i_add") {
+      report("under_cover", "Choose Text, Picture or Parts I add for what is under the cover.");
+    }
+    // L6a-26 K6a-37: "Size"; Full width is today.
+    if (size === "small" || size === "medium") {
+      if (projected) projected.size = size;
+    } else if (size !== undefined && size !== "full_width") {
+      report("size", "Choose Small, Medium or Full width for the size.");
     }
     return projected;
   },
