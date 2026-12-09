@@ -3041,7 +3041,7 @@ export async function createSharedPageHandler(c: AdminContext): Promise<Response
   const quote = await resolveQuoteRow(c.env.DB, c.req.param("id") ?? "");
   if (quote === null) return c.json({ error: "Not Found" }, 404);
   if ((await readSharedPageRow(c.env.DB, quote.id)) !== null) {
-    return c.json({ error: "This funnel already has a shared first page." }, 409);
+    return c.json({ error: "A funnel can have exactly one shared first page. This funnel already has one." }, 409);
   }
   const body = (await readJsonBody(c)) ?? {};
   const name = trimmedString(body["name"]);
