@@ -1,7 +1,7 @@
 import { isDarkPage } from "../../../designs/theme";
 import type { LgComponentConfig } from "../../../runtime/state";
-import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
-import { ACTION_OPEN_POPUP } from "../../shared/actions";
+import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import { ACTION_APPLY_PRICE_LIST, ACTION_OPEN_POPUP, EVENT_VISUAL_FINISHED } from "../../shared/actions";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 // Same shape as ScratchOptions in ../options.ts (kept local: browser code only).
@@ -9,7 +9,10 @@ type ScratchOptions = {
   cover: string; cover_pattern?: "stripes" | "plain" | "sparkles";
   text?: string; popup?: string; hint?: true; confetti?: true;
   how_opens?: "tap_flip" | "tap_open"; gift_appears?: "pops" | "fades";
+  on_reveal?: RevealAction[];
 };
+type RevealAction =
+  | { do: "continue" } | { do: "price_list"; list: string; then_screen?: string } | { do: "go_to"; screen: string };
 type ScratchComponent = LgComponentConfig & { dyn?: { scratch?: ScratchOptions } };
 
 interface Card {
@@ -36,6 +39,9 @@ interface Card {
 const cell = 12;
 const revealAt = 0.5;
 const cards: Card[] = [];
+// L6a-24: "Turn on Continue" marks the card while it is still covered.
+const CONTINUE_MARK = "data-lg-scratch-continue";
+let engine: LgDynEngineApi | undefined;
 const reduced = "(prefers-reduced-motion: reduce)";
 // Hand hint and confetti take only theme colours.
 const css = "@keyframes lg-scratch-hint{0%,100%{transform:translateX(-70%) rotate(-12deg)}50%{transform:translateX(70%) rotate(8deg)}}"
@@ -283,11 +289,40 @@ function reveal(card: Card): void {
   if (options.gift_appears) giftAppears(card);
   if (options.confetti) confetti(card);
   const popup = options.popup;
-  if (!popup) return;
+  if (!popup && !options.on_reveal) return;
   // CSSOM serializes the resolved transition duration in seconds.
   const seconds = parseFloat(getComputedStyle(canvas).transitionDuration);
-  setTimeout(() => window.__LG_DYN__.actions[ACTION_OPEN_POPUP]?.({ section: popup, via: "scratch", stack: true }),
-    Number.isFinite(seconds) ? seconds * 1000 : 400);
+  setTimeout(() => afterReveal(card), Number.isFinite(seconds) ? seconds * 1000 : 400);
+}
+
+// After the fade, in this order: Turn on Continue, apply the price list, open
+// the pop-up (today's), go to the screen last. reveal() runs once per card.
+function afterReveal(card: Card): void {
+  const { popup, on_reveal: actions = [] } = card.options;
+  const runtime = window.__LG_DYN__;
+  let screen: string | undefined;
+  for (const action of actions) {
+    if (action.do === "continue") {
+      // Today's "When a visual finishes → Turn on Continue" (l4/client/timing.ts finished()).
+      card.host.removeAttribute(CONTINUE_MARK);
+      card.host.dispatchEvent(new CustomEvent(EVENT_VISUAL_FINISHED, { bubbles: true, detail: {} }));
+    } else if (action.do === "price_list") {
+      // The button's call (l4/client/nav.ts:170).
+      runtime.actions[ACTION_APPLY_PRICE_LIST]?.({ list: action.list });
+      screen = action.then_screen;
+    } else screen = action.screen;
+  }
+  if (popup) runtime.actions[ACTION_OPEN_POPUP]?.({ section: popup, via: "scratch", stack: true });
+  if (screen) goToScreen(screen);
+}
+
+// The button's screen rule (l4/client/nav.ts:99-104): a pop-up section is never a
+// destination; a visitor already on that screen stays.
+function goToScreen(screen: string): void {
+  if (!engine) return;
+  const to = engine.config.sections.findIndex(section =>
+    section.section_public_id === screen && (section as { display_mode?: string }).display_mode !== "popup");
+  if (to >= 0 && to !== engine.current()) engine.goTo(to);
 }
 
 // L6a-23 K6a-35 "Tap to flip": the cover is the front, the container's parts
@@ -336,6 +371,9 @@ function point(card: Card, event: PointerEvent): void {
 }
 
 export const scratchHooks: Partial<LgDynHooks> = {
+  boot(api) {
+    engine = api;
+  },
   decorateComponent(comp: ScratchComponent, host) {
     const options = comp.dyn?.scratch;
     if (!options || cards.some(card => card.host === host)) return;
@@ -352,6 +390,7 @@ export const scratchHooks: Partial<LgDynHooks> = {
       (picture.parentElement?.classList.contains("lg-el") ? picture.parentElement : picture).hidden = true;
     }
     cards.push(card);
+    if (options.on_reveal?.some(action => action.do === "continue")) host.setAttribute(CONTINUE_MARK, "");
     if (getComputedStyle(host).position === "static") host.style.position = "relative";
     canvas.setAttribute("data-lg-scratch-cover", "");
     canvas.setAttribute("role", "button");

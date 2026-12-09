@@ -90,7 +90,13 @@ export type ScratchOptions = {
   text?: string; popup?: string; hint?: true; confetti?: true;
   // L6a-23 K6a-35 / K6a-39: absent = Scratch / the content is simply uncovered.
   how_opens?: "tap_flip" | "tap_open"; gift_appears?: "pops" | "fades";
+  // L6a-24 K6a-42: "When revealed" actions, published in run order.
+  on_reveal?: RevealAction[];
 };
+// K6a-42: a ButtonAction (l4/shared/types.ts) limited to Turn on Continue, Apply a
+// price list (then go to a screen) and Go to a screen; "Open a pop-up" stays `popup`.
+export type RevealAction =
+  | { do: "continue" } | { do: "price_list"; list: string; then_screen?: string } | { do: "go_to"; screen: string };
 
 export const CORNERS = ["top_right", "top_left", "bottom_right", "bottom_left"] as const;
 // Picked lists (F6): Studio offers these values only; validation keeps them.
@@ -988,7 +994,7 @@ export const stepsOption = optionGroup<Required<StepsOptions>>(
 // under its own key so only scratch containers load its pack (client scratch.ts).
 // At half scratched the content shows and the picked pop-up (if any) opens.
 export const scratchOption = optionGroup<ScratchOptions>(
-  "scratch", "l3-scratch", L3_CONTAINER_TYPES, ["cover", "cover_pattern", "text", "popup", "hint", "confetti", "how_opens", "gift_appears"], (fields, report, node) => {
+  "scratch", "l3-scratch", L3_CONTAINER_TYPES, ["cover", "cover_pattern", "text", "popup", "hint", "confetti", "how_opens", "gift_appears", "on_reveal"], (fields, report, node) => {
     const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
     if (dyn && (Object.hasOwn(dyn, "show_as") || Object.hasOwn(dyn, "over_picture"))) {
       report("cover", "Choose one way to show this container.");
@@ -1032,9 +1038,67 @@ export const scratchOption = optionGroup<ScratchOptions>(
     } else if (gift_appears !== undefined) {
       report("gift_appears", "Choose Pops or Fades in for how the gift appears.");
     }
+    if (fields.on_reveal !== undefined) {
+      const actions = revealActions(fields.on_reveal, report);
+      if (projected && actions.length) projected.on_reveal = actions;
+    }
     return projected;
   },
 );
+
+// L6a-24 K6a-42: "When revealed" (several may be picked). One ButtonAction or a list
+// of them, each action once. The id rule and the fields per action are the
+// button's (l4/button-action.ts:7, :9-19 go_to / price_list, :102-106).
+const REVEAL_ORDER = ["continue", "price_list", "go_to"] as const;
+const REVEAL_FIELDS: Record<RevealAction["do"], readonly string[]> = {
+  continue: [], price_list: ["list", "then_screen"], go_to: ["screen"],
+};
+const PICKED_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+function revealActions(value: unknown, report: Report): RevealAction[] {
+  const list = Array.isArray(value) ? value : [value];
+  const at = (i: number, key?: string) => (Array.isArray(value) ? `on_reveal[${i}]` : "on_reveal") + (key ? `.${key}` : "");
+  const picked = new Map<RevealAction["do"], RevealAction>();
+  list.forEach((entry, i) => {
+    if (!isRecord(entry)) return report(at(i), "Choose what happens when it is revealed.");
+    const action = REVEAL_ORDER.find(name => name === entry.do);
+    if (!action) return report(at(i, "do"), "Choose Turn on Continue, Apply a price list or Go to a screen.");
+    if (picked.has(action)) return report(at(i, "do"), "Pick each action once.");
+    let ok = true;
+    for (const key of Object.keys(entry)) {
+      if (key !== "do" && !REVEAL_FIELDS[action].includes(key)) {
+        report(at(i, key), "This setting does not apply to this action.");
+        ok = false;
+      }
+    }
+    const id = (key: string, message: string, optional = false) => {
+      const v = entry[key];
+      if (optional && v === undefined) return undefined;
+      if (typeof v === "string" && PICKED_ID.test(v)) return v;
+      report(at(i, key), message);
+      ok = false;
+      return undefined;
+    };
+    if (action === "continue") {
+      if (ok) picked.set(action, { do: action });
+    } else if (action === "go_to") {
+      const screen = id("screen", "Choose a screen to go to when it is revealed.");
+      if (ok && screen) picked.set(action, { do: action, screen });
+    } else {
+      const listId = id("list", "Choose a price list to apply when it is revealed.");
+      const then = id("then_screen", "Choose a screen to go to next.", true);
+      if (ok && listId) picked.set(action, { do: action, list: listId, ...(then && { then_screen: then }) });
+    }
+  });
+  const go = picked.get("go_to");
+  const listAction = picked.get("price_list");
+  if (go && listAction && "then_screen" in listAction && listAction.then_screen) {
+    report(at(list.findIndex(entry => isRecord(entry) && entry.do === "price_list"), "then_screen"),
+      "Choose one screen to go to when it is revealed.");
+    picked.delete("price_list");
+  }
+  return REVEAL_ORDER.flatMap(name => picked.get(name) ?? []);
+}
 
 // Contact captions and their input IDs are rendered on the server.
 const labelForInputOption: DynOptionGroupDef = {
