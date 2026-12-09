@@ -114,6 +114,31 @@ describe("list inspector widget", () => {
     expect(JSON.stringify(part)).toBe(bytes);
   });
 
+  it("keeps a re-populated draft on its part when two parts without question_id have identical messages", () => {
+    const ui = panel({ [ring]: { mode: "values", path: "props.fill.messages" } });
+    const part = { type: "Visual", props: { fill: { messages: ["Original"] } } };
+    const other = structuredClone(part);
+    ui.populate(part);
+    edit(ui.slot(ring).querySelector("input")!, "Revised");
+    ui.populate(part);
+    const edited = ui.api.collect(part);
+    expect(edited.changed).toBe(true);
+    expect(edited.record.props.fill.messages).toEqual(["Revised"]);
+
+    // Closing the panel flushes the draft. Reopening allows an edit back to the old value.
+    ui.populate(null);
+    ui.populate(part);
+    edit(ui.slot(ring).querySelector("input")!, "Original");
+    expect(ui.api.collect(part)).toEqual({ changed: true, record: other });
+
+    ui.populate(other);
+    // A stale draft would overwrite a later canvas edit to the second part.
+    other.props.fill.messages.push("Added on canvas");
+    const bytes = JSON.stringify(other);
+    ui.collectScratch(ring, other);
+    unchanged(ui.api, other, bytes);
+  });
+
   it.each([[loading, "LoadingSteps"], [ring, "Visual"]])("keeps absent messages absent and enforces eight rows for %s", (id, type) => {
     const ui = panel({ [id]: { mode: "values", path: "props.fill.messages", max: 8, row: "text" } });
     const part = { type, question_id: "loader", props: { fill: { mode: "time", seconds: 2, show: "percent" } } };

@@ -30,14 +30,24 @@ afterEach(() => {
 it("serves the three Studio panes and the real engine only for inspector=2 on a saved section", async () => {
   vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
   const classic = await page(db, edit);
-  // contract fn-values-picker, L3-05 (guard narrowed by L1-INT1)
-  expect(classic.includes("data-insp-root")).toBe(false);
-  expect(classic.includes("data-insp-entry")).toBe(false);
+  const allowedClassicLines = new Set([
+    // contract fn-values-picker, L3-05 (guard narrowed by L1-INT1)
+    "var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;",
+    "var engine = window.__LG_INSPECTOR__;",
+    "if (!engine || typeof engine.textFields !== 'function' || view.root.closest('[data-insp-entry][hidden]')) return classic;",
+    "var engine = !section && window.__LG_INSPECTOR__;",
+    "window.__LG_INSPECTOR__.onInput(view.widgetControl);",
+    "var panel = document.querySelector('[data-insp-root]');",
+  ]);
+  const remainder = classic.split("\n").filter(line => !allowedClassicLines.has(line.trim())).join("\n");
+  expect(remainder.includes("data-insp-root")).toBe(false); // contract fn-values-picker, L1-INT3
+  expect(remainder.includes("data-insp-entry")).toBe(false); // contract fn-values-picker, L1-INT3
+  expect(remainder.match(/__LG_INSPECTOR__/g) ?? []).toHaveLength(0); // contract fn-values-picker, L1-INT3
   expect(classic.includes(inspectorClientScript())).toBe(false);
   expect(/\b__LG_INSPECTOR__\s*=(?!=)/.test(classic)).toBe(false);
-  const pickerCheck = "var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;";
-  const pickerLines = classic.split("\n").filter(line => line.trim() === pickerCheck);
-  expect(classic.match(/__LG_INSPECTOR__/g) ?? []).toHaveLength(pickerLines.length);
+  const classicDoc = miniDocument(classic);
+  expect(classicDoc.querySelector("[data-insp-root]")).toBeNull(); // contract fn-values-picker, L1-INT3
+  expect(classicDoc.querySelector("[data-insp-entry]")).toBeNull(); // contract fn-values-picker, L1-INT3
 
   const doc = miniDocument(await page(db, edit + "?inspector=2"));
   expect(doc.getElementById("lg-section-editor")!.getAttribute("data-section-public-id")).toBe(publicId);
@@ -92,22 +102,26 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
   const document = miniDocument(await page(db, path));
   const script = document.querySelectorAll("script").at(-1)!.textContent;
   const state = JSON.parse(document.getElementById("lg-section-data")!.textContent);
-  const location = { href: "" };
+  const location = { href: "", search: "" };
   const body = creating ? {
     section_name: "New coverage", activity: "quote_funnel", vertical: "life", headline_text: "Are you insured?",
     content_json: JSON.stringify({ components: [question, { type: "HeaderBar", question_id: "header" }] }),
   } : { section_name: "Updated coverage" };
   runInNewContext([
+    // contract ENGINE-EXT C12, L1-X12 (adapted by L1-INT2-1)
+    between(script, "  var studioListeners =", "  var studioBooted ="),
+    between(script, "  function findRefIn(", "  function breadcrumbText("),
     between(script, "  function reopenQuery()", "  // Set at boot"),
     between(script, "  function appendContinueToSectionLink(", "  // Scalar strip fields"),
     between(script, "  var saveBtn =", "  var archiveBtn ="),
   ].join("\n"), {
-    document, window: { location }, state,
+    document, window: { location }, state, URLSearchParams,
     selectedQuestionId: creating ? null : question.question_id, currentInspectorTab: creating ? "none" : "style",
     fetch: (url: string, init: RequestInit) => admin.request(url, init, env(db)),
     collectSection: () => body, confirmSaveMigrationLoss: () => true,
     renderSaveProblems() {}, renderZeroOffersWarning() {}, renderDirtyIndicator() {},
-    emitStudioEvent() {}, historyReset() {}, loadOffers() {},
+    selectComponent() {}, deleteSelectedWithUndo() {}, afterModelChange() {}, computeIssues() {},
+    historyReset() {}, loadOffers() {},
   });
   const save = document.getElementById("lg-section-save")!;
   save.click();
@@ -123,5 +137,6 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
   expect(destination.pathname).toBe(`${sections}/${state.public_id}/edit`);
   expect(Object.fromEntries(destination.searchParams)).toEqual(creating ? { inspector: "2" }
     : { inspector: "2", quote_id: "17", q: question.question_id, tab: "style" });
-  expect((await page(db, location.href)).includes("data-insp-root")).toBe(true);
+  const reopened = miniDocument(await page(db, location.href));
+  expect(reopened.querySelector("[data-insp-root]")).not.toBeNull(); // contract fn-values-picker, L1-INT3
 });

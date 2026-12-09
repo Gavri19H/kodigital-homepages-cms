@@ -1,7 +1,7 @@
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import { defaultVisualProps } from "../../../public/leadgen/dynamic/l6/visual-model";
-import { dynComponents } from "../../../public/leadgen/dynamic/registry";
+import { dynComponents, type DynLane } from "../../../public/leadgen/dynamic/registry";
 import { escapeHtml } from "../../templates/layout";
 import { dynLibraryTiles } from "../dynamic/slots";
 import { CATALOGUE } from "../inspector/catalogue.generated";
@@ -21,14 +21,31 @@ interface PartResult {
 
 const parts = CATALOGUE.filter(entry => entry.kind === "part" && !entry.inside && !entry.readOnly);
 
+export const RECENT_LIMIT = 6;
+
+// Embedded in the Studio script too. Keep the first occurrence of each ID.
+function limitedRecent(ids: readonly string[], limit: number): string[] {
+  var recent: string[] = [];
+  for (var i = 0; i < ids.length && recent.length < limit; i++) {
+    var id = ids[i]!;
+    if (recent.indexOf(id) === -1) recent.push(id);
+  }
+  return recent;
+}
+
+export function pushRecent(list: readonly string[], entryId: string): string[] {
+  return limitedRecent([entryId, ...list], RECENT_LIMIT);
+}
+
 // Registration takes place after module initialization. This also lets a
 // pending type pick up its tile's real defaults as soon as its pack lands.
-function dynamicTile(type: string): PartType {
+function dynamicTile(type: string, lane?: DynLane, fallbackProps?: PartType["defaultProps"]): PartType {
   return {
     type,
     get defaultProps() {
       ensureDynamicRegistered();
-      return dynLibraryTiles().find(tile => tile.defaultType === type)?.defaultProps;
+      const tile = dynLibraryTiles().find(item => item.defaultType === type && (!lane || item.lane === lane));
+      return tile?.defaultProps ?? fallbackProps;
     },
   };
 }
@@ -62,7 +79,7 @@ const storedParts: Readonly<Record<string, PartType>> = {
   "part-beforeafter": { type: "ImageBlock", defaultProps: { dyn: { compare: {} } } },
   "part-table": dynamicTile("Table"),
   "part-divider": { type: "Spacer", defaultProps: { variant: "line" } },
-  "part-iconlist": { type: "TextBlock", defaultProps: { role: "body", dyn: { icon_list: {} } } },
+  "part-iconlist": dynamicTile("TextBlock", "iconlist", { role: "body", dyn: { icon_list: {} } }),
   "part-trust": { type: "TrustBar" },
   "part-legal": { type: "LegalNote" },
   "part-card": { type: "CardPanel" },
@@ -196,13 +213,13 @@ function renderParts(ctx: InspectorContext): string {
   for (const entry of parts) {
     const seed = ADD_PART_TYPES[entry.id];
     const available = seed && registered.has(seed.type);
-    const action = available ? `data-part-seed="${escapeHtml(JSON.stringify(seed))}"`
+    const action = available ? `draggable="true" data-part-seed="${escapeHtml(JSON.stringify(seed))}"`
       : `aria-disabled="true" data-part-hint="${escapeHtml(settingPlaces[entry.id] ?? `${entry.name} is unavailable in this editor.`)}"`;
     const id = escapeHtml(entry.id);
     const name = escapeHtml(entry.name);
     const popup = entry.id === "part-popup" || entry.id === "part-exit-offer";
     const button = popup && ctx.quoteId
-      ? `<a data-part-id="${id}" href="/admin/leadgen/quotes/${escapeHtml(ctx.quoteId)}/edit#tab=dyn-popups" target="_blank" rel="noopener">${name}</a>`
+      ? `<a data-part-id="${id}" draggable="false" href="/admin/leadgen/quotes/${escapeHtml(ctx.quoteId)}/edit#tab=dyn-popups" target="_blank" rel="noopener">${name}</a>`
       : `<button type="button" data-part-id="${id}" ${action}>${name}</button>`;
     if (!groups.has(entry.group)) groups.set(entry.group, []);
     groups.get(entry.group)!.push(button);
@@ -211,15 +228,31 @@ function renderParts(ctx: InspectorContext): string {
     `<details open data-part-group="${escapeHtml(group)}"><summary>${escapeHtml(groupLabel(group))}</summary><div class="studio-part-tiles">${buttons.join("")}</div></details>`);
   const chips = Object.entries(placements).map(([where, label]) =>
     `<button type="button" class="studio-chip" data-part-where="${where}" aria-pressed="${where === "after"}"${where === "inside" ? " hidden" : ""}>${label}</button>`);
-  return `<section class="studio-parts" aria-label="Parts">
-    <h3>Parts</h3>
+  return `<section class="studio-parts" aria-label="+ Add part">
+    <div role="tablist" aria-label="+ Add part" class="studio-add-tabs">
+      <button type="button" role="tab" id="lg-add-parts-tab" aria-controls="lg-add-parts-panel" aria-selected="true">Parts</button>
+      <button type="button" role="tab" id="lg-add-recent-tab" aria-controls="lg-add-recent-panel" aria-selected="false" tabindex="-1">Recent</button>
+      <button type="button" role="tab" id="lg-add-library-tab" aria-controls="lg-add-library-panel" aria-selected="false" tabindex="-1">From the library</button>
+    </div>
+    <div role="tabpanel" id="lg-add-parts-panel" aria-labelledby="lg-add-parts-tab">
     <input class="form-input" type="search" aria-label="Search parts" placeholder="Search parts…" data-part-search>
     <small data-part-count role="status">${parts.length} parts</small>
     <details open><summary>Where it goes</summary>
       <fieldset class="studio-part-placement"><legend>New part lands</legend>${chips.join("")}</fieldset>
     </details>
     <div data-part-results role="region" aria-label="Search results" hidden></div>
-    <div data-part-groups>${sections.join("")}</div>
+    <div data-part-groups>
+      <details open data-part-recent-group hidden><summary>Recent</summary><div class="studio-part-tiles" data-part-recent-list></div></details>
+      ${sections.join("")}
+    </div>
+    </div>
+    <div role="tabpanel" id="lg-add-recent-panel" aria-labelledby="lg-add-recent-tab" hidden>
+      <h3>Recent parts (this editor)</h3>
+      <p>The last six parts you added, newest first.</p>
+      <div class="studio-part-tiles" data-part-recent-list></div>
+      <p data-part-recent-empty>No recent parts yet.</p>
+    </div>
+    <div role="tabpanel" id="lg-add-library-panel" aria-labelledby="lg-add-library-tab" hidden></div>
     <script type="application/json" data-part-index>${JSON.stringify(searchRows()).replace(/</g, "\\u003c")}</script>
   </section>`;
 }
@@ -228,12 +261,17 @@ export const module: StudioModule = {
   key: "add-part",
   region: "left",
   html: renderParts,
-  css: `.studio-parts details{margin-block:10px}.studio-parts summary{cursor:pointer;font-weight:600}
+  css: `.studio-add-tabs{display:flex;gap:2px;margin-bottom:8px}
+    .studio-add-tabs button{flex:1;min-width:0;font:inherit;cursor:pointer;padding:6px;border:1px solid var(--c-border);border-radius:5px;background:var(--c-surface)}
+    .studio-add-tabs [aria-selected="true"]{border-color:var(--c-primary);font-weight:600}
+    .studio-parts details{margin-block:10px}.studio-parts summary{cursor:pointer;font-weight:600}
     .studio-part-placement{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0;padding:0;border:0}
     .studio-part-placement legend{padding:0;margin-bottom:4px}.studio-part-placement [aria-pressed="true"]{background:var(--c-primary);color:#fff}
+    .studio-parts [data-part-drop-ready]{outline:2px dashed var(--c-primary);outline-offset:2px}
     .studio-part-tiles,.studio-parts [data-part-results]:not([hidden]){display:grid;gap:4px;margin-top:4px}
     .studio-part-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
     .studio-parts [data-part-id]{font:inherit;text-align:start;cursor:pointer;padding:6px 8px;color:inherit;background:var(--c-bg,#fff);border:1px solid var(--c-border,#ccc);border-radius:5px}
+    .studio-parts [data-part-id]:focus-visible,.studio-parts:has([data-part-search]:focus) [data-part-results] [data-part-id]:first-child{outline:2px solid var(--c-primary)}
     .studio-parts [data-part-id] small{display:block}.studio-parts [aria-disabled="true"]{opacity:.7}`,
   script: `window.__LG_INSPECTOR__.module('add-part', { mount: function (root, studio) {
     var normalize = ${normalizeSearch.toString()};
@@ -243,6 +281,29 @@ export const module: StudioModule = {
     var results = root.querySelector('[data-part-results]');
     var groups = root.querySelector('[data-part-groups]');
     var count = root.querySelector('[data-part-count]');
+    var tabs = Array.prototype.slice.call(root.querySelectorAll('[role="tab"]'));
+    tabs.forEach(function (tab, index) {
+      tab.addEventListener('click', function () {
+        tabs.forEach(function (item) {
+          var active = item === tab;
+          item.setAttribute('aria-selected', String(active));
+          item.setAttribute('tabindex', active ? '0' : '-1');
+          document.getElementById(item.getAttribute('aria-controls')).hidden = !active;
+        });
+      });
+      tab.addEventListener('keydown', function (event) {
+        var next;
+        if (event.key === 'ArrowLeft') next = tabs[(index + tabs.length - 1) % tabs.length];
+        else if (event.key === 'ArrowRight') next = tabs[(index + 1) % tabs.length];
+        else if (event.key === 'Home') next = tabs[0];
+        else if (event.key === 'End') next = tabs[tabs.length - 1];
+        else return;
+        event.preventDefault();
+        event.stopPropagation();
+        next.focus();
+        next.click();
+      });
+    });
     var chips = Array.prototype.slice.call(root.querySelectorAll('[data-part-where]'));
     var meta = document.getElementById('lg-studio-meta');
     var types = meta ? JSON.parse(meta.textContent || '{}').types || {} : {};
@@ -290,6 +351,48 @@ export const module: StudioModule = {
     Array.prototype.forEach.call(groups.querySelectorAll('[data-part-id]'), function (button) {
       buttons[button.getAttribute('data-part-id')] = button;
     });
+    var recentKey = 'lg-studio-recent-parts';
+    var limitRecent = ${limitedRecent.toString()};
+    var recent = [];
+    var recentStorage;
+    try { recentStorage = window.localStorage; } catch (e) {}
+    function readRecent() {
+      if (!recentStorage) return;
+      try {
+        var ids = JSON.parse(recentStorage.getItem(recentKey) || '[]');
+        if (Array.isArray(ids)) recent = limitRecent(ids.filter(function (id) {
+          return typeof id === 'string' && buttons[id] && buttons[id].hasAttribute('data-part-seed');
+        }), ${RECENT_LIMIT});
+      } catch (e) {}
+    }
+    var recentLists = root.querySelectorAll('[data-part-recent-list]');
+    function drawRecent() {
+      root.querySelector('[data-part-recent-group]').hidden = !recent.length;
+      root.querySelector('[data-part-recent-empty]').hidden = !!recent.length;
+      Array.prototype.forEach.call(recentLists, function (list) {
+        var focused = document.activeElement;
+        var focusId = focused && focused.parentNode === list && focused.getAttribute('data-part-id');
+        list.textContent = '';
+        recent.forEach(function (id) {
+          var tile = buttons[id].cloneNode(true);
+          list.appendChild(tile);
+          if (id === focusId) tile.focus();
+        });
+      });
+    }
+    function remember(id) {
+      readRecent();
+      recent = limitRecent([id].concat(recent), ${RECENT_LIMIT});
+      if (recentStorage) {
+        try { recentStorage.setItem(recentKey, JSON.stringify(recent)); } catch (e) { recentStorage = null; }
+      }
+      drawRecent();
+    }
+    readRecent();
+    drawRecent();
+    if (window.addEventListener) window.addEventListener('storage', function (event) {
+      if (event.key === recentKey || event.key === null) { readRecent(); drawRecent(); }
+    });
     function filter() {
       var query = normalize(search.value);
       results.textContent = '';
@@ -307,49 +410,125 @@ export const module: StudioModule = {
       });
     }
     search.addEventListener('input', filter);
+    function specFor(button) {
+      var seed = JSON.parse(button.getAttribute('data-part-seed'));
+      var id = button.getAttribute('data-part-id');
+      var query = button.closest('[data-part-results]') ? normalize(search.value) : '';
+      var selected = studio.selected();
+      var type = groupType(selected);
+      var where = placementFor(type);
+      // Two older tiles are alternate insertions of the same catalogue entry.
+      if (id === 'part-choice' && query === 'cards') seed = { type: 'IconCardAnswerGrid' };
+      if (id === 'part-divider' && (query === 'spacer' || query === 'spacer gap')) seed = { type: 'Spacer' };
+      seed.where = selected ? where : 'end';
+      if (seed.where !== 'end') seed.ref = selected.question_id;
+      // The legacy starter appends to a selected question group, irrespective of a pointer hint.
+      if (id === 'part-question-group' && (!selected || (where === 'inside' && type.question_group))) {
+        seed.starter = 'questions_one_screen';
+      }
+      return seed;
+    }
+    function insertSpec(spec, id) {
+      if (spec.starter) {
+        var starter = document.querySelector('[data-studio-library] [data-add-starter="questions_one_screen"]');
+        var selected = studio.selected();
+        if (starter && (selected ? selected.question_id === spec.ref : !spec.ref)) {
+          if (starter.getAttribute('data-bind-disabled') !== 'true') { starter.click(); remember(id); }
+          return;
+        }
+      }
+      var target = { where: spec.where };
+      if (spec.ref) target.ref = spec.ref;
+      var node = studio.insert(spec.type, target, spec.childTypes, spec.defaultProps);
+      if (node) { studio.select(node.question_id); remember(id); }
+    }
+    function pickRightPicture(use) {
+      var picture = document.createElement('input');
+      count.textContent = 'Choose the right picture for Before / after.';
+      studio.openMediaPicker({ input: picture, onpick: function () { use(picture.value); } });
+    }
+    var dragPicture = '';
     root.addEventListener('click', function (event) {
       var button = event.target.closest('[data-part-id]');
       if (!button || button.hasAttribute('href')) return;
       if (!button.hasAttribute('data-part-seed')) { count.textContent = button.getAttribute('data-part-hint'); return; }
-      var seed = JSON.parse(button.getAttribute('data-part-seed'));
+      var spec = specFor(button);
       var id = button.getAttribute('data-part-id');
-      var query = normalize(search.value);
-      var selected = studio.selected();
-      var type = groupType(selected);
-      var where = placementFor(type);
-      var target = selected && where !== 'end' ? { where: where, ref: selected.question_id } : { where: 'end' };
-      // The legacy starter appends its two questions to a selected question group.
-      if (id === 'part-question-group' && (!selected || (where === 'inside' && type.question_group))) {
-        var starter = document.querySelector('[data-studio-library] [data-add-starter="questions_one_screen"]');
-        if (starter) { starter.click(); return; }
-      }
-      // Two older tiles are alternate insertions of the same catalogue entry.
-      if (id === 'part-choice' && query === 'cards') seed = { type: 'IconCardAnswerGrid' };
-      if (id === 'part-divider' && (query === 'spacer' || query === 'spacer gap')) seed = { type: 'Spacer' };
-      function insert() {
-        var node = studio.insert(seed.type, target, seed.childTypes, seed.defaultProps);
-        if (node) studio.select(node.question_id);
-      }
-      // The existing compare option requires a real right-hand media key.
       if (id === 'part-beforeafter') {
-        var picture = document.createElement('input');
-        count.textContent = 'Choose the right picture for Before / after.';
-        studio.openMediaPicker({ input: picture, onpick: function () {
-          seed.defaultProps.dyn.compare.right = picture.value;
-          insert();
-        } });
-      } else insert();
+        if (!dragPicture) {
+          pickRightPicture(function (key) { spec.defaultProps.dyn.compare.right = key; insertSpec(spec, id); });
+          return;
+        }
+        spec.defaultProps.dyn.compare.right = dragPicture;
+        dragPicture = '';
+      }
+      insertSpec(spec, id);
+    });
+    var dragged = null;
+    var dropChip = null;
+    function finishDrag() {
+      if (dropChip) dropChip.removeAttribute('data-part-drop-ready');
+      dragged = null;
+      dropChip = null;
+    }
+    function partCount(nodes) {
+      return nodes.reduce(function (count, node) { return count + 1 + partCount(node.children || []); }, 0);
+    }
+    // The canvas handles its own drop. A refused or cancelled drag never grows the model.
+    if (studio.on) studio.on('change', function () {
+      if (dragged && partCount(studio.state().content.components) > dragged.count) {
+        remember(dragged.id);
+        finishDrag();
+      }
+    });
+    root.addEventListener('dragstart', function (event) {
+      var button = event.target.closest('[data-part-seed]');
+      if (!button || !event.dataTransfer) return;
+      var spec = specFor(button);
+      if (button.getAttribute('data-part-id') === 'part-beforeafter') {
+        // A native transfer is writable only during dragstart. Get the required
+        // media key before handing the comparison to the canvas.
+        if (!dragPicture) {
+          event.preventDefault();
+          pickRightPicture(function (key) {
+            dragPicture = key;
+            count.textContent = 'Drag Before / after to place it.';
+          });
+          return;
+        }
+        spec.defaultProps.dyn.compare.right = dragPicture;
+        dragPicture = '';
+      }
+      dragged = { spec: spec, id: button.getAttribute('data-part-id'), count: partCount(studio.state().content.components) };
+      event.dataTransfer.effectAllowed = 'copy';
+      event.dataTransfer.setData('text/plain', 'add:' + JSON.stringify(spec));
+      dropChip = root.querySelector('[data-part-where][aria-pressed="true"]');
+      dropChip.setAttribute('data-part-drop-ready', '');
+    });
+    root.addEventListener('dragend', finishDrag);
+    root.addEventListener('dragover', function (event) {
+      if (dragged && event.target.closest('[data-part-drop-ready]') === dropChip) event.preventDefault();
+    });
+    root.addEventListener('drop', function (event) {
+      if (!dragged || event.target.closest('[data-part-drop-ready]') !== dropChip) return;
+      event.preventDefault();
+      var part = dragged;
+      finishDrag();
+      insertSpec(part.spec, part.id);
     });
     root.addEventListener('keydown', function (event) {
       var fromSearch = event.target === search;
-      if (event.isComposing || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && !(fromSearch && event.key === 'Enter'))) return;
-      var options = results.hidden ? groups.querySelectorAll('details[open] [data-part-id]') : results.querySelectorAll('[data-part-id]');
+      if (event.isComposing || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Enter')) return;
+      var recentPanel = event.target.closest('#lg-add-recent-panel');
+      var options = recentPanel ? recentPanel.querySelectorAll('[data-part-id]') :
+        results.hidden ? groups.querySelectorAll('details[open] [data-part-id]') : results.querySelectorAll('[data-part-id]');
       var from = Array.prototype.indexOf.call(options, event.target);
       if (!fromSearch && from < 0) return;
       event.preventDefault();
+      event.stopPropagation();
       if (!options.length) return;
-      if (event.key === 'Enter') { options[0].click(); return; }
-      if (event.key === 'ArrowUp' && from <= 0) { search.focus(); return; }
+      if (event.key === 'Enter') { options[fromSearch ? 0 : from].click(); return; }
+      if (event.key === 'ArrowUp' && from <= 0) { (recentPanel ? options[0] : search).focus(); return; }
       options[Math.min(options.length - 1, from + (event.key === 'ArrowDown' ? 1 : -1))].focus();
     });
   }});`,

@@ -258,6 +258,7 @@ export interface AvailableSection {
   activity: string;
   vertical: string;
   status: string;
+  display_mode?: string | null;
   // Present on the sections list body (LeadgenSectionApi) — the B3 rules-
   // builder `fields` derivation reads component internal_fields from it.
   content_json?: unknown;
@@ -282,6 +283,7 @@ export interface ActivationSite {
   activated: boolean;
   enabled: boolean;
   slug: string | null;
+  settings_overrides_json?: unknown;
   preview_url: string;
 }
 
@@ -380,6 +382,65 @@ export function previewSiteOptions(activation: ActivationBody | null): PreviewSi
     return rank(a) - rank(b) || a.site_name.localeCompare(b.site_name);
   });
 }
+
+const SITE_BRANDING_FIELDS = [
+  ["site_name", "Site name"], ["favicon_url", "Icon"], ["brand_color", "Brand colour"], ["logo_url", "Logo"],
+] as const;
+
+export function renderSiteBranding(activation: ActivationBody | null): string {
+  const sites = activation?.sites.filter(site => site.activated) ?? [];
+  if (!sites.length) return "";
+  const fields = SITE_BRANDING_FIELDS.map(([key, label]) =>
+    `<dt>${label}</dt><dd data-branding-value="${key}"></dd>`).join("");
+  return `<section class="card" data-publish-branding>
+    <h3>Branding read from the site</h3>
+    <p class="form-help">Branding is edited in the site’s settings; the preview reads it.</p>
+    ${sites.map(site => `<section data-branding-site="${escapeHtml(site.site_id)}">
+      <h4>${escapeHtml(site.site_name)}</h4>
+      <dl>${fields}</dl>
+      <p class="form-help" role="status" data-branding-status>Loading branding…</p>
+      <a class="btn btn-sm btn-outline" href="/admin/settings?site_id=${escapeHtml(encodeURIComponent(site.site_id))}">Open site settings ›</a>
+    </section>`).join("")}
+  </section>`;
+}
+
+export const SITE_BRANDING_SCRIPT = `
+(function () {
+  var block = document.querySelector('[data-publish-branding]');
+  if (!block) return;
+  var panel = document.querySelector('[data-panel="activation"]');
+  function loadSite(site) {
+    var id = site.getAttribute('data-branding-site');
+    var status = site.querySelector('[data-branding-status]');
+    fetch('/api/admin/leadgen/sites/' + encodeURIComponent(id) + '/branding', { credentials: 'same-origin' })
+      .then(function (response) {
+        if (!response.ok) throw new Error();
+        return response.json();
+      }).then(function (branding) {
+        var fields = site.querySelectorAll('[data-branding-value]');
+        for (var i = 0; i < fields.length; i++) {
+          var value = branding[fields[i].getAttribute('data-branding-value')];
+          fields[i].textContent = typeof value === 'string' && value.trim() ? value : 'Not set';
+        }
+        status.hidden = true;
+      }).catch(function () { status.textContent = 'Could not load branding. Reload to try again.'; });
+  }
+  function load() {
+    var sites = block.querySelectorAll('[data-branding-site]');
+    for (var i = 0; i < sites.length; i++) loadSite(sites[i]);
+  }
+  if (panel.classList.contains('active') || typeof MutationObserver === 'undefined') {
+    load();
+  } else {
+    var observer = new MutationObserver(function () {
+      if (!panel.classList.contains('active')) return;
+      observer.disconnect();
+      load();
+    });
+    observer.observe(panel, { attributes: true, attributeFilter: ['class'] });
+  }
+}());
+`;
 
 
 // ---------------------------------------------------------------------------
@@ -729,6 +790,9 @@ export const LG_QUOTES_STYLES = `
 .lg-qtab.active{color:var(--c-primary);border-bottom-color:var(--c-primary)}
 .lg-qpanel{display:none}
 .lg-qpanel.active{display:block}
+.lg-qpanel[data-panel="activation"]:not(.active)+[data-publish-branding]{display:none}
+[data-branding-site] dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px}
+[data-branding-site] dd{margin:0;overflow-wrap:anywhere}
 .lg-scalars{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 .lg-section-row{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--c-border);border-radius:6px;margin-bottom:6px}
 .lg-section-row .lg-grow{flex:1}
@@ -737,6 +801,7 @@ export const LG_QUOTES_STYLES = `
 .lg-rule-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 @media (max-width:640px){.lg-rule-grid{grid-template-columns:1fr}}
 .lg-activation-row{display:flex;align-items:center;gap:10px;padding:8px;border-bottom:1px solid var(--c-border);flex-wrap:wrap}
+.lg-site-analytics{flex:1 1 21rem;min-width:0}
 .lg-preflight-blocked-title{font-weight:600;color:var(--c-danger,#8a1f11);margin:0 0 8px}
 .lg-preflight-ok-title{font-weight:600;color:var(--c-success,#186a3b);margin:0 0 8px}
 .lg-preflight-block{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--c-danger-bg,#fdecea);color:var(--c-danger,#8a1f11);border:1px solid var(--c-danger,#e5a49a);border-radius:6px;padding:10px 12px;margin-bottom:8px;font-size:13px}
@@ -1333,6 +1398,7 @@ export function quoteDataBlob(
     base_tokens: resolveTokens(getFunnelDesign(selected.funnel_design_id), null, null).roles,
     templates: templates.map((t) => ({ id: t.id, label: t.label, defaults: t.defaults })),
     sites,
+    site_overrides: Object.fromEntries((activation?.sites ?? []).map(site => [site.site_id, site.settings_overrides_json ?? null])),
     overrides: selected.frame_overrides_json,
     preflight: activation?.activation_preflight ?? null,
   };

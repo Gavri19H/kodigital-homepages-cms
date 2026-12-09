@@ -9,7 +9,13 @@ declare const window: Window & { __LG_DYN__: LgDynRuntime };
 const runtime = window.__LG_DYN__;
 const gateField = "dyn:l7:gate";
 const gate = { when: gateField, op: "eq", value: true } as const;
-const originals = new Map<number, (LgConditional | undefined)[]>();
+
+export interface PopupSection extends LgSectionConfig {
+  display_mode?: string;
+  lgPopupConditions?: Map<string, LgConditional | undefined>;
+  lgPopupOpened?: boolean;
+}
+
 let engine: LgDynEngineApi | undefined;
 // T5: [main host, host of a pop-up stacked over the main one].
 const hosts: HTMLElement[] = [];
@@ -17,8 +23,9 @@ const hosts: HTMLElement[] = [];
 interface Popup {
   index: number;
   screen: number;
-  section: LgSectionConfig;
+  section: PopupSection;
   rule?: string;
+  source: string;
   el: LgDynSectionHost;
   screenRelay?: LgDynSectionHost["lgShow"];
   placeholder: Comment;
@@ -49,19 +56,20 @@ function boot(api: LgDynEngineApi): void {
   engine = api;
   if (sameSections) return;
   close("screen");
-  originals.clear();
-  api.config.sections.forEach((section: LgSectionConfig & { display_mode?: string }, index) => {
+  api.config.sections.forEach((section: PopupSection, index) => {
     if (section.display_mode !== "popup") return;
     if (!section.components.length) {
       section.components.push({ type: "lg-dyn-l7-gate", question_id: "lg-dyn-l7-gate", props: {} });
     }
-    originals.set(index, section.components.map(component => {
+    const conditions = new Map<string, LgConditional | undefined>();
+    section.lgPopupConditions = conditions;
+    for (const component of section.components) {
       const original = component.conditional;
+      conditions.set(component.question_id, original);
       component.conditional = {
         match: "all", conditions: original ? [gate, original] : [gate],
       } as unknown as LgConditional;
-      return original;
-    }));
+    }
     const el = api.sectionEl(index);
     if (el?.getAttribute("data-lg-section-id") === section.section_public_id) el.hidden = true;
   });
@@ -194,8 +202,8 @@ function panelStyle(popup: Popup, declarations: string, media?: string): void {
 
 function revealComponents(popup: Popup, answers: Record<string, unknown>): void {
   const hiddenIds = new Set<string>();
-  originals.get(popup.index)?.forEach((condition, position) => {
-    if (condition && !conditionMet(condition, answers)) hiddenIds.add(popup.section.components[position]!.question_id);
+  popup.section.lgPopupConditions?.forEach((condition, questionId) => {
+    if (condition && !conditionMet(condition, answers)) hiddenIds.add(questionId);
   });
   popup.el.querySelectorAll<HTMLElement>("[data-lg-question],[data-lg-node],[data-lg-continue]").forEach(node => {
     const id = node.getAttribute("data-lg-question") ?? node.getAttribute("data-lg-node") ?? node.getAttribute("data-question-id");
@@ -218,8 +226,8 @@ function focusFirst(popup: Popup): void {
 export function open(sectionPublicId: string | undefined, source: string, rule?: string, stack?: boolean): boolean {
   if (!engine || typeof sectionPublicId !== "string" || !sectionPublicId) return false;
   const index = engine.config.sections.findIndex(section => section.section_public_id === sectionPublicId);
-  const section = engine.config.sections[index];
-  if (section && !originals.has(index)) return false;
+  const section: PopupSection | undefined = engine.config.sections[index];
+  if (section && !section.lgPopupConditions) return false;
   if (active?.section === section && isOpen()) return false;
   const el = section ? engine.sectionEl(index) as LgDynSectionHost | null : null;
   if (!section || !el?.parentNode || el.getAttribute("data-lg-section-id") !== sectionPublicId) {
@@ -240,7 +248,7 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
   const shape = frame === "sheet_card" ? (window.matchMedia?.(desktop).matches ? "card" : "sheet") : frame;
   const host = dialog(under ? 1 : 0);
   const popup: Popup = {
-    index, screen: engine.current(), section, rule, el, screenRelay: el.lgShow, host,
+    index, screen: engine.current(), section, rule, source, el, screenRelay: el.lgShow, host,
     closeTarget: settings.takes || settings.blur ? el : host,
     tapOutsideCloses: settings.tapOutsideCloses,
     placeholder: document.createComment("lg-dyn-l7"),
@@ -300,6 +308,7 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
     el.style.color = `var(--lg-dyn-role-${text})`;
   }
   el.hidden = false;
+  section.lgPopupOpened = true;
   revealComponents(popup, engine.answers());
   document.body.style.overflow = "hidden";
   // The engine hides off-page sections even when repainting the same screen.
@@ -310,7 +319,7 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
     });
   };
   runtime.c("screenEnter", index, section, el);
-  runtime.emit("popup_shown", { popup: sectionPublicId, rule, source });
+  runtime.emit("popup_shown", momentProps(popup));
   if (active === popup && isOpen()) {
     if (shape === "toast") popup.timer = window.setTimeout(() => close("timeout"), settings.toastSeconds * 1000);
     focusFirst(popup);
@@ -322,8 +331,8 @@ export function isOpen(): boolean {
   return active !== undefined && active.reason === undefined;
 }
 
-function momentProps({ section, rule }: Popup) {
-  return { popup: section.section_public_id, ...(rule !== undefined && { rule }) };
+function momentProps({ section, rule, source }: Popup) {
+  return { popup: section.section_public_id, ...(rule !== undefined && { rule }), source };
 }
 
 function converted(popup: Popup): void {
@@ -493,6 +502,25 @@ export function closeFromAction(section?: string, countConversion?: boolean): vo
 
 export const popupHooks: Partial<LgDynHooks> = {
   boot,
+  answer(key) {
+    const popup = active;
+    if (!popup || !isOpen()) return;
+    // The engine broadcasts question_key first, then the actual field for unkeyed
+    // questions (engine.ts:1507,1857). A range or address can own several rendered fields.
+    const field = popup.el.querySelector(`[data-lg-question] [data-lg-field="${CSS.escape(key)}"]`);
+    const fieldOwner = field?.closest("[data-lg-question]")?.getAttribute("data-lg-question");
+    const matches = popup.section.components.some(part => {
+      if ((part.question_key || part.internal_field) === key) {
+        // Validation messages can reference a field. Only its question records answers.
+        return popup.el.querySelector(`[data-lg-question="${CSS.escape(part.question_id)}"]`) !== null;
+      }
+      if (part.question_key) return false;
+      return (fieldOwner != null && part.question_id === fieldOwner) ||
+        (part.type === "NameFieldsGroup" && groupSubfields(part)?.includes(key));
+    });
+    if (matches) runtime.emit("popup_answered", momentProps(popup));
+  },
+  // Opening a dialog never inserts its section into the ordinary step walk.
   ruleValue: field => field === gateField ? false : undefined,
   beforeNext() {
     if (active && isOpen()) {
@@ -506,7 +534,7 @@ export const popupHooks: Partial<LgDynHooks> = {
       return true;
     }
   },
-  screenLeave(index) {
-    if (active?.screen === index && !originals.has(index)) close("screen");
+  screenLeave(index, section: PopupSection) {
+    if (active?.screen === index && section.display_mode !== "popup") close("screen");
   },
 };

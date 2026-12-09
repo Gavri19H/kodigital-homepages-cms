@@ -127,10 +127,14 @@ it.each([
   const [url, init] = fetch.mock.calls[0]!;
   const body = JSON.parse(String(init.body));
   expect([url, init.method, body]).toEqual(["/api/admin/leadgen/themes/" + theme.id, "PATCH", {
-    dyn: { motion: { speed: "quick", enter: "slide", screen: "fade", selected: answer, reduce: false } },
+    // contract §5 "Theme controls write only what you touch", L8b-07 (standing ruling 1)
+    dyn: { motion: { speed: "quick", enter: "slide", selected: answer, reduce: false } },
     button_style: { selected: after },
   }]);
-  expect(body.dyn.motion).toEqual(managerSettings);
+  // contract §5 "Theme controls write only what you touch", L8b-07 (standing ruling 1)
+  expect(body.dyn.motion).toEqual({
+    ...record.dyn.motion, speed: managerSettings.speed, selected: managerSettings.selected, reduce: managerSettings.reduce,
+  });
   expect(await getThemeRecord(kv, theme.id)).toEqual({
     ...record, dyn: body.dyn, button_style: { selected: after, layout: "list" },
   });
@@ -148,7 +152,8 @@ it("lets the manager save Outline on a wash theme", async () => {
   expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
   const [url, init] = fetch.mock.calls[0]!;
   expect([url, init.method, JSON.parse(String(init.body))]).toEqual(["/api/admin/leadgen/themes/" + theme.id, "PATCH", {
-    dyn: { motion: { speed: "normal", enter: "fade_up", screen: "fade", selected: "outline", reduce: true } },
+    // contract §5 "Theme controls write only what you touch", L8b-07 (standing ruling 1)
+    dyn: { motion: { selected: "outline" } },
   }]);
   expect(await getThemeRecord(kv, theme.id)).toMatchObject({ button_style: { selected: "wash" }, dyn: { motion: { selected: "outline" } } });
 });

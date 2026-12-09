@@ -152,8 +152,10 @@ it("picks the selected band colour from the theme roles, ticks the tick option, 
     document, fetch, window: { location: { hash: "", reload }, addEventListener: vi.fn() },
   });
   form.fire("submit");
-  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
-  const settings = { picture: "square", label: "pill", selected_band: "accent", selected_tick: true };
+  await vi.waitFor(() => expect(fetch.mock.calls.map(([, init]) => init.method)).toEqual(["PATCH", "POST"]));
+  expect(reload).not.toHaveBeenCalled(); // contract C6, L8b-01
+  // contract §5 "Theme controls write only what you touch", L8b-07 (standing ruling 1)
+  const settings = { label: "pill", selected_band: "accent", selected_tick: true };
   expect(JSON.parse(String(fetch.mock.calls[0]![1].body))).toEqual({ dyn: { card_look: settings } });
   const stored = await getThemeRecord(env.CACHE, theme.id);
   expect(stored).toEqual({ ...theme, dyn: { card_look: settings } });

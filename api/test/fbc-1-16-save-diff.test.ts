@@ -18,6 +18,7 @@ interface Client {
   changes(): Change[];
   canSave(): boolean;
   on(event: "changes", fn: (list: Change[]) => void): void;
+  records(owner: "section", provider: { label: string; read(): Section; write(record: Section, paths: string[]): void }): void;
   select(part: Part | null): void;
   populate(entry: string, record: Part | Section, target?: { row: number }): void;
   collect<T>(record: T): { record: T; changed: boolean };
@@ -180,6 +181,9 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("exi
     expect(ui.list()).toEqual(["Width in its row, Text changed", "Everything else unchanged"]);
     expect(ui.saveLabel()).toBe("Save 1 change");
     expect(ui.client.canSave()).toBe(true);
+    // contract ENGINE-EXT C1, L1-X02 (adapted by L1-INT2-1)
+    const write = vi.fn();
+    ui.client.records("section", { label: "Section", read: () => section, write });
     ui.client.populate("fn-outline", section);
     expect(part.layout).toEqual({});
     ui.type(sectionName, section.section_name + " edited");
@@ -195,6 +199,7 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("exi
     expect(ui.saveLabel()).toBe("Save 0 changes");
     expect(events.map(list => list.length)).toEqual([0, 1, 2, 1, 0]);
     expect(ui.client.collect(part).record).toEqual(text);
+    expect(write).not.toHaveBeenCalled();
   });
 
   it("retains the first snapshot across an installed collect and prunes a layout introduced during editing", () => {

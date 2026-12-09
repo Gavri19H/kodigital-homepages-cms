@@ -180,7 +180,13 @@ async function createQuote(env: Env, overrides: Record<string, unknown> = {}): P
 // balanced open/close counter (robust to arbitrary nested <div>s).
 function extractPanel(html: string, tabName: string): string {
   const marker = `data-panel="${tabName}"`;
-  const markerIdx = html.indexOf(marker);
+  // L10-16 (6abc5c43) put a [data-panel="activation"] CSS selector before the panel; slice from the element, not the selector (L10-INT2-1)
+  let markerIdx = html.indexOf(marker);
+  while (markerIdx !== -1) {
+    const tagStart = html.lastIndexOf("<", markerIdx);
+    if (/^<div\s[^<>]*$/.test(html.slice(tagStart, markerIdx))) break;
+    markerIdx = html.indexOf(marker, markerIdx + marker.length);
+  }
   if (markerIdx === -1) throw new Error(`panel marker not found: ${tabName}`);
   const openIdx = html.lastIndexOf("<div", markerIdx);
   if (openIdx === -1) throw new Error(`enclosing <div not found for panel: ${tabName}`);

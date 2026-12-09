@@ -113,6 +113,7 @@ export const L1_TAB_SCRIPT = `
   var savedRevision = null;
   var removedRows = new Map();
   var editingCalc = null;
+  var initialCalcTree;
   var editingTimer = null;
   var initialTimerValues;
   var kind;
@@ -455,6 +456,7 @@ export const L1_TAB_SCRIPT = `
     }
     calcEditor.hidden = false;
     mountKind(tree && tree.op === 'if' ? 'ifelse' : 'arith');
+    initialCalcTree = calc && JSON.stringify(readTree());
     calcName.focus();
   }
 
@@ -491,25 +493,44 @@ export const L1_TAB_SCRIPT = `
   calcEditor.addEventListener('input', updateEditorExample);
   calcEditor.addEventListener('change', updateEditorExample);
   calcEditor.querySelector('[data-l1-cancel]').addEventListener('click', closeCalc);
-  find('[data-l1-save-calc]').addEventListener('click', function () {
+  function readCalcFields() {
     var label = calcName.value.trim();
     var tree = readTree();
     if (!label || !tree) {
       status.textContent = label ? 'Complete the calculation before saving.' : 'Enter a calculation name.';
-      return;
+      return null;
     }
     var existing = editingCalc;
     var excluded = excludedCalcIds(existing && existing.id);
     if (calcReferences(tree).some(function (id) { return excluded.has(id); })) {
       status.textContent = 'A calculation cannot depend on itself, directly or through a cycle.';
-      return;
+      return null;
     }
-    var fields = { label: label, tree: tree };
+    // The controls can normalize a stored tree (for example, an implicit rounding precision).
+    var fields = {
+      label: existing && calcName.value === existing.label ? existing.label : label,
+      tree: existing && JSON.stringify(tree) === initialCalcTree ? existing.tree : tree
+    };
     if (unitFrom.value) fields.unit_from = unitFrom.value;
-    else if (existing) delete existing.unit_from;
+    return fields;
+  }
+
+  function applyCalc(fields) {
+    var existing = editingCalc;
+    if (existing && !fields.unit_from) delete existing.unit_from;
     closeCalc();
     saveRow(vars.settings.calcs, 'c', existing, fields);
+  }
+
+  find('[data-l1-save-calc]').addEventListener('click', function () {
+    var fields = readCalcFields();
+    if (fields) applyCalc(fields);
   });
+
+  function hasCalcEdits() {
+    return !calcEditor.hidden && (!editingCalc || calcName.value !== editingCalc.label ||
+      unitFrom.value !== (editingCalc.unit_from || '') || JSON.stringify(readTree()) !== initialCalcTree);
+  }
 
   function openTimer(timer) {
     editingTimer = timer;
@@ -558,7 +579,10 @@ export const L1_TAB_SCRIPT = `
   find('[data-l1-save-timer]').addEventListener('click', applyTimer);
 
   save.addEventListener('click', function () {
+    var calc = calcEditor.hidden ? null : readCalcFields();
+    if (!calcEditor.hidden && !calc) return;
     if (hasTimerEdits() && !applyTimer()) return;
+    if (calc) applyCalc(calc);
     var savingRevision = revision;
     var submitted = JSON.parse(JSON.stringify(vars.settings));
     save.disabled = true;
@@ -569,7 +593,7 @@ export const L1_TAB_SCRIPT = `
           if (removedAt <= savingRevision) removedRows.delete(ref);
         });
         vars.data.settings = submitted;
-        return [hasTimerEdits() ? 'Unsaved changes' : 'Saved'];
+        return [hasCalcEdits() || hasTimerEdits() ? 'Unsaved changes' : 'Saved'];
       }
       return response.json().then(function (result) {
         if (result.issues && result.issues.length) return result.issues.map(function (issue) { return issue.message; });

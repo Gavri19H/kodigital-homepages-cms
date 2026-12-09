@@ -138,9 +138,10 @@ export const VAR_PICKER_SCRIPT = `(function () {
       preview.row.hidden = !preview.row.firstChild;
     }
 
-    function updatePreview(field, groups, sectionId) {
+    function updatePreview(field, groups, context) {
       var labels = Object.create(null);
-      if (sectionId) {
+      var funnelLabels = Object.create(null);
+      if (context.sectionId) {
         var spans = readSpans(field) || {};
         var previous = field.lgDynVarPreview && field.lgDynVarPreview.labels;
         Object.keys(spans).forEach(function (key) {
@@ -151,7 +152,15 @@ export const VAR_PICKER_SCRIPT = `(function () {
         });
       }
       groups.forEach(function (group) {
-        group.items.forEach(function (item) { labels[item.id] = item.label; });
+        group.items.forEach(function (item) {
+          // A shared section stores the same reference in every funnel. Its
+          // chip can have several names until a preview funnel is chosen.
+          if (context.sectionId && !context.quoteId && /^(calc|timer):/.test(item.id)) {
+            var names = funnelLabels[item.id] || (funnelLabels[item.id] = []);
+            if (names.indexOf(item.label) < 0) names.push(item.label);
+            labels[item.id] = names.join(' / ');
+          } else labels[item.id] = item.label;
+        });
       });
       renderChips(field, labels);
     }
@@ -251,7 +260,7 @@ export const VAR_PICKER_SCRIPT = `(function () {
       if (!initialLoads[context.url]) initialLoads[context.url] = loadGroups(context.url);
       initialLoads[context.url].then(function (groups) {
         var preview = field.lgDynVarPreview;
-        if ((!preview || !preview.labels) && contextFor(button).url === context.url) updatePreview(field, groups, context.sectionId);
+        if ((!preview || !preview.labels) && contextFor(button).url === context.url) updatePreview(field, groups, context);
       }, function () {});
     });
 
@@ -277,7 +286,7 @@ export const VAR_PICKER_SCRIPT = `(function () {
       loadGroups(context.url).then(function (groups) {
         if (active !== state) return;
         state.groups = groups;
-        updatePreview(field, groups, context.sectionId);
+        updatePreview(field, groups, context);
         renderList();
       }).catch(function () {
         if (active === state) status.textContent = 'Could not load variables. Close and reopen to retry.';

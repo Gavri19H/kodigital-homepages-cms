@@ -105,6 +105,8 @@ import {
   type FrameTemplateItem,
   type OfferListItem,
   previewSiteOptions,
+  renderSiteBranding,
+  SITE_BRANDING_SCRIPT,
   LG_QUOTES_STYLES,
   primaryVariantOf,
   findSelectedVariant,
@@ -852,7 +854,7 @@ function quoteEditorHtml(
   ${renderTemplatesTabPanel(selectedIsControl, answerFields)}
   ${renderThemesTabPanel(selectedIsControl, sites)}
   ${renderAbPanel(structure, selected)}
-  ${renderActivationPanel(activation)}
+  ${renderActivationPanel(activation)}${renderSiteBranding(activation)}
   ${renderAnalyticsPanel()}${dynamicTabs.panels}
   ${renderMediaPickerModal(aiImageAvailable)}
   <script type="application/json" id="lg-quote-data">${quoteDataBlob(structure, selected, funnelPublicId, frame, theme, templates, sites, activation)}</script>
@@ -873,7 +875,7 @@ function quoteEditorHtml(
     // with the board rewrite) were CONFIRMED unreachable dead code bound to
     // absent DOM (0 real call sites anywhere) and DELETED entirely, including
     // this concatenation.
-    scripts: QUOTE_EDITOR_SCRIPT + RULES_BUILDER_SCRIPT + QUOTE_RULES_SCRIPT + dynamicTabs.scripts,
+    scripts: QUOTE_EDITOR_SCRIPT + RULES_BUILDER_SCRIPT + QUOTE_RULES_SCRIPT + SITE_BRANDING_SCRIPT + dynamicTabs.scripts,
   });
 }
 
