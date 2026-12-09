@@ -1,5 +1,8 @@
 import { calcIsValid, type CalcNode, type VarRef } from "../shared/variables";
+import { UNIT_EXACT_PREFIX } from "../l2/shared/units-math";
 import { matchRuleGroups } from "./cond";
+
+declare const __LG_DYN__: boolean;
 
 const DAY_MS = 86_400_000;
 
@@ -79,7 +82,14 @@ export function evaluateTree(
   function evaluate(current: CalcNode): unknown {
     if ("num" in current) return current.num;
     if ("date" in current) return isoDateMillis(current.date) === undefined ? undefined : current.date;
-    if ("var" in current) return normalizeLeaf(scope(current.var));
+    if ("var" in current) {
+      if (typeof __LG_DYN__ !== "undefined" && __LG_DYN__ && current.var.startsWith("answer:")) {
+        // Observe even a missing exact value so the visitor's next edit invalidates a cached calculation.
+        const exact = scope(UNIT_EXACT_PREFIX + current.var.slice(7));
+        if (typeof exact === "number" && Number.isFinite(exact)) return exact;
+      }
+      return normalizeLeaf(scope(current.var));
+    }
     if ("text" in current) return normalizeLeaf(current.text);
 
     const { op, args } = current;
