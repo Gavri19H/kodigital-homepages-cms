@@ -82,6 +82,7 @@ import {
 } from "./config-dto";
 import { dynThemeCss, type ThemeRecordDyn } from "./designs/theme-dyn";
 import { LG_DYN_ENGINE_FILE } from "./dynamic/client/dyn-engine.generated";
+import { firstScreenMotionCss } from "./dynamic/l5/theme-motion";
 import { LG_DYN_PACKS } from "./dynamic/packs.generated";
 import { packsFor, usesDynamic } from "./dynamic/registry";
 import { flattenComponents } from "./components/content-schema";
@@ -1142,7 +1143,8 @@ function dynamicRuntimeTags(
     .map(name => base + LG_DYN_PACKS[name]!.file);
   // packsFor returns disjoint lists in first-use order.
   const scripts = [engine, ...packUrls(first), ...packUrls(later)];
-  const css = dynThemeCss(themeRecord, roles);
+  const css = dynThemeCss(themeRecord, roles) +
+    (first.includes("l5") ? firstScreenMotionCss(config.sections[0]?.components ?? [], themeRecord?.dyn?.motion) : "");
   return `<link rel="preload" as="script" href="${engine}">` +
     scripts.map(url => `<script src="${escapeHtml(url)}" defer></script>`).join("") +
     (css ? `<style id="lg-dyn-theme">${css.replace(/</g, "\\3c ")}</style>` : "");
