@@ -1,3 +1,5 @@
+import { groups as afterAnswerGroups } from "../../../public/leadgen/dynamic/l2/after-answer";
+import { L2_KEYS } from "../../../public/leadgen/dynamic/l2/shared/types";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { CATALOGUE } from "../inspector/catalogue.generated";
 import { TYPE_MAPS } from "../inspector/spec";
@@ -28,7 +30,8 @@ function outlineNames() {
   for (const rules of Object.values(predicates)) {
     rules.sort((a, b) => Number(b.equals !== undefined) - Number(a.equals !== undefined) || b.path.length - a.path.length);
   }
-  return jsonForScriptTag({ names, predicates, older: entries.get("part-older")!.name });
+  const afterAnswerTypes = afterAnswerGroups.find(group => group.key === L2_KEYS.afterAnswer)!.forTypes;
+  return jsonForScriptTag({ names, predicates, older: entries.get("part-older")!.name, afterAnswerTypes });
 }
 
 export const module: StudioModule = {
@@ -68,7 +71,7 @@ export const module: StudioModule = {
     .studio-outline .studio-outline-name{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .studio-outline [data-outline-screen]>span,.studio-outline [data-outline-current-section]{font-weight:600}
     .studio-outline [data-outline-screen]>small{display:block;color:${STUDIO_COLOR.mutedLabel}}
-    .studio-outline [data-outline-qid]{padding-inline:6px;border-radius:6px}
+    .studio-outline [data-outline-qid],.studio-outline [data-outline-view]{padding-inline:6px;border-radius:6px}
     .studio-outline [data-outline-kept]{color:${STUDIO_COLOR.mutedLabel}}
     .studio-outline [data-outline-kept] .studio-outline-name::after{content:" · Kept";font-size:11px}
     .studio-outline [data-outline-selected]{background:${STUDIO_COLOR.navy};color:${STUDIO_COLOR.white}}
@@ -80,6 +83,7 @@ export const module: StudioModule = {
     .studio-outline button:hover{text-decoration:underline}.studio-outline [data-outline-issue]{display:block}
     .studio-outline [data-outline-issue],.studio-outline [data-outline-general]{color:var(--c-danger,#8a1f11);font-size:12px;overflow-wrap:anywhere}`,
   script: String.raw`window.__LG_INSPECTOR__.module('outline', { mount: function (root, studio) {
+    var inspector = window.__LG_INSPECTOR__;
     var chip = root.querySelector('[data-outline-issue-chip]');
     var topChip = document.querySelector('[data-studio-validation-chip]');
     if (topChip) topChip.classList.add('studio-chip-fit');
@@ -138,6 +142,15 @@ export const module: StudioModule = {
       el.setAttribute('title', text);
       return el;
     }
+    function viewRow(text, entryId, questionId) {
+      var item = document.createElement('li');
+      var button = rowLabel(text, true);
+      button.classList.add('studio-outline-name');
+      button.setAttribute('data-outline-view', entryId);
+      if (questionId) button.setAttribute('data-outline-for', questionId);
+      item.appendChild(button);
+      return item;
+    }
     function drawParts(nodes, list, base) {
       if (!Array.isArray(nodes)) return;
       nodes.forEach(function (node, index) {
@@ -159,8 +172,10 @@ export const module: StudioModule = {
           (rowsById[node.question_id] || (rowsById[node.question_id] = [])).push(row);
         }
         item.appendChild(row);
-        if (Array.isArray(node.children) && node.children.length) {
+        var hasToast = catalogue.afterAnswerTypes.indexOf(node.type) !== -1;
+        if (hasToast || (Array.isArray(node.children) && node.children.length)) {
           var children = document.createElement('ul');
+          if (hasToast) children.appendChild(viewRow('Answer toast', 'part-answer-toast', node.question_id));
           drawParts(node.children, children, path + '.children');
           item.appendChild(children);
         }
@@ -185,6 +200,7 @@ export const module: StudioModule = {
           item.appendChild(heading);
           var children = document.createElement('ul');
           item.appendChild(children);
+          if (state.display_mode === 'popup') children.appendChild(viewRow('Pop-up', 'part-popup'));
           drawParts(state.content.components, children, 'components');
         } else {
           var link = document.createElement('a');
@@ -227,6 +243,21 @@ export const module: StudioModule = {
       syncSelection();
     }
     parts.addEventListener('click', function (event) {
+      var view = event.target.closest('[data-outline-view]');
+      if (view) {
+        var entryId = view.getAttribute('data-outline-view');
+        if (entryId === 'part-answer-toast') {
+          // Back restores the panel that was open when openView was called.
+          studio.select(view.getAttribute('data-outline-for'));
+          var question = studio.selected();
+          if (question) inspector.openView(entryId, question, {});
+        } else if (entryId === 'part-popup') {
+          // The Studio island registers sectionProvider for the section owner.
+          var record = sectionProvider.read();
+          if (record && record.display_mode === 'popup') inspector.openView(entryId, record, { owner: 'section' });
+        }
+        return;
+      }
       var row = event.target.closest('[data-outline-qid]');
       if (row) studio.select(row.getAttribute('data-outline-qid'));
       else if (event.target.closest('[data-outline-current-section]')) studio.select(null);
@@ -564,11 +595,23 @@ export const module: StudioModule = {
     }
     studio.on('change', change);
     var saveButton = document.getElementById('lg-section-save');
-    if (saveButton) saveButton.addEventListener('click', function () {
-      // The Studio's earlier click handler has collected the submitted tree and disabled Save.
-      // A response may arrive after the operator moves a part to another row.
-      if (saveButton.disabled) pendingSave = { version: revision, content: JSON.parse(JSON.stringify(studio.state().content)) };
-    });
+    if (saveButton) {
+      saveButton.addEventListener('click', function (event) {
+        var back = document.querySelector('[data-insp-back]');
+        var entryId = back && back.parentNode.getAttribute('data-insp-entry');
+        if (entryId !== 'part-answer-toast' && entryId !== 'part-popup') return;
+        // Use the untouched-view Save rule from inspector/engine.ts:1403–1410.
+        // A full section PATCH here could overwrite a newer edit from another Studio.
+        if (!studio.state().public_id || dirty || inspector.canSave()) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }, true);
+      saveButton.addEventListener('click', function () {
+        // The Studio's earlier click handler has collected the submitted tree and disabled Save.
+        // A response may arrive after the operator moves a part to another row.
+        if (saveButton.disabled) pendingSave = { version: revision, content: JSON.parse(JSON.stringify(studio.state().content)) };
+      });
+    }
     studio.on('save-refused', function (detail) {
       var state = studio.state();
       var submitted = pendingSave ? pendingSave.content : state.content;
