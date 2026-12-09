@@ -1,3 +1,4 @@
+import { isAnswered } from "../../../runtime/dependencies";
 import type { LgPublicConfig } from "../../../runtime/state";
 import type { VarScope } from "../../client/hooks";
 import { SPAN_TOKEN_RE, type VarSpan } from "../../shared/variables";
@@ -7,7 +8,7 @@ import { questionsFor } from "./resolve";
 import { usesVariableSettings } from "./rules";
 import { quoteVariables } from "./timers";
 
-export type ValueSpan = VarSpan & { fallback?: string };
+export type ValueSpan = VarSpan;
 export type Spans = Record<string, ValueSpan>;
 // While a text is filled, the resolver carries the element being filled. Item-scoped
 // ready values (a ranked list's position and count, l3/client/limit.ts) read it.
@@ -19,7 +20,6 @@ export function formatForRef(
 ): string {
   // Plain && checks keep this pack small: es2019 output spells out every ?. and ??.
   const answer = config && ref && ref.startsWith("answer:") ? questionsFor(config).find(ref.slice(7)) : undefined;
-  if (answer && answer.secret) return "";
   const doc = globalThis.document;
   const nav = globalThis.navigator;
   const locale = doc && doc.documentElement.lang || nav && nav.language || "en-US";
@@ -30,6 +30,8 @@ export function formatForRef(
     const words = text || fallback || "";
     return letters ? formatLetters(words, letters, locale) : words;
   };
+  // An empty answer can itself format as a word (for example "No").
+  if ((answer && answer.secret) || (fallback && !isAnswered(value))) return display("");
   const component = answer && answer.component;
   let choices = component && component.choices;
   // List formats name each chosen item as "As words" does.

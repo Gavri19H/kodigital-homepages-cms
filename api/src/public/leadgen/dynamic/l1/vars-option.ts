@@ -32,9 +32,7 @@ function checkFormat(format: unknown): string | undefined {
   return "Only the list and unit name formats take your own words after a colon.";
 }
 
-type Span = VarSpan & { fallback?: string };
-
-function readVars(value: unknown, issues: DynIssue[]): { spans: Record<string, Span> } | undefined {
+function readVars(value: unknown, issues: DynIssue[]): { spans: Record<string, VarSpan> } | undefined {
   if (!isRecord(value) || !isRecord(value.spans)) {
     issues.push({ path: "spans", code: "invalid_spans", message: "Variable spans must be an object." });
     return undefined;
@@ -42,7 +40,7 @@ function readVars(value: unknown, issues: DynIssue[]): { spans: Record<string, S
 
   const entries = Object.entries(value.spans);
   if (entries.length === 0) return undefined;
-  const spans: Record<string, Span> = Object.create(null);
+  const spans: Record<string, VarSpan> = Object.create(null);
   for (const [key, span] of entries) {
     const path = `spans.${key}`;
     if (!SPAN_KEY.test(key)) {
@@ -58,7 +56,7 @@ function readVars(value: unknown, issues: DynIssue[]): { spans: Record<string, S
       issues.push({ path: `${path}.format`, code: "invalid_span_format", message: formatIssue });
       continue;
     }
-    const projected: Span = typeof format === "string" ? { var: span.var, format } : { var: span.var };
+    const projected: VarSpan = typeof format === "string" ? { var: span.var, format } : { var: span.var };
     if (span.fallback !== undefined) {
       const fallback = typeof span.fallback === "string" ? span.fallback.trim() : "";
       if (!fallback || [...fallback].length > 60 || fallback.includes("{{")) {
