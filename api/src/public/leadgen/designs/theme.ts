@@ -1354,8 +1354,8 @@ export interface EffectiveTokens {
   theme_typography?: ThemeRecordTypography;
 }
 
-export function followTheme(tokens: EffectiveTokens): boolean {
-  return tokens[FOLLOW_THEME_STASH] === true;
+export function followTheme(source: EffectiveTokens | EffectiveFunnelDesign): boolean {
+  return FOLLOW_THEME_STASH in source && source[FOLLOW_THEME_STASH] === true;
 }
 
 function readableOn(ink: string, ...backgrounds: string[]): boolean {
@@ -1937,6 +1937,11 @@ export function resolveTokens(
     const textSurfaces = [page, card, design.questionCard.background];
     design.headline.color = text;
     design.subheadline.color = !readableOn(muted, ...textSurfaces) && readableOn(text, ...textSurfaces) ? text : muted;
+
+    // The Back preset receives only the design. Share the decision so its hover colour can come from CSS.
+    Object.defineProperty(design, FOLLOW_THEME_STASH, { value: true });
+    design.backButton.color = muted;
+    design.backButton.hoverColor = text;
 
     // Answer buttons and picture/multi-choice cards share their state colours.
     // Their labels use primary text and their descriptions use muted text.
