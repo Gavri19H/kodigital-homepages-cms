@@ -3,6 +3,11 @@ import { KEYS_5B } from "./5b";
 import { KEYS_6A } from "./6a";
 import { KEYS_6B } from "./6b";
 import { KEYS_7A } from "./7a";
+import { KEYS_7B } from "./7b";
+import { KEYS_8A } from "./8a";
+import { KEYS_9A } from "./9a";
+import { KEYS_9B } from "./9b";
+import { KEYS_10 } from "./10";
 
 export type ExecLane = "1"|"2"|"3"|"4"|"5a"|"5b"|"6a"|"6b"|"7a"|"7b"|"8a"|"8b"|"9a"|"9b"|"10";
 
@@ -30,4 +35,4 @@ export function concatKeys(lists: readonly (readonly KeyDef[])[]): readonly KeyD
   return keys;
 }
 
-export const ALL_KEYS: readonly KeyDef[] = concatKeys([KEYS_5A, KEYS_5B, KEYS_6A, KEYS_6B, KEYS_7A]);
+export const ALL_KEYS: readonly KeyDef[] = concatKeys([KEYS_5A, KEYS_5B, KEYS_6A, KEYS_6B, KEYS_7A, KEYS_7B, KEYS_8A, KEYS_9A, KEYS_9B, KEYS_10]);
