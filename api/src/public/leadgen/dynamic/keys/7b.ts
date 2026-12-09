@@ -331,4 +331,14 @@ export const KEYS_7B: readonly KeyDef[] = [
     status: "new",
     backs: ["part-in-page-progress/content/text-under-each-step-steps-down-the-page/step-text"],
   },
+  {
+    id: "K7b-37",
+    record: "part-type:InPageProgress",
+    path: "props.done_steps",
+    type: "enum: tick / filled / number",
+    owner: "7b",
+    status: "new",
+    drawnStart: "Tick",
+    backs: ["part-in-page-progress/style/done-steps"],
+  },
 ];

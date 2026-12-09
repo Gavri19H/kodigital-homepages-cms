@@ -5,6 +5,7 @@ const maxStepTextLength = 120;
 export type ProgressLook = (typeof looks)[number];
 export type InPageProgressProps = {
   look?: ProgressLook;
+  done_steps?: "tick" | "filled" | "number";
   step_texts?: string[];
   current_step_from?: "screens" | "value";
   current_step_value?: VarRef;
@@ -41,6 +42,12 @@ export function readProgressProps(props: unknown, issues: Issue[] = []): InPageP
       else issues.push({
         path: "props.look", code: "invalid_progress_look",
         message: "Choose Numbered, Dots, Bar, Segments or Down the page.",
+      });
+    } else if (key === "done_steps") {
+      if (value === "tick" || value === "filled" || value === "number") result.done_steps = value;
+      else issues.push({
+        path: "props.done_steps", code: "invalid_progress_done_steps",
+        message: "Choose Tick, Filled or Number stays for done steps.",
       });
     } else if (key === "step_texts") {
       const texts: unknown[] | undefined = Array.isArray(value) && value.length <= 8 ? [...value] : undefined;

@@ -139,6 +139,7 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressP
   if (fromValue) window.addEventListener(EVENT_DYN_VARS, refresh);
   const vertical = look === "down_page";
   const numbered = look === "numbered" || vertical;
+  const doneSteps = props.done_steps ?? "tick";
   const fill = look === "bar" ? barFill(root) : undefined;
   const list = append(root, "ol", {
     display: "flex", flexDirection: vertical ? "column" : "row", listStyle: "none",
@@ -192,9 +193,16 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressP
       }
       const ink = amount === 0 ? line : amount === 1 ? brand : `color-mix(in srgb, ${brand} ${amount * 100}%, ${line})`;
       if (numbered) {
+        const done = index < active && amount === 1;
         marker.style.borderColor = ink;
-        marker.style.backgroundColor = amount ? `color-mix(in srgb, ${brand} ${amount * 15}%, transparent)` : "transparent";
-        const badge = index < active && amount === 1 ? "✓" : String(index + 1);
+        if (done && doneSteps === "filled") {
+          marker.style.backgroundColor = brand;
+          marker.style.color = "var(--lg-dyn-role-button_primary_text)";
+        } else {
+          marker.style.backgroundColor = amount ? `color-mix(in srgb, ${brand} ${amount * 15}%, transparent)` : "transparent";
+          if (doneSteps === "filled" && marker.style.color) marker.style.color = "";
+        }
+        const badge = done && doneSteps === "tick" ? "✓" : String(index + 1);
         if (marker.textContent !== badge) marker.textContent = badge;
       } else {
         marker.style.backgroundColor = ink;
