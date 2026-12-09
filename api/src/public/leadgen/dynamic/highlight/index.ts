@@ -1,7 +1,7 @@
 import { registerDynLibraryTile } from "../../../../admin/leadgen/dynamic/slots";
-import { registerDynComponent, type DynComponentDef } from "../registry";
+import { registerDynComponent, type DynComponentDef, type DynIssue } from "../registry";
 import { partRule } from "../shared/part-rule";
-import { readValueRef, storedProps } from "./model";
+import { projectHighlightProps } from "./model";
 import { renderHighlight } from "./render";
 
 const bigNumber: DynComponentDef = {
@@ -10,15 +10,12 @@ const bigNumber: DynComponentDef = {
   catalog: { category: "affordance", scope: "unit", produces: "", tokenSlots: [] },
   packs: ["highlight"],
   validate(node) {
-    if (readValueRef(storedProps(node).number)) return [];
-    return [{
-      path: "number", code: "invalid_highlight_number",
-      message: "Enter a number or pick a value from the list. You can also choose a format for a picked value.",
-    }];
+    const issues: DynIssue[] = [];
+    projectHighlightProps(node, issues);
+    return issues;
   },
   project(node) {
-    const number = readValueRef(storedProps(node).number);
-    return { props: number ? { number } : {}, ...partRule(node) };
+    return { props: projectHighlightProps(node), ...partRule(node) };
   },
   renderServer: renderHighlight,
 };
