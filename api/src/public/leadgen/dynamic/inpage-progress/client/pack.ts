@@ -1,4 +1,5 @@
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
+import { finiteNumber } from "../../l1/calc";
 import type { VisualFormatters } from "../../l6/client/pack-text";
 import type { ProgressSegment, ProgressSettings } from "../../l6/progress-types";
 import { EVENT_DYN_VARS } from "../../shared/actions";
@@ -54,7 +55,14 @@ function stepMarker(item: HTMLElement, look: ProgressLook): HTMLElement | undefi
   return marker;
 }
 
-function drawSteps(root: HTMLElement, look: ProgressLook): Draw {
+function stepFromValue(ref: unknown): number {
+  const step = typeof ref === "string" ? finiteNumber(runtime.vars(ref)) : undefined;
+  return step !== undefined && Number.isInteger(step) && step >= 1 && step <= segments.length ? step - 1 : -1;
+}
+
+function drawSteps(root: HTMLElement, look: ProgressLook, props: Record<string, unknown>): Draw {
+  const fromValue = props?.current_step_from === "value";
+  if (fromValue) window.addEventListener(EVENT_DYN_VARS, refresh);
   const vertical = look === "down_page";
   const numbered = look === "numbered" || vertical;
   const fill = look === "bar" ? barFill(root) : undefined;
@@ -88,7 +96,8 @@ function drawSteps(root: HTMLElement, look: ProgressLook): Draw {
   });
 
   let previous: number | null | undefined;
-  return current => {
+  return screenStep => {
+    const current = fromValue && screenStep !== null ? stepFromValue(props.current_step_value) : screenStep;
     const changed = previous !== current;
     previous = current;
     root.hidden = current === null;
@@ -118,6 +127,7 @@ function drawSteps(root: HTMLElement, look: ProgressLook): Draw {
         }
       }
     });
+    if (changed && fromValue && vertical) revealCurrentRow(root);
   };
 }
 
@@ -147,6 +157,7 @@ function revealCurrentRow(root: HTMLElement): void {
 
 runtime.register("inpage-progress", {
   boot(api) {
+    if (engine) window.removeEventListener(EVENT_DYN_VARS, refresh);
     engine = api;
     views.clear();
     const config: typeof api.config & { dyn?: { quote?: { progress?: ProgressSettings } } } = api.config;
@@ -174,7 +185,7 @@ runtime.register("inpage-progress", {
     if (root.hidden && root.hasAttribute("aria-hidden")) host.hidden = false;
     root.removeAttribute("aria-hidden");
     markRuleHost(comp, host);
-    const draw = drawSteps(root, look);
+    const draw = drawSteps(root, look, comp.props);
     views.set(host, draw);
     draw(currentStep());
     return true;

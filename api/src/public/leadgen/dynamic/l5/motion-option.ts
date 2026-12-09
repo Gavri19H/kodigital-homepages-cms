@@ -9,9 +9,10 @@ const choices = {
   start: { options: MOTION_STARTS, default: "show", message: "Choose when this part starts." },
   loop: { options: MOTION_LOOPS, default: undefined, message: "Choose Pulse, Shine or Float, or leave the loop off." },
   turns: { options: ["none", "pulse_once", "glow"], default: "none", message: "Choose None, Pulse once or Glow for when the button turns on." },
+  line_draws: { options: ["no", "left", "centre"], default: "no", message: "Choose No, From the left or From the centre for how the line draws in." },
 };
 
-function readPartMotion(value: unknown, issues: DynIssue[]): Record<string, unknown> | undefined {
+function readPartMotion(value: unknown, issues: DynIssue[], node?: Record<string, unknown>): Record<string, unknown> | undefined {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     issues.push({ path: "", code: "invalid_part_motion", message: "Enter motion settings as a group." });
     return undefined;
@@ -28,11 +29,14 @@ function readPartMotion(value: unknown, issues: DynIssue[]): Record<string, unkn
       } else if (setting !== 0) {
         motion.delay_s = setting;
       }
-    } else if (path === "enter" || path === "start" || path === "loop" || path === "turns") {
+    } else if (path === "enter" || path === "start" || path === "loop" || path === "turns" || path === "line_draws") {
       const field = choices[path];
       if (!field.options.some(option => option === setting)) {
         issues.push({ path, code: "invalid_motion_setting", message: field.message });
       } else if (setting !== field.default) {
+        // A Spacer switched back to a gap may still store its Divider choice.
+        if (path === "line_draws" && node &&
+          (node.type !== "Spacer" || (node.props as { variant?: unknown } | undefined)?.variant !== "line")) continue;
         motion[path] = setting;
       }
     } else {
@@ -48,8 +52,8 @@ export function validatePartMotion(value: unknown): DynIssue[] {
   return issues;
 }
 
-export function projectPartMotion(value: unknown): Record<string, unknown> | undefined {
-  return readPartMotion(value, []);
+export function projectPartMotion(value: unknown, node?: Record<string, unknown>): Record<string, unknown> | undefined {
+  return readPartMotion(value, [], node);
 }
 
 export const motionOptionGroup: DynOptionGroupDef = {
@@ -59,8 +63,8 @@ export const motionOptionGroup: DynOptionGroupDef = {
   packs: ["l5"],
   validate: validatePartMotion,
   project: projectPartMotion,
-  serverAttrs(value): Record<string, string> {
-    const motion = projectPartMotion(value);
+  serverAttrs(value, node): Record<string, string> {
+    const motion = projectPartMotion(value, node);
     return motion && Object.keys(motion).some(key => key !== "turns") ? { "data-lg-motion": "pending" } : {};
   },
 };
