@@ -74,12 +74,13 @@ async function page(path: string): Promise<string> {
 // Templates tab change this digest; removing them reproduces the prior one (0597b1ba…).
 // contract theme-header#A4/#A5/#A6, L8b-13. The Logo box now exposes header extras and phone sizing.
 // Rendering templates.ts from the lane base reproduces the previous digest (8303f3ea…).
+// contract theme-progress#N2/#A2, theme-templates#N1/#A2, L8b-15. The Templates tab now renders phone position and apply scope.
 describe("empty admin registries", () => {
   it.each([
     ["offers", "9b9e0195657610b3aceea4543c481fb3ec9c60b0c4c04b3a870c82e2c1b5b3d8"],
     ["auction", "dab1614db1913cfe7803b4d794d4e555ed1085d8824c7c0ba4ada8f363c1dd4f"],
     [auctionPath, "fdd9dbd9d0b625b5e69a79b03add4ea80c647182086e1650caadde8a899e647c"],
-    ["templates", "bd12bca974fdc2e28446406e51010f8d9cb1c0eb8a138024ccebee298f9d2005"],
+    ["templates", "d1474fc1ea91faa71c78ade8c7ee099d81e96c18700fcb226a64fb9dad728973"],
   ])("preserves the pre-slot bytes for %s", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 1));

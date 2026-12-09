@@ -265,30 +265,22 @@ function renderTplBoxLogo(): string {
 </div>`;
 }
 
-// The quote island populates the scalar inputs from its current target. The
-// two compound controls project those inputs and only write on an edit.
+// The quote island populates the scalar inputs from its current target.
+// The chips project those inputs and only write on an edit.
 export const FRAME_HEADER_CONTROLS_SCRIPT = `
-  function clearPhoneLogoSize(record) {
-    if (!record.mobile || !Object.prototype.hasOwnProperty.call(record.mobile, 'logo_size')) return;
-    delete record.mobile.logo_size;
+  function clearPhoneOverride(record, key) {
+    if (!record.mobile || !Object.prototype.hasOwnProperty.call(record.mobile, key)) return;
+    delete record.mobile[key];
     if (!Object.keys(record.mobile).length) delete record.mobile;
   }
-  function wireFrameHeader(scope, write) {
-    var toggle = scope && scope.querySelector('[data-header-toggle="header.tagline"]');
-    if (!toggle) return;
-    var own = scope.querySelector('[data-frame-key="header.tagline"]');
-    var source = scope.querySelector('[data-frame-key="header.tagline_source"]');
-    var phone = scope.querySelector('[data-frame-key="mobile.logo_size"]');
-    var sizes = scope.querySelectorAll('[data-header-choice="mobile.logo_size"]');
-    var kept = scope.querySelector('[data-phone-logo-kept]');
-    var previousText = '';
-
-    function paint(resetText) {
-      if (resetText) previousText = '';
-      toggle.checked = source.value === 'site' || own.value.trim() !== '';
-      own.disabled = !toggle.checked;
+  function wirePhoneChoices(group, write) {
+    if (!group) return;
+    var phone = group.querySelector('input[type="hidden"]');
+    var choices = group.querySelectorAll('input[type="radio"]');
+    var kept = group.querySelector('[data-phone-logo-kept], [data-phone-progress-kept]');
+    function paint() {
       var matched = false;
-      Array.prototype.forEach.call(sizes, function (radio) {
+      Array.prototype.forEach.call(choices, function (radio) {
         radio.checked = radio.value === phone.value;
         radio.parentNode.classList[radio.checked ? 'add' : 'remove']('active');
         if (radio.checked) matched = true;
@@ -296,7 +288,7 @@ export const FRAME_HEADER_CONTROLS_SCRIPT = `
       kept.hidden = matched;
       if (!matched) kept.textContent = 'Custom (kept) · ' + phone.value;
     }
-    Array.prototype.forEach.call(sizes, function (radio) {
+    Array.prototype.forEach.call(choices, function (radio) {
       radio.addEventListener('change', function () {
         if (!radio.checked || phone.value === radio.value) return;
         phone.value = radio.value;
@@ -304,6 +296,24 @@ export const FRAME_HEADER_CONTROLS_SCRIPT = `
         paint();
       });
     });
+    return paint;
+  }
+  function wireHeaderAndPhoneControls(scope, write) {
+    if (!scope) return;
+    var paintPosition = wirePhoneChoices(scope.querySelector('[data-phone-progress]'), write);
+    var toggle = scope.querySelector('[data-header-toggle="header.tagline"]');
+    if (!toggle) return paintPosition;
+    var paintSize = wirePhoneChoices(scope.querySelector('[data-phone-logo]'), write);
+    var own = scope.querySelector('[data-frame-key="header.tagline"]');
+    var source = scope.querySelector('[data-frame-key="header.tagline_source"]');
+    var previousText = '';
+    function paint(resetText) {
+      if (resetText) previousText = '';
+      toggle.checked = source.value === 'site' || own.value.trim() !== '';
+      own.disabled = !toggle.checked;
+      if (paintSize) paintSize();
+      if (paintPosition) paintPosition();
+    }
     toggle.addEventListener('change', function () {
       if (toggle.checked) {
         own.disabled = false;
@@ -900,7 +910,7 @@ function segmentedControl(
   key: string,
   options: ReadonlyArray<readonly [string, string]>,
   help?: string,
-  attribute: "data-frame-key" | "data-header-choice" = "data-frame-key",
+  attribute: "data-frame-key" | "data-header-choice" | "data-phone-choice" = "data-frame-key",
 ): string {
   const groupName = `lg-tpl-seg-${key.replace(/\./g, "-")}`;
   const items = options
@@ -958,6 +968,14 @@ function toggleControl(
 //     test/leadgen-frame-progress-back.test.ts). §4 R3's corollary — "A control
 //     that cannot be honoured must not be offered" — so it is not offered
 //     there, the same treatment "Marker icon" gets on the styles that ignore it.
+export function phoneProgressPositionControl(): string {
+  return `<div data-phone-progress>
+    <input type="hidden" data-frame-key="mobile.progress_position" />
+    ${segmentedControl("Position on phones", "mobile.progress_position", [["", "Same"], ["top", "Top of page"], ["under_header", "Under the header"]], undefined, "data-phone-choice")}
+    <span class="form-help" data-phone-progress-kept hidden></span>
+  </div>`;
+}
+
 function renderTplBoxProgress(styles: readonly DynFrameProgressStyle[]): string {
   return `<div class="lg-inspector-panel lg-panel-card active" data-tplbox-panel="progress">
   <h3>I &middot; Progress</h3>
@@ -988,6 +1006,7 @@ function renderTplBoxProgress(styles: readonly DynFrameProgressStyle[]): string 
   <div class="lg-tpl2-divider"></div>
   <div class="lg-tpl2-eyebrow">Design</div>
   ${frameSelect("Position", "progress.position", FRAME_PROGRESS_POSITIONS, { top: "Top of page", under_header: "Under the header", above_unit: "Above the question unit", in_card: "Inside the card" })}
+  ${phoneProgressPositionControl()}
   ${segmentedControl("Alignment", "progress.align", [["left", "Left"], ["center", "Center"], ["right", "Right"]] as ReadonlyArray<readonly [string, string]>, "Aligns the progress unit within its width band (defaults to Center).")}
   ${segmentedControl("Thickness", "progress.thickness", [["s", "Small"], ["m", "Medium"], ["l", "Large"]] as ReadonlyArray<readonly [string, string]>)}
   ${segmentedControl("Width", "progress.width", FRAME_PROGRESS_WIDTHS.map((w) => [w, w === "content" ? "Content width" : "Full width"] as readonly [string, string]))}
@@ -1314,7 +1333,11 @@ function renderApplyDialog(): string {
   <div class="lg-tpl2-dialog-panel">
     <div data-apply-state="choose">
       <h3>Funnel layout template</h3>
-      <p class="form-help">Your copy, images and colors are kept. Layout comes from the template. Nothing changes until you confirm.</p>
+      <p class="form-help">Choose a template to preview its changes before applying it.</p>
+      ${frameControl("Apply to", `<div class="lg-tpl2-seg" role="radiogroup" aria-label="Apply to">
+        <label class="lg-tpl2-seg-item active"><input type="radio" name="lg-tpl-apply-scope" id="lg-tpl-apply-variant" value="variant" checked /><span>This version only</span></label>
+        <label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-apply-scope" id="lg-tpl-apply-all" value="funnel" /><span>All versions of this funnel</span></label>
+      </div>`)}
       <div id="lg-tpl-apply-choices" class="lg-tpl2-apply-grid"></div>
     </div>
     <div class="lg-hidden" data-apply-state="confirm">
@@ -1572,13 +1595,14 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     if (picked !== '' && boardFunnelBy(picked) !== null) { return picked; }
     return boot ? boot.funnel_public_id : '';
   }
-  function targetVariantPublicId() {
+  function targetVariantPublicId(requireTarget) {
     var picked = targetFunnelPublicId();
     var bootFunnel = boot ? boot.funnel_public_id : '';
     var bootVariant = boot ? boot.selected_variant : '';
     if (picked === bootFunnel) { return bootVariant; }
     var f = boardFunnelBy(picked);
-    return (f && f.active_variant_public_id) ? f.active_variant_public_id : bootVariant;
+    if (f && f.active_variant_public_id) { return f.active_variant_public_id; }
+    return requireTarget ? '' : bootVariant;
   }
   function targetFunnelName() {
     var f = boardFunnelBy(targetFunnelPublicId());
@@ -1824,7 +1848,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
   ${FRAME_HEADER_CONTROLS_SCRIPT}
   function wireFrameChoices() {
     var panel = panelRoot();
-    var paintHeader = wireFrameHeader(panel, function (input) { rdFire(input, 'change'); });
+    var paintHeader = wireHeaderAndPhoneControls(panel, function (input) { rdFire(input, 'change'); });
     if (paintHeader) {
       paintHeader();
       document.addEventListener('lg:target-funnel-frame', function () { paintHeader(true); });
@@ -1883,7 +1907,9 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     if (key === null) { return; }
     if (el.type === 'radio' && !el.checked) { return; }
     var value = controlValueOf(el);
-    if (key === 'mobile.logo_size' && value === null) { clearPhoneLogoSize(myFrame); }
+    if ((key === 'mobile.logo_size' || key === 'mobile.progress_position') && value === null) {
+      clearPhoneOverride(myFrame, key.slice('mobile.'.length));
+    }
     else { setPath(myFrame, key, value); }
     if (key === 'progress.style') { syncProgressToggleUi(); syncProgressIconRow(); }
     if (key === 'progress.icon') { syncProgressIconRow(); }
@@ -2868,8 +2894,9 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
   // inputs, that the confirm button then executes. One truth, one place.
   // A failed dry run shows the error slot and no promises at all.
   // =======================================================================
-  function applyLeadLine(tpl) {
-    return '"' + (tpl && tpl.name ? tpl.name : 'This template') + '" becomes this funnel\u2019s layout template.';
+  function applyLeadLine(tpl, scope) {
+    var target = scope === 'variant' ? 'this version' : 'this funnel';
+    return '"' + (tpl && tpl.name ? tpl.name : 'This template') + '" becomes ' + target + '\u2019s layout template.';
   }
   function paintConfirmList(lines) {
     var list = byId('lg-tpl-apply-confirm-list');
@@ -2885,20 +2912,31 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
   function openApplyConfirm(tpl) {
     var targetFunnel = targetFunnelPublicId();
     if (!tpl || !targetFunnel) { return; }
+    var body = { template_id: tpl.id };
+    var version = byId('lg-tpl-apply-variant');
+    if (version && version.checked) {
+      body.scope = 'variant';
+      body.variant_id = targetVariantPublicId(true);
+      if (!body.variant_id) { showError('lg-tpl-apply-error', 'Choose a version that belongs to this funnel.'); return; }
+    }
+    var choice = { funnel: targetFunnel, body: body, ready: false };
+    applyChosenTemplate = choice;
     fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ template_id: tpl.id, dry_run: true })
+      body: JSON.stringify(Object.assign({ dry_run: true }, body))
     }).then(function (res) {
+      if (applyChosenTemplate !== choice || targetFunnel !== targetFunnelPublicId()) { return; }
       if (!res.ok || !res.body || !res.body.confirmations) {
         showError('lg-tpl-apply-error', (res.body && res.body.error) || 'Could not preview this template.');
         return;
       }
-      applyChosenTemplate = tpl;
+      choice.ready = true;
       hideError('lg-tpl-apply-error');
-      paintConfirmList([applyLeadLine(tpl)].concat(res.body.confirmations));
+      paintConfirmList([applyLeadLine(tpl, body.scope)].concat(res.body.confirmations));
       applyDialogShowState('confirm');
     }).catch(function () {
+      if (applyChosenTemplate !== choice) { return; }
       // R2 P8 FIX ROUND F4 (F-9): a REJECTED fetch (the visitor's laptop drops
       // its network mid-click) resolved nothing and rendered nothing, so the
       // card click did literally nothing — no confirm state, no message, no
@@ -3014,30 +3052,60 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     var cancelBtn = byId('lg-tpl-apply-cancel-btn');
     var backBtn = byId('lg-tpl-apply-back-btn');
     var confirmBtn = byId('lg-tpl-apply-confirm-btn');
+    var version = byId('lg-tpl-apply-variant');
+    var all = byId('lg-tpl-apply-all');
+    function chooseScope() {
+      applyChosenTemplate = null;
+      hideError('lg-tpl-apply-error');
+      syncRadioActiveClasses();
+    }
+    if (version && all) {
+      version.addEventListener('change', chooseScope);
+      all.addEventListener('change', chooseScope);
+    }
     if (openBtn && dialog) {
       openBtn.addEventListener('click', function () {
-        applyChosenTemplate = null;
-        hideError('lg-tpl-apply-error');
+        if (version && all) {
+          version.disabled = !targetVariantPublicId(true);
+          version.checked = !version.disabled;
+          all.checked = version.disabled;
+        }
+        chooseScope();
         renderApplyChoices();
         applyDialogShowState('choose');
         dialog.className = dialog.className.replace(/\\s*lg-hidden/g, '');
       });
     }
-    function closeDialog() { if (dialog) { dialog.className = dialog.className + ' lg-hidden'; } }
+    function closeDialog() {
+      applyChosenTemplate = null;
+      if (dialog) { dialog.className = dialog.className + ' lg-hidden'; }
+    }
     if (cancelBtn) { cancelBtn.addEventListener('click', closeDialog); }
-    if (backBtn) { backBtn.addEventListener('click', function () { applyDialogShowState('choose'); }); }
+    if (backBtn) { backBtn.addEventListener('click', function () { chooseScope(); applyDialogShowState('choose'); }); }
     if (confirmBtn) {
       confirmBtn.addEventListener('click', function () {
         // P8-1 S1.6 (B3/R6-1): target the carried funnel when present.
         var targetFunnel = targetFunnelPublicId();
-        if (!applyChosenTemplate || !boot || !targetFunnel) { return; }
+        var choice = applyChosenTemplate;
+        if (!choice || !choice.ready || !boot) { return; }
+        if (choice.funnel !== targetFunnel || (choice.body.scope === 'variant' && choice.body.variant_id !== targetVariantPublicId(true))) {
+          chooseScope();
+          applyDialogShowState('choose');
+          showError('lg-tpl-apply-error', 'The selected funnel or version changed. Preview the template again.');
+          return;
+        }
+        confirmBtn.disabled = true;
         fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
           method: 'POST', credentials: 'same-origin',
           headers: { 'content-type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ template_id: applyChosenTemplate.id })
+          body: JSON.stringify(choice.body)
         }).then(function (res) {
+          confirmBtn.disabled = false;
           if (!res.ok) { showError('lg-tpl-apply-error', (res.body && res.body.error) || 'Apply failed.'); return; }
           window.location.reload();
+        }).catch(function () {
+          confirmBtn.disabled = false;
+          showError('lg-tpl-apply-error', 'Apply failed.');
         });
       });
     }

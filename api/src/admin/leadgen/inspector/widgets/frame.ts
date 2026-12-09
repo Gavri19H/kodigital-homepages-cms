@@ -11,7 +11,7 @@ import {
 } from "../../quotes-tabs/shared";
 import {
   backHistoryToggle, BENEFIT_BAR_LABEL, CTA_CONDITION_HELP_HTML, FRAME_HEADER_CONTROLS_SCRIPT, frameHeaderControls,
-  FREE_TEXT_LEVEL_DEFAULT, FUNNEL_LOGO_PICK_SCRIPT, hideFooterOnPhonesControl, PROGRESS_STYLE_LABELS, questionCardControl, REMOVE_QUESTION_CARD,
+  FREE_TEXT_LEVEL_DEFAULT, FUNNEL_LOGO_PICK_SCRIPT, hideFooterOnPhonesControl, phoneProgressPositionControl, PROGRESS_STYLE_LABELS, questionCardControl, REMOVE_QUESTION_CARD,
 } from "../../quotes-tabs/templates";
 import { registerInspectorWidget } from "../adapter";
 
@@ -68,6 +68,7 @@ function renderFrame(): string {
       role("Colour", "progress.color_role"), frameCheck("Show the label", "progress.show_label"),
       frameSelect("Alignment", "progress.align", frame.FRAME_PROGRESS_ALIGNS),
       frameSelect("Position", "progress.position", frame.FRAME_PROGRESS_POSITIONS),
+      phoneProgressPositionControl(),
       frameSelect("Thickness", "progress.thickness", frame.FRAME_SIZES, sizes),
       frameSelect("Width", "progress.width", frame.FRAME_PROGRESS_WIDTHS),
       frameCheck("Stays on top while scrolling", "progress.sticky")),
@@ -123,7 +124,6 @@ function renderFrame(): string {
       frameCheck("Show the seconds", "redirect.show_seconds"), redirect("only_headline", "Animation-only headline"),
       redirect("only_message", "Animation-only message"), redirect("only_link", "Animation-only link")),
     group("Mobile",
-      frameSelect("Progress position", "mobile.progress_position", frame.FRAME_PROGRESS_POSITIONS),
       frameSelect("Trust strip", "mobile.trust_strip_mobile", frame.FRAME_TRUST_MOBILE_MODES)),
     '<dl data-frame-stored-details></dl>',
   ].join("");
@@ -725,7 +725,7 @@ const script = String.raw`
     paint(state, path, value);
   }
   function mount(slot) {
-    slot.paintFrameHeader = wireFrameHeader(slot, function (input, explicit) {
+    slot.paintFrameHeader = wireHeaderAndPhoneControls(slot, function (input, explicit) {
       var state = slot.frameState;
       if (!state) return;
       var path = input.getAttribute('data-frame-key');
@@ -882,9 +882,9 @@ const script = String.raw`
     Object.keys(state.edits).forEach(function (path) {
       var value = state.edits[path]();
       if (!state.edits[path].explicit && same(value, state.initial[path])) return;
-      if (path === 'mobile.logo_size' && value === null) {
+      if ((path === 'mobile.logo_size' || path === 'mobile.progress_position') && value === null) {
         if (get(scratch, path) !== undefined) {
-          clearPhoneLogoSize(scratch);
+          clearPhoneOverride(scratch, path.slice('mobile.'.length));
           needsFrameMetadata = true;
         }
         return;

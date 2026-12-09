@@ -35,7 +35,9 @@ import {
 import { isThemeIdRef, resolveTokens, validateTheme } from "../../public/leadgen/designs/theme";
 import type { Problem, ThemeIdRef, ThemeJson } from "../../public/leadgen/designs/theme";
 import { getFunnelDesign } from "../../public/leadgen/designs/registry";
+import { resolveEffectiveFrameOnly, resolveSavedFrameTemplateDefaultsFor } from "../../public/leadgen/resolver";
 import { resolveSiteBranding } from "../../leadgen/branding";
+import { leadgenPublicChange } from "../../edge/leadgen-change";
 import { cacheExecutionCtx } from "../../public/html-pipeline";
 import { escapeHtml } from "../templates/layout";
 import { commitLeadgenContentChange, idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "./offers-handlers";
@@ -53,7 +55,7 @@ import {
   readFunnelVariants,
   resolveFunnelRow,
 } from "./quotes-handlers";
-import type { LeadgenFrameTemplateRow, LeadgenFunnelRow } from "./db-types";
+import type { LeadgenFrameTemplateRow, LeadgenFunnelRow, LeadgenFunnelVariantRow, LeadgenQuoteRow } from "./db-types";
 
 // ---------------------------------------------------------------------------
 // small local helpers
@@ -174,6 +176,13 @@ export async function putFunnelFrameHandler(c: AdminContext): Promise<Response> 
       { error: "Validation failed", fields: { frame_config_json: "frame_config_json must be a JSON object" } },
       400,
     );
+  }
+
+  // A cleared scalar control in the quote editor sends null. "Same" removes
+  // this optional phone override, keeping any other mobile settings.
+  if (isRecord(raw.mobile) && raw.mobile.progress_position === null) {
+    delete raw.mobile.progress_position;
+    if (Object.keys(raw.mobile).length === 0) delete raw.mobile;
   }
 
   // 14 §14.3 save-time gate: error severity → 400 + §3.6 problems, nothing
@@ -690,7 +699,66 @@ export async function deleteFrameTemplateHandler(c: AdminContext): Promise<Respo
   return c.json({ ok: true, id: row.id, public_id: row.public_id, deleted: true });
 }
 
-// POST /funnels/:id/apply-template — "Apply to funnel…": set the funnel's base
+async function applyFrameTemplateToVariant(
+  c: AdminContext, funnel: LeadgenFunnelRow, variantPublicId: unknown,
+  templateId: number | null, templateDefaults: EffectiveFrameConfig | null, dryRun: boolean,
+): Promise<Response> {
+  const db = c.env.DB;
+  const variant = typeof variantPublicId === "string"
+    ? await db.prepare("SELECT * FROM leadgen_funnel_variants WHERE public_id = ? AND funnel_id = ?")
+        .bind(variantPublicId, funnel.id).first<LeadgenFunnelVariantRow>()
+    : null;
+  if (!variant) return c.json({ error: "Choose a version that belongs to this funnel." }, 400);
+
+  const result = {
+    scope: "variant", funnel_id: funnel.public_id, variant_id: variant.public_id, frame_template_id: templateId,
+    replaced_customisations: [],
+  };
+  if (variant.frame_template_id === templateId) {
+    return c.json({ ...result, applied: false, bumped_variants: 0, changes: [],
+      confirmations: [templateId === null ? "This version already inherits its page template." : "This version already uses this template."] });
+  }
+
+  const quote = await db.prepare("SELECT * FROM leadgen_quotes WHERE id = ?").bind(funnel.quote_id).first<LeadgenQuoteRow>();
+  if (!quote) return c.json({ error: "Not Found" }, 404);
+  const previous = await resolveSavedFrameTemplateDefaultsFor(db, { funnel, variant, quote });
+  // Clearing the version's pointer restores its funnel or quote default.
+  const next = templateId === null
+    ? await resolveSavedFrameTemplateDefaultsFor(db, { funnel, variant: { ...variant, frame_template_id: null }, quote })
+    : templateDefaults;
+  const layout = (defaults: EffectiveFrameConfig | null) => resolveEffectiveFrameOnly({
+    frame_config_json: funnel.frame_config_json, theme_json: funnel.theme_json,
+    frame_overrides_json: variant.frame_overrides_json, saved_template_defaults: defaults,
+  });
+  const before = layout(previous);
+  const after = layout(next);
+  // Compare the two served layouts. Both include the same authored funnel
+  // and version overrides, so the preview only reports what this pointer moves.
+  const { changes, confirmations } = before && after
+    ? computeTemplateApply(null, after, before)
+    : {
+        changes: before === after ? [] : [{ path: "template", from: before?.template ?? null, to: after?.template ?? null }],
+        confirmations: [after ? "This version will use the template’s page frame." : "This version will use the base design."],
+      };
+  const preview = { ...result, changes, confirmations: changes.length ? confirmations : ["This version’s layout stays the same."] };
+  if (dryRun) return c.json({ ...preview, applied: false });
+
+  // As in quotes-handlers.ts:4979, the pointer and cache version move in
+  // one statement. The SQL guard also makes concurrent identical applies a no-op.
+  const update = await db.prepare(`UPDATE leadgen_funnel_variants
+    SET frame_template_id = ?, content_version = content_version + 1
+    WHERE id = ? AND funnel_id = ? AND frame_template_id IS NOT ?`)
+    .bind(templateId, variant.id, funnel.id, templateId).run();
+  const bumped = update.meta.changes;
+  if (bumped && funnel.status === "active" && variant.status === "active") {
+    await leadgenPublicChange(c.env, cacheExecutionCtx(c) as ExecutionContext | undefined, {
+      variantIds: [variant.id], reason: "leadgen.variant.frame-template",
+    });
+  }
+  return c.json({ ...preview, applied: bumped > 0, bumped_variants: bumped, materialised: false });
+}
+
+// POST /funnels/:id/apply-template — without a scope, set the funnel's base
 // template (leadgen_funnels.frame_template_id), RECONCILE the funnel's own
 // frame_config_json with it, and bump its active variants so visitors get the
 // new layout (03 §3.1). {template_id:null} clears the pointer (→ the funnel
@@ -734,6 +802,9 @@ export async function applyFrameTemplateToFunnelHandler(c: AdminContext): Promis
   const funnel = await resolveFunnelRow(c.env.DB, c.req.param("id") ?? "");
   if (funnel === null) return c.json({ error: "Not Found" }, 404);
   const body = (await readJsonBody(c)) ?? {};
+  if (body.scope !== undefined && body.scope !== "variant") {
+    return c.json({ error: "Choose a valid template scope." }, 400);
+  }
   const raw = body["template_id"] ?? body["frame_template_id"] ?? null;
   let templateId: number | null = null;
   let templateDefaults: EffectiveFrameConfig | null = null;
@@ -746,11 +817,15 @@ export async function applyFrameTemplateToFunnelHandler(c: AdminContext): Promis
     templateDefaults = parseSavedFrameTemplateDefaults(tpl.frame_json);
   }
 
+  const dryRun = body["dry_run"] === true || (c.req.query("dry_run") ?? "") === "1";
+  if (body.scope === "variant") {
+    return applyFrameTemplateToVariant(c, funnel, body.variant_id, templateId, templateDefaults, dryRun);
+  }
+
   const stored = parsedJsonRecord(funnel.frame_config_json) as StoredFrameConfig | null;
   const currentDefaults = await resolveSavedFrameTemplateDefaults(c.env.DB, funnel.frame_template_id);
   const applied = computeTemplateApply(stored, templateDefaults, currentDefaults);
 
-  const dryRun = body["dry_run"] === true || (c.req.query("dry_run") ?? "") === "1";
   if (dryRun) {
     return c.json({
       funnel_id: funnel.public_id,
