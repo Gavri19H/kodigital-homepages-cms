@@ -216,7 +216,9 @@ describe("shared inspector bindings", () => {
       for (const id of sharedIds) delete pendingReasons[id];
       return { ...spec, bindings, pending: allControlsOf(spec.entries).filter(id => !claimed.has(id)), pendingReasons };
     });
-    const problems = checkConformance({ catalogue: CATALOGUE, specs, widgets: inspectorWidgets(), keys: ALL_KEYS, liveSections: [] });
+    const problems = checkConformance({ catalogue: CATALOGUE, specs, widgets: inspectorWidgets(), keys: ALL_KEYS, liveSections: [],
+      // contract ENGINE §8 rule 4, L10-25 (ab594a71). The Flow validator needs v: 1 and the audience picker needs a saved link.
+      liveQuoteAreas: [{ area: "flow", json: { v: 1, links: [{ id: "intro", section: "welcome", who: "returning" }] } }] });
     const mappedEntries = new Set(TYPE_MAPS.flatMap(map => Object.values(map)));
     const expected: ConformanceProblem[] = [];
     for (const entry of parts) {
@@ -228,6 +230,11 @@ describe("shared inspector bindings", () => {
         } else if (noSample && control.label === width) {
           // contract Button "Width in its row", L1-11r
           message = `No component type to validate layout.width for ${entry.id}.`;
+        } else if (entry.id === "part-timer" && (control.label === "Name in reports" || control.label === width)) {
+          // L4-24 (d8ad278a) leaves these two pending (L1-G4-11): since L7b-16 (81586bd6) the real Timer
+          // validator refuses the Timer sample until a timer_id is picked. This test re-adds them from std().
+          const path = control.label === width ? "layout.width" : "question_key";
+          message = `Validator refused ${path} (invalid_timer at components[0].props.timer_id on Timer).`;
         } else {
           continue;
         }
