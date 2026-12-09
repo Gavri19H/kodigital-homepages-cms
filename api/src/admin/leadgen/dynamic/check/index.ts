@@ -11,6 +11,7 @@ import { fixUrl } from "./fix-links";
 import { isLiveQuote, levelFor, liveChangeRows } from "./live";
 import { RULES as PAYMENT_RULES } from "./payment";
 import { popupOpeners, RULES as POPUP_RULES } from "./popups";
+import { RULES as READABLE_RULES } from "./readable";
 import { RULES as SCREEN_RULES } from "./screens";
 import {
   isRecord, pagesOf, RULES as TRAP_RULES, walkNodes,
@@ -170,6 +171,7 @@ export const timerWaiting: CheckRule = model => {
 
 export const CHECK_RULES: readonly CheckRule[] = [
   ...TRAP_RULES, ...SCREEN_RULES, ...POPUP_RULES, ...CODE_RULES, ...PAYMENT_RULES, liveChangeRows, timerWaiting,
+  ...READABLE_RULES,
 ];
 
 async function findingsFor(model: CheckModel, ctx: CheckContext): Promise<CheckFinding[]> {
