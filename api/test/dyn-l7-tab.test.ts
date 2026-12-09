@@ -115,6 +115,7 @@ function put(rules: unknown[], id: string | number = quote) {
 it("lists the active library for both quote IDs, flags this quote's placements, and keeps its screens and questions in page order", async () => {
   const expected = {
     rules: [],
+    part_popups: [], // contract fn-popups, L10-16
     popups: [
       { ...libraryPopup, placed: false }, { ...otherPopup, placed: false },
       { ...ended, placed: true }, { ...discount, placed: true }, { ...welcome, placed: true },

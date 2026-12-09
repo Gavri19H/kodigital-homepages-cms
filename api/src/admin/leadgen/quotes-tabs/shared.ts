@@ -381,6 +381,65 @@ export function previewSiteOptions(activation: ActivationBody | null): PreviewSi
   });
 }
 
+const SITE_BRANDING_FIELDS = [
+  ["site_name", "Site name"], ["favicon_url", "Icon"], ["brand_color", "Brand colour"], ["logo_url", "Logo"],
+] as const;
+
+export function renderSiteBranding(activation: ActivationBody | null): string {
+  const sites = activation?.sites.filter(site => site.activated) ?? [];
+  if (!sites.length) return "";
+  const fields = SITE_BRANDING_FIELDS.map(([key, label]) =>
+    `<dt>${label}</dt><dd data-branding-value="${key}"></dd>`).join("");
+  return `<section class="card" data-publish-branding>
+    <h3>Branding read from the site</h3>
+    <p class="form-help">Branding is edited in the site’s settings; the preview reads it.</p>
+    ${sites.map(site => `<section data-branding-site="${escapeHtml(site.site_id)}">
+      <h4>${escapeHtml(site.site_name)}</h4>
+      <dl>${fields}</dl>
+      <p class="form-help" role="status" data-branding-status>Loading branding…</p>
+      <a class="btn btn-sm btn-outline" href="/admin/settings?site_id=${escapeHtml(encodeURIComponent(site.site_id))}">Open site settings ›</a>
+    </section>`).join("")}
+  </section>`;
+}
+
+export const SITE_BRANDING_SCRIPT = `
+(function () {
+  var block = document.querySelector('[data-publish-branding]');
+  if (!block) return;
+  var panel = document.querySelector('[data-panel="activation"]');
+  function loadSite(site) {
+    var id = site.getAttribute('data-branding-site');
+    var status = site.querySelector('[data-branding-status]');
+    fetch('/api/admin/leadgen/sites/' + encodeURIComponent(id) + '/branding', { credentials: 'same-origin' })
+      .then(function (response) {
+        if (!response.ok) throw new Error();
+        return response.json();
+      }).then(function (branding) {
+        var fields = site.querySelectorAll('[data-branding-value]');
+        for (var i = 0; i < fields.length; i++) {
+          var value = branding[fields[i].getAttribute('data-branding-value')];
+          fields[i].textContent = typeof value === 'string' && value.trim() ? value : 'Not set';
+        }
+        status.hidden = true;
+      }).catch(function () { status.textContent = 'Could not load branding. Reload to try again.'; });
+  }
+  function load() {
+    var sites = block.querySelectorAll('[data-branding-site]');
+    for (var i = 0; i < sites.length; i++) loadSite(sites[i]);
+  }
+  if (panel.classList.contains('active') || typeof MutationObserver === 'undefined') {
+    load();
+  } else {
+    var observer = new MutationObserver(function () {
+      if (!panel.classList.contains('active')) return;
+      observer.disconnect();
+      load();
+    });
+    observer.observe(panel, { attributes: true, attributeFilter: ['class'] });
+  }
+}());
+`;
+
 
 // ---------------------------------------------------------------------------
 // 05 §5.2 preflight rendering (SSR + the ES5 re-renderer share these maps)
@@ -729,6 +788,9 @@ export const LG_QUOTES_STYLES = `
 .lg-qtab.active{color:var(--c-primary);border-bottom-color:var(--c-primary)}
 .lg-qpanel{display:none}
 .lg-qpanel.active{display:block}
+.lg-qpanel[data-panel="activation"]:not(.active)+[data-publish-branding]{display:none}
+[data-branding-site] dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px}
+[data-branding-site] dd{margin:0;overflow-wrap:anywhere}
 .lg-scalars{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 .lg-section-row{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--c-border);border-radius:6px;margin-bottom:6px}
 .lg-section-row .lg-grow{flex:1}
