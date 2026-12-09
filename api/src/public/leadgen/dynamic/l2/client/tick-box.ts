@@ -7,8 +7,9 @@ import { splitLinked } from "../shared/linked-words";
 import { L2_KEYS, type LinkedWords, type SpanMap, type TickBox } from "../shared/types";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
+type TickBoxSettings = TickBox & { look?: "switch" };
 type Component = LgComponentConfig & { dyn?: {
-  [L2_KEYS.tickBox]?: TickBox; [L2_KEYS.linkedWords]?: LinkedWords; vars?: { spans: SpanMap };
+  [L2_KEYS.tickBox]?: TickBoxSettings; [L2_KEYS.linkedWords]?: LinkedWords; vars?: { spans: SpanMap };
 } };
 type Links = LinkedWords["links"];
 type Target = NonNullable<ReturnType<typeof splitLinked>[number]["link"]>;
@@ -98,7 +99,7 @@ function applyLinks(el: HTMLElement, links: Links): void {
   }
 }
 
-type Question = { input: HTMLInputElement; field: string; config: TickBox; slot?: HTMLElement | null };
+type Question = { input: HTMLInputElement; field: string; config: TickBoxSettings; slot?: HTMLElement | null };
 const questions = new Map<HTMLElement, Question>();
 const textUpdates = new Map<HTMLElement, () => void>();
 let engine: LgDynEngineApi;
@@ -128,6 +129,7 @@ function refreshTicks(report = false): boolean {
   for (const { input, field, config, slot } of questions.values()) {
     const value = answers[field];
     input.checked = value === true || value === "true";
+    if (config.look === "switch") input.setAttribute("aria-checked", String(input.checked));
     const hold = config.must_tick && !input.checked && !input.closest("[hidden]");
     if (hold) blocked = true;
     if ((hold && report) || input.hasAttribute("aria-invalid")) {
@@ -193,6 +195,31 @@ function afterRender(): void {
 }
 window.addEventListener?.(EVENT_DYN_VARS, afterRender);
 
+function applySwitchLook(label: HTMLLabelElement, input: HTMLInputElement): void {
+  label.setAttribute("data-l2-switch", "");
+  input.setAttribute("role", "switch");
+  input.setAttribute("aria-checked", String(input.checked));
+  if (document.getElementById("lg-dyn-l2-switch")) return;
+  const style = document.createElement("style");
+  style.id = "lg-dyn-l2-switch";
+  style.textContent = `
+[data-l2-switch]{align-items:center}
+[data-l2-switch] [data-l2-tick]{
+  -webkit-appearance:none;appearance:none;display:inline-flex;align-items:center;box-sizing:border-box;
+  inline-size:2.5em;block-size:1.5em;padding:.125em;border:.125em solid currentColor;border-radius:1em;background:transparent;cursor:pointer
+}
+[data-l2-switch] [data-l2-tick]::before{content:"";inline-size:1em;block-size:1em;border-radius:50%;background:currentColor}
+[data-l2-switch] [data-l2-tick]:checked{background:var(--lg-dyn-role-brand_primary,var(--lg-primary))}
+[data-l2-switch] [data-l2-tick]:checked::before{
+  margin-inline-start:1em;background:var(--lg-dyn-ink-on-brand_primary,var(--lg-dyn-role-button_primary_text,var(--lg-card)))
+}
+[data-l2-switch] [data-l2-tick]:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+@media (prefers-reduced-motion:no-preference){
+  [data-l2-switch] [data-l2-tick]::before{transition:margin-inline-start .15s ease}
+}`;
+  document.head.append(style);
+}
+
 export const hooks: Partial<LgDynHooks> = {
   boot(api) { engine = api; },
   decorateComponent(comp: Component, el) {
@@ -213,6 +240,7 @@ export const hooks: Partial<LgDynHooks> = {
     const input = document.createElement("input");
     input.setAttribute("type", "checkbox");
     input.setAttribute("data-l2-tick", "");
+    if (config.look === "switch") applySwitchLook(label, input);
     const caption = document.createElement("span");
     const raw = typeof comp.props.yesLabel === "string" ? comp.props.yesLabel : "Yes";
     caption.textContent = raw;
