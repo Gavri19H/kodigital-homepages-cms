@@ -85,6 +85,8 @@ import { LEADGEN_ICONS, leadgenIconSvg } from "./icons.generated";
 import {
   baseTokenForRole,
   followTheme,
+  funnelPartBorder,
+  funnelPartShape,
   isFunnelTokenRole,
   readButtonStyle,
   scaleCssLength,
@@ -4625,7 +4627,7 @@ export function renderContinueButton(
   return (
     // 03 §3.3: data-lg-continue is the engine's advance hook.
     `<button type="submit" class="lg-btn lg-continue"${hydration(node)} data-lg-continue${buttonStyleAttrs(design, { fill: true })}` +
-    style({ "--lg-btn-bg": bgOverride, color: fg }) +
+    style({ "--lg-btn-bg": bgOverride, color: fg, "border-radius": funnelPartShape(design)?.radius && nodeCornersRadius(node) }) +
     attr("data-loading-label", loadingLabel) +
     ` data-loading="false">` +
     `<span class="lg-btn-spinner" aria-hidden="true"></span>` +
@@ -4678,7 +4680,7 @@ export function renderAutoAdvanceButton(
     // carries the same data-lg-continue hook (auto-advance sections advance on
     // answer_click; this button is the explicit fallback, §3.5 step 4).
     `<button type="button" class="lg-btn lg-auto-advance"${hydration(node)} data-lg-continue${buttonStyleAttrs(design, { fill: true })}` +
-    style({ "--lg-btn-bg": bgOverride, color: fg }) +
+    style({ "--lg-btn-bg": bgOverride, color: fg, "border-radius": funnelPartShape(design)?.radius && nodeCornersRadius(node) }) +
     ` data-auto-advance="true">${esc(label)}</button>`
   );
 }
@@ -5198,6 +5200,7 @@ export function renderTextBlock(
 // caller populates logoUrl/siteName (this function's own existing, unchanged
 // contract), the placeholder branch is bypassed and real branding renders.
 function renderImageBlockAutoLogo(node: ShellLogoNode, design: DefaultFunnelDesign): string {
+  const corner = funnelPartShape(design)?.radius && nodeCornersRadius(node);
   const logoRef = propStr(node, "logoUrl");
   const logoUrl = mediaUrl(logoRef);
   const siteNameRaw = propStr(node, "siteName");
@@ -5206,7 +5209,8 @@ function renderImageBlockAutoLogo(node: ShellLogoNode, design: DefaultFunnelDesi
   if (logoRef === undefined && siteName === undefined) {
     return (
       `<div class="lg-image-block lg-image-block-logo lg-image-block-placeholder"${hydration(node)} data-source="auto_logo" data-placeholder="true"` +
-      style({ border: design.input.border, color: design.page.textLightColor, "font-family": design.header.logoFontFamily }) +
+      style({ border: funnelPartBorder(design, design.input.border), color: design.page.textLightColor,
+        "font-family": design.header.logoFontFamily, "--lg-dyn-shape-radius": corner }) +
       `>Site logo</div>`
     );
   }
@@ -5218,7 +5222,7 @@ function renderImageBlockAutoLogo(node: ShellLogoNode, design: DefaultFunnelDesi
           ? `<span class="lg-logo-accent"${style({ color: design.header.logoAccentColor })}>${esc(accent)}</span>`
           : "") +
         `</span>`;
-  return `<div class="lg-image-block lg-image-block-logo"${hydration(node)} data-source="auto_logo">${inner}</div>`;
+  return `<div class="lg-image-block lg-image-block-logo"${hydration(node)} data-source="auto_logo"${style({ "--lg-dyn-shape-radius": corner })}>${inner}</div>`;
 }
 
 // ImageBlock source="media" (default/explicit image — no retired-type
@@ -5229,6 +5233,7 @@ function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnel
   const mediaId = propStr(node, "logoMediaId");
   const url = mediaUrl(mediaId);
   const alt = propStr(node, "alt") ?? "";
+  const corner = funnelPartShape(design)?.radius && nodeCornersRadius(node);
   // OWNER RULING (2026-08-11): a logo slot the operator has not filled yet takes
   // this SAME labelled placeholder rather than a broken image. The studio seeds
   // MEDIA_PENDING_REF (it must seed something — logoMediaId is a required field),
@@ -5239,12 +5244,12 @@ function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnel
     // the operator sees exactly where a chosen image will render.
     return (
       `<div class="lg-image-block lg-image-block-placeholder"${hydration(node)} data-source="media" data-placeholder="true"` +
-      style({ border: design.input.border, color: design.page.textLightColor }) +
+      style({ border: funnelPartBorder(design, design.input.border), color: design.page.textLightColor, "--lg-dyn-shape-radius": corner }) +
       `>Image</div>`
     );
   }
   return (
-    `<div class="lg-image-block"${hydration(node)} data-source="media">` +
+    `<div class="lg-image-block"${hydration(node)} data-source="media"${style({ "--lg-dyn-shape-radius": corner })}>` +
     `<img class="lg-image-block-img" ${fluidImageAttrs(url, alt, [640, 960, 1280], "100vw")} loading="lazy">` +
     `</div>`
   );
@@ -5463,14 +5468,17 @@ export function renderCardPanel(
   if (depth > LEADGEN_MAX_CONTAINER_DEPTH) return "";
   const width = propStr(node, "width") ?? "full";
   const background = propStr(node, "background");
+  const shape = funnelPartShape(design);
+  const radius = propStr(node, "radius");
   return (
     `<div class="lg-card-panel"${hydration(node)} data-width="${esc(width)}"` +
     style({
       "max-width": cardPanelWidthValue(design, propStr(node, "width")),
       background: cardPanelBackgroundValue(design, background),
-      border: background === "outline" ? design.cardPanel.border : undefined,
+      border: background === "outline" ? funnelPartBorder(design, design.cardPanel.border) : undefined,
       "box-shadow": cardPanelShadowValue(design, propStr(node, "shadow")),
-      "border-radius": cardPanelRadiusValue(design, propStr(node, "radius")),
+      "border-radius": radius === undefined && shape?.radius
+        ? `var(--lg-dyn-shape-radius,${design.cardPanel.radiusLg})` : cardPanelRadiusValue(design, radius),
       padding: cardPanelPaddingValue(design, propStr(node, "padding")),
     }) +
     `>` +

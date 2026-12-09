@@ -3,18 +3,60 @@ import { RATING_COLOURS } from "../dynamic/l6/rating";
 import { themedChartDefaults, VISUAL_PALETTE } from "../dynamic/l6/theme-visuals";
 import { dynThemeGroups, type DynThemeGroupDef } from "../dynamic/registry";
 import { getFunnelDesign } from "./registry";
-import { contrastRatioAA, FUNNEL_TOKEN_ROLES, isDarkPage, resolveTokens, type EffectiveTokens, type FunnelTokenRole, type ThemeRecord } from "./theme";
+import {
+  contrastRatioAA, FUNNEL_TOKEN_ROLES, isDarkPage, resolveTokens,
+  THEME_SHAPE_RADIUS_VAR as shapeRadius, THEME_SHAPE_BORDER_VAR as shapeBorder,
+  type EffectiveTokens, type FunnelTokenRole, type ThemeRecord,
+} from "./theme";
 
-export type ThemeRecordDyn = { dyn?: Record<string, Record<string, unknown>> };
-type DynamicTheme = ThemeRecord & ThemeRecordDyn;
+export type ThemeRecordDyn = Pick<ThemeRecord, "dyn">;
 
-function groupValue(group: DynThemeGroupDef, record: DynamicTheme | null): Record<string, unknown> {
+// The dynamic sheet precedes the chrome and pack styles. Target the actual
+// part surfaces inside the composed frame. Inline choices still take priority.
+function partShapeCss(vars: Record<string, string>, record: ThemeRecord | null): string {
+  if (!vars[shapeRadius] && !vars[shapeBorder]) return "";
+  const frame = "#lg-funnel-root[data-frame-template]";
+  const rule = (selectors: string[], declarations: string) =>
+    selectors.map(selector => `${frame} ${selector}`).join(",") + "{" + declarations + "}";
+  const radius = `var(${shapeRadius})`;
+  const width = `var(${shapeBorder})`;
+  const frameVars: Record<string, string> = {};
+  const pictures = [".lg-image-block > img", ".lg-image-block > video", ".lg-image-block > [data-lg-compare]"];
+  const surfaces = [
+    ".lg-btn", ".lg-card", ".lg-input", ".lg-card-panel", ".lg-frame-slot--card .lg-question-card",
+    ...pictures, ".lg-image-block-placeholder", ".l1-date-look button", ".l1-wheel",
+  ];
+  const declarations: string[] = [];
+  let css = "";
+  if (vars[shapeRadius]) {
+    frameVars[shapeRadius] = vars[shapeRadius];
+    declarations.push("border-radius:" + radius);
+    // These packs already read their own variables. Preserve their explicit
+    // settings and the squared-off adjoining edges of checkout tabs.
+    frameVars["--lg-dyn-checkout-radius"] = radius;
+    if (!record?.dyn?.toast?.corner) frameVars["--lg-dyn-toast-radius"] = radius;
+    css += rule([".l9-plans", ".l9-panel", "[data-l9-preview-plan]"], "--lg-radius-md:" + radius);
+    css += rule(['[data-lg-dyn="Reviews"]'], "--lg-radius-md:" + radius + ";--lg-radius-lg:" + radius);
+    if (!record?.dyn?.popups?.corner) css += rule([".lg-dyn-popup-host"], "--lg-radius-xl:" + radius);
+  }
+  if (vars[shapeBorder]) {
+    frameVars[shapeBorder] = vars[shapeBorder];
+    if (!record?.dyn?.toast?.style) frameVars["--lg-dyn-toast-border"] = width + " solid var(--lg-dyn-role-border)";
+    declarations.push("border-width:" + width);
+    css += rule([".lg-continue", ".lg-auto-advance"], "border-style:solid");
+    css += rule(pictures, "border-style:solid;border-color:var(--lg-dyn-role-border)");
+    css += rule(["[data-l9-plan]", ".l9-panel", "[data-l9-preview-plan]"], "border-width:" + width);
+  }
+  return cssVarBlock(Object.keys(frameVars), frameVars, "", frame) + rule(surfaces, declarations.join(";")) + css;
+}
+
+function groupValue(group: DynThemeGroupDef, record: ThemeRecord | null): Record<string, unknown> {
   return { ...group.defaults, ...record?.dyn?.[group.key] };
 }
 
 // Only the dynamic shell asks for these variables. Unassigned themes use each
 // registered group's defaults, and saved records carry only authored settings.
-export function dynThemeCssVars(record: DynamicTheme | null = null): Record<string, string> {
+export function dynThemeCssVars(record: ThemeRecord | null = null): Record<string, string> {
   ensureDynamicRegistered();
   const vars: Record<string, string> = {};
   for (const group of dynThemeGroups()) {
@@ -175,7 +217,7 @@ function themeInks(roles: EffectiveTokens["roles"], vars: Record<string, string>
   return { inks, checkout };
 }
 
-export function dynThemeCss(record: DynamicTheme | null = null, resolvedRoles?: EffectiveTokens["roles"]): string {
+export function dynThemeCss(record: ThemeRecord | null = null, resolvedRoles?: EffectiveTokens["roles"]): string {
   const vars = dynThemeCssVars(record);
   const groups = dynThemeGroups();
   if (groups.length === 0 && record === null) return "";
@@ -197,7 +239,7 @@ export function dynThemeCss(record: DynamicTheme | null = null, resolvedRoles?: 
       background => (contrastRatioAA(roles.brand_primary, background)?.ratio ?? 0) < 3,
     )) setChartDefault("line");
   }
-  const declarations = cssVarBlock(Object.keys(vars).sort(), vars);
+  const declarations = cssVarBlock(Object.keys(vars).filter(name => name !== shapeRadius && name !== shapeBorder).sort(), vars);
   const rules = groups.map(group => group.css?.(groupValue(group, record)) ?? "").join("");
-  return declarations + rules + cssVarBlock(FUNNEL_TOKEN_ROLES, roles, "--lg-dyn-role-") + inkBlock;
+  return declarations + rules + cssVarBlock(FUNNEL_TOKEN_ROLES, roles, "--lg-dyn-role-") + inkBlock + partShapeCss(vars, record);
 }

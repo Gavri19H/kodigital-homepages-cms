@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
 import { KEYS_8A } from "../src/public/leadgen/dynamic/keys/8a";
 
-it("matches the 16 stored rows of keys.tsv in ID order", () => {
+it("matches the lane's stored keys in ID order", () => {
   const rows = KEYS_8A.map(({ id, record, path, type, backs }) => [id, record, path, type, backs]);
   expect(rows).toStrictEqual([
     ["K8a-01", "theme", "typography.font_media", "media id (passes the existing media reference check)",
@@ -37,6 +37,11 @@ it("matches the 16 stored rows of keys.tsv in ID order", () => {
       ["part-defaults/fields/focus-colour"]],
     ["K8a-19", "quote-area:progress", "counter.format", "enum: number / step_words",
       ["theme-header/header/screen-counter-today-s-progress-counter-shown-in-the-header"]],
+    // contract part-defaults/shapes, L8a-40
+    ["K8a-20", "theme", "dyn.shape",
+      "object: { corners?: square / soft / rounded / round / pill, radius_px?: number 0..48, border?: none / thin / medium / thick }",
+      ["part-defaults/shapes/corners", "part-defaults/shapes/corners-exact-the-same-stored-corner-as-corners-above-in-px",
+        "part-defaults/shapes/borders"]],
   ]);
   for (const key of KEYS_8A) expect(key.owner, key.id).toBe("8a");
 });

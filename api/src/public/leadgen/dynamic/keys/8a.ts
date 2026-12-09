@@ -156,4 +156,17 @@ export const KEYS_8A: readonly KeyDef[] = [
     drawnStart: "number",
     backs: ["theme-header/header/screen-counter-today-s-progress-counter-shown-in-the-header"],
   },
+  {
+    id: "K8a-20",
+    record: "theme",
+    path: "dyn.shape",
+    type: "object: { corners?: square / soft / rounded / round / pill, radius_px?: number 0..48, border?: none / thin / medium / thick }",
+    owner: "8a",
+    status: "new",
+    backs: [
+      "part-defaults/shapes/corners",
+      "part-defaults/shapes/corners-exact-the-same-stored-corner-as-corners-above-in-px",
+      "part-defaults/shapes/borders",
+    ],
+  },
 ];
