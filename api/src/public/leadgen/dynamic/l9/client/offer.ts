@@ -106,11 +106,12 @@ export function choosePlan(state: OfferState, product: string): void {
   state.onPick?.(product);
 }
 
-export function applyExtraList(key: string): void {
-  if (paymentInFlight() || appliedExtraKey === key) return;
+export function applyExtraList(key: string): boolean {
+  if (paymentInFlight() || appliedExtraKey === key) return false;
   appliedExtraKey = key;
   stored("lg_dyn_l9_list:" + quote, key);
   Object.values(offers).forEach(notify);
+  return true;
 }
 
 // "Discount while a timer runs": the list applies while the picked quote timer has seconds left
