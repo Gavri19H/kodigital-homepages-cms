@@ -15,6 +15,7 @@ const FLOW_SCRIPT = `(function () {
   var offer = field('force_offer');
   var mark = field('mark');
   var testLink = field('test_link');
+  var testWarning = find('#l12-test-warning');
   var flowUrl = '/api/admin/leadgen/dyn/l12/flow?quote_id=' + encodeURIComponent(root.getAttribute('data-quote-id'));
   var nextId = 1;
   // The Back choice "Stay on this screen". Screen ids never contain a colon.
@@ -374,7 +375,10 @@ const FLOW_SCRIPT = `(function () {
   }
 
   function showError(error) { status.textContent = error.message; }
-  function clearTestLink() { testLink.value = ''; }
+  function clearTestLink() {
+    testLink.value = '';
+    testWarning.textContent = '';
+  }
 
   function onAction(selector, action) {
     find(selector).addEventListener('click', function () {
@@ -426,6 +430,7 @@ const FLOW_SCRIPT = `(function () {
       if (offer.value) body.force = offer.value;
       return request('/api/admin/leadgen/dyn/l8/test-link', 'POST', body).then(function (link) {
         testLink.value = link.url;
+        if (link.warning) testWarning.textContent = ' ' + link.warning;
       });
     });
     onAction('[data-l12-save]', function () {
@@ -489,7 +494,7 @@ export function registerL12FlowTab(): void {
       <button type="button" class="btn btn-secondary" data-l12-test>Make a test link</button>
       <label class="form-label" for="l12-test-link">Test link</label>
       <input class="form-input" id="l12-test-link" name="test_link" type="url" readonly aria-describedby="l12-test-validity">
-      <p class="form-help" id="l12-test-validity">Valid for 7 days.</p>
+      <p class="form-help" id="l12-test-validity">Valid for 7 days.<span id="l12-test-warning" role="status"></span></p>
     </div>
     <button type="button" class="btn btn-primary" data-l12-save>Save flow settings</button>
   </fieldset>
