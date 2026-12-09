@@ -59,7 +59,15 @@ export type ShowAsOptions =
       scroll_s?: number;
       start_s?: number;
     }
-  | { mode: "collapsible"; first_open?: boolean; single_open?: boolean; open_title?: string };
+  | {
+      mode: "collapsible";
+      first_open?: boolean;
+      single_open?: boolean;
+      open_title?: string;
+      open_sign?: "arrow" | "plus_minus";
+      opening?: "instant" | "smooth";
+      fold_look?: "lines" | "cards" | "plain";
+    };
 export type LimitOptions = {
   min?: number; max?: number; reveal?: "one_by_one"; gap_s?: number; ranked?: true; colour_by_position?: true;
   tap_order?: string; tap_rows?: Record<string, string>;
@@ -145,6 +153,7 @@ const fieldNames = {
   labels: "Slide labels", continue_through: "Continue goes through the slides first",
   last_label: "Continue label on the last slide", ranked: "Ranked list", colour_by_position: "Colour by position",
   first_open: "First item starts open", single_open: "Only one open at a time",
+  open_sign: "Open sign", opening: "Opening", fold_look: "Look",
   in_turn: "Numbers count one after another", times: "Time on each slide", transition: "Slide change",
   transition_s: "Slide change time", scroll_s: "Continuous scroll", open_title: "Title while open",
   start_s: "Wait before the first slide", gradient: "Dark gradient behind the text",
@@ -382,7 +391,7 @@ const slideFields = [
   "nav", "peek", "autoplay_s", "labels", "continue_through", "last_label", "times", "transition", "transition_s", "scroll_s",
   "start_s",
 ] as const;
-const collapsibleFields = ["first_open", "single_open", "open_title"] as const;
+const collapsibleFields = ["first_open", "single_open", "open_title", "open_sign", "opening", "fold_look"] as const;
 // Continuous scroll moves on its own; the one-at-a-time settings do not apply.
 const stepSlideFields = slideFields.filter(key => key !== "scroll_s");
 
@@ -436,6 +445,13 @@ export const showAsOption = optionGroup<ShowAsOptions>(
       const title = fields.open_title;
       if (typeof title === "string" && title.trim() !== "" && title.length <= 80) projected.open_title = title;
       else if (title !== undefined && title !== "") report("open_title", "Use up to 80 characters for the title while open.");
+      const { open_sign, opening, fold_look } = fields;
+      if (open_sign === "arrow" || open_sign === "plus_minus") projected.open_sign = open_sign;
+      else if (open_sign !== undefined) report("open_sign", "For Open sign, choose Arrow or Plus / minus.");
+      if (opening === "instant" || opening === "smooth") projected.opening = opening;
+      else if (opening !== undefined) report("opening", "For Opening, choose Instant or Smooth.");
+      if (fold_look === "lines" || fold_look === "cards" || fold_look === "plain") projected.fold_look = fold_look;
+      else if (fold_look !== undefined) report("fold_look", "For Look, choose Lines between, Cards or Plain.");
       return projected;
     }
     const projected: ShowAsOptions = { mode };
