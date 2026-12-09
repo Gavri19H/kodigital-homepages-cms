@@ -241,7 +241,7 @@ describe("L7 pop-up pages", () => {
     expect(parent.childNodes[position]!.nodeType).toBe(8);
     expect(el.style.borderRadius).toBe("var(--lg-radius-sm) var(--lg-radius-sm) 0 0");
     expect(el.style.boxShadow).toBe("var(--lg-shadow-xl)");
-    expect(h.find(".lg-dyn-popup-backdrop").style.backgroundColor).toBe("color-mix(in srgb, var(--lg-dyn-role-text_primary, #000) 0%, transparent)");
+    expect(h.find(".lg-dyn-popup-backdrop").style.backgroundColor).toBe("color-mix(in srgb, var(--lg-dyn-ink-backdrop,var(--lg-dyn-role-text_primary, #000)) 0%, transparent)"); // theme ink backdrop (contract A1, L8a-04b)
     expect(h.find("[data-lg-dyn-popup-x]").getAttribute("aria-label")).toBe("Close");
     expect(h.document.activeElement).toBe(h.find("#terms"));
     expect(h.document.body!.style.overflow).toBe("hidden");
@@ -275,7 +275,7 @@ describe("L7 pop-up pages", () => {
     for (const [name, fallback] of [["card-in", 200], ["sheet-in", 350], ["out", 200]]) {
       expect(css).toContain(`animation:lg-dyn-l7-${name} var(--lg-dyn-motion-ms, ${fallback}ms)`);
     }
-    expect(h.find(".lg-dyn-popup-backdrop").style.backgroundColor).toBe("color-mix(in srgb, var(--lg-dyn-role-text_primary, #000) 37%, transparent)");
+    expect(h.find(".lg-dyn-popup-backdrop").style.backgroundColor).toBe("color-mix(in srgb, var(--lg-dyn-ink-backdrop,var(--lg-dyn-role-text_primary, #000)) 37%, transparent)"); // theme ink backdrop (contract A1, L8a-04b)
     host.style.animationDuration = "0.6s";
     h.close();
     vi.advanceTimersByTime(599);
@@ -590,7 +590,7 @@ describe("L7 pop-up pages", () => {
     expect(h.find(openHost).classList.contains("lg-dyn-popup--card")).toBe(true);
     expect(el.style.borderRadius).toBe("var(--lg-radius-xl)");
     expect(el.style.boxShadow).toBe("var(--lg-shadow-md)");
-    expect(h.find(".lg-dyn-popup-backdrop").style.backgroundColor).toBe("color-mix(in srgb, var(--lg-dyn-role-text_primary, #000) 60%, transparent)");
+    expect(h.find(".lg-dyn-popup-backdrop").style.backgroundColor).toBe("color-mix(in srgb, var(--lg-dyn-ink-backdrop,var(--lg-dyn-role-text_primary, #000)) 60%, transparent)"); // theme ink backdrop (contract A1, L8a-04b)
     expect(h.find("#lg-dyn-l7").textContent).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.lg-dyn-popup-host,\s*\.lg-dyn-popup-host > \[data-lg-section\]\s*\{\s*animation:none/);
     h.close();
     expect(el.parentNode).toBe(parent);
