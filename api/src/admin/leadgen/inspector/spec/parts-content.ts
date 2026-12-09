@@ -15,7 +15,12 @@ const entries = [
   "part-older",
 ] as const;
 
-const bindings: Record<ControlId, Binding> = {};
+const bindings: Record<ControlId, Binding> = {
+  "part-older/content/older-types-and-what-each-holds": {
+    kind: "readonly", source: "computed", describe: "older-summary",
+  },
+  "part-older/content/btns-4": { kind: "action", action: "older-add-matching" },
+};
 const claimed = new Set(Object.entries(bindings).flatMap(([id, binding]) =>
   binding.kind === "widget" ? [id, ...binding.covers] : [id]));
 
