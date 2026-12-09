@@ -1206,10 +1206,14 @@ export class LgEngine {
       }
       // A named Scratch reveal owns an answer even though its layout has no internal_field.
       // Give the existing hidden-field projection the same owner and condition as a question.
-      this.config.sections.forEach((section, i) => {
+      // In an opened pop-up it takes its own condition back, like a question beside it (L7b-23).
+      (this.config.sections as PopupSection[]).forEach((section, i) => {
+        const opened = section.lgPopupOpened ? section.lgPopupConditions : undefined;
         for (const part of section.components) {
           const field = (part as { dyn?: { scratch?: { saved_as?: string } } }).dyn?.scratch?.saved_as;
-          if (field) sections[i]!.components.push({ ...part, internal_field: field });
+          if (!field) continue;
+          const conditional = opened ? opened.get(part.question_id) : part.conditional;
+          sections[i]!.components.push({ ...part, conditional, internal_field: field });
         }
       });
     } /*END_LG_DYN*/
