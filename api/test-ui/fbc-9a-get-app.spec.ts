@@ -18,11 +18,11 @@ test.use({ locale: "en-US", launchOptions: { args: ["--host-resolver-rules=MAP *
 test.describe.configure({ timeout: 120_000 });
 
 async function fixture(request: APIRequestContext, scheme: keyof typeof palettes) {
-  const quote = await seedQuote(request, [{ name: "Get the app", parts: [{
-    type: "GetApp", question_id: "download", props: {
-      app_store_rating: "4.8", google_play_rating: "4.9", dyn: { button_action: { do: "link", links, new_tab: true } },
-    },
-  }] }, { name: "Done" }]);
+  const props = { app_store_rating: "4.8", google_play_rating: "4.9", dyn: { button_action: { do: "link", links, new_tab: true } } };
+  const quote = await seedQuote(request, [{ name: "Get the app", parts: [{ type: "GetApp", question_id: "download", props }] },
+    { name: "Badge looks", parts: ["store_badge", "rating", "button_look"].map(badge_look => ({
+      type: "GetApp", question_id: badge_look, props: { ...props, badge_look },
+    })) }]);
   const { item } = await json<{ item: { id: string } }>(await request.post(`${LG_API}/themes`, { data: {
     name: `${quote.slug} ${scheme}`,
     roles: { ...palettes[scheme], brand_primary: "#335D72", accent: "#B75C32", success: "#35744A", error: "#A23B42" },
@@ -44,7 +44,7 @@ for (const scheme of ["light", "dark"] as const) {
           await context.route("**/get-app-proof/*", route => route.fulfill({ contentType: "text/plain", body: "Download" }));
           expect((await page.goto(url))?.ok()).toBe(true);
           await ready(page);
-          const part = page.locator('[data-lg-dyn="GetApp"]');
+          const part = page.locator('[data-lg-dyn-id="download"]');
           const badges = part.getByRole("link");
           const apple = part.getByRole("link", { name: /App Store/ });
           const google = part.getByRole("link", { name: /Google Play/ });
@@ -77,6 +77,19 @@ for (const scheme of ["light", "dark"] as const) {
           ]);
           await expect(tab).toHaveURL(new URL(links[platform], url).href);
           expect(await events.jsonValue()).toEqual([{ platform, url: links[platform] }]);
+
+          await page.getByRole("button", { name: "Continue", exact: true }).click();
+          const looks = page.locator("[data-lg-get-app-look]:visible");
+          await expect(looks).toHaveCount(3);
+          await expect(looks.locator(".lg-get-app-stars")).toHaveCount(2);
+          await expect(looks.locator("a.lg-btn")).toHaveCount(2);
+          expect(await looks.evaluateAll(rows => rows.every(row => {
+            const [a, b] = Array.from(row.querySelectorAll("a"), link => link.getBoundingClientRect());
+            return a && b && a.top === b.top && a.right <= b.left && a.left >= 0 && b.right <= window.innerWidth &&
+              Array.from(row.querySelectorAll("*")).every(el => el.getBoundingClientRect().width <= el.parentElement!.getBoundingClientRect().width + 1);
+          }))).toBe(true);
+          await info.attach("Three badge looks", { body: await page.screenshot(), contentType: "image/png" });
+          await info.attach("Walk paywall badges", { path: fileURLToPath(new URL("../cmp-walk/38-00.png", audit)), contentType: "image/png" });
         });
       });
     }

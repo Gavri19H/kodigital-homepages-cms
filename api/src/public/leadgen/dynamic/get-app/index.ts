@@ -20,7 +20,7 @@ export function register(): void {
     dataName: "get-app",
     label: "Get the app",
     defaultType: "GetApp",
-    defaultProps: {},
+    defaultProps: { badge_look: "rating" },
     svg: leadgenIconSvg("device-mobile", 24),
   });
 }
