@@ -1,17 +1,20 @@
 import { LEADGEN_THEME_ROLES, REQUIRED_FIELDS, validateSectionContent } from "../../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG, type ComponentType } from "../../../public/leadgen/components/registry";
+import { validateFrameConfig } from "../../../public/leadgen/designs/frames";
+import { isThemeIdRef, validateTheme } from "../../../public/leadgen/designs/theme";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import type { KeyDef } from "../../../public/leadgen/dynamic/keys";
 import { defaultVisualProps, type VisualKind } from "../../../public/leadgen/dynamic/l6/visual-model";
-import { dynComponents, dynOptionGroups } from "../../../public/leadgen/dynamic/registry";
+import { dynComponents, dynOptionGroups, dynQuoteAreas, dynSectionFields } from "../../../public/leadgen/dynamic/registry";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
 import { dynLibraryTiles } from "../dynamic/slots";
-import { collect, isUnchanged, load, touch } from "./binder";
+import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { entryForNode } from "./engine";
+import { multiChoiceLabels } from "./render";
 import { TYPE_MAPS } from "./spec";
 import { PENDING_CONTROLS } from "./spec/pending";
 import type {
-  Binding, CatalogueControl, CatalogueEntry, ControlId, ExecLane, InspectorWidgetDef, ScalarBinding, SpecFile,
+  Binding, CatalogueControl, CatalogueEntry, ControlId, ExecLane, InspectorWidgetDef, ScalarBinding, SpecFile, SwapBinding,
 } from "./types";
 
 export interface ConformanceProblem {
@@ -28,6 +31,9 @@ export interface ConformanceInput {
   keys: readonly KeyDef[];
   widgets: readonly InspectorWidgetDef[];
   liveSections: readonly unknown[];
+  /** Copied leadgen_funnels rows and leadgen_dyn_quote_settings rows ({ area, json }), when available. */
+  liveFunnels?: readonly unknown[];
+  liveQuoteAreas?: readonly unknown[];
 }
 
 type Report = (check: ConformanceProblem["check"], lane: ExecLane | null, entry: string | null,
@@ -36,6 +42,7 @@ type Fields = Record<string, unknown>;
 type Part = Fields & { type: string; props?: Fields };
 type Sample = { node: Part; content: Fields; nodePath: string };
 type LivePart = Sample & { entry: string | null; location: string };
+type Selection = { input: unknown; stored: unknown; path: string };
 
 function isObject(value: unknown): value is Fields {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -126,25 +133,64 @@ function recordMatches(key: KeyDef, binding: ScalarBinding, entry: string, id: C
   return key.backs.includes(id) || samplesForEntry(entry, [type]).length > 0;
 }
 
+function scalarPaths(binding: ScalarBinding): string[] {
+  if (binding.presence || !binding.valueMap) return [binding.path];
+  return [...new Set([binding.path, ...binding.valueMap.map(item => item.path ?? binding.path)])];
+}
+
+// Model a selected list row when probing a row picker. Missing rows have no writable path.
+function samplePaths(record: Fields, binding: ScalarBinding): Map<string, string> {
+  const paths = new Map<string, string>();
+  for (const template of scalarPaths(binding)) {
+    const path = resolveRowPath(record, template, binding.row ?? 0);
+    if (path !== undefined) paths.set(template, path);
+  }
+  return paths;
+}
+
+// Compute the selection independently of collect. An alternate path can be a child
+// of another option's path. Its loaded container and unowned siblings must survive.
+function expectedSelection<T extends Fields>(record: T, paths: readonly string[], path: string, value: unknown) {
+  let edited = record;
+  const writes: string[] = [];
+  for (const other of paths) {
+    if (value !== undefined && (path === other || path.startsWith(other + "."))) continue;
+    const current = readPath(record, other);
+    if (current === undefined) continue;
+    if (current !== null && typeof current === "object" && paths.some(child => child.startsWith(other + "."))) continue;
+    edited = withValue(edited, other, undefined);
+    writes.push(other);
+  }
+  if (value !== undefined && JSON.stringify(readPath(edited, path)) !== JSON.stringify(value)) {
+    edited = withValue(edited, path, value);
+    writes.push(path);
+  }
+  // Writing the selected parent can restore a child cleared above. Only net edits were saved.
+  const changedPaths = writes.filter(p => JSON.stringify(readPath(record, p)) !== JSON.stringify(readPath(edited, p)));
+  return { record: edited, paths: changedPaths.sort() };
+}
+
 // Values in the record are distinct from the operator's input (mapped labels and scaled numbers).
-function selections(binding: ScalarBinding, control: CatalogueControl): { input: unknown; stored: unknown }[] {
+function selections(binding: ScalarBinding, control: CatalogueControl): Selection[] {
+  const path = binding.path;
+  if (binding.presence) return [{ input: true, stored: binding.presence.on, path }];
   if (binding.valueMap) {
     return binding.valueMap.filter(item => item.option !== binding.absentOption)
-      .map(item => ({ input: item.option, stored: item.stored }));
+      .map(item => ({ input: item.option, stored: item.stored, path: item.path ?? path }));
   }
-  if (binding.colour) return LEADGEN_THEME_ROLES.map(role => ({ input: role, stored: role }));
+  if (binding.colour) return LEADGEN_THEME_ROLES.map(role => ({ input: role, stored: role, path }));
   const seed = typeof binding.seed === "object" ? binding.seed.value : control.drawn;
   let inputs: unknown[];
   if (binding.number || control.t === "num") {
     const { min = -Infinity, max = Infinity, step = 1, scale = 1 } = binding.number ?? {};
     const start = Math.max(min, Math.min(max, typeof seed === "number" ? seed : 1));
     return [start, start + step, start - step].filter(n => n >= min && n <= max)
-      .map(input => ({ input, stored: input * scale }));
+      .map(input => ({ input, stored: input * scale, path }));
   }
   if (control.t === "toggle") inputs = [true, false];
   else inputs = [seed, "Conformance", "Edited"];
   return inputs.filter(input => input != null && input !== binding.absentOption)
-    .map(input => ({ input, stored: input }));
+    .map(input => ({ input, stored: input, path }));
 }
 
 // For types absent from the copy, start with the fields used by the Studio's makeNode.
@@ -214,12 +260,79 @@ function samplesForEntry(entry: string, types: readonly string[], allowUnmapped 
   return samples;
 }
 
+function objectColumn(row: Fields, column: string): Fields | undefined {
+  const raw = row[column];
+  const value: unknown = typeof raw === "string" ? JSON.parse(raw) : raw;
+  if (value == null) return undefined;
+  if (!isObject(value)) throw new Error(`Expected an object in ${column} of row ${row.id ?? row.area}.`);
+  return value;
+}
+
+function checkStoredValues<T extends Fields>(binding: ScalarBinding, control: CatalogueControl, records: readonly T[],
+  reject: (edited: T, path: string, index: number) => string | undefined): string | undefined {
+  const choices = selections(binding, control);
+  const fixed = (binding.valueMap !== undefined || binding.presence !== undefined) && choices.length > 0;
+  // Unmapped controls (including a clear-only binding) can demonstrate acceptance with a stored value.
+  const probes = fixed ? choices : [{ path: binding.path, stored: choices[0]?.stored }];
+  for (const probe of probes) {
+    let reason: string | undefined;
+    const accepted = records.some((record, index) => {
+      const paths = samplePaths(record, binding);
+      const path = paths.get(probe.path);
+      if (!paths.has(binding.path) || path === undefined) {
+        reason = "no list row to validate";
+        return false;
+      }
+      const value = fixed ? probe.stored : readPath(record, path) ?? probe.stored;
+      reason = value === undefined ? "no stored value to validate"
+        : reject(expectedSelection(record, [...paths.values()], path, value).record, path, index);
+      return reason === undefined;
+    });
+    if (!accepted) return `Validator refused ${probe.path} (${reason}).`;
+  }
+}
+
 function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry: string,
-  parts: readonly LivePart[]): string | undefined {
+  parts: readonly LivePart[], input: ConformanceInput): string | undefined {
   ensureDynamicRegistered();
-  const groupKey = binding.path.startsWith("props.dyn.") ? binding.path.split(".")[2] : undefined;
-  const group = groupKey === undefined ? undefined : dynOptionGroups().find(def => def.key === groupKey);
-  if (groupKey !== undefined && !group) return `Unknown option group "${groupKey}" for ${binding.path}.`;
+  const owner = binding.owner;
+  if (owner === "frame" || owner === "funnel-theme") {
+    const column = owner === "frame" ? "frame_config_json" : "theme_json";
+    const records = (input.liveFunnels ?? []).filter(isObject).map(row => objectColumn(row, column))
+      .filter(isObject).filter(record => owner === "frame" || !isThemeIdRef(record));
+    const validate = owner === "frame" ? validateFrameConfig : validateTheme;
+    return checkStoredValues(binding, control, records.length ? records : [{}], edited => {
+      const problem = validate(edited).problems.find(p => p.severity === "error");
+      return problem && `${problem.severity} at ${problem.path}: ${problem.message}`;
+    });
+  }
+  if (owner === "section") {
+    // Registry keys are relative to dyn_json. The Studio exposes that object as dyn and the timing column as continue_timing.
+    const records: Fields[] = input.liveSections.filter(isObject).map(row => {
+      const dyn = objectColumn(row, "dyn_json");
+      return { ...dyn, dyn, continue_timing: objectColumn(row, "continue_timing_json"), display_mode: row.display_mode };
+    });
+    return checkStoredValues(binding, control, records.length ? records : [{}], (edited, path) => {
+      const [root, child] = path.split(".");
+      const key = root === "dyn" ? child : root;
+      const field = dynSectionFields().find(def => def.key === key);
+      if (!field) return `Unknown section field for ${path}`;
+      const fieldPath = root === "dyn" ? "dyn." + key : field.key;
+      const issue = field.validate(readPath(edited, fieldPath))[0];
+      return issue && `${issue.code} at ${fieldPath}${issue.path ? "." + issue.path : ""}: ${issue.message}`;
+    });
+  }
+  if (owner.startsWith("quote-area:")) {
+    const key = owner.slice("quote-area:".length);
+    const area = dynQuoteAreas().find(def => def.area === key);
+    if (!area) return `Unknown quote area "${key}" for ${binding.path}.`;
+    const records = (input.liveQuoteAreas ?? []).filter(isObject).filter(row => row.area === key)
+      .map(row => objectColumn(row, "json")).filter(isObject);
+    return checkStoredValues(binding, control, records.length ? records : [{}], edited => {
+      const issue = area.validate(edited)[0];
+      return issue && `${issue.code} at ${owner}${issue.path ? "." + issue.path : ""}: ${issue.message}`;
+    });
+  }
 
   const samples: Sample[] = parts.filter(({ entry: resolved, node }) =>
     (resolved === entry || (resolved === null && binding.forTypes !== undefined)) &&
@@ -230,8 +343,11 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
   }
   if (!samples.length) return `No component type to validate ${binding.path} for ${entry}.`;
 
-  function rejection(sample: Sample, value: unknown): string | undefined {
-    const node = withValue(sample.node, binding.path, value);
+  return checkStoredValues(binding, control, samples.map(sample => sample.node), (node, path, index) => {
+    const sample = samples[index]!;
+    const groupKey = path.startsWith("props.dyn.") ? path.split(".")[2] : undefined;
+    const group = groupKey === undefined ? undefined : dynOptionGroups().find(def => def.key === groupKey);
+    if (groupKey !== undefined && !group) return `Unknown option group "${groupKey}" for ${path}.`;
     if (group && group.forTypes !== "*" && !group.forTypes.includes(node.type)) {
       return `${group.key} is unavailable on ${node.type}`;
     }
@@ -239,33 +355,45 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
       ? group.validate(readPath(node, "props.dyn." + group.key), node)
       : validateSectionContent(withValue(sample.content, sample.nodePath, node)).errors;
     return issues[0] && `${issues[0].code} at ${issues[0].path} on ${node.type}`;
-  }
-  const choices = selections(binding, control);
-  // A binding that only clears a field still needs evidence that its stored path is accepted.
-  const values = binding.valueMap && choices.length ? choices.map(choice => choice.stored) : [choices[0]?.stored];
-  for (const selected of values) {
-    let reason: string | undefined;
-    const accepted = samples.some(sample => {
-      const stored = readPath(sample.node, binding.path);
-      const value = binding.valueMap && choices.length ? selected : stored ?? selected;
-      reason = value === undefined ? "no stored value to validate" : rejection(sample, value);
-      return reason === undefined;
-    });
-    if (!accepted) return `Validator refused ${binding.path} (${reason}).`;
-  }
+  });
 }
 
-function checkOptions(binding: ScalarBinding, control: CatalogueControl, issue: (message: string) => void): void {
-  const labels = new Set(control.options?.map(option => option.label));
-  const mapped = new Set(binding.valueMap?.map(item => item.option));
-  for (const option of mapped) {
-    if (!labels.has(option)) issue(`Mapped option "${option}" is absent from the catalogue.`);
+function checkOptions(binding: ScalarBinding | SwapBinding, control: CatalogueControl, issue: (message: string) => void): void {
+  const labels = control.options?.map(option => option.label) ?? [];
+  const mapped = new Set<string>();
+  if (binding.kind === "swap") {
+    ensureDynamicRegistered();
+    for (const { option, type } of binding.options) {
+      if (mapped.has(option)) issue(`Duplicate swap option "${option}".`);
+      mapped.add(option);
+      if (!Object.hasOwn(COMPONENT_CATALOG, type) && !dynComponents().some(def => def.type === type)) {
+        issue(`Swap option "${option}" names unregistered component type "${type}".`);
+      }
+    }
+  } else {
+    const optionLabels = (option: string): string[] => {
+      if (!binding.multi) return [option];
+      const picked = multiChoiceLabels(option, labels);
+      if (picked.every(label => labels.includes(label)) && labels.filter(label => picked.includes(label)).join(" + ") !== option) {
+        issue(`Multi-pick "${option}" must join its labels once in catalogue order.`);
+      }
+      return picked;
+    };
+    for (const item of binding.valueMap ?? []) {
+      for (const label of optionLabels(item.option)) mapped.add(label);
+    }
+    if (control.options && binding.absentOption !== undefined) {
+      for (const label of optionLabels(binding.absentOption)) {
+        if (!labels.includes(label)) issue(`Absent option "${label}" is absent from the catalogue.`);
+      }
+    }
   }
-  if (control.options && binding.absentOption !== undefined && !labels.has(binding.absentOption)) {
-    issue(`Absent option "${binding.absentOption}" is absent from the catalogue.`);
+  for (const option of mapped) {
+    if (!labels.includes(option)) issue(`Mapped option "${option}" is absent from the catalogue.`);
   }
   for (const label of labels) {
-    if (label !== binding.absentOption && !mapped.has(label)) issue(`Catalogue option "${label}" has no stored mapping.`);
+    if (binding.kind === "scalar" && !binding.multi && label === binding.absentOption) continue;
+    if (!mapped.has(label)) issue(`Catalogue option "${label}" has no stored mapping.`);
   }
 }
 
@@ -275,8 +403,10 @@ function unexpectedControl(id: string): never {
 
 function checkLivePart(part: LivePart, lane: ExecLane, controls: ReadonlyMap<ControlId, CatalogueControl>,
   entryBindings: Record<ControlId, Binding>, report: Report): void {
-  const applicable = Object.entries(entryBindings).filter(([, b]) =>
-    b.kind !== "scalar" || (b.owner === "part" && (!b.forTypes || b.forTypes.includes(part.node.type))));
+  const applicable = Object.entries(entryBindings).filter(([, b]) => {
+    if (b.kind === "widget") return (b.owner ?? "part") === "part";
+    return b.kind !== "scalar" || (b.owner === "part" && (!b.forTypes || b.forTypes.includes(part.node.type)));
+  });
   if (!applicable.length) return;
   const bindings = Object.fromEntries(applicable);
   const issue = (id: string, message: string) => report(7, lane, part.entry, id, `${part.location} — ${message}`);
@@ -288,8 +418,9 @@ function checkLivePart(part: LivePart, lane: ExecLane, controls: ReadonlyMap<Con
         JSON.stringify(result.record) !== original) {
       // Attribute an untouched change (including an unmatched stored value) to its actual binding.
       const affected = applicable.filter(([, b]) => {
-        const paths = b.kind === "scalar" ? [b.path] : b.kind === "widget" ? b.owns : [];
-        return paths.some(path => JSON.stringify(readPath(result.record, path)) !== JSON.stringify(readPath(part.node, path)));
+        const paths = b.kind === "scalar" ? [...samplePaths(part.node, b).values()] : b.kind === "widget" ? b.owns : [];
+        return paths.some(path => result.paths.includes(path) ||
+          JSON.stringify(readPath(result.record, path)) !== JSON.stringify(readPath(part.node, path)));
       });
       for (const [id] of affected.length ? affected : applicable) issue(id, "Untouched collect did not preserve the original JSON and change state.");
     }
@@ -299,33 +430,68 @@ function checkLivePart(part: LivePart, lane: ExecLane, controls: ReadonlyMap<Con
 
   for (const [id, binding] of applicable) {
     if (binding.kind !== "scalar") continue;
-    const path = binding.path;
-    const probe = (before: Part, input: unknown, stored: unknown): void => {
-      const expected = JSON.stringify(withValue(before, path, stored));
+    const targets = samplePaths(part.node, binding);
+    const path = targets.get(binding.path);
+    if (path === undefined) continue;
+    const paths = [...new Set(targets.values())];
+    const probeBindings = { ...bindings, [id]: { ...binding, row: binding.row ?? 0 } };
+    const probe = (before: Part, pick: Selection): void => {
+      const expected = expectedSelection(before, paths, pick.path, pick.stored);
+      const expectedJson = JSON.stringify(expected.record);
       const state = load(before, { live: true });
       touch(state, id);
-      if (binding.lock) touch(state, "unlock:" + path);
-      const result = collect(state, bindings, key => key === id ? input : unexpectedControl(key), unexpectedControl);
-      if (result.changed !== true || result.paths.length !== 1 || result.paths[0] !== path ||
-          JSON.stringify(result.record) !== expected) {
-        issue(id, `Selecting "${input}" must ${stored === undefined ? "remove" : "change"} only ${path}.`);
+      if (binding.lock) for (const owned of paths) touch(state, "unlock:" + owned);
+      const result = collect(state, probeBindings, key => key === id ? pick.input : unexpectedControl(key), unexpectedControl);
+      if (JSON.stringify([...result.paths].sort()) !== JSON.stringify(expected.paths)) {
+        issue(id, `Selecting "${pick.input}" expected paths ${JSON.stringify(expected.paths)}, received ${JSON.stringify(result.paths)}.`);
+      } else if (result.changed !== (expectedJson !== JSON.stringify(before)) || JSON.stringify(result.record) !== expectedJson) {
+        issue(id, `Selecting "${pick.input}" did not produce the expected record and change state at ${pick.path}.`);
       }
     };
     try {
       const old = readPath(part.node, path);
-      const choices = selections(binding, controls.get(id)!);
-      const choice = choices.find(item => JSON.stringify(item.stored) !== JSON.stringify(old)) ?? choices[0];
-      if (choice) {
-        if (choice.stored === undefined) issue(id, `Selecting "${choice.input}" supplies no value for ${path}.`);
-        else {
-          // If the only selectable value is already stored, exercise it from an absent field on a copy.
-          const before = JSON.stringify(choice.stored) === JSON.stringify(old) ? withValue(part.node, path, undefined) : part.node;
-          probe(before, choice.input, choice.stored);
+      const choices = selections(binding, controls.get(id)!).flatMap(pick => {
+        const target = targets.get(pick.path);
+        return target === undefined ? [] : [{ ...pick, path: target }];
+      });
+      if (binding.presence) {
+        const on = binding.presence.on;
+        if (on === undefined) {
+          issue(id, `Switching on must supply a value for ${path}.`);
+          continue;
         }
+        const present = old === undefined ? withValue(part.node, path, on) : part.node;
+        probe(withValue(part.node, path, undefined), { input: true, stored: on, path });
+        probe(present, { input: true, stored: readPath(present, path), path });
+        probe(present, { input: false, stored: undefined, path });
+        continue;
+      }
+      const different = choices.find(item => JSON.stringify(item.stored) !== JSON.stringify(old));
+      const picks = binding.valueMap ? choices : different ? [different] : choices.slice(0, 1);
+      for (const pick of picks) {
+        if (pick.stored === undefined) {
+          issue(id, `Selecting "${pick.input}" supplies no value for ${pick.path}.`);
+          continue;
+        }
+        let before = part.node;
+        const other = choices.find(item => item.path !== pick.path);
+        if (other && paths.every(p => p === pick.path || readPath(before, p) === undefined)) {
+          // Exercise the switch from the other storage location even if neither was present in this copy.
+          before = withValue(before, other.path, other.stored);
+        } else if (!other && JSON.stringify(readPath(before, pick.path)) === JSON.stringify(pick.stored)) {
+          before = withValue(before, pick.path, undefined);
+        }
+        probe(before, pick);
       }
       if (binding.absentOption !== undefined) {
-        const before = old === undefined ? withValue(part.node, path, choice?.stored ?? "Custom (kept)") : part.node;
-        probe(before, binding.absentOption, undefined);
+        const clear = { input: binding.absentOption, stored: undefined, path };
+        const before = paths.some(p => readPath(part.node, p) !== undefined)
+          ? part.node : withValue(part.node, path, choices[0]?.stored ?? "Custom (kept)");
+        probe(before, clear);
+        for (const alternate of paths.filter(p => p !== path)) {
+          const choice = choices.find(item => item.path === alternate);
+          if (choice) probe(withValue(before, alternate, choice.stored), clear);
+        }
       }
     } catch (error) {
       issue(id, `Could not exercise ${path}. ${error}`);
@@ -404,8 +570,9 @@ export function checkConformance(input: ConformanceInput): ConformanceProblem[] 
       const bindings = byEntry.get(entry) ?? Object.create(null) as Record<ControlId, Binding>;
       bindings[id] = binding;
       byEntry.set(entry, bindings);
-      if (binding.kind !== "scalar") continue;
       const control = controls.get(id)!;
+      if (binding.kind === "swap") checkOptions(binding, control, message => report(5, spec.lane, entry, id, message));
+      if (binding.kind !== "scalar") continue;
       try {
         const existing = binding.key.startsWith("existing:");
         const key = keys.get(binding.key);
@@ -415,7 +582,7 @@ export function checkConformance(input: ConformanceInput): ConformanceProblem[] 
         } else if (existing || child) {
           const probe = child && key.record.startsWith("part-type:") && !binding.forTypes
             ? { ...binding, forTypes: [key.record.slice("part-type:".length)] } : binding;
-          const problem = checkExisting(probe, control, entry, parts);
+          const problem = checkExisting(probe, control, entry, parts, input);
           if (problem) report(4, spec.lane, entry, id, problem);
         }
       } catch (error) {
