@@ -2,6 +2,7 @@ import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
 import { defaultVisualProps } from "../../../../../public/leadgen/dynamic/l6/visual-model";
 import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
+import type { ListConfig } from "../../widgets/list";
 import type { EntrySpecPart } from "./shared";
 
 const entry = "part-scale";
@@ -24,6 +25,21 @@ const title = { ...visual, key: "existing:props.title", path: "props.title", abs
 // visual-model.ts:437–447,534. A valid saved Visual can omit scale. Its first scale edit then needs both required fields.
 const scaleSettings = "NEEDS: L1-G4-21. Initialize the optional scale with zones and you_label before writing a nested setting on an older Visual.";
 
+const zones = "part-scale/content/zones-2-to-6";
+// visual-model.ts:64,388–407: 2 to 6 zones { upto, label, tone? } with rising upper limits, so rows keep their order.
+// zone_messages point at zones by index (visual-model.ts:409–425): a referenced zone and those before it stay.
+const zonesConfig = {
+  mode: "values", path: "props.scale.zones", min: 2, max: 6, move: false,
+  guard: { path: "props.scale.zone_messages", key: "zone" },
+  row: { fields: [
+    { key: "upto", label: "Up to", kind: "num" },
+    { key: "label", label: "Label", kind: "text" },
+    { key: "tone", label: "Colour", kind: "choice", optional: true, options: [
+      { label: "Good", stored: "good" }, { label: "Middle", stored: "mid" }, { label: "Bad", stored: "bad" },
+    ] },
+  ] },
+} as const satisfies ListConfig;
+
 export const part: EntrySpecPart = {
   entry,
   bindings: {
@@ -37,6 +53,7 @@ export const part: EntrySpecPart = {
       kind: "widget", owner: "part", widget: "values", covers: ["part-scale/content/values-from-answers"], owns: ["props.dyn.vars"],
     },
     "part-scale/content/accessibility/described-for-screen-readers-as": title,
+    [zones]: { kind: "widget", owner: "part", widget: "list", covers: [zones], owns: [zonesConfig.path], config: zonesConfig },
     // visual-model.ts:439 requires the marker label (40 characters). An older Visual can omit scale (visual-model.ts:437–447,534),
     // so the first label edit stores the neutral default scale (zones and label) around it.
     "part-scale/content/you-label": {
@@ -61,7 +78,6 @@ export const part: EntrySpecPart = {
   },
   pendingReasons: {
     "part-scale/content/show-the-title-on-the-page": scaleSettings,
-    "part-scale/content/zones-2-to-6": "NEEDS: L1-G4-22. Choose each zone tone and keep message indices aligned with moved zones.",
     "part-scale/content/reference-mark": scaleSettings,
     "part-scale/content/numbers-under-the-zone-edges": scaleSettings,
     "part-scale/content/message-for-the-visitor-s-zone": "NEEDS: L1-G4-22. Pick a zone by name for each distinct stored zone index (visual-model.ts:421–427).",

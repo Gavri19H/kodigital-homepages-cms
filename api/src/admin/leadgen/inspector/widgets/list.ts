@@ -14,7 +14,11 @@ type ListField = {
 };
 
 export type ListConfig =
-  | { mode: "values"; path: string; max?: number; min?: number; row?: "text" | "pair" | { fields: readonly ListField[] } }
+  | { mode: "values"; path: string; max?: number; min?: number; row?: "text" | "pair" | { fields: readonly ListField[] };
+      /** false: rows keep their stored order (no ↑ ↓). */
+      move?: false;
+      /** Rows referenced by index from another list (each entry's `key`) cannot be removed, nor can rows before them. */
+      guard?: { path: string; key: string } }
   | { mode: "children" }
   | { mode: "link"; to: string }
   // Saved reviews (KEYS.md saved-reviews-library, no new stored key): one Reviews part per ordinary
@@ -315,6 +319,15 @@ registerInspectorWidget({
     });
   }
 
+  // WC-4: a removal shifts later indices, e.g. props.scale.zone_messages[].zone (l6/visual-model.ts:409–425).
+  function guarded(draft, index) {
+    var guard = draft.guard;
+    var refs = guard && readPath(draft.owner, guard.path);
+    return Array.isArray(refs) && refs.some(function (ref) {
+      return ref && typeof ref[guard.key] === 'number' && ref[guard.key] >= index;
+    });
+  }
+
   function drawValues(draft, focusIndex) {
     var rows = draft.rows;
     var shape = draft.shape;
@@ -346,15 +359,17 @@ registerInspectorWidget({
         current.rows.splice(index + offset, 0, moved);
         current.changed(index + offset);
       }
-      button(actions, '↑', 'Move item ' + (index + 1) + ' up', function () { move(-1); }).disabled = draft.fixed || index === 0;
-      button(actions, '↓', 'Move item ' + (index + 1) + ' down', function () { move(1); }).disabled = draft.fixed || index === rows.length - 1;
+      if (draft.move) {
+        button(actions, '↑', 'Move item ' + (index + 1) + ' up', function () { move(-1); }).disabled = draft.fixed || index === 0;
+        button(actions, '↓', 'Move item ' + (index + 1) + ' down', function () { move(1); }).disabled = draft.fixed || index === rows.length - 1;
+      }
       var remove = button(actions, 'Remove', 'Remove item ' + (index + 1), function () {
         var current = draft.forRowChange();
         if (!current || index >= current.rows.length) return;
         current.rows.splice(index, 1);
         current.changed(Math.min(index, current.rows.length - 1));
       });
-      remove.disabled = draft.fixed || (draft.tableHeadings && rows.length <= 2) || rows.length <= draft.min;
+      remove.disabled = draft.fixed || (draft.tableHeadings && rows.length <= 2) || rows.length <= draft.min || guarded(draft, index);
       list.appendChild(row);
       if (index === focusIndex) focusTarget = fields.querySelector('input, button') || remove;
     });
@@ -400,7 +415,7 @@ registerInspectorWidget({
 
     var draft = { owner: record, engineOwner: engineOwner, path: path, original: original, quoteId: ctx.quoteId,
       rows: JSON.parse(original), edited: false, max: config.max === undefined ? Infinity : config.max,
-      min: config.min === undefined ? 0 : config.min,
+      min: config.min === undefined ? 0 : config.min, move: config.move !== false, guard: config.guard,
       fixed: fixed, tableHeadings: tableHeadings,
       shape: shape, list: document.createElement('ol') };
     if (tableHeadings && stored === undefined) draft.rows = ['', ''];
@@ -408,7 +423,7 @@ registerInspectorWidget({
     slot.listDraft = draft;
     host.appendChild(draft.list);
     var nouns = { left_chips: 'chip', right_chips: 'chip', messages: 'message', steps: 'step', segments: 'step', reviews: 'review' };
-    var typedNouns = { 'props.bars.items': 'bar', 'props.cycle.nodes': 'word' };
+    var typedNouns = { 'props.bars.items': 'bar', 'props.cycle.nodes': 'word', 'props.scale.zones': 'zone' };
     var noun = (shape.fields && typedNouns[path]) || nouns[config.path.split('.').pop()] || 'item';
     if (shape.cells) noun = 'row';
     if (tableHeadings) noun = 'column';

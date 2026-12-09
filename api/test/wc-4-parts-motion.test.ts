@@ -287,3 +287,76 @@ describe("Cycle: Words in the loop (3 to 8) (walk screens 21 and 37)", () => {
     expect(ui.slot.querySelectorAll("button").find(el => el.getAttribute("aria-label") === "Remove item 1")!.disabled).toBe(true);
   });
 });
+
+describe("Scale: Zones (2 to 6) (walk screen 26)", () => {
+  const entry = "part-scale";
+  const suffix = "content/zones-2-to-6";
+  type Zones = { zones: Record<string, unknown>[]; zone_messages?: unknown[] };
+
+  it("is bound to the zone rows, not pending", () => {
+    expect(spec.bindings[entry + "/" + suffix]).toBeDefined();
+    expect(spec.pending).not.toContain(entry + "/" + suffix);
+  });
+
+  it("shows the four stored zones in order, without move buttons, and saves nothing untouched", () => {
+    const node = walk26Scale();
+    const bytes = JSON.stringify(node);
+    const ui = listUi(entry, suffix, node);
+    expect(ui.rows()).toHaveLength(4);
+    expect([1, 2, 3, 4].map(n => [ui.input("Up to " + n).value, ui.input("Label " + n).value, ui.shown(ui.input("Colour " + n))]))
+      .toEqual([["18.5", "UNDERWEIGHT", "Middle"], ["25", "NORMAL", "Good"], ["30", "OVERWEIGHT", "Middle"], ["40", "HIGH", "Bad"]]);
+    expect(ui.slot.querySelectorAll("button").map(el => el.textContent)).not.toContain("↑");
+    expect(ui.client.collect(node)).toEqual({ changed: false, record: node });
+    expect(JSON.stringify(node)).toBe(bytes);
+  });
+
+  it("edits a zone's colour and limit, writing only props.scale.zones", () => {
+    const node = walk26Scale();
+    const ui = listUi(entry, suffix, node);
+    const colour = ui.input("Colour 1");
+    colour.value = colour.querySelectorAll("option").find(option => option.textContent === "Bad")!.value;
+    colour.fire("change");
+    const upto = ui.input("Up to 4");
+    upto.value = "45";
+    upto.fire("input");
+    const result = ui.client.collect(node);
+    const expected = structuredClone(node);
+    const scale = expected.props.scale as unknown as Zones;
+    scale.zones[0]!.tone = "bad";
+    scale.zones[3]!.upto = 45;
+    expect(result).toEqual({ changed: true, record: expected });
+    expect(ui.client.changes().map(change => change.path)).toEqual(["props.scale.zones"]);
+    valid(result.record);
+  });
+
+  it("adds a fifth zone with its limit, label and colour", () => {
+    const node = walk26Scale();
+    const ui = listUi(entry, suffix, node);
+    ui.click("+ Add zone");
+    const upto = ui.input("Up to 5");
+    upto.value = "50";
+    upto.fire("input");
+    const label = ui.input("Label 5");
+    label.value = "VERY HIGH";
+    label.fire("input");
+    const colour = ui.input("Colour 5");
+    colour.value = colour.querySelectorAll("option").find(option => option.textContent === "Bad")!.value;
+    colour.fire("change");
+    const result = ui.client.collect(node);
+    expect((result.record.props.scale as unknown as Zones).zones[4]).toEqual({ label: "VERY HIGH", upto: 50, tone: "bad" });
+    valid(result.record);
+  });
+
+  it("keeps zones a visitor message points at, and those before them", () => {
+    const node = walk26Scale();
+    (node.props.scale as unknown as Zones).zone_messages = [{ zone: 2, message: "Above the healthy range." }];
+    valid(node);
+    const ui = listUi(entry, suffix, node);
+    const remove = (n: number) => ui.slot.querySelectorAll("button").find(el => el.getAttribute("aria-label") === "Remove item " + n)!;
+    expect([1, 2, 3, 4].map(n => remove(n).disabled)).toEqual([true, true, true, false]);
+    remove(4).click();
+    const result = ui.client.collect(node);
+    expect((result.record.props.scale as unknown as Zones).zones).toHaveLength(3);
+    valid(result.record);
+  });
+});
