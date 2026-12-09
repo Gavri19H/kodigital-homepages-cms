@@ -7433,6 +7433,7 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
   const out: Problem[] = [];
   const fix = QUOTE_BUILDER_LINK(quote.public_id);
   const mk = (path: string, message: string): Problem => ({ path, scope: "section", severity: "error", message, fix_url: fix });
+  const overlapCandidates: Array<{ variant: LeadgenFunnelVariantRow; pageLabel: string }> = [];
   try {
     // SAVE LATENCY: this whole block used to be a chain of single reads —
     // funnels, then the shared-page section ids, then the shared-page row, then
@@ -7486,15 +7487,16 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
     }
 
     // every active funnel has ≥1 page with ≥1 section (its active variant).
-    const perVariant: Array<{ funnelName: string; ids: number[] }> = [];
-    const involved = new Set<number>(sharedIds);
+    const sharedIdSet = new Set(sharedIds);
     for (const f of activeFunnels) {
       const variants = activeVariantsByFunnel.get(f.id) ?? [];
       let hasSections = false;
       for (const v of variants) {
         const ids = sectionIdsByVariant.get(v.id) ?? [];
-        perVariant.push({ funnelName: f.funnel_name, ids });
-        for (const id of ids) involved.add(id);
+        if (ids.some(id => sharedIdSet.has(id))) {
+          const variantLabel = variants.length > 1 ? ` (variant '${v.variant_label}')` : "";
+          overlapCandidates.push({ variant: v, pageLabel: `Page 1 of '${f.funnel_name}'${variantLabel}` });
+        }
         if (ids.length > 0) hasSections = true;
       }
       if (variants.length === 0 || !hasSections) {
@@ -7525,14 +7527,28 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
         out.push(mk(`activation.rule.${r.public_id}`, `Rule '${r.rule_name}' targets a funnel that is not active.`));
       }
     }
-
-    // §4.3-13 uniqueness is NOT re-checked here — see the OWNER RULING
-    // (2026-08-09) recorded at the variant PUT: a section may appear more than
-    // once because slot candidates are chosen per visitor by rules/A-B, so
-    // publishing must not block on a repeat either.
   } catch {
     return [];
   }
+
+  // A10 uses the same fixed-on-both rule as the page saves. The flat ids
+  // only screen for possible matches, so ordinary quotes need no page reads.
+  if (overlapCandidates.length === 0) return out;
+  const [shared] = await loadSharedPages(db, quote.id);
+  const sharedFixedIds: number[] = [];
+  for (const slot of shared?.slots ?? []) {
+    const section = fixedSlotSection(slot);
+    if (section) sharedFixedIds.push(section.id);
+  }
+  if (sharedFixedIds.length === 0) return out;
+  const rows = await Promise.all(overlapCandidates.map(async ({ variant, pageLabel }) => {
+    const [firstPage] = await loadVariantPages(db, variant.id);
+    const fields = firstPageOverlapFields(sharedFixedIds, [firstPage]);
+    return Object.values(fields).map(message => mk(
+      `activation.section_overlap.${variant.public_id}`, `${pageLabel} — ${message}`,
+    ));
+  }));
+  for (const variantRows of rows) out.push(...variantRows);
   return out;
 }
 
