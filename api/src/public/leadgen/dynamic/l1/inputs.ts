@@ -8,7 +8,7 @@ const typedParts = [
 ] as const;
 
 type BoxLayout = "street_then_city_state" | "one_under_another" | "one_box_only";
-type InputLook = { layout_boxes?: BoxLayout; clear_button_box?: boolean };
+type InputLook = { layout_boxes?: BoxLayout; clear_button_box?: boolean; format?: "thousands" };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -48,10 +48,10 @@ function readInputLook(raw: unknown, node: Record<string, unknown>, issues: DynI
     return undefined;
   }
   for (const key of Object.keys(raw)) {
-    if (key !== "layout_boxes" && key !== "clear_button_box") invalid(key, "This setting is unavailable for this input.");
+    if (key !== "layout_boxes" && key !== "clear_button_box" && key !== "format") invalid(key, "This setting is unavailable for this input.");
   }
   const look: InputLook = {};
-  const { layout_boxes: layout, clear_button_box: clear } = raw;
+  const { layout_boxes: layout, clear_button_box: clear, format } = raw;
   if (layout !== undefined) {
     if (node.type !== "AddressAutocompleteQuestion") {
       invalid("layout_boxes", "Layout of the boxes is for Address parts only.");
@@ -70,6 +70,15 @@ function readInputLook(raw: unknown, node: Record<string, unknown>, issues: DynI
       invalid("clear_button_box", "Turn the Clear (×) button on or off.");
     } else if (clear) {
       look.clear_button_box = true;
+    }
+  }
+  if (format !== undefined) {
+    if (node.type !== "CurrencyInputQuestion") {
+      invalid("format", "Thousands separators while typing are for Amount parts only.");
+    } else if (format !== "thousands") {
+      invalid("format", "Choose Yes or No for thousands separators while typing.");
+    } else {
+      look.format = format;
     }
   }
   return Object.keys(look).length ? look : undefined;

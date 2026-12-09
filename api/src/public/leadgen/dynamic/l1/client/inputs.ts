@@ -3,11 +3,12 @@ import type { LgComponentConfig } from "../../../runtime/state";
 import { REQUIRED_MSG, type LgValidationCode } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynHooks, LgDynSection } from "../../client/hooks";
 import { isoDateMillis } from "../calc";
+import { formatValue } from "../formats";
 
 type LookupMotion = "none" | "one_by_one" | "fade";
 type InputPart = LgComponentConfig & {
   dyn?: {
-    input_look?: { layout_boxes?: string; clear_button_box?: boolean };
+    input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands" };
     date_look?: { look?: "day_month_year_boxes" | "scroll_wheels" | "calendar_on_page" | "year_only" };
     answer_motion?: { lookup_fills_boxes?: LookupMotion };
     messages?: { if_not_answered?: string };
@@ -166,8 +167,88 @@ function decorateDate(input: HTMLInputElement): void {
   wrap.appendChild(button);
 }
 
-const dateRefresh = new WeakMap<InputPart, () => void>();
-let dateEngine: LgDynEngineApi;
+const inputRefresh = new WeakMap<InputPart, () => void>();
+let inputEngine: LgDynEngineApi;
+
+function mountAmount(part: InputPart, input: HTMLInputElement): void {
+  const context = { locale: document.documentElement.lang || navigator.language || "en-US" };
+  const format = (value: string) => formatValue(value, "thousands", context);
+  const digits = new Map<string, string>();
+  const localDigits = Array.from("0123456789", digit => {
+    const local = format(digit) || digit;
+    digits.set(local, digit);
+    digits.set(digit, digit);
+    return local;
+  });
+  const readDigits = (text: string) => Array.from(text, ch => digits.get(ch) ?? "").join("");
+  function display(raw: string): string {
+    if (!/^\d+$/.test(raw)) return raw;
+    const formatted = format(raw);
+    if (readDigits(formatted) === raw) return formatted;
+    // Number drops leading zeroes and can round long amounts. Reuse the
+    // shared formatter's grouping for this length with the visitor's exact digits.
+    let index = 0;
+    const pattern = format("1".padEnd(raw.length, "0"));
+    return Array.from(pattern, ch => digits.has(ch) ? localDigits[Number(raw[index++])]! : ch).join("") || raw;
+  }
+
+  // As in l2/client/units.ts:150–162, only the original input feeds the engine.
+  // Clone its appearance, keyboard and accessible label inside the currency prefix's wrapper.
+  const focused = document.activeElement === input;
+  const proxy = input.cloneNode(false) as HTMLInputElement;
+  proxy.removeAttribute("data-lg-input");
+  input.after(proxy);
+  // Keep the engine's focus target reachable while giving it no visible box.
+  Object.assign(input.style, { position: "absolute", transform: "scale(0)", pointerEvents: "none" });
+  input.tabIndex = -1;
+  input.setAttribute("aria-hidden", "true");
+  const focusProxy = () => proxy.focus({ preventScroll: true });
+  input.addEventListener("focus", focusProxy);
+  // The engine marks the original field when Continue reports a validation error.
+  if (typeof MutationObserver !== "undefined") {
+    new MutationObserver(() => { proxy.ariaInvalid = input.getAttribute("aria-invalid"); })
+      .observe(input, { attributes: true, attributeFilter: ["aria-invalid"] });
+  }
+  function sync() {
+    const formatted = display(input.value);
+    if (proxy.value !== formatted) proxy.value = formatted;
+  }
+  input.addEventListener("input", sync);
+  input.addEventListener("change", sync);
+  function placeCaret(digitsBefore: number, forwardDelete: boolean) {
+    let position = 0;
+    for (const ch of proxy.value) {
+      const digit = digits.has(ch);
+      if (digitsBefore === 0 && (digit || !forwardDelete)) break;
+      if (digit) digitsBefore--;
+      position += ch.length;
+    }
+    proxy.setSelectionRange(position, position);
+  }
+  function edit(event: Event) {
+    event.stopPropagation();
+    const typed = proxy.value;
+    const before = readDigits(typed.slice(0, proxy.selectionStart ?? typed.length)).length;
+    input.value = readDigits(typed);
+    input.dispatchEvent(new Event(event.type, { bubbles: true }));
+    if (proxy.value !== typed) placeCaret(before, (event as InputEvent).inputType === "deleteContentForward");
+  }
+  proxy.addEventListener("input", edit);
+  proxy.addEventListener("change", edit);
+  function restore() {
+    const stored = inputEngine?.answers()[part.internal_field ?? ""] ?? part.default_answer?.value;
+    if (typeof stored === "string" || typeof stored === "number") input.value = String(stored);
+    sync();
+  }
+  inputRefresh.set(part, restore);
+  const caret = input.selectionStart;
+  restore();
+  if (focused) {
+    focusProxy();
+    placeCaret(caret ?? input.value.length, false);
+  }
+}
+
 type ShowDate = (iso: string) => void;
 
 function dateWheel(host: HTMLElement, label: string, limit: number, edit: ShowDate): ShowDate {
@@ -298,19 +379,19 @@ function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): 
   input.addEventListener("input", sync);
   input.addEventListener("change", sync);
   const restore = () => {
-    const stored = dateEngine?.answers()[part.internal_field ?? ""] ?? part.default_answer?.value;
+    const stored = inputEngine?.answers()[part.internal_field ?? ""] ?? part.default_answer?.value;
     if (typeof stored === "string") input.value = stored;
     sync();
     const clear = input.closest(".l1-date-box")?.querySelector("button[aria-label=Clear]") as HTMLButtonElement | null;
     if (clear) clear.hidden = !input.value;
   };
-  dateRefresh.set(part, restore);
+  inputRefresh.set(part, restore);
   restore();
 }
 
 export const hooks: Partial<LgDynHooks> = {
-  boot(api) { dateEngine = api; },
-  screenEnter(_index, section) { for (const part of section.components) dateRefresh.get(part)?.(); },
+  boot(api) { inputEngine = api; },
+  screenEnter(_index, section) { for (const part of section.components) inputRefresh.get(part)?.(); },
   decorateSection(section: LgDynSection, el) {
     // Flattening retains these child objects, including children with no dyn.
     for (const grid of section.lgGrids ?? []) {
@@ -326,11 +407,14 @@ export const hooks: Partial<LgDynHooks> = {
     if (part.type === "AddressAutocompleteQuestion") {
       decorateLayout(part, el);
       decorateLookup(el, part.dyn?.answer_motion?.lookup_fills_boxes);
+    } else if (part.type === "CurrencyInputQuestion" && part.dyn?.input_look?.format === "thousands" && !inputRefresh.has(part)) {
+      const input = el.querySelector<HTMLInputElement>("input[data-lg-input]");
+      if (input) mountAmount(part, input);
     } else if (part.type === "DateQuestion" && (part.dyn?.date_look?.look || part.dyn?.input_look?.clear_button_box)) {
       const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>('input[type="date"]');
       if (!input) return;
       if (part.dyn.input_look?.clear_button_box) decorateDate(input);
-      if (part.dyn.date_look?.look && !dateRefresh.has(part)) mountDateLook(part, input, part.dyn.date_look.look);
+      if (part.dyn.date_look?.look && !inputRefresh.has(part)) mountDateLook(part, input, part.dyn.date_look.look);
     }
   },
 };
