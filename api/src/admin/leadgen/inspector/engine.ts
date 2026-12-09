@@ -1,11 +1,12 @@
 import { CATALOGUE } from "./catalogue.generated";
+import { L3_CONTAINER_TYPES } from "../../../public/leadgen/dynamic/l3/options";
 import { escapeHtml } from "../../templates/layout";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { widgetClientTable, widgetServerHtml } from "./adapter";
 import { collect, isUnchanged, load, touch } from "./binder";
 import { renderControl, renderTabStrip } from "./render";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
-import type { Binding, CatalogueControl, ControlId, InspectorContext } from "./types";
+import type { Binding, CatalogueControl, ControlId, InspectorContext, WidgetBinding } from "./types";
 import { inspectorWidgets } from "./widgets";
 
 function mergedBindings(): Record<ControlId, Binding> {
@@ -368,8 +369,80 @@ export function entryForNode(node: { type: string; props?: Record<string, unknow
   return resolveEntry(mergedTypeMap(), node);
 }
 
+interface StdForm {
+  t: CatalogueControl["t"];
+  options?: readonly string[];
+  binding: Exclude<Binding, WidgetBinding> | Omit<WidgetBinding, "covers">;
+}
+
+function stdChips(path: string, key: string, absentOption: string, choices: Readonly<Record<string, string>>,
+  forTypes?: readonly string[]): StdForm {
+  const valueMap = Object.entries(choices).map(([option, stored]) => ({ option, stored }));
+  return {
+    t: "chips",
+    options: [absentOption, ...Object.keys(choices)],
+    binding: { kind: "scalar", owner: "part", path, key, valueMap, absentOption, ...(forTypes && { forTypes }) },
+  };
+}
+
 export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
-  return {};
+  const entry = CATALOGUE.find(item => item.id === entryId);
+  if (!entry || entry.kind !== "part" || entry.readOnly || entry.inside) return {};
+
+  // Specs spread std() during the engine/spec import cycle. Build the forms at call time.
+  const timeline = { kind: "widget", widget: "timeline", owns: ["props.dyn.motion"] } as const;
+  const forms: Readonly<Record<string, StdForm>> = {
+    "Part id": { t: "text", binding: { kind: "readonly", source: "computed", describe: "question_id" } },
+    "Raw part data": {
+      t: "btns", options: ["View", "Edit raw data…"],
+      binding: { kind: "widget", widget: "advanced", owns: ["props", "layout", "conditional"] },
+    },
+    // content-schema.ts:2473–2485 and ui-section-studio.ts:12091–12098.
+    "Width in its row": stdChips("layout.width", "existing:layout.width", "Auto", {
+      Small: "s", Medium: "m", Large: "l", Full: "full",
+    }),
+    "Fine-tune position (up to 48 px each way)": {
+      t: "btns", options: ["← 4 px", "→ 4 px", "↑ 4 px", "↓ 4 px", "Reset"],
+      binding: { kind: "action", action: "nudge" },
+    },
+    // dynamic/l3/options.ts:457–462 limits this option to containers.
+    "Pull up over the part above": stdChips("props.dyn.pull_up.step", "existing:props.dyn.pull_up.step", "None", {
+      Small: "sm", Medium: "md", Large: "lg",
+    }, L3_CONTAINER_TYPES),
+    "Space above and below (overrides the section gap)": stdChips("props.dyn.spacing.space_above_below",
+      "K6a-01", "Section gap", { None: "none", "Extra small": "xs", Small: "s", Medium: "m", Large: "l", "Extra large": "xl" }),
+    "How it appears": { t: "chips", options: ["Funnel default", "None", "Fade up", "Slide in", "Pop"], binding: timeline },
+    "Starts": {
+      t: "chips", options: ["With the section timing", "When the part above finishes", "When scrolled into view"],
+      binding: timeline,
+    },
+    "Extra wait before it starts": { t: "num", binding: timeline },
+    "Keeps drawing attention": { t: "chips", options: ["No", "Pulse", "Shine", "Float"], binding: timeline },
+    "Show when": { t: "rule", binding: { kind: "widget", widget: "rules", owns: ["conditional"] } },
+    "Name in reports": {
+      t: "text",
+      // Studio clears a blank Analytics label (ui-section-studio.ts:10378–10380, 10423).
+      binding: { kind: "scalar", owner: "part", path: "question_key", key: "existing:question_key",
+        absentOption: "", lock: { fields: ["question_key"], when: "live" } },
+    },
+  };
+
+  const bindings: Record<ControlId, Binding> = {};
+  const motionIds: ControlId[] = [];
+  for (const control of flattenControls(entry.controls)) {
+    const form = forms[control.label];
+    if (!form || form.t !== control.t) continue;
+    const options = form.options ?? [];
+    const drawnOptions = control.options ?? [];
+    if (options.length !== drawnOptions.length || !options.every((label, i) => label === drawnOptions[i]!.label)) continue;
+    // ContinueButton width is pending: validator widening: L8a-15 (content-schema).
+    if (entryId === "part-button" && control.label === "Width in its row") continue;
+    const binding = form.binding;
+    if (binding === timeline) motionIds.push(control.id);
+    else bindings[control.id] = binding.kind === "widget" ? { ...binding, covers: [control.id] } : binding;
+  }
+  if (motionIds.length) bindings[motionIds[0]!] = { ...timeline, covers: motionIds };
+  return bindings;
 }
 
 // Specs call this during the import cycle, before esbuild initializes its name helper.
