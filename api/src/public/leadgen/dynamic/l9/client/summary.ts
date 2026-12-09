@@ -10,7 +10,11 @@ export type SummarySettings = {
   // The per-day and save lines show only while the price is discounted.
   only_on_discount?: boolean;
   // This part's own discount and save colour (a theme role). Absent: the theme's.
-  summary_look?: { discount_save_colour?: FunnelTokenRole };
+  summary_look?: {
+    discount_save_colour?: FunnelTokenRole;
+    total_changes?: "jump" | "count_new_price";
+    new_price?: "at_once" | "count_down_old_price";
+  };
 };
 export type SummaryAmount = { kind: "line" | "discount" | "daily" | "total"; amount: string };
 type SummaryLine = [part: SummaryAmount | "save", label: string];

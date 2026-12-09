@@ -6,6 +6,8 @@ export interface PaymentLook {
   legal_line_above?: string;
   messages_show?: "under_pay_button" | "box_above_form";
   pay_button?: "funnel_default" | "full_width_large";
+  while_paying?: "spinner_button" | "dim_form";
+  payment_method_picked?: "none" | "wallet" | "card" | "paypal";
 }
 
 // The site name is the page's own tab title (serve.ts funnelTabTitle: the site's name, else its host),
@@ -61,6 +63,28 @@ function cardMountWithLogos(parent: HTMLElement) {
   return append(parent, "div", "card-element");
 }
 
+// A look only: the same submit, lock and events run while it shows. Pay stays disabled with "Processing"
+// in the status line (walk controller.ts:2937 disables Pay and shows "Processing").
+function whilePaying(look: NonNullable<PaymentLook["while_paying"]>, form: HTMLElement, pay: HTMLElement, on: boolean) {
+  if (look === "dim_form") {
+    form.style.opacity = on ? ".6" : "";
+    form.style.pointerEvents = on ? "none" : "";
+    return;
+  }
+  const old = pay.querySelector(".lg-dyn-pay-spinner");
+  if (!on || old) {
+    if (!on) old?.parentNode?.removeChild(old);
+    return;
+  }
+  const spinner = append(pay, "span", "spinner");
+  spinner.setAttribute("aria-hidden", "true");
+  spinner.style.cssText = "display:inline-block;box-sizing:border-box;inline-size:1em;block-size:1em;vertical-align:-.15em;" +
+    "margin-inline-start:var(--lg-space-xs);border:2px solid currentColor;border-inline-end-color:transparent;border-radius:50%";
+  if (!(typeof matchMedia == "function" && matchMedia("(prefers-reduced-motion: reduce)").matches)) {
+    spinner.animate?.([{ transform: "rotate(0turn)" }, { transform: "rotate(1turn)" }], { duration: 800, iterations: Infinity });
+  }
+}
+
 function button(parent: HTMLElement, name: string, label: string): HTMLButtonElement {
   const node = append(parent, "button", name);
   node.type = "button";
@@ -111,6 +135,8 @@ export function createPayUI(el: HTMLElement, text: PaymentText, look?: PaymentLo
   const form = append(el, "div", "form");
   form.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr);min-width:0;overflow-wrap:anywhere;" +
     "padding-block-start:var(--lg-space-md);gap:var(--lg-space-md)";
+  // Read by the "As a choice" layout (choice.ts) to pick the first method.
+  if (look?.payment_method_picked) form.setAttribute("data-lg-pay-picked", look.payment_method_picked);
   const express = append(form, "div", "express");
   const payment = append(form, "div", "card");
   const total = append(form, "div", "total");
@@ -141,6 +167,7 @@ export function createPayUI(el: HTMLElement, text: PaymentText, look?: PaymentLo
     busy(on: boolean) {
       pay.disabled = on;
       pay.setAttribute("aria-busy", String(on));
+      if (look?.while_paying) whilePaying(look.while_paying, form, pay, on);
     },
   };
 }

@@ -176,6 +176,21 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
   let redrawAfterFailure = false;
   let displayedPrice: ReturnType<typeof productPrice> | null | undefined;
   let drawnExtra: string | undefined;
+  // "When the total changes" / exit "New price": the total counts from the last drawn value.
+  let shownCents: number | undefined, countFrom = 0, countStart = 0, claimed = extraFor({});
+  function countTotal(summary: HTMLElement, cents: number, currency: OfferAnswer["currency"]): void {
+    const look = props.summary_look;
+    const exit = extraFor({}) !== claimed;
+    claimed = extraFor({});
+    if (shownCents !== undefined && shownCents !== cents) {
+      const count = exit && look?.new_price ? look.new_price === "count_down_old_price" : look?.total_changes === "count_new_price";
+      countFrom = shownCents;
+      countStart = count ? Date.now() : 0;
+    }
+    shownCents = cents;
+    const amount = summary.querySelector("[data-l9-total]")?.querySelector<HTMLElement>("[data-l9-amount]");
+    if (amount?.textContent && Date.now() - countStart < 600) payment.count(amount, countFrom, cents, currency, countStart);
+  }
   if (props.timed_list) timedChecks.push(() => { if (extraFor(props) !== drawnExtra) render(); });
 
   function refreshGate(): void {
@@ -273,6 +288,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
           for (const [part, line] of payment.summary(answer, product, price, props, payable)) {
             checkoutPart(summary, part, format(line));
           }
+          countTotal(summary, price.cents, answer.currency);
         };
       }
       const slot = show.payment && checkoutPart(host, "pay");

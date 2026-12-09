@@ -22,6 +22,10 @@ export const RENEWAL_LINE_TOKENS = [
 const CARD_FIELD_LOOKS = ["funnel_default", "boxed", "filled"] as const;
 const MESSAGE_PLACES = ["under_pay_button", "box_above_form"] as const;
 const PAY_BUTTONS = ["funnel_default", "full_width_large"] as const;
+const WHILE_PAYING = ["spinner_button", "dim_form"] as const;
+const METHODS_PICKED = ["none", "wallet", "card", "paypal"] as const;
+const TOTAL_CHANGES = ["jump", "count_new_price"] as const;
+const NEW_PRICES = ["at_once", "count_down_old_price"] as const;
 const PRICES_SHOWN = ["per_day", "per_week", "total"] as const;
 const PARTS = [
   { key: "plans", label: "Plans", height: "--lg-space-xxl" },
@@ -102,6 +106,8 @@ export interface CheckoutProps {
     legal_line_above?: string;
     messages_show?: (typeof MESSAGE_PLACES)[number];
     pay_button?: (typeof PAY_BUTTONS)[number];
+    while_paying?: (typeof WHILE_PAYING)[number];
+    payment_method_picked?: (typeof METHODS_PICKED)[number];
   };
   picked_first?: string;
   picked_first_by_variant?: { label: string; product: string }[];
@@ -117,7 +123,11 @@ export interface CheckoutProps {
   show_day_total?: boolean;
   only_on_discount?: boolean;
   after_payment?: { after_payment_go: string };
-  summary_look?: { discount_save_colour?: FunnelTokenRole };
+  summary_look?: {
+    discount_save_colour?: FunnelTokenRole;
+    total_changes?: (typeof TOTAL_CHANGES)[number];
+    new_price?: (typeof NEW_PRICES)[number];
+  };
 }
 
 export const CHECKOUT_DEFAULTS = {
@@ -243,7 +253,9 @@ function readPayLook(value: unknown, issues?: DynIssue[]): CheckoutProps["pay_lo
     issue(issues, path, "Choose how the payment form looks.");
     return;
   }
-  checkFields(value, ["card_brand_logos", "card_fields", "legal_line_above", "messages_show", "pay_button"], path, issues);
+  checkFields(value, [
+    "card_brand_logos", "card_fields", "legal_line_above", "messages_show", "pay_button", "while_paying", "payment_method_picked",
+  ], path, issues);
   const look: NonNullable<CheckoutProps["pay_look"]> = {};
   if (typeof value.card_brand_logos === "boolean") look.card_brand_logos = value.card_brand_logos;
   else if (value.card_brand_logos !== undefined) issue(issues, `${path}.card_brand_logos`, "Turn Card brand logos in the card field on or off.");
@@ -258,6 +270,14 @@ function readPayLook(value: unknown, issues?: DynIssue[]): CheckoutProps["pay_lo
   const payButton = PAY_BUTTONS.find(choice => choice === value.pay_button);
   if (payButton) look.pay_button = payButton;
   else if (value.pay_button !== undefined) issue(issues, `${path}.pay_button`, "Choose Funnel default or Full width, large for the Pay button.");
+  const whilePaying = WHILE_PAYING.find(choice => choice === value.while_paying);
+  if (whilePaying) look.while_paying = whilePaying;
+  else if (value.while_paying !== undefined) issue(issues, `${path}.while_paying`, "Choose Spinner in the button or Dim the form while paying.");
+  const method = METHODS_PICKED.find(choice => choice === value.payment_method_picked);
+  if (method) look.payment_method_picked = method;
+  else if (value.payment_method_picked !== undefined) {
+    issue(issues, `${path}.payment_method_picked`, "Choose None, Wallet, Card or PayPal as the payment method picked first.");
+  }
   return Object.keys(look).length ? look : undefined;
 }
 
@@ -268,10 +288,16 @@ function readSummaryLook(value: unknown, issues?: DynIssue[]): CheckoutProps["su
     issue(issues, path, "Choose how the order summary looks.");
     return;
   }
-  checkFields(value, ["discount_save_colour"], path, issues);
+  checkFields(value, ["discount_save_colour", "total_changes", "new_price"], path, issues);
   const look: NonNullable<CheckoutProps["summary_look"]> = {};
   if (isFunnelTokenRole(value.discount_save_colour)) look.discount_save_colour = value.discount_save_colour;
   else if (value.discount_save_colour !== undefined) issue(issues, `${path}.discount_save_colour`, "Choose a theme colour.");
+  const changes = TOTAL_CHANGES.find(choice => choice === value.total_changes);
+  if (changes) look.total_changes = changes;
+  else if (value.total_changes !== undefined) issue(issues, `${path}.total_changes`, "Choose Jump or Count to the new price.");
+  const newPrice = NEW_PRICES.find(choice => choice === value.new_price);
+  if (newPrice) look.new_price = newPrice;
+  else if (value.new_price !== undefined) issue(issues, `${path}.new_price`, "Choose Show at once or Count down from the old price.");
   return Object.keys(look).length ? look : undefined;
 }
 

@@ -5,13 +5,14 @@ type PayUI = ReturnType<typeof createPayUI>;
 const role = (name: string) => "var(--lg-role-" + name + ",var(--lg-dyn-role-" + name + "))";
 let groups = 0;
 
-// Offer setting "Payment methods: as a choice". The wallet option comes first and is pre-selected.
+// Offer setting "Payment methods: as a choice". The wallet option comes first and is pre-selected, unless the
+// Checkout picks Card first (pay_look.payment_method_picked; PayPal is one of the wallets).
 // The card form keeps its own visibility rules: with no wallet on screen it shows exactly as before.
 export function methodChoice(ui: PayUI, text: PaymentText): PayUI {
   const { express, payment, pay } = ui;
   const form = express.parentNode as HTMLElement;
   const name = "lg-dyn-pay-method-" + ++groups;
-  let picked = "wallet";
+  let picked = form.getAttribute("data-lg-pay-picked") === "card" ? "card" : "wallet";
   const option = (value: string) => {
     const row = document.createElement("label");
     row.className = "lg-dyn-pay-method";
