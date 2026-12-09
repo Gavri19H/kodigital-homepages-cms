@@ -266,9 +266,13 @@ describe("L11 connector pack", () => {
     expect(b.emit.mock.calls.filter(([moment]) => moment === "answer")).toHaveLength(0);
     b.enter(1);
     expect(b.hooks.beforeNext()).toBeUndefined();
-    expect(b.emit).toHaveBeenLastCalledWith("answer", {
-      question_key: "code", answer: "", answer_words: "", first_answer: true, position: 2,
-    });
+    // contract B18, L9b-07
+    expect(b.emit.mock.calls.filter(([moment]) => moment === "answer")).toHaveLength(0);
+    b.leave(1, 2);
+    expect(b.emit.mock.calls.filter(([moment]) => moment === "answer")).toEqual([["answer", {
+      question_key: "code", answer: "", answer_words: "", first_answer: true, position: 2, screen_id: "account",
+    }]]);
+    b.enter(1);
     // Also defend the public event receiver if another emitter supplies the raw answer.
     b.emit("answer", { question_key: "confirmation", answer: marker, answer_words: marker });
     await settle();

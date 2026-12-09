@@ -397,7 +397,12 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
         if (nested) nested(row, at + '.');
       });
     }
+    all(form, '[data-l8-issue-path]').forEach(function (group) {
+      targets[group.getAttribute('data-l8-issue-path')] = group;
+    });
     bind(form, '', { name: 'offer_name', provider: 'provider', mode: 'mode', 'codes.from_link': 'from_link' });
+    var fromLink = targets['codes.from_link'];
+    targets.codes = fromLink && fromLink.closest('section');
     bind(form, 'settings.', {
       'wallets.apple_pay': 'apple_pay', 'wallets.google_pay': 'google_pay', 'wallets.paypal': 'paypal',
       'wallets.layout': 'methods_layout', 'currency.code': 'offer_currency', 'currency.show': 'show_prices',
@@ -407,7 +412,8 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
     bind(form, 'payment_settings.', {
       plan_source: 'plan_source', identity: 'identity', app_api_base: 'app_api_base', test_user_ids: 'test_user_ids',
       fallback_offer_id: 'fallback_offer_id', predicted_value_var: 'predicted_value_var',
-      'ltv.enabled': 'payment_forecast', 'ltv.url': 'payment_forecast_url', 'paypro.delivery': 'paypro_delivery',
+      ltv: 'payment_forecast', 'ltv.enabled': 'payment_forecast', 'ltv.url': 'payment_forecast_url',
+      paypro: 'paypro_delivery', 'paypro.delivery': 'paypro_delivery',
       'paypro.page_template': 'paypro_page_template', 'paypro.parent_domain': 'paypro_parent_domain'
     });
     bind(form, 'label_settings.', { ab_variant_var: 'ab_variant_var' });

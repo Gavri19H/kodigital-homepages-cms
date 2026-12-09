@@ -8,6 +8,12 @@ import type { DynAdminRoute } from "../../../../public/leadgen/dynamic/registry"
 import { idSelector, parseJsonColumn, readJsonBody, type AdminContext } from "../../offers-handlers";
 import type { RuleBuilderField } from "../../rule-fields";
 
+declare module "hono" {
+  interface ContextVariableMap {
+    l7SavedQuoteId?: number;
+  }
+}
+
 interface PlacementRow {
   id: number;
   section_public_id: string;
@@ -35,6 +41,11 @@ async function quoteId(c: AdminContext): Promise<number | null> {
     : "SELECT id FROM leadgen_quotes WHERE public_id = ?"
   ).bind(selector.value).first<{ id: number }>();
   return quote?.id ?? null;
+}
+
+function storedPopupRow(db: D1Database, id: number) {
+  return db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
+    .bind(id, "popups").first<{ json: string }>();
 }
 
 // Include the quote's shared first page and all of its variants' slot candidates.
@@ -170,8 +181,7 @@ export const getPopupSettingsRoute: DynAdminRoute = {
     if (id === null) return c.json({ error: "Funnel not found" }, 404);
     const db = c.env.DB;
     const [stored, { screens, placedPopups: unlistedPlacements }] = await Promise.all([
-      db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
-        .bind(id, "popups").first<{ json: string }>(),
+      storedPopupRow(db, id),
       quoteSections(db, id),
     ]);
     const { rules } = projectPopups(parseJsonColumn(stored?.json ?? null));
@@ -193,7 +203,8 @@ export const getPopupSettingsRoute: DynAdminRoute = {
 };
 
 export const putPopupSettingsRoute: DynAdminRoute = {
-  lane: "l7", method: "PUT", path: "l7/settings", publicChange: { quoteId },
+  lane: "l7", method: "PUT", path: "l7/settings",
+  publicChange: { quoteId: async c => c.get("l7SavedQuoteId") ?? null },
   async handler(c) {
     const id = await quoteId(c);
     if (id === null) return c.json({ error: "Funnel not found" }, 404);
@@ -202,10 +213,15 @@ export const putPopupSettingsRoute: DynAdminRoute = {
     const error = "Check the pop-up rules.";
     if (issues.length) return c.json({ error, issues }, 400);
     const settings = projectPopups(body);
+    const json = JSON.stringify(settings);
     const db = c.env.DB;
     if (!settings.rules.length) {
-      await db.prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
-        .bind(id, "popups").run();
+      const stored = await storedPopupRow(db, id);
+      if (stored && stored.json !== json) {
+        const deletion = await db.prepare("DELETE FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ? AND json <> ?")
+          .bind(id, "popups", json).run();
+        if (deletion.meta.changes) c.set("l7SavedQuoteId", id);
+      }
       return c.json({ saved: true });
     }
     const { results } = await db.prepare(`
@@ -228,10 +244,14 @@ export const putPopupSettingsRoute: DynAdminRoute = {
       }
     }
     if (issues.length) return c.json({ error, issues }, 400);
-    await db.prepare(`
-      INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
-      ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = datetime('now')
-    `).bind(id, "popups", JSON.stringify(settings)).run();
+    if ((await storedPopupRow(db, id))?.json !== json) {
+      const write = await db.prepare(`
+        INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
+        ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = datetime('now')
+        WHERE leadgen_dyn_quote_settings.json <> excluded.json
+      `).bind(id, "popups", json).run();
+      if (write.meta.changes) c.set("l7SavedQuoteId", id);
+    }
     return c.json({ saved: true });
   },
 };

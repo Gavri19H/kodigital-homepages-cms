@@ -3,6 +3,7 @@ export type TestTokenClaims = {
   exp: number;
   test: boolean;
   force_offer?: string;
+  fresh?: true;
 };
 
 export function base64UrlEncode(bytes: Uint8Array): string {
