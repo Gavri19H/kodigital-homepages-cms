@@ -2639,9 +2639,20 @@ async function readSectionRuleReferences(db: D1Database, sectionId: number): Pro
 export async function sectionUsageHandler(c: AdminContext): Promise<Response> {
   const row = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
   if (row === null) return c.json({ error: "Not Found" }, 404);
-  const usage = await readSectionUsageRows(c.env.DB, row);
-  const rules = await readSectionRuleReferences(c.env.DB, row.id);
-  return c.json({ usage: { variants: usage, rules } });
+  const sectionVariants = await SECTION_VARIANTS_SQL(c.env.DB, "dyn_json" in row);
+  // resolver.ts:2118-2122 requires an active funnel, an active variant and an enabled site link.
+  const [variants, rules, count] = await Promise.all([
+    readSectionUsageRows(c.env.DB, row),
+    readSectionRuleReferences(c.env.DB, row.id),
+    c.env.DB.prepare(`SELECT COUNT(DISTINCT f.id) AS live_funnels
+      FROM leadgen_funnel_variants v
+      JOIN leadgen_funnels f ON f.id = v.funnel_id
+      JOIN leadgen_quotes q ON q.id = f.quote_id
+      JOIN leadgen_site_quotes sq ON sq.quote_id = q.id AND sq.enabled = 1
+      WHERE v.id IN (${sectionVariants})`)
+      .bind(row.id).first<{ live_funnels: number }>(),
+  ]);
+  return c.json({ usage: { variants, rules }, live_funnels: count?.live_funnels ?? 0 });
 }
 
 // ---------------------------------------------------------------------------

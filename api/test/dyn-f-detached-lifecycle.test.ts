@@ -119,6 +119,7 @@ it("GET usage names each quote with an exact reference to the unplaced pop-up", 
       }],
       rules: [],
     },
+    live_funnels: 1, // contract C23, L10-07: usage reply gains live_funnels
   });
 });
 
@@ -164,14 +165,16 @@ it.each(["0083", "0084"])("preserves usage and delete responses without quote se
 
   const used = await admin.request(path + "/usage", {}, bindings);
   expect(used.status).toBe(200);
-  expect(await used.text()).toBe(JSON.stringify({ usage }));
+  // contract C23, L10-07: usage reply gains live_funnels
+  expect(await used.text()).toBe(JSON.stringify({ usage, live_funnels: 1 }));
   const blocked = await admin.request(path, { method: "DELETE" }, bindings);
   expect(blocked.status).toBe(409);
   expect(await blocked.text()).toBe(JSON.stringify({ error: "This section is used by quotes — archive it instead", usage }));
 
   db.prepare("DELETE FROM leadgen_funnel_variant_sections WHERE quote_id = ? AND section_id = ?").run(quote.id, placed.id);
   const unused = await admin.request(path + "/usage", {}, bindings);
-  expect(await unused.text()).toBe(JSON.stringify({ usage: { variants: [], rules: [] } }));
+  // contract C23, L10-07: usage reply gains live_funnels
+  expect(await unused.text()).toBe(JSON.stringify({ usage: { variants: [], rules: [] }, live_funnels: 0 }));
   const deleted = await admin.request(path, { method: "DELETE" }, bindings);
   expect(deleted.status).toBe(200);
   expect(await deleted.text()).toBe(JSON.stringify({ ok: true, id: placed.id, public_id: placed.public_id, deleted: "hard" }));
