@@ -30,14 +30,14 @@ function valueTypeOf(answerType: LeadgenAnswerType | "date", choices: RuleBuilde
 }
 
 function answerVariables(
-  sections: (SectionRow & { earlier?: number | null })[],
+  sections: (SectionRow & { earlier_order?: number | null })[],
   scope?: { sectionId: number; before?: string; unplaced: boolean },
 ): VariableItem[] {
   const current = scope && sections.find(section => section.id === scope.sectionId);
   const before = scope?.before;
   // A standalone section has its own catalogue. Once a part is selected,
   // its position limits that catalogue just as it does on a placed screen.
-  const wholeStandaloneSection = scope?.unplaced && !before;
+  const wholeStandaloneSection = scope?.unplaced && before === undefined;
   type Part = { question_id?: string; question_key?: string; children?: Part[] };
   const partRef = (part: Part) => part.question_id ? `id:${part.question_id}` : `key:${part.question_key}`;
   const precedingParts = new Set<string>();
@@ -62,10 +62,11 @@ function answerVariables(
   // question's analytics key takes precedence over a generated question ID.
   const catalogue = answerQuestionsBySection(sections);
   const visible = current ? [
-    ...catalogue.filter(section => section.earlier),
+    ...catalogue.filter(section => section.earlier_order != null)
+      .sort((a, b) => a.earlier_order! - b.earlier_order!),
     ...catalogue.filter(section => section.id === current.id),
   ] : catalogue;
-  const answers = new Map<string, VariableItem & { screen?: string }>();
+  const answers = new Map<string, VariableItem & { screen?: string; part?: string }>();
   for (const { id, section_name, questions } of visible) {
     for (const { node, fields, key } of questions) {
       if (id === current?.id && !wholeStandaloneSection && !precedingParts.has(partRef(node))) continue;
@@ -84,6 +85,7 @@ function answerVariables(
         valueType: valueTypeOf(node.type === "DateQuestion" ? "date" : answer.answerType, field.stored_choices),
         example: field.choices?.[0]?.label,
         ...(current && { screen: section_name }),
+        ...(id === current?.id && before && { part: partRef(node) }),
       });
     }
   }
@@ -120,7 +122,7 @@ async function sectionCalculationsAndTimers(db: D1Database, sectionId: number) {
 export async function listVariablesHandler(c: AdminContext): Promise<Response> {
   const db = c.env.DB;
   const quoteId = c.req.query("quote_id");
-  const sectionId = c.req.query("section_id");
+  const sectionId = c.req.query("section_id") ?? c.req.query("section");
   const groups = new Map<string, VariableItem[]>();
   function append({ group, id, label, valueType, example }: VariableItem & { group: string }) {
     const item = { id, label, valueType, example };
@@ -147,33 +149,56 @@ export async function listVariablesHandler(c: AdminContext): Promise<Response> {
     `).bind(selector.value).first<SectionRow>();
     if (!current) return c.json({ error: "Section not found" }, 404);
 
-    // Same paths as SECTIONS_SHARING_FUNNELS_SQL (vehicles-handlers.ts:93):
-    // a variant shares the quote's first page, never a sibling variant's answers.
-    // Keep the full quote catalogue for key resolution, but mark a section
-    // earlier only when it precedes the target on every path where both appear.
+    // Use the shared first page and the variants that place this section
+    // (vehicles-handlers.ts:93). Page and slot positions are the visitor order,
+    // including library insertions (pushLibraryPlacement in quotes-handlers.ts).
+    // Keep the full quote catalogue in its original order for answer key resolution.
     const sections = await db.prepare(`
-      WITH placements AS (
-        SELECT p.section_id, p.variant_id, p.position, p.slot_id,
+      WITH scope(section_id, quote_id, funnel_id, variant_id) AS (VALUES (?, ?, ?, ?)),
+      targets AS (
+        SELECT DISTINCT COALESCE(t.quote_id, f.quote_id) AS owner_quote, t.variant_id
+        FROM scope JOIN leadgen_funnel_variant_sections t ON t.section_id = scope.section_id
+        LEFT JOIN leadgen_funnel_variants v ON v.id = t.variant_id
+        LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id
+        WHERE (scope.quote_id IS NULL OR COALESCE(t.quote_id, f.quote_id) = scope.quote_id)
+          AND (t.variant_id IS NULL OR (
+            (scope.funnel_id IS NULL OR f.public_id = scope.funnel_id OR f.id = scope.funnel_id) AND
+            (scope.variant_id IS NULL OR v.public_id = scope.variant_id OR v.id = scope.variant_id)
+          ))
+      ), placements AS (
+        SELECT p.section_id, p.variant_id, p.position, p.page_id, p.slot_id,
                COALESCE(p.quote_id, f.quote_id) AS owner_quote
         FROM leadgen_funnel_variant_sections p
         LEFT JOIN leadgen_funnel_variants v ON v.id = p.variant_id
         LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id
-      ), targets AS (
-        SELECT * FROM placements WHERE section_id = ? AND (? IS NULL OR owner_quote = ?)
+        WHERE COALESCE(p.quote_id, f.quote_id) IN (SELECT owner_quote FROM targets)
+      ), path_screens AS (
+        SELECT t.owner_quote, t.variant_id, p.section_id, DENSE_RANK() OVER (
+          PARTITION BY t.owner_quote, t.variant_id
+          ORDER BY p.variant_id IS NOT NULL, COALESCE(page.position, p.position), COALESCE(slot.position, p.position)
+        ) AS screen_order
+        FROM targets t JOIN placements p ON p.owner_quote = t.owner_quote
+          AND (p.variant_id IS NULL OR t.variant_id IS NULL OR p.variant_id = t.variant_id)
+        LEFT JOIN leadgen_funnel_pages page ON page.id = p.page_id
+        LEFT JOIN leadgen_funnel_page_slots slot ON slot.id = p.slot_id
+      ), boundaries AS (
+        SELECT section_id, screen_order, MIN(CASE WHEN section_id = (SELECT section_id FROM scope) THEN screen_order END)
+          OVER (PARTITION BY owner_quote, variant_id) AS target_order
+        FROM path_screens
+      ), earlier AS (
+        SELECT section_id, MIN(screen_order) AS earlier_order
+        FROM boundaries GROUP BY section_id
+        HAVING MIN(screen_order < target_order) = 1
+          AND MIN(screen_order) < (SELECT MIN(target_order) FROM boundaries)
       )
-      SELECT s.id, s.section_name, s.content_json,
-             MIN(CASE
-               WHEN p.variant_id IS t.variant_id THEN p.position < t.position
-                 AND (p.slot_id IS NULL OR p.slot_id IS NOT t.slot_id)
-               WHEN p.variant_id IS NULL THEN 1
-               WHEN t.variant_id IS NULL THEN 0
-             END) AS earlier
-      FROM targets t
-      JOIN placements p ON p.owner_quote = t.owner_quote
+      SELECT s.id, s.section_name, s.content_json, earlier.earlier_order
+      FROM placements p
       JOIN leadgen_sections s ON s.id = p.section_id
+      LEFT JOIN earlier ON earlier.section_id = s.id
       GROUP BY s.id
       ORDER BY MIN(p.variant_id IS NOT NULL), MIN(p.variant_id), MIN(p.position), s.id
-    `).bind(current.id, quote?.id ?? null, quote?.id ?? null).all<SectionRow & { earlier: number | null }>();
+    `).bind(current.id, quote?.id ?? null, c.req.query("funnel_id") ?? null, c.req.query("variant_id") ?? null)
+      .all<SectionRow & { earlier_order: number | null }>();
     const rows = sections.results.length ? sections.results : [current];
     groups.set("Answers", answerVariables(rows, {
       sectionId: current.id, before: c.req.query("before"), unplaced: !quote && !sections.results.length,
