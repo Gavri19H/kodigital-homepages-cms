@@ -115,6 +115,7 @@ registerDrawer("cycle", ctx => {
     return { pill, arrow, threshold };
   });
 
+  let glowPending = cycle.repeat === "glow_keeps_travelling_round";
   return {
     frame(t) {
       const complete = ctx.reduced || t === 1;
@@ -128,6 +129,25 @@ registerDrawer("cycle", ctx => {
           arrow.style.visibility = visibility;
           if (middle && pill === parts[0]!.pill) middle.style.visibility = visibility;
         }
+      }
+      if (glowPending && t === 1 && !ctx.reduced) {
+        glowPending = false;
+        // Each arrow brightens and fades in one beat. Hiding the screen ends its CSS animations.
+        const beatMs = 600;
+        const beatPercent = 100 / parts.length;
+        const name = `${markerId}-glow`;
+        arrows.style.setProperty("--lg-dyn-cycle-line", line);
+        arrows.style.setProperty("--lg-dyn-cycle-glow", highlight);
+        arrows.appendChild(svg("style", {})).textContent = `@media (prefers-reduced-motion: no-preference) {
+          @keyframes ${name} {
+            0%, ${beatPercent}%, 100% { stroke: var(--lg-dyn-cycle-line); filter: none; }
+            ${beatPercent / 2}% { stroke: var(--lg-dyn-cycle-glow); filter: drop-shadow(0 0 4px var(--lg-dyn-cycle-glow)); }
+          }
+        }`;
+        parts.forEach(({ arrow }, i) => Object.assign(arrow.style, {
+          animationName: name, animationDuration: `${beatMs * parts.length}ms`,
+          animationDelay: `${beatMs * i}ms`, animationIterationCount: "infinite",
+        }));
       }
     },
   };
