@@ -55,10 +55,14 @@ export type ShowAsOptions =
       continue_through?: boolean;
       last_label?: string;
       times?: number[];
-      transition?: "fade" | "up";
+      transition?: "fade" | "up" | "across";
       transition_s?: number;
       scroll_s?: number;
       start_s?: number;
+      // L6a-27 K6a-22 / K6a-23 / K6a-24: absent = today.
+      space_between_slides?: "small" | "medium" | "large";
+      dot_tab_colour?: FunnelTokenRole;
+      pause_while_touched?: true;
     }
   | {
       mode: "collapsible";
@@ -170,6 +174,7 @@ const fieldNames = {
   open_sign: "Open sign", opening: "Opening", fold_look: "Look",
   in_turn: "Numbers count one after another", times: "Time on each slide", transition: "Slide change",
   transition_s: "Slide change time", scroll_s: "Continuous scroll", open_title: "Title while open",
+  space_between_slides: "Space between slides", dot_tab_colour: "Dot and tab colour", pause_while_touched: "Pause while touched",
   start_s: "Wait before the first slide", gradient: "Dark gradient behind the text",
   hint: "Show a hand hint", confetti: "Celebrate on reveal: confetti",
 };
@@ -409,7 +414,7 @@ export const compareOption = optionGroup<CompareOptions>(
 
 const slideFields = [
   "nav", "peek", "autoplay_s", "labels", "continue_through", "last_label", "times", "transition", "transition_s", "scroll_s",
-  "start_s",
+  "start_s", "space_between_slides", "dot_tab_colour", "pause_while_touched",
 ] as const;
 const collapsibleFields = ["first_open", "single_open", "open_title", "open_sign", "opening", "fold_look"] as const;
 // Continuous scroll moves on its own; the one-at-a-time settings do not apply.
@@ -486,12 +491,13 @@ export const showAsOption = optionGroup<ShowAsOptions>(
     const times = slideTimes(fields.times, report);
     if (times) projected.times = times;
     const { transition } = fields;
-    if (transition === "fade" || transition === "up") {
+    // L6a-27 K6a-25: "across" (Slide across) is a value of today's Slide change.
+    if (transition === "fade" || transition === "up" || transition === "across") {
       projected.transition = transition;
       const seconds = pickedNumber(fields, "transition_s", SLIDE_CHANGE_TIMES, report);
       if (seconds !== undefined) projected.transition_s = seconds;
     } else {
-      if (transition !== undefined) report("transition", "Choose Fade or Leave upward for the slide change.");
+      if (transition !== undefined) report("transition", "Choose Fade, Slide across or Leave upward for the slide change.");
       if (fields.transition_s !== undefined) report("transition_s", "Choose a slide change before its time.");
     }
     const nav = fields.nav;
@@ -515,6 +521,15 @@ export const showAsOption = optionGroup<ShowAsOptions>(
       if (projected.peek) report("start_s", "Remove the wait before the first slide when the next slide peeks in.");
       else projected.start_s = start;
     }
+    // L6a-27 K6a-22: Small / Medium / Large map to the theme's spacing steps.
+    const { space_between_slides: space, dot_tab_colour: colour } = fields;
+    if (space === "small" || space === "medium" || space === "large") projected.space_between_slides = space;
+    else if (space !== undefined) report("space_between_slides", "Choose Small, Medium or Large for the space between slides.");
+    // K6a-23: one of the theme colours, never a free colour.
+    if (isFunnelTokenRole(colour)) projected.dot_tab_colour = colour;
+    else if (colour !== undefined) report("dot_tab_colour", "Pick a theme colour for the dots and tabs.");
+    // K6a-24: one "Pause while touched" (shared with Reviews and Story: slides-core.ts pausesWhileTouched).
+    if (booleanField(fields, "pause_while_touched", report)) projected.pause_while_touched = true;
     return projected;
   },
 );

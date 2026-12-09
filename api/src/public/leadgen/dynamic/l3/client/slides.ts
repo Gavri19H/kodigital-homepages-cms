@@ -1,7 +1,7 @@
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { EVENT_SLIDES_FINISHED } from "../../shared/actions";
-import { finishDelayMs, nextIndex, slideDelayMs, swipeDirection } from "./slides-core";
+import { finishDelayMs, nextIndex, pausesWhileTouched, slideDelayMs, swipeDirection } from "./slides-core";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 
@@ -15,10 +15,13 @@ interface SlideOptions {
   continue_through?: boolean;
   last_label?: string;
   times?: number[];
-  transition?: "fade" | "up";
+  transition?: "fade" | "up" | "across";
   transition_s?: number;
   scroll_s?: number;
   start_s?: number;
+  space_between_slides?: "small" | "medium" | "large";
+  dot_tab_colour?: string;
+  pause_while_touched?: true;
 }
 type SlideComponent = LgComponentConfig & { dyn_id?: string; dyn?: { show_as?: SlideOptions } };
 
@@ -73,6 +76,21 @@ const slideCss = `
 [data-lg-slide-nav=arrows] button{padding:.3em .75em;color:var(--lg-dyn-ink-on-page_background,var(--lg-dyn-role-brand_primary, #1b3a5c))}
 [data-lg-slide-nav=arrows] button:disabled{opacity:.45;cursor:default}`;
 
+// L6a-27: rules for Space between slides, Dot and tab colour and Slide across,
+// installed only when a deck uses one of them (other decks keep today's sheet).
+const lookCss = `[data-lg-slide-track=peek][data-lg-slide-gap]{gap:var(--lg-slide-gap)}
+[data-lg-slide-colour]>[data-lg-slide-nav=tabs] [aria-selected=true]{background:var(--lg-slide-colour);color:var(--lg-slide-colour-ink)}
+[data-lg-slide-colour]>[data-lg-slide-nav] [data-lg-slide-dot][aria-current=true]::after{background:var(--lg-slide-colour)}
+[data-lg-slide-colour]>[data-lg-slide-nav=arrows] button{color:var(--lg-slide-colour)}
+[data-lg-slide-change="across"]{overflow:hidden}
+[data-lg-slide-change="across"]>[aria-hidden="true"]{opacity:1}
+[data-lg-slide-change="across"]>[data-lg-slide]{transform:translateX(calc(-100% - var(--lg-slide-gap,0px)))}
+[data-lg-slide-change="across"]>[data-lg-slide-next]{transform:translateX(calc(100% + var(--lg-slide-gap,0px)))}
+[data-lg-slide-change="across"][data-lg-slide-rtl]>[data-lg-slide]{transform:translateX(calc(100% + var(--lg-slide-gap,0px)))}
+[data-lg-slide-change="across"][data-lg-slide-rtl]>[data-lg-slide-next]{transform:translateX(calc(-100% - var(--lg-slide-gap,0px)))}
+[data-lg-slide-change="across"]>[data-lg-slide-active]{transform:none}`;
+const spaces = { small: "sm", medium: "md", large: "lg" };
+
 function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck {
   const items = Array.from(el.children);
   const count = items.length;
@@ -104,9 +122,25 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
   let swiped = false;
   // R5: no slide shows until the picked wait has passed on this visit.
   let waiting = false;
+  // L6a-27 K6a-24: held while a pointer is down on the deck or keyboard focus is inside it.
+  let held = false;
   const restoreLabels: (() => void)[] = [];
   const buttons: HTMLButtonElement[] = [];
   const rtl = window.getComputedStyle(track).direction === "rtl";
+  const { space_between_slides: space, dot_tab_colour: colour } = options;
+  if (space || colour || options.transition === "across") {
+    installStyle("lg-l3-slides-look", lookCss);
+    if (space) {
+      track.setAttribute("data-lg-slide-gap", "");
+      track.style.setProperty("--lg-slide-gap", `var(--lg-space-${spaces[space]})`);
+    }
+    if (colour) {
+      el.setAttribute("data-lg-slide-colour", "");
+      el.style.setProperty("--lg-slide-colour", `var(--lg-dyn-role-${colour})`);
+      el.style.setProperty("--lg-slide-colour-ink", `var(--lg-dyn-ink-on-${colour},var(--lg-dyn-role-button_primary_text, #fff))`);
+    }
+    if (rtl && options.transition === "across") track.setAttribute("data-lg-slide-rtl", "");
+  }
   function reducedMotion(): boolean {
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
       window.getComputedStyle(el).getPropertyValue("--lg-dyn-motion-reduce").trim() !== "0";
@@ -176,7 +210,7 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
 
   function schedule(): void {
     window.clearTimeout(timer);
-    if (!visibleNow() || !count) return;
+    if (held || !visibleNow() || !count) return;
     if (waiting) {
       timer = window.setTimeout(() => show(index, false), finishDelayMs(options.start_s));
       return;
@@ -347,6 +381,29 @@ function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck 
     }
   });
   el.addEventListener("pointercancel", () => { pointer = undefined; });
+  if (pausesWhileTouched(options)) {
+    let touching = false;
+    let focused = false;
+    const sync = () => {
+      const was = held;
+      held = touching || focused;
+      if (held) window.clearTimeout(timer);
+      // On release the current slide's time starts again.
+      else if (was) schedule();
+    };
+    el.addEventListener("pointerdown", () => { touching = true; sync(); });
+    for (const type of ["pointerup", "pointercancel"]) el.addEventListener(type, () => { touching = false; sync(); });
+    el.addEventListener("focusin", event => {
+      // Keyboard focus only: a tapped dot keeps auto-play going after release.
+      const target = event.target as Element;
+      let keyboard = true;
+      try { keyboard = typeof target.matches !== "function" || target.matches(":focus-visible"); } catch { /* older browsers */ }
+      if (keyboard) { focused = true; sync(); }
+    });
+    el.addEventListener("focusout", event => {
+      if (!el.contains((event as FocusEvent).relatedTarget as Node | null)) { focused = false; sync(); }
+    });
+  }
   track.addEventListener("dragstart", event => {
     if (pointer && (event.target as Element).closest("img, a")) event.preventDefault();
   });
