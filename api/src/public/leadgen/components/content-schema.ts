@@ -1808,6 +1808,7 @@ export const LEADGEN_COLUMN_RATIOS = ["50/50", "60/40", "40/60", "70/30"] as con
 export const LEADGEN_COLUMN_MOBILE_MODES = ["stack", "keep"] as const;
 export const LEADGEN_PANEL_WIDTHS = ["s", "m", "l", "full"] as const;
 export const LEADGEN_PANEL_BACKGROUNDS = ["card", "wash", "ghost", "transparent"] as const;
+const STICKY_AREA_BACKGROUNDS = [...LEADGEN_PANEL_BACKGROUNDS, "fade"] as const;
 export const LEADGEN_CARD_PANEL_BACKGROUNDS = [...LEADGEN_PANEL_BACKGROUNDS, "outline"] as const;
 export const LEADGEN_PANEL_SHADOWS = ["none", "sm", "md", "lg", "xl"] as const;
 export const LEADGEN_PANEL_RADII = ["sm", "md", "lg", "xl"] as const;
@@ -2003,6 +2004,7 @@ const CONTAINER_ENUM_LABELS: ReadonlyMap<readonly string[], Readonly<Record<stri
   [LEADGEN_COLUMN_MOBILE_MODES, COLUMN_MOBILE_LABELS],
   [LEADGEN_PANEL_WIDTHS, PANEL_WIDTH_LABELS],
   [LEADGEN_PANEL_BACKGROUNDS, PANEL_BACKGROUND_LABELS],
+  [STICKY_AREA_BACKGROUNDS, { ...PANEL_BACKGROUND_LABELS, fade: "Fades into the page" }],
   [LEADGEN_CARD_PANEL_BACKGROUNDS, CARD_PANEL_BACKGROUND_LABELS],
   [LEADGEN_PANEL_SHADOWS, PANEL_SHADOW_LABELS],
   [LEADGEN_PANEL_RADII, PANEL_RADIUS_LABELS],
@@ -2107,12 +2109,14 @@ function validateContainerProps(
     if (value === undefined) continue;
     const path = `${base}.props.${key}`;
     if (spec.kind === "enum") {
-      if (typeof value !== "string" || !spec.values.includes(value)) {
+      const stickyBackground = type === "Stack" && key === "background" && isRecord(props.dyn) && isRecord(props.dyn.stick);
+      const values = stickyBackground ? STICKY_AREA_BACKGROUNDS : spec.values;
+      if (typeof value !== "string" || !values.includes(value)) {
         push(
           "container_prop_invalid",
           path,
           // P8-6 Q8: the ONE place every enumSpec() vocabulary is spoken aloud.
-          `'${leadgenControlLabel(key)}' on the ${leadgenComponentName(type)} must be one of: ${containerEnumList(spec.values)}. Pick one of those.`,
+          `'${leadgenControlLabel(key)}' on the ${leadgenComponentName(type)} must be one of: ${containerEnumList(values)}. Pick one of those.`,
         );
       }
     } else if (spec.kind === "int") {

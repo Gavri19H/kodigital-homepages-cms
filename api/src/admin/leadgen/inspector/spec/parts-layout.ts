@@ -45,6 +45,16 @@ function displayField(path: string, options: Pick<ScalarBinding, "valueMap" | "a
   return { kind: "scalar", owner: "part", path, key: "existing:" + path, ...options };
 }
 
+function layoutKey(id: string): ScalarBinding {
+  const key = KEYS_6A.find(def => def.id === id);
+  if (!key || (key.record !== "part" && key.record !== "part-type:CardPanel")) throw new Error("Missing layout key " + id);
+  return {
+    kind: "scalar", owner: "part", key: key.id, path: key.path,
+    forTypes: key.record === "part" ? L3_CONTAINER_TYPES : [key.record.slice("part-type:".length)],
+    ...(key.drawnStart !== undefined && { seed: "drawn" }),
+  };
+}
+
 function containerBindings(entry: ContainerEntry, type: ContainerType): Record<ControlId, Binding> {
   // renderColumns and renderGridContainer both render containerChildren(node) (presets.ts:5425,5447).
   const children: [ControlId, ...ControlId[]] = entry === "part-columns"
@@ -82,6 +92,11 @@ const bindings: Record<ControlId, Binding> = {
   ...containerBindings("part-group", "Stack"),
   ...containerBindings("part-columns", "Columns"),
   ...containerBindings("part-grid", "GridContainer"),
+  // content-schema.ts:1901–1910,2019. Faint fill (ghost) has no matching catalogue picture.
+  "part-card/style/background": {
+    ...layoutKey("K6a-51"), absentOption: "Card",
+    valueMap: choices({ Card: "card", "Soft wash": "wash", "Outline only": "outline", None: "transparent" }),
+  },
   // content-schema.ts:2020 and presets.ts:5330–5338. An absent shadow uses the medium token.
   "part-card/style/shadow": existing("CardPanel", "props.shadow", {
     absentOption: "Medium", valueMap: choices({ None: "none", ...cardSizes }),
@@ -214,6 +229,17 @@ const bindings: Record<ControlId, Binding> = {
   "part-foldout/content/title-while-open": displayField("props.dyn.show_as.open_title", { absentOption: "" }),
   "part-foldout/action/first-item-starts-open": displayField("props.dyn.show_as.first_open"),
   "part-foldout/action/only-one-open-at-a-time": displayField("props.dyn.show_as.single_open"),
+  // dynamic/l3/options.ts:471–485. Missing look and sign draw lines and an arrow (client/collapsible.ts:100,154).
+  "part-foldout/style/look": {
+    ...layoutKey("K6a-28"), absentOption: "Lines between", valueMap: choices({ "Lines between": "lines", Cards: "cards", Plain: "plain" }),
+  },
+  "part-foldout/style/open-sign": {
+    ...layoutKey("K6a-26"), absentOption: "Arrow", valueMap: choices({ Arrow: "arrow", "Plus / minus": "plus_minus" }),
+  },
+  // An absent opening follows the theme's reduced-motion policy (client/collapsible.ts:165–167).
+  "part-foldout/animation/opening": {
+    ...layoutKey("K6a-27"), valueMap: choices({ Instant: "instant", Smooth: "smooth" }),
+  },
   "part-sticky/content/parts-inside": {
     kind: "widget", widget: "list", covers: ["part-sticky/content/parts-inside"], owns: [], config: { mode: "children" },
   },
@@ -221,6 +247,19 @@ const bindings: Record<ControlId, Binding> = {
   "part-sticky/style/stick-to": displayField("props.dyn.stick.to", {
     valueMap: choices({ Top: "top", Bottom: "bottom", "Bottom, after the first part scrolls away": "bottom_after_first" }),
   }),
+  // content-schema.ts:1765,2066–2069 accepts fade only on a pinned Stack.
+  "part-sticky/style/background": {
+    kind: "scalar", owner: "part", key: groupBackground.id, path: groupBackground.path,
+    forTypes: [groupBackground.record.slice("part-type:".length)], absentOption: "Page colour",
+    valueMap: choices({ "Card colour": "card", "See-through": "transparent", "Fades into the page": "fade" }),
+  },
+  // dynamic/l3/options.ts:618–638. Changing one detail keeps the edge and the other sticky settings.
+  "part-sticky/animation/arrives": {
+    ...layoutKey("K6a-32"), absentOption: "Already there", valueMap: choices({ "Already there": "already_there", "Slides in": "slides" }),
+  },
+  "part-sticky/action/hide-when": {
+    ...layoutKey("K6a-33"), absentOption: "Never", valueMap: choices({ Never: "never", "The visitor scrolls to the end": "scrolls_end" }),
+  },
   // content-schema.ts:2001–2002. Only Stack has these registered Sticky settings.
   "part-sticky/style/shadow": {
     kind: "scalar", owner: "part", key: stickyShadow.id, path: stickyShadow.path,
@@ -287,34 +326,28 @@ export const spec: SpecFile = {
     ...displayPlacementPending("part-slides"),
     ...displayPlacementPending("part-foldout"),
     ...displayPlacementPending("part-sticky"),
-    "part-slides/style/space-between-slides": "NEEDS: L6a-27 (K6a-22).",
-    "part-slides/style/dot-and-tab-colour": "NEEDS: L6a-27 (K6a-23).",
+    "part-slides/style/space-between-slides": "NEEDS: L1-G4-21. K6a-22 applies only to stepped slides (dynamic/l3/options.ts:487–493).",
+    "part-slides/style/dot-and-tab-colour": "NEEDS: L1-G4-21. Continuous scroll rejects K6a-23.",
     "part-slides/animation/slides-move": "NEEDS: L1-G4-21. Changing to continuous scroll must clear incompatible stepped settings.",
     "part-slides/animation/time-for-one-full-round-continuous-scroll":
       "NEEDS: a SCROLL_TIMES picker for continuous slides. A free number can invalidate the mode.",
     "part-slides/animation/wait-before-the-first-slide":
       "NEEDS: a SLIDE_START_TIMES picker with No wait, available on stepped slides without peek.",
     "part-slides/animation/time-on-each-slide-optional": "NEEDS: L1-G4-22. The list widget edits text. Slide times require picked numbers.",
-    "part-slides/animation/slide-change": "NEEDS: L6a-27 (K6a-25). The validator accepts Fade and Leave upward. Slide across is pending.",
+    "part-slides/animation/slide-change": "NEEDS: L1-G4-21. Returning K6a-25 to Funnel default must clear an existing transition_s.",
     "part-slides/animation/slide-change-takes": "NEEDS: a SLIDE_CHANGE_TIMES picker for slides with an explicit transition.",
-    "part-slides/animation/pause-while-touched": "NEEDS: L6a-27 (K6a-24).",
+    "part-slides/animation/pause-while-touched": "NEEDS: L1-G4-21. Continuous scroll rejects K6a-24.",
     "part-slides/action/when-the-slides-finish": "NEEDS: a stored completion action for this slide deck.",
-    "part-foldout/style/look": "NEEDS: L6a-18 (K6a-28).",
-    "part-foldout/style/open-sign": "NEEDS: L6a-18 (K6a-26).",
     "part-foldout/style/title-size": "NEEDS: a stored fold-out title size.",
     "part-foldout/style/line-colour": "NEEDS: a stored fold-out line colour.",
-    "part-foldout/animation/opening": "NEEDS: L6a-18 (K6a-27).",
-    "part-sticky/style/background": "NEEDS: a K6a-19 mapping for Fades into the page.",
-    "part-sticky/style/leave-room-so-nothing-is-covered-footer-last-part-phone-edge": "NEEDS: L6a-28 (K6a-31).",
-    "part-sticky/animation/arrives": "NEEDS: L6a-28 (K6a-32).",
-    "part-sticky/action/hide-when": "NEEDS: L6a-28 (K6a-33).",
+    "part-sticky/style/leave-room-so-nothing-is-covered-footer-last-part-phone-edge":
+      "NEEDS: a default-on toggle for K6a-31. The renderer needs boolean value mappings, while conformance rejects mapped labels on this toggle without options.",
     ...containerPending("part-card"),
     ...containerPending("part-group"),
     ...containerPending("part-columns", "columns-appear"),
     ...containerPending("part-grid", "tiles-appear"),
     "part-columns/style/look-for-the-whole-funnel": "NEEDS: L1-G4-2 / L8b-07. Columns has no funnel-default target.",
     "part-grid/style/look-for-the-whole-funnel": "NEEDS: L1-G4-2 / L8b-07. Grid has no funnel-default target.",
-    "part-card/style/background": "NEEDS: the Card background picker owned by L4-04.",
     "part-card/style/card-colour":
       "NEEDS: L1-G4-21. Theme card clears card_colour, including any solid strength and text override (dynamic/l3/container.ts:895–897).",
     "part-card/style/strength": "NEEDS: L1-G4-21. Strength requires a card colour. Light tint must also clear any solid text override.",

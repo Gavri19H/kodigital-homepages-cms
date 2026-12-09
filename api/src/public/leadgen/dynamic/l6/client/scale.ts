@@ -1,5 +1,10 @@
+import { isAnswered } from "../../../runtime/dependencies";
+import type { LgDynRuntime } from "../../client/hooks";
+import type { ScopedVars } from "../../l1/client/fill";
 import type { ValueRef } from "../visual-model";
 import { registerDrawer, visualRoot, type VisualCtx } from "./core";
+
+declare const window: Window & { __LG_DYN__: LgDynRuntime };
 
 function part(name: string): HTMLDivElement {
   const el = document.createElement("div");
@@ -121,6 +126,61 @@ function drawMarker(ctx: VisualCtx, chart: HTMLElement, bar: HTMLElement, label:
     }
     return position / 100;
   };
+}
+
+function isClearedPick(ctx: VisualCtx, value: number | undefined): boolean {
+  const { start } = ctx.props;
+  // A cleared number input and an actual zero both have numeric value 0.
+  if (value !== 0 || !start || !("var" in start)) return false;
+  const vars = window.__LG_DYN__.vars as ScopedVars;
+  const previous = vars.at;
+  vars.at = ctx.host;
+  try {
+    return !isAnswered(vars(start.var));
+  } finally {
+    vars.at = previous;
+  }
+}
+
+function drawZoneMessage(ctx: VisualCtx, raw = "") {
+  // Keep the live region outside the chart image so it survives a redraw and
+  // assistive technology can read the change. Only the message gets a box.
+  let region = ctx.host.querySelector<HTMLElement>("[data-lg-dyn-scale-message-region]");
+  if (!region) {
+    region = part("message-region");
+    region.setAttribute("role", "status");
+    region.setAttribute("aria-live", "polite");
+    ctx.host.appendChild(region);
+  }
+  const text = raw && ctx.text(raw);
+  if (!text.trim()) {
+    region.style.position = "absolute";
+    if (region.firstChild) region.textContent = "";
+    return;
+  }
+  region.style.position = "";
+  let box = region.querySelector<HTMLElement>("[data-lg-dyn-scale-zone-message]");
+  if (!box) {
+    box = region.appendChild(part("zone-message"));
+    box.dir = "auto";
+    Object.assign(box.style, {
+      marginInline: "var(--lg-space-sm)", marginTop: "var(--lg-space-sm)", paddingTop: "var(--lg-space-sm)",
+      fontSize: "0.875em", lineHeight: "1.4", textAlign: "start", whiteSpace: "pre-wrap",
+      wordBreak: "keep-all", overflowWrap: "normal", hyphens: "none", overflowX: "auto",
+    });
+  }
+  box.style.borderTop = `1px solid ${ctx.color("track")}`;
+  box.style.color = ctx.color("labels");
+  const newline = /[\r\n]/.test(raw) ? text.search(/[\r\n]/) : -1;
+  const heading = newline > 0 ? text.slice(0, newline) : undefined;
+  if (box.textContent === text && box.querySelector("strong")?.textContent === heading) return;
+  if (heading) {
+    box.textContent = "";
+    box.appendChild(document.createElement("strong")).textContent = heading;
+    box.appendChild(document.createTextNode(text.slice(newline)));
+  } else {
+    box.textContent = text;
+  }
 }
 
 registerDrawer("scale", ctx => {
@@ -263,5 +323,9 @@ registerDrawer("scale", ctx => {
   }
   if (left < 100 && max > min) tick(max, 100, props.max);
   if (stops.length) bar.style.backgroundImage = `linear-gradient(to right, ${stops.join(", ")})`;
+  if (scale.zone_messages?.length) {
+    const row = scale.zone_messages.find(row => row.zone === active);
+    drawZoneMessage(ctx, row && !isClearedPick(ctx, value) ? row.message : undefined);
+  }
   return { frame };
 });

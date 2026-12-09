@@ -37,6 +37,7 @@ import { escapeHtml } from "../../../editor/sanitize";
 import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
 import { TILE_SIZE_PX, type TileSize } from "../dynamic/l2/shared/media-markup";
+import { stickOption } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups } from "../dynamic/registry";
 import { isHiddenPart } from "../dynamic/f/hidden-option";
 import { COMPONENT_CATALOG } from "./registry";
@@ -60,6 +61,8 @@ import {
   LEADGEN_NODE_BORDER_COLOR_ROLES,
   LEADGEN_NODE_CORNERS,
   LEADGEN_PANEL_BACKGROUNDS,
+  LEADGEN_PANEL_PADDINGS,
+  LEADGEN_PANEL_SHADOWS,
   LEADGEN_STACK_ALIGNS,
   parsePhoneMaskPattern,
   resolveFieldSize,
@@ -1239,10 +1242,11 @@ export function renderQuestionHeadline(
   // use; absent override falls to the SAME design.headline.color already
   // unconditionally emitted here (byte-identical when unauthored).
   const color = ovColor(node, "featureColor", design, ctx) ?? design.headline.color;
+  const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
     `<h1 class="lg-headline"${hydration(node)}` +
     style({ "font-family": design.headline.fontFamily, color }) +
-    `>${esc(text)}</h1>`
+    `>${content}</h1>`
   );
 }
 
@@ -1260,9 +1264,10 @@ export function renderSubheadline(
   );
   // v3.1 R3b E2-C1: wire the pre-existing Style-tab "Text color role" control.
   const color = ovColor(node, "featureColor", design, ctx) ?? design.subheadline.color;
+  const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
     `<p class="lg-subheadline"${hydration(node)}${style({ color })}>` +
-    `${esc(text)}</p>`
+    `${content}</p>`
   );
 }
 
@@ -5412,6 +5417,23 @@ export function renderStack(
     stackStyle.border = design.cardPanel.border;
     stackStyle["border-radius"] = cardPanelRadiusValue(design, undefined);
     stackStyle.padding = cardPanelPaddingValue(design, undefined);
+  } else if (background === "fade") {
+    const stick = stickOption.project(dynOption(node, "stick"), node);
+    if (stick) {
+      const edge = stick.to === "top" ? "top" : "bottom";
+      const page = `var(--lg-dyn-role-page_background,${design.page.backgroundColor})`;
+      stackStyle.background = `linear-gradient(to ${edge},transparent,${page} var(--lg-space-md,1rem))`;
+    }
+  }
+  // L6a-29 K6a-29 / K6a-30: the Card part's shadow and inner space (CardPanel tokens);
+  // absent = today. Only Stacks that store them change.
+  const shadow = propStr(node, "shadow");
+  if (shadow && LEADGEN_PANEL_SHADOWS.some(value => value === shadow)) {
+    stackStyle["box-shadow"] = cardPanelShadowValue(design, shadow);
+  }
+  const padding = propStr(node, "padding");
+  if (padding && LEADGEN_PANEL_PADDINGS.some(value => value === padding)) {
+    stackStyle.padding = cardPanelPaddingValue(design, padding);
   }
   return (
     `<div class="lg-stack"${hydration(node)} data-direction="${direction}" data-align="${align}"` +

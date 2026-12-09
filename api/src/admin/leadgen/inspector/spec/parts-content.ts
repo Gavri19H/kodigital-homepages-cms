@@ -132,11 +132,29 @@ function compareChips(side: "left" | "right"): WidgetBinding {
 
 const columnHeadings = table + "/content/column-headings";
 const columnsPath = partKey("K6b-14", "Table").path;
+const tableRows = table + "/content/rows";
+const rowsPath = partKey("K6b-39", "Table").path;
 const dividerKind = divider + "/content/kind";
 
 const bindings: Record<ControlId, Binding> = {
   ...headlineBindings("part-headline", "Theme: Text"),
   ...headlineBindings("part-subheadline", "Theme: Muted text"),
+  // dynamic/l3/options.ts:873–876 accepts weight on QuestionHeadline.
+  "part-headline/style/weight": {
+    ...partKey("K6a-03", "QuestionHeadline"), absentOption: "Theme",
+    valueMap: [
+      { option: "Theme", stored: "theme" }, { option: "Regular", stored: "regular" },
+      { option: "Bold", stored: "bold" }, { option: "Extra bold", stored: "extra_bold" },
+    ],
+  },
+  // dynamic/l3/options.ts:854–860,896–898. An unstyled Subheadline uses the muted line.
+  "part-subheadline/style/look": {
+    ...partKey("K6a-04", "Subheadline"), forTypes: ["Subheadline"], absentOption: "Muted line",
+    valueMap: [
+      { option: "Muted line", stored: "plain" }, { option: "Small capitals", stored: "small_caps" },
+      { option: "Strong", stored: "strong" },
+    ],
+  },
   ...std("part-text"),
   // content-schema.ts:537–546,3150–3166 and ui-section-studio.ts:11594–11601. A role edit writes only props.role.
   "part-text/content/role": {
@@ -170,6 +188,11 @@ const bindings: Record<ControlId, Binding> = {
     colour: "theme-role", absentOption: "Role colour (theme)",
   },
   ...groupFields("part-text", "count_up", countUpControls),
+  // dynamic/l3/options.ts:905–910. An absent setting draws all the words at once.
+  "part-text/animation/words-appear": {
+    ...partKey("K6a-07", "TextBlock"), absentOption: "All at once",
+    valueMap: [{ option: "All at once", stored: "all_once" }, { option: "Typed out", stored: "typed_out" }],
+  },
   ...std("part-highlight"),
   // highlight/model.ts:38–69 accepts plain text in these four optional fields.
   "part-highlight/content/before-the-number": { ...statField("K6b-34"), absentOption: "" },
@@ -272,6 +295,11 @@ const bindings: Record<ControlId, Binding> = {
     kind: "widget", owner: "part", widget: "list", covers: [columnHeadings], owns: [columnsPath],
     config: { mode: "values", path: columnsPath, max: 5, row: "text" },
   },
+  // table/model.ts:42–87. The list uses the saved headings and edits each cell's text in place, preserving its spans.
+  [tableRows]: {
+    kind: "widget", widget: "list", covers: [tableRows], owns: [rowsPath],
+    config: { mode: "values", path: rowsPath, max: 30, row: { fields: [] } },
+  },
   // table/model.ts:119–137 accepts these explicit styles. Their KeyDefs seed newly added Tables.
   [table + "/style/look"]: {
     ...partKey("K6b-16", "Table"), valueMap: [
@@ -365,14 +393,20 @@ const bindings: Record<ControlId, Binding> = {
   "part-older/content/older-types-and-what-each-holds": {
     kind: "readonly", source: "computed", describe: "older-summary",
   },
+  // content-schema.ts:2959–2983 and ui-section-studio.ts:522–527. Only these three older types store a glyph.
+  "part-older/content/still-editable-on-four-older-types/icon-emoji-or-symbol": {
+    kind: "scalar", owner: "part", key: "existing:props.icon", path: "props.icon",
+    forTypes: ["ReassuranceBadge", "SecureFormBadge", "SuccessState"], absentOption: "",
+  },
   "part-older/content/btns-4": { kind: "action", action: "older-add-matching" },
 };
 const claimed = new Set(Object.entries(bindings).flatMap(([id, binding]) =>
   binding.kind === "widget" ? [id, ...binding.covers] : [id]));
 
 const sectionValues = "NEEDS: L1-G4-8 / section-aware values widget. Bound titles use section dyn.vars_section. The values widget collects part props.dyn.vars.";
-const highlights = "NEEDS: L6a-20 / L1-G4-21. The highlight validator and selected-text editor support TextBlock only.";
+const highlights = "NEEDS: L1-G4-21. The highlight validator accepts headlines, but the selected-text editor targets TextBlock (dynamic/l3/text-image.ts:498).";
 const countUpDetails = "NEEDS: L1-G4-21. Editing this field must require an enabled count_up group and preserve its untouched siblings.";
+const dividerLook = "NEEDS: L1-G4-21. Choosing Empty space must also clear the line settings, which dynamic/l3/options.ts:702–712 rejects on a gap.";
 
 function headlinePending(entry: string): Record<ControlId, string> {
   return {
@@ -426,18 +460,20 @@ export const spec: SpecFile = {
     [legal + "/content/values-from-answers/btns-1"]: "NEEDS: L3-09 handlers for + Value and Format of a value at the selected text.",
     [legal + "/style/size"]: "NEEDS: a stored legal text size for Extra small and Small.",
     [legal + "/style/alignment"]: "NEEDS: a stored alignment for the legal text.",
-    [legal + "/style/position"]: "NEEDS: L6a-22. The stick validator must accept LegalNote before this can write props.dyn.stick.to.",
+    [legal + "/style/position"]: "NEEDS: L1-G4-21. The LegalNote position editor must preserve stick details when repicking Bottom, clear the whole group for After the parts, and exclude TextBlock legal roles (dynamic/l3/options.ts:633–639).",
     ...placementAndLooksPending(table),
     ...placementAndLooksPending(divider),
     ...placementAndLooksPending(iconList),
-    [table + "/content/rows"]: "NEEDS: L4-03b / L1-G4-22. K6b-39 rows are a grid of cells with their own text and picked spans.",
     [table + "/content/values-from-answers"]: "NEEDS: L1-G4-22 / K6b-15. The values picker must edit the selected cell's spans. The part values widget owns props.dyn.vars.",
     [table + "/style/last-column"]: "NEEDS: a theme-role picker for the K6b-41 choice Bold, in a theme colour.",
-    [divider + "/content/word-in-the-middle-of-the-line"]: "NEEDS: L6a-17 / K6a-14 in the divider_look validator.",
-    [divider + "/style/line"]: "NEEDS: L6a-17 / K6a-15 in the divider_look validator.",
-    [divider + "/style/line-width"]: "NEEDS: L6a-17 / K6a-16 in the divider_look validator.",
-    // presets.ts:5628 draws the theme's cardPanel.border until a per-part line colour exists.
-    [divider + "/style/line-colour"]: "NEEDS: L6a-16 / K6a-17 in the divider_look validator.",
+    [divider + "/content/word-in-the-middle-of-the-line"]: dividerLook,
+    [divider + "/style/line"]: dividerLook,
+    [divider + "/style/line-width"]: dividerLook,
+    [divider + "/style/line-colour"]: dividerLook,
+    "part-older/content/still-editable-on-four-older-types/text":
+      "NEEDS: a type-aware text editor. SuccessState reads heading and message, while the other three read text (ui-section-studio.ts:522–527).",
+    "part-older/action/in-the-outline":
+      "NEEDS: the outline move and confirmed-delete actions for the selected older part (L1-G4-2).",
     // presets.ts:5012–5021 draws one item per props.text line until explicit K6b-21 rows are supplied.
     [iconList + "/content/items"]: "NEEDS: L4-03b / L1-G4-22. Edit K6b-21 title and line with the K6b-22 icon object, and preserve legacy text lines.",
     [iconList + "/content/icon-for-every-item"]: "NEEDS: an icon_list setting for a shared tick, dot or numbered marker.",
@@ -464,15 +500,13 @@ export const spec: SpecFile = {
     [picture + "/action/on-tap"]: "NEEDS: a button_action target editor for ImageBlock. Open a link requires links.other and Open a pop-up requires popup.",
     [beforeAfter + "/content/values-from-answers/btns-1"]: "NEEDS: L3-09 actions for the active comparison text and its variable format.",
     [beforeAfter + "/content/values-from-answers/values-used"]: "NEEDS: a values widget for props.dyn.compare.spans. The part values widget edits props.dyn.vars.",
-    [beforeAfter + "/content/rows-under-the-pictures"]: "NEEDS: L4-03b / K6a-09 for rows with Label, Left, Right and Shown as.",
+    [beforeAfter + "/content/rows-under-the-pictures"]: "NEEDS: L1-G4-22 / K6a-09. Rows need a Shown as picker and cells for either text, a 0–5 level, or a picked variable (dynamic/l3/options.ts:283–322).",
     ...headlinePending("part-headline"),
     ...headlinePending("part-subheadline"),
     // ui-section-studio.ts:4577–4578,20743–20752. Bound nodes must keep their single section text store.
     "part-headline/content/headline": "NEEDS: L1-G4-8. The Studio section provider must read and write headline_text through the headline strip.",
     "part-subheadline/content/subheadline": "NEEDS: L1-G4-8. The Studio section provider must read and write subheadline_text through the subheadline strip.",
-    "part-headline/style/weight": "NEEDS: L6a-21. K6a-03 exists, but the text_look.weight validator has yet to land.",
     "part-headline/style/look": "NEEDS: a stored value for With a line under. K6a-04 declares plain and band.",
-    "part-subheadline/style/look": "NEEDS: a stored value for Small capitals. K6a-04 declares plain and strong.",
     "part-headline/animation/count-up-from": countUpDetails,
     "part-headline/animation/several-numbers": countUpDetails,
     ...placementAndLooksPending("part-text"),
@@ -483,9 +517,8 @@ export const spec: SpecFile = {
     "part-text/style/size": "NEEDS: a stored TextBlock size for the role-relative choices.",
     "part-text/style/weight": "NEEDS: a stored TextBlock weight for the role-relative choices.",
     "part-text/style/width": "NEEDS: a pixel measurement from the Custom (drag the edge) width editor.",
-    "part-text/style/background": "NEEDS: L6a-30 / K6a-05. The text_look validator must accept background.",
-    "part-text/style/box-shape": "NEEDS: L6a-30 / K6a-06. The text_look validator must accept box_shape.",
-    "part-text/animation/words-appear": "NEEDS: L6a-30 / K6a-07. The text_motion validator must accept words_appear.",
+    "part-text/style/background": "NEEDS: L1-G4-21. Removing K6a-05 must also clear any K6a-06 shape (dynamic/l3/options.ts:868–871).",
+    "part-text/style/box-shape": "NEEDS: L1-G4-21. K6a-06 requires a soft-box background.",
     // highlight/model.ts:177–185 rejects a stored number_to when switching a populated range to one.
     "part-highlight/content/number": "NEEDS: a range editor for K6b-02 and K6b-30. Switching to One number must also clear the far endpoint.",
     "part-highlight/content/the-number": "NEEDS: L1-G4-32. The value-ref widget edits one path. A range edits both K6b-06 and K6b-30.",
@@ -499,7 +532,7 @@ export const spec: SpecFile = {
     "part-highlight/style/tile-labels": statStyle,
     "part-highlight/style/number-colour": statStyle,
     "part-highlight/style/panel-colour": statStyle,
-    "part-highlight/animation/speed": "NEEDS: L6a-21 / K6a-08. BigNumber accepts count_up, but its validator does not accept speed.",
+    "part-highlight/animation/speed": "NEEDS: L1-G4-21. K6a-08 must follow the count_up widget's enabled state. Creating the group to store speed also turns count-up on.",
     "part-highlight/animation/tiles-appear": "NEEDS: a BigNumber tile reveal setting.",
     "part-highlight/animation/gap-between-tiles": "NEEDS: a BigNumber tile reveal interval.",
     "part-highlight/action/when-it-finishes": "NEEDS: a completion action and its destination on BigNumber.",

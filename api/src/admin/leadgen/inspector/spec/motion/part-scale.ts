@@ -20,6 +20,8 @@ function valueRef(id: string, path: string): WidgetBinding {
 
 // dynamic/l6/visual-model.ts:399 stores the title used for the accessible name in dynamic/l6/visual-def.ts:31.
 const title = { ...visual, key: "existing:props.title", path: "props.title", absentOption: "" };
+// visual-model.ts:437–447,534. A valid saved Visual can omit scale. Its first scale edit then needs both required fields.
+const scaleSettings = "NEEDS: L1-G4-21. Initialize the optional scale with zones and you_label before writing a nested setting on an older Visual.";
 
 export const part: EntrySpecPart = {
   entry,
@@ -34,6 +36,10 @@ export const part: EntrySpecPart = {
       kind: "widget", owner: "part", widget: "values", covers: ["part-scale/content/values-from-answers"], owns: ["props.dyn.vars"],
     },
     "part-scale/content/accessibility/described-for-screen-readers-as": title,
+    // dynamic/l6/visual-model.ts:553–556. This setting is stored outside the optional scale object.
+    "part-scale/style/grid-lines-behind": { ...scaleKey("K7a-13"), valueMap: [
+      { option: "None", stored: "none" }, { option: "Dashed", stored: "dashed" },
+    ] },
     // dynamic/l6/visual-model.ts:262–263 and admin/leadgen/dynamic/l6/inspector-script.ts:339.
     "part-scale/animation/takes": {
       ...visual, key: "existing:props.fill.seconds", path: "props.fill.seconds", number: { min: 0.2, max: 60, step: 0.1 },
@@ -47,19 +53,17 @@ export const part: EntrySpecPart = {
     "part-scale/animation/number-counts-up-with-the-marker": { ...scaleKey("K7a-19"), presence: { on: {} } },
   },
   pendingReasons: {
-    "part-scale/content/show-the-title-on-the-page": "NEEDS: L7a-26 to validate K7a-34.",
-    "part-scale/content/zones-2-to-6": "NEEDS: L4-03b to edit 2–6 zone rows with numeric upper limits, labels and optional tones.",
-    // dynamic/l6/visual-model.ts:335–338,407 accepts an absent scale, but requires its zones when present.
-    "part-scale/content/you-label": "NEEDS: a binding that enables the marker label when the optional Scale settings contain zones. Writing the label alone on a Scale without settings fails validation.",
-    "part-scale/content/reference-mark": "NEEDS: L7a-25 to validate K7a-35.",
-    "part-scale/content/numbers-under-the-zone-edges": "NEEDS: L7a-26 to validate K7a-36.",
-    "part-scale/content/message-for-the-visitor-s-zone": "NEEDS: L7a-27 to validate K7a-37 and L4-03b to edit zone and message fields.",
+    "part-scale/content/show-the-title-on-the-page": scaleSettings,
+    "part-scale/content/zones-2-to-6": "NEEDS: L1-G4-22. Choose each zone tone and keep message indices aligned with moved zones.",
+    "part-scale/content/you-label": scaleSettings,
+    "part-scale/content/reference-mark": scaleSettings,
+    "part-scale/content/numbers-under-the-zone-edges": scaleSettings,
+    "part-scale/content/message-for-the-visitor-s-zone": "NEEDS: L1-G4-22. Pick a zone by name for each distinct stored zone index (visual-model.ts:421–427).",
     "part-scale/content/advanced/saved-looks": "NEEDS: Studio actions for applying and saving a Scale look.",
-    "part-scale/style/track": "NEEDS: L7a-25 to validate K7a-41.",
-    "part-scale/style/marker": "NEEDS: L7a-25 to validate K7a-73.",
+    "part-scale/style/track": scaleSettings,
+    "part-scale/style/marker": scaleSettings,
     "part-scale/style/zone-labels": "NEEDS: a stored Scale setting for hiding zone labels. The renderer always draws them under the track.",
-    "part-scale/style/visitor-s-zone-label": "NEEDS: L7a-26 to validate K7a-38.",
-    "part-scale/style/grid-lines-behind": "NEEDS: L7a-10 to validate K7a-13.",
+    "part-scale/style/visitor-s-zone-label": scaleSettings,
     "part-scale/style/thickness": "NEEDS: a stored Scale track thickness. The renderer fixes the height at 10 px.",
     "part-scale/style/card-around-it": "NEEDS: a Studio binding for wrapping and unwrapping the parent Card.",
     "part-scale/style/more-placement/height": "NEEDS: a placement editor for the custom height measured by dragging the edge.",
@@ -67,8 +71,8 @@ export const part: EntrySpecPart = {
     // dynamic/l3/options.ts:12,567 restricts pull_up to containers.
     "part-scale/style/more-placement/pull-up-over-the-part-above": "NEEDS: a pull-up setting that the Visual validator accepts. The existing group applies only to containers.",
     "part-scale/style/look-for-the-whole-funnel": "NEEDS: a Scale entry in FUNNEL_DEFAULT_TARGETS for the funnel look actions.",
-    "part-scale/animation/marker": "NEEDS: L7a-24 to validate K7a-40.",
-    "part-scale/animation/bubble": "NEEDS: L7a-24 to validate K7a-39.",
+    "part-scale/animation/marker": scaleSettings,
+    "part-scale/animation/bubble": scaleSettings,
     "part-scale/action/when-it-finishes": "NEEDS: a Scale finish action and destination binding. The visitor emits a finish event and section timing controls Continue.",
     "part-scale/action/moves-at-once-when-an-answer-on-this-screen-changes": "NEEDS: a stored opt-out for the Visual’s automatic refresh when an answer changes.",
     "part-scale/action/events-it-sends": "NEEDS: a quote-aware list link to the selected funnel’s Event plan in its Connectors tab.",

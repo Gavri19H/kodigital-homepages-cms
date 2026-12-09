@@ -54,7 +54,8 @@ describe("Stick to screen in the component inspector", () => {
     const ui = inspector();
     expect(ui.group).toMatchObject({
       tab: "content", title: "Stick to screen",
-      target: { kind: "component", forTypes: ["Stack", "GridContainer", "Columns", "CardPanel", "ContinueButton"] },
+      // contract part-timer Position, L4-27
+      target: { kind: "component", forTypes: ["Stack", "GridContainer", "Columns", "CardPanel", "ContinueButton", "Timer"] },
     });
     expect(ui.group.script).not.toMatch(/=>|\b(?:const|let|async|await)\b|\x60/);
     expect(ui.radios.map(ui.label)).toEqual(["No", "Top", "Bottom", "Bottom, after the first part scrolls away"]);

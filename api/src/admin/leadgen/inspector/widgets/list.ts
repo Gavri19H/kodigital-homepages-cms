@@ -1,11 +1,17 @@
+import { MEDIA_PENDING_REF } from "../../../../public/view-models/media-url";
 import { registerInspectorWidget } from "../adapter";
 
 export const WIDGET_ID = "list";
 
+type ListField = { key: string; label: string; kind: "text" | "num" | "media" | "value-ref" | "rule" };
+
 export type ListConfig =
-  | { mode: "values"; path: string; max?: number; row?: "text" | "pair" }
+  | { mode: "values"; path: string; max?: number; row?: "text" | "pair" | { fields: readonly ListField[] } }
   | { mode: "children" }
-  | { mode: "link"; to: string };
+  | { mode: "link"; to: string }
+  // Saved reviews (KEYS.md saved-reviews-library, no new stored key): one Reviews part per ordinary
+  // library section, created through POST /sections and picked back as a copy (router.ts GET/POST /sections).
+  | { mode: "library"; path: "props.reviews"; partType: "Reviews" };
 
 registerInspectorWidget({
   id: WIDGET_ID,
@@ -39,8 +45,23 @@ registerInspectorWidget({
     var keys = path.split('.');
     var field = keys.pop();
     var parent = keys.pop();
+    var owner = keys.length ? readPath(record, keys.join('.')) : record;
+    if (row && Array.isArray(row.fields)) {
+      if (owner && owner.type === 'Table' && parent === 'props' && field === 'rows') {
+        // table/model.ts readRows: the saved headings declare the width, and each cell owns text and optional spans.
+        var columns = owner.props && Array.isArray(owner.props.columns) ? owner.props.columns : [];
+        var cells = columns.map(function (heading, column) {
+          return { key: column + '.text', label: heading || (column ? 'Column ' + column : 'Label'), kind: 'text' };
+        });
+        return { blank: columns.map(function () { return { text: '' }; }), fields: row.fields.length ? row.fields : cells, cells: true };
+      }
+      var blank = {};
+      row.fields.forEach(function (field) {
+        if (field.kind === 'text') put(blank, field.key, '');
+      });
+      return { blank: blank, fields: row.fields };
+    }
     if (row === 'pair') {
-      var owner = keys.length ? readPath(record, keys.join('.')) : record;
       // K7a-58 and registry.ts:161. Edit the two drawn fields on a copy of
       // the whole row, so a move or a text edit carries its other fields along.
       if (owner && owner.type === 'Reviews' && parent === 'props' && field === 'reviews') {
@@ -58,13 +79,16 @@ registerInspectorWidget({
     return { blank: '', keys: [null], labels: ['Text'] };
   }
 
-  function inputField(parent, draft, index, key, label) {
+  function inputField(parent, draft, index, key, label, kind) {
     var item = draft.rows[index];
-    var original = key === null ? item : item[key];
+    var cell = draft.shape.cells ? item[parseInt(key, 10)] : item;
+    var property = draft.shape.cells ? 'text' : key;
+    var original = key === null ? item : own(cell, property) ? cell[property] : undefined;
     var input = document.createElement('input');
-    input.setAttribute('type', 'text');
+    input.setAttribute('type', kind === 'num' ? 'number' : 'text');
+    if (kind === 'num') input.setAttribute('step', 'any');
     input.setAttribute('aria-label', label + ' ' + (index + 1));
-    if (draft.shape.keys.length > 1) input.setAttribute('placeholder', label);
+    if (!kind && draft.shape.keys.length > 1) input.setAttribute('placeholder', label);
     input.className = 'form-input';
     input.value = original === undefined ? '' : original;
     var displayed = input.value;
@@ -72,15 +96,123 @@ registerInspectorWidget({
       // A single-line input can display an old string differently. Keep its
       // exact value (or its absent key) if the operator restores that display.
       var value = input.value === displayed ? original : input.value;
-      if (value === (key === null ? draft.rows[index] : item[key])) return;
+      if (kind === 'num') {
+        if (input.validity && input.validity.badInput) return;
+        value = input.value === '' ? undefined : Number(input.value);
+        if (value !== undefined && !isFinite(value)) return;
+      } else if (kind === 'text' && !draft.shape.cells && value === '' && input.value !== displayed) value = undefined;
+      if (value === (key === null ? draft.rows[index] : cell[property])) return;
       draft.edited = true;
       if (key === null) draft.rows[index] = value;
+      // JSON omits undefined. Keeping its position in the draft lets a clear/restore preserve key order on a move.
+      else if (kind) put(cell, property, value);
       else if (value === undefined) delete item[key];
       else item[key] = value;
+      if (draft.inlineEdits) {
+        if (!draft.inlineEdits.has(index)) draft.inlineEdits.set(index, new Set());
+        draft.inlineEdits.get(index).add(key);
+      }
     }
     input.addEventListener('input', edit);
     input.addEventListener('change', edit);
     parent.appendChild(input);
+  }
+
+  var emptyDisplay = { text: '', num: '', media: 'No picture', 'value-ref': 'No value', rule: 'Always' };
+  function typedDisplay(kind, value) {
+    if (value === undefined) return emptyDisplay[kind];
+    if (kind === 'text') return typeof value === 'string' ? value : undefined;
+    if (kind === 'num') return typeof value === 'number' ? String(value) : undefined;
+    if (kind === 'media') {
+      if (value === null) return 'No picture';
+      if (typeof value !== 'string') return;
+      var file = value.trim();
+      if (!file || file === '${MEDIA_PENDING_REF}') return 'No picture';
+      if (file.indexOf('data:') === 0) return 'Picture';
+      return file.split(/[?#]/)[0].split('/').pop() || 'Picture';
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+    if (kind === 'rule') return value.always === true ? 'Always' : 'Has a rule';
+    if (kind === 'value-ref') {
+      var count = Object.keys(value).length;
+      if (typeof value.num === 'number' && count === 1) return String(value.num);
+      if (typeof value.var === 'string' && /^(answer|ready|calc|timer):[A-Za-z0-9_-]+$/.test(value.var) &&
+          (count === 1 || (count === 2 && typeof value.format === 'string'))) return value.var;
+    }
+  }
+
+  function rowDisplays(shape, item) {
+    var fields = shape.fields;
+    if (!item || typeof item !== 'object' || Array.isArray(item) !== !!shape.cells) return;
+    if (shape.cells) {
+      if (item.length !== shape.blank.length || !item.every(function (cell) { return cell && typeof cell.text === 'string'; })) return;
+      if (!fields.every(function (field) {
+        var column = parseInt(field.key, 10);
+        return field.kind === 'text' && field.key === column + '.text' && column >= 0 && column < item.length;
+      })) return;
+    } else if (Object.keys(item).length && !fields.some(function (field) { return own(item, field.key); })) return;
+    var displays = fields.map(function (field) {
+      return shape.cells ? readPath(item, field.key) : typedDisplay(field.kind, own(item, field.key) ? item[field.key] : undefined);
+    });
+    if (displays.indexOf(undefined) === -1) return displays;
+  }
+
+  function showValueName(summary, ref, quoteId) {
+    if (quoteId === null) return;
+    // Share the Studio values chips' catalogue, including the saved-question-ID lookup (l1/studio-vars.ts).
+    var inspector = document.getElementById('lg-studio-inspector') || root;
+    var catalogues = inspector.l1VariableCatalogues || (inspector.l1VariableCatalogues = new Map());
+    var path = ref.indexOf('answer:q_') === 0 ? 'dyn/l1/variables?answer_refs=1&quote_id=' : 'dyn/variables?quote_id=';
+    path += encodeURIComponent(quoteId);
+    var url = '/api/admin/leadgen/' + path;
+    var entry = catalogues.get(url);
+    if (!entry) {
+      entry = {};
+      entry.ready = libraryRequest(path).then(function (body) {
+        var items = new Map();
+        body.groups.forEach(function (group) {
+          group.items.forEach(function (item) { items.set(item.id, item); });
+        });
+        entry.items = items;
+        return items;
+      }).catch(function (error) { catalogues.delete(url); throw error; });
+      catalogues.set(url, entry);
+    }
+    function show(items) {
+      var item = items.get(ref);
+      if (item) summary.textContent = item.label;
+    }
+    if (entry.items) show(entry.items);
+    else entry.ready.then(show, function () {});
+  }
+
+  function drawTypedFields(parent, draft, item, index) {
+    var fields = draft.shape.fields;
+    var displays = rowDisplays(draft.shape, item);
+    if (!displays) {
+      parent.textContent = 'Custom (kept)';
+      return;
+    }
+    fields.forEach(function (field, column) {
+      var inline = field.kind === 'text' || field.kind === 'num';
+      var cell = document.createElement(inline ? 'label' : 'div');
+      var label = document.createElement('span');
+      label.className = 'form-label';
+      label.textContent = field.label;
+      cell.appendChild(label);
+      parent.appendChild(cell);
+      if (inline) inputField(cell, draft, index, field.key, field.label, field.kind);
+      else {
+        var summary = document.createElement('span');
+        summary.textContent = displays[column];
+        cell.appendChild(summary);
+        var value = item[field.key];
+        if (field.kind === 'value-ref' && value && value.var) showValueName(summary, value.var, draft.quoteId);
+        button(cell, 'Edit', 'Edit ' + field.label + ' ' + (index + 1), function () {
+          api.populate(panel.getAttribute('data-insp-entry'), activeRecord, { row: index });
+        });
+      }
+    });
   }
 
   function drawValues(draft, focusIndex) {
@@ -95,7 +227,9 @@ registerInspectorWidget({
       fields.className = 'studio-pair';
       row.appendChild(fields);
       var known = item !== null && typeof item === typeof shape.blank && Array.isArray(item) === Array.isArray(shape.blank);
-      if (known && shape.keys.every(function (key) {
+      if (shape.fields) {
+        drawTypedFields(fields, draft, item, index);
+      } else if (known && shape.keys.every(function (key) {
         return key === null || item[key] === undefined || typeof item[key] === 'string';
       })) {
         shape.keys.forEach(function (key, col) { inputField(fields, draft, index, key, shape.labels[col]); });
@@ -106,21 +240,25 @@ registerInspectorWidget({
       actions.className = 'studio-pair';
       row.appendChild(actions);
       function move(offset) {
-        var moved = rows.splice(index, 1)[0];
-        rows.splice(index + offset, 0, moved);
-        draft.changed(index + offset);
+        var current = draft.forRowChange();
+        if (!current || index + offset >= current.rows.length || index >= current.rows.length) return;
+        var moved = current.rows.splice(index, 1)[0];
+        current.rows.splice(index + offset, 0, moved);
+        current.changed(index + offset);
       }
       button(actions, '↑', 'Move item ' + (index + 1) + ' up', function () { move(-1); }).disabled = draft.fixed || index === 0;
       button(actions, '↓', 'Move item ' + (index + 1) + ' down', function () { move(1); }).disabled = draft.fixed || index === rows.length - 1;
       var remove = button(actions, 'Remove', 'Remove item ' + (index + 1), function () {
-        rows.splice(index, 1);
-        draft.changed(Math.min(index, rows.length - 1));
+        var current = draft.forRowChange();
+        if (!current || index >= current.rows.length) return;
+        current.rows.splice(index, 1);
+        current.changed(Math.min(index, current.rows.length - 1));
       });
       remove.disabled = draft.fixed || (draft.tableHeadings && rows.length <= 2);
       list.appendChild(row);
-      if (index === focusIndex) focusTarget = fields.querySelector('input') || remove;
+      if (index === focusIndex) focusTarget = fields.querySelector('input, button') || remove;
     });
-    draft.add.disabled = draft.fixed || rows.length >= draft.max;
+    draft.add.disabled = draft.fixed || rows.length >= draft.max || (!!shape.cells && shape.blank.length < 2);
     if (focusIndex !== undefined) (focusTarget || draft.add).focus();
   }
 
@@ -133,13 +271,25 @@ registerInspectorWidget({
     var tableHeadings = path === 'props.columns' && !!record && record.type === 'Table';
     var fixed = tableHeadings && !!(record.props && Array.isArray(record.props.rows) && record.props.rows.length);
     var previous = slot.listDraft && slot.listDraft.fixed === fixed ? slot.listDraft : null;
+    var shape = path === undefined ? null : rowShape(record, path, config.row);
+    if (previous && shape && shape.cells && previous.shape.cells && JSON.stringify(previous.shape) !== JSON.stringify(shape)) {
+      previous.shape = shape;
+      drawValues(previous);
+    }
     if (previous && previous.owner === record && previous.path === path && previous.original === original) return;
     // ENGINE c137755c L1-16 populates with the draft projection (L4-INT2-1).
     // The engine keys this owner by question_id or by the loaded node (engine.ts:801–806).
     // A flushed node already holds the edit and supplies the next baseline.
     var engineOwner = sessions[ctx.owner].owner;
-    if (previous && previous.edited && previous.engineOwner === engineOwner && previous.path === path &&
-        record !== engineOwner.record && JSON.stringify(previous.rows) === original) return;
+    if (previous && previous.edited && previous.engineOwner === engineOwner && previous.path === path && record !== engineOwner.record) {
+      if (JSON.stringify(previous.rows) === original) return;
+      if (previous.inlineEdits && Array.isArray(stored)) {
+        // A row-bound editor updated the projection. Keep our pending inline fields on the same draft.
+        previous.rows = cloneRecord(stored);
+        drawValues(previous);
+        return;
+      }
+    }
     slot.listDraft = null;
     host.textContent = '';
     if (path === undefined) return;
@@ -148,26 +298,169 @@ registerInspectorWidget({
       return;
     }
 
-    var draft = { owner: record, engineOwner: engineOwner, path: path, original: original,
+    var draft = { owner: record, engineOwner: engineOwner, path: path, original: original, quoteId: ctx.quoteId,
       rows: JSON.parse(original), edited: false, max: config.max === undefined ? Infinity : config.max,
       fixed: fixed, tableHeadings: tableHeadings,
-      shape: rowShape(record, path, config.row), list: document.createElement('ol') };
+      shape: shape, list: document.createElement('ol') };
     if (tableHeadings && stored === undefined) draft.rows = ['', ''];
+    if (draft.shape.fields) draft.inlineEdits = new Map();
     slot.listDraft = draft;
     host.appendChild(draft.list);
     var nouns = { left_chips: 'chip', right_chips: 'chip', messages: 'message', steps: 'step', segments: 'step', reviews: 'review' };
-    var noun = tableHeadings ? 'column' : nouns[config.path.split('.').pop()] || 'item';
+    var typedNouns = { 'props.bars.items': 'bar', 'props.cycle.nodes': 'word' };
+    var noun = (shape.fields && typedNouns[path]) || nouns[config.path.split('.').pop()] || 'item';
+    if (shape.cells) noun = 'row';
+    if (tableHeadings) noun = 'column';
     draft.add = button(host, '+ Add ' + noun, '', function () {
-      if (draft.rows.length >= draft.max) return;
-      draft.rows.push(cloneRecord(draft.shape.blank));
-      draft.changed(draft.rows.length - 1);
+      var current = draft.forRowChange();
+      if (!current || current.add.disabled || current.rows.length >= current.max) return;
+      current.rows.push(cloneRecord(current.shape.blank));
+      current.changed(current.rows.length - 1);
     });
+    draft.forRowChange = function () {
+      // Flush the selected row's editors before changing indices, while their $row still names that row.
+      if (draft.shape.fields && activeRow !== undefined && config.path === path) {
+        api.populate(panel.getAttribute('data-insp-entry'), activeRecord, {});
+      }
+      return slot.listDraft;
+    };
     draft.changed = function (focusIndex) {
       draft.edited = true;
+      draft.inlineEdits = null;
       drawValues(draft, focusIndex);
       api.onInput(ctx.controlId);
     };
     drawValues(draft);
+  }
+
+  // Saved reviews library. The section library is today's sections list (GET/POST /api/admin/leadgen/sections).
+  // Saving creates one ordinary section holding one Reviews part; picking copies its reviews into this part only.
+  var SAVED_PREFIX = 'Saved reviews';
+  function stripValue(id) {
+    // ui-section-studio.ts collectSection reads the section strip selects #lg-section-activity / #lg-section-vertical.
+    var el = document.getElementById(id);
+    return el && typeof el.value === 'string' ? el.value.trim() : '';
+  }
+  function routeMessage(body, status) {
+    var text = body && typeof body.error === 'string' ? body.error : 'The request failed (' + status + ').';
+    var fields = body && body.fields && typeof body.fields === 'object' ? body.fields : null;
+    if (fields) {
+      var details = Object.keys(fields).map(function (key) { return String(fields[key]); }).filter(Boolean);
+      if (details.length) text += ': ' + details.join(' ');
+    }
+    return text;
+  }
+  function libraryRequest(path, init) {
+    return Promise.resolve().then(function () {
+      return fetch('/api/admin/leadgen/' + path, init);
+    }).then(function (response) {
+      return Promise.resolve(response.json()).catch(function () { return null; }).then(function (body) {
+        if (!response.ok) throw new Error(routeMessage(body, response.status));
+        return body;
+      });
+    });
+  }
+  function savedParts(components, partType, path, found) {
+    (Array.isArray(components) ? components : []).forEach(function (part) {
+      if (!part || typeof part !== 'object') return;
+      if (part.type === partType && Array.isArray(readPath(part, path))) found.push(part);
+      savedParts(part.children, partType, path, found);
+    });
+    return found;
+  }
+  function library(record, slot, host, ctx) {
+    var config = ctx.config;
+    var engineOwner = sessions[ctx.owner] && sessions[ctx.owner].owner;
+    var previous = slot.libraryDraft;
+    if (previous && previous.engineOwner === engineOwner && previous.host === host && host.firstChild) return;
+    slot.listDraft = null;
+    host.textContent = '';
+    var draft = { engineOwner: engineOwner, host: host, picked: undefined };
+    slot.libraryDraft = draft;
+    var actions = document.createElement('div');
+    actions.className = 'studio-pair';
+    host.appendChild(actions);
+    var panel = document.createElement('div');
+    host.appendChild(panel);
+    var message = document.createElement('p');
+    message.setAttribute('role', 'status');
+    message.setAttribute('data-insp-library-message', '');
+    host.appendChild(message);
+    function say(text) { message.textContent = text; }
+    function close() { panel.textContent = ''; }
+    function currentRows() {
+      var session = sessions[ctx.owner];
+      var current = session ? draftRecord(session) : record;
+      var path = resolveRowPath(current, config.path, ctx.row);
+      return path === undefined ? undefined : readPath(current, path);
+    }
+    button(actions, 'Pick from saved reviews', '', function () {
+      close();
+      say('Loading saved reviews…');
+      var query = 'search=' + encodeURIComponent(SAVED_PREFIX) + '&status=active&page_size=100';
+      var activity = stripValue('lg-section-activity');
+      if (activity) query += '&activity=' + encodeURIComponent(activity);
+      libraryRequest('sections?' + query, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function (body) {
+          var choices = [];
+          (body && Array.isArray(body.items) ? body.items : []).forEach(function (item) {
+            var content = item && item.content_json;
+            var parts = savedParts(content && content.components, config.partType, config.path, []);
+            if (parts.length) choices.push({ name: String(item.section_name || item.public_id || ''), rows: readPath(parts[0], config.path) });
+          });
+          say(choices.length ? '' : 'No saved reviews yet' + (activity ? ' for this activity.' : '.'));
+          if (!choices.length) return;
+          var list = document.createElement('ul');
+          panel.appendChild(list);
+          choices.forEach(function (choice) {
+            var row = document.createElement('li');
+            row.className = 'studio-pair';
+            list.appendChild(row);
+            button(row, choice.name, 'Use ' + choice.name, function () {
+              // A copy: later edits in this part never reach the saved section.
+              draft.picked = cloneRecord(choice.rows);
+              close();
+              say('Copied ' + choice.rows.length + ' reviews from “' + choice.name + '”.');
+              api.onInput(ctx.controlId);
+            });
+          });
+          button(panel, 'Cancel', 'Cancel picking saved reviews', function () { close(); say(''); });
+        })
+        .catch(function (error) { say(error && error.message ? error.message : 'Saved reviews could not be loaded.'); });
+    });
+    button(actions, 'Save these for other funnels', '', function () {
+      close();
+      say('');
+      var input = document.createElement('input');
+      input.setAttribute('type', 'text');
+      input.setAttribute('aria-label', 'Name for the saved reviews');
+      input.setAttribute('placeholder', 'Name');
+      input.className = 'form-input';
+      panel.appendChild(input);
+      var saving = false;
+      button(panel, 'Save', 'Save the reviews to the section library', function () {
+        if (saving) return;
+        var name = String(input.value || '').trim();
+        if (!name) { say('Give the saved reviews a name.'); return; }
+        var rows = currentRows();
+        if (!Array.isArray(rows) || !rows.length) { say('Add at least one review first.'); return; }
+        var title = SAVED_PREFIX + ' · ' + name;
+        var part = { type: config.partType, props: {} };
+        var source = sessions[ctx.owner] ? draftRecord(sessions[ctx.owner]) : record;
+        if (source && typeof source.question_id === 'string') part.question_id = source.question_id;
+        writePath(part, config.path, cloneRecord(rows));
+        var body = { section_name: title, headline_text: title, activity: stripValue('lg-section-activity'),
+          vertical: stripValue('lg-section-vertical'), status: 'active', content_json: { components: [part] } };
+        saving = true;
+        say('Saving…');
+        libraryRequest('sections', { method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) })
+          .then(function () { close(); say('Saved as “' + title + '”.'); })
+          .catch(function (error) { say(error && error.message ? error.message : 'The reviews could not be saved.'); })
+          .then(function () { saving = false; });
+      });
+      button(panel, 'Cancel', 'Cancel saving the reviews', function () { close(); say(''); });
+    });
   }
 
   function children(record, host) {
@@ -205,6 +498,7 @@ registerInspectorWidget({
       var config = ctx.config;
       var host = slot.querySelector('[data-insp-list]');
       if (config && config.mode === 'values') { values(record, slot, host, ctx); return; }
+      if (config && config.mode === 'library') { library(record, slot, host, ctx); return; }
       slot.listDraft = null;
       host.textContent = '';
       if (!config) return;
@@ -218,6 +512,13 @@ registerInspectorWidget({
       }
     },
     collect: function (scratch, slot, ctx) {
+      if (ctx.config && ctx.config.mode === 'library') {
+        var picked = slot.libraryDraft && slot.libraryDraft.picked;
+        if (picked === undefined) return;
+        var target = resolveRowPath(scratch, ctx.config.path, ctx.row);
+        if (target !== undefined) writePath(scratch, target, cloneRecord(picked));
+        return;
+      }
       var draft = slot.listDraft;
       if (!draft || !draft.edited || !ctx.config || ctx.config.mode !== 'values') return;
       var path = resolveRowPath(scratch, ctx.config.path, ctx.row);
@@ -231,6 +532,26 @@ registerInspectorWidget({
       }
       var rows = draft.rows;
       var previous = readPath(scratch, path);
+      if (draft.inlineEdits) {
+        // A sibling $row widget may already have written to this scratch. Apply just our inline fields.
+        if (!Array.isArray(previous)) return;
+        var baseline = JSON.parse(original);
+        draft.inlineEdits.forEach(function (keys, index) {
+          var row = previous[index];
+          var edited = draft.rows[index];
+          if (!edited || !rowDisplays(draft.shape, row)) return;
+          keys.forEach(function (key) {
+            if (draft.shape.cells) {
+              writePath(row, key, readPath(edited, key));
+              return;
+            }
+            var value = edited[key];
+            if (value === undefined) delete row[key];
+            else put(row, key, value, baseline[index]);
+          });
+        });
+        rows = previous;
+      }
       if (draft.tableHeadings) {
         var hasCells = scratch.props && Array.isArray(scratch.props.rows) && scratch.props.rows.length;
         if (JSON.stringify(previous === undefined ? [] : previous) !== original) {
@@ -246,6 +567,7 @@ registerInspectorWidget({
       if (JSON.stringify(rows === undefined ? [] : rows) === original) return;
       if (draft.tableHeadings && rows && rows.length < 2) throw new Error('Add a label column and at least one value column.');
       if (draft.rows.length > draft.max) throw new Error('Keep at most ' + draft.max + ' items.');
+      if (draft.inlineEdits) return; // Its touched fields are already on the scratch.
       writePath(scratch, path, rows);
       if ((path === 'props.dyn.compare.left_chips' || path === 'props.dyn.compare.right_chips') && Array.isArray(previous)) {
         var compare = scratch.props.dyn.compare;

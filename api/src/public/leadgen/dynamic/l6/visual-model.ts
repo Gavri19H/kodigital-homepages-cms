@@ -1,6 +1,8 @@
 /// <reference lib="es2022.object" />
 // The browser project follows VisualProps for types. The Button catalogue uses Object.hasOwn in the Worker.
 import { isPendingMediaRef } from "../../../view-models/media-url";
+import type { LgConditionGroup } from "../../runtime/dependencies";
+import type { LgConditional } from "../../runtime/state";
 import { FORMAT_DEFS } from "../l1/formats";
 import { buttonIconSvg } from "../l4/icons";
 import { parseVarRef, type VarRef } from "../shared/variables";
@@ -45,7 +47,8 @@ type Line = {
   callout_timing?: "after_line" | "with_line";
   points_appear?: "with_line" | "at_end";
 };
-type Bar = { label: string; value: ValueRef; icon?: string };
+type ItemConditional = LgConditional | LgConditionGroup;
+type Bar = { label: string; value: ValueRef; icon?: string; conditional?: ItemConditional };
 // tick (walk-fit 036-042): a tick replaces a bar's number once that bar has filled.
 type Bars = {
   direction: "across" | "up" | "behind_label";
@@ -59,6 +62,7 @@ type Bars = {
   value_position?: "end_row" | "inside_bar" | "above_bar";
 };
 type Zone = { upto: number; label: string; tone?: "good" | "mid" | "bad" | "highlight" };
+type ZoneMessage = { zone: number; message: string };
 type Scale = {
   zones: Zone[]; you_label: string;
   bubble?: "after_marker" | "with_marker";
@@ -69,6 +73,7 @@ type Scale = {
   show_title_page?: boolean;
   numbers_under_zone?: boolean;
   your_zone_label?: "bold" | "same_as_others";
+  zone_messages?: ZoneMessage[];
 };
 type CycleNode = { label: string; lit: VisualCond };
 type Cycle = {
@@ -327,12 +332,51 @@ const readBarIcon: Reader<string> = (value, path, issues) => {
   return invalid(path, "Choose a Button icon or enter one emoji for this bar.", issues);
 };
 
+// Part rule shapes follow components/content-schema.ts:1734–1744, 4828–4898.
+// Only the section validator has the question fields needed to check the reference.
+function isItemConditional(value: unknown): value is ItemConditional {
+  if (!isRecord(value)) return false;
+  if (Array.isArray(value.conditions)) {
+    if (value.match !== undefined && value.match !== "all" && value.match !== "any") return false;
+    for (const child of value.conditions) {
+      if (!isItemConditional(child)) return false;
+    }
+    return true;
+  }
+  if (typeof value.when !== "string" || !value.when.trim()) return false;
+  switch (value.op) {
+    case "eq": case "neq": case "gt": case "lt": case "gte": case "lte":
+      return true;
+    case "range":
+      return typeof value.from === "number" && typeof value.to === "number";
+    case "in": case "not_in":
+      return Array.isArray(value.values);
+    default:
+      return false;
+  }
+}
+
+export const readItemConditional: Reader<ItemConditional> = (value, path, issues) => {
+  if (value === undefined || isItemConditional(value)) return value;
+  issues?.push({
+    path, code: "conditional_invalid",
+    message: "Choose a field, a comparison and its values in the Show when rule builder.",
+  });
+};
+
+const readBarItems = list(1, 8, "Bars need between 1 and 8 items.", object<Bar>("Each bar", () => ({ label: "", value: { num: 0 } }), {
+  label: text("The bar label", 60), value: valueRef("the bar value"),
+  icon: optional(readBarIcon), conditional: readItemConditional,
+}));
+
 const readBars = object("Bar settings", defaultBars, {
   direction: choice("bar direction", ["across", "up", "behind_label"]),
-  items: list(1, 8, "Bars need between 1 and 8 items.", object<Bar>("Each bar", () => ({ label: "", value: { num: 0 } }), {
-    label: text("The bar label", 60), value: valueRef("the bar value"),
-    icon: optional(readBarIcon),
-  })),
+  items: (raw, path, issues) => {
+    const items = readBarItems(raw, path, issues);
+    // Omit a row with a malformed stored rule when projecting its preview.
+    if (!Array.isArray(raw)) return items;
+    return items?.filter((bar, index) => bar.conditional !== undefined || raw[index].conditional === undefined);
+  },
   shares: flag("Bar shares"),
   tick: optional(flag("Tick when full")),
   number_headline_follows: optional(flag("Number in the headline follows the bars shown")),
@@ -362,7 +406,35 @@ const readZones: Reader<Zone[]> = (value, path, issues) => {
   })(value, path, issues);
 };
 
-const readScale = object("Scale settings", defaultScale, {
+function readZoneMessages(rows: unknown, path: string, issues: Issue[] | undefined, zoneCount: number): ZoneMessage[] | undefined {
+  if (!Array.isArray(rows)) return invalid(path, "Enter a list of zone messages.", issues);
+  const messages: ZoneMessage[] = [];
+  for (const [index, row] of rows.entries()) {
+    const name = `Zone message row ${index + 1}`;
+    const rowPath = `${path}[${index}]`;
+    if (!isRecord(row)) return invalid(rowPath, `${name} needs a zone and a message.`, issues);
+    const extra = Object.keys(row).find(key => key !== "zone" && key !== "message");
+    if (extra !== undefined) {
+      issues?.push({ path: `${rowPath}.${extra}`, code: "unknown_visual_field", message: `${name} has no field named '${extra}'.` });
+      return undefined;
+    }
+    const zone = hasField(row, "zone") ? row.zone : undefined;
+    if (!isNumber(zone) || !Number.isInteger(zone) || zone < 0 || zone >= zoneCount) {
+      return invalid(`${rowPath}.zone`, `Choose a zone from this scale for row ${index + 1}.`, issues);
+    }
+    if (messages.some(previous => previous.zone === zone)) {
+      return invalid(`${rowPath}.zone`, `${name} uses a zone that already has a message.`, issues);
+    }
+    const raw = hasField(row, "message") ? row.message : undefined;
+    const message = text(`The message in row ${index + 1}`, 500)(raw, `${rowPath}.message`, issues);
+    if (message === undefined) return undefined;
+    if (!message.trim()) return invalid(`${rowPath}.message`, `Enter a message in row ${index + 1}.`, issues);
+    messages.push({ zone, message });
+  }
+  return messages;
+}
+
+const scaleFields: Fields<Omit<Scale, "zone_messages">> = {
   zones: readZones,
   you_label: text("The scale marker label", 40),
   bubble: optional(choice("scale bubble timing", ["after_marker", "with_marker"])),
@@ -373,7 +445,20 @@ const readScale = object("Scale settings", defaultScale, {
   show_title_page: optional(flag("Show the title on the page")),
   numbers_under_zone: optional(flag("Numbers under the zone edges")),
   your_zone_label: optional(choice("visitor's zone label style", ["bold", "same_as_others"])),
-});
+};
+
+const readScale: Reader<Scale> = (value, path, issues) => {
+  if (!isRecord(value) || !hasField(value, "zone_messages")) {
+    return readFields(value, path, issues, "Scale settings", scaleFields, defaultScale());
+  }
+  const storedZones = hasField(value, "zones") ? value.zones : undefined;
+  const zones = readZones(storedZones, `${path}.zones`, issues);
+  return readFields<Scale>(value, path, issues, "Scale settings", {
+    ...scaleFields,
+    zones: () => zones,
+    zone_messages: optional((rows, rowsPath) => readZoneMessages(rows, rowsPath, issues, zones?.length ?? 0)),
+  }, defaultScale());
+};
 
 const readCycleRepeat = choice("cycle repeat option", ["once", "glow_keeps_travelling_round"]);
 
