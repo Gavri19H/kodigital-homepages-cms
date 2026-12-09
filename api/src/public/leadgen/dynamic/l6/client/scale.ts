@@ -131,7 +131,16 @@ registerDrawer("scale", ctx => {
       count.style.display = "none";
     }
   }
-  chart.appendChild(bar);
+  let trackFrame = chart;
+  let grid: HTMLDivElement | undefined;
+  if (props.grid_lines_behind === "dashed") {
+    trackFrame = chart.appendChild(part("track-frame"));
+    trackFrame.style.position = "relative";
+    grid = trackFrame.appendChild(part("grid"));
+    grid.setAttribute("aria-hidden", "true");
+    Object.assign(grid.style, { position: "absolute", inset: "-0.4em 0", pointerEvents: "none" });
+  }
+  trackFrame.appendChild(bar);
   const track = ctx.color("track");
   Object.assign(bar.style, { position: "relative", height: "10px", borderRadius: "var(--lg-radius-full)", backgroundColor: track });
   const ticks = chart.appendChild(part("ticks"));
@@ -145,12 +154,19 @@ registerDrawer("scale", ctx => {
     const align = left === 0 ? 0 : left === 100 ? -100 : -50;
     Object.assign(el.style, { position: "absolute", left: `${left}%`, transform: `translateX(${align}%)` });
   }
+  function gridEdge(left: number) {
+    if (!grid) return;
+    const guide = grid.appendChild(document.createElement("span"));
+    Object.assign(guide.style, { position: "absolute", left: `${left}%`, top: "0", bottom: "0", borderLeft: `1px dashed ${track}` });
+  }
   tick(min, 0, props.min);
   const stops: string[] = [];
   let left = 0;
   zones.forEach((zone, index) => {
     const right = percent(zone.upto);
     if (right <= left) return;
+    if (left === 0) gridEdge(left);
+    gridEdge(right);
     const color = zone.tone ? ctx.color(zone.tone) : automaticColor(ctx, index, zones.length);
     if (!stops.length) stops.push(`${color} 0%`);
     stops.push(`${color} ${(left + right) / 2}%`);

@@ -13,6 +13,14 @@ interface LinePlot {
 
 export const zoneStart = 0.85;
 
+export function popIn(el: HTMLElement | SVGElement): void {
+  const transform = el.style.transform;
+  el.animate?.([
+    { opacity: 0, transform: transform ? `${transform} translateY(6px)` : "translateY(6px)" },
+    { opacity: 1, transform: transform || "none" },
+  ], { duration: 250, easing: "ease-out" });
+}
+
 export function linePointIndex(anchor: number | "end" | undefined, count: number): number {
   if (anchor === "end") return count - 1;
   return typeof anchor === "number" && Number.isInteger(anchor) && anchor >= 0 && anchor < count ? anchor : -1;
@@ -86,14 +94,14 @@ function drawCallout(ctx: VisualCtx, point: Point, plot: LinePlot, rawText: stri
 }
 
 export function drawLineExtras(ctx: VisualCtx, points: readonly Point[], plot: LinePlot) {
-  const { zone, callout } = ctx.props.line ?? {};
+  const { zone, callout, callout_timing } = ctx.props.line ?? {};
   const after = points[linePointIndex(zone?.after, points.length)];
   const point = points[linePointIndex(callout?.point, points.length)];
   const band = zone && after && after.x < plot.right ? drawZone(ctx, after, plot, zone.label) : undefined;
   const drawnCallout = callout && point ? drawCallout(ctx, point, plot, callout.text) : undefined;
   let zoneVisible = false;
   let calloutVisible = false;
-  function frame(t: number, refreshing?: boolean) {
+  function frame(t: number, refreshing?: boolean, edge = 0) {
     if (band) {
       const visible = t > zoneStart;
       band.zone.setAttribute("opacity", String(Math.max(0, (t - zoneStart) / (1 - zoneStart))));
@@ -103,18 +111,14 @@ export function drawLineExtras(ctx: VisualCtx, points: readonly Point[], plot: L
         zoneVisible = visible;
       }
     }
-    const complete = t === 1;
-    if (drawnCallout && complete !== calloutVisible) {
+    const visible = t === 1 || (callout_timing === "with_line" && point !== undefined && point.x <= edge);
+    if (drawnCallout && visible !== calloutVisible) {
       const { bubble, place } = drawnCallout;
-      calloutVisible = complete;
-      bubble.style.visibility = complete ? "visible" : "hidden";
-      if (complete) place();
-      if (complete && !refreshing && !ctx.reduced) {
-        const transform = bubble.style.transform;
-        bubble.animate?.([
-          { opacity: 0, transform: `${transform} translateY(6px)` },
-          { opacity: 1, transform },
-        ], { duration: 250, easing: "ease-out" });
+      calloutVisible = visible;
+      bubble.style.visibility = visible ? "visible" : "hidden";
+      if (visible) {
+        place();
+        if (!refreshing && !ctx.reduced) popIn(bubble);
       }
     }
   }
