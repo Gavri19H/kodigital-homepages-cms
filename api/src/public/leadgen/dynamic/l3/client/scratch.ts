@@ -20,6 +20,7 @@ type ScratchComponent = LgComponentConfig & { dyn_id?: string; dyn?: { scratch?:
 interface Card {
   host: HTMLElement;
   part: string;
+  questionId: string;
   options: ScratchOptions;
   canvas: HTMLCanvasElement;
   image?: HTMLImageElement;
@@ -296,6 +297,7 @@ function reveal(card: Card): void {
     transition: "opacity var(--lg-dyn-motion-ms,400ms) ease-out", opacity: "0", pointerEvents: "none",
   });
   if (options.gift_appears) giftAppears(card);
+  if (options.saved_as) engine?.recordAnswer?.(options.saved_as, true, card.questionId, card.host);
   if (options.confetti) confetti(card);
   // L6a-25 K6a-40: the one moment (shared/moments.ts), once: reveal() runs once per card.
   if (options.saved_as) window.__LG_DYN__.emit("scratch_revealed", { part: card.part, saved_as: options.saved_as });
@@ -392,8 +394,9 @@ export const scratchHooks: Partial<LgDynHooks> = {
     const part = "[data-component-type],[data-lg-dyn]";
     // A part as the page shows it: inside its layout wrapper when it has one.
     const box = (el: HTMLElement) => (el.parentElement?.classList.contains("lg-el") ? el.parentElement : el);
+    const questionId = comp.question_id || host.getAttribute("data-lg-dyn-id") || "";
     const card: Card = {
-      host, part: comp.dyn_id || comp.question_id, options, canvas, cells: [], cols: 0, count: 0, width: 0, height: 0,
+      host, part: comp.dyn_id || comp.question_id, questionId, options, canvas, cells: [], cols: 0, count: 0, width: 0, height: 0,
     };
     let coverPicture: HTMLElement | undefined;
     if (options.cover === "picture") {
