@@ -23,7 +23,7 @@ describe("settings engine contract", () => {
       "color" | "table" | "list" | "btns" | "rule" | "note" | "group"
     >();
     expectTypeOf<ControlId>().toEqualTypeOf<string>();
-    expectTypeOf<CatalogueOption>().toEqualTypeOf<{ label: string; isNew: boolean }>();
+    expectTypeOf<CatalogueOption>().toEqualTypeOf<{ label: string; isNew: boolean; m?: string; html?: string }>(); // W0 review M5
     expectTypeOf<CatalogueControl["options"]>().toEqualTypeOf<readonly CatalogueOption[] | undefined>();
     expectTypeOf<CatalogueControl["items"]>().toEqualTypeOf<readonly CatalogueControl[] | undefined>();
     expectTypeOf<CatalogueEntry["controls"]>().toEqualTypeOf<readonly CatalogueControl[]>();

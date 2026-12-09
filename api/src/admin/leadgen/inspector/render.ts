@@ -1,98 +1,207 @@
+import { FUNNEL_TOKEN_ROLES, FUNNEL_TOKEN_ROLE_LABELS } from "../../../public/leadgen/designs/theme";
 import { escapeHtml } from "../../templates/layout";
+import { CATALOGUE } from "./catalogue.generated";
 import { SPEC_FILES } from "./spec";
-import type { Binding, CatalogueControl, CatalogueEntry } from "./types";
+import type { Binding, CatalogueControl, CatalogueEntry, CatalogueOption, ScalarBinding } from "./types";
 
-function drawnText(value: unknown): string {
-  return typeof value === "string" || typeof value === "number" ? String(value) : "";
+// These fragments are authored artwork in the compiled catalogue. Record data,
+// option labels and arbitrary HTML passed to renderControl never become markup.
+const drawingHtml = new Set<string>();
+function collectDrawings(controls: readonly CatalogueControl[]): void {
+  for (const control of controls) {
+    if (control.t === "pics") {
+      for (const option of control.options ?? []) {
+        if (option.html) drawingHtml.add(option.html);
+      }
+    }
+    if (control.items) collectDrawings(control.items);
+  }
+}
+for (const entry of CATALOGUE) collectDrawings(entry.controls);
+
+function pictureDrawing(option: CatalogueOption): string {
+  let art = "";
+  if (option.m) {
+    // catalogue/index.html's pics renderer draws these children inside each mini.
+    art = option.m.split(/\s+/).filter(name => /^m-[a-z0-9]+$/.test(name)).map(name => {
+      let inside = "";
+      if (/^m-(row|col|g2|g3|g4|radio|dots|steps|num|seg)$/.test(name)) {
+        inside = "<span></span>".repeat(name === "m-g2" || name === "m-g4" ? 4 : 3);
+      } else if (name === "m-bl") {
+        inside = "link";
+      }
+      return `<span class="m ${name}">${inside}</span>`;
+    }).join("");
+  } else if (option.html && drawingHtml.has(option.html)) {
+    art = option.html;
+  }
+  return `<span data-insp-drawing aria-hidden="true">${art}</span>`;
 }
 
-function placeholder(hint: string | undefined): string {
-  return hint === undefined ? "" : ` placeholder="${escapeHtml(hint)}"`;
+// These catalogue rows illustrate choices supplied by a record (answers,
+// plans, screens, offers, etc.). Only their fixed choices belong in an empty
+// shell. A bound picker supplies its own option labels from the binding.
+const fixedChoicesInRecordPickers: ReadonlyMap<string, readonly string[]> = new Map([
+  ["part-choice/action/only-after-these-answers", []],
+  ["part-picture-answers/action/only-after-these-answers", []],
+  ["part-multi-select/action/only-after-these-answers", []],
+  ["part-yes-no/action/only-after-these-answers", []],
+  ["part-dropdown/action/only-after-these-answers", ["Any answer"]],
+  ["part-car/action/only-after-these-answers", ["Any make"]],
+  ["part-plan-cards/content/picked-first", []],
+  ["part-plan-cards/content/most-popular", ["None"]],
+  ["part-exit-offer/action/on-screens", []],
+  ["fn-popups/where-and-how-often/on-screens", []],
+  ["fn-board/name-and-activity/verticals", []],
+  ["fn-add-part/from-the-library/vertical", ["All"]],
+  ["fn-ai-pictures/create/how-many", ["One picture", "One for each answer"]],
+  ["scr-answer-offer-map/mapping/offers-on-this-section", []],
+  ["scr-event-plan/cell/only-on-these-screens", ["Any screen"]],
+  ["scr-event-plan/cell/only-for-these-pop-ups", ["Any pop-up"]],
+  ["scr-event-plan/cell/parts", ["Any part"]],
+  ["scr-lead-offer/what-it-sends/last-test", ["Passed", "Failed", "Not tested"]],
+  ["scr-traffic-split/who-goes-where/bucket/total", []],
+]);
+
+function choiceOptions(control: CatalogueControl, binding: Binding | undefined): readonly CatalogueOption[] {
+  const options = control.options ?? [];
+  const fixed = fixedChoicesInRecordPickers.get(control.id);
+  if (!fixed) return options;
+  if (binding?.kind === "scalar") {
+    const labels = new Set(binding.valueMap?.map(entry => entry.option));
+    if (binding.absentOption !== undefined) labels.add(binding.absentOption);
+    return Array.from(labels, label => ({ label, isNew: false }));
+  }
+  return fixed.map(label => ({ label, isNew: false }));
+}
+
+// The remaining captions in these action rows are already record-independent.
+const fixedActionCaptions: ReadonlyMap<string, readonly string[]> = new Map([
+  ["fn-board/funnel/look", ["Theme ›", "Page frame ›"]],
+  ["existing-funnels/when-you-save/save", ["Save changes"]],
+  ["fn-ai-pictures/create/btns-9", ["Create pictures"]],
+  ["fn-ai-pictures/results/btns-2", ["Use all"]],
+  ["scr-event-plan/copy/btns-4", ["Copy these cells"]],
+]);
+
+function actionCaptions(control: CatalogueControl): string[] {
+  const fixed = fixedActionCaptions.get(control.id);
+  return (control.options ?? []).map((option, index) => fixed?.[index] ?? option.label);
+}
+
+function inheritedColour(binding: ScalarBinding): string | undefined {
+  // Studio's OVERRIDE_BACKING_ROLE (ui-section-studio.ts:5193).
+  if (binding.path === "design_overrides.buttonBackground") return "button_primary_bg";
+  if (binding.path === "design_overrides.buttonText") return "button_primary_text";
+  const name = binding.absentOption?.replace(/^Theme:\s*/i, "");
+  if (name && name !== "Funnel default") {
+    // The catalogue's Theme · Colours panel names these three roles more briefly.
+    if (name === "Brand") return "brand_primary";
+    if (name === "Page") return "page_background";
+    if (name === "Cards and pop-ups") return "card_background";
+    return FUNNEL_TOKEN_ROLES.find(role => role === name || FUNNEL_TOKEN_ROLE_LABELS[role] === name);
+  }
 }
 
 function selectOptions(control: CatalogueControl, binding: Binding | undefined): string {
-  const drawn = drawnText(control.drawn);
-  const scalar = binding?.kind === "scalar" ? binding : undefined;
-  const labels = new Set(scalar?.valueMap?.map(entry => entry.option));
-  if (scalar?.absentOption !== undefined) labels.add(scalar.absentOption);
-  if (labels.size === 0) labels.add(drawn);
-  const selected = labels.has(drawn) ? drawn : scalar?.absentOption;
-  return Array.from(labels, label => {
-    const text = escapeHtml(label);
-    return `<option value="${text}"${label === selected ? " selected" : ""}>${text}</option>`;
-  }).join("");
-}
-
-function widgetPreview(control: CatalogueControl): string {
-  if (control.t === "rule") {
-    return `${escapeHtml(drawnText(control.drawn) || "Always")} <span class="form-help">Edit ›</span>`;
+  if (binding?.kind !== "scalar") return "";
+  const options = new Map<string, { label: string; colour?: string }>();
+  if (binding.valueMap) {
+    for (const { option, stored } of binding.valueMap) {
+      options.set(option, { label: option, colour: typeof stored === "string" ? stored : undefined });
+    }
+  } else if (control.t === "color") {
+    for (const role of FUNNEL_TOKEN_ROLES) options.set(role, { label: FUNNEL_TOKEN_ROLE_LABELS[role], colour: role });
+  } else {
+    for (const option of control.options ?? []) options.set(option.label, { label: option.label });
   }
-
-  const drawn = control.drawn && typeof control.drawn === "object" ? control.drawn : {};
-  const add = "add" in drawn && typeof drawn.add === "string" ? `<p class="form-help">${escapeHtml(drawn.add)}</p>` : "";
-  if (control.t === "table") {
-    const headers = (control.cols ?? []).map(col => `<th scope="col">${escapeHtml(col)}</th>`).join("");
-    const rows = "rows" in drawn && Array.isArray(drawn.rows) ? drawn.rows : [];
-    const body = rows.map(row => {
-      const cells = Array.isArray(row) ? row.map(cell => `<td>${escapeHtml(drawnText(cell))}</td>`).join("") : "";
-      return `<tr>${cells}</tr>`;
-    }).join("");
-    return `<table><thead><tr>${headers}</tr></thead><tbody>${body}</tbody></table>${add}`;
+  if (binding.absentOption !== undefined && !options.has(binding.absentOption)) {
+    options.set(binding.absentOption, { label: binding.absentOption });
   }
-
-  const items = "items" in drawn && Array.isArray(drawn.items) ? drawn.items : [];
-  const list = items.map(item => {
-    const values = Array.isArray(item) ? item : [item];
-    return `<li>${values.map(value => escapeHtml(drawnText(value))).join(" ")}</li>`;
+  return Array.from(options, ([value, { label, colour }]) => {
+    const swatch = control.t === "color" ? colour ?? (value === binding.absentOption ? inheritedColour(binding) : undefined) : undefined;
+    const role = swatch ? ` data-insp-colour="${escapeHtml(swatch)}"` : "";
+    return `<option value="${escapeHtml(value)}"${role}${value === binding.absentOption ? " data-insp-absent selected" : ""}>${escapeHtml(label)}</option>`;
   }).join("");
-  return `<ul>${list}</ul>${add}`;
 }
 
 function renderFieldBody(control: CatalogueControl, binding: Binding | undefined, disabled: string): string {
   const type = control.t;
-  const needsSlot = type === "table" || type === "list" || type === "rule";
-  if (binding?.kind === "widget" || needsSlot) {
-    const widget = binding?.kind === "widget" ? escapeHtml(binding.widget) : "";
-    const preview = binding?.kind === "widget" || binding?.kind === "link" ? "" : widgetPreview(control);
-    return `<div data-insp-widget-slot="${widget}" data-insp-covers="${escapeHtml(control.id)}">${preview}</div>`;
+  if (binding?.kind === "widget" || type === "table" || type === "list" || type === "rule") {
+    const widget = binding?.kind === "widget" ? binding.widget : "";
+    let body = "";
+    if (type === "rule" && widget === "rules" && control.label === "Show when") {
+      body = '<output data-insp-rule-summary>Always</output>';
+    } else if (!binding && type === "table") {
+      // The other columns in this table are the section's mapped offer names.
+      const columns = control.id === "part-answers-table/action/where-each-answer-goes" ? ["Answer"] : control.cols ?? [];
+      const headers = columns.map(col => `<th scope="col">${escapeHtml(col)}</th>`).join("");
+      body = `<table><thead><tr>${headers}</tr></thead><tbody></tbody></table>`;
+    } else if (!binding && type === "list") {
+      body = "<ul></ul>";
+    }
+    return `<div data-insp-widget-slot="${escapeHtml(widget)}" data-insp-covers="${escapeHtml(control.id)}">${body}</div>`;
   }
   if (binding?.kind === "link") return "";
 
   const label = escapeHtml(control.label);
   const input = `data-insp-input aria-label="${label}"${disabled}`;
-  const drawn = drawnText(control.drawn);
+  const hint = !disabled && control.placeholder !== undefined ? ` placeholder="${escapeHtml(control.placeholder)}"` : "";
+  const absent = binding?.kind === "scalar" ? binding.absentOption ?? "" : "";
   switch (type) {
     case "text": {
       const suffix = control.suffix ? ` <span class="form-help">${escapeHtml(control.suffix)}</span>` : "";
-      return `<input class="form-input" type="text" ${input} value="${escapeHtml(drawn)}"${placeholder(control.placeholder)}>${suffix}`;
+      const partId = binding?.kind === "readonly" && binding.source === "computed" && binding.describe === "question_id"
+        ? " data-insp-record-id" : "";
+      return `<input class="form-input" type="text" ${input}${partId} value="${escapeHtml(absent)}"${hint}>${suffix}`;
     }
     case "num": {
-      // Number inputs discard words such as the catalogue's “No limit”. Show those as hints.
-      const numeric = Number.isFinite(Number(drawn));
-      const hint = control.placeholder ?? (numeric ? undefined : drawn);
       const unit = control.unit ? ` <span class="form-help">${escapeHtml(control.unit)}</span>` : "";
-      return `<input class="form-input" type="number" ${input} step="any" value="${numeric ? escapeHtml(drawn) : ""}"${placeholder(hint)}>${unit}`;
+      const value = absent && Number.isFinite(Number(absent)) ? escapeHtml(absent) : "";
+      return `<input class="form-input" type="number" ${input} step="any" value="${value}"${hint}>${unit}`;
     }
     case "area":
-      return `<textarea class="form-input" ${input}${placeholder(control.placeholder)}>${escapeHtml(drawn)}</textarea>`;
+      return `<textarea class="form-input" ${input}${hint}>${escapeHtml(absent)}</textarea>`;
     case "select":
-    case "color":
-      return `<select class="form-select" ${input}>${selectOptions(control, binding)}</select>`;
-    case "toggle":
-      return `<input type="checkbox" ${input}${control.drawn === true ? " checked" : ""}>`;
+    case "color": {
+      const unmapped = binding?.kind === "scalar" && !binding.valueMap
+        ? ` data-insp-unmapped-path="${escapeHtml(binding.path)}"` : "";
+      const fixed = unmapped && (type === "color" || control.options?.length) ? " data-insp-fixed-options" : "";
+      const inherited = type === "color" && binding?.kind === "scalar" ? inheritedColour(binding) : undefined;
+      const fallback = inherited ? ` data-insp-inherited-colour="${escapeHtml(inherited)}"` : "";
+      const select = `<select class="form-select" ${input}${unmapped}${fixed}${fallback}>${selectOptions(control, binding)}</select>`;
+      return type === "color" ? `<div class="lg-insp-colour"><i data-insp-swatch aria-hidden="true"></i>${select}</div>` : select;
+    }
+    case "toggle": {
+      // Match inputValue in engine.ts: an unmapped boolean represents absentOption.
+      // Only infer on when the two positions have distinct binding meanings.
+      let defaultOn = "";
+      if (binding?.kind === "scalar" && binding.absentOption !== undefined && binding.valueMap) {
+        const on = binding.valueMap.find(item => item.stored === true)?.option ?? binding.absentOption;
+        const off = binding.valueMap.find(item => item.stored === false)?.option ?? binding.absentOption;
+        if (on === binding.absentOption && off !== binding.absentOption) {
+          defaultOn = ` checked data-insp-default-on-path="${escapeHtml(binding.path)}"`;
+        }
+      }
+      return `<label class="lg-insp-toggle"><input type="checkbox" role="switch" ${input}${defaultOn}><span class="form-label">${label}</span></label>`;
+    }
     case "chips":
     case "pics": {
-      const buttons = (control.options ?? []).map(option => {
+      const buttons = choiceOptions(control, binding).map(option => {
         const text = escapeHtml(option.label);
-        return `<button type="button" data-insp-option="${text}" aria-pressed="false"${disabled}>${text}</button>`;
+        const drawing = type === "pics" ? pictureDrawing(option) : "";
+        const pressed = binding?.kind === "scalar" && option.label === binding.absentOption;
+        return `<button type="button" data-insp-option="${text}" aria-label="${text}" aria-pressed="${pressed}"${disabled}>${drawing}${text}</button>`;
       }).join("");
-      return `<div class="studio-segmented" role="group" aria-label="${label}">${buttons}</div>`;
+      return `<div class="studio-segmented lg-insp-${type}" role="group" aria-label="${label}">${buttons}</div>`;
     }
-    case "btns":
-      return (control.options ?? []).map(option => {
-        const action = binding?.kind === "action" ? binding.action : option.label;
-        return `<button type="button" data-insp-action="${escapeHtml(action)}"${disabled}>${escapeHtml(option.label)}</button>`;
+    case "btns": {
+      const buttons = actionCaptions(control).map(caption => {
+        const action = binding?.kind === "action" ? binding.action : caption;
+        return `<button type="button" data-insp-action="${escapeHtml(action)}"${disabled}>${escapeHtml(caption)}</button>`;
       }).join("");
+      return `<div class="lg-insp-buttons">${buttons}</div>`;
+    }
     case "group":
     case "note":
       return "";
@@ -104,34 +213,323 @@ export function renderControl(control: CatalogueControl, binding: Binding | unde
   const label = escapeHtml(control.label);
   if (control.t === "note") return `<p class="form-help lg-insp-note">${label}</p>`;
   if (control.t === "group") {
-    // Groups are structural. Resolve each child's own binding, including inside nested disclosures.
     const children = (control.items ?? []).map(child => {
       const spec = SPEC_FILES.find(file => Object.hasOwn(file.bindings, child.id));
       return renderControl(child, spec?.bindings[child.id]);
     }).join("");
-    return `<details class="lg-insp-group" data-insp-group="${id}"><summary>${label}</summary>${children}</details>`;
+    return `<details class="lg-insp-group" data-insp-group="${id}"${control.open ? " open" : ""}><summary>${label}</summary>${children}</details>`;
   }
 
-  const state = binding === undefined ? " data-insp-pending" : binding.kind === "readonly" ? " data-insp-readonly" : "";
+  const state = binding === undefined ? ' data-insp-pending aria-disabled="true"' : binding.kind === "readonly" ? " data-insp-readonly" : "";
   let caption = `<span class="form-label">${label}</span>`;
   if (binding?.kind === "link") {
     const href = escapeHtml(binding.to);
-    if (control.label === "" && control.t === "btns") {
-      // Some catalogue rows use only button captions.
-      caption += (control.options ?? []).map(option => `<a href="${href}">${escapeHtml(option.label)} ›</a>`).join(" ");
+    if (control.t === "btns" && (control.label === "" || fixedActionCaptions.has(control.id))) {
+      const links = actionCaptions(control).map(text =>
+        `<a href="${href}">${escapeHtml(text)}${text.endsWith("›") ? "" : " ›"}</a>`).join("");
+      caption += `<div class="lg-insp-buttons">${links}</div>`;
     } else {
       caption = `<a href="${href}">${caption} ›</a>`;
     }
+  } else if (control.t === "toggle" && binding?.kind !== "widget") {
+    caption = ""; // The native switch and its label form a single clickable row.
   }
   const body = renderFieldBody(control, binding, state ? " disabled" : "");
-  return `<div class="form-group lg-inspector-field lg-insp-control" data-insp-control="${id}" data-insp-type="${escapeHtml(control.t)}"${state}>${caption}${body}</div>`;
+  const pending = binding === undefined ? '<span class="form-help" data-insp-pending-note>Not available yet</span>' : "";
+  return `<div class="form-group lg-inspector-field lg-insp-control" data-insp-control="${id}" data-insp-type="${escapeHtml(control.t)}"${state}>${caption}${body}${pending}</div>`;
 }
 
+// The engine populates scalars from its bound record. Read-only decorations run
+// after Studio has selected the part and composed its human-labelled sentence
+// (ui-section-studio.ts, selectComponent and renderConditionSentences).
+const displayScript = `
+(function () {
+  function mount() {
+    var inspector = window.__LG_INSPECTOR__;
+    var studio = inspector && inspector.studio;
+    var root = document.querySelector('[data-insp-root]');
+    if (!root || !studio) return;
+    var metaEl = document.getElementById('lg-studio-meta');
+    var meta = metaEl ? JSON.parse(metaEl.textContent) : {};
+    var palette = meta.roles || {};
+    var appliedRule;
+
+    function each(el, selector, fn) {
+      Array.prototype.forEach.call(el.querySelectorAll(selector), fn);
+    }
+    function recordValue(record, path) {
+      return path.split('.').reduce(function (parent, key) {
+        return parent && Object.prototype.hasOwnProperty.call(parent, key) ? parent[key] : undefined;
+      }, record);
+    }
+    function paintSwatch(select) {
+      var swatch = select.parentNode.querySelector('[data-insp-swatch]');
+      if (!swatch) return;
+      var colour = select.value;
+      var inherited = !colour;
+      each(select, 'option', function (option) {
+        if (option.value === select.value) {
+          inherited = option.hasAttribute('data-insp-absent');
+          colour = option.getAttribute('data-insp-colour') || option.getAttribute('title') || colour;
+        }
+      });
+      var backing = select.getAttribute('data-insp-inherited-colour');
+      if (inherited && backing) {
+        // renderSectionOverrideSwatches (ui-section-studio.ts:16307) resolves
+        // section palette aliases and legacy hex values for this role.
+        var source = document.querySelector('[data-section-role-swatch="' + backing + '"]');
+        var resolved = source && (source.style.backgroundColor || source.style.background);
+        if (resolved) {
+          swatch.style.backgroundColor = resolved;
+          return;
+        }
+        colour = backing;
+      }
+      var roleColour = Object.prototype.hasOwnProperty.call(palette, colour) ? palette[colour] : '';
+      var literal = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(colour) ? colour : '';
+      swatch.style.backgroundColor = roleColour || literal;
+    }
+    function populateUnmapped(select, record) {
+      var value = recordValue(record, select.getAttribute('data-insp-unmapped-path'));
+      var previous = select.querySelector('[data-insp-record-option]');
+      if (previous) select.removeChild(previous);
+      if (value === null || value === undefined) {
+        var absent = select.querySelector('[data-insp-absent]');
+        select.value = absent ? absent.value : '';
+        return;
+      }
+      var stored = typeof value === 'string' ? value : JSON.stringify(value);
+      var known = Array.prototype.some.call(select.querySelectorAll('option'), function (option) { return option.value === stored; });
+      if (!known) {
+        var option = document.createElement('option');
+        option.setAttribute('data-insp-record-option', '');
+        option.value = stored;
+        var fixed = select.hasAttribute('data-insp-fixed-options');
+        option.textContent = fixed ? 'Custom (kept)' : stored;
+        if (fixed) {
+          option.setAttribute('data-insp-custom-kept', '');
+          option.setAttribute('title', stored);
+          option.setAttribute('disabled', '');
+          option.setAttribute('selected', '');
+        }
+        select.appendChild(option);
+      }
+      select.value = stored;
+    }
+    // Raw Apply can change the condition before the Studio's rule controls are
+    // repopulated. Use their field/operator vocabulary and the source question's
+    // own answers (ui-section-studio.ts:6464, 6610, 13161) for that draft.
+    function appliedRuleSentence(cond) {
+      var when = document.querySelector('[data-inspector-cond="when"]');
+      var ops = document.querySelector('[data-inspector-cond="op"]');
+      var content = studio.state().content;
+      function optionLabel(select, value) {
+        var option = select && Array.prototype.find.call(select.querySelectorAll('option'), function (o) { return o.value === value; });
+        return option && option.textContent;
+      }
+      function findSource(nodes, name) {
+        for (var i = 0; i < nodes.length; i++) {
+          var node = nodes[i];
+          if (node.internal_field === name) return node;
+          var child = node.children && findSource(node.children, name);
+          if (child) return child;
+        }
+      }
+      function clause(leaf) {
+        if (!leaf || !leaf.when) return '';
+        var node = findSource(content.components, leaf.when) || {};
+        var props = node.props || {};
+        var dynamic = (meta.dyn_rule_fields || []).find(function (field) { return field.internal_field === leaf.when; });
+        var field = (dynamic && dynamic.label) || optionLabel(when, leaf.when) || props.label || leaf.when;
+        var op = leaf.op || 'eq';
+        var operator = optionLabel(ops, op) || op;
+        var choices = dynamic ? dynamic.choices : node.choices;
+        if (dynamic && dynamic.stored_choices && dynamic.stored_choices.length) choices = dynamic.stored_choices;
+        var nodeType = node.answer_type || (meta.types && meta.types[node.type] || {}).produces;
+        function valueLabel(value) {
+          if (!dynamic && nodeType === 'boolean') {
+            if (value === true) return props.yesLabel || 'Yes';
+            if (value === false) return props.noLabel || 'No';
+          }
+          var choice = (choices || []).find(function (item) {
+            return String('stored' in item ? item.stored : item.value) === String(value);
+          });
+          return (choice && choice.label) || String(value);
+        }
+        if (op === 'range') return field + ' is ' + operator + ' ' + leaf.from + ' and ' + leaf.to;
+        if (op === 'in' || op === 'not_in') {
+          var values = Array.isArray(leaf.values) ? leaf.values : [];
+          return field + ' is ' + operator + ': ' + values.map(valueLabel).join(', ');
+        }
+        return field + ' ' + (op === 'eq' || op === 'neq' ? '' : 'is ') + operator + ' ' + valueLabel(leaf.value);
+      }
+      var clauses = (Array.isArray(cond.conditions) ? cond.conditions : [cond]).map(clause).filter(Boolean);
+      return clauses.length ? 'Show this question when ' + clauses.join(cond.match === 'any' ? ' OR ' : ' AND ') : 'Always';
+    }
+    function refresh(selection) {
+      var record = studio.selected();
+      if (appliedRule && appliedRule.owner !== record) appliedRule = null;
+      if (selection && appliedRule) appliedRule.pending = false;
+      if (!record) return;
+      each(root, '[data-insp-entry]', function (panel) {
+        if (panel.hidden) return;
+        each(panel, '[data-insp-record-id]', function (input) { input.value = record.question_id || ''; });
+        each(panel, '[data-insp-rule-summary]', function (output) {
+          var cond = appliedRule && appliedRule.pending ? appliedRule.conditional : record.conditional;
+          var hasRule = cond && (cond.when || (cond.conditions && cond.conditions.length));
+          if (!hasRule) output.textContent = 'Always';
+          else if (appliedRule) output.textContent = appliedRuleSentence(cond);
+          else {
+            var sentence = document.querySelector('[data-cond-sentence]');
+            output.textContent = sentence ? sentence.textContent : '';
+          }
+        });
+        if (selection) {
+          each(panel, '[data-insp-unmapped-path]', function (select) { populateUnmapped(select, record); });
+          each(panel, '[data-insp-default-on-path]', function (input) {
+            var stored = recordValue(record, input.getAttribute('data-insp-default-on-path'));
+            input.checked = stored === undefined || stored === true;
+          });
+        }
+        each(panel, '.lg-insp-colour select', paintSwatch);
+      });
+    }
+    root.addEventListener('click', function (event) {
+      var apply = event.target.closest('[data-raw-apply]');
+      if (!apply || !apply.hidden) return;
+      // advanced.ts publishes the accepted binder scratch in View after Apply.
+      // A rejected edit leaves the editor open and the preview hidden.
+      var slot = apply.closest('[data-insp-widget-slot="advanced"]');
+      var preview = slot && slot.querySelector('[data-raw-preview]');
+      if (!preview || preview.hidden || !preview.textContent) return;
+      var record = studio.selected();
+      var draft = JSON.parse(preview.textContent);
+      if (!record || draft.question_id !== record.question_id) return;
+      if (!appliedRule && JSON.stringify(draft.conditional) === JSON.stringify(record.conditional)) return;
+      appliedRule = { owner: record, pending: true, conditional: draft.conditional };
+      refresh(false);
+    });
+    root.addEventListener('change', function (event) {
+      var select = event.target;
+      if (select.tagName !== 'SELECT') return;
+      var kept = select.querySelector('[data-insp-record-option]');
+      if (kept && kept.value !== select.value) select.removeChild(kept);
+      paintSwatch(select);
+    });
+    studio.on('select', function () { refresh(true); });
+    studio.on('change', function () { refresh(false); });
+    // Studio paints section swatches after its change notification. A native
+    // palette change bubbles here once its own select listener has finished.
+    document.addEventListener('change', function (event) {
+      if (event.target.hasAttribute('data-section-role')) refresh(false);
+    });
+    refresh(true);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
+  else mount();
+}());`;
+
+// Catalogue index.html, approved admin chrome and picture choices. Scope the
+// stylesheet to the V2 root and let native checked/pressed/selected state drive it.
+const inspectorStyles = `
+[data-insp-root] {
+  --insp-line: #E4E8EF;
+  --insp-muted: #6B7486;
+  --insp-faint: #8A93A3;
+  --insp-navy: #1B3A5C;
+  --insp-tint: #EAF0F6;
+  --insp-font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+[data-insp-root] .studio-tabs { display: flex; gap: 3px; border-bottom: 1px solid var(--insp-line); padding-bottom: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+[data-insp-root] [data-insp-tab-btn] { font: 600 11px var(--insp-font); padding: 3px 8px; border-radius: 6px; color: var(--insp-faint); background: none; border: 0; cursor: pointer; }
+[data-insp-root] [data-insp-tab-btn][aria-selected="true"] { background: var(--insp-tint); color: var(--insp-navy); }
+[data-insp-root] :is([data-insp-tab-btn], [data-insp-option], [role="switch"], [data-insp-action]):focus-visible { outline: 2px solid var(--insp-navy); outline-offset: 1px; }
+[data-insp-root] .studio-segmented:is(.lg-insp-chips, .lg-insp-pics) { width: 100%; padding: 0; margin: 0; background: none; border-radius: 0; }
+[data-insp-root] .lg-insp-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+[data-insp-root] .lg-insp-chips button { flex: none; border: 1px solid var(--insp-line); border-radius: 999px; padding: 2px 8px; font: 400 11px var(--insp-font); color: var(--insp-muted); background: #fff; }
+[data-insp-root] .lg-insp-chips button[aria-pressed="true"] { background: var(--insp-navy); border-color: var(--insp-navy); color: #fff; opacity: 1; }
+[data-insp-root] .lg-insp-pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 5px; }
+[data-insp-root] .lg-insp-pics button { flex: none; border: 1px solid var(--insp-line); border-radius: 8px; padding: 6px 4px 4px; text-align: center; font: 400 10px var(--insp-font); color: var(--insp-muted); background: #fff; }
+[data-insp-root] .lg-insp-pics button[aria-pressed="true"] { border: 2px solid var(--insp-navy); color: var(--insp-navy); font-weight: 600; padding: 5px 3px 3px; opacity: 1; }
+[data-insp-root] [data-insp-drawing] { height: 30px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px; margin-bottom: 3px; }
+[data-insp-root] [data-insp-drawing] * { box-sizing: border-box; }
+[data-insp-root] [data-insp-drawing] [style*="display:flex"] { flex-wrap: nowrap; row-gap: normal; }
+[data-insp-root] .lg-insp-toggle { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+[data-insp-root] .lg-insp-toggle .form-label { margin: 0; font: 400 11.5px var(--insp-font); }
+[data-insp-root] .lg-insp-toggle input { appearance: none; box-sizing: border-box; width: 26px; height: 15px; padding: 0; margin: 0; border: 0; border-radius: 999px; background: #cfd6e1; position: relative; flex: none; }
+[data-insp-root] .lg-insp-toggle input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #fff; }
+[data-insp-root] .lg-insp-toggle input:checked { background: var(--insp-navy); }
+[data-insp-root] .lg-insp-toggle input:checked::after { left: 13px; }
+[data-insp-root] .lg-insp-colour { display: flex; align-items: center; gap: 8px; border: 1px solid #E1E6EE; border-radius: 7px; padding: 4px 8px; font-size: 11.5px; }
+[data-insp-root] .lg-insp-colour .form-select { flex: 1; min-width: 0; padding: 0; border: 0; background-color: transparent; font: inherit; color: inherit; }
+[data-insp-root] [data-insp-swatch] { width: 16px; height: 16px; border-radius: 4px; border: 1px solid #d7dde6; flex: none; }
+[data-insp-root] .lg-insp-buttons { display: flex; flex-wrap: wrap; gap: 5px; }
+[data-insp-root] .lg-insp-buttons > :is(button, a),
+[data-insp-root] [data-insp-widget-slot="advanced"] > :is([data-raw-view], [data-raw-edit]) { display: inline-block; background: #fff; color: var(--insp-navy); border: 1px solid var(--insp-line); border-radius: 7px; padding: 5px 12px; font: 600 11.5px var(--insp-font); }
+[data-insp-root] .lg-insp-buttons > :first-child,
+[data-insp-root] [data-insp-widget-slot="advanced"] > [data-raw-view] { background: var(--insp-navy); color: #fff; border-color: var(--insp-navy); }
+[data-insp-root] .lg-insp-group { margin-top: 8px; border-top: 1px dashed var(--insp-line); padding-top: 6px; }
+[data-insp-root] .lg-insp-group > summary { cursor: pointer; font: 600 11px var(--insp-font); color: var(--insp-navy); }
+[data-insp-root] [data-insp-rule-summary] { display: block; min-height: 28px; padding: 5px 8px; border: 1px solid #E1E6EE; border-radius: 7px; font: 400 11.5px var(--insp-font); }
+[data-insp-root] [data-insp-pending-note] { display: block; margin-top: 4px; color: var(--insp-muted); }
+[data-insp-drawing] .m{display:block}
+[data-insp-drawing] .m-bf{width:80%;height:12px;border-radius:4px;background:#A00101}
+[data-insp-drawing] .m-bo{width:80%;height:12px;border-radius:4px;border:1.5px solid #A00101}
+[data-insp-drawing] .m-bs{width:80%;height:12px;border-radius:4px;background:#f3d4d4}
+[data-insp-drawing] .m-bl{font-size:9px;color:#A00101;text-decoration:underline}
+[data-insp-drawing] .m-row{display:flex;gap:3px;width:84%}
+[data-insp-drawing] .m-row span{flex:1;height:10px;border-radius:2px;background:#cfd6e1}
+[data-insp-drawing] .m-col{display:flex;flex-direction:column;gap:2px;width:80%}
+[data-insp-drawing] .m-col span{height:6px;border-radius:2px;background:#cfd6e1}
+[data-insp-drawing] .m-g2{display:grid;grid-template-columns:1fr 1fr;gap:2px;width:70%}
+[data-insp-drawing] .m-g2 span{height:10px;border-radius:2px;background:#cfd6e1}
+[data-insp-drawing] .m-g3{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;width:80%}
+[data-insp-drawing] .m-g3 span{height:10px;border-radius:2px;background:#cfd6e1}
+[data-insp-drawing] .m-g4{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;width:84%}
+[data-insp-drawing] .m-g4 span{height:10px;border-radius:2px;background:#cfd6e1}
+[data-insp-drawing] .m-tile{width:28px;height:28px;border-radius:4px;background:linear-gradient(#cfd6e1 70%,#A00101 70%)}
+[data-insp-drawing] .m-icon{width:28px;height:18px;border:1px solid #cfd6e1;border-radius:4px;display:flex;align-items:center;gap:3px;padding:0 3px}
+[data-insp-drawing] .m-icon::before{content:"";width:6px;height:6px;border-radius:50%;background:#8A93A3}
+[data-insp-drawing] .m-radio{display:flex;flex-direction:column;gap:2px;width:80%}
+[data-insp-drawing] .m-radio span{height:8px;border:1px solid #cfd6e1;border-radius:3px;position:relative}
+[data-insp-drawing] .m-radio span::before{content:"";position:absolute;left:2px;top:1px;width:4px;height:4px;border-radius:50%;border:1px solid #8A93A3}
+[data-insp-drawing] .m-bar{width:80%;height:4px;border-radius:2px;background:#cfd6e1;position:relative}
+[data-insp-drawing] .m-bar::after{content:"";position:absolute;inset:0 45% 0 0;background:#22B04B;border-radius:2px}
+[data-insp-drawing] .m-ring{width:20px;height:20px;border-radius:50%;border:3px solid #cfd6e1;border-top-color:#22B04B}
+[data-insp-drawing] .m-dots{display:flex;gap:3px}
+[data-insp-drawing] .m-dots span{width:5px;height:5px;border-radius:50%;background:#cfd6e1}
+[data-insp-drawing] .m-dots span:first-child{background:#22B04B}
+[data-insp-drawing] .m-steps{display:flex;gap:2px;width:84%}
+[data-insp-drawing] .m-steps span{flex:1;height:3px;background:#cfd6e1}
+[data-insp-drawing] .m-steps span:first-child{background:#1B3A5C}
+[data-insp-drawing] .m-num{display:flex;gap:3px}
+[data-insp-drawing] .m-num span{width:9px;height:9px;border-radius:50%;border:1px solid #8A93A3;font-size:6px}
+[data-insp-drawing] .m-card{width:78%;height:18px;border-radius:4px;background:#e9edf3}
+[data-insp-drawing] .m-cardo{width:78%;height:18px;border-radius:4px;border:1px solid #cfd6e1}
+[data-insp-drawing] .m-sheet{width:60%;height:26px;border:1px solid #cfd6e1;border-radius:3px;position:relative}
+[data-insp-drawing] .m-sheet::after{content:"";position:absolute;left:0;right:0;bottom:0;height:11px;background:#cfd6e1;border-radius:3px 3px 0 0}
+[data-insp-drawing] .m-pop{width:60%;height:26px;background:#8A93A3;border-radius:3px;display:grid;place-items:center}
+[data-insp-drawing] .m-pop::after{content:"";width:60%;height:12px;background:#fff;border-radius:2px}
+[data-insp-drawing] .m-full{width:60%;height:26px;background:#cfd6e1;border-radius:3px}
+[data-insp-drawing] .m-dd{width:80%;height:12px;border:1px solid #cfd6e1;border-radius:3px;position:relative}
+[data-insp-drawing] .m-dd::after{content:"▾";position:absolute;right:2px;top:-2px;font-size:8px;color:#8A93A3}
+[data-insp-drawing] .m-sl{width:80%;height:3px;background:#cfd6e1;position:relative}
+[data-insp-drawing] .m-sl::after{content:"";position:absolute;left:45%;top:-4px;width:10px;height:10px;border-radius:50%;background:#1B3A5C}
+[data-insp-drawing] .m-seg{display:flex;width:80%;border:1px solid #cfd6e1;border-radius:3px;overflow:hidden}
+[data-insp-drawing] .m-seg span{flex:1;height:10px}
+[data-insp-drawing] .m-seg span:first-child{background:#1B3A5C}
+`;
+
 export function renderTabStrip(entry: CatalogueEntry): string {
-  if (entry.tabs.length < 2) return "";
+  // renderInspectorV2 emits one strip per part. Include shared assets once per
+  // inspector, including when its first part has a single tab.
+  const firstPart = CATALOGUE.find(item => item.kind === "part");
+  const assets = entry.id === firstPart?.id
+    ? `<style data-insp-styles>${inspectorStyles}</style><script data-insp-display>${displayScript}</script>` : "";
+  if (entry.tabs.length < 2) return assets;
   const buttons = entry.tabs.map((tab, index) => {
     const label = escapeHtml(tab);
     return `<button type="button" class="studio-tab" role="tab" data-insp-tab-btn="${label}" aria-selected="${index === 0}">${label}</button>`;
   }).join("");
-  return `<div class="studio-tabs" role="tablist">${buttons}</div>`;
+  return assets + `<div class="studio-tabs" role="tablist">${buttons}</div>`;
 }
