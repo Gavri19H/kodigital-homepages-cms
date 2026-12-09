@@ -1,7 +1,7 @@
 import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import { defaultVisualProps } from "../../../public/leadgen/dynamic/l6/visual-model";
-import { dynComponents } from "../../../public/leadgen/dynamic/registry";
+import { dynComponents, type DynLane } from "../../../public/leadgen/dynamic/registry";
 import { escapeHtml } from "../../templates/layout";
 import { dynLibraryTiles } from "../dynamic/slots";
 import { CATALOGUE } from "../inspector/catalogue.generated";
@@ -23,12 +23,13 @@ const parts = CATALOGUE.filter(entry => entry.kind === "part" && !entry.inside &
 
 // Registration takes place after module initialization. This also lets a
 // pending type pick up its tile's real defaults as soon as its pack lands.
-function dynamicTile(type: string, label?: string, fallbackProps?: PartType["defaultProps"]): PartType {
+function dynamicTile(type: string, lane?: DynLane, fallbackProps?: PartType["defaultProps"]): PartType {
   return {
     type,
     get defaultProps() {
       ensureDynamicRegistered();
-      return dynLibraryTiles().find(tile => tile.defaultType === type && (!label || tile.label === label))?.defaultProps ?? fallbackProps;
+      const tile = dynLibraryTiles().find(item => item.defaultType === type && (!lane || item.lane === lane));
+      return tile?.defaultProps ?? fallbackProps;
     },
   };
 }
@@ -62,7 +63,7 @@ const storedParts: Readonly<Record<string, PartType>> = {
   "part-beforeafter": { type: "ImageBlock", defaultProps: { dyn: { compare: {} } } },
   "part-table": dynamicTile("Table"),
   "part-divider": { type: "Spacer", defaultProps: { variant: "line" } },
-  "part-iconlist": dynamicTile("TextBlock", "Icon list", { role: "body", dyn: { icon_list: {} } }),
+  "part-iconlist": dynamicTile("TextBlock", "iconlist", { role: "body", dyn: { icon_list: {} } }),
   "part-trust": { type: "TrustBar" },
   "part-legal": { type: "LegalNote" },
   "part-card": { type: "CardPanel" },
