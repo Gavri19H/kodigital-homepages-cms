@@ -5,14 +5,16 @@ import * as slots from "../src/admin/leadgen/dynamic/slots";
 import { registerInspectorWidget } from "../src/admin/leadgen/inspector/adapter";
 import * as specs from "../src/admin/leadgen/inspector/spec";
 import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
+import admin from "../src/admin/router";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+import { createDb, env } from "./helpers/x06-a2-sqlite";
 
 const group = groups[0]!;
 const answers = "part-choice/content/answers";
 const reportName = "part-choice/action/name-in-reports";
 const widget = "review-choice-look";
 const path = "props.dyn.choice_look";
-const sectionId = "lgs_choices";
+const sectionId = "lgs_00000000000000000000000001";
 const choice = { type: "ButtonAnswerGroup" as const, question_id: "q_choice", question_key: "saved_key",
   props: { dyn: { choice_look: { phone_cols: 1 } } } };
 
@@ -149,6 +151,24 @@ it("keeps a touched group with an unsuccessful populate out of the save request"
   expect(ui.fetch).not.toHaveBeenCalled();
 });
 
+// contract part-answers-table#A1, L1-22 (re-applied by L1-INT2-1)
+async function queueUnlockReplies(ui: ReturnType<typeof studio>) {
+  const db = createDb();
+  try {
+    db.prepare(`INSERT INTO leadgen_sections (public_id, section_name, activity, vertical, headline_text, content_json)
+      VALUES (?, 'Choices', 'quote_funnel', 'finance', 'Pick one', ?)`).run(sectionId, JSON.stringify(ui.state.content));
+    const bindings = env(db);
+    const sectionPath = "/api/admin/leadgen/sections/" + sectionId;
+    for (const url of [sectionPath + "/usage", sectionPath]) {
+      const reply = await admin.request(url, { method: "GET" }, bindings);
+      expect(reply.status, url).toBe(200);
+      ui.fetch.mockResolvedValueOnce(reply);
+    }
+  } finally {
+    db.close();
+  }
+}
+
 it("dismisses the in-page Unlock dialog on Escape and ignores approval from the dismissed dialog", async () => {
   const ui = studio();
   const create = ui.document.createElement;
@@ -159,7 +179,7 @@ it("dismisses the in-page Unlock dialog on Escape and ignores approval from the 
     return element;
   });
   // contract C28, W0F-7
-  ui.fetch.mockResolvedValueOnce(Response.json({ usage: { variants: [], rules: [] }, live_funnels: 0 }));
+  await queueUnlockReplies(ui);
   const touched = vi.spyOn(ui.inspector, "onInput");
   const field = ui.field(reportName);
   const opener = field.querySelector("button")!;
@@ -167,9 +187,10 @@ it("dismisses the in-page Unlock dialog on Escape and ignores approval from the 
   await vi.waitFor(() => expect(field.querySelector("dialog[open]")).not.toBeNull());
   const dialog = field.querySelector("dialog[open]")!;
   expect(showModal).toHaveBeenCalledOnce();
+  expect(dialog.textContent).toContain("No offer maps or routing rules reference this field.");
   expect(dialog.textContent).toContain("Used in 0 live funnels.");
   const buttons = dialog.querySelectorAll("button");
-  expect(buttons.map(btn => btn.textContent)).toEqual(["Cancel", "Unlock"]);
+  expect(buttons.map(btn => btn.textContent)).toEqual(["Keep locked", "Unlock"]);
   expect(buttons[0]!.focused).toBe(true);
   dialog.fire("cancel");
   buttons[1]!.click();
@@ -184,7 +205,7 @@ it("dismisses the in-page Unlock dialog on Escape and ignores approval from the 
 it("checks the current selection again when approving an open Unlock dialog", async () => {
   const ui = studio();
   // contract C28, W0F-7
-  ui.fetch.mockResolvedValueOnce(Response.json({ usage: { variants: [], rules: [] }, live_funnels: 0 }));
+  await queueUnlockReplies(ui);
   const touched = vi.spyOn(ui.inspector, "onInput");
   const field = ui.field(reportName);
   field.querySelector("button")!.click();
@@ -194,5 +215,6 @@ it("checks the current selection again when approving an open Unlock dialog", as
   expect(field.querySelector("dialog")).toBeNull();
   expect(field.querySelector("input")!.disabled).toBe(true);
   expect(touched).not.toHaveBeenCalled();
+  expect(ui.confirm).not.toHaveBeenCalled();
   expect(ui.state.content.components).toEqual([choice]);
 });

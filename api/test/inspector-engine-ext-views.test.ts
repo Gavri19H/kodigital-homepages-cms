@@ -99,7 +99,11 @@ describe("C2 catalogue panels and views", () => {
   });
 
   it("passes the config of each slot to the server HTML hook, including nested slots of the same widget", () => {
-    const widget = "list";
+    // L4-03 replaced the pinned state (L1-INT2-1)
+    const widget = "test-slot-hook";
+    if (!adapter.inspectorWidgets().some(def => def.id === widget)) {
+      adapter.registerInspectorWidget({ id: widget, lane: "1", owns: [], source: { kind: "script", html: () => "", script: "" } });
+    }
     const binding = (id: string, groupKey: string): WidgetBinding =>
       ({ kind: "widget", widget, owns: [], covers: [id], config: { groupKey } });
     const original = adapter.widgetServerHtml;

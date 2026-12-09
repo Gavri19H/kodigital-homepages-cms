@@ -1661,7 +1661,7 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     // other key here.
     // contract theme-header#N6, L8a-12 — header.background_role adds one design key.
     // contract theme-header#N2, L8a-13
-    expect(ENUMERATED_TOTAL).toBe(145);
+    expect(ENUMERATED_TOTAL).toBe(146); // contract theme-header#N8, L8a-14 — header.tagline_source adds one design key
   });
 
   it("the probe page is a REAL funnel page — and renders none of the surfaces the mis-targeted keys hid behind", () => {
@@ -1760,7 +1760,7 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
     // Gap-fix G2 row 2: 74 -> 75 with `progress.sticky`.
     // contract theme-header#A7, L8a-12 — header.background_role adds one dotted frame member.
     // contract theme-header#N2, L8a-13
-    expect(frameMemberPaths.length, "every dotted frame member is scanned, not a subset").toBe(77);
+    expect(frameMemberPaths.length, "every dotted frame member is scanned, not a subset").toBe(78); // contract theme-header#N8, L8a-14 — header.tagline_source adds one dotted frame member
     const offeredFrameControls = frameMemberPaths.filter((k) => offeredIn(k).length > 0).sort();
     // The MEASURED set, pinned WHOLE rather than as a floor somebody chose: a
     // control added, renamed or deleted moves this list. Every entry was read

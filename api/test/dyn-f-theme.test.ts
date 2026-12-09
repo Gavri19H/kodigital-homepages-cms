@@ -203,7 +203,8 @@ it("renders and initializes both registered sections of a theme tab in order and
   expect(window.sectionOrder).toEqual(keys);
   forms[1]!.querySelector("input")!.value = "0";
   forms[1]!.fire("submit");
-  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(JSON.parse(forms[1]!.getAttribute("data-dyn-values")!)).toMatchObject({ duration: 0 }));
+  expect(reload).not.toHaveBeenCalled(); // contract C6, L8b-01
   expect(await getThemeRecord(kv, navy.id)).toEqual({ ...navy, dyn: { ...dyn, popup: { duration: 0, easing: "linear" } } });
 });
 

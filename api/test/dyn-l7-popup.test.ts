@@ -315,7 +315,7 @@ describe("L7 pop-up pages", () => {
     expect(h.leave).toHaveBeenCalledTimes(1);
     expect(h.emit.mock.calls).toEqual([
       ["popup_shown", { popup: "notice", source: "button", rule: undefined }],
-      ["popup_closed", { popup: "notice", reason }],
+      ["popup_closed", { popup: "notice", source: "button", reason }], // contract B21, L7b-19
     ]);
     expect(h.next).not.toHaveBeenCalled();
   });
@@ -344,7 +344,8 @@ describe("L7 pop-up pages", () => {
       expect(event.target.closest("[data-lg-continue]")).toBeTruthy();
       expect(h.find(openHost)).toBeNull();
       expect(h.runtime.c("beforeNext", 0)).toBeUndefined();
-      expect(h.emit).toHaveBeenCalledWith("popup_converted", { popup: "notice" });
+      // contract B21, L7b-19
+      expect(h.emit).toHaveBeenCalledWith("popup_converted", { popup: "notice", source: "button" });
       h.show(2);
     });
     h.root.addEventListener("click", rootClick);
@@ -357,7 +358,8 @@ describe("L7 pop-up pages", () => {
     expect(h.leave.mock.calls.filter(([i]) => i === 1)).toEqual([[1, h.config[1]]]);
     // X3 P6: a converted pop-up reports the conversion only (live: Claim sends converted, never dismissed).
     expect(h.emit.mock.calls.map(([name]) => name)).toEqual(["popup_shown", "popup_converted", "lg-dyn-popup-ended"]);
-    expect(h.emit).toHaveBeenLastCalledWith("lg-dyn-popup-ended", { popup: "notice", reason: "continue" });
+    // contract B21, L7b-19
+    expect(h.emit).toHaveBeenLastCalledWith("lg-dyn-popup-ended", { popup: "notice", source: "button", reason: "continue" });
   });
 
   it("counts a button before its action stops propagation and deduplicates later taps and close conversions", () => {
@@ -366,7 +368,8 @@ describe("L7 pop-up pages", () => {
     click(h.find("[data-lg-dyn-close]"));
     expect(h.emit).toHaveBeenCalledTimes(1);
     const action = vi.fn((event: MiniEvent) => {
-      expect(h.emit).toHaveBeenLastCalledWith("popup_converted", { popup: "notice" });
+      // contract B21, L7b-19
+      expect(h.emit).toHaveBeenLastCalledWith("popup_converted", { popup: "notice", source: "button" });
       event.stopPropagation();
     });
     h.find("#apply").addEventListener("click", action);
@@ -402,10 +405,11 @@ describe("L7 pop-up pages", () => {
     vi.runAllTimers();
     h.runtime.actions[ACTION_OPEN_POPUP]!({ section: "notice", via: "link", source: "button" });
     click(h.find("#terms"));
+    // contract B21, L7b-19
     expect(h.emit.mock.calls).toEqual([
-      ["popup_shown", { popup: "notice", source: "rule", rule: undefined }], ["popup_converted", { popup: "notice" }],
-      ["lg-dyn-popup-ended", { popup: "notice", reason: "action" }],
-      ["popup_shown", { popup: "notice", source: "link", rule: undefined }], ["popup_converted", { popup: "notice" }],
+      ["popup_shown", { popup: "notice", source: "rule", rule: undefined }], ["popup_converted", { popup: "notice", source: "rule" }],
+      ["lg-dyn-popup-ended", { popup: "notice", source: "rule", reason: "action" }],
+      ["popup_shown", { popup: "notice", source: "link", rule: undefined }], ["popup_converted", { popup: "notice", source: "link" }],
     ]);
   });
 
@@ -448,7 +452,8 @@ describe("L7 pop-up pages", () => {
     close("back");
     expect(isOpen()).toBe(false);
     vi.advanceTimersByTime(200);
-    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", rule: "welcome-members", reason: "back" });
+    // contract B21, L7b-19
+    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", rule: "welcome-members", source: "answer", reason: "back" });
   });
 
   it("carries the triggering rule through a conversion and replacement by a button-opened pop-up", () => {
@@ -461,13 +466,14 @@ describe("L7 pop-up pages", () => {
     h.open("empty");
     h.close({ converted: true });
     vi.advanceTimersByTime(200);
+    // contract B21, L7b-19
     expect(h.emit.mock.calls).toEqual([
       ["popup_shown", { popup: "notice", rule: "welcome-members", source: "rule:welcome-members" }],
-      ["popup_converted", { popup: "notice", rule: "welcome-members" }],
-      ["lg-dyn-popup-ended", { popup: "notice", rule: "welcome-members", reason: "replaced" }],
+      ["popup_converted", { popup: "notice", rule: "welcome-members", source: "rule:welcome-members" }],
+      ["lg-dyn-popup-ended", { popup: "notice", rule: "welcome-members", source: "rule:welcome-members", reason: "replaced" }],
       ["popup_shown", { popup: "empty", rule: undefined, source: "button" }],
-      ["popup_converted", { popup: "empty" }],
-      ["lg-dyn-popup-ended", { popup: "empty", reason: "action" }],
+      ["popup_converted", { popup: "empty", source: "button" }],
+      ["lg-dyn-popup-ended", { popup: "empty", source: "button", reason: "action" }],
     ]);
   });
 
@@ -485,7 +491,7 @@ describe("L7 pop-up pages", () => {
     expect(h.find(openHost)).toBeNull();
     expect(h.emit.mock.calls).toEqual([
       ["popup_shown", { popup: "notice", rule: "welcome", source: "rule:welcome" }],
-      ["popup_closed", { popup: "notice", rule: "welcome", reason: "back" }],
+      ["popup_closed", { popup: "notice", rule: "welcome", source: "rule:welcome", reason: "back" }], // contract B21, L7b-19
     ]);
   });
 
@@ -513,7 +519,8 @@ describe("L7 pop-up pages", () => {
     expect(h.find(openHost)).toBeNull();
     expect(h.leave.mock.calls.filter(([index]) => index === 1)).toEqual([[1, h.config[1]]]);
     expect(h.emit).toHaveBeenCalledTimes(2);
-    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", rule: "welcome-guests", reason: "screen" });
+    // contract B21, L7b-19
+    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", rule: "welcome-guests", source: "rule:welcome-guests", reason: "screen" });
   });
 
   it("replaces an open pop-up and cancels a pending close when reopening", () => {
@@ -530,8 +537,9 @@ describe("L7 pop-up pages", () => {
     expect(h.find(openHost)).toBe(host);
     expect(h.el(1).parentNode).toBe(host);
     expect(h.el(3).hidden).toBe(true);
+    // contract B21, L7b-19
     expect(h.emit.mock.calls.filter(([name]) => name === "popup_closed")).toEqual([
-      ["popup_closed", { popup: "notice", reason: "replaced" }], ["popup_closed", { popup: "empty", reason: "action" }],
+      ["popup_closed", { popup: "notice", source: "button", reason: "replaced" }], ["popup_closed", { popup: "empty", source: "button", reason: "action" }],
     ]);
   });
 
@@ -566,7 +574,8 @@ describe("L7 pop-up pages", () => {
     vi.runAllTimers();
     expect(h.el(1).hidden).toBe(true);
     expect(h.leave.mock.calls.filter(([index]) => index === 1)).toEqual([[1, h.config[1]]]);
-    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", reason: "screen" });
+    // contract B21, L7b-19
+    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", source: "button", reason: "screen" });
     expect(h.next).not.toHaveBeenCalled();
   });
 
@@ -580,7 +589,8 @@ describe("L7 pop-up pages", () => {
     expect(h.find(openHost)).toBeTruthy();
     vi.advanceTimersByTime(201);
     expect(h.el(1).hidden).toBe(true);
-    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", reason: "timeout" });
+    // contract B21, L7b-19
+    expect(h.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", source: "button", reason: "timeout" });
   });
 
   it("uses theme defaults, the section parent fallback and an animation-free reduced-motion close", () => {
@@ -694,7 +704,8 @@ describe("T5 stacked pop-up over the open one", () => {
     expect(h.el(1).hidden).toBe(true);
     expect(h.el(3).hidden).toBe(true);
     expect(h.emit.mock.calls.filter(([name]) => name === "popup_closed").map(([, props]) => props)).toEqual([
-      { popup: "empty", reason: "x" }, { popup: "notice", reason: "x" },
+      // contract B21, L7b-19
+      { popup: "empty", source: "scratch", reason: "x" }, { popup: "notice", source: "button", reason: "x" },
     ]);
   });
 
@@ -705,7 +716,8 @@ describe("T5 stacked pop-up over the open one", () => {
     h.runtime.c("screenLeave", 0, h.config[0]!);
     expect(openHosts(h)).toHaveLength(0);
     expect(h.emit.mock.calls.filter(([name]) => name === "popup_closed").map(([, props]) => props)).toEqual([
-      { popup: "empty", reason: "screen" }, { popup: "notice", reason: "screen" },
+      // contract B21, L7b-19
+      { popup: "empty", source: "scratch", reason: "screen" }, { popup: "notice", source: "button", reason: "screen" },
     ]);
   });
 

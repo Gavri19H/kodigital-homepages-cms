@@ -11,6 +11,7 @@ export interface AfterAnswer {
   then?: "move_after" | "message_move" | "message_stay" | "popup" | "go_to";
   delay_ms?: number;
   messages?: Record<string, SpanText>;
+  message_valid?: SpanText;
   popup?: string;
   popup_for?: string[];
   go_to?: Record<string, string>; // Saved answer value → section public id. "*" means Any answer.
