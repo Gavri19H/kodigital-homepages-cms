@@ -14,7 +14,7 @@ const offerParts = "Lane 9a will bind offer and checkout part controls in parts-
 const offerScreens = "Lane 9b will bind offer and auction screen controls in screens-offers.";
 const spacing = "validator does not accept dyn.spacing yet (K6a-01)";
 const bottomAppearance = "The shared appearance binding matches the Slide in option set. This row requires a Rise from the bottom binding.";
-const continueButtonWidth = "The section validator excludes ContinueButton from shared placement width (L8a-15).";
+const continueButtonWidth = "Button spec bindings: lane 3";
 
 // The IDs are explicit so a new drawing requires a binding or an intentional deferral.
 export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {

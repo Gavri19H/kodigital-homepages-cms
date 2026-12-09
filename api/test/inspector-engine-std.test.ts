@@ -17,7 +17,8 @@ const pullUp = "Pull up over the part above";
 const space = "Space above and below (overrides the section gap)";
 const motion = ["How it appears", "Starts", "Extra wait before it starts", "Keeps drawing attention"];
 const counts: Record<string, number> = {
-  "Part id": 59, "Raw part data": 59, [width]: 58, [nudge]: 59, [pullUp]: 59, [space]: 59,
+  // contract Button "Width in its row", L1-11r
+  "Part id": 59, "Raw part data": 59, [width]: 59, [nudge]: 59, [pullUp]: 59, [space]: 59,
   "How it appears": 56, "Starts": 56, "Extra wait before it starts": 56, "Keeps drawing attention": 55,
   "Show when": 59, "Name in reports": 59,
 };
@@ -87,8 +88,8 @@ describe("shared inspector bindings", () => {
     expect(sharedForms.size).toBe(Object.keys(counts).length);
     for (const entry of parts) {
       const controls = fields(entry.controls);
-      const expected = controls.filter(c => matchesSharedForm(c) && (spacingSupported || c.label !== space)
-        && !(entry.id === "part-button" && c.label === width));
+      // contract Button "Width in its row", L1-11r
+      const expected = controls.filter(c => matchesSharedForm(c) && (spacingSupported || c.label !== space));
       const bindings = std(entry.id);
       const claimed = claimedIds(bindings);
       for (const control of controls.filter(c => matchesSharedForm(c) && c.label === space)) {
@@ -162,16 +163,29 @@ describe("shared inspector bindings", () => {
     }
   });
 
-  it("keeps ContinueButton width pending for validator widening: L8a-15 (content-schema)", () => {
+  // contract Button "Width in its row", L1-11r
+  it("round-trips ContinueButton row widths through the shared binding and section validator", () => {
     const button = parts.find(entry => entry.id === "part-button")!;
     const rowWidth = fields(button.controls).find(control => control.label === width)!;
-    expect(matchesSharedForm(rowWidth)).toBe(true);
-    expect(claimedIds(std(button.id))).not.toContain(rowWidth.id);
-    expect(SPEC_FILES.find(spec => spec.entries.includes(button.id))!.pending).toContain(rowWidth.id);
+    const bindings = std(button.id);
     const component = { type: "ContinueButton", question_id: "continue", props: { label: "Next" } };
-    expect(validateSectionContent({ components: [component] }).errors).toEqual([]);
-    const errors = validateSectionContent({ components: [{ ...component, layout: { width: "s" } }] }).errors;
-    expect(errors).toContainEqual(expect.objectContaining({ code: "invalid_placement", path: "components[0].layout" }));
+    const state = load(component, { live: false });
+    touch(state, rowWidth.id);
+    const unexpectedRead = () => { throw new Error("Unexpected read of an untouched control"); };
+    const automatic = collect(state, bindings, () => "Auto", unexpectedRead);
+    expect(automatic).toEqual({ record: component, changed: false, paths: [] });
+    expect(validateSectionContent({ components: [automatic.record] }).errors).toEqual([]);
+
+    for (const [option, stored] of Object.entries({ Small: "s", Medium: "m", Large: "l", Full: "full" })) {
+      const saved = collect(state, bindings, () => option, unexpectedRead);
+      expect(saved).toEqual({
+        record: { ...component, layout: { width: stored } }, changed: true, paths: ["layout.width"],
+      });
+      expect(validateSectionContent({ components: [saved.record] }).errors).toEqual([]);
+      const reopened = load(saved.record, { live: false });
+      expect(collect(reopened, bindings, unexpectedRead, unexpectedRead))
+        .toEqual({ record: saved.record, changed: false, paths: [] });
+    }
   });
 
   it("keeps a live report name locked and clears an editable name by removing the field", () => {
@@ -203,7 +217,8 @@ describe("shared inspector bindings", () => {
         let message: string;
         if (noSample && control.label === "Name in reports") {
           message = `No component type to validate question_key for ${entry.id}.`;
-        } else if (noSample && control.label === width && entry.id !== "part-button") {
+        } else if (noSample && control.label === width) {
+          // contract Button "Width in its row", L1-11r
           message = `No component type to validate layout.width for ${entry.id}.`;
         } else {
           continue;

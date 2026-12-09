@@ -439,8 +439,6 @@ export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
     const options = form.options ?? [];
     const drawnOptions = control.options ?? [];
     if (options.length !== drawnOptions.length || !options.every((label, i) => label === drawnOptions[i]!.label)) continue;
-    // ContinueButton width is pending: validator widening: L8a-15 (content-schema).
-    if (entryId === "part-button" && control.label === "Width in its row") continue;
     const binding = form.binding;
     if (binding.kind === "scalar" && !binding.key.startsWith("existing:") &&
         !ALL_KEYS.some(key => key.id === binding.key && key.record === binding.owner && key.path === binding.path)) continue;
