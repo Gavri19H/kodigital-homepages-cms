@@ -1,4 +1,5 @@
 import { isPendingMediaRef } from "../../../view-models/media-url";
+import { showAsOption, type ShowAsOptions } from "../l3/options";
 import { RATING_STARS } from "../l6/rating";
 import type { DynIssue } from "../registry";
 
@@ -7,6 +8,7 @@ const MAX_TEXT = 1000;
 const MAX_NAME = 80;
 const OPTIONAL_TEXT_LIMITS = { date: 40, country: 80 } as const;
 const REVIEW_FIELDS = ["stars", "text", "name", "photo_letter", "date", "country", "verified_tag"] as const;
+const PART_KEYS = new Set(["reviews", "fields", "layout", "name_place", "dyn"]);
 const ROW_KEYS = new Set(["stars", "text", "name", "photo", "date", "country", "verified"]);
 
 type ReviewField = (typeof REVIEW_FIELDS)[number];
@@ -26,6 +28,11 @@ interface Review {
 export interface ReviewsProps {
   reviews: Review[];
   fields?: ReviewField[];
+  layout?: "stack" | "carousel" | "grid";
+  name_place?: "under_text" | "above_photo";
+  // The server renderer can use an authored deck. config-dto publishes this
+  // group on the component and removes the nested dyn bag from public props.
+  dyn?: { show_as: ShowAsOptions };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -117,7 +124,24 @@ export function readReviewsProps(props: unknown, issues?: DynIssue[]): ReviewsPr
     return result;
   }
   for (const key of Object.keys(props)) {
-    if (key !== "reviews" && key !== "fields" && key !== "dyn") issue("props." + key, `Reviews has no setting named '${key}'.`);
+    if (!PART_KEYS.has(key)) issue("props." + key, `Reviews has no setting named '${key}'.`);
+  }
+  if (Object.hasOwn(props, "layout")) {
+    const layout = props.layout;
+    if (layout === "stack" || layout === "carousel" || layout === "grid") result.layout = layout;
+    else issue("props.layout", "Choose Stack, Carousel or Grid for the layout.");
+  }
+  if (Object.hasOwn(props, "name_place")) {
+    const place = props.name_place;
+    if (place === "under_text" || place === "above_photo") result.name_place = place;
+    else issue("props.name_place", "Place the name under the text or above it with the photo.");
+  }
+  if (result.layout === "carousel" && isRecord(props.dyn) && Object.hasOwn(props.dyn, "show_as")) {
+    const types = showAsOption.forTypes;
+    if (types === "*" || types.includes("Reviews")) {
+      const options = showAsOption.project(props.dyn.show_as, { type: "Reviews", props });
+      if (options?.mode === "slides") result.dyn = { show_as: options };
+    }
   }
   if (Object.hasOwn(props, "fields")) {
     const fields = readFields(props.fields, issue);

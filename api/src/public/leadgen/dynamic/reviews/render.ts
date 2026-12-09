@@ -1,5 +1,6 @@
 import { escapeHtml } from "../../../../editor/sanitize";
 import { avatarLetter, RATING_DEFAULTS, renderRating } from "../l6/rating";
+import { LG_DYN_PACKS } from "../packs.generated";
 import type { ReviewsProps } from "./model";
 
 const cardStyle = "display:grid;min-width:0;box-sizing:border-box;margin:0;overflow-wrap:anywhere;" +
@@ -13,8 +14,12 @@ function renderAvatar(photo: string | undefined, name: string | undefined): stri
   return renderRating({ ...RATING_DEFAULTS, show: "avatar", avatar: photo ? { picture: photo } : { letter } });
 }
 
-export function renderReviews({ reviews, fields = ["stars", "text", "name"] }: ReviewsProps): string {
+export function renderReviews({ reviews, fields: selectedFields, layout = "stack", name_place, dyn }: ReviewsProps): string {
+  const fields = selectedFields ?? ["stars", "text", "name"];
+  const showAvatar = selectedFields ? fields.includes("photo_letter") : name_place === "above_photo";
   const cards: string[] = [];
+  // An authored show_as already loads and configures the shared Slides pack.
+  const deckPack = layout === "carousel" && !dyn?.show_as ? LG_DYN_PACKS["l3-containers"] : undefined;
   for (const { stars, text, name, photo, date, country, verified } of reviews) {
     const details = [
       fields.includes("date") && date?.trim() ? `<span data-lg-review-date>${escapeHtml(date)}</span>` : "",
@@ -22,19 +27,25 @@ export function renderReviews({ reviews, fields = ["stars", "text", "name"] }: R
       fields.includes("verified_tag") && verified ? '<span data-lg-review-verified role="img" aria-label="Verified">✓</span>' : "",
     ].join("");
     const quote = text ? `<blockquote data-lg-review-text style="margin:0;white-space:pre-wrap">${escapeHtml(text)}</blockquote>` : "";
-    // A figcaption belongs at the edge of the figure. Details can follow the name.
-    const nameTag = details ? "span" : "figcaption";
+    const avatar = showAvatar ? renderAvatar(photo, name) : "";
+    const nameAbove = name_place === "above_photo" && fields.includes("name") && !!name;
+    // The caption belongs at an edge of the figure, including when it groups a photo and name.
+    const nameTag = details || nameAbove ? "span" : "figcaption";
     const byline = name ? `<${nameTag} data-lg-review-name style="font-weight:600;white-space:pre-wrap">${escapeHtml(name)}</${nameTag}>` : "";
     const content = [
-      fields.includes("photo_letter") ? renderAvatar(photo, name) : "",
+      nameAbove ? `<figcaption style="display:flex;align-items:center;gap:var(--lg-space-sm)">${avatar}${byline}</figcaption>` : avatar,
       fields.includes("stars") && stars !== undefined ? renderRating({ stars, colour: RATING_DEFAULTS.colour, show: "stars" }) : "",
       fields.includes("text") ? quote : "",
-      fields.includes("name") ? byline : "",
+      !nameAbove && fields.includes("name") ? byline : "",
       details,
     ].join("") || quote || byline;
     if (!content) continue;
-    const spacing = cards.length === 0 ? "" : ";margin-block-start:var(--lg-space-sm)";
-    cards.push(`<figure data-lg-review-card style="${cardStyle}${spacing}">${content}</figure>`);
+    const spacing = layout === "stack" && cards.length > 0 ? ";margin-block-start:var(--lg-space-sm)" : "";
+    const deck = deckPack && cards.length === 0 ? ` data-lg-review-slides="/lg/runtime/dyn/${escapeHtml(deckPack.file)}"` : "";
+    cards.push(`<figure data-lg-review-card${deck} style="${cardStyle}${spacing}">${content}</figure>`);
+  }
+  if (layout === "grid" && cards.length > 0) {
+    return `<div class="lg-grid-container" style="--lg-gc-cols-d:2;--lg-gc-cols-m:1;gap:var(--lg-space-sm);margin:0">${cards.join("")}</div>`;
   }
   return cards.join("");
 }
