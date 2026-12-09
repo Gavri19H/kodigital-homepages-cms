@@ -37,7 +37,7 @@ const fixtures = [
   // R5: Compare has its own pack.
   { key: "compare", pack: "l3-compare", types: ["ImageBlock"], value: comparison },
   // R3: the collapsible container has its own pack; Show as loads both.
-  { key: "show_as", pack: ["l3-containers", "l3-fold"], types: containers, value: slides },
+  { key: "show_as", pack: ["l3-containers", "l3-fold"], types: containers, additionalTypes: ["Story"], value: slides }, // contract K6a-24, L6a-39
   { key: "limit", pack: "l3-layout", types: containers,
     additionalTypes: ["ButtonAnswerGroup", "IconCardAnswerGrid", "ImageCardAnswerGrid", "MultiChoiceCardGroup"],
     value: { max: 7, reveal: "one_by_one", gap_s: 0.25 } },
