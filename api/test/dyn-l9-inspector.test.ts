@@ -10,7 +10,7 @@ import { VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
 import * as l1 from "../src/public/leadgen/dynamic/l1";
 import { paymentTextDefaults } from "../src/public/leadgen/dynamic/l10/shared/texts";
 import * as l9 from "../src/public/leadgen/dynamic/l9";
-import type { CheckoutProps } from "../src/public/leadgen/dynamic/l9/model";
+import { projectCheckout, type CheckoutProps } from "../src/public/leadgen/dynamic/l9/model";
 import { __resetDynamicRegistryForTests, registerDynamicLanes } from "../src/public/leadgen/dynamic/registry";
 import { fillSpans, type VarSpan } from "../src/public/leadgen/dynamic/shared/variables";
 import { miniDocument, type MiniEvent, type MiniNode } from "./helpers/mini-dom";
@@ -511,13 +511,17 @@ it("picks a quote answer in Buy and one-tap and round-trips both modes' settings
   await pickGoal(button);
   skip.value = "Continue";
   ui.collect(node);
+  // contract C26, L9a-13
   expect(node.props).toEqual({
     source: { auction }, mode: "one_tap", plans_look: "tabs", price_shown: "total",
-    show: { plans: true, summary: false, payment: true, guarantee: true }, show_save_line: true, popular_text: "Favourite",
+    show: { summary: false }, show_save_line: true, popular_text: "Favourite",
     texts: { button: "Add {{v:s1}}", skip: "Continue", guarantee: "A promise for {{v:s1}}", discount_line: "{list} ({%})",
       total: "Due today", save_line: "Save {amount}" },
     dyn: { vars: { spans: { s1: { var: "answer:walking_goal" } } } },
   });
+  const projected = projectCheckout(node).props;
+  expect(projected.show).toEqual({ plans: true, summary: false, payment: true, guarantee: true });
+  expect(projected).toMatchObject({ mode: "one_tap", plans_look: "tabs", price_shown: "total" });
   const path = sectionsPath + "/" + id;
   const saved = await call(db, "PATCH", path, { content_json: JSON.stringify({ components: [node] }) });
   expect(saved.status, JSON.stringify(saved.json)).toBe(200);

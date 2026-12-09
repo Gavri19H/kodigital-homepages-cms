@@ -46,6 +46,7 @@ const showAs: DynInspectorGroup = {
     <label class="lg-check"><input type="radio" name="lg-l3-show-as" value="steps"> Steps</label>
     <label class="lg-check"><input type="radio" name="lg-l3-show-as" value="scratch"> Scratch to reveal</label>
   </div>
+  <p class="form-help" role="status" data-fold-note hidden>Fold-out needs items with a title. Add Fold-out items or pick List.</p>
   <div data-scratch-settings hidden>
     ${picked("scratch_cover", "Cover", '<option value="picture">The first picture in this container</option>'
       + choices(FUNNEL_TOKEN_ROLES, value => "Theme colour: " + funnelTokenRoleLabel(value), "brand_primary"))}
@@ -130,15 +131,35 @@ const showAs: DynInspectorGroup = {
   script: `
     var slideFlags = ['peek', 'continue_through'];
     var foldFlags = ['first_open', 'single_open'];
+    var foldTitleTypes = ['TextBlock', 'QuestionHeadline', 'Subheadline'];
     var maxLabels = 12;
     var maxTimes = 50;
     var slideTimeOptions = '<option value="0">Auto-play time</option>' + ${JSON.stringify(choices(SLIDE_TIMES, String))};
 
     function field(root, key) { return root.querySelector('#lg-l3-' + key); }
     function savedShowAs(node) { return (node.props && node.props.dyn && node.props.dyn.show_as) || {}; }
+    function containsFoldTitle(part) {
+      return foldTitleTypes.indexOf(part.type) !== -1 || (part.children || []).some(containsFoldTitle);
+    }
+    function isFoldableItem(item) {
+      // collapsible.ts:44-53,150-153: the title or one of its wrappers needs a sibling inside this item.
+      var parts = item.children || [];
+      while (parts.length === 1) { parts = parts[0].children || []; }
+      return parts.some(containsFoldTitle);
+    }
+    function showFoldWarning(node, root, mode) {
+      var missingItems = mode === 'collapsible' && !(node.children || []).some(isFoldableItem);
+      root.querySelector('[data-fold-note]').hidden = !missingItems;
+      root.querySelector('[data-collapsible-settings]').hidden = mode !== 'collapsible' || missingItems;
+      return missingItems;
+    }
+    function showAsFormValues(root) {
+      return JSON.stringify(Array.prototype.map.call(root.querySelectorAll('input,select'), function (control) {
+        return [control.value, control.checked, control.getAttribute('data-dyn-spans')];
+      }));
+    }
     function showFields(node, root, mode, saved, populate) {
       root.querySelector('[data-slide-settings]').hidden = mode !== 'slides';
-      root.querySelector('[data-collapsible-settings]').hidden = mode !== 'collapsible';
       root.querySelector('[data-ranked-settings]').hidden = mode !== 'ranked';
       root.querySelector('[data-steps-settings]').hidden = mode !== 'steps';
       root.querySelector('[data-picture-settings]').hidden = mode !== 'over_picture';
@@ -385,10 +406,19 @@ const showAs: DynInspectorGroup = {
         field(root, 'last_label').value = saved.last_label || '';
         var radios = root.querySelectorAll('input[type="radio"]');
         for (var i = 0; i < radios.length; i++) { radios[i].checked = radios[i].value === mode; }
+        if (!root.lgFoldNode) {
+          root.querySelector('[role="radiogroup"]').addEventListener('change', function (event) {
+            showFoldWarning(root.lgFoldNode, root, event.target.value);
+          });
+        }
+        root.lgFoldNode = node;
+        showFoldWarning(node, root, mode);
         field(root, 'nav').value = saved.nav || 'dots';
         field(root, 'autoplay_s').value = String(saved.autoplay_s == null ? 0 : saved.autoplay_s);
         slideFlags.concat(foldFlags).forEach(function (key) { field(root, key).checked = saved[key] === true; });
         showFields(node, root, mode, saved, true);
+        // Opening a stored fold must preserve even values the controls display as defaults.
+        root.lgStoredFoldForm = saved.mode === 'collapsible' ? showAsFormValues(root) : null;
       },
       collect: function (node, root) {
         var radios = root.querySelectorAll('input[type="radio"]');
@@ -397,6 +427,9 @@ const showAs: DynInspectorGroup = {
         for (i = 0; i < radios.length; i++) { if (radios[i].checked) { mode = radios[i].value; } }
         var saved = savedShowAs(node);
         showFields(node, root, mode, saved, false);
+        if (showFoldWarning(node, root, mode)) return;
+        if (root.lgStoredFoldForm && saved.mode === 'collapsible' && showAsFormValues(root) === root.lgStoredFoldForm) return;
+        root.lgStoredFoldForm = null;
         var corner = field(root, 'corner').value;
         // A corner places the container; Pull up would move it a second time.
         if (corner) field(root, 'pull').value = '';

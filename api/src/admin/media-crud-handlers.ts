@@ -45,7 +45,12 @@ import { cfTransform } from "../public/templates/responsive-img";
 import { chunk, placeholders } from "./listicles/shared";
 import { siteTagsForPublicRow } from "./pages";
 
-// Keep the upload modal's type and size checks in sync with these limits.
+const FONT_UPLOAD_FORMATS = new Map([
+  ["font/woff2", { extension: ".woff2", signature: "wOF2" }],
+  ["font/woff", { extension: ".woff", signature: "wOFF" }],
+]);
+
+// The media dialog sends images and videos. The theme font control uses the same endpoint.
 const SUPPORTED_UPLOAD_TYPES: ReadonlySet<string> = new Set([
   "image/jpeg",
   "image/jpg",
@@ -56,6 +61,7 @@ const SUPPORTED_UPLOAD_TYPES: ReadonlySet<string> = new Set([
   "image/svg+xml",
   "video/mp4",
   "video/webm",
+  ...FONT_UPLOAD_FORMATS.keys(),
 ]);
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_VIDEO_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -162,6 +168,14 @@ export async function uploadMediaHandler(
     return c.json({ error: "Invalid filename" }, 400);
   }
 
+  const fontFormat = FONT_UPLOAD_FORMATS.get(mimeType);
+  if (fontFormat && (
+    !file.name.toLowerCase().endsWith(fontFormat.extension) ||
+    (await file.slice(0, 4).text()) !== fontFormat.signature
+  )) {
+    return c.json({ error: "This font file can't be used. Upload a WOFF2 or WOFF file." }, 400);
+  }
+
   // SECURITY CORE (B-2 10F): sanitize BEFORE an SVG can reach R2 / the
   // public serve path — the SAME shared gate the brand-logo endpoint calls
   // (admin/leadgen/assets-handlers.ts). A non-SVG upload is unaffected
@@ -193,10 +207,10 @@ export async function uploadMediaHandler(
   // original bytes) — size_bytes reflects the sanitized length, not
   // file.size, so the library's displayed size matches what is actually
   // served.
-  // R2 accepts a File directly. A video needs neither image dimensions nor
-  // a second in-memory copy of its bytes.
+  // R2 accepts a File directly. Videos and fonts need neither image
+  // dimensions nor a second in-memory copy of their bytes.
   let imageBytes: ArrayBuffer | undefined;
-  if (!isVideo) {
+  if (!isVideo && !fontFormat) {
     imageBytes = svgOutcome.isSvg ? svgOutcome.bytes : await file.arrayBuffer();
   }
   const sizeBytes = svgOutcome.isSvg ? svgOutcome.bytes.byteLength : file.size;
@@ -243,7 +257,7 @@ export async function uploadMediaHandler(
       siteId, tags: [], reason: "media.upload",
     });
   }
-  return c.json({ item: row, url: "/media/" + storageKey }, 201);
+  return c.json({ item: row, url: "/media/" + storageKey, checks: uploadPictureChecks(form, row) }, 201);
 }
 
 // GET /api/admin/media/:id — single item; optional ?site_id= scope is
@@ -445,4 +459,85 @@ export function cropRequest(
   if (src === path) return { src, srcset: "", fits };
   const srcset = scale < 1 ? `${src} 1x` : `${src} 1x, ${candidate(2)} 2x`;
   return { src, srcset, fits };
+}
+
+export interface PictureBox {
+  width: number;
+  scale?: number;
+  /** A picture for this box must be under this byte count. */
+  maxBytes?: number;
+  firstScreen?: boolean;
+}
+
+export interface SizeFinding {
+  code: "smaller_than_box" | "first_screen_heavy" | "too_heavy" | "different_shape";
+  severity: "warning";
+  message: string;
+  fix: "served_resize" | "pick_larger";
+}
+
+type StoredPictureSize = Pick<MediaCrudRow, "width" | "height" | "size_bytes">;
+type PictureDimensions = Pick<MediaCrudRow, "width" | "height">;
+const FIRST_SCREEN_MAX_BYTES = 400 * 1024;
+
+function hasPictureDimensions(size: PictureDimensions): size is { width: number; height: number } {
+  return (size.width ?? 0) > 0 && (size.height ?? 0) > 0;
+}
+
+/** Rows with missing dimensions count as unknown in the Check panel and have no findings. */
+export function pictureSizeFindings(
+  row: StoredPictureSize,
+  box: PictureBox,
+  set?: readonly PictureDimensions[],
+): SizeFinding[] {
+  if (!hasPictureDimensions(row)) return [];
+
+  const findings: SizeFinding[] = [];
+  const requiredWidth = box.width * (box.scale ?? 1);
+  if (row.width < requiredWidth) {
+    findings.push({
+      code: "smaller_than_box", severity: "warning", fix: "pick_larger",
+      message: `This picture is ${row.width} px wide. This box needs at least ${requiredWidth} px.`,
+    });
+  }
+  if (box.firstScreen && row.size_bytes > FIRST_SCREEN_MAX_BYTES) {
+    findings.push({
+      code: "first_screen_heavy", severity: "warning", fix: "served_resize",
+      message: `This picture is ${row.size_bytes} bytes. The first-screen limit is ${FIRST_SCREEN_MAX_BYTES / 1024} KB.`,
+    });
+  }
+  if (box.maxBytes !== undefined && row.size_bytes >= box.maxBytes) {
+    const limit = box.maxBytes % 1024 === 0 ? `${box.maxBytes / 1024} KB` : `${box.maxBytes} bytes`;
+    findings.push({
+      code: "too_heavy", severity: "warning", fix: "served_resize",
+      message: `This picture is ${row.size_bytes} bytes. Pictures for this box must be under ${limit}.`,
+    });
+  }
+
+  const reference = set?.find(hasPictureDimensions);
+  if (reference) {
+    const ratio = row.width / row.height;
+    const referenceRatio = reference.width / reference.height;
+    // Fractional SVG dimensions can round past exactly 2% when the two ratios are divided.
+    if (Math.abs(ratio / referenceRatio - 1) > 0.02 + 2 * Number.EPSILON) {
+      findings.push({
+        code: "different_shape", severity: "warning", fix: "served_resize",
+        message: `This ${row.width} × ${row.height} px picture differs in shape by more than 2% from the set’s ${reference.width} × ${reference.height} px picture.`,
+      });
+    }
+  }
+  return findings;
+}
+
+/** Shared multipart binding. An omitted width keeps checks out of the upload JSON. */
+export function uploadPictureChecks(form: FormData, row: StoredPictureSize): SizeFinding[] | undefined {
+  const width = Number(asFormString(form.get("box_width")));
+  if (!Number.isFinite(width) || width <= 0) return undefined;
+  const scale = Number(asFormString(form.get("box_scale")));
+  const firstScreen = asFormString(form.get("first_screen"));
+  return pictureSizeFindings(row, {
+    width,
+    scale: Number.isFinite(scale) && scale > 0 ? scale : undefined,
+    firstScreen: firstScreen === "true" || firstScreen === "1" || firstScreen === "on",
+  });
 }

@@ -44,6 +44,9 @@ export const FORMAT_DEFS: ReadonlyArray<{ id: string; label: string; for: Readon
   { id: "text_caps", label: "CAPITALS", for: ["text", "choice"] },
 ];
 
+export const SLIDER_FORMAT_IDS: readonly string[] = /* @__PURE__ */ FORMAT_DEFS.flatMap(({ id }) =>
+  ["thousands", "compact", "money", "money_whole"].includes(id) ? [id] : []);
+
 // Only the value of a unit the visitor chose has unit names to spell, so this format is
 // offered where its spellings can be typed ("unit_label:lbs=lb"), not in every text picker.
 export const UNIT_LABEL_FORMAT = { id: "unit_label", label: "Unit name, your spelling", for: ["text"] } as const;

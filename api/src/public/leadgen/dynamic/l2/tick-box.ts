@@ -2,20 +2,27 @@ import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { isSafeLinkUrl } from "./shared/linked-words";
 import { L2_KEYS, type LinkedWords, type TickBox } from "./shared/types";
 
+type TickBoxSettings = TickBox & { look?: "switch" };
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function readTickBox(value: unknown): TickBox | DynIssue {
+function readTickBox(value: unknown): TickBoxSettings | DynIssue {
   if (!isRecord(value) || typeof value.must_tick !== "boolean") {
     return { code: "invalid_tick_box", path: "must_tick", message: "Choose whether the box must be ticked." };
   }
-  const { must_tick, must_tick_text } = value;
-  if (must_tick_text === undefined) return { must_tick };
-  if (typeof must_tick_text !== "string" || [...must_tick_text].length > 120) {
+  const { must_tick, must_tick_text, look } = value;
+  if (must_tick_text !== undefined && (typeof must_tick_text !== "string" || [...must_tick_text].length > 120)) {
     return { code: "invalid_tick_box", path: "must_tick_text", message: "Enter a message of up to 120 characters." };
   }
-  return { must_tick, must_tick_text };
+  if (look !== undefined && look !== "switch") {
+    return { code: "invalid_tick_box", path: "look", message: "Choose a tick box look from the list." };
+  }
+  const tick: TickBoxSettings = { must_tick };
+  if (must_tick_text !== undefined) tick.must_tick_text = must_tick_text;
+  if (look !== undefined) tick.look = look;
+  return tick;
 }
 
 function invalidLink(path: string, message: string): DynIssue {

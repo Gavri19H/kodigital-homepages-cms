@@ -67,7 +67,7 @@ import type { EffectiveTokens } from "./theme";
 // enum -> pre-vetted CSS-stack lookup (the SAME table headline_font/
 // body_font already render through); the footer's independent font family
 // reuses it rather than inventing a second lookup.
-import { baseTokenForRole, followTheme, themeFooterPalette, THEME_RECORD_FONT_STACKS } from "./theme";
+import { baseTokenForRole, followTheme, isFunnelTokenRole, themeFooterPalette, THEME_RECORD_FONT_STACKS } from "./theme";
 import type {
   EffectiveFrameConfig,
   FrameBackgroundConfig,
@@ -324,7 +324,7 @@ function region(
 function logoNodeProps(
   header: FrameHeaderConfig,
   branding: SiteBranding | null,
-): Record<string, unknown> {
+): { logoUrl?: string; siteName: string; logoMediaId?: string } {
   if (header.logo_source === "cms_fallback") {
     return { siteName: CMS_FALLBACK_LOGO_TEXT };
   }
@@ -353,6 +353,36 @@ function logoNodeProps(
 // ---------------------------------------------------------------------------
 // Region renderers (config → synthesized preset nodes)
 // ---------------------------------------------------------------------------
+
+function renderHeaderBackgroundStyle(header: FrameHeaderConfig): string {
+  if (!header.enabled || !isFunnelTokenRole(header.background_role)) return "";
+  const band = "#lg-funnel-root .lg-frame-header";
+  return `<style>${band},${band} .lg-header,${band} .lg-frame-header-extras{background-color:var(--lg-role-${header.background_role})}</style>`;
+}
+
+function renderHeaderBrandName(
+  stored: string | undefined,
+  branding: SiteBranding | null,
+  logo: ReturnType<typeof logoNodeProps>,
+): string {
+  if (typeof stored !== "string") return "";
+  const siteName = branding?.site_name;
+  const name = stored || (isNonEmptyStr(siteName) ? siteName : CMS_FALLBACK_LOGO_TEXT);
+  // HeaderLogo uses mediaUrl to choose its image or text mark (presets.ts:1085).
+  // A missing URL takes the frame's separate preview-chip path below.
+  if (logo.logoUrl !== undefined && mediaUrl(logo.logoUrl) === null && logo.siteName === name) return "";
+  return `<span class="lg-frame-brand-name">${escapeHtml(name)}</span>`;
+}
+
+function renderHeaderBrandNameStyle(header: FrameHeaderConfig, design: DefaultFunnelDesign): string {
+  const row = "#lg-funnel-root .lg-frame-header > .lg-header > .lg-header-inner";
+  const align = { left: "flex-start", center: "center", right: "flex-end" }[header.logo_align];
+  const { logoColor, logoFontFamily, logoFontWeight } = design.header;
+  return `<style>${row}{min-width:0;flex-wrap:nowrap;justify-content:${align};gap:${design.spacing.sm}}` +
+    `${row}>:not(:last-child){min-width:0;max-width:50%;overflow:hidden}${row}>picture img{max-width:100%}` +
+    `${row}>.lg-frame-brand-name{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;` +
+    `color:${logoColor};font-family:${logoFontFamily};font-weight:${logoFontWeight}}</style>`;
+}
 
 // Header call-CTA (§3.3 header.cta {label, href|tel}) — href derivation
 // mirrors renderHeaderBar's CTA leg (tel: prefixed when the raw tel lacks it);
@@ -405,13 +435,21 @@ function renderHeaderRegion(
   if (!h.enabled) return "";
   const logoProps = logoNodeProps(h, branding);
   const heights = { s: 24, m: funnelImagePixels(design.headerBar.logoMaxHeight, 32), l: 44 };
-  const logo =
-    logoProps["logoUrl"] !== undefined
+  let logo =
+    logoProps.logoUrl !== undefined
       ? renderHeaderLogo(
           { ...frameNode("HeaderLogo", "frame_logo", logoProps), logoDimensions: branding?.logoDimensions }, design,
           heights[h.logo_size], heights[frame.mobile.logo_size ?? h.logo_size],
         )
       : renderLogoFallbackChip(adminPreview, siteSettingsHref, effectiveTokens);
+  const brandName = renderHeaderBrandName(h.brand_name, branding, logoProps);
+  if (brandName !== "") {
+    // Insert into HeaderLogo's flex row after its complete image or picture.
+    // The fallback has no header shell. Keep its chip and settings link together.
+    logo = logoProps.logoUrl !== undefined
+      ? logo.replace("</div></header>", () => brandName + "</div></header>")
+      : `<div class="lg-header"><div class="lg-header-inner">${logo ? `<div>${logo}</div>` : ""}${brandName}</div></div>`;
+  }
   const extras: string[] = [];
   if (h.tagline !== null && h.tagline.trim() !== "") {
     extras.push(`<p class="lg-frame-tagline">${escapeHtml(h.tagline)}</p>`);
@@ -454,7 +492,8 @@ function renderHeaderRegion(
     `lg-frame-header lg-frame-header--${h.logo_align} lg-frame-header--logo-${h.logo_size}` +
     (headerRight !== "" ? " lg-frame-header--has-right" : "") +
     (h.sticky ? " lg-frame-header--sticky" : " lg-frame-header--static");
-  return region(TEMPLATE_HEADER_REGION[frame.template], classes, logo + extrasHtml + headerRightHtml);
+  const brandStyle = brandName !== "" ? renderHeaderBrandNameStyle(h, design) : "";
+  return brandStyle + region(TEMPLATE_HEADER_REGION[frame.template], classes, logo + extrasHtml + headerRightHtml);
 }
 
 // 11 §11.1 progress — rendered ONCE at frame_config.progress.position; style
@@ -1557,6 +1596,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     ` data-quote-id="${escapeHtml(root.quoteId)}"` +
     ` data-content-version="${escapeHtml(String(root.contentVersion))}"` +
     ` data-frame-template="${escapeHtml(frame.template)}">` +
+    renderHeaderBackgroundStyle(frame.header) +
     renderBackExtrasStyle(frame, design) +
     renderProgressStickyStyle(frame, design) +
     renderBackgroundRegion(frame.background) +

@@ -78,7 +78,7 @@ describe.skipIf(skipLiveCopy)("inspector binder on the live section copy", () =>
     }
   });
 
-  it("maps a width selection and removes a layout emptied by Auto", () => {
+  it("maps a width selection and keeps a loaded layout emptied by Auto", () => {
     for (const node of nodes) {
       const input = JSON.stringify(node);
       const state = load(node, { live: true });
@@ -92,11 +92,8 @@ describe.skipIf(skipLiveCopy)("inspector binder on the live section copy", () =>
 
       const cleared = structuredClone(node);
       const hadWidth = node.layout?.width !== undefined;
-      // L1-31: absent stays absent
-      if (hadWidth && cleared.layout) {
-        delete cleared.layout.width;
-        if (Object.keys(cleared.layout).length === 0) delete cleared.layout;
-      }
+      // contract existing-funnels#A4, L1-16: Auto clears only the stored width.
+      if (hadWidth && cleared.layout) delete cleared.layout.width;
       expect(collect(state, bindings, () => "Auto", unexpected)).toEqual({
         record: cleared, changed: hadWidth, paths: hadWidth ? ["layout.width"] : [],
       });

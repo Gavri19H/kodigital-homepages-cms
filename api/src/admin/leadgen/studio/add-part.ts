@@ -1,9 +1,356 @@
-import type { StudioModule } from "../inspector/types";
+import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
+import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
+import { defaultVisualProps } from "../../../public/leadgen/dynamic/l6/visual-model";
+import { dynComponents } from "../../../public/leadgen/dynamic/registry";
+import { escapeHtml } from "../../templates/layout";
+import { dynLibraryTiles } from "../dynamic/slots";
+import { CATALOGUE } from "../inspector/catalogue.generated";
+import type { InspectorContext, StudioModule } from "../inspector/types";
+
+interface PartType {
+  type: string;
+  defaultProps?: Record<string, unknown>;
+  childTypes?: string[];
+}
+
+interface PartResult {
+  entryId: string;
+  name: string;
+  group: string;
+}
+
+const parts = CATALOGUE.filter(entry => entry.kind === "part" && !entry.inside && !entry.readOnly);
+
+// Registration takes place after module initialization. This also lets a
+// pending type pick up its tile's real defaults as soon as its pack lands.
+function dynamicTile(type: string): PartType {
+  return {
+    type,
+    get defaultProps() {
+      ensureDynamicRegistered();
+      return dynLibraryTiles().find(tile => tile.defaultType === type)?.defaultProps;
+    },
+  };
+}
+
+const storedParts: Readonly<Record<string, PartType>> = {
+  "part-button": { type: "ContinueButton" },
+  "part-choice": { type: "ButtonAnswerGroup" },
+  "part-picture-answers": { type: "ImageCardAnswerGrid" },
+  "part-multi-select": { type: "MultiChoiceCardGroup" },
+  "part-yes-no": { type: "TwoButtonYesNo" },
+  "part-dropdown": { type: "DropdownQuestion" },
+  "part-number": { type: "NumberInputQuestion" },
+  "part-slider": { type: "NumberRangeQuestion" },
+  "part-date": { type: "DateQuestion" },
+  "part-email": { type: "EmailInputQuestion" },
+  "part-phone": { type: "PhoneInputQuestion" },
+  "part-name": { type: "NameFieldsGroup" },
+  "part-address": { type: "AddressAutocompleteQuestion" },
+  "part-zip": { type: "ZIPInputQuestion" },
+  "part-free-text": { type: "FreeTextQuestion" },
+  "part-amount": { type: "CurrencyInputQuestion" },
+  "part-car": { type: "DropdownQuestion", defaultProps: { choice_source: "vehicle", vehicle_asks: "make" } },
+  "part-tick-box": { type: "TwoButtonYesNo", defaultProps: { dyn: { tick_box: { must_tick: true } } } },
+  "part-question-group": { type: "QuestionGrid", childTypes: ["TwoButtonYesNo", "TwoButtonYesNo"] },
+  "part-contact": { type: "Stack", childTypes: ["NameFieldsGroup", "EmailInputQuestion", "PhoneInputQuestion"] },
+  "part-headline": { type: "QuestionHeadline" },
+  "part-subheadline": { type: "Subheadline" },
+  "part-text": { type: "TextBlock", defaultProps: { role: "body" } },
+  "part-highlight": dynamicTile("BigNumber"),
+  "part-picture": { type: "ImageBlock" },
+  "part-beforeafter": { type: "ImageBlock", defaultProps: { dyn: { compare: {} } } },
+  "part-table": dynamicTile("Table"),
+  "part-divider": { type: "Spacer", defaultProps: { variant: "line" } },
+  "part-iconlist": { type: "TextBlock", defaultProps: { role: "body", dyn: { icon_list: {} } } },
+  "part-trust": { type: "TrustBar" },
+  "part-legal": { type: "LegalNote" },
+  "part-card": { type: "CardPanel" },
+  "part-group": { type: "Stack" },
+  "part-columns": { type: "Columns" },
+  "part-grid": { type: "GridContainer" },
+  "part-slides": { type: "Stack", defaultProps: { dyn: { show_as: { mode: "slides" } } } },
+  "part-foldout": { type: "Stack", defaultProps: { dyn: { show_as: { mode: "collapsible" } } } },
+  "part-sticky": { type: "Stack", defaultProps: { dyn: { stick: { to: "bottom" } } } },
+  "part-loading-steps": dynamicTile("LoadingSteps"),
+  "part-ring-loader": { type: "Visual", defaultProps: defaultVisualProps("ring") },
+  "part-line-chart": { type: "Visual", defaultProps: defaultVisualProps("line") },
+  "part-bars-chart": { type: "Visual", defaultProps: defaultVisualProps("bars") },
+  "part-cycle": { type: "Visual", defaultProps: defaultVisualProps("cycle") },
+  "part-scale": { type: "Visual", defaultProps: defaultVisualProps("scale") },
+  "part-rating": dynamicTile("Rating"),
+  "part-reviews": dynamicTile("Reviews"),
+  "part-timer": dynamicTile("Timer"),
+  "part-in-page-progress": dynamicTile("InPageProgress"),
+  "part-scratch": { type: "Stack", defaultProps: { dyn: { scratch: { cover: "brand_primary" } } } },
+  "part-plan-stages": dynamicTile("PlanStages"),
+  "part-story": dynamicTile("Story"),
+  "part-plan-cards": { type: "Checkout", defaultProps: { show: { plans: true, summary: false, payment: false, guarantee: false } } },
+  "part-checkout": dynamicTile("Checkout"),
+  "part-addon-offer": { type: "Checkout", defaultProps: { mode: "one_tap" } },
+  "part-get-app": dynamicTile("GetApp"),
+};
+
+export const ADD_PART_TYPES: Readonly<Record<string, PartType>> = Object.fromEntries(
+  parts.filter(entry => Object.hasOwn(storedParts, entry.id)).map(entry => [entry.id, storedParts[entry.id]!]),
+);
+
+// These catalogue entries edit a question, a pop-up rule or an account
+// connection. They have search results, but no standalone component to store.
+const settingPlaces: Readonly<Record<string, string>> = {
+  "part-answer-toast": "Choose a question, then open Action › After an answer.",
+  "part-popup": "Open Funnel tools › Pop-ups to add a pop-up section and choose when it opens.",
+  "part-exit-offer": "Open Funnel tools › Pop-ups to add an exit offer.",
+  "part-create-account": "Set up the registration fields in the section and the app account in Funnel connections.",
+};
+
+// Other names used by fn-add-part and the Studio tiles. Ordinary synonyms
+// come straight from each catalogue entry's find field.
+const otherNames: Readonly<Record<string, readonly string[]>> = {
+  "part-button": ["Continue button"],
+  "part-choice": ["Buttons", "Cards"],
+  "part-multi-select": ["Multiselect"],
+  "part-slider": ["Slider scale"],
+  "part-question-group": ["Questions on one screen starter"],
+  "part-address": ["Address zip location"],
+  "part-text": ["Text legal note reassurance disclosure"],
+  "part-picture": ["Image / Logo"],
+  "part-beforeafter": ["Compare pictures", "Beforeafter"],
+  "part-divider": ["Spacer gap"],
+  "part-legal": ["Legal text", "Disclosure"],
+  "part-foldout": ["Foldout"],
+  "part-line-chart": ["Chart", "Charts", "Visual"],
+  "part-bars-chart": ["Chart", "Charts"],
+  "part-checkout": ["Paywall"],
+};
+
+function normalizeSearch(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[\s/(),_\-\u2010-\u2015]+/g, " ").trim();
+}
+
+interface SearchRow {
+  entryId: string;
+  name: string;
+  aliases: string[];
+  words: string;
+}
+
+function searchRows(): SearchRow[] {
+  ensureDynamicRegistered();
+  const tiles = dynLibraryTiles();
+  return parts.map(entry => {
+    const seed = ADD_PART_TYPES[entry.id];
+    // A shared type's other views have their own names (e.g. Bars chart).
+    const tile = tiles.find(item => item.defaultType === seed?.type &&
+      (entry.id === "part-line-chart" || entry.id === "part-checkout" ||
+        normalizeSearch(entry.name).startsWith(normalizeSearch(item.label))));
+    const aliases = [...(otherNames[entry.id] ?? [])];
+    if (tile) aliases.push(tile.label, tile.dataName);
+    return {
+      entryId: entry.id, name: normalizeSearch(entry.name), aliases: aliases.map(normalizeSearch),
+      words: normalizeSearch([entry.name, ...aliases, entry.find].join(" ")),
+    };
+  });
+}
+
+// Embedded in the Studio island too. Each bucket preserves catalogue order.
+function rankedIds(rows: SearchRow[], query: string): string[] {
+  var buckets: string[][] = [[], [], [], [], []];
+  var terms = query.split(" ");
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i]!;
+    var rank: number;
+    if (!query || row.name === query) rank = 0;
+    else if (row.aliases.indexOf(query) !== -1) rank = 1;
+    else if (row.name.indexOf(query) === 0) rank = 2;
+    else if (row.name.indexOf(query) !== -1) rank = 3;
+    else if (terms.every(function (term) { return row.words.indexOf(term) !== -1; })) rank = 4;
+    else continue;
+    buckets[rank]!.push(row.entryId);
+  }
+  return buckets[0]!.concat(buckets[1]!, buckets[2]!, buckets[3]!, buckets[4]!);
+}
+
+const resultsById = new Map(parts.map(entry => [entry.id, { entryId: entry.id, name: entry.name, group: entry.group }]));
+
+export function searchParts(query: string): PartResult[] {
+  return rankedIds(searchRows(), normalizeSearch(query)).map(id => ({ ...resultsById.get(id)! }));
+}
+
+function groupLabel(group: string): string {
+  return group.replace(/^Parts · /, "");
+}
+
+const placements = {
+  after: "After the selected part",
+  before: "Before the selected part",
+  inside: "Inside the selected group",
+  end: "At the end of the section",
+} as const;
+
+function renderParts(ctx: InspectorContext): string {
+  ensureDynamicRegistered();
+  const groups = new Map<string, string[]>();
+  const registered = new Set([...Object.keys(COMPONENT_CATALOG), ...dynComponents().map(def => def.type)]);
+  for (const entry of parts) {
+    const seed = ADD_PART_TYPES[entry.id];
+    const available = seed && registered.has(seed.type);
+    const action = available ? `data-part-seed="${escapeHtml(JSON.stringify(seed))}"`
+      : `aria-disabled="true" data-part-hint="${escapeHtml(settingPlaces[entry.id] ?? `${entry.name} is unavailable in this editor.`)}"`;
+    const id = escapeHtml(entry.id);
+    const name = escapeHtml(entry.name);
+    const popup = entry.id === "part-popup" || entry.id === "part-exit-offer";
+    const button = popup && ctx.quoteId
+      ? `<a data-part-id="${id}" href="/admin/leadgen/quotes/${escapeHtml(ctx.quoteId)}/edit#tab=dyn-popups" target="_blank" rel="noopener">${name}</a>`
+      : `<button type="button" data-part-id="${id}" ${action}>${name}</button>`;
+    if (!groups.has(entry.group)) groups.set(entry.group, []);
+    groups.get(entry.group)!.push(button);
+  }
+  const sections = Array.from(groups, ([group, buttons]) =>
+    `<details open data-part-group="${escapeHtml(group)}"><summary>${escapeHtml(groupLabel(group))}</summary><div class="studio-part-tiles">${buttons.join("")}</div></details>`);
+  const chips = Object.entries(placements).map(([where, label]) =>
+    `<button type="button" class="studio-chip" data-part-where="${where}" aria-pressed="${where === "after"}"${where === "inside" ? " hidden" : ""}>${label}</button>`);
+  return `<section class="studio-parts" aria-label="Parts">
+    <h3>Parts</h3>
+    <input class="form-input" type="search" aria-label="Search parts" placeholder="Search parts…" data-part-search>
+    <small data-part-count role="status">${parts.length} parts</small>
+    <details open><summary>Where it goes</summary>
+      <fieldset class="studio-part-placement"><legend>New part lands</legend>${chips.join("")}</fieldset>
+    </details>
+    <div data-part-results role="region" aria-label="Search results" hidden></div>
+    <div data-part-groups>${sections.join("")}</div>
+    <script type="application/json" data-part-index>${JSON.stringify(searchRows()).replace(/</g, "\\u003c")}</script>
+  </section>`;
+}
 
 export const module: StudioModule = {
   key: "add-part",
   region: "left",
-  html: () => "",
-  css: "",
-  script: "",
+  html: renderParts,
+  css: `.studio-parts details{margin-block:10px}.studio-parts summary{cursor:pointer;font-weight:600}
+    .studio-part-placement{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0;padding:0;border:0}
+    .studio-part-placement legend{padding:0;margin-bottom:4px}.studio-part-placement [aria-pressed="true"]{background:var(--c-primary);color:#fff}
+    .studio-part-tiles,.studio-parts [data-part-results]:not([hidden]){display:grid;gap:4px;margin-top:4px}
+    .studio-part-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .studio-parts [data-part-id]{font:inherit;text-align:start;cursor:pointer;padding:6px 8px;color:inherit;background:var(--c-bg,#fff);border:1px solid var(--c-border,#ccc);border-radius:5px}
+    .studio-parts [data-part-id] small{display:block}.studio-parts [aria-disabled="true"]{opacity:.7}`,
+  script: `window.__LG_INSPECTOR__.module('add-part', { mount: function (root, studio) {
+    var normalize = ${normalizeSearch.toString()};
+    var rank = ${rankedIds.toString()};
+    var rows = JSON.parse(root.querySelector('[data-part-index]').textContent);
+    var search = root.querySelector('[data-part-search]');
+    var results = root.querySelector('[data-part-results]');
+    var groups = root.querySelector('[data-part-groups]');
+    var count = root.querySelector('[data-part-count]');
+    var chips = Array.prototype.slice.call(root.querySelectorAll('[data-part-where]'));
+    var meta = document.getElementById('lg-studio-meta');
+    var types = meta ? JSON.parse(meta.textContent || '{}').types || {} : {};
+    var storageKey = 'lg-studio-new-part-lands';
+    var preferred = 'after';
+    try {
+      var saved = window.localStorage.getItem(storageKey);
+      if (chips.some(function (chip) { return chip.getAttribute('data-part-where') === saved; })) preferred = saved;
+    } catch (e) {}
+
+    function groupType(selected) {
+      return selected && types[selected.type] || {};
+    }
+    function placementFor(type) {
+      return preferred === 'inside' && !type.container && !type.question_group ? 'after' : preferred;
+    }
+    function refreshPlacement() {
+      var type = groupType(studio.selected());
+      var where = placementFor(type);
+      chips.forEach(function (chip) {
+        var value = chip.getAttribute('data-part-where');
+        chip.hidden = value === 'inside' && !type.container && !type.question_group;
+        chip.setAttribute('aria-pressed', String(value === where));
+      });
+    }
+    chips.forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        if (chip.hidden) return;
+        preferred = chip.getAttribute('data-part-where');
+        try { window.localStorage.setItem(storageKey, preferred); } catch (e) {}
+        refreshPlacement();
+      });
+    });
+    if (studio.on) {
+      studio.on('select', refreshPlacement);
+      studio.on('change', refreshPlacement);
+    }
+    // Canvas choice selection updates its scope pill without emitting 'select'.
+    var choiceScope = document.querySelector('[data-scope-pill="choice"]');
+    if (choiceScope && typeof MutationObserver !== 'undefined') {
+      new MutationObserver(refreshPlacement).observe(choiceScope, { attributeFilter: ['aria-pressed'] });
+    }
+    refreshPlacement();
+    var buttons = Object.create(null);
+    Array.prototype.forEach.call(groups.querySelectorAll('[data-part-id]'), function (button) {
+      buttons[button.getAttribute('data-part-id')] = button;
+    });
+    function filter() {
+      var query = normalize(search.value);
+      results.textContent = '';
+      results.hidden = !query;
+      groups.hidden = !!query;
+      if (!query) { count.textContent = rows.length + ' parts'; return; }
+      var ids = rank(rows, query);
+      count.textContent = ids.length ? ids.length + ' found' : 'No parts found';
+      ids.forEach(function (id) {
+        var tile = buttons[id].cloneNode(true);
+        var label = document.createElement('small');
+        label.textContent = buttons[id].closest('details').querySelector('summary').textContent;
+        tile.appendChild(label);
+        results.appendChild(tile);
+      });
+    }
+    search.addEventListener('input', filter);
+    root.addEventListener('click', function (event) {
+      var button = event.target.closest('[data-part-id]');
+      if (!button || button.hasAttribute('href')) return;
+      if (!button.hasAttribute('data-part-seed')) { count.textContent = button.getAttribute('data-part-hint'); return; }
+      var seed = JSON.parse(button.getAttribute('data-part-seed'));
+      var id = button.getAttribute('data-part-id');
+      var query = normalize(search.value);
+      var selected = studio.selected();
+      var type = groupType(selected);
+      var where = placementFor(type);
+      var target = selected && where !== 'end' ? { where: where, ref: selected.question_id } : { where: 'end' };
+      // The legacy starter appends its two questions to a selected question group.
+      if (id === 'part-question-group' && (!selected || (where === 'inside' && type.question_group))) {
+        var starter = document.querySelector('[data-studio-library] [data-add-starter="questions_one_screen"]');
+        if (starter) { starter.click(); return; }
+      }
+      // Two older tiles are alternate insertions of the same catalogue entry.
+      if (id === 'part-choice' && query === 'cards') seed = { type: 'IconCardAnswerGrid' };
+      if (id === 'part-divider' && (query === 'spacer' || query === 'spacer gap')) seed = { type: 'Spacer' };
+      function insert() {
+        var node = studio.insert(seed.type, target, seed.childTypes, seed.defaultProps);
+        if (node) studio.select(node.question_id);
+      }
+      // The existing compare option requires a real right-hand media key.
+      if (id === 'part-beforeafter') {
+        var picture = document.createElement('input');
+        count.textContent = 'Choose the right picture for Before / after.';
+        studio.openMediaPicker({ input: picture, onpick: function () {
+          seed.defaultProps.dyn.compare.right = picture.value;
+          insert();
+        } });
+      } else insert();
+    });
+    root.addEventListener('keydown', function (event) {
+      var fromSearch = event.target === search;
+      if (event.isComposing || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && !(fromSearch && event.key === 'Enter'))) return;
+      var options = results.hidden ? groups.querySelectorAll('details[open] [data-part-id]') : results.querySelectorAll('[data-part-id]');
+      var from = Array.prototype.indexOf.call(options, event.target);
+      if (!fromSearch && from < 0) return;
+      event.preventDefault();
+      if (!options.length) return;
+      if (event.key === 'Enter') { options[0].click(); return; }
+      if (event.key === 'ArrowUp' && from <= 0) { search.focus(); return; }
+      options[Math.min(options.length - 1, from + (event.key === 'ArrowDown' ? 1 : -1))].focus();
+    });
+  }});`,
 };

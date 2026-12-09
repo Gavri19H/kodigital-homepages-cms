@@ -66,7 +66,7 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
   if (quizEnd >= 0) lastQuestion = quizEnd;
   let inQuiz = false;
 
-  const visits = new Map<number, { page: number; entered: number; leave: () => void }>();
+  const visits = new Map<number, { page: number; screenEnteredAt?: number; leave: () => void }>();
   // A typed answer is reported once, with its final value, when the visitor moves on
   // (live sends one quiz answer per question). Keystrokes, the commit and a unit switch
   // all reach the answer hook. Answers picked from choices are reported at once.
@@ -101,18 +101,9 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
     }, lastQuestion);
   }
 
-  function screenEnter(index: number, section: LgSectionConfig, el: HTMLElement) {
+  function screenEnter(index: number, section: LgSectionConfig & { display_mode?: "popup" }, el: HTMLElement) {
     if (visits.has(index)) return;
-    if (shownPage !== engine.current()) {
-      shownPage = engine.current();
-      // showPageSections walks DOM order. A jump can show its destination before
-      // screenLeave runs on the email field. Capture that visit's email first.
-      commit(undefined, "email");
-    }
-    if ((leftLastQuestion || (quizEnd >= 0 && inQuiz)) && index > lastQuestion) complete();
-    if (index <= quizEnd) inQuiz = true;
-    leftLastQuestion = false;
-    const entered = Date.now();
+    let screenEnteredAt: number | undefined;
     let nextDepth = 25;
     function scroll() {
       const root = document.scrollingElement ?? document.documentElement;
@@ -125,7 +116,20 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
         emit("scroll_depth", { depth }, index);
       }
     }
-    window.addEventListener("scroll", scroll, { passive: true });
+    // Pop-ups relay this hook for their parts and inputs while the underlying screen stays active.
+    if (section.display_mode !== "popup") {
+      if (shownPage !== engine.current()) {
+        shownPage = engine.current();
+        // showPageSections walks DOM order. A jump can show its destination before
+        // screenLeave runs on the email field. Capture that visit's email first.
+        commit(undefined, "email");
+      }
+      if ((leftLastQuestion || (quizEnd >= 0 && inQuiz)) && index > lastQuestion) complete();
+      if (index <= quizEnd) inQuiz = true;
+      leftLastQuestion = false;
+      screenEnteredAt = Date.now();
+      window.addEventListener("scroll", scroll, { passive: true });
+    }
 
     // Part seen (pixel pack, parts.ts): its id matches a cell's Parts filter.
     const stopParts = runners?.parts?.(engine, plan, section, el, (id, name) => emit("part_seen", { part_name: name }, index, id));
@@ -138,12 +142,14 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
       if (input && key) emailGiven(key, questionAt(key, index), input.value);
     }
     el.addEventListener("change", commitEmail);
-    visits.set(index, { page: engine.current(), entered, leave() {
+    visits.set(index, { page: engine.current(), screenEnteredAt, leave() {
       window.removeEventListener("scroll", scroll);
       el.removeEventListener("change", commitEmail);
       stopParts?.();
     } });
-    emit("screen_seen", { screen_id: section.section_public_id, screen_name: section.headline, position: index + 1 }, index);
+    if (screenEnteredAt !== undefined) {
+      emit("screen_seen", { screen_id: section.section_public_id, screen_name: section.headline, position: index + 1 }, index);
+    }
   }
 
   function emailGiven(key: string, question: ReturnType<typeof questionAt>, value: unknown) {
@@ -187,7 +193,8 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
     if (reportsAnswers ? movedOn : current > index) commit(index);
     visit.leave();
     visits.delete(index);
-    emit("time_on_screen", { seconds: Math.round((Date.now() - visit.entered) / 1000) }, index);
+    if (visit.screenEnteredAt === undefined) return;
+    emit("time_on_screen", { seconds: Math.round((Date.now() - visit.screenEnteredAt) / 1000) }, index);
     if (index === lastQuestion) {
       leftLastQuestion = engine.current() === index;
       // Navigation sets current() before hiding the old screen. At terminal

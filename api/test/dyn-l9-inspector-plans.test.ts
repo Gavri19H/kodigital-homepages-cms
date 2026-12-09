@@ -211,7 +211,10 @@ it("discovers versions on shared and variant pages and round-trips the choices, 
   expect(read.status).toBe(200);
   expect(read.json.content_json).toEqual(content);
   const [stored] = (read.json.content_json as { components: [Checkout] }).components;
-  expect(projectCheckout(stored).props).toEqual({ ...node.props, items: { four: { ...item, media: mediaUrl(picture) } } });
+  // contract C26, L9a-13
+  const projected = projectCheckout(stored).props;
+  expect(projected).toEqual(projectCheckout(node).props);
+  expect(projected.items).toEqual({ four: { ...item, media: mediaUrl(picture) } });
   ui.populate(stored);
   expect(ui.field("Show One week").checked).toBe(false);
   expect(ui.field("Picked first for B").value).toBe("twelve");

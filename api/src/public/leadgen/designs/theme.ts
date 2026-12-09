@@ -1692,6 +1692,14 @@ export function resolveTokens(
     if (isHeadlineWeight(headlineWeight)) design.headline.fontWeight = String(headlineWeight);
   }
 
+  // contract A20 (text boxes zoom phones), L6a-10
+  if (followsTheme) {
+    const fieldSize = /^(\d*\.?\d+)(rem|px)$/.exec(design.input.fontSize);
+    if (fieldSize && Number(fieldSize[1]) < (fieldSize[2] === "rem" ? 1 : 16)) {
+      design.input.fontSize = "16px";
+    }
+  }
+
   // --- button defaults (§9.3) — applied AFTER palette + scales so a radius
   // step reads the effective radius scale and role picks read resolved roles.
   const bd = theme.button_defaults ?? {};

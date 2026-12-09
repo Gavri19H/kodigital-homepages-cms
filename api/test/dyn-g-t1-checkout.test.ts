@@ -280,8 +280,10 @@ describe("T1 Studio: Checkout inspector", () => {
     expect(options(ui.field("Price list"))).toEqual([["", "Not used"], ["intro", "Introductory"]]);
     expect(ui.fetch.mock.calls.map(([url]) => url)).toEqual([sources]);
     pick(ui.field("Price list"), "intro");
-    expect(node.props.timed_list).toBeUndefined();
-    await vi.waitFor(() => expect(options(ui.field("Timer"))).toEqual([["", "Not used"], ["t1", "Offer countdown"]]));
+    // contract C26, L9a-13
+    expect(node.props.timed_list).toEqual({ list: "intro" });
+    await vi.waitFor(() => expect(options(ui.field("Timer"))).toEqual([["", "Waiting for a timer"], ["t1", "Offer countdown"]]));
+    expect(ui.root.querySelector("#l9-timed-status")!.textContent.trim()).toBe("Pick a timer");
     pick(ui.field("Timer"), "t1");
     expect(node.props.timed_list).toEqual({ list: "intro", timer: "t1" });
 

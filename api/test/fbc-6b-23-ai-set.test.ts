@@ -150,6 +150,8 @@ describe.skipIf(!hasSqlite)("POST /api/admin/ai/image answer sets", () => {
       expect(reply).toEqual({
         ok: true, model: "gpt-image-2", media_id, ai_generation_id: id,
         storage_key: `ai/admin/${site}/${id}.png`, image_url: `/media/${storage_key}`,
+        // contract ai-picture-shape, L6b-18: the fake has no image header and this set requests no shape.
+        width: null, height: null, shape: null,
         set: { id: set.id, index, variant: set.variant }, quota: { used: change ? 5 : index + 1, limit: 50 },
       });
       const receipt = db.prepare("SELECT * FROM ai_generations WHERE id = ?").get(id) as { request_json: string };

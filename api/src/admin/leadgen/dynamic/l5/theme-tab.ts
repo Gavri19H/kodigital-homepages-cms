@@ -52,48 +52,31 @@ export const motionThemeTab: DynThemeTab = {
 (function () {
   'use strict';
 
-  function readMotionSettings(form) {
-    var settings = JSON.parse(form.getAttribute('data-dyn-values') || '{}');
-    var fields = form.querySelectorAll('input[name], select[name], textarea[name]');
-    for (var i = 0; i < fields.length; i++) {
-      var field = fields[i];
-      var name = field.getAttribute('name');
-      var type = field.getAttribute('type');
-      if (!name || field.disabled || (type === 'radio' && !field.checked)) { continue; }
-      if (type === 'checkbox') { settings[name] = field.checked; }
-      else if (type === 'number' || type === 'range') { settings[name] = field.value === '' ? null : Number(field.value); }
-      else if (field.multiple && field.options) {
-        settings[name] = Array.prototype.filter.call(field.options, function (option) { return option.selected; })
-          .map(function (option) { return option.value; });
-      } else { settings[name] = field.value; }
-    }
-    return settings;
+  var form = document.querySelector('form[data-tm-dyn="motion"]');
+  if (!form) { return; }
+  var style = form.querySelector('[data-l5-button-selected]');
+  var tick = form.querySelector('input[name="selected"][value="tick"]');
+  var error = form.querySelector('[data-l5-error]');
+
+  function changedStyle(isTick) {
+    var wanted = isTick ? 'mark' : 'wash';
+    return wanted === style.getAttribute('data-l5-button-selected') ? null : wanted;
   }
+  form.tmExtraPatch = function (settings) {
+    var selected = changedStyle(settings.selected === 'tick');
+    return selected ? { button_style: { selected: selected } } : {};
+  };
 
   document.addEventListener('submit', function (event) {
-    var form = event.target;
-    if (!form || form.tagName !== 'FORM' || form.getAttribute('data-tm-dyn') !== 'motion') { return; }
-    var settings = readMotionSettings(form);
-    var wanted = settings.selected === 'tick' ? 'mark' : 'wash';
-    var stored = form.querySelector('[data-l5-button-selected]').getAttribute('data-l5-button-selected');
-    if (wanted === stored) { return; }
-
+    if (event.target !== form) { return; }
+    error.hidden = true;
+    if (!changedStyle(tick.checked)) { return; }
     event.preventDefault();
     event.stopPropagation();
-    var error = form.querySelector('[data-l5-error]');
-    error.hidden = true;
-    function showError(message) {
-      error.textContent = message || 'Could not save motion settings.';
+    form.tmSaveSettings(function (message) {
+      error.textContent = message;
       error.hidden = false;
-    }
-    fetch('/api/admin/leadgen/themes/' + encodeURIComponent(form.getAttribute('data-theme-id')), {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dyn: { motion: settings }, button_style: { selected: wanted } })
-    }).then(function (res) {
-      if (res.ok) { window.location.reload(); return; }
-      return res.json().then(function (data) { showError(data && data.error); });
-    }).catch(function () { showError(); });
+    });
   }, true);
 }());
 `,

@@ -1,7 +1,9 @@
 import type { LgPublicConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import type { answerRefNames } from "../../l1/answer-key";
 import type { ScopedVars } from "../../l1/client/fill";
-import { EVENT_DYN_VARS, EVENT_UNIT_CHOSEN, EVENT_VISUAL_FINISHED } from "../../shared/actions";
+import { notifyVars } from "../../l1/client/resolve";
+import { DYN_READY_GLOBAL, EVENT_DYN_VARS, EVENT_UNIT_CHOSEN, EVENT_VISUAL_FINISHED } from "../../shared/actions";
 import { markRuleHost } from "../../shared/part-rule";
 import type { ValueRef, VisualKind, VisualProps } from "../visual-model";
 import type { TextComponent, VisualFormatters } from "./pack-text";
@@ -31,6 +33,7 @@ export interface VisualCtx {
   props: VisualProps;
   section: string;
   value(ref?: ValueRef): number | undefined;
+  publishShownCount(count: number): void;
   nonnumericLabel(ref?: ValueRef): string | undefined;
   text(raw?: string): string;
   format(value: unknown, ref?: ValueRef, defaultFormat?: string, fallback?: string): string;
@@ -42,7 +45,12 @@ export interface VisualCtx {
 // A drawer with a value scale can report exactly how much it painted on this frame.
 export type Drawer = (ctx: VisualCtx) => { frame(t: number, refreshing?: boolean): number | void };
 declare const window: Window & {
-  __LG_DYN__: LgDynRuntime & { l6Drawers?: Map<VisualKind, Drawer>; l6Text: VisualFormatters };
+  __LG_DYN__: LgDynRuntime & {
+    l6Drawers?: Map<VisualKind, Drawer>;
+    l6Text: VisualFormatters;
+    answerRefNames: typeof answerRefNames;
+  };
+  [DYN_READY_GLOBAL]?: Record<string, unknown>;
 };
 // Each pack is a separate script. Keep one drawer registry per page runtime.
 // Node imports of chart helpers use a local registry.
@@ -67,6 +75,16 @@ function numericValue(raw: unknown): number {
   return typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? Date.parse(raw) : Number(raw);
 }
 
+function fillProgress(t: number, curve: VisualProps["fill"]["curve"]): number {
+  if (curve === "slows_end") return 1 - (1 - t) ** 2;
+  if (curve === "stops_starts_like_real") {
+    // Two short waits at 37.5% and 75%, then a final run to the deadline.
+    if (t < 0.375) return Math.min(1.5 * t, 0.375);
+    if (t < 0.75) return Math.min(0.375 + 1.5 * (t - 0.375), 0.75);
+  }
+  return t;
+}
+
 // Item-scoped picks (a ranked list's position and count, l3/client/limit.ts)
 // read the element being filled. A Visual reads them for its own part.
 function scoped<T>(runtime: LgDynRuntime, host: HTMLElement, read: () => T): T {
@@ -80,7 +98,7 @@ function scoped<T>(runtime: LgDynRuntime, host: HTMLElement, read: () => T): T {
   }
 }
 
-function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProps, host: HTMLElement, root: HTMLElement, config?: LgPublicConfig): VisualCtx {
+function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProps, host: HTMLElement, root: HTMLElement, part: string, config?: LgPublicConfig): VisualCtx {
   const override = "--lg-dyn-visual-line";
   // The part's own colour is fixed when it renders. An inherited one is read
   // per draw: a ranked list item can set or change it after this part rendered.
@@ -109,6 +127,16 @@ function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProp
       if ("var" in ref) values.set(ref.var, raw);
       const n = numericValue(raw);
       return Number.isFinite(n) ? n : undefined;
+    },
+    publishShownCount(count) {
+      const [name] = window.__LG_DYN__.answerRefNames({ question_id: part });
+      if (!this.section || !name) return;
+      const ref = `ready:bars_shown_${this.section}_${name}`;
+      const ready = window[DYN_READY_GLOBAL] ??= {};
+      if (ready[ref] === count) return;
+      ready[ref] = count;
+      // Value listeners can redraw this same chart. Finish its current draw first.
+      void Promise.resolve().then(() => notifyVars([ref]));
     },
     nonnumericLabel(ref) {
       if (!ref || !("var" in ref)) return;
@@ -219,14 +247,15 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
           lastMessage = label;
         }
       }
+      return drawn ?? t;
     };
   }
 
   let frame = prepare();
   let progress = 0;
-  function draw(t: number) {
+  function draw(t: number, refreshing?: boolean) {
     progress = t;
-    frame(t);
+    return frame(t, refreshing);
   }
   draw(0);
   let raf: number | undefined;
@@ -238,7 +267,23 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
   let held: number | undefined;
   let heldFill = false;
   let heldFinish = false;
-  function stop() {
+  let visit: { percent: number; peak: number; announcing: boolean } | undefined;
+
+  function announce(painted = 0) {
+    const current = visit;
+    if (!current) return;
+    current.peak = Math.max(current.peak, painted);
+    if (current.announcing) return;
+    current.announcing = true;
+    // Compare fractions directly: 29 / 100 is reached at .29 even though .29 * 100 is below 29.
+    while (visit === current && held === undefined && current.percent < 100 && (current.percent + 1) / 100 <= current.peak) {
+      const detail = { part, section: ctx.section, percent: ++current.percent };
+      window.dispatchEvent?.(new CustomEvent("part_percent", { detail }));
+    }
+    current.announcing = false;
+  }
+
+  function cancelPending() {
     if (raf !== undefined) cancelAnimationFrame(raf);
     if (timer !== undefined) clearTimeout(timer);
     raf = timer = undefined;
@@ -247,62 +292,77 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
     raf = timer = undefined;
     host.dispatchEvent(new CustomEvent(EVENT_VISUAL_FINISHED, { bubbles: true, detail: { part, section: ctx.section } }));
   }
-  function tick(now: number) {
-    const t = Math.min(1, Math.max(0, (now - start) / duration));
-    draw(t);
-    if (t === 1) finish();
-    else raf = requestAnimationFrame(tick);
+  function requestTick() {
+    const id = requestAnimationFrame(now => {
+      if (raf !== id) return;
+      const elapsed = Math.min(1, Math.max(0, (now - start) / duration));
+      announce(draw(fillProgress(elapsed, fill.curve)));
+      // A percent listener can replace or cancel this frame by answering, pausing or navigating.
+      if (raf !== id) return;
+      if (elapsed === 1) finish();
+      else requestTick();
+    });
+    raf = id;
+  }
+  function waitForFinish() {
+    timer = setTimeout(finish, Math.max(0, deadline - performance.now()));
+  }
+  // "Pause while a pop-up is open": the fill and its finish wait for the pop-up.
+  function hold(on: boolean) {
+    if (!fill.pause_for_popup || on === (held !== undefined)) return;
+    const now = performance.now();
+    if (on) {
+      held = now;
+      heldFill = raf !== undefined && progress < 1;
+      // The last frame can open a pop-up after painting, while its percent events are delivered.
+      heldFinish = timer !== undefined || (raf !== undefined && progress === 1);
+      cancelPending();
+      return;
+    }
+    const gap = now - held!;
+    held = undefined;
+    start += gap;
+    deadline += gap;
+    if (heldFill) requestTick();
+    else if (heldFinish) waitForFinish();
+    announce();
   }
   return {
-    stop,
-    // "Pause while a pop-up is open": the fill and its finish wait for the pop-up.
-    hold(on: boolean) {
-      if (!fill.pause_for_popup || on === (held !== undefined)) return;
-      const now = performance.now();
-      if (on) {
-        held = now;
-        heldFill = raf !== undefined;
-        heldFinish = timer !== undefined;
-        stop();
-        return;
-      }
-      const gap = now - held!;
-      held = undefined;
-      start += gap;
-      deadline += gap;
-      if (heldFill) raf = requestAnimationFrame(tick);
-      else if (heldFinish) timer = setTimeout(finish, Math.max(0, deadline - now));
+    stop() {
+      visit = undefined;
+      cancelPending();
     },
-    enter(section: string) {
+    hold,
+    enter(section: string, popupOpen: boolean) {
       ctx.section = section;
       frame = prepare();
       held = undefined;
       duration = ctx.reduced ? 0 : fill.seconds * 1000;
       start = performance.now();
       deadline = start + duration;
-      if (duration > 0) {
-        draw(0);
-        raf = requestAnimationFrame(tick);
-      } else {
-        draw(1);
-        timer = setTimeout(finish, 0);
-      }
+      // Reduced motion announces only 100, including when a value scale ends below 100%.
+      const current = visit = { percent: duration ? 0 : 99, peak: duration ? 0 : 1, announcing: false };
+      const painted = draw(duration > 0 ? 0 : 1);
+      if (duration > 0) requestTick();
+      else waitForFinish();
+      hold(popupOpen);
       runtime.emit("visual_started", { part, kind, section, visual_name: title?.trim() || kind });
+      if (visit === current) announce(painted);
     },
     refresh() {
       frame = prepare();
-      frame(progress, true);
+      announce(draw(progress, true));
     },
     answer() {
       if (held !== undefined) return;
       frame = prepare();
-      draw(1);
       if (raf !== undefined) {
         // Keep the authored finish time without painting over the new answer.
         cancelAnimationFrame(raf);
         raf = undefined;
-        timer = setTimeout(finish, Math.max(0, deadline - performance.now()));
+        waitForFinish();
       }
+      announce(draw(1));
     },
   };
 }
@@ -315,8 +375,18 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
   let config: LgPublicConfig | undefined;
   // The open pop-up's screen (L7 emits these moments on window). Its own Visuals keep running.
   let popup: string | undefined;
+  function eachVisible(run: (visit: Visual, section: string) => void) {
+    // A percent listener can leave and re-enter this screen during a refresh, answer or resume.
+    for (const [section, visits] of Array.from(visible)) {
+      for (const visit of visits) {
+        if (visible.get(section) !== visits) break;
+        run(visit, section);
+      }
+    }
+  }
   function hold(on: boolean) {
-    visible.forEach((visits, section) => { if (section !== popup) visits.forEach(v => v.hold(on)); });
+    const target = popup;
+    eachVisible((v, section) => { if (popup === target && section !== target) v.hold(on); });
   }
   window.addEventListener?.("popup_shown", event => {
     popup = (event as CustomEvent).detail?.popup;
@@ -345,7 +415,7 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
     const ids = (event as CustomEvent).detail?.ids;
     // L1 dispatches answer-only changes inside the answer hook handled below.
     if (Array.isArray(ids) && ids.length && ids.every(id => typeof id === "string" && id.startsWith("answer:"))) return;
-    visible.forEach(visits => visits.forEach(visit => visit.refresh()));
+    eachVisible(visit => visit.refresh());
   });
   function leave(section: string) {
     visible.get(section)?.forEach(v => v.stop());
@@ -366,7 +436,7 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
       const part = comp.dyn_id ?? host.getAttribute("data-lg-dyn-id") ?? comp.question_id;
       const byHost = parts.get(part) ?? new WeakMap<HTMLElement, Visual>();
       const root = visualRoot(host);
-      const ctx = context(runtime, comp, props, host, root, config);
+      const ctx = context(runtime, comp, props, host, root, part, config);
       byHost.set(host, visual(runtime, ctx, root, part, drawer));
       parts.set(part, byHost);
       return true;
@@ -380,8 +450,7 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
         const visit = parts.get(host.getAttribute("data-lg-dyn-id")!)?.get(host);
         if (visit) {
           visits.push(visit);
-          visit.enter(id);
-          if (popup !== undefined && popup !== id) visit.hold(true);
+          visit.enter(id, popup !== undefined && popup !== id);
           if (visible.get(id) !== visits) break; // A visual_started listener navigated away.
         }
       }
@@ -393,7 +462,7 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
         unitChange = undefined;
         if (unchanged) return;
       }
-      visible.forEach(visits => visits.forEach(v => v.answer()));
+      eachVisible(v => v.answer());
     },
   };
 }

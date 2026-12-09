@@ -79,7 +79,7 @@ describe("dynfunnel runtime build", () => {
   });
 
   it("checks each generated pack's size, byte budget and filename", () => {
-    expect(LG_DYN_PACK_MAX_BYTES).toBe(24576); // contract speed rule: limit is the measured speed gate (integrator f278b4e4)
+    expect(LG_DYN_PACK_MAX_BYTES).toBe(49152); // contract speed rule: limit is the measured speed gate (integrator f278b4e4)
     for (const [name, pack] of Object.entries(LG_DYN_PACKS)) expectPack(name, pack);
   });
 

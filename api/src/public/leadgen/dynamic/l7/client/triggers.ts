@@ -1,7 +1,7 @@
 import type { conditionMet } from "../../../runtime/dependencies";
 import type { LgSectionConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
-import type { PopupRule, PopupsSettings } from "../popups-model";
+import { POPUP_ENDED_EVENT, type PopupRule, type PopupsSettings } from "../popups-model";
 import type { isOpen, open } from "./popup";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
@@ -18,10 +18,20 @@ type Shown = Record<string, number>;
 const visitorMemory = new Map<string, Shown>();
 const retention = 90 * 24 * 60 * 60 * 1000;
 
+function handlesOverlap(rule: PopupRule): boolean {
+  const choice = rule.if_another_open;
+  return choice === "wait_then_open" || choice === "replace" || choice === "open_top";
+}
+
 export function createTriggers(engine: LgDynEngineApi, { open, isOpen, conditionMet }: PopupApi) {
   const config = engine.config as typeof engine.config & { dyn?: { quote?: { popups?: PopupsSettings } } };
   const rules = config.dyn?.quote?.popups?.rules ?? [];
   const polled = rules.filter(({ trigger }) => trigger.kind === "condition" || trigger.kind === "timer_end");
+  const polledWhileOpen = polled.filter(handlesOverlap);
+  const canWait = rules.some(rule => rule.if_another_open === "wait_then_open");
+  const waiting = new Set<PopupRule>();
+  // A closing dialog (including one underneath a stack) leaves at the end of its animation.
+  const popupSections = new Set<number>();
   const lastMet = new Map<PopupRule, boolean>();
   const storageKey = "lg-dyn-l7:" + config.quote_id;
   const shown: Shown = visitorMemory.get(storageKey) ?? Object.create(null);
@@ -63,54 +73,74 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
       !(rule.once === "screen_visit" && shownThisVisit.has(rule.id));
   }
 
-  let opening = false;
+  let screen = -1;
+  let opening: PopupRule | undefined;
   function fire(rule: PopupRule): boolean {
+    const wait = rule.if_another_open === "wait_then_open";
+    // A synchronous hook inside open() can queue a different rule before open() returns.
+    if (waiting.has(rule) || opening === rule || (opening && !wait)) return false;
+    const busy = opening !== undefined || isOpen();
+    if (busy && !handlesOverlap(rule)) return false;
     // "Only when" is read at the moment the trigger fires; a false check leaves the trigger armed.
-    if (opening || isOpen() || !eligible(rule) ||
+    if (!eligible(rule) ||
         (rule.show_when && !conditionMet(rule.show_when as Parameters<typeof conditionMet>[0], engine.answers()))) return false;
     const remember = rule.once === true || rule.trigger.kind === "condition";
     if (remember) {
       syncShown();
       if (rule.once === true && shown[rule.id] !== undefined) return false;
     }
-    opening = true;
+    if (wait && (busy || popupSections.size > 0)) {
+      if (screen === engine.current()) waiting.add(rule);
+      return false;
+    }
+    opening = rule;
     try {
-      if (!open(rule.popup, "rule:" + rule.id, rule.id)) return false;
+      const source = "rule:" + rule.id;
+      const opened = rule.if_another_open === "open_top"
+        ? open(rule.popup, source, rule.id, true) : open(rule.popup, source, rule.id);
+      if (!opened) return false;
       if (rule.once === "screen_visit") shownThisVisit.add(rule.id);
       if (remember) syncShown(rule.id);
+      if (polled.includes(rule)) lastMet.set(rule, true);
       return true;
     } finally {
-      opening = false;
+      opening = undefined;
     }
   }
 
-  let screen = -1;
-  let interval: number | undefined;
+  let polling: { rules: PopupRule[]; interval: number } | undefined;
   const timeouts: number[] = [];
 
   function stopPolling(): void {
-    if (interval === undefined) return;
-    window.clearInterval(interval);
-    interval = undefined;
+    if (polling) window.clearInterval(polling.interval);
+    polling = undefined;
   }
 
   function updatePolling(): void {
-    if (screen !== engine.current() || isOpen() || !polled.some(eligible)) stopPolling();
-    else if (interval === undefined) interval = window.setInterval(check, 1000);
+    const candidates = isOpen() || popupSections.size > 0 ? polledWhileOpen : polled;
+    if (screen !== engine.current() || !candidates.some(eligible)) return stopPolling();
+    if (polling?.rules === candidates) return;
+    stopPolling();
+    polling = { rules: candidates, interval: window.setInterval(() => check(candidates), 1000) };
   }
 
-  function check(): void {
+  function triggerMet(trigger: PopupRule["trigger"]): boolean {
+    if (trigger.kind === "condition") {
+      return conditionMet(trigger.condition as Parameters<typeof conditionMet>[0], engine.answers());
+    }
+    if (trigger.kind === "timer_end") {
+      const seconds = window.__LG_DYN__.vars(trigger.timer);
+      return typeof seconds === "number" && Number.isFinite(seconds) && seconds <= 0;
+    }
+    return true;
+  }
+
+  function check(candidates = polled): void {
     if (screen !== engine.current()) return;
-    for (const rule of polled) {
-      if (!eligible(rule)) continue;
+    for (const rule of candidates) {
+      if (waiting.has(rule) || !eligible(rule)) continue;
       const trigger = rule.trigger;
-      let met: boolean;
-      if (trigger.kind === "condition") {
-        met = conditionMet(trigger.condition as Parameters<typeof conditionMet>[0], engine.answers());
-      } else if (trigger.kind === "timer_end") {
-        const seconds = window.__LG_DYN__.vars(trigger.timer);
-        met = typeof seconds === "number" && Number.isFinite(seconds) && seconds <= 0;
-      } else continue;
+      const met = triggerMet(trigger);
       const previous = lastMet.get(rule);
       if (!met) lastMet.set(rule, false);
       else if (previous !== true) {
@@ -122,17 +152,31 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
             continue;
           }
         }
-        if (fire(rule)) {
-          lastMet.set(rule, true);
-          break;
-        }
+        if (fire(rule)) break;
       }
     }
     updatePolling();
   }
 
+  function popupEnded(): void {
+    if (!waiting.size) return;
+    // finishClose can still close a lower dialog, install a replacement, or advance the screen.
+    void Promise.resolve().then(() => {
+      if (screen < 0 || screen !== engine.current() || popupSections.size || isOpen()) return;
+      for (const rule of waiting) {
+        waiting.delete(rule);
+        if (triggerMet(rule.trigger) && fire(rule)) break;
+      }
+    });
+  }
+  if (canWait) {
+    window.addEventListener("popup_closed", popupEnded);
+    window.addEventListener(POPUP_ENDED_EVENT, popupEnded);
+  }
+
   function endScreen(): void {
     screen = -1;
+    waiting.clear();
     shownThisVisit.clear();
     for (const timeout of timeouts) window.clearTimeout(timeout);
     timeouts.length = 0;
@@ -140,7 +184,11 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
   }
 
   function screenEnter(index: number, section: Section): void {
-    if (section.display_mode === "popup") return stopPolling();
+    if (section.display_mode === "popup") {
+      if (!canWait && !polledWhileOpen.length) return stopPolling();
+      popupSections.add(index);
+      return updatePolling();
+    }
     if (index !== engine.current() || index === screen) return;
     endScreen();
     screen = index;
@@ -159,7 +207,10 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
 
   function screenLeave(index: number, section: Section): void {
     if (index === screen) endScreen();
-    else if (section.display_mode === "popup") updatePolling();
+    else if (section.display_mode === "popup") {
+      popupSections.delete(index);
+      updatePolling();
+    }
   }
 
   function answer(key: string, value: unknown): void {
@@ -213,6 +264,10 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
     },
     dispose() {
       endScreen();
+      if (canWait) {
+        window.removeEventListener("popup_closed", popupEnded);
+        window.removeEventListener(POPUP_ENDED_EVENT, popupEnded);
+      }
       guarded = false;
       if (hasBack) window.removeEventListener("popstate", popstate);
       if (desktopLeave) document.removeEventListener("mouseleave", mouseLeave);

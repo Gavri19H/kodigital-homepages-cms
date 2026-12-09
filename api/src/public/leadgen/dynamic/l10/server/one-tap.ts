@@ -45,11 +45,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function readOfferSource(body: Record<string, unknown>): { offer: string } | { follow_payment: true } {
+  const source = body.source;
+  if (isRecord(source) && Object.hasOwn(source, "follow_payment")) {
+    if (source.follow_payment === true && Object.keys(source).length === 1) return { follow_payment: true };
+  } else if (typeof body.offer_id === "string" && body.offer_id) {
+    return { offer: body.offer_id };
+  }
+  throw new OfferError("INVALID_REQUEST", 400);
+}
+
 async function readInput(c: PaymentContext) {
   const body = await c.req.json<unknown>().catch(() => null);
   if (!isRecord(body)) throw new OfferError("INVALID_REQUEST", 400);
-  const { quote_id, offer_id, product_id, attempt_id, previous_attempt_id, price_list_id, labels = {} } = body;
-  if (typeof quote_id !== "string" || !quote_id || typeof offer_id !== "string" || !offer_id ||
+  const source = readOfferSource(body);
+  const { quote_id, product_id, attempt_id, previous_attempt_id, price_list_id, labels = {} } = body;
+  if (typeof quote_id !== "string" || !quote_id ||
       typeof product_id !== "string" || !product_id || typeof previous_attempt_id !== "string" || !previous_attempt_id ||
       typeof attempt_id !== "string" || !/^[!-~]{1,244}$/u.test(attempt_id) ||
       (price_list_id !== undefined && typeof price_list_id !== "string") ||
@@ -58,13 +69,13 @@ async function readInput(c: PaymentContext) {
   }
   const email = body.email ?? labels.email;
   return {
-    quote_id, offer_id, product_id, attempt_id, previous_attempt_id, price_list_id, ticket: body.ticket, labels,
-    email: typeof email === "string" ? email : undefined, verifyOnly: body.verify_only === true, useFallback: body.use_fallback === true,
+    quote_id, source, product_id, attempt_id, previous_attempt_id, price_list_id, ticket: body.ticket, labels,
+    email: typeof email === "string" ? email : undefined, verifyOnly: body.verify_only === true,
+    useFallback: "offer" in source && body.use_fallback === true,
   };
 }
 
-async function previousSubscription(env: Env, offer: DynPaymentOffer, previousId: string, buyerKey: string) {
-  const previous = await getAttempt(env.DB, previousId);
+async function previousSubscription(env: Env, offer: DynPaymentOffer, previous: PayAttempt | null, buyerKey: string) {
   if (!previous || previous.status !== "succeeded" || previous.provider !== "stripe" || previous.mode !== offer.mode ||
       previous.buyerKey !== buyerKey || !previous.providerRef?.startsWith("sub_")) throw denied();
   if (previous.offerId !== offer.id) {
@@ -145,7 +156,9 @@ type Input = Awaited<ReturnType<typeof readInput>>;
 
 async function selectProduct(env: Env, source: DynPaymentOffer, input: Input, fallback?: Awaited<ReturnType<typeof resolveCardFallback>>) {
   // Regular-price add-ons can use the previous purchase alone. A selected list must be authorized by L8.
-  if (input.useFallback || input.price_list_id !== undefined || input.ticket !== undefined) await checkTicket(env, input);
+  if (input.useFallback || input.price_list_id !== undefined || input.ticket !== undefined) {
+    await checkTicket(env, { ...input, offer_id: source.id });
+  }
   if (input.useFallback && input.price_list_id !== undefined && !couponFor(source, input.price_list_id, input.product_id)) {
     throw new OfferError("PRICE_LIST_NOT_ALLOWED", 403);
   }
@@ -292,8 +305,18 @@ export async function oneTapHandler(c: PaymentContext): Promise<Response> {
     const db = c.env.DB;
     const quote = await db.prepare("SELECT id FROM leadgen_quotes WHERE public_id = ?").bind(input.quote_id).first<{ id: number }>();
     if (!quote) throw new OfferError("QUOTE_NOT_FOUND", 404);
-    const source = await loadPaymentOffer(c.env, input.offer_id);
-    if (source.id !== input.offer_id) throw denied();
+    let followed: PayAttempt | null = null;
+    let offerId: string;
+    if ("offer" in input.source) {
+      offerId = input.source.offer;
+    } else {
+      // Walk origin/main:src/client/controller.ts:3397-3419 uses the provider of the paid checkout.
+      followed = await getAttempt(db, input.previous_attempt_id);
+      if (followed?.provider !== "stripe" || followed.status !== "succeeded" || followed.quoteId !== quote.id) throw denied();
+      offerId = followed.offerId;
+    }
+    const source = await loadPaymentOffer(c.env, offerId);
+    if (source.id !== offerId) throw denied();
     const fallback = input.useFallback ? await resolveCardFallback(c.env, source, findProduct(source, input.product_id),
       input.verifyOnly ? undefined : input.price_list_id) : undefined;
     const offer = fallback?.offer ?? source;
@@ -304,7 +327,8 @@ export async function oneTapHandler(c: PaymentContext): Promise<Response> {
       authorization: c.req.header("Authorization"), email: input.email,
     });
     const buyerKey = buyer.userId ?? buyer.email;
-    const previousRef = await previousSubscription(c.env, offer, input.previous_attempt_id, buyerKey);
+    const previous = followed ?? await getAttempt(db, input.previous_attempt_id);
+    const previousRef = await previousSubscription(c.env, offer, previous, buyerKey);
     return await withVisitorLock(db, purchaseLockKey(buyer, input.previous_attempt_id), async () => {
       let attempt = await getAttempt(db, input.attempt_id);
       if (attempt) {

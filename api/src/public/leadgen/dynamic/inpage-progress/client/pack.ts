@@ -4,7 +4,7 @@ import type { VisualFormatters } from "../../l6/client/pack-text";
 import type { ProgressSegment, ProgressSettings } from "../../l6/progress-types";
 import { EVENT_DYN_VARS } from "../../shared/actions";
 import { markRuleHost } from "../../shared/part-rule";
-import { displayLook, type ProgressLook } from "../model";
+import { displayLook, type InPageProgressProps, type ProgressLook } from "../model";
 import { renderProgressPlaceholder } from "../render";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime & { l6Text: VisualFormatters } };
@@ -17,8 +17,12 @@ const badgeSize = "1.625rem";
 
 let engine: LgDynEngineApi;
 let segments: ProgressSegment[] = [];
-type Draw = (current: number | null) => void;
-const views = new Map<HTMLElement, Draw>();
+type ProgressView = {
+  section: Element | null;
+  draw(current: number | null, entering?: boolean): void;
+  leave(): void;
+};
+const views = new Map<HTMLElement, ProgressView>();
 
 function append<K extends keyof HTMLElementTagNameMap>(
   parent: HTMLElement, tag: K, styles: Partial<CSSStyleDeclaration>,
@@ -60,11 +64,82 @@ function stepFromValue(ref: unknown): number {
   return step !== undefined && Number.isInteger(step) && step >= 1 && step <= segments.length ? step - 1 : -1;
 }
 
-function drawSteps(root: HTMLElement, look: ProgressLook, props: Record<string, unknown>): Draw {
+// Keep the unfilled track visible as the brand colour advances from its inline start.
+function paintTrack(track: HTMLElement, fraction: number, direction: string): void {
+  track.style.backgroundColor = fraction >= 1 ? brand : line;
+  if (fraction > 0 && fraction < 1) {
+    const stop = `${fraction * 100}%`;
+    track.style.backgroundImage = `linear-gradient(to ${direction}, ${brand} ${stop}, transparent ${stop})`;
+  } else if (track.style.backgroundImage) {
+    track.style.backgroundImage = "";
+  }
+}
+
+function playMotion(
+  root: HTMLElement, props: InPageProgressProps, fillOnEntry: boolean,
+  cell: { marker?: HTMLElement; label: HTMLElement }, paint: (fraction: number, direction?: string) => void,
+): (() => void) | undefined {
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  if (reduced.matches) {
+    paint(1);
+    return;
+  }
+  const target = cell.marker ?? cell.label;
+  let frame: number | undefined;
+
+  function stop(): void {
+    reduced.removeEventListener("change", stop);
+    if (frame !== undefined) {
+      cancelAnimationFrame(frame);
+      frame = undefined;
+      paint(1);
+    }
+    if (target.style.animation) {
+      target.style.animation = "";
+      if (!cell.marker) target.style.color = "";
+      target.removeEventListener("animationend", stop);
+    }
+  }
+
+  function pulse(): void {
+    const mode = props.current_step_motion;
+    if (mode !== "pulses_once" && mode !== "keeps_pulsing") return;
+    if (!cell.marker) target.style.color = brand;
+    const timing = mode === "keeps_pulsing" ? "1.6s ease-in-out infinite" : "var(--lg-dyn-motion-ms) ease-in-out 1";
+    target.style.animation = `lg-dyn-pulse ${timing}`;
+    if (mode === "pulses_once") target.addEventListener("animationend", stop, { once: true });
+  }
+
+  reduced.addEventListener("change", stop);
+  if (fillOnEntry) {
+    const style = getComputedStyle(root);
+    const themeMs = parseFloat(style.getPropertyValue("--lg-dyn-motion-ms"));
+    const duration = props.fill_seconds !== undefined ? props.fill_seconds * 1000 : (themeMs >= 0 ? themeMs : 400);
+    const direction = style.direction === "rtl" ? "left" : "right";
+    const start = performance.now();
+    function tick(now: number): void {
+      const fraction = duration > 0 ? Math.max(0, Math.min(1, (now - start) / duration)) : 1;
+      paint(fraction, direction);
+      if (fraction < 1) frame = requestAnimationFrame(tick);
+      else {
+        frame = undefined;
+        pulse();
+      }
+    }
+    tick(start);
+  } else {
+    paint(1);
+    pulse();
+  }
+  return stop;
+}
+
+function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressProps = {}): ProgressView {
   const fromValue = props?.current_step_from === "value";
   if (fromValue) window.addEventListener(EVENT_DYN_VARS, refresh);
   const vertical = look === "down_page";
   const numbered = look === "numbered" || vertical;
+  const doneSteps = props.done_steps ?? "tick";
   const fill = look === "bar" ? barFill(root) : undefined;
   const list = append(root, "ol", {
     display: "flex", flexDirection: vertical ? "column" : "row", listStyle: "none",
@@ -81,9 +156,16 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: Record<string, 
       textAlign: vertical ? "start" : "center",
     });
     const marker = stepMarker(item, look);
-    const label = append(item, "span", { overflowWrap: "anywhere", minWidth: "0" });
+    const stepText = vertical ? props.step_texts?.[index] : undefined;
+    const labelColumn = stepText ? append(item, "span", { display: "grid", minWidth: "0", overflowWrap: "anywhere" }) : item;
+    const label = append(labelColumn, "span", { overflowWrap: "anywhere", minWidth: "0" });
     label.setAttribute("data-lg-inpage-label", "");
     label.textContent = segment.label;
+    if (stepText) {
+      const description = append(labelColumn, "span", { color: "var(--lg-dyn-role-text_muted)", fontSize: ".75rem" });
+      description.setAttribute("data-lg-inpage-text", "");
+      description.textContent = stepText;
+    }
     let connector: HTMLElement | undefined;
     if (look === "numbered" && index < segments.length - 1) {
       connector = append(item, "span", {
@@ -95,39 +177,81 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: Record<string, 
     return { segment, item, marker, label, connector };
   });
 
-  let previous: number | null | undefined;
-  return screenStep => {
-    const current = fromValue && screenStep !== null ? stepFromValue(props.current_step_value) : screenStep;
-    const changed = previous !== current;
-    previous = current;
-    root.hidden = current === null;
-    const active = current ?? -1;
-    if (changed && fill) fill.style.width = `${(active + 1) / cells.length * 100}%`;
-    cells.forEach(({ segment, item, marker, label, connector }, index) => {
-      if (segment.spans) {
-        const name = runtime.l6Text.fill(segment.label, segment.spans, runtime, engine.config);
-        if (label.textContent !== name) label.textContent = name;
+  function paint(active: number, fraction: number, direction = "right"): void {
+    const filled = (active + 1) * fraction;
+    if (fill) {
+      fill.style.width = `${filled / cells.length * 100}%`;
+      return;
+    }
+    cells.forEach(({ marker, connector }, index) => {
+      if (connector) paintTrack(connector, active * fraction - index, direction);
+      if (!marker) return;
+      const amount = Math.max(0, Math.min(1, filled - index));
+      if (look === "segments") {
+        paintTrack(marker, amount, direction);
+        return;
       }
-      if (!changed) return;
-      const done = index < active;
-      const here = index === active;
-      if (here) item.setAttribute("aria-current", "step");
-      else item.removeAttribute("aria-current");
-      label.style.fontWeight = here ? "700" : "400";
-      if (connector) connector.style.backgroundColor = done ? brand : line;
-      if (marker) {
-        const ink = done || here ? brand : line;
-        if (numbered) {
-          marker.style.borderColor = ink;
-          marker.style.backgroundColor = done || here ? `color-mix(in srgb, ${brand} 15%, transparent)` : "transparent";
-          marker.textContent = done ? "✓" : String(index + 1);
+      const ink = amount === 0 ? line : amount === 1 ? brand : `color-mix(in srgb, ${brand} ${amount * 100}%, ${line})`;
+      if (numbered) {
+        const done = index < active && amount === 1;
+        marker.style.borderColor = ink;
+        if (done && doneSteps === "filled") {
+          marker.style.backgroundColor = brand;
+          marker.style.color = "var(--lg-dyn-role-button_primary_text)";
         } else {
-          marker.style.backgroundColor = ink;
-          if (look === "dots") marker.style.borderColor = ink;
+          marker.style.backgroundColor = amount ? `color-mix(in srgb, ${brand} ${amount * 15}%, transparent)` : "transparent";
+          if (doneSteps === "filled" && marker.style.color) marker.style.color = "";
         }
+        const badge = done && doneSteps === "tick" ? "✓" : String(index + 1);
+        if (marker.textContent !== badge) marker.textContent = badge;
+      } else {
+        marker.style.backgroundColor = ink;
+        marker.style.borderColor = ink;
       }
     });
-    if (changed && fromValue && vertical) revealCurrentRow(root);
+  }
+
+  const onOpen = props.fills_current_step === "on_open";
+  const pulses = props.current_step_motion === "pulses_once" || props.current_step_motion === "keeps_pulsing";
+  let previous: number | null | undefined;
+  let visible = false;
+  let stopMotion: (() => void) | undefined;
+  return {
+    section: root.closest("[data-lg-section]"),
+    draw(screenStep, entering = false) {
+      if (entering) visible = true;
+      const current = fromValue && screenStep !== null ? stepFromValue(props.current_step_value) : screenStep;
+      const changed = previous !== current;
+      previous = current;
+      root.hidden = current === null;
+      const active = current ?? -1;
+      cells.forEach(({ segment, item, label }, index) => {
+        if (segment.spans) {
+          const name = runtime.l6Text.fill(segment.label, segment.spans, runtime, engine.config);
+          if (label.textContent !== name) label.textContent = name;
+        }
+        if (!changed) return;
+        const here = index === active;
+        if (here) item.setAttribute("aria-current", "step");
+        else item.removeAttribute("aria-current");
+        label.style.fontWeight = here ? "700" : "400";
+      });
+      if (!changed && !(entering && (onOpen || pulses))) return;
+      stopMotion?.();
+      stopMotion = undefined;
+      const cell = cells[active];
+      if (visible && cell && ((entering && onOpen) || pulses)) {
+        stopMotion = playMotion(root, props, entering && onOpen, cell, (fraction, direction) => paint(active, fraction, direction));
+      } else {
+        paint(active, 1);
+      }
+      if (changed && fromValue && vertical) revealCurrentRow(root);
+    },
+    leave() {
+      visible = false;
+      stopMotion?.();
+      stopMotion = undefined;
+    },
   };
 }
 
@@ -139,10 +263,14 @@ function currentStep(): number | null {
   return segments.findIndex(segment => segment.screens.includes(screen.section_public_id));
 }
 
-function refresh(): void {
+function drawViews(entering?: HTMLElement): void {
   if (!views.size) return;
   const current = currentStep();
-  for (const draw of views.values()) draw(current);
+  for (const view of views.values()) view.draw(current, view.section === entering);
+}
+
+function refresh(): void {
+  drawViews();
 }
 
 function revealCurrentRow(root: HTMLElement): void {
@@ -158,6 +286,7 @@ function revealCurrentRow(root: HTMLElement): void {
 runtime.register("inpage-progress", {
   boot(api) {
     if (engine) window.removeEventListener(EVENT_DYN_VARS, refresh);
+    for (const view of views.values()) view.leave();
     engine = api;
     views.clear();
     const config: typeof api.config & { dyn?: { quote?: { progress?: ProgressSettings } } } = api.config;
@@ -166,6 +295,7 @@ runtime.register("inpage-progress", {
   },
   renderComponent(comp, host) {
     if (comp.type !== "InPageProgress") return false;
+    views.get(host)?.leave();
     const look = displayLook(comp.props);
     const selector = `[data-lg-inpage-progress="${look}"]`;
     let root = host.querySelector<HTMLElement>(selector);
@@ -185,15 +315,21 @@ runtime.register("inpage-progress", {
     if (root.hidden && root.hasAttribute("aria-hidden")) host.hidden = false;
     root.removeAttribute("aria-hidden");
     markRuleHost(comp, host);
-    const draw = drawSteps(root, look, comp.props);
-    views.set(host, draw);
-    draw(currentStep());
+    const view = drawSteps(root, look, comp.props);
+    views.set(host, view);
+    view.draw(currentStep());
     return true;
   },
   screenEnter(_index, _section, el) {
-    refresh();
+    drawViews(el);
     const vertical = el.querySelectorAll<HTMLElement>('[data-lg-inpage-progress="down_page"]');
     // The engine sends screenEnter just before revealing the section (runtime/render.ts:39).
     if (vertical.length) queueMicrotask(() => vertical.forEach(revealCurrentRow));
+  },
+  screenLeave(index) {
+    const section = engine.sectionEl(index);
+    for (const view of views.values()) {
+      if (view.section === section) view.leave();
+    }
   },
 });

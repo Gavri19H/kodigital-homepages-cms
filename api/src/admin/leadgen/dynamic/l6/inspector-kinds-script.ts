@@ -365,8 +365,17 @@ export const visualKindsInspectorScript = `(function () {
     bars: {
       key: 'items',
       add: function () { return { label: '', value: { num: 0 } }; },
-      set: function (row, item) { setPair(row.querySelector('[data-l6-value-pair]'), item.value); },
-      read: function (row) { return { value: readPair(row.querySelector('[data-l6-value-pair]')) || { num: 0 } }; }
+      set: function (row, item) {
+        row.l6Bar = item;
+        setPair(row.querySelector('[data-l6-value-pair]'), item.value);
+      },
+      read: function (row) {
+        var item = row.l6Bar;
+        var value = readPair(row.querySelector('[data-l6-value-pair]')) || { num: 0 };
+        var saved = item.value;
+        if (!saved || saved.num !== value.num || saved.var !== value.var || saved.format !== value.format) item.value = value;
+        return item;
+      }
     },
     scale: {
       key: 'zones',
@@ -678,8 +687,14 @@ export const visualKindsInspectorScript = `(function () {
     else {
       var items = readRows(block, kind);
       if (kind === 'bars') {
-        props.bars = { direction: segment(block, 'direction'), items: items, shares: field(block, 'shares').checked };
-        if (field(block, 'tick').checked) props.bars.tick = true;
+        var bars = props.bars || (props.bars = {});
+        var direction = segment(block, 'direction');
+        if (direction !== undefined) bars.direction = direction;
+        bars.items = items;
+        var shares = field(block, 'shares').checked;
+        if (shares || own(bars, 'shares')) bars.shares = shares;
+        if (field(block, 'tick').checked) bars.tick = true;
+        else if (bars.tick === true) delete bars.tick;
       } else if (kind === 'scale') props.scale = { zones: items, you_label: field(block, 'you-label').value };
       else props.cycle = { nodes: items, reveal: segment(block, 'reveal') };
     }

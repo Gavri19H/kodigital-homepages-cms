@@ -101,7 +101,7 @@ function fragment(script: string, start: string, end: string) {
 
 // Run the Studio's own canvas click listener, bridge and media handlers with
 // the picture boxes from its rendered iframe. Network and redraws are spies.
-function studio(available: boolean) {
+function studio(available: boolean, pictureRead?: (url: string, init?: RequestInit) => Response | undefined) {
   const view = section(), part = view.content.components[0]!;
   const inspector = { sectionPublicId: view.public_id, quoteId: null, live: true };
   const document = miniDocument(renderSectionStudio(view, summary, "", false, 0, available, [], inspector));
@@ -110,11 +110,14 @@ function studio(available: boolean) {
   const photo = canvas.querySelector('[data-question-id="photo"][data-component-type="ImageBlock"]')!;
   Object.assign(grid, { contains: (el: MiniNode) => grid.all().includes(el) });
   const redraw = vi.fn(), fetch = vi.fn(), register = vi.fn();
+  // Answer read-only setup separately so the fetch spy counts actual generation calls.
+  const requests = pictureRead ? vi.fn(async (url: string, init?: RequestInit) =>
+    pictureRead(url, init) ?? fetch(url, init)) : fetch;
   const collectInspectorField = vi.fn();
   const api = { widget: register };
   const script = SECTION_STUDIO_SCRIPT;
   const sandbox = {
-    document, canvas, window: { __LG_INSPECTOR__: api, fetch }, fetch, inspectorApi: api,
+    document, canvas, window: { __LG_INSPECTOR__: api, fetch: requests }, fetch: requests, inspectorApi: api,
     selectedQuestionId: null, selectedNode: () => part, selectComponent: vi.fn(), deleteSelectedWithUndo: vi.fn(), computeIssues: vi.fn(),
     afterModelChange: redraw, renderChoiceEditor: vi.fn(), selectChoice: vi.fn(),
     typeMeta: (type: string) => ({ choice: type === "ImageCardAnswerGrid" }),
@@ -137,7 +140,7 @@ function studio(available: boolean) {
   ].join("\n"), sandbox);
   const picker = document.getElementById("lg-media-picker")!;
   const ui = controls(picker);
-  return { ...ui, part, grid, photo, picker, fetch, redraw, collectInspectorField,
+  return { ...ui, part, grid, photo, picker, fetch, requests, redraw, collectInspectorField,
     mediaInput: document.getElementById("lg-imageblock-media")!,
     close: () => document.getElementById("lg-media-picker-close")!.click() };
 }
@@ -205,37 +208,80 @@ it("opens a standalone Picture in one click and sends its upload through the exi
   expect(ui.picker.classList.contains("lg-hidden")).toBe(true);
 });
 
+function pictureRead(url: string, init?: RequestInit) {
+  if (url.startsWith("/api/admin/ai/presets?")) {
+    return Response.json({ items: [{ id: 1, name: "Photo" }], pagination: { total_pages: 1 } });
+  }
+  if (url === "/api/admin/sites") return Response.json({ resource: [{ id: "pictures", name: "Pictures" }] });
+  if (url !== "/api/admin/ai/image" || init?.method !== "POST") return;
+  const { estimate, count, site_id } = JSON.parse(String(init.body));
+  if (estimate !== true) return;
+  return Response.json({ estimate: site_id
+    ? { pictures: count, quota: { used: 0, limit: 50, left: 50, period: "202612" } }
+    : { pictures: count, quota: null, quota_note: "Choose a site to see its monthly AI quota." } });
+}
+
+function pictureReply(key: string, init: RequestInit) {
+  const { id, index, variant } = JSON.parse(String(init.body)).set;
+  return Response.json({ storage_key: key, set: { id, index, variant }, quota: { used: 1, limit: 50 } });
+}
+
 it("creates a single picture through the existing CMS action only after an explicit click", async () => {
-  const ui = studio(true);
+  const ui = studio(true, pictureRead);
   ui.grid.querySelector(".lg-card-img")!.click();
+  ui.picker.querySelector("[data-ai-one]")!.click();
   const create = ui.picker.querySelector("#lg-media-ai-generate")!;
   expect(create.disabled).toBe(true);
   ui.prompt.value = "  A blue bicycle  ";
   ui.prompt.fire("input");
-  expect(create.disabled).toBe(false);
+  // contract ai-image-cost-before-create, L6b-07
+  expect(create.disabled).toBe(true);
+  await vi.waitFor(() => expect(create.disabled).toBe(false));
+  expect(ui.picker.querySelector("[data-ai-cost]")!.textContent).toContain("1 picture · 0 of 50");
   expect(ui.fetch).toHaveBeenCalledTimes(0);
-  ui.fetch.mockResolvedValue(Response.json({ storage_key: "created/key" }));
+  ui.fetch.mockImplementation((_url, init) => pictureReply("created/key", init));
   create.click();
+  const use = ui.picker.querySelector("[data-ai-use]")!;
+  await vi.waitFor(() => expect(use.disabled).toBe(false));
+  expect(ui.redraw).toHaveBeenCalledTimes(0);
+  use.click();
   await vi.waitFor(() => expect(ui.redraw).toHaveBeenCalledTimes(1));
+  const { id } = JSON.parse(ui.fetch.mock.calls[0]![1].body).set;
+  expect(id).toEqual(expect.any(String));
   expect(ui.fetch).toHaveBeenCalledExactlyOnceWith("/api/admin/ai/image", expect.objectContaining({
-    method: "POST", body: JSON.stringify({ prompt: "A blue bicycle" }),
+    method: "POST", body: JSON.stringify({
+      site_id: "pictures", presetId: 1,
+      set: { kind: "answers", id, description: "A blue bicycle", count: 1, index: 0, variant: "First" },
+      alt_text: "First",
+    }),
   }));
   expect(ui.part.choices![0]).toMatchObject({ imageMediaId: "created/key", image_alt: "Existing alt" });
 });
 
 it("keeps a late creation from picking a picture for a newly opened answer", async () => {
-  const ui = studio(true);
+  const ui = studio(true, pictureRead);
   const before = JSON.stringify(ui.part);
   let finish!: (response: Response) => void;
   ui.fetch.mockReturnValue(new Promise<Response>(resolve => { finish = resolve; }));
   ui.grid.querySelector(".lg-card-img")!.click();
+  ui.picker.querySelector("[data-ai-one]")!.click();
   ui.prompt.value = "A blue bicycle";
   ui.prompt.fire("input");
-  ui.picker.querySelector("#lg-media-ai-generate")!.click();
+  const create = ui.picker.querySelector("#lg-media-ai-generate")!;
+  await vi.waitFor(() => expect(create.disabled).toBe(false));
+  create.click();
   ui.close();
   ui.grid.querySelector(".lg-card-img-placeholder")!.click();
-  finish(Response.json({ storage_key: "late/key" }));
+  finish(pictureReply("late/key", ui.fetch.mock.calls[0]![1]));
   await new Promise(resolve => setTimeout(resolve, 0));
+  // contract ai-image-cost-before-create, L6b-07
+  expect(ui.requests).toHaveBeenCalledTimes(5);
+  expect(ui.requests.mock.calls.map(([url, init]) =>
+    url === "/api/admin/ai/image" ? JSON.parse(String(init?.body)) : url.split("?")[0])).toEqual(expect.arrayContaining([
+    "/api/admin/ai/presets", "/api/admin/sites",
+    { estimate: true, count: 1, site_id: null }, { estimate: true, count: 1, site_id: "pictures" },
+    expect.objectContaining({ set: expect.objectContaining({ index: 0, variant: "First" }) }),
+  ]));
   expect(ui.fetch).toHaveBeenCalledTimes(1);
   expect(ui.picker.classList.contains("lg-hidden")).toBe(false);
   expect(JSON.stringify(ui.part)).toBe(before);

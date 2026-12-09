@@ -18,7 +18,9 @@ export function register(): void {
     catalog: { category, scope, produces: "", tokenSlots },
     validate: validateCheckout,
     project(node) {
-      return { ...projectCheckout(node), ...(node.conditional !== undefined && { conditional: node.conditional }) };
+      const { props } = projectCheckout(node);
+      if (props.timed_list && props.timed_list.timer === undefined) delete props.timed_list;
+      return { props, ...(node.conditional !== undefined && { conditional: node.conditional }) };
     },
     renderServer: renderCheckoutSkeleton,
     packs: ["l9-memory", "l9-guards", "l9-layout", "l9-payment", "l9", "l9-onetap", "l10"],
