@@ -613,7 +613,9 @@ export const limitOption = optionGroup<LimitOptions>(
 
 export const stickOption = optionGroup<StickOptions>(
   // The classic three-position picker uses L3_STICK_TYPES. Legal's Position only offers the bottom edge.
-  "stick", "l3-stick", [...L3_STICK_TYPES, "LegalNote"], ["to", "leave_room", "arrives", "hide"], (fields, report, node) => {
+  // L6a-37 (gap L1-G4-17): a Timer stores it itself (part-timer › Position); not added to
+  // L3_STICK_TYPES, so the flag-off Studio's stick group keeps today's part list.
+  "stick", "l3-stick", [...L3_STICK_TYPES, "LegalNote", "Timer"], ["to", "leave_room", "arrives", "hide"], (fields, report, node) => {
     const { to, arrives, hide } = fields;
     // L6a-28: the sticky area's room, arrival and hiding; only values other than today's are published.
     const room = booleanField(fields, "leave_room", report);
