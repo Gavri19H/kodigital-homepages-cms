@@ -59,6 +59,7 @@ import {
 } from "./auction-client";
 import { lgSearch, vehicleNames, vehicleQs, vehicleScan } from "./vehicle";
 /*LG_DYN*/ import type { LgDynRuntime, LgDynSection } from "../dynamic/client/hooks";
+import { validateValue } from "./validation";
 import { usesVariableSettings } from "../dynamic/l1/client/rules"; /*END_LG_DYN*/
 /*LG_DYN*/ if (__LG_DYN__) {
   var dynamic = (window as unknown as { __LG_DYN__?: LgDynRuntime }).__LG_DYN__!;
@@ -1504,6 +1505,11 @@ export class LgEngine {
     value = this.vAns(questionEl, internalField, value, meta);
     const write = this.store.recordUserAnswer(internalField, value, meta);
     /*LG_DYN*/ if (__LG_DYN__) {
+      // Clear a shown error only for a nonempty selection that meets the field's rules.
+      if (multi && questionEl?.classList.contains(render.ERROR_CLASS) && validateValue(component, value, true).length === 0) {
+        const sectionEl = choiceEl.closest(render.SECTION_SEL);
+        if (sectionEl !== null) render.setFieldError(sectionEl, internalField, null);
+      }
       dynamic.c("answer", (component && component.question_key) || internalField, value);
     } /*END_LG_DYN*/
     if (questionEl !== null) {
@@ -1913,6 +1919,14 @@ export class LgEngine {
     const failures = validateSection(section.components, this.evalAnswers(), deps.components);
     const sectionEl = render.sectionElementAt(this.root, index);
     if (sectionEl !== null) render.clearFieldErrors(sectionEl);
+    /*LG_DYN*/ if (__LG_DYN__ && sectionEl && failures.length) {
+      // The pack marks only an explicitly checked No specific date row for this visit.
+      sectionEl.querySelectorAll("[data-l1-no-date]").forEach(choice => {
+        const id = choice.querySelector('input[type="date"]')?.getAttribute("data-lg-question");
+        const required = failures.findIndex(failure => failure.question_id === id && failure.code === "required");
+        if (required !== -1) failures.splice(required, 1);
+      });
+    } /*END_LG_DYN*/
     if (failures.length === 0) return true;
 
     const seen = new Set<string>();
@@ -2064,6 +2078,10 @@ export class LgEngine {
       if (section !== undefined) this.applySectionDefaults(section);
     }
 
+/*LG_DYN*/ if (__LG_DYN__) {
+      // Boot paints twice. A goTo can also target a sibling already on this screen.
+      var openingScreen = fireView && this.currentSectionEl()?.hidden;
+    } /*END_LG_DYN*/
     const shownEls = render.showPageSections(this.root, visibleInPage);
     const [first] = shownEls;
     for (let k = 0; k < visibleInPage.length; k++) {
@@ -2128,6 +2146,9 @@ export class LgEngine {
       this.store.state.back_stack.length > 0 || this.historyFallbackArmed(),
     );
     if (focus && first && first.isConnected) render.focusSection(first);
+/*LG_DYN*/ if (__LG_DYN__) {
+      if (openingScreen) window.scrollTo?.({ top: 0, behavior: "instant" });
+    } /*END_LG_DYN*/
     // F18: {make}/{year} in the headlines (vehicle.ts vehicleNames).
     this.vNames();
     this.updateProgressUi();

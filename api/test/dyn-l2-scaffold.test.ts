@@ -23,7 +23,7 @@ it("registers the L2 options on their supported component types", () => {
       "NameFieldsGroup", "AddressAutocompleteQuestion", "ZIPInputQuestion", "FreeTextQuestion", "CurrencyInputQuestion", "QuestionGrid",
     ],
     units: ["NumberInputQuestion"],
-    number_look: ["NumberInputQuestion"],
+    number_look: ["NumberInputQuestion", "CurrencyInputQuestion"], // contract K5b-09, L5b-10
     hidden_typing: ["FreeTextQuestion"],
     secret: ["FreeTextQuestion"],
     tick_box: ["TwoButtonYesNo"],

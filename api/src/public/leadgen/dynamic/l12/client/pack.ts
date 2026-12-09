@@ -191,6 +191,7 @@ function load(): void {
   // The page keeps working without it (Back moves as usual, no address name).
   // A failed load is reported like a failed hook (client/registry.ts): a warning naming the pack.
   if (flow.nav_pack) window.__LG_DYN__.loadPack(flow.nav_pack).catch(error => console.warn("l12-nav", error));
+  if ("progress_pack" in flow && typeof flow.progress_pack === "string" && !document.querySelector(`script[src="${flow.progress_pack}"]`)) window.__LG_DYN__.loadPack(flow.progress_pack).catch(error => console.warn("l6-progress", error));
 }
 
 function screenHooks(hooks: Partial<LgDynHooks>, flow: ScreenFlow, store: Record<string, unknown>, byBack: boolean): void {
