@@ -46,6 +46,10 @@ function studio() {
   { sectionPublicId: sectionId, quoteId: null, live: true });
   const document = miniDocument(html + '<p id="lg-section-error" role="alert" hidden></p>' +
     '<script type="application/json" id="lg-section-data">' + JSON.stringify(view) + '</script>');
+  // contract N3, W0F-6: use native cancellation for the Save listeners (mini-dom only bubbles).
+  const saveButton = document.getElementById("lg-section-save")!;
+  const clicks = new EventTarget();
+  saveButton.addEventListener = clicks.addEventListener.bind(clicks) as unknown as typeof saveButton.addEventListener;
   const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
   const confirm = vi.fn();
   const script = SECTION_STUDIO_SCRIPT;
@@ -76,7 +80,11 @@ function studio() {
   };
   const field = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!;
   return { ...island, document, fetch, confirm, field, group: island.groups[group.key]!,
-    save: document.getElementById("lg-section-save")!, error: document.getElementById("lg-section-error")!,
+    save: {
+      get disabled() { return saveButton.disabled; },
+      click() { if (!saveButton.disabled) clicks.dispatchEvent(new Event("click")); },
+    },
+    error: document.getElementById("lg-section-error")!,
     columns: field(answers).querySelector('[data-l2="look-phone-cols"]')! };
 }
 
@@ -89,10 +97,11 @@ it("stops the Studio save request on a partial collect, shows the control name a
     throw new Error("Collector failed after its first write");
   });
   const before = JSON.stringify(ui.state.content);
-  expect(() => ui.save.click()).toThrow("Could not save “Answers”.");
+  // contract N3, W0F-6
+  expect(() => ui.save.click()).not.toThrow();
   expect(ui.fetch).not.toHaveBeenCalled();
   expect(ui.error.hidden).toBe(false);
-  expect(ui.error.textContent).toBe("Could not save “Answers”.");
+  expect(ui.error.textContent).toBe("Could not save “Answers”. Collector failed after its first write.");
   expect(JSON.stringify(ui.state.content)).toBe(before);
   expect(ui.columns.value).toBe("2");
   expect(ui.save.disabled).toBe(false);
@@ -114,7 +123,9 @@ it("blocks Save after a failed collect while leaving the part, until the outgoin
   ui.columns.value = "2";
   ui.columns.fire("change");
   vi.spyOn(ui.group, "collect").mockImplementationOnce(() => { throw new Error("Incomplete group"); });
-  expect(() => ui.select(null)).toThrow("Could not save “Answers”.");
+  // contract N3, W0F-6
+  expect(() => ui.select(null)).not.toThrow();
+  expect(ui.error.textContent).toBe("Could not save “Answers”. Incomplete group. Reselect the part to try again.");
   expect(ui.error.hidden).toBe(false);
   expect(ui.save.disabled).toBe(true);
   ui.save.click();
@@ -129,9 +140,11 @@ it("keeps a touched group with an unsuccessful populate out of the save request"
   const ui = studio();
   vi.spyOn(ui.group, "populate").mockImplementationOnce(() => { throw new Error("Incomplete group"); });
   ui.inspector.select(ui.state.content.components[0]!);
-  expect(ui.field(answers).querySelector('[role="alert"]')?.textContent).toBe("Could not load “Answers”.");
+  // contract N3, W0F-6
+  expect(ui.field(answers).querySelector('[role="alert"]')?.textContent).toBe("Could not load “Answers”. Incomplete group.");
   ui.columns.fire("input");
-  expect(() => ui.save.click()).toThrow("Could not save “Answers”.");
+  expect(() => ui.save.click()).not.toThrow();
+  expect(ui.error.textContent).toBe("Could not save “Answers”. The settings did not load. Incomplete group.");
   expect(ui.error.hidden).toBe(false);
   expect(ui.fetch).not.toHaveBeenCalled();
 });

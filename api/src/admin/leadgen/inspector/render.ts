@@ -468,6 +468,7 @@ const inspectorStyles = `
 [data-insp-root] [data-insp-widget-slot="advanced"] > :is([data-raw-view], [data-raw-edit]) { display: inline-block; background: #fff; color: var(--insp-navy); border: 1px solid var(--insp-line); border-radius: 7px; padding: 5px 12px; font: 600 11.5px var(--insp-font); }
 [data-insp-root] .lg-insp-buttons > :first-child,
 [data-insp-root] [data-insp-widget-slot="advanced"] > [data-raw-view] { background: var(--insp-navy); color: #fff; border-color: var(--insp-navy); }
+[data-insp-root] .lg-insp-buttons > button:disabled { background: var(--insp-line); color: var(--insp-muted); border-color: var(--insp-line); cursor: not-allowed; }
 [data-insp-root] .lg-insp-group { margin-top: 8px; border-top: 1px dashed var(--insp-line); padding-top: 6px; }
 [data-insp-root] .lg-insp-group > summary { cursor: pointer; font: 600 11px var(--insp-font); color: var(--insp-navy); }
 [data-insp-root] [data-insp-rule-summary] { display: block; min-height: 28px; padding: 5px 8px; border: 1px solid #E1E6EE; border-radius: 7px; font: 400 11.5px var(--insp-font); }

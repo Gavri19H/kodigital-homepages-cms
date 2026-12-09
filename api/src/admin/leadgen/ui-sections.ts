@@ -712,10 +712,23 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   const s = data.section;
   const isNew = s === null;
   const view = toStudioView(s);
+  let live = false;
+  if (inspectorEnabled && s) {
+    const usage = await apiJson<{ live_funnels: number }>(
+      c.env, `/api/admin/leadgen/sections/${encodeURIComponent(s.public_id)}/usage`,
+    );
+    if (!usage.ok) {
+      c.status(503);
+      return leadgenStandalonePageShell({
+        content: '<p class="alert alert-error" role="alert">Could not check which live funnels use this section. Reload the editor to try again.</p>',
+      });
+    }
+    live = usage.body.live_funnels > 0;
+  }
   const inspector = inspectorEnabled ? {
     sectionPublicId: view.public_id,
     quoteId: quoteId || null,
-    live: false, // The wave-0 section detail has no live-funnel usage count.
+    live,
   } : undefined;
   // §7.4 "Normal designers see NO ids": the top bar carries the status badge
   // only — the public id lives on the Advanced surfaces (inspector Advanced
