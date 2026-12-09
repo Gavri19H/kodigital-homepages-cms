@@ -143,6 +143,8 @@ it.skipIf(skipCopy)("keeps the shipped specs green on the copied sections and fu
   const problems = checkConformance({
     catalogue: CATALOGUE, specs: specs.SPEC_FILES, keys: ALL_KEYS, widgets: inspectorWidgets(),
     liveSections: sections, liveFunnels: funnels,
+    // contract ENGINE §8 rule 4, L10-25 (ab594a71). The Flow validator needs v: 1 and the audience picker needs a saved link.
+    liveQuoteAreas: [{ area: "flow", json: { v: 1, links: [{ id: "intro", section: "welcome", who: "returning" }] } }],
   });
   expect(problems, formatProblems(problems)).toEqual([]);
   const row = sections.find(section => section.id === 11)!;

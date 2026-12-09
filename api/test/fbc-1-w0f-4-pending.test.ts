@@ -35,7 +35,9 @@ it.each(["unlisted", "blank reason"] as const)(
     if (reason === "blank reason") {
       vi.spyOn(pending, "PENDING_CONTROLS", "get").mockReturnValue({ ...pending.PENDING_CONTROLS, [fake.id]: "  " });
     }
-    const input = { catalogue: copy, specs: SPEC_FILES, widgets: inspectorWidgets(), keys: keys.ALL_KEYS, liveSections: [] };
+    const input = { catalogue: copy, specs: SPEC_FILES, widgets: inspectorWidgets(), keys: keys.ALL_KEYS, liveSections: [],
+      // contract ENGINE §8 rule 4, L10-25 (ab594a71). The Flow validator needs v: 1 and the audience picker needs a saved link.
+      liveQuoteAreas: [{ area: "flow", json: { v: 1, links: [{ id: "intro", section: "welcome", who: "returning" }] } }] };
     const missing = [expect.objectContaining({ check: 1, lane: owner.lane, entry: "part-button", control: fake.id })];
     expect(checkConformance(input)).toEqual(missing);
 

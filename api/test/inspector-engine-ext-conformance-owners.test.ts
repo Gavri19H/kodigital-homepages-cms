@@ -229,7 +229,9 @@ describe.skipIf(skipCopy)("conformance on the copied records", () => {
 
   it("accepts every shipped spec with the copied sections and funnels", () => {
     green({ catalogue: CATALOGUE, specs: shipped.SPEC_FILES, keys: ALL_KEYS, widgets: inspectorWidgets(),
-      liveSections: rows<Section>(sections), liveFunnels: rows<Funnel>(funnels) });
+      liveSections: rows<Section>(sections), liveFunnels: rows<Funnel>(funnels),
+      // contract ENGINE §8 rule 4, L10-25 (ab594a71). The Flow validator needs v: 1 and the audience picker needs a saved link.
+      liveQuoteAreas: [{ area: "flow", json: { v: 1, links: [{ id: "intro", section: "welcome", who: "returning" }] } }] });
   });
 });
 
