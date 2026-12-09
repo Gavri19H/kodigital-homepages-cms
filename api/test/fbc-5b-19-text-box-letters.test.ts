@@ -172,11 +172,14 @@ it.each([
   ["Name", namePart], ["Free text", freeText],
 ] as const)("uses the same widened preset and scalar validation on %s", (_label, makePart) => {
   const component = pageConfig(makePart({ pattern_preset: preset, maxLength: 64 }));
-  expect(component.client_validation?.pattern).toBe("^[A-Za-z '’-]+$");
-  for (const value of ["O'Brien-Smith", "Mary-Jane", "O’Neil", "Mary Jane", "a".repeat(64)]) {
+  // contract C05, L5b-33
+  expect(component.client_validation?.pattern).toBe("^(?!.*['’-]{2})[A-Za-z '’-]+$");
+  for (const value of ["O'Brien-Smith", "Mary-Jane", "O’Neil", "Mary Jane", "Anne-Marie O'Neil", "a".repeat(64)]) {
     expect(validateValue(component, value, false)).toEqual([]);
   }
-  expect(validateValue(component, "Mary2", false)).toEqual([patternError]);
+  for (const value of ["Mary2", "--", "''"]) {
+    expect(validateValue(component, value, false)).toEqual([patternError]);
+  }
   expect(validateValue(component, "", false)).toEqual([{ code: "required", message: "This field is required." }]);
   expect(validateValue(component, "a".repeat(65), false)).toMatchObject([{ code: "max_length" }]);
 });

@@ -72,7 +72,7 @@ export const LEADGEN_FEED_NAME_CONTEXT_MACRO = "feed_name";
 // §6.5 free-text pattern presets (B12) — the optional-constraint enum for
 // free-text string answer nodes. "none" = sanitize only (no pattern check);
 // "custom" requires free_text_pattern_custom.
-export const LEADGEN_FREE_TEXT_PATTERNS = ["none", "letters", "digits", "custom"] as const;
+export const LEADGEN_FREE_TEXT_PATTERNS = ["none", "letters", "letters_hyphen_apostrophe", "digits", "custom"] as const;
 export type LeadgenFreeTextPattern = (typeof LEADGEN_FREE_TEXT_PATTERNS)[number];
 
 // B9 Other-group display metadata (fix-contract v2.4 06 §6.4) — ADDITIVE,
@@ -1503,10 +1503,11 @@ export function sanitizeFreeText(value: string): string {
 // plain spaces (post-sanitize the only whitespace left IS the space);
 // digits = 0–9 only. "custom" tests the operator RegExp as authored — the
 // operator anchors it when a full match is wanted. "none" = sanitize only.
-const FREE_TEXT_PRESET_RES: Readonly<Record<string, RegExp>> = {
+export const FREE_TEXT_PRESET_RES = {
   letters: /^[A-Za-z ]+$/,
+  letters_hyphen_apostrophe: /^(?!.*['’-]{2})[A-Za-z '’-]+$/,
   digits: /^[0-9]+$/,
-};
+} as const;
 
 function nodeHasFreeTextConstraints(node: LeadgenPayloadNode): boolean {
   return (
@@ -1537,9 +1538,8 @@ function applyFreeTextConstraints(value: unknown, node: LeadgenPayloadNode): unk
     return undefined; // too long → invalid (regex never runs)
   }
   const pattern = node.free_text_pattern;
-  if (pattern === "letters" || pattern === "digits") {
-    const preset = FREE_TEXT_PRESET_RES[pattern];
-    if (preset !== undefined && !preset.test(sanitized)) return undefined;
+  if (pattern === "letters" || pattern === "letters_hyphen_apostrophe" || pattern === "digits") {
+    if (!FREE_TEXT_PRESET_RES[pattern].test(sanitized)) return undefined;
   } else if (pattern === "custom") {
     if (typeof node.free_text_pattern_custom !== "string") return undefined;
     // Belt-and-suspenders: refuse a catastrophic pattern AT RUNTIME too, not

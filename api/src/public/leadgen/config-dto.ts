@@ -36,6 +36,7 @@ import type { FunnelDesign } from "./designs/registry";
 import type { EffectiveFunnelDesign } from "./designs/theme";
 import type { LeadgenAssignmentReason } from "./ab-hash";
 import { sha256Hex } from "./auction/parse";
+import { FREE_TEXT_PRESET_RES } from "../../leadgen/payload";
 import { readVehicleSource } from "../../leadgen/vehicles/props";
 import { VEHICLE_API_BASE } from "../../leadgen/vehicles/format";
 import {
@@ -325,7 +326,7 @@ export function parseSectionDesignOverrides(
 const LETTERS_HYPHEN_APOSTROPHE = "letters_hyphen_apostrophe";
 const PATTERN_PRESET_REGEX: Readonly<Record<string, string>> = {
   letters: "^[A-Za-z ]+$",
-  [LETTERS_HYPHEN_APOSTROPHE]: "^[A-Za-z '’-]+$",
+  [LETTERS_HYPHEN_APOSTROPHE]: FREE_TEXT_PRESET_RES[LETTERS_HYPHEN_APOSTROPHE].source,
   digits: "^[0-9]+$",
 };
 
