@@ -127,8 +127,10 @@ bind({
     ...popups("Where and how often", "On screens", "How often", "+ Add a pop-up rule"),
   ],
 });
-defer(popups("When", "Condition (for “a condition is true”)", "Only when"), "NEEDS: L10-45");
-// L10-45 will claim this row. Keep the two catalogue choices separate from legacy replace/open_top.
+defer(popups("When", "Condition (for “a condition is true”)"),
+  "NEEDS: rules widget for the selected pop-up rule’s trigger.condition");
+defer(popups("When", "Only when"), "NEEDS: rules widget for the selected pop-up rule’s show_when");
+// Older overlap choices stay visible as Custom (kept) until the operator picks one of these.
 export const popupOverlapBinding: ScalarBinding = {
   kind: "scalar", owner: "quote-area:popups", key: "K7b-25", path: "rules.$row.if_another_open",
   valueMap: [
@@ -136,7 +138,7 @@ export const popupOverlapBinding: ScalarBinding = {
     { option: "Skip this time", stored: "skip_time" },
   ],
 };
-defer(popups("Where and how often", "If another pop-up is open"), "NEEDS: L1-43");
+bindings[popups("Where and how often", "If another pop-up is open")[0]!] = popupOverlapBinding;
 
 // The Variables editor holds the selected calculation/timer and its revision until Save.
 // readTree wraps/unwraps the selected expression for Round to (dynamic/l1/variables-tab.ts:449–473).
@@ -187,7 +189,17 @@ defer(visits("From the link", "Answers from the link"),
 defer(visits("From the link", "Extra click ID names"),
   "NEEDS: Flow comma-separated text editor for ads.extra_click_ids while ad tracking is enabled (flow-tab.ts:162)");
 
-for (const tab of ["Sites", "Per site", "Live funnel", "Status"]) defer(publish(tab), "NEEDS: L10-45");
+function publishRow(tab: string, label: string, use: string) {
+  bind({ kind: "widget", widget: "publish", config: { use }, owns: [], covers: publish(tab, label) });
+}
+publishRow("Sites", "insurissimo.com", "sites");
+publishRow("Sites", "Address", "address");
+publishRow("Sites", "Visitors open", "visitors");
+publishRow("Sites", "Save", "actions");
+publishRow("Per site", "Analytics ID for this funnel on this site", "analytics");
+publishRow("Per site", "Branding read from the site", "branding");
+publishRow("Per site", "Open site settings ›", "site-settings");
+defer([...publish("Live funnel"), ...publish("Status")], "NEEDS: L10-47");
 bindings[analytics("Views", "Open")[0]!] = { kind: "link", to: "#tab=analytics" };
 bindings[analytics("Views", "Period")[0]!] = { kind: "link", to: "/admin/leadgen/quotes?range=30d" };
 bindings[analytics("Views", "Also")[0]!] = { kind: "link", to: "/admin/reporting" };

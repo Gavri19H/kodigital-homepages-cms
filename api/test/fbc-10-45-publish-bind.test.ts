@@ -1,0 +1,275 @@
+import { setImmediate as settle } from "node:timers/promises";
+import { runInNewContext } from "node:vm";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import admin from "../src/admin/router";
+import { collect, load, touch } from "../src/admin/leadgen/inspector/binder";
+import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
+import { checkConformance, formatProblems } from "../src/admin/leadgen/inspector/conformance";
+import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
+import { spec } from "../src/admin/leadgen/inspector/spec/screens-funnel";
+import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
+import { QUOTE_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
+import { SITE_BRANDING_SCRIPT } from "../src/admin/leadgen/quotes-tabs/shared";
+import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
+import { miniDocument, MiniNode } from "./helpers/mini-dom";
+import { addSite, call, createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
+
+vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
+const original = { other: { labels: ["  keep  "], enabled: false }, ga4_measurement_id: "G-OLD" };
+const analyticsId = "per-site/analytics-id-for-this-funnel-on-this-site";
+const pendingPublish = ["live-funnel/then", "status/check", "status/funnel-status"];
+const api = "/api/admin/leadgen";
+type Entity = { id: number; public_id: string };
+type Quote = Entity & { funnels: { variants: Entity[] }[] };
+let db: SqliteDb;
+let quote: Quote;
+let activation: string;
+
+// DOM primitives used by the two islands when a control moves between parents.
+const domMethods: PropertyDescriptorMap = {
+  contains: { value(this: MiniNode, node: MiniNode) { return this === node || this.all().includes(node); } },
+  insertBefore: { value(this: MiniNode, node: MiniNode, next: MiniNode | null) {
+    if (node === next) return node;
+    node.parentNode?.removeChild(node);
+    const at = next ? this.childNodes.indexOf(next) : this.childNodes.length;
+    if (at < 0) throw new Error("Missing insertion point");
+    this.childNodes.splice(at, 0, node);
+    node.parentNode = this;
+    return node;
+  } },
+};
+beforeAll(() => {
+  for (const [name, descriptor] of Object.entries(domMethods)) {
+    Object.defineProperty(MiniNode.prototype, name, { ...descriptor, configurable: true });
+  }
+});
+afterAll(() => {
+  for (const name of Object.keys(domMethods)) Reflect.deleteProperty(MiniNode.prototype, name);
+  vi.unstubAllGlobals();
+});
+
+async function request<T>(method: string, path: string, body: unknown, status = 200) {
+  const result = await call(db, method, api + path, body);
+  expect(result.status, path + " " + JSON.stringify(result.json)).toBe(status);
+  return result.json as T;
+}
+
+beforeEach(async () => {
+  db = createDb();
+  quote = await request<Quote>("POST", "/quotes", { quote_name: "Member cover", activity: "quote_funnel", verticals: ["health"] }, 201);
+  const quotePath = "/quotes/" + quote.public_id;
+  activation = quotePath + "/activation";
+  async function screen(name: string) {
+    return request<Entity>("POST", "/sections", {
+      section_name: name, headline_text: name, activity: "quote_funnel", vertical: "health", status: "active",
+      content_json: { components: [{ type: "ContinueButton", question_id: "continue" }] },
+    }, 201);
+  }
+  const welcome = await screen("Welcome");
+  const details = await screen("Details");
+  await request("PUT", quotePath + "/shared-page", { slots: [{ kind: "fixed", section_id: welcome.id }] });
+  await request("PUT", "/variants/" + quote.funnels[0]!.variants[0]!.public_id, {
+    pages: [{ slots: [{ kind: "fixed", section_id: details.id }] }],
+  });
+  addSite(db, "east", "East", "health");
+  addSite(db, "west", "West", "health");
+  await request("PUT", activation + "/west", { enabled: true, slug: "enrol", settings_overrides: original });
+});
+afterEach(() => { db.close(); });
+
+function stored() {
+  return db.prepare(`SELECT id, site_id, quote_id, enabled, slug, settings_overrides_json
+    FROM leadgen_site_quotes WHERE quote_id = ? ORDER BY site_id`).all(quote.id);
+}
+function writes() { return (db.prepare("SELECT total_changes() AS count").get() as { count: number }).count; }
+
+async function openPublish() {
+  const path = "/admin/leadgen/quotes/" + quote.public_id + "/edit";
+  const html = await page(db, path);
+  const document = miniDocument(html);
+  const markup = renderInspectorV2({ live: true, quoteId: quote.id, sectionPublicId: null }, { entries: ["fn-publish"] });
+  for (const node of miniDocument(markup).root.children) document.getElementById("lg-quote-editor")!.appendChild(node);
+  const window = Object.assign(new MiniNode("window"), { location: { href: path, hash: "", reload: vi.fn() } });
+  const environment = env(db);
+  const fetch = vi.fn((url: string, init?: RequestInit) => admin.request(url, init, environment));
+  const context = { document, window, fetch, crypto, setTimeout, clearTimeout };
+  expect(html).toContain(QUOTE_EDITOR_SCRIPT);
+  expect(html).toContain(SITE_BRANDING_SCRIPT);
+  runInNewContext(QUOTE_EDITOR_SCRIPT, context);
+  runInNewContext(SITE_BRANDING_SCRIPT, context);
+  const list = document.getElementById("lg-activation-list")!;
+  function source(site: string) {
+    const row = list.querySelector('[data-site-id="' + site + '"]')!;
+    return {
+      toggle: row.querySelector("[data-site-enabled]")!, address: row.querySelector("[data-site-slug]")!,
+      visitors: row.querySelector("[data-preview-url]")!, analytics: row.querySelector("[data-site-analytics]")!,
+      save: row.querySelector("[data-save-activation]")!, deactivate: row.querySelector("[data-deactivate]")!,
+    };
+  }
+  const east = source("east"), west = source("west");
+  const inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", context);
+  inspector.populate("fn-publish", quote);
+  const field = (id: string) => document.querySelector('[data-insp-control="fn-publish/' + id + '"]')!;
+  const requests = () => fetch.mock.calls.filter(([, init]) => init?.method && init.method !== "GET")
+    .map(([url, init]) => ({ url, method: init!.method, body: init!.body && JSON.parse(String(init!.body)) }));
+  return { inspector, document, east, west, field, requests };
+}
+
+it("mounts the real controls in their catalogue tabs and opens, collects and saves untouched with zero writes", async () => {
+  const before = stored(), count = writes();
+  const { inspector, east, west, field, requests } = await openPublish();
+  for (const site of [east, west]) {
+    expect(field("sites/insurissimo-com").querySelectorAll("input")).toContain(site.toggle);
+    expect(field("sites/address").querySelectorAll("input")).toContain(site.address);
+    expect(field("sites/visitors-open").querySelectorAll("a")).toContain(site.visitors);
+    expect(field("sites/btns-4").querySelectorAll("button")).toEqual(expect.arrayContaining([site.save, site.deactivate]));
+    expect(field(analyticsId).querySelectorAll("input")).toContain(site.analytics);
+  }
+  expect([east.toggle.checked, west.toggle.checked]).toEqual([false, true]);
+  expect(west.visitors.getAttribute("href")).toBe("https://west.example/lg/enrol");
+  expect(west.analytics.value).toBe("G-OLD");
+  expect(field(analyticsId).closest("[data-insp-tab]")!.getAttribute("data-insp-tab")).toBe("Per site");
+  const branding = field("per-site/branding-read-from-the-site");
+  await vi.waitFor(() => expect(branding.querySelector("[data-branding-status]")?.hidden).toBe(true));
+  expect(branding.querySelectorAll("dt").map(dt => dt.textContent)).toEqual(["Site name", "Icon", "Brand colour", "Logo"]);
+  expect(branding.querySelector("input,select,textarea")).toBeNull();
+  expect(field("per-site/btns-5").querySelector("a")!.getAttribute("href")).toBe("/admin/settings?site_id=west");
+  expect(inspector.collect(quote)).toEqual({ changed: false, record: quote });
+  east.save.click();
+  west.save.click();
+  await settle();
+  expect(requests()).toEqual([]);
+  expect(writes()).toEqual(count);
+  expect(stored()).toEqual(before);
+});
+
+it("saves only the edited site's Analytics ID through its original button and route", async () => {
+  const before = stored();
+  const { inspector, document, east, west, field, requests } = await openPublish();
+  // Edit from the drawn Per site row, then use Save from Sites.
+  document.querySelectorAll("[data-insp-tab-btn]").find(tab => tab.getAttribute("data-insp-tab-btn") === "Per site")!.click();
+  expect(field(analyticsId).closest("[data-insp-tab]")!.hidden).toBe(false);
+  const inputs = field(analyticsId).querySelectorAll("[data-site-analytics]");
+  expect(inputs).toEqual([east.analytics, west.analytics]);
+  inputs[1]!.value = "  G-NEW  ";
+  inputs[1]!.fire("input");
+  expect(inspector.collect(quote)).toEqual({ changed: false, record: quote });
+  document.querySelector('[data-insp-tab-btn="Sites"]')!.click();
+  const sql = vi.spyOn(db, "prepare");
+  west.save.click();
+  await vi.waitFor(() => expect(document.getElementById("lg-quote-ok")!.textContent).toBe("Activation saved for West"));
+  const overrides = { ...original, ga4_measurement_id: "G-NEW" };
+  expect(requests()).toEqual([{
+    method: "PUT", url: api + activation + "/west", body: { enabled: true, slug: "enrol", settings_overrides: overrides },
+  }]);
+  expect(stored()).toEqual([{ ...before[0] as object, settings_overrides_json: JSON.stringify(overrides) }]);
+  const mutations = sql.mock.calls.map(([statement]) => statement.trim()).filter(q => /^(insert|update|delete)\b/i.test(q));
+  // The activation route also bumps the site's cache version and queues its tag purges (edge/public-change.ts).
+  const settingWrites = mutations.filter(q => !/^UPDATE sites SET content_version\b|^INSERT INTO cache_purge_log\b/i.test(q));
+  expect(settingWrites).toEqual([expect.stringMatching(/^UPDATE leadgen_site_quotes SET /i)]);
+  sql.mockRestore();
+  expect(field(analyticsId).querySelectorAll("input")).toEqual([east.analytics, west.analytics]);
+  expect(west.analytics.value).toBe("G-NEW");
+  const count = writes();
+  west.save.click();
+  await settle();
+  expect(requests()).toHaveLength(1);
+  expect(writes()).toEqual(count);
+});
+
+it("keeps a refused address edit for retry and skips the next unchanged Save after success", async () => {
+  const before = stored();
+  const { east, west, document, requests } = await openPublish();
+  east.analytics.value = "G-UNSAVED";
+  east.analytics.fire("input");
+  west.address.value = "invalid slug";
+  west.address.fire("input");
+  west.save.click();
+  await vi.waitFor(() => expect(document.getElementById("lg-quote-error")!.textContent).toContain("invalid slug"));
+  expect(stored()).toEqual(before);
+  west.address.value = "  members  ";
+  west.address.fire("input");
+  west.save.click();
+  await vi.waitFor(() => expect(stored()).toEqual([{ ...before[0] as object, slug: "members" }]));
+  const count = writes();
+  west.save.click();
+  await settle();
+  expect(requests().map(r => [r.method, r.url])).toEqual(Array(2).fill(["PUT", api + activation + "/west"]));
+  expect(writes()).toEqual(count);
+  expect(east.analytics.value).toBe("G-UNSAVED");
+});
+
+it("deactivates only the active site without saving its draft Analytics ID", async () => {
+  const before = stored();
+  const { east, west, requests } = await openPublish();
+  east.deactivate.click();
+  expect(requests()).toEqual([]);
+  west.analytics.value = "G-UNSAVED";
+  west.analytics.fire("input");
+  west.deactivate.click();
+  await vi.waitFor(() => expect(stored()).toEqual([{ ...before[0] as object, enabled: 0 }]));
+  expect(requests().map(r => [r.method, r.url])).toEqual([["DELETE", api + activation + "/west"]]);
+});
+
+it("keeps an independently saved address when retrying an earlier activation edit", async () => {
+  const { west, document, requests } = await openPublish();
+  west.address.value = "local";
+  west.address.fire("input");
+  west.save.click();
+  await vi.waitFor(() => expect(document.getElementById("lg-quote-ok")!.textContent).toBe("Activation saved for West"));
+  await request("PUT", activation + "/west", { enabled: true, slug: "elsewhere", settings_overrides: original });
+  const before = stored(), count = writes();
+  west.save.click();
+  await vi.waitFor(() => expect(document.getElementById("lg-quote-error")!.textContent).toContain("changed. Reload"));
+  expect(requests()).toHaveLength(1);
+  expect(writes()).toBe(count);
+  expect(stored()).toEqual(before);
+});
+
+it("ships seven Publish uses and the selected pop-up row's two catalogue choices through conformance", async () => {
+  const ids = ["sites/insurissimo-com", "sites/address", "sites/visitors-open", "sites/btns-4", analyticsId,
+    "per-site/branding-read-from-the-site", "per-site/btns-5"];
+  const widget = inspectorWidgets().find(def => def.id === "publish")!;
+  expect(widget.source.kind).toBe("legacy-dom");
+  for (const path of ids) {
+    const id = "fn-publish/" + path;
+    const binding = spec.bindings[id];
+    expect(binding).toMatchObject({ kind: "widget", widget: widget.id, covers: [id], owns: [] });
+    if (widget.source.kind === "legacy-dom" && binding?.kind === "widget") {
+      expect(widget.source.uses).toHaveProperty(String(binding.config?.use));
+    }
+  }
+  expect(spec.pending.filter(id => id.startsWith("fn-publish/"))).toEqual(pendingPublish.map(path => "fn-publish/" + path));
+  for (const path of pendingPublish) expect(spec.pendingReasons?.["fn-publish/" + path]).toBe("NEEDS: L10-47");
+  const overlap = "fn-popups/where-and-how-often/if-another-pop-up-is-open";
+  const binding = spec.bindings[overlap];
+  if (binding?.kind !== "scalar") throw new Error("Missing pop-up overlap scalar");
+  const popup = await request<Entity>("POST", "/sections", {
+    section_name: "Offer", headline_text: "Offer", activity: "quote_funnel", vertical: "health", status: "active",
+    display_mode: "popup", content_json: { components: [{ type: "TextBlock", question_id: "text", props: { text: "Offer" } }] },
+  }, 201);
+  const path = "/dyn/l7/settings?quote=" + quote.id;
+  const base = { popup: popup.public_id, trigger: { kind: "leave" } };
+  const rules = [{ ...base, id: "other", if_another_open: "open_top" }, { ...base, id: "selected", if_another_open: "replace" }];
+  await request("PUT", path, { rules });
+  const record = { rules: (await request<{ rules: typeof rules }>("GET", path, undefined)).rules };
+  const state = load(record, { live: true });
+  const bindings = { [overlap]: { ...binding, row: 1 } };
+  function unexpected(): never { throw new Error("Read an untouched control"); }
+  expect(collect(state, bindings, unexpected, unexpected).changed).toBe(false);
+  touch(state, overlap);
+  for (const [label, stored] of [["Wait, then open", "wait_then_open"], ["Skip this time", "skip_time"]]) {
+    const edit = collect(state, bindings, () => label, unexpected);
+    const expected = { rules: [rules[0], { ...rules[1], if_another_open: stored }] };
+    expect(edit).toMatchObject({ changed: true, paths: ["rules.1.if_another_open"] });
+    expect(edit.record).toEqual(expected);
+    await request("PUT", path, edit.record);
+    expect((await request<{ rules: typeof rules }>("GET", path, undefined)).rules).toEqual(expected.rules);
+  }
+  const problems = checkConformance({
+    catalogue: CATALOGUE, specs: SPEC_FILES, keys: ALL_KEYS, widgets: inspectorWidgets(), liveSections: [],
+    liveQuoteAreas: [{ area: "popups", json: record }, { area: "flow", json: { v: 1, links: [{ id: "entry", section: "welcome", who: "returning" }] } }],
+  });
+  expect(problems, formatProblems(problems)).toEqual([]);
+});

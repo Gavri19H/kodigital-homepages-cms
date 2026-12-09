@@ -25,7 +25,7 @@ const overlap = "fn-popups/where-and-how-often/if-another-pop-up-is-open";
 const liveCopy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/sections.json", import.meta.url);
 const entries = ["fn-popups", "fn-values", "fn-visits", "fn-publish", "fn-analytics"];
 const gated: Record<string, string[]> = {
-  "fn-popups": ["when/condition-for-a-condition-is-true", "when/only-when", "where-and-how-often/if-another-pop-up-is-open"],
+  "fn-popups": ["when/condition-for-a-condition-is-true", "when/only-when"],
   "fn-values": ["calculation/calculations-and-timers", "calculation/kind",
     "calculation/words-for-each-answer-when-chosen/from", "calculation/words-for-each-answer-when-chosen/answer-words-shown",
     "calculation/words-for-each-answer-when-chosen/when-empty", "timer/at-zero-also"],
@@ -49,8 +49,9 @@ it.each(entries)("%s binds its catalogue rows once, in their drawn tabs, except 
   for (const id of pending) {
     expect(allowed, id).toContain(id);
     const reason = spec.pendingReasons?.[id];
-    if (id === overlap) expect(reason).toBe("NEEDS: L1-43");
-    else if (entryId === "fn-publish" || entryId === "fn-popups") expect(reason).toBe("NEEDS: L10-45");
+    // contract fn-publish and fn-popups, L10-45: only named, outstanding prerequisites may be pending.
+    if (entryId === "fn-publish") expect(reason).toBe("NEEDS: L10-47");
+    else if (entryId === "fn-popups") expect(reason).toMatch(/^NEEDS: rules widget for the selected pop-up rule/);
     else expect(reason, id).toMatch(/^NEEDS: \S/);
   }
   expect(actual.sort()).toEqual(rows.map(c => c.id).filter(id => !pending.includes(id)).sort());

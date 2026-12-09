@@ -14,7 +14,7 @@ import { buttonTimingFieldsScript } from "./spec/parts-button";
 import type {
   Binding, CatalogueControl, ControlId, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, WidgetBinding,
 } from "./types";
-import { inspectorWidgets } from "./widgets";
+import { inspectorWidgets, publishFieldsScript } from "./widgets";
 import { numberRangeScript } from "./widgets/answers-table";
 
 const EXIT_OFFER_ENTRY = "part-exit-offer";
@@ -1461,6 +1461,7 @@ export function inspectorClientScript(): string {
     collectOwners: collectOwners, saveOwners: saveOwners,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf };
+  ${publishFieldsScript}
   ${widgetClientTable()}
   ${numberRangeScript}
   if (initialPopupRule) Promise.resolve().then(function () {
