@@ -81,7 +81,8 @@ it("validates a Timer inside a top-stuck group through the section save validato
   const timer = part({ timer_id: "t34" });
   const group = { type: "Stack", question_id: "header", props: { dyn: { stick: { to: "top" } } }, children: [timer] };
   expect(validateSectionContent({ components: [group] }).errors).toEqual([]);
-  expect(validateSectionContent({ components: [part({ ...timer.props, dyn: group.props.dyn })] }).ok).toBe(false);
+  // L6a-37 (3ad2d818, gap L1-G4-17) lets a Timer store the stick setting itself (catalogue part-timer › Style › Position).
+  expect(validateSectionContent({ components: [part({ ...timer.props, dyn: group.props.dyn })] }).errors).toEqual([]);
 });
 
 it.each(looks)("reserves the %s face on the server and draws only the selected Values definition when supplied", look => {
