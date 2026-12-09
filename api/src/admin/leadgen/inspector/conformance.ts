@@ -2,10 +2,13 @@ import { LEADGEN_THEME_ROLES, REQUIRED_FIELDS, validateSectionContent } from "..
 import { COMPONENT_CATALOG, type ComponentType } from "../../../public/leadgen/components/registry";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import type { KeyDef } from "../../../public/leadgen/dynamic/keys";
+import { defaultVisualProps, type VisualKind } from "../../../public/leadgen/dynamic/l6/visual-model";
 import { dynComponents, dynOptionGroups } from "../../../public/leadgen/dynamic/registry";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
+import { dynLibraryTiles } from "../dynamic/slots";
 import { collect, isUnchanged, load, touch } from "./binder";
 import { entryForNode } from "./engine";
+import { TYPE_MAPS } from "./spec";
 import { PENDING_CONTROLS } from "./spec/pending";
 import type {
   Binding, CatalogueControl, CatalogueEntry, ControlId, ExecLane, InspectorWidgetDef, ScalarBinding, SpecFile,
@@ -120,7 +123,7 @@ function recordMatches(key: KeyDef, binding: ScalarBinding, entry: string, id: C
   if (binding.owner !== "part" || !key.record.startsWith("part-type:")) return false;
   const type = key.record.slice("part-type:".length);
   if (binding.forTypes) return binding.forTypes.length > 0 && binding.forTypes.every(t => t === type);
-  return key.backs.includes(id) || entryForNode({ type }) === entry;
+  return key.backs.includes(id) || samplesForEntry(entry, [type]).length > 0;
 }
 
 // Values in the record are distinct from the operator's input (mapped labels and scaled numbers).
@@ -144,10 +147,10 @@ function selections(binding: ScalarBinding, control: CatalogueControl): { input:
     .map(input => ({ input, stored: input }));
 }
 
-// For types absent from the copy, supply the fields used by the Studio's makeNode
-// (ui-section-studio.ts:6730). The section validator still decides acceptance.
-function sampleForType(type: string): Sample {
-  const node: Part = { type, question_id: "conformance" };
+// For types absent from the copy, start with the fields used by the Studio's makeNode.
+// The section validator still decides acceptance.
+function sampleForType(type: string, mapKey: string): Sample {
+  let node: Part = { type, question_id: "conformance" };
   if (Object.hasOwn(REQUIRED_FIELDS, type)) {
     const required = REQUIRED_FIELDS[type as ComponentType];
     if (required.internalField) node.internal_field = "field_conformance";
@@ -163,7 +166,52 @@ function sampleForType(type: string): Sample {
     for (const key of required.numericProps ?? []) props[key] = key === "max" ? 100 : 0;
     if (Object.keys(props).length) node.props = props;
   }
+  // Type:kind is the stored props.kind discriminator. Keep the entire equality value, including any '='.
+  const suffix = mapKey.slice(type.length + 1);
+  const predicate = mapKey.startsWith(type + ":") ? "props.kind=" + suffix : suffix;
+  const equals = predicate.indexOf("=");
+  const path = predicate.slice(0, equals < 0 ? undefined : equals);
+  const value = equals < 0 ? true : predicate.slice(equals + 1);
+  if (type === "Visual") {
+    const kind = path === "props.kind" && typeof value === "string" ? value : "line";
+    node.props = defaultVisualProps(kind as VisualKind);
+  } else if (type === "BigNumber") {
+    ensureDynamicRegistered();
+    node.props = dynLibraryTiles().find(tile => tile.defaultType === type)?.defaultProps;
+  }
+  if (path) {
+    const stored = readPath(node, path);
+    if (value === true) {
+      if (stored == null || stored === false) node = withValue(node, path, true);
+    } else if (stored === undefined || String(stored) !== value) {
+      // Equality compares String(stored), but the component validator still expects its stored type.
+      let replacement: string | number | boolean = value;
+      if (typeof stored === "number") {
+        const number = Number(value);
+        if (Number.isFinite(number) && String(number) === value) replacement = number;
+      } else if (typeof stored === "boolean" && (value === "true" || value === "false")) {
+        replacement = value === "true";
+      }
+      node = withValue(node, path, replacement);
+    }
+  }
   return { node, content: { components: [node] }, nodePath: "components.0" };
+}
+
+function samplesForEntry(entry: string, types: readonly string[], allowUnmapped = false): Sample[] {
+  const typeMap: Record<string, string> = Object.assign(Object.create(null), ...TYPE_MAPS);
+  const entryKeys = Object.keys(typeMap).filter(key => typeMap[key] === entry);
+  const samples: Sample[] = [];
+  for (const type of types) {
+    const keys = entryKeys.filter(key => key === type || key.startsWith(type + ":") || key.startsWith(type + "?"));
+    if (!keys.length && !allowUnmapped && entryForNode({ type }) !== entry) continue;
+    for (const key of keys.length ? keys : [type]) {
+      const sample = sampleForType(type, key);
+      // An explicit forTypes also serves views with no type-map key, even if the primary panel owns this type's route.
+      if ((allowUnmapped && !keys.length) || entryForNode(sample.node) === entry) samples.push(sample);
+    }
+  }
+  return samples;
 }
 
 function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry: string,
@@ -177,9 +225,8 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
     (resolved === entry || (resolved === null && binding.forTypes !== undefined)) &&
     (!binding.forTypes || binding.forTypes.includes(node.type)));
   if (!samples.length) {
-    const types = binding.forTypes ?? [...Object.keys(COMPONENT_CATALOG), ...dynComponents().map(def => def.type)]
-      .filter(type => entryForNode({ type }) === entry);
-    samples.push(...types.map(sampleForType));
+    const types = binding.forTypes ?? [...Object.keys(COMPONENT_CATALOG), ...dynComponents().map(def => def.type)];
+    samples.push(...samplesForEntry(entry, types, binding.forTypes !== undefined));
   }
   if (!samples.length) return `No component type to validate ${binding.path} for ${entry}.`;
 
@@ -316,6 +363,7 @@ export function checkConformance(input: ConformanceInput): ConformanceProblem[] 
   const keys = new Map(input.keys.map(key => [key.id, key]));
   const widgets = new Set(input.widgets.map(widget => widget.id));
   const claims = new Map<ControlId, number>();
+  const bound = new Set<ControlId>();
   const pendingWithoutReason = new Set<ControlId>();
   const parts = readLiveParts(input.liveSections, report);
   for (const spec of input.specs) {
@@ -334,15 +382,18 @@ export function checkConformance(input: ConformanceInput): ConformanceProblem[] 
     }
     for (const id of spec.pending) {
       claim(id);
-      if (!Object.hasOwn(PENDING_CONTROLS, id) || !PENDING_CONTROLS[id]?.trim()) pendingWithoutReason.add(id);
+      const reason = spec.pendingReasons?.[id] ?? PENDING_CONTROLS[id];
+      if (typeof reason !== "string" || !reason.trim()) pendingWithoutReason.add(id);
     }
     const byEntry = new Map<string, Record<ControlId, Binding>>();
     for (const [id, binding] of Object.entries(spec.bindings)) {
       claim(id);
+      bound.add(id);
       const entry = entryOf.get(id);
       if (binding.kind === "widget") {
         if (!widgets.has(binding.widget)) report(6, spec.lane, entry ?? null, id, `Unknown widget "${binding.widget}".`);
         for (const covered of new Set(binding.covers)) {
+          bound.add(covered);
           if (covered !== id) claim(covered);
           if (!entry || entryOf.get(covered) !== entry) {
             report(6, spec.lane, entry ?? null, covered, `Widget at ${id} covers a control outside its entry.`);
@@ -356,14 +407,16 @@ export function checkConformance(input: ConformanceInput): ConformanceProblem[] 
       if (binding.kind !== "scalar") continue;
       const control = controls.get(id)!;
       try {
-        if (binding.key.startsWith("existing:")) {
-          const problem = checkExisting(binding, control, entry, parts);
+        const existing = binding.key.startsWith("existing:");
+        const key = keys.get(binding.key);
+        const child = key !== undefined && binding.path.startsWith(key.path + ".");
+        if (!existing && (!key || (!child && key.path !== binding.path) || !recordMatches(key, binding, entry, id))) {
+          report(4, spec.lane, entry, id, `Key "${binding.key}" does not match ${binding.owner} at ${binding.path}.`);
+        } else if (existing || child) {
+          const probe = child && key.record.startsWith("part-type:") && !binding.forTypes
+            ? { ...binding, forTypes: [key.record.slice("part-type:".length)] } : binding;
+          const problem = checkExisting(probe, control, entry, parts);
           if (problem) report(4, spec.lane, entry, id, problem);
-        } else {
-          const key = keys.get(binding.key);
-          if (!key || key.path !== binding.path || !recordMatches(key, binding, entry, id)) {
-            report(4, spec.lane, entry, id, `Key "${binding.key}" does not match ${binding.owner} at ${binding.path}.`);
-          }
         }
       } catch (error) {
         report(4, spec.lane, entry, id, `Could not validate ${binding.path}. ${error}`);
@@ -375,6 +428,15 @@ export function checkConformance(input: ConformanceInput): ConformanceProblem[] 
       if (bindings) checkLivePart(part, spec.lane, controls, bindings, report);
     }
   }
+  for (const spec of input.specs) {
+    for (const id of Object.keys(spec.pendingReasons ?? {})) {
+      if (bound.has(id) || !spec.pending.includes(id)) {
+        report(1, spec.lane, entryOf.get(id) ?? null, id, bound.has(id)
+          ? "A bound control has a local pending reason."
+          : "A local pending reason names a control outside this spec's pending list.");
+      }
+    }
+  }
   for (const [id, control] of controls) {
     if (control.t === "note" || control.t === "group") continue;
     const count = claims.get(id) ?? 0;
@@ -382,7 +444,7 @@ export function checkConformance(input: ConformanceInput): ConformanceProblem[] 
     const entry = entryOf.get(id)!;
     for (const lane of new Set(owners.get(entry) ?? [null])) {
       report(1, lane, entry, id, count === 1
-        ? "Pending control needs an explicit, nonblank reason in PENDING_CONTROLS."
+        ? "Pending control needs a nonblank reason in pendingReasons or PENDING_CONTROLS."
         : `Expected one binding or pending slot, found ${count}.`);
     }
   }
