@@ -8,6 +8,7 @@ export interface PaymentLook {
   pay_button?: "funnel_default" | "full_width_large";
   while_paying?: "spinner_button" | "dim_form";
   payment_method_picked?: "none" | "wallet" | "card" | "paypal";
+  wallet_buttons?: "above_card" | "below_card";
 }
 
 // The site name is the page's own tab title (serve.ts funnelTabTitle: the site's name, else its host),
@@ -137,8 +138,11 @@ export function createPayUI(el: HTMLElement, text: PaymentText, look?: PaymentLo
     "padding-block-start:var(--lg-space-md);gap:var(--lg-space-md)";
   // Read by the "As a choice" layout (choice.ts) to pick the first method.
   if (look?.payment_method_picked) form.setAttribute("data-lg-pay-picked", look.payment_method_picked);
+  // Wallets sit above the card (walk controller.ts:2930); "Below the card" moves the same block after it.
+  const below = look?.wallet_buttons === "below_card";
+  const cardFirst = below ? append(form, "div", "card") : undefined;
   const express = append(form, "div", "express");
-  const payment = append(form, "div", "card");
+  const card = cardFirst ?? append(form, "div", "card");
   const total = append(form, "div", "total");
   total.setAttribute("role", "status");
   total.setAttribute("aria-live", "polite");
@@ -153,9 +157,9 @@ export function createPayUI(el: HTMLElement, text: PaymentText, look?: PaymentLo
   if (look?.pay_button === "full_width_large") pay.style.cssText += ";inline-size:100%;min-block-size:var(--lg-space-xxl);font-size:1.125em";
   const messages = above ?? feedback(form, text("retry"));
   return {
-    express, payment, pay, ...messages,
+    express, payment: card, pay, ...messages,
     // Only the Stripe card form mounts a field. PayPro, add-ons and receipt recovery have none.
-    createCardMount: look?.card_brand_logos === true ? () => cardMountWithLogos(payment) : undefined,
+    createCardMount: look?.card_brand_logos === true ? () => cardMountWithLogos(card) : undefined,
     status(message: string) {
       notice.textContent = message;
       notice.hidden = !message;

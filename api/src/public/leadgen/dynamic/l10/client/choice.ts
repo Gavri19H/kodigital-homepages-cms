@@ -35,8 +35,12 @@ export function methodChoice(ui: PayUI, text: PaymentText): PayUI {
   };
   const walletRow = option("wallet");
   const cardRow = option("card");
-  const rest = Array.from(form.childNodes).filter(node => node !== express && node !== payment);
-  for (const node of [walletRow, express, cardRow, payment, ...rest]) form.appendChild(node);
+  const nodes = Array.from(form.childNodes);
+  const rest = nodes.filter(node => node !== express && node !== payment);
+  // The rows follow the form's wallet position ("Below the card" puts the card first).
+  const wallet = [walletRow, express], cards = [cardRow, payment];
+  const order = nodes.indexOf(payment) < nodes.indexOf(express) ? [...cards, ...wallet] : [...wallet, ...cards];
+  for (const node of [...order, ...rest]) form.appendChild(node);
 
   // The Stripe pack sets express.hidden when no wallet is available or an error shows.
   function sync() {

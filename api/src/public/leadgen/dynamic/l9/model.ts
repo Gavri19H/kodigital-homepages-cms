@@ -27,6 +27,7 @@ const METHODS_PICKED = ["none", "wallet", "card", "paypal"] as const;
 const TOTAL_CHANGES = ["jump", "count_new_price"] as const;
 const NEW_PRICES = ["at_once", "count_down_old_price"] as const;
 const SUMMARY_LOOKS = ["lines", "boxed"] as const;
+const WALLET_PLACES = ["above_card", "below_card"] as const;
 const PRICES_SHOWN = ["per_day", "per_week", "total"] as const;
 const PARTS = [
   { key: "plans", label: "Plans", height: "--lg-space-xxl" },
@@ -111,6 +112,7 @@ export interface CheckoutProps {
     payment_method_picked?: (typeof METHODS_PICKED)[number];
     // Shown under the payment form, beside the guarantee line (walk controller.ts:2298-2300).
     secure_line?: string;
+    wallet_buttons?: (typeof WALLET_PLACES)[number];
   };
   picked_first?: string;
   picked_first_by_variant?: { label: string; product: string }[];
@@ -259,7 +261,7 @@ function readPayLook(value: unknown, issues?: DynIssue[]): CheckoutProps["pay_lo
   }
   checkFields(value, [
     "card_brand_logos", "card_fields", "legal_line_above", "messages_show", "pay_button", "while_paying", "payment_method_picked",
-    "secure_line",
+    "secure_line", "wallet_buttons",
   ], path, issues);
   const look: NonNullable<CheckoutProps["pay_look"]> = {};
   if (typeof value.card_brand_logos === "boolean") look.card_brand_logos = value.card_brand_logos;
@@ -285,6 +287,9 @@ function readPayLook(value: unknown, issues?: DynIssue[]): CheckoutProps["pay_lo
   }
   const secure = readText(value.secure_line, `${path}.secure_line`, issues);
   if (secure !== undefined) look.secure_line = secure;
+  const wallets = WALLET_PLACES.find(choice => choice === value.wallet_buttons);
+  if (wallets) look.wallet_buttons = wallets;
+  else if (value.wallet_buttons !== undefined) issue(issues, `${path}.wallet_buttons`, "Choose Above the card or Below the card for the wallet buttons.");
   return Object.keys(look).length ? look : undefined;
 }
 
