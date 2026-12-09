@@ -1624,6 +1624,22 @@ export class LgEngine {
     // A NaN/blank current value lands on min (`NaN >= min` is false), exactly
     // as the pre-S4b Number.isFinite ladder did.
     const n = Number(input.value) + (stepEl.getAttribute("data-lg-step") === "dec" ? -step : step);
+    /*LG_DYN*/ if (__LG_DYN__) {
+      if (input.closest(render.QUESTION_SEL)?.hasAttribute("data-l1-number-stepper")) {
+        let next = min;
+        if (input.value.trim() && Number.isFinite(Number(input.value))) {
+          const [stepDigits, stepPower = "0"] = String(step).split("e");
+          const places = Math.max(0, (stepDigits!.split(".")[1]?.length ?? 0) - Number(stepPower));
+          // Shift in decimal so fractional steps, including 1e-7, round at their own precision.
+          const [digits, power = "0"] = String(n).split("e");
+          const scaled = Number(digits + "e" + (Number(power) + places));
+          next = Math.abs(scaled) <= Number.MAX_SAFE_INTEGER ? Number(Math.round(scaled) + "e-" + places) : n;
+        }
+        input.value = String(Math.max(min, Math.min(max, next)));
+        this.handleInputEvent(input);
+        return;
+      }
+    } /*END_LG_DYN*/
     input.value = "" + (n >= min ? (n > max ? max : n) : min);
     this.handleInputEvent(input);
   }

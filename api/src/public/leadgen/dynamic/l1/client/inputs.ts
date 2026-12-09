@@ -4,8 +4,10 @@ import { SECTION_SEL, setFieldError } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import { groupSubfields, REQUIRED_MSG, validateValue, type LgValidationCode } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSection } from "../../client/hooks";
+import type { Units } from "../../l2/shared/types";
+import { fromStored, UNIT_EXACT_PREFIX } from "../../l2/shared/units-math";
 import { countUpInTurn, countUpText, parseNumberTokens, type CountText } from "../../l3/client/count-up-core";
-import { DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEXT } from "../../shared/actions";
+import { DYN_READY_GLOBAL, EVENT_DYN_VARS, EVENT_UNIT_CHOSEN, GLOBAL_TEXT } from "../../shared/actions";
 import { finiteNumber, isoDateMillis } from "../calc";
 import { formatValue } from "../formats";
 import { formatForRef, type Spans } from "./fill";
@@ -20,6 +22,8 @@ type LookupMotion = "none" | "one_by_one" | "fade";
 type LiveLineUnder = { title?: string; line?: string; spans: Spans; shows?: string; shows_when?: string };
 type InputPart = LgComponentConfig & {
   dyn?: {
+    number_look?: { look: "big" | "stepper" };
+    units?: Units;
     live_line?: {
       live_line_under?: LiveLineUnder;
       live_line_look?: "banner" | "card" | "plain_text";
@@ -241,7 +245,7 @@ const sliderCss = `
   .${growingHandle}{animation:l1-slider-grow min(240ms,calc(var(--lg-dyn-motion-ms,320ms) / 2)) ease-out both;animation-composition:add}
 }`;
 const wiredSliders = new WeakSet<HTMLElement>();
-const sliderAnswers = new Set<(key: string) => void>();
+const numericAnswers = new Set<(key: string) => void>();
 
 const rulerCss = `
 .l1-slider-ruler{position:absolute;top:calc(100% + var(--lg-space-xs,.25rem));left:0;right:0;height:.5rem;pointer-events:none;color:var(--lg-dyn-role-text_muted,var(--lg-role-text_muted,currentColor))}
@@ -396,7 +400,7 @@ function sliderReadout(rail: HTMLInputElement, label: HTMLElement, keys: string[
   const answer = (changed: string) => { if (keys.includes(changed)) schedule(); };
   if (format) {
     label.textContent = format(Number(railValue()));
-    sliderAnswers.add(answer);
+    numericAnswers.add(answer);
   }
   function startCount() {
     const actual = railValue();
@@ -416,10 +420,10 @@ function sliderReadout(rail: HTMLInputElement, label: HTMLElement, keys: string[
     duration = themeMs >= 0 ? Math.min(240, themeMs / 2) : 160;
     counting = true;
     releasedAt = undefined;
-    if (!format) sliderAnswers.add(answer);
+    if (!format) numericAnswers.add(answer);
     return () => {
       releasedAt = railValue();
-      if (!format) sliderAnswers.delete(answer);
+      if (!format) numericAnswers.delete(answer);
     };
   }
   return { startCount, schedule };
@@ -537,7 +541,7 @@ function decorateSlider(part: InputPart, el: HTMLElement) {
     sync();
     // engine.ts:1857–1870 dispatches answer before its single-rail paint.
     // Read after that write, before number_counts can draw an intermediate value.
-    sliderAnswers.add(key => { if (keys.includes(key)) queueMicrotask(sync); });
+    numericAnswers.add(key => { if (keys.includes(key)) queueMicrotask(sync); });
     if (formatter) repaints.push(sync);
     if (!formatter && motion !== "number_counts") return;
   }
@@ -1094,6 +1098,85 @@ function mountSeveralLines(input: HTMLInputElement): void {
   }
 }
 
+function mountNumberStepper(part: InputPart, input: HTMLInputElement): void {
+  if (!input.getAttribute("data-lg-question") || !input.parentNode) return;
+  const box = input.closest<HTMLElement>(".lg-field-box") ?? input;
+  const unitsBox = input.nextElementSibling;
+  const row = document.createElement("span");
+  row.className = "lg-range-stepper-row";
+  row.setAttribute("data-l1-number-stepper", "");
+  // Keep one question host for the engine and later packs, with both buttons inside.
+  for (const attr of ["data-lg-question", "data-question-id", "data-question-key"]) {
+    const value = input.getAttribute(attr);
+    if (value === null) continue;
+    row.setAttribute(attr, value);
+    input.removeAttribute(attr);
+  }
+  row.hidden = input.hidden;
+  input.hidden = false;
+  box.before(row);
+
+  // Match the slider buttons in presets.ts:1435–1438, including their tap targets.
+  function button(direction: "dec" | "inc") {
+    const el = document.createElement("button");
+    el.setAttribute("type", "button");
+    el.className = "lg-range-stepper-btn lg-range-stepper-" + direction;
+    el.setAttribute("data-lg-step", direction);
+    el.setAttribute("aria-label", direction === "dec" ? "Decrease" : "Increase");
+    el.textContent = direction === "dec" ? "−" : "＋";
+    return el;
+  }
+  const dec = button("dec"), inc = button("inc");
+  row.append(dec, box);
+  if (box === input && unitsBox?.classList.contains("l2-number")) row.appendChild(unitsBox);
+  row.appendChild(inc);
+  addInputStyles("data-l1-number-stepper-styles", `
+[data-l1-number-stepper]>:is(.lg-input,.lg-field-box,.l2-number){min-width:0}
+[data-l1-number-stepper]:has(.l2-number)>.lg-range-stepper-btn{align-self:flex-end}
+[data-l1-number-stepper]>.lg-range-stepper-btn:disabled{opacity:.5;cursor:default}
+`);
+
+  // l2/client/units.ts:186–193,247–265 converts a separate visible editor.
+  // The engine input and its authored limits stay in the stored unit.
+  for (const attr of ["min", "max", "step"]) {
+    const bound = input.getAttribute("data-" + attr);
+    if (bound !== null) input.setAttribute(attr, bound);
+  }
+  const min = Number(input.getAttribute("min") || 0), max = Number(input.getAttribute("max") || 100);
+  const key = part.question_key || part.internal_field;
+  const units = part.dyn?.units;
+  let lastTyped: string | undefined = input.value;
+  function refresh() {
+    const value = finiteNumber(input.value);
+    dec.disabled = value !== undefined && value <= min;
+    inc.disabled = value !== undefined && value >= max;
+    dec.setAttribute("aria-disabled", String(dec.disabled));
+    inc.setAttribute("aria-disabled", String(inc.disabled));
+    if (!units || value === undefined || input.value === lastTyped) return;
+    // A delegated step writes the engine input directly. Preserve proxy keystrokes
+    // and use the switch's own display conversion for a stepped answer.
+    lastTyped = undefined;
+    const unit = row.querySelector('[data-l2-unit][aria-pressed="true"]')?.getAttribute("data-l2-unit");
+    if (unit !== "a" && unit !== "b") return;
+    const parts = fromStored(units, unit, value);
+    row.querySelectorAll<HTMLInputElement>("[data-l2-proxy]").forEach((proxy, i) => { proxy.value = String(parts[i]); });
+    // The unit getter expires the last unrounded keystroke on an independent write.
+    void window[DYN_READY_GLOBAL]?.[UNIT_EXACT_PREFIX + part.internal_field];
+  }
+  input.addEventListener("input", () => { lastTyped = input.value; refresh(); });
+  input.addEventListener("change", refresh);
+  numericAnswers.add(changed => { if (changed === key) refresh(); });
+  if (units) window.addEventListener(EVENT_UNIT_CHOSEN, event => {
+    if ((event as CustomEvent).detail.question_key === key) refresh();
+  });
+  const restore = () => {
+    if (!input.value && part.internal_field) input.value = String(inputEngine.answers()[part.internal_field] ?? part.default_answer?.value ?? "");
+    refresh();
+  };
+  inputRefresh.set(part, restore);
+  restore();
+}
+
 function mountAmount(part: InputPart, input: HTMLInputElement): void {
   const context = { locale: document.documentElement.lang || navigator.language || "en-US" };
   const format = (value: string) => formatValue(value, "thousands", context);
@@ -1363,7 +1446,7 @@ function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): 
 export const hooks: Partial<LgDynHooks> = {
   boot(api) { inputEngine = api; emailChecks.clear(); },
   beforeNext: checkEmailEndings,
-  answer(key) { for (const repaint of sliderAnswers) repaint(key); },
+  answer(key) { for (const repaint of numericAnswers) repaint(key); },
   screenEnter(_index, section) {
     for (const part of section.components) {
       inputRefresh.get(part)?.();
@@ -1405,6 +1488,9 @@ export const hooks: Partial<LgDynHooks> = {
       decorateGroup(part, el);
     } else if (part.type === "NumberRangeQuestion") {
       decorateSlider(part, el);
+    } else if (part.type === "NumberInputQuestion" && part.dyn?.number_look?.look === "stepper") {
+      const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>("input[data-lg-input]");
+      if (input) mountNumberStepper(part, input);
     } else if (part.type === "AddressAutocompleteQuestion") {
       decorateLayout(part, el);
       decorateLookup(el, part.dyn?.answer_motion?.lookup_fills_boxes);
