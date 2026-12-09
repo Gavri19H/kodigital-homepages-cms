@@ -66,6 +66,7 @@ function ensureLoaderContrast(bar: HTMLElement, track: HTMLElement): void {
 registerDrawer("bars", ctx => {
   const { bars, fill, max } = ctx.props;
   const up = bars?.direction === "up";
+  const behindLabel = bars?.direction === "behind_label";
   const shares = bars?.shares ?? false;
   const ticks = bars?.tick === true;
   const items = (bars?.items ?? []).flatMap(item => {
@@ -77,6 +78,7 @@ registerDrawer("bars", ctx => {
   });
 
   const count = items.length;
+  if (bars?.number_headline_follows) ctx.publishShownCount(count);
   const loading = fill.mode === "time";
   // A lone value has no peer for comparison. On a 0–100 scale the Studio's 50 fills half the track.
   const chartMax = shares ? 0 : ctx.value(max) ?? (count === 1 ? 100 : 0);
@@ -99,12 +101,12 @@ registerDrawer("bars", ctx => {
   // Bar tips display each item's value. Keep a separate, explicitly authored end counter.
   if (showPercent || (showTip && !ctx.props.end)) root.querySelector("[data-lg-dyn-count]")?.setAttribute("hidden", "");
   const chart = div(root);
-  chart.setAttribute("data-lg-dyn-bars", "");
+  chart.setAttribute("data-lg-dyn-bars", behindLabel ? "behind_label" : "");
   Object.assign(chart.style, {
     display: "flex", flexDirection: up ? "row" : "column", gap: "var(--lg-space-sm)", color: ctx.color("labels"),
   });
   const trackColor = ctx.color("track");
-  const rtl = numbers && !up && getComputedStyle(chart).direction === "rtl";
+  const rtl = numbers && !up && !behindLabel && getComputedStyle(chart).direction === "rtl";
   const length = up ? "height" : "width";
   const rows = items.map(({ label, nonnumeric }, i) => {
     const item = div(chart);
@@ -112,7 +114,7 @@ registerDrawer("bars", ctx => {
     const name = div(item);
     name.textContent = label;
     name.style.overflowWrap = "anywhere";
-    name.style[up ? "marginBlockStart" : "marginBlockEnd"] = "var(--lg-space-xs)";
+    if (!behindLabel) name.style[up ? "marginBlockStart" : "marginBlockEnd"] = "var(--lg-space-xs)";
     let tick: HTMLDivElement | undefined;
     if (ticks) {
       // "Tick when full": the label row ends with a tick in the theme's good colour.
@@ -138,6 +140,14 @@ registerDrawer("bars", ctx => {
       item.appendChild(name); // Keep all tracks on one baseline above their wrapping labels.
       Object.assign(track.style, { width: "min(100%, var(--lg-space-xl))", height: "8em", marginInline: "auto" });
       if (showPercent) track.style.marginTop = "1.5em";
+    } else if (behindLabel) {
+      // The wrapping label and value size the row. Its track covers that entire box.
+      Object.assign(item.style, {
+        position: "relative", isolation: "isolate", display: "flex", alignItems: "center",
+        gap: "var(--lg-space-xs)", padding: "var(--lg-space-xs) var(--lg-space-sm)",
+      });
+      Object.assign(name.style, { flex: "1", minWidth: "0" });
+      Object.assign(track.style, { position: "absolute", inset: "0", zIndex: "-1", opacity: "0.24" });
     } else {
       track.style.height = "var(--lg-space-sm)";
       if (showPercent) Object.assign(track.style, { marginBlock: "var(--lg-space-sm)", marginInlineEnd: "5ch" });
@@ -151,21 +161,26 @@ registerDrawer("bars", ctx => {
         : ctx.color(tones[i % tones.length]!),
     });
     if (loading) ensureLoaderContrast(bar, track);
-    const tip = showTip ? div(numbers ? item : track) : undefined;
-    if (tip && numbers) {
-      // A chosen unit, date or choice label can wrap over several lines. Give
-      // it its own row so the next bar moves down with its actual text height.
-      tip.setAttribute("data-lg-dyn-bar-value", "");
-      if (nonnumeric !== undefined) tip.textContent = nonnumeric;
-      Object.assign(tip.style, {
-        position: "relative", width: "max-content", maxWidth: "100%", overflowWrap: "anywhere",
-        marginBlock: "var(--lg-space-xs)", marginInline: up ? "auto" : "0",
-      });
-      if (up) item.appendChild(name);
-    } else if (tip) {
-      // This sibling follows the tip even while the fill is moving.
-      tip.style.flex = "none";
-      tip.style[up ? "marginBottom" : "marginInlineStart"] = "var(--lg-space-xs)";
+    const tip = showTip ? div(numbers || behindLabel ? item : track) : undefined;
+    if (tip) {
+      if (numbers) {
+        tip.setAttribute("data-lg-dyn-bar-value", "");
+        if (nonnumeric !== undefined) tip.textContent = nonnumeric;
+      }
+      if (behindLabel) {
+        Object.assign(tip.style, { maxWidth: "50%", overflowWrap: "anywhere", textAlign: "end" });
+      } else if (numbers) {
+        // A chosen unit, date or choice label gets its own wrapping row.
+        Object.assign(tip.style, {
+          position: "relative", width: "max-content", maxWidth: "100%", overflowWrap: "anywhere",
+          marginBlock: "var(--lg-space-xs)", marginInline: up ? "auto" : "0",
+        });
+        if (up) item.appendChild(name);
+      } else {
+        // This sibling follows the tip even while the fill is moving.
+        tip.style.flex = "none";
+        tip.style[up ? "marginBottom" : "marginInlineStart"] = "var(--lg-space-xs)";
+      }
     }
     return { bar, tip, tick, lastShown: undefined as number | undefined };
   });
@@ -183,7 +198,7 @@ registerDrawer("bars", ctx => {
           if (tip) tip.hidden = !tick.hidden;
         }
         if (!tip) return;
-        if (numbers && !up) {
+        if (numbers && !up && !behindLabel) {
           tip.style.insetInlineStart = bar.style[length];
           tip.style.transform = `translateX(${rtl ? "" : "-"}${filledPercent}%)`;
         }

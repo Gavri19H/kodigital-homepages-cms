@@ -37,7 +37,13 @@ type Line = {
 };
 type Bar = { label: string; value: ValueRef };
 // tick (walk-fit 036-042): a tick replaces a bar's number once that bar has filled.
-type Bars = { direction: "across" | "up"; items: Bar[]; shares: boolean; tick?: boolean };
+type Bars = {
+  direction: "across" | "up" | "behind_label";
+  items: Bar[];
+  shares: boolean;
+  tick?: boolean;
+  number_headline_follows?: boolean;
+};
 type Zone = { upto: number; label: string; tone?: "good" | "mid" | "bad" | "highlight" };
 type Scale = { zones: Zone[]; you_label: string };
 type CycleNode = { label: string; lit: VisualCond };
@@ -268,12 +274,13 @@ const readLine = object("Line settings", defaultLine, {
 });
 
 const readBars = object("Bar settings", defaultBars, {
-  direction: choice("bar direction", ["across", "up"]),
+  direction: choice("bar direction", ["across", "up", "behind_label"]),
   items: list(1, 8, "Bars need between 1 and 8 items.", object<Bar>("Each bar", () => ({ label: "", value: { num: 0 } }), {
     label: text("The bar label", 60), value: valueRef("the bar value"),
   })),
   shares: flag("Bar shares"),
   tick: optional(flag("Tick when full")),
+  number_headline_follows: optional(flag("Number in the headline follows the bars shown")),
 });
 
 const readZone = object<Zone>("Each scale zone", () => ({ label: "", upto: 0 }), {
