@@ -57,6 +57,11 @@ function isObject(value: unknown): value is Fields {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+// Compare registry list suffixes as binder segments so each row is a dot-delimited child of its list.
+function canonicalPath(path: string): string {
+  return path.replace(/\[\](?=\.|\[\]|$)/g, ".$row");
+}
+
 function readPath(record: unknown, path: string): unknown {
   for (const key of path.split(".")) {
     if (record === null || typeof record !== "object" || !Object.hasOwn(record, key)) return undefined;
@@ -379,7 +384,7 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
   const owner = binding.owner;
   if (owner === "offer") {
     const split = binding.key.startsWith("existing:leadgen_auctions.") ||
-      (entry === "scr-traffic-split" && binding.key === "existing:" + binding.path);
+      (entry === "scr-traffic-split" && canonicalPath(binding.key) === canonicalPath("existing:" + binding.path));
     return checkStoredValues(binding, control, [{}], split ? checkSplitField : checkOfferField);
   }
   if (owner === "site") return checkStoredValues(binding, control, [{}], checkSiteSetting);
@@ -535,9 +540,10 @@ function checkLivePart(part: LivePart, lane: ExecLane, controls: ReadonlyMap<Con
     if (result.changed !== false || result.paths.length || !isUnchanged(state, result.record) ||
         JSON.stringify(result.record) !== original) {
       // Attribute an untouched change (including an unmatched stored value) to its actual binding.
+      const changedPaths = new Set(result.paths.map(canonicalPath));
       const affected = applicable.filter(([, b]) => {
         const paths = b.kind === "scalar" ? [...samplePaths(part.node, b).values()] : b.kind === "widget" ? b.owns : [];
-        return paths.some(path => result.paths.includes(path) ||
+        return paths.some(path => changedPaths.has(canonicalPath(path)) ||
           JSON.stringify(readPath(result.record, path)) !== JSON.stringify(readPath(part.node, path)));
       });
       for (const [id] of affected.length ? affected : applicable) issue(id, "Untouched collect did not preserve the original JSON and change state.");
@@ -644,7 +650,7 @@ export function checkConformance(input: ConformanceInput): ConformanceProblem[] 
     }
   }
 
-  const keys = new Map(input.keys.map(key => [key.id, key]));
+  const keys = new Map(input.keys.map(key => [key.id, { ...key, path: canonicalPath(key.path) }]));
   const widgets = new Set(input.widgets.map(widget => widget.id));
   const claims = new Map<ControlId, number>();
   const bound = new Set<ControlId>();
@@ -694,11 +700,12 @@ export function checkConformance(input: ConformanceInput): ConformanceProblem[] 
       try {
         const existing = binding.key.startsWith("existing:");
         const key = keys.get(binding.key);
+        const bindingPath = canonicalPath(binding.path);
         // The key catalogue names fields inside dyn_json relative to that column.
         // The two dedicated section columns keep their top-level Studio paths.
-        const sectionDyn = key?.record === "section" && binding.owner === "section" && binding.path.startsWith("dyn.") &&
+        const sectionDyn = key?.record === "section" && binding.owner === "section" && bindingPath.startsWith("dyn.") &&
           !["dyn", "display_mode", "continue_timing"].includes(key.path.split(".")[0]!);
-        const storedPath = sectionDyn ? binding.path.slice("dyn.".length) : binding.path;
+        const storedPath = sectionDyn ? bindingPath.slice("dyn.".length) : bindingPath;
         const child = key !== undefined && storedPath.startsWith(key.path + ".");
         if (!existing && (!key || (!child && key.path !== storedPath) || !recordMatches(key, binding, entry, id))) {
           report(4, spec.lane, entry, id, `Key "${binding.key}" does not match ${binding.owner} at ${binding.path}.`);
