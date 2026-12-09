@@ -60,8 +60,9 @@ async function openStudio(classicGroup = false) {
   const end = script.indexOf("  // --- first paint", start);
   if (start < 0 || end < 0) throw new Error("Missing Studio bootstrap");
   const island: Island = runInNewContext(script.slice(start, end) + "return { api: inspectorApi, read: sectionProvider.read }; }());", {
-    document, fetch, URLSearchParams, setTimeout: vi.fn(), clearTimeout: vi.fn(),
-    window: { location: { search: "?inspector=2" }, addEventListener() {} },
+    // L9b-10 build-checklist reads location with URL at Studio load (L1-INT6-1)
+    document, fetch, URL, URLSearchParams, setTimeout: vi.fn(), clearTimeout: vi.fn(),
+    window: { location: { search: "?inspector=2", href: "https://admin.test/admin/leadgen/sections/s/edit?inspector=2" }, addEventListener() {} },
   });
   return { ...island, document, fetch, clickSave: () => clicks.dispatchEvent(new Event("click")) };
 }

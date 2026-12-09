@@ -7590,6 +7590,20 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
   const fix = QUOTE_BUILDER_LINK(quote.public_id);
   const mk = (path: string, message: string): Problem => ({ path, scope: "section", severity: "error", message, fix_url: fix });
   const overlapCandidates: Array<{ variant: LeadgenFunnelVariantRow; pageLabel: string }> = [];
+  // Importing the rules at activation time avoids a module initialization cycle.
+  // Start the checker here so its reads overlap the existing preflight reads.
+  const checkRows = (async (): Promise<Problem[]> => {
+    try {
+      const { checkQuoteProblems } = await import("./dynamic/check/index");
+      const rows = await checkQuoteProblems(db, quote);
+      // Missing checkout keys are the only new finding that blocks activation.
+      return rows.map(row => ({
+        ...row, severity: row.path.startsWith("activation.check.payment_keys.") ? "error" : "warning",
+      }));
+    } catch {
+      return []; // A checker failure must preserve the existing publish verdict.
+    }
+  })();
   try {
     // SAVE LATENCY: this whole block used to be a chain of single reads —
     // funnels, then the shared-page section ids, then the shared-page row, then
@@ -7689,14 +7703,14 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
 
   // A10 uses the same fixed-on-both rule as the page saves. The flat ids
   // only screen for possible matches, so ordinary quotes need no page reads.
-  if (overlapCandidates.length === 0) return out;
+  if (overlapCandidates.length === 0) return out.concat(await checkRows);
   const [shared] = await loadSharedPages(db, quote.id);
   const sharedFixedIds: number[] = [];
   for (const slot of shared?.slots ?? []) {
     const section = fixedSlotSection(slot);
     if (section) sharedFixedIds.push(section.id);
   }
-  if (sharedFixedIds.length === 0) return out;
+  if (sharedFixedIds.length === 0) return out.concat(await checkRows);
   const rows = await Promise.all(overlapCandidates.map(async ({ variant, pageLabel }) => {
     const [firstPage] = await loadVariantPages(db, variant.id);
     const fields = firstPageOverlapFields(sharedFixedIds, [firstPage]);
@@ -7705,7 +7719,7 @@ async function computeReworkActivationProblems(db: D1Database, quote: LeadgenQuo
     ));
   }));
   for (const variantRows of rows) out.push(...variantRows);
-  return out;
+  return out.concat(await checkRows);
 }
 
 // The EXACT normative report (05 §5.2) — its key set is BYTE-PINNED by test.

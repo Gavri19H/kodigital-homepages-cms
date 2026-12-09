@@ -238,22 +238,34 @@ describe.skipIf(!existsSync(copy) && process.env.REQUIRE_LIVE_COPY !== "1")("C2 
     const all = rows.flatMap(row => walk(components(row)).map(node => ({ section: row.id, node })));
     const marked = components(rows.find(row => row.id === 4)!)[2]!;
     const plain = components(rows.find(row => row.id === 8)!)[2]!;
+    const badge = all.find(({ section, node }) => section === 11 && node.type === "TextBlock" && node.props?.role === "secure_badge")!.node;
     expect([marked.type, marked.props?.selected_marker, plain.type, plain.props?.selected_marker])
       .toEqual(["TwoButtonYesNo", "wash", "TwoButtonYesNo", undefined]);
-    const base: Record<string, string> = Object.assign(Object.create(null), ...specs.TYPE_MAPS, { TwoButtonYesNo: yesNo });
+    const base: Record<string, string> = Object.assign(Object.create(null), ...specs.TYPE_MAPS);
+    // contract part-trust, L1-INT6-2. L4-16 routes TextBlock by its stored role.
+    const predicates = Object.entries(base).flatMap(([key, entry]) => {
+      const match = /^([^?]+)\?props\.([^=]+)(?:=(.*))?$/.exec(key);
+      return match ? [{ type: match[1]!, path: match[2]!, value: match[3], entry }] : [];
+    }).sort((a, b) => Number(b.value !== undefined) - Number(a.value !== undefined) || b.path.length - a.path.length);
     const expectedEntries = all.map(({ section, node }) => {
       // contract part-car, L3-17/L3-06 (L1-INT3-1)
       if (VEHICLE_SOURCE_TYPES.has(node.type) && node.props?.choice_source === "vehicle") return "part-car";
       if (section === 4 && node.question_id === marked.question_id) return labelled;
-      // The pre-C3 resolver at ee5d6c05 tried the stored kind and then the type.
+      const predicate = predicates.find(({ type, path, value }) => {
+        if (type !== node.type) return false;
+        const stored = path.split(".").reduce<unknown>((parent, key) =>
+          parent !== null && typeof parent === "object" && Object.hasOwn(parent, key) ? Reflect.get(parent, key) : undefined, node.props);
+        return stored !== undefined && (value === undefined ? stored !== null && stored !== false : String(stored) === value);
+      });
       const kind = node.props?.kind;
       const variant = typeof kind === "string" ? base[node.type + ":" + kind] : undefined;
-      return variant ?? base[node.type] ?? "part-older";
+      return predicate?.entry ?? variant ?? base[node.type] ?? "part-older";
     });
     vi.spyOn(specs, "TYPE_MAPS", "get").mockReturnValue([base, { "TwoButtonYesNo?props.selected_marker": labelled }]);
     const ui = page([...new Set(expectedEntries)]);
     expect(entryForNode(plain)).toBe(yesNo);
     expect(entryForNode(marked)).toBe(labelled);
+    expect(entryForNode(badge)).toBe("part-trust");
     for (const [i, { node }] of all.entries()) {
       const before = JSON.stringify(node);
       const expected = expectedEntries[i]!;
