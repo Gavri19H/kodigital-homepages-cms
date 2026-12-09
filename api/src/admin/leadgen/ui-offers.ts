@@ -811,7 +811,6 @@ const LG_OFFERS_STYLES = `
 .macro-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .macro-chip{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:2px 8px;border:1px solid var(--c-border);border-radius:9999px;background:var(--c-bg-alt);color:var(--c-text);cursor:pointer}
 .macro-chip:hover{border-color:var(--c-primary);color:var(--c-primary)}
-#lg-link-values [hidden]{display:none}
 .lg-usage-list{margin:8px 0 8px 18px}
 .lg-usage-list li{margin-bottom:4px}
 .lg-retry{margin-left:6px}
@@ -3885,7 +3884,7 @@ function offerEditorHtml(data: EditorPageData, brand: LeadgenBranding): string {
     userEmail: brand.userEmail,
     conversionsUiEnabled: brand.conversionsUiEnabled,
     content,
-    styles: LG_OFFERS_STYLES + PAYLOAD_BUILDER_STYLES,
+    styles: LG_OFFERS_STYLES + PAYLOAD_BUILDER_STYLES + "\n#lg-link-values [hidden]{display:none}\n",
     scripts:
       LG_SHARED_SCRIPT +
       LG_EDITOR_SCRIPT +

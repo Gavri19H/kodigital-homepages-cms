@@ -181,8 +181,10 @@ describe("product offer settings", () => {
     const offer = await seed();
     const { form, document, fetch } = await openEditor(offer.id);
     fill(form, "Variables from quote", quote);
+    expect(fetch).not.toHaveBeenCalled();
     const labels = ["Predicted value variable", "A/B version variable"];
     for (const label of labels) {
+      const beforePick = fetch.mock.calls.length;
       const target = control(form, label);
       expect(target.hasAttribute("readonly") && target.hasAttribute("data-dyn-pick-only")).toBe(true);
       const picker = form.querySelector('[data-dyn-var-target="' + target.id + '"]')!;
@@ -193,8 +195,16 @@ describe("product offer settings", () => {
       const choice = await vi.waitFor(() => button(list, "How many walks? · 3"));
       choice.click();
       expect(target.value).toBe("answer:walk_count");
+      // contract fn-values-picker#A3, L10-19
+      // Each picker reads the draft's choices and previews the selected reference.
+      const requests = fetch.mock.calls.slice(beforePick).map(([url, init]) => [
+        init?.method ?? "GET", url, init?.body ? JSON.parse(String(init.body)) : undefined,
+      ]);
+      expect(requests).toEqual([
+        ["GET", "/api/admin/leadgen/dyn/variables?quote_id=" + quote, undefined],
+        ["POST", "/api/admin/leadgen/dyn/l1/variables/example?quote_id=" + quote, { ref: "answer:walk_count" }],
+      ]);
     }
-    expect(fetch.mock.calls.filter(([url]) => url.endsWith("?quote_id=" + quote))).toHaveLength(2);
     form.fire("submit");
     await vi.waitFor(() => expect(form.querySelector("#l8-offer-status")!.textContent).toBe("Saved"));
     const saved = (await loadProductOffer(bindings.DB, offer.id))!;
