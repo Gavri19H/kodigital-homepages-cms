@@ -111,6 +111,8 @@ export interface WidgetBinding extends BindingTarget {
   };
   /** C1: the record the widget reads and writes; absent = "part". */
   owner?: Owner;
+  /** WC-4: part types this widget edits (part owner only). Another type hides the row and never runs the widget. */
+  forTypes?: readonly string[];
 }
 
 export interface ReadOnlyBinding {

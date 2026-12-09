@@ -520,7 +520,7 @@ function unexpectedControl(id: string): never {
 function checkLivePart(part: LivePart, lane: ExecLane, controls: ReadonlyMap<ControlId, CatalogueControl>,
   entryBindings: Record<ControlId, Binding>, report: Report): void {
   const applicable = Object.entries(entryBindings).filter(([, b]) => {
-    if (b.kind === "widget") return (b.owner ?? "part") === "part";
+    if (b.kind === "widget") return (b.owner ?? "part") === "part" && (!b.forTypes || b.forTypes.includes(part.node.type));
     return b.kind !== "scalar" || (b.owner === "part" && (!b.forTypes || b.forTypes.includes(part.node.type)));
   });
   if (!applicable.length) return;

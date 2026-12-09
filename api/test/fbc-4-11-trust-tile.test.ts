@@ -63,12 +63,16 @@ function expectUnchanged(api: Inspector, node: LeadgenComponentNode, bytes: stri
   expect(api.canSave()).toBe(false);
 }
 
-it.each(examples)("opens $type as Trust and keeps both row editors and Show pending", node => {
+it.each(examples)("opens $type as Trust and keeps the logo editor and Show pending", node => {
   expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
   const bytes = JSON.stringify(node);
   const { api, panel } = openTrust(node);
   expectUnchanged(api, node, bytes);
-  for (const id of [badges, entry + "/content/logos", entry + "/content/show"]) {
+  // contract walk-critical part-trust/content/badges, WC-4: the badge pair editor is bound for TrustBar only.
+  expect(spec.pending).not.toContain(badges);
+  const badgeRow = panel.querySelector('[data-insp-control="' + badges + '"]')!;
+  expect(badgeRow.hidden).toBe(node.type !== "TrustBar");
+  for (const id of [entry + "/content/logos", entry + "/content/show"]) {
     expect(spec.pending).toContain(id);
     const field = panel.querySelector('[data-insp-control="' + id + '"]')!;
     expect(field.getAttribute("aria-disabled")).toBe("true");

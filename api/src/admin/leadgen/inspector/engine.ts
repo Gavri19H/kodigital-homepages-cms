@@ -552,6 +552,7 @@ export function inspectorClientScript(): string {
   function bindField(id, session) {
     var binding = data.bindings[id];
     if (binding.kind === 'widget') {
+      if (binding.forTypes && session.owner.name === 'part' && !acceptsType(binding, session.owner.record.type)) return;
       var owns = binding.owns.filter(function (path) { return ownedPath(session, path) !== undefined; });
       // The callback key identifies the slot even when two slots use one widget.
       if (owns.length || !binding.owns.length) {
@@ -703,6 +704,11 @@ export function inspectorClientScript(): string {
     }
     var path = bindField(id, session);
     if (binding.kind === 'widget') {
+      if (binding.forTypes) {
+        // A row for other part types stays hidden and unbound, so it is never collected.
+        field.hidden = !own(session.bindings, id);
+        if (field.hidden) return clearSource(id);
+      }
       populateWidget(id, field, binding, shown);
     } else if (binding.kind === 'scalar') {
       field.hidden = path === undefined;
