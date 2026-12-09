@@ -47,6 +47,9 @@ type Cycle = {
   word_middle?: string;
   gap_between_words?: number;
   repeat?: "once" | "glow_keeps_travelling_round";
+  line_style?: "solid" | "dashed";
+  arrows?: boolean;
+  lines_appear?: "draw_between" | "with_words";
 };
 // Ring centre (live screen 03): an emoji or a picked picture above the number,
 // a small word under it. Absent = the ring draws only its number, as before.
@@ -303,6 +306,9 @@ const cycleFields = {
   }), { label: text("The cycle node label", 40), lit: readCondition })),
   reveal: choice("cycle reveal setting", ["one_by_one", "all"]),
   word_middle: optional(text("The word in the middle", 40)),
+  line_style: optional(choice("cycle line style", ["solid", "dashed"] as const)),
+  arrows: optional(flag("Cycle arrows")),
+  lines_appear: optional(choice("cycle line animation", ["draw_between", "with_words"] as const)),
   repeat: optional((value, path, issues) => {
     const repeat = readCycleRepeat(value, path, issues);
     // Once uses the original visitor projection.
