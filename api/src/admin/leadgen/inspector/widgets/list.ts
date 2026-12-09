@@ -219,7 +219,24 @@ registerInspectorWidget({
       }
       if (JSON.stringify(draft.rows) === original) return;
       if (draft.rows.length > draft.max) throw new Error('Keep at most ' + draft.max + ' items.');
+      var previous = readPath(scratch, path);
       writePath(scratch, path, draft.rows);
+      if ((path === 'props.dyn.compare.left_chips' || path === 'props.dyn.compare.right_chips') && Array.isArray(previous)) {
+        var compare = scratch.props.dyn.compare;
+        var spans = compare.spans;
+        if (!spans || !Object.keys(spans).length) return;
+        var texts = [compare.left_label, compare.left_caption, compare.right_label, compare.right_caption]
+          .concat(compare.left_chips || [], compare.right_chips || []);
+        if (Array.isArray(compare.rows_under_pictures)) {
+          compare.rows_under_pictures.forEach(function (row) { if (row) texts.push(row.left, row.right); });
+        }
+        Object.keys(spans).forEach(function (id) {
+          var token = '{{v:' + id + '}}';
+          function uses(text) { return typeof text === 'string' && text.indexOf(token) !== -1; }
+          if (previous.some(uses) && !texts.some(uses)) delete spans[id];
+        });
+        if (!Object.keys(spans).length) delete compare.spans;
+      }
     }
   });`,
   },

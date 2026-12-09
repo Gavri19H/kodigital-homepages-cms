@@ -1,6 +1,8 @@
+import { ALL_KEYS } from "../../../../public/leadgen/dynamic/keys";
 import { KEYS_6B } from "../../../../public/leadgen/dynamic/keys/6b";
+import { COMPARE_CHIPS } from "../../../../public/leadgen/dynamic/l3/options";
 import { allControlsOf, std } from "../engine";
-import type { Binding, ControlId, ScalarBinding, SpecFile } from "../types";
+import type { Binding, ControlId, ScalarBinding, SpecFile, WidgetBinding } from "../types";
 
 const entries = [
   "part-headline",
@@ -61,6 +63,59 @@ function statField(id: string): ScalarBinding {
   return {
     kind: "scalar", owner: "part", forTypes: [key.record.slice("part-type:".length)], path: key.path, key: key.id,
     ...(key.drawnStart !== undefined && { seed: "drawn" }),
+  };
+}
+
+const picture = "part-picture";
+const beforeAfter = "part-beforeafter";
+
+function imageKey(id: string): ScalarBinding {
+  const key = ALL_KEYS.find(def => def.id === id);
+  if (!key || (key.record !== "part" && key.record !== "part-type:ImageBlock")) {
+    throw new Error("Expected a picture or comparison key for " + id);
+  }
+  return {
+    kind: "scalar", owner: "part", path: key.path, key: key.id,
+    ...(key.record !== "part" && { forTypes: [key.record.slice("part-type:".length)] }),
+    ...(key.drawnStart !== undefined && { seed: "drawn" }),
+  };
+}
+
+function imageField(path: string, options: Partial<ScalarBinding> = {}): ScalarBinding {
+  return { kind: "scalar", owner: "part", key: "existing:" + path, path, ...options };
+}
+
+// ui-section-studio.ts:2954–2958,10651–10670. Both ImageBlock panels use the same media and alt fields.
+const imageAlt = imageField("props.alt", { absentOption: "" });
+const imageCorners = imageField("design_overrides.corners", {
+  // content-schema.ts:2355–2362 accepts sharp, rounded and pill. Only Picture draws the Round choice.
+  absentOption: "Funnel default",
+  valueMap: [{ option: "Sharp", stored: "sharp" }, { option: "Rounded", stored: "rounded" }],
+});
+
+function mediaPicker(path: string, covers: string[], mediaGroup = false): WidgetBinding {
+  return {
+    kind: "widget", owner: "part", widget: "media", covers,
+    config: mediaGroup ? { path, mediaGroup } : { path },
+    owns: mediaGroup ? [path, "props.dyn.media"] : [path],
+  };
+}
+
+const pictureMedia = [
+  "picture", "or-a-web-address", "create-with-ai/describe-the-picture", "create-with-ai/ai-style",
+  "video-and-moving-picture/video-file", "video-and-moving-picture/play-in-a-loop",
+].map(field => picture + "/content/" + field);
+const leftPicture = beforeAfter + "/content/left-picture-before";
+const rightPicture = beforeAfter + "/content/right-picture-after";
+const compareTextFields = ["left_label", "left_caption", "right_label", "right_caption"];
+const compareTextControls = compareTextFields.map(field => beforeAfter + "/content/" + field.replace("_", "-"));
+
+function compareChips(side: "left" | "right"): WidgetBinding {
+  // dynamic/l3/options.ts:216–225,289–319. Removing the last use of a chip variable also removes its span.
+  const path = "props.dyn.compare." + side + "_chips";
+  return {
+    kind: "widget", owner: "part", widget: "list", covers: [beforeAfter + "/content/" + side + "-chips-up-to-3"],
+    config: { mode: "values", path, max: COMPARE_CHIPS, row: "text" }, owns: [path, "props.dyn.compare.spans"],
   };
 }
 
@@ -136,6 +191,66 @@ const bindings: Record<ControlId, Binding> = {
     ],
   },
   ...groupFields("part-highlight", "count_up", countUpControls),
+  ...std(picture),
+  // ui-section-studio.ts:3758–3767,16776–16790 provides one picker. dynamic/l3/options.ts:185–208 accepts its video settings.
+  [picture + "/content/picture"]: mediaPicker("props.logoMediaId", pictureMedia, true),
+  [picture + "/content/description-for-screen-readers"]: imageAlt,
+  [picture + "/style/fit"]: {
+    ...imageKey("K6b-12"),
+    valueMap: [{ option: "Fill the box", stored: "cover" }, { option: "Whole picture", stored: "contain" }],
+  },
+  [picture + "/style/corners"]: {
+    ...imageCorners, valueMap: [...imageCorners.valueMap!, { option: "Round", stored: "pill" }],
+  },
+  // content-schema.ts:565,2363–2370. These are the three border roles accepted on a node.
+  [picture + "/style/border"]: imageField("design_overrides.border_color", {
+    absentOption: "None", valueMap: [
+      { option: "Neutral", stored: "neutral" }, { option: "Brand", stored: "brand" }, { option: "Accent", stored: "accent" },
+    ],
+  }),
+  [picture + "/style/alignment"]: alignment,
+  [picture + "/animation/picture-motion"]: {
+    ...imageKey("K7b-03"), absentOption: "None",
+    valueMap: [{ option: "None", stored: "none" }, { option: "Slow zoom", stored: "slow_zoom" }],
+  },
+  ...std(beforeAfter),
+  [leftPicture]: mediaPicker("props.logoMediaId", [leftPicture]),
+  // dynamic/l3/options.ts:338–342 requires the right picture's storage key.
+  [rightPicture]: mediaPicker("props.dyn.compare.right", [rightPicture]),
+  // text-image.ts:378–440 reconciles the four text fields with the shared spans checked by dynamic/l3/options.ts:343–364.
+  [compareTextControls[0]!]: {
+    kind: "widget", owner: "part", widget: "dyn-group", config: { groupKey: "compare" }, covers: compareTextControls,
+    owns: [...compareTextFields.map(field => "props.dyn.compare." + field), "props.dyn.compare.spans"],
+  },
+  [beforeAfter + "/content/left-chips-up-to-3"]: compareChips("left"),
+  [beforeAfter + "/content/right-chips-up-to-3"]: compareChips("right"),
+  [beforeAfter + "/content/descriptions-for-screen-readers"]: imageAlt,
+  [beforeAfter + "/style/look"]: {
+    ...imageKey("K6a-13"), absentOption: "Drag handle",
+    valueMap: [{ option: "Drag handle", stored: "slider" }, { option: "Side by side", stored: "side_by_side" }],
+  },
+  // dynamic/l3/options.ts:359,364–366 checks the switch and the integer percentage.
+  [beforeAfter + "/style/handle-starts-at"]: imageField("props.dyn.compare.start", {
+    absentOption: "50", number: { min: 5, max: 95, step: 1 },
+  }),
+  [beforeAfter + "/style/dark-shade-behind-the-text"]: imageField("props.dyn.compare.gradient"),
+  [beforeAfter + "/style/shape"]: {
+    ...imageKey("K6a-10"), valueMap: [
+      { option: "Square", stored: "square" }, { option: "4:3", stored: "4_3" }, { option: "Tall 3:4", stored: "tall_3_4" },
+    ],
+  },
+  [beforeAfter + "/style/corners"]: imageCorners,
+  // ui-section-studio.ts:11227–11237 stores the part's width preset separately from its width within a row.
+  [beforeAfter + "/style/width"]: imageField("design_overrides.size.width", {
+    valueMap: [{ option: "Medium", stored: "m" }, { option: "Large", stored: "l" }, { option: "Full", stored: "full" }],
+  }),
+  [beforeAfter + "/style/handle-colour"]: { ...imageKey("K6a-11"), colour: "theme-role" },
+  [beforeAfter + "/animation/handle-hint"]: {
+    ...imageKey("K6a-12"), absentOption: "None", valueMap: [
+      { option: "None", stored: "none" }, { option: "Slides once to show it moves", stored: "slides_once_show_moves" },
+      { option: "Wiggles until first touch", stored: "wiggles_until_first_touch" },
+    ],
+  },
   "part-older/content/older-types-and-what-each-holds": {
     kind: "readonly", source: "computed", describe: "older-summary",
   },
@@ -183,6 +298,23 @@ export const spec: SpecFile = {
   bindings,
   pending: allControlsOf(entries).filter(id => !claimed.has(id)),
   pendingReasons: {
+    ...placementAndLooksPending(picture),
+    ...placementAndLooksPending(beforeAfter),
+    [picture + "/content/show"]: "NEEDS: one source editor for Site logo (props.source) and Video / Moving picture (props.dyn.media), including the video file.",
+    [picture + "/content/create-with-ai/make"]: "NEEDS: L6b-18 picture sets in the shared AI picker. Sets currently require answer rows.",
+    [picture + "/content/create-with-ai/pictures-in-the-set"]: "NEEDS: L6b-18 set count in the shared AI picker. Its count comes from answer choices.",
+    [picture + "/content/create-with-ai/shape"]: "NEEDS: L6b-18 shape selection in the shared AI picker. Its square size is read-only.",
+    [picture + "/content/crop"]: "NEEDS: L1-G4-2 / K6b-08 crop and focus editor in the shared picker.",
+    [picture + "/content/picture-changes-with-an-answer"]: "NEEDS: L6b-20 / K6b-09 in the ImageBlock picture validator.",
+    [picture + "/content/picture-for-each-answer"]: "NEEDS: L6b-20 / K6b-10 and L4-03b for picked answer and media rows.",
+    [picture + "/content/video-and-moving-picture/sound-off-plays-by-itself"]: "NEEDS: a stored sound and autoplay choice. Videos always play muted.",
+    [picture + "/style/width"]: "NEEDS: a width editor combining K6b-13 with the width preset and the pixel width measured by dragging.",
+    [picture + "/style/height"]: "NEEDS: the pixel measurement for Custom (drag the edge).",
+    [picture + "/style/shadow"]: "NEEDS: L6b-20 / K6b-11 in the ImageBlock picture validator.",
+    [picture + "/action/on-tap"]: "NEEDS: a button_action target editor for ImageBlock. Open a link requires links.other and Open a pop-up requires popup.",
+    [beforeAfter + "/content/values-from-answers/btns-1"]: "NEEDS: L3-09 actions for the active comparison text and its variable format.",
+    [beforeAfter + "/content/values-from-answers/values-used"]: "NEEDS: a values widget for props.dyn.compare.spans. The part values widget edits props.dyn.vars.",
+    [beforeAfter + "/content/rows-under-the-pictures"]: "NEEDS: L4-03b / K6a-09 for rows with Label, Left, Right and Shown as.",
     ...headlinePending("part-headline"),
     ...headlinePending("part-subheadline"),
     // ui-section-studio.ts:4577–4578,20743–20752. Bound nodes must keep their single section text store.
@@ -234,6 +366,8 @@ export const typeMap: Readonly<Record<string, string>> = {
   Subheadline: "part-subheadline",
   TextBlock: "part-text",
   BigNumber: "part-highlight",
+  ImageBlock: picture,
+  "ImageBlock?props.dyn.compare": beforeAfter,
 };
 
 export function severalStatsInsertArgs(selected: { type: string; question_id?: string } | null, option: string) {

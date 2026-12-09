@@ -152,26 +152,75 @@ const media: DynInspectorGroup = {
       <label class="lg-check lg-inspector-field"><input type="checkbox" checked> Play in a loop</label>
     </div>`,
   script: `
+    function bindMediaRows(root) {
+      var covered = root.mediaCovered;
+      if (!covered || root.mediaRows) { return; }
+      var prefix = 'part-picture/content/';
+      var file = covered[prefix + 'video-and-moving-picture/video-file'];
+      var loop = covered[prefix + 'video-and-moving-picture/play-in-a-loop'];
+      if (!file || !loop) { return; }
+      var settings = root.querySelector('[data-video-settings]');
+      var checkbox = settings.querySelector('[type="checkbox"]');
+      var loopInput = loop.querySelector('[data-insp-input]');
+      root.mediaRows = { file: file, loop: loop, loopInput: loopInput };
+      file.querySelector('button').addEventListener('click', function () { settings.querySelector('button').onclick(); });
+      loopInput.addEventListener('change', function () {
+        checkbox.checked = loopInput.checked;
+        checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      var slot = root.closest('[data-insp-widget-slot="media"]');
+      var address = covered[prefix + 'or-a-web-address'];
+      if (address) {
+        address.removeChild(address.querySelector('[data-insp-input]'));
+        slot.mediaKey.setAttribute('aria-label', address.querySelector('.form-label').textContent);
+        address.appendChild(slot.mediaKey);
+      }
+      // Description and style use the existing picker session and its picture target.
+      ['describe-the-picture', 'ai-style'].forEach(function (name) {
+        var row = covered[prefix + 'create-with-ai/' + name];
+        if (!row) { return; }
+        var control = row.querySelector('[data-insp-input]');
+        var button = document.createElement('button');
+        button.setAttribute('type', 'button');
+        button.className = 'btn btn-sm btn-outline';
+        button.textContent = name === 'ai-style' ? 'Choose AI style' : 'Describe the picture';
+        row.removeChild(control);
+        row.appendChild(button);
+        button.addEventListener('click', function () {
+          var choose = slot.querySelector('[data-insp-media-choose]');
+          var dialog = document.getElementById('lg-media-picker');
+          if (choose.disabled || !dialog) { return; }
+          choose.click();
+          var preset = name === 'ai-style' && dialog.querySelector('[data-ai-presets] button');
+          (preset || dialog.querySelector('#lg-media-ai-prompt')).focus();
+        });
+      });
+    }
     function mediaKind(root, selected) {
       var radios = root.querySelectorAll('[type="radio"]');
-      var kind = 'picture';
+      var kind = '';
       for (var i = 0; i < radios.length; i++) {
         var radio = radios[i];
         if (selected) { radio.checked = radio.value === selected; }
         if (radio.checked) { kind = radio.value; }
       }
-      root.querySelector('[data-video-settings]').hidden = kind !== 'video';
+      root.querySelector('[data-video-settings]').hidden = kind !== 'video' || !!root.mediaRows;
+      if (root.mediaRows) {
+        root.mediaRows.file.hidden = root.mediaRows.loop.hidden = root.hidden || kind !== 'video';
+      }
       return kind;
     }
     function populateVideoFields(root, saved) {
       var file = root.querySelector('#lg-l3-video-file');
       file.value = saved.video || '';
       root.querySelector('[type="checkbox"]').checked = saved.loop !== false;
+      if (root.mediaRows) { root.mediaRows.loopInput.checked = saved.loop !== false; }
       return file;
     }
     window.__LG_STUDIO_DYN__.group('media', {
       populate: function (node, root) {
         var saved = (node.props && node.props.dyn && node.props.dyn.media) || {};
+        bindMediaRows(root);
         mediaKind(root, saved.kind || 'picture');
         var file = populateVideoFields(root, saved);
         root.querySelector('button').onclick = function () {
@@ -183,18 +232,21 @@ const media: DynInspectorGroup = {
       },
       collect: function (node, root) {
         var kind = mediaKind(root);
+        if (!kind) { return; } // An unrecognised saved kind has no checked radio.
         var dyn = node.props && node.props.dyn;
         var saved = dyn && dyn.media;
         var next = saved && saved.kind === kind ? saved : { kind: kind };
         if (kind === 'video') {
-          next.video = root.querySelector('#lg-l3-video-file').value;
+          var file = root.querySelector('#lg-l3-video-file').value;
+          if (next !== saved || file !== (saved.video || '')) { next.video = file; }
           var loop = root.querySelector('[type="checkbox"]').checked;
-          if (!loop || next.loop !== undefined) { next.loop = loop; }
+          if (root.mediaRows) { root.mediaRows.loopInput.checked = loop; }
+          if (loop !== (next.loop !== false)) { next.loop = loop; }
         } else {
           populateVideoFields(root, next);
         }
         if (kind === 'picture') {
-          if (dyn) {
+          if (saved && saved.kind !== 'picture') {
             delete dyn.media;
             if (!Object.keys(dyn).length) { delete node.props.dyn; }
           }
@@ -277,32 +329,68 @@ const compare: DynInspectorGroup = {
       var list = saved[key.slice(0, dot)];
       return Array.isArray(list) ? list[Number(key.slice(dot + 1))] : undefined;
     }
+    function compareInputs(root) {
+      return root.compareTextInputs || root.querySelectorAll('[data-compare-text]');
+    }
+    function placeCompareText(root) {
+      if (root.compareTextInputs || root.getAttribute('data-insp-covers') !== 'part-beforeafter/content/left-label') { return; }
+      var panel = root.closest('[data-insp-entry]');
+      root.compareTextInputs = [];
+      root.querySelector('[role="radiogroup"]').hidden = true;
+      Array.prototype.forEach.call(root.querySelectorAll('[data-compare-text]'), function (input) {
+        var key = input.getAttribute('data-compare-text');
+        if (key.indexOf('.') !== -1) { return; } // The two chip lists have their own catalogue rows.
+        var row = panel.querySelector('[data-insp-control="part-beforeafter/content/' + key.replace('_', '-') + '"]');
+        var host = row.querySelector('[data-insp-widget-slot]') || row;
+        var drawn = row.querySelector('[data-insp-input]');
+        if (drawn) { drawn.parentNode.removeChild(drawn); }
+        var picker = input.parentNode.querySelector('[data-dyn-var-target]');
+        var id = 'lg-insp-compare-' + key;
+        input.setAttribute('id', id);
+        input.setAttribute('aria-label', row.querySelector('.form-label').textContent);
+        if (key === 'left_label' || key === 'right_label') { input.setAttribute('maxlength', '40'); }
+        picker.setAttribute('data-dyn-var-target', id);
+        host.appendChild(input);
+        host.appendChild(picker);
+        root.compareTextInputs.push(input);
+      });
+    }
     function populateCompare(root, saved) {
+      placeCompareText(root);
       root.querySelector('[value="single"]').checked = !saved;
       root.querySelector('[value="compare"]').checked = !!saved;
-      root.querySelector('[data-compare-settings]').hidden = !saved;
+      root.querySelector('[data-compare-settings]').hidden = !saved || !!root.compareTextInputs;
       var file = root.querySelector('#lg-l3-compare-right');
       file.value = saved ? saved.right : '';
       root.querySelector('#lg-l3-compare-start').value = saved && saved.start != null ? saved.start : 50;
       root.querySelector('#lg-l3-compare-gradient').checked = !!(saved && saved.gradient);
-      Array.prototype.forEach.call(root.querySelectorAll('[data-compare-text]'), function (input) {
+      Array.prototype.forEach.call(compareInputs(root), function (input) {
         var key = input.getAttribute('data-compare-text');
         var text = savedText(saved, key) || '';
         input.value = singleLine(text);
         setFieldSpans(input, fieldSpans(text, saved && saved.spans));
       });
+      root.compareShown = saved ? compareFields(root, saved) : null;
       return file;
     }
     function sameSpan(first, second) {
       return first && second && first.var === second.var && first.format === second.format;
     }
     function collectCompareText(root, saved, next) {
-      var spans = Object.create(null);
       var known = Object.create(null);
       var stored = (saved && saved.spans) || {};
       Object.keys(stored).forEach(function (key) { known[key] = stored[key]; });
-      var allText = '';
-      var fields = Array.prototype.map.call(root.querySelectorAll('[data-compare-text]'), function (input) {
+      // Row values share the caption span map. Reserve their tokens when a
+      // different field picks a new variable with the same local token name.
+      var rows = saved && saved.rows_under_pictures;
+      var allText = Array.isArray(rows) ? rows.map(function (row) {
+        return row && [row.left, row.right].join(' ');
+      }).join(' ') : '';
+      if (root.compareTextInputs && saved) {
+        allText += ' ' + (saved.left_chips || []).concat(saved.right_chips || []).join(' ');
+      }
+      var spans = fieldSpans(allText, stored);
+      var fields = Array.prototype.map.call(compareInputs(root), function (input) {
         var name = input.getAttribute('data-compare-text');
         var original = savedText(saved, name);
         var text = typeof original === 'string' && input.value === singleLine(original) ? original : input.value;
@@ -340,9 +428,26 @@ const compare: DynInspectorGroup = {
           if (text.trim()) { (next[listKey] = next[listKey] || []).push(text); }
         } else if (text || (saved && saved[field.name] === '')) { next[field.name] = text; }
       });
-      if (Object.keys(spans).length || (saved && saved.spans && !Object.keys(saved.spans).length)) {
-        next.spans = spans;
+      return spans;
+    }
+    function compareFields(root, saved) {
+      var fields = { right: root.querySelector('#lg-l3-compare-right').value };
+      var start = root.querySelector('#lg-l3-compare-start').value;
+      if (start !== '' && (Number(start) !== 50 || (saved && saved.start !== undefined))) {
+        fields.start = Number(start);
       }
+      if (root.querySelector('#lg-l3-compare-gradient').checked) { fields.gradient = true; }
+      return { fields: fields, spans: collectCompareText(root, saved, fields) };
+    }
+    function applyCompareEdits(target, shown, current) {
+      var changed = false;
+      Object.keys(Object.assign(Object.create(null), shown, current)).forEach(function (key) {
+        if (JSON.stringify(shown[key]) === JSON.stringify(current[key])) { return; }
+        if (Object.prototype.hasOwnProperty.call(current, key)) { target[key] = current[key]; }
+        else { delete target[key]; }
+        changed = true;
+      });
+      return changed;
     }
     window.__LG_STUDIO_DYN__.group('compare', {
       populate: function (node, root) {
@@ -358,6 +463,7 @@ const compare: DynInspectorGroup = {
       collect: function (node, root) {
         var dyn = node.props && node.props.dyn;
         if (!root.querySelector('[value="compare"]').checked) {
+          if (!root.compareShown) { return; }
           if (dyn) {
             delete dyn.compare;
             if (!Object.keys(dyn).length) { delete node.props.dyn; }
@@ -365,15 +471,20 @@ const compare: DynInspectorGroup = {
           populateCompare(root);
           return;
         }
-        root.querySelector('[data-compare-settings]').hidden = false;
+        root.querySelector('[data-compare-settings]').hidden = !!root.compareTextInputs;
         var saved = dyn && dyn.compare;
-        var next = { right: root.querySelector('#lg-l3-compare-right').value };
-        var start = root.querySelector('#lg-l3-compare-start').value;
-        if (start !== '' && (Number(start) !== 50 || (saved && saved.start !== undefined))) {
-          next.start = Number(start);
+        var next = Object.assign({}, saved);
+        var shown = root.compareShown || { fields: {}, spans: {} };
+        var current = compareFields(root, saved);
+        var changed = applyCompareEdits(next, shown.fields, current.fields);
+        var spans = Object.assign(Object.create(null), saved && saved.spans);
+        if (applyCompareEdits(spans, shown.spans, current.spans)) {
+          if (Object.keys(spans).length) { next.spans = spans; }
+          else { delete next.spans; }
+          changed = true;
         }
-        collectCompareText(root, saved, next);
-        if (root.querySelector('#lg-l3-compare-gradient').checked) { next.gradient = true; }
+        root.compareShown = current;
+        if (!changed) { return; }
         node.props = node.props || {};
         node.props.dyn = dyn || {};
         node.props.dyn.compare = next;
