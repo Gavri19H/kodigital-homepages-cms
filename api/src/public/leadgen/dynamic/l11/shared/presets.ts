@@ -1,6 +1,7 @@
 import type { DynMoment } from "../../shared/moments";
 import type { EventContext, PresetDef } from "../server/build";
-import type { Cell, CellField, CellRules, FacebookSpec, FieldSource, PresetKey, Transform, WebSpec } from "./model";
+import { SKIP_RETURNING_PURCHASE, skipsReturningPurchase, type Cell, type CellField, type CellRules, type FacebookSpec, type FieldSource,
+  type PresetKey, type Transform, type WebSpec } from "./model";
 
 type Fields = Record<string, unknown>;
 type Group = NonNullable<CellField["group"]>;
@@ -259,7 +260,7 @@ const customKeys = [
 export const META_MATCH_KEYS = ["em", "fn", "ln", "ph", "external_id"];
 const metaUserKeys = [...META_MATCH_KEYS, "fbp", "fbc", "client_user_agent", "client_ip_address"];
 function facebookEnvelope(ctx: EventContext, groups: Groups, cell: Cell): object {
-  if (cell.rules.browser_only) return [];
+  if (cell.rules.browser_only || skipsReturningPurchase(cell.rules, ctx.envelope.moment, ctx.envelope.props.first_purchase)) return [];
   const custom = { ...groups.event, ...groups.custom };
   // Older plans can still have a matching field outside the hashed user_data group.
   for (const key of META_MATCH_KEYS) delete custom[key];
@@ -341,6 +342,8 @@ const paywallScreen: CellRules = { screens: ["paywall"] };
 const coachingScreen: CellRules = { screens: ["coaching_upsell"] };
 const acceleratorScreen: CellRules = { screens: ["exclusive_offer"] };
 const planOnly: CellRules = { plans_only: true };
+// Walk 6620ff0, analytics.ts:1177–1183, allows Meta for a plan purchase unless the resolved answer is returning.
+const nonReturningPlanPurchase: CellRules = { ...planOnly, on_existing: SKIP_RETURNING_PURCHASE };
 const paymentArm = [ready("payment_provider"), moment("paypro_arm_reason")];
 const planFields = [moment("plan_type"), moment("plan_id"), moment("price")];
 const needsPlan: CellRules = { require: ["plan_type", "plan_id", "price"] };
@@ -507,7 +510,7 @@ const facebookWalk: WalkPlan = {
     moment("currency", "currency", "custom"), moment("content_name", "content_name", "custom"),
     fact("order_id", "event_id", "custom"), fact("transaction_id", "event_id", "custom"),
     moment("predicted_ltv", "predicted_value", "custom"), fixed("ltv_model", "join_b_flat", "custom"),
-    moment("ecommerce", "ecommerce", "custom")], { ...planOnly, first_purchase_only: true, only_if_browser_fired: true })],
+    moment("ecommerce", "ecommerce", "custom")], { ...nonReturningPlanPurchase, only_if_browser_fired: true })],
   account_made: [walkCell("CompleteRegistration", [...metaContext, moment("em", "email", "user_data", hashed),
     moment("fn", "first_name", "user_data", hashed), answer("ln", "last_name", "user_data", hashed),
     fixed("value", 0, "custom"), fixed("currency", "USD", "custom"), fixed("status", true, "custom")], metaSession)],
@@ -554,7 +557,8 @@ export function pixelFieldIssue(
   if (missing.length) return "For " + (kind === "google_ads" ? "Google Ads" : "AppLovin") + ", choose " + missing.join(", ") + ".";
 }
 
-const firstPlanPurchase = { ...planOnly, first_purchase_only: true };
+// Google Ads requires a confirmed first plan purchase (analytics.ts:446–448). AppLovin uses the same check (574–576).
+const firstPlanPurchase = { ...nonReturningPlanPurchase, first_purchase_only: true };
 const pixelCharge = [moment("transaction_id"), moment("value", "amount"), moment("currency")];
 const itemQuantity = fixed("items[0].quantity", 1);
 

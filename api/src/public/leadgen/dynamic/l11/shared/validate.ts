@@ -1,7 +1,8 @@
 import type { DynIssue } from "../../registry";
 import { DYN_MOMENTS } from "../../shared/moments";
 import { parseVarRef, SPAN_TOKEN_RE } from "../../shared/variables";
-import { BROWSER_KINDS, browserDestinationKey, hasVaultReference, isCellEvent, isConnectorUrl, type Connector, type ConnectorKind } from "./model";
+import { BROWSER_KINDS, browserDestinationKey, hasVaultReference, isCellEvent, isConnectorUrl, SKIP_RETURNING_PURCHASE,
+  type Connector, type ConnectorKind } from "./model";
 import { META_MATCH_KEYS, pixelFieldIssue } from "./presets";
 
 type Fields = Record<string, unknown>;
@@ -267,7 +268,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     });
   }
 
-  function rules(input: unknown, path: string, kind: unknown, op: unknown, fieldNames: ReadonlySet<string>): void {
+  function rules(input: unknown, path: string, moment: unknown, kind: unknown, op: unknown, fieldNames: ReadonlySet<string>): void {
     if (!object(input, path, ["how_often", "on_existing", ...FLAGS, ...FILTERS])) return;
     for (const key of FLAGS) {
       if (input[key] !== undefined && typeof input[key] !== "boolean") issue(path + "." + key, "invalid_flag", "Choose whether this rule applies.");
@@ -292,12 +293,16 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     if (input.existing_fields !== undefined && (kind !== "app_account" || op !== "profile")) {
       issue(path + ".existing_fields", "invalid_existing_rule", "Only an app account answers save can choose the fields sent for an existing account.");
     }
-    if (input.on_existing !== undefined && (kind !== "app_account" || op !== "register" || !choice(input.on_existing, ["reset_password", "none"]))) {
+    if (input.on_existing === SKIP_RETURNING_PURCHASE) {
+      if (moment !== "purchase" || kind === "app_account") {
+        issue(path + ".on_existing", "invalid_existing_rule", "Choose this rule for a purchase event.");
+      }
+    } else if (input.on_existing !== undefined && (kind !== "app_account" || op !== "register" || !choice(input.on_existing, ["reset_password", "none"]))) {
       issue(path + ".on_existing", "invalid_existing_rule", "When registering an app account, choose whether to send a password reset.");
     }
   }
 
-  function cell(input: unknown, path: string): void {
+  function cell(input: unknown, path: string, moment: unknown): void {
     if (!object(input, path, ["key", "connector_id", "event", "op", "fields", "rules"])) return;
     if (!populated(input.key)) issue(path + ".key", "invalid_key", "Enter a key for this cell.");
     else if (keys.has(input.key)) issue(path + ".key", "duplicate_key", "Each cell needs its own key.");
@@ -344,7 +349,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
       const message = pixelFieldIssue(kind, input.event, input.fields);
       if (message) issue(path + ".fields", "missing_pixel_field", message);
     }
-    rules(input.rules, path + ".rules", kind, input.op, fieldNames);
+    rules(input.rules, path + ".rules", moment, kind, input.op, fieldNames);
   }
 
   try {
@@ -365,7 +370,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     if (!object(row, path, ["moment", "cells"])) return;
     if (!choice(row.moment, DYN_MOMENTS)) issue(path + ".moment", "invalid_moment", "Choose a supported moment.");
     if (Array.isArray(row.cells)) cellCount += row.cells.length;
-    list(row.cells, path + ".cells", cell);
+    list(row.cells, path + ".cells", (item, p) => cell(item, p, row.moment));
   });
   if (cellCount > 300) issue("plan", "cell_count", "Use at most 300 cells in the event plan.");
   return issues;

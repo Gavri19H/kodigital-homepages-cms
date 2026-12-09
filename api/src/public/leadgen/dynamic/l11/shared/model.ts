@@ -51,6 +51,8 @@ export interface CellField {
   group?: "event" | "user" | "set" | "set_once" | "unset" | "contact" | "custom" | "user_data";
 }
 
+export const SKIP_RETURNING_PURCHASE = "skip_returning_purchase";
+
 export interface CellRules {
   how_often?: "always" | "page" | "session";
   first_purchase_only?: boolean;
@@ -63,8 +65,12 @@ export interface CellRules {
   require?: string[];
   /** App-account profile saves: for an existing account, send only these field names. */
   existing_fields?: string[];
-  /** App-account registration defaults to sending a password reset for an existing account. */
-  on_existing?: "reset_password" | "none";
+  /** Registration can reset an existing account's password. Purchase cells can skip a confirmed returning buyer. */
+  on_existing?: "reset_password" | "none" | typeof SKIP_RETURNING_PURCHASE;
+}
+
+export function skipsReturningPurchase(rules: CellRules, moment: DynMoment, acquisition: unknown): boolean {
+  return moment === "purchase" && rules.on_existing === SKIP_RETURNING_PURCHASE && acquisition === "returning";
 }
 
 export interface Cell {
