@@ -310,9 +310,20 @@ export function packsFor(
 ): { first: string[]; later: string[] } {
   const first = new Set<string>();
   const later = new Set<string>();
+  const choiceTypes = dynOptionGroups().find(group => group.key === "answer_order")?.forTypes;
   for (const [index, section] of config.sections.entries()) {
     const target = index === 0 ? first : later;
     for (const pack of sectionPacks(section)) target.add(pack);
+    // Choices share the container limit setting but draw the reveal in l2-choice.
+    if (Array.isArray(choiceTypes) && target.has("l3-layout") && !target.has("l2-choice")) {
+      for (const component of componentsIn(section.components)) {
+        const limit = component.dyn?.limit;
+        if (isRecord(limit) && limit.reveal === "one_by_one" && choiceTypes.includes(component.type)) {
+          target.add("l2-choice");
+          break;
+        }
+      }
+    }
   }
 
   const quote = dynFields(config)?.quote;

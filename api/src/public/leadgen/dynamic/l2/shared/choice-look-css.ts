@@ -2,6 +2,12 @@
 // that read L2_KEYS build byte-identical.
 export const CHOICE_LOOK_KEY = "choice_look";
 
+// Only the buttons are answer slots. The Other select contains nested options
+// with data-lg-choice, and vehicle year buttons acquire their value after boot.
+export const ANSWER_BUTTONS = "button[data-lg-choice],button[data-lg-other-trigger],button[data-lg-vslot]";
+export const ANSWER_INDEX = "--lg-l2-answer-index";
+export const ANSWER_GAP = "--lg-l2-answer-gap";
+
 // The default theme's phone breakpoint (designs/default-funnel/tokens.ts
 // breakpoints.mobileMax). A test keeps the two equal.
 export const PHONE_MAX = "480px";
@@ -38,3 +44,14 @@ ${sub}>.lg-l2-sub{display:block;flex-basis:100%;font-size:.85em;font-weight:400;
 ${sub}:is([aria-checked=true],[aria-pressed=true])>.lg-l2-sub{color:inherit}
 `;
 }
+
+// A pending component (or enclosing part) starts its answers when L5 lets it enter.
+const enteringAnswer = `[data-l2-motion="one_by_one"] > :is(${ANSWER_BUTTONS}):not([data-lg-motion="pending"] *)`;
+export const answerRevealCss = `
+@keyframes lg-l2-answer-show{from{visibility:hidden}to{visibility:visible}}
+${enteringAnswer}{
+  animation:lg-dyn-enter var(--lg-dyn-motion-ms) var(--lg-dyn-motion-ease) backwards,lg-l2-answer-show 0s backwards;
+  animation-delay:calc(var(${ANSWER_INDEX}) * var(${ANSWER_GAP},0.4s))
+}
+@media (prefers-reduced-motion: reduce){${enteringAnswer}{animation:none}}
+`;
