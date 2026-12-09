@@ -60,13 +60,17 @@ async function page(path: string): Promise<string> {
 // the new render minus the four added controls (H tile, Show header, H card,
 // Stick progress row). templates re-pinned again for R4F (B1): the old digest
 // f2612583... is exactly the new render minus the one added footer font option
-// <option value="Roboto">Roboto</option>. The auction digests use 1e0c8da1. Each digest covers the entire HTML response, including scripts.
+// <option value="Roboto">Roboto</option>. The auction captures used 1e0c8da1.
+// contract C28, L10-02f. Changing the Funnels tab label back to Quotes on
+// Offers and both auction pages reproduces their prior digests. On Templates,
+// reversing the wording of the default badge, menu item and error does the same.
+// Each digest covers the entire render, including scripts.
 describe("empty admin registries", () => {
   it.each([
-    ["offers", "f74061c934a00d79321d9c79f5d26b1153d3dca60392aae6254cff391fe0aaaf"],
-    ["auction", "c91368dbd9369aa05db4520cdf5cda39d2c0b768a53d55fc8f278b0c50355828"],
-    [auctionPath, "c8cca23c8c268352c9333363db4e29b361747e6f5a7ff663265c627a20dea342"],
-    ["templates", "72c59112e9cab89585a2dead336f5fe8bae21b2fe210261b195c6e4d5a629c58"],
+    ["offers", "9b9e0195657610b3aceea4543c481fb3ec9c60b0c4c04b3a870c82e2c1b5b3d8"],
+    ["auction", "dab1614db1913cfe7803b4d794d4e555ed1085d8824c7c0ba4ada8f363c1dd4f"],
+    [auctionPath, "fdd9dbd9d0b625b5e69a79b03add4ea80c647182086e1650caadde8a899e647c"],
+    ["templates", "11027804b2ef75a744ee3f32aa763f3c553f949d9623299650d83b2f440db2fe"],
   ])("preserves the pre-slot bytes for %s", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 1));

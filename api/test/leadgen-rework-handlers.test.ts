@@ -349,10 +349,10 @@ d("leadgen rework handlers (S1.4)", () => {
     const created = await req(h, "POST", `/quotes/${q.quotePublic}/shared-page`, { name: "First", sections: [{ section_id: s1.id, position: 0 }] });
     expect(created.status).toBe(201);
     expect(created.json.shared_page.sections).toHaveLength(1);
-    // second create rejected
+    // contract C28, L10-02f. A second create explains the one-page limit.
     const dup = await req(h, "POST", `/quotes/${q.quotePublic}/shared-page`, {});
     expect(dup.status).toBe(409);
-    expect(dup.json.error).toContain("exactly one");
+    expect(dup.json.error).toBe("A funnel can have exactly one shared first page. This funnel already has one.");
     // update (rename + reorder/add)
     const s2 = seedSection(h.sdb, "Shared B");
     const upd = await req(h, "PUT", `/quotes/${q.quotePublic}/shared-page`, { name: "Renamed", sections: [{ section_id: s2.id, position: 0 }, { section_id: s1.id, position: 1 }] });

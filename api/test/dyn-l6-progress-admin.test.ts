@@ -110,7 +110,8 @@ describe("quote progress settings", () => {
     for (const id of ["", "no-such-quote", mintPublicId("quote"), 99]) {
       for (const response of [await admin.request(url(id), {}, bindings), await put({ counter: { hide_on: [] } }, id)]) {
         expect(response.status).toBe(404);
-        expect(await response.text()).toMatch(/quote/i);
+        // contract C28, L10-02f
+        expect(await response.json()).toMatchObject({ error: "Funnel not found" });
       }
     }
   });
