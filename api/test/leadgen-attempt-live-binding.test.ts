@@ -265,7 +265,14 @@ it.each(["auction", "map", "both"] as const)("accepts a warm start after a direc
   }
 });
 
-it("binds a reassigned auction, variant version and live slot order, including repeated placements", async () => {
+it.each([
+  { slot: "fixed", rules: null, allocations: null, order: [10, 20] },
+  { slot: "ruled", rules: '{"cases":[],"default_section_id":10}', allocations: null, order: [10, 10, 20] },
+  { slot: "A/B", rules: null, allocations: '[{"section_id":10,"bp":10000}]', order: [10, 10, 20] },
+  { slot: "multiple candidates", rules: null, allocations: null, order: [10, 10, 20, 20] },
+])("binds a reassigned auction, variant version and live slot order, including repeated placements ($slot)", async ({
+  slot, rules, allocations, order,
+}) => {
   await start();
   await settle(capture.promises);
   const replacement = seedAuction(sql);
@@ -273,15 +280,30 @@ it("binds a reassigned auction, variant version and live slot order, including r
   sql.prepare("UPDATE leadgen_funnel_variants SET content_version = ?, auction_id = ? WHERE id = ?").run(8, replacement.id, 1);
   sql.prepare("UPDATE leadgen_sections SET content_version = ? WHERE id = ?").run(5, 20);
   sql.prepare("INSERT INTO leadgen_funnel_pages (id, public_id, variant_id, position) VALUES (20, ?, 1, 0)").run(id("lgpg", 20));
-  sql.prepare("INSERT INTO leadgen_funnel_page_slots (id, page_id, position) VALUES (1, 20, 1), (2, 20, 0)").run();
+  sql.prepare(`INSERT INTO leadgen_funnel_page_slots (id, page_id, position, rules_json, ab_allocations_json)
+    VALUES (1, 20, 1, NULL, NULL), (2, 20, 0, ?, ?)`).run(rules, allocations);
   sql.prepare("UPDATE leadgen_funnel_variant_sections SET page_id = 20, slot_id = 1 WHERE variant_id = 1").run();
   sql.prepare("INSERT INTO leadgen_funnel_variant_sections (variant_id, page_id, slot_id, section_id, position) VALUES (1, 20, 2, 10, 1)").run();
+  if (slot === "multiple candidates") {
+    sql.prepare("INSERT INTO leadgen_funnel_variant_sections (variant_id, page_id, slot_id, section_id, position) VALUES (1, 20, 2, 20, 2)").run();
+  }
   const fresh = await start();
   const hash = await configHash();
+  // contract A10, L10-06f: section 10 is fixed on the shared page. Only its fixed page-1 placement is omitted.
+  expect(hash).toBe(sha(order.map(n => id("lgs", n) + (n === 20 ? ":5" : ":1")).join("|")));
   expect(payload(fresh)).toMatchObject({ funnel_variant_id: variant, content_version: 8, auction_config_version: "9",
-    section_order_hash: hash, answer_mapping_hash: sha('["11","11","0"]') });
+    section_order_hash: hash, answer_mapping_hash: sha(JSON.stringify(order.map(n => n === 10 ? "11" : "0"))) });
   expect((await checkpoint(fresh)).status).toBe(200);
   expect((await runAuction(fresh, hash)).status).toBe(200);
+});
+
+it("drops the fixed overlap on the first synthetic variant page and binds the later repeat", async () => {
+  sql.prepare("UPDATE leadgen_funnel_variant_sections SET page_id = NULL WHERE quote_id = 1").run();
+  sql.prepare("DELETE FROM leadgen_funnel_pages WHERE quote_id = 1").run();
+  sql.prepare("UPDATE leadgen_funnel_variant_sections SET position = 8 WHERE variant_id = 1").run();
+  sql.prepare("INSERT INTO leadgen_funnel_variant_sections (variant_id, section_id, position) VALUES (1, 10, 4), (1, 10, 12)").run();
+  const live = await readLiveAttemptConfig(primary, site, variant);
+  expect(live?.binding).toMatchObject({ section_order_hash: await configHash(), answer_mapping_hash: sha('["11","0","11"]') });
 });
 
 it("uses edited entry actions and checkpoint anchors from the same live batch", async () => {

@@ -60,6 +60,7 @@ import { sha256Hex } from "./auction/parse";
 import type { ResolvedActivatedFunnel } from "./resolver";
 import { computeSectionOrderHash } from "./config-dto";
 import {
+  isFixedSlot,
   resolvePagePlan,
   loadQuoteRoutingRules,
   parseQuoteRoutingRule,
@@ -338,23 +339,43 @@ const ATTEMPT_SECTIONS = SERVED_ATTEMPT_VARIANT + `, pages AS (
 ), direct_pages AS (
   SELECT p.id, p.position FROM pages p WHERE p.quote_id IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_page_slots WHERE page_id = p.id)
-), placements(id, section_id, variant_page, page_pos, slot_pos) AS (
-  SELECT o.id, o.section_id, p.quote_id IS NULL, p.position, slot.position
+), first_pages AS (
+  SELECT quote_id IS NULL AS variant_page, MIN(position) AS position FROM pages GROUP BY quote_id IS NULL
+), placements(id, section_id, variant_page, page_pos, slot_pos, slot_id) AS (
+  SELECT o.id, o.section_id, p.quote_id IS NULL, p.position, slot.position, slot.id
   FROM owned o JOIN leadgen_funnel_page_slots slot ON slot.id = o.slot_id
   JOIN pages p ON p.id = slot.page_id AND (p.quote_id = o.quote_id OR p.variant_id = o.variant_id)
   UNION ALL
-  SELECT vs.id, vs.section_id, 0, p.position, vs.position
+  SELECT vs.id, vs.section_id, 0, p.position, vs.position, NULL
   FROM (SELECT 1 FROM direct_pages LIMIT 1) AS has_direct_page
   CROSS JOIN leadgen_funnel_variant_sections vs JOIN direct_pages p ON p.id = vs.page_id
   UNION ALL
-  SELECT o.id, o.section_id, o.quote_id IS NULL, 0, o.position FROM owned o
+  -- Legacy shared placements form one page. Each legacy variant placement is its own page.
+  SELECT o.id, o.section_id, o.quote_id IS NULL, CASE WHEN o.variant_id IS NULL THEN 0 ELSE o.position END,
+         o.position, NULL FROM owned o
   WHERE (o.quote_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pages WHERE quote_id IS NOT NULL))
      OR (o.variant_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pages WHERE variant_id IS NOT NULL))
 )
-SELECT s.public_id, s.content_version,
+SELECT s.public_id, s.content_version, p.variant_page,
+       p.page_pos = COALESCE(first_pages.position, MIN(p.page_pos) OVER (PARTITION BY p.variant_page)) AS first_page,
+       CASE WHEN p.slot_id IS NULL THEN 1 ELSE COUNT(*) OVER (PARTITION BY p.slot_id) END AS candidate_count,
+       slot.rules_json, slot.ab_allocations_json,
        COALESCE((SELECT MAX(id) FROM leadgen_section_answer_maps WHERE section_id = s.id), 0) AS mapping_version
 FROM placements p JOIN leadgen_sections s ON s.id = p.section_id
+LEFT JOIN first_pages ON first_pages.variant_page = p.variant_page
+LEFT JOIN leadgen_funnel_page_slots slot ON slot.id = p.slot_id AND p.page_pos = first_pages.position
 ORDER BY p.variant_page, p.page_pos, p.slot_pos, p.id`;
+
+interface AttemptSectionRow {
+  public_id: string;
+  content_version: number;
+  mapping_version: number;
+  variant_page: number;
+  first_page: number;
+  candidate_count: number;
+  rules_json: string | null;
+  ab_allocations_json: string | null;
+}
 
 interface AttemptVariantRow {
   variant_id: number;
@@ -385,17 +406,25 @@ export async function readLiveAttemptConfig(
              redirect_url_allowlisted, force_offer_id
       FROM leadgen_quote_routing_rules WHERE quote_id = (SELECT quote_id FROM served) AND status = 'active'
       ORDER BY priority, id`).bind(siteId, variantId),
-  ]) as [D1Result<AttemptVariantRow>, D1Result<{ public_id: string; content_version: number; mapping_version: number }>,
+  ]) as [D1Result<AttemptVariantRow>, D1Result<AttemptSectionRow>,
     D1Result<Parameters<typeof parseQuoteRoutingRule>[0]>];
   if (!variants.success || !sections.success || !rules.success) throw new Error("Incomplete attempt binding batch");
   const variant = variants.results[0];
   if (!variant) return null;
+  // Match dedupeSharedFirstPage before either digest consumes the ordered placements.
+  const sharedFixedIds = new Set<string>();
+  const orderedSections = sections.results.filter(row => {
+    if (!row.first_page || !isFixedSlot(row.candidate_count, row.rules_json, row.ab_allocations_json)) return true;
+    if (row.variant_page) return !sharedFixedIds.has(row.public_id);
+    sharedFixedIds.add(row.public_id);
+    return true;
+  });
   const binding: AttemptConfigBinding = {
     funnel_variant_id: variant.funnel_variant_id,
     content_version: variant.content_version,
     // computeSectionOrderHash's wire material, projected without section bodies.
-    section_order_hash: sha256Hex(sections.results.map(s => `${s.public_id}:${s.content_version}`).join("|")),
-    ...attemptBindingExtras(sections.results.map(s => String(s.mapping_version)), String(variant.auction_version ?? "")),
+    section_order_hash: sha256Hex(orderedSections.map(s => `${s.public_id}:${s.content_version}`).join("|")),
+    ...attemptBindingExtras(orderedSections.map(s => String(s.mapping_version)), String(variant.auction_version ?? "")),
   };
   return { variant, binding, rules: rules.results.map(parseQuoteRoutingRule) };
 }
