@@ -1,3 +1,4 @@
+import { isButtonPartId } from "../../../../public/leadgen/dynamic/l4/shared/types";
 import { allControlsOf, std } from "../engine";
 import type { Binding, ControlId, ScalarBinding, SpecFile } from "../types";
 
@@ -47,6 +48,20 @@ const bindings: Record<ControlId, Binding> = {
       { option: "Large", stored: "large" },
     ],
   }),
+  [control("width")]: {
+    kind: "scalar", owner: "part", path: "props.dyn.button_look.width", key: "K5b-42", seed: "drawn",
+    valueMap: [
+      { option: "Fits the text", stored: "fit" },
+      { option: "Full width", stored: "full" },
+    ],
+  },
+  [control("letters")]: {
+    kind: "scalar", owner: "part", path: "props.dyn.button_look.letters", key: "K5b-41", seed: "drawn",
+    valueMap: [
+      { option: "Aa", stored: "as_typed" },
+      { option: "CAPITALS, spaced", stored: "caps_spaced" },
+    ],
+  },
   // The Studio removes the entire stick group when the operator chooses normal flow.
   [control("position")]: existing("props.dyn.stick", "dynamic/l3/container.ts:858", {
     absentOption: "After the parts",
@@ -69,6 +84,16 @@ const bindings: Record<ControlId, Binding> = {
       { option: "Glow", stored: "glow" },
     ],
   },
+  [control("which-part")]: {
+    kind: "scalar", owner: "section", path: "continue_timing.part", key: "K5b-43", absentOption: "",
+  },
+  [control("until-then")]: {
+    kind: "scalar", owner: "section", path: "continue_timing.until", key: "K5b-44",
+    valueMap: [
+      { option: "Dimmed", stored: "dimmed" },
+      { option: "Hidden", stored: "hidden" },
+    ],
+  },
 };
 
 // button-inspector.ts:409–457 collects only the selected action, keeps its icon,
@@ -81,8 +106,6 @@ const pendingReasons: Record<ControlId, string> = {
   [control("icon")]: `More icons… opens a picker. Saving an icon requires its name, position and action. ${actionAdapter}`,
   [control("icon-position")]: `The position is valid only alongside a selected icon and action. ${actionAdapter}`,
   [control("saved-looks")]: "The Studio has no registered handlers for applying and saving a Button look.",
-  [control("letters")]: "No per-button letter case is stored today; the only setting is funnel-wide. Needs a new per-button key (lane 5b).",
-  [control("width")]: "“Fits the text” has no stored width value today. Needs a new width value (lane 5b).",
   [control("shadow")]: "The Button has no independent shadow override. Its look supplies the shadow.",
   [control("alignment")]: "Section validation rejects layout.align on a ContinueButton.",
   [control("height")]: "Custom height needs the pixel measurement from dragging the edge. It has no fixed chip value.",
@@ -104,8 +127,6 @@ const pendingReasons: Record<ControlId, string> = {
   [control("hide-the-button-when-there-is-nothing-to-copy")]: `Only the copy action may retain this choice. ${actionAdapter}`,
   [control("then-go-to")]: `The follow-up screen depends on the action, link tab and follow-up pop-up. ${actionAdapter}`,
   [control("can-be-tapped")]: "A section scalar on continue_timing.mode leaves stale timing fields on a switch and an invalid object on reset. The timing must be replaced or cleared together.",
-  [control("which-part")]: "The continue timing stores no part to wait for. Needs a new continue_timing field (lane 5b).",
-  [control("until-then")]: "The continue timing stores no dimmed/hidden choice. Needs a new continue_timing field (lane 5b).",
 };
 
 const bound = new Set(Object.entries(bindings).flatMap(([id, binding]) =>
@@ -120,3 +141,34 @@ export const spec: SpecFile = {
 };
 
 export const typeMap: Readonly<Record<string, string>> = { ContinueButton: "part-button" };
+
+// Runs when the inspector receives the section record, including a late detail load.
+export const buttonTimingFieldsScript = `
+  function prepareButtonTimingField(binding, field, section) {
+    if (binding.key !== 'K5b-43' && binding.key !== 'K5b-44') return true;
+    if (!section.continue_timing || section.continue_timing.mode !== 'visual') return false;
+    if (binding.key === 'K5b-44') return true;
+    var select = field.querySelector('select');
+    var studio = window.__LG_INSPECTOR__.studio;
+    var content = studio && studio.state && studio.state().content;
+    var validPartId = ${isButtonPartId.toString()};
+    function addOption(id, label) {
+      var option = document.createElement('option');
+      option.value = id;
+      option.textContent = label;
+      select.appendChild(option);
+      return option;
+    }
+    select.textContent = '';
+    select.setAttribute('data-insp-fixed-options', '');
+    addOption('', 'Any shown visual').setAttribute('data-insp-absent', '');
+    // l4/client/timing.ts pickedHost resolves these two finish-event producers by question_id.
+    if (content && Array.isArray(content.components) && typeof walkTree === 'function') walkTree(content.components, 1, function (part) {
+      if (part.type !== 'Visual' && part.type !== 'LoadingSteps') return;
+      if (!validPartId(part.question_id) || !part.question_id.trim()) return;
+      var props = part.props || {};
+      var name = props.label || props.title || (typeof typeLabel === 'function' ? typeLabel(part.type) : part.type);
+      addOption(part.question_id, name);
+    });
+    return true;
+  }`;

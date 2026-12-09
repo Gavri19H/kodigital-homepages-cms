@@ -32,12 +32,18 @@ type Line = {
   points: number;
   // "words": the two words below at the first and last point, no numbers (walk-fit 051).
   labels: "ends" | "every" | "none" | "words";
+  point_labels?: "bubble" | "plain_text";
+  point_markers?: "dot" | "ring" | "none";
+  middle_points?: "line_colour" | "grey";
+  side_label?: string;
   start_word?: string;
   end_word?: string;
   area: boolean;
   gradient: boolean;
   zone?: { after: Point; label: string };
   callout?: { point: Point; text: string };
+  callout_timing?: "after_line" | "with_line";
+  points_appear?: "with_line" | "at_end";
 };
 type Bar = { label: string; value: ValueRef; icon?: string };
 // tick (walk-fit 036-042): a tick replaces a bar's number once that bar has filled.
@@ -53,7 +59,17 @@ type Bars = {
   value_position?: "end_row" | "inside_bar" | "above_bar";
 };
 type Zone = { upto: number; label: string; tone?: "good" | "mid" | "bad" | "highlight" };
-type Scale = { zones: Zone[]; you_label: string };
+type Scale = {
+  zones: Zone[]; you_label: string;
+  bubble?: "after_marker" | "with_marker";
+  marker?: "slides" | "at_value";
+  track?: "smooth" | "blocks" | "one_colour";
+  marker_look?: "dot_bubble" | "pin" | "line";
+  reference_mark?: string;
+  show_title_page?: boolean;
+  numbers_under_zone?: boolean;
+  your_zone_label?: "bold" | "same_as_others";
+};
 type CycleNode = { label: string; lit: VisualCond };
 type Cycle = {
   nodes: CycleNode[];
@@ -73,8 +89,11 @@ type Cycle = {
 // a small word under it. Absent = the ring draws only its number, as before.
 export type RingCentre = {
   emoji?: string; picture?: string; word?: string;
+  size?: "small" | "medium" | "large";
+  thickness?: "thin" | "medium" | "thick";
   ring_ends?: "round" | "square";
   look?: "ring" | "dot" | "half";
+  pulse_tick?: "nothing" | "tick_replaces_number" | "pulse_once";
 };
 
 export type VisualProps = {
@@ -87,6 +106,10 @@ export type VisualProps = {
   fill: Fill;
   line?: Line;
   axis_ticks?: AxisTicks;
+  height?: "short" | "medium" | "tall";
+  grid_lines?: "none" | "light" | "dashed";
+  note_under_chart?: string;
+  grid_lines_behind?: "none" | "dashed";
   bars?: Bars;
   scale?: Scale;
   cycle?: Cycle;
@@ -169,9 +192,10 @@ function optional<T>(read: Reader<T>): Reader<T> {
   return (value, path, issues) => value === undefined ? undefined : read(value, path, issues);
 }
 
-function text(name: string, limit: number): Reader<string> {
-  return (value, path, issues) => typeof value === "string" && value.length <= limit
-    ? value : invalid(path, `${name} must be text of ${limit} characters or fewer.`, issues);
+function text(name: string, limit?: number): Reader<string> {
+  const message = limit === undefined ? `${name} must be text.` : `${name} must be text of ${limit} characters or fewer.`;
+  return (value, path, issues) => typeof value === "string" && (limit === undefined || value.length <= limit)
+    ? value : invalid(path, message, issues);
 }
 
 function choice<T extends string>(name: string, choices: readonly T[]): Reader<T> {
@@ -274,6 +298,10 @@ const readLine = object("Line settings", defaultLine, {
   points: (value, path, issues) => isNumber(value) && Number.isInteger(value) && value >= 2 && value <= 12
     ? value : invalid(path, "The line needs a whole number of points between 2 and 12.", issues),
   labels: choice("line label setting", ["ends", "every", "none", "words"]),
+  point_labels: optional(choice("point label style", ["bubble", "plain_text"])),
+  point_markers: optional(choice("point marker style", ["dot", "ring", "none"])),
+  middle_points: optional(choice("middle point colour", ["line_colour", "grey"])),
+  side_label: optional(text("The side label")),
   start_word: optional(text("The word at the start", 40)),
   end_word: optional(text("The word at the end", 40)),
   area: flag("The line area"),
@@ -284,6 +312,8 @@ const readLine = object("Line settings", defaultLine, {
   callout: optional(object<NonNullable<Line["callout"]>>("The line callout", () => ({ point: "end", text: "" }), {
     point: point("the line callout"), text: text("The line callout text", 80),
   })),
+  callout_timing: optional(choice("callout timing", ["after_line", "with_line"])),
+  points_appear: optional(choice("point and label timing", ["with_line", "at_end"])),
 });
 
 const barEmoji = new RegExp("^\\p{RGI_Emoji}$", "v");
@@ -335,6 +365,14 @@ const readZones: Reader<Zone[]> = (value, path, issues) => {
 const readScale = object("Scale settings", defaultScale, {
   zones: readZones,
   you_label: text("The scale marker label", 40),
+  bubble: optional(choice("scale bubble timing", ["after_marker", "with_marker"])),
+  marker: optional(choice("scale marker motion", ["slides", "at_value"])),
+  track: optional(choice("scale track", ["smooth", "blocks", "one_colour"])),
+  marker_look: optional(choice("scale marker look", ["dot_bubble", "pin", "line"])),
+  reference_mark: optional(text("The scale reference mark", 80)),
+  show_title_page: optional(flag("Show the title on the page")),
+  numbers_under_zone: optional(flag("Numbers under the zone edges")),
+  your_zone_label: optional(choice("visitor's zone label style", ["bold", "same_as_others"])),
 });
 
 const readCycleRepeat = choice("cycle repeat option", ["once", "glow_keeps_travelling_round"]);
@@ -381,9 +419,12 @@ const readRingFields = object<RingCentre>("Ring centre settings", () => ({}), {
   emoji: optional(text("The centre emoji", 16)),
   picture: optional(mediaKey),
   word: optional(text("The word under the number", 24)),
+  size: optional(choice("ring size", ["small", "medium", "large"])),
+  thickness: optional(choice("ring thickness", ["thin", "medium", "thick"])),
   ring_ends: optional(choice("ring end style", ["round", "square"])),
   look: optional((value, path, issues) => value === "ring" || value === "dot" || value === "half"
     ? value : invalid(path, "Choose Ring, Ring with dot or Half ring.", issues)),
+  pulse_tick: optional(choice("ring completion effect", ["nothing", "tick_replaces_number", "pulse_once"])),
 });
 
 const readRing: Reader<RingCentre> = (value, path, issues) => {
@@ -394,7 +435,8 @@ const readRing: Reader<RingCentre> = (value, path, issues) => {
   return centre;
 };
 
-const visualFields: Fields<Omit<VisualProps, "axis_ticks">> = {
+type CommonVisualProps = Omit<VisualProps, "axis_ticks" | "height" | "grid_lines" | "note_under_chart" | "grid_lines_behind">;
+const visualFields: Fields<CommonVisualProps> = {
   kind: choice("Visual kind", kinds),
   title: optional(text("The Visual title", 120)),
   start: optional(valueRef("the start value")),
@@ -409,8 +451,11 @@ const visualFields: Fields<Omit<VisualProps, "axis_ticks">> = {
   ring: optional(readRing),
 };
 
-const lineVisualFields: Fields<VisualProps> = {
+const lineVisualFields: Fields<Omit<VisualProps, "grid_lines_behind">> = {
   ...visualFields,
+  height: optional(choice("line chart height", ["short", "medium", "tall"])),
+  grid_lines: optional(choice("line chart grid style", ["none", "light", "dashed"])),
+  note_under_chart: optional(text("The note under the chart")),
   axis_ticks: optional(object<AxisTicks>("Axis tick settings", () => ({}), {
     start_label: optional(text("The start axis label", 40)),
     goal_label: optional(text("The goal axis label", 40)),
@@ -420,13 +465,16 @@ const lineVisualFields: Fields<VisualProps> = {
   })),
 };
 
+const scaleVisualFields: Fields<CommonVisualProps & Pick<VisualProps, "grid_lines_behind">> = {
+  ...visualFields,
+  grid_lines_behind: optional(choice("scale grid style", ["none", "dashed"])),
+};
+
 function readVisual(props: unknown, issues?: Issue[]): VisualProps {
   const kind = isRecord(props) && hasField(props, "kind") ? visualFields.kind(props.kind, "props.kind") : undefined;
   const defaults = defaultVisualProps(kind ?? "line");
-  if (kind === "line") {
-    return readFields(props, "props", issues, "Visual settings", lineVisualFields, defaults) ?? defaults;
-  }
-  return readFields<Omit<VisualProps, "axis_ticks">>(props, "props", issues, "Visual settings", visualFields, defaults) ?? defaults;
+  const fields = kind === "line" ? lineVisualFields : kind === "scale" ? scaleVisualFields : visualFields;
+  return readFields<CommonVisualProps>(props, "props", issues, "Visual settings", fields, defaults) ?? defaults;
 }
 
 export function validateVisualProps(props: unknown): Issue[] {

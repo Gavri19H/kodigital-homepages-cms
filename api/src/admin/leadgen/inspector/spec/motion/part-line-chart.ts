@@ -1,0 +1,108 @@
+import { std } from "../../engine";
+import type { ScalarBinding, WidgetBinding } from "../../types";
+import type { EntrySpecPart } from "./shared";
+
+const entry = "part-line-chart";
+const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) =>
+  binding.kind !== "scalar" || !binding.forTypes || binding.forTypes.includes("Visual")));
+
+function existing(
+  path: string, options: Pick<ScalarBinding, "valueMap" | "absentOption" | "number" | "showIf"> = {},
+): ScalarBinding {
+  return { kind: "scalar", owner: "part", forTypes: ["Visual"], key: "existing:" + path, path, ...options };
+}
+
+function valueRef(id: string, path: string): WidgetBinding {
+  return { kind: "widget", owner: "part", widget: "value-ref", covers: [id], owns: [path], config: { path } };
+}
+
+const start = entry + "/content/starts-at";
+const end = entry + "/content/ends-at";
+const values = entry + "/content/values-from-answers";
+const axis = entry + "/content/labels-along-the-bottom/";
+const labels = entry + "/content/labels-on-the-points";
+const shape = entry + "/style/line-shape";
+const shapes = [
+  { option: "Eases out", stored: "ease_out" }, { option: "Straight", stored: "straight" }, { option: "Steps", stored: "steps" },
+];
+const labelModes = [
+  { option: "Start and end", stored: "ends" }, { option: "Every point", stored: "every" },
+  { option: "None", stored: "none" }, { option: "Words at start and end", stored: "words" },
+];
+
+// visual-model.ts:270–280,405: line is optional. When present, both shape and labels are required.
+// Use the other stored choice to show each picker without creating a partial line on an older chart.
+const hasShape = { control: shape, equals: shapes.map(choice => choice.option) };
+const hasLabels = { control: labels, equals: labelModes.map(choice => choice.option) };
+
+const chartValidator = "NEEDS: L7a-10 (validator)";
+const lineStyleValidator = "NEEDS: L7a-11 (validator) + L4-20 (classic readLine keeps new line keys)";
+const lineTimingValidator = "NEEDS: L7a-10 + L4-20";
+const endpointColours = "NEEDS: separate theme-role overrides for the two gradient stops. The drawer uses the chart theme's bad and good colours.";
+
+export const part: EntrySpecPart = {
+  entry,
+  bindings: {
+    ...standard,
+    // dynamic/l6/visual-model.ts:198–216,400–401 accepts a literal number or a picked, optionally formatted value.
+    [start]: valueRef(start, "props.start"),
+    [end]: valueRef(end, "props.end"),
+    // dynamic/l6/visual-model.ts:274–275 stores a count, and client/line.ts:17–24 generates that many points.
+    [entry + "/content/points-on-the-line"]: existing("props.line.points", {
+      number: { min: 2, max: 12, step: 1 }, showIf: hasShape,
+    }),
+    // dynamic/l6/visual-model.ts:276
+    [labels]: existing("props.line.labels", { valueMap: labelModes, showIf: hasShape }),
+    // dynamic/l6/visual-model.ts:414–419 and admin/leadgen/dynamic/l6/inspector-script.ts:53–64 (blank clears).
+    [axis + "start-label"]: existing("props.axis_ticks.start_label", { absentOption: "" }),
+    [axis + "goal-label"]: existing("props.axis_ticks.goal_label", { absentOption: "" }),
+    [axis + "week-word"]: existing("props.axis_ticks.week_word", { absentOption: "" }),
+    [values]: { kind: "widget", owner: "part", widget: "values", covers: [values], owns: ["props.dyn.vars"] },
+    // admin/leadgen/dynamic/l6/inspector-script.ts:346–348 clears a blank accessible title.
+    [entry + "/content/accessibility/described-for-screen-readers-as"]: existing("props.title", { absentOption: "" }),
+    // dynamic/l6/visual-model.ts:273,279–280 requires all three fields to remain explicit on an authored line.
+    [shape]: existing("props.line.shape", { valueMap: shapes, showIf: hasLabels }),
+    [entry + "/style/fill-under-the-line"]: existing("props.line.area", { showIf: hasShape }),
+    [entry + "/style/colour-changes-from-start-to-end"]: existing("props.line.gradient", { showIf: hasShape }),
+    // dynamic/l6/visual-model.ts:262–263 validates seconds. client/core.ts:340 uses the part's duration.
+    [entry + "/animation/takes"]: existing("props.fill.seconds", { number: { min: 0.2, max: 60, step: 0.1 } }),
+    // dynamic/l6/visual-model.ts:267 and client/core.ts:78–85. Absent and explicit steady both use elapsed time.
+    [entry + "/animation/speed"]: existing("props.fill.curve", {
+      absentOption: "Steady",
+      valueMap: [{ option: "Steady", stored: "steady" }, { option: "Slows at the end", stored: "slows_end" }],
+    }),
+  },
+  pendingReasons: {
+    [entry + "/content/runs-across"]: "NEEDS: a range editor for the start date and the weeks setting. Either can already be authored independently.",
+    [entry + "/content/to-date"]: "NEEDS: a value-ref picker conditional on an existing line. Writing to_date alone creates an invalid line.",
+    [entry + "/content/along-the-bottom"]: "NEEDS: a stored choice for Nothing that keeps the chart's dates. The axis currently switches between dates and weeks.",
+    // The visitor defaults every_month to true (client/line.ts:53). Check 5 refuses On/Off mappings for a toggle with no catalogue options.
+    [axis + "label-every-month"]: "BLOCKED BY ENGINE GAP L1-X09",
+    [entry + "/content/callout-on-a-point"]: "NEEDS: the annotation editor for Off, the last point or a selected point number and its text.",
+    [entry + "/content/zone-after-a-point"]: "NEEDS: the annotation editor for Off, the last point or a selected point number and its zone label.",
+    // Check 4 samples a line without annotations. A text-only annotation is invalid without point/after (visual-model.ts:281–286).
+    [entry + "/content/callout-text"]: "BLOCKED BY ENGINE GAP L1-G4-11",
+    [entry + "/content/zone-label"]: "BLOCKED BY ENGINE GAP L1-G4-11",
+    [entry + "/content/note-under-the-chart"]: chartValidator,
+    [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions to apply and save a Visual look.",
+    [entry + "/style/start-colour"]: endpointColours,
+    [entry + "/style/end-colour"]: endpointColours,
+    [entry + "/style/point-labels"]: lineStyleValidator,
+    [entry + "/style/height"]: chartValidator,
+    [entry + "/style/grid-lines"]: chartValidator,
+    [entry + "/style/point-markers"]: lineStyleValidator,
+    [entry + "/style/middle-points"]: lineStyleValidator,
+    [entry + "/style/side-label"]: lineStyleValidator,
+    [entry + "/style/card-around-it"]: "NEEDS: a Studio action to wrap or unwrap the selected chart in a CardPanel.",
+    [entry + "/style/more-placement/side-by-side-with-the-next-part"]: "NEEDS: the Studio layout action that puts both neighbouring parts in the same row.",
+    [entry + "/style/more-placement/pull-up-over-the-part-above"]: "NEEDS: pull_up support for Visual. The registered option group accepts containers.",
+    [entry + "/style/look-for-the-whole-funnel"]: "NEEDS: a Line chart target for the funnel look actions.",
+    [entry + "/animation/line-draws"]: "NEEDS: an instant-draw setting on a line Visual. Its fill duration is at least 0.2 seconds.",
+    [entry + "/animation/points-and-labels"]: lineTimingValidator,
+    [entry + "/animation/callout"]: lineTimingValidator,
+    [entry + "/action/when-it-finishes"]: "NEEDS: a completion action with a screen or pop-up destination. Section visual timing supports advance and unlock.",
+    [entry + "/action/redraws-at-once-when-an-answer-on-this-screen-changes"]: "NEEDS: a stored redraw choice. The chart refreshes automatically on an answer change.",
+    [entry + "/action/events-it-sends"]: "NEEDS: a link to the selected funnel's Event plan in its Connectors tab.",
+  },
+  typeMap: { "Visual:line": entry },
+};

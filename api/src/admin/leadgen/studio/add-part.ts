@@ -52,9 +52,9 @@ function dynamicTile(type: string, lane?: DynLane, fallbackProps?: PartType["def
 
 const storedParts: Readonly<Record<string, PartType>> = {
   "part-button": { type: "ContinueButton" },
-  "part-choice": { type: "ButtonAnswerGroup" },
+  "part-choice": { type: "ButtonAnswerGroup", defaultProps: { dyn: { choice_look: { look: "list_circles" } } } },
   "part-picture-answers": { type: "ImageCardAnswerGrid" },
-  "part-multi-select": { type: "MultiChoiceCardGroup" },
+  "part-multi-select": { type: "MultiChoiceCardGroup", defaultProps: { dyn: { choice_look: { look: "picture_right" } } } },
   "part-yes-no": { type: "TwoButtonYesNo" },
   "part-dropdown": { type: "DropdownQuestion" },
   "part-number": { type: "NumberInputQuestion" },

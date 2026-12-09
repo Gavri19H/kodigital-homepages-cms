@@ -3,6 +3,8 @@ export const L4_KEYS = { action: "button_action", look: "button_look", timing: "
 export interface ButtonLook {
   look?: "fill" | "outline" | "soft" | "text_link";
   sub_line?: string;
+  letters?: "as_typed" | "caps_spaced";
+  width?: "fit" | "full";
 }
 export const BUTTON_DOS = ["continue", "go_to", "skip", "link", "copy", "popup_open", "popup_close", "price_list", "scroll"] as const;
 export type ButtonDo = (typeof BUTTON_DOS)[number];
@@ -21,9 +23,20 @@ export interface ButtonAction {
   then_screen?: string;            // copy, link (new tab), popup_close, price_list: then go to this screen (picked)
   icon?: { name: string; place: "left" | "right" };
 }
-// A visual can move the screen on (no "after", today's shape) or unlock a Continue held until it finishes.
+// Both scrolling and visual timing pick a question_id from the same screen.
+export function isButtonPartId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 200 && !/[\u0000-\u001f\u007f]/.test(value);
+}
+
+// A visual can move the screen on (no "after") or unlock a Continue held until it finishes.
+export interface VisualTiming {
+  mode: "visual";
+  after?: "unlock";
+  part?: string; // stored question_id; the finish event carries the projected host ID
+  until?: "dimmed" | "hidden";
+}
 export type ContinueTiming =
   | { mode: "timer"; seconds: number; fill: boolean }
-  | { mode: "visual"; after?: "unlock" }
+  | VisualTiming
   | { mode: "slides" }
   | { mode: "valid_answers" };

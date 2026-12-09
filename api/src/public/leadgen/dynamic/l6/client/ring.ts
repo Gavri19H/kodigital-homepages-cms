@@ -1,32 +1,57 @@
 import { mediaUrl } from "../../../../view-models/media-url";
 import { registerDrawer, targetFraction, visualRoot } from "./core";
 
+const diameters = { small: 132, medium: 176, large: 220 };
+const strokeWidths = { thin: 8, medium: 12, thick: 16 };
+
+function pulseWhenFull(root: HTMLElement, full: boolean): void {
+  // The root survives redraws at the same value, so the animation runs once per fill.
+  const marker = "data-lg-ring-pulse";
+  if (root.hasAttribute(marker) === full) return;
+  if (!full) {
+    root.removeAttribute(marker);
+    return;
+  }
+  if (!document.getElementById("lg-dyn-ring-pulse")) {
+    const style = document.createElement("style");
+    style.setAttribute("id", "lg-dyn-ring-pulse");
+    // l5/theme-motion.ts:102,107. A ring can use the pulse without a motion theme.
+    style.textContent = `@media (prefers-reduced-motion:no-preference){
+      @keyframes lg-dyn-pulse{50%{transform:scale(1.04)}}
+      [${marker}]{animation:lg-dyn-pulse 1.6s ease-in-out 1}
+    }`;
+    document.head.appendChild(style);
+  }
+  root.setAttribute(marker, "");
+}
+
 registerDrawer("ring", ctx => {
   const { props, svg, color } = ctx;
   const root = visualRoot(ctx.host);
   const settings = props.ring;
-  // Old empty settings select the centre grid. A look or end style alone uses the plain layout.
+  // Old empty settings select the centre grid. Presentation settings alone use the plain layout.
   const centre = settings && (Object.keys(settings).length === 0 ||
     "emoji" in settings || "picture" in settings || "word" in settings) ? settings : undefined;
   const half = settings?.look === "half";
-  const mid = 110;
+  const width = diameters[settings?.size ?? "large"];
+  const viewWidth = diameters.large;
+  const mid = viewWidth / 2;
   const radius = 96;
-  const strokeWidth = 12;
+  const strokeWidth = strokeWidths[settings?.thickness ?? "medium"];
   // Include the round caps at the two open ends in the half-ring viewport.
-  const height = half ? mid + strokeWidth / 2 : 220;
+  const viewHeight = half ? mid + strokeWidth / 2 : viewWidth;
   const ring = svg("svg", {
-    viewBox: `0 0 220 ${height}`, width: 220, height,
+    viewBox: `0 0 ${viewWidth} ${viewHeight}`, width, height: viewHeight * width / viewWidth,
     style: `grid-area:${centre && !half ? "1 / 1 / 6" : "1 / 1"};max-width:100%;height:auto`,
   });
   root.style.display = "grid";
   root.style.placeItems = "center";
-  if (half) {
-    // Release the full-height space reserved by the server, including on narrow screens.
-    root.style.minHeight = "0";
-    root.style.gridTemplateColumns = "minmax(0, 1fr)";
-  }
+  // The server reserves space for a full, large ring.
+  if (half || width < viewWidth) root.style.minHeight = "0";
+  if (half) root.style.gridTemplateColumns = "minmax(0, 1fr)";
   const count = root.querySelector<HTMLElement>("[data-lg-dyn-count]");
-  if (count) count.style.gridArea = centre ? "3 / 1" : half ? "2 / 1" : "1 / 1";
+  const countArea = centre ? "3 / 1" : half ? "2 / 1" : "1 / 1";
+  if (count) count.style.gridArea = countArea;
   const length = (half ? 1 : 2) * Math.PI * radius;
   const shape = half ? "path" : "circle";
   const geometry: Record<string, string | number> = half
@@ -81,6 +106,21 @@ registerDrawer("ring", ctx => {
     }
   }
 
+  const completion = settings?.pulse_tick;
+  const tick = completion === "tick_replaces_number" ? document.createElement("span") : undefined;
+  if (tick) {
+    // Same decorative tick and theme role as client/bars.ts:180–185.
+    tick.setAttribute("data-lg-ring-tick", "");
+    tick.setAttribute("aria-hidden", "true");
+    tick.textContent = "✓";
+    tick.style.color = color("good");
+    tick.style.gridArea = countArea;
+    tick.hidden = true;
+    root.appendChild(tick);
+    // core.prepare reuses the count and checks its visibility before updating its text.
+    if (count) count.hidden = false;
+  }
+
   const target = props.fill.mode === "value" ? targetFraction(ctx) : 1;
   return {
     frame(t) {
@@ -91,6 +131,11 @@ registerDrawer("ring", ctx => {
         dot.setAttribute("cx", String(mid + radius * Math.sin(angle)));
         dot.setAttribute("cy", String(mid - radius * Math.cos(angle)));
       }
+      if (tick) {
+        tick.hidden = fraction !== 1;
+        if (count) count.hidden = !tick.hidden;
+      }
+      if (completion === "pulse_once") pulseWhenFull(root, fraction === 1 && !ctx.reduced);
       return fraction;
     },
   };

@@ -1,8 +1,8 @@
-import type { LgSectionConfig } from "../../../runtime/state";
+import type { LgComponentConfig, LgSectionConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks } from "../../client/hooks";
 import { EVENT_SLIDES_FINISHED, EVENT_VISUAL_FINISHED } from "../../shared/actions";
 import { parseTiming } from "../shared/timing-plan";
-import { L4_KEYS, type ContinueTiming } from "../shared/types";
+import { L4_KEYS, type ContinueTiming, type VisualTiming } from "../shared/types";
 
 type TimedSection = LgSectionConfig & { [L4_KEYS.timing]?: unknown; dyn?: { [L4_KEYS.timing]?: unknown } };
 interface Entry {
@@ -11,6 +11,9 @@ interface Entry {
   el: HTMLElement;
   mode: ContinueTiming["mode"];
   unlock: boolean;
+  // Undefined keeps the original any-Visual rule. Null means the pick has no host on this visit.
+  target?: Element | null;
+  until?: VisualTiming["until"];
   locked?: HTMLElement[];
   // Unlock Continue: a shown Visual finished, or parts that finished while a rule hid them.
   released?: boolean;
@@ -29,6 +32,14 @@ const WAIT = "data-l2-wait";
 // L6 Visual hosts. Each one finishes after the screen opens.
 const VISUAL = '[data-lg-dyn="Visual"]';
 
+function pickedHost(section: TimedSection, el: HTMLElement, questionId: string): Element | null {
+  // The picker stores question_id; L6 and Loading Steps publish dyn_id in the finish event.
+  const part = section.components.find(node => node.question_id === questionId) as
+    (LgComponentConfig & { dyn_id?: string }) | undefined;
+  if (!part || (part.type !== "Visual" && part.type !== "LoadingSteps")) return null;
+  return el.querySelector(`[data-lg-dyn-id="${CSS.escape(part.dyn_id ?? questionId)}"]`);
+}
+
 function hold(buttons: HTMLElement[], on: boolean, token = "visual"): void {
   for (const button of buttons) {
     const tokens = new Set(button.getAttribute(WAIT)?.match(/\S+/g));
@@ -45,13 +56,15 @@ function hold(buttons: HTMLElement[], on: boolean, token = "visual"): void {
 }
 
 function sectionTiming(section: TimedSection): ContinueTiming | null {
-  // K5b-03 is a registered dyn_json field. The older timing controls have a direct column.
+  // An authored Button edit lives in the timing column, including on a screen with an older nested answer gate.
+  const direct = parseTiming(section[L4_KEYS.timing]);
+  if (direct?.mode === "visual" && (direct.part !== undefined || direct.until !== undefined)) return direct;
   const nested = section.dyn?.[L4_KEYS.timing];
   if (nested) {
     const timing = parseTiming(nested);
     if (timing?.mode === "valid_answers") return timing;
   }
-  return parseTiming(section[L4_KEYS.timing]);
+  return direct;
 }
 
 // A page enters one section at a time. Its Continue can belong to a sibling of the setting.
@@ -97,8 +110,32 @@ class AnswerGate {
   }
 }
 
+function blockTap(event: Event): void {
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}
+
+function hasButtonTiming(entry: Entry): boolean {
+  return entry.target !== undefined || entry.until !== undefined;
+}
+
+function setVisualHold(entry: Entry, buttons: HTMLElement[], on: boolean): void {
+  hold(buttons, on);
+  if (!hasButtonTiming(entry)) return;
+  for (const button of buttons) {
+    // Button actions such as opening a link handle clicks before the engine's beforeNext hook.
+    if (on) button.addEventListener("click", blockTap, true);
+    else button.removeEventListener("click", blockTap, true);
+    if (entry.until === "hidden") {
+      // The engine and show rules own hidden. Releasing timing must preserve their decision.
+      if (on) button.setAttribute("data-l4-wait-hidden", "");
+      else button.removeAttribute("data-l4-wait-hidden");
+    }
+  }
+}
+
 function release(entry: Entry): void {
-  if (entry.locked) hold(entry.locked, false);
+  if (entry.locked) setVisualHold(entry, entry.locked, false);
   entry.locked = undefined;
 }
 
@@ -186,17 +223,26 @@ function shown(el: Element, screen: Element): boolean {
 // a shown Visual on the screen has not finished.
 function syncLock(entry: Entry): void {
   if (entries.get(entry.index) !== entry || entry.released) return;
-  const waiting = Array.from(entry.el.querySelectorAll(VISUAL)).some(visual =>
+  const visuals = entry.target === undefined ? Array.from(entry.el.querySelectorAll(VISUAL)) : [entry.target];
+  const waiting = visuals.some(visual => visual &&
     shown(visual, entry.el) && !entry.done.has(visual.getAttribute("data-lg-dyn-id") ?? ""));
-  if (waiting && !entry.locked) hold(entry.locked = Array.from(entry.el.querySelectorAll<HTMLElement>("[data-lg-continue]")), true);
-  else if (!waiting) release(entry);
+  if (waiting && !entry.locked) {
+    const selector = hasButtonTiming(entry)
+      ? '[data-lg-continue],[data-component-type="ContinueButton"]' : "[data-lg-continue]";
+    entry.locked = Array.from(entry.el.querySelectorAll<HTMLElement>(selector));
+    setVisualHold(entry, entry.locked, true);
+  } else if (!waiting) release(entry);
 }
 
 function finished(mode: "visual" | "slides", event: Event): void {
-  const entry = entries.get(engine.current());
-  if (!entry || entry.mode !== mode) return;
   const detail = (event as CustomEvent<{ section?: unknown; part?: unknown }>).detail;
   const section = detail?.section;
+  let entry = entries.get(engine.current());
+  // The engine can anchor a page at a sibling of the screen that owns the selected part.
+  if (typeof section === "string" && section !== entry?.sectionId) {
+    entry = Array.from(entries.values()).find(active => active.sectionId === section && hasButtonTiming(active));
+  }
+  if (!entry || entry.mode !== mode) return;
   if (section !== undefined) {
     if (section !== entry.sectionId) return;
   } else {
@@ -207,17 +253,20 @@ function finished(mode: "visual" | "slides", event: Event): void {
     const screen = element?.closest("[data-lg-section]");
     if (screen && screen !== entry.el) return;
   }
-  // "Unlock Continue": the visitor's tap moves on. A part a rule hides does not unlock.
-  if (entry.unlock) {
-    const part = typeof detail?.part === "string" ? detail.part : undefined;
-    const host = part === undefined ? null : entry.el.querySelector(`${VISUAL}[data-lg-dyn-id="${CSS.escape(part)}"]`);
-    if (part !== undefined && host && !shown(host, entry.el)) {
-      entry.done.add(part);
-    } else {
-      entry.released = true;
-      release(entry);
-    }
-  } else advance(entry);
+  const part = typeof detail?.part === "string" ? detail.part : undefined;
+  if (entry.target !== undefined && (!entry.target || entry.target.getAttribute("data-lg-dyn-id") !== part)) return;
+  const host = entry.target ?? ((entry.unlock || entry.until !== undefined) && part !== undefined
+    ? entry.el.querySelector(`${VISUAL}[data-lg-dyn-id="${CSS.escape(part)}"]`) : null);
+  if (part !== undefined && host && !shown(host, entry.el)) {
+    entry.done.add(part);
+    if (hasButtonTiming(entry)) syncLock(entry);
+    return;
+  }
+  if (entry.unlock || entry.until !== undefined) {
+    entry.released = true;
+    release(entry);
+  }
+  if (!entry.unlock) advance(entry);
 }
 
 export const hooks: Partial<LgDynHooks> = {
@@ -250,12 +299,16 @@ export const hooks: Partial<LgDynHooks> = {
     if (!timing || timing.mode === "valid_answers") return;
     const unlock = timing.mode === "visual" && timing.after === "unlock";
     const entry: Entry = { index, sectionId: section.section_public_id, el, mode: timing.mode, unlock, fills: new Map(), done: new Set() };
+    if (timing.mode === "visual") {
+      if (timing.part !== undefined) entry.target = pickedHost(section, el, timing.part);
+      entry.until = timing.until;
+    }
     entries.set(index, entry);
     // Lock only when a shown visual on this screen will finish; otherwise Continue works as today.
     // The engine applies the screen's rules after this hook and again on each answer.
-    if (unlock) {
+    if (unlock || entry.until !== undefined) {
       syncLock(entry);
-      if (typeof MutationObserver !== "undefined" && el.querySelector(VISUAL)) {
+      if (typeof MutationObserver !== "undefined" && (entry.target === undefined ? el.querySelector(VISUAL) : entry.target)) {
         entry.visibility = new MutationObserver(() => syncLock(entry));
         entry.visibility.observe(el, { attributes: true, attributeFilter: ["hidden"], subtree: true });
       }
@@ -284,6 +337,7 @@ export const hooks: Partial<LgDynHooks> = {
 // A stuck Continue (L3 Stick: fixed or sticky) already anchors its fill; forcing
 // relative there would shift it by the stick offset and widen the page.
 export const css = typeof document !== "undefined" && typeof document.head?.append === "function" ? `
+[data-l4-wait-hidden]{display:none!important}
 [data-lg-continue]:has(> [data-l4-fill]){overflow:hidden!important}
 [data-lg-continue]:not([data-lg-stick-active]):has(> [data-l4-fill]){position:relative!important}
 [data-l4-fill]{position:absolute;inset-block:0;inset-inline-start:0;width:0;opacity:0;background:currentColor;pointer-events:none;transition:width var(--lg-l4-fill-time) linear,opacity var(--lg-dyn-motion-ms,300ms) linear}

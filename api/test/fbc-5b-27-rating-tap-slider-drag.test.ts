@@ -208,7 +208,8 @@ it("saves the two drag motions on Sliders and rejects an unknown motion or a dif
     const node = slider("single", motion), config = configFor([node]);
     expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
     expect(config.sections[0]!.components[0]!.dyn).toEqual({ slider_look: { while_dragging: motion } });
-    expect(packsFor(config).first).toContain("l1-inputs");
+    // contract L5b-INT4-1 (pack split), L5b-INT4-1: slider looks draw in l1-slider.
+    expect(packsFor(config).first).toContain("l1-slider");
   }
   const wrong = slider("single", "bounce");
   expect(validateSectionContent({ components: [wrong] }).errors).toContainEqual(expect.objectContaining({
