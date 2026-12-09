@@ -13,6 +13,18 @@ const entries = [
 ] as const;
 
 const bindings: Record<ControlId, Binding> = {
+  "part-group/style/direction": {
+    kind: "scalar",
+    owner: "part",
+    path: "props.direction",
+    key: "existing:props.direction", // content-schema.ts:1997
+    forTypes: ["Stack"],
+    absentOption: "Top to bottom", // renderStack defaults to vertical (presets.ts:5388).
+    valueMap: [
+      { option: "Top to bottom", stored: "vertical" },
+      { option: "Side by side", stored: "horizontal" },
+    ],
+  },
   "part-columns/style/split": {
     kind: "scalar",
     owner: "part",
@@ -53,6 +65,7 @@ export const spec: SpecFile = {
 
 export const typeMap: Readonly<Record<string, string>> = {
   CardPanel: "part-card",
+  Stack: "part-group",
   Columns: "part-columns",
   GridContainer: "part-grid",
 };
