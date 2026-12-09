@@ -41,7 +41,12 @@ type Bars = { direction: "across" | "up"; items: Bar[]; shares: boolean; tick?: 
 type Zone = { upto: number; label: string; tone?: "good" | "mid" | "bad" | "highlight" };
 type Scale = { zones: Zone[]; you_label: string };
 type CycleNode = { label: string; lit: VisualCond };
-type Cycle = { nodes: CycleNode[]; reveal: "one_by_one" | "all" };
+type Cycle = {
+  nodes: CycleNode[];
+  reveal: "one_by_one" | "all";
+  word_middle?: string;
+  gap_between_words?: number;
+};
 // Ring centre (live screen 03): an emoji or a picked picture above the number,
 // a small word under it. Absent = the ring draws only its number, as before.
 export type RingCentre = { emoji?: string; picture?: string; word?: string };
@@ -289,12 +294,25 @@ const readScale = object("Scale settings", defaultScale, {
   you_label: text("The scale marker label", 40),
 });
 
-const readCycle = object("Cycle settings", defaultCycle, {
+const cycleFields = {
   nodes: list(3, 8, "The cycle needs between 3 and 8 nodes.", object<CycleNode>("Each cycle node", () => ({
     label: "", lit: { always: true },
   }), { label: text("The cycle node label", 40), lit: readCondition })),
   reveal: choice("cycle reveal setting", ["one_by_one", "all"]),
-});
+  word_middle: optional(text("The word in the middle", 40)),
+};
+
+const readCycle: Reader<Cycle> = (value, path, issues) => readFields<Cycle>(value, path, issues, "Cycle settings", {
+  ...cycleFields,
+  // Same one-by-one gap rule as l3/options.ts:434–440.
+  gap_between_words: optional((gap, gapPath) => {
+    if (!isRecord(value) || !hasField(value, "reveal") || value.reveal !== "one_by_one") {
+      return invalid(gapPath, "Choose One by one to set the gap between words.", issues);
+    }
+    return isNumber(gap) && gap >= 0.1 && gap <= 5
+      ? gap : invalid(gapPath, "The gap between words must be between 0.1 and 5 seconds.", issues);
+  }),
+}, defaultCycle());
 
 // The media picker saves the storage key; the page adds the /media/ address.
 const mediaKey: Reader<string> = (value, path, issues) => typeof value === "string" && value.length <= 300
