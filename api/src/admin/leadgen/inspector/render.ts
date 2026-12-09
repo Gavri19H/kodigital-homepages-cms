@@ -223,13 +223,14 @@ export function renderControl(control: CatalogueControl, binding: Binding | unde
   const state = binding === undefined ? ' data-insp-pending aria-disabled="true"' : binding.kind === "readonly" ? " data-insp-readonly" : "";
   let caption = `<span class="form-label">${label}</span>`;
   if (binding?.kind === "link") {
-    const href = escapeHtml(binding.to);
+    const target = binding.to.startsWith("view:")
+      ? `href="#" data-insp-view="${escapeHtml(binding.to.slice(5))}"` : `href="${escapeHtml(binding.to)}"`;
     if (control.t === "btns" && (control.label === "" || fixedActionCaptions.has(control.id))) {
       const links = actionCaptions(control).map(text =>
-        `<a href="${href}">${escapeHtml(text)}${text.endsWith("›") ? "" : " ›"}</a>`).join("");
+        `<a ${target}>${escapeHtml(text)}${text.endsWith("›") ? "" : " ›"}</a>`).join("");
       caption += `<div class="lg-insp-buttons">${links}</div>`;
     } else {
-      caption = `<a href="${href}">${caption} ›</a>`;
+      caption = `<a ${target}>${caption} ›</a>`;
     }
   } else if (control.t === "toggle" && binding?.kind !== "widget") {
     caption = ""; // The native switch and its label form a single clickable row.
@@ -523,16 +524,13 @@ const inspectorStyles = `
 [data-insp-drawing] .m-seg span:first-child{background:#1B3A5C}
 `;
 
-export function renderTabStrip(entry: CatalogueEntry): string {
-  // renderInspectorV2 emits one strip per part. Include shared assets once per
-  // inspector, including when its first part has a single tab.
-  const firstPart = CATALOGUE.find(item => item.kind === "part");
-  const assets = entry.id === firstPart?.id
+export function renderTabStrip(entry: CatalogueEntry, assets = entry.id === CATALOGUE.find(item => item.kind === "part")?.id): string {
+  const shared = assets
     ? `<style data-insp-styles>${inspectorStyles}</style><script data-insp-display>${displayScript}</script>` : "";
-  if (entry.tabs.length < 2) return assets;
+  if (entry.tabs.length < 2) return shared;
   const buttons = entry.tabs.map((tab, index) => {
     const label = escapeHtml(tab);
     return `<button type="button" class="studio-tab" role="tab" data-insp-tab-btn="${label}" aria-selected="${index === 0}">${label}</button>`;
   }).join("");
-  return assets + `<div class="studio-tabs" role="tablist">${buttons}</div>`;
+  return shared + `<div class="studio-tabs" role="tablist">${buttons}</div>`;
 }

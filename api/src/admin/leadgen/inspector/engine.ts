@@ -6,11 +6,13 @@ import { L3_CONTAINER_TYPES } from "../../../public/leadgen/dynamic/l3/options";
 import { dynComponents, dynOptionGroups } from "../../../public/leadgen/dynamic/registry";
 import { escapeHtml } from "../../templates/layout";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
-import { widgetClientTable, widgetServerHtml } from "./adapter";
+import { widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { renderControl, renderTabStrip } from "./render";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
-import type { Binding, CatalogueControl, ControlId, InspectorContext, WidgetBinding } from "./types";
+import type {
+  Binding, CatalogueControl, ControlId, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, WidgetBinding,
+} from "./types";
 import { inspectorWidgets } from "./widgets";
 
 function mergedBindings(): Record<ControlId, Binding> {
@@ -28,29 +30,60 @@ function flattenControls(controls: readonly CatalogueControl[]): CatalogueContro
 // Also embedded in the client so a saved node resolves identically on both sides.
 function resolveEntry(typeMap: Record<string, string>, node: { type: string; props?: Record<string, unknown> }): string | null {
   if (!node || !node.type) return null;
+  var hasOwn = Object.prototype.hasOwnProperty;
+  // A seed request supplies just the type. Predicates describe stored nodes.
+  if (Object.keys(node).length > 1) {
+    var prefix = node.type + "?";
+    var bestKey = "";
+    var bestRank = 0;
+    var bestLength = 0;
+    Object.keys(typeMap).forEach(function (key) {
+      if (key.indexOf(prefix) !== 0) return;
+      var equals = key.indexOf("=", prefix.length);
+      var path = key.slice(prefix.length, equals < 0 ? undefined : equals);
+      var rank = equals < 0 ? 1 : 2;
+      if (!path || rank < bestRank || (rank === bestRank && path.length <= bestLength)) return;
+      var value = path.split(".").reduce<unknown>(function (parent, field) {
+        return parent !== null && typeof parent === "object" && hasOwn.call(parent, field)
+          ? (parent as Record<string, unknown>)[field] : undefined;
+      }, node);
+      if (value === undefined) return;
+      var matches = equals < 0 ? value !== null && value !== false : String(value) === key.slice(equals + 1);
+      if (matches) {
+        bestKey = key;
+        bestRank = rank;
+        bestLength = path.length;
+      }
+    });
+    if (bestKey) return typeMap[bestKey]!;
+  }
   var kind = node.props && node.props.kind;
   if (typeof kind === "string") {
     var variant = node.type + ":" + kind;
-    if (Object.prototype.hasOwnProperty.call(typeMap, variant)) return typeMap[variant]!;
+    if (hasOwn.call(typeMap, variant)) return typeMap[variant]!;
   }
-  return Object.prototype.hasOwnProperty.call(typeMap, node.type) ? typeMap[node.type]! : "part-older";
+  return hasOwn.call(typeMap, node.type) ? typeMap[node.type]! : "part-older";
 }
 
-export function renderInspectorV2(ctx: InspectorContext): string {
+export function renderInspectorV2(ctx: InspectorContext, options: InspectorRenderOptions = {}): string {
   const bindings = mergedBindings();
   const widgets = new Map(inspectorWidgets().map(def => [escapeHtml(def.id), def]));
-  const panels = CATALOGUE.filter(entry => entry.kind === "part").map(entry => {
+  const entries = options.entries?.map(id => CATALOGUE.find(entry => entry.id === id)).filter(entry => entry !== undefined)
+    ?? CATALOGUE.filter(entry => entry.kind === "part");
+  const panels = entries.map((entry, index) => {
     const tabs = entry.tabs.map((tab, index) => {
       const fields = entry.controls.filter(c => c.tab === tab).map(c => renderControl(c, bindings[c.id])).join("");
       return `<section data-insp-tab="${escapeHtml(tab)}"${index ? " hidden" : ""}>${fields}</section>`;
     });
-    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden>${renderTabStrip(entry)}${tabs.join("")}</div>`;
+    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden>${renderTabStrip(entry, index === 0)}${tabs.join("")}</div>`;
   }).join("");
   // renderControl also renders nested groups. Fill only its bound slot tags,
   // after rendering, so the widget's own markup never undergoes substitution.
-  const filled = panels.replace(/<div data-insp-widget-slot="([^"]+)" data-insp-covers="[^"]*">/g, (tag, id: string) => {
+  const widgetServerHtml: (def: InspectorWidgetDef, config?: WidgetBinding["config"]) => string = renderWidgetHtml;
+  const filled = panels.replace(/<div data-insp-widget-slot="([^"]+)" data-insp-covers="([^"]+)">/g, (tag, id: string, control: string) => {
     const def = widgets.get(id);
-    return def ? tag + widgetServerHtml(def) : tag;
+    const binding = bindings[control];
+    return def && binding?.kind === "widget" ? tag + widgetServerHtml(def, binding.config) : tag;
   });
   const quote = ctx.quoteId === null ? "" : ` data-insp-quote-id="${escapeHtml(ctx.quoteId)}"`;
   const changes = `<section aria-labelledby="lg-insp-changes-title"><h3 id="lg-insp-changes-title">Changes waiting to save</h3>`
@@ -88,6 +121,7 @@ export function inspectorClientScript(): string {
   var widgets = Object.create(null);
   var entries = Object.create(null);
   var activeRecord, activeRow, panel, state, lastCollected;
+  var views = [], backButton;
   var primary, primaryOwner = 'part';
   var providers = Object.create(null);
   var sessions = Object.create(null);
@@ -469,7 +503,7 @@ export function inspectorClientScript(): string {
   function flushSession(session) {
     if (session && session.state.touched.size) applyEdits(session, session.owner.record, session.draft || edits(session));
   }
-  function populate(entryId, record, target, selecting) {
+  function populate(entryId, record, target, selecting, navigation) {
     var next = entries[entryId];
     var row = target && target.row;
     var name = (target && target.owner) || 'part';
@@ -491,12 +525,21 @@ export function inspectorClientScript(): string {
     if (state && switching && !restored) {
       // Flush while the fields and widget context still belong to the outgoing record.
       var focused = document.activeElement;
-      if ((record !== activeRecord || row !== activeRow) && focused && panel && panel.contains(focused)) focused.blur();
-      if (state.touched.size) applyEdits(primary, activeRecord, edits(primary));
+      if ((record !== activeRecord || row !== activeRow || panel !== next) && focused && panel && panel.contains(focused)) focused.blur();
+      if (state.touched.size) {
+        applyEdits(primary, activeRecord, edits(primary));
+        if (navigation || views.length) primary.owner.pendingViewEdits = primary.owner.paths.size > 0;
+      }
     }
     Object.keys(sessions).forEach(function (key) {
       if (key !== primaryOwner) flushSession(sessions[key]);
     });
+    // Update the return path only after the outgoing fields have collected successfully.
+    if (navigation === 'open') {
+      views.push({ entry: panel && panel.getAttribute('data-insp-entry'), owner: primary && primary.owner,
+        target: { owner: primaryOwner, row: activeRow } });
+    } else if (navigation === 'back') views.pop();
+    else if (selecting || panel !== next || record !== activeRecord || name !== primaryOwner) views.length = 0;
     if (panel && panel !== next) panel.hidden = true;
     if (switching || !state) {
       lastCollected = null;
@@ -522,6 +565,15 @@ export function inspectorClientScript(): string {
     activeRow = row;
     primaryOwner = name;
     panel = next;
+    if (views.length && panel) {
+      if (!backButton) {
+        backButton = document.createElement('button');
+        backButton.setAttribute('type', 'button');
+        backButton.setAttribute('data-insp-back', '');
+        backButton.textContent = '‹ Back';
+      }
+      if (backButton.parentNode !== panel) panel.insertBefore(backButton, panel.firstChild);
+    } else if (backButton && backButton.parentNode) backButton.parentNode.removeChild(backButton);
     fields = Object.create(null);
     inputSessions = Object.create(null);
     sessions = Object.create(null);
@@ -548,6 +600,13 @@ export function inspectorClientScript(): string {
     } finally { populating = false; }
     publishChanges(restored);
   }
+  function openView(entryId, record, target) {
+    if (record && entries[entryId]) populate(entryId, record, target, false, 'open');
+  }
+  function back() {
+    var host = views[views.length - 1];
+    if (host) populate(host.entry, host.owner && host.owner.record, host.target, false, 'back');
+  }
   // collectSection can install the returned object in the component tree.
   // Rebase only when the caller actually uses it. A read-only collect must
   // still allow a subsequent selection change to commit to the original.
@@ -563,6 +622,7 @@ export function inspectorClientScript(): string {
     primary.owner.record = record;
     primary.selectionWrites = primary.owner.paths;
     primary.draft = null;
+    primary.owner.pendingViewEdits = false;
     if (Object.keys(primary.rowPaths).length) {
       activeRow = lastCollected.row;
       primary.rowPaths = Object.create(null);
@@ -863,6 +923,10 @@ export function inspectorClientScript(): string {
     acceptCollected(record);
     if (!state || record !== activeRecord) return { record: record, changed: false };
     var result = projectEdits(primary, record, edits(primary));
+    // Report edits flushed during navigation even if the current row has no touched controls.
+    if (primary.owner.pendingViewEdits && !result.changed) {
+      result.changed = changedPaths(primary.owner, record, result.record, primary.owner.paths).size > 0;
+    }
     if (result.changed) {
       var touched = new Set();
       state.touched.forEach(function (id) {
@@ -915,6 +979,13 @@ export function inspectorClientScript(): string {
   root.addEventListener('change', edited);
   root.addEventListener('click', function (event) {
     if (!panel || event.target.closest('[data-insp-entry]') !== panel || populating) return;
+    if (event.target.closest('[data-insp-back]')) { back(); return; }
+    var link = event.target.closest('[data-insp-view]');
+    if (link) {
+      event.preventDefault();
+      openView(link.getAttribute('data-insp-view'), activeRecord, { owner: primaryOwner, row: activeRow });
+      return;
+    }
     var tab = event.target.closest('[data-insp-tab-btn]');
     if (tab) {
       var name = tab.getAttribute('data-insp-tab-btn');
@@ -931,7 +1002,7 @@ export function inspectorClientScript(): string {
     press(field, button.getAttribute('data-insp-option'));
     onInput(id);
   });
-  window.__LG_INSPECTOR__ = { widget: widget, select: select, populate: populate, onInput: onInput,
+  window.__LG_INSPECTOR__ = { widget: widget, select: select, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, records: records, collectOwners: collectOwners, saveOwners: saveOwners,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on };
   ${widgetClientTable()}
