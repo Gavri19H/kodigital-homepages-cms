@@ -37,6 +37,7 @@ import { escapeHtml } from "../../../editor/sanitize";
 import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
 import { dynComponents, dynOptionGroups } from "../dynamic/registry";
+import { isHiddenPart } from "../dynamic/f/hidden-option";
 import { COMPONENT_CATALOG } from "./registry";
 import type { ComponentType } from "./registry";
 import {
@@ -5784,6 +5785,9 @@ export function renderComponent(
   state?: SectionRenderState,
   partId?: SectionPartId,
 ): string {
+  // K2-01 (L2-41): a part stored as hidden on this screen is left off the page; its text stays
+  // stored. Data gate: no live part stores props.dyn.hidden, so their markup is unchanged.
+  if (isHiddenPart(raw)) return "";
   return withServerAttrs(raw, renderComponentMarkup(raw, design, depth, state, partId));
 }
 
@@ -6403,6 +6407,7 @@ function renderContainerWrapper(
   depth: number,
   inner: string,
 ): string {
+  if (isHiddenPart(node)) return ""; // K2-01: a hidden group stays off the preview too
   const empty = withServerAttrs(node, renderComponentMarkup({ ...node, children: [] }, design, depth));
   if (empty === "") return "";
   const closer = node.type === "BackgroundPanel" ? "</div></div>" : "</div>";
