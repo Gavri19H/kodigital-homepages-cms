@@ -45,6 +45,7 @@ import { footerLegalPagePicks, parseSavedFrameTemplateDefaults } from "../../pub
 import type { EffectiveFrameConfig } from "../../public/leadgen/designs/frames";
 import { evictVariantPublishKv } from "../../public/leadgen/invalidate";
 import { cacheExecutionCtx } from "../../public/html-pipeline";
+import { leadgenPublicChange } from "../../edge/leadgen-change";
 // v3.1 §10.6/§12: the preview theme_id override re-uses the SAME PURE
 // resolveTokens the runtime/composed-preview path already calls (theme.ts);
 // getThemeRecord is the KV `lg-funnel-themes` lookup (themes-handlers.ts owns
@@ -1616,19 +1617,23 @@ export async function prepareSectionDuplicate(
   src: LeadgenSectionRow,
   toSectionId: number | null,
   name = `${src.section_name} (copy)`,
+  requireVariantBump = false,
 ) {
   const [availableOfferRows, answerMapRows] = await Promise.all([
     readAvailableOffers(db, src.id),
     readAnswerMaps(db, src.id),
   ]);
   const publicId = mintPublicId("section");
+  // A scoped copy immediately follows its conditional version bump in the batch.
+  // If the page plan changed, reuse the clone constraint to roll back and re-read it.
+  const publicIdSql = requireVariantBump ? `CASE WHEN changes() = 1 THEN ${CLONE_PUBLIC_ID_SQL} END` : CLONE_PUBLIC_ID_SQL;
   const statements: D1PreparedStatement[] = [
     db.prepare(
       `INSERT INTO leadgen_sections
          (public_id, section_name, activity, vertical, headline_text, subheadline_text, image_json,
           content_json, content_html, continue_mode, design_overrides_json, address_validation_enabled,
           status, created_by)
-       VALUES (` + CLONE_PUBLIC_ID_SQL + `, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+       VALUES (` + publicIdSql + `, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
     ).bind(
       publicId,
       toSectionId,
@@ -1712,17 +1717,104 @@ export async function prepareSectionDuplicate(
   return { publicId, statements, copied: { available_offers: availableOfferRows.length, answer_maps: answerMapRows.length } };
 }
 
+type SectionCopyVariant = Pick<LeadgenFunnelVariantRow, "id" | "public_id" | "content_version">;
+
+// pushPageCloneStatements (quotes-handlers.ts:4324) remaps these same three
+// references: case targets, the default target and A/B allocation targets.
+function remappedSlotTargets(raw: string | null, fromId: number, toId: number): string | null {
+  const value = parseJsonColumn(raw);
+  const entries = isRecord(value) ? value.cases : value;
+  if (!Array.isArray(entries)) return null;
+  let changed = false;
+  for (const entry of entries) {
+    if (isRecord(entry) && entry.section_id === fromId) {
+      entry.section_id = toId;
+      changed = true;
+    }
+  }
+  if (isRecord(value) && value.default_section_id === fromId) {
+    value.default_section_id = toId;
+    changed = true;
+  }
+  return changed ? JSON.stringify(value) : null;
+}
+
+async function commitSectionSwap(
+  c: AdminContext, variant: SectionCopyVariant, fromId: number, toId: number, copy: D1PreparedStatement[],
+) {
+  const db = c.env.DB;
+  const slots = await db.prepare(`SELECT s.id, s.rules_json, s.ab_allocations_json
+    FROM leadgen_funnel_page_slots s JOIN leadgen_funnel_pages p ON p.id = s.page_id
+    WHERE p.variant_id = ?1 AND (s.rules_json IS NOT NULL OR s.ab_allocations_json IS NOT NULL)
+      AND s.id IN (SELECT slot_id FROM leadgen_funnel_variant_sections WHERE variant_id = ?1 AND section_id = ?2)`)
+    .bind(variant.id, fromId).all<{ id: number; rules_json: string | null; ab_allocations_json: string | null }>();
+  const slotWrites: D1PreparedStatement[] = [];
+  for (const slot of slots.results) {
+    const fields: string[] = [];
+    const values: string[] = [];
+    for (const column of ["rules_json", "ab_allocations_json"] as const) {
+      const remapped = remappedSlotTargets(slot[column], fromId, toId);
+      if (remapped !== null) {
+        fields.push(column + " = ?");
+        values.push(remapped);
+      }
+    }
+    if (fields.length) {
+      // preparePages (quotes-handlers.ts:4213) advances the revision on a slot settings change.
+      slotWrites.push(db.prepare(`UPDATE leadgen_funnel_page_slots SET ${fields.join(", ")}, slot_revision = slot_revision + 1
+        WHERE id = ? AND page_id IN (SELECT id FROM leadgen_funnel_pages WHERE variant_id = ?)`)
+        .bind(...values, slot.id, variant.id));
+    }
+  }
+
+  // Same commit order as commitLeadgenContentChange (offers-handlers.ts:124).
+  // Keep the two UPDATE results for the exact counts from the committed swap.
+  const results = await db.batch([
+    db.prepare(`UPDATE leadgen_funnel_variants SET content_version = content_version + 1
+      WHERE id = ?1 AND content_version = ?2 AND EXISTS
+        (SELECT 1 FROM leadgen_funnel_variant_sections WHERE variant_id = ?1 AND section_id = ?3)
+      RETURNING id`).bind(variant.id, variant.content_version, fromId),
+    ...copy, ...slotWrites,
+    db.prepare("UPDATE leadgen_funnel_variant_sections SET section_id = ? WHERE variant_id = ? AND section_id = ?")
+      .bind(toId, variant.id, fromId),
+    db.prepare("UPDATE leadgen_funnel_rules SET target_section_id = ? WHERE variant_id = ? AND target_section_id = ?")
+      .bind(toId, variant.id, fromId),
+  ]);
+  await leadgenPublicChange(c.env, cacheExecutionCtx(c) as ExecutionContext | undefined, {
+    variantIds: [variant.id], reason: "leadgen.section.duplicate-for-variant",
+  });
+  return {
+    variant_public_id: variant.public_id,
+    placements: results.at(-2)!.meta.changes,
+    rules: results.at(-1)!.meta.changes,
+  };
+}
+
 export async function duplicateSectionHandler(c: AdminContext): Promise<Response> {
-  const src = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
-  if (src === null) return c.json({ error: "Not Found" }, 404);
   const body = (await readJsonBody(c)) ?? {};
   const name = trimmedString(body["section_name"] ?? body["name"]) ?? undefined;
-  ensureDynamicRegistered();
+  const forVariant = body["for_variant"];
+  if (forVariant !== undefined && typeof forVariant !== "string") return c.json({ error: "Funnel version not found." }, 404);
   return retryCloneIdConflict(c, async () => {
-    const toSectionId = dynCloneSteps().some(step => step.onSectionDuplicate)
+    const variant = forVariant === undefined ? null : await c.env.DB.prepare(
+      "SELECT id, public_id, content_version FROM leadgen_funnel_variants WHERE public_id = ?",
+    ).bind(forVariant).first<SectionCopyVariant>();
+    if (forVariant !== undefined && !variant) return c.json({ error: "Funnel version not found." }, 404);
+    const src = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
+    if (src === null) return c.json({ error: "Not Found" }, 404);
+    if (variant) {
+      const placement = await c.env.DB.prepare(
+        "SELECT 1 FROM leadgen_funnel_variant_sections WHERE variant_id = ? AND section_id = ? LIMIT 1",
+      ).bind(variant.id, src.id).first();
+      if (!placement) return c.json({ error: "Only sections placed on this version’s own pages can be copied here." }, 409);
+    }
+    ensureDynamicRegistered();
+    const toSectionId = variant || dynCloneSteps().some(step => step.onSectionDuplicate)
       ? await nextCloneId(c.env.DB, "leadgen_sections") : null;
-    const { publicId, statements, copied } = await prepareSectionDuplicate(c.env.DB, src, toSectionId, name);
-    await c.env.DB.batch(statements);
+    const { publicId, statements, copied } = await prepareSectionDuplicate(c.env.DB, src, toSectionId, name, variant !== null);
+    let swapped;
+    if (variant) swapped = await commitSectionSwap(c, variant, src.id, toSectionId!, statements);
+    else await c.env.DB.batch(statements);
 
     const dup = await resolveSectionRow(c.env.DB, publicId);
     if (!dup) return c.json({ error: "Duplicate failed" }, 500);
@@ -1731,6 +1823,7 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
       duplicated_from: { id: src.id, public_id: src.public_id, name: src.section_name },
       copied,
       not_copied: ["analytics"],
+      ...(swapped && { swapped }),
     }, 201);
   });
 }
