@@ -1,6 +1,6 @@
 import { allControlsOf, std } from "../../engine";
 import type { ScalarBinding, ValueMapEntry } from "../../types";
-import { WIDGET_IDS } from "../../widgets";
+import { WIDGET_IDS } from "../../widgets/ids";
 import { vehicleSource, type EntrySpecPart } from "./shared";
 
 const entry = "part-dropdown";

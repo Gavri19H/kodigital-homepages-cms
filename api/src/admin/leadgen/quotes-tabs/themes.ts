@@ -64,6 +64,7 @@
 
 import { escapeHtml } from "../../templates/layout";
 import {
+  FUNNEL_TOKEN_ROLE_LABELS,
   THEME_BUTTON_LAYOUTS,
   THEME_BUTTON_MIN_HEIGHTS,
   THEME_PX_RANGES,
@@ -72,10 +73,17 @@ import {
   THEME_DISPLAY_SIZE_SCALES,
   THEME_FIELD_MIN_HEIGHTS,
   THEME_FONT_IDS,
+  THEME_FONT_STACKS,
   THEME_RADIUS_SCALES,
   THEME_RADIUS_STEPS,
   THEME_SHADOW_SCALES,
   THEME_SHADOW_STEPS,
+  THEME_RECORD_CORNERS_TO_RADIUS_SCALE,
+  THEME_RECORD_EXTRA_ROLE_TO_TOKEN_ROLE,
+  THEME_RECORD_FONT_NAMES,
+  THEME_RECORD_FONT_STACKS,
+  THEME_RECORD_ROLE_TO_TOKEN_ROLE,
+  THEME_SIZE_FACTORS,
   THEME_SIZE_SCALES,
   THEME_SPACING_SCALES,
 } from "../../../public/leadgen/designs/theme";
@@ -432,6 +440,7 @@ function renderThemePresetsPanel(): string {
     <button type="button" class="btn btn-sm btn-secondary" id="lg-theme-preset-apply" disabled title="Checking for saved presets&#8230;">Apply to this funnel</button>
     <button type="button" class="btn btn-sm btn-outline" id="lg-theme-ab-this" disabled title="Checking for saved presets&#8230;">A/B this theme</button>
   </div>
+  <button type="button" class="btn btn-sm btn-outline" id="lg-theme-save-new">Save as a new theme</button>
   <a class="btn btn-sm btn-outline" href="/admin/leadgen/themes" target="_blank" rel="noopener" id="lg-theme-manage-link">Manage all presets &#8594;</a>
 </div>`;
 }
@@ -547,6 +556,146 @@ function renderThemeRailPane(isControl: boolean): string {
 // the quote-editor's renderedPages() ES5 scan already enforces.
 // ---------------------------------------------------------------------------
 
+// Both entry points read the saved funnel at click time. Its GET projection
+// already runs resolveTokens on the funnel's base design (frame-handlers.ts).
+const libraryFonts = Object.fromEntries(THEME_FONT_IDS.map(id => [
+  id, THEME_RECORD_FONT_NAMES.find(name => THEME_RECORD_FONT_STACKS[name] === THEME_FONT_STACKS[id]),
+]));
+const libraryCorners = Object.fromEntries(Object.entries(THEME_RECORD_CORNERS_TO_RADIUS_SCALE).map(([key, value]) => [value, key]));
+
+export const THEME_LIBRARY_ACTIONS = `
+  function libraryRequest(path, init) {
+    return fetch(path, init).then(function (response) {
+      return response.json().then(function (data) {
+        if (!response.ok) {
+          var fields = data.fields || {};
+          var detail = Object.keys(fields).map(function (key) { return fields[key]; }).join(' ');
+          throw new Error(detail || data.error || 'Could not read or save the theme.');
+        }
+        return data;
+      });
+    });
+  }
+  function readLibraryTheme(id) {
+    return libraryRequest('/api/admin/leadgen/themes/' + encodeURIComponent(id), { method: 'GET' }).then(function (data) {
+      if (!data.item || data.item.id !== id) throw new Error('Could not read the saved theme.');
+      return data.item;
+    });
+  }
+  function createLibraryTheme(body) {
+    return libraryRequest('/api/admin/leadgen/themes', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    }).then(function (data) {
+      if (!data.item || !data.item.id) throw new Error('Could not read the newly saved theme.');
+      return data.item;
+    });
+  }
+  function libraryDraft(inline, tokens, notes) {
+    var remaining = JSON.parse(JSON.stringify(inline));
+    var roleNames = ${JSON.stringify(FUNNEL_TOKEN_ROLE_LABELS)};
+    function take(group, key) {
+      if (!remaining[group]) return;
+      var value = remaining[group][key];
+      delete remaining[group][key];
+      return value;
+    }
+    function colours(bridge) {
+      var out = {};
+      Object.keys(bridge).forEach(function (key) {
+        var role = bridge[key];
+        var hex = tokens[role];
+        if (typeof hex !== 'string') throw new Error('Could not read the colour for ' + role + '.');
+        if (hex.length === 5 || hex.length === 9) {
+          var alphaLength = hex.length === 5 ? 1 : 2;
+          var rgb = hex.slice(0, -alphaLength);
+          if (!/^f+$/i.test(hex.slice(-alphaLength))) {
+            notes.push(roleNames[role] + ' (' + hex + ') will use the opaque colour ' + rgb);
+          }
+          hex = rgb;
+        }
+        out[key] = hex;
+        take('palette', role);
+      });
+      return out;
+    }
+    var fonts = ${JSON.stringify(libraryFonts)};
+    function font(key, fallback) {
+      var id = take('typography', key);
+      if (id && fonts[id]) return fonts[id];
+      var label = key === 'display' ? 'Display font' : 'Body font';
+      notes.push(label + ' (' + (id || 'inherited') + ') will use ' + fallback);
+      return fallback;
+    }
+    var sizes = ${JSON.stringify(THEME_SIZE_FACTORS)};
+    var corners = ${JSON.stringify(libraryCorners)};
+    var record = {
+      roles: colours(${JSON.stringify(THEME_RECORD_ROLE_TO_TOKEN_ROLE)}),
+      extra_roles: colours(${JSON.stringify(THEME_RECORD_EXTRA_ROLE_TO_TOKEN_ROLE)}),
+      typography: {
+        headline_font: font('display', 'Newsreader'), body_font: font('body', 'Inter'),
+        base_px: 16 * sizes[take('typography', 'size') || 'm']
+      },
+      controls: {
+        field_height: take('field_defaults', 'min_height') || 'medium',
+        button_size: take('button_defaults', 'min_height') || 'm',
+        corners: corners[take('scales', 'radius') || 'soft']
+      }
+    };
+    var displaySize = take('typography', 'display_size');
+    if (displaySize) record.typography.display_size = displaySize;
+    var spacing = take('scales', 'spacing');
+    if (spacing) {
+      record.spacing = spacing;
+      if (spacing !== 'regular') notes.push('Spacing (' + spacing + ') is stored. Saved themes display base spacing.');
+    }
+    ['fill', 'layout', 'selected'].forEach(function (key) {
+      var style = take('button_defaults', key);
+      if (style) {
+        if (!record.button_style) record.button_style = {};
+        record.button_style[key] = style;
+      }
+    });
+    var labels = {
+      version: 'Inline theme format version', 'scales.shadow': 'Shadows',
+      'button_defaults.background_role': 'Button background', 'button_defaults.text_role': 'Button text',
+      'button_defaults.radius': 'Button corners', 'button_defaults.casing': 'Button casing',
+      'button_defaults.min_height_px': 'Button height', 'button_defaults.padding_px': 'Button padding',
+      'button_defaults.gap_px': 'Space between buttons', 'button_defaults.border_width_px': 'Button border thickness',
+      'button_defaults.radius_px': 'Button corner radius', 'card_defaults.background_role': 'Card background',
+      'card_defaults.border_role': 'Card border', 'card_defaults.radius': 'Card corners', 'card_defaults.shadow': 'Card shadow',
+      'card_defaults.margin_px': 'Card margin', 'card_defaults.padding_px': 'Card padding',
+      'card_defaults.border_width_px': 'Card border thickness', 'card_defaults.radius_px': 'Card corner radius'
+    };
+    function describeRemaining(value, path) {
+      if (value && typeof value === 'object') {
+        Object.keys(value).forEach(function (key) { describeRemaining(value[key], path ? path + '.' + key : key); });
+      } else {
+        var display = roleNames[value] || String(value);
+        if (/_px$/.test(path)) display += ' px';
+        notes.push((labels[path] || path) + ' (' + display + ') stays on the funnel only');
+      }
+    }
+    describeRemaining(remaining, '');
+    return record;
+  }
+  function saveFunnelTheme(funnelId, funnelName) {
+    var notes = [];
+    return libraryRequest('/api/admin/leadgen/funnels/' + encodeURIComponent(funnelId) + '/theme', { method: 'GET' }).then(function (data) {
+      if (!data || data.theme === undefined) throw new Error('Could not read the funnel theme.');
+      var errors = (data.problems || []).filter(function (p) { return p.severity === 'error'; });
+      if (errors.length) throw new Error(errors.map(function (p) { return p.path + ': ' + p.message; }).join(' '));
+      if (data.theme && data.theme.theme_id) return readLibraryTheme(data.theme.theme_id);
+      if (!data.effective_tokens) throw new Error('Could not read the funnel colours.');
+      return libraryDraft(data.theme || {}, data.effective_tokens, notes);
+    }).then(function (body) {
+      var name = window.prompt('Name the new theme', funnelName || body.name || 'New theme');
+      if (name === null) return null;
+      if (notes.length && !window.confirm('Save this theme with the following differences?\\n\\n' + notes.join('\\n'))) return null;
+      return createLibraryTheme(Object.assign({}, body, { name: name }));
+    });
+  }
+`;
+
 const THEMES_TAB_SCRIPT = `
 (function () {
   'use strict';
@@ -556,6 +705,7 @@ const THEMES_TAB_SCRIPT = `
   // header) so quotes-tabs/funnel.ts's one-Save theme path can reuse this
   // EXACT algorithm — never a hand-copied duplicate.
   ${themePresetResolveSnippet()}
+  ${THEME_LIBRARY_ACTIONS}
   var root = document.querySelector('[data-lg-themes-tab]');
   if (!root) { return; }
   // Same element funnel.ts's own island reads (id="lg-quote-editor") — found
@@ -674,6 +824,10 @@ const THEMES_TAB_SCRIPT = `
   function paintTargetHeader() {
     var name = targetFunnelName();
     var nameEl = byId('lg-theme-target-name');
+    var manageLink = byId('lg-theme-manage-link');
+    if (manageLink && targetFunnelPublicId()) {
+      manageLink.href = '/admin/leadgen/themes?funnel=' + encodeURIComponent(targetFunnelPublicId());
+    }
     if (nameEl) { nameEl.textContent = name !== '' ? name : 'this funnel'; }
     var sel = byId('lg-theme-target-select');
     if (!sel) { return; }
@@ -1737,6 +1891,30 @@ const THEMES_TAB_SCRIPT = `
 
   // P8-1 F1: name the funnel before anything else paints, so the panel is
   // never on screen without saying which funnel it edits.
+  var saveNew = byId('lg-theme-save-new');
+  if (saveNew) saveNew.addEventListener('click', function () {
+    var funnelId = targetFunnelPublicId();
+    if (!funnelId || saveNew.disabled) return;
+    saveNew.disabled = true;
+    saveFunnelTheme(funnelId, targetFunnelName()).then(function (item) {
+      if (!item) return;
+      var select = byId('lg-theme-preset-select');
+      if (select) {
+        var placeholder = select.querySelector('option[value=""]');
+        if (placeholder) {
+          placeholder.textContent = 'Choose a preset…';
+          placeholder.removeAttribute('data-lg-preset-ssr');
+        }
+        var option = document.createElement('option');
+        option.value = item.id;
+        option.textContent = item.name;
+        select.appendChild(option);
+        select.value = item.id;
+        refreshPresetAvailability();
+      }
+      setNotice('Saved “' + item.name + '” to the theme library.');
+    }).catch(function (err) { showPageError(err.message); }).then(function () { saveNew.disabled = false; });
+  });
   paintTargetHeader();
   // P8-1 F6: a page that BOOTS on a persisted target (a reload while editing
   // another funnel's theme) must not leave the rail showing the editor

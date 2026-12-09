@@ -3,6 +3,7 @@ import { CHECKOUT_DEFAULTS } from "../../../../public/leadgen/dynamic/l9/model";
 import { DYN_MOMENT_LABELS } from "../../../../public/leadgen/dynamic/shared/moments";
 import { SPAN_TOKEN_RE } from "../../../../public/leadgen/dynamic/shared/variables";
 import { escapeHtml } from "../../../templates/layout";
+import { PLAN_CARDS_WIDGET_SCRIPT, PLAN_PLACEMENT_SCRIPT } from "../../dynamic/l9/inspector-plans";
 import { jsonForScriptTag } from "../../dynamic/l11/connectors-ui";
 import { registerInspectorWidget } from "../adapter";
 
@@ -180,6 +181,8 @@ const waitInput = '<input class="form-input" type="number" min="1" max="120" ste
 
 const script = String.raw`
   ${checkoutInputs}
+  ${PLAN_CARDS_WIDGET_SCRIPT}
+  ${PLAN_PLACEMENT_SCRIPT}
   var inspector = window.__LG_INSPECTOR__;
   var paths = ${jsonForScriptTag(ACCOUNT_MESSAGES_OWNS)};
   var labels = ${jsonForScriptTag({ ...DYN_MOMENT_LABELS, quote_started: "Funnel started", quote_completed: "Funnel completed" })};

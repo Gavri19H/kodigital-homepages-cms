@@ -2772,9 +2772,10 @@ function savedNoteIsland(html: string): (resBody: unknown, environment: string, 
 const STAGING_NOTE = "Staging run — this Offer’s Test status was not changed. Run it on production to update it.";
 
 describeDb("payload builder §6.12 — X11 review 1: a Staging Test says it changed nothing", () => {
-  it("FAIL-BEFORE/PASS-AFTER: the Environment field says only a production run changes whether the Offer can enter the live auction", async () => {
+  it("FAIL-BEFORE/PASS-AFTER: the Send to field says only a production run changes whether the Offer can enter the live auction", async () => {
     const { html } = await richEditorPage();
-    const start = html.indexOf('<label for="lg-test-environment"');
+    // contract L9b-15b, L9b-42
+    const start = html.search(/<label\b[^>]*\sfor="lg-test-environment"[^>]*>Send to<\/label>/);
     expect(start).toBeGreaterThan(-1);
     const group = html.slice(start, html.indexOf("</div>", start));
     expect(group).toContain(
@@ -2877,10 +2878,10 @@ describeDb("payload builder §6.14/M2 — no normal-mode JSON input reachable", 
     for (const m of html.matchAll(/placeholder='\{/g)) {
       expect(insideAdvanced(ranges, m.index ?? 0), `JSON placeholder at ${m.index} gated`).toBe(true);
     }
-    // Advanced drawers are explicit disclosures with visible summaries
-    expect(html).toContain("<summary>Advanced raw JSON (whole schema)</summary>");
-    expect(html).toContain("<summary>Advanced raw JSON (this field)</summary>");
-    expect(html).toContain("<summary>Advanced raw JSON answers</summary>");
+    // contract L9b-15b, L9b-42 — Advanced drawers show the catalogue summaries.
+    expect(html).toMatch(/<summary\b[^>]*>Whole list as raw data<\/summary>/);
+    expect(html).toMatch(/<summary\b[^>]*>Raw field data<\/summary>/);
+    expect(html).toMatch(/<summary\b[^>]*>Raw sample answers<\/summary>/);
     // advanced-managed flag for unrepresentable raw edits
     expect(html).toContain("data-pb-advanced-managed");
     expect(html).toContain("advanced-managed");

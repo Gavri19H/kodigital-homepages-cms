@@ -37,7 +37,7 @@ registerInspectorWidget({
   }
   function showThumb(slot) {
     if (typeof setChoiceThumb === 'function') {
-      setChoiceThumb(slot.querySelector('[data-insp-media-thumb]'), slot.querySelector('[data-insp-media-key]').value);
+      setChoiceThumb(slot.querySelector('[data-insp-media-thumb]'), slot.mediaKey.value);
     }
   }
   function runMediaGroup(method, record, root) {
@@ -52,7 +52,7 @@ registerInspectorWidget({
 
   window.__LG_INSPECTOR__.widget('${WIDGET_ID}', {
     mount: function (slot, ctx) {
-      var input = slot.querySelector('[data-insp-media-key]');
+      var input = slot.mediaKey = slot.querySelector('[data-insp-media-key]');
       var choose = slot.querySelector('[data-insp-media-choose]');
       var caption = slot.closest('[data-insp-control]').querySelector('.form-label');
       if (caption) input.setAttribute('aria-label', caption.textContent);
@@ -69,10 +69,31 @@ registerInspectorWidget({
           } });
         }
       });
+      var library = document.getElementById('lg-media-library-btn');
+      var address = ctx.covered && ctx.covered['part-picture/content/or-a-web-address'];
+      if (library && (address || ctx.controlId.indexOf('part-beforeafter/content/') === 0)) {
+        if (!address) input.hidden = true;
+        var actions = library.parentNode;
+        var tab = document.getElementById(library.closest('[role="tabpanel"]').getAttribute('aria-labelledby'));
+        slot.mediaActions = actions.cloneNode(true);
+        slot.mediaActions.querySelector('#lg-media-library-btn').removeAttribute('id');
+        each(slot.mediaActions, 'button', function (button, index) {
+          var original = actions.querySelectorAll('button')[index];
+          button.addEventListener('click', function () {
+            if (choose.disabled) return;
+            choose.click();
+            tab.click();
+            original.click();
+          });
+        });
+        choose.hidden = true;
+        choose.parentNode.appendChild(slot.mediaActions);
+      }
       slot.querySelector('[data-insp-media-thumb]').addEventListener('click', function () { choose.click(); });
 
       if (!ctx.config || ctx.config.mediaGroup !== true) return;
       var root = slot.querySelector('[data-insp-media-group]');
+      root.mediaCovered = ctx.covered;
       var template = root.querySelector('template');
       var content = template.content;
       var file = content.querySelector('#lg-l3-video-file');
@@ -99,7 +120,7 @@ registerInspectorWidget({
     populate: function (record, slot, ctx) {
       var path = picturePath(record, ctx);
       var stored = path === undefined ? undefined : readPath(record, path);
-      var input = slot.querySelector('[data-insp-media-key]');
+      var input = slot.mediaKey;
       var root = slot.querySelector('[data-insp-media-group]');
       // A picker holds its input element. Once this slot belongs to another part
       // or row, a pending upload or selection must not fill the reused element.
@@ -113,18 +134,19 @@ registerInspectorWidget({
       slot.mediaKeyTouched = false;
       input.readOnly = path === undefined || !!(record.props && record.props.source === 'auto_logo');
       slot.querySelector('[data-insp-media-choose]').disabled = input.readOnly || typeof openMediaPicker !== 'function';
+      if (slot.mediaActions) slot.mediaActions.hidden = input.readOnly;
       showThumb(slot);
 
       root.hidden = !root.mediaFile || input.readOnly || record.type !== 'ImageBlock';
       root.mediaTouched = false;
-      if (root.hidden) return;
+      if (!root.mediaFile || record.type !== 'ImageBlock') return;
       root.mediaDraft = cloneRecord(record);
       runMediaGroup('populate', record, root);
       root.querySelector('[data-insp-media-custom]').hidden = Array.prototype.some.call(
         root.querySelectorAll('input[type="radio"]'), function (radio) { return radio.checked; });
     },
     collect: function (scratch, slot, ctx) {
-      var input = slot.querySelector('[data-insp-media-key]');
+      var input = slot.mediaKey;
       var path = picturePath(scratch, ctx);
       if (path === undefined || input.readOnly || (scratch.props && scratch.props.source === 'auto_logo')) return;
       if (slot.mediaKeyTouched) {

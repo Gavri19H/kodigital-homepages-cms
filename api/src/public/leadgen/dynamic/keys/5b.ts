@@ -433,4 +433,14 @@ export const KEYS_5B: readonly KeyDef[] = [
     drawnStart: "Dimmed",
     backs: ["part-button/action/until-then"],
   },
+  {
+    id: "K5b-45",
+    record: "part",
+    path: "props.dyn.vars.spans.*.round",
+    type: "enum: whole / dec1 / dec2",
+    owner: "5b",
+    status: "new",
+    drawnStart: "Whole",
+    backs: ["fn-values-picker/format/round-to"],
+  },
 ];

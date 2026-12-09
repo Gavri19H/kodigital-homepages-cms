@@ -38,6 +38,8 @@ type Line = {
   gradient: boolean;
   zone?: { after: Point; label: string };
   callout?: { point: Point; text: string };
+  callout_timing?: "after_line" | "with_line";
+  points_appear?: "with_line" | "at_end";
 };
 type Bar = { label: string; value: ValueRef; icon?: string };
 // tick (walk-fit 036-042): a tick replaces a bar's number once that bar has filled.
@@ -87,6 +89,10 @@ export type VisualProps = {
   fill: Fill;
   line?: Line;
   axis_ticks?: AxisTicks;
+  height?: "short" | "medium" | "tall";
+  grid_lines?: "none" | "light" | "dashed";
+  note_under_chart?: string;
+  grid_lines_behind?: "none" | "dashed";
   bars?: Bars;
   scale?: Scale;
   cycle?: Cycle;
@@ -169,9 +175,10 @@ function optional<T>(read: Reader<T>): Reader<T> {
   return (value, path, issues) => value === undefined ? undefined : read(value, path, issues);
 }
 
-function text(name: string, limit: number): Reader<string> {
-  return (value, path, issues) => typeof value === "string" && value.length <= limit
-    ? value : invalid(path, `${name} must be text of ${limit} characters or fewer.`, issues);
+function text(name: string, limit?: number): Reader<string> {
+  const message = limit === undefined ? `${name} must be text.` : `${name} must be text of ${limit} characters or fewer.`;
+  return (value, path, issues) => typeof value === "string" && (limit === undefined || value.length <= limit)
+    ? value : invalid(path, message, issues);
 }
 
 function choice<T extends string>(name: string, choices: readonly T[]): Reader<T> {
@@ -284,6 +291,8 @@ const readLine = object("Line settings", defaultLine, {
   callout: optional(object<NonNullable<Line["callout"]>>("The line callout", () => ({ point: "end", text: "" }), {
     point: point("the line callout"), text: text("The line callout text", 80),
   })),
+  callout_timing: optional(choice("callout timing", ["after_line", "with_line"])),
+  points_appear: optional(choice("point and label timing", ["with_line", "at_end"])),
 });
 
 const barEmoji = new RegExp("^\\p{RGI_Emoji}$", "v");
@@ -394,7 +403,8 @@ const readRing: Reader<RingCentre> = (value, path, issues) => {
   return centre;
 };
 
-const visualFields: Fields<Omit<VisualProps, "axis_ticks">> = {
+type CommonVisualProps = Omit<VisualProps, "axis_ticks" | "height" | "grid_lines" | "note_under_chart" | "grid_lines_behind">;
+const visualFields: Fields<CommonVisualProps> = {
   kind: choice("Visual kind", kinds),
   title: optional(text("The Visual title", 120)),
   start: optional(valueRef("the start value")),
@@ -409,8 +419,11 @@ const visualFields: Fields<Omit<VisualProps, "axis_ticks">> = {
   ring: optional(readRing),
 };
 
-const lineVisualFields: Fields<VisualProps> = {
+const lineVisualFields: Fields<Omit<VisualProps, "grid_lines_behind">> = {
   ...visualFields,
+  height: optional(choice("line chart height", ["short", "medium", "tall"])),
+  grid_lines: optional(choice("line chart grid style", ["none", "light", "dashed"])),
+  note_under_chart: optional(text("The note under the chart")),
   axis_ticks: optional(object<AxisTicks>("Axis tick settings", () => ({}), {
     start_label: optional(text("The start axis label", 40)),
     goal_label: optional(text("The goal axis label", 40)),
@@ -420,13 +433,16 @@ const lineVisualFields: Fields<VisualProps> = {
   })),
 };
 
+const scaleVisualFields: Fields<CommonVisualProps & Pick<VisualProps, "grid_lines_behind">> = {
+  ...visualFields,
+  grid_lines_behind: optional(choice("scale grid style", ["none", "dashed"])),
+};
+
 function readVisual(props: unknown, issues?: Issue[]): VisualProps {
   const kind = isRecord(props) && hasField(props, "kind") ? visualFields.kind(props.kind, "props.kind") : undefined;
   const defaults = defaultVisualProps(kind ?? "line");
-  if (kind === "line") {
-    return readFields(props, "props", issues, "Visual settings", lineVisualFields, defaults) ?? defaults;
-  }
-  return readFields<Omit<VisualProps, "axis_ticks">>(props, "props", issues, "Visual settings", visualFields, defaults) ?? defaults;
+  const fields = kind === "line" ? lineVisualFields : kind === "scale" ? scaleVisualFields : visualFields;
+  return readFields<CommonVisualProps>(props, "props", issues, "Visual settings", fields, defaults) ?? defaults;
 }
 
 export function validateVisualProps(props: unknown): Issue[] {

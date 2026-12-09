@@ -88,7 +88,7 @@ import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import { inspectorClientScript, renderInspectorV2 } from "./inspector/engine";
 import { answerRowLocksScript } from "./inspector/widgets/answers-table";
-import { studioRecordsScript } from "./inspector/studio-records";
+import { STUDIO_SECTION_RECORD, studioRecordsScript } from "./inspector/studio-records";
 import { renderAiPictures } from "./inspector/widgets/ai-pictures";
 import type { InspectorContext, StudioModule } from "./inspector/types";
 import { module as outline } from "./studio/outline";
@@ -3862,7 +3862,7 @@ export function renderSectionStudio(
   inspector?: InspectorContext,
 ): string {
   ensureDynamicRegistered();
-  const dyn = studioDynClient();
+  const dyn = studioDynClient(!!inspector);
   const tileMeta = studioDynTileMeta();
   const hasPartTiles = Object.keys(tileMeta).length > 0;
   const hasRuleFields = ruleFields.length > 0;
@@ -4577,6 +4577,7 @@ function studioInspectorClient(live: boolean): string {
   var inspectorApi = window.__LG_INSPECTOR__ || (window.__LG_INSPECTOR__ = {});
   var sectionKeys = ['answer_maps', 'selected_offers', 'continue_mode', 'address_validation_enabled',
     'design_overrides', 'dyn', 'display_mode', 'continue_timing'];
+  ${STUDIO_SECTION_RECORD}
   var hasSectionLoader = typeof hasSectionGroups !== 'undefined' && hasSectionGroups;
   var sectionColumnsLoaded = !state.public_id;
   var sectionColumnRequest;
@@ -4585,6 +4586,8 @@ function studioInspectorClient(live: boolean): string {
   var recordLabels = Object.create(null);
   var sendSectionDraft;
   function readSectionRecord() {
+    var open = openStudioSectionRecord();
+    if (open) { return open; }
     if (hasSectionLoader ? !dynSectionReady : !sectionColumnsLoaded) {
       // With no classic section group, the first V2 section control owns the detail read.
       if (!hasSectionLoader && !sectionColumnRequest) {
@@ -4594,9 +4597,7 @@ function studioInspectorClient(live: boolean): string {
           if (!reply.ok) { throw new Error('Section settings HTTP ' + reply.status); }
           return reply.json();
         }).then(function (section) {
-          Object.keys(clearedSectionColumns).forEach(function (key) {
-            if (section[key] != null) { state[key] = section[key]; }
-          });
+          loadStudioSectionColumns(section);
           sectionColumnsLoaded = true;
           inspectorApi.records('section', sectionProvider);
         }).catch(function () {
@@ -4606,11 +4607,7 @@ function studioInspectorClient(live: boolean): string {
       }
       return null;
     }
-    var record = {};
-    sectionKeys.forEach(function (key) {
-      if (Object.prototype.hasOwnProperty.call(state, key)) { record[key] = state[key]; }
-    });
-    return record;
+    return sectionRecordFields(state);
   }
   function copySectionFields(record, paths) {
     if (!paths.length) { return; }
@@ -4659,6 +4656,7 @@ function studioInspectorClient(live: boolean): string {
           // The detail callback sets state and dynSectionReady just after remember.
           Promise.resolve().then(function () {
             if (dynSectionReady) {
+              state.section_settings_loaded = true;
               rememberDynSection = rememberLoadedColumns;
               inspectorApi.records('section', sectionProvider);
             }
@@ -4715,7 +4713,7 @@ function studioInspectorClient(live: boolean): string {
     return node;
   }
   inspectorApi.studio = {
-    state: function () { return { content: state.content, public_id: state.public_id, answer_maps: state.answer_maps }; },
+    state: studioSectionState,
     draftSection: function () {
       var draft = {
         content: state.content, answer_maps: state.answer_maps, selected_offers: state.selected_offers,

@@ -21,33 +21,52 @@ const wordWrap = {
   overflow: "hidden", textOverflow: "ellipsis",
 };
 
-function markerCaption(ctx: VisualCtx, raw: string, marker: string): string {
+function setMarkerCaption(ctx: VisualCtx, pill: HTMLElement, raw: string, marker: string) {
   const label = ctx.text(raw);
+  function set(text: string, start: number, end = text.length) {
+    pill.textContent = text;
+    return ctx.countUp?.(pill, text.slice(start, end), text.slice(0, start), text.slice(end));
+  }
   const start = ctx.props.start;
   // A picked start can have its own display format inside the authored label.
-  const picksStart = start && "var" in start && Object.entries(ctx.comp.dyn?.vars?.spans ?? {}).some(([key, span]) => {
-    const token = `{{v:${key}}}`;
-    return span.var === start.var && raw.includes(token) && /\p{N}/u.test(ctx.text(token));
-  });
-  if (picksStart) return label;
+  if (start && "var" in start) {
+    for (const [key, span] of Object.entries(ctx.comp.dyn?.vars?.spans ?? {})) {
+      const token = `{{v:${key}}}`;
+      const at = raw.indexOf(token);
+      if (span.var !== start.var || at < 0) continue;
+      const picked = ctx.text(token);
+      if (/\p{N}/u.test(picked)) {
+        const offset = ctx.countUp ? ctx.text(raw.slice(0, at)).length : 0;
+        return set(label, offset, offset + picked.length);
+      }
+    }
+  }
 
   // A literal value can sit next to punctuation or a unit. Match whole numbers and words.
   function tokens(text: string) {
-    const parts = text.match(/[+\u2212-]?\p{N}+(?:[.,]\p{N}+)*(?:[eE][+-]?\d+)?|[\p{L}\p{M}]+|\S/gu) ?? [];
-    return parts.map(part => {
+    const found: { value: number | string; start: number; end: number }[] = [];
+    const pattern = /[+\u2212-]?\p{N}+(?:[.,]\p{N}+)*(?:[eE][+-]?\d+)?|[\p{L}\p{M}]+|\S/gu;
+    for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+      const part = match[0];
       const number = Number(part.replace("\u2212", "-"));
-      return Number.isFinite(number) ? number : part;
-    });
+      found.push({ value: Number.isFinite(number) ? number : part, start: match.index, end: match.index + part.length });
+    }
+    return found;
   }
   const labelTokens = tokens(label);
   const markerTokens = tokens(marker);
-  const hasMarker = labelTokens.some((_, index) => markerTokens.every((token, i) => labelTokens[index + i] === token));
-  return hasMarker ? label : [label, marker].filter(Boolean).join(" ");
+  const first = labelTokens.findIndex((_, index) => markerTokens.every((token, i) => labelTokens[index + i]?.value === token.value));
+  if (first >= 0) {
+    const offset = labelTokens[first]!.start;
+    return set(label, offset, labelTokens[first + markerTokens.length - 1]?.end ?? offset);
+  }
+  const text = [label, marker].filter(Boolean).join(" ");
+  return set(text, text.length - marker.length);
 }
 
-function drawMarker(ctx: VisualCtx, chart: HTMLElement, bar: HTMLElement, caption: string, target: number) {
+function drawMarker(ctx: VisualCtx, chart: HTMLElement, bar: HTMLElement, label: string, marker: string, target: number) {
   const pill = chart.appendChild(part("pill"));
-  pill.textContent = caption;
+  const countUp = setMarkerCaption(ctx, pill, label, marker);
   pill.dir = "auto";
   Object.assign(pill.style, {
     position: "relative", width: "max-content", maxWidth: "100%", boxSizing: "border-box",
@@ -62,6 +81,7 @@ function drawMarker(ctx: VisualCtx, chart: HTMLElement, bar: HTMLElement, captio
     width: "14px", height: "14px", borderRadius: "50%", border: "2px solid var(--lg-card)", backgroundColor: ctx.color("line"),
   });
   return (t: number) => {
+    countUp?.(t);
     const progress = ctx.reduced ? 1 : 1 - (1 - t) ** 3;
     const position = target * progress;
     const left = `${position}%`;
@@ -106,12 +126,21 @@ registerDrawer("scale", ctx => {
   if (count) count.style.display = "";
   if (value !== undefined) {
     const marker = ctx.format(value, scaleRef, undefined, String(Number(value.toFixed(1))));
-    frame = drawMarker(ctx, chart, bar, markerCaption(ctx, scale.you_label, marker), percent(value));
+    frame = drawMarker(ctx, chart, bar, scale.you_label, marker, percent(value));
     if (count && (!props.end || (ctx.value(props.end) === value && ctx.format(value, props.end) === marker))) {
       count.style.display = "none";
     }
   }
-  chart.appendChild(bar);
+  let trackFrame = chart;
+  let grid: HTMLDivElement | undefined;
+  if (props.grid_lines_behind === "dashed") {
+    trackFrame = chart.appendChild(part("track-frame"));
+    trackFrame.style.position = "relative";
+    grid = trackFrame.appendChild(part("grid"));
+    grid.setAttribute("aria-hidden", "true");
+    Object.assign(grid.style, { position: "absolute", inset: "-0.4em 0", pointerEvents: "none" });
+  }
+  trackFrame.appendChild(bar);
   const track = ctx.color("track");
   Object.assign(bar.style, { position: "relative", height: "10px", borderRadius: "var(--lg-radius-full)", backgroundColor: track });
   const ticks = chart.appendChild(part("ticks"));
@@ -125,12 +154,19 @@ registerDrawer("scale", ctx => {
     const align = left === 0 ? 0 : left === 100 ? -100 : -50;
     Object.assign(el.style, { position: "absolute", left: `${left}%`, transform: `translateX(${align}%)` });
   }
+  function gridEdge(left: number) {
+    if (!grid) return;
+    const guide = grid.appendChild(document.createElement("span"));
+    Object.assign(guide.style, { position: "absolute", left: `${left}%`, top: "0", bottom: "0", borderLeft: `1px dashed ${track}` });
+  }
   tick(min, 0, props.min);
   const stops: string[] = [];
   let left = 0;
   zones.forEach((zone, index) => {
     const right = percent(zone.upto);
     if (right <= left) return;
+    if (left === 0) gridEdge(left);
+    gridEdge(right);
     const color = zone.tone ? ctx.color(zone.tone) : automaticColor(ctx, index, zones.length);
     if (!stops.length) stops.push(`${color} 0%`);
     stops.push(`${color} ${(left + right) / 2}%`);

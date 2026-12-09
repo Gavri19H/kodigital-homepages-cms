@@ -615,8 +615,15 @@ describeDb("Gate 1b token audit — themes manager (leadgenThemeManagerPage, D1+
     // BEING PREVIEWED, not admin chrome, so it is stripped here the exact
     // same way before the off-palette scan, never widening the allowlist.
     const tmShellHtml = stripCanvasSrcdoc(extractBalancedDivRegion(html, '<div class="tm-shell">'));
+    // contract theme-colours#N2, L8b-10: these table values are theme data and AA suggestions.
+    // Keep every chrome attribute and style in the audit, including those inside the table.
+    const readings = extractBalancedDivRegion(tmShellHtml, '<div id="tm-read-results">');
+    const readingsChrome = readings
+      .replace(/(data-(?:fg-colour|bg-colour|tm-use-colour))="#[\da-f]+"/gi, '$1=""')
+      .replace(/(<strong>)#[\da-f]+(<\/strong>)/gi, "$1$2");
+    const chrome = tmShellHtml.replace(readings, () => readingsChrome);
     const authoredRoleHexes = [fx.navy, fx.bold, fx.minimal].flatMap((t) => Object.values(t.roles));
-    const offenders = hexesNotIn(tmShellHtml, [...authoredRoleHexes, ...extractHexes(GOLDEN_HTML)]);
+    const offenders = hexesNotIn(chrome, [...authoredRoleHexes, ...extractHexes(GOLDEN_HTML)]);
     expect(offenders, `off-palette / unaccounted hex(es) inside .tm-shell: ${offenders.join(", ")}`).toEqual([]);
   });
 

@@ -1,6 +1,18 @@
-import { CATALOGUE } from "../catalogue.generated";
 import { allControlsOf } from "../engine";
-import type { ControlId, SpecFile } from "../types";
+import type { Binding, ControlId, SpecFile } from "../types";
+import { part as answerOfferMap } from "./offer-screens/scr-answer-offer-map";
+import { part as buildPath } from "./offer-screens/scr-build-path";
+import { part as connections } from "./offer-screens/scr-connections";
+import { part as eventPlan } from "./offer-screens/scr-event-plan";
+import { part as funnelOfferRules } from "./offer-screens/scr-funnel-offer-rules";
+import { part as leadOffer } from "./offer-screens/scr-lead-offer";
+import { part as leadOffersSplit } from "./offer-screens/scr-lead-offers-split";
+import { part as offersList } from "./offer-screens/scr-offers-list";
+import { part as productOffer } from "./offer-screens/scr-product-offer";
+import { part as productOfferSplit } from "./offer-screens/scr-product-offer-split";
+import { part as testLinks } from "./offer-screens/scr-test-links";
+import { part as trafficSplit } from "./offer-screens/scr-traffic-split";
+import type { EntrySpecPart } from "./offer-screens/shared";
 
 const entries = [
   "scr-answer-offer-map",
@@ -17,29 +29,41 @@ const entries = [
   "scr-traffic-split",
 ] as const;
 
-function controlId(entryId: string, tab: string, label: string): ControlId {
-  const entry = CATALOGUE.find(item => item.id === entryId);
-  const control = entry?.controls.find(item => item.tab === tab && item.label === label);
-  if (!control) throw new Error(`Missing catalogue control at ${entryId} › ${tab} › ${label}`);
-  return control.id;
+function bindingIds(bindings: Record<ControlId, Binding>): ControlId[] {
+  return Object.entries(bindings).flatMap(([id, binding]) =>
+    binding.kind === "widget" ? [id, ...binding.covers] : [id]);
 }
 
-const checklist = controlId("scr-build-path", "Checklist", "Build checklist (in the funnel editor’s top bar; reads the publish check)");
-const buttons = controlId("scr-build-path", "Checklist", "Checklist buttons");
-const measurement = controlId("scr-connections", "Google", "Measurement ID (from Publish › Per site, read-only)");
-const conversionLabel = controlId("scr-connections", "Google", "Conversion label");
-const claimed = new Set([checklist, buttons, measurement]);
+export function assembleOfferScreens(parts: readonly EntrySpecPart[]): SpecFile {
+  const actual = parts.map(part => part.entry);
+  if (actual.length !== entries.length || entries.some((entry, index) => entry !== actual[index])) {
+    throw new Error(`Expected offer screen entries [${entries.join(", ")}], received [${actual.join(", ")}]`);
+  }
 
-export const spec: SpecFile = {
-  lane: "9b",
-  entries,
-  bindings: {
-    [checklist]: { kind: "widget", widget: "build-checklist", covers: [checklist, buttons], owns: [] },
-    // Each row belongs to this quote's site link (dynamic/l11/tab.ts:24–36).
-    [measurement]: { kind: "readonly", source: "site", owner: "site", describe: "ga4_measurement_id", href: "#tab=activation" },
-  },
-  pending: allControlsOf(entries).filter(id => !claimed.has(id)),
-  pendingReasons: {
-    [conversionLabel]: "edited in Funnel connections by L9b-06 (every Purchase cell of the selected connector); a scalar cannot select those cells and conformance has no connector sample — lane-1 follow-up (conductor register row)",
-  },
-};
+  const bindings: Record<ControlId, Binding> = {};
+  const pendingReasons: Record<ControlId, string> = {};
+  const seen = new Set<ControlId>();
+  for (const part of parts) {
+    const ids = new Set([...bindingIds(part.bindings), ...Object.keys(part.pendingReasons)]);
+    for (const id of ids) {
+      if (seen.has(id)) throw new Error(`Duplicate offer screen control ${id} in ${part.entry}`);
+      if (!id.startsWith(part.entry + "/")) throw new Error(`Offer screen control ${id} does not belong to ${part.entry}`);
+      seen.add(id);
+    }
+    Object.assign(bindings, part.bindings);
+    Object.assign(pendingReasons, part.pendingReasons);
+  }
+  const claimed = new Set(bindingIds(bindings));
+  return {
+    lane: "9b",
+    entries,
+    bindings,
+    pending: allControlsOf(entries).filter(id => !claimed.has(id)),
+    pendingReasons,
+  };
+}
+
+export const spec: SpecFile = assembleOfferScreens([
+  answerOfferMap, buildPath, connections, eventPlan, funnelOfferRules, leadOffer,
+  leadOffersSplit, offersList, productOffer, productOfferSplit, testLinks, trafficSplit,
+]);

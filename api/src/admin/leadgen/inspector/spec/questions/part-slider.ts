@@ -1,7 +1,7 @@
 import { FORMAT_DEFS, SLIDER_FORMAT_IDS } from "../../../../../public/leadgen/dynamic/l1/formats";
 import { allControlsOf, std } from "../../engine";
 import type { ScalarBinding } from "../../types";
-import { WIDGET_IDS } from "../../widgets";
+import { WIDGET_IDS } from "../../widgets/ids";
 import type { EntrySpecPart } from "./shared";
 
 const entry = "part-slider";
