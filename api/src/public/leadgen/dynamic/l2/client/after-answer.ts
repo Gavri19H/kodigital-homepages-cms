@@ -24,13 +24,43 @@ let jump: { from: number; to?: number } | undefined;
 let toast: HTMLElement | undefined;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 let validToast: ValidMessage | undefined;
+let toastLeave = "";
+const leavingToasts = new Set<() => void>();
 const openSheet = ".lg-dyn-popup--sheet[data-lg-dyn-popup-open]";
 
-function clearToast(): void {
+function leaveToast(node: HTMLElement): void {
+  node.setAttribute("data-l2-toast-leaving", "");
+  // l5/looks.ts applies the theme's motion time to this state. CSSOM returns seconds.
+  const duration = parseFloat(getComputedStyle(node).animationDuration) * 1000;
+  function finish() {
+    clearTimeout(fallback);
+    node.removeEventListener("animationend", ended);
+    leavingToasts.delete(finish);
+    node.parentNode?.removeChild(node);
+    node.removeAttribute("data-l2-toast-leaving");
+    node.textContent = "";
+    toast ??= node;
+  }
+  function ended(event: AnimationEvent) {
+    if (event.target === node && event.animationName === "lg-dyn-toast-leave") finish();
+  }
+  // A replacement can appear immediately. Only this outgoing node owns its deadline.
+  toast = undefined;
+  const fallback = setTimeout(finish, duration);
+  node.addEventListener("animationend", ended);
+  leavingToasts.add(finish);
+}
+
+function clearToast(animate = false): void {
   if (toastTimer !== undefined) clearTimeout(toastTimer);
   toastTimer = undefined;
   validToast = undefined;
   if (toast?.parentNode) {
+    if (animate && (toastLeave === "fade_out" || toastLeave === "drop_down")
+        && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      leaveToast(toast);
+      return;
+    }
     toast.parentNode.removeChild(toast);
     toast.textContent = "";
   }
@@ -41,7 +71,10 @@ function clearFeedback(keepValidToast = false): void {
   timer = undefined;
   pending = false;
   jump = undefined;
-  if (!keepValidToast || !validToast) clearToast();
+  if (!keepValidToast) {
+    for (const finish of leavingToasts) finish();
+  }
+  if (!keepValidToast || (!validToast && toastLeave !== "stays")) clearToast(keepValidToast);
 }
 
 function rememberSelection(question: Question): void {
@@ -100,13 +133,43 @@ function liftInlineMessage(): void {
   }
 }
 
+// Match one leading emoji, including flag pairs, keycaps, skin tones and joined pictographs.
+const leadingEmoji = /^(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic}|[\u{E0020}-\u{E007F}])*)/u;
+const iconAttr = "data-l2-toast-icon";
+
+function drawToastMessage(node: HTMLElement, message: string, icon: AfterAnswer["icon"]): void {
+  if (icon) {
+    if (!document.getElementById("lg-dyn-l2-toast-icon")) {
+      const style = document.createElement("style");
+      style.id = "lg-dyn-l2-toast-icon";
+      style.textContent = `
+[data-l2-toast-icon=none]::before {display:none}
+[data-l2-toast-icon]:not([data-l2-toast-icon=tick])::before {content:attr(data-l2-toast-icon) / "";background:none;color:inherit}`;
+      document.head.append(style);
+    }
+    let marker: string = icon;
+    if (icon === "message") {
+      const trimmed = message.trimStart();
+      const emoji = leadingEmoji.exec(trimmed)?.[0];
+      marker = emoji ?? "none";
+      if (emoji) message = trimmed.slice(emoji.length).trimStart();
+    }
+    node.setAttribute(iconAttr, marker);
+  } else if (node.hasAttribute(iconAttr)) {
+    node.removeAttribute(iconAttr);
+  }
+  node.textContent = message;
+}
+
 function showToast(comp: Component, group: HTMLElement, { text, spans = {} }: SpanText, autoHide: boolean): void {
-  clearToast();
+  clearToast(true);
   const runtime = window.__LG_DYN__;
   const context = { ...comp, dyn: { vars: { spans } } };
   const formatted = runtime.c("formatText", text, context);
   const root = group.closest<HTMLElement>("#lg-funnel-root, [data-funnel-design]") ?? group;
-  const place = getComputedStyle(root).getPropertyValue("--lg-dyn-toast-place").trim();
+  const style = getComputedStyle(root);
+  const place = style.getPropertyValue("--lg-dyn-toast-place").trim();
+  toastLeave = style.getPropertyValue("--lg-dyn-toast-leave").trim();
   if (!toast) {
     toast = document.createElement("div");
     toast.setAttribute("role", "status");
@@ -124,9 +187,10 @@ function showToast(comp: Component, group: HTMLElement, { text, spans = {} }: Sp
     root.appendChild(toast);
   }
   // A resolved answer label can itself contain token-shaped text.
-  toast.textContent = typeof formatted === "string" && (GLOBAL_TEXT in window || formatted !== text)
+  const message = typeof formatted === "string" && (GLOBAL_TEXT in window || formatted !== text)
     ? formatted : fillSpans(text, spans, ref => runtime.vars(ref));
-  if (autoHide) toastTimer = setTimeout(clearToast, 3000);
+  drawToastMessage(toast, message, comp.dyn?.[L2_KEYS.afterAnswer]?.icon);
+  if (autoHide && toastLeave !== "stays") toastTimer = setTimeout(toastLeave ? () => clearToast(true) : clearToast, 3000);
 }
 
 function answerPart(comp: Component, el: HTMLElement): AnswerPart {
