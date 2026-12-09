@@ -48,6 +48,7 @@ import { escapeHtml } from "../templates/layout";
 import { apiJson, leadgenPageShell, leadgenStandalonePageShell, branding, type UiContext } from "./ui";
 import { parseJsonColumn } from "./offers-handlers";
 import { getThemeRecord, validateThemeBody } from "./themes-handlers";
+import { THEME_LIBRARY_ACTIONS } from "./quotes-tabs/themes";
 import { colourBaseData, colourLinksHtml, colourModeHtml, COLOUR_TOOLS_SCRIPT, COLOUR_TOOLS_STYLE } from "./inspector/widgets/colour";
 import {
   FONT_NOT_SERVED_NOTE, THEME_FONT_PREVIEW_CSS, THEME_HEADING_FONT_PICTURES, THEME_RECORD_FONT_LEGACY_NAMES,
@@ -95,6 +96,7 @@ import {
   contrastRatioAA,
   funnelTokenRoleLabel,
   isFunnelTokenRole,
+  isThemeIdRef,
   parseHexColor,
   resolveTokens,
   themeFooterPalette,
@@ -248,6 +250,32 @@ interface UsageScanRow {
   frame_overrides_json: string | null;
 }
 
+export interface SavedFunnelTheme {
+  funnelId: number;
+  funnelPublicId: string;
+  funnelName: string;
+  quotePublicId: string;
+  quoteName: string;
+  themeId: string | null;
+  hasInlineTheme: boolean;
+}
+
+// The preview picker is a funnel inventory. Usage badges separately count
+// active variants referencing a particular saved theme.
+export async function listSavedFunnels(db: D1Database): Promise<SavedFunnelTheme[]> {
+  const { results } = await db.prepare(
+    `SELECT f.id AS funnelId, f.public_id AS funnelPublicId, f.funnel_name AS funnelName,
+            q.public_id AS quotePublicId, q.quote_name AS quoteName, f.theme_json AS themeJson
+       FROM leadgen_funnels f JOIN leadgen_quotes q ON q.id = f.quote_id
+      ORDER BY q.quote_name COLLATE NOCASE, f.funnel_name COLLATE NOCASE, f.id`,
+  ).all<Omit<SavedFunnelTheme, "themeId" | "hasInlineTheme"> & { themeJson: string | null }>();
+  return results.map(({ themeJson, ...funnel }) => {
+    const theme = parseJsonColumn(themeJson);
+    const themeId = isThemeIdRef(theme) ? theme.theme_id : null;
+    return { ...funnel, themeId, hasInlineTheme: theme !== null && themeId === null };
+  });
+}
+
 export async function scanVariantThemeUsage(db: D1Database): Promise<VariantThemeUsage[]> {
   const result = await db
     .prepare(
@@ -393,14 +421,21 @@ const CANVAS_FIXTURE_CONTENT_JSON = JSON.stringify({
 // the unit-only (no frame_context) path, or the selected theme's button
 // style/roles would silently fail to apply — an inert, fake-looking canvas.
 interface CanvasSeed {
-  contentJson: string;
-  frameContext: { default: true } | { funnel_public_id: string; variant_public_id: string; site_id?: string };
+  section: {
+    content_json: string;
+    section_public_id?: string;
+    headline_text?: string;
+    subheadline_text?: string | null;
+    continue_mode?: string;
+    design_overrides_json?: string | null;
+  };
+  frameContext: { default: true } | { funnel_public_id: string; variant_public_id?: string; site_id?: string };
   isFixture: boolean;
 }
 
 interface CanvasPrimaryVariantRow {
-  variant_id: number;
-  variant_public_id: string;
+  variant_id: number | null;
+  variant_public_id: string | null;
   funnel_public_id: string;
   quote_id: number;
 }
@@ -432,10 +467,11 @@ async function firstSectionContentByOwner(
   db: D1Database,
   ownerColumn: "quote_id" | "variant_id",
   ownerId: number,
-): Promise<string | null> {
-  const row = await db
+): Promise<CanvasSeed["section"] | null> {
+  return db
     .prepare(
-      `SELECT s.content_json AS content_json
+      `SELECT s.content_json, s.public_id AS section_public_id, s.headline_text,
+              s.subheadline_text, s.continue_mode, s.design_overrides_json
          FROM leadgen_funnel_variant_sections vs
          JOIN leadgen_sections s ON s.id = vs.section_id
         WHERE vs.${ownerColumn} = ?
@@ -443,25 +479,22 @@ async function firstSectionContentByOwner(
         LIMIT 1`,
     )
     .bind(ownerId)
-    .first<{ content_json: string }>();
-  return row?.content_json ?? null;
+    .first<CanvasSeed["section"]>();
 }
 
 const CANVAS_FIXTURE_FRAME_CONTEXT = { default: true } as const;
 
-// §8.4 section-picker default rule, resolved for ONE theme's primary usage
-// (primaryUsage's funnelId, or null when the theme is unassigned to any
-// funnel yet — a brand-new/never-applied preset has no quote/funnel to pick
-// a section from at all, so it falls straight to the fixture).
+// The library canvas uses the theme's primary funnel. The Preview tab uses
+// the operator's selected funnel and displays an empty state for a fixture.
 async function pickCanvasSeed(db: D1Database, primaryFunnelId: number | null): Promise<CanvasSeed> {
   if (primaryFunnelId !== null) {
     const variant = await db
       .prepare(
         `SELECT v.id AS variant_id, v.public_id AS variant_public_id, f.public_id AS funnel_public_id, f.quote_id AS quote_id
-           FROM leadgen_funnel_variants v
-           JOIN leadgen_funnels f ON f.id = v.funnel_id
-          WHERE v.funnel_id = ? AND v.status = 'active'
-          ORDER BY v.variant_label ASC, v.id ASC
+           FROM leadgen_funnels f
+           LEFT JOIN leadgen_funnel_variants v ON f.id = v.funnel_id
+          WHERE f.id = ?
+          ORDER BY (v.status = 'active') DESC, v.variant_label ASC, v.id ASC
           LIMIT 1`,
       )
       .bind(primaryFunnelId)
@@ -470,21 +503,16 @@ async function pickCanvasSeed(db: D1Database, primaryFunnelId: number | null): P
       const siteId = await firstActivatedSiteId(db, variant.quote_id);
       const frameContext: CanvasSeed["frameContext"] = {
         funnel_public_id: variant.funnel_public_id,
-        variant_public_id: variant.variant_public_id,
+        ...(variant.variant_public_id && { variant_public_id: variant.variant_public_id }),
         ...(siteId !== undefined ? { site_id: siteId } : {}),
       };
-      const shared = await firstSectionContentByOwner(db, "quote_id", variant.quote_id);
-      if (shared !== null) {
-        return { contentJson: shared, frameContext, isFixture: false };
-      }
-      const own = await firstSectionContentByOwner(db, "variant_id", variant.variant_id);
-      if (own !== null) {
-        return { contentJson: own, frameContext, isFixture: false };
-      }
-      return { contentJson: CANVAS_FIXTURE_CONTENT_JSON, frameContext, isFixture: true };
+      const section = await firstSectionContentByOwner(db, "quote_id", variant.quote_id)
+        ?? (variant.variant_id === null ? null : await firstSectionContentByOwner(db, "variant_id", variant.variant_id));
+      if (section) return { section, frameContext, isFixture: false };
+      return { section: { content_json: CANVAS_FIXTURE_CONTENT_JSON }, frameContext, isFixture: true };
     }
   }
-  return { contentJson: CANVAS_FIXTURE_CONTENT_JSON, frameContext: CANVAS_FIXTURE_FRAME_CONTEXT, isFixture: true };
+  return { section: { content_json: CANVAS_FIXTURE_CONTENT_JSON }, frameContext: CANVAS_FIXTURE_FRAME_CONTEXT, isFixture: true };
 }
 
 interface CanvasPreviewBody {
@@ -496,12 +524,16 @@ const CANVAS_DOC_HEAD = '<!doctype html><html><head><meta charset="utf-8"><style
 const CANVAS_DOC_BODY = "</style></head><body>";
 const CANVAS_DOC_END = "</body></html>";
 
-function canvasRequestBody(seed: CanvasSeed, themeId: string): string {
+function canvasRequestBody(seed: CanvasSeed, themeId: string, viewport?: "mobile" | "desktop"): string {
+  // The explicit funnel picker can reach a frameless, unthemed funnel.
+  // Its preview-only draft opts into the normal themed frame composition.
+  const frame = viewport && "funnel_public_id" in seed.frameContext
+    ? { ...seed.frameContext, draft_theme: { theme_id: themeId } } : seed.frameContext;
   return JSON.stringify({
-    content_json: seed.contentJson,
+    ...seed.section,
     theme_id: themeId,
-    frame_context: seed.frameContext,
-    viewport: "desktop",
+    frame_context: frame,
+    viewport: viewport ?? "desktop",
   });
 }
 
@@ -579,11 +611,66 @@ function badgeHtml(matches: VariantThemeUsage[]): string {
   return `<span style="font-size:9.5px;font-weight:800;letter-spacing:.4px;color:${color};background:${bg};padding:2px 7px;border-radius:10px">${escapeHtml(text)}</span>`;
 }
 
-function buildThemesHref(themeId: string, from: string): string {
-  const params = new URLSearchParams();
-  params.set("theme", themeId);
+function buildThemesHref(themeId: string, from: string, context?: URLSearchParams): string {
+  const params = new URLSearchParams(context);
+  if (themeId) params.set("theme", themeId);
   if (from !== "") params.set("from", from);
   return `/admin/leadgen/themes?${params.toString()}`;
+}
+
+type LibraryTab = "this-funnel" | "library" | "preview";
+
+function libraryHref(context: URLSearchParams, tab: LibraryTab, funnel?: string, device?: string): string {
+  const params = new URLSearchParams(context);
+  params.set("tab", tab);
+  if (funnel !== undefined) params.set("funnel", funnel);
+  if (device) params.set("device", device);
+  return "/admin/leadgen/themes?" + params.toString();
+}
+
+function renderLibraryNav(context: URLSearchParams, tab: LibraryTab): string {
+  const labels = { "this-funnel": "This funnel", library: "Library", preview: "Preview" } as const;
+  return `<nav class="tm-library-nav" aria-label="Saved themes">${(Object.keys(labels) as LibraryTab[]).map(key =>
+    `<a href="${escapeHtml(libraryHref(context, key))}"${key === tab ? ' aria-current="page"' : ""}>${labels[key]}</a>`,
+  ).join("")}</nav>`;
+}
+
+function funnelThemeName(funnel: SavedFunnelTheme, themes: Map<string, ThemeRecord>): string {
+  if (funnel.themeId) return themes.get(funnel.themeId)?.name ?? `Custom (kept) · ${funnel.themeId}`;
+  return funnel.hasInlineTheme ? "Own theme" : "Base design";
+}
+
+function renderLibraryFunnelTab(
+  tab: "this-funnel" | "preview", context: URLSearchParams, funnels: SavedFunnelTheme[],
+  target: SavedFunnelTheme | undefined, themes: Map<string, ThemeRecord>, canvasHtml: string,
+): string {
+  const preview = tab === "preview";
+  const device = context.get("device") === "desktop" ? "desktop" : "phone";
+  const label = (f: SavedFunnelTheme) => escapeHtml(f.quoteName + " · " + f.funnelName);
+  const options = funnels.map(f =>
+    `<option value="${escapeHtml(f.funnelPublicId)}" data-href="${escapeHtml(libraryHref(context, tab, f.funnelPublicId))}"${target === f ? " selected" : ""}>${label(f)}</option>`,
+  ).join("");
+  const picker = `<label>${preview ? "Preview this funnel in" : "Funnel"}
+    <select class="form-select" data-tm-funnel-picker${funnels.length ? "" : " disabled"}>
+      <option value="" disabled${target ? "" : " selected"}>${funnels.length ? "Choose a saved funnel…" : "No saved funnels"}</option>${options}
+    </select></label>`;
+  if (!preview) {
+    return `<section class="tm-library-page">${picker}${target ? `
+      <p>Theme · ${escapeHtml(funnelThemeName(target, themes))}</p>
+      <button type="button" class="btn btn-secondary" data-tm-save-funnel="${escapeHtml(target.funnelPublicId)}" data-funnel-name="${escapeHtml(target.funnelName)}">Save as a new theme</button>` : ""}</section>`;
+  }
+  const rows = funnels.map(f =>
+    `<li><a href="${escapeHtml(libraryHref(context, tab, f.funnelPublicId))}"${target === f ? ' aria-current="true"' : ""}>${label(f)}</a><span>${escapeHtml(funnelThemeName(f, themes))}</span></li>`,
+  ).join("");
+  const devices = (["phone", "desktop"] as const).map(d =>
+    `<a href="${escapeHtml(libraryHref(context, tab, target?.funnelPublicId, d))}"${device === d ? ' aria-current="true"' : ""}>${d === "phone" ? "Phone" : "Desktop"}</a>`,
+  ).join("");
+  const previewTheme = themes.get(context.get("theme") ?? "");
+  return `<section class="tm-library-page">${previewTheme ? `<h2>Preview with ${escapeHtml(previewTheme.name)}</h2>` : ""}
+    <div class="tm-library-funnels">${picker}
+    <h3>Saved funnels</h3><ul>${rows}</ul></div>
+    <div class="tm-device" role="group" aria-label="Show on"><strong>Show on</strong>${devices}</div>
+    <div class="tm-library-scroll"><div data-tm-device="${device}" style="width:${device === "phone" ? 390 : 1280}px">${canvasHtml}</div></div></section>`;
 }
 
 function nearestReadableColour(foreground: string, background: string): { hex: string; ratio: number } | null {
@@ -795,6 +882,7 @@ function renderLeftList(
   usage: VariantThemeUsage[],
   selectedId: string | null,
   from: string,
+  context: URLSearchParams,
 ): string {
   const cards =
     themes.length === 0
@@ -806,7 +894,7 @@ function renderLeftList(
             const cardStyle = active
               ? `border:2px solid ${TM_COLOR.cardActiveBorder};background:${TM_COLOR.cardActiveBg};border-radius:12px;padding:13px;cursor:pointer;box-shadow:0 2px 8px rgba(16,24,40,.08)`
               : `border:1px solid ${TM_COLOR.cardBorder};background:#fff;border-radius:12px;padding:13px;cursor:pointer`;
-            return `<a href="${escapeHtml(buildThemesHref(theme.id, from))}" style="${cardStyle};text-decoration:none;display:block">
+            return `<a href="${escapeHtml(buildThemesHref(theme.id, from, context))}" style="${cardStyle};text-decoration:none;display:block">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><span data-tm-name-label="${escapeHtml(theme.id)}" style="font-size:13.5px;font-weight:700;color:${TM_COLOR.cardName}">${escapeHtml(theme.name)}</span>${badgeHtml(matches)}</div>
           <div style="display:flex;gap:5px">${swatch(theme, "brand_primary", false)}${swatch(theme, "accent", false)}${swatch(theme, "page_bg", true)}${swatch(theme, "text", false)}</div>
         </a>`;
@@ -1495,6 +1583,10 @@ function renderCenterEditor(
         <input type="text" id="tm-theme-name" class="tm-name-input" data-tm-name data-theme-id="${escapeHtml(theme.id)}" value="${escapeHtml(theme.name)}" maxlength="80" aria-label="Theme name" style="font-size:21px;font-weight:800;color:${TM_COLOR.themeTitle};border:1px solid transparent;border-radius:6px;padding:2px 6px;margin:-2px -6px;background:transparent;min-width:0;flex:1 1 auto" />
       </div>
       <div style="font-size:12.5px;color:${TM_COLOR.themeUse};margin-bottom:24px">${escapeHtml(themeUseLine(matches))}</div>
+      <div class="tm-library-buttons">
+        <button type="button" class="btn btn-sm btn-outline" data-tm-rename>Rename</button>
+        <button type="button" class="btn btn-sm btn-outline" data-tm-copy="${escapeHtml(theme.id)}">Copy</button>
+      </div>
 
       <div id="tm-panel-colours">
       <div data-colour-tabs data-tm-subtabs role="group" aria-label="Colour settings">
@@ -1717,6 +1809,21 @@ function renderRightPanel(
 export const THEME_MGR_STYLES = `
 ${COLOUR_TOOLS_STYLE}
 ${THEME_FONT_PREVIEW_CSS}
+.tm-library-nav,.tm-library-page{background:var(--c-bg);color:var(--c-text)}
+.tm-library-nav,.tm-device,.tm-library-buttons{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.tm-library-nav{padding:6px 18px;border-bottom:1px solid var(--c-border)}
+.tm-library-nav a,.tm-device a{color:inherit;text-decoration:none;padding:5px 10px}
+.tm-library-nav [aria-current],.tm-device [aria-current]{font-weight:700;box-shadow:inset 0 -2px currentColor}
+.tm-library-buttons,.tm-device{margin-bottom:14px}
+.tm-library-page{padding:18px;overflow:auto;min-height:0;flex:1}
+.tm-library-page label{display:block;max-width:34em;font-weight:600}
+.tm-library-page select{display:block;width:100%;margin-top:4px}
+.tm-library-funnels ul{list-style:none;margin:4px 0 16px;padding:0;max-height:11em;overflow:auto}
+.tm-library-funnels li{display:flex;align-items:baseline;gap:14px;padding:4px 0}
+.tm-library-funnels [aria-current]{font-weight:700}
+.tm-library-scroll{max-width:100%;overflow:auto}
+.tm-library-scroll [data-tm-device]{margin:0 auto}
+.tm-library-scroll iframe{height:65vh}
 [data-tm-subtabs]{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 12px}
 [data-tm-subtabs] button{font:inherit;color:inherit;background:transparent;border:0;padding:4px 9px;cursor:pointer}
 [data-tm-subtabs] [aria-pressed="true"]{font-weight:700;box-shadow:inset 0 -2px currentColor}
@@ -1834,6 +1941,8 @@ export const DYN_SETTINGS_FIELDS_SCRIPT = `
 export const THEME_MGR_SCRIPT = `
 (function () {
   'use strict';
+
+  ${THEME_LIBRARY_ACTIONS}
 
   function showError(msg) {
     var el = document.getElementById('tm-error');
@@ -2509,16 +2618,31 @@ export const THEME_MGR_SCRIPT = `
   function wireNameInput() {
     var input = document.getElementById('tm-theme-name');
     if (!input) { return; }
+    var requestedName = input.value;
+    var rename = document.querySelectorAll('[data-tm-rename]')[0];
+    if (rename) rename.addEventListener('click', function () {
+      input.focus();
+      input.select();
+    });
+    input.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') input.blur();
+    });
     input.addEventListener('change', function () {
+      if (input.value === requestedName) return;
+      requestedName = input.value;
       var themeId = input.getAttribute('data-theme-id');
       var name = input.value;
       patchTheme(themeId, { name: name }, function (record) {
+        input.setAttribute('value', record.name);
+        if (requestedName === name) requestedName = record.name;
         if (input.value === name) { input.value = record.name; }
         var labels = document.querySelectorAll('[data-tm-name-label]');
         for (var i = 0; i < labels.length; i++) {
           if (labels[i].getAttribute('data-tm-name-label') === themeId) { labels[i].textContent = record.name; }
         }
         document.getElementById('tm-delete-theme').setAttribute('data-tm-delete-theme-name', record.name);
+      }, function () {
+        if (requestedName === name) requestedName = input.getAttribute('value');
       });
     });
   }
@@ -2542,8 +2666,61 @@ export const THEME_MGR_SCRIPT = `
   // fetch, no complex island" steer this whole script follows.
   function currentQueryParam(name) {
     var re = new RegExp('[?&]' + name + '=([^&]*)');
-    var m = window.location.search.match(re);
+    var m = (window.location.search || '').match(re);
     return m ? decodeURIComponent(m[1]) : '';
+  }
+
+  function openCreatedTheme(item) {
+    if (!item) return;
+    var params = ['theme=' + encodeURIComponent(item.id)];
+    ['from', 'embed', 'funnel'].forEach(function (key) {
+      var value = currentQueryParam(key);
+      if (value) params.push(key + '=' + encodeURIComponent(value));
+    });
+    window.location.href = '/admin/leadgen/themes?' + params.join('&');
+  }
+
+  function wireLibraryActions() {
+    var picker = document.querySelectorAll('[data-tm-funnel-picker]')[0];
+    if (picker) picker.addEventListener('change', function () {
+      var option = picker.options[picker.selectedIndex];
+      if (option && option.value) window.location.href = option.getAttribute('data-href');
+    });
+    var device = document.querySelectorAll('[data-tm-device]')[0];
+    if (device && window.ResizeObserver) {
+      // Keep the iframe's chosen viewport while fitting the whole page in the admin pane.
+      var fit = new window.ResizeObserver(function (entries) {
+        var available = entries[0].contentRect.width;
+        if (available > 0) device.style.zoom = String(Math.min(1, available / parseFloat(device.style.width)));
+      });
+      fit.observe(device.parentNode);
+    }
+    var copy = document.querySelectorAll('[data-tm-copy]')[0];
+    var own = document.querySelectorAll('[data-tm-save-funnel]')[0];
+    function wire(button, action) {
+      if (!button) return;
+      button.addEventListener('click', function () {
+        if (button.disabled) return;
+        button.disabled = true;
+        showError('');
+        saveQueue.then(action).then(openCreatedTheme).catch(function (err) {
+          showError(err.message || 'Could not save the new theme.');
+        }).then(function () { button.disabled = false; });
+      });
+    }
+    wire(copy, function () {
+      return readLibraryTheme(copy.getAttribute('data-tm-copy')).then(function (record) {
+        var name = record.name + ' (copy)';
+        if (name.length > 80) {
+          name = window.prompt('Name the copy (up to 80 characters)', record.name.slice(0, 73) + ' (copy)');
+          if (name === null) return null;
+        }
+        return createLibraryTheme(Object.assign({}, record, { name: name }));
+      });
+    });
+    wire(own, function () {
+      return saveFunnelTheme(own.getAttribute('data-tm-save-funnel'), own.getAttribute('data-funnel-name'));
+    });
   }
 
   function wireDeleteTheme() {
@@ -2583,7 +2760,6 @@ export const THEME_MGR_SCRIPT = `
     var btn = document.getElementById('tm-new-theme');
     if (!btn) { return; }
     btn.addEventListener('click', function () {
-      var fromVal = btn.getAttribute('data-from') || '';
       var payload = {
         name: 'New theme',
         roles: {
@@ -2595,21 +2771,7 @@ export const THEME_MGR_SCRIPT = `
       };
       btn.disabled = true;
       showError('');
-      fetch('/api/admin/leadgen/themes', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      }).then(function (res) {
-        return res.json().then(function (data) {
-          if (!res.ok) {
-            var msg = (data && data.error) ? data.error : 'Create failed';
-            throw new Error(msg);
-          }
-          var qs = 'theme=' + encodeURIComponent(data.item.id);
-          if (fromVal) { qs += '&from=' + encodeURIComponent(fromVal); }
-          window.location.href = '/admin/leadgen/themes?' + qs;
-        });
-      }).catch(function (err) {
+      createLibraryTheme(payload).then(openCreatedTheme).catch(function (err) {
         btn.disabled = false;
         showError(err && err.message ? err.message : 'Network error');
       });
@@ -2754,6 +2916,7 @@ export const THEME_MGR_SCRIPT = `
   wireColourSources();
   wireNameInput();
   wireAdvancedToggle();
+  wireLibraryActions();
   wireNewTheme();
   wireDeleteTheme();
 }());
@@ -2797,13 +2960,27 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   // strictly additive gating, not a replacement of the existing route.
   const embed = c.req.query("embed") === "1";
 
-  const [listRes, usage] = await Promise.all([
+  const [listRes, usage, funnels] = await Promise.all([
     apiJson<ThemesListBody>(env, "/api/admin/leadgen/themes"),
     scanVariantThemeUsage(env.DB),
+    listSavedFunnels(env.DB),
   ]);
   const themes = listRes.ok ? listRes.body.items : [];
   const selected = pickSelectedTheme(themes, requestedTheme);
   const themesById = new Map(themes.map((t) => [t.id, t]));
+  const requestedTab = c.req.query("tab");
+  const tab: LibraryTab = requestedTab === "this-funnel" || requestedTab === "preview" ? requestedTab : "library";
+  const context = new URLSearchParams();
+  if (selected) context.set("theme", selected.id);
+  if (from) context.set("from", from);
+  if (embed) context.set("embed", "1");
+  const funnelId = c.req.query("funnel");
+  if (funnelId) context.set("funnel", funnelId);
+  const desktop = c.req.query("device") === "desktop";
+  if (desktop) context.set("device", "desktop");
+  const primary = selected && primaryUsage(usageForTheme(usage, selected.id));
+  const target = funnelId ? funnels.find(f => f.funnelPublicId === funnelId)
+    : funnels.find(f => f.funnelId === primary?.funnelId) ?? (tab === "preview" ? funnels[0] : undefined);
   ensureDynamicRegistered();
   const sections = dynThemeTabSections();
   const tabs = DYN_THEME_GROUP_KEYS.flatMap(key => {
@@ -2817,14 +2994,17 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
 
   // §8.4 live canvas: resolved ONLY for a selected theme (no theme selected
   // ⇒ nothing to preview, same as the pre-existing empty-state leg below).
-  let canvasHtml = "";
-  if (selected !== null) {
-    const matches = usageForTheme(usage, selected.id);
-    const primary = primaryUsage(matches);
-    const seed = await pickCanvasSeed(env.DB, primary?.funnelId ?? null);
-    const requestBody = canvasRequestBody(seed, selected.id);
-    const preview = await fetchCanvasPreview(env, requestBody);
-    canvasHtml = renderCanvasFrame(preview, seed.isFixture, requestBody);
+  let canvasHtml = selected ? "Choose a saved funnel to preview." : "Save a theme to preview it here.";
+  if (selected && (tab === "library" || (tab === "preview" && target))) {
+    const seed = await pickCanvasSeed(env.DB, (tab === "preview" ? target : primary)?.funnelId ?? null);
+    if (tab === "preview" && seed.isFixture) {
+      canvasHtml = "This funnel has no sections to preview.";
+    } else {
+      const viewport = tab === "preview" ? (desktop ? "desktop" : "mobile") : undefined;
+      const requestBody = canvasRequestBody(seed, selected.id, viewport);
+      const preview = await fetchCanvasPreview(env, requestBody);
+      canvasHtml = renderCanvasFrame(preview, seed.isFixture, requestBody);
+    }
   }
 
   // P8-CLOSE SLICE F-A: the EMPTY-state centre keeps the 348px basis on
@@ -2834,23 +3014,25 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   // wrap the A/B rail underneath a page that has nothing to preview. Driven
   // at 1280: with no themes the three columns stay beside each other
   // (list 300 / centre 360 / rail 320 across .tm-body's 980).
-  const centerHtml =
-    selected !== null
+  const libraryBody = () => {
+    const centerHtml = selected !== null
       ? renderCenterEditor(selected, usageForTheme(usage, selected.id), canvasHtml, tabs, shapes)
       : `<div data-pin="8.4-center-pane" style="flex:1 1 348px;padding:28px;color:${TM_COLOR.footerText};font-size:13px">Create a theme to get started.</div>`;
-  const rightHtml =
-    selected !== null
+    const rightHtml = selected !== null
       ? renderRightPanel(selected.id, usage, themesById)
       : `<div style="flex:0 0 320px;background:#fff;border-left:1px solid ${TM_COLOR.topbarBorder}"></div>`;
 
-  const content = `<div class="tm-shell">
-  ${renderTopBar(from, embed)}
-  <div class="tm-body">
-    ${renderLeftList(themes, usage, selected?.id ?? null, from)}
+    return `<div class="tm-body">
+    ${renderLeftList(themes, usage, selected?.id ?? null, from, context)}
     ${centerHtml}
     ${rightHtml}
-  </div>
-</div>${selected ? colourBaseData() : ""}`;
+  </div>`;
+  };
+  const content = `<div class="tm-shell">
+  ${renderTopBar(from, embed)}
+  ${renderLibraryNav(context, tab)}
+  ${tab === "library" ? libraryBody() : renderLibraryFunnelTab(tab, context, funnels, target, themesById, canvasHtml)}
+</div>${selected && tab === "library" ? colourBaseData() : ""}`;
 
   // F13 (MAJOR-2): the clip reveal's include moved UP, out of this page and
   // out of quotes-tabs/themes.ts, into the two leadgen shells below — one
@@ -2859,7 +3041,7 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   // and the driven numbers are in clip-reveal.ts's header). Both shells still
   // interpolate `scripts` at the end of <body>, so this page's own island runs
   // after it exactly as before, and neither shell touches templates/layout.ts.
-  const slotScripts = selected ? [...shapes, ...sections].map(slot => slot.script).filter(Boolean).join("\n;\n") : "";
+  const slotScripts = selected && tab === "library" ? [...shapes, ...sections].map(slot => slot.script).filter(Boolean).join("\n;\n") : "";
   const scripts = THEME_MGR_SCRIPT + (embed ? TM_EMBED_SCRIPT : "") + slotScripts;
 
   return c.html(
