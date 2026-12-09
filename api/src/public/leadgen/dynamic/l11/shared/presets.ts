@@ -506,8 +506,9 @@ const facebookWalk: WalkPlan = {
   email_given: [walkCell("Lead", [metaVisitor, moment("em", "email", "user_data", hashed),
     answer("fn", "first_name", "user_data", hashed)], { how_often: "session", browser_only: true })],
   screen_seen: [walkCell("ViewContent", [...metaContext, fixed("content_name", "quiz_v3_results", "custom")], { ...metaSession, ...resultsScreen })],
-  checkout_opened: [walkCell("InitiateCheckout", [...metaContext, moment("value", "price", "custom"), moment("currency", "currency", "custom")],
-    { ...metaSession, require: ["value"] })],
+  // Walk 6620ff0 runtime.ts:394–399 reads the visitor's entered email even while sign-up is pending.
+  checkout_opened: [walkCell("InitiateCheckout", [...metaContext, answer("em", "email", "user_data", hashed),
+    moment("value", "price", "custom"), moment("currency", "currency", "custom")], { ...metaSession, require: ["value"] })],
   purchase: [walkCell("Purchase", [...metaContext, ready("em", "account_email", "user_data", hashed),
     answer("fn", "first_name", "user_data", hashed), ready("value", "predicted_value", "custom"), moment("actual_amount", "amount", "custom"),
     moment("currency", "currency", "custom"), moment("content_name", "content_name", "custom"),

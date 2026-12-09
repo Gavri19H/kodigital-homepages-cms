@@ -70,9 +70,9 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
   // A typed answer is reported once, with its final value, when the visitor moves on
   // (live sends one quiz answer per question). Keystrokes, the commit and a unit switch
   // all reach the answer hook. Answers picked from choices are reported at once.
-  const typed = new Map<string, [number, () => void]>();
-  // The email each question last reported, so a commit never repeats it.
-  const emailed = new Map<string, string>();
+  const typed = new Map<string, [number, (only?: "email") => void]>();
+  const emailed = new Map<Part, Set<string>>();
+  let shownPage = engine.current();
   let firstAnswer = true;
   let completed = false;
   let leftLastQuestion = false;
@@ -101,6 +101,12 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
 
   function screenEnter(index: number, section: LgSectionConfig, el: HTMLElement) {
     if (visits.has(index)) return;
+    if (shownPage !== engine.current()) {
+      shownPage = engine.current();
+      // showPageSections walks DOM order. A jump can show its destination before
+      // screenLeave runs on the email field. Capture that visit's email first.
+      for (const [at, send] of typed.values()) if (visits.has(at)) send("email");
+    }
     if ((leftLastQuestion || (quizEnd >= 0 && inQuiz)) && index > lastQuestion) complete();
     if (index <= quizEnd) inQuiz = true;
     leftLastQuestion = false;
@@ -140,11 +146,13 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
 
   function emailGiven(key: string, question: ReturnType<typeof questionAt>, value: unknown) {
     const email = String(value).trim();
-    const id = question?.part.question_id;
     if (!question || secretKeys.has(key) || formatKindFor(question.part) !== "email" ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || emailed.get(id!) === email) return;
-    emailed.set(id!, email);
-    emit("email_given", { email }, question.index, id);
+      !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return;
+    const sent = emailed.get(question.part) ?? new Set<string>();
+    if (sent.has(email)) return;
+    sent.add(email);
+    emailed.set(question.part, sent);
+    emit("email_given", { email }, question.index, question.part.question_id);
   }
 
   // The visitor moves on from the shown screens (Continue, auto-advance) or from one screen.
@@ -177,10 +185,11 @@ export function createEmitters(engine: LgDynEngineApi, plan: PublicConnectorsPla
     const question = questionAt(key, engine.current());
     const index = question?.index ?? engine.current();
     const secret = secretKeys.has(key);
-    const send = () => {
+    const send = (only?: "email") => {
       // A link-filled email was never changed by the visitor: it is given when the
       // visitor moves on, as a typed one is on change (never twice).
       emailGiven(key, question, value);
+      if (only === "email") return;
       const first = firstAnswer && (secret || isAnswered(value));
       if (first) firstAnswer = false;
       emit("answer", {
