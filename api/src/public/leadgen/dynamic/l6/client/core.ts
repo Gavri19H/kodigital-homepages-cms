@@ -3,6 +3,8 @@ import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import type { answerRefNames } from "../../l1/answer-key";
 import type { ScopedVars } from "../../l1/client/fill";
 import { notifyVars } from "../../l1/client/resolve";
+import { countUpIsOn } from "../../l3/client/count-up";
+import { countUpText, parseNumberTokens } from "../../l3/client/count-up-core";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS, EVENT_UNIT_CHOSEN, EVENT_VISUAL_FINISHED } from "../../shared/actions";
 import { markRuleHost } from "../../shared/part-rule";
 import type { ValueRef, VisualKind, VisualProps } from "../visual-model";
@@ -24,6 +26,7 @@ export function themeColor(token: VisualToken, theme = getComputedStyle(document
 
 interface VisualComponent extends TextComponent {
   dyn_id?: string;
+  dyn?: TextComponent["dyn"] & { count_up?: { from?: number } };
 }
 
 export interface VisualCtx {
@@ -32,12 +35,15 @@ export interface VisualCtx {
   comp: VisualComponent;
   props: VisualProps;
   section: string;
+  answers(): Readonly<Record<string, unknown>>;
   value(ref?: ValueRef): number | undefined;
   publishShownCount(count: number): void;
   nonnumericLabel(ref?: ValueRef): string | undefined;
   text(raw?: string): string;
   format(value: unknown, ref?: ValueRef, defaultFormat?: string, fallback?: string): string;
-  color(token: VisualToken): string;
+  /** Prepare the formatted number once. Its drawer supplies the fill progress. */
+  countUp?(el: HTMLElement, value: string, prefix?: string, suffix?: string): (progress: number) => void;
+  color(token: VisualToken | "card_background" | "button_primary_text"): string;
   svg(tag: string, attrs: Record<string, string | number>): SVGElement;
   reduced: boolean;
 }
@@ -98,7 +104,8 @@ function scoped<T>(runtime: LgDynRuntime, host: HTMLElement, read: () => T): T {
   }
 }
 
-function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProps, host: HTMLElement, root: HTMLElement, part: string, config?: LgPublicConfig): VisualCtx {
+function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProps, host: HTMLElement, root: HTMLElement, part: string,
+  answers: VisualCtx["answers"], config?: LgPublicConfig): VisualCtx {
   const override = "--lg-dyn-visual-line";
   // The part's own colour is fixed when it renders. An inherited one is read
   // per draw: a ranked list item can set or change it after this part rendered.
@@ -106,6 +113,7 @@ function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProp
   const line = () => (own || getComputedStyle(root).getPropertyValue(override)).trim();
   const theme = getComputedStyle(document.documentElement);
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const option = comp.dyn?.count_up;
   const spans = comp.dyn?.vars?.spans ?? {};
   const text = window.__LG_DYN__.l6Text;
   const values = new Map<string, unknown>();
@@ -118,7 +126,16 @@ function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProp
     formats.set(ref, formats.has(ref) && formats.get(ref) !== format ? undefined : format);
   }
   return {
-    host, comp, props,
+    host, comp, props, answers,
+    countUp: (props.kind === "bars" || props.kind === "scale") && countUpIsOn(option)
+      ? (el, value, prefix = "", suffix = "") => {
+        const tokens = parseNumberTokens(value);
+        const from = option.from ?? 0;
+        return progress => {
+          const label = prefix + countUpText(value, tokens, from, motion.matches ? 1 : progress) + suffix;
+          if (el.textContent !== label) el.textContent = label;
+        };
+      } : undefined,
     section: host.closest("[data-lg-section-id]")?.getAttribute("data-lg-section-id") ?? "",
     get reduced() { return motion.matches; },
     value(ref) {
@@ -178,6 +195,8 @@ function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProp
       return result !== undefined && (chosen || result !== String(value)) ? result : fallback;
     },
     color(token) {
+      if (token === "card_background") return "var(--lg-dyn-role-card_background,var(--lg-card))";
+      if (token === "button_primary_text") return "var(--lg-dyn-role-button_primary_text)";
       const picked = token === "line" && line();
       return picked || themeColor(token, theme);
     },
@@ -215,15 +234,19 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
     const caption = count?.hidden ? undefined : count;
     const percent = fill.show === "percent";
     const endRef = ctx.props.end ?? (kind === "scale" ? ctx.props.start : undefined);
-    const end = caption && !percent ? ctx.value(endRef) ?? 0 : 0;
+    const endValue = caption && !percent ? ctx.value(endRef) : undefined;
+    const end = endValue ?? 0;
     const nonnumeric = caption && !percent ? ctx.nonnumericLabel(endRef) : undefined;
     const numbers = caption && !percent ? new Intl.NumberFormat(document.documentElement.lang || undefined) : undefined;
+    const countUp = caption && numbers && endValue !== undefined
+      ? ctx.countUp?.(caption, ctx.format(end, endRef, undefined, numbers.format(end))) : undefined;
     const messages = fill.messages?.map(raw => ctx.text(raw));
     let fallbackFraction: number | undefined;
     let lastCount: number | undefined;
     return (t: number, refreshing?: boolean) => {
       const drawn = drawing.frame(t, refreshing);
-      if (caption) {
+      if (countUp) countUp(t);
+      else if (caption) {
         let n = end * t;
         if (percent) {
           if (fill.mode === "time" || (drawn === undefined && ctx.props.max === undefined)) n = Math.floor(100 * t);
@@ -353,8 +376,12 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
       frame = prepare();
       announce(draw(progress, true));
     },
-    answer() {
-      if (held !== undefined) return;
+    answer(keepProgress = false) {
+      if (held !== undefined || keepProgress) {
+        // The answer can change row visibility while the fill stays on its current frame.
+        if (kind === "bars" && ctx.props.bars?.items.some(item => item.conditional)) this.refresh();
+        return;
+      }
       frame = prepare();
       if (raf !== undefined) {
         // Keep the authored finish time without painting over the new answer.
@@ -373,6 +400,7 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
   const parts = new Map<string, WeakMap<HTMLElement, Visual>>();
   const visible = new Map<string, Visual[]>();
   let config: LgPublicConfig | undefined;
+  let answers: VisualCtx["answers"] = () => ({});
   // The open pop-up's screen (L7 emits these moments on window). Its own Visuals keep running.
   let popup: string | undefined;
   function eachVisible(run: (visit: Visual, section: string) => void) {
@@ -424,6 +452,7 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
   return {
     boot(engine) {
       config = engine.config;
+      answers = () => engine.answers();
       for (const section of visible.keys()) leave(section);
       parts.clear();
     },
@@ -436,7 +465,7 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
       const part = comp.dyn_id ?? host.getAttribute("data-lg-dyn-id") ?? comp.question_id;
       const byHost = parts.get(part) ?? new WeakMap<HTMLElement, Visual>();
       const root = visualRoot(host);
-      const ctx = context(runtime, comp, props, host, root, part, config);
+      const ctx = context(runtime, comp, props, host, root, part, answers, config);
       byHost.set(host, visual(runtime, ctx, root, part, drawer));
       parts.set(part, byHost);
       return true;
@@ -460,7 +489,7 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
       if (unitChange?.key === key) {
         const unchanged = (typeof value === "string" || typeof value === "number") && String(value) === unitChange.value;
         unitChange = undefined;
-        if (unchanged) return;
+        if (unchanged) return eachVisible(v => v.answer(true));
       }
       eachVisible(v => v.answer());
     },

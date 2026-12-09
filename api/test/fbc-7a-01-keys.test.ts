@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
 import { KEYS_7A } from "../src/public/leadgen/dynamic/keys/7a";
 
-it("exports 72 distinct ids and leaves the three dropped ids vacant", () => {
+it("exports 73 distinct ids and leaves the three dropped ids vacant", () => {
   const ids = KEYS_7A.map(({ id }) => id);
-  expect(ids).toHaveLength(72); // contract ENGINE-EXT L1-G4-16, L7a-33
+  expect(ids).toHaveLength(73); // contract ENGINE-EXT L1-G4-35, L7a-34
   expect(new Set(ids).size).toBe(ids.length);
   for (const dropped of ["K7a-20", "K7a-21", "K7a-52"]) {
     expect(ids).not.toContain(dropped);
@@ -84,6 +84,7 @@ it("pins every record and stored path in registry order", () => {
     ["K7a-73", "part-type:Visual", "props.scale.marker_look"],
     ["K7a-74", "part-type:PlanStages", "props.tabs_look"],
     ["K7a-75", "part-type:Visual", "props.ring.look"], // contract ENGINE-EXT L1-G4-16, L7a-33
+    ["K7a-76", "part-type:Visual", "props.bars.items[].conditional"], // contract ENGINE-EXT L1-G4-35, L7a-34
   ]);
 });
 

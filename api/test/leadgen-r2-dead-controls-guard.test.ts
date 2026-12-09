@@ -81,12 +81,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createContext, runInContext } from "node:vm";
 
-import { describe, expect, it } from "vitest";
+import { Hono } from "hono";
+import { parse as parseCss } from "postcss";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   classifyDiffByTarget,
   declaredFields as declaredFieldsOf,
   describeCoord,
+  specIfMatches,
+  visibleDiffCoords,
   visibleDiffAnyViewport,
   visibleFingerprint,
   visiblePage,
@@ -96,7 +100,12 @@ import {
   type DiffCoord,
   type PaintedEl,
 } from "./helpers/leadgen-visible-paint";
+import { buildEnv, makeFakeDb } from "./helpers/admin-test-kit";
+import { makeResolved } from "./helpers/leadgen-analytics-harness";
+import { miniDocument, MiniNode } from "./helpers/mini-dom";
 
+import type { Env } from "../src/env";
+import type { PublicSiteVariables } from "../src/public/middleware";
 import { ROLE_META } from "../src/admin/leadgen/quotes-tabs/shared";
 import { themePresetResolveSnippet } from "../src/admin/leadgen/quotes-tabs/theme-preset-resolve";
 
@@ -111,6 +120,15 @@ import type { FrameConfig } from "../src/public/leadgen/designs/frames";
 import * as themeModule from "../src/public/leadgen/designs/theme";
 import { resolveTokens, validateTheme } from "../src/public/leadgen/designs/theme";
 import type { ThemeJson, ThemeRecord } from "../src/public/leadgen/designs/theme";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { LG_DYN_ENGINE_JS } from "../src/public/leadgen/dynamic/client/dyn-engine.generated";
+import type { LgDynEngineApi, LgDynRuntime } from "../src/public/leadgen/dynamic/client/hooks";
+import { NUMBER_LOOK_OPTIONS, TOAST_OPTIONS } from "../src/public/leadgen/dynamic/l5/looks";
+import type { OfferAnswer } from "../src/public/leadgen/dynamic/l9/client/price";
+import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
+import { __resetDynamicRegistryForTests, dynThemeGroups } from "../src/public/leadgen/dynamic/registry";
+import { ACTION_OPEN_POPUP } from "../src/public/leadgen/dynamic/shared/actions";
+import { serveFunnelShell } from "../src/public/leadgen/serve";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.join(HERE, "..", "src", "public", "leadgen", "designs");
@@ -172,7 +190,7 @@ function themeControlVocabulary(field: string): readonly string[] {
 // ---------------------------------------------------------------------------
 
 const PROBE_NODES: LeadgenComponentNode[] = [
-  { type: "FreeTextQuestion", question_id: "probe_text", question_key: "probe", internal_field: "probe" },
+  { type: "FreeTextQuestion", question_id: "probe_text", question_key: "probe", internal_field: "probe", props: { label: "Name" } },
   { type: "ContinueButton", question_id: "probe_continue" },
   {
     type: "TwoButtonYesNo",
@@ -213,8 +231,11 @@ function paintedForThemeControls(controls: Record<string, string>): string {
   return `${css}\n${html}`;
 }
 
-// The record every probe mutates ONE key of (all three real defaults).
-const BASE_CONTROLS: Record<string, string> = { field_height: "medium", button_size: "m", corners: "rounded" };
+// Each probe mutates one control on a complete saved record.
+const BASE_CONTROLS: Record<string, string> = {
+  field_height: "medium", button_size: "m", corners: "rounded",
+  field_look: "outline", field_label: "above_field", field_focus_role: "brand_primary",
+};
 
 // ---------------------------------------------------------------------------
 // PROBE 2 — an element-F brand-logo prop's painted output, through the real
@@ -413,7 +434,10 @@ describe("R2 F-2 dead-control guard — theme.controls", () => {
 
   it("enumerates the controls STRUCTURALLY from the ThemeRecordControls interface (never a hand-listed set)", () => {
     expect(fields.length).toBeGreaterThanOrEqual(3);
-    expect(fields.map((f) => f.name).sort()).toEqual(["button_size", "corners", "field_height"]);
+    // contract dead-controls guard, L8a-42
+    expect(fields.map((f) => f.name).sort()).toEqual([
+      "button_size", "corners", "field_focus_role", "field_height", "field_label", "field_look",
+    ]);
     // The base every probe mutates one key of must itself be complete — a new
     // control with no base value would silently probe a malformed record.
     for (const field of fields) {
@@ -737,7 +761,7 @@ describe("R2 F-2 dead-control guard — the guard itself fails on a NEW dead con
 //      (THEME_RECORD_ROLE_KEYS), `typography` (ThemeRecordTypography),
 //      `controls` (ThemeRecordControls — also covered by the byte probes
 //      above), `spacing`, `extra_roles` (THEME_RECORD_EXTRA_ROLE_KEYS) and
-//      `button_style` (ThemeRecordButtonStyle).
+//      `button_style` (ThemeRecordButtonStyle), and `dyn` (one key per registered theme group).
 //      NOT keys: `id` / `name` — record identity, not design language.
 //   C. FRAME CONFIG — `EffectiveFrameConfig`'s `template` plus every member
 //      whose declared type is a `Frame…Config` group interface, expanded
@@ -927,11 +951,45 @@ const THEME_RECORD_NON_KEYS: ReadonlyArray<{ member: string; reason: string }> =
   { member: "name", reason: "the preset's label in the picker; it names the record, it does not style the funnel." },
 ];
 
+// This legacy file normally runs with the dynamic lanes disabled. Discover the
+// same groups as the visitor, then restore that isolation for the classic probes.
+const originalLanesOff = globalThis.__LG_DYN_LANES_OFF__;
+function enableThemeGroups(): void {
+  globalThis.__LG_DYN_LANES_OFF__ = false;
+  ensureDynamicRegistered();
+}
+
+function restoreLanes(): void {
+  __resetDynamicRegistryForTests();
+  globalThis.__LG_DYN_LANES_OFF__ = originalLanesOff;
+}
+
+function dynamicRecordKeys(member: DeclaredField): KeySpec[] {
+  try {
+    enableThemeGroups();
+    const keys = new Set(dynThemeGroups().map(group => group.key));
+    // The intersection also declares named members (currently shape). Keep
+    // them in the sweep even if a registration disappears.
+    for (const match of member.typeText.matchAll(/\b(\w+)\??\s*:/g)) {
+      keys.add(match[1]!);
+    }
+    return [...keys].map(key => ({
+      group: member.name, key: `${member.name}.${key}`, values: DYN_THEME_PROBES[key]?.values ?? [],
+    }));
+  } finally {
+    restoreLanes();
+  }
+}
+
 function themeRecordKeys(): KeySpec[] {
   const skipped = new Set(THEME_RECORD_NON_KEYS.map((n) => n.member));
   const out: KeySpec[] = [];
   for (const member of declaredFields(THEME_FILE, "ThemeRecord")) {
     if (skipped.has(member.name)) continue;
+    if (member.name === "dyn" && /^Record<string,\s*Record<string,\s*unknown>>/.test(member.typeText)) {
+      out.push(...dynamicRecordKeys(member));
+      continue;
+    }
     const roles = expandRoleMap(member.typeText);
     if (roles !== null) {
       for (const role of roles) out.push({ group: member.name, key: `${member.name}.${role}`, values: PROBE_COLOURS });
@@ -1482,11 +1540,15 @@ function paintedForInlineKey(spec: KeySpec, value: unknown): SweepPage {
 
 function paintedForRecordKey(spec: KeySpec, value: unknown): SweepPage {
   const record = setDotted(SWEEP_RECORD_BASE() as unknown as Record<string, unknown>, spec.key, value);
-  return sweepPage({
+  const page = sweepPage({
     theme: { theme_id: (record["id"] as string) },
     record: record as unknown as ThemeRecord,
     frame: roleInUseFrame(spec.key),
+    nodes: spec.key === "controls.field_label" ? PROBE_NODES : undefined,
   });
+  // Drive the focused state of the real field at the same specificity as :focus.
+  if (spec.key === "controls.field_focus_role") page.css = page.css.replaceAll(".lg-input:focus{", ".lg-input[data-lg-input]{");
+  return page;
 }
 
 function deepMerge(into: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> {
@@ -1545,6 +1607,204 @@ function deadUnderVisiblePaint(
   return dead;
 }
 
+interface DynThemeProbe {
+  values: readonly Record<string, unknown>[];
+  target: string;
+  property: string;
+  parts?: Record<string, unknown>[];
+  frame?: Record<string, unknown>;
+  packs?: string[] | "all";
+}
+
+const numberQuestion = { type: "NumberInputQuestion", question_id: "number", question_key: "number", internal_field: "number" };
+const answerPair = { type: "TwoButtonYesNo", question_id: "answer", question_key: "answer", internal_field: "answer",
+  answer_type: "boolean" };
+
+const probeOffer: OfferAnswer = {
+  offer: { id: "lgpo_" + "0".repeat(26), name: "Probe", mode: "test", provider: "stripe",
+    wallets: { apple_pay: false, google_pay: false } },
+  currency: { code: "USD", display: "USD", rate: 1, decimals: 2 },
+  products: [{ id: "basic", key: "basic", name: "Basic", kind: "subscription", addon: false,
+    regular_cents: 100, interval: { unit: "month", count: 1 } }],
+  price_lists: [], applied: {}, arm: "fixed", ticket: "probe",
+};
+
+// Inputs and surfaces for the groups discovered by dynamicRecordKeys. A new
+// registration without a fixture gets its own failing test. Every pair changes
+// a single setting and must reach the indicated property on a visible element.
+const DYN_THEME_PROBES: Readonly<Record<string, DynThemeProbe>> = {
+  motion: {
+    values: [{ enter: "none" }, { enter: "fade_up" }], target: '[data-question-id="answer"]', property: "opacity",
+    parts: [{ ...answerPair, props: { dyn: { motion: { loop: "pulse" } } } }],
+  },
+  card_look: {
+    values: [{ picture: "square" }, { picture: "rounded" }], target: ".lg-card-img", property: "border-radius",
+    parts: [{ type: "ImageCardAnswerGrid", question_id: "photo", internal_field: "photo",
+      choices: [{ label: "Lake", value: "lake", analytics_id: "lake", imageMediaId: "lake.png" }] }],
+  },
+  toast: {
+    values: TOAST_OPTIONS.corner.map(corner => ({ corner })), target: "[data-l2-toast]", property: "border-radius", packs: ["l2"],
+    parts: [{ ...answerPair, props: { dyn: { after_answer: { then: "message_stay", messages: { true: { text: "Thank you" } } } } } }],
+  },
+  number_look: {
+    values: NUMBER_LOOK_OPTIONS.look.map(look => ({ look })), target: 'input[data-question-id="number"]', property: "font-size",
+    parts: [numberQuestion], packs: "all",
+  },
+  visuals: {
+    values: PROBE_COLOURS.map(line => ({ line })), target: "[data-lg-dyn-progress] div", property: "background-color",
+    frame: { progress: { style: "dyn_counter" } }, packs: ["l6-progress"],
+  },
+  popups: {
+    values: [{ backdrop: 20 }, { backdrop: 80 }], target: ".lg-dyn-popup-backdrop", property: "background-color", packs: ["l7"],
+  },
+  checkout: {
+    values: [{ badge: "success" }, { badge: "error" }], target: "[data-l9-badge]", property: "background",
+    parts: [{ type: "Checkout", id: "plans", props: { source: { offer: probeOffer.offer.id },
+      show: { plans: true, payment: false, summary: false, guarantee: false }, items: { basic: { badge: "Monthly" } } } }],
+    packs: ["l9-layout", "l9-payment", "l9"],
+  },
+  shape: {
+    values: [{ radius_px: 4 }, { radius_px: 24 }], target: ".lg-input", property: "border-radius", parts: [numberQuestion],
+  },
+  links: {
+    values: PROBE_COLOURS.map(colour => ({ colour })), target: ".lg-frame-freetext a", property: "color",
+    frame: { free_text: [{ id: "details", slot: "above_section",
+      blocks: [{ type: "paragraph", html: '<a href="/details">Read more</a>' }] }] },
+  },
+};
+
+// Serve the same composed funnel twice, including the stylesheet, projected
+// config and pack URLs the real route chooses for each saved record.
+async function dynThemeDocument(key: string, probe: DynThemeProbe, value: unknown) {
+  const theme = setDotted(SWEEP_RECORD_BASE() as unknown as Record<string, unknown>, key, value) as unknown as ThemeRecord;
+  const id = "0".repeat(26);
+  const popup = key === "dyn.popups";
+  const resolved = makeResolved((popup ? [id, "1".repeat(26)] : [id]).map(s => ({ public_id: "lgs_" + s, content_version: 1 })));
+  resolved.funnel.public_id = "lgf_" + id;
+  resolved.variant.public_id = "lgn_" + id;
+  resolved.quote.public_id = "lgq_" + id;
+  resolved.funnel.theme_json = JSON.stringify({ theme_id: theme.id });
+  resolved.funnel.frame_config_json = JSON.stringify({ template: "centered", ...probe.frame });
+  for (const { section } of resolved.sections) {
+    section.headline_text = "Probe";
+    section.content_json = JSON.stringify({ components: probe.parts ?? [answerPair] });
+  }
+  if (popup) {
+    resolved.popups = resolved.sections.splice(1);
+    resolved.popups[0]!.section.display_mode = "popup";
+  }
+  if (key === "dyn.visuals") resolved.dyn = { quote: { progress: { counter: { hide_on: [] } } } };
+  const app = new Hono<{ Bindings: Env; Variables: PublicSiteVariables }>();
+  app.get("/lg", c => {
+    c.set("siteContext", { siteId: "site-1", site_id: "site-1", hostname: "probe.example", status: "active",
+      vertical_slug: "health", content_version: 1, settings_version: 1 });
+    return serveFunnelShell(c, null, { resolved, shell: { themeRecord: theme, answerMapVersions: {}, clickEvents: false } });
+  });
+  const response = await app.request("/lg", {}, buildEnv(makeFakeDb().db));
+  expect(response.status).toBe(200);
+  return miniDocument(await response.text());
+}
+
+// Give the shipped pack hooks the DOM operations they use. The record is
+// never supplied to a hook: its only source of theme values is the served CSS.
+async function mountThemeConsumer(doc: ReturnType<typeof miniDocument>, key: string, packs: NonNullable<DynThemeProbe["packs"]>) {
+  const vars = new Map<string, string>();
+  parseCss(doc.getElementById("lg-dyn-theme")!.textContent).walkRules(":root", rule => {
+    if (rule.parent?.type === "root") rule.walkDecls(decl => { vars.set(decl.prop, decl.value); });
+  });
+  const wire = (node: MiniNode) => {
+    const dataAttr = (name: string) => "data-" + name.replace(/[A-Z]/g, ch => "-" + ch.toLowerCase());
+    Object.defineProperty(node, "id", { get: () => node.getAttribute("id") ?? "", set: (v: string) => node.setAttribute("id", v) });
+    return Object.assign(node, {
+      dataset: new Proxy({}, {
+        get: (_, name: string) => node.getAttribute(dataAttr(name)) ?? undefined,
+        set: (_, name: string, value: string) => { node.setAttribute(dataAttr(name), value); return true; },
+      }),
+      append: (child: MiniNode) => node.appendChild(child),
+      after(child: MiniNode) {
+        const parent = node.parentNode!;
+        parent.childNodes.splice(parent.childNodes.indexOf(node) + 1, 0, child);
+        child.parentNode = parent;
+      },
+      replaceChild(child: MiniNode, old: MiniNode) {
+        node.childNodes.splice(node.childNodes.indexOf(old), 1, child);
+        old.parentNode = null;
+        child.parentNode = node;
+      },
+      querySelectorAll(selector: string): MiniNode[] {
+        // MiniNode handles simple attributes; the number pack also excludes hidden proxy fields.
+        const not = /^([^,:]+):not\(\[([\w-]+)\]\)$/.exec(selector);
+        const matches = MiniNode.prototype.querySelectorAll.call(node, not?.[1] ?? selector);
+        return not ? matches.filter(el => !el.hasAttribute(not[2]!)) : matches;
+      },
+    });
+  };
+  doc.root.all().forEach(wire);
+  doc.createElement = tag => wire(new MiniNode(tag));
+  Object.assign(doc, { createComment: () => new MiniNode("#comment", 8) });
+  doc.readyState = "loading";
+  const location = new URL("https://probe.example/lg");
+  const window = Object.assign(new EventTarget(), { location, crypto });
+  const sandbox = createContext({
+    document: doc, window, location, crypto, URL, URLSearchParams, CustomEvent, CSS: { escape: String },
+    navigator: { language: "en" }, queueMicrotask,
+    HTMLElement: MiniNode, Element: MiniNode, matchMedia: () => ({ matches: false }),
+    dispatchEvent: window.dispatchEvent.bind(window), setTimeout: () => 1, clearTimeout() {},
+    console: { warn(...args: unknown[]) { throw new Error(args.join(" ")); } },
+    getComputedStyle: () => ({ getPropertyValue: (name: string) => vars.get(name) ?? "" }),
+    // Only the checkout price-list read has a response. Payment is off in this fixture.
+    fetch: async (url: string) => {
+      expect(url).toBe("/lg/dyn/l8/offer");
+      return Response.json(probeOffer);
+    },
+  });
+  const runtime: LgDynRuntime = runInContext(LG_DYN_ENGINE_JS + "\nwindow.__LG_DYN__", sandbox);
+  for (const script of doc.querySelectorAll("head script[src]")) {
+    const src = script.getAttribute("src");
+    const served = Object.entries(LG_DYN_PACKS).find(([, pack]) => src === "/lg/runtime/dyn/" + pack.file);
+    if (served && (packs === "all" || packs.includes(served[0]))) runInContext(served[1].js, sandbox);
+  }
+  const config = JSON.parse(doc.getElementById("lg-config")!.textContent);
+  runtime.c("boot", { config, answers: () => ({}), current: () => 0,
+    sectionEl: (i: number) => doc.querySelector(`[data-lg-index="${i}"]`) } as unknown as LgDynEngineApi);
+  if (key === "dyn.toast") runtime.c("answer", "answer", true);
+  if (key === "dyn.popups") runtime.actions[ACTION_OPEN_POPUP]?.({ section: config.sections[1].section_public_id });
+  if (key === "dyn.checkout") await new Promise<void>(resolve => setImmediate(resolve));
+  // MiniNode keeps JS style writes separate from its style attribute. Reflect
+  // those writes before passing the hydrated markup to the static cascade.
+  for (const node of doc.body!.all()) {
+    const writes = Object.entries(node.style).map(([name, v]) => name.replace(/[A-Z]/g, ch => "-" + ch.toLowerCase()) + ":" + v);
+    if (writes.length) node.setAttribute("style", [node.getAttribute("style"), ...writes].filter(Boolean).join(";"));
+  }
+}
+
+// The visible-paint resolver accepts one flat rule per line. Preserve source
+// order, including the pack styles after the chrome, at each measured width.
+function dynPaintPage(doc: ReturnType<typeof miniDocument>, width: number): SweepPage {
+  const rules: string[] = [];
+  for (const sheet of doc.querySelectorAll("style")) {
+    parseCss(sheet.textContent).walkRules(rule => {
+      const parent = rule.parent;
+      if (parent?.type !== "root") {
+        if (parent?.type !== "atrule" || parent.name !== "media") return;
+        const limit = /^\((min|max)-width:\s*(\d+)px\)$/.exec(parent.params);
+        if (limit) {
+          const pixels = Number(limit[2]);
+          if ((limit[1] === "max" && width > pixels) || (limit[1] === "min" && width < pixels)) return;
+        } else if (!parent.params.split(/\s+and\s+/).every(condition =>
+          /^\((?:scripting:\s*enabled|prefers-reduced-motion:\s*no-preference)\)$/.test(condition))) return;
+      }
+      const selector = rule.selector.replace(/:root\b/g, "html").replace(/=([\w-]+)\]/g, '="$1"]').replace(/\s+/g, " ");
+      const declarations = rule.nodes.filter(node => node.type === "decl").map(decl => decl.toString().trim());
+      rules.push(selector + "{" + declarations.join(";").replace(/\s*\n\s*/g, " ") + "}");
+    });
+  }
+  // Only visitor markup enters the fingerprint. Styles and the embedded
+  // config contain the authored value even if nothing on the page reads it.
+  const html = doc.root.innerHTML.replace(/<head>[\s\S]*?<\/head>/i, "").replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
+  return { css: rules.join("\n"), html };
+}
+
 const INLINE_KEYS = themeJsonKeys();
 const RECORD_KEYS = themeRecordKeys();
 const FRAME_KEYS = frameConfigKeys();
@@ -1574,27 +1834,29 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     expect(version?.typeText, "version is a single-valued discriminator").toBe("1");
   });
 
-  it("the ThemeRecord universe is the 25 keys R3 inventoried, expanded from ThemeRecord's own members", () => {
+  it("the ThemeRecord universe expands the declared members and registered dynamic theme groups", () => {
     const perGroup = new Map<string, number>();
     for (const k of RECORD_KEYS) perGroup.set(k.group, (perGroup.get(k.group) ?? 0) + 1);
     expect(Object.fromEntries([...perGroup].sort())).toEqual({
       button_style: 3,
-      controls: 3,
+      controls: 6, // contract dead-controls guard, L8a-42
+      dyn: 9, // contract dead-controls guard, L8a-42
       extra_roles: 7,
       roles: 7,
       spacing: 1,
       // Gap-fix G row 3: 4 -> 6 with typography.headline_px / headline_weight.
       typography: 6,
     });
-    expect(RECORD_KEYS.length, "R3: '25 ThemeRecord' + gap-fix G's 2 headline keys").toBe(27);
+    expect(RECORD_KEYS.length).toBe(39); // contract dead-controls guard, L8a-42
     expect(THEME_RECORD_NON_KEYS.map((n) => n.member).sort()).toEqual(["id", "name"]);
+    expect(() => expandRoleMap("Record<string, string>")).toThrow('role map key type "string" resolves to no exported vocabulary');
   });
 
-  it("the theme universe is R3's 59 keys — 56 more than the 3 this file used to enumerate", () => {
+  it("pins the combined inline and saved theme universe and the declared record control count", () => {
     // OWNER 2026-08-23: 59 -> 68 with the nine px axes.
     // Gap-fix G row 3: 68 -> 70 with the two record headline keys.
-    expect(INLINE_KEYS.length + RECORD_KEYS.length, "R3: 'all 59 theme keys'").toBe(70);
-    expect(declaredFields(THEME_FILE, "ThemeRecordControls").length, "the old enumeration").toBe(3);
+    expect(INLINE_KEYS.length + RECORD_KEYS.length).toBe(82); // contract dead-controls guard, L8a-42
+    expect(declaredFields(THEME_FILE, "ThemeRecordControls").length).toBe(6); // contract dead-controls guard, L8a-42
   });
 
   it("the FrameConfig universe is derived from EffectiveFrameConfig's own group members", () => {
@@ -1656,7 +1918,8 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     // other key here.
     // contract theme-header#N6, L8a-12 — header.background_role adds one design key.
     // contract theme-header#N2, L8a-13
-    expect(ENUMERATED_TOTAL).toBe(146); // contract theme-header#N8, L8a-14 — header.tagline_source adds one design key
+    // contract theme-header#N8, L8a-14 — header.tagline_source adds one design key
+    expect(ENUMERATED_TOTAL).toBe(158); // contract dead-controls guard, L8a-42
   });
 
   it("the probe page is a REAL funnel page — and renders none of the surfaces the mis-targeted keys hid behind", () => {
@@ -1673,6 +1936,44 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
         `the visitor can see .${cls}`,
       ).toBe(true);
     }
+  });
+});
+
+describe("R3 sweep — saved dynamic groups paint their visitor surfaces", () => {
+  beforeAll(enableThemeGroups);
+  afterAll(restoreLanes);
+
+  async function proveDynPaint(spec: KeySpec, probe: DynThemeProbe) {
+    const group = dynThemeGroups().find(group => "dyn." + group.key === spec.key);
+    expect(group, `registered validator for ${spec.key}`).toBeDefined();
+    expect(probe, `supply a visitor surface for ${spec.key}`).toBeDefined();
+    expect(spec.values.length, `supply distinct legal choices for ${spec.key}`).toBeGreaterThanOrEqual(2);
+    const pages = [];
+    for (const value of spec.values) {
+      expect(group!.validate(value), `${spec.key} probe ${JSON.stringify(value)}`).toEqual([]);
+      const doc = await dynThemeDocument(spec.key, probe, value);
+      if (probe.packs) await mountThemeConsumer(doc, spec.key, probe.packs);
+      pages.push({ desktop: dynPaintPage(doc, 1280), mobile: dynPaintPage(doc, 375),
+        scripts: doc.querySelectorAll("head script[src]").map(s => s.getAttribute("src")) });
+    }
+    const first = pages[0]!;
+    for (const page of pages.slice(1)) {
+      for (const viewport of ["desktop", "mobile"] as const) {
+        const diff = visibleDiffCoords(first[viewport], page[viewport], viewport);
+        if (diff.some(c => c.prop === probe.property && specIfMatches(probe.target, c.el, c.els))) return;
+      }
+    }
+    expect.fail(`${spec.key} did not change ${probe.property} on visible ${probe.target}. Served scripts: ${first.scripts.join(", ")}`);
+  }
+
+  it.each(RECORD_KEYS.filter(k => k.group === "dyn"))("$key changes its visible paint", async spec => {
+    await proveDynPaint(spec, DYN_THEME_PROBES[spec.key.slice(4)]!);
+  });
+
+  it("measures the inherited number look on a plain field when a sibling already loads the number pack", async () => {
+    const spec = RECORD_KEYS.find(k => k.key === "dyn.number_look")!;
+    await proveDynPaint(spec, { ...DYN_THEME_PROBES.number_look!, parts: [numberQuestion,
+      { type: "CurrencyInputQuestion", question_id: "price", internal_field: "price", props: { dyn: { number_look: { look: "big" } } } }] });
   });
 });
 
@@ -2021,9 +2322,9 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
 
   // Renders + cascade-resolves one page per key per value; the vitest default
   // 5s budget is a wall-clock coin flip for this leg, so it is stated.
-  it("THEME RECORDS — all 25 keys paint a visible element", { timeout: 120_000 }, () => {
+  it("THEME RECORDS — the classic record fields paint a visible element", { timeout: 120_000 }, () => {
     const dead = deadUnderVisiblePaint(
-      RECORD_KEYS.filter((k) => !exempt.has(k.key)),
+      RECORD_KEYS.filter((k) => k.group !== "dyn" && !exempt.has(k.key)),
       paintedForRecordKey,
     );
     expect(dead, "ThemeRecord keys that move nothing a visitor can see").toEqual([]);

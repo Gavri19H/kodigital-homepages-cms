@@ -154,6 +154,7 @@ export type EffectiveFunnelDesign = WidenLeaves<FunnelDesign> & {
   readonly funnelShape?: { radius?: string; borderWidth?: string };
   readonly numberedStepInk?: string;
   readonly [FIELD_DEFAULTS_STASH]?: EffectiveFieldDefaults;
+  readonly [FONT_MEDIA_STASH]?: string;
 };
 
 export function funnelPartShape(design: EffectiveFunnelDesign) {
@@ -1275,8 +1276,8 @@ export function isThemeRecordFontName(value: unknown): value is ThemeRecordFontN
   return typeof value === "string" && (THEME_RECORD_FONT_NAMES as readonly string[]).includes(value);
 }
 
-// The ONLY CSS font-family values a theme record's typography may ever
-// produce — closed, pre-vetted, no interpolation of the stored name itself.
+// The fallback stacks for a theme record's font picks are closed and
+// pre-vetted, with no interpolation of the stored family name itself.
 // P6: the 8 new entries REUSE THEME_FONT_STACKS' values verbatim (not
 // re-typed literals) so the record path and the inline path produce
 // byte-IDENTICAL stack strings for the same family — preset-vs-inline parity,
@@ -1301,6 +1302,7 @@ export interface ThemeRecordTypography {
   headline_font: ThemeRecordFontName;
   body_font: ThemeRecordFontName;
   base_px: number;
+  font_media?: string;
   // P6 THEME v2 (follow-on ruling) — mirrors inline theme_json.typography.
   // display_size exactly (the SAME THEME_DISPLAY_SIZE_SCALES/_FACTORS table,
   // SAME scaleDisplayFontSizes call — resolveTokens below). OPTIONAL; absent
@@ -1316,6 +1318,42 @@ export interface ThemeRecordTypography {
   // base design's weight decide, byte-identical to every existing record.
   headline_px?: (typeof THEME_HEADLINE_PX_OPTIONS)[number];
   headline_weight?: (typeof THEME_HEADLINE_WEIGHTS)[number];
+}
+
+export const THEME_OWN_FONT_FAMILY = '"lg-own-font"';
+const FONT_MEDIA_STASH = Symbol("lgFontMedia");
+const FONT_MEDIA_FORMATS = new Map([
+  [".woff2", "woff2"],
+  [".woff", "woff"],
+  [".ttf", "truetype"],
+  [".otf", "opentype"],
+]);
+
+// mediaUrl also accepts external and rooted URLs. Only a library key (or
+// its /media/ path) is safe to insert into an unquoted CSS url().
+function parseFontMedia(ref: unknown) {
+  if (typeof ref !== "string" || /[^A-Za-z0-9/_.-]/.test(ref)) return;
+  const key = ref.startsWith("/media/") ? ref.slice("/media/".length) : ref;
+  if (key.split("/").some(segment => segment === "" || segment === "." || segment === "..")) return;
+  const format = FONT_MEDIA_FORMATS.get(key.slice(key.lastIndexOf(".")).toLowerCase());
+  if (format !== undefined) return { ref, format };
+}
+
+export function validateThemeTypographyExtras(raw: unknown) {
+  const value: Pick<ThemeRecordTypography, "font_media"> = {};
+  const errors: Record<string, string> = {};
+  if (!isRecord(raw)) {
+    errors.typography = "Choose the font settings under Typography.";
+  } else if (raw.font_media != null) {
+    const font = parseFontMedia(raw.font_media);
+    if (font) value.font_media = font.ref;
+    else errors["typography.font_media"] = "Choose a font file from the media library.";
+  }
+  return { value, errors };
+}
+
+export function readThemeFontMedia(design: FunnelDesign | EffectiveFunnelDesign) {
+  return FONT_MEDIA_STASH in design ? parseFontMedia(design[FONT_MEDIA_STASH]) : undefined;
 }
 
 // Gap-fix G row 3 - the closed pick lists behind headline_px/headline_weight.
@@ -1366,8 +1404,10 @@ export function readRecordHeadlineType(typography: Record<string, unknown>): {
 // which validateThemeBody + isThemeRecordShape should already have made
 // unreachable — degrades to a safe generic stack rather than ever letting
 // the raw value reach a CSS string.
-function safeThemeRecordFontStack(value: string): string {
-  return isThemeRecordFontName(value) ? THEME_RECORD_FONT_STACKS[value] : "inherit";
+function safeThemeRecordFontStack(value: string, hasOwnFont: boolean): string {
+  if (!isThemeRecordFontName(value)) return hasOwnFont ? THEME_OWN_FONT_FAMILY : "inherit";
+  const stack = THEME_RECORD_FONT_STACKS[value];
+  return hasOwnFont ? `${THEME_OWN_FONT_FAMILY},${stack}` : stack;
 }
 
 // §10.4 "Spacing PROPOSED … storage key reserved" — a free-form density
@@ -1735,8 +1775,9 @@ export function resolveTokens(
   // ONLY the display font-size tokens, so a display-XXL headline never enlarges
   // body copy. `m` (absent) is the identity ⇒ byte-identical to pre-P6.
   const displaySizeScale: ThemeDisplaySizeScale = theme.typography?.display_size ?? "m";
-  const displayId = theme.typography?.display;
-  const bodyId = theme.typography?.body;
+  const ownFont = parseFontMedia(record?.typography.font_media);
+  const displayId = ownFont ? undefined : theme.typography?.display;
+  const bodyId = ownFont ? undefined : theme.typography?.body;
   if (displayId !== undefined) applyDisplayFont(design, THEME_FONT_STACKS[displayId]);
   if (bodyId !== undefined) applyBodyFont(design, THEME_FONT_STACKS[bodyId]);
   if (THEME_SIZE_FACTORS[sizeScale] !== 1) {
@@ -1756,8 +1797,9 @@ export function resolveTokens(
     // P0 stored-XSS fix: NEVER the raw record string — always the closed
     // whitelist lookup (safeThemeRecordFontStack), so a corrupted/bypassed-
     // validation record can never inject through this path either.
-    applyDisplayFont(design, safeThemeRecordFontStack(record.typography.headline_font));
-    applyBodyFont(design, safeThemeRecordFontStack(record.typography.body_font));
+    if (ownFont) Object.defineProperty(design, FONT_MEDIA_STASH, { value: ownFont.ref });
+    applyDisplayFont(design, safeThemeRecordFontStack(record.typography.headline_font, !!ownFont));
+    applyBodyFont(design, safeThemeRecordFontStack(record.typography.body_font, !!ownFont));
 
     // R5 SEAM-1 (base_px consumer): record.typography.base_px was validated
     // at write time (themes-handlers.ts: finite number, 10-24) and round-
@@ -2071,6 +2113,10 @@ export function resolveTokens(
   if (record !== null) {
     result.theme_controls = applyRecordFieldDefaults(design, roles, record.controls);
     result.theme_typography = record.typography;
+    if (record.typography.font_media !== undefined && !ownFont) {
+      const { font_media, ...typography } = record.typography;
+      result.theme_typography = typography;
+    }
   } else {
     // R2 F-3: the forked (inline) funnel publishes the SAME node-tier
     // inherit-default the preset published — see inlineThemeControls.

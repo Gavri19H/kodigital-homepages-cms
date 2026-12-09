@@ -20,6 +20,7 @@
 // leak into the surrounding admin/page CSS.
 
 import type { DefaultFunnelDesign } from "./tokens";
+import { mediaUrl } from "../../../view-models/media-url";
 // v2.5 (13 §13.1): the theme module's widened design (EffectiveFunnelDesign =
 // the SAME FunnelDesign structure with resolved/scaled leaf values) + the role
 // vocabulary the frame-region rules resolve through. theme.ts has no runtime
@@ -30,9 +31,9 @@ import type { DefaultFunnelDesign } from "./tokens";
 // own (separate) stash — see theme.ts's BUTTON_CASING_STASH note for why the
 // casing does not ride the button-style triple.
 import {
-  FUNNEL_TOKEN_ROLES, WCAG_AA_MIN_CONTRAST, baseTokenForRole, compositeHexOver, followTheme,
+  FUNNEL_TOKEN_ROLES, THEME_OWN_FONT_FAMILY, WCAG_AA_MIN_CONTRAST, baseTokenForRole, compositeHexOver, followTheme,
   funnelPartShape, isDarkPage, parseHexColor,
-  readButtonCasing, readButtonStyle, readCardMarginY, readComponentPx, readFieldDefaults, relativeLuminance,
+  readButtonCasing, readButtonStyle, readCardMarginY, readComponentPx, readFieldDefaults, readThemeFontMedia, relativeLuminance,
 } from "../theme";
 import type { EffectiveButtonStyle, EffectiveFunnelDesign, EffectiveTokens } from "../theme";
 import { LEADGEN_DISPLAY_FONT_PATHS, LEADGEN_SELF_HOSTED_FONT_FAMILIES, selfHostedFontFaceCss } from "../fonts.generated";
@@ -144,7 +145,14 @@ function selfHostedFontFacesForDesign(design: DefaultFunnelDesign | EffectiveFun
       if (stack.includes(`'${family}'`)) referenced.add(family);
     }
   }
-  return selfHostedFontFaceCss(referenced);
+  const bundledFaces = selfHostedFontFaceCss(referenced);
+  const font = readThemeFontMedia(design);
+  if (!font) return bundledFaces;
+  return rule("@font-face", {
+    "font-family": THEME_OWN_FONT_FAMILY,
+    src: `url(${mediaUrl(font.ref)}) format("${font.format}")`,
+    "font-display": "swap",
+  }) + bundledFaces;
 }
 
 // P6 (deliverable 3): the THEME-level button-style rules (Images 38-40). These
