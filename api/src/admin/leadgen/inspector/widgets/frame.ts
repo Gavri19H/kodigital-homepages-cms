@@ -10,8 +10,8 @@ import {
   mediaFieldMarkup, mediaPickerControl, roleLabel,
 } from "../../quotes-tabs/shared";
 import {
-  backHistoryToggle, BENEFIT_BAR_LABEL, CTA_CONDITION_HELP_HTML, FREE_TEXT_LEVEL_DEFAULT, FUNNEL_LOGO_PICK_SCRIPT,
-  funnelLogoControls, hideFooterOnPhonesControl, PROGRESS_STYLE_LABELS, questionCardControl, REMOVE_QUESTION_CARD,
+  backHistoryToggle, BENEFIT_BAR_LABEL, CTA_CONDITION_HELP_HTML, FRAME_HEADER_CONTROLS_SCRIPT, frameHeaderControls,
+  FREE_TEXT_LEVEL_DEFAULT, FUNNEL_LOGO_PICK_SCRIPT, hideFooterOnPhonesControl, PROGRESS_STYLE_LABELS, questionCardControl, REMOVE_QUESTION_CARD,
 } from "../../quotes-tabs/templates";
 import { registerInspectorWidget } from "../adapter";
 
@@ -61,15 +61,7 @@ function renderFrame(): string {
       frameSelect("Transition", "section_slot.transition", frame.FRAME_SLOT_TRANSITIONS),
       frameSelect("Continue button placement", "section_slot.continue_placement", frame.FRAME_CONTINUE_PLACEMENTS),
       frameSelect("Continue button style", "section_slot.continue_style_role", frame.FRAME_CONTINUE_STYLE_ROLES)),
-    group("Header",
-      frameCheck("Show header", "header.enabled"),
-      funnelLogoControls(),
-      frameSelect("Logo size", "header.logo_size", frame.FRAME_SIZES, sizes),
-      frameSelect("Alignment", "header.logo_align", frame.FRAME_LOGO_ALIGNS),
-      frameInput("Tagline", "header.tagline"), frameCheck("Show secure badge", "header.secure_badge.enabled"),
-      frameInput("Badge text", "header.secure_badge.text"), frameCheck("Show call or link button", "header.cta.enabled"),
-      frameInput("Button label", "header.cta.label"), frameInput("Link", "header.cta.href"), frameInput("Phone", "header.cta.tel"),
-      frameCheck("Disclosure link", "header.disclosure_link"), frameCheck("Keep header on screen", "header.sticky")),
+    group("Header", frameHeaderControls()),
     group("Progress",
       frameSelect("Style", "progress.style", Object.keys(styles), styles),
       frameSelect("Marker", "progress.icon", frame.FRAME_PROGRESS_ICONS), mediaPickerControl("Marker image", "progress.icon_media_id"),
@@ -132,7 +124,6 @@ function renderFrame(): string {
       redirect("only_message", "Animation-only message"), redirect("only_link", "Animation-only link")),
     group("Mobile",
       frameSelect("Progress position", "mobile.progress_position", frame.FRAME_PROGRESS_POSITIONS),
-      frameSelect("Logo size", "mobile.logo_size", frame.FRAME_SIZES, sizes),
       frameSelect("Trust strip", "mobile.trust_strip_mobile", frame.FRAME_TRUST_MOBILE_MODES)),
     '<dl data-frame-stored-details></dl>',
   ].join("");
@@ -159,8 +150,10 @@ const script = String.raw`
   var redirectDefaults = ${jsonForScriptTag(REDIRECT_LOOK_DEFAULTS)};
   var ownerGroups = ${jsonForScriptTag(owns)};
   var templateCards = ${jsonForScriptTag(Object.fromEntries(Object.entries(frame.FRAME_TEMPLATES).map(([id, t]) => [id, t.defaults.section_slot.card])))};
+  var templateHeaders = ${jsonForScriptTag(Object.fromEntries(Object.entries(frame.FRAME_TEMPLATES).map(([id, t]) => [id, t.defaults.header])))};
   var inspector = window.__LG_INSPECTOR__;
   ${FUNNEL_LOGO_PICK_SCRIPT}
+  ${FRAME_HEADER_CONTROLS_SCRIPT}
 
   function each(scope, selector, visit) {
     Array.prototype.forEach.call(scope.querySelectorAll(selector), visit);
@@ -619,10 +612,14 @@ const script = String.raw`
   var brandDefaults = { enabled: false, layout: 'row', slot: 'below_section', align: 'left' };
   function displayValue(state, path) {
     var value = get(state.effective, path);
+    if (value === undefined && path.indexOf('header.') === 0) {
+      var family = state.effective.template;
+      if (!Object.prototype.hasOwnProperty.call(templateHeaders, family)) family = '${frame.DEFAULT_FRAME_TEMPLATE_ID}';
+      return get(templateHeaders[family], path.slice('header.'.length));
+    }
     if (value === undefined && path === 'section_slot.card') {
       return get(templateCards, state.effective.template || '') || templateCards['${frame.DEFAULT_FRAME_TEMPLATE_ID}'];
     }
-    if (value === undefined && path === 'header.logo_source') return '${frame.FRAME_TEMPLATES[frame.DEFAULT_FRAME_TEMPLATE_ID].defaults.header.logo_source}';
     if (path === 'footer.hide_on_mobile') return value === true || get(state.effective, 'mobile.hide_footer') === true;
     if (value === undefined && path === 'back.history_fallback') {
       return ${frame.FRAME_TEMPLATES[frame.DEFAULT_FRAME_TEMPLATE_ID].defaults.back.history_fallback};
@@ -722,11 +719,19 @@ const script = String.raw`
       });
     }
   }
-  function remember(state, path, value) {
+  function remember(state, path, value, explicit) {
     state.edits[path] = function () { return value; };
+    state.edits[path].explicit = explicit;
     paint(state, path, value);
   }
   function mount(slot) {
+    slot.paintFrameHeader = wireFrameHeader(slot, function (input, explicit) {
+      var state = slot.frameState;
+      if (!state) return;
+      var path = input.getAttribute('data-frame-key');
+      remember(state, path, scalarValue(input, path), explicit);
+      notify(state);
+    });
     var logoFile = slot.querySelector('[data-frame-key="header.logo_media_id"]');
     if (logoFile) onFunnelLogoPicked(logoFile, function (value) {
       var state = slot.frameState;
@@ -825,6 +830,7 @@ const script = String.raw`
       state.initial[path] = first.getAttribute('type') === 'radio' || first.hasAttribute('data-role-pick')
         ? value : scalarValue(first, path);
     });
+    if (slot.paintFrameHeader) slot.paintFrameHeader(true);
     // Brand-logo targeting belongs to the strip, independently of its items.
     if (brand && brand.querySelector('[data-pt-mode]')) {
       var pt = get(state.effective, 'brand_logos.pages') || {};
@@ -875,7 +881,14 @@ const script = String.raw`
     var needsFrameMetadata = false;
     Object.keys(state.edits).forEach(function (path) {
       var value = state.edits[path]();
-      if (same(value, state.initial[path])) return;
+      if (!state.edits[path].explicit && same(value, state.initial[path])) return;
+      if (path === 'mobile.logo_size' && value === null) {
+        if (get(scratch, path) !== undefined) {
+          clearPhoneLogoSize(scratch);
+          needsFrameMetadata = true;
+        }
+        return;
+      }
       if (path === 'header.logo_source' && value === 'manual' && !get(scratch, 'header.logo_media_id')) {
         var readFile = state.edits['header.logo_media_id'];
         var file = readFile && readFile();

@@ -100,6 +100,7 @@ import {
   FRAME_TYPO_SIZES,
 } from "../../../public/leadgen/designs/frames";
 import { FUNNEL_TOKEN_ROLES, THEME_RECORD_FONT_NAMES } from "../../../public/leadgen/designs/theme";
+import { getFunnelDesign } from "../../../public/leadgen/designs/registry";
 import {
   FRAME_REDIRECT_ANIMATION_LABELS,
   FRAME_REDIRECT_CORNER_LABELS,
@@ -231,16 +232,106 @@ function renderTplBoxBackground(): string {
 }
 
 
+export function frameHeaderControls(): string {
+  return `${toggleControl("Show header", "header.enabled", "Turn off to show no logo bar at all. The progress bar and back button keep their own settings.")}
+  ${funnelLogoControls()}
+  ${frameSelect("Logo size", "header.logo_size", FRAME_SIZES, { s: "Small", m: "Medium", l: "Large" })}
+  <div data-phone-logo>
+    <input type="hidden" data-frame-key="mobile.logo_size" />
+    ${segmentedControl("Logo size on phones", "mobile.logo_size", [["", "Same"], ["s", "Small"], ["m", "Medium"], ["l", "Large"]], undefined, "data-header-choice")}
+    <span class="form-help" data-phone-logo-kept hidden>Custom (kept)</span>
+  </div>
+  ${frameSelect("Alignment", "header.logo_align", FRAME_LOGO_ALIGNS, { left: "Left", center: "Center", right: "Right" }, "Where the logo sits in the header bar.")}
+  ${toggleControl("Header stays on top while scrolling", "header.sticky")}
+  <fieldset><legend>Extras</legend>
+    ${toggleControl("Tagline under the logo", "header.tagline", undefined, "data-header-toggle")}
+    <input type="hidden" data-frame-key="header.tagline_source" />
+    ${frameInput("Own tagline", "header.tagline")}
+    ${toggleControl("Secure badge", "header.secure_badge.enabled")}
+    ${frameInput("Badge text", "header.secure_badge.text", getFunnelDesign().secureFormBadge.exampleCopy)}
+    ${toggleControl("Header call button", "header.cta.enabled")}
+    ${frameInput("Button label", "header.cta.label")}
+    ${frameInput("Phone number", "header.cta.tel")}
+    ${frameInput("Link", "header.cta.href", "", "A link takes precedence over the phone number.")}
+    ${toggleControl("Disclosure link in the header", "header.disclosure_link")}
+  </fieldset>`;
+}
+
 function renderTplBoxLogo(): string {
   return `<div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="logo">
   <h3>B &middot; Logo</h3>
   <p class="form-help">The header logo &mdash; sourced from the selected preview site's branding by default.</p>
-  ${toggleControl("Show header", "header.enabled", "Turn off to show no logo bar at all. The progress bar and back button keep their own settings.")}
-  ${funnelLogoControls()}
-  ${frameSelect("Logo size", "header.logo_size", FRAME_SIZES, { s: "Small", m: "Medium", l: "Large" })}
-  ${frameSelect("Alignment", "header.logo_align", FRAME_LOGO_ALIGNS, { left: "Left", center: "Center", right: "Right" }, "Where the logo sits in the header bar.")}
+  ${frameHeaderControls()}
 </div>`;
 }
+
+// The quote island populates the scalar inputs from its current target. The
+// two compound controls project those inputs and only write on an edit.
+export const FRAME_HEADER_CONTROLS_SCRIPT = `
+  function clearPhoneLogoSize(record) {
+    if (!record.mobile || !Object.prototype.hasOwnProperty.call(record.mobile, 'logo_size')) return;
+    delete record.mobile.logo_size;
+    if (!Object.keys(record.mobile).length) delete record.mobile;
+  }
+  function wireFrameHeader(scope, write) {
+    var toggle = scope && scope.querySelector('[data-header-toggle="header.tagline"]');
+    if (!toggle) return;
+    var own = scope.querySelector('[data-frame-key="header.tagline"]');
+    var source = scope.querySelector('[data-frame-key="header.tagline_source"]');
+    var phone = scope.querySelector('[data-frame-key="mobile.logo_size"]');
+    var sizes = scope.querySelectorAll('[data-header-choice="mobile.logo_size"]');
+    var kept = scope.querySelector('[data-phone-logo-kept]');
+    var previousText = '';
+
+    function paint(resetText) {
+      if (resetText) previousText = '';
+      toggle.checked = source.value === 'site' || own.value.trim() !== '';
+      own.disabled = !toggle.checked;
+      var matched = false;
+      Array.prototype.forEach.call(sizes, function (radio) {
+        radio.checked = radio.value === phone.value;
+        radio.parentNode.classList[radio.checked ? 'add' : 'remove']('active');
+        if (radio.checked) matched = true;
+      });
+      kept.hidden = matched;
+      if (!matched) kept.textContent = 'Custom (kept) · ' + phone.value;
+    }
+    Array.prototype.forEach.call(sizes, function (radio) {
+      radio.addEventListener('change', function () {
+        if (!radio.checked || phone.value === radio.value) return;
+        phone.value = radio.value;
+        write(phone);
+        paint();
+      });
+    });
+    toggle.addEventListener('change', function () {
+      if (toggle.checked) {
+        own.disabled = false;
+        var text = own.value || previousText;
+        source.value = text.trim() ? 'own' : 'site';
+        write(source, true);
+        if (own.value !== text) { own.value = text; write(own); }
+      } else {
+        previousText = own.value;
+        source.value = 'own';
+        own.value = '';
+        // Both leaves explicitly override a saved template's site or own copy.
+        write(source, true);
+        write(own, true);
+      }
+      paint();
+    });
+    function chooseTextSource() {
+      if (!toggle.checked) return;
+      previousText = own.value;
+      var wanted = own.value.trim() ? 'own' : 'site';
+      // With no source, existing own text already renders as written (frame.ts:493).
+      if ((source.value || 'own') !== wanted) { source.value = wanted; write(source); }
+    }
+    own.addEventListener('input', chooseTextSource);
+    own.addEventListener('change', chooseTextSource);
+    return paint;
+  }`;
 
 
 // 10C CTA/phone slots — the P2c-style plain-language condition builder over
@@ -800,7 +891,7 @@ function renderProgressTypePicker(styles: readonly DynFrameProgressStyle[]): str
   return `<div class="lg-tpl2-ptype-grid" id="lg-tpl-progress-types" role="radiogroup" aria-label="Progress style">${cards}</div>${hiddenProxy}${controls}`;
 }
 
-// A 2–3-way segmented control over a closed enum, `data-frame-key`-wired
+// A segmented control over a closed enum, normally `data-frame-key`-wired
 // exactly like `frameSelect` (a real radio per option, same generic change
 // listener) — §8.3 pins these as segmented buttons (Alignment/Thickness/
 // Width) rather than the pre-existing inspector's plain `<select>`s.
@@ -809,12 +900,13 @@ function segmentedControl(
   key: string,
   options: ReadonlyArray<readonly [string, string]>,
   help?: string,
+  attribute: "data-frame-key" | "data-header-choice" = "data-frame-key",
 ): string {
   const groupName = `lg-tpl-seg-${key.replace(/\./g, "-")}`;
   const items = options
     .map(
       ([value, optLabel]) =>
-        `<label class="lg-tpl2-seg-item"><input type="radio" name="${escapeHtml(groupName)}" value="${escapeHtml(value)}" data-frame-key="${escapeHtml(key)}" data-frame-radio="1" /><span>${escapeHtml(optLabel)}</span></label>`,
+        `<label class="lg-tpl2-seg-item"><input type="radio" name="${escapeHtml(groupName)}" value="${escapeHtml(value)}" ${attribute}="${escapeHtml(key)}" data-frame-radio="1" /><span>${escapeHtml(optLabel)}</span></label>`,
     )
     .join("");
   return frameControl(label, `<div class="lg-tpl2-seg" role="radiogroup" aria-label="${escapeHtml(label)}">${items}</div>`, help);
@@ -824,14 +916,19 @@ function segmentedControl(
 // SAME native checkbox `data-frame-key` semantics `frameCheck` already uses —
 // so populate/write/persist is the EXISTING mechanism, only the visual is
 // new for this pack-pinned control).
-function toggleControl(label: string, key: string, help?: string): string {
+function toggleControl(
+  label: string,
+  key: string,
+  help?: string,
+  attribute: "data-frame-key" | "data-header-toggle" = "data-frame-key",
+): string {
   return `<label class="lg-tpl2-toggle-row">
     <span class="lg-tpl2-toggle-copy">
       <span class="lg-tpl2-toggle-title">${escapeHtml(label)}</span>
       ${help === undefined ? "" : `<span class="lg-tpl2-toggle-help">${escapeHtml(help)}</span>`}
     </span>
     <span class="lg-tpl2-switch">
-      <input type="checkbox" data-frame-key="${escapeHtml(key)}" class="lg-tpl2-switch-input" />
+      <input type="checkbox" ${attribute}="${escapeHtml(key)}" class="lg-tpl2-switch-input" />
       <span class="lg-tpl2-switch-track" aria-hidden="true"><span class="lg-tpl2-switch-knob"></span></span>
     </span>
   </label>`;
@@ -1720,11 +1817,27 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
   // top-of-file "Scope boundary" note for what this deliberately excludes. --
   function controlValueOf(el) {
     if (el.type === 'checkbox') { return el.checked; }
+    if (el.getAttribute('data-frame-key') === 'header.cta.label') { return el.value; }
     return el.value === '' ? null : el.value;
   }
   ${FUNNEL_LOGO_PICK_SCRIPT}
+  ${FRAME_HEADER_CONTROLS_SCRIPT}
   function wireFrameChoices() {
     var panel = panelRoot();
+    var paintHeader = wireFrameHeader(panel, function (input) { rdFire(input, 'change'); });
+    if (paintHeader) {
+      paintHeader();
+      document.addEventListener('lg:target-funnel-frame', function () { paintHeader(true); });
+      document.addEventListener('lg:target-funnel-theme', function () { paintHeader(); });
+      document.addEventListener('change', function (ev) {
+        if (ev.target.closest && !ev.target.closest('[data-panel="templates"]')) paintHeader(true);
+      });
+      document.addEventListener('click', function (ev) {
+        if (!ev.target.closest) return;
+        if (ev.target.closest('#lg-variant-save')) paintHeader(true);
+        else if (ev.target.closest('[data-tab="templates"]')) paintHeader();
+      });
+    }
     var card = q(panel, '[data-frame-key="section_slot.card"]');
     if (card) card.addEventListener('change', function (ev) {
       if (card.value === 'bare' && !window.confirm(${JSON.stringify(REMOVE_QUESTION_CARD)})) {
@@ -1769,7 +1882,9 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     var key = el.getAttribute('data-frame-key');
     if (key === null) { return; }
     if (el.type === 'radio' && !el.checked) { return; }
-    setPath(myFrame, key, controlValueOf(el));
+    var value = controlValueOf(el);
+    if (key === 'mobile.logo_size' && value === null) { clearPhoneLogoSize(myFrame); }
+    else { setPath(myFrame, key, value); }
     if (key === 'progress.style') { syncProgressToggleUi(); syncProgressIconRow(); }
     if (key === 'progress.icon') { syncProgressIconRow(); }
     syncRadioActiveClasses();
@@ -2215,7 +2330,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     var i;
     for (i = 0; i < inputs.length; i++) {
       var key = inputs[i].getAttribute('data-frame-key');
-      if (!key || key === 'header.logo_media_id') { continue; }
+      if (!key || key === 'header.logo_media_id' || !inputs[i].closest('[data-media-field]')) { continue; }
       setPath(draft, key, inputs[i].value === '' ? null : inputs[i].value);
     }
   }
