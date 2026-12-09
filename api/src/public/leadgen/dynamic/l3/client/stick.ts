@@ -14,13 +14,17 @@ function installStyle(): void {
   if (document.getElementById("lg-l3-stick")) return;
   const style = document.createElement("style");
   style.setAttribute("id", "lg-l3-stick");
+  // The slot and footer are sibling layers at 1. Where more content follows
+  // the section or its slot, the page also needs clearance after that content.
   style.textContent = `
 [data-lg-stick-wait]{display:none!important}
 [data-lg-stick-active]{z-index:20!important}
+.lg-frame-slot:has([data-lg-stick-fixed=bottom]){z-index:2}
+#lg-funnel-root:has([data-lg-stick-room]):has(.lg-frame-slot ~ :not([hidden]),[data-lg-stick-room] ~ :not([hidden]))::after{content:"";display:block;height:var(--lg-stick-room);flex:none;order:4}
 [data-lg-stick-active=top]{position:sticky!important;top:0!important}
 :is(.lg-el,.lg-continue-slot):has(>[data-lg-stick-active=top]:not([data-lg-stick-fixed])){position:sticky;top:0;z-index:20}
 [data-lg-stick-fixed]{position:fixed!important;box-sizing:border-box!important;margin:0!important;left:var(--lg-stick-left)!important;width:var(--lg-stick-width)!important;min-width:0!important;max-width:none!important}
-[data-lg-stick-fixed=bottom]{bottom:var(--lg-stick-offset,0px)!important;padding-bottom:calc(var(--lg-stick-pad) + env(safe-area-inset-bottom,0px))!important}
+[data-lg-stick-fixed=bottom]{bottom:calc(var(--lg-stick-offset,0px) + var(--lg-space-sm,0.5rem) + env(safe-area-inset-bottom,0px))!important;padding-bottom:var(--lg-stick-pad)!important}
 [data-lg-stick-fixed=top]{top:var(--lg-stick-offset,0px)!important;padding-top:calc(var(--lg-stick-pad) + env(safe-area-inset-top,0px))!important}
 [data-lg-stick-surface]{background-color:var(--lg-dyn-role-page_background, #fff)!important}
 [data-lg-stick-placement]{transform:none!important;position:relative;left:var(--lg-stick-x);top:var(--lg-stick-y)}`;
@@ -63,6 +67,7 @@ function releasePlacementTransforms(el: HTMLElement, root: HTMLElement, placemen
 }
 
 function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
+  const page = root.closest<HTMLElement>("#lg-funnel-root");
   const edges = ["top", "bottom"] as const;
   const fixed: Record<Edge, HTMLElement[]> = { top: [], bottom: [] };
   // A nested sticky part can reach its parent's end before the section ends.
@@ -86,6 +91,18 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
     return false;
   }
   let pastFirst = false;
+
+  function reservePageEnd(room: number) {
+    const value = room ? String(room) : null;
+    if (!page || root.getAttribute("data-lg-stick-room") === value) return;
+    if (value === null) root.removeAttribute("data-lg-stick-room");
+    else root.setAttribute("data-lg-stick-room", value);
+    // A page can show several sections. Leaving one must keep enough room
+    // for any bottom stack still on screen.
+    const rooms = Array.from(page.querySelectorAll<HTMLElement>("[data-lg-stick-room]"), el => Number(el.dataset.lgStickRoom));
+    if (rooms.length) page.style.setProperty("--lg-stick-room", Math.max(...rooms) + "px");
+    else page.style.removeProperty("--lg-stick-room");
+  }
 
   function reset() {
     for (const edge of edges) root.style.setProperty("padding-" + edge, original[edge], priority[edge]);
@@ -114,6 +131,12 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
       for (const el of fixed[edge]) {
         el.style.setProperty("--lg-stick-offset", height + "px");
         height += el.getBoundingClientRect().height;
+      }
+      if (edge === "bottom") {
+        // The outermost part's resolved inset includes the safe area once
+        // for the whole stack, independently of the part's own padding.
+        if (height) height += parseFloat(getComputedStyle(fixed.bottom[0]!).bottom) || 0;
+        reservePageEnd(height);
       }
       root.style.setProperty("padding-" + edge, height ? base[edge] + height + "px" : original[edge], priority[edge]);
     }
@@ -144,6 +167,7 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
     fixed.top.length = fixed.bottom.length = 0;
     nested.clear();
     if (root.hidden) {
+      reservePageEnd(0);
       window.removeEventListener("scroll", checkNested);
       return;
     }
@@ -173,7 +197,7 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
       fixed[edge].push(el);
       releasePlacementTransforms(el, root, placements);
     }
-    // The last authored bottom part sits against the viewport edge.
+    // The last authored bottom part is nearest the viewport edge.
     fixed.bottom.reverse();
     layout();
     if (nested.size || first) window.addEventListener("scroll", checkNested, { passive: true });
@@ -207,6 +231,7 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
     window.removeEventListener("resize", configure);
     window.removeEventListener("scroll", checkNested);
     reset();
+    reservePageEnd(0);
     for (const el of delayed) el.setAttribute("data-lg-stick-wait", "");
     root.style.removeProperty("--lg-stick-left");
     root.style.removeProperty("--lg-stick-width");
