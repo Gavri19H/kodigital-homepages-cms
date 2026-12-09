@@ -7,7 +7,7 @@ import { partRule } from "../shared/part-rule";
 import { parseVarRef, type VarRef } from "../shared/variables";
 
 export const RATING_COLOURS = ["success", "accent"] as const;
-export const RATING_SHOWS = ["stars", "stars_avatar", "avatar"] as const;
+export const RATING_SHOWS = ["stars", "stars_avatar", "avatar", "laurel"] as const;
 export const RATING_STARS = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5] as const;
 
 export type RatingAvatar = { letter: string } | { var: VarRef } | { picture: string };
@@ -17,6 +17,9 @@ export type RatingProps = {
   show: (typeof RATING_SHOWS)[number];
   avatar?: RatingAvatar;
   alignment?: "left" | "centre";
+  stars_fill?: "one_by_one" | "at_once";
+  fill_seconds?: number;
+  laurel_badge_text?: string;
 };
 
 export const RATING_DEFAULTS: RatingProps = { stars: 5, colour: "success", show: "stars" };
@@ -27,6 +30,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function own(value: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(value, key);
+}
+
+function showsAvatar(show: RatingProps["show"]): boolean {
+  return show === "avatar" || show === "stars_avatar";
 }
 
 function readAvatar(value: unknown, issues: DynIssue[]): RatingAvatar | undefined {
@@ -65,7 +72,7 @@ function readRating(props: unknown, issues: DynIssue[]): RatingProps {
     return result;
   }
   for (const key of Object.keys(props)) {
-    if (key !== "dyn" && key !== "stars" && key !== "colour" && key !== "show" && key !== "avatar" && key !== "alignment") {
+    if (!["dyn", "stars", "colour", "show", "avatar", "alignment", "stars_fill", "fill_seconds", "laurel_badge_text"].includes(key)) {
       bad(`props.${key}`, `The Rating has no setting named '${key}'.`);
     }
   }
@@ -91,8 +98,22 @@ function readRating(props: unknown, issues: DynIssue[]): RatingProps {
   if (own(props, "avatar") && props.avatar !== undefined) {
     const avatar = readAvatar(props.avatar, issues);
     if (avatar) result.avatar = avatar;
-  } else if (result.show !== "stars") {
+  } else if (showsAvatar(result.show)) {
     bad("props.avatar", "Type a letter or pick a variable for the avatar.");
+  }
+  if (own(props, "stars_fill")) {
+    if (props.stars_fill === "one_by_one" || props.stars_fill === "at_once") result.stars_fill = props.stars_fill;
+    else bad("props.stars_fill", "Choose One by one or At once for the stars.");
+  }
+  if (own(props, "fill_seconds")) {
+    // Same fill-time rule as the Visual (visual-model.ts:269–270).
+    const seconds = props.fill_seconds;
+    if (typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0.2 && seconds <= 60) result.fill_seconds = seconds;
+    else bad("props.fill_seconds", "Fill time must be between 0.2 and 60 seconds.");
+  }
+  if (own(props, "laurel_badge_text")) {
+    if (typeof props.laurel_badge_text === "string") result.laurel_badge_text = props.laurel_badge_text;
+    else bad("props.laurel_badge_text", "Enter text for the laurel badge.");
   }
   return result;
 }
@@ -111,16 +132,33 @@ export function projectRatingProps(props: unknown): RatingProps {
 const role = (name: string, token: string) => `var(--lg-dyn-role-${name},var(--lg-${token}))`;
 const STAR_PATH = "M7 1L8.8 5.1L13 5.6L9.9 8.4L10.8 12.5L7 10.3L3.2 12.5L4.1 8.4L1 5.6L5.2 5.1L7 1Z";
 
-function square(fill: "full" | "half", colour: string): string {
+function square(fill: "full" | "half", colour: string, animated: boolean): string {
   const inkRole = colour === role("accent", "accent") ? "accent" : "success";
   const surface = fill === "half" ? `${inkRole}-and-border` : inkRole;
   const ink = `var(--lg-dyn-ink-on-${surface},${role("card_background", "card")})`;
-  const half = fill === "half"
-    ? `<span style="position:absolute;inset-block:0;inset-inline-start:0;width:50%;background:${colour}"></span>` : "";
-  const background = fill === "full" ? colour : role("border", "border");
+  const target = fill === "half" ? 50 : 100;
+  const marker = animated ? ` data-lg-rating-fill="${target}"` : "";
+  const layer = animated || fill === "half"
+    ? `<span${marker} style="position:absolute;inset-block:0;inset-inline-start:0;width:${animated ? 0 : target}%;background:${colour}"></span>` : "";
+  const background = animated || fill === "half" ? role("border", "border") : colour;
   return `<span data-lg-rating-star="${fill}" style="position:relative;display:inline-flex;align-items:center;justify-content:center;` +
-    `width:1.5em;height:1.5em;border-radius:var(--lg-radius-sm,3px);overflow:hidden;background:${background}">${half}` +
+    `width:1.5em;height:1.5em;border-radius:var(--lg-radius-sm,3px);overflow:hidden;background:${background}">${layer}` +
     `<svg width="50%" height="50%" viewBox="0 0 14 14" style="position:relative" aria-hidden="true"><path d="${STAR_PATH}" fill="${ink}"/></svg></span>`;
+}
+
+function laurelBadge(stars: string, colour: string, text?: string): string {
+  // Anchor the two halves to the physical edges so the wreath also faces inward in RTL.
+  const branch = (side: "left" | "right") =>
+    `<svg aria-hidden="true" focusable="false" viewBox="0 0 20 44" width="1.25em" height="2.75em" fill="${colour}" ` +
+    `style="position:absolute;${side}:0;top:50%;transform:translateY(-50%)${side === "right" ? " scaleX(-1)" : ""}">` +
+    `<path d="M19 41C7 35 2 19 9 4" fill="none" stroke="${colour}" stroke-width="1.2" stroke-linecap="round"/>` +
+    '<path d="M8 10Q4 5 10 1Q12 6 8 10ZM6 17Q1 15 1 8Q7 10 6 17ZM6 19Q6 12 13 10Q13 16 6 19Z' +
+    'M7 25Q1 24 0 17Q6 19 7 25ZM8 27Q7 20 13 16Q15 23 8 27ZM12 34Q5 34 2 27Q9 27 12 34Z' +
+    'M13 35Q10 28 16 23Q18 30 13 35ZM18 40Q10 42 6 35Q13 34 18 40Z"/></svg>';
+  const caption = text ? `<span data-lg-rating-laurel-text>${escapeHtml(text)}</span>` : "";
+  return '<span data-lg-rating-laurel style="position:relative;display:inline-flex;flex-direction:column;align-items:center;' +
+    'justify-content:center;gap:.25em;box-sizing:border-box;max-width:100%;min-height:2.75em;padding-inline:1.5em;' +
+    `text-align:center;overflow-wrap:anywhere">${branch("left")}${stars}${caption}${branch("right")}</span>`;
 }
 
 export function avatarLetter(value: unknown): string {
@@ -132,7 +170,7 @@ export function avatarLetter(value: unknown): string {
 export function renderRating(props: RatingProps): string {
   const colour = role(props.colour, props.colour);
   const parts: string[] = [];
-  if (props.show !== "stars" && props.avatar) {
+  if (showsAvatar(props.show) && props.avatar) {
     const letter = "letter" in props.avatar ? props.avatar.letter : "";
     const src = "picture" in props.avatar ? mediaUrl(props.avatar.picture) : null;
     const face = src
@@ -144,11 +182,13 @@ export function renderRating(props: RatingProps): string {
   }
   if (props.show !== "avatar") {
     const full = Math.floor(props.stars);
-    const squares = Array.from({ length: full }, () => square("full", colour));
-    if (props.stars > full) squares.push(square("half", colour));
-    parts.push(`<span data-lg-rating-stars style="display:inline-flex;gap:2px">${squares.join("")}</span>`);
+    const animated = props.stars_fill !== undefined;
+    const squares = Array.from({ length: full }, () => square("full", colour, animated));
+    if (props.stars > full) squares.push(square("half", colour, animated));
+    const stars = `<span data-lg-rating-stars style="display:inline-flex;gap:2px">${squares.join("")}</span>`;
+    parts.push(props.show === "laurel" ? laurelBadge(stars, colour, props.laurel_badge_text) : stars);
   }
-  const label = props.show === "avatar" ? "" : ` role="img" aria-label="${props.stars} out of 5 stars"`;
+  const label = props.show === "avatar" ? "" : ` role="${props.show === "laurel" ? "group" : "img"}" aria-label="${props.stars} out of 5 stars"`;
   const align = props.alignment ? `;justify-content:${props.alignment === "centre" ? "center" : "flex-start"}` : "";
   return `<div class="lg-dyn-rating"${label} style="display:flex;align-items:center;gap:var(--lg-space-sm,.75rem)${align}">${parts.join("")}</div>`;
 }
@@ -157,7 +197,7 @@ export const ratingDef: DynComponentDef = {
   lane: "l6",
   type: "Rating",
   catalog: { category: "affordance", scope: "unit", produces: "", tokenSlots: [] },
-  // The client pack only fills an avatar letter picked from a variable.
+  // L1 fills picked text values. The Rating pack handles the avatar initial and star motion.
   packs: ["l1", "l6-rating"],
   validate(node) {
     return validateRatingProps(node.props ?? {});
