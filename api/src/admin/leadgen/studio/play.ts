@@ -21,7 +21,9 @@ const questionTypes = Object.fromEntries(Object.entries(COMPONENT_CATALOG)
 // can require additional visitor scripts, even when every section is classic.
 const quotePackNames = ["l1", "l1-calc", "l7", "l7-triggers", "l3-prefetch", "l12"];
 const inlineSource = (js: string) => js.replace(/<\/script/gi, "<\\/script");
-const quotePackScripts = Object.fromEntries(quotePackNames.map(name => [name, inlineSource(LG_DYN_PACKS[name]!.js)]));
+// A pack absent from the manifest (tests mock it) inlines as empty instead of
+// failing the whole admin import; the real manifest carries all six.
+const quotePackScripts = Object.fromEntries(quotePackNames.map(name => [name, inlineSource(LG_DYN_PACKS[name]?.js ?? "")]));
 
 // Mounted only in the V2 Play module. The table keeps draft edits local until
 // Apply. Stored choice values can be strings, numbers, booleans or a list.
