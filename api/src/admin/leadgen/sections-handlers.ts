@@ -892,12 +892,22 @@ function dynamicSectionWrites(db: D1Database, publicId: string, columns: Dynamic
 type SaveOutcome = { errors: FieldErrors } | {
   value: LeadgenSectionInput & DynamicSectionColumns;
   parsed: ParsedAnswerMaps;
+  matched: ReturnType<typeof matchAnswerMaps>;
   offerSchemas: Map<number, OfferSchemaInfo>;
   problems: ReturnType<typeof validateSection>["problems"];
 };
 
+function pausedOfferWarning(path: string): Problem {
+  return {
+    path, scope: "mapping", severity: "warning",
+    message: "This offer is paused — it receives nothing until you turn it back on.",
+  };
+}
+
 // Both create and PATCH validate the whole submitted graph before any writes.
-async function prepareSave(c: AdminContext, body: Record<string, unknown>): Promise<SaveOutcome> {
+async function prepareSave(
+  c: AdminContext, body: Record<string, unknown>, stored: StoredSectionMappings = { answerMaps: [], availableOffers: [] },
+): Promise<SaveOutcome> {
   ensureDynamicRegistered();
   const { errors, value, problems } = validateSection(body);
   const dyn = parseDynamicSectionFields(body, errors);
@@ -911,27 +921,52 @@ async function prepareSave(c: AdminContext, body: Record<string, unknown>): Prom
     return { errors: mergedErrors };
   }
 
-  const offerSchemas = await loadOfferSchemas(
-    c.env.DB,
-    [...parsed.selectedOfferIds, ...parsed.edges.map((e) => e.offer_id)],
-  );
+  const matched = matchAnswerMaps((body.answer_maps ?? []) as Record<string, unknown>[], parsed.edges, stored);
+  const previouslyMapped = new Set(stored.answerMaps.map(row => row.offer_id));
+  const previouslySelected = new Set(stored.availableOffers.filter(row => row.selected).map(row => row.offer_id));
+  const offerIds = new Set(parsed.selectedOfferIds);
+  // A PATCH that omits selected_offers also keeps the stored, unmapped selections.
+  if (parsed.explicitOfferIds === undefined) {
+    for (const id of previouslySelected) {
+      if (!previouslyMapped.has(id)) offerIds.add(id);
+    }
+  }
+  const offerSchemas = await loadOfferSchemas(c.env.DB, [...offerIds]);
+  const retainedPausedMaps = new Set<number>();
+  const warnedOffers = new Set<number>();
+  for (const [index, { input, previous }] of matched.maps.entries()) {
+    // The same stored row must still connect the same answer and destination.
+    // Reusing its id for a different binding is a new mapping.
+    if (previous && offerSchemas.get(input.offer_id)?.status === "paused" &&
+        input.offer_id === previous.offer_id && input.offer_payload_field_path === previous.offer_payload_field_path &&
+        input.question_id === previous.question_id && input.internal_field === previous.internal_field) {
+      retainedPausedMaps.add(index);
+      warnedOffers.add(input.offer_id);
+      problems.push(pausedOfferWarning(`answer_maps[${index}].offer_id`));
+    }
+  }
 
   // §12.4: block mapping into an archived / mismatched / schema-less Offer.
   const refErrors = validateMappingReferences(
     { activity: value.activity, vertical: value.vertical },
     parsed.edges,
     offerSchemas,
+    retainedPausedMaps,
   );
   // Also block SELECTING an offer that mismatches the Section activity/vertical
   // or is archived (a selected-but-unmapped offer still surfaces in the index).
-  for (const offerId of parsed.selectedOfferIds) {
+  for (const offerId of offerIds) {
     const info = offerSchemas.get(offerId);
+    const path = `selected_offers.${offerId}`;
+    const retainedPaused = info?.status === "paused" && (previouslySelected.has(offerId) || previouslyMapped.has(offerId));
+    if (retainedPaused && !warnedOffers.has(offerId)) problems.push(pausedOfferWarning(path));
+    if (!parsed.selectedOfferIds.has(offerId)) continue;
     if (info === undefined) {
-      refErrors[`selected_offers.${offerId}`] = `unknown offer id ${offerId}`;
-    } else if (info.status !== "active") {
-      refErrors[`selected_offers.${offerId}`] = `offer is ${info.status} — only active Offers can be selected`;
+      refErrors[path] = `unknown offer id ${offerId}`;
+    } else if (info.status !== "active" && !retainedPaused) {
+      refErrors[path] = `offer is ${info.status} — only active Offers can be selected`;
     } else if (info.activity !== value.activity || info.vertical !== value.vertical) {
-      refErrors[`selected_offers.${offerId}`] = "offer activity/vertical does not match the Section";
+      refErrors[path] = "offer activity/vertical does not match the Section";
     }
   }
   if (Object.keys(refErrors).length > 0) {
@@ -943,6 +978,7 @@ async function prepareSave(c: AdminContext, body: Record<string, unknown>): Prom
   // already use — one non-blocking-warning surface, never a second key.
   return {
     parsed,
+    matched,
     offerSchemas,
     value: { ...value, ...dyn },
     problems: [...problems, ...parsed.warnings],
@@ -953,12 +989,18 @@ async function prepareSave(c: AdminContext, body: Record<string, unknown>): Prom
 // POST /sections — create (§12.1)
 // ---------------------------------------------------------------------------
 
-export async function createSectionHandler(c: AdminContext): Promise<Response> {
+async function prepareSectionCreate(c: AdminContext) {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
   const prepared = await prepareSave(c, body);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
+  return prepared;
+}
+
+export async function createSectionHandler(c: AdminContext): Promise<Response> {
+  const prepared = await prepareSectionCreate(c);
+  if (prepared instanceof Response) return prepared;
   const { value, parsed, offerSchemas } = prepared;
   const rebuild = rebuildDerivedIndexes({
     content: value.content, answerMaps: parsed.edges, offerSchemas, selectedOfferIds: parsed.selectedOfferIds,
@@ -1002,6 +1044,11 @@ export async function createSectionHandler(c: AdminContext): Promise<Response> {
   // editor can surface them inline — the save itself is unaffected.
   return c.json({ ...(await sectionDetailJson(c.env.DB, row)), problems: prepared.problems }, 201);
 }
+
+createSectionHandler.checkSave = async function (c: AdminContext): Promise<Response> {
+  const prepared = await prepareSectionCreate(c);
+  return prepared instanceof Response ? prepared : c.json({ ok: true });
+};
 
 // ---------------------------------------------------------------------------
 // GET /sections/:id — detail (+ available offers, answer maps, validation)
@@ -1257,11 +1304,9 @@ function availableOfferAfterEdit(
 }
 
 async function patchMappingStatements(
-  db: D1Database, body: Record<string, unknown>, value: LeadgenSectionInput, parsed: ParsedAnswerMaps,
+  db: D1Database, { maps, removed }: ReturnType<typeof matchAnswerMaps>, value: LeadgenSectionInput, parsed: ParsedAnswerMaps,
   offerSchemas: Map<number, OfferSchemaInfo>, section: LeadgenSectionRow, stored: StoredSectionMappings,
 ): Promise<D1PreparedStatement[]> {
-  // parseAnswerMaps has validated one record per edge before this point.
-  const { maps, removed } = matchAnswerMaps(body.answer_maps as Record<string, unknown>[], parsed.edges, stored);
   const statements = removed.map(row => db.prepare(
     "DELETE FROM leadgen_section_answer_maps WHERE section_id = ? AND id = ?",
   ).bind(section.id, row.id));
@@ -1355,7 +1400,7 @@ async function patchMappingStatements(
   return statements;
 }
 
-export async function patchSectionHandler(c: AdminContext): Promise<Response> {
+async function prepareSectionPatch(c: AdminContext) {
   const existing = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
   if (existing === null) return c.json({ error: "Not Found" }, 404);
 
@@ -1393,10 +1438,17 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
   if (body["design_overrides_json"] === null || body["design_overrides"] === null) merged["design_overrides_json"] = null;
   if (body["subheadline_text"] === null) merged["subheadline_text"] = null;
 
-  const prepared = await prepareSave(c, merged);
+  const prepared = await prepareSave(c, merged, stored);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
+  return { existing, body, stored, merged, prepared };
+}
+
+export async function patchSectionHandler(c: AdminContext): Promise<Response> {
+  const patch = await prepareSectionPatch(c);
+  if (patch instanceof Response) return patch;
+  const { existing, body, stored, merged, prepared } = patch;
   const { value, parsed, offerSchemas } = prepared;
-  const mappingWrites = await patchMappingStatements(c.env.DB, merged, value, parsed, offerSchemas, existing, stored);
+  const mappingWrites = await patchMappingStatements(c.env.DB, prepared.matched, value, parsed, offerSchemas, existing, stored);
   if (!mappingWrites.length && sameSectionValues(merged, value, existing)) {
     return c.json({ ...(await sectionDetailJson(c.env.DB, existing, stored)), problems: prepared.problems });
   }
@@ -1464,6 +1516,11 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
   // response (same shape as the POST leg — the island surfaces them inline).
   return c.json({ ...(await sectionDetailJson(c.env.DB, updated)), problems: prepared.problems });
 }
+
+patchSectionHandler.checkSave = async function (c: AdminContext): Promise<Response> {
+  const patch = await prepareSectionPatch(c);
+  return patch instanceof Response ? patch : c.json({ ok: true });
+};
 
 // The stored derived answer-map rows re-expressed as authored edge inputs, so a
 // scalar-only PATCH round-trips the mapping graph unchanged.
