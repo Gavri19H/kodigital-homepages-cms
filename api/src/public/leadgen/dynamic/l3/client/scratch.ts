@@ -8,6 +8,7 @@ declare const window: Window & { __LG_DYN__: LgDynRuntime };
 type ScratchOptions = {
   cover: string; cover_pattern?: "stripes" | "plain" | "sparkles";
   text?: string; popup?: string; hint?: true; confetti?: true;
+  how_opens?: "tap_flip" | "tap_open"; gift_appears?: "pops" | "fades";
 };
 type ScratchComponent = LgComponentConfig & { dyn?: { scratch?: ScratchOptions } };
 
@@ -23,6 +24,7 @@ interface Card {
   height: number;
   last?: [number, number];
   done?: boolean;
+  turning?: boolean;
   hint?: HTMLElement;
 }
 
@@ -46,6 +48,16 @@ const css = "@keyframes lg-scratch-hint{0%,100%{transform:translateX(-70%) rotat
 const hand = '<svg viewBox="0 0 24 24" width="100%" height="100%" fill="currentColor"><path d="M9 2.5a1.5 1.5 0 0 1 3 0V10l.5-.1V8.5a1.5 1.5 0 0 1 3 0v1.6a1.5 1.5 0 0 1 3 .4v1.1a1.5 1.5 0 0 1 3 .4V16c0 3.9-2.6 6.5-6.5 6.5h-1.3c-2 0-3.5-.9-4.6-2.4L4.6 15a1.6 1.6 0 0 1 2.5-2L9 15z"/></svg>';
 const confettiRoles = ["brand_primary", "accent", "success", "brand_secondary"];
 let styled = false;
+// L6a-23: CSS for "Tap to flip / Tap to open" and "Gift appears", added only
+// when a card uses them (cards without them get exactly today's style sheet).
+const moreCss = {
+  tap: "@keyframes lg-scratch-tap{0%,100%{transform:scale(1)}50%{transform:scale(.8)}}"
+    + "[data-lg-scratch-hint=tap]{animation:lg-scratch-tap 1.2s ease-in-out infinite}"
+    + "@media " + reduced + "{[data-lg-scratch-hint=tap]{animation:none}}",
+  pops: "@keyframes lg-scratch-pop{0%{opacity:0;transform:scale(.6)}70%{opacity:1;transform:scale(1.06)}100%{opacity:1;transform:none}}",
+  fades: "@keyframes lg-scratch-fade{from{opacity:0}to{opacity:1}}",
+};
+const moreStyled: Partial<Record<keyof typeof moreCss, true>> = {};
 
 function style(): void {
   if (styled) return;
@@ -53,6 +65,18 @@ function style(): void {
   const el = document.createElement("style");
   el.textContent = css;
   document.head.appendChild(el);
+}
+
+function addStyle(key: keyof typeof moreCss): void {
+  if (moreStyled[key]) return;
+  moreStyled[key] = true;
+  const el = document.createElement("style");
+  el.textContent = moreCss[key];
+  document.head.appendChild(el);
+}
+
+function reducedMotion(): boolean {
+  return !!window.matchMedia?.(reduced).matches;
 }
 
 function dropHint(card: Card): void {
@@ -231,6 +255,20 @@ function scratch(card: Card, x: number, y: number): void {
   if (card.count >= card.cells.length * revealAt) reveal(card);
 }
 
+// L6a-23 K6a-39: the container's own revealed parts pop or fade in once,
+// over the same time as the cover leaves. Reduced motion: a plain show.
+function giftAppears(card: Card): void {
+  const appears = card.options.gift_appears;
+  if ((appears !== "pops" && appears !== "fades") || reducedMotion()) return;
+  addStyle(appears);
+  const part = "[data-component-type],[data-lg-dyn]";
+  const name = appears === "pops" ? "lg-scratch-pop" : "lg-scratch-fade";
+  for (const el of Array.from(card.host.querySelectorAll<HTMLElement>(part))) {
+    if (el.parentElement?.closest(part) !== card.host || el.hidden) continue;
+    el.style.animation = `${name} var(--lg-dyn-motion-ms,400ms) ease-out both`;
+  }
+}
+
 function reveal(card: Card): void {
   if (card.done) return;
   card.done = true;
@@ -242,6 +280,7 @@ function reveal(card: Card): void {
   Object.assign(canvas.style, {
     transition: "opacity var(--lg-dyn-motion-ms,400ms) ease-out", opacity: "0", pointerEvents: "none",
   });
+  if (options.gift_appears) giftAppears(card);
   if (options.confetti) confetti(card);
   const popup = options.popup;
   if (!popup) return;
@@ -249,6 +288,46 @@ function reveal(card: Card): void {
   const seconds = parseFloat(getComputedStyle(canvas).transitionDuration);
   setTimeout(() => window.__LG_DYN__.actions[ACTION_OPEN_POPUP]?.({ section: popup, via: "scratch", stack: true }),
     Number.isFinite(seconds) ? seconds * 1000 : 400);
+}
+
+// L6a-23 K6a-35 "Tap to flip": the cover is the front, the container's parts
+// the back. The card turns edge-on, the cover goes, the card turns back on the
+// parts and today's reveal() runs (pop-up, confetti). Reduced motion: an instant swap.
+function flip(card: Card): void {
+  if (card.done || card.turning) return;
+  card.turning = true;
+  dropHint(card);
+  const { host, canvas } = card;
+  if (reducedMotion()) {
+    canvas.style.visibility = "hidden";
+    reveal(card);
+    return;
+  }
+  const [transition, transform] = [host.style.transition, host.style.transform];
+  const turn = (ease: string, angle: number) => {
+    host.style.transition = `transform calc(var(--lg-dyn-motion-ms,400ms) / 2) ${ease}`;
+    host.style.transform = `perspective(60rem) rotateY(${angle}deg)`;
+  };
+  turn("ease-in", 90);
+  const seconds = parseFloat(getComputedStyle(host).transitionDuration);
+  const half = Number.isFinite(seconds) ? seconds * 1000 : 200;
+  setTimeout(() => {
+    canvas.style.visibility = "hidden";
+    reveal(card);
+    host.style.transition = "none";
+    host.style.transform = "perspective(60rem) rotateY(-90deg)";
+    host.getBoundingClientRect();
+    turn("ease-out", 0);
+    setTimeout(() => {
+      host.style.transition = transition;
+      host.style.transform = transform;
+    }, half);
+  }, half);
+}
+
+function open(card: Card): void {
+  if (card.options.how_opens === "tap_flip") flip(card);
+  else reveal(card);
 }
 
 function point(card: Card, event: PointerEvent): void {
@@ -276,21 +355,25 @@ export const scratchHooks: Partial<LgDynHooks> = {
     if (getComputedStyle(host).position === "static") host.style.position = "relative";
     canvas.setAttribute("data-lg-scratch-cover", "");
     canvas.setAttribute("role", "button");
-    canvas.setAttribute("aria-label", options.text || "Scratch to reveal");
+    // L6a-23 K6a-35: Tap to flip / Tap to open open on one tap; no scratch drawing.
+    const tap = options.how_opens === "tap_flip" || options.how_opens === "tap_open";
+    canvas.setAttribute("aria-label", options.text || (tap ? "Tap to reveal" : "Scratch to reveal"));
     canvas.tabIndex = 0;
-    canvas.style.cssText = "position:absolute;inset:0;z-index:2;width:100%;height:100%;touch-action:none;cursor:pointer;border-radius:inherit";
+    canvas.style.cssText = "position:absolute;inset:0;z-index:2;width:100%;height:100%;touch-action:"
+      + (tap ? "manipulation" : "none") + ";cursor:pointer;border-radius:inherit";
+    if (tap) canvas.addEventListener("click", () => open(card));
     let active = false;
-    canvas.addEventListener("pointerdown", event => {
+    if (!tap) canvas.addEventListener("pointerdown", event => {
       active = true;
       card.last = undefined;
       dropHint(card);
       canvas.setPointerCapture?.(event.pointerId);
       point(card, event);
     });
-    canvas.addEventListener("pointermove", event => {
+    if (!tap) canvas.addEventListener("pointermove", event => {
       if (active) point(card, event);
     });
-    for (const type of ["pointerup", "pointercancel"]) {
+    if (!tap) for (const type of ["pointerup", "pointercancel"]) {
       canvas.addEventListener(type, () => {
         active = false;
         card.last = undefined;
@@ -299,13 +382,15 @@ export const scratchHooks: Partial<LgDynHooks> = {
     canvas.addEventListener("keydown", event => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
-      reveal(card);
+      if (tap) open(card);
+      else reveal(card);
     });
     host.appendChild(canvas);
     if (options.hint) {
       style();
       const hint = card.hint = document.createElement("span");
-      hint.setAttribute("data-lg-scratch-hint", "");
+      hint.setAttribute("data-lg-scratch-hint", tap ? "tap" : "");
+      if (tap) addStyle("tap");
       hint.setAttribute("aria-hidden", "true");
       hint.innerHTML = hand;
       host.appendChild(hint);

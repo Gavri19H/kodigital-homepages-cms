@@ -88,6 +88,8 @@ export type StepsOptions = { colour?: FunnelTokenRole };
 export type ScratchOptions = {
   cover: FunnelTokenRole | "picture"; cover_pattern?: "stripes" | "plain" | "sparkles";
   text?: string; popup?: string; hint?: true; confetti?: true;
+  // L6a-23 K6a-35 / K6a-39: absent = Scratch / the content is simply uncovered.
+  how_opens?: "tap_flip" | "tap_open"; gift_appears?: "pops" | "fades";
 };
 
 export const CORNERS = ["top_right", "top_left", "bottom_right", "bottom_left"] as const;
@@ -986,7 +988,7 @@ export const stepsOption = optionGroup<Required<StepsOptions>>(
 // under its own key so only scratch containers load its pack (client scratch.ts).
 // At half scratched the content shows and the picked pop-up (if any) opens.
 export const scratchOption = optionGroup<ScratchOptions>(
-  "scratch", "l3-scratch", L3_CONTAINER_TYPES, ["cover", "cover_pattern", "text", "popup", "hint", "confetti"], (fields, report, node) => {
+  "scratch", "l3-scratch", L3_CONTAINER_TYPES, ["cover", "cover_pattern", "text", "popup", "hint", "confetti", "how_opens", "gift_appears"], (fields, report, node) => {
     const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
     if (dyn && (Object.hasOwn(dyn, "show_as") || Object.hasOwn(dyn, "over_picture"))) {
       report("cover", "Choose one way to show this container.");
@@ -1017,6 +1019,19 @@ export const scratchOption = optionGroup<ScratchOptions>(
     }
     // T5: a hand moving over the cover until the first touch; a theme-coloured confetti burst on reveal.
     for (const key of ["hint", "confetti"] as const) if (booleanField(fields, key, report) && projected) projected[key] = true;
+    // L6a-23 K6a-35: "How it opens"; Scratch (today) publishes nothing.
+    const { how_opens, gift_appears } = fields;
+    if (how_opens === "tap_flip" || how_opens === "tap_open") {
+      if (projected) projected.how_opens = how_opens;
+    } else if (how_opens !== undefined && how_opens !== "scratch") {
+      report("how_opens", "Choose Scratch, Tap to flip or Tap to open for how it opens.");
+    }
+    // L6a-23 K6a-39: "Gift appears"; absent = the content is simply uncovered.
+    if (gift_appears === "pops" || gift_appears === "fades") {
+      if (projected) projected.gift_appears = gift_appears;
+    } else if (gift_appears !== undefined) {
+      report("gift_appears", "Choose Pops or Fades in for how the gift appears.");
+    }
     return projected;
   },
 );
