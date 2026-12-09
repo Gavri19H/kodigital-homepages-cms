@@ -1,5 +1,6 @@
 import type { Connector, ConnectorKind, PresetKey } from "../../../../public/leadgen/dynamic/l11/shared/model";
 import { PRESETS } from "../../../../public/leadgen/dynamic/l11/shared/presets";
+import { DYN_MOMENT_LABELS } from "../../../../public/leadgen/dynamic/shared/moments";
 import { escapeHtml } from "../../../templates/layout";
 
 export const L11_AREA_GLOBAL = "__L11_AREA__";
@@ -29,6 +30,10 @@ const choices: Choice[] = [
   { key: "applovin", kind: "applovin", label: "AppLovin", settings: { applovin: { event_key: "" } } },
 ];
 
+const callNames = {
+  register: "Register", profile: "Save profile", checkout_opened: "Checkout opened", set_password: "Set password",
+} satisfies Record<keyof NonNullable<typeof PRESETS.app_account.operations>, string>;
+
 function card(id: string, name: string, kindLabel: string): string {
   return `<article class="card" data-l11-card="${escapeHtml(id)}">
     <h3 class="card-title" data-l11-name>${escapeHtml(name)}</h3>
@@ -55,8 +60,16 @@ export function renderConnectorControls(
   const dialogStyle = "margin:auto;width:min(34rem,92vw);max-height:90vh;overflow:auto";
   const siteRows = measurementIds.map(({ label, id }) =>
     `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(id ?? "none: no Google Analytics on this funnel there")}</td></tr>`);
+  const callRows = Object.entries(PRESETS.app_account.operations!).map(([op, call]) =>
+    `<tr data-l11-call="${escapeHtml(op)}"><th scope="row" title="${escapeHtml(call.method + " " + call.path)}">${callNames[op as keyof typeof callNames]}</th><td data-l11-when></td><td data-l11-sends></td></tr>`);
   return `<div data-l11-list>${cards.join("")}</div>
     <template data-l11-card-template>${card("", "", "")}</template>
+    <template data-l11-account-calls>
+      <table class="table"><caption>Calls</caption>
+        <thead><tr><th scope="col">Call</th><th scope="col">When</th><th scope="col">Sends</th></tr></thead>
+        <tbody>${callRows.join("")}</tbody>
+      </table>
+    </template>
     <template data-l11-measurement-ids>
       <table class="table"><caption>Measurement ID (from Publish › Per site, read-only)</caption>
         <thead><tr><th scope="col">Site</th><th scope="col">Measurement ID</th></tr></thead>
@@ -82,6 +95,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
   if (!panel) return;
   function find(selector) { return panel.querySelector(selector); }
   var choices = ${jsonForScriptTag(choices)};
+  var momentLabels = ${jsonForScriptTag(DYN_MOMENT_LABELS)};
   var pixelIds = JSON.parse(find('[data-l11-pixel-ids]').textContent);
   var list = find('[data-l11-list]');
   var picker = find('[data-l11-picker]');
@@ -438,13 +452,68 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     function add(value) {
       var row = element(rows, 'div', 'form-group');
       field(row, 'Pixel ID', 'pixel_id', 'text', value);
-      button(row, 'Remove pixel ID', function () { rows.removeChild(row); });
+      button(row, 'Remove pixel ID', function () { rows.removeChild(row); check(); });
     }
     (ids.length ? ids : ['']).forEach(add);
     button(parent, 'Add pixel ID', function () { add(''); });
-    return function () {
+    var funnelPixel = element(parent, 'dl', 'form-group');
+    element(funnelPixel, 'dt', 'form-label', 'Funnel pixel (from Funnels board \u203a Funnel settings)');
+    element(funnelPixel, 'dd', '', pixelIds.join(', ') || 'None');
+    var warnings = element(parent, 'div');
+    warnings.setAttribute('aria-live', 'polite');
+    var sequence = 0;
+    function read() {
       return Array.from(rows.querySelectorAll('[name="pixel_id"]'), function (input) { return input.value.trim(); }).filter(Boolean);
-    };
+    }
+    function check() {
+      var current = ++sequence;
+      warnings.textContent = '';
+      // Funnel settings and the connector both accept pixel IDs of 5 to 20 digits.
+      var pixels = Array.from(new Set(pixelIds.concat(read()).filter(function (id) { return /^\d{5,20}$/.test(id); })));
+      var requests = [];
+      // The Conversions check accepts six IDs. Cover every pixel of a larger quote.
+      for (var i = 0; i < pixels.length; i += 6) {
+        requests.push(fetch('/api/admin/conversions/double-count-check', {
+          method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ destination_connection_ids: [], offer_scope: { type: 'all', value: 'all' },
+            product_scope: 'leadgen', pixel_ids: pixels.slice(i, i + 6) })
+        }).then(function (response) {
+          if (!response.ok) throw new Error();
+          return response.json();
+        }));
+      }
+      Promise.all(requests).then(function (replies) {
+        if (current !== sequence) return;
+        var matches = replies.flatMap(function (reply) { return reply && Array.isArray(reply.warnings) ? reply.warnings : []; })
+          .filter(function (match) { return match && typeof match.message === 'string' && match.message; });
+        if (!matches.length) return;
+        element(warnings, 'strong', '', 'Facebook may count the same event twice');
+        var list = element(warnings, 'ul');
+        matches.forEach(function (match) { element(list, 'li', '', match.message); });
+      }).catch(function () { /* The advisory check is optional for this editor. */ });
+    }
+    rows.addEventListener('change', check);
+    check();
+    return read;
+  }
+
+  function accountCalls(parent, connectorId) {
+    var table = document.importNode(find('[data-l11-account-calls]').content, true);
+    table.querySelectorAll('[data-l11-call]').forEach(function (tr) {
+      var op = tr.getAttribute('data-l11-call');
+      var moments = new Set();
+      var names = new Set();
+      area.plan.forEach(function (row) {
+        row.cells.forEach(function (cell) {
+          if (cell.connector_id !== connectorId || cell.op !== op) return;
+          moments.add(momentLabels[row.moment]);
+          cell.fields.forEach(function (field) { names.add(field.name); });
+        });
+      });
+      tr.querySelector('[data-l11-when]').textContent = Array.from(moments).join(', ') || 'not in the event plan';
+      tr.querySelector('[data-l11-sends]').textContent = Array.from(names).join(', ') || '\u2014';
+    });
+    parent.appendChild(table);
   }
 
   function purchaseCells(plan, connectorId) {
@@ -458,6 +527,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     editorStatus.textContent = '';
     editor.querySelector('h3').textContent = choice.label;
     var name = field(fields, 'Name', 'name', 'text', draft.name);
+    var initialName = name.value;
     var readers = [];
     var label;
     var originalLabel;
@@ -465,6 +535,7 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
       fields.appendChild(document.importNode(find('[data-l11-measurement-ids]').content, true));
     }
     var facebook = draft.kind === 'facebook';
+    var original = !isNew && (facebook || draft.kind === 'app_account') ? JSON.stringify(draft) : undefined;
     var web = facebook ? draft.web || clone(choice.settings.web)
       : draft.kind === 'web' ? draft.web : undefined;
     if (draft.preset === 'loops') {
@@ -495,12 +566,15 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
         readers.push(function () { web.method = method.value; web.body = body.value; });
       }
       var headers = headerRows(fields, web.headers, new Set(keyFields.map(function (key) { return key.name; })), keys.addKey);
-      // Viewing the Publish IDs must also preserve the original encoding of saved GA headers.
-      var initialHeaders = draft.preset === 'ga4_server' ? JSON.stringify(headers()) : undefined;
+      // Read-only tracking details must preserve an omitted web spec and the saved header encoding.
+      var initialHeaders = facebook || draft.preset === 'ga4_server' ? JSON.stringify(headers()) : undefined;
+      var initialUrl = url.value;
       readers.push(function () {
         var nextHeaders = headers();
-        if (initialHeaders === undefined || JSON.stringify(nextHeaders) !== initialHeaders) web.headers = nextHeaders;
-        web.url = url.value;
+        var headersChanged = initialHeaders === undefined || JSON.stringify(nextHeaders) !== initialHeaders;
+        if (facebook && !headersChanged && url.value === initialUrl) return;
+        if (headersChanged) web.headers = nextHeaders;
+        if (!facebook || url.value !== initialUrl) web.url = url.value;
         draft.web = web;
       });
     }
@@ -530,7 +604,9 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     }
     if (draft.kind === 'app_account') {
       var base = field(fields, 'Address of the app account system', 'base_url', 'url', draft.app_account.base_url);
-      readers.push(function () { draft.app_account.base_url = base.value; });
+      var initialBase = base.value;
+      readers.push(function () { if (base.value !== initialBase) draft.app_account.base_url = base.value; });
+      accountCalls(fields, draft.id);
     }
     applyEditor = function () {
       if (discards.has(draft.id) || !keysReady()) return false;
@@ -544,8 +620,12 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
         plan = clone(plan);
         purchaseCells(plan, draft.id).forEach(function (cell) { cell.event = label.value; });
       }
-      draft.name = name.value;
+      if (name.value !== initialName) draft.name = name.value;
       readers.forEach(function (read) { read(); });
+      if (original !== undefined && JSON.stringify(draft) === original) {
+        closeDialog(editor);
+        return true;
+      }
       var connectors = isNew ? area.connectors.concat(draft) : area.connectors.map(function (item) {
         return item.id === draft.id ? draft : item;
       });
@@ -611,6 +691,11 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     if (!keysReady()) return;
     var sentRevision = revision;
     var submitted = access.get();
+    // A populated saved area has nothing to write after viewing its settings.
+    if (submitted.connectors.length && sentRevision === savedRevision) {
+      showStatus('Saved');
+      return;
+    }
     var localIds = submitted.connectors.map(function (connector) { return connector.id; }).filter(function (id) { return freshKeys.has(id); });
     var quote = encodeURIComponent(panel.getAttribute('data-quote-public-id'));
     var request = fetch('/api/admin/leadgen/dyn/l11/quotes/' + quote + '/connectors', {
