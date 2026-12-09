@@ -3,7 +3,7 @@ import { isAnswered } from "../../../runtime/dependencies";
 import { setFieldError } from "../../../runtime/render";
 import { flattenGridChildren, type LgPublicConfig } from "../../../runtime/state";
 import { formatKindFor } from "../../../runtime/validation";
-import type { LgDynRuntime } from "../../client/hooks";
+import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
 import { answerRefNames } from "../../l1/answer-key";
 import { ACTION_SECRET } from "../../l2/shared/secret-rules";
 import { DYN_ADS_GLOBAL, DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_ACCOUNT } from "../../shared/actions";
@@ -16,11 +16,13 @@ import { pickBrowserTemplate } from "./picks";
 type Context = Parameters<Runners["account"]>[1];
 type Fields = Record<string, unknown>;
 type Field = NonNullable<ProjectedCell["f"]>[number];
-interface Account {
+export type SignUpEngine = LgDynEngineApi & { retryFailedSignUp?(waitedForSignUp?: boolean): void };
+export interface Account {
   accessToken: string;
   userId: string;
   email: string;
   isReturning: boolean;
+  paypro_pending?: string;
 }
 declare const window: Window & {
   __LG_DYN__?: Partial<LgDynRuntime>;
@@ -44,10 +46,10 @@ let announcingAccount = false;
 const successMoments = new WeakSet<Fields>();
 // The last sign-up that truly failed (no reply, an error or no account in the reply;
 // never a known address, which is a 401/409 answer).
-let failed: { email: string; registration: number; message: string } | undefined;
+let failed: { email: string; registration: number; message: string; emptyToken: boolean } | undefined;
 let retryAt = -1;
 let retryInput: HTMLInputElement | undefined;
-let showExistingAccountMessage: ((email: string, message: string) => void) | undefined;
+let showSignUpMessage: ((email: string, message: string, retry?: boolean) => void) | undefined;
 export const SIGN_UP_FAILED = "Registration failed. Please try again.";
 const SIGN_UP_WAIT_MS = 15_000;
 
@@ -182,6 +184,7 @@ async function mappedFields(cell: ProjectedCell, ctx: Context): Promise<Fields |
 interface Reply {
   ok: boolean;
   status: number;
+  timedOut?: true;
   data?: {
     user?: { id?: string; _id?: string; email?: string };
     accessToken?: string; refreshToken?: string; isReturningUser?: boolean;
@@ -210,10 +213,10 @@ async function request(base: string, path: string, method: "POST" | "PUT", body:
     const controller = typeof AbortController === "undefined" ? undefined : new AbortController();
     return await Promise.race([
       send(controller?.signal),
-      new Promise<never>((_, reject) => {
+      new Promise<Reply>(resolve => {
         timer = setTimeout(() => {
           controller?.abort();
-          reject(new Error(SIGN_UP_FAILED));
+          resolve({ ok: false, status: 0, timedOut: true });
         }, waitMs);
       }),
     ]);
@@ -249,15 +252,16 @@ function readRegisterMessages(cell: ProjectedCell) {
 }
 
 async function signUp(cell: ProjectedCell, fields: Fields, base: string, key: string, registration: number) {
-  const { already_has_account: existingMessage, signup_failed: failureMessage = SIGN_UP_FAILED } = readRegisterMessages(cell);
-  const reply = await request(base, "/auth/register", "POST", { name: "", ...fields }, undefined, SIGN_UP_WAIT_MS);
+  const messages = readRegisterMessages(cell);
+  const waitMs = cell.wait_s === undefined ? SIGN_UP_WAIT_MS : cell.wait_s * 1000;
+  const reply = await request(base, "/auth/register", "POST", { name: "", ...fields }, undefined, waitMs);
   if (registration !== latestRegistration) return;
   if (reply.status === 401 || reply.status === 409) {
     publish({ [returningRef]: true });
     // Live runtime.ts:530-536 sends the sign-in link independently of the registration result.
     if (cell.r?.on_existing !== "none") void request(base, "/auth/forgot-password", "POST", { email: fields.email });
     // Walk 6620ff0 controller.ts:1512-1517 shows ACCOUNT_EXISTS on the email screen as soon as registration answers.
-    if (existingMessage) showExistingAccountMessage?.(String(fields.email), existingMessage);
+    if (messages.already_has_account) showSignUpMessage?.(String(fields.email), messages.already_has_account);
     return;
   }
   const data = reply.data;
@@ -265,11 +269,16 @@ async function signUp(cell: ProjectedCell, fields: Fields, base: string, key: st
   const userId = user?.id ?? user?._id;
   if (!reply.ok || typeof data?.accessToken !== "string" || !data.accessToken
       || typeof userId !== "string" || !userId || typeof user?.email !== "string" || !user.email) {
-    failed = { email: String(fields.email).trim(), registration, message: failureMessage };
+    const message = (reply.timedOut ? messages.taking_too_long : messages.signup_failed) ?? SIGN_UP_FAILED;
+    failed = { email: String(fields.email).trim(), registration, message, emptyToken: reply.ok && !data?.accessToken };
+    if (reply.timedOut) showSignUpMessage?.(failed.email, message, true);
     return;
   }
   failed = undefined;
-  const account = { accessToken: data.accessToken, userId, email: user.email, isReturning: data.isReturningUser === true };
+  const account = {
+    accessToken: data.accessToken, userId, email: user.email, isReturning: data.isReturningUser === true,
+    ...(messages.paypro_pending && { paypro_pending: messages.paypro_pending }),
+  };
   window[GLOBAL_ACCOUNT] = account;
   saveSession(key, account, typeof data.refreshToken === "string" ? data.refreshToken : undefined);
   publish({ [emailRef]: account.email, [userRef]: userId, [returningRef]: account.isReturning });
@@ -379,13 +388,10 @@ export async function runAccountCell(cell: ProjectedCell, ctx: Context): Promise
   } catch { /* A missing answer, denied storage or failed account operation cannot stop the funnel. */ }
 }
 
-// A sign-up that truly failed: when checkout then refuses for a missing account, the
-// visitor goes back to the email screen with a message, as live does (scout
-// controller.ts:1606-1628: the error and Try again lead back to email_capture), and
-// Continue there gives the email again, which runs the sign-up again.
+// Walk 6620ff0 controller.ts:1619-1633 returns a failed sign-up to the email screen for retry.
 export const signUpRetry: NonNullable<Runners["signup"]> = {
-  boot(api) {
-    function showMessage(email: string, message: string, retry = false) {
+  boot(api: SignUpEngine) {
+    function showMessage(email: string, message: string | null, retry = false) {
       const address = email.trim().toLowerCase();
       api.config.sections.some((section, index) => {
         const sectionEl = api.sectionEl(index);
@@ -406,11 +412,16 @@ export const signUpRetry: NonNullable<Runners["signup"]> = {
         return false;
       });
     }
-    showExistingAccountMessage = showMessage;
+    showSignUpMessage = showMessage;
+    function retryFailedSignUp(waitedForSignUp = false) {
+      if (failed && failed.registration === latestRegistration && !window[GLOBAL_ACCOUNT]) {
+        // A successful reply without a token skips the waiting checkout's status read quietly.
+        showMessage(failed.email, waitedForSignUp && failed.emptyToken ? null : failed.message, true);
+      }
+    }
+    api.retryFailedSignUp = retryFailedSignUp;
     window.addEventListener("payment_failed", event => {
-      if ((event as CustomEvent<Fields>).detail?.reason !== "account_missing" || !failed
-        || failed.registration !== latestRegistration || window[GLOBAL_ACCOUNT]) return;
-      showMessage(failed.email, failed.message, true);
+      if ((event as CustomEvent<Fields>).detail?.reason === "account_missing") retryFailedSignUp();
     });
   },
   beforeNext(index) {
