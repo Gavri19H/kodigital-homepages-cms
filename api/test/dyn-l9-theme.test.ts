@@ -38,7 +38,10 @@ const defaultVars = {
 const roleOptions = FUNNEL_TOKEN_ROLES.map(role => [role, FUNNEL_TOKEN_ROLE_LABELS[role]]);
 const fields = [
   { key: "plans", label: "Plan cards", options: [["cards", "Cards"], ["list", "List"], ["tabs", "Tabs"]] },
-  { key: "selected", label: "Selected plan", options: [["outline", "Outline"], ["filled", "Filled"], ["tick", "Tick"]] },
+  // contract plan-picked-circle, L9a-31
+  { key: "selected", label: "Selected plan", options: [
+    ["outline", "Outline"], ["filled", "Filled"], ["tick", "Tick"], ["circle_left", "Circle on the left"],
+  ] },
   { key: "badge", label: "Badge colour", options: roleOptions },
   { key: "crossed", label: "Crossed price", options: [
     ["strike", "Struck through"], ["strike_muted", "Struck through, muted"], ["strike_colour", "Struck through in a colour"],
