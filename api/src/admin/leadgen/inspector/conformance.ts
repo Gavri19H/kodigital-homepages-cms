@@ -1,3 +1,5 @@
+import { containsPlaceholder, PLACEHOLDER_SAVE_ERROR } from "../../../ai/site-audience";
+import { validateOfferCreate } from "../../../leadgen/validation";
 import { LEADGEN_THEME_ROLES, REQUIRED_FIELDS, validateSectionContent } from "../../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG, type ComponentType } from "../../../public/leadgen/components/registry";
 import { validateFrameConfig } from "../../../public/leadgen/designs/frames";
@@ -7,7 +9,10 @@ import type { KeyDef } from "../../../public/leadgen/dynamic/keys";
 import { defaultVisualProps, type VisualKind } from "../../../public/leadgen/dynamic/l6/visual-model";
 import { dynComponents, dynOptionGroups, dynQuoteAreas, dynSectionFields } from "../../../public/leadgen/dynamic/registry";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
+import { ALLOWED_SETTINGS_KEYS, validateScriptField } from "../../../settings/custom-html";
+import { asIntId, buildAuctionSettings, DEFAULT_SETTINGS as auctionDefaults, trimmedString } from "../auctions-handlers";
 import { dynLibraryTiles } from "../dynamic/slots";
+import { collectScalarUpdates } from "../offers-handlers";
 import { ADD_PART_TYPES } from "../studio/add-part";
 import { validateThemeBody } from "../themes-handlers";
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
@@ -317,10 +322,55 @@ function checkStoredValues<T extends Fields>(binding: ScalarBinding, control: Ca
   }
 }
 
+function checkOfferField(edited: Fields, path: string): string | undefined {
+  // Supply the other required create fields underneath the probe. A provider with a static bid
+  // lets either calls_provider_api or bid_source change independently (validation.ts:225).
+  const { errors, value } = validateOfferCreate({
+    offer_name: "Conformance", activity: "quote_funnel", vertical: "auto", placements: ["conformance"],
+    conversion_tracking_method: "s2s_postback", offer_type: "cpl", calls_provider_api: true,
+    bid_source: "static", cap_enabled: false, ...edited,
+  });
+  if (value === null) return Object.values(errors)[0];
+  if (Object.hasOwn(value, path)) return;
+
+  // Status and the other PATCH-only scalars use the offer editor's field checks (offers-handlers.ts:1166).
+  const updates = collectScalarUpdates(edited, errors);
+  return Object.values(errors)[0] ?? (updates.has(path) ? undefined : `Unknown offer field ${path}`);
+}
+
+function checkSplitField(edited: Fields, path: string): string | undefined {
+  // The split save checks its name and attribution separately from settings (auctions-handlers.ts:502-522).
+  if (path === "auction_name") return trimmedString(edited[path]) === null ? "auction_name is required" : undefined;
+  if (path === "quote_id" || path === "funnel_id" || path === "funnel_variant_id") {
+    const id = asIntId(edited[path]);
+    if (typeof id === "symbol" || (id === null && path === "quote_id")) return `${path} must be an integer id`;
+    return;
+  }
+  const { errors, value } = buildAuctionSettings(edited, auctionDefaults);
+  return Object.values(errors)[0] ?? (Object.hasOwn(value, path) ? undefined : `Unknown split setting ${path}`);
+}
+
+function checkSiteSetting(edited: Fields, path: string): string | undefined {
+  if (!ALLOWED_SETTINGS_KEYS.has(path)) return `unknown setting key: '${path}'`;
+  const value = edited[path];
+  if (typeof value !== "string") return `value for '${path}' must be a string`;
+  // PATCH /api/admin/settings checks placeholders on these four site texts (admin/api.ts:673,721).
+  if (["site_name", "audience", "tagline", "site_description"].includes(path) && containsPlaceholder(value)) {
+    return PLACEHOLDER_SAVE_ERROR;
+  }
+  return validateScriptField(path, value).reason;
+}
+
 function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry: string,
   parts: readonly LivePart[], input: ConformanceInput): string | undefined {
   ensureDynamicRegistered();
   const owner = binding.owner;
+  if (owner === "offer") {
+    const split = binding.key.startsWith("existing:leadgen_auctions.") ||
+      (entry === "scr-traffic-split" && binding.key === "existing:" + binding.path);
+    return checkStoredValues(binding, control, [{}], split ? checkSplitField : checkOfferField);
+  }
+  if (owner === "site") return checkStoredValues(binding, control, [{}], checkSiteSetting);
   if (owner === "theme") {
     return checkStoredValues(binding, control, [savedThemeSample], edited => {
       const first = Object.entries(validateThemeBody(edited).errors)[0];
