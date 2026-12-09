@@ -3,11 +3,53 @@ import { timerDefinitions } from "../../l1/client/timers";
 import { PRICE_LIST_START } from "../../l1/timer-start";
 import { EVENT_DYN_VARS } from "../../shared/actions";
 import { markRuleHost } from "../../shared/part-rule";
-import { readTimerProps, type TimerLook } from "../model";
+import { readTimerProps, type TimerLook, type TimerProps } from "../model";
 import { renderTimer, renderTimerDigits, timerText } from "../render";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 const runtime = window.__LG_DYN__;
+
+type DigitChange = Exclude<TimerProps["digits_change"], "tick" | undefined>;
+type LastMinute = Exclude<TimerProps["last_minute"], "nothing" | undefined>;
+const changeAttribute = "data-lg-timer-change";
+const lastMinuteAttribute = "data-lg-timer-last-minute";
+const stylePrefix = "lg-dyn-timer-";
+const pulseSelector = `[${lastMinuteAttribute}="pulses"]`;
+const brandColour = "color:var(--lg-dyn-role-brand_primary,var(--lg-primary))";
+const styles = {
+  flip: `
+    [data-lg-timer-from]{visibility:hidden}
+    [data-lg-timer-change="flip"] > *{grid-area:1 / 1}
+    @media (prefers-reduced-motion: no-preference){
+      @keyframes lg-dyn-timer-flip-out{from{visibility:visible;transform:rotateX(0)}to{visibility:visible;transform:rotateX(90deg)}}
+      @keyframes lg-dyn-timer-flip-in{from{transform:rotateX(-90deg)}to{transform:rotateX(0)}}
+      [data-lg-timer-change="flip"]{perspective:8em}
+      [data-lg-timer-from]::before{content:attr(data-lg-timer-from)}
+      [data-lg-timer-from]{animation:lg-dyn-timer-flip-out 160ms ease-in}
+      [data-lg-timer-change="flip"] > [data-lg-timer-digit]{animation:lg-dyn-timer-flip-in 160ms 160ms ease-out backwards}
+    }`,
+  slide_down: `
+    @media (prefers-reduced-motion: no-preference){
+      @keyframes lg-dyn-timer-slide-down{from{transform:translateY(-100%)}to{transform:translateY(0)}}
+      [data-lg-timer-change="slide_down"]{overflow:hidden}
+      [data-lg-timer-change="slide_down"] > [data-lg-timer-digit]{animation:lg-dyn-timer-slide-down 240ms ease-out}
+    }`,
+  turns_brand_colour: `[${lastMinuteAttribute}="turns_brand_colour"]{${brandColour}}`,
+  pulses: `
+    @media (prefers-reduced-motion: no-preference){
+      ${pulseSelector} > :is([data-lg-timer-digit],[data-lg-timer-slot]){animation:lg-dyn-pulse 1s ease-in-out infinite}
+    }
+    @media (prefers-reduced-motion: reduce){${pulseSelector}{${brandColour}}}`,
+};
+
+function installStyle(effect: DigitChange | LastMinute): void {
+  const id = stylePrefix + effect;
+  if (document.getElementById(id)) return;
+  const style = document.createElement("style");
+  style.setAttribute("id", id);
+  style.textContent = styles[effect];
+  document.head.appendChild(style);
+}
 
 type TimerView = {
   ref: string;
@@ -15,6 +57,8 @@ type TimerView = {
   look: TimerLook;
   root: HTMLElement;
   digits: HTMLElement;
+  change?: DigitChange;
+  lastMinute?: LastMinute;
   fill: HTMLElement | null;
   smoothStart?: string;
   barAnimation?: Animation;
@@ -24,6 +68,7 @@ let definitions: ReturnType<typeof timerDefinitions> = [];
 const views = new Map<HTMLElement, TimerView>();
 const started = new Set<string>();
 let interval: number | undefined;
+let reducedMotion: MediaQueryList | undefined;
 
 function drawBar(view: TimerView, seconds: number, hasValue: boolean, restart: boolean): void {
   const fill = view.fill;
@@ -39,6 +84,43 @@ function drawBar(view: TimerView, seconds: number, hasValue: boolean, restart: b
     { duration: 1000, easing: "linear", fill: "forwards" }) : undefined;
 }
 
+function drawChangingDigits(view: TimerView, clock: string, change: DigitChange, animate: boolean): void {
+  const previous = view.digits.textContent ?? "";
+  if (view.seconds === undefined || previous.length !== clock.length) {
+    // The slot holds its place (and its pulse) while the numeral inside it turns or slides.
+    view.digits.innerHTML = Array.from(clock, digit => digit === ":" ? "<span>:</span>"
+      : `<span data-lg-timer-slot style="display:grid">${renderTimerDigits(view.look, digit)}</span>`).join("");
+  }
+  Array.from(view.digits.children).forEach((slot, index) => {
+    const face = slot.children[0];
+    if (!face) return; // Separator.
+    const digit = clock.charAt(index);
+    // Seconds and minutes keep their positions when the hours column appears or disappears.
+    const before = previous.charAt(index + previous.length - clock.length);
+    if (animate && before && before !== digit) {
+      const next = face.cloneNode(false) as HTMLElement;
+      next.textContent = digit;
+      slot.textContent = "";
+      slot.appendChild(next);
+      if (change === "flip") {
+        // The outgoing card paints the old numeral without adding it to the readable clock text.
+        face.textContent = "";
+        face.removeAttribute("data-lg-timer-digit");
+        face.setAttribute("data-lg-timer-from", before);
+        slot.appendChild(face);
+      }
+      slot.setAttribute(changeAttribute, change);
+    } else {
+      if (slot.hasAttribute(changeAttribute)) {
+        slot.removeAttribute(changeAttribute);
+        const outgoing = slot.children[1];
+        if (outgoing) slot.removeChild(outgoing);
+      }
+      if (face.textContent !== digit) face.textContent = digit;
+    }
+  });
+}
+
 function draw(view: TimerView, restart = false): void {
   const value = runtime.vars(view.ref);
   // Until the Values pack boots, the quote supplies the starting digits. Only Values advances the clock.
@@ -47,7 +129,18 @@ function draw(view: TimerView, restart = false): void {
   drawBar(view, seconds, hasValue, restart);
   if (seconds === view.seconds) return;
   const clock = timerText(seconds);
-  if (view.digits.children.length !== clock.length) {
+  if (view.lastMinute) {
+    const active = seconds > 0 && seconds <= 60;
+    if (active !== view.digits.hasAttribute(lastMinuteAttribute)) {
+      if (active) view.digits.setAttribute(lastMinuteAttribute, view.lastMinute);
+      else view.digits.removeAttribute(lastMinuteAttribute);
+    }
+  }
+  if (view.change) {
+    reducedMotion ??= window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const animate = view.seconds !== undefined && seconds > 0 && reducedMotion?.matches === false;
+    drawChangingDigits(view, clock, view.change, animate);
+  } else if (view.digits.children.length !== clock.length) {
     view.digits.innerHTML = renderTimerDigits(view.look, clock);
   } else {
     Array.from(view.digits.children).forEach((cell, index) => {
@@ -61,6 +154,18 @@ function draw(view: TimerView, restart = false): void {
     view.root.querySelector<HTMLElement>("[data-lg-timer-face]")!.hidden = false;
   }
   view.seconds = seconds;
+}
+
+function release(host: HTMLElement, view: TimerView): void {
+  views.delete(host);
+  view.barAnimation?.cancel();
+  if (view.lastMinute) view.digits.removeAttribute(lastMinuteAttribute);
+  if (view.change && view.seconds !== undefined) view.digits.innerHTML = renderTimerDigits(view.look, timerText(view.seconds));
+  for (const effect of [view.change, view.lastMinute]) {
+    if (!effect || Array.from(views.values()).some(other => other.change === effect || other.lastMinute === effect)) continue;
+    const style = document.getElementById(stylePrefix + effect);
+    if (style) document.head.removeChild(style);
+  }
 }
 
 function syncInterval(): void {
@@ -98,23 +203,26 @@ window.addEventListener(EVENT_DYN_VARS, event => {
 
 runtime.register("timer", {
   boot(api) {
-    for (const view of views.values()) view.barAnimation?.cancel();
-    views.clear();
+    for (const [host, view] of views) release(host, view);
     started.clear();
     syncInterval();
     definitions = timerDefinitions(api.config);
   },
   renderComponent(comp, host) {
     if (comp.type !== "Timer") return false;
-    views.get(host)?.barAnimation?.cancel();
+    const previous = views.get(host);
+    if (previous) release(host, previous);
     markRuleHost(comp, host);
     const props = readTimerProps(comp.props);
     const timer = definitions.find(def => def.id === props.timer_id);
     if (!timer || !Number.isFinite(timer.seconds) || timer.seconds < 0) {
       host.innerHTML = renderTimer(comp);
-      views.delete(host);
     } else {
       const look = props.digits_look ?? "plain";
+      const change = props.digits_change === "tick" ? undefined : props.digits_change;
+      const lastMinute = props.last_minute === "nothing" ? undefined : props.last_minute;
+      if (change) installStyle(change);
+      if (lastMinute) installStyle(lastMinute);
       const selector = `[data-lg-timer="${look}"]`;
       let root = host.querySelector<HTMLElement>(selector);
       if (!root) {
@@ -122,7 +230,7 @@ runtime.register("timer", {
         root = host.querySelector<HTMLElement>(selector)!;
       }
       const view: TimerView = {
-        ref: "timer:" + timer.id, total: timer.seconds, look, root,
+        ref: "timer:" + timer.id, total: timer.seconds, look, root, change, lastMinute,
         digits: root.querySelector<HTMLElement>("[data-lg-timer-digits]")!,
         fill: root.querySelector<HTMLElement>("[data-lg-timer-fill]"),
         smoothStart: look === "bar_empties" && props.bar_that_empties !== "second" ? timer.start : undefined,
