@@ -3,7 +3,7 @@ import { RATING_COLOURS } from "../dynamic/l6/rating";
 import { themedChartDefaults } from "../dynamic/l6/theme-visuals";
 import { dynThemeGroups, type DynThemeGroupDef } from "../dynamic/registry";
 import { getFunnelDesign } from "./registry";
-import { contrastRatioAA, FUNNEL_TOKEN_ROLES, isDarkPage, resolveTokens, type EffectiveTokens, type ThemeRecord } from "./theme";
+import { contrastRatioAA, FUNNEL_TOKEN_ROLES, isDarkPage, resolveTokens, type EffectiveTokens, type FunnelTokenRole, type ThemeRecord } from "./theme";
 
 export type ThemeRecordDyn = { dyn?: Record<string, Record<string, unknown>> };
 type DynamicTheme = ThemeRecord & ThemeRecordDyn;
@@ -25,7 +25,7 @@ export function dynThemeCssVars(record: DynamicTheme | null = null): Record<stri
 
 let warnedInvalidCssValue = false;
 
-function cssVarBlock(names: readonly string[], values: Record<string, string>, prefix = ""): string {
+function cssVarBlock(names: readonly string[], values: Record<string, string>, prefix = "", selector = ":root"): string {
   const declarations: string[] = [];
   for (const name of names) {
     const value = values[name]!;
@@ -38,7 +38,7 @@ function cssVarBlock(names: readonly string[], values: Record<string, string>, p
     }
     declarations.push(`${prefix}${name}:${value}`);
   }
-  return declarations.length ? `:root{${declarations.join(";")}}` : "";
+  return declarations.length ? `${selector}{${declarations.join(";")}}` : "";
 }
 
 // Mix the RGB channels of resolved role colours, including shorthand hex.
@@ -82,7 +82,7 @@ function backdropColour(page: string, text: string): string {
 
 // --lg-dyn-ink-on-<role> is a palette ink for each of the 14 backgrounds.
 // The wash, on-wash and backdrop variables are shared by the dynamic packs.
-function themeInks(roles: EffectiveTokens["roles"]): Record<string, string> {
+function themeInks(roles: EffectiveTokens["roles"], vars: Record<string, string>) {
   const palette = new Set([roles.text_primary, ...FUNNEL_TOKEN_ROLES.map(role => roles[role])]);
   function inkOn(...backgrounds: string[]): string {
     let best = roles.text_primary;
@@ -111,7 +111,42 @@ function themeInks(roles: EffectiveTokens["roles"]): Record<string, string> {
   inks.wash = wash;
   inks["on-wash"] = inkOn(wash);
   inks.backdrop = backdropColour(page, roles.text_primary);
-  return inks;
+
+  const checkout: Record<string, string> = {};
+  // Read the checkout group's validated choices, including its defaults.
+  const checkoutRole = (field: string) => FUNNEL_TOKEN_ROLES.find(role =>
+    vars[`--lg-dyn-checkout-${field}`] === `var(--lg-dyn-role-${role})`);
+  const badge = checkoutRole("badge");
+  const crossed = checkoutRole("crossed-colour");
+  if (badge && crossed) {
+    function onSurface(surface: FunnelTokenRole): string {
+      const fill = roles[surface];
+      if (contrastRatioAA(inks[`on-${surface}`]!, fill)?.passes) return `var(--lg-dyn-ink-on-${surface})`;
+      // A1 Dark's best palette ink on its green accent reaches only 4.15:1.
+      if (contrastRatioAA(inks.backdrop!, fill)?.passes) return "var(--lg-dyn-ink-backdrop)";
+      return contrastRatioAA("#000", fill)?.passes ? "#000" : "#fff";
+    }
+    function keepOrReplace(name: string, preferred: FunnelTokenRole, surface: FunnelTokenRole) {
+      if (contrastRatioAA(roles[preferred], roles[surface])?.passes === false) {
+        checkout[name] = onSurface(surface);
+      }
+    }
+    for (const [state, surface] of [["card", "card_background"], ["filled", "button_secondary_bg"]] as const) {
+      keepOrReplace(`${state}-muted`, "text_muted", surface);
+      keepOrReplace(`${state}-price`, "success", surface);
+      keepOrReplace(`${state}-crossed`, crossed, surface);
+    }
+    keepOrReplace("badge", "button_primary_text", badge);
+    keepOrReplace("ribbon", "button_primary_text", "accent");
+    // The summary, guarantee and skip link can sit directly on the page or in a CardPanel.
+    for (const [name, role] of [["discount", "error"], ["secondary", "text_muted"]] as const) {
+      const surfaces = [page, roles.card_background];
+      if (surfaces.some(surface => contrastRatioAA(roles[role], surface)?.passes === false)) {
+        checkout[name] = inkOn(...surfaces);
+      }
+    }
+  }
+  return { inks, checkout };
 }
 
 export function dynThemeCss(record: DynamicTheme | null = null, resolvedRoles?: EffectiveTokens["roles"]): string {
@@ -121,8 +156,9 @@ export function dynThemeCss(record: DynamicTheme | null = null, resolvedRoles?: 
   const roles = resolvedRoles ?? resolveTokens(getFunnelDesign(), null, null, record).roles;
   let inkBlock = "";
   if (record !== null || isDarkPage(roles.page_background)) {
-    const inks = themeInks(roles);
-    inkBlock = cssVarBlock(Object.keys(inks), inks, "--lg-dyn-ink-");
+    const { inks, checkout } = themeInks(roles, vars);
+    inkBlock = cssVarBlock(Object.keys(inks), inks, "--lg-dyn-ink-") +
+      cssVarBlock(Object.keys(checkout), checkout, "--lg-dyn-ink-checkout-", '[data-lg-dyn="Checkout"]');
     const setChartDefault = (token: keyof typeof themedChartDefaults) => {
       const key = `--lg-dyn-visuals-${token}`;
       if (Object.hasOwn(vars, key) && !Object.hasOwn(record?.dyn?.visuals ?? {}, token)) {

@@ -104,7 +104,7 @@ describe("Checkout layout styles", () => {
     expect(document.documentElement.getAttribute("data-l9-crossed-look")).toBe("strike_colour");
     const declarations = await rules();
     expect(declarations("[data-l9-crossed-look=strike_colour] [data-l9-crossed]"))
-      .toContain("color:var(--lg-dyn-checkout-crossed-colour)");
+      .toContain("color:var(--l9-filled-crossed,var(--lg-dyn-ink-checkout-card-crossed,var(--lg-dyn-checkout-crossed-colour)))");
   });
 });
 
