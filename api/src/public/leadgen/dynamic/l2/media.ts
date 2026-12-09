@@ -1,5 +1,7 @@
 import { cfTransform } from "../../../templates/responsive-img";
+import { escAttr } from "../../../templates/esc";
 import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
+import { handFocusCss, isCropTo, pictureCropOptions, picturePosition, type CropTo, type PictureFocus } from "../../shared/cf-transform";
 import { LEADGEN_ICONS, leadgenIconSvg } from "../../components/icons.generated";
 import { L3_IMAGE_TYPES } from "../l3/options";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
@@ -122,10 +124,9 @@ function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue
   return undefined;
 }
 
-type Point = { x: number; y: number };
-type Crop = { x?: number; y?: number; w?: number; h?: number; focus?: Point };
+type Crop = { x?: number; y?: number; w?: number; h?: number; focus?: PictureFocus };
 type AnswerPicture = { answer: string; value: string | number | boolean; src: string; alt: string };
-type Picture = { crop?: Crop; edge_to_edge?: true; shadow?: "soft"; picture_changes?: true; per_answer?: AnswerPicture[] };
+type Picture = { crop?: Crop; crop_to?: CropTo; edge_to_edge?: true; shadow?: "soft"; picture_changes?: true; per_answer?: AnswerPicture[] };
 
 function fraction(n: unknown): n is number {
   return typeof n === "number" && n >= 0 && n <= 1;
@@ -209,8 +210,10 @@ function readPicture(value: unknown, issues: DynIssue[], earlierAnswers?: Readon
     issues.push({ path: "", code: "invalid_picture", message: "Choose picture settings or clear them." });
     return undefined;
   }
-  pictureKeys(value, ["crop", "edge_to_edge", "shadow", "picture_changes", "per_answer"], "", issues);
+  pictureKeys(value, ["crop", "crop_to", "edge_to_edge", "shadow", "picture_changes", "per_answer"], "", issues);
   const picture: Picture = {};
+  if (isCropTo(value.crop_to)) picture.crop_to = value.crop_to;
+  else if (value.crop_to !== undefined) pictureIssue(issues, "crop_to", "Choose Keep the face in frame, Centre or Top.");
   if (value.crop !== undefined) {
     const crop = readCrop(value.crop, issues);
     if (crop) picture.crop = crop;
@@ -234,10 +237,78 @@ function readPicture(value: unknown, issues: DynIssue[], earlierAnswers?: Readon
   return Object.keys(picture).length ? picture : undefined;
 }
 
-function projectPicture(value: unknown) {
+type PictureBox = { width: number; height: number };
+
+function pixels(axis: unknown): number | undefined {
+  return isRecord(axis) && typeof axis.custom_px === "number" && Number.isFinite(axis.custom_px) && axis.custom_px > 0
+    ? Math.round(axis.custom_px) : undefined;
+}
+
+function originalPictureSize(node: Record<string, unknown>): PictureBox | undefined {
+  const props = isRecord(node.props) ? node.props : {};
+  const ref = props.source === "auto_logo" ? props.logoUrl : props.logoMediaId;
+  const url = typeof ref === "string" ? mediaUrl(ref) : null;
+  const size = url && isRecord(node.logoDimensions) ? node.logoDimensions[url] : undefined;
+  if (isRecord(size) && typeof size.width === "number" && Number.isFinite(size.width) && size.width > 0 &&
+      typeof size.height === "number" && Number.isFinite(size.height) && size.height > 0) {
+    return { width: size.width, height: size.height };
+  }
+  return undefined;
+}
+
+function pictureBox(node: Record<string, unknown>): PictureBox {
+  const layout = isRecord(node.layout) ? node.layout : {};
+  const size = isRecord(node.design_overrides) && isRecord(node.design_overrides.size) ? node.design_overrides.size : {};
+  // An unconstrained Picture has the catalogue's square crop. Its regular
+  // 640/960/1280 responsive candidates are 1×, 1.5× and 2× of this width.
+  const width = pixels(layout.width) ?? pixels(size.width) ?? 640;
+  return { width, height: pixels(size.height) ?? width };
+}
+
+function croppedSources(url: string, picture: Picture, node: Record<string, unknown>, logoBox?: PictureBox) {
+  const gravity = picture.crop_to ?? picture.crop?.focus;
+  if (!gravity || !url.startsWith("/media/")) return undefined;
+  const path = url.replace(/\s/g, encodeURIComponent);
+  // An existing fractional rectangle measures its tracks from the original
+  // aspect ratio. Preserve that ratio in the source used to measure it.
+  const box = logoBox ?? pictureBox(node);
+  const rect = picture.crop;
+  let cropHeight: number | undefined = box.height;
+  if (rect?.w && rect.h) {
+    const original = originalPictureSize(node);
+    if (!picture.crop_to) cropHeight = undefined;
+    else if (original) cropHeight = box.width * original.height * rect.h / (original.width * rect.w);
+  }
+  const candidates = (logoBox ? [1, 2] : [1, 1.5, 2]).map(scale => {
+    const width = Math.max(1, Math.round(box.width * scale));
+    const height = cropHeight === undefined || !Number.isFinite(cropHeight * scale) ? undefined : Math.max(1, Math.round(cropHeight * scale));
+    return { url: cfTransform(path, pictureCropOptions(width, height, gravity)), descriptor: logoBox ? scale + "x" : width + "w" };
+  });
+  const src = candidates[candidates.length - 1]!.url;
+  if (src === path) return { src };
+  const sizes = logoBox ? undefined : box.width === 640 ? "100vw" : `(max-width: ${box.width}px) 100vw, ${box.width}px`;
+  return { src, srcset: candidates.map(c => c.url + " " + c.descriptor).join(", "), sizes };
+}
+
+/** Initial source attributes, before the HTML parser can request the picture. */
+export function croppedPictureAttrs(node: Record<string, unknown>, url: string, alt: string, logoBox?: PictureBox): string | undefined {
+  const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
+  if (!dyn?.picture) return undefined;
+  const picture = readPicture(dyn.picture, []);
+  const sources = picture && croppedSources(url, picture, node, logoBox);
+  if (!sources) return undefined;
+  return `src="${escAttr(sources.src)}" alt="${escAttr(alt)}"` +
+    (sources.srcset ? ` srcset="${escAttr(sources.srcset)}"` : "") +
+    (sources.sizes ? ` sizes="${escAttr(sources.sizes)}"` : "") +
+    (logoBox ? ` width="${Math.round(logoBox.width)}" height="${Math.round(logoBox.height)}"` : "");
+}
+
+function projectPicture(value: unknown, node: Record<string, unknown>) {
   const picture = readPicture(value, []);
   if (!picture?.per_answer) return picture;
   const rows = picture.per_answer.map(row => {
+    const cropped = croppedSources(row.src, picture, node);
+    if (cropped) return { ...row, ...cropped };
     // Match fluidImageAttrs and imageCandidate in presets.ts, including plain-media previews.
     const path = row.src.replace(/\s/g, encodeURIComponent);
     const candidates = [640, 960, 1280].map(width => ({
@@ -259,13 +330,12 @@ function pictureAttrs(value: unknown, node: Record<string, unknown>): Record<str
   if (crop?.w && crop.h) {
     attrs["data-lg-picture-crop"] = "";
     // Shell media metadata is indexed by the resolved URL (presets.ts, logoWidth).
-    const props = isRecord(node.props) ? node.props : {};
-    const ref = props.source === "auto_logo" ? props.logoUrl : props.logoMediaId;
-    const url = typeof ref === "string" ? mediaUrl(ref) : null;
-    const size = url && isRecord(node.logoDimensions) ? node.logoDimensions[url] : undefined;
-    if (isRecord(size) && typeof size.width === "number" && Number.isFinite(size.width) && size.width > 0 &&
-        typeof size.height === "number" && Number.isFinite(size.height) && size.height > 0) {
+    const size = originalPictureSize(node);
+    if (size) {
       vars.push(`--lg-picture-ratio:${size.width * crop.w} / ${size.height * crop.h}`);
+    } else if (picture.crop_to) {
+      const box = pictureBox(node);
+      vars.push(`--lg-picture-ratio:${box.width} / ${box.height}`);
     } else {
       // The first grid row measures the image at column width. A fractional
       // track keeps h/w of that height; a taller crop gets the rest in row two.
@@ -275,9 +345,15 @@ function pictureAttrs(value: unknown, node: Record<string, unknown>): Record<str
       vars.push(`--lg-picture-height:${Math.max(1, scale) * 100}%`);
     }
   }
-  if (crop?.focus) {
+  const gravity = picture.crop_to ?? crop?.focus;
+  if (gravity) {
     attrs["data-lg-picture-focus"] = "";
-    vars.push(`--lg-picture-focus:${crop.focus.x * 100}% ${crop.focus.y * 100}%`);
+    vars.push(`--lg-picture-focus:${picturePosition(gravity)}`);
+    if (!crop?.w && isRecord(node.props) && node.props.source !== "auto_logo") {
+      const box = pictureBox(node);
+      if (picture.crop_to) attrs["data-lg-picture-crop"] = "";
+      if (picture.crop_to || box.width !== box.height) vars.push(`--lg-picture-ratio:${box.width} / ${box.height}`);
+    }
   }
   if (picture.edge_to_edge) attrs["data-lg-picture-edge"] = "";
   if (picture.shadow === "soft") vars.push("box-shadow:var(--lg-shadow-sm,none)");
@@ -350,7 +426,7 @@ function usesPictureCropOrEdge(nodes: unknown): boolean {
     if (!isRecord(node)) return false;
     const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
     const picture = node.type === "ImageBlock" ? readPicture(dyn?.picture, []) : undefined;
-    return !!(picture?.crop || picture?.edge_to_edge) || usesPictureCropOrEdge(node.children);
+    return !!(picture?.crop || picture?.crop_to || picture?.edge_to_edge) || usesPictureCropOrEdge(node.children);
   });
 }
 
@@ -361,7 +437,7 @@ const picturePreviewCss =
   `${edgeBox} :is(img,video):not([hidden]){display:block;width:100%!important;max-width:100%;height:auto;max-height:none!important}` +
   `${cropBox}{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:var(--lg-picture-rows,minmax(0,1fr));aspect-ratio:var(--lg-picture-ratio,auto);overflow:hidden}` +
   `${cropBox} :is(img,video):not([hidden]){grid-area:1/1;display:block;width:100%!important;height:var(--lg-picture-height,100%);max-width:100%;max-height:none!important;object-fit:cover!important}` +
-  ".lg-image-block[data-lg-picture-focus] :is(img,video){object-position:var(--lg-picture-focus)}";
+  ".lg-image-block[data-lg-picture-focus] :is(img,video){object-position:var(--lg-picture-focus)}" + handFocusCss;
 
 // Only append a part's rules when the script-free canvas renders its settings.
 export function answerMediaPreviewCss(nodes: unknown): string {

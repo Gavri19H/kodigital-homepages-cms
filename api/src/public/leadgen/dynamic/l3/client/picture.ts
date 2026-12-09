@@ -1,4 +1,5 @@
 import type { LgComponentConfig } from "../../../runtime/state";
+import { handFocusCss, picturePosition, type CropTo } from "../../../shared/cf-transform";
 import type { LgDynEngineApi, LgDynHooks } from "../../client/hooks";
 import { questionsFor } from "../../l1/client/resolve";
 
@@ -10,6 +11,7 @@ type PictureComponent = LgComponentConfig & {
 };
 
 interface PictureSettings {
+  crop_to?: CropTo;
   crop?: { w?: number; h?: number; focus?: { x: number; y: number } };
   edge_to_edge?: true;
   picture_changes?: true;
@@ -21,6 +23,7 @@ interface AnswerPicture {
   value: string | number | boolean;
   src: string;
   srcset?: string;
+  sizes?: string;
   alt: string;
 }
 
@@ -57,7 +60,7 @@ function showAnswer(binding: PictureBinding, value: unknown): void {
     }
   }
   const source = row ?? original;
-  setImageAttr(img, "sizes", row ? (row.srcset ? "100vw" : null) : original.sizes);
+  setImageAttr(img, "sizes", row ? (row.srcset ? row.sizes ?? "100vw" : null) : original.sizes);
   setImageAttr(img, "srcset", source.srcset ?? null);
   setImageAttr(img, "src", source.src);
   setImageAttr(img, "alt", source.alt);
@@ -98,7 +101,7 @@ export function installPictureStyles(): void {
     `${edgeBox} :is(img,video):not([hidden]){display:block;width:100%!important;max-width:100%;height:auto;max-height:none!important}` +
     `${cropBox}{aspect-ratio:var(--lg-picture-ratio,auto);overflow:hidden}` +
     `${cropBox} :is(img,video):not([hidden]){display:block;width:100%!important;height:100%;max-width:100%;max-height:none!important;object-fit:cover!important}` +
-    `${focusBox} :is(img,video){object-position:var(--lg-picture-focus)}`;
+    `${focusBox} :is(img,video){object-position:var(--lg-picture-focus)}` + handFocusCss;
   document.head.appendChild(sheet);
 }
 
@@ -110,11 +113,12 @@ const observedPictures = new WeakSet<HTMLElement>();
 
 function decoratePicture(host: HTMLElement, picture: PictureSettings): void {
   const { crop, edge_to_edge } = picture;
-  if (crop || edge_to_edge) installPictureStyles();
+  if (crop || picture.crop_to || edge_to_edge) installPictureStyles();
   if (edge_to_edge) host.setAttribute("data-lg-picture-edge", "");
-  if (crop?.focus) {
+  const gravity = picture.crop_to ?? crop?.focus;
+  if (gravity) {
     host.setAttribute("data-lg-picture-focus", "");
-    host.style.setProperty("--lg-picture-focus", `${crop.focus.x * 100}% ${crop.focus.y * 100}%`);
+    host.style.setProperty("--lg-picture-focus", picturePosition(gravity));
   }
   if (!crop?.w || !crop.h) return;
   const { w, h } = crop;

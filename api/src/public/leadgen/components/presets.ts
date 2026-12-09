@@ -127,6 +127,7 @@ import {
   type VehicleSourceConfig,
 } from "../../../leadgen/vehicles/props";
 import { cfTransform, srcsetWidths } from "../../templates/responsive-img";
+import { croppedPictureAttrs } from "../dynamic/l2/media";
 import { modelsForYear } from "../../../leadgen/vehicles/format";
 
 // ---------------------------------------------------------------------------
@@ -1063,11 +1064,13 @@ export function renderProgressBar(node: LeadgenComponentNode, design: DefaultFun
 
 function siteLogoImage(
   url: string, alt: string, design: DefaultFunnelDesign, loading: "eager" | "lazy",
-  height = funnelImagePixels(design.header.logoFontSize, 18), mobileHeight = height, dimensions?: LogoDimensions,
+  height = funnelImagePixels(design.header.logoFontSize, 18), mobileHeight = height, dimensions?: LogoDimensions, picture?: ShellLogoNode,
 ): string {
   const mobileSrcset = mobileHeight !== height && url.startsWith("/media/")
     ? densitySrcset(url, "height", mobileHeight) : "";
-  const img = `<img class="lg-logo-img" ${funnelImageAttrs(url, alt, logoWidth(url, height, dimensions), height)}` +
+  const width = logoWidth(url, height, dimensions);
+  const sources = picture && croppedPictureAttrs(picture, url, alt, { width, height });
+  const img = `<img class="lg-logo-img" ${sources ?? funnelImageAttrs(url, alt, width, height)}` +
     ` loading="${loading}" decoding="async"` + style({
       "max-height": design.header.logoFontSize, width: "auto", "object-fit": "contain",
       // When both breakpoints use one file, the frame caps its height at each breakpoint.
@@ -4880,6 +4883,10 @@ export function sectionLogoUrls(node: LeadgenComponentNode): (string | null)[] {
   if (node.type === "HeaderLogo" || (node.type === "ImageBlock" && propStr(node, "source") === "auto_logo")) {
     return [mediaUrl(propStr(node, "logoUrl"))];
   }
+  if (node.type === "ImageBlock") {
+    const picture = dynOption(node, "picture");
+    if (picture?.crop_to && picture.crop) return [mediaUrl(propStr(node, "logoMediaId"))];
+  }
   if (node.type === "HeaderBar") {
     const ref = propStr(node, "logoMediaId");
     return isPendingMediaRef(ref) ? [] : [mediaUrl(ref)];
@@ -5223,7 +5230,7 @@ function renderImageBlockAutoLogo(node: ShellLogoNode, design: DefaultFunnelDesi
   }
   const inner =
     logoUrl !== null
-      ? siteLogoImage(logoUrl, siteName ?? "", design, "lazy", undefined, undefined, node.logoDimensions)
+      ? siteLogoImage(logoUrl, siteName ?? "", design, "lazy", undefined, undefined, node.logoDimensions, node)
       : `<span class="lg-logo"${style({ color: design.header.logoColor, "font-family": design.header.logoFontFamily })}>${esc(siteName ?? "")}` +
         (accent !== undefined
           ? `<span class="lg-logo-accent"${style({ color: design.header.logoAccentColor })}>${esc(accent)}</span>`
@@ -5259,7 +5266,7 @@ function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnel
   const fitStyle = fit === "cover" || fit === "contain" ? style({ "object-fit": fit + "!important" }) : "";
   return (
     `<div class="lg-image-block"${hydration(node)} data-source="media">` +
-    `<img class="lg-image-block-img" ${fluidImageAttrs(url, alt, [640, 960, 1280], "100vw")}${fitStyle} loading="lazy">` +
+    `<img class="lg-image-block-img" ${croppedPictureAttrs(node, url, alt) ?? fluidImageAttrs(url, alt, [640, 960, 1280], "100vw")}${fitStyle} loading="lazy">` +
     `</div>`
   );
 }

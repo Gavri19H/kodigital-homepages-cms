@@ -93,8 +93,9 @@ function editor(alt?: string, label = "Second answer") {
   return { action, browse, dialog, document, fetch, initial, onInput, part, result, scratch, studio };
 }
 
-it("declares only the picked answer's two picture fields", () => {
-  expect(def.owns).toEqual(owns);
+it("declares only the picked answer's two fields and the Picture part's two crop settings", () => {
+  // contract fn-ai-pictures crop, L6b-31
+  expect(def.owns).toEqual([...owns, "props.dyn.picture.crop_to", "props.dyn.picture.crop.focus"]);
 });
 
 it("leaves scratch byte-identical and the binding untouched after browsing and closing", async () => {

@@ -4,6 +4,35 @@ import { CATALOGUE } from "../catalogue.generated";
 
 export const WIDGET_ID = "ai-pictures";
 
+const cropHtml = `<p class="form-help" role="status" data-picture-summary>No picture selected.</p>
+  <div class="form-label">Crop to the box</div>
+  <div role="group" aria-label="Crop to the box">
+    <button type="button" class="btn btn-sm btn-outline" data-crop-to="face">Keep the face in frame</button>
+    <button type="button" class="btn btn-sm btn-outline" data-crop-to="centre">Centre</button>
+    <button type="button" class="btn btn-sm btn-outline" data-crop-to="top">Top</button>
+    <span data-crop-custom hidden>Custom (kept)</span>
+  </div>
+  <button type="button" class="btn btn-sm btn-secondary" data-crop-hand>Crop by hand</button>
+  <p class="form-help" data-crop-reason hidden>Cropping is set on a Picture part.</p>
+  <div data-focus-editor hidden>
+    <p class="form-help">Click or drag the focus point, or use the arrow keys to move it by 5%.</p>
+    <button type="button" data-focus-surface aria-label="Picture focus point"
+      style="position:relative;display:block;max-width:100%;padding:0;border:0;touch-action:none;cursor:crosshair">
+      <img alt="" draggable="false" style="display:block;max-width:100%;max-height:45vh;width:auto;height:auto">
+      <span aria-hidden="true" data-focus-marker style="position:absolute;pointer-events:none;width:1rem;height:1rem;border:2px solid white;box-shadow:0 0 0 2px black;border-radius:50%;transform:translate(-50%,-50%)"></span>
+    </button>
+    <output data-focus-coordinates></output>
+    <button type="button" class="btn btn-sm btn-primary" data-focus-done>Done</button>
+    <button type="button" class="btn btn-sm btn-outline" data-focus-cancel>Cancel</button>
+  </div>
+  <div class="form-label">Checks</div>
+  <ul aria-label="Checks">
+    <li>Smaller than its box — <span data-picture-check="smaller_than_box">Size unknown</span></li>
+    <li>Over 10 MB — <span data-picture-check="upload">Size unknown</span></li>
+    <li>First screen over 400 KB — <span data-picture-check="first_screen_heavy">Size unknown</span></li>
+    <li>Wider than its box — never: shrinks to fit</li>
+  </ul>`;
+
 const bulkPicturesHtml = `<div data-picture-upload hidden>
     <div class="form-label">Upload several</div>
     <button type="button" class="btn btn-sm btn-secondary" data-picture-choose>Choose pictures…</button>
@@ -68,15 +97,23 @@ export function renderAiPictures(aiImageAvailable = false): string {
         <button type="button" class="btn btn-sm btn-outline" data-ai-cancel hidden>Cancel</button>
         <p class="form-help">Nothing on the page changes until you click Use.</p>
       </div>`,
-    "Size and crop": '<p class="form-help">No picture selected.</p>',
+    "Size and crop": cropHtml,
     "Upload and library": `<div class="form-label">Add a picture</div>
       <div class="studio-pair" role="group" aria-label="Add a picture">
         <button type="button" class="btn btn-sm btn-secondary" data-ai-upload>Upload</button>
-        <button type="button" class="btn btn-sm btn-secondary" id="lg-media-library-btn">Library</button>
+        <button type="button" class="btn btn-sm btn-secondary" data-picture-library>Library</button>
         <button type="button" class="btn btn-sm btn-secondary" data-ai-create${aiImageAvailable ? "" : " disabled"}>Create with AI</button>
       </div>
       <input type="file" id="lg-media-upload-file" accept="image/*" aria-label="Upload an image" hidden>
-      <div class="lg-media-grid" id="lg-media-picker-grid"></div>
+      <label class="form-label" for="lg-picture-search">Search the library (same search as the CMS Media page)</label>
+      <input class="form-input" type="search" id="lg-picture-search" placeholder="Name or description">
+      <div class="form-label">Library</div>
+      <div class="lg-media-grid" id="lg-media-picker-grid" role="list" aria-label="Library"></div>
+      <div data-library-pages hidden>
+        <button type="button" class="btn btn-sm btn-outline" data-library-prev>Previous</button>
+        <span data-library-range></span>
+        <button type="button" class="btn btn-sm btn-outline" data-library-next>Next</button>
+      </div>
       ${bulkPicturesHtml}`,
   };
   const tabs = entry.tabs.map((tab, i) =>
@@ -297,6 +334,305 @@ const bulkPicturesScript = String.raw`
   }
 `;
 
+const pictureLibraryScript = String.raw`
+  function readPictureJson(url) {
+    return Promise.resolve().then(function () {
+      return fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    }).then(function (response) {
+      if (!response.ok) throw new Error('Media request failed');
+      return response.json();
+    });
+  }
+  function pictureSiteQuery(site) { return site ? 'site_id=' + encodeURIComponent(site) : ''; }
+
+  function mountPictureLibrary(slot) {
+    var search = slot.querySelector('#lg-picture-search'), grid = slot.querySelector('#lg-media-picker-grid');
+    var pages = slot.querySelector('[data-library-pages]'), previous = slot.querySelector('[data-library-prev]');
+    var next = slot.querySelector('[data-library-next]'), range = slot.querySelector('[data-library-range]');
+    var status = slot.querySelector('#lg-media-picker-status'), limit = 24;
+    var session, shown = [], page = 0, counts = new Map(), pending = 0;
+
+    function visible() { return session && slot.pictureTab === 3 && !slot.classList.contains('lg-hidden'); }
+    function readCounts() {
+      if (!visible()) return;
+      shown.forEach(function (row) {
+        var id = row.item.id;
+        if (!Number.isInteger(id) || id < 1) return;
+        var key = session.site + '/' + id;
+        if (counts.has(key)) {
+          var count = counts.get(key);
+          if (typeof count === 'number') row.count.textContent = ' — used in ' + count + (count === 1 ? ' place' : ' places');
+          return;
+        }
+        if (pending >= limit) return;
+        pending++;
+        counts.set(key, null); // In flight or failed. A repaint never retries it.
+        var site = pictureSiteQuery(session.site);
+        readPictureJson('/api/admin/media/' + id + (site ? '?' + site : '')).then(function (data) {
+          if (Number.isSafeInteger(data.used_in) && data.used_in >= 0) counts.set(key, data.used_in);
+        }).catch(function () {}).then(function () { pending--; readCounts(); });
+      });
+    }
+    function render() {
+      if (!visible() || !session.items) return;
+      // CMS Media templates/media.ts:499–508 searches the lowercased filename only.
+      var needle = search.value.toLowerCase();
+      var items = session.items.filter(function (item) {
+        return !needle || (item.filename || '').toLowerCase().indexOf(needle) !== -1;
+      });
+      var start = page * limit;
+      grid.textContent = '';
+      shown = items.slice(start, start + limit).map(function (item) {
+        var row = document.createElement('div'), button = document.createElement('button');
+        var image = document.createElement('img'), caption = document.createElement('span'), count = document.createElement('span');
+        row.setAttribute('role', 'listitem');
+        button.type = 'button';
+        button.className = 'lg-media-item';
+        button.setAttribute('data-media-pick', item.storage_key); // Studio delegates this pick to applyMediaPick.
+        image.setAttribute('src', mediaSrc(item.storage_key));
+        image.setAttribute('alt', '');
+        caption.textContent = item.filename || item.storage_key;
+        caption.appendChild(count);
+        button.appendChild(image);
+        button.appendChild(caption);
+        row.appendChild(button);
+        grid.appendChild(row);
+        return { item: item, count: count };
+      });
+      pages.hidden = items.length <= limit;
+      previous.disabled = page === 0;
+      next.disabled = start + limit >= items.length;
+      range.textContent = items.length ? (start + 1) + '–' + Math.min(start + limit, items.length) + ' of ' + items.length : '';
+      status.textContent = items.length ? '' : needle ? 'No matching pictures.' : 'No pictures in the library.';
+      readCounts();
+    }
+    function load() {
+      if (!visible()) return;
+      if (session.items) { render(); return; }
+      if (session.loading) return;
+      var current = session, site = pictureSiteQuery(current.site);
+      current.loading = true;
+      status.textContent = 'Loading…';
+      readPictureJson('/api/admin/media' + (site ? '?' + site : '')).then(function (body) {
+        if (current !== session) return;
+        current.items = body.media.filter(function (item) {
+          return item && item.storage_key && (!item.mime_type || item.mime_type.indexOf('image/') === 0);
+        });
+        render();
+      }).catch(function () {
+        if (current === session && visible()) status.textContent = 'Could not load the Media library.';
+      }).then(function () { current.loading = false; });
+    }
+    slot.resetPictureLibrary = function (site) {
+      session = site === null ? null : { site: site };
+      page = 0;
+      shown = [];
+      grid.textContent = search.value = '';
+      pages.hidden = true;
+    };
+    slot.loadPictureLibrary = load;
+    slot.querySelector('[data-picture-library]').addEventListener('click', load);
+    search.addEventListener('input', function (event) { event.stopPropagation(); page = 0; load(); });
+    search.addEventListener('change', function (event) { event.stopPropagation(); });
+    previous.addEventListener('click', function () { if (page) { page--; render(); } });
+    next.addEventListener('click', function () { if (!next.disabled) { page++; render(); } });
+  }
+`;
+
+const pictureCropScript = String.raw`
+  function savedPicture(node) { return node && node.props && node.props.dyn && node.props.dyn.picture || {}; }
+  function writePictureCrop(node, edit) {
+    var props = node.props || (node.props = {});
+    var dyn = props.dyn || (props.dyn = {});
+    var picture = dyn.picture || (dyn.picture = {});
+    if (edit.mode) {
+      picture.crop_to = edit.mode;
+    } else {
+      // Committing a hand crop replaces a selected preset. Keep the rectangle.
+      delete picture.crop_to;
+      var crop = picture.crop || (picture.crop = {});
+      crop.focus = { x: edit.focus.x, y: edit.focus.y };
+    }
+  }
+
+  function selectedPictureBox(node, row, key) {
+    var frame = document.getElementById('lg-studio-canvas-frame');
+    var doc = frame && frame.contentDocument;
+    var host = doc && node && Array.prototype.find.call(doc.querySelectorAll('[data-component-type][data-question-id]'), function (el) {
+      return el.getAttribute('data-question-id') === node.question_id;
+    });
+    var screen = host && host.closest('[data-lg-section][data-lg-index]');
+    var firstScreen = screen ? screen.getAttribute('data-lg-index') === '0' : null;
+    if (host && row >= 0) host = host.querySelectorAll('[data-lg-choice]')[row];
+    var img = host && Array.prototype.find.call(host.querySelectorAll('img'), function (el) {
+      var src = el.getAttribute('src'), url = mediaSrc(key);
+      return src === url || src === url.replace(/\s/g, encodeURIComponent);
+    });
+    var element = node && node.type === 'ImageBlock' && node.props && node.props.source !== 'auto_logo' ? host : img;
+    var rect = element && element.getBoundingClientRect();
+    if (rect && rect.width > 0 && rect.height > 0) {
+      return { width: Math.round(rect.width), height: Math.round(rect.height), firstScreen: firstScreen };
+    }
+    var size = node && node.design_overrides && node.design_overrides.size || {};
+    var width = (node && node.layout && node.layout.width || size.width || {}).custom_px;
+    var height = (size.height || {}).custom_px;
+    return { width: width || 0, height: height || 0, firstScreen: firstScreen };
+  }
+
+  function mountPictureCrop(slot) {
+    function field(selector) { return slot.querySelector(selector); }
+    var summary = field('[data-picture-summary]'), chips = slot.querySelectorAll('[data-crop-to]');
+    var hand = field('[data-crop-hand]'), editor = field('[data-focus-editor]'), surface = field('[data-focus-surface]');
+    var marker = field('[data-focus-marker]'), image = surface.querySelector('img'), done = field('[data-focus-done]');
+    var context, draft, pointer;
+
+    function paintChoices() {
+      var picture = savedPicture(context && context.node);
+      var edit = slot.cropEdit;
+      var mode = edit ? edit.mode : picture.crop_to;
+      var manual = edit ? edit.focus : !mode && picture.crop && picture.crop.focus;
+      var known = false;
+      Array.prototype.forEach.call(chips, function (chip) {
+        if (chip.getAttribute('data-crop-to') === mode) known = true;
+        var pressed = !manual && chip.getAttribute('data-crop-to') === (mode === undefined ? 'face' : mode);
+        chip.disabled = !context || !context.editable;
+        chip.setAttribute('aria-pressed', String(pressed));
+        chip.className = 'btn btn-sm ' + (pressed ? 'btn-primary' : 'btn-outline');
+      });
+      hand.disabled = !context || !context.editable;
+      hand.setAttribute('aria-pressed', String(!!manual));
+      field('[data-crop-custom]').hidden = mode === undefined || known;
+      var reason = field('[data-crop-reason]');
+      var isPicture = context && context.node && context.node.type === 'ImageBlock';
+      reason.hidden = !context || (isPicture && (!context.key || context.editable));
+      reason.textContent = isPicture ? 'Choose a library picture to crop it.' : 'Cropping is set on a Picture part.';
+    }
+    function closeFocus() {
+      draft = pointer = null;
+      editor.hidden = true;
+    }
+    function commit(edit) {
+      if (!context || !context.editable || (inspector.studio && inspector.studio.selected() !== context.node)) return;
+      var picture = savedPicture(context.node);
+      var prior = slot.cropEdit;
+      var mode = prior ? prior.mode : picture.crop_to;
+      var focus = prior ? prior.focus : picture.crop && picture.crop.focus;
+      if (edit.mode ? edit.mode === mode : !mode && focus && focus.x === edit.focus.x && focus.y === edit.focus.y) return;
+      slot.cropEdit = edit;
+      if (slot === dialog && inspector.studio) {
+        writePictureCrop(context.node, edit);
+        if (inspector.studio.afterModelChange) inspector.studio.afterModelChange();
+      }
+      if (slot.pictureControl && inspector.onInput) inspector.onInput(slot.pictureControl);
+      paintChoices();
+    }
+    Array.prototype.forEach.call(chips, function (chip) {
+      chip.addEventListener('click', function () { closeFocus(); commit({ mode: chip.getAttribute('data-crop-to') }); });
+    });
+    function position(x, y) {
+      draft.x = Math.round(Math.max(0, Math.min(1, x)) * 1000) / 1000;
+      draft.y = Math.round(Math.max(0, Math.min(1, y)) * 1000) / 1000;
+      marker.style.left = Math.round(draft.x * 100) + '%';
+      marker.style.top = Math.round(draft.y * 100) + '%';
+      field('[data-focus-coordinates]').textContent = marker.style.left + ' across, ' + marker.style.top + ' down';
+    }
+    hand.addEventListener('click', function () {
+      if (hand.disabled) return;
+      var picture = savedPicture(context.node), mode = slot.cropEdit ? slot.cropEdit.mode : picture.crop_to;
+      var point = !mode && (slot.cropEdit && slot.cropEdit.focus || picture.crop && picture.crop.focus);
+      draft = { moved: false };
+      position(point ? point.x : 0.5, point ? point.y : mode === 'top' ? 0 : 0.5);
+      image.setAttribute('src', mediaSrc(context.key));
+      editor.hidden = false;
+      surface.focus();
+    });
+    function move(event) {
+      if (!draft || !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
+      var rect = image.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      position((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+      draft.moved = true;
+    }
+    surface.addEventListener('pointerdown', function (event) {
+      pointer = event.pointerId;
+      if (surface.setPointerCapture) surface.setPointerCapture(pointer);
+      move(event);
+    });
+    surface.addEventListener('pointermove', function (event) { if (pointer != null && event.pointerId === pointer) move(event); });
+    surface.addEventListener('pointerup', function () { pointer = null; });
+    surface.addEventListener('pointercancel', function () { pointer = null; });
+    surface.addEventListener('click', function (event) { if (event.detail !== 0) move(event); });
+    surface.addEventListener('keydown', function (event) {
+      var steps = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+      if (event.key === 'Escape') { event.preventDefault(); closeFocus(); hand.focus(); return; }
+      if (!draft || !Object.prototype.hasOwnProperty.call(steps, event.key)) return;
+      event.preventDefault();
+      position(draft.x + steps[event.key][0] * 0.05, draft.y + steps[event.key][1] * 0.05);
+      draft.moved = true;
+    });
+    done.addEventListener('click', function () {
+      if (draft && draft.moved) commit({ focus: { x: draft.x, y: draft.y } });
+      closeFocus();
+      hand.focus();
+    });
+    field('[data-focus-cancel]').addEventListener('click', function () { closeFocus(); hand.focus(); });
+
+    slot.closePictureCrop = function () {
+      closeFocus();
+      context = null; // Discard late reads, but keep the committed edit for collect.
+    };
+    slot.resetPictureCrop = function (node, row, target, site) {
+      closeFocus();
+      slot.cropEdit = null;
+      var props = node && node.props || {}, choice = node && node.choices && node.choices[row];
+      var pictureRef = props.source === 'auto_logo' ? props.logoUrl : props.logoMediaId;
+      var ref = target && target.input ? target.input.value : choice ? choice.imageMediaId : pictureRef;
+      if (!ref && target && target.input && target.input.id === 'lg-imageblock-media') ref = pictureRef;
+      var key = typeof ref === 'string' ? ref.trim().replace(/^\/media\//, '') : '';
+      if (key === '__pending__') key = '';
+      var local = !!key && !/^(?:\/|[a-z][a-z0-9+.-]*:)/i.test(key);
+      context = { node: node, key: key, row: row, site: site, local: local,
+        editable: local && node && node.type === 'ImageBlock' && (!target || !target.input ||
+          target.input.id === 'lg-imageblock-media' || ref === pictureRef) };
+      slot.cropRecord = node;
+      paintChoices();
+      summary.textContent = key ? 'Picture size unknown.' : 'No picture selected.';
+      Array.prototype.forEach.call(slot.querySelectorAll('[data-picture-check]'), function (el) { el.textContent = 'Size unknown'; });
+    };
+    slot.loadPictureChecks = function () {
+      if (!context || !context.local || context.loading) return;
+      var current = context, box = selectedPictureBox(current.node, current.row, current.key);
+      // A standalone Section can be reused in several positions. In that
+      // context report what its actual bytes mean if it is on the first screen.
+      var first = box.firstScreen;
+      var query = 'storage_key=' + encodeURIComponent(current.key) + '&box_width=' + box.width +
+        '&box_scale=' + (current.row >= 0 ? 2 : 1) + '&first_screen=' + (first === false ? '0' : '1');
+      var site = pictureSiteQuery(current.site);
+      current.loading = true;
+      readPictureJson('/api/admin/media/by-key?' + query + (site ? '&' + site : '')).then(function (data) {
+        if (context !== current) return;
+        var item = data.item, measured = item.width > 0 && item.height > 0;
+        var findings = data.checks || [];
+        function result(code, text, fallback) {
+          var finding = findings.find(function (f) { return f.code === code; });
+          var el = field('[data-picture-check="' + code + '"]');
+          el.textContent = finding ? text : fallback;
+          el.title = finding ? finding.message : '';
+        }
+        summary.textContent = '1 picture, ' + (measured ? item.width + ' × ' + item.height + ' px' : 'dimensions unknown') +
+          '. Stored size ' + item.size_bytes + ' bytes.' + (box.width && box.height ? ' Box ' + box.width + ' × ' + box.height + ' px.' : '') +
+          ' Served at today’s responsive picture widths (up to twice the box).';
+        result('smaller_than_box', 'warning', measured && box.width ? 'OK' : 'Size unknown');
+        result('first_screen_heavy', first === null ? 'warning if used on the first screen' : 'warning',
+          first === false ? 'Not on the first screen' : measured ? 'OK' : 'Size unknown');
+        field('[data-picture-check="upload"]').textContent = item.size_bytes > data.upload_limit ? 'refused' : 'OK';
+      }).catch(function () {
+        if (context === current) summary.textContent = 'Stored size unavailable for this picture.';
+      }).then(function () { current.loading = false; });
+    };
+  }
+`;
+
 const pictureReviewScript = String.raw`
   function mountPictureReview(slot, available, show, prompt, generate) {
     function field(selector) { return slot.querySelector(selector); }
@@ -306,7 +642,7 @@ const pictureReviewScript = String.raw`
     var cost = field('[data-ai-cost]'), retry = field('[data-ai-setup-retry]');
     var tiles = field('[data-ai-tiles]'), change = field('[data-ai-change]');
     var useAll = field('[data-ai-use-all]'), useOne = field('[data-ai-use]'), redo = field('[data-ai-redo]');
-    var file = field('#lg-media-upload-file'), library = field('#lg-media-library-btn');
+    var file = field('#lg-media-upload-file'), library = field('[data-picture-library]');
     var status = field('#lg-media-picker-status'), grid = field('#lg-media-picker-grid');
     var cancelButtons = slot.querySelectorAll('[data-ai-cancel]');
     var form, review, internalOpen = false;
@@ -700,7 +1036,7 @@ const pictureReviewScript = String.raw`
         if (slot.pictureRow) observePick(slot);
       }
       var target = typeof mediaPickTarget !== 'undefined' && mediaPickTarget;
-      var node = inspector.studio && inspector.studio.selected();
+      var node = inspector.studio && inspector.studio.selected() || slot.pictureRecord;
       var row = -1;
       if (target && target.qid) {
         var ref = findRef(target.qid);
@@ -718,6 +1054,8 @@ const pictureReviewScript = String.raw`
       var frameSite = document.querySelector('[data-frame-pick-site]');
       form = { id: newSetId(), target: target, list: list, choices: list.slice(), qid: node && node.question_id,
         row: row, site: frameSite && frameSite.value || '' };
+      slot.resetPictureCrop(node, row, target, form.site);
+      slot.resetPictureLibrary(form.site);
       review = null;
       prompt.value = file.value = change.value = '';
       tiles.textContent = presets.textContent = status.textContent = grid.textContent = '';
@@ -764,6 +1102,8 @@ const pictureReviewScript = String.raw`
     var close = field('#lg-media-picker-close');
     if (close) close.addEventListener('click', function () {
       review = form = pendingPick = observedSlot = null;
+      slot.resetPictureLibrary(null);
+      slot.closePictureCrop();
       slot.setBulkOwner(null);
     });
   }
@@ -772,7 +1112,7 @@ const pictureReviewScript = String.raw`
 registerInspectorWidget({
   id: WIDGET_ID,
   lane: "6b",
-  owns: ["choices.$row.imageMediaId", "choices.$row.image_alt"],
+  owns: ["choices.$row.imageMediaId", "choices.$row.image_alt", "props.dyn.picture.crop_to", "props.dyn.picture.crop.focus"],
   source: {
     kind: "script",
     // Only the shared dialog may expose the IDs that Studio wires at startup.
@@ -782,6 +1122,8 @@ registerInspectorWidget({
   var dialog = document.querySelector('#lg-media-picker[data-insp-widget-slot="${WIDGET_ID}"]');
   var pendingPick, observedSlot, listening = false;
   ${bulkPicturesScript}
+  ${pictureLibraryScript}
+  ${pictureCropScript}
   ${pictureReviewScript}
 
   function observePick(slot) {
@@ -810,9 +1152,8 @@ registerInspectorWidget({
   }
 
   function mountRow(slot, actions) {
-    var library = actions.querySelector('#lg-media-library-btn');
+    var library = actions.querySelector('[data-picture-library]');
     var create = actions.querySelector('[data-ai-create]');
-    library.removeAttribute('id');
     slot.appendChild(actions);
     var available = dialog.getAttribute('data-ai-image-available') === 'true';
     slot.enablePictureActions = function (enabled) {
@@ -838,7 +1179,7 @@ registerInspectorWidget({
       inspector.studio.openMediaPicker({ qid: node.question_id, value: { index: index, value: bound.choice.value } });
       observePick(slot);
       if (button === create) return; // The dialog opens on Create with its prompt focused.
-      var action = dialog.querySelector(button === library ? '#lg-media-library-btn' : '[data-ai-upload]');
+      var action = dialog.querySelector(button === library ? '[data-picture-library]' : '[data-ai-upload]');
       document.getElementById(action.closest('[role="tabpanel"]').getAttribute('aria-labelledby')).click();
       action.click();
     });
@@ -892,6 +1233,7 @@ registerInspectorWidget({
       var file = slot.querySelector('#lg-media-upload-file');
       var reason = slot.querySelector('[data-ai-unavailable]');
       function show(index) {
+        slot.pictureTab = index;
         Array.prototype.forEach.call(tabs, function (tab, i) {
           var active = i === index;
           tab.setAttribute('aria-selected', String(active));
@@ -899,6 +1241,10 @@ registerInspectorWidget({
           if (active) tab.classList.add('active'); else tab.classList.remove('active');
           panels[i].hidden = !active;
         });
+        if (index === 2) slot.loadPictureChecks();
+        // Load visible rows on paint. The Library button and search also work
+        // immediately, including when the operator switches tabs in one frame.
+        if (index === 3 && typeof requestAnimationFrame === 'function') requestAnimationFrame(slot.loadPictureLibrary);
       }
       Array.prototype.forEach.call(tabs, function (tab, index) {
         tab.addEventListener('click', function () { show(index); });
@@ -930,9 +1276,13 @@ registerInspectorWidget({
         file.click();
       });
       mountBulkPictures(slot, slot.querySelector('[data-picture-upload]'), slot.querySelector('[data-picture-matches]'));
+      mountPictureLibrary(slot);
+      mountPictureCrop(slot);
       mountPictureReview(slot, available, show, prompt, generate);
     },
     populate: function (record, slot, ctx) {
+      slot.pictureRecord = record;
+      slot.pictureControl = ctx && ctx.controlId;
       var row = ctx && ctx.row;
       var choice = Array.isArray(record.choices) && Number.isInteger(row) && record.choices[row];
       var bound = slot.pictureRow;
@@ -947,6 +1297,9 @@ registerInspectorWidget({
       if (slot.openAiPictures) slot.openAiPictures(false);
     },
     collect: function (scratch, slot, ctx) {
+      if (slot.cropEdit && slot.cropRecord && scratch.type === 'ImageBlock' && scratch.question_id === slot.cropRecord.question_id) {
+        writePictureCrop(scratch, slot.cropEdit);
+      }
       var bound = slot.pictureRow;
       var owner = slot.bulkOwner;
       if (owner && owner.choices && owner.question_id === scratch.question_id && scratch.choices) {
