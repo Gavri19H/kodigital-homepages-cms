@@ -7,15 +7,19 @@ export function register(): void {
     key: "trust_look",
     forTypes: ["TrustBar", "LogoStrip"],
     packs: ["trust"],
-    validate(value) {
+    validate(value, node) {
       const issues: DynIssue[] = [];
-      readTrustLook(value, issues);
+      readTrustLook(value, node.type, issues);
       return issues;
     },
-    project: value => readTrustLook(value),
-    serverAttrs(value): Record<string, string> {
-      const look = readTrustLook(value);
-      return look ? { "data-lg-trust-logo-colour": look.logo_colour } : {};
+    project: (value, node) => readTrustLook(value, node.type),
+    serverAttrs(value, node) {
+      const look = readTrustLook(value, node.type);
+      const attrs: Record<string, string> = {};
+      if (look?.logo_colour) attrs["data-lg-trust-logo-colour"] = look.logo_colour;
+      if (look?.logos_motion) attrs["data-lg-trust-logos-motion"] = look.logos_motion;
+      if (look?.badges_look) attrs["data-lg-trust-badges-look"] = look.badges_look;
+      return attrs;
     },
   });
 }
