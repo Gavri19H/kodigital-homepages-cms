@@ -6,7 +6,7 @@ import { EVENT_TIMER_END } from "../../l1/client/timers";
 import { EVENT_DYN_VARS } from "../../shared/actions";
 import {
   applyExtraList, canRetryOffer, choosePlan, chosenPlan, extraFor, initOfferPage,
-  loadOffer, offerUnavailable, paymentInFlight, setPaymentInFlight, subscribe,
+  loadOffer, offerUnavailable, paymentInFlight, reportReachedOffer, setPaymentInFlight, subscribe,
 } from "./offer";
 import type { AddonSettings, OneTapHost, OneTapPack } from "./onetap";
 import type { PaymentEngine } from "./pack-payment";
@@ -171,6 +171,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
       return;
     }
     host.textContent = "";
+    if (answer.test_visit && current()) reportReachedOffer(engine, answer.offer.id);
     if (!addon && current()) {
       if (show.plans) once("paywall_seen", { plan_ids: plans!.map(p => p.id), ab_variant: variantLabel });
       if (show.payment) once("checkout_opened", { plan_type: planType });

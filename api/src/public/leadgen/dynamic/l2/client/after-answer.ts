@@ -1,33 +1,47 @@
+import { isAnswered } from "../../../runtime/dependencies";
 import { CHOICE_SEL, showRuntimeNotice } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
+import { groupSubfields, validateSection, validateValue } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { ACTION_OPEN_POPUP, GLOBAL_TEXT } from "../../shared/actions";
 import { fillSpans } from "../../shared/variables";
-import { AFTER_ANSWER_TYPED_TYPES, planAfterAnswer } from "../shared/after-answer-plan";
-import { L2_KEYS, type AfterAnswer, type SpanText } from "../shared/types";
+import { acceptsValidMessage, AFTER_ANSWER_TYPED_TYPES, planAfterAnswer } from "../shared/after-answer-plan";
+import { L2_KEYS, type AfterAnswer, type SpanText, type TickBox } from "../shared/types";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
-type Component = LgComponentConfig & { dyn?: { [L2_KEYS.afterAnswer]?: AfterAnswer } };
+type Component = LgComponentConfig & { dyn?: { [L2_KEYS.afterAnswer]?: AfterAnswer; [L2_KEYS.tickBox]?: TickBox } };
 type Question = { key: string; comp: Component; cfg: AfterAnswer; previous?: unknown };
+type AnswerPart = { comp: Component; el: HTMLElement; fields: string[] };
+type ValidMessage = { comp: Component; el: HTMLElement; message: SpanText; parts: AnswerPart[]; valid: boolean };
 
 const questions = new Map<HTMLElement, Question>();
 const continueTargets = new Map<HTMLElement, string>();
+const validMessages = new Map<HTMLElement, ValidMessage>();
 let engine: LgDynEngineApi;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let pending = false;
 let jump: { from: number; to?: number } | undefined;
 let toast: HTMLElement | undefined;
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+let validToast: ValidMessage | undefined;
 const openSheet = ".lg-dyn-popup--sheet[data-lg-dyn-popup-open]";
 
-function clearFeedback(): void {
-  if (timer !== undefined) clearTimeout(timer);
-  timer = undefined;
-  pending = false;
-  jump = undefined;
+function clearToast(): void {
+  if (toastTimer !== undefined) clearTimeout(toastTimer);
+  toastTimer = undefined;
+  validToast = undefined;
   if (toast?.parentNode) {
     toast.parentNode.removeChild(toast);
     toast.textContent = "";
   }
+}
+
+function clearFeedback(keepValidToast = false): void {
+  if (timer !== undefined) clearTimeout(timer);
+  timer = undefined;
+  pending = false;
+  jump = undefined;
+  if (!keepValidToast || !validToast) clearToast();
 }
 
 function rememberSelection(question: Question): void {
@@ -86,7 +100,8 @@ function liftInlineMessage(): void {
   }
 }
 
-function showToast(comp: Component, group: HTMLElement, { text, spans = {} }: SpanText): void {
+function showToast(comp: Component, group: HTMLElement, { text, spans = {} }: SpanText, autoHide: boolean): void {
+  clearToast();
   const runtime = window.__LG_DYN__;
   const context = { ...comp, dyn: { vars: { spans } } };
   const formatted = runtime.c("formatText", text, context);
@@ -111,6 +126,78 @@ function showToast(comp: Component, group: HTMLElement, { text, spans = {} }: Sp
   // A resolved answer label can itself contain token-shaped text.
   toast.textContent = typeof formatted === "string" && (GLOBAL_TEXT in window || formatted !== text)
     ? formatted : fillSpans(text, spans, ref => runtime.vars(ref));
+  if (autoHide) toastTimer = setTimeout(clearToast, 3000);
+}
+
+function answerPart(comp: Component, el: HTMLElement): AnswerPart {
+  // handleInputEvent records address fields and slider handles under their rendered
+  // data-lg-field, and name slots under their configured fields (engine.ts:1778–1802).
+  const nested = Array.from(el.querySelectorAll("[data-lg-field]"), node => node.getAttribute("data-lg-field")!);
+  const fields = nested.length ? [...new Set(nested)] : comp.internal_field ? [comp.internal_field] : groupSubfields(comp) ?? [];
+  return { comp, el, fields };
+}
+
+function answerIsValid({ comp, fields }: AnswerPart, answers: Record<string, unknown>): boolean {
+  const addressRows = comp.type === "AddressAutocompleteQuestion" && Array.isArray(comp.props.fields);
+  if (addressRows || (comp.type === "NumberRangeQuestion" && fields.length > 1)) {
+    // Continue checks mapped address rows and both ends of a range together (validation.ts:475–537).
+    return fields.some(field => isAnswered(answers[field])) &&
+      validateSection([comp], answers, [{ question_id: comp.question_id, visible: true, required_now: true }]).length === 0;
+  }
+  return fields.length > 0 && fields.every(field => {
+    const value = answers[field];
+    // The tick box records the Yes/No button value (client/tick-box.ts:131,257).
+    if (comp.dyn?.[L2_KEYS.tickBox] && value !== true && value !== "true") return false;
+    return validateValue(comp, value, true).length === 0;
+  });
+}
+
+function gridIsValid(parts: AnswerPart[], answers: Record<string, unknown>): boolean {
+  const visible = parts.filter(part => !part.el.closest("[hidden]"));
+  return visible.length > 0 && visible.every(part => answerIsValid(part, answers));
+}
+
+function trackValidMessage(comp: Component, el: HTMLElement, message: SpanText): void {
+  const parts = comp.children ? comp.children.flatMap(child => {
+    const host = el.querySelector<HTMLElement>(`[data-lg-question="${CSS.escape(child.question_id)}"]`);
+    return host ? [answerPart(child, host)] : [];
+  }) : [answerPart(comp, el)];
+  const answers = engine.answers();
+  const valid = comp.children ? gridIsValid(parts, answers) : answerIsValid(parts[0]!, answers);
+  validMessages.set(el, { comp, el, message, parts, valid });
+}
+
+function updateValidMessage(binding: ValidMessage, valid: boolean): void {
+  if (binding.valid === valid) return;
+  binding.valid = valid;
+  if (valid) {
+    // A choice showing its own message keeps it until its move runs.
+    if (pending && toast?.parentNode && !validToast) return;
+    showToast(binding.comp, binding.el, binding.message, true);
+    validToast = binding;
+  } else if (validToast === binding) {
+    clearToast();
+  }
+}
+
+function checkValidMessages(key: string, value: unknown): void {
+  for (const binding of validMessages.values()) {
+    if (binding.el.closest("[hidden]")) continue;
+    if (binding.comp.type === "QuestionGrid") {
+      // Children record their own keys (engine.ts:1513,1863). The engine applies their
+      // visibility just after the answer hook. Read the final rows and their stored values.
+      void Promise.resolve().then(() => {
+        if (validMessages.get(binding.el) === binding && !binding.el.closest("[hidden]")) {
+          updateValidMessage(binding, gridIsValid(binding.parts, engine.answers()));
+        }
+      });
+    } else {
+      const part = binding.parts[0]!;
+      if (part.comp.question_key ? part.comp.question_key !== key : !part.fields.includes(key)) continue;
+      const answers = part.fields.length === 1 ? { [part.fields[0]!]: value } : engine.answers();
+      updateValidMessage(binding, answerIsValid(part, answers));
+    }
+  }
 }
 
 export const hooks: Partial<LgDynHooks> = {
@@ -118,10 +205,14 @@ export const hooks: Partial<LgDynHooks> = {
     clearFeedback();
     questions.clear();
     continueTargets.clear();
+    validMessages.clear();
     engine = api;
   },
   decorateComponent(comp: Component, el) {
     const cfg = comp.dyn?.[L2_KEYS.afterAnswer];
+    if (cfg?.message_valid && acceptsValidMessage(comp.type, comp.dyn?.[L2_KEYS.tickBox])) {
+      trackValidMessage(comp, el, cfg.message_valid);
+    }
     if (!cfg?.then) return;
     if (cfg.then === "go_to" && (comp.type === "MultiChoiceCardGroup" || AFTER_ANSWER_TYPED_TYPES.includes(comp.type))) {
       // A restored answer and a group of fields can Continue without an
@@ -138,8 +229,9 @@ export const hooks: Partial<LgDynHooks> = {
     el.addEventListener("click", captureChoice, true);
   },
   answer(key, value) {
+    if (!pending) clearFeedback(true);
+    if (validMessages.size) checkValidMessages(key, value);
     if (pending) return;
-    clearFeedback();
     for (const [el, question] of questions) {
       if (question.key !== key || el.closest("[hidden]")) continue;
       const plan = planAfterAnswer(question.cfg, question.previous, value);
@@ -148,7 +240,7 @@ export const hooks: Partial<LgDynHooks> = {
         requestNext(plan.goTo);
         return;
       }
-      if (plan.message) showToast(question.comp, el, plan.message);
+      if (plan.message) showToast(question.comp, el, plan.message, plan.moveAfterMs === undefined);
       if (plan.popup) window.__LG_DYN__.actions[ACTION_OPEN_POPUP]?.({ section: plan.popup, via: "answer" });
       if (plan.moveAfterMs !== undefined) {
         const index = engine.current();
@@ -157,8 +249,6 @@ export const hooks: Partial<LgDynHooks> = {
           clearFeedback();
           if (engine.current() === index) engine.next();
         }, plan.moveAfterMs);
-      } else if (plan.message) {
-        timer = setTimeout(clearFeedback, 3000);
       }
       return;
     }

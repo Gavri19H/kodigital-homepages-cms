@@ -28,6 +28,10 @@ export function register(): void {
     lane: "l8", method: "POST", path: "l8/test-link",
     handler: async c => (await import("../../../../admin/leadgen/dynamic/l8/test-link-handler")).testLinkHandler(c),
   });
+  registerDynAdminRoute({
+    lane: "l8", method: "GET", path: "l8/quotes/:quote_id/test-visits",
+    handler: async c => (await import("../../../../admin/leadgen/dynamic/l8/test-link-handler")).testVisitsHandler(c),
+  });
 
   const lane = "l8";
   const auction = "l8/auctions/:id";

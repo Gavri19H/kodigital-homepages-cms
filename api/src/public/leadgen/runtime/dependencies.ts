@@ -231,6 +231,12 @@ export function evaluateComponents(
 ): LgDependencyState {
   const visibility: LgComponentVisibility[] = [];
   for (const component of components) {
+    /*LG_DYN*/ if (__LG_DYN__ && (component as { dyn?: { hidden?: unknown } }).dyn?.hidden === true) {
+      // K2-01 (L2-41): the server leaves a part hidden on this screen off the page, so it is
+      // never shown and never required; its text stays stored in the section.
+      visibility.push({ question_id: component.question_id, visible: false, required_now: false });
+      continue;
+    } /*END_LG_DYN*/
     const visible = isConditionMetOn(component.conditional, answers);
     const required = visible && requiredNow(component, answers);
     visibility.push({ question_id: component.question_id, visible, required_now: required });

@@ -142,7 +142,8 @@ describe("Flow tab: the Fill answers from the link rows", () => {
   it("adds a row: the operator types the link's parameter name and picks the question; Save sends prefill", async () => {
     const { panel, puts, script } = await openTab({ v: 1 });
     expect(/^[\x00-\x7f]*$/.test(script)).toBe(true);
-    expect(panel.textContent).toContain("Fill answers from the link");
+    // contract fn-visits, L10-19
+    expect(panel.textContent).toContain("Answers from the link");
     buttonNamed(panel, "Add a link answer").click();
     const row = panel.querySelector("[data-l12-prefill-row]")!;
     const select = row.querySelector('select[name="prefill_question"]')!;

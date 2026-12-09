@@ -10,6 +10,7 @@ const choices = {
   start: { options: MOTION_STARTS, default: "show", message: "Choose when this part starts." },
   loop: { options: MOTION_LOOPS, default: undefined, message: "Choose Pulse, Shine or Float, or leave the loop off." },
   turns: { options: ["none", "pulse_once", "glow"], default: "none", message: "Choose None, Pulse once or Glow for when the button turns on." },
+  hidden_question_appears: { options: ["none", "slide_down", "fade"], default: "none", message: "Choose None, Slide down or Fade for when a hidden question appears." },
   line_draws: { options: ["no", "left", "centre"], default: "no", message: "Choose No, From the left or From the centre for how the line draws in." },
   picture_motion: { options: ["none", "slow_zoom"], default: "none", message: "Choose None or Slow zoom. For Float, use Keeps drawing attention." },
 };
@@ -32,7 +33,7 @@ function readPartMotion(value: unknown, issues: DynIssue[], node?: Record<string
         motion.delay_s = setting;
       }
     } else if (path === "enter" || path === "start" || path === "loop" || path === "turns" ||
-      path === "line_draws" || path === "picture_motion") {
+      path === "line_draws" || path === "picture_motion" || path === "hidden_question_appears") {
       const field = choices[path];
       if (!field.options.some(option => option === setting)) {
         issues.push({ path, code: "invalid_motion_setting", message: field.message });
@@ -41,6 +42,7 @@ function readPartMotion(value: unknown, issues: DynIssue[], node?: Record<string
         if (path === "line_draws" && node &&
           (node.type !== "Spacer" || (node.props as { variant?: unknown } | undefined)?.variant !== "line")) continue;
         if (path === "picture_motion" && node && node.type !== "ImageBlock") continue;
+        if (path === "hidden_question_appears" && node && node.type !== "QuestionGrid") continue;
         motion[path] = setting;
       }
     } else {
@@ -69,6 +71,7 @@ export const motionOptionGroup: DynOptionGroupDef = {
   project: projectPartMotion,
   serverAttrs(value, node): Record<string, string> {
     const motion = projectPartMotion(value, node);
-    return motion && Object.keys(motion).some(key => key !== "turns") ? { "data-lg-motion": "pending" } : {};
+    return motion && Object.keys(motion).some(key => key !== "turns" && key !== "hidden_question_appears")
+      ? { "data-lg-motion": "pending" } : {};
   },
 };

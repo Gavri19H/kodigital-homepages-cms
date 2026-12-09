@@ -8,7 +8,7 @@ import {
 
 type Component = LgComponentConfig & {
   choices?: Array<{ value: unknown; subtitle?: unknown }>;
-  dyn?: { [CHOICE_LOOK_KEY]?: ChoiceLook; limit?: { reveal?: "one_by_one"; gap_s?: number } };
+  dyn?: { [CHOICE_LOOK_KEY]?: ChoiceLook; tick_box?: unknown; limit?: { reveal?: "one_by_one"; gap_s?: number } };
 };
 
 // A card layout already draws its own subtitle box.
@@ -34,6 +34,12 @@ export const hooks: Partial<LgDynHooks> = {
     if (look.phone_cols) el.setAttribute("data-l2-phone-cols", String(look.phone_cols));
     const layout = choiceLookAttribute(look);
     if (layout) el.setAttribute("data-l2-look", layout);
+    if (look.order === "no_first" && comp.type === "TwoButtonYesNo" && comp.dyn?.tick_box === undefined) {
+      el.setAttribute("data-l2-order", look.order);
+      const first = el.querySelector("button[data-lg-choice]");
+      const no = el.querySelector('button[data-lg-choice="false"]');
+      if (first && no && first !== no) el.insertBefore(no, first);
+    }
     if (!look.subtitles) return;
     el.setAttribute("data-l2-subtitles", "");
     const subtitles = new Map<string, string>();

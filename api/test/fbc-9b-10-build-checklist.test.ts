@@ -137,7 +137,8 @@ function openChecklist(host: "inspector" | "topbar", publicId = quote.public_id,
   const document = miniDocument(host === "inspector" ? source.html
     : editorHtml ?? '<div id="lg-quote-editor" data-quote-id="' + quote.id + '" data-quote-public-id="' + publicId
       + '"><div class="lg-editor-head"></div></div>');
-  if (host === "topbar") {
+  // contract scr-build-path#N1/#A1, L10-30: real editor pages already carry the host.
+  if (host === "topbar" && !editorHtml) {
     const slot = document.createElement("div");
     slot.innerHTML = source.html;
     document.querySelector(".lg-editor-head")!.appendChild(slot);
@@ -162,19 +163,21 @@ function openChecklist(host: "inspector" | "topbar", publicId = quote.public_id,
   const row = (number: number) => get('[data-checklist-step="' + number + '"]');
   const state = (number: number) => row(number).querySelector("[data-checklist-state]")!.textContent;
   const open = (number: number) => row(number).querySelectorAll("a").find(a => a.textContent === "Open step")!;
-  function assertNineLines() {
+  function assertNineLines(testLinkState = "No test visit reached an offer in the last 7 days") {
     expect(document.querySelectorAll("[data-checklist-step]")).toHaveLength(steps.length);
     steps.forEach((label, i) => {
       expect(row(i).textContent).toContain(label);
       expect(open(i).getAttribute("href")).toBeTruthy();
     });
-    expect(state(7)).toBe(unreadable);
+    // contract scr-build-path#7, L10-39
+    expect(state(7)).toBe(testLinkState);
   }
   function assertReadOnly(before: unknown) {
     expect(fetch.mock.calls.length).toBeGreaterThan(0);
     for (const [path, init] of fetch.mock.calls) {
       expect(init?.method ?? "GET", path).toBe("GET");
-      expect(path).toMatch(/^\/api\/admin\/leadgen\/(?:quotes\/[^/?]+\/activation(?:\?|$)|dyn\/l11\/quotes\/[^/?]+\/connectors$|offers\/[^/?]+$)/);
+      // contract scr-build-path#7, L10-39
+      expect(path).toMatch(/^\/api\/admin\/leadgen\/(?:quotes\/[^/?]+\/activation(?:\?|$)|dyn\/l11\/quotes\/[^/?]+\/connectors$|dyn\/l8\/quotes\/[^/?]+\/test-visits\?summary=1$|offers\/[^/?]+$)/);
     }
     expect(storage.setItem).not.toHaveBeenCalled();
     expect(storage.removeItem).not.toHaveBeenCalled();
@@ -392,7 +395,7 @@ describe("Build checklist", () => {
     await vi.waitFor(() => {
       for (const number of steps.keys()) expect(ui.state(number)).toBe(unreadable);
     });
-    ui.assertNineLines();
+    ui.assertNineLines(unreadable);
     const results = await Promise.all(ui.fetch.mock.results.map(result => result.value));
     expect(results.map(response => response.status)).toContain(404);
     ui.assertReadOnly(before);

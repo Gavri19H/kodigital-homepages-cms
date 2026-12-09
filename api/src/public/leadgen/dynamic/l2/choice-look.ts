@@ -2,6 +2,7 @@ import { readVehicleSource } from "../../../../leadgen/vehicles/props";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { isChoiceType, L2_LABEL_TYPES } from "./shared/answer-label";
 import { CHOICE_LOOK_KEY, choiceLookAttribute, choiceLookCss, type AnswerLook, type ChoiceLook } from "./shared/choice-look-css";
+import { L2_KEYS } from "./shared/types";
 
 export type { ChoiceLook };
 
@@ -59,6 +60,18 @@ function readChoiceLook(raw: unknown, node: Record<string, unknown>, issues: Dyn
       issues.push(invalid("look", "Pick a look from the pictures for this part."));
     }
   }
+  if (raw.order !== undefined) {
+    const dyn = isRecord(node.props) ? node.props.dyn : undefined;
+    if (node.type !== "TwoButtonYesNo") {
+      issues.push(invalid("order", "Answer order here is for Yes / No buttons only."));
+    } else if (isRecord(dyn) && Object.hasOwn(dyn, L2_KEYS.tickBox)) {
+      issues.push(invalid("order", "A tick box has no answer buttons to reorder."));
+    } else if (raw.order === "no_first" || raw.order === "yes_first") {
+      look.order = raw.order;
+    } else {
+      issues.push(invalid("order", "Choose No first or Yes first."));
+    }
+  }
   if (!Object.keys(look).length) {
     if (!issues.length) issues.push(invalid("", "Choose at least one answer layout setting or clear them."));
     return undefined;
@@ -88,6 +101,7 @@ export const groups: DynOptionGroupDef[] = [
         ...(look.phone_cols && { "data-l2-phone-cols": String(look.phone_cols) }),
         ...(look.subtitles && { "data-l2-subtitles": "" }),
         ...(layout && { "data-l2-look": layout }),
+        ...(look.order === "no_first" && { "data-l2-order": look.order }),
       };
     },
   },
