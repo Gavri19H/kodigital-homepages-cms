@@ -5,6 +5,7 @@ import type { GuardEngine } from "./guards";
 import { EVENT_TIMER_END, timerDefinitions } from "../../l1/client/timers";
 import { L4_KEYS, type ButtonAction } from "../../l4/shared/types";
 import { EVENT_DYN_VARS } from "../../shared/actions";
+import { SPAN_TOKEN_RE, type VarSpan } from "../../shared/variables";
 import { formattedAmount } from "../../l10/client/money";
 import {
   applyExtraList, canRetryOffer, choosePlan, chosenPlan, extraFor, initOfferPage, keyedValues,
@@ -21,13 +22,23 @@ declare const window: Window & { __LG_DYN__: LgDynRuntime };
 const runtime = window.__LG_DYN__;
 let guards: GuardEngine["l9Guards"];
 let payment: PaymentEngine["l9Payment"];
-let engine: LgDynEngineApi;
+type CheckoutEngine = GuardEngine & PaymentEngine & {
+  pageValid?(): boolean;
+  onRecheck?(cb: () => void): void;
+};
+let engine: CheckoutEngine;
 let themeLook: string;
 const views: Record<number, ((leaving?: boolean) => void)[]> = {};
 const entered = new Set<number>();
 const seen = new Set<string>();
 const arrivals = new WeakMap<OfferAnswer, number>();
 let refreshTimerLines: ((rescan?: boolean) => void) | undefined;
+const timerPhases = new Map<string, boolean | undefined>();
+const timerUsers = new Map<string, (() => boolean)[]>();
+let timerRevision = 0;
+let checkoutAdvance: { index: number; host: HTMLElement; pick: () => void } | undefined;
+const checkoutDialog = '[role="dialog"]';
+const unavailableControl = "[hidden],[inert]";
 
 type CheckoutTotal = {
   product: OfferProduct; listId?: string; pays: boolean; current: () => boolean;
@@ -134,21 +145,48 @@ function emitOnce(index: number, name: DynMoment, facts: Record<string, unknown>
   runtime.emit(name, facts);
 }
 
-// Timed price lists: redraw a Checkout only when its list starts or stops applying. The timer
-// pack announces its timers when it arrives (also after the prices drew), every tick and at the end.
-const timedChecks: (() => void)[] = [];
+function timerPhase(ref: string): boolean | undefined {
+  const seconds = runtime.c("ruleValue", ref);
+  if (typeof seconds === "number") return seconds === 0;
+}
+
+// Values announces an expired timer in a variables update, then emits the end event.
+// Process each phase once. A relevant timer refreshes the whole Checkout page,
+// including sibling views with no timed list.
 function recheck(event: Event): void {
-  timedChecks.forEach(check => check());
-  if (!refreshTimerLines) return;
   const ids = (event as CustomEvent<{ ids?: string[] }>).detail?.ids;
-  if (!ids?.length || ids.some(id => id.startsWith("timer:"))) refreshTimerLines(!ids?.length);
+  if (ids?.length && !ids.some(id => id.startsWith("timer:"))) return;
+  let changed = false;
+  for (const [ref, previous] of timerPhases) {
+    const phase = timerPhase(ref);
+    if (phase === previous) continue;
+    timerPhases.set(ref, phase);
+    if (timerUsers.get(ref)?.some(current => current())) changed = true;
+  }
+  if (changed) {
+    ++timerRevision;
+    entered.forEach(index => update(index));
+  }
+  refreshTimerLines?.(!ids?.length);
 }
 window.addEventListener(EVENT_TIMER_END, recheck);
 window.addEventListener(EVENT_DYN_VARS, recheck);
 runtime.register("l9", {
-  boot(api: GuardEngine & PaymentEngine) {
+  boot(api: CheckoutEngine) {
     engine = api;
     refreshTimerLines = watchCheckoutTimerLines(api.config);
+    timerPhases.clear();
+    for (const timer of timerDefinitions(api.config)) {
+      const ref = "timer:" + timer.id;
+      timerPhases.set(ref, timerPhase(ref));
+    }
+    api.onRecheck?.(() => {
+      const waiting = checkoutAdvance;
+      // Attempt binding replays the queued navigation after these callbacks.
+      if (waiting) void Promise.resolve().then(() => {
+        if (checkoutAdvance === waiting) checkoutAdvance = undefined;
+      });
+    });
     initOfferPage(api.config.quote_id);
     guards = api.l9Guards;
     payment = api.l9Payment;
@@ -174,6 +212,7 @@ runtime.register("l9", {
       exitPopup = undefined;
     }
     entered.delete(index);
+    if (checkoutAdvance?.index === index) checkoutAdvance = undefined;
     payment.leave(index, entered);
     guards?.leave(index);
     refreshTimerLines?.(true);
@@ -182,7 +221,16 @@ runtime.register("l9", {
   back() { return guards?.back(); },
   // Continue advances all visible sections of a same-screen page together.
   beforeNext() {
+    const advance = checkoutAdvance;
+    checkoutAdvance = undefined;
     if (payment.blocksForward(entered)) return false;
+    if (advance && entered.has(advance.index) && !advance.host.closest(unavailableControl)) {
+      if (paymentInFlight()) return false;
+      // An overlay holds normal navigation until it closes (L7 popup.ts beforeNext).
+      if (advance.host.closest(checkoutDialog) !== engine.sectionEl(engine.current())?.closest(checkoutDialog)) return;
+      advance.pick();
+      return;
+    }
     entered.forEach(index => update(index, true));
   },
   renderComponent(comp, host) {
@@ -204,6 +252,24 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
   // The engine visits every Checkout host at boot, including hidden screens.
   const state = source && subscribe(source, host, render);
   const format = (text: string) => runtime.c("formatText", text, comp) ?? text;
+  const spans = (comp as LgComponentConfig & { dyn?: { vars?: { spans?: Record<string, VarSpan> } } }).dyn?.vars?.spans;
+  function readTimerRefs(text: string, read: (ref: string) => void): void {
+    if (!spans || !text.includes("{{")) return;
+    text.replace(SPAN_TOKEN_RE, (token, key: string) => {
+      const ref = spans[key]?.var;
+      if (ref?.startsWith("timer:")) read(ref);
+      return token;
+    });
+  }
+  function hasExpiredTimer(raw: string): boolean {
+    let expired = false;
+    readTimerRefs(raw, ref => { if (timerPhase(ref)) expired = true; });
+    return expired;
+  }
+  const formatLine = (raw: string) => hasExpiredTimer(raw) ? undefined : format(raw);
+  function formatLabel(raw: string | undefined, fallback: string, defaultLabel = ""): string {
+    return (raw === undefined ? undefined : formatLine(raw)) ?? formatLine(fallback) ?? defaultLabel;
+  }
   const data = host.dataset;
   data.l9Checkout = "";
   data.l9Mode = props.mode;
@@ -216,14 +282,26 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
   const secureLine = show.payment && props.pay_look?.secure_line;
   if (props.summary_look?.summary_look || secureLine) installSummaryLook(host, props.summary_look?.summary_look);
   const variantLabel = engine.config.variant_label;
+  const tapOpensCheckout = !addon && props.plan_cards_look?.tap_action === "picks_opens_checkout";
   payment.observeOffer(host, index, state);
   const active = () => entered.has(index);
   const current = () => active() && payment.visible(host, section);
+  const timers = new Set<string>();
+  if (props.timed_list?.timer) timers.add("timer:" + props.timed_list.timer);
+  // A saved span can outlive the text that included it. Track picked timers only
+  // when a Checkout setting still contains the matching token.
+  if (spans) readTimerRefs(JSON.stringify(props), ref => { timers.add(ref); });
+  for (const ref of timers) {
+    const users = timerUsers.get(ref) ?? [];
+    users.push(current);
+    timerUsers.set(ref, users);
+  }
   const redrawOnReady = () => { if (active()) render(); };
   (views[index] ||= []).push(payment.watchVisibility(comp, host, render, redrawOnReady));
   let redrawAfterFailure = false;
   let displayedPrice: ReturnType<typeof productPrice> | null | undefined;
-  let drawnExtra: string | undefined;
+  let drawnTimerRevision = timerRevision;
+  let mountedSlot: HTMLElement | undefined;
   // "When the total changes" / exit "New price": the total counts from the last drawn value.
   let shownCents: number | undefined, countFrom = 0, countStart = 0, claimed = extraFor({});
   const oldNew = props.summary_look?.show_old_new === true;
@@ -242,7 +320,51 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const amount = summary.querySelector("[data-l9-total]")?.querySelector<HTMLElement>("[data-l9-amount]");
     if (amount?.textContent && Date.now() - countStart < 600) payment.count(amount, countFrom, cents, currency, countStart);
   }
-  if (props.timed_list) timedChecks.push(() => { if (extraFor(props) !== drawnExtra) render(); });
+  function openCheckout(): void {
+    if (host.closest(unavailableControl) || !current() || paymentInFlight()) return;
+    const selector = '[data-l9-mode="buy"] [data-l9-pay]';
+    const dialog = host.closest(checkoutDialog);
+    const selected = state && chosenPlan(state);
+    let fallback: HTMLElement | undefined;
+    function preferredSlot(root: HTMLElement | null): HTMLElement | undefined {
+      for (const slot of Array.from(root?.querySelectorAll<HTMLElement>(selector) ?? [])) {
+        if (!slot.firstChild || slot.closest(unavailableControl) || slot.closest(checkoutDialog) !== dialog) continue;
+        fallback ??= slot;
+        const checkout = slot.closest<HTMLElement>("[data-l9-checkout]");
+        if (!checkout || !state?.views.has(checkout)) continue;
+        const total = totals.get(checkout);
+        if (total?.pays && total.product.key === selected && total.current()) return slot;
+      }
+    }
+    let slot = preferredSlot(host) ?? preferredSlot(section);
+    for (const sibling of entered) {
+      if (slot) break;
+      if (sibling !== index) slot = preferredSlot(engine.sectionEl(sibling));
+    }
+    slot ??= fallback;
+    if (!slot) {
+      // Engine.next enters the same validation and beforeNext path as Continue.
+      const advance = checkoutAdvance = { index, host, pick: () => render(true) };
+      engine.next();
+      if (checkoutAdvance === advance && engine.pageValid?.() === false) checkoutAdvance = undefined;
+      return;
+    }
+    checkoutAdvance = undefined;
+    render(true);
+    slot.tabIndex = -1;
+    slot.focus({ preventScroll: true });
+    const reduce = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    slot.scrollIntoView?.({ block: "start", behavior: reduce ? "instant" : "smooth" });
+  }
+
+  function refreshSubmittedAddon(addonPicker: OfferState): void {
+    const add = host.querySelector<HTMLElement>("[data-l9-add]");
+    const skip = host.querySelector<HTMLElement>("[data-l9-skip]");
+    if (!add || !skip || !addonPicker.answer) return;
+    renderPlans(host, props, addonPicker, variantLabel, format, { formatLine, formatLabel, preserveControlsBefore: add });
+    add.textContent = formatLabel(props.texts?.button, "Add to my plan");
+    skip.textContent = formatLabel(props.texts?.skip, "No thanks");
+  }
 
   function refreshGate(): void {
     payment.gate(host, show.payment, offerUnavailable(state));
@@ -261,13 +383,15 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const addons = answer && addon && picker ? addon.choices(answer, props, variantLabel, chosenPlan(picker)) : undefined;
     const plans = answer && (addons?.products ?? answer.products.filter(p => !p.addon && (!props.products || props.products.includes(p.key))));
     const product = addons ? addons.picked : plans && pickedProduct(plans, props, variantLabel, chosenPlan(state!));
-    const extra = drawnExtra = extraFor(props);
+    const extra = extraFor(props);
     const price = product && productPrice(answer!, product, extra);
     // The plan's type as the payment step names it ("4_week"); every answer is fetched fresh from L8.
     const planType = product && product.plan_type;
     if (oldNew) {
-      const name = product && (keyedValues(props.items)[product.key]?.name ?? product.name);
-      exitShown = answer && product ? { answer, product, extra, name: format(name!) } : undefined;
+      const name = product ? keyedValues(props.items)[product.key]?.name : undefined;
+      exitShown = answer && product ? {
+        answer, product, extra, name: formatLabel(name, product.name, "Plan"),
+      } : undefined;
       if (exitPopup) drawExitLine();
     }
     const facts = answer ? {
@@ -291,13 +415,29 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     }
     refreshGate();
     payment.publishAvailability(entered);
-    if (paymentInFlight(host)) {
-      redrawAfterFailure = displayedPrice?.cents !== price?.cents || displayedPrice?.list?.id !== price?.list?.id;
-      return;
+    const timerChanged = drawnTimerRevision !== timerRevision;
+    drawnTimerRevision = timerRevision;
+    const priceChanged = displayedPrice?.cents !== price?.cents || displayedPrice?.list?.id !== price?.list?.id;
+    const submitted = paymentInFlight(host);
+    let retainedSlot: HTMLElement | undefined;
+    if (submitted) {
+      redrawAfterFailure = priceChanged;
+      if (!timerChanged || !answer) return;
+      if (picker) {
+        refreshSubmittedAddon(picker);
+        return;
+      }
+      if (!mountedSlot) return;
+      // Retain the submitted form and the total object its provider updates.
+      retainedSlot = mountedSlot;
+    } else {
+      if (guards?.observe(host, index, current, !!addon, { answer, product }, state && chosenPlan(state), extra, render)) return;
+      // A timer can change copy on this screen without changing this form's request.
+      if (timerChanged && !priceChanged && mountedSlot?.firstChild && product &&
+          totals.get(host)?.product === product && current()) retainedSlot = mountedSlot;
+      displayedPrice = price;
+      if (!retainedSlot && totals.delete(host) && state && state.views.size > 1) refreshSeparateSummaries(state);
     }
-    if (guards?.observe(host, index, current, !!addon, { answer, product }, state && chosenPlan(state), extra, render)) return;
-    displayedPrice = price;
-    if (totals.delete(host) && state && state.views.size > 1) refreshSeparateSummaries(state);
     const mount = guards?.mount ?? payment.mount;
     // Keep the server's reserved space during the initial request.
     if (answer === undefined) {
@@ -307,17 +447,23 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     }
     data.l9State = answer ? "ready" : "error";
     if (!answer) {
-      host.textContent = format(offerUnavailable(state) ? props.texts?.no_offer ?? "This offer isn't available right now."
-        : props.texts?.load_error ?? "Prices could not load. Please try again.");
+      host.textContent = offerUnavailable(state)
+        ? formatLabel(props.texts?.no_offer, "This offer isn't available right now.")
+        : formatLabel(props.texts?.load_error, "Prices could not load. Please try again.");
       if (source && canRetryOffer(state)) {
         const retry = appendElement(host, "button");
         retry.type = "button";
-        retry.textContent = format(props.texts?.retry ?? "Retry");
+        retry.textContent = formatLabel(props.texts?.retry, "Retry");
         retry.onclick = () => { void loadOffer(source, true); };
       }
       return;
     }
-    host.textContent = "";
+    if (retainedSlot) {
+      for (const child of Array.from(host.childNodes)) if (child !== retainedSlot) host.removeChild(child);
+    } else {
+      mountedSlot = undefined;
+      host.textContent = "";
+    }
     if (answer.test_visit && current()) reportReachedOffer(engine, answer.offer.id);
     if (!addon && current()) {
       if (show.plans) once("paywall_seen", { plan_ids: plans!.map(p => p.id), plan_type: planType, ab_variant: variantLabel });
@@ -328,9 +474,12 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const code = answer.applied.code;
     if (code) once("code_applied", { code: code.code, discount_percent: price && price.savingPct, label: code.kind }, "code");
     if (!addon) {
-      if (show.plans) renderPlans(host, props, { ...state!, onPick: () => render(true) }, variantLabel, format);
-      let total: CheckoutTotal | undefined;
-      if (product && price && (show.summary || show.payment)) {
+      if (show.plans) {
+        const picker = tapOpensCheckout ? state! : { ...state!, onPick: () => render(true) };
+        renderPlans(host, props, picker, variantLabel, format, { formatLine, formatLabel, activate: tapOpensCheckout ? openCheckout : undefined });
+      }
+      let total = retainedSlot ? totals.get(host) : undefined;
+      if (!total && product && price && (show.summary || show.payment)) {
         total = { product, listId: price.list?.id, pays: show.payment, current };
         totals.set(host, total);
       }
@@ -342,17 +491,27 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
           last = payable;
           summary.textContent = "";
           for (const [part, line] of payment.summary(answer, product, price, props, payable)) {
-            checkoutPart(summary, part, format(line));
+            const text = formatLine(line);
+            if (text !== undefined) checkoutPart(summary, part, text);
+            else if (typeof part !== "string" && part.kind === "total") {
+              // A timer can appear in the authored Total text. Keep the amount visible.
+              const amount = part.amount || payable || formatMoney(price.cents, answer.currency);
+              checkoutPart(summary, { ...part, amount }, "Total today:");
+            }
           }
-          countTotal(summary, price.cents, answer.currency);
+          if (!submitted) countTotal(summary, price.cents, answer.currency);
         };
       }
-      const slot = show.payment && checkoutPart(host, "pay");
-      const secure = slot && secureLine && format(secureLine);
+      if (retainedSlot) {
+        for (const child of Array.from(host.childNodes)) if (child !== retainedSlot) host.insertBefore(child, retainedSlot);
+      }
+      const slot = retainedSlot ?? (show.payment && checkoutPart(host, "pay"));
+      const secure = slot && secureLine && formatLine(secureLine);
       if (secure && secure.trim()) checkoutPart(host, "secure", secure);
-      const line = show.guarantee && format((props.texts && props.texts.guarantee) || "");
+      const guarantee = show.guarantee && props.texts?.guarantee;
+      const line = guarantee && formatLine(guarantee);
       if (line && line.trim()) checkoutPart(host, "guarantee", line);
-      if (slot && current() && total && product && price) {
+      if (!retainedSlot && slot && current() && total && product && price) {
         const req = payment.request(answer, product, price, engine.config);
         const pick = show.plans ? () => once("plan_picked", { plan_type: planType }) : undefined;
         // For a timed price, Pay displays the charge currency even when the plan cards use a converted currency.
@@ -364,14 +523,23 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
           if (state!.views.size > 1) refreshSeparateSummaries(state!);
         };
         showTotal();
+        mountedSlot = slot;
         mount(slot, runtime, engine, state!, source!, req, receivedAt, index, current, redrawOnReady, facts, pick, showTotal);
       } else if (total?.draw) {
-        total.draw();
+        total.draw(total.amount ?? (submitted ? total.requested?.() : undefined));
         if (state!.views.size > 1) refreshSeparateSummaries(state!);
       }
     } else if (picker && addons) {
-      addon.render(host, props, state!, picker, addons.products, addons.picked, price ?? undefined,
-        runtime, engine, format, current, once, facts, receivedAt, index, { renderPlans, mountPayment: mount, allowNext: () => payment.allowAddon(host) });
+      const texts = { ...props.texts };
+      for (const key of ["button", "skip", "load_error"] as const) {
+        const text = texts[key];
+        if (text && hasExpiredTimer(text)) delete texts[key];
+      }
+      addon.render(host, { ...props, texts }, state!, picker, addons.products, addons.picked, price ?? undefined,
+        runtime, engine, format, current, once, facts, receivedAt, index, {
+          renderPlans: (el, settings, plans, label, format) => renderPlans(el, settings, plans, label, format, { formatLine, formatLabel }),
+          mountPayment: mount, allowNext: () => payment.allowAddon(host),
+        });
     }
   }
 

@@ -15,6 +15,7 @@ const PRICE_LOOKS = ["plain", "price_tag", "big_digits_small_cents"] as const;
 const RIBBON_LOOKS = ["band_above_card", "corner_tag"] as const;
 const RIBBON_MOTIONS = ["still", "gentle_pulse"] as const;
 const PLAN_SIZES = ["compact", "regular", "large"] as const;
+const PLAN_TAP_ACTIONS = ["picks", "picks_opens_checkout"] as const;
 export const RENEWAL_LINE_TOKENS = [
   { value: "{renews_at}", label: "Renews at" },
   { value: "{period}", label: "Period" },
@@ -98,6 +99,7 @@ export interface CheckoutProps {
     most_popular_ribbon?: (typeof RIBBON_MOTIONS)[number];
     size?: (typeof PLAN_SIZES)[number];
     line_under_button?: string;
+    tap_action?: (typeof PLAN_TAP_ACTIONS)[number];
   };
   products?: string[];
   addon_look?: { steps_shown: "hidden" | "shown" };
@@ -221,6 +223,7 @@ function readPlanCardsLook(value: unknown, issues?: DynIssue[]): CheckoutProps["
   checkFields(value, [
     "badge_look", "unpicked_badge_colour", "columns_desktop", "plan_picked",
     "price_look", "ribbon_look", "ribbon_colour", "most_popular_ribbon", "size", "line_under_button",
+    "tap_action",
   ], path, issues);
   const look: NonNullable<CheckoutProps["plan_cards_look"]> = {};
   const badge = BADGE_LOOKS.find(choice => choice === value.badge_look);
@@ -251,6 +254,9 @@ function readPlanCardsLook(value: unknown, issues?: DynIssue[]): CheckoutProps["
   else if (value.size !== undefined) issue(issues, `${path}.size`, "Choose Compact, Regular or Large for the plan cards.");
   const line = readText(value.line_under_button, `${path}.line_under_button`, issues);
   if (line !== undefined) look.line_under_button = line;
+  const tap = PLAN_TAP_ACTIONS.find(choice => choice === value.tap_action);
+  if (tap) look.tap_action = tap;
+  else if (value.tap_action !== undefined) issue(issues, `${path}.tap_action`, "Choose Picks it or Picks it and opens the checkout.");
   return Object.keys(look).length ? look : undefined;
 }
 
