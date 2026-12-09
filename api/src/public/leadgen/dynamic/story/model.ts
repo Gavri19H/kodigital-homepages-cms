@@ -13,6 +13,7 @@ export interface StoryProps {
   look?: "big_text" | "full_screen_photo" | "card";
   story_bars?: boolean;
   logo_photo_slides?: "shown" | "hidden";
+  text_comes?: "slide" | "fades_up_after";
   photo_motion?: "still" | "slow_zoom";
   visitor_can?: ("tap_skip" | "swipe")[];
 }
@@ -47,6 +48,10 @@ export function readStoryProps(props: unknown, issues?: DynIssue[]): StoryProps 
       const logo = props.logo_photo_slides;
       if (logo === "shown" || logo === "hidden") result.logo_photo_slides = logo;
       else issue("props.logo_photo_slides", "Choose Shown or Hidden for the logo on photo slides.");
+    } else if (key === "text_comes") {
+      const timing = props.text_comes;
+      if (timing === "slide" || timing === "fades_up_after") result.text_comes = timing;
+      else issue("props.text_comes", "Choose With the slide or Fades up after it for the Story text.");
     } else if (key === "photo_motion") {
       const motion = props.photo_motion;
       if (motion === "still" || motion === "slow_zoom") result.photo_motion = motion;
