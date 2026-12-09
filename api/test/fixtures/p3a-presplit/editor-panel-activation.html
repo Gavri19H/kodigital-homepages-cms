@@ -14,4 +14,22 @@
   <button type="button" class="btn btn-sm btn-outline" data-deactivate>Deactivate</button>
 </div></div>
   </div>
+  <section id="lg-publish-confirm" class="card" style="border-color:var(--c-warning)" aria-labelledby="lg-publish-confirm-title" hidden>
+    <h3 id="lg-publish-confirm-title">Before publishing this live funnel</h3>
+    <ul data-publish-changes></ul>
+    <div class="table-actions lg-insp-chips" role="group" aria-label="Then">
+      <button type="button" class="btn btn-primary" data-publish-anyway>Publish anyway</button>
+      <button type="button" class="btn btn-outline" data-publish-cancel>Cancel</button>
+    </div>
+  </section>
+  <section class="card"><h3>Status</h3>
+    <div class="form-group"><span class="form-label">Check</span>
+      <div id="lg-publish-check"><output>Blocked · 1 error</output>
+        <button type="button" class="btn btn-sm btn-outline" data-publish-fix-tab="activation" data-publish-fix-sel="#lg-preflight-panel">Open check ›</button>
+      </div>
+    </div>
+    <div class="form-group"><span class="form-label">Funnel status</span>
+      <div id="lg-publish-status" class="table-actions lg-insp-chips" role="group" aria-label="Funnel status" data-effective-status="draft" data-original-overrides="{}"><button type="button" class="btn btn-sm btn-primary" data-publish-status="draft" aria-pressed="true">Draft</button><button type="button" class="btn btn-sm btn-outline" data-publish-status="active" aria-pressed="false">Active</button><button type="button" class="btn btn-sm btn-outline" data-publish-status="archived" aria-pressed="false">Archived</button></div>
+    </div>
+  </section>
 </div>
