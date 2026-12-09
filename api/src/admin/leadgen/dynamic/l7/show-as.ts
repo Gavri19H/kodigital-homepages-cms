@@ -12,7 +12,7 @@ export const showAsGroup: DynInspectorGroup = {
       <label class="lg-check"><input type="radio" id="lg-l7-show-as-popup" name="lg-l7-show-as" value="popup"> Pop-up</label>
     </div>
     <p class="form-help" id="lg-l7-show-as-help">A pop-up is not a step and does not go on a page. Add it in Quote › Pop-ups, where you choose when it opens; a button or a linked word can open it too.</p>
-    <p class="form-help" id="lg-l7-show-as-warning" hidden>Answers typed into a pop-up are not saved with the visitor's answers.</p>`,
+    <p class="form-help" id="lg-l7-show-as-warning" hidden>Answers inside a pop-up are saved and sent once it is opened.</p>`,
   script: `
     window.__LG_STUDIO_DYN__.group('l7_show_as', {
       populate: function (state, root) {
