@@ -15,6 +15,7 @@ it("registers the L2 options on their supported component types", () => {
   const singleChoice = ["ButtonAnswerGroup", "IconCardAnswerGrid", "ImageCardAnswerGrid"];
   const expectedTypes: Record<string, string[]> = {
     answer_media: [...singleChoice, "MultiChoiceCardGroup"],
+    picture: ["ImageBlock"], // contract §7, L6b-19
     only_this: ["MultiChoiceCardGroup"],
     answer_order: [...singleChoice, "MultiChoiceCardGroup"], // contract E07, L5a-03
     after_answer: [
@@ -41,6 +42,7 @@ it("registers the L2 options on their supported component types", () => {
   for (const { key, lane, packs, forTypes } of groups) {
     expect(lane, key).toBe("l2");
     const expectedPacks = key === "answer_media" ? ["l2-media"]
+      : key === "picture" ? ["l3-picture"] // contract §7, L6b-19
       : key === "hidden_typing" || key === "secret" ? ["l2-secret", "l2-secret-guard"]
       : key === "units" || key === "choice_units" ? ["l1", "l2-units"]
       : key === "after_answer" ? ["l1", "l2"]

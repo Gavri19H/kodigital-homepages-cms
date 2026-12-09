@@ -1,5 +1,8 @@
+/// <reference lib="es2022.object" />
+// The browser project follows VisualProps for types. The Button catalogue uses Object.hasOwn in the Worker.
 import { isPendingMediaRef } from "../../../view-models/media-url";
 import { FORMAT_DEFS } from "../l1/formats";
+import { buttonIconSvg } from "../l4/icons";
 import { parseVarRef, type VarRef } from "../shared/variables";
 
 const kinds = ["line", "bars", "scale", "ring", "cycle"] as const;
@@ -16,6 +19,7 @@ export type VisualCond =
 // pause_for_popup (walk-fit 036): the fill stops while a pop-up is open over its screen.
 type Fill = {
   mode: "value" | "time"; seconds: number; show: "none" | "percent" | "number"; messages?: string[]; pause_for_popup?: boolean;
+  curve?: "steady" | "slows_end" | "stops_starts_like_real";
 };
 type Point = "end" | number;
 // weeks (walk-fit 051): "Week 1".."Week N" under the N points instead of dates.
@@ -35,15 +39,27 @@ type Line = {
   zone?: { after: Point; label: string };
   callout?: { point: Point; text: string };
 };
-type Bar = { label: string; value: ValueRef };
+type Bar = { label: string; value: ValueRef; icon?: string };
 // tick (walk-fit 036-042): a tick replaces a bar's number once that bar has filled.
-type Bars = { direction: "across" | "up"; items: Bar[]; shares: boolean; tick?: boolean };
+type Bars = {
+  direction: "across" | "up" | "behind_label";
+  // Only the public projection supplies SVG for a chosen Button icon.
+  items: (Bar & { icon_svg?: string })[];
+  shares: boolean;
+  tick?: boolean;
+  number_headline_follows?: boolean;
+  icon?: "none" | "plain" | "circle";
+  sort?: "biggest_first";
+  value_position?: "end_row" | "inside_bar" | "above_bar";
+};
 type Zone = { upto: number; label: string; tone?: "good" | "mid" | "bad" | "highlight" };
 type Scale = { zones: Zone[]; you_label: string };
 type CycleNode = { label: string; lit: VisualCond };
 type Cycle = {
   nodes: CycleNode[];
   reveal: "one_by_one" | "all";
+  shape?: "ring" | "corners" | "two_lines";
+  size?: "small" | "medium" | "large";
   word_middle?: string;
   gap_between_words?: number;
   repeat?: "once" | "glow_keeps_travelling_round";
@@ -55,7 +71,11 @@ type Cycle = {
 };
 // Ring centre (live screen 03): an emoji or a picked picture above the number,
 // a small word under it. Absent = the ring draws only its number, as before.
-export type RingCentre = { emoji?: string; picture?: string; word?: string };
+export type RingCentre = {
+  emoji?: string; picture?: string; word?: string;
+  ring_ends?: "round" | "square";
+  look?: "ring" | "dot" | "half";
+};
 
 export type VisualProps = {
   kind: VisualKind;
@@ -244,6 +264,7 @@ const readFill = object("Fill settings", defaultFill, {
   show: choice("fill display", ["none", "percent", "number"]),
   messages: optional(list(0, 8, "Fill allows up to 8 messages.", text("Each fill message", 120))),
   pause_for_popup: optional(flag("Pause while a pop-up is open")),
+  curve: optional(choice("fill speed", ["steady", "slows_end", "stops_starts_like_real"])),
 });
 
 const readLine = object("Line settings", defaultLine, {
@@ -265,13 +286,29 @@ const readLine = object("Line settings", defaultLine, {
   })),
 });
 
+const barEmoji = new RegExp("^\\p{RGI_Emoji}$", "v");
+const readBarIcon: Reader<string> = (value, path, issues) => {
+  if (typeof value === "string") {
+    if (buttonIconSvg(value) || barEmoji.test(value)) return value;
+    // Keycaps and joined emoji can be entered without their emoji presentation selectors.
+    const qualified = value.replace(/(?!\p{Emoji_Presentation})\p{Emoji}(?=[\u200d\u20e3]|$)/gu, "$&\uFE0F");
+    if (qualified !== value && barEmoji.test(qualified)) return value;
+  }
+  return invalid(path, "Choose a Button icon or enter one emoji for this bar.", issues);
+};
+
 const readBars = object("Bar settings", defaultBars, {
-  direction: choice("bar direction", ["across", "up"]),
+  direction: choice("bar direction", ["across", "up", "behind_label"]),
   items: list(1, 8, "Bars need between 1 and 8 items.", object<Bar>("Each bar", () => ({ label: "", value: { num: 0 } }), {
     label: text("The bar label", 60), value: valueRef("the bar value"),
+    icon: optional(readBarIcon),
   })),
   shares: flag("Bar shares"),
   tick: optional(flag("Tick when full")),
+  number_headline_follows: optional(flag("Number in the headline follows the bars shown")),
+  icon: optional(choice("bar icon style", ["none", "plain", "circle"])),
+  sort: optional(choice("bar order", ["biggest_first"])),
+  value_position: optional(choice("bar value position", ["end_row", "inside_bar", "above_bar"])),
 });
 
 const readZone = object<Zone>("Each scale zone", () => ({ label: "", upto: 0 }), {
@@ -307,6 +344,8 @@ const cycleFields = {
     label: "", lit: { always: true },
   }), { label: text("The cycle node label", 40), lit: readCondition })),
   reveal: choice("cycle reveal setting", ["one_by_one", "all"]),
+  shape: optional(choice("cycle shape", ["ring", "corners", "two_lines"] as const)),
+  size: optional(choice("cycle size", ["small", "medium", "large"] as const)),
   word_middle: optional(text("The word in the middle", 40)),
   line_style: optional(choice("cycle line style", ["solid", "dashed"] as const)),
   arrows: optional(flag("Cycle arrows")),
@@ -342,6 +381,9 @@ const readRingFields = object<RingCentre>("Ring centre settings", () => ({}), {
   emoji: optional(text("The centre emoji", 16)),
   picture: optional(mediaKey),
   word: optional(text("The word under the number", 24)),
+  ring_ends: optional(choice("ring end style", ["round", "square"])),
+  look: optional((value, path, issues) => value === "ring" || value === "dot" || value === "half"
+    ? value : invalid(path, "Choose Ring, Ring with dot or Half ring.", issues)),
 });
 
 const readRing: Reader<RingCentre> = (value, path, issues) => {
@@ -394,5 +436,13 @@ export function validateVisualProps(props: unknown): Issue[] {
 }
 
 export function projectVisualProps(props: unknown): VisualProps {
-  return readVisual(props);
+  const visual = readVisual(props);
+  const bars = visual.bars;
+  if (bars?.icon === "plain" || bars?.icon === "circle") {
+    for (const item of bars.items) {
+      const svg = buttonIconSvg(item.icon);
+      if (svg) item.icon_svg = svg;
+    }
+  }
+  return visual;
 }

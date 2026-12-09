@@ -198,7 +198,7 @@ function mergeThemeDyn(
 // Validate a create/update BODY (id is assigned/kept separately — never part
 // of the body). On update, validate the merged base theme and only the dynamic
 // groups supplied by this caller. Other groups keep their stored values.
-function validateThemeBody(
+export function validateThemeBody(
   body: unknown,
   current?: ThemeRecord & ThemeRecordDyn,
 ): { value: (Omit<ThemeRecord, "id"> & ThemeRecordDyn) | null; errors: FieldErrors } {

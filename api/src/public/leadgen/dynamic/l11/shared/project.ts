@@ -1,7 +1,8 @@
 import { DYN_MOMENTS, type DynMoment } from "../../shared/moments";
 import { parseVarRef, SPAN_TOKEN_RE, type VarSpan } from "../../shared/variables";
-import { browserDestinationKey, hasVaultReference, isCellEvent, SKIP_RETURNING_PURCHASE, type Cell, type CellField,
-  type CellRules, type Connector, type ConnectorKind, type ConnectorsArea, type FieldSource, type Transform } from "./model";
+import { browserDestinationKey, hasVaultReference, isCellEvent, isRegisterMessageText, isRegisterWait, REGISTER_MESSAGE_KEYS,
+  SKIP_RETURNING_PURCHASE, type Cell, type CellField, type CellRules, type Connector, type ConnectorKind, type ConnectorsArea,
+  type FieldSource, type Transform } from "./model";
 
 interface ProjectedField {
   n: string;
@@ -15,6 +16,8 @@ export interface ProjectedCell {
   c: "s" | "fb" | "gads" | "al" | "app";
   e?: string;
   op?: Cell["op"];
+  msg?: Cell["messages"];
+  wait_s?: number;
   r?: CellRules;
   f?: ProjectedField[];
   v?: string[];
@@ -38,7 +41,7 @@ function isStringList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(item => typeof item === "string");
 }
 
-function publicFilter(value: unknown): boolean {
+function publicFilter(value: unknown): value is string[] | undefined {
   return value === undefined || (isStringList(value) && !value.some(hasVaultReference));
 }
 
@@ -85,6 +88,7 @@ function publicRules(cell: Cell, kind: ConnectorKind): CellRules {
   }
   if (isStringList(rules.screens)) result.screens = [...rules.screens];
   if (isStringList(rules.parts)) result.parts = [...rules.parts];
+  if (isStringList(rules.popups)) result.popups = [...rules.popups];
   if (kind === "app_account") {
     if (cell.op === "register" && (rules.on_existing === "reset_password" || rules.on_existing === "none")) {
       result.on_existing = rules.on_existing;
@@ -190,6 +194,15 @@ function browserCell(plan: PublicConnectorsPlan, cell: Cell, connector: Connecto
   if (!channel) return undefined;
   const result: ProjectedCell = { k: cell.key, c: channel, e: cell.event, f: fields, r: rules };
   if (typeof cell.op === "string") result.op = cell.op;
+  if (connector.kind === "app_account" && cell.op === "register") {
+    if (isRecord(cell.messages)) {
+      for (const key of REGISTER_MESSAGE_KEYS) {
+        const text = cell.messages[key];
+        if (isRegisterMessageText(text) && !hasVaultReference(text)) (result.msg ??= {})[key] = text;
+      }
+    }
+    if (isRegisterWait(cell.wait_s)) result.wait_s = cell.wait_s;
+  }
   return result;
 }
 
@@ -214,6 +227,8 @@ export function projectConnectorsArea(area: ConnectorsArea): PublicConnectorsPla
         return undefined;
       }
       cellKeys.add(cell.key);
+      const { popups } = cell.rules;
+      if (!publicFilter(popups) || popups?.some(id => !id.trim())) continue;
       const connector = connectors.get(cell.connector_id);
       if (!connector || !isCellEvent(cell.event, connector.kind, cell.op) || hasVaultReference(cell.key)
           || hasVaultReference(cell.rules.how_often) || !publicFilter(cell.rules.screens) || !publicFilter(cell.rules.parts)) continue;

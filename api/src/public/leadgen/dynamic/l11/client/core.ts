@@ -55,6 +55,7 @@ interface Delivery {
 }
 
 const endpoint = "/lg/dyn/events";
+const popupMoments: readonly DynMoment[] = ["popup_shown", "popup_answered", "popup_closed", "popup_converted"];
 function stored(key: string): string | null {
   try { return window.sessionStorage.getItem(key); } catch { return null; }
 }
@@ -232,6 +233,8 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
       const rules = cell.r;
       if (!rules) return true;
       if (rules.screens?.length && (!screen || !rules.screens.includes(screen))) return false;
+      if (rules.popups && popupMoments.includes(moment)
+          && (typeof props.popup !== "string" || !rules.popups.includes(props.popup))) return false;
       const part = props.part_name ?? props.part ?? props.question_key;
       if (rules.parts?.length && !rules.parts.some(id => id === part || id === source?.partId)) return false;
       if (rules.first_purchase_only && props.first_purchase !== "first") return false;
@@ -313,15 +316,21 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
       for (const cell of cells) {
         if (cell.c !== "app" || !allowed(cell)) continue;
         cap ??= new Promise<void>(resolve => { timer = setTimeout(resolve, 6000); });
+        let registerTimer: ReturnType<typeof setTimeout> | undefined;
         try {
+          const seconds = cell.wait_s;
+          const deadline = cell.op === "register" && seconds !== undefined
+            ? new Promise<void>(resolve => { registerTimer = setTimeout(resolve, seconds * 1000); })
+            : cap;
           const account = Promise.race([runners.account(cell, {
             plan, values, props, quotePublicId: quote, emit: runtime.emit, answers: () => engine.answers(),
-          }), cap]);
+          }), deadline]);
           // Walk 6620ff0 controller.ts:1495,1523–1526 and analytics.ts:1750–1771.
           // Start sign-up and dispatch the lead and identifies before opening the next screen.
           if (moment === "email_given" && !dispatched) dispatchPartners();
           await account;
         } catch { /* One failed account action does not block other cells. */ }
+        finally { if (registerTimer !== undefined) clearTimeout(registerTimer); }
         if (!pending.has(onHide)) return;
       }
       if (!dispatched) dispatchPartners();

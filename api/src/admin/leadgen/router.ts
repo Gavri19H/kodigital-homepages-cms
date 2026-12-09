@@ -117,6 +117,7 @@ import {
   deleteVariantHandler,
   deleteVariantRuleHandler,
   duplicateFunnelHandler,
+  placeFunnelSectionHandler,
   duplicateQuoteHandler,
   duplicateQuoteRoutingRuleHandler,
   duplicateRuleHandler,
@@ -426,6 +427,7 @@ routes.get("/funnels/:id/theme", getFunnelThemeHandler);
 routes.put("/funnels/:id/theme", putFunnelThemeHandler);
 // Rework M5 (§8.2/§11D "Apply to funnel…") + funnel duplicate (§8.2 kebab).
 routes.post("/funnels/:id/duplicate", duplicateFunnelHandler);
+routes.post("/funnels/:id/place-section", placeFunnelSectionHandler);
 routes.post("/funnels/:id/apply-template", applyFrameTemplateToFunnelHandler);
 routes.get("/funnels/:id", getFunnelHandler);
 routes.patch("/funnels/:id", patchFunnelHandler);

@@ -257,7 +257,7 @@ export async function uploadMediaHandler(
       siteId, tags: [], reason: "media.upload",
     });
   }
-  return c.json({ item: row, url: "/media/" + storageKey }, 201);
+  return c.json({ item: row, url: "/media/" + storageKey, checks: uploadPictureChecks(form, row) }, 201);
 }
 
 // GET /api/admin/media/:id — single item; optional ?site_id= scope is
@@ -459,4 +459,85 @@ export function cropRequest(
   if (src === path) return { src, srcset: "", fits };
   const srcset = scale < 1 ? `${src} 1x` : `${src} 1x, ${candidate(2)} 2x`;
   return { src, srcset, fits };
+}
+
+export interface PictureBox {
+  width: number;
+  scale?: number;
+  /** A picture for this box must be under this byte count. */
+  maxBytes?: number;
+  firstScreen?: boolean;
+}
+
+export interface SizeFinding {
+  code: "smaller_than_box" | "first_screen_heavy" | "too_heavy" | "different_shape";
+  severity: "warning";
+  message: string;
+  fix: "served_resize" | "pick_larger";
+}
+
+type StoredPictureSize = Pick<MediaCrudRow, "width" | "height" | "size_bytes">;
+type PictureDimensions = Pick<MediaCrudRow, "width" | "height">;
+const FIRST_SCREEN_MAX_BYTES = 400 * 1024;
+
+function hasPictureDimensions(size: PictureDimensions): size is { width: number; height: number } {
+  return (size.width ?? 0) > 0 && (size.height ?? 0) > 0;
+}
+
+/** Rows with missing dimensions count as unknown in the Check panel and have no findings. */
+export function pictureSizeFindings(
+  row: StoredPictureSize,
+  box: PictureBox,
+  set?: readonly PictureDimensions[],
+): SizeFinding[] {
+  if (!hasPictureDimensions(row)) return [];
+
+  const findings: SizeFinding[] = [];
+  const requiredWidth = box.width * (box.scale ?? 1);
+  if (row.width < requiredWidth) {
+    findings.push({
+      code: "smaller_than_box", severity: "warning", fix: "pick_larger",
+      message: `This picture is ${row.width} px wide. This box needs at least ${requiredWidth} px.`,
+    });
+  }
+  if (box.firstScreen && row.size_bytes > FIRST_SCREEN_MAX_BYTES) {
+    findings.push({
+      code: "first_screen_heavy", severity: "warning", fix: "served_resize",
+      message: `This picture is ${row.size_bytes} bytes. The first-screen limit is ${FIRST_SCREEN_MAX_BYTES / 1024} KB.`,
+    });
+  }
+  if (box.maxBytes !== undefined && row.size_bytes >= box.maxBytes) {
+    const limit = box.maxBytes % 1024 === 0 ? `${box.maxBytes / 1024} KB` : `${box.maxBytes} bytes`;
+    findings.push({
+      code: "too_heavy", severity: "warning", fix: "served_resize",
+      message: `This picture is ${row.size_bytes} bytes. Pictures for this box must be under ${limit}.`,
+    });
+  }
+
+  const reference = set?.find(hasPictureDimensions);
+  if (reference) {
+    const ratio = row.width / row.height;
+    const referenceRatio = reference.width / reference.height;
+    // Fractional SVG dimensions can round past exactly 2% when the two ratios are divided.
+    if (Math.abs(ratio / referenceRatio - 1) > 0.02 + 2 * Number.EPSILON) {
+      findings.push({
+        code: "different_shape", severity: "warning", fix: "served_resize",
+        message: `This ${row.width} × ${row.height} px picture differs in shape by more than 2% from the set’s ${reference.width} × ${reference.height} px picture.`,
+      });
+    }
+  }
+  return findings;
+}
+
+/** Shared multipart binding. An omitted width keeps checks out of the upload JSON. */
+export function uploadPictureChecks(form: FormData, row: StoredPictureSize): SizeFinding[] | undefined {
+  const width = Number(asFormString(form.get("box_width")));
+  if (!Number.isFinite(width) || width <= 0) return undefined;
+  const scale = Number(asFormString(form.get("box_scale")));
+  const firstScreen = asFormString(form.get("first_screen"));
+  return pictureSizeFindings(row, {
+    width,
+    scale: Number.isFinite(scale) && scale > 0 ? scale : undefined,
+    firstScreen: firstScreen === "true" || firstScreen === "1" || firstScreen === "on",
+  });
 }

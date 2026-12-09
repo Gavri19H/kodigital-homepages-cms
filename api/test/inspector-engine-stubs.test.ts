@@ -7,8 +7,8 @@ import {
 import { renderControl, renderTabStrip } from "../src/admin/leadgen/inspector/render";
 import type {
   ActionBinding, BinderState, Binding, CatalogueControl, CatalogueEntry, CatalogueOption, ControlId,
-  ControlType, EngineAction, ExecLane, InspectorContext, InspectorWidgetDef, LinkBinding, LockRule,
-  Owner, ReadOnlyBinding, ScalarBinding, SpecFile, StudioModule, ValueMapEntry, WidgetBinding, WidgetId,
+  ControlType, EngineAction, ExecLane, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, LegacyUse, LinkBinding, LockRule,
+  Owner, ReadOnlyBinding, ScalarBinding, SpecFile, StudioModule, SwapBinding, ValueMapEntry, WidgetBinding, WidgetId,
 } from "../src/admin/leadgen/inspector/types";
 
 describe("settings engine contract", () => {
@@ -34,8 +34,9 @@ describe("settings engine contract", () => {
   });
 
   it("exports the binding variants and spec file shape", () => {
-    expectTypeOf<Owner>().toEqualTypeOf<"part" | "section" | "theme" | "frame" | `quote-area:${string}` | "offer" | "site">();
-    expectTypeOf<ValueMapEntry>().toEqualTypeOf<{ option: string; stored: unknown }>();
+    // contract ENGINE-EXT, L1-X01
+    expectTypeOf<Owner>().toEqualTypeOf<"part" | "section" | "theme" | "funnel-theme" | "frame" | `quote-area:${string}` | "offer" | "site">();
+    expectTypeOf<ValueMapEntry>().toEqualTypeOf<{ option: string; stored: unknown; path?: string }>();
     expectTypeOf<LockRule>().toEqualTypeOf<{ fields: readonly string[]; when: "live" }>();
     expectTypeOf<ScalarBinding["owner"]>().toEqualTypeOf<Owner>();
     expectTypeOf<ScalarBinding["valueMap"]>().toEqualTypeOf<readonly ValueMapEntry[] | undefined>();
@@ -45,20 +46,23 @@ describe("settings engine contract", () => {
     expectTypeOf<EngineAction>().toEqualTypeOf<string>();
     expectTypeOf<ActionBinding>().toEqualTypeOf<{ kind: "action"; action: EngineAction }>();
     expectTypeOf<LinkBinding>().toEqualTypeOf<{ kind: "link"; to: string }>();
-    expectTypeOf<Binding>().toEqualTypeOf<ScalarBinding | WidgetBinding | ReadOnlyBinding | ActionBinding | LinkBinding>();
-    expectTypeOf<Binding["kind"]>().toEqualTypeOf<"scalar" | "widget" | "readonly" | "action" | "link">();
+    // contract ENGINE-EXT, L1-X01
+    expectTypeOf<Binding>().toEqualTypeOf<ScalarBinding | WidgetBinding | ReadOnlyBinding | ActionBinding | LinkBinding | SwapBinding>();
+    expectTypeOf<Binding["kind"]>().toEqualTypeOf<"scalar" | "widget" | "readonly" | "action" | "link" | "swap">();
     expectTypeOf<SpecFile>().toEqualTypeOf<{
       lane: ExecLane; entries: readonly string[]; bindings: Readonly<Record<ControlId, Binding>>; pending: readonly ControlId[];
+      pendingReasons?: Readonly<Record<ControlId, string>>;
     }>();
   });
 
   it("exports the widget, binder and Studio module interfaces", () => {
     expectTypeOf<WidgetId>().toEqualTypeOf<string>();
+    // contract ENGINE-EXT, L1-X01
     expectTypeOf<InspectorWidgetDef>().toEqualTypeOf<{
       id: WidgetId; lane: ExecLane; owns: readonly string[];
       source:
         | { kind: "dyn-group"; groupKey: string }
-        | { kind: "legacy-dom"; selector: string; populate: string; collect: string }
+        | { kind: "legacy-dom"; selector: string; populate: string; collect: string; uses?: Readonly<Record<string, LegacyUse>> }
         | { kind: "script"; html(): string; script: string };
     }>();
     expectTypeOf<BinderState>().toEqualTypeOf<{ snapshot: unknown; touched: Set<ControlId>; live: boolean }>();
@@ -75,7 +79,8 @@ describe("settings engine contract", () => {
   });
 
   it("exports the engine, binder and renderer function signatures", () => {
-    expectTypeOf(renderInspectorV2).toEqualTypeOf<(ctx: InspectorContext) => string>();
+    // contract ENGINE-EXT, L1-X03
+    expectTypeOf(renderInspectorV2).toEqualTypeOf<(ctx: InspectorContext, options?: InspectorRenderOptions) => string>();
     expectTypeOf(inspectorClientScript).toEqualTypeOf<() => string>();
     expectTypeOf(inspectorBootstrapJson).toEqualTypeOf<() => string>();
     expectTypeOf(entryForNode).toEqualTypeOf<(node: { type: string; props?: Record<string, unknown> }) => string | null>();
@@ -90,8 +95,12 @@ describe("settings engine contract", () => {
       runWidget: (id: WidgetId, scratch: unknown) => void,
     ) => { record: unknown; changed: boolean; paths: string[] }>();
     expectTypeOf(isUnchanged).toEqualTypeOf<(state: BinderState, record: unknown) => boolean>();
-    expectTypeOf(renderControl).toEqualTypeOf<(c: CatalogueControl, b: Binding | undefined) => string>();
-    expectTypeOf(renderTabStrip).toEqualTypeOf<(entry: CatalogueEntry) => string>();
+    // contract ENGINE-EXT L1-X04
+    expectTypeOf(renderControl).toEqualTypeOf<(
+      control: CatalogueControl, binding: Binding | undefined, coveredBy?: ControlId,
+    ) => string>();
+    // contract ENGINE-EXT, L1-X03
+    expectTypeOf(renderTabStrip).toEqualTypeOf<(entry: CatalogueEntry, assets?: boolean) => string>();
   });
 
   it.each([

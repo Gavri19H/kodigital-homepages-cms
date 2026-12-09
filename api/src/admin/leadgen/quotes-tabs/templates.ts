@@ -1364,6 +1364,7 @@ function templatesScript(styles: readonly DynFrameProgressStyle[]): string {
   var myDraftThemeId = '';
   var mySiteId = '';
   var arraysArmed = false;
+  var cleanPanelFields = null;
   var lastRealProgressStyle = 'bar';
   var previewSeq = 0;
   var currentSections = [];
@@ -1609,9 +1610,14 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     var seq = ++previewSeq;
     var body = {
       mode: 'section',
-      viewport: 'desktop',
-      draft_frame_config: currentEffectiveFrameForDraft()
+      viewport: 'desktop'
     };
+    // An absent draft lets the server compose the saved funnel, including a
+    // theme preset's minimal frame. Navigation also arms the list readers.
+    var stored = (boot.frame && boot.frame.frame_config) || {};
+    if (cleanPanelFields !== null && (!sameLeaf(myFrame, stored) || (arraysArmed && panelFrameFieldsJson() !== cleanPanelFields))) {
+      body.draft_frame_config = currentEffectiveFrameForDraft();
+    }
     var draftTheme = currentDraftTheme();
     if (draftTheme !== undefined) { body.draft_theme = draftTheme; }
     if (!noSections && sectionPublicId) { body.section_public_id = sectionPublicId; }
@@ -2116,6 +2122,15 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
       if (!key) { continue; }
       setPath(draft, key, inputs[i].value === '' ? null : inputs[i].value);
     }
+  }
+
+  // Lists and media picks live in the controls, outside myFrame. Compare
+  // their populated values so empty rows and inherited defaults stay clean.
+  function panelFrameFieldsJson() {
+    var fields = {};
+    overlayListGroups(fields);
+    overlayHiddenFrameKeys(fields);
+    return JSON.stringify(fields);
   }
 
   // Every edit inside the Templates panel — typing (input), select/checkbox
@@ -2995,13 +3010,16 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     // resolver's answer.
     var targetFunnel = targetFunnelPublicId();
     if (!targetFunnel) { renderCanvasPreview(); return; }
+    cleanPanelFields = null;
     fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/frame', {
       credentials: 'same-origin', headers: { Accept: 'application/json' }
     }).then(function (res) {
+      if (targetFunnel !== targetFunnelPublicId()) { return; }
       if (res.ok && res.body) {
         myFrame = deepClone(res.body.frame_config || {}) || {};
         if (boot) { boot.frame = res.body; }
         announceTargetFunnelFrame(targetFunnel, res.body);${hasControls ? "\n        syncProgressIconRow();" : ""}
+        cleanPanelFields = panelFrameFieldsJson();
       }
       renderCanvasPreview();
     });
@@ -3199,6 +3217,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
   function init() {
     boot = loadBoot();
     myFrame = deepClone((boot && boot.frame && boot.frame.frame_config) || {}) || {};
+    cleanPanelFields = panelFrameFieldsJson();
     lastRealProgressStyle = (boot && boot.frame && boot.frame.effective_frame && boot.frame.effective_frame.progress && boot.frame.effective_frame.progress.style !== 'hidden')
       ? boot.frame.effective_frame.progress.style
       : 'bar';

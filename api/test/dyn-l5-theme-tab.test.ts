@@ -122,8 +122,8 @@ it.each([
   const event = captureSubmit();
   expect(event.preventDefault).toHaveBeenCalledOnce();
   expect(event.stopPropagation).toHaveBeenCalledOnce();
-  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
-  expect(fetch).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(fetch.mock.calls.map(([, init]) => init.method)).toEqual(["PATCH", "POST"]));
+  expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
   const [url, init] = fetch.mock.calls[0]!;
   const body = JSON.parse(String(init.body));
   expect([url, init.method, body]).toEqual(["/api/admin/leadgen/themes/" + theme.id, "PATCH", {
@@ -144,8 +144,8 @@ it("lets the manager save Outline on a wash theme", async () => {
   expect(event.stopPropagation).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
   form.fire("submit");
-  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
-  expect(fetch).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(fetch.mock.calls.map(([, init]) => init.method)).toEqual(["PATCH", "POST"]));
+  expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
   const [url, init] = fetch.mock.calls[0]!;
   expect([url, init.method, JSON.parse(String(init.body))]).toEqual(["/api/admin/leadgen/themes/" + theme.id, "PATCH", {
     dyn: { motion: { speed: "normal", enter: "fade_up", screen: "fade", selected: "outline", reduce: true } },
@@ -158,7 +158,8 @@ it("shows Tick after Shapes changes a saved Outline theme to Mark", async () => 
     ...theme, button_style: { selected: "wash" }, dyn: { motion: { selected: "outline" } },
   });
   document.querySelector('[data-tm-seg][data-group="selected"][data-value="mark"]')!.click();
-  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(document.querySelector('[data-l5-button-selected] input[value="tick"]')!.checked).toBe(true));
+  expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
   const saved = await getThemeRecord(kv, theme.id);
   expect(saved).toMatchObject({ button_style: { selected: "mark" }, dyn: { motion: { selected: "outline" } } });
   const tab = miniDocument(motionThemeTab.render(saved!));

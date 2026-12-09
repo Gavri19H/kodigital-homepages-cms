@@ -49,5 +49,9 @@ export function register(): void {
     lane, method: "GET", path: "l8/quotes/:quote_id/answer-buckets",
     handler: async c => (await import("../../../../admin/leadgen/auction-buckets-handlers")).listQuoteAnswerBucketsHandler(c),
   });
+  registerDynAdminRoute({
+    lane, method: "GET", path: "l8/split-overview",
+    handler: async c => (await import("../../../../admin/leadgen/auction-buckets-handlers")).splitOverviewHandler(c),
+  });
   registerDynVariableSource(priceListVariables);
 }
