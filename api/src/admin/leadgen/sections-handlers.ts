@@ -649,10 +649,10 @@ async function parseAnswerMaps(
 // context in Phase A (content_html is funnel-agnostic; placement is a
 // composition-time concern). Legacy content (no bound nodes, no overrides)
 // renders byte-identically.
-// F18: a Vehicle database question renders from the live vehicle list
-// (`vehicle`, loaded by the caller; null when the Section has none or the list
-// can't be read — the question then renders its fallback).
-function renderContentHtml(value: LeadgenSectionInput, vehicle: LeadgenSectionRenderCtx["vehicle"] = null): string {
+// F18: a Vehicle database question renders from the live vehicle list, with
+// its usual fallback when the list is unavailable.
+async function renderContentHtml(c: AdminContext, value: LeadgenSectionInput): Promise<string> {
+  const vehicle = await loadVehicleRenderData(c.env, value.content.components);
   const ctx: LeadgenSectionRenderCtx = {
     headline_text: value.headline_text,
     subheadline_text: value.subheadline_text,
@@ -921,7 +921,6 @@ interface SaveOutcome {
   errors: FieldErrors | null;
   rebuild: RebuildResult | null;
   value: (LeadgenSectionInput & DynamicSectionColumns) | null;
-  contentHtml: string;
   // FIX 5 (03 §3.6): the content validator's non-blocking warnings as
   // Problem rows — threaded into the POST/PATCH SUCCESS response so a save
   // never silently swallows a frame_scope_component / duplicate_continue.
@@ -936,13 +935,13 @@ async function prepareSave(c: AdminContext, body: Record<string, unknown>): Prom
   const { errors, value, problems } = validateSection(body);
   const dyn = parseDynamicSectionFields(body, errors);
   if (value === null || Object.keys(errors).length > 0) {
-    return { errors, rebuild: null, value: null, contentHtml: "", problems: [] };
+    return { errors, rebuild: null, value: null, problems: [] };
   }
 
   const parsed = await parseAnswerMaps(c.env.DB, body, value.content);
   const mergedErrors: FieldErrors = { ...parsed.errors };
   if (Object.keys(mergedErrors).length > 0) {
-    return { errors: mergedErrors, rebuild: null, value: null, contentHtml: "", problems: [] };
+    return { errors: mergedErrors, rebuild: null, value: null, problems: [] };
   }
 
   const offerSchemas = await loadOfferSchemas(
@@ -969,7 +968,7 @@ async function prepareSave(c: AdminContext, body: Record<string, unknown>): Prom
     }
   }
   if (Object.keys(refErrors).length > 0) {
-    return { errors: refErrors, rebuild: null, value: null, contentHtml: "", problems: [] };
+    return { errors: refErrors, rebuild: null, value: null, problems: [] };
   }
 
   const rebuild = rebuildDerivedIndexes({
@@ -981,13 +980,10 @@ async function prepareSave(c: AdminContext, body: Record<string, unknown>): Prom
   // P2 review-round: the answer-map warnings (formatPhone x phone_format
   // incoherence) ride the SAME problems[] the content-validator warnings
   // already use — one non-blocking-warning surface, never a second key.
-  // F18: reads nothing unless the Section has a Vehicle database question.
-  const vehicle = await loadVehicleRenderData(c.env, value.content.components);
   return {
     errors: null,
     rebuild,
     value: { ...value, ...dyn },
-    contentHtml: renderContentHtml(value, vehicle),
     problems: [...problems, ...parsed.warnings],
   };
 }
@@ -1022,7 +1018,7 @@ export async function createSectionHandler(c: AdminContext): Promise<Response> {
       value.subheadline_text,
       value.image_json,
       value.content_json,
-      prepared.contentHtml,
+      await renderContentHtml(c, value),
       value.continue_mode,
       value.design_overrides_json,
       value.address_validation_enabled ? 1 : 0,
@@ -1063,6 +1059,15 @@ async function readAnswerMaps(db: D1Database, sectionId: number): Promise<Leadge
     .all<LeadgenSectionAnswerMapRow>();
   return rows.results ?? [];
 }
+
+async function readSectionMappings(db: D1Database, sectionId: number) {
+  const [availableOffers, answerMaps] = await Promise.all([
+    readAvailableOffers(db, sectionId), readAnswerMaps(db, sectionId),
+  ]);
+  return { availableOffers, answerMaps };
+}
+
+type StoredSectionMappings = Awaited<ReturnType<typeof readSectionMappings>>;
 
 // v2.5 07 §7.3 / 12 §12.2 (DEV-55 C1 data leg): the per-Offer provider-value
 // PROJECTION the Choices tab's read-only "Provider values: k/n Offers" chip
@@ -1108,9 +1113,8 @@ async function offerValueProjection(
   });
 }
 
-async function sectionDetailJson(db: D1Database, row: LeadgenSectionRow): Promise<Record<string, unknown>> {
-  const availableOffers = await readAvailableOffers(db, row.id);
-  const answerMaps = await readAnswerMaps(db, row.id);
+async function sectionDetailJson(db: D1Database, row: LeadgenSectionRow, stored?: StoredSectionMappings): Promise<Record<string, unknown>> {
+  const { availableOffers, answerMaps } = stored ?? await readSectionMappings(db, row.id);
   return {
     ...sectionRowToApi(row),
     available_offers: availableOffers.map(availableOfferRowToApi),
@@ -1185,6 +1189,57 @@ const SECTION_PATCH_FIELDS = [
   "selected_offers",
 ] as const;
 
+function sameJsonValue(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.length === right.length && left.every((value, i) => sameJsonValue(value, right[i]));
+  }
+  if (!isRecord(left) || !isRecord(right)) return false;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length &&
+    keys.every(key => Object.hasOwn(right, key) && sameJsonValue(left[key], right[key]));
+}
+
+function sameJsonColumn(left: string | null, right: string | null): boolean {
+  if (left === right) return true;
+  if (left === null || right === null) return false;
+  try {
+    return sameJsonValue(JSON.parse(left), JSON.parse(right));
+  } catch {
+    return false;
+  }
+}
+
+function sameSectionValues(value: LeadgenSectionInput & DynamicSectionColumns, stored: LeadgenSectionRow): boolean {
+  const scalars = ["section_name", "activity", "vertical", "headline_text", "subheadline_text", "continue_mode", "status"] as const;
+  const json = ["image_json", "content_json", "design_overrides_json", "continue_timing_json", "dyn_json"] as const;
+  return scalars.every(key => value[key] === stored[key]) &&
+    Number(value.address_validation_enabled) === stored.address_validation_enabled &&
+    (value.display_mode === undefined || value.display_mode === (stored.display_mode ?? null)) &&
+    json.every(key => value[key] === undefined || sameJsonColumn(value[key], stored[key] ?? null));
+}
+
+function sameSectionMappings(rebuild: RebuildResult, stored: StoredSectionMappings): boolean {
+  // Both producers order offers by offer_id. Map order matters: the payload
+  // builder reads competing bindings in insertion order (answer-bindings.ts:145).
+  const maps = rebuild.answerMaps.filter(map => map.payload_schema_id !== null && map.payload_schema_public_id !== null);
+  if (rebuild.availableOffers.length !== stored.availableOffers.length || maps.length !== stored.answerMaps.length) return false;
+  return rebuild.availableOffers.every((offer, i) => {
+    const { section_id, ...fields } = availableOfferRowToApi(stored.availableOffers[i]!);
+    return sameJsonValue(offer, fields);
+  }) && maps.every((map, i) => {
+    const row = stored.answerMaps[i]!;
+    const { mapping_completeness, ...fields } = map;
+    return sameJsonValue(fields, {
+      ...storedAnswerMapAsInput(row),
+      payload_schema_id: row.payload_schema_id,
+      payload_schema_public_id: row.payload_schema_public_id,
+      mapping_status: row.mapping_status,
+      validation_status: row.validation_status,
+    });
+  });
+}
+
 export async function patchSectionHandler(c: AdminContext): Promise<Response> {
   const existing = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
   if (existing === null) return c.json({ error: "Not Found" }, 404);
@@ -1194,6 +1249,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
   const provided = SECTION_PATCH_FIELDS.filter((f) => body[f] !== undefined);
   if (provided.length === 0) return c.json({ error: "No updatable fields provided" }, 400);
 
+  const stored = await readSectionMappings(c.env.DB, existing.id);
   // Merge the provided fields over the stored state, then re-validate the whole
   // (a partial update can never leave the Section invalid). The full Section is
   // always re-validated + the derived indexes always rebuilt from the merged
@@ -1212,7 +1268,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
     status: existing.status,
     // answer_maps default to the stored derived rows re-expressed as authored
     // edges, so a scalar-only PATCH preserves the mapping graph.
-    answer_maps: await storedAnswerMapsAsInput(c.env.DB, existing.id),
+    answer_maps: body["answer_maps"] ?? stored.answerMaps.map(storedAnswerMapAsInput),
   };
   for (const field of provided) {
     if (field === "image") merged["image_json"] = body["image"];
@@ -1229,6 +1285,27 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
     return c.json({ error: "Validation failed", fields: prepared.errors ?? {} }, 400);
   }
   const value = prepared.value;
+
+  if (sameSectionValues(value, existing)) {
+    let comparison = prepared.rebuild;
+    // Without selected_offers the legacy rebuild infers selections from maps.
+    // Compare an omitted selection with its saved value even when the offer
+    // has no map. Real edits still commit the original replace-set below.
+    if (body["selected_offers"] === undefined && comparison.answerMaps.length === stored.answerMaps.length &&
+        comparison.availableOffers.length < stored.availableOffers.length) {
+      const selectedOfferIds = new Set(comparison.availableOffers.map(offer => offer.offer_id));
+      for (const offer of stored.availableOffers) {
+        if (offer.selected) selectedOfferIds.add(offer.offer_id);
+      }
+      comparison = rebuildDerivedIndexes({
+        content: value.content, answerMaps: comparison.answerMaps, selectedOfferIds,
+        offerSchemas: await loadOfferSchemas(c.env.DB, [...selectedOfferIds]),
+      });
+    }
+    if (sameSectionMappings(comparison, stored)) {
+      return c.json({ ...(await sectionDetailJson(c.env.DB, existing, stored)), problems: prepared.problems });
+    }
+  }
 
   const contentChanged = value.content_json !== existing.content_json;
   const dynamicChanged = (["display_mode", "continue_timing_json", "dyn_json"] as const)
@@ -1253,7 +1330,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
       value.subheadline_text,
       value.image_json,
       value.content_json,
-      prepared.contentHtml,
+      await renderContentHtml(c, value),
       value.continue_mode,
       value.design_overrides_json,
       value.address_validation_enabled ? 1 : 0,
@@ -1297,9 +1374,8 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
 
 // The stored derived answer-map rows re-expressed as authored edge inputs, so a
 // scalar-only PATCH round-trips the mapping graph unchanged.
-async function storedAnswerMapsAsInput(db: D1Database, sectionId: number): Promise<Record<string, unknown>[]> {
-  const rows = await readAnswerMaps(db, sectionId);
-  return rows.map((row) => ({
+function storedAnswerMapAsInput(row: AnswerMapRowWithSendAs) {
+  return {
     question_id: row.question_id,
     question_key: row.question_key,
     internal_field: row.internal_field,
@@ -1313,8 +1389,8 @@ async function storedAnswerMapsAsInput(db: D1Database, sectionId: number): Promi
     default_value: row.default_value,
     fallback_value: row.fallback_value,
     // F18: keep "Send as" through a scalar-only PATCH.
-    send_as: readAnswerSendAs((row as AnswerMapRowWithSendAs).send_as) ?? null,
-  }));
+    send_as: row.send_as === "id" ? "id" : null,
+  };
 }
 
 // ---------------------------------------------------------------------------
