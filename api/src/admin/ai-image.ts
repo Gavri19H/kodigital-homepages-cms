@@ -12,7 +12,7 @@
 import type { Context } from "hono";
 import type { Env } from "../env";
 import { getImageModel } from "../ai/models";
-import { createOpenAIClient } from "../ai/openai-client";
+import { createOpenAIClient, EmptyImageResultError } from "../ai/openai-client";
 import { applyPreset } from "../ai/generators/preset-engine";
 import { fillPromptTokens } from "../ai/generators/preset-resolver";
 import {
@@ -29,6 +29,7 @@ import {
 } from "./ai-presets";
 import { containsPlaceholder } from "../ai/site-audience";
 import { sha256Hex } from "../leadgen/meta-hash";
+import { extractPngDimensions } from "../media/dimensions";
 import { parseImageSize } from "../media/image-size";
 import {
   claimPersonaQuotaSlot,
@@ -65,6 +66,7 @@ interface ImageBody {
   site_id?: string | null;
   size?: string;
   shape?: keyof typeof IMAGE_SIZE_BY_SHAPE;
+  background?: "keep" | "remove";
   alt_text?: string;
   // X06: the open Article's title. Used as the image description when
   // alt_text is missing or unusable.
@@ -150,6 +152,31 @@ function setValidationError(set: ImageSet): string | null {
     return "Describe the change in up to 200 characters.";
   }
   return null;
+}
+
+function cutoutProviderError(err: unknown): string {
+  if (err instanceof EmptyImageResultError) return "The image service returned no picture for this cut-out.";
+  if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+    return "The image service timed out while removing the background.";
+  }
+  // generateImage includes the redacted provider response in HTTP errors.
+  const response = /^OpenAI image request failed: status=(\d+) body=([\s\S]*)$/.exec(err instanceof Error ? err.message : "");
+  if (!response) return "The image service could not deliver the cut-out picture.";
+  const body = response[2]!.trim();
+  let reason: unknown;
+  try {
+    const error = JSON.parse(body)?.error;
+    reason = typeof error === "string" ? error : error?.message;
+  } catch {
+    // A plain-text refusal is useful. An HTML page or truncated JSON is not.
+    if (!/^[<{\[]/.test(body)) reason = body;
+  }
+  if (typeof reason === "string" && reason.trim()) {
+    return redactSecretsFromPayload(reason).replace(/\s+/g, " ").trim();
+  }
+  return Number(response[1]) >= 500
+    ? "The image service was unavailable while removing the background."
+    : "The image service declined the request to remove the background.";
 }
 
 async function estimateSitePictures(env: Env, siteId: string, pictures: number) {
@@ -255,6 +282,14 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
   if (shape !== undefined && (typeof shape !== "string" || !Object.hasOwn(IMAGE_SIZE_BY_SHAPE, shape))) {
     return c.json({ error: "Choose Square, 4:3, 16:9 or Tall 3:4 for the picture shape." }, 400);
   }
+  const background = body.background;
+  if (background !== undefined && background !== "keep" && background !== "remove") {
+    return c.json({ error: "Choose Keep or Remove (cut-out) for the background." }, 400);
+  }
+  const removeBackground = background === "remove";
+  if (removeBackground && set === undefined) {
+    return c.json({ error: "Choose a picture set to remove the background." }, 400);
+  }
   const requestedSite = typeof body.site_id === "string" ? body.site_id : "";
   const site_id = (set === undefined ? requestedSite : requestedSite.trim()) || null;
   if (body.preview !== undefined && typeof body.preview !== "boolean") {
@@ -336,6 +371,7 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
     request_json: {
       prompt, size: size ?? null, preset_id: preset?.id ?? null, ...picture?.receiptFields,
       ...(recordDimensions ? { shape: shape ?? null } : {}),
+      ...(removeBackground ? { background } : {}),
     },
     target_type: picture ? SET_TARGET : null,
     target_id: picture?.selection.id ?? null,
@@ -351,12 +387,18 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
   } else {
     await startGenerationLog(c.env, receipt);
   }
+  let cutoutError = "The cut-out could not be saved to the media library.";
   try {
     if (picture && !(await startSetReceipt(c.env, receipt, picture.conflictParams))) {
       return c.json({ error: picture.conflictMessage }, 409);
     }
     const client = createOpenAIClient(c.env);
-    const result = await client.generateImage({ prompt, size });
+    const result = await client.generateImage({
+      prompt, size, ...(removeBackground ? { background: "transparent" } : {}),
+    }).catch((err: unknown) => {
+      if (removeBackground) cutoutError = cutoutProviderError(err);
+      throw err;
+    });
     if ("skipped_no_api_key" in result && result.skipped_no_api_key) {
       // The client also treats a whitespace-only key as unconfigured.
       if (picture) {
@@ -365,13 +407,18 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
       return c.json({ error: "OPENAI_API_KEY is not configured" }, 501);
     }
 
+    if (removeBackground && !extractPngDimensions(result.bytes)) {
+      cutoutError = "The image service did not return the cut-out as a PNG.";
+      throw new Error(cutoutError);
+    }
+    const mime = removeBackground ? "image/png" : result.mime;
     // Unique storage key per generation: /media/* is served immutable with a
     // 1-year max-age (media/serve.ts), so admin generations must never
     // overwrite a previously served key.
     const safeSite = (site_id ?? "shared").replace(/[^A-Za-z0-9_-]+/g, "-");
     const storage_key = `ai/admin/${safeSite}/${ai_generation_id}.png`;
     await c.env.MEDIA.put(storage_key, result.bytes, {
-      httpMetadata: { contentType: result.mime },
+      httpMetadata: { contentType: mime },
     });
 
     const alt_text = pickAltText(body, prompt);
@@ -387,7 +434,7 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
       .bind(
         `ai-admin-${ai_generation_id}.png`,
         storage_key,
-        result.mime,
+        mime,
         result.bytes.byteLength,
         alt_text,
         "ai/admin",
@@ -404,7 +451,7 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
         idempotency_key,
         error_message: "media INSERT returned no row",
       });
-      return c.json({ error: "media row insert failed", ai_generation_id }, 500);
+      return c.json({ error: removeBackground ? cutoutError : "media row insert failed", ai_generation_id }, 500);
     }
 
     await finishGenerationLogSuccess(c.env, {
@@ -413,7 +460,7 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
       parsed_json: {
         media_id: mediaRow.id,
         storage_key,
-        mime: result.mime,
+        mime,
         size_bytes: result.bytes.byteLength,
       },
     });
@@ -435,7 +482,7 @@ export async function handleAdminAiImage(c: Context<{ Bindings: Env }>) {
       idempotency_key,
       error_message: message,
     });
-    return c.json({ error: "AI image request failed", ai_generation_id }, 502);
+    return c.json({ error: removeBackground ? cutoutError : "AI image request failed", ai_generation_id }, 502);
   } finally {
     if (reservation) await refundPersonaQuotaSlot(c.env, reservation.siteId, reservation.period);
   }

@@ -67,6 +67,7 @@ export interface GenerateTextOptions {
 export interface GenerateImageOptions {
   prompt: string;
   size?: string;
+  background?: "transparent";
   maxRetries?: number;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
@@ -360,6 +361,9 @@ export function createOpenAIClient(env: Env): OpenAIClient {
           model,
           prompt: opts.prompt,
           size,
+          // OpenAI Images → Generate, background (https://developers.openai.com/api/reference/resources/images/methods/generate).
+          // The gpt-image-2 transparency preview supports the default PNG output.
+          ...(opts.background !== undefined ? { background: opts.background } : {}),
         },
         opts.maxRetries ?? DEFAULT_IMAGE_MAX_RETRIES,
         timeoutMs,
