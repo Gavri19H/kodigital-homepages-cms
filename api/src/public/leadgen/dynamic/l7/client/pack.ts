@@ -22,7 +22,11 @@ runtime.register("l7", {
     popupHooks.boot!(engine);
     triggers = runtime.createL7Triggers?.(engine, { open, isOpen, conditionMet });
   },
-  answer(key, value) { triggers?.answer(key, value); },
+  answer(key, value) {
+    // An answer rule can open or replace the dialog synchronously.
+    popupHooks.answer!(key, value);
+    triggers?.answer(key, value);
+  },
   screenEnter(index, section) { triggers?.screenEnter(index, section); },
   screenLeave(index, section) {
     triggers?.screenLeave(index, section);

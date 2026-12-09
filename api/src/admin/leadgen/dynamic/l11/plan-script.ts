@@ -30,8 +30,13 @@ export const PLAN_SCRIPT = String.raw`(function () {
   var spanFormats = { words: 'words', unit: 'unit_value', unit_label: 'unit_label' };
   var unitPrefix = ${JSON.stringify(UNIT_CHOSEN_PREFIX)};
   var slotToken = ${SPAN_TOKEN_RE};
-  var sections = JSON.parse(panel.querySelector('script[data-l11-sections]').textContent).sections;
-  var screens = new Map(sections.map(function (section) { return [section.public_id, section.name]; }));
+  var sectionData = JSON.parse(panel.querySelector('script[data-l11-sections]').textContent);
+  var sections = sectionData.sections;
+  var screens = new Map();
+  sections.forEach(function (section) {
+    if (!section.popup) screens.set(section.public_id, section.name);
+  });
+  var popups = new Map((sectionData.popups || []).map(function (popup) { return [popup.id, popup.name]; }));
   var quote = panel.getAttribute('data-quote-public-id');
   var dialog = panel.querySelector('dialog[data-l11-cell]');
   var bodyTemplate = dialog.querySelector('[data-l11-cell-body]').cloneNode(true);
@@ -68,20 +73,29 @@ export const PLAN_SCRIPT = String.raw`(function () {
     return connector.kind === 'app_account' ? actions[cell.op] || cell.event : cell.event;
   }
 
-  function badgeLabels(rules) {
+  function screenFilter(rules) {
+    return (rules.screens || []).filter(function (id) { return !popups.has(id); });
+  }
+
+  function badgeLabels(rules, moment) {
     var badges = flags.filter(function (flag) { return rules[flag[0]]; }).map(function (flag) { return flag[2]; });
     if (rules.browser_only) badges.push('Browser only');
     if (rules.how_often === 'page') badges.push('Once per page');
     if (rules.how_often === 'session') badges.push('Once per visit');
-    var filter = rules.screens || [];
-    if (filter.length === 1) badges.push(screens.get(filter[0]) || filter[0]);
+    var filter = screenFilter(rules);
+    if (filter.length === 1) badges.push(screens.get(filter[0]) || 'Custom (kept)');
     if (filter.length > 1) badges.push(filter.length + ' screens');
+    if (isPopupMoment(moment) && rules.popups) {
+      badges.push(rules.popups.length === 1 ? '1 pop-up' : rules.popups.length + ' pop-ups');
+    }
     if (rules.parts && rules.parts.length) badges.push(rules.parts.length === 1 ? '1 part' : rules.parts.length + ' parts');
     if (rules.require && rules.require.length) badges.push('Requires ' + rules.require.join(', '));
     return badges;
   }
 
   function cellCount(count) { return count + (count === 1 ? ' cell' : ' cells'); }
+
+  function isPopupMoment(moment) { return moment.indexOf('popup_') === 0; }
 
   function gridToggle(header, axis, name, matches, area) {
     var active = 0;
@@ -140,12 +154,23 @@ export const PLAN_SCRIPT = String.raw`(function () {
       gridToggle(controls, 'Column', connector.name, function (row, cell) { return cell.connector_id === connector.id; }, area);
     });
     var body = grid.querySelector('tbody');
+    var popupBody = grid.querySelector('[data-l11-popup-moments]');
+    var following = grid.querySelector('[data-l11-following-moments]');
     body.textContent = '';
+    popupBody.textContent = '';
+    following.textContent = '';
+    var groupTitle = append(append(popupBody, 'tr'), 'td');
+    groupTitle.setAttribute('colspan', String(area.connectors.length + 1));
+    append(groupTitle, 'strong', 'Pop-up moments').setAttribute('id', 'l11-popup-moments');
+    popupBody.hidden = onlySending;
     moments.forEach(function (moment) {
+      if (isPopupMoment(moment)) body = popupBody;
+      else if (body === popupBody) body = following;
       var row = append(body, 'tr');
       row.setAttribute('data-l11-moment', moment);
       var active = new Set(cellsAt(area, moment));
       row.hidden = onlySending && !active.size;
+      if (body === popupBody && !row.hidden) popupBody.hidden = false;
       var header = append(row, 'th');
       header.setAttribute('scope', 'row');
       var heading = append(header, 'div');
@@ -170,7 +195,7 @@ export const PLAN_SCRIPT = String.raw`(function () {
           button.className = 'btn btn-secondary btn-sm';
           button.setAttribute('type', 'button');
           button.setAttribute('data-l11-cell-key', cell.key);
-          badgeLabels(cell.rules).forEach(function (text) { append(line, 'span', text).className = 'badge'; });
+          badgeLabels(cell.rules, moment).forEach(function (text) { append(line, 'span', text).className = 'badge'; });
         });
         if (!td.firstChild) gridMark(td, '\u2013', 'Not used by this connection');
         var add = append(td, 'button', '+');
@@ -569,6 +594,46 @@ export const PLAN_SCRIPT = String.raw`(function () {
     });
   }
 
+  function popupFilter(form, saved) {
+    var box = form.querySelector('[data-l11-popup-choices]');
+    var status = form.querySelector('[data-l11-popup-status]');
+    var picked = saved;
+    function refresh() {
+      box.querySelectorAll('button').forEach(function (button) {
+        var id = button.getAttribute('data-l11-popup');
+        var active = id ? picked && picked.indexOf(id) !== -1 : !picked;
+        button.className = 'lg-filter-pill' + (active ? ' active' : '');
+        button.setAttribute('aria-pressed', active ? 'true' : 'false');
+        button.disabled = !!id && !popups.has(id) && !active;
+      });
+      status.textContent = picked && !picked.length ? 'Custom (kept) \u00b7 No pop-ups selected' : '';
+    }
+    function chip(id, label) {
+      var button = append(box, 'button', label);
+      button.setAttribute('type', 'button');
+      button.setAttribute('data-l11-popup', id);
+      button.addEventListener('click', function () {
+        if (!id) picked = undefined;
+        else if (picked && picked.indexOf(id) !== -1) {
+          picked = picked.filter(function (value) { return value !== id; });
+          if (!picked.length) picked = undefined;
+        } else picked = (picked || []).concat(id);
+        refresh();
+      });
+    }
+    chip('', 'Any pop-up');
+    popups.forEach(function (label, id) { chip(id, label); });
+    new Set(picked || []).forEach(function (id) {
+      if (!popups.has(id)) chip(id, 'Custom (kept) \u00b7 ' + id);
+    });
+    refresh();
+    return function (result) {
+      if (picked === saved) return;
+      if (picked) result.popups = picked;
+      else delete result.popups;
+    };
+  }
+
   function ruleEditor(form, moment, connector, rules) {
     if (connector.kind !== 'facebook') {
       remove(named(form, 'only_if_browser_fired').closest('label'));
@@ -579,8 +644,16 @@ export const PLAN_SCRIPT = String.raw`(function () {
     var often = named(form, 'how_often');
     often.value = rules.how_often || 'always';
     var screen = named(form, 'screens');
-    fillFilter(screen, screens, rules.screens || [], true);
+    var kept = screenFilter(rules);
+    fillFilter(screen, screens, kept, true);
+    var initialScreens = selected(screen);
+    if (rules.screens && kept.length < rules.screens.length) {
+      append(screen.parentNode, 'span', 'Custom (kept) \u00b7 Change the screen selection to replace the saved pop-up reference.').className = 'form-help';
+    }
     var part = named(form, 'parts');
+    var readPopups;
+    if (isPopupMoment(moment)) readPopups = popupFilter(form, rules.popups);
+    else remove(form.querySelector('[data-l11-popups]'));
     function fillParts(ids, keepMissing) {
       var filter = selected(screen);
       var choices = new Map();
@@ -600,7 +673,8 @@ export const PLAN_SCRIPT = String.raw`(function () {
         if (input.checked || key in rules) result[key] = input.checked;
       });
       if (often.value !== 'always' || rules.how_often !== undefined) result.how_often = often.value;
-      saveFilter(result, 'screens', screen);
+      if (JSON.stringify(selected(screen)) !== JSON.stringify(initialScreens)) saveFilter(result, 'screens', screen);
+      if (readPopups) readPopups(result);
       if (moment === 'part_seen') saveFilter(result, 'parts', part);
       return result;
     };
@@ -722,20 +796,6 @@ export const PLAN_SCRIPT = String.raw`(function () {
     else dialog.setAttribute('open', '');
   }
 
-  // The preview and the copy visit exactly the same stored references.
-  function mappedCell(original, match) {
-    var cell = JSON.parse(JSON.stringify(original));
-    cell.connector_id = match('connection', cell.connector_id);
-    if (cell.rules.screens) cell.rules.screens = cell.rules.screens.map(function (id) { return match('screen', id); });
-    if (cell.rules.parts) cell.rules.parts = cell.rules.parts.map(function (id) { return match('part', id); });
-    cell.fields.forEach(function (field) {
-      Object.values(field.source.spans || {}).forEach(function (span) {
-        span.var = match(span.var.indexOf('answer:') === 0 ? 'question' : 'variable', span.var);
-      });
-    });
-    return cell;
-  }
-
   function setupCopy() {
     var copy = panel.querySelector('dialog[data-l11-copy]');
     var sourceSelect = named(copy, 'source_quote');
@@ -762,122 +822,159 @@ export const PLAN_SCRIPT = String.raw`(function () {
     copy.addEventListener('cancel', function (event) { event.preventDefault(); close(); });
     apply.addEventListener('click', function () { if (commit && !apply.disabled) commit(); });
 
-    function preview(source, sourceScreens, sourceVars, targetVars) {
-      body.textContent = '';
+    function preview(proposal, sourcePopups, url, current) {
+      var target = proposal.target;
       var connectors = access.get().connectors;
-      var sourceConnections = new Map(source.connectors.map(function (item) { return [item.id, item]; }));
-      var sourceLabels = new Map(sourceScreens.screens.map(function (s) { return [s.id, s.name]; }));
-      var parts = new Map();
-      sections.forEach(function (section) { section.parts.forEach(function (p) { parts.set(p.id, p.label); }); });
-      var matches = new Map();
+      var controls = new Map();
       var rows = [];
-      function choices(kind, ref) {
-        if (kind === 'connection') return connectors.filter(function (item) {
-          return item.kind === sourceConnections.get(ref).kind;
-        }).map(function (item) { return [item.id, item.name]; });
-        if (kind === 'screen') return screens;
-        if (kind === 'part') return parts;
-        return Array.from(targetVars).filter(function (entry) { return entry[0].split(':')[0] === ref.split(':')[0]; });
+      var revision = 0;
+      var additions;
+
+      function choices(need, connector) {
+        if (need.kind === 'screen') return target.screens.filter(function (s) { return screens.has(s.id); });
+        if (need.kind === 'part') return target.parts;
+        if (need.kind === 'question') return target.questions.map(function (q) { return { id: 'answer:' + q.key, label: q.label }; });
+        if (need.kind === 'connection') return connectors.filter(function (item) {
+          return item.kind === connector.kind;
+        }).map(function (item) { return { id: item.id, label: item.name }; });
+        return target.variables.filter(function (v) { return v.id.split(':')[0] === need.ref.split(':')[0]; });
       }
-      function refresh() {
-        var pending = rows.filter(function (row) {
-          return Array.from(row).some(function (pick) { return !pick.value; });
-        }).length;
-        apply.disabled = !rows.length || pending > 0;
-        status.textContent = pending ? 'Choose the missing matches for ' + cellCount(pending) + '.' :
-          rows.length ? cellCount(rows.length) + ' will be added to this funnel.' : 'This saved funnel has no event cells.';
-      }
-      function pick(kind, ref, parent, needs) {
-        // A ready-made value with the same catalogue ID has the same source.
-        if (kind === 'variable' && ref.indexOf('ready:') === 0 && targetVars.has(ref)) return ref;
-        var key = kind + '/' + ref;
-        var select = matches.get(key);
-        var title = kind === 'connection' ? sourceConnections.get(ref).name :
-          kind === 'screen' ? sourceLabels.get(ref) : kind === 'part' ? ref : sourceVars.get(ref);
-        var label = kind.charAt(0).toUpperCase() + kind.slice(1) + ' \u00b7 ' + (title || ref);
+
+      function picker(need, connector, parent) {
+        if (need.kind === 'variable' && need.ref.indexOf('ready:') === 0 && need.preselected) return;
+        var key = need.kind + '/' + need.ref;
+        var label = need.kind === 'screen' && sourcePopups.has(need.ref) ? 'Saved pop-up reference \u00b7 choose a screen' :
+          need.kind.charAt(0).toUpperCase() + need.kind.slice(1) + ' \u00b7 ' + need.label;
+        var select = controls.get(key);
         if (!select) {
           var caption = append(parent, 'label', label);
           caption.className = 'form-label';
           select = append(caption, 'select');
           select.className = 'form-select';
-          select.setAttribute('id', 'l11-copy-match-' + matches.size);
+          select.setAttribute('id', 'l11-copy-match-' + controls.size);
           select.setAttribute('aria-label', label);
-          select.setAttribute('data-l11-match', kind);
-          select.setAttribute('data-l11-source-ref', ref);
-          option(select, '', 'Choose a ' + kind);
-          var options = new Map(choices(kind, ref));
-          options.forEach(function (name, id) { option(select, id, name); });
-          select.value = options.has(ref) ? ref : '';
-          matches.set(key, select);
+          select.setAttribute('data-l11-match', need.kind);
+          select.setAttribute('data-l11-source-ref', need.ref);
+          option(select, '', 'Choose a ' + need.kind);
+          var preselected = need.preselected && (need.kind === 'question' ? 'answer:' : '') + need.preselected;
+          choices(need, connector).forEach(function (item) {
+            option(select, item.id, item.label);
+            if (item.id === preselected) select.value = item.id;
+          });
+          controls.set(key, select);
           select.addEventListener('change', refresh);
-        } else if (!needs.has(select)) {
-          // Repeated references share one choice. Each affected cell shows its current match.
+        } else {
           var link = append(append(parent, 'div'), 'a');
           link.setAttribute('href', '#' + select.id);
           function showMatch() {
             var chosen = Array.from(select.querySelectorAll('option')).find(function (item) { return item.value === select.value; });
-            link.textContent = label + ' \u2192 ' + (chosen ? chosen.textContent : 'Choose a ' + kind);
+            link.textContent = label + ' \u2192 ' + (chosen ? chosen.textContent : 'Choose a ' + need.kind);
           }
           select.addEventListener('change', showMatch);
           showMatch();
         }
-        needs.add(select);
-        return select.value;
+        return select;
       }
-      source.plan.forEach(function (row) {
-        row.cells.forEach(function (cell) {
-          var line = append(body, 'tr');
-          var connector = sourceConnections.get(cell.connector_id);
-          append(line, 'td', labels[row.moment]);
-          append(line, 'td', connector.name);
-          append(line, 'td', cellName(connector, cell));
-          var needs = new Set();
-          var parent = append(line, 'td');
-          mappedCell(cell, function (kind, ref) { return pick(kind, ref, parent, needs); });
-          rows.push(needs);
-        });
+
+      proposal.cells.forEach(function (cell) {
+        var line = append(body, 'tr');
+        append(line, 'td', labels[cell.moment]);
+        append(line, 'td', cell.connector.name);
+        append(line, 'td', cellName(cell.connector, cell));
+        var parent = append(line, 'td');
+        if (!cell.needs.some(function (need) { return need.kind === 'screen'; })) append(parent, 'span', 'Any screen');
+        var picks = cell.needs.map(function (need) { return picker(need, cell.connector, parent); }).filter(Boolean);
+        rows.push({ cell: cell, picks: picks, issue: append(parent, 'span') });
       });
       apply.textContent = 'Copy ' + (rows.length === 1 ? 'this cell' : 'these ' + cellCount(rows.length));
+
+      function refresh() {
+        var version = ++revision;
+        additions = undefined;
+        apply.disabled = true;
+        rows.forEach(function (row) { row.issue.textContent = ''; });
+        var pending = rows.filter(function (row) {
+          return row.picks.some(function (pick) { return !pick.value; });
+        }).length;
+        if (pending || !rows.length) {
+          status.textContent = pending ? 'Choose the missing matches for ' + cellCount(pending) + '.' : 'This saved funnel has no event cells.';
+          return;
+        }
+        var matches = Object.create(null);
+        controls.forEach(function (select) {
+          var kind = select.getAttribute('data-l11-match');
+          if (!matches[kind]) matches[kind] = Object.create(null);
+          matches[kind][select.getAttribute('data-l11-source-ref')] = select.value;
+        });
+        status.textContent = 'Checking the matched cells\u2026';
+        fetch(url + '/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ matches: matches }) }).then(function (response) {
+          if (!response.ok) throw new Error('Could not check the matches. Choose the saved funnel again to retry.');
+          return response.json();
+        }).then(function (result) {
+          if (current !== generation || version !== revision) return;
+          if (result.unmatched.length) {
+            result.unmatched.forEach(function (entry) {
+              var row = rows.find(function (r) { return r.cell.key === entry.cell.key && r.cell.moment === entry.cell.moment && r.cell.connector.id === entry.cell.connector.id; });
+              if (row) row.issue.textContent = entry.issues ? entry.issues.map(function (i) { return i.message; }).join(' ') :
+                entry.needs.map(function (need) { return 'Choose a ' + need.kind + ' for ' + need.label + '.'; }).join(' ');
+            });
+            status.textContent = 'Review the unmatched ' + cellCount(result.unmatched.length) + ' before copying.';
+            return;
+          }
+          var checked = result.plan.flatMap(function (row) { return row.cells.map(function (cell) {
+            return { moment: row.moment, cell: cell };
+          }); });
+          if (checked.length !== rows.length || rows.some(function (row, i) {
+            var received = checked[i];
+            var screenIds = row.cell.needs.filter(function (n) { return n.kind === 'screen'; }).map(function (n) { return matches.screen[n.ref]; });
+            var mapped = received.cell.rules.screens || [];
+            return received.moment !== row.cell.moment || received.cell.event !== row.cell.event || received.cell.op !== row.cell.op ||
+              received.cell.connector_id !== matches.connection[row.cell.connector.id] ||
+              mapped.some(function (id) { return screenIds.indexOf(id) < 0; }) || screenIds.some(function (id) { return mapped.indexOf(id) < 0; });
+          })) {
+            status.textContent = 'The source plan changed. Choose the saved funnel again to review its cells.';
+            return;
+          }
+          additions = result.plan;
+          apply.disabled = false;
+          status.textContent = cellCount(rows.length) + ' will be added to this funnel.';
+        }).catch(function (error) {
+          if (current === generation && version === revision) status.textContent = error.message;
+        });
+      }
       refresh();
       commit = function () {
         var area = access.get();
+        if (!additions) return;
         if (area.connectors !== connectors) {
-          preview(source, sourceScreens, sourceVars, targetVars);
-          status.textContent = 'The connections changed. Review the matches again.';
+          loadSource();
           return;
         }
-        var additions = source.plan.filter(function (row) { return row.cells.length; }).map(function (row) {
-          return { moment: row.moment, cells: row.cells.map(function (original) {
-            var cell = mappedCell(original, function (kind, ref) {
-              var select = matches.get(kind + '/' + ref);
-              return select ? select.value : ref;
-            });
-            cell.key = crypto.randomUUID();
-            return cell;
-          }) };
-        });
         access.set(Object.assign({}, area, { plan: area.plan.concat(additions) }));
         gridStatus.textContent = 'Added ' + cellCount(rows.length) + ' to the draft.';
         close();
       };
     }
 
-    sourceSelect.addEventListener('change', function () {
+    function loadSource() {
       var current = reset();
       if (!sourceSelect.value) return;
-      var id = encodeURIComponent(sourceSelect.value);
+      var url = '/api/admin/leadgen/dyn/l11/quotes/' + encodeURIComponent(quote) + '/connectors/copy-from/' + encodeURIComponent(sourceSelect.value);
       status.textContent = 'Loading event plan\u2026';
-      Promise.all([readJson('/api/admin/leadgen/dyn/l11/quotes/' + id + '/connectors'),
-        readJson('/api/admin/leadgen/dyn/screens?quote_id=' + id), variableLabels(sourceSelect.value), variableLabels(quote)])
-        .then(function (result) {
-          if (current === generation) preview(result[0], result[1], result[2], result[3]);
+      Promise.all([readJson(url), readJson('/api/admin/leadgen/dyn/screens?quote_id=' + encodeURIComponent(sourceSelect.value))])
+        .then(function (data) {
+          if (current !== generation) return;
+          var ids = new Set(data[1].screens.filter(function (s) { return s.popup; }).map(function (s) { return s.id; }));
+          preview(data[0], ids, url, current);
         }).catch(function () {
           if (current === generation) {
             sourceSelect.value = '';
             status.textContent = 'Could not load this event plan. Choose the saved funnel again to retry.';
           }
         });
-    });
+    }
+    sourceSelect.addEventListener('change', loadSource);
     panel.querySelector('[data-l11-open-copy]').addEventListener('click', function () {
       var current = reset();
       sourceSelect.textContent = '';

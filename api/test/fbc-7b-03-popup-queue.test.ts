@@ -153,7 +153,8 @@ describe("A26 overlapping pop-up rules", () => {
     expect(h.shown()).toEqual(["first", "third"]);
     if (choice === "replace") {
       expect(h.visible()).toEqual(["third-popup"]);
-      expect(h.emit).toHaveBeenCalledWith("popup_closed", { popup: "first-popup", rule: "first", reason: "replaced" });
+      // contract B21, L7b-19
+      expect(h.emit).toHaveBeenCalledWith("popup_closed", { popup: "first-popup", rule: "first", source: "rule:first", reason: "replaced" });
     } else {
       expect(h.visible()).toEqual(["first-popup", "third-popup"]);
     }

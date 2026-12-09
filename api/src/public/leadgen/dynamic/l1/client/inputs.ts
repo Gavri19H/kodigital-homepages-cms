@@ -21,6 +21,7 @@ type InputPart = LgComponentConfig & {
     zip_town?: { show_town_under?: boolean };
     date_look?: {
       look?: "day_month_year_boxes" | "scroll_wheels" | "calendar_on_page" | "year_only";
+      date_order?: "day_month_year" | "month_day_year" | "by_country";
       add_no_specific?: boolean;
       no_date_label?: string;
     };
@@ -904,7 +905,48 @@ function dateCalendar(host: HTMLElement, input: HTMLInputElement, save: ShowDate
   };
 }
 
+function orderDateByCountry(host: HTMLElement): void {
+  const [day, month, year] = Array.from(host.children);
+  const controls: Record<string, Element | undefined> = { day, month, year, relatedYear: year };
+  function applyLocale(locale: string): boolean {
+    let parts: Intl.DateTimeFormatPart[];
+    try { parts = new Intl.DateTimeFormat(locale).formatToParts(); }
+    catch { return false; }
+    const order = parts.map(({ type }) => controls[type]).filter((el): el is Element => el !== undefined);
+    if (order.length !== 3) return false;
+    if (order.every((el, i) => host.children[i] === el)) return true;
+
+    // Keep the active control attached so a late country preserves focus and in-progress typing.
+    let anchor = order.find(el => el === document.activeElement) ?? null;
+    for (const control of order) {
+      if (control === anchor) anchor = null;
+      else {
+        const scrollTop = control.scrollTop;
+        host.insertBefore(control, anchor);
+        control.scrollTop = scrollTop;
+      }
+    }
+    return true;
+  }
+
+  const lang = document.documentElement.lang;
+  if (!lang || !applyLocale(lang)) applyLocale(navigator.language || "en-US");
+  const countryRef = "ready:visitor_country";
+  function readCountry(event?: Event) {
+    // pack.ts:159 announces l1 boot with []; resolve.ts:156 announces the visitor response.
+    const ids = (event as CustomEvent<{ ids: string[] }> | undefined)?.detail?.ids;
+    if (ids?.length && !ids.includes(countryRef)) return;
+    const country = window.__LG_DYN__.vars(countryRef);
+    if (country === undefined) return;
+    window.removeEventListener(EVENT_DYN_VARS, readCountry);
+    if (typeof country === "string" && /^[a-z]{2}$/i.test(country)) applyLocale("en-" + country);
+  }
+  window.addEventListener(EVENT_DYN_VARS, readCountry);
+  readCountry();
+}
+
 function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): void {
+  const order = look === "day_month_year_boxes" || look === "scroll_wheels" ? part.dyn?.date_look?.date_order : undefined;
   const host = document.createElement("div");
   host.className = "l1-date-look";
   host.setAttribute("data-look", look);
@@ -941,12 +983,18 @@ function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): 
       box.className = "lg-input"; box.placeholder = label; box.setAttribute("aria-label", label);
       box.addEventListener("input", () => {
         edit(box.value);
-        if (i < 2 && /^\d{2}$/.test(box.value) && +box.value > 0 && +box.value <= limit) host.querySelectorAll("input")[i + 1]?.focus();
+        const complete = i === 2 ? order === "by_country" && /^\d{4}$/.test(box.value) : /^\d{2}$/.test(box.value);
+        if (complete && +box.value > 0 && +box.value <= limit) {
+          const boxes = Array.from(host.querySelectorAll("input"));
+          boxes[boxes.indexOf(box) + 1]?.focus();
+        }
       });
       show = value => { box.value = value; };
     }
     shows.push(iso => { segments[i] = iso.split("-")[2 - i] || ""; show(segments[i]!); });
   });
+  if (order === "month_day_year") host.insertBefore(host.children[1]!, host.children[0]!);
+  else if (order === "by_country") orderDateByCountry(host);
   const sync = () => { if (!writing) shows.forEach(show => show(input.value)); };
   input.addEventListener("input", sync);
   input.addEventListener("change", sync);
