@@ -55,7 +55,8 @@ describe("cropRequest", () => {
     expect(changes.get()).toEqual(afterUpload);
     const get = await admin.request(`/api/admin/media/${body.item.id}`, {}, env);
     expect(get.status).toBe(200);
-    expect(await get.json()).toEqual({ item: body.item });
+    // contract media-used-in-count, L6b-09
+    expect(await get.json()).toEqual({ item: body.item, used_in: 0 });
   });
 
   it.each([

@@ -42,6 +42,7 @@ import { parseImageSize } from "../media/image-size";
 import { sanitizeSvgUpload } from "../lib/svg-sanitizer";
 import { cacheExecutionCtx } from "../public/html-pipeline";
 import { cfTransform } from "../public/templates/responsive-img";
+import { chunk, placeholders } from "./listicles/shared";
 import { siteTagsForPublicRow } from "./pages";
 
 // Keep the upload modal's type and size checks in sync with these limits.
@@ -265,7 +266,33 @@ export async function getMediaHandler(
   const siteId = asFormString(c.req.query("site_id"));
   if (crossesTenantBoundary(row.site_id, siteId)) return tenantViolation(c);
 
-  return c.json({ item: row });
+  const counts = await mediaUsedIn(c.env.DB, [row.storage_key]);
+  return c.json({ item: row, used_in: counts[row.storage_key] ?? 0 });
+}
+
+/** Count each saved section once for every storage key it references. */
+export async function mediaUsedIn(
+  db: D1Database,
+  storageKeys: readonly string[],
+): Promise<Record<string, number>> {
+  const counts: Record<string, number> = Object.create(null);
+  for (const key of storageKeys) counts[key] = 0;
+
+  for (const keys of chunk(Object.keys(counts), 80)) {
+    const { results } = await db.prepare(
+      "WITH documents(section_id, body) AS (" +
+        "SELECT id, content_json FROM leadgen_sections UNION ALL " +
+        "SELECT id, image_json FROM leadgen_sections WHERE image_json IS NOT NULL" +
+      ") SELECT field.atom AS storage_key, COUNT(DISTINCT documents.section_id) AS used_in " +
+      "FROM documents CROSS JOIN json_tree(CASE WHEN json_valid(body) THEN body END) AS field " +
+      "WHERE field.type = 'text' AND json_quote(field.atom) IN (" + placeholders(keys.length) + ") " +
+      "GROUP BY field.atom",
+    )
+      .bind(...keys.map(key => JSON.stringify(key)))
+      .all<{ storage_key: string; used_in: number }>();
+    for (const row of results) counts[row.storage_key] = row.used_in;
+  }
+  return counts;
 }
 
 // PUT /api/admin/media/:id — metadata update (alt_text, caption,
