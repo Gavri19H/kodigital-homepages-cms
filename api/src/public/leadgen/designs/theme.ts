@@ -1938,7 +1938,7 @@ export function resolveTokens(
     design.headline.color = text;
     design.subheadline.color = !readableOn(muted, ...textSurfaces) && readableOn(text, ...textSurfaces) ? text : muted;
 
-    // The Back preset receives only the design. Share the decision so its hover colour can come from CSS.
+    // The Back preset reads the gate from the design so its hover colour can come from CSS.
     Object.defineProperty(design, FOLLOW_THEME_STASH, { value: true });
     design.backButton.color = muted;
     design.backButton.hoverColor = text;
@@ -2652,6 +2652,8 @@ export function contrastRatioAA(fg: string, bg: string): ContrastVerdict | null 
   const rounded = Math.round(ratio * 100) / 100;
   return { ratio: rounded, passes: rounded >= WCAG_AA_MIN_CONTRAST };
 }
+
+export { compositeHexOver, parseHexColor, relativeLuminance };
 
 // ---------------------------------------------------------------------------
 // validateTheme — server-side gate for PUT /funnels/:id/theme (§4.8). Unknown

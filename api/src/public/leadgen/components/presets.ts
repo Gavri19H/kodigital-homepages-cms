@@ -97,7 +97,7 @@ import {
 // author-opted case ONLY (selectedMarkStyleBlock below). Import direction is
 // presets → designs (the same direction as the tokens/theme imports above);
 // styles.ts imports nothing from this module, so no cycle is introduced.
-import { selectedMarkCardRules, selectedMarkRules, vehicleQuestionCss } from "../designs/default-funnel/styles";
+import { backButtonInk, selectedMarkCardRules, selectedMarkRules, vehicleQuestionCss, type BackButtonSurface } from "../designs/default-funnel/styles";
 import type { EffectiveFunnelDesign, FunnelTokenRole, ThemeRecordControls } from "../designs/theme";
 import type { LeadgenContinueMode } from "../../../admin/leadgen/db-types";
 // OWNER DEFECT (2026-08-10, "image issue in the cards"): D1 stores the BARE R2
@@ -1096,9 +1096,24 @@ export function renderHeaderLogo(node: ShellLogoNode, design: DefaultFunnelDesig
   );
 }
 
-export function renderBackButton(node: LeadgenComponentNode, design: EffectiveFunnelDesign): string {
+export function renderBackButton(
+  node: LeadgenComponentNode,
+  design: EffectiveFunnelDesign,
+  surface?: BackButtonSurface,
+): string {
   const label = propStr(node, "label") ?? "Back";
-  const inlineColor = followTheme(design) ? "" : style({ color: design.backButton.color });
+  let inlineColor = "";
+  if (!followTheme(design)) {
+    inlineColor = style({ color: design.backButton.color });
+  } else if (surface) {
+    const hover = backButtonInk(design, design.backButton.hoverColor, surface);
+    const resting = surface.cardFilled ? hover : backButtonInk(design, design.backButton.color, surface);
+    // Custom properties leave the hover selector in control of its own colour.
+    inlineColor = style({
+      "--lg-back-ink": resting,
+      "--lg-back-hover-ink": hover !== design.backButton.hoverColor ? hover : undefined,
+    });
+  }
   return (
     // 03 §3.3: data-lg-back is the engine's back-navigation hook.
     `<button type="button" class="lg-back"${hydration(node)} data-lg-back${inlineColor} aria-label="${esc(label)}">` +
