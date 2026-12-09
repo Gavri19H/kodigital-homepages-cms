@@ -751,6 +751,10 @@ export class LgEngine {
   // shared await in init has installed the binding and authoritative page.
   private earlyEvents: Array<() => void> | null = [];
   private resume?: () => void;
+  /*LG_DYN*/ declare private paidNext?: { section: LgSectionConfig; destination: string; waiting?: boolean; checking?: boolean };
+  private paidNextPending(): boolean {
+    return !!(this.paidNext?.checking || (this.earlyEvents && this.paidNext?.waiting));
+  } /*END_LG_DYN*/
   private drafts: Array<[string, LgAnswerEntry]> = [];
   // 10C ctx (geo/device) captured from the /lg/attempt echo — merged into the
   // evaluation map by evalAnswers(), never persisted, never sent to /lg/auction.
@@ -859,7 +863,11 @@ export class LgEngine {
         answers: () => store.answerValues(),
         current: () => this.si,
         sectionEl: i => render.sectionElementAt(root, i),
-        next: () => this.handleContinue(root),
+        next: destination => {
+          const section = this.currentSection();
+          if (destination && section && !this.paidNextPending()) this.paidNext = { section, destination };
+          this.handleContinue(root);
+        },
         goTo: i => {
           if (this.finalized || i === this.si || !this.visibleIndexes().includes(i)) return;
           store.pushBack(this.si);
@@ -1547,6 +1555,7 @@ export class LgEngine {
       );
       if (interactive.length === 1 && this.sectionPassesAt(this.config.sections.indexOf(section), section)) {
         /*LG_DYN*/ if (__LG_DYN__) {
+          if (this.paidNextPending()) return;
           if (!this.earlyEvents && dynamic.c("beforeNext", this.si) === false) return;
         } /*END_LG_DYN*/
         if (!this.waitForPlan(section, () => this.autoGo(section))) this.advance();
@@ -1675,6 +1684,7 @@ export class LgEngine {
     const cfg = this.config;
     const ov = cfg.funnel_variant_id; // the ORIGIN variant — read once, reused below
     const sec = this.currentSection();
+    /*LG_DYN*/ const paid = __LG_DYN__ ? this.paidNext : undefined; /*END_LG_DYN*/
     const st = store.state;
     let out: LgCheckpointResult | null = null;
     // `currentSection()` is always the page's ANCHOR when entered (P3a
@@ -1691,6 +1701,7 @@ export class LgEngine {
     // out stays null => the ONE fallback below fires the unchanged
     // synchronous advance (fail-open).
     if (sec !== null && this.ckpts.includes(sec.section_public_id)) {
+      /*LG_DYN*/ if (paid) paid.checking = true; /*END_LG_DYN*/
       try {
         const res = await fetch("/lg/ck", {
           method: "POST",
@@ -1706,15 +1717,18 @@ export class LgEngine {
       } catch {
         /* out stays null */
       }
+      /*LG_DYN*/ if (paid) paid.checking = false; /*END_LG_DYN*/
     }
     // P4a-adj: a CTA verdict rides EVERY /lg/ck response (switch or not) —
     // a checkpoint page transition is the moment an answer-conditioned CTA
     // becomes evaluable at all (v1 semantics, see runtime-routes.ts).
     if (out !== null && out.cc !== undefined) this.applyCtaVerdict(out.cc);
     if (out === null || out.sw !== true) {
+      /*LG_DYN*/ if (paid && paid !== this.paidNext) return; /*END_LG_DYN*/
       this.advance();
       return;
     }
+    /*LG_DYN*/ if (paid === this.paidNext && paid) this.paidNext = undefined; /*END_LG_DYN*/
     // §16.3 attribution: patch the beacon envelope ONCE (LgBeaconClient.
     // setEnvelope, events.ts — its own docstring: "subsequent events carry the
     // newest values") with the TARGET funnel_variant_id + its routing
@@ -1923,6 +1937,7 @@ export class LgEngine {
   // errors paint (no early return), so the visitor sees every outstanding
   // field across the page in one pass, not one section at a time.
   private handleContinue(button: Element, replay = false): void {
+    /*LG_DYN*/ if (__LG_DYN__ && this.paidNextPending()) return; /*END_LG_DYN*/
     const section = this.currentSection();
     if (!replay) this.enqueue("continue_click", section);
     let allPass = true;
@@ -1931,6 +1946,7 @@ export class LgEngine {
       if (section === undefined) continue;
       if (!this.sectionPassesAt(i, section)) allPass = false;
     }
+    /*LG_DYN*/ if (__LG_DYN__ && allPass && this.earlyEvents && this.paidNext) this.paidNext.waiting = true; /*END_LG_DYN*/
     if (!allPass || this.waitForPlan(section, () => {
       // A newly revealed sibling can own Continue now, or ctx can hide it.
       if (!button.closest("[hidden]")) this.handleContinue(button, true);
@@ -1991,6 +2007,8 @@ export class LgEngine {
     this.enqueue("section_continue", section, {
       continued_to_next_section: true,
     });
+    /*LG_DYN*/ const destination = __LG_DYN__ ? this.paidNext?.destination : undefined;
+    if (destination) this.paidNext = undefined; /*END_LG_DYN*/
 
     const pageIndices = this.currentPageIndices();
     const lastOfPage = pageIndices[pageIndices.length - 1] ?? current;
@@ -2003,6 +2021,18 @@ export class LgEngine {
       return;
     }
     this.store.pushBack(current);
+    /*LG_DYN*/ if (destination) {
+      const visible = this.visibleIndexes();
+      const target = visible.find(i => {
+        const section = this.config.sections[i]!;
+        return section.section_public_id === destination && !("display_mode" in section && section.display_mode === "popup");
+      });
+      // A named section can be a sibling on a same-screen page. Enter at its
+      // first visible section, as an ordinary Continue to that page would.
+      const anchor = target !== undefined && !pageIndices.includes(target)
+        ? this.pageIndicesFor(destination).find(i => visible.includes(i)) : undefined;
+      this.store.setSectionIndex(anchor ?? nextIndex);
+    } else /*END_LG_DYN*/
     this.store.setSectionIndex(nextIndex);
     this.enterPage(null);
     this.persist();
@@ -2022,6 +2052,7 @@ export class LgEngine {
     focus = true,
     visibleInPage = this.visiblePageIndices(),
   ): void {
+    /*LG_DYN*/ if (__LG_DYN__ && this.paidNext && this.currentSection() !== this.paidNext.section) this.paidNext = undefined; /*END_LG_DYN*/
     for (const i of visibleInPage) {
       const section = this.config.sections[i];
       if (section !== undefined) this.applySectionDefaults(section);

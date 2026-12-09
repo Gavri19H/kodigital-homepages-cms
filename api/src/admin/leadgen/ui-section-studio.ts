@@ -87,6 +87,7 @@ import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import { inspectorClientScript, renderInspectorV2 } from "./inspector/engine";
+import { renderAiPictures } from "./inspector/widgets/ai-pictures";
 import type { InspectorContext, StudioModule } from "./inspector/types";
 import { module as outline } from "./studio/outline";
 import { module as addPart } from "./studio/add-part";
@@ -3753,14 +3754,16 @@ export function renderStudioDrawer(summary: StudioMappingSummary, answerMapCount
 // the EXISTING admin generation endpoint (POST /api/admin/ai/image — writes
 // R2 + a media row) and is HIDDEN when that route is unavailable (no key ⇒
 // the endpoint 501s; the server stamps availability at render time).
-function renderStudioMediaPicker(aiImageAvailable: boolean): string {
-  return `<div class="lg-media-picker-overlay lg-hidden" id="lg-media-picker" role="dialog" aria-modal="true" aria-label="Choose from the Media library">
+function renderStudioMediaPicker(aiImageAvailable: boolean, inspector?: InspectorContext): string {
+  const title = inspector ? "Pictures: Create with AI" : "Choose from the Media library";
+  const slot = inspector ? ` data-insp-widget-slot="ai-pictures" data-ai-image-available="${aiImageAvailable}"` : "";
+  return `<div class="lg-media-picker-overlay lg-hidden" id="lg-media-picker" role="dialog" aria-modal="true" aria-label="${title}"${slot}>
   <div class="lg-media-picker-panel">
     <div class="studio-events-head">
-      <span class="form-label">Choose from the Media library</span>
+      <span class="form-label">${title}</span>
       <button type="button" class="btn btn-sm btn-outline" id="lg-media-picker-close">Close</button>
     </div>
-    <div class="studio-pair">
+    ${inspector ? renderAiPictures(aiImageAvailable) : `<div class="studio-pair">
       <input type="file" id="lg-media-upload-file" accept="image/*" aria-label="Upload an image" />
       <button type="button" class="btn btn-sm btn-secondary" id="lg-media-upload-btn">Upload</button>
       <span class="form-help" id="lg-media-picker-status" role="status"></span>
@@ -3769,7 +3772,7 @@ function renderStudioMediaPicker(aiImageAvailable: boolean): string {
       <input type="text" id="lg-media-ai-prompt" class="form-input" placeholder="Describe the image to generate&#8230;" aria-label="Describe the image to generate" />
       <button type="button" class="btn btn-sm btn-secondary" id="lg-media-ai-generate">Generate with AI</button>
     </div>
-    <div class="lg-media-grid" id="lg-media-picker-grid"></div>
+    <div class="lg-media-grid" id="lg-media-picker-grid"></div>`}
   </div>
 </div>`;
 }
@@ -3909,7 +3912,7 @@ ${mapsJobRiskBanner}
   <div class="card studio-cell-inspector">${inspectorHtml}</div>
 </div>
 ${renderStudioDrawer(summary, answerMapCount, view.public_id)}
-${renderStudioMediaPicker(aiImageAvailable)}
+${renderStudioMediaPicker(aiImageAvailable, inspector)}
 ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
 ${renderStudioSeedData(tileMeta, ruleFields)}
@@ -4562,6 +4565,8 @@ function studioInspectorClient(): string {
     state: function () { return { content: state.content, public_id: state.public_id, answer_maps: state.answer_maps }; },
     selected: selectedNode,
     select: selectComponent,
+    openMediaPicker: function (target) { openMediaPicker(target); },
+    applyMediaPick: function (storageKey) { applyMediaPick(storageKey); },
     insert: function (type, target, childTypes, defaultProps) {
       if (target.where === 'after' || target.where === 'before') {
         return insertRelative(target.ref, target.where, type, childTypes, defaultProps);
@@ -14994,7 +14999,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     choose.appendChild(document.createTextNode('Choose\\u2026'));
     choose.addEventListener('click', function () {
       openMediaPicker({ input: input, onpick: function () { setChoiceThumb(thumb, input.value); collectChoices(); } });
-    });
+    });${inspector ? "\n    thumb.addEventListener('click', function () { choose.click(); });" : ""}
     input.addEventListener('input', function () { setChoiceThumb(thumb, input.value); collectChoices(); });
     input.addEventListener('change', function () { setChoiceThumb(thumb, input.value); collectChoices(); });
     var row = document.createElement('div');
@@ -16464,22 +16469,22 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       grid.appendChild(btn);
     }
   }
-  function loadMediaList() {
+  function loadMediaList() {${inspector ? "\n    var requestTarget = mediaPickTarget;" : ""}
     mediaPickerStatus('Loading…');
     fetch('/api/admin/media', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (res) {
+      .then(function (res) {${inspector ? "\n        if (requestTarget !== mediaPickTarget) { return; }" : ""}
         if (!res.ok) { mediaPickerStatus('Could not load the Media library.'); return; }
         mediaPickerStatus('');
         renderMediaGrid((res.body && res.body.media) || []);
       })
-      .catch(function () { mediaPickerStatus('Could not load the Media library.'); });
+      .catch(function () { ${inspector ? "if (requestTarget !== mediaPickTarget) { return; } " : ""}mediaPickerStatus('Could not load the Media library.'); });
   }
   function openMediaPicker(target) {
     mediaPickTarget = target;
     var overlay = document.getElementById('lg-media-picker');
     if (overlay) { overlay.className = 'lg-media-picker-overlay'; }
-    loadMediaList();
+    ${inspector ? "if (overlay && overlay.openAiPictures) { overlay.openAiPictures(true); }" : "loadMediaList();"}
   }
   function applyMediaPick(storageKey) {
     var target = mediaPickTarget;
@@ -16503,7 +16508,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       renderChoiceEditor(ref.node);
     }
   }
-  function uploadMediaFile() {
+  function uploadMediaFile() {${inspector ? "\n    var requestTarget = mediaPickTarget;" : ""}
     var fileInput = document.getElementById('lg-media-upload-file');
     if (!fileInput || !fileInput.files || fileInput.files.length === 0) { mediaPickerStatus('Choose an image file first.'); return; }
     var fd = new FormData();
@@ -16511,7 +16516,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     mediaPickerStatus('Uploading…');
     fetch('/api/admin/media/upload', { method: 'POST', credentials: 'same-origin', body: fd })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
-      .then(function (res) {
+      .then(function (res) {${inspector ? "\n        if (requestTarget !== mediaPickTarget) { return; }" : ""}
         if (!res.ok || !res.body || !res.body.item || !res.body.item.storage_key) {
           mediaPickerStatus((res.body && res.body.error) ? res.body.error : 'Upload failed.');
           return;
@@ -16520,13 +16525,15 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
         fileInput.value = '';
         applyMediaPick(res.body.item.storage_key);
       })
-      .catch(function () { mediaPickerStatus('Upload failed: network error.'); });
+      .catch(function () { ${inspector ? "if (requestTarget !== mediaPickTarget) { return; } " : ""}mediaPickerStatus('Upload failed: network error.'); });
   }
   // FIX 8c (§8.4): "Generate with AI" — the EXISTING admin generation
   // endpoint (POST /api/admin/ai/image writes R2 + the media row); the
   // resulting storage_key flows through the SAME applyMediaPick path an
   // upload takes. The control is server-hidden when the route is unavailable.
-  function generateMediaWithAi() {
+  function generateMediaWithAi() {${inspector ? `
+    var requestTarget = mediaPickTarget;
+    if (!requestTarget || document.getElementById('lg-media-ai-generate').disabled) { return; }` : ""}
     var promptEl = document.getElementById('lg-media-ai-prompt');
     var prompt = promptEl ? trimStr(promptEl.value) : '';
     if (prompt === '') { mediaPickerStatus('Describe the image to generate first.'); return; }
@@ -16538,7 +16545,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       body: JSON.stringify({ prompt: prompt })
     }).then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, body: j }; });
-    }).then(function (res) {
+    }).then(function (res) {${inspector ? "\n      if (requestTarget !== mediaPickTarget) { return; }" : ""}
       if (!res.ok || !res.body || !res.body.storage_key) {
         mediaPickerStatus((res.body && res.body.error) ? res.body.error : 'Image generation failed.');
         return;
@@ -16546,7 +16553,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       mediaPickerStatus('');
       if (promptEl) { promptEl.value = ''; }
       applyMediaPick(res.body.storage_key);
-    }).catch(function () { mediaPickerStatus('Image generation failed: network error.'); });
+    }).catch(function () { ${inspector ? "if (requestTarget !== mediaPickTarget) { return; } " : ""}mediaPickerStatus('Image generation failed: network error.'); });
   }
 
   // --- §5.4 Move to funnel layout: the LIVE action -------------------------------
@@ -17129,7 +17136,10 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       if (cardEl && el.contains(cardEl) && typeMeta(el.getAttribute('data-component-type')).choice === true &&
           !(typeof isVehicleSourceQid === 'function' && isVehicleSourceQid(el.getAttribute('data-question-id')))) {
         if (typeof canvasIsCurrent !== 'undefined' && !canvasIsCurrent() && !canvasCardMatchesPaint(el.getAttribute('data-question-id'), choiceKeyOfEl(cardEl))) { canvasBehindRefusal(); return; }
-        selectChoice(el.getAttribute('data-question-id'), cardEl.getAttribute('data-lg-choice'), choiceKeyOfEl(cardEl).index, true);
+        selectChoice(el.getAttribute('data-question-id'), cardEl.getAttribute('data-lg-choice'), choiceKeyOfEl(cardEl).index, true);${inspector ? `
+        if (el.getAttribute('data-component-type') === 'ImageCardAnswerGrid' && ev.target.closest('.lg-card-img, .lg-card-img-placeholder')) {
+          inspectorApi.studio.openMediaPicker({ qid: el.getAttribute('data-question-id'), value: choiceKeyOfEl(cardEl) });
+        }` : ""}
         return;
       }
       // R2 S1-7: skip a same-node re-select. Re-selecting re-runs
@@ -17138,7 +17148,12 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       // dblclick, and the inline placeholder edit (S1-7) would never start. A
       // same-node click is a no-op — the field stays selected, its chrome stable.
       var clickQid = el.getAttribute('data-question-id');
-      if (clickQid !== selectedQuestionId) { selectComponent(clickQid); }
+      if (clickQid !== selectedQuestionId) { selectComponent(clickQid); }${inspector ? `
+      if (imageBlockChooseBtn && el.getAttribute('data-component-type') === 'ImageBlock' && el.getAttribute('data-source') === 'media' &&
+          (ev.target === el || ev.target.closest('.lg-image-block-img'))) {
+        if (!canvasIsCurrent()) { canvasBehindRefusal(); return; }
+        imageBlockChooseBtn.click();
+      }` : ""}
   }
   // §6.2 inline text editing on double-click: bound/label/helper text writes
   // the bound column or props; a choice card edits its label.
@@ -18022,7 +18037,8 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
           collectInspectorField(imageBlockMediaInput);
         },
       });
-    });
+    });${inspector ? `
+    if (imageBlockThumb) { imageBlockThumb.addEventListener('click', function () { imageBlockChooseBtn.click(); }); }` : ""}
   }
 
   // §8.3 Content tab: dedicated Accept select (reuses setAcceptFormat — the
@@ -18366,8 +18382,10 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   // Media picker chrome.
   var mediaCloseBtn = document.getElementById('lg-media-picker-close');
   if (mediaCloseBtn) { mediaCloseBtn.addEventListener('click', closeMediaPicker); }
-  var mediaUploadBtn = document.getElementById('lg-media-upload-btn');
-  if (mediaUploadBtn) { mediaUploadBtn.addEventListener('click', uploadMediaFile); }
+  var mediaUploadBtn = document.getElementById('${inspector ? "lg-media-upload-file" : "lg-media-upload-btn"}');
+  if (mediaUploadBtn) { mediaUploadBtn.addEventListener('${inspector ? "change" : "click"}', uploadMediaFile); }${inspector ? `
+  var mediaLibraryBtn = document.getElementById('lg-media-library-btn');
+  if (mediaLibraryBtn) { mediaLibraryBtn.addEventListener('click', loadMediaList); }` : ""}
   // FIX 8c: the picker's AI-generation affordance (server-hidden when the
   // route is unavailable — §8.4).
   var mediaAiBtn = document.getElementById('lg-media-ai-generate');
@@ -18376,7 +18394,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   if (mediaGridEl) {
     mediaGridEl.addEventListener('click', function (ev) {
       var pick = ev.target && ev.target.closest ? ev.target.closest('[data-media-pick]') : null;
-      if (pick) { applyMediaPick(pick.getAttribute('data-media-pick')); }
+      if (pick) { ${inspector ? "inspectorApi.studio." : ""}applyMediaPick(pick.getAttribute('data-media-pick')); }
     });
   }
   // §6.1.3 keyboard: ⌘Z / ⇧⌘Z (typing fields keep their native undo).

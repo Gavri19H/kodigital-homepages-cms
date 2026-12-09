@@ -40,11 +40,28 @@ function options(labels: Record<string, string>): string {
 }
 
 export function renderPlanMount(): string {
-  return `<div class="table-wrapper">
+  return `<button type="button" class="btn btn-secondary" data-l11-open-copy>Copy from a saved funnel</button>
+  <p role="status" data-l11-grid-status></p>
+  <div class="table-wrapper">
     <table class="table" data-l11-grid><caption>Event plan</caption>
       <thead><tr><th scope="col">Moment</th></tr></thead><tbody></tbody>
     </table>
   </div>
+  <dialog class="card" style="margin:auto;width:min(64rem,94vw);max-height:90vh;overflow:auto" data-l11-copy aria-labelledby="l11-copy-title">
+    <h3 class="card-title" id="l11-copy-title">Copy from a saved funnel</h3>
+    <label class="form-label">Saved funnel<select class="form-select" name="source_quote" aria-label="Saved funnel"></select></label>
+    <div class="table-wrapper">
+      <table class="table"><caption>Every cell that will be copied</caption>
+        <thead><tr><th scope="col">Moment</th><th scope="col">Connection</th><th scope="col">Event</th><th scope="col">Needs from you</th></tr></thead>
+        <tbody data-l11-copy-cells></tbody>
+      </table>
+    </div>
+    <p role="status" data-l11-copy-status></p>
+    <div class="table-actions">
+      <button type="button" class="btn btn-primary" data-l11-apply-copy disabled>Copy cells</button>
+      <button type="button" class="btn btn-outline" data-l11-cancel-copy>Cancel</button>
+    </div>
+  </dialog>
   <dialog class="card" style="margin:auto;width:min(46rem,94vw);max-height:90vh;overflow:auto" data-l11-cell aria-labelledby="l11-cell-title">
     <div data-l11-cell-body>
       <h3 class="card-title" id="l11-cell-title">Edit cell</h3>
@@ -54,9 +71,6 @@ export function renderPlanMount(): string {
         <option value="event">Event</option><option value="identify">User properties</option>
       </select></label>
       <label class="form-label"><input type="checkbox" name="browser_only"> Browser pixel only (no server copy)</label>
-      <button type="button" class="btn btn-secondary" data-l11-walk>Use the same as the live walk funnel</button>
-      <p class="form-help" data-l11-walk-note hidden></p>
-      <fieldset data-l11-walk-screens hidden><legend>Match walk screens to this quote</legend></fieldset>
       <fieldset><legend>Fields</legend><div data-l11-cell-fields></div>
         <button type="button" class="btn btn-secondary" data-l11-add-field>Add field</button>
       </fieldset>

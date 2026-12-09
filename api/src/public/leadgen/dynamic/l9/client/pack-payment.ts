@@ -1,8 +1,9 @@
 import type { LgDynEngineApi, LgDynRuntime, LgDynSectionHost } from "../../client/hooks";
 import type { LgComponentConfig } from "../../../runtime/state";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS } from "../../shared/actions";
+import type { Returned } from "./guards";
 import { offerUnavailable, type OfferState } from "./offer";
-import { bindPaymentOffers, buildPaymentRequest, buildPurchaseProps, mountPayment, paymentState, recordPurchase } from "./pay";
+import { bindPaymentOffers, buildPaymentRequest, buildPurchaseProps, mountPayment, nextAfterPayment, paymentState, recordPurchase, returnedDestination, type PaymentSuccess } from "./pay";
 import { appendElement } from "./style";
 import { buildSummaryLines } from "./summary";
 
@@ -36,6 +37,8 @@ function paymentServices(engine: LgDynEngineApi) {
   const offers: OfferView[] = [];
   let lastOffer: OfferView | undefined;
   let status: "available" | "none" | undefined;
+  let returned: { receipt: Returned; planKey: string } | undefined;
+  let destination: string | undefined;
 
   function visible(host: Element, section: HTMLElement | null): boolean {
     // screenEnter runs immediately before the engine unhides the section.
@@ -64,7 +67,17 @@ function paymentServices(engine: LgDynEngineApi) {
   return {
     // The order summary ships here to keep the base Checkout pack within its budget.
     bindOffers: bindPaymentOffers, state: paymentState, request: buildPaymentRequest, summary: buildSummaryLines,
-    props: buildPurchaseProps, record: recordPurchase, mount: mountPayment, allowAddon, publishAvailability, visible, watchVisibility,
+    props: buildPurchaseProps, mount: mountPayment, allowAddon, publishAvailability, visible, watchVisibility,
+    record(receipt: PaymentSuccess, planKey: string, quote: string) {
+      // This entry point is used only after the return guard matches the receipt.
+      const status = recordPurchase(receipt, planKey, quote);
+      if (status) {
+        const result = receipt as Returned;
+        returned = result.mode === "buy" ? { receipt: result, planKey } : undefined;
+        destination = undefined;
+      }
+      return status;
+    },
     observeOffer(host: HTMLElement, index: number, source?: OfferState) { offers.push({ host, index, source }); },
     offerRule(id: string) {
       if (id === OFFER_AVAILABLE && status) return status === "available" ? "yes" : "no";
@@ -91,7 +104,11 @@ function paymentServices(engine: LgDynEngineApi) {
     nextAfterReturn() {
       // Only the guard's verified redirect receipt reaches this entry point.
       engine.sectionEl(engine.current())?.querySelectorAll<HTMLElement>(addonSelector).forEach(allowAddon);
-      engine.next();
+      if (returned) {
+        destination = returnedDestination(engine, returned.receipt, returned.planKey);
+        returned = undefined; // The guard can retry this same advance after plan hydration.
+      }
+      nextAfterPayment(engine, destination);
     },
   };
 }
