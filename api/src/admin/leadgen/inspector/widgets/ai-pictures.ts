@@ -4,7 +4,24 @@ import { CATALOGUE } from "../catalogue.generated";
 
 export const WIDGET_ID = "ai-pictures";
 
-// Upload and library use the Studio's existing file input and media grid.
+const bulkPicturesHtml = `<div data-picture-upload hidden>
+    <div class="form-label">Upload several</div>
+    <button type="button" class="btn btn-sm btn-secondary" data-picture-choose>Choose pictures…</button>
+    <button type="button" class="btn btn-sm btn-outline" data-picture-drop>Drop a set here</button>
+    <input type="file" accept="image/*" multiple aria-label="Choose pictures…" hidden>
+  </div>
+  <div data-picture-matches hidden>
+    <table class="table" aria-label="Match pictures to answers">
+      <caption class="form-label">Match pictures to answers</caption>
+      <thead><tr><th scope="col">Picture</th><th scope="col">Answer</th></tr></thead><tbody></tbody>
+    </table>
+    <template><tr><td><img class="lg-choice-thumb" alt="" hidden> <span></span>
+      <div class="form-help" role="status"></div></td><td><select class="form-select"></select></td></tr></template>
+    <button type="button" class="btn btn-sm btn-primary" data-picture-use disabled>Use these</button>
+    <p class="form-help" role="status" data-picture-status></p>
+  </div>`;
+
+// Single-picture upload and library keep the Studio's existing input and media grid.
 export function renderAiPictures(aiImageAvailable = false): string {
   const entry = CATALOGUE.find(item => item.id === "fn-ai-pictures")!;
   const contents: Record<string, string> = {
@@ -59,7 +76,8 @@ export function renderAiPictures(aiImageAvailable = false): string {
         <button type="button" class="btn btn-sm btn-secondary" data-ai-create${aiImageAvailable ? "" : " disabled"}>Create with AI</button>
       </div>
       <input type="file" id="lg-media-upload-file" accept="image/*" aria-label="Upload an image" hidden>
-      <div class="lg-media-grid" id="lg-media-picker-grid"></div>`,
+      <div class="lg-media-grid" id="lg-media-picker-grid"></div>
+      ${bulkPicturesHtml}`,
   };
   const tabs = entry.tabs.map((tab, i) =>
     `<button type="button" class="studio-tab${i === 0 ? " active" : ""}" id="lg-pictures-tab-${i}" role="tab" aria-controls="lg-pictures-panel-${i}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${escapeHtml(tab)}</button>`
@@ -72,6 +90,212 @@ export function renderAiPictures(aiImageAvailable = false): string {
     <p class="form-help" id="lg-pictures-unavailable" data-ai-unavailable${aiImageAvailable ? " hidden" : ""}>The CMS AI image service is not connected.</p>
     <span class="form-help" id="lg-media-picker-status" role="status"></span>`;
 }
+
+const bulkPicturesScript = String.raw`
+  function pictureChoiceIndex(choice, originalList, answers, list) {
+    var index = list.indexOf(choice);
+    if (index >= 0 || list === originalList || list.some(function (c) { return answers.indexOf(c) >= 0; })) return index;
+    // Studio rebuilt the entire list. Only a unique saved identity can
+    // reconnect a review row, especially after a duplicate value was removed.
+    function same(c) { return c.value === choice.value && (!choice.analytics_id || c.analytics_id === choice.analytics_id); }
+    return answers.filter(same).length === 1 && list.filter(same).length === 1 ? list.findIndex(same) : -1;
+  }
+
+  function matchPicturesToAnswers(files, answers) {
+    function name(value) {
+      // The catalogue spells the “56+” picture “56plus.jpg”.
+      return String(value == null ? '' : value).toLowerCase().replace(/\+/g, 'plus')
+        .replace(/[\s_\u2010-\u2015\u2212-]+/g, ' ').trim();
+    }
+    var names = Object.create(null), claims = [], next = 0;
+    answers.forEach(function (answer, index) {
+      [name(answer.label), name(answer.value)].forEach(function (key) {
+        if (!key) return;
+        var found = names[key] || (names[key] = []);
+        if (found.indexOf(index) < 0) found.push(index);
+      });
+    });
+    // Reserve all filename claims first, including contested ones. An unnamed
+    // file must not take a later file's answer, or resolve a tie by accident.
+    var candidates = Array.prototype.map.call(files, function (file) {
+      var found = names[name(file.name.replace(/\.[^.]*$/, ''))] || [];
+      found.forEach(function (index) { claims[index] = (claims[index] || 0) + 1; });
+      return found;
+    });
+    return candidates.map(function (found, i) {
+      var index = -1;
+      if (found.length === 1 && claims[found[0]] === 1) index = found[0];
+      if (!found.length) {
+        while (next < answers.length && claims[next]) next++;
+        if (next < answers.length) index = next++;
+      }
+      return { file: files[i], answerValue: index < 0 ? null : answers[index].value,
+        answerIndex: index, tied: found.length > 0 && index < 0 };
+    });
+  }
+
+  function uploadSeveral(files, onEach) {
+    // Same multipart field and response as Studio uploadMediaFile (ui-section-studio.ts:16514–16531).
+    return Array.prototype.reduce.call(files, function (previous, file, index) {
+      return previous.then(function () {
+        var data = new FormData();
+        data.append('file', file);
+        return fetch('/api/admin/media/upload', { method: 'POST', credentials: 'same-origin', body: data });
+      }).then(function (response) {
+        return response.json().then(function (body) {
+          if (response.ok && body.item && body.item.storage_key) return { ok: true, item: body.item };
+          return { ok: false, error: body.error || 'Upload failed.' };
+        });
+      }).catch(function () { return { ok: false, error: 'Upload failed: network error.' }; })
+        .then(function (result) { onEach(result, index); });
+    }, Promise.resolve());
+  }
+
+  var bulkPicked = new WeakMap();
+  function mountBulkPictures(slot, upload, matches, controlId) {
+    var input = upload.querySelector('input'), drop = upload.querySelector('[data-picture-drop]');
+    var choose = upload.querySelector('[data-picture-choose]'), use = matches.querySelector('[data-picture-use]');
+    var body = matches.querySelector('tbody'), template = matches.querySelector('template').content.querySelector('tr');
+    var status = matches.querySelector('[data-picture-status]'), batch;
+
+    function enabled() {
+      var uploading = batch && batch.pending > 0;
+      choose.disabled = drop.disabled = !slot.bulkOwner || !slot.bulkOwner.choices.length || !!uploading;
+      use.disabled = !batch || uploading || !batch.rows.some(function (row) { return row.item && row.answerIndex >= 0; });
+    }
+    function paint(row) {
+      row.select.value = String(row.answerIndex);
+      row.select.disabled = !row.item;
+      row.message.textContent = row.error || (row.item ? row.item.size_bytes + ' bytes' : 'Uploading…') +
+        (row.tied ? ' · More than one match. Choose an answer.' : '');
+    }
+    function option(select, index, label) {
+      var el = document.createElement('option');
+      el.value = String(index);
+      el.textContent = label;
+      select.appendChild(el);
+    }
+    function draw(current, row) {
+      var el = template.cloneNode(true);
+      el.querySelector('span').textContent = row.file.name;
+      row.message = el.querySelector('[role="status"]');
+      row.select = el.querySelector('select');
+      row.select.setAttribute('aria-label', 'Answer for ' + row.file.name);
+      option(row.select, -1, 'Unmatched');
+      current.labels.forEach(function (label, i) { option(row.select, i, label); });
+      row.select.addEventListener('change', function () {
+        var index = Number(row.select.value);
+        var other = index < 0 ? null : current.rows.find(function (r) { return r !== row && r.answerIndex === index; });
+        if (other) {
+          other.answerIndex = row.answerIndex;
+          other.tied = false;
+          paint(other);
+          status.textContent = 'Match changed for ' + other.file.name + '.';
+        } else status.textContent = '';
+        row.answerIndex = index;
+        row.tied = false;
+        paint(row);
+        enabled();
+      });
+      row.preview = el.querySelector('img');
+      paint(row);
+      body.appendChild(el);
+    }
+    function start(files) {
+      if (choose.disabled || !slot.bulkOwner || !files || !files.length) return;
+      files = Array.prototype.slice.call(files);
+      var list = slot.bulkOwner.choices, answers = list.slice();
+      var labels = answers.map(function (answer) { return answer.label || String(answer.value); });
+      var current = { list: list, answers: answers, rows: matchPicturesToAnswers(files, answers), pending: files.length,
+        labels: labels.map(function (label, i) {
+          return labels.indexOf(label) === labels.lastIndexOf(label) ? label : label + ' (' + answers[i].value + ', row ' + (i + 1) + ')';
+        }) };
+      batch = current;
+      body.textContent = status.textContent = '';
+      current.rows.forEach(function (row) { draw(current, row); });
+      enabled();
+      uploadSeveral(files, function (result, index) {
+        if (batch !== current) return;
+        var row = current.rows[index];
+        if (result.ok && /^image\//.test(result.item.mime_type)) {
+          row.item = result.item;
+          row.preview.setAttribute('src', mediaSrc(row.item.storage_key));
+          row.preview.hidden = false;
+        } else {
+          row.error = result.error || 'Choose an image file.';
+          row.answerIndex = -1;
+        }
+        current.pending--;
+        paint(row);
+        enabled();
+      });
+    }
+    function chooseFiles() { input.value = ''; input.click(); }
+    choose.addEventListener('click', chooseFiles);
+    drop.addEventListener('click', chooseFiles);
+    drop.addEventListener('dragover', function (event) { event.preventDefault(); });
+    drop.addEventListener('drop', function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      start(event.dataTransfer.files);
+    });
+    input.addEventListener('change', function () { start(input.files); });
+    // These controls edit the review. Only Use these touches the part binding.
+    [upload, matches].forEach(function (el) {
+      ['input', 'change'].forEach(function (type) { el.addEventListener(type, function (event) { event.stopPropagation(); }); });
+    });
+    slot.setBulkOwner = function (record) {
+      var owner = record && record.type === 'ImageCardAnswerGrid' && Array.isArray(record.choices) ? record : null;
+      if (slot.bulkOwner !== owner) {
+        batch = null;
+        body.textContent = status.textContent = input.value = '';
+        use.disabled = true;
+      }
+      slot.bulkOwner = owner;
+      upload.hidden = matches.hidden = !owner;
+      enabled();
+    };
+    use.addEventListener('click', function () {
+      if (use.disabled || !batch) return;
+      var owner = slot.bulkOwner, answers = batch.answers;
+      var rows = batch.rows.filter(function (row) { return row.item && row.answerIndex >= 0; });
+      var targets = rows.map(function (row) { return pictureChoiceIndex(answers[row.answerIndex], batch.list, answers, owner.choices); });
+      if (owner !== inspector.studio.selected() || targets.indexOf(-1) >= 0) {
+        status.textContent = 'The answers changed. Clear or change the missing match before using these pictures.';
+        return;
+      }
+      var changed = false;
+      rows.forEach(function (row, i) {
+        var choice = owner.choices[targets[i]], key = row.item.storage_key;
+        // Studio applyMediaPick (ui-section-studio.ts:16505–16511). Apply the
+        // same key and alt fallback, with one Studio undo step for the set.
+        var fillAlt = !choice.image_alt || trimStr(choice.image_alt) === '';
+        if (choice.imageMediaId === key && !fillAlt) return;
+        var picked = bulkPicked.get(choice) || {};
+        if (choice.imageMediaId !== key) {
+          choice.imageMediaId = key;
+          picked.imageMediaId = true;
+        }
+        if (fillAlt) {
+          choice.image_alt = choice.label || key;
+          picked.image_alt = true;
+        }
+        bulkPicked.set(choice, picked);
+        changed = true;
+      });
+      var bound = observedSlot && observedSlot.pictureRow;
+      var id = controlId || (slot === dialog && bound && bound.controlId);
+      if (changed) {
+        if (id) inspector.onInput(id);
+        inspector.studio.afterModelChange();
+        renderChoiceEditor(owner);
+      }
+      use.disabled = true;
+      status.textContent = 'Pictures applied.';
+      if (slot === dialog) slot.querySelector('#lg-media-picker-close').click();
+    });
+  }
+`;
 
 const pictureReviewScript = String.raw`
   function mountPictureReview(slot, available, show, prompt, generate) {
@@ -450,17 +674,7 @@ const pictureReviewScript = String.raw`
           return form.target && form.target.input && (!form.qid || selected && selected.question_id === form.qid) ? form.target : null;
         }
         if (!list) return null;
-        var index = list.indexOf(tile.choice);
-        if (index < 0 && list !== form.list && !list.some(function (c) { return form.choices.indexOf(c) !== -1; })) {
-          // A rebuilt list has new objects. A duplicate answer value alone
-          // cannot identify a picture after an answer was removed or moved.
-          var matches = function (c) {
-            return c.value === tile.choice.value && (!tile.choice.analytics_id || c.analytics_id === tile.choice.analytics_id);
-          };
-          if (form.choices.filter(matches).length === 1 && list.filter(matches).length === 1) {
-            index = list.findIndex(matches);
-          }
-        }
+        var index = pictureChoiceIndex(tile.choice, form.list, form.choices, list);
         return index < 0 ? null : { qid: form.qid, value: { index: index, value: list[index].value } };
       });
       if (targets.some(function (target) { return !target; })) {
@@ -497,6 +711,10 @@ const pictureReviewScript = String.raw`
         if (rowEl) row = Array.prototype.indexOf.call(rowEl.parentNode.querySelectorAll('[data-choice-row]'), rowEl);
       } else if (slot.pictureRow) row = slot.pictureRow.row;
       var list = node && node.choices && node.choices[row] ? node.choices : [];
+      if (focus) {
+        slot.setBulkOwner(null);
+        slot.setBulkOwner(list.length ? node : null);
+      }
       var frameSite = document.querySelector('[data-frame-pick-site]');
       form = { id: newSetId(), target: target, list: list, choices: list.slice(), qid: node && node.question_id,
         row: row, site: frameSite && frameSite.value || '' };
@@ -544,7 +762,10 @@ const pictureReviewScript = String.raw`
     field('[data-ai-replace-upload]').addEventListener('click', function () { replace(review.index, true); });
     field('[data-ai-replace-library]').addEventListener('click', function () { replace(review.index, false); });
     var close = field('#lg-media-picker-close');
-    if (close) close.addEventListener('click', function () { review = form = pendingPick = observedSlot = null; });
+    if (close) close.addEventListener('click', function () {
+      review = form = pendingPick = observedSlot = null;
+      slot.setBulkOwner(null);
+    });
   }
 `;
 
@@ -555,11 +776,12 @@ registerInspectorWidget({
   source: {
     kind: "script",
     // Only the shared dialog may expose the IDs that Studio wires at startup.
-    html: () => `<template>${renderAiPictures()}</template>`,
+    html: () => `<template data-picture-widget>${renderAiPictures()}</template>`,
     script: `
   var inspector = window.__LG_INSPECTOR__;
   var dialog = document.querySelector('#lg-media-picker[data-insp-widget-slot="${WIDGET_ID}"]');
   var pendingPick, observedSlot, listening = false;
+  ${bulkPicturesScript}
   ${pictureReviewScript}
 
   function observePick(slot) {
@@ -622,12 +844,38 @@ registerInspectorWidget({
     });
   }
 
+  function copyPicked(choice, destination, picked) {
+    Object.keys(picked).forEach(function (field) {
+      if (Object.prototype.hasOwnProperty.call(choice, field)) destination[field] = choice[field];
+      else delete destination[field];
+    });
+  }
+
   var pictures = {
-    mount: function (slot) {
-      var template = slot.querySelector('template');
+    mount: function (slot, ctx) {
+      var template = slot.querySelector('template[data-picture-widget]');
       if (template) {
         if (dialog && slot !== dialog) {
-          mountRow(slot, template.content.querySelector('[data-ai-upload]').closest('[role="group"]'));
+          var content = template.content, id = ctx && ctx.controlId;
+          var prefix = 'part-picture-answers/content/';
+          var entry = slot.closest('[data-insp-entry]');
+          var partSlot = function (control) {
+            return entry && entry.querySelector('[data-insp-widget-slot="ai-pictures"][data-insp-covers="' + prefix + control + '"]');
+          };
+          if (id !== prefix + 'match-pictures-to-answers') {
+            if (id !== prefix + 'upload-several') mountRow(slot, content.querySelector('[data-ai-upload]').closest('[role="group"]'));
+            var uploadSlot = partSlot('upload-several');
+            if (uploadSlot === slot || (!uploadSlot && (!id || id === prefix + 'pictures' || id === prefix + 'upload-several'))) {
+              var matchesSlot = partSlot('match-pictures-to-answers') || slot;
+              var upload = content.querySelector('[data-picture-upload]'), matches = content.querySelector('[data-picture-matches]');
+              // Dedicated catalogue controls already supply these captions.
+              if (uploadSlot) upload.querySelector('.form-label').hidden = true;
+              if (matchesSlot !== slot) matches.querySelector('caption').hidden = true;
+              slot.appendChild(upload);
+              matchesSlot.appendChild(matches);
+              mountBulkPictures(slot, upload, matches, id);
+            }
+          }
           slot.removeChild(template);
           return;
         }
@@ -681,6 +929,7 @@ registerInspectorWidget({
         file.value = '';
         file.click();
       });
+      mountBulkPictures(slot, slot.querySelector('[data-picture-upload]'), slot.querySelector('[data-picture-matches]'));
       mountPictureReview(slot, available, show, prompt, generate);
     },
     populate: function (record, slot, ctx) {
@@ -693,17 +942,28 @@ registerInspectorWidget({
           controlId: ctx.controlId, picked: {} };
       }
       if (slot.enablePictureActions) slot.enablePictureActions(!!choice);
-      else slot.openAiPictures(false);
+      if (slot.setBulkOwner) slot.setBulkOwner(record);
+      else slot.bulkOwner = record.type === 'ImageCardAnswerGrid' ? record : null;
+      if (slot.openAiPictures) slot.openAiPictures(false);
     },
     collect: function (scratch, slot, ctx) {
       var bound = slot.pictureRow;
+      var owner = slot.bulkOwner;
+      if (owner && owner.choices && owner.question_id === scratch.question_id && scratch.choices) {
+        owner.choices.forEach(function (source, i) {
+          var picked = bulkPicked.get(source);
+          if (!picked) return;
+          var dest = scratch.choices[i];
+          if (!dest || dest.value !== source.value || dest.analytics_id !== source.analytics_id) {
+            dest = scratch.choices[pictureChoiceIndex(source, owner.choices, owner.choices, scratch.choices)];
+          }
+          if (dest) copyPicked(source, dest, picked);
+        });
+      }
       if (!bound || bound.row !== ctx.row || !scratch.choices || !scratch.choices[ctx.row]) return;
       var choice = scratch.choices[ctx.row];
       // A later Studio pick can update this same choice before Save.
-      Object.keys(bound.picked).forEach(function (field) {
-        if (Object.prototype.hasOwnProperty.call(bound.choice, field)) choice[field] = bound.choice[field];
-        else delete choice[field];
-      });
+      copyPicked(bound.choice, choice, bound.picked);
     }
   };
   inspector.widget('${WIDGET_ID}', pictures);
