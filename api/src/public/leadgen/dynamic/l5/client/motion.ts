@@ -23,6 +23,7 @@ type Part = LgComponentConfig & {
   };
 };
 type InitialPage = { anchor?: number; firstSection?: number; active: boolean };
+type MotionSection = LgDynSection & { dyn?: { reveal?: { reveal: "one_by_one"; gap_s?: number } } };
 
 // Part Fade changes only opacity. Follow theme inherits the theme's transform.
 const enterFrom = {
@@ -47,6 +48,33 @@ function sectionParts(section: LgDynSection): Part[] {
   return [...section.components, ...(section.lgGrids ?? [])];
 }
 
+function arm(el: HTMLElement): void {
+  el.setAttribute(stateAttribute, "pending");
+  el.setAttribute("data-lg-motion-armed", "");
+}
+
+function armSectionParts(section: LgDynSection, root: HTMLElement): Part[] {
+  const parts = sectionParts(section);
+  // The engine sets grids aside on boot. Reveal each group before the questions inside it.
+  for (const grid of section.lgGrids ?? []) {
+    const firstChild = grid.children?.[0];
+    const index = firstChild ? parts.indexOf(firstChild) : -1;
+    if (index >= 0) {
+      parts.splice(parts.indexOf(grid), 1);
+      parts.splice(index, 0, grid);
+    }
+  }
+  return parts.filter(part => {
+    // The registry only calls decorateComponent for parts with dyn (client/registry.ts:33–39).
+    const attr = part.dyn_id ? "data-lg-dyn-id" : "data-question-id";
+    const el = hosts.get(part) ?? root.querySelector<HTMLElement>(`[${attr}="${CSS.escape(part.dyn_id ?? part.question_id)}"]`);
+    if (!el) return false;
+    hosts.set(part, el);
+    arm(el);
+    return true;
+  });
+}
+
 // Button turns and child reveals have their own triggers. Neither schedules
 // an entrance on its host, even alongside an inactive picture choice.
 function entryMotion(part: Part) {
@@ -66,11 +94,12 @@ function passesLimit(child: Element): boolean {
   return getComputedStyle(child).display !== "none";
 }
 
-function timing(part: Part, index: number, enterMs: number): SchedulePart {
+function timing(part: Part, index: number, enterMs: number, sectionEnter?: "theme" | "none"): SchedulePart {
   const motion = entryMotion(part);
+  const enter = motion?.enter;
   const input: SchedulePart = {
     id: part.dyn_id ?? part.question_id ?? `p${index}`,
-    enter: motion ? motion.enter ?? "theme" : "none",
+    enter: enter && enter !== "theme" ? enter : sectionEnter ?? (motion ? "theme" : "none"),
     start: motion?.start ?? "show",
     delay: motion?.delay_s ?? 0,
   };
@@ -247,7 +276,7 @@ function drawDivider(el: HTMLElement, direction: "left" | "centre", duration: nu
   };
 }
 
-function enterScreen(sectionIndex: number, section: LgDynSection, root: HTMLElement): void {
+function enterScreen(sectionIndex: number, section: MotionSection, root: HTMLElement): void {
   // A page can show multiple sections at the same engine anchor.
   const anchor = currentPage?.() ?? sectionIndex;
   initialPage ??= { anchor, firstSection: sectionIndex, active: true };
@@ -258,7 +287,10 @@ function enterScreen(sectionIndex: number, section: LgDynSection, root: HTMLElem
   const style = getComputedStyle(document.documentElement);
   const duration = parseFloat(style.getPropertyValue("--lg-dyn-motion-ms"));
   const enterMs = duration >= 0 ? duration : 400;
-  const parts = sectionParts(section);
+  const reveal = section.dyn?.reveal;
+  const gap = reveal?.reveal === "one_by_one" ? reveal.gap_s ?? 0.4 : undefined;
+  const parts = gap === undefined ? sectionParts(section) : armSectionParts(section, root);
+  const reduced = gap !== undefined && typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : undefined;
   let active = true;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const cleanup: (() => void)[] = [];
@@ -279,7 +311,7 @@ function enterScreen(sectionIndex: number, section: LgDynSection, root: HTMLElem
     for (const release of cleanup) release();
     root.removeAttribute(screenAttribute);
     for (const part of parts) {
-      if (!entryMotion(part)) continue;
+      if (gap === undefined && !entryMotion(part)) continue;
       const host = hosts.get(part);
       host?.removeAttribute(loopAttribute);
       host?.setAttribute(stateAttribute, "pending");
@@ -318,32 +350,60 @@ function enterScreen(sectionIndex: number, section: LgDynSection, root: HTMLElem
     }
   }
   // The theme, button turns and child reveals can run without a scheduled part entrance.
-  if (!parts.some(entryMotion)) return;
+  if (gap === undefined && !parts.some(entryMotion)) return;
+  if (reduced?.matches) {
+    for (const part of parts) {
+      if (!active) return;
+      const el = hosts.get(part)!;
+      el.setAttribute(stateAttribute, "done");
+      el.dispatchEvent(new CustomEvent(EVENT_PART_ENTER));
+    }
+    return;
+  }
 
   function schedule(): void {
     if (!active) return;
-    const inputs = parts.map((part, index) => timing(part, index, enterMs));
-    scheduleParts(inputs, enterMs).forEach((row, index) => {
+    let sectionEnter: "theme" | "none" | undefined;
+    if (gap !== undefined) sectionEnter = style.getPropertyValue(opacityProperty).trim() === "1" ? "none" : "theme";
+    const inputs = parts.map((part, index) => timing(part, index, enterMs, sectionEnter));
+    scheduleParts(inputs, enterMs, gap).forEach((row, index) => {
       const part = parts[index]!;
       const motion = entryMotion(part);
       const el = hosts.get(part);
-      if (!motion || !el) return;
+      if (!el || (!motion && gap === undefined)) return;
       const input = inputs[index]!;
       const predecessor = parts[index - 1];
-      const previous = input.start === "after_prev" && predecessor && entryMotion(predecessor)
+      const followsPrevious = input.start === "after_prev" || row.after !== undefined;
+      const previous = followsPrevious && predecessor && (gap !== undefined || entryMotion(predecessor))
         ? hosts.get(predecessor) : undefined;
+
+      // firstScreenMotionCss keeps a None entrance visible before hydration. Once
+      // this section owns its timing, keep that part hidden until its turn too.
+      let releaseOpacity: (() => void) | undefined;
+      if (gap !== undefined && sectionIndex === 0 && part.dyn?.motion && input.enter === "none") {
+        const opacity = el.style.opacity;
+        el.style.opacity = "0";
+        releaseOpacity = function show() {
+          el.style.opacity = opacity;
+          reduced?.removeEventListener("change", show);
+          releaseOpacity = undefined;
+        };
+        reduced?.addEventListener("change", releaseOpacity);
+        cleanup.push(() => releaseOpacity?.());
+      }
 
       const finish = () => {
         el.setAttribute(stateAttribute, "done");
-        if (motion.loop) el.setAttribute(loopAttribute, motion.loop);
+        if (motion?.loop) el.setAttribute(loopAttribute, motion.loop);
         afterDone[index]?.();
       };
       const start = () => {
+        releaseOpacity?.();
         if (input.enter === "theme" && el.parentElement?.closest("[data-lg-motion-armed]")) {
           cleanup.push(applyRootEnter(el));
         }
         el.setAttribute(stateAttribute, "in");
-        if (motion.line_draws === "left" || motion.line_draws === "centre") {
+        if (motion?.line_draws === "left" || motion?.line_draws === "centre") {
           const cancel = drawDivider(el, motion.line_draws, enterMs, style);
           if (cancel) cleanup.push(cancel);
         }
@@ -360,19 +420,19 @@ function enterScreen(sectionIndex: number, section: LgDynSection, root: HTMLElem
         });
       };
 
-      if (row.start !== null) {
-        scheduleEntry(Math.max(0, Math.round(enteredAt + row.start * 1000 - performance.now())));
-      } else if (row.after !== undefined) {
+      if (row.after !== undefined) {
         if (!previous) return;
         // Anchor the predecessor at its actual enter event. The scheduler includes
         // its count-up and reveal when calculating the dependent part's start.
-        const relative = scheduleParts([{ ...inputs[index - 1]!, start: "show", delay: 0 }, input], enterMs);
+        const relative = scheduleParts([{ ...inputs[index - 1]!, start: "show", delay: 0 }, input], enterMs, gap);
         const onEnter = () => {
           previous.removeEventListener(EVENT_PART_ENTER, onEnter);
           scheduleEntry(Math.round(relative[1]!.start! * 1000));
         };
         previous.addEventListener(EVENT_PART_ENTER, onEnter);
         cleanup.push(() => previous.removeEventListener(EVENT_PART_ENTER, onEnter));
+      } else if (row.start !== null) {
+        scheduleEntry(Math.max(0, Math.round(enteredAt + row.start * 1000 - performance.now())));
       } else {
         let waiting = true;
         const observer = new IntersectionObserver(entries => {
@@ -413,8 +473,7 @@ export const motionHooks: Partial<LgDynHooks> = {
     hosts.set(part, el);
     const motion = entryMotion(part);
     if (!motion) return;
-    el.setAttribute(stateAttribute, "pending");
-    el.setAttribute("data-lg-motion-armed", "");
+    arm(el);
     if (part.type === "ImageBlock" && motion.picture_motion === "slow_zoom") {
       installPictureZoomStyle();
       el.setAttribute("data-lg-picture-zoom", "");
