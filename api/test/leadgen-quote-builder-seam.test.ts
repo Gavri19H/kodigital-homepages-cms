@@ -591,6 +591,59 @@ async function bootStudio(env: Env, html: string, opts: { rulesIsland?: boolean 
   for (const m of rootTag![0].matchAll(/(data-[a-z-]+)="([^"]*)"/g)) root.attrs[m[1]!] = m[2]!;
   registry.set("lg-quote-editor", root);
 
+  // L10-47 (e7660e5e) boots the Publish confirm card and the three-way status
+  // editor on load: give the fakes the REAL served attributes and buttons.
+  // revealPublishControl() walks .closest() for inspector tabs; none here.
+  const control = (tag: string, attr: string): FakeNode => {
+    const n = makeNode(tag);
+    n.attrs[attr] = "";
+    (n as unknown as { closest(): null }).closest = () => null;
+    return n;
+  };
+  const confirmCard = makeNode("section", "lg-publish-confirm");
+  confirmCard.hidden = true;
+  confirmCard.sel["[data-publish-cancel]"] = control("button", "data-publish-cancel");
+  confirmCard.sel["[data-publish-anyway]"] = control("button", "data-publish-anyway");
+  confirmCard.sel["[data-publish-changes]"] = makeNode("ul");
+  registry.set("lg-publish-confirm", confirmCard);
+  // checkAllowsPublish() reads the SSR verdict on #lg-preflight-panel.
+  const preflightTag = html.match(/<div id="lg-preflight-panel"[^>]*>/);
+  expect(preflightTag, "lg-preflight-panel present").not.toBeNull();
+  const preflightPanel = makeNode("div", "lg-preflight-panel");
+  for (const m of preflightTag![0].matchAll(/(data-[a-z-]+)="([^"]*)"/g)) preflightPanel.attrs[m[1]!] = m[2]!;
+  registry.set("lg-preflight-panel", preflightPanel);
+  // initPublishControls() indexes the SSR activation rows once at boot.
+  const activationRows: FakeNode[] = [];
+  for (const m of html.matchAll(/<div class="lg-activation-row" data-site-id="([^"]*)">([\s\S]*?)<\/div>/g)) {
+    const row = makeNode("div");
+    row.attrs["data-site-id"] = m[1]!;
+    const toggle = makeNode("input");
+    toggle.checked = /data-site-enabled checked/.test(m[2]!);
+    const address = makeNode("input");
+    address.value = /data-site-slug[^>]*value="([^"]*)"/.exec(m[2]!)?.[1] ?? "";
+    const link = makeNode("a");
+    link.attrs["href"] = /<a href="([^"]*)"[^>]*data-preview-url/.exec(m[2]!)?.[1] ?? "";
+    const save = control("button", "data-save-activation");
+    save.parentNode = row;
+    row.sel["[data-site-enabled]"] = toggle;
+    row.sel["[data-site-slug]"] = address;
+    row.sel["[data-preview-url]"] = link;
+    row.sel["[data-save-activation]"] = save;
+    activationRows.push(row);
+  }
+  const activationList = makeNode("div", "lg-activation-list");
+  activationList.sel["[data-site-id]"] = activationRows;
+  registry.set("lg-activation-list", activationList);
+  const publishCheck = makeNode("div", "lg-publish-check");
+  publishCheck.sel["output"] = makeNode("output");
+  registry.set("lg-publish-check", publishCheck);
+  const statusTag = html.match(/<div id="lg-publish-status"[^>]*>/);
+  expect(statusTag, "lg-publish-status present").not.toBeNull();
+  const statusEl = makeNode("div", "lg-publish-status");
+  const unescape = (v: string): string => v.replace(/&quot;/g, "\"").replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  for (const m of statusTag![0].matchAll(/(data-[a-z-]+)="([^"]*)"/g)) statusEl.attrs[m[1]!] = unescape(m[2]!);
+  registry.set("lg-publish-status", statusEl);
+
   // the REAL #lg-quote-data blob rides the fake blob element
   const blobEl = makeNode("script", "lg-quote-data");
   blobEl.textContent = rawBlob(html, "lg-quote-data");
@@ -1408,18 +1461,23 @@ function seedChromeSection(sdb: SqliteDb, name: string): { id: number; public_id
   return { id: row.id, public_id: publicId };
 }
 
-// The activation-row target the island's delegated handler walks: a fake row
-// carrying data-site-id + the enable/slug controls, with the Save button as
-// the event target.
-function activationSaveTarget(siteId: string, slug: string): FakeNode {
-  const row = makeNode("div");
-  row.attrs["data-site-id"] = siteId;
-  row.sel["[data-site-enabled]"] = { checked: true };
-  row.sel["[data-site-slug]"] = { value: slug };
-  const save = makeNode("button");
-  save.attrs["data-save-activation"] = "";
-  save.parentNode = row;
-  return save;
+// L10-47 (e7660e5e, contract fn-publish Live funnel): an activation Save on
+// a live edit opens the "Before publishing" card; the PUT leaves only on
+// "Publish anyway". Drives the SSR row the island indexed at boot.
+async function publishSave(studio: Awaited<ReturnType<typeof bootStudio>>, siteId: string, slug: string): Promise<void> {
+  const list = studio.byId("lg-activation-list");
+  const row = (list.sel["[data-site-id]"] as FakeNode[]).find((r) => r.attrs["data-site-id"] === siteId)!;
+  expect(row, "SSR activation row " + siteId).toBeDefined();
+  (row.sel["[data-site-enabled]"] as FakeNode).checked = true;
+  (row.sel["[data-site-slug]"] as FakeNode).value = slug;
+  const before = studio.calls.length;
+  studio.fire(list, "click", row.sel["[data-save-activation]"]);
+  await studio.settle();
+  expect(studio.calls.slice(before).filter((c) => c.method === "PUT"), "no PUT before confirmation").toHaveLength(0);
+  const card = studio.byId("lg-publish-confirm");
+  expect(card.hidden, "Before publishing card open").toBe(false);
+  studio.fire(card.sel["[data-publish-anyway]"] as FakeNode, "click");
+  await studio.settle();
 }
 
 // Depth-first id lookup over a built fake DOM subtree (the problem groups are
@@ -1448,6 +1506,11 @@ function findByAttr(root: unknown, attr: string, value: string, out: FakeNode[] 
 describeDb("quote builder EXECUTED island — Phase D C2 LIVE activation 409 → grouped problems render", () => {
   it("blocked PUT re-renders the panel from the 409 report+problems; the REAL compat flip downgrades to warning and the same island save succeeds", async () => {
     const h = await studioHarness();
+    // L10-47 (e7660e5e): the island refuses Publish while ITS check is not
+    // passing, so the server 409 is the stale-editor case — the editor opens
+    // on a passing check, then the funnel changes behind it.
+    const studio = await bootStudio(h.env, await editorPage(h.env, h.quotePublicId));
+    expect(studio.byId("lg-preflight-panel").attrs["data-preflight-state"]).toBe("pass");
     // grow the variant with a chrome slide + configure the frame (compat OFF)
     const chrome = seedChromeSection(h.sdb, "Chrome slide");
     const putSections = await admin.request(
@@ -1463,13 +1526,9 @@ describeDb("quote builder EXECUTED island — Phase D C2 LIVE activation 409 →
     );
     expect(putFrame.status, await putFrame.clone().text()).toBe(200);
 
-    const html = await editorPage(h.env, h.quotePublicId);
-    const studio = await bootStudio(h.env, html);
-
     // --- the island's activation Save → LIVE 409 -----------------------------
     const before = studio.calls.length;
-    studio.fire(studio.byId("lg-activation-list"), "click", activationSaveTarget("site-1", "seam-blocked"));
-    await studio.settle();
+    await publishSave(studio, "site-1", "seam-blocked");
     const put = studio.calls.slice(before).find((c) => c.method === "PUT" && c.url.includes("/activation/site-1"));
     expect(put, "activation PUT captured").toBeDefined();
     expect(put!.status).toBe(409);
@@ -1513,23 +1572,26 @@ describeDb("quote builder EXECUTED island — Phase D C2 LIVE activation 409 →
     );
     expect(compatPut.status, await compatPut.clone().text()).toBe(200);
 
-    const mid = studio.calls.length;
-    studio.fire(studio.byId("lg-activation-list"), "click", activationSaveTarget("site-1", "seam-compat"));
-    await studio.settle();
-    const put2 = studio.calls.slice(mid).find((c) => c.method === "PUT" && c.url.includes("/activation/site-1"));
+    // The open editor's check stays blocked until it is re-read (L10-47 gate),
+    // so the operator reloads: the reloaded island makes the same Save.
+    const reloaded = await bootStudio(h.env, await editorPage(h.env, h.quotePublicId));
+    const mid = reloaded.calls.length;
+    await publishSave(reloaded, "site-1", "seam-compat");
+    const put2 = reloaded.calls.slice(mid).find((c) => c.method === "PUT" && c.url.includes("/activation/site-1"));
     expect(put2!.status, JSON.stringify(put2!.response)).toBe(200);
     // persisted now (the warning never blocks)
     const stored2 = h.sdb.prepare("SELECT slug, enabled FROM leadgen_site_quotes WHERE site_id = 'site-1'").get() as { slug: string; enabled: number };
     expect(stored2.slug).toBe("seam-compat");
     expect(stored2.enabled).toBe(1);
     // panel: PASS + the downgraded warning row still surfaced in its group
-    expect(panel.attrs["data-preflight-state"]).toBe("pass");
-    const wrap2 = findById(panel, "lg-preflight-problems");
+    const panel2 = reloaded.byId("lg-preflight-panel");
+    expect(panel2.attrs["data-preflight-state"]).toBe("pass");
+    const wrap2 = findById(panel2, "lg-preflight-problems");
     expect(wrap2, "warning groups still rendered").not.toBeNull();
     const warnRows = findByAttr(wrap2!, "data-problem-severity", "warning");
     expect(warnRows.some((r) => textOf(r).includes("Legacy override is ON"))).toBe(true);
     expect(findByAttr(wrap2!, "data-problem-severity", "error")).toHaveLength(0);
-    expect(studio.byId("lg-publish-badge").attrs["data-publish-verdict"]).toBe("ok");
+    expect(reloaded.byId("lg-publish-badge").attrs["data-publish-verdict"]).toBe("ok");
   });
 });
 
