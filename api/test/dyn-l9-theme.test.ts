@@ -167,9 +167,11 @@ it("submits all five selects through the theme manager and saves their flat valu
   const form = document.querySelector('form[data-tm-dyn="checkout"]')!;
   for (const { key } of fields) form.querySelector(`select[name="${key}"]`)!.value = authored[key];
   form.fire("submit");
-  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(JSON.parse(form.getAttribute("data-dyn-values")!)).toEqual(authored));
+  expect(reload).not.toHaveBeenCalled(); // contract C6, L8b-01
   const dyn = { checkout: authored };
-  expect(send).toHaveBeenCalledOnce();
+  // contract C6, L8b-01
+  await vi.waitFor(() => expect(send.mock.calls.map(([, init]) => init.method)).toEqual(["PATCH", "POST"]));
   const [url, init] = send.mock.calls[0]!;
   expect(url).toBe("/api/admin/leadgen/themes/" + theme.id);
   expect(init.method).toBe("PATCH");
