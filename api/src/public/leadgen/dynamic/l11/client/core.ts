@@ -166,6 +166,7 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
     return id;
   }
   ready["ready:session_id"] = session;
+  ready["ready:ga4_measurement_id"] = engine.config.ga4_measurement_id;
   deviceId();
   function token() {
     const value = win[GLOBAL_TEST_TOKEN] || win[DYN_READY_GLOBAL]?.["ready:test_token"];

@@ -38,7 +38,10 @@ function card(id: string, name: string, kindLabel: string): string {
   </article>`;
 }
 
-export function renderConnectorControls(connectors: readonly Connector[]): string {
+export function renderConnectorControls(
+  connectors: readonly Connector[],
+  measurementIds: ReadonlyArray<{ label: string; id: string | null }> = [],
+): string {
   const cards = connectors.map(connector => {
     const choice = choices.find(item => item.key === (connector.preset ?? connector.kind))
       ?? choices.find(item => item.kind === connector.kind);
@@ -50,8 +53,17 @@ export function renderConnectorControls(connectors: readonly Connector[]): strin
       ${help ? `<p class="form-help" id="${helpId}">${escapeHtml(help)}</p>` : ""}</div>`;
   });
   const dialogStyle = "margin:auto;width:min(34rem,92vw);max-height:90vh;overflow:auto";
+  const siteRows = measurementIds.map(({ label, id }) =>
+    `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(id ?? "none: no Google Analytics on this funnel there")}</td></tr>`);
   return `<div data-l11-list>${cards.join("")}</div>
     <template data-l11-card-template>${card("", "", "")}</template>
+    <template data-l11-measurement-ids>
+      <table class="table"><caption>Measurement ID (from Publish › Per site, read-only)</caption>
+        <thead><tr><th scope="col">Site</th><th scope="col">Measurement ID</th></tr></thead>
+        <tbody>${siteRows.join("") || '<tr><td colspan="2">No sites linked to this funnel.</td></tr>'}</tbody>
+      </table>
+      <p class="form-help">One home: the per-site Analytics ID in Publish › Per site. Empty there means no Google Analytics on the funnel; there is no fallback to the site. <a href="#tab=activation" target="_blank" rel="noopener">Edit it in Publish ›</a></p>
+    </template>
     <dialog class="card" style="${dialogStyle}" data-l11-picker aria-labelledby="l11-picker-title">
       <h3 class="card-title" id="l11-picker-title">Choose a connector</h3>${buttons.join("")}
       <button type="button" class="btn btn-outline" data-l11-cancel>Cancel</button>
@@ -435,12 +447,23 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     };
   }
 
+  function purchaseCells(plan, connectorId) {
+    return plan.filter(function (row) { return row.moment === 'purchase'; }).flatMap(function (row) {
+      return row.cells.filter(function (cell) { return cell.connector_id === connectorId; });
+    });
+  }
+
   function edit(draft, choice, isNew) {
     fields.textContent = '';
     editorStatus.textContent = '';
     editor.querySelector('h3').textContent = choice.label;
     var name = field(fields, 'Name', 'name', 'text', draft.name);
     var readers = [];
+    var label;
+    var originalLabel;
+    if (draft.preset === 'ga4_server' || draft.kind === 'google_ads') {
+      fields.appendChild(document.importNode(find('[data-l11-measurement-ids]').content, true));
+    }
     var facebook = draft.kind === 'facebook';
     var web = facebook ? draft.web || clone(choice.settings.web)
       : draft.kind === 'web' ? draft.web : undefined;
@@ -472,7 +495,14 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
         readers.push(function () { web.method = method.value; web.body = body.value; });
       }
       var headers = headerRows(fields, web.headers, new Set(keyFields.map(function (key) { return key.name; })), keys.addKey);
-      readers.push(function () { draft.web = Object.assign(web, { url: url.value, headers: headers() }); });
+      // Viewing the Publish IDs must also preserve the original encoding of saved GA headers.
+      var initialHeaders = draft.preset === 'ga4_server' ? JSON.stringify(headers()) : undefined;
+      readers.push(function () {
+        var nextHeaders = headers();
+        if (initialHeaders === undefined || JSON.stringify(nextHeaders) !== initialHeaders) web.headers = nextHeaders;
+        web.url = url.value;
+        draft.web = web;
+      });
     }
     if (draft.kind === 'facebook') {
       var fb = draft.facebook;
@@ -484,6 +514,15 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     if (draft.kind === 'google_ads') {
       var tag = field(fields, 'Tag ID', 'tag_id', 'text', draft.google_ads.tag_id);
       readers.push(function () { draft.google_ads.tag_id = tag.value; });
+      var labels = new Set(purchaseCells(area.plan, draft.id).map(function (cell) { return cell.event; }));
+      label = field(fields, 'Conversion label', 'conversion_label', 'text', labels.size === 1 ? Array.from(labels)[0] : '');
+      originalLabel = label.value;
+      label.setAttribute('maxlength', '60');
+      if (labels.size > 1) label.setAttribute('placeholder', 'Custom (kept)');
+      if (!labels.size) {
+        label.disabled = true;
+        element(label.parentNode, 'p', 'form-help', 'Add a Purchase cell for this connector in the event plan to set its conversion label.');
+      }
     }
     if (draft.kind === 'applovin') {
       var key = field(fields, 'Event key', 'event_key', 'text', draft.applovin.event_key);
@@ -495,12 +534,22 @@ export const CONNECTORS_SCRIPT = String.raw`(function () {
     }
     applyEditor = function () {
       if (discards.has(draft.id) || !keysReady()) return false;
+      var plan = area.plan;
+      if (label && !label.disabled && label.value !== originalLabel) {
+        if (!label.value.trim() || label.value.length > 60) {
+          editorStatus.textContent = 'Enter a conversion label of 1 to 60 characters.';
+          label.focus();
+          return false;
+        }
+        plan = clone(plan);
+        purchaseCells(plan, draft.id).forEach(function (cell) { cell.event = label.value; });
+      }
       draft.name = name.value;
       readers.forEach(function (read) { read(); });
       var connectors = isNew ? area.connectors.concat(draft) : area.connectors.map(function (item) {
         return item.id === draft.id ? draft : item;
       });
-      access.set(Object.assign({}, area, { connectors: connectors }));
+      access.set(Object.assign({}, area, { connectors: connectors, plan: plan }));
       closeDialog(editor);
       return true;
     };
