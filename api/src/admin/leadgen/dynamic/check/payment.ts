@@ -2,6 +2,7 @@ import { vaultList } from "../../../../leadgen/dyn-vault";
 import { flattenComponents, type DynamicComponentNode, type LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
 import { dynPartId } from "../../../../public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../../../../public/leadgen/dynamic";
+import { isTerminalPaidCheckout, projectCheckout } from "../../../../public/leadgen/dynamic/l9/model";
 import { checkoutAccountEmailIssue, type CheckoutAccountEmailInput } from "../../../../public/leadgen/dynamic/l9/rules";
 import { dynProductOfferReader } from "../../../../public/leadgen/dynamic/registry";
 import type { CheckModel, CheckFinding, CheckRule, CheckContext, CheckScreen } from "./traps";
@@ -166,4 +167,64 @@ export async function offerFunnelsMissingEmail(db: D1Database, offerPublicId: st
   return rows;
 }
 
-export const RULES: readonly CheckRule[] = [paymentKeys, emailBeforeCheckout];
+function afterPaymentParts(screen: CheckScreen) {
+  const parts: { key: string; qid?: string; props: ReturnType<typeof projectCheckout>["props"] }[] = [];
+  let ordinal = 0;
+  walkNodes(screen.nodes, node => {
+    if (node.type !== "Checkout") return;
+    ordinal++;
+    // K9a-25 is optional on existing parts. A stored but empty group still needs a choice.
+    if (node.props?.after_payment === undefined) return;
+    const { props } = projectCheckout({ props: node.props });
+    if (props.mode !== "buy" || !props.show.payment) return;
+    const qid = node.question_id;
+    parts.push({ key: `nothing_after_payment.${screen.section}.${qid || `#${ordinal}`}`, qid, props });
+  });
+  return parts;
+}
+
+export const nothingAfterPayment: CheckRule = async (model, { db }) => {
+  const shared: CheckScreen[] = [];
+  const variants = new Map<string, CheckScreen[]>();
+  const checkouts = new Map<string, ReturnType<typeof afterPaymentParts>>();
+  for (const page of pagesOf(model)) {
+    const variant = page[0]!.variant;
+    const screens = variant === null ? shared : variants.get(variant) ?? [];
+    screens.push(...page);
+    if (variant !== null) variants.set(variant, screens);
+    for (const screen of page) {
+      if (checkouts.has(screen.section)) continue;
+      const parts = afterPaymentParts(screen);
+      if (parts.length) checkouts.set(screen.section, parts);
+    }
+  }
+  if (!checkouts.size) return [];
+
+  if (shared.some(screen => checkouts.has(screen.section))) {
+    // loadCheckModel includes only placed screens. A version with no screens of
+    // its own can still reach the shared Checkout and end there.
+    const { results } = await db.prepare(`SELECT v.public_id FROM leadgen_funnel_variants v
+      JOIN leadgen_funnels f ON f.id = v.funnel_id
+      WHERE f.quote_id = ? AND f.status = 'active' AND v.status = 'active'`)
+      .bind(model.quote.id).all<{ public_id: string }>();
+    for (const { public_id } of results) if (!variants.has(public_id)) variants.set(public_id, []);
+  }
+
+  const findings = new Map<string, CheckFinding>();
+  for (const screens of variants.values()) {
+    const route = shared.concat(screens);
+    const destinations = new Set(route.map(screen => screen.section));
+    for (const [index, { section }] of route.entries()) {
+      for (const { key, qid, props } of checkouts.get(section) ?? []) {
+        const destination = props.after_payment?.after_payment_go;
+        // A terminal page finalizes before the engine uses a named destination (runtime/engine.ts:2098-2105).
+        if (destination && destinations.has(destination) && !isTerminalPaidCheckout(props, route, index)) continue;
+        findings.set(key, { rule: "nothing_after_payment", key, level: "block", section, qid, tab: "action",
+          message: "Nothing after payment: pick where the visitor goes after paying" });
+      }
+    }
+  }
+  return [...findings.values()];
+};
+
+export const RULES: readonly CheckRule[] = [paymentKeys, emailBeforeCheckout, nothingAfterPayment];
