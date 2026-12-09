@@ -21,6 +21,7 @@ import "./build-checklist";
 import "./dyn-group";
 import "./value-ref";
 import "./funnel-board";
+import "./flow-settings";
 
 export const WIDGET_IDS: readonly string[] = Object.freeze([
   "custom-kept",
@@ -47,6 +48,8 @@ export const WIDGET_IDS: readonly string[] = Object.freeze([
   "funnel-board",
   "funnel-routing",
   "funnel-ab",
+  "flow-screen",
+  "progress-steps",
 ]);
 
 export { inspectorWidgets } from "../adapter";

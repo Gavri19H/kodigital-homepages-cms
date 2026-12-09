@@ -72,7 +72,10 @@ const commonScript = `
       return view;
     }
     view.field = rendered(key);
-    if (caption) caption.hidden = true;
+    if (caption) {
+      if (key === 'show_when') view.field.querySelector('.form-label').textContent = caption.textContent;
+      caption.hidden = true;
+    }
     slot.appendChild(view.field);
     view.input = view.field.querySelector('[data-insp-input]');
     return view;
@@ -287,7 +290,7 @@ const ruleScript = `
         var condition = collectCondition(rule);
         if (condition === null) {
           invalid(view, 'Screen "' + screen.name + '": choose a field for condition '
-            + (index + 1) + ' in "Show this screen only when", or remove the condition.');
+            + (index + 1) + ' in "' + view.field.querySelector('.form-label').textContent + '", or remove the condition.');
         }
         var initial = rule.l12Initial;
         if (initial && initial.when === condition.when && initial.op === condition.op) {
