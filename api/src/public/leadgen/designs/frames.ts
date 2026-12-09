@@ -143,6 +143,7 @@ export const FRAME_TRUST_MOBILE_MODES = ["wrap", "scroll", "hide"] as const;
 export const FRAME_BENEFIT_PLACEMENTS = ["bottom", "below_unit"] as const;
 export const FRAME_BACKGROUND_STYLES = ["flat", "brand", "brand_gradient"] as const;
 export const FRAME_SLOT_CARDS = ["card", "bare"] as const;
+export const FRAME_SLOT_PADDING = ["none", ...FRAME_SIZES] as const;
 export const FRAME_SLOT_OFFSETS = ["none", "s", "m"] as const;
 export const FRAME_SLOT_TRANSITIONS = ["fade", "none"] as const;
 export const FRAME_CONTINUE_PLACEMENTS = ["inside_unit", "below_unit"] as const;
@@ -492,9 +493,10 @@ export interface FrameBackgroundConfig {
 
 export interface FrameSectionSlotConfig {
   max_width: (typeof FRAME_SIZES)[number];
+  max_width_px?: number;
   align: (typeof FRAME_SLOT_ALIGNS)[number];
   card: (typeof FRAME_SLOT_CARDS)[number];
-  padding: (typeof FRAME_SIZES)[number];
+  padding: (typeof FRAME_SLOT_PADDING)[number];
   offset_y: (typeof FRAME_SLOT_OFFSETS)[number];
   allow_section_card: boolean; // false = WARNING surfaced, never silent deletion
   transition: (typeof FRAME_SLOT_TRANSITIONS)[number];
@@ -505,6 +507,7 @@ export interface FrameSectionSlotConfig {
 // §3.3 mobile: sparse overrides — ONLY these keys; everything else inherits
 // (breakpoints come from the base design). Sparse even in the effective shape.
 export interface FrameMobileConfig {
+  side_margin_px?: number;
   hide_footer?: boolean;
   progress_position?: (typeof FRAME_PROGRESS_POSITIONS)[number];
   logo_size?: (typeof FRAME_SIZES)[number];
@@ -1176,6 +1179,7 @@ const SAFE_TEL_RE = /^(tel:)?\+?[0-9(). -]{3,}$/i;
 
 type FrameScalarFieldSpec =
   | { kind: "boolean" }
+  | { kind: "pixels"; minimum: 0 | 1; label: string }
   | { kind: "enum"; values: readonly string[] }
   | { kind: "text"; maxLength?: number } // plain text; may be empty (escaped at render)
   | { kind: "text_or_null" }
@@ -1208,6 +1212,10 @@ const text: FrameScalarFieldSpec = { kind: "text" };
 const textOrNull: FrameScalarFieldSpec = { kind: "text_or_null" };
 const role: FrameScalarFieldSpec = { kind: "role" };
 const oneOf = (values: readonly string[]): FrameScalarFieldSpec => ({ kind: "enum", values });
+
+export function isFramePixelCount(value: unknown, minimum: 0 | 1): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= minimum;
+}
 
 const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
   header: {
@@ -1347,9 +1355,10 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
     label: "section slot",
     fields: {
       max_width: oneOf(FRAME_SIZES),
+      max_width_px: { kind: "pixels", minimum: 1, label: "Width on desktop" },
       align: oneOf(FRAME_SLOT_ALIGNS),
       card: oneOf(FRAME_SLOT_CARDS),
-      padding: oneOf(FRAME_SIZES),
+      padding: oneOf(FRAME_SLOT_PADDING),
       offset_y: oneOf(FRAME_SLOT_OFFSETS),
       allow_section_card: bool,
       transition: oneOf(FRAME_SLOT_TRANSITIONS),
@@ -1360,6 +1369,7 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
   mobile: {
     label: "mobile",
     fields: {
+      side_margin_px: { kind: "pixels", minimum: 0, label: "Side margin on phones" },
       hide_footer: bool,
       progress_position: oneOf(FRAME_PROGRESS_POSITIONS),
       logo_size: oneOf(FRAME_SIZES),
@@ -1564,6 +1574,7 @@ const FRAME_ENUM_LABELS: ReadonlyMap<readonly string[], Readonly<Record<string, 
   // templates.ts above — registering them here is what makes the GENERIC arm
   // say what validateFrameTypography already says.
   [FRAME_SIZES, FRAME_SIZE_LABELS],
+  [FRAME_SLOT_PADDING, { none: "None", ...FRAME_SIZE_LABELS }],
   [FRAME_TYPO_SIZES, FRAME_TYPO_SIZE_LABELS],
 ]);
 
@@ -2310,6 +2321,11 @@ function validateField(
     case "boolean":
       if (typeof value !== "boolean") push("error", path, `The ${label} setting must be true or false.`);
       return;
+    case "pixels":
+      if (!isFramePixelCount(value, spec.minimum)) {
+        push("error", path, `${spec.label} must be a whole number of pixels, ${spec.minimum} or more.`);
+      }
+      return;
     case "enum":
       if (typeof value !== "string" || !spec.values.includes(value)) {
         // P8-6 Q8: the ONE place every oneOf() vocabulary is spoken aloud.
@@ -2470,6 +2486,7 @@ const SWITCH_LAYOUT_FIELDS: Record<string, readonly string[]> = {
   background: ["style"],
   section_slot: [
     "max_width",
+    "max_width_px",
     "align",
     "card",
     "padding",

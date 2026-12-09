@@ -28,15 +28,18 @@
 // Declares, in the including IIFE's scope: PRESET_ROLE_BRIDGE,
 // PRESET_EXTRA_ROLE_BRIDGE, PRESET_FONT_BRIDGE, PRESET_CORNERS_BRIDGE,
 // PRESET_BUTTON_SIZE_BRIDGE, PRESET_FIELD_HEIGHT_BRIDGE, hasAnyKey(o),
-// inlineThemeFromPreset(rec), PRESET_LOAD_FAILED_MESSAGE,
+// inlineThemeFromPreset(rec), presetCopyDrops(rec), PRESET_LOAD_FAILED_MESSAGE,
 // presetInlineOrAbort(themeId).
 import {
   THEME_FONT_IDS,
   THEME_FONT_STACKS,
   THEME_RECORD_BUTTON_SIZE_TO_INLINE_MIN_HEIGHT,
   THEME_RECORD_CORNERS_TO_RADIUS_SCALE,
-  THEME_RECORD_FIELD_HEIGHT_TO_INLINE_MIN_HEIGHT,
   THEME_RECORD_EXTRA_ROLE_TO_TOKEN_ROLE,
+  THEME_RECORD_FIELD_FOCUS_ROLES,
+  THEME_RECORD_FIELD_HEIGHT_TO_INLINE_MIN_HEIGHT,
+  THEME_RECORD_FIELD_LABELS,
+  THEME_RECORD_FIELD_LOOKS,
   THEME_RECORD_FONT_NAMES,
   THEME_RECORD_FONT_STACKS,
   THEME_RECORD_ROLE_TO_TOKEN_ROLE,
@@ -64,13 +67,6 @@ function recordFontToInlineId(): Record<string, string> {
     }
   }
   return out;
-}
-
-// The record font families with NO inline counterpart, computed from the same
-// derivation — so the honest in-code line below can never name a stale set.
-function unmappableFontNames(): readonly string[] {
-  const bridge = recordFontToInlineId();
-  return THEME_RECORD_FONT_NAMES.filter((n) => bridge[n] === undefined);
 }
 
 // ---------------------------------------------------------------------------
@@ -143,17 +139,13 @@ function unmappableFontNames(): readonly string[] {
 // (THEME_RECORD_*_TO_INLINE_MIN_HEIGHT, `satisfies`-pinned at their
 // declaration) — exactly the "byte-identical counterpart" property the font and
 // corners bridges rely on, and the SAME single carry idiom, not a second
-// mechanism. Nothing in ThemeRecordControls is uncarried now.
+// mechanism.
 //
-// STILL NOT CARRIED, and honestly so: the record-only font families (the ones
-// unmappableFontNames() computes) and typography.base_px — those genuinely have
-// no inline counterpart.
+// L8a-44 also carries the field look, label and focus colour. Both copy
+// prompts can ask presetCopyDrops which saved settings have no inline value.
 // ---------------------------------------------------------------------------
 export function themePresetResolveSnippet(): string {
   const fontBridge = recordFontToInlineId();
-  const unmappable = unmappableFontNames()
-    .map((n) => `"${n}"`)
-    .join("/");
   return `
   // The record-role -> FunnelTokenRole bridges, SERIALIZED FROM THE SAME
   // compile-checked constants resolveTokens itself applies (designs/
@@ -165,7 +157,7 @@ export function themePresetResolveSnippet(): string {
   var PRESET_EXTRA_ROLE_BRIDGE = ${JSON.stringify(THEME_RECORD_EXTRA_ROLE_TO_TOKEN_ROLE)};
   // Record font family -> inline THEME_FONT_IDS id, derived at compile time
   // from the two byte-identical CSS-stack tables (see this module's
-  // recordFontToInlineId above) — the 8 self-hosted families pair exactly.
+  // recordFontToInlineId above).
   var PRESET_FONT_BRIDGE = ${JSON.stringify(fontBridge)};
   // R2 F-1 follow-up: the record's controls.corners -> inline scales.radius,
   // SERIALIZED from the same compile-checked table resolveTokens reads on the
@@ -186,16 +178,7 @@ export function themePresetResolveSnippet(): string {
     return (typeof name === 'string' && Object.prototype.hasOwnProperty.call(PRESET_FONT_BRIDGE, name))
       ? PRESET_FONT_BRIDGE[name] : null;
   }
-  // RESOLVE an applied preset into inline values. The operator's first rail
-  // edit FORKS theme_json from a {theme_id} pointer into inline values, and
-  // the record then drops out of resolution entirely — so anything NOT carried
-  // across this fork is silently lost. Carried: palette, button_style,
-  // display_size, the mappable fonts, and — as their exact inline counterparts
-  // — ALL THREE of ThemeRecordControls: corners -> scales.radius (R2 F-1),
-  // button_size -> button_defaults.min_height and field_height ->
-  // field_defaults.min_height (R2 F-3). Deliberately NOT carried, because no
-  // inline axis expresses them: the ${unmappable} font families and
-  // typography.base_px. Full rationale in this module's TypeScript comment.
+  // The first inline edit replaces the preset reference with this copy.
   function inlineThemeFromPreset(rec) {
     var out = {};
     var palette = {};
@@ -255,10 +238,61 @@ export function themePresetResolveSnippet(): string {
       if (typeof ctrls.field_height === 'string' && Object.prototype.hasOwnProperty.call(PRESET_FIELD_HEIGHT_BRIDGE, ctrls.field_height)) {
         fd.min_height = PRESET_FIELD_HEIGHT_BRIDGE[ctrls.field_height];
       }
+      if (${JSON.stringify(THEME_RECORD_FIELD_FOCUS_ROLES)}.indexOf(ctrls.field_focus_role) !== -1) {
+        fd.focus_role = ctrls.field_focus_role;
+      }
+      if (${JSON.stringify(THEME_RECORD_FIELD_LOOKS)}.indexOf(ctrls.field_look) !== -1) {
+        fd.look = ctrls.field_look;
+      }
+      if (${JSON.stringify(THEME_RECORD_FIELD_LABELS)}.indexOf(ctrls.field_label) !== -1) {
+        fd.label = ctrls.field_label;
+      }
       if (hasAnyKey(fd)) { out.field_defaults = fd; }
     }
     if (hasAnyKey(bd)) { out.button_defaults = bd; }
     return out;
+  }
+  function presetCopyDrops(rec) {
+    var drops = [];
+    if (!rec) { return drops; }
+    var copy = inlineThemeFromPreset(rec);
+    var type = copy.typography || {};
+    var fields = copy.field_defaults || {};
+    var buttons = copy.button_defaults || {};
+    var labels = {
+      base_px: 'Base text size', font_media: 'Uploaded font', headline_px: 'Headline size',
+      field_focus_role: 'Focus colour', spacing: 'Spacing label', shape: 'Shapes',
+      popups: 'Pop-ups', toast: 'Short messages', number_look: 'Number answers'
+    };
+    function name(key) {
+      if (Object.prototype.hasOwnProperty.call(labels, key)) { return labels[key]; }
+      return key.charAt(0).toUpperCase() + key.slice(1).replace(/[_-]/g, ' ');
+    }
+    function reportMissing(stored, carried, bridge) {
+      Object.keys(stored || {}).forEach(function (key) {
+        var dest = bridge ? bridge[key] : key;
+        if (stored[key] != null && (!Object.prototype.hasOwnProperty.call(carried, dest) || carried[dest] == null)) {
+          drops.push(name(key));
+        }
+      });
+    }
+    reportMissing(rec.roles, copy.palette || {}, PRESET_ROLE_BRIDGE);
+    reportMissing(rec.extra_roles, copy.palette || {}, PRESET_EXTRA_ROLE_BRIDGE);
+    reportMissing(rec.button_style, { fill: buttons.fill, layout: buttons.layout, selected: buttons.selected });
+    reportMissing(rec.typography, { headline_font: type.display, body_font: type.body, display_size: type.display_size });
+    reportMissing(rec.controls, {
+      corners: copy.scales && copy.scales.radius, button_size: buttons.min_height,
+      field_height: fields.min_height, field_focus_role: fields.focus_role, field_look: fields.look, field_label: fields.label
+    });
+    Object.keys(rec.dyn || {}).forEach(function (key) {
+      var group = rec.dyn[key];
+      if (group && typeof group === 'object' && hasAnyKey(group)) { drops.push(name(key)); }
+    });
+    // Identity stays on the preset. The groups above were checked field by field.
+    // Every other stored top-level setting, including the spacing label, is lost.
+    reportMissing(rec, { id: true, name: true, roles: true, extra_roles: true, button_style: true,
+      typography: true, controls: true, dyn: true });
+    return drops;
   }
   // R2 P2 FIX-FIRST-2 (MINOR, fail-closed): fetching the applied preset is
   // where this algorithm used to fail OPEN — 'inlineThemeFromPreset(pb &&

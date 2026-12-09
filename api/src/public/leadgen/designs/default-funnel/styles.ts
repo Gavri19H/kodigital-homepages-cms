@@ -20,6 +20,7 @@
 // leak into the surrounding admin/page CSS.
 
 import type { DefaultFunnelDesign } from "./tokens";
+import { mediaUrl } from "../../../view-models/media-url";
 // v2.5 (13 §13.1): the theme module's widened design (EffectiveFunnelDesign =
 // the SAME FunnelDesign structure with resolved/scaled leaf values) + the role
 // vocabulary the frame-region rules resolve through. theme.ts has no runtime
@@ -30,9 +31,10 @@ import type { DefaultFunnelDesign } from "./tokens";
 // own (separate) stash — see theme.ts's BUTTON_CASING_STASH note for why the
 // casing does not ride the button-style triple.
 import {
-  FUNNEL_TOKEN_ROLES, WCAG_AA_MIN_CONTRAST, baseTokenForRole, compositeHexOver, followTheme,
+  FUNNEL_TOKEN_ROLES, THEME_OWN_FONT_FAMILY, WCAG_AA_MIN_CONTRAST, baseTokenForRole, compositeHexOver, followTheme,
   funnelPartShape, isDarkPage, parseHexColor,
-  readButtonCasing, readButtonStyle, readCardMarginY, readComponentPx, readFieldDefaults, relativeLuminance,
+  readButtonCasing, readButtonStyle, readCardMarginY, readComponentPx, readFieldDefaults, readThemeFontMedia, readThemeTextStyle,
+  relativeLuminance,
 } from "../theme";
 import type { EffectiveButtonStyle, EffectiveFunnelDesign, EffectiveTokens } from "../theme";
 import { LEADGEN_DISPLAY_FONT_PATHS, LEADGEN_SELF_HOSTED_FONT_FAMILIES, selfHostedFontFaceCss } from "../fonts.generated";
@@ -41,6 +43,8 @@ import { LEADGEN_DISPLAY_FONT_PATHS, LEADGEN_SELF_HOSTED_FONT_FAMILIES, selfHost
 // funnel shell root; the same attribute value is the design id.
 export const FUNNEL_DESIGN_SCOPE_ATTR = "data-funnel-design";
 export const DEFAULT_FUNNEL_SCOPE = '[data-funnel-design="default-funnel"]';
+
+const LINE_HEIGHT_FACTORS = { tight: 0.9, normal: 1, airy: 1.2 } as const;
 
 // OWNER 2026-08-24 — the layer a disclosure's region rises to so its pop-up can
 // paint over the page. Named and declared ONCE because the number only means
@@ -144,7 +148,14 @@ function selfHostedFontFacesForDesign(design: DefaultFunnelDesign | EffectiveFun
       if (stack.includes(`'${family}'`)) referenced.add(family);
     }
   }
-  return selfHostedFontFaceCss(referenced);
+  const bundledFaces = selfHostedFontFaceCss(referenced);
+  const font = readThemeFontMedia(design);
+  if (!font) return bundledFaces;
+  return rule("@font-face", {
+    "font-family": THEME_OWN_FONT_FAMILY,
+    src: `url(${mediaUrl(font.ref)}) format("${font.format}")`,
+    "font-display": "swap",
+  }) + bundledFaces;
 }
 
 // P6 (deliverable 3): the THEME-level button-style rules (Images 38-40). These
@@ -1304,6 +1315,25 @@ export function funnelChromeCss(
     rule(`${scope} .lg-subheadline`, { "font-size": "15px" }),
   );
   mobile.push(rule(`${scope} .lg-headline`, { "font-size": headline.fontSizeMobile }));
+
+  const textStyle = readThemeTextStyle(design);
+  if (textStyle?.line_height) {
+    const factor = LINE_HEIGHT_FACTORS[textStyle.line_height];
+    const card = `${scope} .lg-question-card`;
+    // Body copy, question labels and subheadlines inherit normal. Measure one
+    // inherited line in the body font, then pass down a unitless ratio so each
+    // child's own font size determines its leading. Older CSS engines that
+    // cannot divide two lengths still scale the inherited line.
+    out.push(
+      rule(card, { "line-height": `${factor}lh` }),
+      rule(card, { "line-height": `calc(1lh / 1em * ${factor})` }),
+      rule(`${scope} .lg-headline`, { "line-height": `calc(${headline.lineHeight} * ${factor})` }),
+    );
+  }
+  if (textStyle?.small_labels === "as_written") {
+    // Both category-label renderers put the default tracking inline.
+    out.push(rule(`${scope} .lg-category`, { "text-transform": "none", "letter-spacing": "normal!important" }));
+  }
 
   // ---- range question (§14.2 rangeQuestion) -------------------------------
   out.push(
