@@ -1,7 +1,6 @@
 import type { DynIssue, DynThemeGroupDef } from "../registry";
+import { isPopupShape } from "./popups-model";
 
-// T5 G12: "sheet_card" = a bottom sheet on phones, a centre card on wider screens.
-const shapes = ["sheet", "card", "toast", "sheet_card"] as const;
 const corners = ["none", "small", "medium", "large"] as const;
 const shadows = ["none", "soft", "strong"] as const;
 
@@ -14,19 +13,23 @@ const defaults = {
 } as const;
 
 const messages = {
-  shape: "Choose Bottom sheet, Centre card, Small toast, or Sheet on phones, centre card on wider screens.",
+  shape: "Choose Card over dimmed page, Sheet from bottom, Full screen, Sheet on phones, card on desktop, or Small toast.",
   corner: "Choose Square, Small, Medium, or Large corners.",
   shadow: "Choose None, Soft, or Strong for the shadow.",
   backdrop: "Enter a whole percentage between 0 and 90.",
   toast_seconds: "Enter a duration between 2 and 10 seconds.",
   takes: "Enter a duration between 0.1 and 2 seconds.",
   page_behind: "Choose Dims or Dims and blurs for the page behind the pop-up.",
+  close_button: "Choose None or × top right for the close button.",
+  tap_outside_closes: "Choose whether tapping outside closes the pop-up.",
+  width_desktop: "Enter a whole number between 280 and 720 pixels for the desktop width.",
 };
 
 export function popupThemeValues(value: Record<string, unknown> = {}) {
   const { backdrop, toast_seconds: toastSeconds, takes, page_behind } = value;
+  const { close_button, tap_outside_closes, width_desktop } = value;
   return {
-    shape: shapes.find(shape => shape === value.shape) ?? defaults.shape,
+    shape: isPopupShape(value.shape) ? value.shape : defaults.shape,
     corner: corners.find(corner => corner === value.corner) ?? defaults.corner,
     shadow: shadows.find(shadow => shadow === value.shadow) ?? defaults.shadow,
     backdrop: typeof backdrop === "number" && Number.isInteger(backdrop) && backdrop >= 0 && backdrop <= 90
@@ -35,6 +38,10 @@ export function popupThemeValues(value: Record<string, unknown> = {}) {
       ? toastSeconds : defaults.toast_seconds,
     ...(typeof takes === "number" && takes >= 0.1 && takes <= 2 && { takes }),
     ...((page_behind === "dims" || page_behind === "dims_blurs") && { page_behind }),
+    ...((close_button === "none" || close_button === "top_right") && { close_button }),
+    ...(typeof tap_outside_closes === "boolean" && { tap_outside_closes }),
+    ...(typeof width_desktop === "number" && Number.isInteger(width_desktop) &&
+      width_desktop >= 280 && width_desktop <= 720 && { width_desktop }),
   };
 }
 
@@ -71,6 +78,9 @@ export const popupsThemeGroup: DynThemeGroupDef = {
     };
     if (settings.takes !== undefined) vars["--lg-dyn-popups-takes"] = settings.takes + "s";
     if (settings.page_behind !== undefined) vars["--lg-dyn-popups-page-behind"] = settings.page_behind;
+    if (settings.close_button !== undefined) vars["--lg-dyn-popups-close-button"] = settings.close_button;
+    if (settings.tap_outside_closes !== undefined) vars["--lg-dyn-popups-tap-outside-closes"] = String(settings.tap_outside_closes);
+    if (settings.width_desktop !== undefined) vars["--lg-dyn-popups-width-desktop"] = settings.width_desktop + "px";
     return vars;
   },
   css(value) {

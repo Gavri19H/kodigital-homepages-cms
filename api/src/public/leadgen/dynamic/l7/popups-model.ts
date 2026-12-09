@@ -9,7 +9,8 @@ export type PopupTrigger =
   | { kind: "manual" };
 
 // T5 G12: "sheet_card" = a bottom sheet on phones, a centre card on wider screens.
-export type PopupShape = "sheet" | "card" | "toast" | "sheet_card";
+export const popupShapes = ["sheet", "card", "toast", "sheet_card", "full"] as const;
+export type PopupShape = typeof popupShapes[number];
 
 // Panel colour: a theme colour for the pop-up's panel. Its text takes the colour the
 // theme pairs with it, the way a button's text pairs with the button colour (or the
@@ -58,7 +59,9 @@ const maxRules = 20;
 // pause behind an open pop-up listen for this event as well as "popup_closed".
 export const POPUP_ENDED_EVENT = "lg-dyn-popup-ended";
 
-export const popupShapes: readonly PopupShape[] = ["sheet", "card", "toast", "sheet_card"];
+export function isPopupShape(value: unknown): value is PopupShape {
+  return popupShapes.some(shape => shape === value);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -161,8 +164,8 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
   if (rule.once !== undefined && typeof rule.once !== "boolean" && rule.once !== "screen_visit") {
     report("once", "invalid_once", "Choose Once per visitor, Once per screen visit, or Every time.");
   }
-  if (rule.shape !== undefined && !popupShapes.includes(rule.shape as PopupShape)) {
-    report("shape", "invalid_shape", "Choose Theme default, Bottom sheet, Centre card, Small toast, or Sheet on phones, centre card on wider screens.");
+  if (rule.shape !== undefined && !isPopupShape(rule.shape)) {
+    report("shape", "invalid_shape", "Choose Theme default, Card over dimmed page, Sheet from bottom, Full screen, Sheet on phones, card on desktop, or Small toast.");
   }
   if (rule.panel !== undefined && !popupPanels.includes(rule.panel as PopupPanel)) {
     report("panel", "invalid_panel", "Choose Card colour, Page background, Text, Button, or Button text for the panel colour.");

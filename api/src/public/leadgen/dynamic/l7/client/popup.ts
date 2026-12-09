@@ -3,7 +3,7 @@ import { clearFieldErrors, setFieldError } from "../../../runtime/render";
 import type { LgConditional, LgSectionConfig } from "../../../runtime/state";
 import { groupSubfields, validateSection } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSectionHost } from "../../client/hooks";
-import { POPUP_ENDED_EVENT, POPUP_PANEL_TEXT, type PopupRule, type PopupsSettings } from "../popups-model";
+import { isPopupShape, POPUP_ENDED_EVENT, POPUP_PANEL_TEXT, type PopupRule, type PopupsSettings } from "../popups-model";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 const runtime = window.__LG_DYN__;
@@ -25,6 +25,7 @@ interface Popup {
   host: HTMLElement;
   closeTarget: HTMLElement;
   closeButton?: HTMLButtonElement;
+  tapOutsideCloses: boolean;
   focus: Element | null;
   overflow: string;
   radius: string;
@@ -156,13 +157,16 @@ function theme() {
   const shape = read("shape");
   const shadow = read("shadow");
   return {
-    shape: shape === "sheet" || shape === "toast" || shape === "sheet_card" ? shape : "card",
+    shape: isPopupShape(shape) ? shape : "card",
     corner: corners.get(read("corner")) ?? "var(--lg-radius-xl)",
     shadow: shadow === "none" ? "none" : shadow === "strong" ? "var(--lg-shadow-xl)" : "var(--lg-shadow-md)",
     backdrop: Math.min(90, Math.max(0, number("backdrop", 60))),
     toastSeconds: number("toast-seconds", 4),
     takes: read("takes"),
     blur: read("page-behind") === "dims_blurs",
+    closeButton: read("close-button"),
+    tapOutsideCloses: read("tap-outside-closes") !== "false",
+    widthDesktop: read("width-desktop"),
   };
 }
 
@@ -173,16 +177,19 @@ function popupRule(section: string, ruleId: string | undefined): PopupRule | und
     ? rule.trigger.kind === "manual" && rule.popup === section : rule.id === ruleId);
 }
 
-function ruleShape(chosen: PopupRule | undefined): string | undefined {
-  const shape = chosen?.shape;
-  return shape === "sheet" || shape === "card" || shape === "toast" || shape === "sheet_card" ? shape : undefined;
+function desktopQuery(el: HTMLElement): string {
+  const desktop = getComputedStyle(el).getPropertyValue("--lg-bp-desktop-min").trim() || "640px";
+  return `(min-width: ${desktop})`;
 }
 
-// T5 G12: a sheet below the theme's desktop breakpoint, a centre card from it.
-function screenShape(shape: string, el: HTMLElement): string {
-  if (shape !== "sheet_card") return shape;
-  const desktop = getComputedStyle(el).getPropertyValue("--lg-bp-desktop-min").trim() || "640px";
-  return window.matchMedia?.(`(min-width: ${desktop})`).matches ? "card" : "sheet";
+// Keep these rules with the open dialog. Closing removes them without changing the
+// section's own styles. Each selector also works when another dialog is stacked above it.
+function panelStyle(popup: Popup, declarations: string, media?: string): void {
+  const style = document.createElement("style");
+  if (media) style.setAttribute("media", media);
+  const section = CSS.escape(popup.section.section_public_id);
+  style.textContent = `.lg-dyn-popup-host[role=dialog] > [data-lg-section][data-lg-section-id="${section}"]{${declarations}}`;
+  popup.host.appendChild(style);
 }
 
 function revealComponents(popup: Popup, answers: Record<string, unknown>): void {
@@ -228,11 +235,14 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
 
   const settings = theme();
   const chosen = popupRule(sectionPublicId, rule);
-  const shape = screenShape(ruleShape(chosen) ?? settings.shape, el);
+  const frame = isPopupShape(chosen?.shape) ? chosen.shape : settings.shape;
+  const desktop = frame === "sheet_card" || (frame !== "full" && settings.widthDesktop) ? desktopQuery(el) : "";
+  const shape = frame === "sheet_card" ? (window.matchMedia?.(desktop).matches ? "card" : "sheet") : frame;
   const host = dialog(under ? 1 : 0);
   const popup: Popup = {
     index, screen: engine.current(), section, rule, el, screenRelay: el.lgShow, host,
     closeTarget: settings.takes || settings.blur ? el : host,
+    tapOutsideCloses: settings.tapOutsideCloses,
     placeholder: document.createComment("lg-dyn-l7"),
     focus: document.activeElement, overflow: document.body.style.overflow,
     radius: el.style.borderRadius, shadow: el.style.boxShadow, visibility: [], converted: false, held: false,
@@ -250,15 +260,35 @@ export function open(sectionPublicId: string | undefined, source: string, rule?:
     backdrop.style.backgroundColor = `color-mix(in srgb, var(--lg-dyn-ink-backdrop,var(--lg-dyn-role-text_primary, #000)) ${settings.backdrop}%, transparent)`;
     if (settings.blur) Object.assign(backdrop.style, { webkitBackdropFilter: "blur(4px)", backdropFilter: "blur(4px)" });
     host.appendChild(backdrop);
+  }
+  const showClose = settings.closeButton === "top_right" || (shape !== "toast" && settings.closeButton !== "none");
+  if (showClose) {
     const x = document.createElement("button");
     x.type = "button";
     x.setAttribute("data-lg-dyn-popup-x", "");
     x.setAttribute("aria-label", "Close");
     x.textContent = "\u2715";
+    if (shape === "full" || settings.closeButton === "top_right") {
+      x.style.insetInlineEnd = "auto";
+      x.style.right = shape === "full" ? "env(safe-area-inset-right, 0px)" : "0";
+      if (shape === "full") x.style.top = "env(safe-area-inset-top, 0px)";
+    }
     popup.closeButton = el.appendChild(x);
+  }
+  const space = "var(--lg-space-md, 1rem)";
+  if (shape === "full") {
+    const top = showClose ? "max(44px, 2.75rem)" : space;
+    panelStyle(popup, `width:100%; max-width:none; height:100%; max-height:none;
+      padding:calc(env(safe-area-inset-top, 0px) + ${top}) calc(env(safe-area-inset-right, 0px) + ${space})
+        calc(env(safe-area-inset-bottom, 0px) + ${space}) calc(env(safe-area-inset-left, 0px) + ${space})`);
+  } else {
+    if (shape !== "toast" && !showClose) panelStyle(popup, `padding:${space}; min-block-size:0`);
+    if (shape === "toast" && showClose) panelStyle(popup, "padding-inline:2.75rem; min-block-size:max(44px, 2.75rem)");
+    if (settings.widthDesktop) panelStyle(popup, "width:var(--lg-dyn-popups-width-desktop); max-width:100%", desktop);
   }
   host.appendChild(el);
   el.style.borderRadius = shape === "sheet" ? `${settings.corner} ${settings.corner} 0 0` : settings.corner;
+  if (shape === "full") el.style.borderRadius = "0";
   el.style.boxShadow = settings.shadow;
   const panel = chosen?.panel;
   // The server publishes only validated panel colours.
@@ -376,7 +406,10 @@ function onClick(event: MouseEvent): void {
   const popup = active;
   if (!popup || !isOpen()) return;
   if (target.closest("[data-lg-dyn-popup-x]")) return close("x");
-  if (target.classList.contains("lg-dyn-popup-backdrop")) return close("backdrop");
+  if (target.classList.contains("lg-dyn-popup-backdrop")) {
+    if (popup.tapOutsideCloses) close("backdrop");
+    return;
+  }
   if (proceed) return submit(popup, target);
   if (target.closest("[data-lg-question]")) {
     const choice = target.closest("[data-lg-choice]");
