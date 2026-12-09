@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
 import { KEYS_8A } from "../src/public/leadgen/dynamic/keys/8a";
 
-it("matches the 15 stored rows of keys.tsv in ID order", () => {
+it("matches the 16 stored rows of keys.tsv in ID order", () => {
   const rows = KEYS_8A.map(({ id, record, path, type, backs }) => [id, record, path, type, backs]);
   expect(rows).toStrictEqual([
     ["K8a-01", "theme", "typography.font_media", "media id (passes the existing media reference check)",
@@ -13,8 +13,7 @@ it("matches the 15 stored rows of keys.tsv in ID order", () => {
       ["theme-fonts/sizes/small-labels"]],
     ["K8a-04", "frame", "header.brand_name", "string",
       ["theme-header/header/brand-name-from-site-settings-override-here"]],
-    ["K8a-05", "quote-area:progress", "counter.place, counter.format",
-      "place enum: header; format enum: number / step_words (Off = absent)",
+    ["K8a-05", "quote-area:progress", "counter.place", "enum: header (Off = absent)",
       ["theme-header/header/screen-counter-today-s-progress-counter-shown-in-the-header"]],
     ["K8a-06", "quote-area:progress", "counter.side", "enum: left / right",
       ["theme-header/header/counter-side"]],
@@ -36,6 +35,8 @@ it("matches the 15 stored rows of keys.tsv in ID order", () => {
       ["part-defaults/fields/label"]],
     ["K8a-18", "theme", "controls.field_focus_role", "theme role (one of the 14)",
       ["part-defaults/fields/focus-colour"]],
+    ["K8a-19", "quote-area:progress", "counter.format", "enum: number / step_words",
+      ["theme-header/header/screen-counter-today-s-progress-counter-shown-in-the-header"]],
   ]);
   for (const key of KEYS_8A) expect(key.owner, key.id).toBe("8a");
 });
@@ -58,17 +59,17 @@ it("carries only the drawn starts specified by the catalogue", () => {
   expect(starts).toStrictEqual([
     ["K8a-02", "Normal"],
     ["K8a-03", "CAPITALS, spaced"],
-    ["K8a-05", "number"],
     ["K8a-06", "Right"],
     ["K8a-08", "Site tagline"],
     ["K8a-14", "Site social links (from Site settings)"],
     ["K8a-16", "Outline"],
     ["K8a-17", "Above the field"],
+    ["K8a-19", "number"],
   ]);
 });
 
 it("assigns the progress validators to 6a and marks padding as an added value", () => {
   const validators = KEYS_8A.filter(key => "validator" in key).map(key => [key.id, key.validator]);
-  expect(validators).toStrictEqual([["K8a-05", "6a"], ["K8a-06", "6a"]]);
+  expect(validators).toStrictEqual([["K8a-05", "6a"], ["K8a-06", "6a"], ["K8a-19", "6a"]]);
   for (const key of KEYS_8A) expect(key.status, key.id).toBe(key.id === "K8a-12" ? "value" : "new");
 });

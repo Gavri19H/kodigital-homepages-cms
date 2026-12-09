@@ -42,12 +42,11 @@ export const KEYS_8A: readonly KeyDef[] = [
   {
     id: "K8a-05",
     record: "quote-area:progress",
-    path: "counter.place, counter.format",
-    type: "place enum: header; format enum: number / step_words (Off = absent)",
+    path: "counter.place",
+    type: "enum: header (Off = absent)",
     owner: "8a",
     validator: "6a",
     status: "new",
-    drawnStart: "number",
     backs: ["theme-header/header/screen-counter-today-s-progress-counter-shown-in-the-header"],
   },
   {
@@ -145,5 +144,16 @@ export const KEYS_8A: readonly KeyDef[] = [
     owner: "8a",
     status: "new",
     backs: ["part-defaults/fields/focus-colour"],
+  },
+  {
+    id: "K8a-19",
+    record: "quote-area:progress",
+    path: "counter.format",
+    type: "enum: number / step_words",
+    owner: "8a",
+    validator: "6a",
+    status: "new",
+    drawnStart: "number",
+    backs: ["theme-header/header/screen-counter-today-s-progress-counter-shown-in-the-header"],
   },
 ];
