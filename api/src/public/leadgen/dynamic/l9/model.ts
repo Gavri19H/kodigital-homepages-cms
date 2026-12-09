@@ -66,6 +66,7 @@ export interface CheckoutProps {
   show: Record<(typeof PARTS)[number]["key"], boolean>;
   plans_look: (typeof PLAN_LOOKS)[number];
   products?: string[];
+  addon_look?: { steps_shown: "hidden" | "shown" };
   picked_first?: string;
   picked_first_by_variant?: { label: string; product: string }[];
   most_popular?: string;
@@ -90,7 +91,7 @@ export const CHECKOUT_DEFAULTS = {
 
 const PROP_FIELDS = [
   "source", ...Object.keys(CHECKOUT_DEFAULTS), "products", ...PRODUCT_PICKERS, "picked_first_by_variant",
-  "popular_text", "items", "texts", ...FLAGS, "timed_list", "dyn",
+  "popular_text", "items", "texts", ...FLAGS, "timed_list", "addon_look", "dyn",
 ];
 const ITEM_FIELDS = [...ITEM_TEXT_FIELDS, "media", "note_when", "note_hide"];
 const SHOW_FIELDS = PARTS.map(part => part.key);
@@ -284,6 +285,15 @@ function readCheckout(node: Record<string, unknown>, issues?: DynIssue[]): Proje
     if (Array.isArray(raw.products)) {
       props.products = raw.products.filter((product, i): product is string => isProductKey(product, `props.products[${i}]`, issues));
     } else issue(issues, "props.products", "Choose the products to show from the offer.");
+  }
+  const look = raw.addon_look;
+  if (look !== undefined) {
+    if (isRecord(look)) {
+      checkFields(look, ["steps_shown"], "props.addon_look", issues);
+      const steps = look.steps_shown;
+      if (steps === "hidden" || steps === "shown") props.addon_look = { steps_shown: steps };
+      else issue(issues, "props.addon_look.steps_shown", "Choose Hidden or Shown for Steps on top.");
+    } else issue(issues, "props.addon_look", "Choose how to show the steps above the add-on.");
   }
   for (const key of PRODUCT_PICKERS) {
     const product = raw[key];
