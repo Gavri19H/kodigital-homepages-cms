@@ -359,6 +359,14 @@ it("compares imported script chunks and terminates on a cyclic module reference"
   });
   const chunks = result.comparisons.filter(row => row.path === "GET " + chunk);
   expect(chunks.length).toBeGreaterThan(0);
-  expect(chunks.every(row => !row.equal && row.first_diff_offset !== null)).toBe(true);
+  // contract §1 measure 5, L10-22
+  const body = chunks.filter(row => row.part === "asset.js");
+  expect(body.length).toBeGreaterThan(0);
+  expect(body.every(row => !row.equal && row.first_diff_offset !== null)).toBe(true);
+  for (const part of ["headers", "status"]) {
+    const metadata = chunks.filter(row => row.part === part);
+    expect(metadata).toHaveLength(body.length);
+    expect(metadata.every(row => row.equal)).toBe(true);
+  }
   expect(result.comparisons.filter(row => row.path === "GET " + enginePath)).toHaveLength(chunks.length);
 });

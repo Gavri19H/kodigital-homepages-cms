@@ -2,7 +2,7 @@ import { escapeHtml } from "../../../templates/layout";
 import { branding, leadgenPageShell, renderLeadgenTabs, type UiContext } from "../../ui";
 import { jsonForScriptTag } from "../../ui-payload-builder";
 import { RULES_BUILDER_SCRIPT } from "../../ui-rules-builder";
-import { AUCTION_RULE_FIELDS, EMPTY_RULE_LIST_MESSAGE, readAuction, type AuctionMember } from "./auction-handlers";
+import { AUCTION_RULE_FIELDS, EMPTY_RULE_LIST_MESSAGE, readAuction, type AuctionMember, type PriceListGap } from "./auction-handlers";
 
 const offersPath = "/admin/leadgen/dyn/l8/offers/";
 const providers = { stripe: "Stripe", paypro: "PayPro" };
@@ -40,6 +40,15 @@ function ruleItem(id = "", description = ""): string {
     <button type="button" class="btn btn-sm btn-secondary" data-l8-remove-rule>Remove rule</button></li>`;
 }
 
+// Shared with the inline ES5 script that refreshes the table after a save.
+function priceListWarning(gap: PriceListGap): string {
+  var names = gap.missing.map(function (member) { return member.name; });
+  var plural = names.length > 1;
+  var offers = plural ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0];
+  return offers + (plural ? " have" : " has") + " no price list " + gap.list_name +
+    ". Visitors sent to " + (plural ? "those offers" : offers) + " will not get that price.";
+}
+
 type Auction = NonNullable<Awaited<ReturnType<typeof readAuction>>>;
 type OfferChoice = { id: string; name: string };
 
@@ -56,6 +65,9 @@ function editor(auction: Auction, activeOffers: OfferChoice[]) {
       <div class="l8-controls"><label><span class="form-label">Product offer</span>
         <select class="form-select" aria-label="Product offer" id="l8-product-offer">${available.map(o => option(o.id, o.label)).join("")}</select>
       </label><button type="button" class="btn btn-secondary" id="l8-add"${available.length ? "" : " disabled"}>Add</button></div>
+      <div id="l8-price-list-gaps" class="alert alert-warning" role="status"${auction.price_list_gaps.length ? "" : " hidden"}>${auction.price_list_gaps.map(
+        gap => `<div>${escapeHtml(priceListWarning(gap))}</div>`,
+      ).join("")}</div>
       <div class="table-wrapper"><table class="table"><thead><tr><th>Product offer</th><th>Provider</th><th>Mode</th><th>Share %</th><th></th></tr></thead>
       <tbody id="l8-members">${auction.members.map(memberRow).join("")}</tbody></table></div>
       <p id="l8-no-members"${names.size ? " hidden" : ""}>No product offers in this auction.</p>
@@ -108,6 +120,7 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
   var providers = ${JSON.stringify(providers)};
   var modes = ${JSON.stringify(modes)};
   var actions = ${JSON.stringify(actions)};
+  var priceListWarning = ${priceListWarning.toString()};
   var pending = false;
 
   function mountBuilder() {
@@ -165,6 +178,14 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
   function showMembers(data) {
     var names = Object.create(null);
     var selected = ruleOffer.value;
+    var warnings = byId('l8-price-list-gaps');
+    warnings.textContent = '';
+    data.price_list_gaps.forEach(function (gap) {
+      var line = document.createElement('div');
+      line.textContent = priceListWarning(gap);
+      warnings.appendChild(line);
+    });
+    warnings.hidden = data.price_list_gaps.length === 0;
     members.textContent = '';
     ruleOffer.textContent = '';
     data.members.forEach(function (m) {

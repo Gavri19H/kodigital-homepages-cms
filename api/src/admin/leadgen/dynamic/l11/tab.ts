@@ -3,6 +3,7 @@ import { COMPONENT_CATALOG } from "../../../../public/leadgen/components/registr
 import { dynPartId } from "../../../../public/leadgen/config-dto";
 import { loopsTestEndings } from "../../../../public/leadgen/dynamic/l11/server/events";
 import { escapeHtml } from "../../../templates/layout";
+import { parseJsonColumn } from "../../offers-handlers";
 import { dynLibraryTiles } from "../slots";
 import { jsonForScriptTag, renderConnectorControls } from "./connectors-ui";
 import { readConnectorSections, readConnectorsArea, UNREADABLE_AREA } from "./routes";
@@ -11,7 +12,7 @@ export async function renderConnectorsPanel(
   { db, quoteId }: { db: D1Database; quoteId: number },
   extras: { planHtml?: string; testLinkHtml?: string } = {},
 ): Promise<string> {
-  const [quote, area, rows, pixels] = await Promise.all([
+  const [quote, area, rows, pixels, sites] = await Promise.all([
     db.prepare("SELECT public_id FROM leadgen_quotes WHERE id = ?").bind(quoteId).first<{ public_id: string }>(),
     readConnectorsArea(db, quoteId),
     readConnectorSections(db, quoteId),
@@ -19,9 +20,21 @@ export async function renderConnectorsPanel(
       SELECT DISTINCT meta_pixel_id FROM leadgen_funnels
       WHERE quote_id = ? AND meta_pixel_id IS NOT NULL ORDER BY meta_pixel_id
     `).bind(quoteId).all<{ meta_pixel_id: string }>(),
+    db.prepare(`
+      SELECT COALESCE(NULLIF(s.domain, ''), s.name, sq.site_id) AS label, sq.settings_overrides_json
+      FROM leadgen_site_quotes sq LEFT JOIN sites s ON s.id = sq.site_id
+      WHERE sq.quote_id = ? ORDER BY label, sq.site_id
+    `).bind(quoteId).all<{ label: string; settings_overrides_json: string | null }>(),
   ]);
   if (!quote || !area) return `<p role="status">${quote ? UNREADABLE_AREA : "Funnel not found."}</p>`;
 
+  const measurementIds = sites.results.map(({ label, settings_overrides_json }) => {
+    // Match readGa4MeasurementId in the public resolver. Only the quote's site link owns this ID.
+    const settings = parseJsonColumn(settings_overrides_json);
+    const id = typeof settings === "object" && settings !== null && "ga4_measurement_id" in settings
+      ? settings.ga4_measurement_id : null;
+    return { label, id: typeof id === "string" && id.trim() !== "" ? id : null };
+  });
   for (const connector of area.connectors) {
     if (connector.preset === "loops" && connector.web?.test_address_pattern !== undefined) {
       connector.web.test_address_pattern = loopsTestEndings(connector.web.test_address_pattern).join(", ");
@@ -51,7 +64,7 @@ export async function renderConnectorsPanel(
     <button type="button" class="btn btn-primary" data-l11-save>Save</button>
   </div>
   <p role="status" data-l11-status></p>
-  ${renderConnectorControls(area.connectors)}
+  ${renderConnectorControls(area.connectors, measurementIds)}
   <div data-l11-plan>${extras.planHtml ?? ""}</div>
   <div data-l11-test-link>${extras.testLinkHtml ?? ""}</div>
   <script type="application/json" data-l11-area>${jsonForScriptTag(area)}</script>

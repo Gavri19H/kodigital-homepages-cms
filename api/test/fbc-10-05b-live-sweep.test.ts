@@ -231,8 +231,14 @@ describe.skipIf(skip)("contract C22, L10-05b — Studio saves on the W0 live cop
       expect(atBase.status).toBe(400);
       expect(baseWrites.get()).toEqual(baseInitial);
       expect(atBase.json).toMatchObject({ error: "Validation failed", fields: { "selected_offers.12": expect.any(String) } });
-      expect(result).toEqual(atBase);
-      console.info(`N4 a1019481 and current, section ${id} (${public_id}): ${JSON.stringify(atBase.json)}`);
+      // contract R-N4, L10-35: the retained paused mapping now saves with a row warning.
+      expect(result.status, JSON.stringify(result.json.fields)).toBe(200);
+      const index = body.answer_maps.findIndex(map => map.offer_id === 12);
+      expect(index).toBeGreaterThanOrEqual(0);
+      expect(result.json.problems).toContainEqual({
+        path: `answer_maps[${index}].offer_id`, scope: "mapping", severity: "warning",
+        message: "This offer is paused — it receives nothing until you turn it back on.",
+      });
     } else {
       expect(atBase.status, JSON.stringify(atBase.json.fields)).toBe(200);
       expect(result.status, JSON.stringify(result.json.fields)).toBe(200);
