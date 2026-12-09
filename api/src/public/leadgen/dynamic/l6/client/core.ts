@@ -1,7 +1,9 @@
 import type { LgPublicConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import type { answerRefNames } from "../../l1/answer-key";
 import type { ScopedVars } from "../../l1/client/fill";
-import { EVENT_DYN_VARS, EVENT_UNIT_CHOSEN, EVENT_VISUAL_FINISHED } from "../../shared/actions";
+import { notifyVars } from "../../l1/client/resolve";
+import { DYN_READY_GLOBAL, EVENT_DYN_VARS, EVENT_UNIT_CHOSEN, EVENT_VISUAL_FINISHED } from "../../shared/actions";
 import { markRuleHost } from "../../shared/part-rule";
 import type { ValueRef, VisualKind, VisualProps } from "../visual-model";
 import type { TextComponent, VisualFormatters } from "./pack-text";
@@ -31,6 +33,7 @@ export interface VisualCtx {
   props: VisualProps;
   section: string;
   value(ref?: ValueRef): number | undefined;
+  publishShownCount(count: number): void;
   nonnumericLabel(ref?: ValueRef): string | undefined;
   text(raw?: string): string;
   format(value: unknown, ref?: ValueRef, defaultFormat?: string, fallback?: string): string;
@@ -42,7 +45,12 @@ export interface VisualCtx {
 // A drawer with a value scale can report exactly how much it painted on this frame.
 export type Drawer = (ctx: VisualCtx) => { frame(t: number, refreshing?: boolean): number | void };
 declare const window: Window & {
-  __LG_DYN__: LgDynRuntime & { l6Drawers?: Map<VisualKind, Drawer>; l6Text: VisualFormatters };
+  __LG_DYN__: LgDynRuntime & {
+    l6Drawers?: Map<VisualKind, Drawer>;
+    l6Text: VisualFormatters;
+    answerRefNames: typeof answerRefNames;
+  };
+  [DYN_READY_GLOBAL]?: Record<string, unknown>;
 };
 // Each pack is a separate script. Keep one drawer registry per page runtime.
 // Node imports of chart helpers use a local registry.
@@ -80,7 +88,7 @@ function scoped<T>(runtime: LgDynRuntime, host: HTMLElement, read: () => T): T {
   }
 }
 
-function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProps, host: HTMLElement, root: HTMLElement, config?: LgPublicConfig): VisualCtx {
+function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProps, host: HTMLElement, root: HTMLElement, part: string, config?: LgPublicConfig): VisualCtx {
   const override = "--lg-dyn-visual-line";
   // The part's own colour is fixed when it renders. An inherited one is read
   // per draw: a ranked list item can set or change it after this part rendered.
@@ -109,6 +117,16 @@ function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProp
       if ("var" in ref) values.set(ref.var, raw);
       const n = numericValue(raw);
       return Number.isFinite(n) ? n : undefined;
+    },
+    publishShownCount(count) {
+      const [name] = window.__LG_DYN__.answerRefNames({ question_id: part });
+      if (!this.section || !name) return;
+      const ref = `ready:bars_shown_${this.section}_${name}`;
+      const ready = window[DYN_READY_GLOBAL] ??= {};
+      if (ready[ref] === count) return;
+      ready[ref] = count;
+      // Value listeners can redraw this same chart. Finish its current draw first.
+      void Promise.resolve().then(() => notifyVars([ref]));
     },
     nonnumericLabel(ref) {
       if (!ref || !("var" in ref)) return;
@@ -366,7 +384,7 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
       const part = comp.dyn_id ?? host.getAttribute("data-lg-dyn-id") ?? comp.question_id;
       const byHost = parts.get(part) ?? new WeakMap<HTMLElement, Visual>();
       const root = visualRoot(host);
-      const ctx = context(runtime, comp, props, host, root, config);
+      const ctx = context(runtime, comp, props, host, root, part, config);
       byHost.set(host, visual(runtime, ctx, root, part, drawer));
       parts.set(part, byHost);
       return true;
