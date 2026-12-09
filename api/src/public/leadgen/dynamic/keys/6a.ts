@@ -528,4 +528,13 @@ export const KEYS_6A: readonly KeyDef[] = [
     status: "new",
     backs: ["screen-settings/look/background"],
   },
+  {
+    id: "K6a-50",
+    record: "part",
+    path: "props.dyn.label_for_input",
+    type: "boolean",
+    owner: "6a",
+    status: "new",
+    backs: ["part-email/content/question-label", "part-phone/content/question-label"],
+  },
 ];

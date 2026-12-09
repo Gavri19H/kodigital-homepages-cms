@@ -3586,6 +3586,7 @@ function renderTextInput(
   ctx?: LeadgenSectionRenderCtx,
   slot = "",
   fallbackPlaceholder?: string,
+  contactLabelHtml?: string,
 ): string {
   const placeholder = propStr(node, "placeholder") ?? fallbackPlaceholder;
   const maxLen = propNum(node, "maxLen");
@@ -3599,7 +3600,7 @@ function renderTextInput(
   // ADDITIVE: absent/empty ⇒ "" ⇒ no <label> node at all, so every field
   // WITHOUT an authored label renders byte-identically to pre-P1b (the fast
   // path below still returns the bare input; the boxed path concatenates "").
-  const fieldLabel = labelLine(node);
+  const fieldLabel = contactLabelHtml ?? labelLine(node);
   // Base border lives in the scoped chrome CSS (.lg-input) — not inline — so
   // the :focus / [aria-invalid] state rules win by cascade (no !important).
   // An authored design_overrides.border_color rides the `--lg-field-border`
@@ -3762,13 +3763,30 @@ export function renderCurrencyInputQuestion(
     fieldHelperLine(node)
   );
 }
+function contactInputLabel(node: LeadgenComponentNode, fallback: "Email" | "Phone") {
+  const dyn = node.props?.dyn;
+  if (typeof dyn !== "object" || dyn === null || !("label_for_input" in dyn) || dyn.label_for_input !== true) return;
+
+  let caption = propStr(node, "label");
+  if (!caption?.trim()) {
+    // A mask scaffold is a typing hint. Only an authored placeholder or name suppresses the fallback.
+    if (propStr(node, "placeholder")?.trim() || propStr(node, "ariaLabel")?.trim()) return;
+    caption = fallback;
+  }
+  // Question IDs are unique within one section. Copied sections can share them on the same page.
+  const inputId = "lg-contact-" + crypto.randomUUID();
+  return { inputId, html: `<label class="lg-label"${attr("for", inputId)}>${esc(caption)}</label>` };
+}
+
 export function renderEmailInputQuestion(
   node: LeadgenComponentNode,
   design: DefaultFunnelDesign,
   ctx?: LeadgenSectionRenderCtx,
   slot = "",
 ): string {
-  return renderTextInput(node, design, "email", ` inputmode="email" autocomplete="email"`, ctx, slot);
+  const label = contactInputLabel(node, "Email");
+  const extra = ` inputmode="email" autocomplete="email"` + attr("id", label?.inputId);
+  return renderTextInput(node, design, "email", extra, ctx, slot, undefined, label?.html);
 }
 // Rework §6.9/M8: the compiled mask scaffold (e.g. "(___) ___-____") + digit
 // count off props.phone_format.mask.pattern — parsed through the SAME
@@ -3795,6 +3813,7 @@ export function renderPhoneInputQuestion(
   slot = "",
 ): string {
   const mask = phoneMaskScaffold(node);
+  const label = contactInputLabel(node, "Phone");
   // Rework §6.9: the compiled scaffold rides as a fallback placeholder (an
   // authored props.placeholder always wins — additive) + two data hooks
   // (scaffold + digit count) S2.3's fill behavior reads directly off the DOM,
@@ -3803,8 +3822,9 @@ export function renderPhoneInputQuestion(
   // fallback argument below is "" / undefined ⇒ byte-identical to pre-§6.9.
   const extra =
     ` inputmode="tel" autocomplete="tel"` +
-    (mask !== undefined ? attr("data-lg-mask-scaffold", mask.scaffold) + attr("data-lg-mask-digits", mask.digitCount) : "");
-  return renderTextInput(node, design, "tel", extra, ctx, slot, mask?.scaffold);
+    (mask !== undefined ? attr("data-lg-mask-scaffold", mask.scaffold) + attr("data-lg-mask-digits", mask.digitCount) : "") +
+    attr("id", label?.inputId);
+  return renderTextInput(node, design, "tel", extra, ctx, slot, mask?.scaffold, label?.html);
 }
 export function renderDateQuestion(
   node: LeadgenComponentNode,

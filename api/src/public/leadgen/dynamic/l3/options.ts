@@ -758,7 +758,18 @@ export const scratchOption = optionGroup<ScratchOptions>(
   },
 );
 
+// Contact captions and their input IDs are rendered on the server.
+const labelForInputOption: DynOptionGroupDef = {
+  lane: "l3", key: "label_for_input", forTypes: ["EmailInputQuestion", "PhoneInputQuestion"], packs: [],
+  validate(value) {
+    return typeof value === "boolean" ? [] : [
+      { path: "", code: "invalid_l3_option", message: "Choose whether to label the contact field." },
+    ];
+  },
+  project: () => undefined,
+};
+
 export const l3OptionGroups = [
   countUpOption, mediaOption, compareOption, showAsOption, limitOption, stickOption, pullUpOption, overPictureOption,
-  highlightOption, clampOption, iconListOption, cornerOption, stepsOption, scratchOption, cardColourOption,
+  highlightOption, clampOption, iconListOption, cornerOption, stepsOption, scratchOption, cardColourOption, labelForInputOption,
 ];

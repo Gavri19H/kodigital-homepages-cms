@@ -80,8 +80,8 @@ afterEach(__resetDynamicRegistryForTests);
 describe("registered L3 options on existing parts", () => {
   it("registers the L3 groups", () => {
     const keys = dynOptionGroups().filter(group => group.lane === "l3").map(group => group.key);
-    // highlight and icon_list (W3) are drawn by the server renderer only, so they have no projection fixture.
-    expect(keys.sort()).toEqual([...fixtures.map(row => row.key), "highlight", "icon_list"].sort());
+    // contract A17, L6a-08. These three options render on the server and have no projection fixture.
+    expect(keys.sort()).toEqual([...fixtures.map(row => row.key), "highlight", "icon_list", "label_for_input"].sort());
   });
 
   for (const { key, pack, types, additionalTypes = [], value } of fixtures) {
