@@ -35,7 +35,30 @@ export const CHOICE_SEL = "[data-lg-choice]";
 export function toggleHidden(el: Element, visible: boolean): void {
   /*LG_DYN*/ if (__LG_DYN__) {
     const show = (el as LgDynSectionHost).lgShow;
-    if (show && (el as HTMLElement).hidden === visible) show(visible);
+    if (show) {
+      if ((el as HTMLElement).hidden === visible) show(visible);
+    } else if (el.hasAttribute("data-lg-question")) {
+      const box = el.closest<HTMLElement>(".lg-field-boxed");
+      if (box && box.hidden === visible) {
+        // Both boxed presets set display:block inline, which outranks [hidden].
+        box.style.display = visible ? "block" : "";
+        box.hidden = !visible;
+      }
+      // Dropdown captions sit outside the box. Other choice and amount captions flank the host itself.
+      const field = box ?? el;
+      let label = field.previousElementSibling;
+      if (label?.hasAttribute("data-l2-choice-units")) {
+        toggleHidden(label, visible);
+        label = label.previousElementSibling;
+      }
+      if (label?.classList.contains("lg-label")) toggleHidden(label, visible);
+      let helper = field.nextElementSibling;
+      if (helper?.getAttribute("data-l2-toast") === "inline") helper = helper.nextElementSibling;
+      while (helper?.classList.contains("lg-field-help")) {
+        toggleHidden(helper, visible);
+        helper = helper.nextElementSibling;
+      }
+    }
   } /*END_LG_DYN*/
   if (visible) el.removeAttribute("hidden");
   else el.setAttribute("hidden", "");
