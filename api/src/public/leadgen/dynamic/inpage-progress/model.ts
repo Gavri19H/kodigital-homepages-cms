@@ -6,6 +6,9 @@ export type InPageProgressProps = {
   look?: ProgressLook;
   current_step_from?: "screens" | "value";
   current_step_value?: VarRef;
+  fills_current_step?: "on_open" | "at_once";
+  fill_seconds?: number;
+  current_step_motion?: "still" | "pulses_once" | "keeps_pulsing";
 };
 
 type Issue = { path: string; code: string; message: string };
@@ -45,6 +48,24 @@ export function readProgressProps(props: unknown, issues: Issue[] = []): InPageP
       });
     } else if (key === "current_step_value") {
       if (typeof value === "string" && parseVarRef(value)) result.current_step_value = value;
+    } else if (key === "fills_current_step") {
+      if (value === "on_open" || value === "at_once") result.fills_current_step = value;
+      else issues.push({
+        path: "props.fills_current_step", code: "invalid_progress_fill",
+        message: "Choose On open or At once for the progress fill.",
+      });
+    } else if (key === "fill_seconds") {
+      if (typeof value === "number" && value >= 0.1 && value <= 5) result.fill_seconds = value;
+      else issues.push({
+        path: "props.fill_seconds", code: "invalid_progress_duration",
+        message: "Enter a fill time from 0.1 to 5 seconds.",
+      });
+    } else if (key === "current_step_motion") {
+      if (value === "still" || value === "pulses_once" || value === "keeps_pulsing") result.current_step_motion = value;
+      else issues.push({
+        path: "props.current_step_motion", code: "invalid_progress_pulse",
+        message: "Choose Still, Pulses once or Keeps pulsing for the current step.",
+      });
     } else if (key !== "dyn") { // The shared section validator owns props.dyn.
       issues.push({ path: `props.${key}`, code: "unknown_progress_prop", message: `In-page progress has no setting named '${key}'.` });
     }
