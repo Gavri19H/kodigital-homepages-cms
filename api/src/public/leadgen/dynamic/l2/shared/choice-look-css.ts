@@ -4,8 +4,17 @@ import type { ChoiceLook as BaseChoiceLook } from "./types";
 // that read L2_KEYS build byte-identical.
 export const CHOICE_LOOK_KEY = "choice_look";
 
+// Pick motion (K5a-08/K5a-09) and the lookup box fill (K5b-27, behaviour in lane 5b): one group.
+export const ANSWER_MOTION_KEY = "answer_motion";
+export const PICK_PLAY = "data-l2-play";
+export interface AnswerMotion {
+  picked?: "none" | "pop" | "tick_draws" | "glow" | "zoom_the_photo";
+  ticked?: "none" | "tick_draws" | "pop";
+  lookup_fills_boxes?: "none" | "one_by_one" | "fade";
+}
+
 export type AnswerLook = "list_circles" | "picture_right" | "list_ticks" | "side_by_side" | "stacked" | "big_cards" | "pills";
-export type ChoiceLook = BaseChoiceLook & { look?: AnswerLook };
+export type ChoiceLook = BaseChoiceLook & { look?: AnswerLook; order?: "no_first" | "yes_first" };
 
 // Pills and side-by-side use the existing part presentation. Car looks keep
 // their original attribute, including the circle list shared by both pickers.
@@ -22,6 +31,7 @@ export const ANSWER_GAP = "--lg-l2-answer-gap";
 // The default theme's phone breakpoint (designs/default-funnel/tokens.ts
 // breakpoints.mobileMax). A test keeps the two equal.
 export const PHONE_MAX = "480px";
+const brand = "var(--lg-dyn-role-brand_primary,var(--lg-role-brand_primary,var(--lg-primary,currentColor)))";
 
 // Layout rules for the answer-layout settings. The attributes come from the
 // server markup, so these rules also serve a script-free preview.
@@ -33,6 +43,8 @@ export function choiceLookCss(): string {
   const row = `${list} > button[data-lg-choice]`;
   const ticks = '[data-component-type][data-l2-look="list_ticks"]';
   const tickRow = `${ticks} > button[data-lg-choice]`;
+  // Circle rows take their height from the label and the active theme's padding.
+  const rowLayout = "grid-column:1 / -1;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:var(--lg-space-sm,.5rem)";
   // A placed icon can give a button its own flex direction and order. Keep
   // the new lists horizontal with the selection marker ahead of the icon.
   const mediaRow = `[data-l2-place]:not([data-lg-vehicle]):is(${list},${ticks}) > button[data-lg-choice]:not([hidden])`;
@@ -44,7 +56,6 @@ export function choiceLookCss(): string {
   const media = ":is(.lg-card-img,.lg-card-img-placeholder,.lg-card-icon,.lg-l2-media)";
   const subtitle = ":is(.lg-card-desc,.lg-tscard-subtitle,.lg-l2-sub)";
   const markers = ":is(.lg-check-hollow,.lg-check-badge,.lg-card-check,.lg-card-logo)";
-  const brand = "var(--lg-dyn-role-brand_primary,var(--lg-role-brand_primary,var(--lg-primary,currentColor)))";
   // The ring separates the brand dot from a selected answer with the same fill.
   const card = "var(--lg-dyn-role-card_background,var(--lg-role-card_background,var(--lg-card,transparent)))";
   // Any answer part: the label sits right before the marked part, before the
@@ -52,13 +63,14 @@ export function choiceLookCss(): string {
   const hidden = "[data-l2-label=hidden]";
   return `
 .lg-label:has(+${hidden},+*>${hidden},+[data-l2-choice-units]+${hidden}),.lg-label:has(+${group}[data-l2-label=hidden]){position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-${row}:not([hidden]),${tickRow}:not([hidden]),${list} > button[data-lg-other-trigger]:not([hidden]),${picture} > button[data-lg-other-trigger]:not([hidden]){grid-column:1 / -1;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:var(--lg-space-sm,.5rem);min-height:2.75rem;padding:.5rem .75rem;text-align:start}
+${row}:not([hidden]){${rowLayout};box-sizing:border-box;width:100%;min-width:0;min-height:0;overflow-wrap:anywhere;text-align:left}
+${tickRow}:not([hidden]),${list} > button[data-lg-other-trigger]:not([hidden]),${picture} > button[data-lg-other-trigger]:not([hidden]){${rowLayout};min-height:2.75rem;padding:.5rem .75rem;text-align:start}
 ${mediaRow}{flex-direction:row}
 ${mediaRow}::before{order:-2}
 ${row} > ${markers},${tickRow} > ${markers}{position:absolute;visibility:hidden}
 ${row}::before,${tickRow}::before{content:"";box-sizing:border-box;flex:none;width:1em;height:1em;border:2px solid var(--lg-dyn-role-border,var(--lg-role-border,var(--lg-border,currentColor)));border-radius:50%}
 ${tickRow}::before{order:-2;border-radius:0}
-${row}[aria-checked="true"]::before,${tickRow}[aria-checked="true"]::before{border-color:${brand};background-color:${brand};box-shadow:inset 0 0 0 2px ${card}}
+${row}[aria-checked="true"]::before,${row}.lg-selected::before,${tickRow}[aria-checked="true"]::before{border-color:${brand};background-color:${brand};box-shadow:inset 0 0 0 2px ${card}}
 ${tickRow}[aria-checked="true"]::before{content:"✓" / "";display:grid;place-content:center;line-height:1;color:var(--lg-dyn-role-button_primary_text,var(--lg-role-button_primary_text,${card}));box-shadow:0 0 0 1px ${card}}
 
 ${pictureRow}{
@@ -78,6 +90,7 @@ ${pictureRow} > ${media}{
 }
 ${pictureRow} > .lg-card-icon > svg,${pictureRow} > .lg-l2-media > :is(img,svg){width:100%;height:100%;object-fit:contain}
 .lg-yesno[data-l2-look="stacked"] > button[data-lg-choice]{grid-column:1 / -1;width:100%}
+.lg-yesno[data-l2-order="no_first"] > button[data-lg-choice="false"]{order:-1}
 .lg-answer-group.lg-yesno[data-l2-look="big_cards"] > button[data-lg-choice]{display:flex;align-items:center;justify-content:center;min-height:8.75rem;text-align:center}
 @media (max-width:${PHONE_MAX}){
 ${cols}{grid-template-columns:repeat(var(--lg-l2-phone-cols),minmax(0,1fr))}
@@ -94,11 +107,49 @@ ${sub}:is([aria-checked=true],[aria-pressed=true])>.lg-l2-sub{color:inherit}
 
 // A pending component (or enclosing part) starts its answers when L5 lets it enter.
 const enteringAnswer = `[data-l2-motion="one_by_one"] > :is(${ANSWER_BUTTONS}):not([data-lg-motion="pending"] *)`;
+const enter = "lg-dyn-enter var(--lg-dyn-motion-ms) var(--lg-dyn-motion-ease)";
+const stagger = `calc(var(${ANSWER_INDEX}) * var(${ANSWER_GAP},0.4s))`;
 export const answerRevealCss = `
 @keyframes lg-l2-answer-show{from{visibility:hidden}to{visibility:visible}}
 ${enteringAnswer}{
-  animation:lg-dyn-enter var(--lg-dyn-motion-ms) var(--lg-dyn-motion-ease) backwards,lg-l2-answer-show 0s backwards;
-  animation-delay:calc(var(${ANSWER_INDEX}) * var(${ANSWER_GAP},0.4s))
+  animation:${enter} backwards,lg-l2-answer-show 0s backwards;
+  animation-delay:${stagger}
 }
 @media (prefers-reduced-motion: reduce){${enteringAnswer}{animation:none}}
 `;
+
+// Installed only for a part with an active pick or tick effect. Keep existing
+// choice marks when present and draw a temporary check for unmarked buttons.
+export function pickMotionCss(): string {
+  const time = "var(--lg-dyn-motion-ms,var(--lg-transition-step))";
+  const button = `[data-lg-choice].lg-selected[${PICK_PLAY}]`;
+  const box = `[data-l2-tick]:checked[${PICK_PLAY}]`;
+  const draw = '[data-l2-picked="tick_draws"]';
+  const tickBox = `[data-l2-ticked="tick_draws"] ${box}`;
+  const mark = ":is(.lg-check-badge,.lg-card-check)";
+  const fallbackTick = `${draw}:not([data-l2-look="list_ticks"]) ${button}:not(:has(> ${mark}))::after,${draw}[data-l2-look="list_circles"] ${button}::after`;
+  const ink = "var(--lg-dyn-role-button_primary_text,var(--lg-role-button_primary_text,var(--lg-card,currentColor)))";
+  return `
+@media (prefers-reduced-motion:no-preference){
+@keyframes lg-l2-pick-pop{50%{scale:1.06}}
+@keyframes lg-l2-pick-glow{50%{box-shadow:0 0 .75em .15em ${brand}}}
+@keyframes lg-l2-pick-draw{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+@keyframes lg-l2-pick-zoom{50%{scale:1.1}}
+${enteringAnswer}[${PICK_PLAY}]{--lg-l2-pick-entry:${enter} ${stagger} backwards,lg-l2-answer-show 0s ${stagger} backwards}
+[data-l2-picked="pop"] ${button},[data-l2-ticked="pop"] ${box}{animation:var(--lg-l2-pick-entry,none),lg-l2-pick-pop ${time} ease-out}
+[data-l2-picked="glow"] ${button}{animation:var(--lg-l2-pick-entry,none),lg-l2-pick-glow ${time} ease-out}
+[data-l2-picked="zoom_the_photo"] ${button}{overflow:hidden}
+[data-l2-picked="zoom_the_photo"] ${button} img.lg-card-img{animation:lg-l2-pick-zoom ${time} ease-out}
+${draw} ${button},${tickBox}{position:relative}
+${tickBox}:not([role="switch"]){-webkit-appearance:none;appearance:none;box-sizing:border-box;border-radius:.2em;background:${brand}}
+${fallbackTick},${tickBox}::after{
+  content:"✓" / "";position:absolute;pointer-events:none;display:grid;place-items:center;
+  line-height:1;color:${ink};background:${brand};animation:lg-l2-pick-draw ${time} ease-out
+}
+${fallbackTick}{inset-block-start:.2em;inset-inline-end:.2em;width:1.15em;height:1.15em;border-radius:50%}
+${tickBox}::after{inset:0;background:transparent}
+${tickBox}[role="switch"]::after{inset-inline-end:50%}
+${draw} ${button} > ${mark},${draw}[data-l2-look="list_ticks"] ${button}::before{animation:lg-l2-pick-draw ${time} ease-out}
+}
+`;
+}

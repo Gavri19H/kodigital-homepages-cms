@@ -1,7 +1,8 @@
 import { readVehicleSource } from "../../../../leadgen/vehicles/props";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { isChoiceType, L2_LABEL_TYPES } from "./shared/answer-label";
-import { CHOICE_LOOK_KEY, choiceLookAttribute, choiceLookCss, type AnswerLook, type ChoiceLook } from "./shared/choice-look-css";
+import { ANSWER_MOTION_KEY, CHOICE_LOOK_KEY, choiceLookAttribute, choiceLookCss, type AnswerLook, type AnswerMotion, type ChoiceLook } from "./shared/choice-look-css";
+import { L2_CHOICE_TYPES, L2_KEYS } from "./shared/types";
 
 export type { ChoiceLook };
 
@@ -59,6 +60,18 @@ function readChoiceLook(raw: unknown, node: Record<string, unknown>, issues: Dyn
       issues.push(invalid("look", "Pick a look from the pictures for this part."));
     }
   }
+  if (raw.order !== undefined) {
+    const dyn = isRecord(node.props) ? node.props.dyn : undefined;
+    if (node.type !== "TwoButtonYesNo") {
+      issues.push(invalid("order", "Answer order here is for Yes / No buttons only."));
+    } else if (isRecord(dyn) && Object.hasOwn(dyn, L2_KEYS.tickBox)) {
+      issues.push(invalid("order", "A tick box has no answer buttons to reorder."));
+    } else if (raw.order === "no_first" || raw.order === "yes_first") {
+      look.order = raw.order;
+    } else {
+      issues.push(invalid("order", "Choose No first or Yes first."));
+    }
+  }
   if (!Object.keys(look).length) {
     if (!issues.length) issues.push(invalid("", "Choose at least one answer layout setting or clear them."));
     return undefined;
@@ -88,6 +101,7 @@ export const groups: DynOptionGroupDef[] = [
         ...(look.phone_cols && { "data-l2-phone-cols": String(look.phone_cols) }),
         ...(look.subtitles && { "data-l2-subtitles": "" }),
         ...(layout && { "data-l2-look": layout }),
+        ...(look.order === "no_first" && { "data-l2-order": look.order }),
       };
     },
   },
@@ -98,5 +112,75 @@ export function usesChoiceLook(node: Record<string, unknown>): boolean {
   return !!dyn && Object.hasOwn(dyn, CHOICE_LOOK_KEY) && (L2_LABEL_TYPES as readonly unknown[]).includes(node.type) &&
     readChoiceLook(dyn[CHOICE_LOOK_KEY], node, []) !== undefined;
 }
+
+function hasTickBox(node: Record<string, unknown>): boolean {
+  const dyn = isRecord(node.props) ? node.props.dyn : undefined;
+  return isRecord(dyn) && Object.hasOwn(dyn, L2_KEYS.tickBox);
+}
+
+function acceptsPicked(node: Record<string, unknown>, value: unknown): value is NonNullable<AnswerMotion["picked"]> {
+  if (node.type === "TwoButtonYesNo") {
+    return !hasTickBox(node) && (value === "none" || value === "pop" || value === "glow");
+  }
+  if (!isChoiceType(node.type)) return false;
+  if (value === "none" || value === "pop" || value === "tick_draws") return true;
+  // Car logo tiles use the picture grid renderer but draw the Car motion picker.
+  const picture = node.type === "ImageCardAnswerGrid" && readVehicleSource(node.type, node.props) === null;
+  return value === (picture ? "zoom_the_photo" : "glow");
+}
+
+function readAnswerMotion(raw: unknown, node: Record<string, unknown>, issues: DynIssue[]): AnswerMotion | undefined {
+  const bad = (path: string, message: string) => issues.push({ path, code: "invalid_answer_motion", message });
+  if (!isRecord(raw)) {
+    bad("", "Choose the answer motion or clear it.");
+    return undefined;
+  }
+  const motion: AnswerMotion = {};
+  const { picked, ticked, lookup_fills_boxes } = raw;
+  if (picked !== undefined) {
+    if (acceptsPicked(node, picked)) motion.picked = picked;
+    else bad("picked", "Choose a picked-answer motion available on this part.");
+  }
+  if (ticked !== undefined) {
+    if (node.type !== "TwoButtonYesNo" || !hasTickBox(node)) bad("ticked", "The ticked motion is for the tick box only.");
+    else if (ticked === "none" || ticked === "tick_draws" || ticked === "pop") motion.ticked = ticked;
+    else bad("ticked", "Choose None, Tick draws in or Pop.");
+  }
+  if (lookup_fills_boxes !== undefined) {
+    if (node.type !== "AddressAutocompleteQuestion") bad("lookup_fills_boxes", "The box fill motion is for address lookup only.");
+    else if (lookup_fills_boxes === "none" || lookup_fills_boxes === "one_by_one" || lookup_fills_boxes === "fade") {
+      motion.lookup_fills_boxes = lookup_fills_boxes;
+    }
+    else bad("lookup_fills_boxes", "Choose None, One by one or Fade.");
+  }
+  for (const key of Object.keys(raw)) {
+    if (key !== "picked" && key !== "ticked" && key !== "lookup_fills_boxes") bad(key, "This answer motion setting does not exist.");
+  }
+  if (!Object.keys(motion).length) {
+    if (!issues.length) bad("", "Choose at least one answer motion or clear it.");
+    return undefined;
+  }
+  return motion;
+}
+
+groups.push({
+  lane: "l2",
+  key: ANSWER_MOTION_KEY,
+  forTypes: [...L2_CHOICE_TYPES, "TwoButtonYesNo", "AddressAutocompleteQuestion"],
+  packs: ["l2-choice"],
+  validate(value, node) {
+    const issues: DynIssue[] = [];
+    readAnswerMotion(value, node, issues);
+    return issues;
+  },
+  project: (value, node) => readAnswerMotion(value, node, []),
+  serverAttrs(value, node): Record<string, string> {
+    const motion = readAnswerMotion(value, node, []);
+    return {
+      ...(motion?.picked && { "data-l2-picked": motion.picked }),
+      ...(motion?.ticked && { "data-l2-ticked": motion.ticked }),
+    };
+  },
+});
 
 export { choiceLookCss };

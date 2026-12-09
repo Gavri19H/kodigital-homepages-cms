@@ -12,7 +12,7 @@ export const showAsGroup: DynInspectorGroup = {
       <label class="lg-check"><input type="radio" id="lg-l7-show-as-popup" name="lg-l7-show-as" value="popup"> Pop-up</label>
     </div>
     <p class="form-help" id="lg-l7-show-as-help">A pop-up is not a step and does not go on a page. Add it in Quote › Pop-ups, where you choose when it opens; a button or a linked word can open it too.</p>
-    <p class="form-help" id="lg-l7-show-as-warning" hidden>Answers typed into a pop-up are not saved with the visitor's answers.</p>`,
+    <p class="form-help" id="lg-l7-show-as-warning" hidden>Answers inside a pop-up are saved and sent once it is opened.</p>`,
   script: `
     window.__LG_STUDIO_DYN__.group('l7_show_as', {
       populate: function (state, root) {
@@ -24,10 +24,14 @@ export const showAsGroup: DynInspectorGroup = {
         var popup = state.display_mode === 'popup';
         root.querySelector('#lg-l7-show-as-screen').checked = !popup;
         root.querySelector('#lg-l7-show-as-popup').checked = popup;
+        root.lgShowAsPopup = popup;
         root.querySelector('#lg-l7-show-as-warning').hidden = !hasQuestion(state.content && state.content.components);
       },
       collect: function (state, root) {
-        state.display_mode = root.querySelector('#lg-l7-show-as-popup').checked ? 'popup' : 'screen';
+        var popup = root.querySelector('#lg-l7-show-as-popup').checked;
+        if (popup === root.lgShowAsPopup) { return; }
+        state.display_mode = popup ? 'popup' : 'screen';
+        root.lgShowAsPopup = popup;
       }
     });`,
 };

@@ -159,7 +159,8 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
     const ui = await page();
     expect(ui.field(themeField).getAttribute("data-insp-unavailable")).toBeNull();
     expect(ui.input(themeField).value).toBe("fill");
-    expect([...ui.providers.keys()].sort()).toEqual(["frame", "funnel-theme", "quote-area:popups", "quote-area:progress", "theme"]);
+    // contract screen-settings, L10-29
+    expect([...ui.providers.keys()].sort()).toEqual(["frame", "funnel-theme", "quote-area:flow", "quote-area:popups", "quote-area:progress", "theme"]);
     expect(studioRecordsScript()).not.toMatch(/=>|\x60|\b(?:const|let|async|await)\b/);
     const provider = ui.providers.get("funnel-theme")!;
     const loaded = provider.read();

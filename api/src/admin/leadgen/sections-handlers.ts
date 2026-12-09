@@ -838,7 +838,13 @@ export async function listSectionsHandler(c: AdminContext): Promise<Response> {
 
 type DynamicSectionColumns = Pick<LeadgenSectionRow, "display_mode" | "continue_timing_json" | "dyn_json">;
 
-function parseDynamicSectionFields(body: Record<string, unknown>, errors: FieldErrors): DynamicSectionColumns {
+function hasButtonTimingFields(value: unknown): value is Record<string, unknown> {
+  return isRecord(value) && (Object.hasOwn(value, "part") || Object.hasOwn(value, "until"));
+}
+
+function parseDynamicSectionFields(
+  body: Record<string, unknown>, errors: FieldErrors, content?: LeadgenSectionContent,
+): DynamicSectionColumns {
   const columns: DynamicSectionColumns = {};
   function addIssues(base: string, issues: DynIssue[]): void {
     for (const issue of issues) {
@@ -861,6 +867,13 @@ function parseDynamicSectionFields(body: Record<string, unknown>, errors: FieldE
       errors.continue_timing = "Continue timing must be an object. Use null to clear it.";
     }
     if (timing !== null) {
+      if (hasButtonTimingFields(timing)) {
+        const field = dynSectionFields().find(def => def.key === "continue_timing");
+        if (field) addIssues("continue_timing", field.validate(timing));
+        if (typeof timing.part === "string" && content && !flattenComponents(content.components).some(node => node.question_id === timing.part)) {
+          errors["continue_timing.part"] = "Choose a part on this screen.";
+        }
+      }
       for (const validator of dynContinueTimingValidators()) {
         addIssues("continue_timing", validator.validate(timing));
       }
@@ -871,6 +884,10 @@ function parseDynamicSectionFields(body: Record<string, unknown>, errors: FieldE
       errors.dyn = "Dynamic section settings must be an object.";
     } else {
       for (const [key, value] of Object.entries(body.dyn)) {
+        if (key === "continue_timing" && hasButtonTimingFields(value)) {
+          errors["dyn.continue_timing"] = "Save these button settings in the section’s continue timing.";
+          continue;
+        }
         const field = dynSectionFields().find(def => def.key === key);
         if (!field) {
           errors[`dyn.${key}`] = `Unknown dynamic section setting "${key}".`;
@@ -921,7 +938,7 @@ async function prepareSave(
 ): Promise<SaveOutcome> {
   ensureDynamicRegistered();
   const { errors, value, problems } = validateSection(body);
-  const dyn = parseDynamicSectionFields(body, errors);
+  const dyn = parseDynamicSectionFields(body, errors, value?.content);
   if (value === null || Object.keys(errors).length > 0) {
     return { errors };
   }
@@ -2432,6 +2449,13 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     if (frame.composition !== null) {
       sectionCtx.continue_placement = frame.composition.frame.section_slot.continue_placement;
       sectionCtx.continue_style_role = frame.composition.frame.section_slot.continue_style_role;
+      if (body["match_live"] === true) {
+        // The live parser preserves positional dynamic part IDs before the
+        // top-level frame-scope filter in serve.ts:1059–1060.
+        const { parseSectionComponents } = await import("../../public/leadgen/config-dto");
+        const nodes = parseSectionComponents(typeof rawContent === "string" ? rawContent : JSON.stringify(content));
+        content.components = nodes.filter((n) => COMPONENT_CATALOG[n.type]?.scope !== "frame");
+      }
     }
   }
   // v3.1 §7/§12 (adversarial review MAJOR-1): thread the resolved theme_

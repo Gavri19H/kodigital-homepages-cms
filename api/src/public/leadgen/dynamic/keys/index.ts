@@ -1,3 +1,4 @@
+import { KEYS_2 } from "./2";
 import { KEYS_5A } from "./5a";
 import { KEYS_5B } from "./5b";
 import { KEYS_6A } from "./6a";
@@ -35,4 +36,4 @@ export function concatKeys(lists: readonly (readonly KeyDef[])[]): readonly KeyD
   return keys;
 }
 
-export const ALL_KEYS: readonly KeyDef[] = concatKeys([KEYS_5A, KEYS_5B, KEYS_6A, KEYS_6B, KEYS_7A, KEYS_7B, KEYS_8A, KEYS_9A, KEYS_9B, KEYS_10]);
+export const ALL_KEYS: readonly KeyDef[] = concatKeys([KEYS_2, KEYS_5A, KEYS_5B, KEYS_6A, KEYS_6B, KEYS_7A, KEYS_7B, KEYS_8A, KEYS_9A, KEYS_9B, KEYS_10]);

@@ -35,6 +35,23 @@ registerInspectorWidget({
             el.setAttribute(attr, ctx.controlId + '-' + el.getAttribute(attr));
           });
         });
+        // Keep the real inputs inside the shared collector's root and put the
+        // catalogue rows around them. Hidden custom/country panels still own visibility.
+        if (key === 'units' && ctx.config && ctx.config.rows) Object.keys(ctx.config.rows).forEach(function (id) {
+          var row = ctx.covered[id];
+          var block = panel.querySelector(ctx.config.rows[id]);
+          var drawing = row.querySelector('[data-insp-input], .lg-insp-chips, [data-insp-widget-slot]');
+          row.removeChild(drawing);
+          var select = block.querySelector('select');
+          var title = block.querySelector('legend') || (select && select.parentNode);
+          if (title) {
+            title.textContent = row.querySelector('.form-label').textContent;
+            if (select) title.appendChild(select);
+            row.querySelector('.form-label').hidden = true;
+          }
+          Array.from(block.children).forEach(function (child) { if (child.tagName !== 'LEGEND') row.appendChild(child); });
+          block.appendChild(row);
+        });
         slot.removeChild(template);
         return { panel: panel, types: template.getAttribute('data-types').split(' '),
           path: 'props.dyn.' + key, group: dynGroupWidget(key, 'Units') };
@@ -54,15 +71,17 @@ registerInspectorWidget({
       }
       if (!editor) return;
       slot.unitsDraft = cloneRecord(record);
+      slot.unitsOriginal = readPath(slot.unitsDraft, editor.path);
       editor.group.populate(record, slot);
     },
     collect: function (scratch, slot) {
       var editor = slot.unitsEditor;
       if (!editor || editor.types.indexOf(scratch.type) === -1) return;
-      // The group skips a DOM state it already collected (l2/units.ts:249–263).
+      // The Studio group skips a DOM state it already collected.
       // Keep its draft across input, Save and selection flushes, each with a fresh binder scratch.
       editor.group.collect(slot.unitsDraft, slot);
-      writePath(scratch, editor.path, readPath(slot.unitsDraft, editor.path));
+      var units = readPath(slot.unitsDraft, editor.path);
+      writePath(scratch, editor.path, replayValue(slot.unitsOriginal, units, readPath(scratch, editor.path)));
     }
   });`,
   },

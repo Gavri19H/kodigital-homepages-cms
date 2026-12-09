@@ -1,0 +1,2174 @@
+{
+  "spec": {
+    "lane": "3",
+    "entries": [
+      "part-choice",
+      "part-picture-answers",
+      "part-multi-select",
+      "part-yes-no",
+      "part-dropdown",
+      "part-number",
+      "part-slider",
+      "part-date",
+      "part-email",
+      "part-phone",
+      "part-name",
+      "part-address",
+      "part-zip",
+      "part-free-text",
+      "part-amount",
+      "part-car",
+      "part-tick-box",
+      "part-answers-table",
+      "part-question-group",
+      "part-contact"
+    ],
+    "pending": [
+      "part-choice/content/keep-only-this-answer-answers-and-other-last-when-shuffled",
+      "part-choice/content/add-an-other-answer-that-opens-a-longer-list",
+      "part-choice/content/pre-picked-answer",
+      "part-choice/content/units-for-these-answers/units",
+      "part-choice/content/units-for-these-answers/custom-pair-first-unit-saved-second-unit",
+      "part-choice/content/units-for-these-answers/follow-the-unit-picked-on",
+      "part-choice/content/units-for-these-answers/start-in",
+      "part-choice/content/units-for-these-answers/countries-that-start-in-the-second-unit",
+      "part-choice/content/units-for-these-answers/unit-switch-on-the-page",
+      "part-choice/content/units-for-these-answers/switch-sits",
+      "part-choice/style/look",
+      "part-choice/style/width",
+      "part-choice/style/picked-answer-looks",
+      "part-choice/style/question-label-on-the-page",
+      "part-choice/style/show-each-answer-s-small-line-under-its-label",
+      "part-choice/style/pictures-and-icons-on-the-answers/place",
+      "part-choice/style/pictures-and-icons-on-the-answers/size",
+      "part-choice/style/pictures-and-icons-on-the-answers/picture-reaches-the-card-edge",
+      "part-choice/style/pictures-and-icons-on-the-answers/picture-fit",
+      "part-choice/style/more-style/answer-text-colour",
+      "part-choice/style/more-style/height",
+      "part-choice/style/more-style/side-by-side-with-the-next-part",
+      "part-choice/animation/answers-come-in",
+      "part-choice/animation/gap-between-answers",
+      "part-choice/animation/when-an-answer-is-picked",
+      "part-choice/animation/when-the-answer-is-wrong",
+      "part-choice/action/wait-before-moving-on",
+      "part-choice/action/pop-up-to-open",
+      "part-choice/action/only-after-these-answers",
+      "part-choice/action/next-screen-per-answer",
+      "part-choice/action/message-after-an-answer/message-per-answer",
+      "part-picture-answers/content/answers",
+      "part-picture-answers/content/pictures",
+      "part-picture-answers/content/upload-several",
+      "part-picture-answers/content/match-pictures-to-answers",
+      "part-picture-answers/content/create-with-ai-a-matching-set/describe-the-set",
+      "part-picture-answers/content/create-with-ai-a-matching-set/one-picture-per-answer-changing-only",
+      "part-picture-answers/content/create-with-ai-a-matching-set/picture-shape",
+      "part-picture-answers/content/create-with-ai-a-matching-set/ai-style",
+      "part-picture-answers/content/create-with-ai-a-matching-set/background",
+      "part-picture-answers/content/create-with-ai-a-matching-set/btns-8",
+      "part-picture-answers/content/picture-description-for-screen-readers",
+      "part-picture-answers/content/help-line-under-the-answers",
+      "part-picture-answers/content/answer-order",
+      "part-picture-answers/content/keep-only-this-answer-answers-and-other-last-when-shuffled",
+      "part-picture-answers/content/add-a-search-box-above-the-pictures",
+      "part-picture-answers/content/add-an-other-answer-that-opens-a-longer-list",
+      "part-picture-answers/content/pre-picked-answer",
+      "part-picture-answers/content/units-for-these-answers/units",
+      "part-picture-answers/content/units-for-these-answers/custom-pair-first-unit-saved-second-unit",
+      "part-picture-answers/content/units-for-these-answers/follow-the-unit-picked-on",
+      "part-picture-answers/content/units-for-these-answers/start-in",
+      "part-picture-answers/content/units-for-these-answers/countries-that-start-in-the-second-unit",
+      "part-picture-answers/content/units-for-these-answers/unit-switch-on-the-page",
+      "part-picture-answers/content/units-for-these-answers/switch-sits",
+      "part-picture-answers/content/values-from-answers",
+      "part-picture-answers/content/advanced/part-id",
+      "part-picture-answers/content/advanced/raw-part-data",
+      "part-picture-answers/content/advanced/saved-looks",
+      "part-picture-answers/style/look",
+      "part-picture-answers/style/answers-per-row",
+      "part-picture-answers/style/on-phones",
+      "part-picture-answers/style/answer-height",
+      "part-picture-answers/style/width",
+      "part-picture-answers/style/corners",
+      "part-picture-answers/style/gap-between-answers",
+      "part-picture-answers/style/border",
+      "part-picture-answers/style/picked-answer-looks",
+      "part-picture-answers/style/picked-answer-colour",
+      "part-picture-answers/style/answer-text",
+      "part-picture-answers/style/answer-text-weight",
+      "part-picture-answers/style/answer-text-size",
+      "part-picture-answers/style/question-label-on-the-page",
+      "part-picture-answers/style/show-each-answer-s-small-line-under-its-label",
+      "part-picture-answers/style/tile-size",
+      "part-picture-answers/style/picture-shape",
+      "part-picture-answers/style/label-style",
+      "part-picture-answers/style/label-band-colour",
+      "part-picture-answers/style/band-colour-when-picked",
+      "part-picture-answers/style/tick-on-the-picked-tile",
+      "part-picture-answers/style/picture-fit",
+      "part-picture-answers/style/more-style/icon-colour",
+      "part-picture-answers/style/more-style/answer-text-colour",
+      "part-picture-answers/style/more-style/alignment",
+      "part-picture-answers/style/more-style/fine-tune-position-up-to-48-px-each-way",
+      "part-picture-answers/style/more-style/when-it-sits-in-a-row-with-other-parts",
+      "part-picture-answers/style/more-style/width-in-its-row",
+      "part-picture-answers/style/more-style/height",
+      "part-picture-answers/style/more-style/side-by-side-with-the-next-part",
+      "part-picture-answers/style/more-style/pull-up-over-the-part-above",
+      "part-picture-answers/style/more-style/space-above-and-below-overrides-the-section-gap",
+      "part-picture-answers/style/look-for-the-whole-funnel",
+      "part-picture-answers/animation/how-it-appears",
+      "part-picture-answers/animation/starts",
+      "part-picture-answers/animation/extra-wait-before-it-starts",
+      "part-picture-answers/animation/answers-come-in",
+      "part-picture-answers/animation/gap-between-answers",
+      "part-picture-answers/animation/when-an-answer-is-picked",
+      "part-picture-answers/animation/when-the-answer-is-wrong",
+      "part-picture-answers/animation/keeps-drawing-attention",
+      "part-picture-answers/action/save-the-answer-as",
+      "part-picture-answers/action/must-be-answered",
+      "part-picture-answers/action/must-be-answered-only-when",
+      "part-picture-answers/action/if-it-is-not-answered-say",
+      "part-picture-answers/action/show-when",
+      "part-picture-answers/action/where-the-answer-goes",
+      "part-picture-answers/action/after-an-answer",
+      "part-picture-answers/action/wait-before-moving-on",
+      "part-picture-answers/action/pop-up-to-open",
+      "part-picture-answers/action/only-after-these-answers",
+      "part-picture-answers/action/next-screen-per-answer",
+      "part-picture-answers/action/message-after-an-answer/message-per-answer",
+      "part-picture-answers/action/message-after-an-answer/message-look",
+      "part-picture-answers/action/message-after-an-answer/corners",
+      "part-picture-answers/action/message-after-an-answer/where-it-shows",
+      "part-picture-answers/action/message-after-an-answer/stays-for",
+      "part-multi-select/content/answers",
+      "part-multi-select/content/least-picks",
+      "part-multi-select/content/most-picks",
+      "part-multi-select/content/if-the-answer-is-wrong-too-few-picked-say",
+      "part-multi-select/content/pre-picked-answers",
+      "part-multi-select/content/help-line-under-the-answers",
+      "part-multi-select/content/answer-order",
+      "part-multi-select/content/keep-only-this-answer-answers-and-other-last-when-shuffled",
+      "part-multi-select/content/units-for-these-answers/units",
+      "part-multi-select/content/units-for-these-answers/custom-pair-first-unit-saved-second-unit",
+      "part-multi-select/content/units-for-these-answers/follow-the-unit-picked-on",
+      "part-multi-select/content/units-for-these-answers/start-in",
+      "part-multi-select/content/units-for-these-answers/countries-that-start-in-the-second-unit",
+      "part-multi-select/content/units-for-these-answers/unit-switch-on-the-page",
+      "part-multi-select/content/units-for-these-answers/switch-sits",
+      "part-multi-select/content/values-from-answers",
+      "part-multi-select/content/advanced/part-id",
+      "part-multi-select/content/advanced/raw-part-data",
+      "part-multi-select/content/advanced/saved-looks",
+      "part-multi-select/style/look",
+      "part-multi-select/style/answers-per-row",
+      "part-multi-select/style/on-phones",
+      "part-multi-select/style/answer-height",
+      "part-multi-select/style/width",
+      "part-multi-select/style/corners",
+      "part-multi-select/style/gap-between-answers",
+      "part-multi-select/style/border",
+      "part-multi-select/style/picked-answer-looks",
+      "part-multi-select/style/picked-answer-colour",
+      "part-multi-select/style/answer-text",
+      "part-multi-select/style/answer-text-weight",
+      "part-multi-select/style/answer-text-size",
+      "part-multi-select/style/question-label-on-the-page",
+      "part-multi-select/style/show-each-answer-s-small-line-under-its-label",
+      "part-multi-select/style/pictures-and-icons-on-the-answers/place",
+      "part-multi-select/style/pictures-and-icons-on-the-answers/size",
+      "part-multi-select/style/pictures-and-icons-on-the-answers/picture-reaches-the-card-edge",
+      "part-multi-select/style/more-style/icon-colour",
+      "part-multi-select/style/more-style/answer-text-colour",
+      "part-multi-select/style/more-style/alignment",
+      "part-multi-select/style/more-style/fine-tune-position-up-to-48-px-each-way",
+      "part-multi-select/style/more-style/when-it-sits-in-a-row-with-other-parts",
+      "part-multi-select/style/more-style/width-in-its-row",
+      "part-multi-select/style/more-style/height",
+      "part-multi-select/style/more-style/side-by-side-with-the-next-part",
+      "part-multi-select/style/more-style/pull-up-over-the-part-above",
+      "part-multi-select/style/more-style/space-above-and-below-overrides-the-section-gap",
+      "part-multi-select/style/look-for-the-whole-funnel",
+      "part-multi-select/animation/how-it-appears",
+      "part-multi-select/animation/starts",
+      "part-multi-select/animation/extra-wait-before-it-starts",
+      "part-multi-select/animation/answers-come-in",
+      "part-multi-select/animation/gap-between-answers",
+      "part-multi-select/animation/when-an-answer-is-picked",
+      "part-multi-select/animation/when-the-answer-is-wrong",
+      "part-multi-select/animation/keeps-drawing-attention",
+      "part-multi-select/action/save-the-answer-as",
+      "part-multi-select/action/must-be-answered",
+      "part-multi-select/action/must-be-answered-only-when",
+      "part-multi-select/action/if-it-is-not-answered-say",
+      "part-multi-select/action/show-when",
+      "part-multi-select/action/where-the-answer-goes",
+      "part-multi-select/action/after-an-answer",
+      "part-multi-select/action/pop-up-to-open",
+      "part-multi-select/action/only-after-these-answers",
+      "part-multi-select/action/then-go-to",
+      "part-multi-select/action/message-after-an-answer/message-per-answer",
+      "part-multi-select/action/message-after-an-answer/message-look",
+      "part-multi-select/action/message-after-an-answer/corners",
+      "part-multi-select/action/message-after-an-answer/where-it-shows",
+      "part-multi-select/action/message-after-an-answer/stays-for",
+      "part-yes-no/content/yes-label",
+      "part-yes-no/content/no-label",
+      "part-yes-no/content/icon-on-each-answer",
+      "part-yes-no/content/icon-for-yes-icon-for-no",
+      "part-yes-no/content/icon-place",
+      "part-yes-no/content/saved-as",
+      "part-yes-no/content/pre-picked-answer",
+      "part-yes-no/content/help-line",
+      "part-yes-no/content/values-from-answers",
+      "part-yes-no/content/advanced/part-id",
+      "part-yes-no/content/advanced/raw-part-data",
+      "part-yes-no/content/advanced/saved-looks",
+      "part-yes-no/style/yes-button/look",
+      "part-yes-no/style/yes-button/size",
+      "part-yes-no/style/yes-button/colour",
+      "part-yes-no/style/yes-button/text-colour",
+      "part-yes-no/style/yes-button/text",
+      "part-yes-no/style/no-button/look",
+      "part-yes-no/style/no-button/size",
+      "part-yes-no/style/no-button/colour",
+      "part-yes-no/style/order",
+      "part-yes-no/style/corners",
+      "part-yes-no/style/width",
+      "part-yes-no/style/picked-answer-looks",
+      "part-yes-no/style/alignment",
+      "part-yes-no/style/more-style/fine-tune-position-up-to-48-px-each-way",
+      "part-yes-no/style/more-style/width-in-its-row",
+      "part-yes-no/style/more-style/height",
+      "part-yes-no/style/more-style/side-by-side-with-the-next-part",
+      "part-yes-no/style/more-style/pull-up-over-the-part-above",
+      "part-yes-no/style/more-style/space-above-and-below-overrides-the-section-gap",
+      "part-yes-no/style/look-for-the-whole-funnel",
+      "part-yes-no/animation/how-it-appears",
+      "part-yes-no/animation/starts",
+      "part-yes-no/animation/extra-wait-before-it-starts",
+      "part-yes-no/animation/when-an-answer-is-picked",
+      "part-yes-no/animation/keeps-drawing-attention",
+      "part-yes-no/action/save-the-answer-as",
+      "part-yes-no/action/must-be-answered",
+      "part-yes-no/action/must-be-answered-only-when",
+      "part-yes-no/action/if-it-is-not-answered-say",
+      "part-yes-no/action/show-when",
+      "part-yes-no/action/where-the-answer-goes",
+      "part-yes-no/action/after-an-answer",
+      "part-yes-no/action/wait-before-moving-on",
+      "part-yes-no/action/pop-up-to-open",
+      "part-yes-no/action/only-after-these-answers",
+      "part-yes-no/action/next-screen-per-answer",
+      "part-yes-no/action/message-after-an-answer/message-per-answer",
+      "part-yes-no/action/message-after-an-answer/message-look",
+      "part-yes-no/action/message-after-an-answer/corners",
+      "part-yes-no/action/message-after-an-answer/where-it-shows",
+      "part-yes-no/action/message-after-an-answer/stays-for",
+      "part-dropdown/content/question-label",
+      "part-dropdown/content/placeholder",
+      "part-dropdown/content/search-inside-the-list",
+      "part-dropdown/content/pre-picked-answer",
+      "part-dropdown/content/help-line",
+      "part-dropdown/content/advanced/part-id",
+      "part-dropdown/content/advanced/raw-part-data",
+      "part-dropdown/content/advanced/saved-looks",
+      "part-dropdown/style/look",
+      "part-dropdown/style/box-height",
+      "part-dropdown/style/width",
+      "part-dropdown/style/corners",
+      "part-dropdown/style/border",
+      "part-dropdown/style/text-in-the-box",
+      "part-dropdown/style/question-label-on-the-page",
+      "part-dropdown/style/more-style/icon-colour",
+      "part-dropdown/style/more-style/alignment",
+      "part-dropdown/style/more-style/fine-tune-position-up-to-48-px-each-way",
+      "part-dropdown/style/more-style/when-it-sits-in-a-row-with-other-parts",
+      "part-dropdown/style/more-style/width-in-its-row",
+      "part-dropdown/style/more-style/height",
+      "part-dropdown/style/more-style/side-by-side-with-the-next-part",
+      "part-dropdown/style/more-style/pull-up-over-the-part-above",
+      "part-dropdown/style/more-style/space-above-and-below-overrides-the-section-gap",
+      "part-dropdown/style/look-for-the-whole-funnel",
+      "part-dropdown/animation/how-it-appears",
+      "part-dropdown/animation/starts",
+      "part-dropdown/animation/extra-wait-before-it-starts",
+      "part-dropdown/animation/when-the-list-opens",
+      "part-dropdown/animation/when-the-answer-is-wrong",
+      "part-dropdown/animation/keeps-drawing-attention",
+      "part-dropdown/action/save-the-answer-as",
+      "part-dropdown/action/must-be-answered",
+      "part-dropdown/action/must-be-answered-only-when",
+      "part-dropdown/action/if-it-is-not-answered-say",
+      "part-dropdown/action/show-when",
+      "part-dropdown/action/where-the-answer-goes",
+      "part-dropdown/action/after-an-answer",
+      "part-dropdown/action/wait-before-moving-on",
+      "part-dropdown/action/pop-up-to-open",
+      "part-dropdown/action/only-after-these-answers",
+      "part-dropdown/action/next-screen-per-answer",
+      "part-dropdown/action/message-after-an-answer/message-per-answer",
+      "part-dropdown/action/message-after-an-answer/message-look",
+      "part-dropdown/action/message-after-an-answer/corners",
+      "part-dropdown/action/message-after-an-answer/where-it-shows",
+      "part-dropdown/action/message-after-an-answer/stays-for",
+      "part-number/content/kind-of-answer",
+      "part-number/content/question-label",
+      "part-number/content/placeholder",
+      "part-number/content/help-line-under-the-box",
+      "part-number/content/lowest",
+      "part-number/content/highest",
+      "part-number/content/step",
+      "part-number/content/if-the-answer-is-wrong-say",
+      "part-number/content/units/units",
+      "part-number/content/units/custom-pair-first-unit-saved-second-unit-1-first-second",
+      "part-number/content/units/follow-the-unit-picked-on",
+      "part-number/content/units/start-in",
+      "part-number/content/units/countries-that-start-in-the-second-unit",
+      "part-number/content/live-line-under-the-answer/shows",
+      "part-number/content/live-line-under-the-answer/title",
+      "part-number/content/live-line-under-the-answer/line",
+      "part-number/content/live-line-under-the-answer/band-from-funnel-values",
+      "part-number/content/live-line-under-the-answer/shows-when",
+      "part-number/content/live-line-under-the-answer/icon",
+      "part-number/content/icon-in-the-box",
+      "part-number/content/screen-reader-label",
+      "part-number/content/values-from-answers",
+      "part-number/content/advanced/part-id",
+      "part-number/content/advanced/raw-part-data",
+      "part-number/content/advanced/saved-looks",
+      "part-number/style/look",
+      "part-number/style/unit-switch",
+      "part-number/style/live-line-look",
+      "part-number/style/box-height",
+      "part-number/style/width",
+      "part-number/style/corners",
+      "part-number/style/border",
+      "part-number/style/text-in-the-box",
+      "part-number/style/question-label-on-the-page",
+      "part-number/style/more-style/icon-colour",
+      "part-number/style/more-style/alignment",
+      "part-number/style/more-style/fine-tune-position-up-to-48-px-each-way",
+      "part-number/style/more-style/when-it-sits-in-a-row-with-other-parts",
+      "part-number/style/more-style/width-in-its-row",
+      "part-number/style/more-style/height",
+      "part-number/style/more-style/side-by-side-with-the-next-part",
+      "part-number/style/more-style/pull-up-over-the-part-above",
+      "part-number/style/more-style/space-above-and-below-overrides-the-section-gap",
+      "part-number/style/look-for-the-whole-funnel",
+      "part-number/animation/how-it-appears",
+      "part-number/animation/starts",
+      "part-number/animation/extra-wait-before-it-starts",
+      "part-number/animation/when-the-live-line-appears",
+      "part-number/animation/when-the-answer-is-wrong",
+      "part-number/animation/keeps-drawing-attention",
+      "part-number/action/save-the-answer-as",
+      "part-number/action/must-be-answered",
+      "part-number/action/must-be-answered-only-when",
+      "part-number/action/if-it-is-not-answered-say",
+      "part-number/action/show-when",
+      "part-number/action/where-the-answer-goes",
+      "part-number/action/after-the-answer",
+      "part-number/action/then-go-to",
+      "part-number/action/message-after-the-answer/message-when-the-answer-is-valid",
+      "part-slider/content/question-label",
+      "part-slider/content/lowest",
+      "part-slider/content/highest",
+      "part-slider/content/step",
+      "part-slider/content/starts-at",
+      "part-slider/content/label-at-the-low-end",
+      "part-slider/content/label-at-the-high-end",
+      "part-slider/content/show-a-currency-sign-before-the-number",
+      "part-slider/content/number-format",
+      "part-slider/content/help-line",
+      "part-slider/content/advanced/part-id",
+      "part-slider/content/advanced/raw-part-data",
+      "part-slider/content/advanced/saved-looks",
+      "part-slider/style/look",
+      "part-slider/style/value-shown",
+      "part-slider/style/track-thickness",
+      "part-slider/style/filled-part-of-the-track",
+      "part-slider/style/handle-and-icon-colour",
+      "part-slider/style/width",
+      "part-slider/style/alignment",
+      "part-slider/style/more-style/fine-tune-position-up-to-48-px-each-way",
+      "part-slider/style/more-style/width-in-its-row",
+      "part-slider/style/more-style/height",
+      "part-slider/style/more-style/side-by-side-with-the-next-part",
+      "part-slider/style/more-style/pull-up-over-the-part-above",
+      "part-slider/style/more-style/space-above-and-below-overrides-the-section-gap",
+      "part-slider/style/look-for-the-whole-funnel",
+      "part-slider/animation/how-it-appears",
+      "part-slider/animation/starts",
+      "part-slider/animation/extra-wait-before-it-starts",
+      "part-slider/animation/while-dragging",
+      "part-slider/animation/keeps-drawing-attention",
+      "part-slider/action/save-the-answer-as",
+      "part-slider/action/must-be-answered",
+      "part-slider/action/must-be-answered-only-when",
+      "part-slider/action/if-it-is-not-answered-say",
+      "part-slider/action/show-when",
+      "part-slider/action/where-the-answer-goes",
+      "part-slider/action/after-the-answer",
+      "part-slider/action/then-go-to",
+      "part-slider/action/message-after-the-answer/message-when-the-answer-is-valid",
+      "part-date/content/kind-of-answer",
+      "part-date/content/question-label",
+      "part-date/content/placeholder",
+      "part-date/content/help-line-under-the-box",
+      "part-date/content/earliest-date",
+      "part-date/content/latest-date",
+      "part-date/content/if-the-date-is-outside-the-limits-say",
+      "part-date/content/add-a-no-specific-date-answer",
+      "part-date/content/its-label",
+      "part-date/content/live-line-under-the-date/line",
+      "part-date/content/icon-in-the-box",
+      "part-date/content/values-from-answers",
+      "part-date/content/advanced/part-id",
+      "part-date/content/advanced/raw-part-data",
+      "part-date/content/advanced/saved-looks",
+      "part-date/style/look",
+      "part-date/style/clear-button-in-the-box",
+      "part-date/style/date-order",
+      "part-date/style/box-height",
+      "part-date/style/width",
+      "part-date/style/corners",
+      "part-date/style/border",
+      "part-date/style/text-in-the-box",
+      "part-date/style/question-label-on-the-page",
+      "part-date/style/more-style/icon-colour",
+      "part-date/style/more-style/alignment",
+      "part-date/style/more-style/fine-tune-position-up-to-48-px-each-way",
+      "part-date/style/more-style/when-it-sits-in-a-row-with-other-parts",
+      "part-date/style/more-style/width-in-its-row",
+      "part-date/style/more-style/height",
+      "part-date/style/more-style/side-by-side-with-the-next-part",
+      "part-date/style/more-style/pull-up-over-the-part-above",
+      "part-date/style/more-style/space-above-and-below-overrides-the-section-gap",
+      "part-date/style/look-for-the-whole-funnel",
+      "part-date/animation/how-it-appears",
+      "part-date/animation/starts",
+      "part-date/animation/extra-wait-before-it-starts",
+      "part-date/animation/when-the-live-line-appears",
+      "part-date/animation/when-the-answer-is-wrong",
+      "part-date/animation/keeps-drawing-attention",
+      "part-date/action/save-the-answer-as",
+      "part-date/action/must-be-answered",
+      "part-date/action/must-be-answered-only-when",
+      "part-date/action/if-it-is-not-answered-say",
+      "part-date/action/show-when",
+      "part-date/action/where-the-answer-goes",
+      "part-date/action/after-the-answer",
+      "part-date/action/then-go-to",
+      "part-date/action/message-after-the-answer/message-when-the-answer-is-valid",
+      "part-email/content/kind-of-answer",
+      "part-email/content/placeholder",
+      "part-email/content/help-line-under-the-box",
+      "part-email/content/icon-in-the-box",
+      "part-email/content/if-the-answer-is-wrong-say",
+      "part-email/content/suggest-a-fix-for-common-typos-gmial-com-gmail-com",
+      "part-email/content/emails-that-are-never-accepted",
+      "part-email/content/if-this-email-already-has-an-app-account",
+      "part-email/content/personal-data-store-it-scrambled-hashed",
+      "part-email/content/values-from-answers",
+      "part-email/content/advanced/part-id",
+      "part-email/content/advanced/raw-part-data",
+      "part-email/content/advanced/saved-looks",
+      "part-email/style/look",
+      "part-email/style/box-height",
+      "part-email/style/width",
+      "part-email/style/corners",
+      "part-email/style/border",
+      "part-email/style/text-in-the-box",
+      "part-email/style/question-label-on-the-page",
+      "part-email/style/more-style/icon-colour",
+      "part-email/style/more-style/alignment",
+      "part-email/style/more-style/fine-tune-position-up-to-48-px-each-way",
+      "part-email/style/more-style/when-it-sits-in-a-row-with-other-parts",
+      "part-email/style/more-style/width-in-its-row",
+      "part-email/style/more-style/height",
+      "part-email/style/more-style/side-by-side-with-the-next-part",
+      "part-email/style/more-style/pull-up-over-the-part-above",
+      "part-email/style/more-style/space-above-and-below-overrides-the-section-gap",
+      "part-email/style/look-for-the-whole-funnel",
+      "part-email/animation/how-it-appears",
+      "part-email/animation/starts",
+      "part-email/animation/extra-wait-before-it-starts",
+      "part-email/animation/when-the-answer-is-valid",
+      "part-email/animation/when-the-answer-is-wrong",
+      "part-email/animation/keeps-drawing-attention",
+      "part-email/action/save-the-answer-as",
+      "part-email/action/must-be-answered",
+      "part-email/action/must-be-answered-only-when",
+      "part-email/action/if-it-is-not-answered-say",
+      "part-email/action/show-when",
+      "part-email/action/where-the-answer-goes",
+      "part-email/action/after-the-answer",
+      "part-email/action/then-go-to",
+      "part-email/action/message-after-the-answer/message-when-the-answer-is-valid",
+      "part-phone/content/kind-of-answer",
+      "part-phone/content/placeholder",
+      "part-phone/content/help-line-under-the-box",
+      "part-phone/content/icon-in-the-box",
+      "part-phone/content/if-the-answer-is-wrong-say",
+      "part-phone/content/typing-pattern",
+      "part-phone/content/custom-pattern",
+      "part-phone/content/country/country-picker",
+      "part-phone/content/country/starts-in",
+      "part-phone/content/country/countries-offered",
+      "part-phone/content/personal-data-store-it-scrambled-hashed",
+      "part-phone/content/advanced/part-id",
+      "part-phone/content/advanced/raw-part-data",
+      "part-phone/content/advanced/saved-looks",
+      "part-phone/style/look",
+      "part-phone/style/box-height",
+      "part-phone/style/width",
+      "part-phone/style/corners",
+      "part-phone/style/border",
+      "part-phone/style/text-in-the-box",
+      "part-phone/style/question-label-on-the-page",
+      "part-phone/style/more-style/icon-colour",
+      "part-phone/style/more-style/alignment",
+      "part-phone/style/more-style/fine-tune-position-up-to-48-px-each-way",
+      "part-phone/style/more-style/when-it-sits-in-a-row-with-other-parts",
+      "part-phone/style/more-style/width-in-its-row",
+      "part-phone/style/more-style/height",
+      "part-phone/style/more-style/side-by-side-with-the-next-part",
+      "part-phone/style/more-style/pull-up-over-the-part-above",
+      "part-phone/style/more-style/space-above-and-below-overrides-the-section-gap",
+      "part-phone/style/look-for-the-whole-funnel",
+      "part-phone/animation/how-it-appears",
+      "part-phone/animation/starts",
+      "part-phone/animation/extra-wait-before-it-starts",
+      "part-phone/animation/when-the-answer-is-valid",
+      "part-phone/animation/when-the-answer-is-wrong",
+      "part-phone/animation/keeps-drawing-attention",
+      "part-phone/action/save-the-answer-as",
+      "part-phone/action/must-be-answered",
+      "part-phone/action/must-be-answered-only-when",
+      "part-phone/action/if-it-is-not-answered-say",
+      "part-phone/action/show-when",
+      "part-phone/action/where-the-answer-goes",
+      "part-phone/action/after-the-answer",
+      "part-phone/action/then-go-to",
+      "part-phone/action/message-after-the-answer/message-when-the-answer-is-valid",
+      "part-name/content/boxes",
+      "part-name/content/first-name/placeholder",
+      "part-name/content/first-name/help-line",
+      "part-name/content/first-name/icon-in-the-box",
+      "part-name/content/last-name/placeholder",
+      "part-name/content/last-name/help-line",
+      "part-name/content/last-name/icon-in-the-box",
+      "part-name/content/if-a-name-is-missing-say",
+      "part-name/content/letters-only-the-cms-letters-rule",
+      "part-name/content/personal-data-store-it-scrambled-hashed",
+      "part-name/content/advanced/part-id",
+      "part-name/content/advanced/raw-part-data",
+      "part-name/content/advanced/saved-looks",
+      "part-name/style/look",
+      "part-name/style/layout",
+      "part-name/style/box-height",
+      "part-name/style/width",
+      "part-name/style/corners",
+      "part-name/style/border",
+      "part-name/style/text-in-the-box",
+      "part-name/style/question-label-on-the-page",
+      "part-name/style/more-style/icon-colour",
+      "part-name/style/more-style/alignment",
+      "part-name/style/more-style/fine-tune-position-up-to-48-px-each-way",
+      "part-name/style/more-style/when-it-sits-in-a-row-with-other-parts",
+      "part-name/style/more-style/width-in-its-row",
+      "part-name/style/more-style/height",
+      "part-name/style/more-style/side-by-side-with-the-next-part",
+      "part-name/style/more-style/pull-up-over-the-part-above",
+      "part-name/style/more-style/space-above-and-below-overrides-the-section-gap",
+      "part-name/style/look-for-the-whole-funnel",
+      "part-name/animation/how-it-appears",
+      "part-name/animation/starts",
+      "part-name/animation/extra-wait-before-it-starts",
+      "part-name/animation/when-the-answer-is-valid",
+      "part-name/animation/when-the-answer-is-wrong",
+      "part-name/animation/keeps-drawing-attention",
+      "part-name/action/save-the-answer-as",
+      "part-name/action/must-be-answered",
+      "part-name/action/must-be-answered-only-when",
+      "part-name/action/if-it-is-not-answered-say",
+      "part-name/action/show-when",
+      "part-name/action/where-the-answer-goes",
+      "part-name/action/after-the-answer",
+      "part-name/action/then-go-to",
+      "part-name/action/message-after-the-answer/message-when-the-answer-is-valid",
+      "part-address/content/kind-of-answer",
+      "part-address/content/question-label",
+      "part-address/content/placeholder",
+      "part-address/content/icon-in-the-box",
+      "part-address/content/lookup-service",
+      "part-address/content/boxes",
+      "part-address/content/address-boxes-drag-to-reorder",
+      "part-address/content/message-when-a-box-is-wrong",
+      "part-address/content/personal-data-store-it-scrambled-hashed",
+      "part-address/content/advanced/part-id",
+      "part-address/content/advanced/raw-part-data",
+      "part-address/content/advanced/saved-looks",
+      "part-address/style/look",
+      "part-address/style/layout-of-the-boxes",
+      "part-address/style/box-height",
+      "part-address/style/width",
+      "part-address/style/corners",
+      "part-address/style/border",
+      "part-address/style/text-in-the-box",
+      "part-address/style/question-label-on-the-page",
+      "part-address/style/more-style/icon-colour",
+      "part-address/style/more-style/alignment",
+      "part-address/style/more-style/fine-tune-position-up-to-48-px-each-way",
+      "part-address/style/more-style/when-it-sits-in-a-row-with-other-parts",
+      "part-address/style/more-style/width-in-its-row",
+      "part-address/style/more-style/height",
+      "part-address/style/more-style/side-by-side-with-the-next-part",
+      "part-address/style/more-style/pull-up-over-the-part-above",
+      "part-address/style/more-style/space-above-and-below-overrides-the-section-gap",
+      "part-address/style/look-for-the-whole-funnel",
+      "part-address/animation/how-it-appears",
+      "part-address/animation/starts",
+      "part-address/animation/extra-wait-before-it-starts",
+      "part-address/animation/when-the-lookup-fills-the-boxes",
+      "part-address/animation/when-the-answer-is-wrong",
+      "part-address/animation/keeps-drawing-attention",
+      "part-address/action/save-the-answer-as",
+      "part-address/action/must-be-answered",
+      "part-address/action/must-be-answered-only-when",
+      "part-address/action/if-it-is-not-answered-say",
+      "part-address/action/show-when",
+      "part-address/action/where-the-answer-goes",
+      "part-address/action/google-maps/check-with-google-maps",
+      "part-address/action/google-maps/check-the-address-is-real",
+      "part-address/action/google-maps/use-in-the-auction",
+      "part-address/action/google-maps/suggest-addresses-while-typing",
+      "part-address/action/google-maps/also-fill-these-questions-from-the-checked-address",
+      "part-address/action/after-the-answer",
+      "part-address/action/then-go-to",
+      "part-address/action/message-after-the-answer/message-when-the-answer-is-valid",
+      "part-zip/content/kind-of-answer",
+      "part-zip/content/question-label",
+      "part-zip/content/placeholder",
+      "part-zip/content/help-line-under-the-box",
+      "part-zip/content/icon-in-the-box",
+      "part-zip/content/if-the-answer-is-wrong-say",
+      "part-zip/content/show-the-town-under-the-box",
+      "part-zip/content/advanced/part-id",
+      "part-zip/content/advanced/raw-part-data",
+      "part-zip/content/advanced/saved-looks",
+      "part-zip/style/look",
+      "part-zip/style/box-height",
+      "part-zip/style/width",
+      "part-zip/style/corners",
+      "part-zip/style/border",
+      "part-zip/style/text-in-the-box",
+      "part-zip/style/question-label-on-the-page",
+      "part-zip/style/more-style/icon-colour",
+      "part-zip/style/more-style/alignment",
+      "part-zip/style/more-style/fine-tune-position-up-to-48-px-each-way",
+      "part-zip/style/more-style/when-it-sits-in-a-row-with-other-parts",
+      "part-zip/style/more-style/width-in-its-row",
+      "part-zip/style/more-style/height",
+      "part-zip/style/more-style/side-by-side-with-the-next-part",
+      "part-zip/style/more-style/pull-up-over-the-part-above",
+      "part-zip/style/more-style/space-above-and-below-overrides-the-section-gap",
+      "part-zip/style/look-for-the-whole-funnel",
+      "part-zip/animation/how-it-appears",
+      "part-zip/animation/starts",
+      "part-zip/animation/extra-wait-before-it-starts",
+      "part-zip/animation/when-the-answer-is-valid",
+      "part-zip/animation/when-the-answer-is-wrong",
+      "part-zip/animation/keeps-drawing-attention",
+      "part-zip/action/save-the-answer-as",
+      "part-zip/action/must-be-answered",
+      "part-zip/action/must-be-answered-only-when",
+      "part-zip/action/if-it-is-not-answered-say",
+      "part-zip/action/show-when",
+      "part-zip/action/where-the-answer-goes",
+      "part-zip/action/google-maps/check-with-google-maps",
+      "part-zip/action/google-maps/check-the-zip-is-real",
+      "part-zip/action/google-maps/use-in-the-auction",
+      "part-zip/action/google-maps/suggest-while-typing",
+      "part-zip/action/google-maps/also-fill-these-questions",
+      "part-zip/action/after-the-answer",
+      "part-zip/action/then-go-to",
+      "part-zip/action/message-after-the-answer/message-when-the-answer-is-valid",
+      "part-free-text/content/kind-of-answer",
+      "part-free-text/content/question-label",
+      "part-free-text/content/placeholder",
+      "part-free-text/content/help-line-under-the-box",
+      "part-free-text/content/icon-in-the-box",
+      "part-free-text/content/if-the-answer-is-wrong-say",
+      "part-free-text/content/box-size",
+      "part-free-text/content/longest-answer",
+      "part-free-text/content/allowed",
+      "part-free-text/content/custom-rule",
+      "part-free-text/content/hide-what-the-visitor-types-passwords/hide-typing",
+      "part-free-text/content/hide-what-the-visitor-types-passwords/show-a-show-hide-button",
+      "part-free-text/content/hide-what-the-visitor-types-passwords/at-least",
+      "part-free-text/content/hide-what-the-visitor-types-passwords/message-when-it-is-too-short",
+      "part-free-text/content/hide-what-the-visitor-types-passwords/must-match",
+      "part-free-text/content/hide-what-the-visitor-types-passwords/message-when-they-don-t-match",
+      "part-free-text/content/personal-data-store-it-scrambled-hashed",
+      "part-free-text/content/advanced/part-id",
+      "part-free-text/content/advanced/raw-part-data",
+      "part-free-text/content/advanced/saved-looks",
+      "part-free-text/style/look",
+      "part-free-text/style/box-height",
+      "part-free-text/style/width",
+      "part-free-text/style/corners",
+      "part-free-text/style/border",
+      "part-free-text/style/text-in-the-box",
+      "part-free-text/style/question-label-on-the-page",
+      "part-free-text/style/more-style/icon-colour",
+      "part-free-text/style/more-style/alignment",
+      "part-free-text/style/more-style/fine-tune-position-up-to-48-px-each-way",
+      "part-free-text/style/more-style/when-it-sits-in-a-row-with-other-parts",
+      "part-free-text/style/more-style/width-in-its-row",
+      "part-free-text/style/more-style/height",
+      "part-free-text/style/more-style/side-by-side-with-the-next-part",
+      "part-free-text/style/more-style/pull-up-over-the-part-above",
+      "part-free-text/style/more-style/space-above-and-below-overrides-the-section-gap",
+      "part-free-text/style/look-for-the-whole-funnel",
+      "part-free-text/animation/how-it-appears",
+      "part-free-text/animation/starts",
+      "part-free-text/animation/extra-wait-before-it-starts",
+      "part-free-text/animation/when-the-answer-is-valid",
+      "part-free-text/animation/when-the-answer-is-wrong",
+      "part-free-text/animation/keeps-drawing-attention",
+      "part-free-text/action/save-the-answer-as",
+      "part-free-text/action/must-be-answered",
+      "part-free-text/action/must-be-answered-only-when",
+      "part-free-text/action/if-it-is-not-answered-say",
+      "part-free-text/action/show-when",
+      "part-free-text/action/where-the-answer-goes",
+      "part-free-text/action/after-the-answer",
+      "part-free-text/action/then-go-to",
+      "part-free-text/action/message-after-the-answer/message-when-the-answer-is-valid",
+      "part-amount/content/kind-of-answer",
+      "part-amount/content/question-label",
+      "part-amount/content/placeholder",
+      "part-amount/content/help-line-under-the-box",
+      "part-amount/content/icon-in-the-box",
+      "part-amount/content/if-the-answer-is-wrong-say",
+      "part-amount/content/currency-sign",
+      "part-amount/content/lowest",
+      "part-amount/content/highest",
+      "part-amount/content/show-thousands-separators-while-typing",
+      "part-amount/content/advanced/part-id",
+      "part-amount/content/advanced/raw-part-data",
+      "part-amount/content/advanced/saved-looks",
+      "part-amount/style/look",
+      "part-amount/style/box-height",
+      "part-amount/style/width",
+      "part-amount/style/corners",
+      "part-amount/style/border",
+      "part-amount/style/text-in-the-box",
+      "part-amount/style/question-label-on-the-page",
+      "part-amount/style/more-style/icon-colour",
+      "part-amount/style/more-style/alignment",
+      "part-amount/style/more-style/fine-tune-position-up-to-48-px-each-way",
+      "part-amount/style/more-style/when-it-sits-in-a-row-with-other-parts",
+      "part-amount/style/more-style/width-in-its-row",
+      "part-amount/style/more-style/height",
+      "part-amount/style/more-style/side-by-side-with-the-next-part",
+      "part-amount/style/more-style/pull-up-over-the-part-above",
+      "part-amount/style/more-style/space-above-and-below-overrides-the-section-gap",
+      "part-amount/style/look-for-the-whole-funnel",
+      "part-amount/animation/how-it-appears",
+      "part-amount/animation/starts",
+      "part-amount/animation/extra-wait-before-it-starts",
+      "part-amount/animation/when-the-answer-is-valid",
+      "part-amount/animation/when-the-answer-is-wrong",
+      "part-amount/animation/keeps-drawing-attention",
+      "part-amount/action/save-the-answer-as",
+      "part-amount/action/must-be-answered",
+      "part-amount/action/must-be-answered-only-when",
+      "part-amount/action/if-it-is-not-answered-say",
+      "part-amount/action/show-when",
+      "part-amount/action/where-the-answer-goes",
+      "part-amount/action/after-the-answer",
+      "part-amount/action/then-go-to",
+      "part-amount/action/message-after-the-answer/message-when-the-answer-is-valid",
+      "part-car/content/this-question-asks-for",
+      "part-car/content/the-make-comes-from",
+      "part-car/content/the-year-comes-from",
+      "part-car/content/featured-makes-shown-first-required",
+      "part-car/content/show-the-newest-years-as-cards",
+      "part-car/content/other-card-label",
+      "part-car/content/try-it/look-up-a-make",
+      "part-car/content/try-it/year",
+      "part-car/content/advanced/part-id",
+      "part-car/content/advanced/raw-part-data",
+      "part-car/content/advanced/saved-looks",
+      "part-car/style/look",
+      "part-car/style/answers-per-row",
+      "part-car/style/on-phones",
+      "part-car/style/answer-height",
+      "part-car/style/width",
+      "part-car/style/corners",
+      "part-car/style/gap-between-answers",
+      "part-car/style/border",
+      "part-car/style/picked-answer-looks",
+      "part-car/style/picked-answer-colour",
+      "part-car/style/answer-text",
+      "part-car/style/answer-text-weight",
+      "part-car/style/answer-text-size",
+      "part-car/style/question-label-on-the-page",
+      "part-car/style/show-each-answer-s-small-line-under-its-label",
+      "part-car/style/more-style/icon-colour",
+      "part-car/style/more-style/answer-text-colour",
+      "part-car/style/more-style/alignment",
+      "part-car/style/more-style/fine-tune-position-up-to-48-px-each-way",
+      "part-car/style/more-style/when-it-sits-in-a-row-with-other-parts",
+      "part-car/style/more-style/width-in-its-row",
+      "part-car/style/more-style/height",
+      "part-car/style/more-style/side-by-side-with-the-next-part",
+      "part-car/style/more-style/pull-up-over-the-part-above",
+      "part-car/style/more-style/space-above-and-below-overrides-the-section-gap",
+      "part-car/style/look-for-the-whole-funnel",
+      "part-car/animation/how-it-appears",
+      "part-car/animation/starts",
+      "part-car/animation/extra-wait-before-it-starts",
+      "part-car/animation/answers-come-in",
+      "part-car/animation/gap-between-answers",
+      "part-car/animation/when-an-answer-is-picked",
+      "part-car/animation/when-the-answer-is-wrong",
+      "part-car/animation/keeps-drawing-attention",
+      "part-car/action/save-the-answer-as",
+      "part-car/action/name-in-reports",
+      "part-car/action/must-be-answered",
+      "part-car/action/must-be-answered-only-when",
+      "part-car/action/if-it-is-not-answered-say",
+      "part-car/action/show-when",
+      "part-car/action/where-the-answer-goes",
+      "part-car/action/after-an-answer",
+      "part-car/action/wait-before-moving-on",
+      "part-car/action/pop-up-to-open",
+      "part-car/action/only-after-these-answers",
+      "part-car/action/next-screen-per-answer",
+      "part-car/action/send-the-make-to-offers-as",
+      "part-car/action/message-after-an-answer/message-per-answer",
+      "part-car/action/message-after-an-answer/message-look",
+      "part-car/action/message-after-an-answer/corners",
+      "part-car/action/message-after-an-answer/where-it-shows",
+      "part-car/action/message-after-an-answer/stays-for",
+      "part-tick-box/content/text-next-to-the-box",
+      "part-tick-box/content/linked-words",
+      "part-tick-box/content/advanced/part-id",
+      "part-tick-box/content/advanced/raw-part-data",
+      "part-tick-box/content/advanced/saved-looks",
+      "part-tick-box/style/look",
+      "part-tick-box/style/box-size",
+      "part-tick-box/style/text-size",
+      "part-tick-box/style/card-around-it",
+      "part-tick-box/style/ticked-colour",
+      "part-tick-box/style/linked-words-colour",
+      "part-tick-box/style/alignment",
+      "part-tick-box/style/more-placement/width-in-its-row",
+      "part-tick-box/style/more-placement/height",
+      "part-tick-box/style/more-placement/side-by-side-with-the-next-part",
+      "part-tick-box/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+      "part-tick-box/style/more-placement/pull-up-over-the-part-above",
+      "part-tick-box/style/more-placement/space-above-and-below-overrides-the-section-gap",
+      "part-tick-box/style/look-for-the-whole-funnel",
+      "part-tick-box/animation/how-it-appears",
+      "part-tick-box/animation/starts",
+      "part-tick-box/animation/extra-wait-before-it-starts",
+      "part-tick-box/animation/when-ticked",
+      "part-tick-box/animation/when-the-answer-is-wrong",
+      "part-tick-box/animation/keeps-drawing-attention",
+      "part-tick-box/action/save-the-answer-as",
+      "part-tick-box/action/name-in-reports",
+      "part-tick-box/action/must-be-answered",
+      "part-tick-box/action/must-be-answered-only-when",
+      "part-tick-box/action/show-when",
+      "part-tick-box/action/where-the-answer-goes",
+      "part-tick-box/action/after-the-answer",
+      "part-tick-box/action/then-go-to",
+      "part-tick-box/action/message-after-the-answer/message-when-the-answer-is-valid",
+      "part-tick-box/action/must-be-ticked-to-continue",
+      "part-tick-box/action/message-when-not-ticked",
+      "part-answers-table/content/answers",
+      "part-answers-table/content/answer-details-open-a-row/title",
+      "part-answers-table/content/answer-details-open-a-row/small-line-under-the-label",
+      "part-answers-table/content/answer-details-open-a-row/longer-description",
+      "part-answers-table/content/answer-details-open-a-row/badge",
+      "part-answers-table/content/answer-details-open-a-row/picture-or-icon",
+      "part-answers-table/content/answer-details-open-a-row/btns-6",
+      "part-answers-table/content/answer-details-open-a-row/picture-description",
+      "part-answers-table/content/answer-details-open-a-row/screen-reader-label",
+      "part-answers-table/content/answer-details-open-a-row/label-in-the-second-unit",
+      "part-answers-table/content/answer-details-open-a-row/clears-the-other-answers-multi-select",
+      "part-answers-table/content/answer-details-open-a-row/turned-off-shown-can-t-be-picked",
+      "part-answers-table/content/answer-details-open-a-row/value-sent-to-each-offer",
+      "part-answers-table/content/answer-details-open-a-row/date-rule",
+      "part-answers-table/content/answer-details-open-a-row/how-many",
+      "part-answers-table/content/answer-details-open-a-row/message-after-this-answer",
+      "part-answers-table/content/answer-details-open-a-row/next-screen-after-this-answer",
+      "part-answers-table/content/answer-details-open-a-row/this-answer-s-own-style/size",
+      "part-answers-table/content/answer-details-open-a-row/this-answer-s-own-style/colour",
+      "part-answers-table/content/answer-details-open-a-row/this-answer-s-own-style/text-colour",
+      "part-answers-table/content/answer-details-open-a-row/this-answer-s-own-style/text",
+      "part-answers-table/content/answer-details-open-a-row/this-answer-s-own-style/text-alignment",
+      "part-answers-table/content/answer-details-open-a-row/this-answer-s-own-style/picked-look",
+      "part-answers-table/content/answer-details-open-a-row/this-answer-s-own-style/btns-7",
+      "part-answers-table/content/row-tools",
+      "part-answers-table/content/locked-values/saved-value-name-in-reports-and-saved-as-name",
+      "part-answers-table/style/show-which-offer-each-answer-reaches-editor-only",
+      "part-answers-table/action/where-each-answer-goes",
+      "part-answers-table/action/answers-drive-routing",
+      "part-question-group/content/questions-in-this-group",
+      "part-question-group/content/per-question",
+      "part-question-group/content/show-how-many-when",
+      "part-question-group/content/advanced/part-id",
+      "part-question-group/content/advanced/raw-part-data",
+      "part-question-group/content/advanced/saved-looks",
+      "part-question-group/style/look",
+      "part-question-group/style/space-between-questions",
+      "part-question-group/style/line-between-questions",
+      "part-question-group/style/more-placement/width-in-its-row",
+      "part-question-group/style/more-placement/height",
+      "part-question-group/style/more-placement/side-by-side-with-the-next-part",
+      "part-question-group/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+      "part-question-group/style/more-placement/pull-up-over-the-part-above",
+      "part-question-group/style/more-placement/space-above-and-below-overrides-the-section-gap",
+      "part-question-group/style/look-for-the-whole-funnel",
+      "part-question-group/animation/how-it-appears",
+      "part-question-group/animation/starts",
+      "part-question-group/animation/extra-wait-before-it-starts",
+      "part-question-group/animation/when-a-hidden-question-appears",
+      "part-question-group/animation/when-the-answer-is-wrong",
+      "part-question-group/animation/keeps-drawing-attention",
+      "part-question-group/action/save-the-answer-as",
+      "part-question-group/action/must-be-answered",
+      "part-question-group/action/must-be-answered-only-when",
+      "part-question-group/action/if-it-is-not-answered-say",
+      "part-question-group/action/show-when",
+      "part-question-group/action/where-the-answer-goes",
+      "part-question-group/action/after-the-answer",
+      "part-question-group/action/then-go-to",
+      "part-question-group/action/message-after-the-answer/message-when-the-answer-is-valid",
+      "part-contact/content/boxes-in-this-group",
+      "part-contact/content/group-tools",
+      "part-contact/content/advanced/part-id",
+      "part-contact/content/advanced/raw-part-data",
+      "part-contact/content/advanced/saved-looks",
+      "part-contact/style/look",
+      "part-contact/style/space-between-boxes",
+      "part-contact/style/direction",
+      "part-contact/style/alignment",
+      "part-contact/style/more-placement/width-in-its-row",
+      "part-contact/style/more-placement/height",
+      "part-contact/style/more-placement/side-by-side-with-the-next-part",
+      "part-contact/style/more-placement/fine-tune-position-up-to-48-px-each-way",
+      "part-contact/style/more-placement/pull-up-over-the-part-above",
+      "part-contact/style/more-placement/space-above-and-below-overrides-the-section-gap",
+      "part-contact/style/look-for-the-whole-funnel",
+      "part-contact/animation/how-it-appears",
+      "part-contact/animation/starts",
+      "part-contact/animation/extra-wait-before-it-starts",
+      "part-contact/animation/boxes-come-in",
+      "part-contact/animation/when-the-answer-is-wrong",
+      "part-contact/animation/keeps-drawing-attention",
+      "part-contact/action/show-this-group-when",
+      "part-contact/action/show-when",
+      "part-contact/action/name-in-reports"
+    ],
+    "bindings": {
+      "part-address/action/name-in-reports": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "question_key",
+        "key": "existing:question_key",
+        "absentOption": "",
+        "lock": {
+          "fields": [
+            "question_key"
+          ],
+          "when": "live"
+        }
+      },
+      "part-amount/action/name-in-reports": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "question_key",
+        "key": "existing:question_key",
+        "absentOption": "",
+        "lock": {
+          "fields": [
+            "question_key"
+          ],
+          "when": "live"
+        }
+      },
+      "part-answers-table/style/show-saved-values-on-the-preview-editor-only": {
+        "kind": "widget",
+        "widget": "saved-values",
+        "covers": [
+          "part-answers-table/style/show-saved-values-on-the-preview-editor-only"
+        ],
+        "owns": []
+      },
+      "part-car/content/answers-come-from": {
+        "kind": "widget",
+        "widget": "vehicle",
+        "config": {
+          "use": "vehicle"
+        },
+        "covers": [
+          "part-car/content/answers-come-from"
+        ],
+        "owns": [
+          "props.choice_source",
+          "props.vehicle_asks",
+          "props.vehicle_make_field",
+          "props.vehicle_year_field",
+          "props.vehicle_featured_makes",
+          "props.vehicle_year_cards",
+          "props.vehicle_other_label"
+        ]
+      },
+      "part-choice/action/after-an-answer": {
+        "kind": "widget",
+        "widget": "dyn-group",
+        "config": {
+          "groupKey": "after_answer"
+        },
+        "owns": [
+          "props.dyn.after_answer"
+        ],
+        "covers": [
+          "part-choice/action/after-an-answer"
+        ]
+      },
+      "part-choice/action/if-it-is-not-answered-say": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "props.dyn.messages.if_not_answered",
+        "key": "K5b-04",
+        "absentOption": ""
+      },
+      "part-choice/action/message-after-an-answer/corners": {
+        "kind": "scalar",
+        "owner": "theme",
+        "path": "dyn.toast.corner",
+        "key": "existing:dyn.toast.corner (dynamic/l5/looks.ts:33)",
+        "absentOption": "Rounded",
+        "valueMap": [
+          {
+            "option": "Rounded",
+            "stored": "rounded"
+          },
+          {
+            "option": "Pill",
+            "stored": "pill"
+          },
+          {
+            "option": "Square",
+            "stored": "square"
+          }
+        ]
+      },
+      "part-choice/action/message-after-an-answer/message-look": {
+        "kind": "scalar",
+        "owner": "theme",
+        "path": "dyn.toast.style",
+        "key": "existing:dyn.toast.style (dynamic/l5/looks.ts:32)",
+        "absentOption": "Soft",
+        "valueMap": [
+          {
+            "option": "Soft",
+            "stored": "soft"
+          },
+          {
+            "option": "Solid",
+            "stored": "solid"
+          },
+          {
+            "option": "Outline",
+            "stored": "outline"
+          }
+        ]
+      },
+      "part-choice/action/message-after-an-answer/stays-for": {
+        "kind": "scalar",
+        "owner": "theme",
+        "path": "dyn.popups.toast_seconds",
+        "key": "existing:dyn.popups.toast_seconds (dynamic/l7/theme-popups.ts:37)",
+        "number": {
+          "min": 2,
+          "max": 10,
+          "step": 0.1
+        }
+      },
+      "part-choice/action/message-after-an-answer/where-it-shows": {
+        "kind": "scalar",
+        "owner": "theme",
+        "path": "dyn.toast.place",
+        "key": "existing:dyn.toast.place (dynamic/l5/looks.ts:34)",
+        "absentOption": "Under the answers",
+        "valueMap": [
+          {
+            "option": "Under the answers",
+            "stored": "inline"
+          },
+          {
+            "option": "Top of the screen",
+            "stored": "top"
+          },
+          {
+            "option": "Bottom of the screen",
+            "stored": "bottom"
+          }
+        ]
+      },
+      "part-choice/action/must-be-answered": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "required",
+        "key": "existing:required (ui-section-studio.ts:10655)"
+      },
+      "part-choice/action/must-be-answered-only-when": {
+        "kind": "widget",
+        "widget": "rules",
+        "covers": [
+          "part-choice/action/must-be-answered-only-when"
+        ],
+        "owns": [
+          "props.requiredWhen"
+        ],
+        "config": {
+          "use": "required-when"
+        }
+      },
+      "part-choice/action/name-in-reports": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "question_key",
+        "key": "existing:question_key",
+        "absentOption": "",
+        "lock": {
+          "fields": [
+            "question_key"
+          ],
+          "when": "live"
+        }
+      },
+      "part-choice/action/save-the-answer-as": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "internal_field",
+        "key": "existing:internal_field (ui-section-studio.ts:10658)",
+        "absentOption": "",
+        "lock": {
+          "fields": [
+            "internal_field"
+          ],
+          "when": "live"
+        }
+      },
+      "part-choice/action/show-when": {
+        "kind": "widget",
+        "widget": "rules",
+        "owns": [
+          "conditional"
+        ],
+        "config": {
+          "use": "show-when"
+        },
+        "covers": [
+          "part-choice/action/show-when"
+        ]
+      },
+      "part-choice/action/where-the-answer-goes": {
+        "kind": "widget",
+        "widget": "offer-map",
+        "owner": "section",
+        "covers": [
+          "part-choice/action/where-the-answer-goes"
+        ],
+        "owns": [
+          "answer_maps"
+        ],
+        "config": {
+          "use": "offer-map"
+        }
+      },
+      "part-choice/animation/how-it-appears": {
+        "kind": "widget",
+        "widget": "timeline",
+        "owns": [
+          "props.dyn.motion"
+        ],
+        "covers": [
+          "part-choice/animation/how-it-appears",
+          "part-choice/animation/starts",
+          "part-choice/animation/extra-wait-before-it-starts",
+          "part-choice/animation/keeps-drawing-attention"
+        ]
+      },
+      "part-choice/content/advanced/part-id": {
+        "kind": "readonly",
+        "source": "computed",
+        "describe": "question_id"
+      },
+      "part-choice/content/advanced/raw-part-data": {
+        "kind": "widget",
+        "widget": "advanced",
+        "owns": [
+          "props",
+          "layout",
+          "conditional"
+        ],
+        "covers": [
+          "part-choice/content/advanced/raw-part-data"
+        ]
+      },
+      "part-choice/content/advanced/saved-looks": {
+        "kind": "action",
+        "action": "look-apply"
+      },
+      "part-choice/content/answer-order": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "props.dyn.answer_order.order",
+        "key": "K5a-01",
+        "valueMap": [
+          {
+            "option": "As listed",
+            "stored": "as_listed"
+          },
+          {
+            "option": "Shuffled for each visitor",
+            "stored": "shuffled"
+          }
+        ],
+        "seed": "drawn"
+      },
+      "part-choice/content/answers": {
+        "kind": "widget",
+        "widget": "answers-table",
+        "covers": [
+          "part-choice/content/answers"
+        ],
+        "owns": [
+          "choices"
+        ],
+        "config": {
+          "use": "answers"
+        }
+      },
+      "part-choice/content/answers-come-from": {
+        "kind": "widget",
+        "widget": "vehicle",
+        "config": {
+          "use": "vehicle"
+        },
+        "covers": [
+          "part-choice/content/answers-come-from"
+        ],
+        "owns": [
+          "props.choice_source",
+          "props.vehicle_asks",
+          "props.vehicle_make_field",
+          "props.vehicle_year_field",
+          "props.vehicle_featured_makes",
+          "props.vehicle_year_cards",
+          "props.vehicle_other_label"
+        ]
+      },
+      "part-choice/content/help-line-under-the-answers": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "props.helper",
+        "key": "existing:props.helper (ui-section-studio.ts:474–476)",
+        "absentOption": ""
+      },
+      "part-choice/content/other-list-1-50-answers": {
+        "kind": "widget",
+        "widget": "answers-table",
+        "owns": [
+          "props.other"
+        ],
+        "covers": [
+          "part-choice/content/other-list-1-50-answers",
+          "part-choice/content/other-label"
+        ],
+        "config": {
+          "use": "other",
+          "rows": {
+            "part-choice/content/other-label": "[data-other-label]"
+          }
+        }
+      },
+      "part-choice/content/values-from-answers": {
+        "kind": "widget",
+        "widget": "values",
+        "covers": [
+          "part-choice/content/values-from-answers"
+        ],
+        "owns": [
+          "props.dyn.vars"
+        ]
+      },
+      "part-choice/style/answer-height": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "design_overrides.size.height",
+        "key": "existing:design_overrides.size.height (components/content-schema.ts:592)",
+        "valueMap": [
+          {
+            "option": "Small",
+            "stored": "small"
+          },
+          {
+            "option": "Medium",
+            "stored": "medium"
+          },
+          {
+            "option": "Large",
+            "stored": "large"
+          }
+        ]
+      },
+      "part-choice/style/answer-text": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "props.choice_text.align",
+        "key": "existing:props.choice_text.align (components/content-schema.ts:839)",
+        "valueMap": [
+          {
+            "option": "Left",
+            "stored": "left"
+          },
+          {
+            "option": "Centre",
+            "stored": "center"
+          },
+          {
+            "option": "Right",
+            "stored": "right"
+          }
+        ]
+      },
+      "part-choice/style/answer-text-size": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "props.choice_text.size",
+        "key": "existing:props.choice_text.size (components/content-schema.ts:846)",
+        "valueMap": [
+          {
+            "option": "Small",
+            "stored": "s"
+          },
+          {
+            "option": "Medium",
+            "stored": "m"
+          },
+          {
+            "option": "Large",
+            "stored": "l"
+          }
+        ]
+      },
+      "part-choice/style/answer-text-weight": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "props.choice_text.emphasis",
+        "key": "existing:props.choice_text.emphasis (components/content-schema.ts:831)",
+        "valueMap": [
+          {
+            "option": "Regular",
+            "stored": "normal"
+          },
+          {
+            "option": "Bold",
+            "stored": "strong"
+          }
+        ]
+      },
+      "part-choice/style/answers-per-row": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "design_overrides.columns",
+        "key": "existing:design_overrides.columns (components/presets.ts:1774)",
+        "valueMap": [
+          {
+            "option": "1",
+            "stored": 1
+          },
+          {
+            "option": "2",
+            "stored": 2
+          },
+          {
+            "option": "3",
+            "stored": 3
+          },
+          {
+            "option": "4",
+            "stored": 4
+          },
+          {
+            "option": "5",
+            "stored": 5
+          }
+        ]
+      },
+      "part-choice/style/border": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "design_overrides.border_color",
+        "key": "existing:design_overrides.border_color (components/content-schema.ts:565)",
+        "absentOption": "Theme",
+        "valueMap": [
+          {
+            "option": "Neutral",
+            "stored": "neutral"
+          },
+          {
+            "option": "Brand",
+            "stored": "brand"
+          },
+          {
+            "option": "Accent",
+            "stored": "accent"
+          }
+        ]
+      },
+      "part-choice/style/corners": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "design_overrides.corners",
+        "key": "existing:design_overrides.corners (components/content-schema.ts:561)",
+        "absentOption": "Funnel default",
+        "valueMap": [
+          {
+            "option": "Square",
+            "stored": "sharp"
+          },
+          {
+            "option": "Rounded",
+            "stored": "rounded"
+          },
+          {
+            "option": "Pill",
+            "stored": "pill"
+          }
+        ]
+      },
+      "part-choice/style/gap-between-answers": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "design_overrides.gridGap",
+        "key": "existing:design_overrides.gridGap (ui-section-studio.ts:1849)",
+        "valueMap": [
+          {
+            "option": "Extra small",
+            "stored": "0.25rem"
+          },
+          {
+            "option": "Small",
+            "stored": "0.5rem"
+          },
+          {
+            "option": "Medium",
+            "stored": "1rem"
+          },
+          {
+            "option": "Large",
+            "stored": "1.5rem"
+          },
+          {
+            "option": "Extra large",
+            "stored": "2rem"
+          }
+        ]
+      },
+      "part-choice/style/look-for-the-whole-funnel": {
+        "kind": "action",
+        "action": "look-funnel-default"
+      },
+      "part-choice/style/more-style/alignment": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "layout.align",
+        "key": "existing:layout.align (components/content-schema.ts:2476)",
+        "valueMap": [
+          {
+            "option": "Left",
+            "stored": "start"
+          },
+          {
+            "option": "Centre",
+            "stored": "center"
+          },
+          {
+            "option": "Right",
+            "stored": "end"
+          }
+        ]
+      },
+      "part-choice/style/more-style/fine-tune-position-up-to-48-px-each-way": {
+        "kind": "action",
+        "action": "nudge"
+      },
+      "part-choice/style/more-style/icon-colour": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "design_overrides.iconColor",
+        "key": "existing:design_overrides.iconColor (components/presets.ts:1958)",
+        "colour": "theme-role",
+        "absentOption": "Theme: Brand",
+        "forTypes": [
+          "IconCardAnswerGrid"
+        ]
+      },
+      "part-choice/style/more-style/pull-up-over-the-part-above": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "props.dyn.pull_up.step",
+        "key": "existing:props.dyn.pull_up.step",
+        "valueMap": [
+          {
+            "option": "Small",
+            "stored": "sm"
+          },
+          {
+            "option": "Medium",
+            "stored": "md"
+          },
+          {
+            "option": "Large",
+            "stored": "lg"
+          }
+        ],
+        "absentOption": "None",
+        "forTypes": [
+          "Stack",
+          "GridContainer",
+          "Columns",
+          "CardPanel"
+        ]
+      },
+      "part-choice/style/more-style/space-above-and-below-overrides-the-section-gap": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "props.dyn.spacing.space_above_below",
+        "key": "K6a-01",
+        "valueMap": [
+          {
+            "option": "None",
+            "stored": "none"
+          },
+          {
+            "option": "Extra small",
+            "stored": "xs"
+          },
+          {
+            "option": "Small",
+            "stored": "s"
+          },
+          {
+            "option": "Medium",
+            "stored": "m"
+          },
+          {
+            "option": "Large",
+            "stored": "l"
+          },
+          {
+            "option": "Extra large",
+            "stored": "xl"
+          }
+        ],
+        "absentOption": "Section gap"
+      },
+      "part-choice/style/more-style/when-it-sits-in-a-row-with-other-parts": {
+        "kind": "action",
+        "action": "remove-from-row"
+      },
+      "part-choice/style/more-style/width-in-its-row": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "layout.width",
+        "key": "existing:layout.width",
+        "valueMap": [
+          {
+            "option": "Small",
+            "stored": "s"
+          },
+          {
+            "option": "Medium",
+            "stored": "m"
+          },
+          {
+            "option": "Large",
+            "stored": "l"
+          },
+          {
+            "option": "Full",
+            "stored": "full"
+          }
+        ],
+        "absentOption": "Auto"
+      },
+      "part-choice/style/on-phones": {
+        "kind": "widget",
+        "widget": "dyn-group",
+        "config": {
+          "groupKey": "choice_look"
+        },
+        "owns": [
+          "props.dyn.choice_look"
+        ],
+        "covers": [
+          "part-choice/style/on-phones"
+        ]
+      },
+      "part-choice/style/picked-answer-colour": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "design_overrides.buttonBackground",
+        "key": "existing:design_overrides.buttonBackground (components/presets.ts:1714)",
+        "colour": "theme-role",
+        "absentOption": "Theme: Brand",
+        "forTypes": [
+          "ButtonAnswerGroup"
+        ]
+      },
+      "part-date/action/name-in-reports": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "question_key",
+        "key": "existing:question_key",
+        "absentOption": "",
+        "lock": {
+          "fields": [
+            "question_key"
+          ],
+          "when": "live"
+        }
+      },
+      "part-dropdown/action/name-in-reports": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "question_key",
+        "key": "existing:question_key",
+        "absentOption": "",
+        "lock": {
+          "fields": [
+            "question_key"
+          ],
+          "when": "live"
+        }
+      },
+      "part-dropdown/content/answers": {
+        "kind": "widget",
+        "widget": "answers-table",
+        "owns": [
+          "choices"
+        ],
+        "config": {
+          "use": "range"
+        },
+        "covers": [
+          "part-dropdown/content/answers",
+          "part-dropdown/content/fill-answers-from-a-number-range/from",
+          "part-dropdown/content/fill-answers-from-a-number-range/to",
+          "part-dropdown/content/fill-answers-from-a-number-range/step",
+          "part-dropdown/content/fill-answers-from-a-number-range/order"
+        ]
+      },
+      "part-dropdown/content/answers-come-from": {
+        "kind": "widget",
+        "widget": "vehicle",
+        "config": {
+          "use": "vehicle"
+        },
+        "covers": [
+          "part-dropdown/content/answers-come-from"
+        ],
+        "owns": [
+          "props.choice_source",
+          "props.vehicle_asks",
+          "props.vehicle_make_field",
+          "props.vehicle_year_field",
+          "props.vehicle_featured_makes",
+          "props.vehicle_year_cards",
+          "props.vehicle_other_label"
+        ]
+      },
+      "part-email/action/name-in-reports": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "question_key",
+        "key": "existing:question_key",
+        "absentOption": "",
+        "lock": {
+          "fields": [
+            "question_key"
+          ],
+          "when": "live"
+        }
+      },
+      "part-email/content/question-label": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "props.label",
+        "key": "existing:props.label",
+        "seed": "drawn"
+      },
+      "part-free-text/action/name-in-reports": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "question_key",
+        "key": "existing:question_key",
+        "absentOption": "",
+        "lock": {
+          "fields": [
+            "question_key"
+          ],
+          "when": "live"
+        }
+      },
+      "part-multi-select/action/name-in-reports": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "question_key",
+        "key": "existing:question_key",
+        "absentOption": "",
+        "lock": {
+          "fields": [
+            "question_key"
+          ],
+          "when": "live"
+        }
+      },
+      "part-name/action/name-in-reports": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "question_key",
+        "key": "existing:question_key",
+        "absentOption": "",
+        "lock": {
+          "fields": [
+            "question_key"
+          ],
+          "when": "live"
+        }
+      },
+      "part-name/content/first-name/label": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "props.firstLabel",
+        "key": "existing:props.firstLabel",
+        "seed": "drawn"
+      },
+      "part-name/content/last-name/label": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "props.lastLabel",
+        "key": "existing:props.lastLabel",
+        "seed": "drawn"
+      },
+      "part-number/action/name-in-reports": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "question_key",
+        "key": "existing:question_key",
+        "absentOption": "",
+        "lock": {
+          "fields": [
+            "question_key"
+          ],
+          "when": "live"
+        }
+      },
+      "part-phone/action/name-in-reports": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "question_key",
+        "key": "existing:question_key",
+        "absentOption": "",
+        "lock": {
+          "fields": [
+            "question_key"
+          ],
+          "when": "live"
+        }
+      },
+      "part-phone/content/question-label": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "props.label",
+        "key": "existing:props.label",
+        "seed": "drawn"
+      },
+      "part-picture-answers/action/name-in-reports": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "question_key",
+        "key": "existing:question_key",
+        "absentOption": "",
+        "lock": {
+          "fields": [
+            "question_key"
+          ],
+          "when": "live"
+        }
+      },
+      "part-picture-answers/content/answers-come-from": {
+        "kind": "widget",
+        "widget": "vehicle",
+        "config": {
+          "use": "vehicle"
+        },
+        "covers": [
+          "part-picture-answers/content/answers-come-from"
+        ],
+        "owns": [
+          "props.choice_source",
+          "props.vehicle_asks",
+          "props.vehicle_make_field",
+          "props.vehicle_year_field",
+          "props.vehicle_featured_makes",
+          "props.vehicle_year_cards",
+          "props.vehicle_other_label"
+        ]
+      },
+      "part-question-group/action/name-in-reports": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "question_key",
+        "key": "existing:question_key",
+        "absentOption": "",
+        "lock": {
+          "fields": [
+            "question_key"
+          ],
+          "when": "live"
+        }
+      },
+      "part-slider/action/name-in-reports": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "question_key",
+        "key": "existing:question_key",
+        "absentOption": "",
+        "lock": {
+          "fields": [
+            "question_key"
+          ],
+          "when": "live"
+        }
+      },
+      "part-yes-no/action/name-in-reports": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "question_key",
+        "key": "existing:question_key",
+        "absentOption": "",
+        "lock": {
+          "fields": [
+            "question_key"
+          ],
+          "when": "live"
+        }
+      },
+      "part-yes-no/style/look": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "props.dyn.choice_look.look",
+        "key": "K5a-13",
+        "absentOption": "Side by side",
+        "valueMap": [
+          {
+            "option": "Side by side",
+            "stored": "side_by_side"
+          },
+          {
+            "option": "Stacked",
+            "stored": "stacked"
+          },
+          {
+            "option": "Big cards",
+            "stored": "big_cards"
+          },
+          {
+            "option": "Pills",
+            "stored": "pills"
+          }
+        ],
+        "seed": "drawn"
+      },
+      "part-zip/action/name-in-reports": {
+        "kind": "scalar",
+        "owner": "part",
+        "path": "question_key",
+        "key": "existing:question_key",
+        "absentOption": "",
+        "lock": {
+          "fields": [
+            "question_key"
+          ],
+          "when": "live"
+        }
+      }
+    },
+    "pendingReasons": {
+      "part-car/action/name-in-reports": "Bound with the car part once conformance can build a valid car sample without the live copy (Vehicle database needs “This question asks for”; lane 1 conformance).",
+      "part-car/content/featured-makes-shown-first-required": "Set in the car database editor under “Answers come from” until covered rows can drive a Studio editor (lane 1).",
+      "part-car/content/other-card-label": "Set in the car database editor under “Answers come from” until covered rows can drive a Studio editor (lane 1).",
+      "part-car/content/show-the-newest-years-as-cards": "Set in the car database editor under “Answers come from” until covered rows can drive a Studio editor (lane 1).",
+      "part-car/content/the-make-comes-from": "Set in the car database editor under “Answers come from” until covered rows can drive a Studio editor (lane 1).",
+      "part-car/content/the-year-comes-from": "Set in the car database editor under “Answers come from” until covered rows can drive a Studio editor (lane 1).",
+      "part-car/content/this-question-asks-for": "Set in the car database editor under “Answers come from” until covered rows can drive a Studio editor (lane 1).",
+      "part-car/content/try-it/look-up-a-make": "Set in the car database editor under “Answers come from” until covered rows can drive a Studio editor (lane 1).",
+      "part-car/content/try-it/year": "Set in the car database editor under “Answers come from” until covered rows can drive a Studio editor (lane 1).",
+      "part-choice/action/message-after-an-answer/message-per-answer": "Available inside After an answer. A dedicated catalogue row needs the dynamic group adapter to forward edits to the corresponding after_answer input.",
+      "part-choice/action/next-screen-per-answer": "The After an answer editor offers Go to a screen. It needs a destination picker for each of this question’s saved answer values.",
+      "part-choice/action/only-after-these-answers": "Available inside After an answer. A dedicated catalogue row needs the dynamic group adapter to forward edits to the corresponding after_answer input.",
+      "part-choice/action/pop-up-to-open": "Available inside After an answer. A dedicated catalogue row needs the dynamic group adapter to forward edits to the corresponding after_answer input.",
+      "part-choice/action/wait-before-moving-on": "Available inside After an answer. A dedicated catalogue row needs the dynamic group adapter to forward edits to the corresponding after_answer input.",
+      "part-choice/animation/answers-come-in": "On Choice, switching to All together must remove the reveal and its gap together. A single field leaves an invalid limit group, and the current Limits editor also offers container-only settings.",
+      "part-choice/animation/gap-between-answers": "On Choice, switching to All together must remove the reveal and its gap together. A single field leaves an invalid limit group, and the current Limits editor also offers container-only settings.",
+      "part-choice/animation/when-an-answer-is-picked": "L5a-06a must validate and project the picked motion on Choice.",
+      "part-choice/animation/when-the-answer-is-wrong": "L5a-07 must validate and project the wrong-answer motion on Choice.",
+      "part-choice/content/add-an-other-answer-that-opens-a-longer-list": "Use the checkbox inside Other list. Its Studio change handler creates the required first answer; the separate toggle needs to run that handler on enable.",
+      "part-choice/content/keep-only-this-answer-answers-and-other-last-when-shuffled": "A missing keep_special_last means On. This toggle needs support for default-on booleans without catalogue option labels (K5a-02).",
+      "part-choice/content/pre-picked-answer": "The picker must list this question’s answers and clear the legacy default on edit. The answers-table widget needs a use for the Studio’s choice default control.",
+      "part-choice/content/units-for-these-answers/countries-that-start-in-the-second-unit": "The Choice units editor must preserve saved labels for retired answers, inactive custom units and an absent country list when editing another field (L3-10 follow-up).",
+      "part-choice/content/units-for-these-answers/custom-pair-first-unit-saved-second-unit": "The Choice units editor must preserve saved labels for retired answers, inactive custom units and an absent country list when editing another field (L3-10 follow-up).",
+      "part-choice/content/units-for-these-answers/follow-the-unit-picked-on": "The Choice units editor must preserve saved labels for retired answers, inactive custom units and an absent country list when editing another field (L3-10 follow-up).",
+      "part-choice/content/units-for-these-answers/start-in": "The Choice units editor must preserve saved labels for retired answers, inactive custom units and an absent country list when editing another field (L3-10 follow-up).",
+      "part-choice/content/units-for-these-answers/switch-sits": "L5a-06b must validate and project this units switch setting on both Choice types. Their unit pairs currently use choice_units.",
+      "part-choice/content/units-for-these-answers/unit-switch-on-the-page": "L5a-06b must validate and project this units switch setting on both Choice types. Their unit pairs currently use choice_units.",
+      "part-choice/content/units-for-these-answers/units": "The Choice units editor must preserve saved labels for retired answers, inactive custom units and an absent country list when editing another field (L3-10 follow-up).",
+      "part-choice/style/look": "Picking Buttons, Tall cards or Icon cards needs a part type switch in the same picture picker as the saved answer looks (lane 1).",
+      "part-choice/style/more-style/answer-text-colour": "A role selection must replace any existing props.choice_text.text_color_hex. The section validator rejects a role and a hex together.",
+      "part-choice/style/more-style/height": "Custom height needs its measured pixel value. It has no fixed chip value.",
+      "part-choice/style/more-style/side-by-side-with-the-next-part": "Pairing writes a shared row ID on adjacent parts and checks the three-part limit. It needs the Studio’s placement action.",
+      "part-choice/style/picked-answer-looks": "The part stores a wash or a mark. Outline is a theme setting and has no picked-answer override.",
+      "part-choice/style/pictures-and-icons-on-the-answers/picture-fit": "The visitor reads props.image_fit on native picture grids. Neither Choice type uses it for answer media.",
+      "part-choice/style/pictures-and-icons-on-the-answers/picture-reaches-the-card-edge": "Needs a widget over the answer_media group. A first edit needs both place and size, and answer buttons also need a media item.",
+      "part-choice/style/pictures-and-icons-on-the-answers/place": "Needs a widget over the answer_media group. A first edit needs both place and size, and answer buttons also need a media item.",
+      "part-choice/style/pictures-and-icons-on-the-answers/size": "Needs a widget over the answer_media group. A first edit needs both place and size, and answer buttons also need a media item.",
+      "part-choice/style/question-label-on-the-page": "Available inside On phones. A dedicated catalogue row needs the dynamic group adapter to forward edits to the corresponding choice_look input.",
+      "part-choice/style/show-each-answer-s-small-line-under-its-label": "Available inside On phones. A dedicated catalogue row needs the dynamic group adapter to forward edits to the corresponding choice_look input.",
+      "part-choice/style/width": "Custom width needs the measured width from the canvas drag. It has no fixed chip value.",
+      "part-contact/action/name-in-reports": "Bound when a stored Contact group opens this panel (Contact routing, lane 1 L1-G3-9).",
+      "part-multi-select/style/look": "The picture picker needs to switch part types, save answer looks and share the column count with Answers per row (lane 1).",
+      "part-tick-box/action/name-in-reports": "Bound when a stored tick box opens this panel (tick-box routing, L3-16)."
+    }
+  },
+  "typeMapKeys": [
+    "ButtonAnswerGroup",
+    "ImageCardAnswerGrid",
+    "MultiChoiceCardGroup",
+    "TwoButtonYesNo",
+    "DropdownQuestion",
+    "NumberInputQuestion",
+    "NumberRangeQuestion",
+    "DateQuestion",
+    "EmailInputQuestion",
+    "PhoneInputQuestion",
+    "NameFieldsGroup",
+    "AddressAutocompleteQuestion",
+    "ZIPInputQuestion",
+    "FreeTextQuestion",
+    "CurrencyInputQuestion",
+    "QuestionGrid",
+    "IconCardAnswerGrid",
+    "SearchableDropdownQuestion",
+    "TwoButtonYesNo?props.dyn.tick_box",
+    "ButtonAnswerGroup?props.choice_source=vehicle",
+    "IconCardAnswerGrid?props.choice_source=vehicle",
+    "ImageCardAnswerGrid?props.choice_source=vehicle",
+    "DropdownQuestion?props.choice_source=vehicle",
+    "SearchableDropdownQuestion?props.choice_source=vehicle"
+  ],
+  "typeMap": {
+    "ButtonAnswerGroup": "part-choice",
+    "ImageCardAnswerGrid": "part-picture-answers",
+    "MultiChoiceCardGroup": "part-multi-select",
+    "TwoButtonYesNo": "part-yes-no",
+    "DropdownQuestion": "part-dropdown",
+    "NumberInputQuestion": "part-number",
+    "NumberRangeQuestion": "part-slider",
+    "DateQuestion": "part-date",
+    "EmailInputQuestion": "part-email",
+    "PhoneInputQuestion": "part-phone",
+    "NameFieldsGroup": "part-name",
+    "AddressAutocompleteQuestion": "part-address",
+    "ZIPInputQuestion": "part-zip",
+    "FreeTextQuestion": "part-free-text",
+    "CurrencyInputQuestion": "part-amount",
+    "QuestionGrid": "part-question-group",
+    "IconCardAnswerGrid": "part-choice",
+    "SearchableDropdownQuestion": "part-dropdown",
+    "TwoButtonYesNo?props.dyn.tick_box": "part-tick-box",
+    "ButtonAnswerGroup?props.choice_source=vehicle": "part-car",
+    "IconCardAnswerGrid?props.choice_source=vehicle": "part-car",
+    "ImageCardAnswerGrid?props.choice_source=vehicle": "part-car",
+    "DropdownQuestion?props.choice_source=vehicle": "part-car",
+    "SearchableDropdownQuestion?props.choice_source=vehicle": "part-car"
+  },
+  "questionTiles": [
+    {
+      "entryId": "part-choice",
+      "label": "Choice",
+      "find": "single answer buttons cards radio list icon cards question options pick one",
+      "defaultType": "ButtonAnswerGroup",
+      "defaultProps": {
+        "dyn": {
+          "choice_look": {
+            "look": "list_circles"
+          }
+        }
+      }
+    },
+    {
+      "entryId": "part-picture-answers",
+      "label": "Picture answers",
+      "find": "image cards photo tiles label bar age gender pictures ai images",
+      "defaultType": "ImageCardAnswerGrid"
+    },
+    {
+      "entryId": "part-multi-select",
+      "label": "Multi-select",
+      "find": "multiple answers checkbox several none of these min max",
+      "defaultType": "MultiChoiceCardGroup",
+      "defaultProps": {
+        "dyn": {
+          "choice_look": {
+            "look": "picture_right"
+          }
+        }
+      }
+    },
+    {
+      "entryId": "part-yes-no",
+      "label": "Yes / No",
+      "find": "two buttons boolean yes no smartwatch",
+      "defaultType": "TwoButtonYesNo"
+    },
+    {
+      "entryId": "part-dropdown",
+      "label": "Dropdown",
+      "find": "select list searchable year state long list",
+      "defaultType": "DropdownQuestion"
+    },
+    {
+      "entryId": "part-number",
+      "label": "Number",
+      "find": "height weight age units kg lbs cm ft in bmi big number",
+      "defaultType": "NumberInputQuestion"
+    },
+    {
+      "entryId": "part-slider",
+      "label": "Slider",
+      "find": "range slider dual stepper radial from to currency amount loan",
+      "defaultType": "NumberRangeQuestion",
+      "defaultProps": {
+        "min": 0,
+        "max": 100
+      }
+    },
+    {
+      "entryId": "part-date",
+      "label": "Date",
+      "find": "date birthday event target date calendar weeks from today age limits",
+      "defaultType": "DateQuestion"
+    },
+    {
+      "entryId": "part-email",
+      "label": "Email",
+      "find": "email address contact lead sign up",
+      "defaultType": "EmailInputQuestion"
+    },
+    {
+      "entryId": "part-phone",
+      "label": "Phone",
+      "find": "phone mask country tel mobile",
+      "defaultType": "PhoneInputQuestion"
+    },
+    {
+      "entryId": "part-name",
+      "label": "Name fields",
+      "find": "first name last name full name contact",
+      "defaultType": "NameFieldsGroup"
+    },
+    {
+      "entryId": "part-address",
+      "label": "Address",
+      "find": "address street city state zip google maps autocomplete auction validate",
+      "defaultType": "AddressAutocompleteQuestion"
+    },
+    {
+      "entryId": "part-zip",
+      "label": "ZIP code",
+      "find": "zip postal code google maps auction",
+      "defaultType": "ZIPInputQuestion"
+    },
+    {
+      "entryId": "part-free-text",
+      "label": "Free text",
+      "find": "short text long text password hidden typing pattern",
+      "defaultType": "FreeTextQuestion"
+    },
+    {
+      "entryId": "part-amount",
+      "label": "Amount",
+      "find": "currency money revenue amount dollars",
+      "defaultType": "CurrencyInputQuestion"
+    },
+    {
+      "entryId": "part-car",
+      "label": "Car make, year, model",
+      "find": "vehicle car database make year model logos insurance",
+      "defaultType": "DropdownQuestion",
+      "defaultProps": {
+        "choice_source": "vehicle",
+        "vehicle_asks": "make"
+      }
+    },
+    {
+      "entryId": "part-tick-box",
+      "label": "Tick box (consent)",
+      "find": "consent agree terms privacy checkbox tick linked words marketing",
+      "defaultType": "TwoButtonYesNo",
+      "defaultProps": {
+        "dyn": {
+          "tick_box": {
+            "must_tick": true
+          }
+        }
+      }
+    },
+    {
+      "entryId": "part-question-group",
+      "label": "Questions on one screen",
+      "find": "question group grid several questions one screen form",
+      "defaultType": "QuestionGrid",
+      "childTypes": [
+        "TwoButtonYesNo",
+        "TwoButtonYesNo"
+      ]
+    },
+    {
+      "entryId": "part-contact",
+      "label": "Contact details",
+      "find": "contact name email phone lead form ready made",
+      "defaultType": "Stack",
+      "childTypes": [
+        "NameFieldsGroup",
+        "EmailInputQuestion",
+        "PhoneInputQuestion"
+      ]
+    }
+  ],
+  "problems": []
+}

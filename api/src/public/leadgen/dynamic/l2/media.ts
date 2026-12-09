@@ -72,7 +72,16 @@ function hasNativeMedia(type: unknown, choice: Record<string, unknown>): boolean
 
 function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue[]): PublicAnswerMedia | undefined {
   if (!isRecord(raw)) return issue(issues, "", "Choose how to display answer media.");
-  const { place, size, bleed, items, tile_size } = raw;
+  const yesNo = node.type === "TwoButtonYesNo";
+  const props = yesNo && isRecord(node.props) ? node.props : undefined;
+  const { place, size = yesNo ? "s" : undefined, bleed, items, tile_size } = raw;
+  if (yesNo) {
+    if (isRecord(props?.dyn) && Object.hasOwn(props.dyn, L2_KEYS.tickBox)) {
+      return issue(issues, "", "A tick box has no answer buttons to show media on.");
+    }
+    if (place !== "left" && place !== "right") return issue(issues, "place", "Choose left or right for Yes / No answer media.");
+    if (tile_size !== undefined) return issue(issues, "tile_size", "Picture tiles are for Choice answers.");
+  }
   if (tile_size !== undefined && !isTileSize(tile_size)) {
     return issue(issues, "tile_size", "Choose Small, Medium, Large or Fill the row for the picture tiles.");
   }
@@ -88,10 +97,14 @@ function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue
   if (items !== undefined && !isRecord(items)) return issue(issues, "items", "Choose media for each answer separately.");
   const entries = Object.entries(items ?? {});
   const grid = node.type === "IconCardAnswerGrid" || node.type === "ImageCardAnswerGrid";
-  if (!grid && !entries.length) return issue(issues, "items", "Choose media for at least one answer.");
+  if (!yesNo && !grid && !entries.length) return issue(issues, "items", "Choose media for at least one answer.");
   if (entries.length > 50) return issue(issues, "items", "Choose media for up to 50 answers.");
 
-  const choices = Array.isArray(node.choices) ? node.choices.filter(isRecord) : [];
+  // renderTwoButtonYesNo uses the fixed boolean pair, even when its labels are renamed.
+  const choices = yesNo ? [
+    { value: true, label: hasText(props?.yesLabel) ? props.yesLabel : "Yes" },
+    { value: false, label: hasText(props?.noLabel) ? props.noLabel : "No" },
+  ] : Array.isArray(node.choices) ? node.choices.filter(isRecord) : [];
   const labels = new Map<string, string>();
   for (const { value, label } of choices) {
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
@@ -221,11 +234,13 @@ const pictureOption: DynOptionGroupDef = {
   serverAttrs: pictureAttrs,
 };
 
+const ANSWER_MEDIA_TYPES = [...L2_CHOICE_TYPES, "TwoButtonYesNo"];
+
 export const groups: DynOptionGroupDef[] = [
   {
     lane: "l2",
     key: L2_KEYS.media,
-    forTypes: L2_CHOICE_TYPES,
+    forTypes: ANSWER_MEDIA_TYPES,
     packs: ["l2-media"],
     validate(value, node) {
       const issues: DynIssue[] = [];
@@ -254,7 +269,7 @@ function usesAnswerMedia(nodes: unknown, tilesOnly = false): boolean {
   return nodes.some(node => {
     if (!isRecord(node)) return false;
     const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
-    if (dyn && Object.hasOwn(dyn, L2_KEYS.media) && (L2_CHOICE_TYPES as readonly unknown[]).includes(node.type)) {
+    if (dyn && Object.hasOwn(dyn, L2_KEYS.media) && typeof node.type === "string" && ANSWER_MEDIA_TYPES.includes(node.type)) {
       const value = dyn[L2_KEYS.media];
       if ((!tilesOnly || (isRecord(value) && value.tile_size !== undefined)) && readMedia(value, node, [])) return true;
     }

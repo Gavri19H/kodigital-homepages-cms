@@ -1,4 +1,4 @@
-import { CHOICE_SEL, INPUT_SEL, QUESTION_SEL } from "../../../runtime/render";
+import { CHOICE_SEL, INPUT_SEL, QUESTION_SEL, SECTION_SEL } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import type { answerRefNames } from "../../l1/answer-key";
@@ -77,15 +77,30 @@ function decorate(comp: Component, el: HTMLElement): void {
   else if (big) mark(input, "look", "big");
 }
 
+function installTextLinkStyle(): void {
+  const id = "lg-dyn-l2-unit-links";
+  if (document.getElementById(id)) return;
+  const style = element("style");
+  style.id = id;
+  style.textContent = `
+[data-l2-units=text_links]{display:inline;white-space:nowrap;border-radius:0;background:none}
+[data-l2-units=text_links] [data-l2-unit]{padding:.4em 0;background:none;color:inherit;text-decoration:underline}
+[data-l2-units=text_links] [aria-pressed=true]{font-weight:700;color:var(--lg-dyn-role-brand_primary,var(--lg-role-brand_primary,var(--lg-primary,currentColor)))}
+`;
+  document.head.append(style);
+}
+
 // The kg / lbs switch shared by number and choice questions. show(unit) redraws the
 // question; clicked() runs after a visitor's own switch.
 function unitSwitch(field: string, units: Units | ChoiceUnits, labels: Record<Unit, string>,
   show: (unit: Unit) => void, clicked?: () => void) {
   const runtime = window.__LG_DYN__;
-  const toggle = element("span");
-  mark(toggle, "units");
+  const toggle = units.switch_look === "hidden" ? null : element("span");
+  const textLinks = units.switch_look === "text_links";
+  if (toggle) mark(toggle, "units", textLinks ? "text_links" : "");
+  if (textLinks) installTextLinkStyle();
   let current: Unit;
-  const buttons = (["a", "b"] as const).map(unit => {
+  const buttons = toggle ? (["a", "b"] as const).map(unit => {
     const button = element("button");
     button.type = "button";
     mark(button, "unit", unit);
@@ -96,9 +111,10 @@ function unitSwitch(field: string, units: Units | ChoiceUnits, labels: Record<Un
       select(unit, true);
       clicked?.();
     });
+    if (textLinks && unit === "b") toggle.append(" · ");
     toggle.append(button);
     return button;
-  });
+  }) : [];
 
   // share: false = the start unit; true = the visitor's choice; null = country data.
   function select(unit: Unit, share: boolean | null = false): void {
@@ -160,7 +176,8 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
   box.className = "l2-number";
   if (big) mark(box, "look", "big");
   row.className = "l2-digits";
-  box.append(toggle, row);
+  if (toggle) box.append(toggle);
+  box.append(row);
   input.after(box);
   input.style.display = "none";
   input.tabIndex = -1;
@@ -278,8 +295,7 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
   restore();
 }
 
-// Walk-fit 005: the switch above a choice question's answers relabels them; the
-// stored answer values do not change.
+// Walk-fit 005: switching units relabels the choices while preserving their stored values.
 const TITLE = ".lg-tscard-title,.lg-card-title,.lg-vlabel";
 function mountChoice(el: HTMLElement, units: ChoiceUnits, comp: Component, field: string): void {
   const texts = Array.from(el.querySelectorAll<HTMLElement>(CHOICE_SEL)).flatMap(button => {
@@ -303,10 +319,14 @@ function mountChoice(el: HTMLElement, units: ChoiceUnits, comp: Component, field
   el.querySelectorAll(CHOICE_SEL).forEach(button => button.addEventListener("click", () => {
     comp.choices = control.unit() === "b" ? alt : own;
   }));
-  const wrap = element("div");
-  mark(wrap, "choice-units");
-  wrap.append(control.toggle);
-  el.before(wrap);
+  if (control.toggle) {
+    const wrap = element("div");
+    mark(wrap, "choice-units");
+    wrap.append(control.toggle);
+    const headline = units.switch_place === "under_headline" ? el.closest(SECTION_SEL)?.querySelector(".lg-headline") : null;
+    if (headline) headline.after(wrap);
+    else el.before(wrap);
+  }
   fields.set(comp, { refresh: control.sync, unit: control.unit });
   control.start();
 }

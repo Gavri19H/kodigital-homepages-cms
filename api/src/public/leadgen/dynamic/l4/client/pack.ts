@@ -21,6 +21,11 @@ const lookCss = `
 .lg-continue[data-l4-look][data-loading="true"] .lg-btn-spinner{border-color:currentColor;border-top-color:transparent}
 .lg-continue.lg-l4-with-sub-line{flex-wrap:wrap;row-gap:.125em}
 .lg-continue .lg-l4-sub-line{flex-basis:100%;min-width:0;overflow-wrap:anywhere;font-size:.8em;color:inherit;opacity:.8}
+.lg-continue[data-l4-letters="as_typed"]{text-transform:none;letter-spacing:normal}
+.lg-continue[data-l4-letters="caps_spaced"]{text-transform:uppercase;letter-spacing:.16em}
+.lg-continue[data-l4-width="fit"]{width:fit-content;max-width:100%}
+.lg-continue[data-l4-width="full"]{width:100%;max-width:100%}
+.lg-continue[data-l4-width="fit"][data-lg-stick-fixed]{width:fit-content!important;max-width:var(--lg-stick-width)!important;right:calc(100% - var(--lg-stick-left) - var(--lg-stick-width));margin-inline:auto!important}
 `;
 
 function mountStyle(id: string, css: string): void {
@@ -37,6 +42,8 @@ const lookHooks: Partial<LgDynHooks> = {
     const settings = comp.dyn?.[L4_KEYS.look];
     if (!settings) return;
     mountStyle("lg-dyn-l4-look", lookCss);
+    if (settings.letters) el.setAttribute("data-l4-letters", settings.letters);
+    if (settings.width) el.setAttribute("data-l4-width", settings.width);
     if (settings.look) {
       // The theme look adds its own border, pill and shadow to the base button.
       el.removeAttribute("data-btn-fill");
