@@ -188,7 +188,7 @@ it("keeps unavailable generation inert when the Studio click handlers are wired"
   expect(ui.redraw).toHaveBeenCalledTimes(0);
 });
 
-it("opens a standalone Picture in one click and sends its upload through the existing input target", async () => {
+it("opens a standalone Picture in one click and applies the uploaded library pick to its input target", async () => {
   const ui = studio(false);
   ui.photo.querySelector("img")!.click();
   expect(ui.picker.classList.contains("lg-hidden")).toBe(false);
@@ -201,11 +201,20 @@ it("opens a standalone Picture in one click and sends its upload through the exi
   expect(ui.fetch).toHaveBeenCalledTimes(0);
   const file = new File(["image"], "picture.png", { type: "image/png" });
   Object.assign(fileInput, { files: [file] });
-  ui.fetch.mockResolvedValue(Response.json({ item: { storage_key: "uploaded/key" } }));
+  // contract C25, L6b-28: uploading fills the library. Picking its item fills the box.
+  const item = { storage_key: "uploaded/key", filename: file.name };
+  ui.fetch.mockResolvedValueOnce(Response.json({ item })).mockResolvedValueOnce(Response.json({ media: [item] }));
   fileInput.fire("change");
+  const pick = await vi.waitFor(() => {
+    const button = ui.picker.querySelector('[data-media-pick="uploaded/key"]');
+    expect(button).toBeTruthy();
+    return button!;
+  });
+  expect(ui.collectInspectorField).not.toHaveBeenCalled();
+  pick.click();
   await vi.waitFor(() => expect(ui.collectInspectorField).toHaveBeenCalledExactlyOnceWith(ui.mediaInput));
   expect(ui.mediaInput.value).toBe("uploaded/key");
-  expect(ui.fetch).toHaveBeenCalledExactlyOnceWith("/api/admin/media/upload", expect.objectContaining({ method: "POST" }));
+  expect(ui.fetch.mock.calls.map(call => call[0])).toEqual(["/api/admin/media/upload", "/api/admin/media"]);
   expect(ui.fetch.mock.calls[0]![1].body.get("file")).toBe(file);
   expect(ui.picker.classList.contains("lg-hidden")).toBe(true);
 });

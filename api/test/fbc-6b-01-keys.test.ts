@@ -1,11 +1,12 @@
 import { expect, it } from "vitest";
 import { KEYS_6B } from "../src/public/leadgen/dynamic/keys/6b";
 
-it("exports 40 stored keys owned by 6b with distinct IDs and record/path pairs", () => {
+it("exports 41 stored keys owned by 6b with distinct IDs and record/path pairs", () => {
   const ids = KEYS_6B.map(key => key.id);
   const locations = KEYS_6B.map(({ record, path }) => JSON.stringify([record, path]));
 
-  expect(KEYS_6B).toHaveLength(40);
+  // contract fn-ai-pictures crop, L6b-31
+  expect(KEYS_6B).toHaveLength(41);
   expect(ids).not.toContain("K6b-05");
   expect(new Set(ids).size).toBe(KEYS_6B.length);
   expect(new Set(locations).size).toBe(KEYS_6B.length);
@@ -57,6 +58,7 @@ it("matches each ID to its record, stored path and type in registry order", () =
     ["K6b-39", "part-type:Table", "props.rows", "SpanText[][]"],
     ["K6b-40", "part-type:Table", "props.heading_row", "boolean"],
     ["K6b-41", "part-type:Table", "props.last_column", "enum: bold / a theme role, one of the 14 (absent = same as the others)"],
+    ["K6b-42", "part", "props.dyn.picture.crop_to", "enum: face / centre / top"], // contract fn-ai-pictures crop, L6b-31
   ]);
 });
 
@@ -93,5 +95,6 @@ it("preserves the catalogue's drawn starts and control IDs for each key", () => 
     ["K6b-32", "Medium", ["part-table/style/text-size"]],
     ["K6b-33", "Left", ["part-table/style/alignment"]],
     ["K6b-38", "3", ["part-highlight/style/tiles-per-row"]],
+    ["K6b-42", "Keep the face in frame", ["fn-ai-pictures/size-and-crop/crop-to-the-box"]], // contract fn-ai-pictures crop, L6b-31
   ]);
 });

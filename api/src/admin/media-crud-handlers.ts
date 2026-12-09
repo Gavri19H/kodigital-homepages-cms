@@ -266,12 +266,15 @@ export async function getMediaHandler(
   c: Context<{ Bindings: Env }>,
 ): Promise<Response> {
   const id = parseNumericId(c.req.param("id"));
-  if (id === null) return c.json({ error: "Invalid media ID" }, 400);
+  // Picture parts store a storage key, including pictures older than the list's 200 rows.
+  const key = c.req.param("id") === "by-key" ? c.req.query("storage_key") : undefined;
+  if (id === null && !key) return c.json({ error: "Invalid media ID" }, 400);
 
+  const numericId = key && /^\d+$/.test(key) ? parseNumericId(key) : id;
   const row = await c.env.DB.prepare(
-    "SELECT " + MEDIA_COLUMNS + " FROM media WHERE id = ? LIMIT 1",
+    "SELECT " + MEDIA_COLUMNS + (numericId === null ? " FROM media WHERE storage_key = ? LIMIT 1" : " FROM media WHERE id = ? LIMIT 1"),
   )
-    .bind(id)
+    .bind(numericId ?? key)
     .first<MediaCrudRow>();
   if (row === null || row === undefined) {
     return c.json({ error: "Media not found" }, 404);
@@ -280,6 +283,15 @@ export async function getMediaHandler(
   const siteId = asFormString(c.req.query("site_id"));
   if (crossesTenantBoundary(row.site_id, siteId)) return tenantViolation(c);
 
+  if (key) {
+    const width = Number(c.req.query("box_width"));
+    const checks = pictureSizeFindings(row, {
+      width: Number.isFinite(width) && width > 0 ? width : 0,
+      scale: c.req.query("box_scale") === "2" ? 2 : 1,
+      firstScreen: c.req.query("first_screen") === "1",
+    });
+    return c.json({ item: row, checks, upload_limit: MAX_UPLOAD_BYTES });
+  }
   const counts = await mediaUsedIn(c.env.DB, [row.storage_key]);
   return c.json({ item: row, used_in: counts[row.storage_key] ?? 0 });
 }

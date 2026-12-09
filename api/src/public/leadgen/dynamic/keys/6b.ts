@@ -378,4 +378,14 @@ export const KEYS_6B: readonly KeyDef[] = [
     status: "new",
     backs: [],
   },
+  {
+    id: "K6b-42",
+    record: "part",
+    path: "props.dyn.picture.crop_to",
+    type: "enum: face / centre / top",
+    owner: "6b",
+    status: "new",
+    drawnStart: "Keep the face in frame",
+    backs: ["fn-ai-pictures/size-and-crop/crop-to-the-box"],
+  },
 ];
