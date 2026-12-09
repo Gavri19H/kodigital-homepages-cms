@@ -78,6 +78,7 @@ import { renderTemplatesTabPanel } from "../src/admin/leadgen/quotes-tabs/templa
 import { renderOverrideSwitch } from "../src/admin/leadgen/quotes-tabs/shared";
 import { mintPublicId } from "../src/leadgen/ids";
 import type { Env } from "../src/env";
+import { miniDocument } from "./helpers/mini-dom";
 
 // ===========================================================================
 // string-level guard on the served QUOTE_EDITOR_SCRIPT (funnel.ts's island)
@@ -581,6 +582,7 @@ function pageHashApi(page: PageState): { read(name: string): string; write(name:
 
 interface IslandHandle {
   fire(kind: "change" | "click", target: Record<string, unknown>): void;
+  continueThemeCopy(): void;
   dispatchDoc(type: string, detail?: unknown): void;
   pickFunnel(publicId: string): void;
   headerName(): string;
@@ -663,7 +665,9 @@ function bootThemesIsland(
     getAttribute: (n: string) => (n === "data-is-control" ? "true" : null),
     querySelectorAll: () => [],
   };
+  const dialogs = miniDocument("<body></body>");
   const document = {
+    body: dialogs.body,
     querySelector(sel: string) {
       if (sel === "[data-lg-themes-tab]") return root;
       if (sel === "#lg-quote-editor") return editorRoot;
@@ -677,8 +681,8 @@ function bootThemesIsland(
       if (stableById[id] === undefined) stableById[id] = el();
       return stableById[id];
     },
-    createElement: () => ({ value: "", textContent: "", selected: false }),
-    createTextNode: () => ({}),
+    createElement: dialogs.createElement,
+    createTextNode: dialogs.createTextNode,
     addEventListener(kind: string, fn: (ev: unknown) => void) {
       (docListeners[kind] ??= []).push(fn);
     },
@@ -714,6 +718,7 @@ function bootThemesIsland(
     fire(kind, target) {
       for (const fn of listeners[kind] ?? []) fn({ target });
     },
+    continueThemeCopy() { dialogs.querySelector("[data-theme-copy-continue]")!.click(); },
     dispatchDoc(type, detail) {
       for (const fn of docListeners[type] ?? []) fn({ type, detail });
     },
@@ -925,6 +930,9 @@ describeDb("P8 B3 (contract R6-1) — part (b): the Themes island targets the ch
     expect(island.headerName(), "the header follows the switch").toBe("Funnel B");
 
     fireRadiusEdit(island);
+    await island.settle();
+    // contract KEYS.md §9, L8b-41
+    island.continueThemeCopy();
     await island.settle();
     const themeCalls = themeCallsOf(island);
     expect(themeCalls.length, "GET+PUT count to /theme").toBeGreaterThan(0);

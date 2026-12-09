@@ -263,11 +263,12 @@ describe.skipIf(!hasSqlite)("A12 · Templates preview and the public page", () =
     style.fire("change");
     await vi.runAllTimersAsync();
     const draft = tab.previews().at(-1)!.body!.draft_frame_config;
+    // contract red line 8, L8b-INT6-1 — editing the background leaves an untouched footer out of the draft.
     expect(draft).toEqual({
       version: 1, template: "centered", background: { style: "brand_gradient", image_media_id: null },
       progress: { icon_media_id: null }, cta_slots: [], disclosure: { entries: [] }, free_text: [],
       brand_logos: { enabled: false, layout: "row", items: [], slot: tab.document.querySelector("[data-bl-slot]")!.value, align: "left" },
-      footer: { blocks: [] }, images: [],
+      images: [],
     });
     expect(frameClasses(tab.drawn()).wrapper).toContain("lg-frame--centered");
     expect(frameClasses(await publicPage()).wrapper).toContain("lg-frame--minimal");
