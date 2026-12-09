@@ -13,6 +13,8 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   var url = '/api/admin/leadgen/dyn/l7/settings?quote=' + encodeURIComponent(quote);
   var fields = root.querySelector('[data-l7-fields]');
   var rows = root.querySelector('[data-l7-rows]');
+  var partRows = root.querySelector('[data-l7-parts]');
+  var headings = root.querySelectorAll('[data-l7-heading]');
   var warnings = root.querySelector('[data-l7-warnings]');
   var empty = root.querySelector('[data-l7-empty]');
   var add = root.querySelector('[data-l7-add]');
@@ -264,10 +266,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   // (for example not after "Exit discount claimed" is Yes). Stored as show_when.
   function showWhen(parent, rule, row) {
     parent.textContent = '';
-    if (rule.trigger.kind === 'manual') {
-      delete rule.show_when;
-      return;
-    }
+    if (rule.trigger.kind === 'manual') return;
     var caption = append(parent, 'span', 'Only when');
     caption.className = 'form-help';
     var set = button(parent, 'Set\u2026');
@@ -338,10 +337,27 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     return cell;
   }
 
+  function renderPartPopups(parts) {
+    if (!parts || !parts.length) return;
+    var caption = root.querySelector('[data-l7-caption]');
+    caption.hidden = false;
+    root.querySelector('[data-l7-table]').setAttribute('aria-label', caption.textContent);
+    for (var i = 0; i < headings.length; i++) headings[i].textContent = headings[i].getAttribute('data-l7-heading');
+    parts.forEach(function (part) {
+      var row = append(partRows, 'tr');
+      append(ruleCell(row, headings[0].textContent), 'span', part.name);
+      append(ruleCell(row, headings[1].textContent), 'span', part.opened_by);
+      var screen = ruleCell(row, headings[2].textContent);
+      screen.setAttribute('colspan', '3');
+      append(screen, 'span', part.screen_name);
+    });
+    partRows.hidden = false;
+  }
+
   function renderRule(rule) {
     var row = append(rows, 'tr');
     row.setAttribute('data-l7-rule', rule.id);
-    var openCell = ruleCell(row, 'Open');
+    var openCell = ruleCell(row, headings[0].textContent);
     var choices = [['', 'Choose a pop-up']].concat(data.popups.map(function (p) {
       return [p.section_public_id, p.name];
     }));
@@ -366,8 +382,8 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     issues.setAttribute('data-l7-issues', '');
     issues.setAttribute('role', 'alert');
 
-    var when = ruleCell(row, 'When');
-    var kind = picker(when, 'kind', 'When', kinds, rule.trigger.kind);
+    var when = ruleCell(row, headings[1].textContent);
+    var kind = picker(when, 'kind', 'When', kinds, rule.trigger.kind, 'Choose when to open');
     var params = append(when, 'div');
     params.setAttribute('data-l7-params', '');
     parameters(params, rule, row);
@@ -377,10 +393,11 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     kind.addEventListener('change', function () {
       closeCondition(rule);
       rule.trigger = { kind: kind.value };
+      if (kind.value === 'manual') delete rule.show_when;
       showWhen(only, rule, row);
       parameters(params, rule, row, kind.value === 'condition');
     });
-    screenChecks(ruleCell(row, 'Where'), rule);
+    screenChecks(ruleCell(row, headings[2].textContent), rule);
     var current = rule.once === false ? 'always' : rule.once === 'screen_visit' ? 'screen_visit' : 'visitor';
     var once = picker(ruleCell(row, 'How often'), 'once', 'How often', often, current);
     once.addEventListener('change', function () {
@@ -392,13 +409,13 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
       closeCondition(rule);
       data.rules.splice(data.rules.indexOf(rule), 1);
       rows.removeChild(row);
-      empty.hidden = data.rules.length > 0;
+      empty.hidden = data.rules.length > 0 || partRows.children.length > 0;
       edited();
       add.focus();
     });
     row.addEventListener('input', function () { edited(row); });
     row.addEventListener('change', function () { edited(row); });
-    return open;
+    return rule.trigger.kind ? open : kind;
   }
 
   function newId() {
@@ -411,14 +428,47 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     return id;
   }
 
-  add.addEventListener('click', function () {
-    if (add.disabled) return;
-    var rule = { id: newId(), popup: '', trigger: { kind: 'after_answer' }, where: [], once: true };
+  function addRule(popup) {
+    // A library pick chooses the section only. Leave When for the operator.
+    var rule = { id: newId(), popup: popup, trigger: { kind: popup ? '' : 'after_answer' }, where: [], once: true };
     data.rules.push(rule);
     empty.hidden = true;
     edited();
-    renderRule(rule).focus();
+    return renderRule(rule);
+  }
+
+  add.addEventListener('click', function () {
+    if (!add.disabled) addRule('').focus();
   });
+
+  function openLinkedRule() {
+    var loc = window.location;
+    if (!loc || !loc.search || new URLSearchParams((loc.hash || '').slice(1)).get('tab') !== 'dyn-popups') return;
+    var popup = new URLSearchParams(loc.search).get('popup');
+    // Match the section ID accepted by PopupRule.popup (dynamic/l7/popups-model.ts:55).
+    if (!popup || !/^[A-Za-z0-9_-]{6,64}$/.test(popup)) return;
+    var pickers = rows.querySelectorAll('[name="popup"]');
+    for (var i = 0; i < pickers.length; i++) {
+      if (pickers[i].value === popup) return pickers[i];
+    }
+    if (data.popups.some(function (item) { return item.section_public_id === popup; })) return addRule(popup);
+
+    // The settings picker is capped. An active library pop-up can fall outside it.
+    return fetch('/api/admin/leadgen/sections/' + encodeURIComponent(popup)).then(function (response) {
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error();
+      return response.json();
+    }).then(function (section) {
+      if (!section || section.public_id !== popup || section.display_mode !== 'popup' || section.status !== 'active') {
+        status.textContent = 'The linked section is no longer available as a pop-up.';
+        return;
+      }
+      data.popups.push({ section_public_id: popup, name: section.section_name });
+      return addRule(popup);
+    }, function () {
+      status.textContent = 'Could not load the linked pop-up. Reload this page to try again.';
+    });
+  }
 
   function showIssues(body) {
     status.textContent = body.error || 'Could not save the pop-up rules.';
@@ -461,11 +511,15 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
       if (p.placed) warnPlaced(p.name);
     });
     (data.otherPlacedPopupNames || []).forEach(warnPlaced);
+    renderPartPopups(data.part_popups);
     data.rules.forEach(renderRule);
-    empty.hidden = data.rules.length > 0;
+    empty.hidden = data.rules.length > 0 || partRows.children.length > 0;
     if (!data.popups.length) empty.textContent = 'Set a section to Pop-up in the Studio to add a rule.';
     status.textContent = '';
+    return openLinkedRule();
+  }).then(function (control) {
     setBusy(false);
+    if (control) control.focus();
   }).catch(function () {
     status.textContent = 'Could not load the pop-up rules. Reload this page to try again.';
   });

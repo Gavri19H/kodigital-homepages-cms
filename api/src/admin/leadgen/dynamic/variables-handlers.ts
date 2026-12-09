@@ -90,6 +90,33 @@ function answerVariables(
   return Array.from(answers.values());
 }
 
+async function sectionCalculationsAndTimers(db: D1Database, sectionId: number) {
+  const source = dynVariableSources().find(source => source.lane === "l1");
+  if (!source) return [];
+  // The Values tab stores definitions per quote. Count each owner once across
+  // shared pages and variant placements (vehicles-handlers.ts:93).
+  const { results: owners } = await db.prepare(`
+    SELECT DISTINCT q.id, q.quote_name
+    FROM leadgen_funnel_variant_sections p
+    LEFT JOIN leadgen_funnel_variants v ON v.id = p.variant_id
+    LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id
+    JOIN leadgen_quotes q ON q.id = COALESCE(p.quote_id, f.quote_id)
+    WHERE p.section_id = ?
+    ORDER BY q.quote_name, q.id
+  `).bind(sectionId).all<{ id: number; quote_name: string }>();
+  const values: (VariableItem & { group: string })[] = [];
+  for (const owner of owners) {
+    const sameName = owners.some(other => other.id !== owner.id && other.quote_name === owner.quote_name);
+    const heading = sameName ? `Funnel #${owner.id}: ${owner.quote_name}` : `Funnel: ${owner.quote_name}`;
+    for (const variable of await source.list({ db, quoteId: owner.id })) {
+      if (variable.id.startsWith("calc:") || variable.id.startsWith("timer:")) {
+        values.push(owners.length > 1 ? { ...variable, group: heading } : variable);
+      }
+    }
+  }
+  return values;
+}
+
 export async function listVariablesHandler(c: AdminContext): Promise<Response> {
   const db = c.env.DB;
   const quoteId = c.req.query("quote_id");
@@ -151,6 +178,9 @@ export async function listVariablesHandler(c: AdminContext): Promise<Response> {
     groups.set("Answers", answerVariables(rows, {
       sectionId: current.id, before: c.req.query("before"), unplaced: !quote && !sections.results.length,
     }));
+    if (!quote && sections.results.length) {
+      for (const variable of await sectionCalculationsAndTimers(db, current.id)) append(variable);
+    }
   } else if (quote) {
     // The first page belongs to the quote directly. Other placements, including
     // slot candidates, belong to one of its funnels' variants.

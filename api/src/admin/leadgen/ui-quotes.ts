@@ -105,6 +105,8 @@ import {
   type FrameTemplateItem,
   type OfferListItem,
   previewSiteOptions,
+  renderSiteBranding,
+  SITE_BRANDING_SCRIPT,
   LG_QUOTES_STYLES,
   primaryVariantOf,
   findSelectedVariant,
@@ -119,6 +121,7 @@ import { renderThemesTabPanel } from "./quotes-tabs/themes";
 import { renderAbPanel } from "./quotes-tabs/ab";
 import { renderPublishBadge, renderActivationPanel } from "./quotes-tabs/activation";
 import { renderAnalyticsPanel } from "./quotes-tabs/analytics";
+import { buildChecklistHost } from "./inspector/widgets/build-checklist";
 export {
   PREFLIGHT_BLOCK_CODE_LABELS,
   PROBLEM_SCOPE_ORDER,
@@ -790,9 +793,10 @@ function quoteEditorHtml(
   const verticalChips = (Array.isArray(q.verticals_json) ? q.verticals_json : [])
     .map((v) => `<span class="lg-chip">${escapeHtml(v)}</span>`)
     .join("");
+  const checklist = buildChecklistHost(q.public_id, selected.auction_id);
 
   // §4.1 top bar: name · status pill · Activity chip · verticals chips ·
-  // publish chip · preview-site selector · Save · Publish (opens the
+  // publish chip · build checklist · preview-site selector · Save · Publish (opens the
   // Activation tab, where the per-site preflight-gated activate lives). P3b
   // follow-up (§8.2/§10): the variant selector + "Fork this variant" are
   // REMOVED from this bar — the A/B tab (renderAbPanel) now owns variant
@@ -810,6 +814,7 @@ function quoteEditorHtml(
     <span class="lg-chip" data-quote-activity>Activity: <strong>${escapeHtml(q.activity)}</strong></span>
     ${verticalChips}
     ${renderPublishBadge(activation?.activation_preflight ?? null)}
+    ${checklist.html}
     <span class="lg-editor-spacer"></span>
     <span class="lg-chip" id="lg-site-chip">Preview site: ${renderSiteSelect("lg-site-select", sites)}</span>
     <button type="button" id="lg-variant-save" class="btn btn-primary">Save</button>
@@ -852,7 +857,7 @@ function quoteEditorHtml(
   ${renderTemplatesTabPanel(selectedIsControl, answerFields)}
   ${renderThemesTabPanel(selectedIsControl, sites)}
   ${renderAbPanel(structure, selected)}
-  ${renderActivationPanel(activation)}
+  ${renderActivationPanel(activation)}${renderSiteBranding(activation)}
   ${renderAnalyticsPanel()}${dynamicTabs.panels}
   ${renderMediaPickerModal(aiImageAvailable)}
   <script type="application/json" id="lg-quote-data">${quoteDataBlob(structure, selected, funnelPublicId, frame, theme, templates, sites, activation)}</script>
@@ -873,7 +878,7 @@ function quoteEditorHtml(
     // with the board rewrite) were CONFIRMED unreachable dead code bound to
     // absent DOM (0 real call sites anywhere) and DELETED entirely, including
     // this concatenation.
-    scripts: QUOTE_EDITOR_SCRIPT + RULES_BUILDER_SCRIPT + QUOTE_RULES_SCRIPT + dynamicTabs.scripts,
+    scripts: QUOTE_EDITOR_SCRIPT + RULES_BUILDER_SCRIPT + QUOTE_RULES_SCRIPT + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script,
   });
 }
 

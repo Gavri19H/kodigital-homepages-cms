@@ -175,6 +175,12 @@
       "note": "Shared plumbing (the whole inline ES5 behavior island), not a single visual region."
     },
     {
+      "id": "src/admin/leadgen/ui-sections.ts::renderSectionPlacementDialog",
+      "golden": false,
+      "register": "L10-14 (fn-library)",
+      "note": "The 'Copy into a funnel' dialog is an accepted post-golden extension for choosing a funnel, a page and whether to place a copy or the same section (L10-INT2-1)."
+    },
+    {
       "id": "src/admin/leadgen/ui-sections.ts::renderSectionListRow",
       "golden": true,
       "register": null,
