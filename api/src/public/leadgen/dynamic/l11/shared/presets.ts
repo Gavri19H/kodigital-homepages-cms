@@ -459,7 +459,8 @@ const gaEvents = new Set(["results_viewed", "select_plan", "begin_checkout", "ad
   "account_created", "stripe_promo_validated"]);
 function analyticsPlan(partner: "amplitude" | "ga4_server"): WalkPlan {
   const ga = partner === "ga4_server";
-  const transport = ga ? [fixed("tid", "G-GN0KVZK55V", "custom"), ready("cid", "session_id", "custom"),
+  // Walk 6620ff0, src/events/destinations.ts:308–311,323: a configured ID is required and supplies tid.
+  const transport = ga ? [ready("tid", "ga4_measurement_id", "custom"), ready("cid", "session_id", "custom"),
     ready("uid", "app_user_id", "custom")] : amplitudeIds;
   const common = [...transport, ...walkContext, ready("attribution.external_id", "visitor_id", "event", ga ? hashed : undefined)];
   const plan: WalkPlan = {};
@@ -468,7 +469,8 @@ function analyticsPlan(partner: "amplitude" | "ga4_server"): WalkPlan {
     if (events.length) plan[key as DynMoment] = events.map(cell => {
       const contextFields = cell.fields.some(field => field.name === "funnel_version")
         ? common.filter(field => field.name !== "funnel_version") : common;
-      return { ...cell, fields: [...contextFields, ...cell.fields] };
+      const rules = ga ? { ...cell.rules, require: [...(cell.rules.require ?? []), "tid"] } : cell.rules;
+      return { ...cell, fields: [...contextFields, ...cell.fields], rules };
     });
   }
   return plan;
@@ -506,8 +508,9 @@ const facebookWalk: WalkPlan = {
   email_given: [walkCell("Lead", [metaVisitor, moment("em", "email", "user_data", hashed),
     answer("fn", "first_name", "user_data", hashed)], { how_often: "session", browser_only: true })],
   screen_seen: [walkCell("ViewContent", [...metaContext, fixed("content_name", "quiz_v3_results", "custom")], { ...metaSession, ...resultsScreen })],
-  checkout_opened: [walkCell("InitiateCheckout", [...metaContext, moment("value", "price", "custom"), moment("currency", "currency", "custom")],
-    { ...metaSession, require: ["value"] })],
+  // Walk 6620ff0 runtime.ts:394–399 reads the visitor's entered email even while sign-up is pending.
+  checkout_opened: [walkCell("InitiateCheckout", [...metaContext, answer("em", "email", "user_data", hashed),
+    moment("value", "price", "custom"), moment("currency", "currency", "custom")], { ...metaSession, require: ["value"] })],
   purchase: [walkCell("Purchase", [...metaContext, ready("em", "account_email", "user_data", hashed),
     answer("fn", "first_name", "user_data", hashed), ready("value", "predicted_value", "custom"), moment("actual_amount", "amount", "custom"),
     moment("currency", "currency", "custom"), moment("content_name", "content_name", "custom"),

@@ -3,10 +3,11 @@ import { registerInspectorWidget } from "../src/admin/leadgen/inspector/adapter"
 import { inspectorWidgets, WIDGET_IDS } from "../src/admin/leadgen/inspector/widgets/index";
 
 describe("inspector widget registry", () => {
-  it("loads all 19 widgets in contract order with their owner lanes", () => {
+  it("loads all 22 widgets in contract order with their owner lanes", () => {
     const widgets = inspectorWidgets();
 
-    expect(widgets).toHaveLength(19);
+    // contract L10-28 funnel widgets, L10-WREG
+    expect(widgets).toHaveLength(22);
     expect(widgets.map(({ id }) => id)).toEqual(WIDGET_IDS);
     expect(widgets.map(({ id, lane }) => [id, lane])).toEqual([
       ["custom-kept", "1"],
@@ -28,6 +29,9 @@ describe("inspector widget registry", () => {
       ["frame", "8b"],
       ["ai-pictures", "6b"],
       ["build-checklist", "9b"],
+      ["funnel-board", "10"],
+      ["funnel-routing", "10"],
+      ["funnel-ab", "10"],
     ]);
   });
 
@@ -38,6 +42,7 @@ describe("inspector widget registry", () => {
       owns: [],
       source: { kind: "script", html: () => "", script: "" },
     })).toThrow(new Error('Duplicate dynamic inspector widget "ai-pictures"'));
-    expect(inspectorWidgets()).toHaveLength(19);
+    // contract L10-28 funnel widgets, L10-WREG
+    expect(inspectorWidgets()).toHaveLength(22);
   });
 });

@@ -10,7 +10,11 @@ declare const window: Window & {
 };
 
 type Screen = { section_public_id: string; display_mode?: "popup" };
-type ProgressConfig = { sections: Screen[]; dyn?: { quote?: { progress?: ProgressSettings } } };
+type ScreenHeader = { section: string; header?: "hide"; logo?: "hide" };
+type ProgressConfig = {
+  sections: Screen[];
+  dyn?: { quote?: { progress?: ProgressSettings; flow?: { screens?: ScreenHeader[] } } };
+};
 type Draw = (position: number, screenId: string, reduced: boolean) => void;
 
 function append(parent: HTMLElement, tag: "div" | "span" = "div"): HTMLElement {
@@ -30,9 +34,19 @@ function bar(parent: HTMLElement, height: string) {
   };
 }
 
+function screenPositions(screens: Screen[], ids: string[]): number[] {
+  // Index the live screens in quote order. Removed screens and pop-ups cannot contribute.
+  return screens.flatMap((screen, i) => ids.includes(screen.section_public_id) ? [i] : []);
+}
+
+function stepPassed(positions: number[], end: number): boolean {
+  const last = positions[positions.length - 1];
+  return last !== undefined && last < end;
+}
+
 function sectionsProgress(
   host: HTMLElement, region: HTMLElement, screens: Screen[], settings: NonNullable<ProgressSettings["sections"]>,
-  config: LgPublicConfig,
+  config: LgPublicConfig, bySteps: boolean,
 ): Draw {
   const row = append(host);
   Object.assign(row.style, { display: "flex", gap: "8px" });
@@ -45,15 +59,14 @@ function sectionsProgress(
       flexGrow: "1", overflowWrap: "anywhere", fontSize: "10px", textTransform: "uppercase",
       letterSpacing: ".5px", color: themeColor("labels"),
     });
-    // Index the live screens in quote order. Removed screens and pop-ups cannot contribute.
-    const positions = screens.flatMap((screen, i) => segment.screens.includes(screen.section_public_id) ? [i] : []);
+    const positions = screenPositions(screens, segment.screens);
     return { positions, segment, label, fill: bar(cell, "5px") };
   });
   const total = segments.reduce((sum, segment) => sum + segment.positions.length, 0);
   // If every saved screen ID has disappeared, keep the named steps visible at zero.
   const allAssignmentsMissing = total === 0 && settings.segments.some(segment => segment.screens.length > 0);
   const hideUnmapped = settings.hide_unmapped && !allAssignmentsMissing;
-  host.setAttribute("aria-valuemax", String(total));
+  host.setAttribute("aria-valuemax", String(bySteps ? segments.length : total));
   return (position, screenId, reduced) => {
     const active = segments.findIndex(segment => segment.positions.includes(position));
     region.hidden = position < 0 || settings.hide_on.includes(screenId) || (active < 0 && hideUnmapped);
@@ -66,18 +79,24 @@ function sectionsProgress(
       const text = segment.spans ? window.__LG_DYN__.l6Text.fill(raw, segment.spans, window.__LG_DYN__, config) : raw;
       if (label.textContent !== text) label.textContent = text;
       const completed = positions.filter(p => p < end).length;
-      done += completed;
+      const filled = bySteps ? Number(stepPassed(positions, end)) : completed;
+      done += filled;
       const earlier = completed > 0 && (active < 0 || i < active);
       label.style.fontWeight = i === active ? "700" : earlier ? "600" : "500";
       label.style.opacity = i === active || earlier ? "1" : "0.6";
-      fill(completed, positions.length, reduced);
+      fill(filled, bySteps ? 1 : positions.length, reduced);
     });
     host.setAttribute("aria-label", segments[active]?.label.textContent || "Progress");
     host.setAttribute("aria-valuenow", String(done));
   };
 }
 
-function counterProgress(host: HTMLElement, region: HTMLElement, total: number, hideOn: string[]): Draw {
+function counterProgress(
+  host: HTMLElement, region: HTMLElement, screens: Screen[], hideOn: string[], stepSettings: ProgressSettings["sections"],
+): Draw {
+  const steps = stepSettings?.segments.map(segment => screenPositions(screens, segment.screens)) ?? [];
+  const total = steps.length || screens.length;
+  const countCurrent = stepSettings?.count_current ? 1 : 0;
   const counter = append(host);
   counter.setAttribute("data-lg-dyn-counter", "");
   Object.assign(counter.style, { textAlign: "right", marginBottom: "4px" });
@@ -91,10 +110,34 @@ function counterProgress(host: HTMLElement, region: HTMLElement, total: number, 
   return (position, screenId, reduced) => {
     region.hidden = position < 0 || hideOn.includes(screenId);
     if (position < 0) return;
-    const n = position + 1;
+    const n = steps.length
+      ? steps.filter(positions => stepPassed(positions, position + countCurrent)).length
+      : position + 1;
     current.textContent = String(n);
     host.setAttribute("aria-valuenow", String(n));
     fill(n, total, reduced);
+  };
+}
+
+function screenHeaderVisibility(header: HTMLElement, rows: ScreenHeader[]): Draw {
+  // Both frame band names use this wrapper. Its logo and header extras are siblings.
+  const logo = header.querySelector<HTMLElement>("header.lg-header, .lg-frame-logo-fallback");
+  const targets = new Map<string, HTMLElement>();
+  for (const row of rows) {
+    if (row.header === "hide") targets.set(row.section, header);
+    else if (row.logo === "hide" && logo) targets.set(row.section, logo);
+  }
+  const attribute = "data-lg-screen-hidden";
+  const style = document.createElement("style");
+  style.textContent = `[${attribute}]{display:none!important}`;
+  document.head.appendChild(style);
+  let hidden: HTMLElement | undefined;
+  return (_position, screenId) => {
+    const target = targets.get(screenId);
+    if (hidden === target) return;
+    hidden?.removeAttribute(attribute);
+    target?.setAttribute(attribute, "");
+    hidden = target;
   };
 }
 
@@ -107,10 +150,18 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter"> {
     boot(engine) {
       const config: ProgressConfig = engine.config;
       const settings = config.dyn?.quote?.progress;
+      const bySteps = settings?.fill?.fills === "steps_passed";
       const screens = config.sections.filter(section => section.display_mode !== "popup");
       const updates: Draw[] = [];
+      const headerRows = config.dyn?.quote?.flow?.screens?.filter(row => row.header === "hide" || row.logo === "hide");
+      if (headerRows?.length) {
+        const header = document.querySelector<HTMLElement>(".lg-frame-header");
+        if (header) updates.push(screenHeaderVisibility(header, headerRows));
+      }
       const selector = '[data-lg-dyn-progress="dyn_sections"],[data-lg-dyn-progress="dyn_counter"]';
-      document.querySelectorAll<HTMLElement>(selector).forEach(host => {
+      // Flow can now load this pack by itself. Only a saved progress area draws its bars.
+      const hosts = headerRows?.length && !settings ? [] : document.querySelectorAll<HTMLElement>(selector);
+      hosts.forEach(host => {
         const region = host.closest<HTMLElement>('[data-frame-region="progress"]') ?? host;
         host.textContent = "";
         if (host.getAttribute("data-lg-dyn-progress") === "dyn_sections") {
@@ -118,9 +169,10 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter"> {
             region.hidden = true;
             return;
           }
-          updates.push(sectionsProgress(host, region, screens, settings.sections, engine.config));
+          updates.push(sectionsProgress(host, region, screens, settings.sections, engine.config, bySteps));
         } else {
-          updates.push(counterProgress(host, region, screens.length, settings?.counter?.hide_on ?? []));
+          const stepSettings = bySteps ? settings?.sections : undefined;
+          updates.push(counterProgress(host, region, screens, settings?.counter?.hide_on ?? [], stepSettings));
         }
         // Auto side margins in the reordered mobile frame would otherwise shrink the bars to their labels.
         region.style.width = "100%";

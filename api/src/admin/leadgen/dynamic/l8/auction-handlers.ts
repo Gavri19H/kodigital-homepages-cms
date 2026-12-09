@@ -21,6 +21,15 @@ const storageOps = new Set<string>(RULES_BUILDER_OPS.map(op => op.storage));
 export const EMPTY_RULE_LIST_MESSAGE = "Add at least one value to each list before saving the rule.";
 
 export type AuctionMember = Pick<OfferDoc, "name" | "provider" | "mode"> & { offer: string; share: number };
+type StoredMember = AuctionMember & {
+  status: "active" | "archived";
+  price_lists: Array<{ key: string; name: string }>;
+};
+export interface PriceListGap {
+  list_key: string;
+  list_name: string;
+  missing: Array<Pick<AuctionMember, "offer" | "name">>;
+}
 type Action = "include_only" | "exclude";
 interface RuleRow {
   id: string;
@@ -52,29 +61,64 @@ function ruleSentence(conditions: LeadgenRuleConditions | null): string {
     (key, value) => ruleValueText(fieldsByKey.get(key), value));
 }
 
-export async function readAuction(db: D1Database, publicId: string) {
-  // Read shares and rules in one snapshot, including when a member is being removed.
-  const row = await db.prepare(`
+function priceListGaps(members: StoredMember[], offerId?: string): PriceListGap[] {
+  // pickBySplit (public/leadgen/dynamic/l8/split.ts:12-13) only sends visitors to positive, finite shares.
+  const eligible = members.filter(m => Number.isFinite(m.share) && m.share > 0);
+  const lists = new Map<string, string>();
+  const carriers = eligible.map(({ offer, name, price_lists }) => {
+    const keys = new Set<string>();
+    for (const list of price_lists) {
+      keys.add(list.key);
+      if ((offerId === undefined || offer === offerId) && !lists.has(list.key)) lists.set(list.key, list.name);
+    }
+    return { offer, name, keys };
+  });
+  const gaps: PriceListGap[] = [];
+  for (const [list_key, list_name] of lists) {
+    const missing = carriers.filter(m => !m.keys.has(list_key)).map(({ offer, name }) => ({ offer, name }));
+    if (missing.length) gaps.push({ list_key, list_name, missing });
+  }
+  return gaps;
+}
+
+export async function readAuctionSplits(db: D1Database, scope: { auction: string } | { offer: string }) {
+  const byOffer = "offer" in scope;
+  const where = byOffer ? `a.id IN (SELECT m.auction_id FROM leadgen_dyn_auction_members m
+    JOIN leadgen_dyn_product_offers o ON o.id = m.product_offer_id WHERE o.public_id = ?)` : "a.public_id = ?";
+  // Shares, price lists and rules come from one snapshot, including when a member is being removed.
+  const { results } = await db.prepare(`
     SELECT a.public_id, a.auction_name, a.quote_id, a.status,
       (SELECT json_group_array(json_object('offer', o.public_id, 'name', o.name, 'provider', o.provider,
-               'mode', o.mode, 'status', o.status, 'share', m.share) ORDER BY m.position, o.id)
+               'mode', o.mode, 'status', o.status, 'share', m.share, 'price_lists',
+               (SELECT json_group_array(json_object('key', l.key, 'name', l.name) ORDER BY l.position, l.id)
+                FROM leadgen_dyn_price_lists l WHERE l.product_offer_id = o.id)) ORDER BY m.position, o.id)
        FROM leadgen_dyn_auction_members m JOIN leadgen_dyn_product_offers o ON o.id = m.product_offer_id
        WHERE m.auction_id = a.id) AS members,
       (SELECT json_group_array(json_object('id', r.public_id, 'offer', o.public_id, 'action', r.action,
                'conditions_json', r.conditions_json, 'enabled', r.enabled, 'priority', r.priority) ORDER BY r.id)
        FROM leadgen_dyn_auction_member_rules r JOIN leadgen_dyn_product_offers o ON o.id = r.product_offer_id
        WHERE r.auction_id = a.id) AS rules
-    FROM leadgen_auctions a WHERE a.public_id = ?
-  `).bind(publicId).first<{
+    FROM leadgen_auctions a WHERE ${where} ORDER BY a.id
+  `).bind(byOffer ? scope.offer : scope.auction).all<{
     public_id: string; auction_name: string; quote_id: number | null; status: string; members: string; rules: string;
   }>();
-  if (!row) return null;
-  const members = JSON.parse(row.members) as Array<AuctionMember & { status: "active" | "archived" }>;
-  const rules = (JSON.parse(row.rules) as RuleRow[]).map(({ conditions_json, ...rule }) => {
-    const conditions = readConditions(conditions_json);
-    return { ...rule, conditions, sentence: ruleSentence(conditions) };
+  return results.map(row => {
+    const stored = JSON.parse(row.members) as StoredMember[];
+    const members = stored.map(({ price_lists, ...member }) => member);
+    const rules = (JSON.parse(row.rules) as RuleRow[]).map(({ conditions_json, ...rule }) => {
+      const conditions = readConditions(conditions_json);
+      return { ...rule, conditions, sentence: ruleSentence(conditions) };
+    });
+    return {
+      id: row.public_id, name: row.auction_name, quoteId: row.quote_id, status: row.status, members, rules,
+      price_list_gaps: priceListGaps(stored, byOffer ? scope.offer : undefined),
+    };
   });
-  return { id: row.public_id, name: row.auction_name, quoteId: row.quote_id, status: row.status, members, rules };
+}
+
+export async function readAuction(db: D1Database, publicId: string) {
+  const [auction] = await readAuctionSplits(db, { auction: publicId });
+  return auction ?? null;
 }
 
 function auctionKey(c: AdminContext) {
@@ -93,6 +137,7 @@ export async function getMembers(c: AdminContext): Promise<Response> {
     auction: { id: auction.id, name: auction.name },
     members: auction.members.map(({ status, ...member }) => member),
     rules: auction.rules.map(({ enabled, priority, ...rule }) => rule),
+    price_list_gaps: auction.price_list_gaps,
   });
 }
 

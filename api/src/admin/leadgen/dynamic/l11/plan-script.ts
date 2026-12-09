@@ -38,6 +38,8 @@ export const PLAN_SCRIPT = String.raw`(function () {
   var fieldTemplate = panel.querySelector('[data-l11-field-template]');
   var fieldNumber = 0;
   var gridStatus = panel.querySelector('[data-l11-grid-status]');
+  var showChoices = panel.querySelectorAll('[data-l11-show]');
+  var onlySending = false;
   // A toggled row retains its full cell order in the editor until Save.
   var fullRows = new WeakMap();
   var catalog;
@@ -57,9 +59,9 @@ export const PLAN_SCRIPT = String.raw`(function () {
     return item;
   }
 
-  function cellsAt(area, moment) {
+  function cellsAt(area, moment, includeOff) {
     return area.plan.filter(function (row) { return row.moment === moment; })
-      .flatMap(function (row) { return row.cells; });
+      .flatMap(function (row) { return (includeOff && fullRows.get(row)) || row.cells; });
   }
 
   function cellName(connector, cell) {
@@ -94,8 +96,9 @@ export const PLAN_SCRIPT = String.raw`(function () {
       var input = append(header, 'input');
       input.className = 'btn btn-outline btn-sm';
       input.setAttribute('type', 'button');
-      input.setAttribute('value', label);
+      input.setAttribute('value', '\u25a3 ' + label);
       input.setAttribute('aria-label', label + ' \u00b7 ' + name);
+      if (!count) input.setAttribute('title', 'No cells to restore. Use + to add a cell.');
       input.addEventListener('click', function () {
         if (!count) {
           gridStatus.textContent = 'There are no cells to restore for ' + name + '. Use + to add a cell.';
@@ -119,6 +122,12 @@ export const PLAN_SCRIPT = String.raw`(function () {
     if (held || !active) control(true, held);
   }
 
+  function gridMark(parent, symbol, meaning) {
+    var mark = append(parent, 'span', symbol + ' ');
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', meaning);
+  }
+
   function renderGrid(area) {
     var head = grid.querySelector('thead tr');
     head.textContent = '';
@@ -126,29 +135,44 @@ export const PLAN_SCRIPT = String.raw`(function () {
     area.connectors.forEach(function (connector) {
       var header = append(head, 'th', connector.name);
       header.setAttribute('scope', 'col');
-      gridToggle(header, 'Column', connector.name, function (row, cell) { return cell.connector_id === connector.id; }, area);
+      var controls = append(header, 'div');
+      controls.className = 'table-actions';
+      gridToggle(controls, 'Column', connector.name, function (row, cell) { return cell.connector_id === connector.id; }, area);
     });
     var body = grid.querySelector('tbody');
     body.textContent = '';
     moments.forEach(function (moment) {
       var row = append(body, 'tr');
       row.setAttribute('data-l11-moment', moment);
-      var header = append(row, 'th', labels[moment]);
+      var active = new Set(cellsAt(area, moment));
+      row.hidden = onlySending && !active.size;
+      var header = append(row, 'th');
       header.setAttribute('scope', 'row');
-      gridToggle(header, 'Row', labels[moment], function (row) { return row.moment === moment; }, area);
-      var cells = cellsAt(area, moment);
+      var heading = append(header, 'div');
+      heading.className = 'table-actions';
+      heading.style.alignItems = 'center';
+      gridToggle(heading, 'Row', labels[moment], function (row) { return row.moment === moment; }, area);
+      append(heading, 'span', labels[moment]);
+      var cells = cellsAt(area, moment, true);
       area.connectors.forEach(function (connector) {
         var td = append(row, 'td');
         td.setAttribute('data-l11-connector', connector.id);
         cells.forEach(function (cell) {
           if (cell.connector_id !== connector.id) return;
           var line = append(td, 'div');
+          if (!active.has(cell)) {
+            gridMark(line, '\u25cb', 'Off');
+            append(line, 'span', cellName(connector, cell));
+            return;
+          }
+          gridMark(line, '\u25cf', 'Sends');
           var button = append(line, 'button', cellName(connector, cell));
           button.className = 'btn btn-secondary btn-sm';
           button.setAttribute('type', 'button');
           button.setAttribute('data-l11-cell-key', cell.key);
           badgeLabels(cell.rules).forEach(function (text) { append(line, 'span', text).className = 'badge'; });
         });
+        if (!td.firstChild) gridMark(td, '\u2013', 'Not used by this connection');
         var add = append(td, 'button', '+');
         add.className = 'btn btn-outline btn-sm';
         add.setAttribute('type', 'button');
@@ -156,6 +180,17 @@ export const PLAN_SCRIPT = String.raw`(function () {
       });
     });
   }
+
+  showChoices.forEach(function (choice) {
+    choice.addEventListener('click', function () {
+      onlySending = choice.getAttribute('data-l11-show') === 'sending';
+      showChoices.forEach(function (button) {
+        button.setAttribute('aria-pressed', String(button === choice));
+        button.className = button === choice ? 'lg-filter-pill active' : 'lg-filter-pill';
+      });
+      renderGrid(access.get());
+    });
+  });
 
   function closeEditor() {
     if (typeof dialog.close === 'function') dialog.close();

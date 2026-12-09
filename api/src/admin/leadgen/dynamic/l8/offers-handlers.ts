@@ -13,8 +13,17 @@ export async function listOffersHandler(c: AdminContext): Promise<Response> {
 }
 
 export async function readOfferHandler(c: AdminContext): Promise<Response> {
-  const doc = await loadProductOffer(c.env.DB, c.req.param("id")!);
-  return doc ? c.json(doc) : missingOffer(c);
+  const offerId = c.req.param("id")!;
+  const doc = await loadProductOffer(c.env.DB, offerId);
+  if (!doc) return missingOffer(c);
+  const { readAuctionSplits } = await import("./auction-handlers");
+  const auctions = await readAuctionSplits(c.env.DB, { offer: offerId });
+  const split = auctions.map(({ id, name, members, price_list_gaps }) => ({
+    auction: { id, name },
+    offers: members.filter(m => m.offer !== offerId).map(({ offer, name, share }) => ({ offer, name, share })),
+    gaps: price_list_gaps,
+  }));
+  return c.json({ ...doc, split });
 }
 
 export async function writeOfferHandler(c: AdminContext): Promise<Response> {

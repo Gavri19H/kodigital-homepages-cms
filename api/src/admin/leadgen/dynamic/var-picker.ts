@@ -1,7 +1,25 @@
 import { SPAN_TOKEN_RE } from "../../../public/leadgen/dynamic/shared/variables";
 import { escapeHtml } from "../../templates/layout";
+import { STUDIO_COLOR, STUDIO_RADIUS } from "../studio-tokens";
 
 const dialogId = "lg-dyn-var-picker";
+const pickerCss = `
+#${dialogId}{box-sizing:border-box;width:calc(100% - 48px);max-width:720px;max-height:80vh;overflow:auto;margin:auto;padding:16px;background:var(--c-card,${STUDIO_COLOR.white});color:var(--c-text,${STUDIO_COLOR.ink});border:1px solid var(--c-border,${STUDIO_COLOR.linePanel});border-radius:${STUDIO_RADIUS.card}px;font:inherit}
+#${dialogId}::backdrop{background:rgba(15,23,42,.45)}
+#${dialogId}[open]{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;column-gap:12px}
+#${dialogId} > *{grid-column:1/-1}
+#${dialogId} h2{grid-area:1/1;align-self:center;margin:0;font-size:16px}
+#${dialogId} [data-dyn-var-close]{grid-area:1/2}
+#${dialogId} input{box-sizing:border-box;width:100%;margin-top:12px;border-radius:${STUDIO_RADIUS.control}px}
+#${dialogId} p{margin:8px 0;color:var(--c-muted,${STUDIO_COLOR.muted});font-size:13px}
+#${dialogId} [role="status"]:empty{margin:0}
+#${dialogId} fieldset{min-width:0;margin:16px 0 0;padding:0;border:0}
+#${dialogId} legend{margin-bottom:4px;padding:0;font-size:13px;font-weight:700}
+#${dialogId} [data-dyn-var-list] button{box-sizing:border-box;display:flex;align-items:baseline;justify-content:space-between;gap:12px;width:100%;margin:4px 0 0;padding:8px 12px;border:1px solid var(--c-border,${STUDIO_COLOR.lineControl});border-radius:${STUDIO_RADIUS.control}px;background:var(--c-card,${STUDIO_COLOR.white});color:inherit;text-align:start;white-space:normal;overflow-wrap:anywhere}
+#${dialogId} [data-dyn-var-list] button:hover{background:var(--c-surface,${STUDIO_COLOR.navyTint})}
+#${dialogId} button:focus-visible{outline:2px solid var(--c-primary,${STUDIO_COLOR.navy});outline-offset:1px}
+#${dialogId} .var-screen{color:var(--c-muted,${STUDIO_COLOR.muted});font-size:12px;text-align:end}
+`;
 
 export function renderVarPickerButton(targetInputId: string, quoteId?: string): string {
   const quote = quoteId === undefined ? "" : ` data-quote-id="${escapeHtml(quoteId)}"`;
@@ -11,10 +29,14 @@ export function renderVarPickerButton(targetInputId: string, quoteId?: string): 
 export const VAR_PICKER_SCRIPT = `(function () {
   function init() {
     if (document.getElementById('${dialogId}')) return;
+    var style = document.createElement('style');
+    style.textContent = ${JSON.stringify(pickerCss)};
+    (document.head || document.body).appendChild(style);
     var dialog = document.createElement('dialog');
     dialog.setAttribute('id', '${dialogId}');
     dialog.setAttribute('aria-label', 'Insert a variable');
-    dialog.innerHTML = '<input class="form-input" type="search" aria-label="Search variables" placeholder="Search variables">' +
+    dialog.innerHTML = '<h2>Insert a variable</h2>' +
+      '<input class="form-input" type="search" aria-label="Search values" placeholder="Search values">' +
       '<p data-dyn-var-note hidden>Open this section from a funnel to pick its answers</p>' +
       '<p role="status"></p><div data-dyn-var-list></div><button class="btn btn-secondary btn-sm" type="button" data-dyn-var-close>Close</button>';
     document.body.appendChild(dialog);
@@ -32,6 +54,23 @@ export const VAR_PICKER_SCRIPT = `(function () {
       if (owner) return owner.getAttribute('data-lg-quote-id');
       var frameQuote = document.querySelector('[data-frame-pick-quote]');
       return frameQuote ? frameQuote.value : '';
+    }
+
+    function contextFor(button) {
+      var quoteId = quoteIdFor(button);
+      var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;
+      var studio = inspector && inspector.studio;
+      var model = studio && studio.state();
+      var sectionId = model && model.public_id;
+      var query = [];
+      if (quoteId) query.push('quote_id=' + encodeURIComponent(quoteId));
+      if (sectionId) {
+        query.push('section_id=' + encodeURIComponent(sectionId));
+        var part = studio.selected();
+        if (part && part.question_id) query.push('before=' + encodeURIComponent(part.question_id));
+      }
+      return { url: '/api/admin/leadgen/dyn/variables' + (query.length ? '?' + query.join('&') : ''),
+        quoteId: quoteId, sectionId: sectionId };
     }
 
     function readSpans(field) {
@@ -99,8 +138,18 @@ export const VAR_PICKER_SCRIPT = `(function () {
       preview.row.hidden = !preview.row.firstChild;
     }
 
-    function updatePreview(field, groups) {
+    function updatePreview(field, groups, sectionId) {
       var labels = Object.create(null);
+      if (sectionId) {
+        var spans = readSpans(field) || {};
+        var previous = field.lgDynVarPreview && field.lgDynVarPreview.labels;
+        Object.keys(spans).forEach(function (key) {
+          var id = spans[key] && spans[key].var;
+          if (typeof id === 'string' && id.indexOf('answer:') === 0) {
+            labels[id] = (previous && previous[id]) || 'Custom (kept)';
+          }
+        });
+      }
       groups.forEach(function (group) {
         group.items.forEach(function (item) { labels[item.id] = item.label; });
       });
@@ -152,18 +201,29 @@ export const VAR_PICKER_SCRIPT = `(function () {
         if (group.group === 'This moment' && !active.button.closest('[data-l11-plan]')) return;
         var groupMatches = group.group.toLowerCase().indexOf(query) !== -1;
         var matches = group.items.filter(function (item) {
-          return groupMatches || item.label.toLowerCase().indexOf(query) !== -1;
+          return groupMatches || item.label.toLowerCase().indexOf(query) !== -1 ||
+            (item.screen && item.screen.toLowerCase().indexOf(query) !== -1);
         });
         if (!matches.length) return;
         var section = document.createElement('fieldset');
         var legend = document.createElement('legend');
-        legend.textContent = group.group;
+        legend.textContent = active.context.sectionId && group.group === 'Answers'
+          ? 'Answers (only from screens before this one)' : group.group;
         section.appendChild(legend);
         matches.forEach(function (item) {
           var option = document.createElement('button');
           option.type = 'button';
           option.className = 'btn btn-secondary btn-sm';
-          option.textContent = item.example ? item.label + ' \\u00b7 ' + item.example : item.label;
+          if (item.screen) {
+            option.textContent = item.label;
+            var screen = document.createElement('span');
+            screen.className = 'var-screen';
+            screen.textContent = item.screen;
+            option.appendChild(screen);
+            if (item.example) option.title = item.example;
+          } else {
+            option.textContent = item.example ? item.label + ' \\u00b7 ' + item.example : item.label;
+          }
           option.addEventListener('click', function () { insert(item); });
           section.appendChild(option);
         });
@@ -172,9 +232,7 @@ export const VAR_PICKER_SCRIPT = `(function () {
       status.textContent = list.firstChild ? '' : 'No matching variables.';
     }
 
-    function loadGroups(quoteId) {
-      var url = '/api/admin/leadgen/dyn/variables';
-      if (quoteId) url += '?quote_id=' + encodeURIComponent(quoteId);
+    function loadGroups(url) {
       return fetch(url).then(function (response) {
         if (!response.ok) throw new Error('Could not load variables.');
         return response.json();
@@ -182,18 +240,18 @@ export const VAR_PICKER_SCRIPT = `(function () {
     }
 
     // Restore chips for fields that already contain saved spans. Fields in
-    // the same quote share this initial read. Opening the picker reads afresh.
+    // the same section, part and quote share this read. Opening reads afresh.
     var initialLoads = Object.create(null);
     Array.prototype.forEach.call(document.querySelectorAll('[data-dyn-var-target]'), function (button) {
       var field = document.getElementById(button.getAttribute('data-dyn-var-target'));
       if (!field) return;
       if (isPickOnly(field)) renderChips(field);
       if (!field.hasAttribute('data-dyn-spans') || !field.value.match(spanToken)) return;
-      var quoteId = quoteIdFor(button);
-      if (!initialLoads[quoteId]) initialLoads[quoteId] = loadGroups(quoteId);
-      initialLoads[quoteId].then(function (groups) {
+      var context = contextFor(button);
+      if (!initialLoads[context.url]) initialLoads[context.url] = loadGroups(context.url);
+      initialLoads[context.url].then(function (groups) {
         var preview = field.lgDynVarPreview;
-        if ((!preview || !preview.labels) && quoteIdFor(button) === quoteId) updatePreview(field, groups);
+        if ((!preview || !preview.labels) && contextFor(button).url === context.url) updatePreview(field, groups, context.sectionId);
       }, function () {});
     });
 
@@ -206,20 +264,20 @@ export const VAR_PICKER_SCRIPT = `(function () {
         if (!isPickOnly(field)) return;
         renderChips(field);
       }
-      var quoteId = quoteIdFor(button);
-      var state = { button: button, field: field, start: field.selectionStart, end: field.selectionEnd, groups: null };
+      var context = contextFor(button);
+      var state = { button: button, field: field, start: field.selectionStart, end: field.selectionEnd, groups: null, context: context };
       active = state;
       search.value = '';
       list.textContent = '';
-      note.hidden = !!quoteId;
+      note.hidden = !!(context.quoteId || context.sectionId);
       status.textContent = 'Loading variables\\u2026';
       button.setAttribute('aria-expanded', 'true');
       dialog.showModal();
       search.focus();
-      loadGroups(quoteId).then(function (groups) {
+      loadGroups(context.url).then(function (groups) {
         if (active !== state) return;
         state.groups = groups;
-        updatePreview(field, groups);
+        updatePreview(field, groups, context.sectionId);
         renderList();
       }).catch(function () {
         if (active === state) status.textContent = 'Could not load variables. Close and reopen to retry.';

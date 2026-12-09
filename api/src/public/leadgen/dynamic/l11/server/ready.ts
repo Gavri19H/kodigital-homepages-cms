@@ -18,6 +18,7 @@ export const L11_READY: ReadyVariable[] = [
   ready("app_user_id", "App user ID", "App account", "customer-123"),
   ready("session_id", "Session ID", "Visitor", "ec37e808-99ac-4b4a-9e0a-0dbe22c35015"),
   ready("device_id", "Device ID", "Visitor", "5a109159-b0a2-46c0-8fb6-7b980d0db2a3"),
+  ready("ga4_measurement_id", "Measurement ID of this site", "Visit", "G-AB12CD34EF"),
   // L12 stores the visit's whole ad record (first and latest touch, click ids, fbp/fbc).
   ready("ad_ids", "All ad details (first and latest)", "Visit", "source, campaign and click ids"),
   ...momentVariables("text", {

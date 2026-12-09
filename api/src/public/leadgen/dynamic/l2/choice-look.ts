@@ -1,8 +1,9 @@
 import { readVehicleSource } from "../../../../leadgen/vehicles/props";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { isChoiceType, L2_LABEL_TYPES } from "./shared/answer-label";
-import { CHOICE_LOOK_KEY, choiceLookCss } from "./shared/choice-look-css";
-import type { ChoiceLook } from "./shared/types";
+import { CHOICE_LOOK_KEY, choiceLookAttribute, choiceLookCss, type AnswerLook, type ChoiceLook } from "./shared/choice-look-css";
+
+export type { ChoiceLook };
 
 // Only plain answer buttons drop the subtitle; card answers already show it.
 export const SUBTITLE_TYPES = ["ButtonAnswerGroup"] as const;
@@ -13,6 +14,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function invalid(path: string, message: string): DynIssue {
   return { path, code: "invalid_choice_look", message };
+}
+
+function isLookForPart(type: unknown, value: unknown): value is AnswerLook {
+  if (type === "TwoButtonYesNo") {
+    return value === "side_by_side" || value === "stacked" || value === "big_cards" || value === "pills";
+  }
+  return isChoiceType(type) && (value === "list_circles" || value === "picture_right" || value === "pills" ||
+    (type === "MultiChoiceCardGroup" && value === "list_ticks"));
 }
 
 function readChoiceLook(raw: unknown, node: Record<string, unknown>, issues: DynIssue[]): ChoiceLook | undefined {
@@ -41,6 +50,15 @@ function readChoiceLook(raw: unknown, node: Record<string, unknown>, issues: Dyn
       issues.push(invalid("car_look", "Choose Logo tiles, Buttons, Dropdown or List with circles."));
     }
   }
+  if (raw.look !== undefined) {
+    if (typeof node.type === "string" && readVehicleSource(node.type, node.props) !== null) {
+      issues.push(invalid("look", "Car-database questions use the car look."));
+    } else if (isLookForPart(node.type, raw.look)) {
+      look.look = raw.look;
+    } else {
+      issues.push(invalid("look", "Pick a look from the pictures for this part."));
+    }
+  }
   if (!Object.keys(look).length) {
     if (!issues.length) issues.push(invalid("", "Choose at least one answer layout setting or clear them."));
     return undefined;
@@ -64,11 +82,12 @@ export const groups: DynOptionGroupDef[] = [
     serverAttrs(value, node): Record<string, string> {
       const look = readChoiceLook(value, node, []);
       if (!look) return {};
+      const layout = choiceLookAttribute(look);
       return {
         ...(look.label && { "data-l2-label": look.label }),
         ...(look.phone_cols && { "data-l2-phone-cols": String(look.phone_cols) }),
         ...(look.subtitles && { "data-l2-subtitles": "" }),
-        ...(look.car_look && { "data-l2-look": look.car_look }),
+        ...(layout && { "data-l2-look": layout }),
       };
     },
   },

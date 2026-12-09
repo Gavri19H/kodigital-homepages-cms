@@ -389,18 +389,30 @@ describe("L11 browser app-account actions", () => {
     } };
     boot({ config: { ...config, funnel_variant_id: "fv_account", dyn: { quote: { connectors: plan } } },
       answers: b.ctx.answers, current: () => 0, sectionEl: () => null });
-    b.fetch.mockResolvedValueOnce(registered());
+    b.fetch.mockImplementation(async url => {
+      if (url === "/lg/dyn/events") return response(202, { accepted: 1 });
+      if (url === base + "/auth/register") return registered();
+      if (url === base + "/users/profile") return response(200);
+      throw new Error("Unexpected request " + url);
+    });
     b.ctx.emit("email_given", { email: submittedEmail });
     await settle();
-    expect(b.calls().map(c => c.url)).toEqual([base + "/auth/register", base + "/users/profile", "/lg/dyn/events"]);
-    expect(b.calls()[1]!.body).toEqual({ email: account.email });
-    expect(b.calls()[2]!.body.values).toEqual({ "ready:app_user_id": account.userId, "ready:already_customer": false });
+    // contract B6, L9b-05 (updated by L9b-INT1)
+    // Walk 6620ff0 controller.ts:1495,1525–1526 and analytics.ts:1754 send the lead while sign-up is pending.
+    const emailCalls = b.calls();
+    expect(emailCalls.map(c => [c.method, c.url])).toEqual([
+      ["POST", "/lg/dyn/events"], ["POST", base + "/auth/register"], ["PUT", base + "/users/profile"],
+    ]);
+    expect(emailCalls[0]!.body).toMatchObject({ cells: ["contact"], envelope: { moment: "email_given", props: { email: submittedEmail } } });
+    expect(emailCalls[0]!.body.values).toEqual({});
+    expect(emailCalls[2]!.body).toEqual({ email: account.email });
 
     b.ctx.emit("button_tapped", {});
     await settle();
     expect(b.calls().slice(3).map(c => c.url)).toEqual([base + "/users/profile", base + "/users/profile", "/lg/dyn/events"]);
     expect(b.calls()[3]!.body.password).toBe(typed);
     expect(b.calls()[4]!.body).toEqual({ firstName: "Jo" });
+    expect(b.calls()[5]!.body.cells).toEqual(["created"]);
     expect(b.calls()[5]!.body.envelope.props).toEqual({ email: account.email, first_name: "Jo" });
     expect(b.calls()[5]!.body.values).toEqual({});
     expect(b.ctx.emit.mock.calls.filter(([name]) => name === "account_made")).toHaveLength(1);

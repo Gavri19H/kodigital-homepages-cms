@@ -17,6 +17,7 @@
 // board (it is outside this slice's file ownership).
 
 import { escapeHtml } from "../../templates/layout";
+import { boardPagesTag } from "../quotes-handlers";
 import { LEADGEN_ELIGIBILITY_REASON_LABELS } from "../ui-offers";
 // P8-6 Q9: the 16-symbol FRAME_* import that used to sit here was entirely
 // DEAD — every one of FRAME_BACKGROUND_STYLES, FRAME_BACK_POSITIONS,
@@ -723,16 +724,18 @@ function boardDataBlob(structure: StructureBody, available: AvailableSection[], 
       // dialog edits (opening-lander / base design / auction), so the island
       // re-populates the shared dialog per-funnel on open.
       settings: funnelSettingsForBlob(f),
-      pages: (f.active_variant_pages ?? []).map((p) => ({
+      pages_tag: boardPagesTag((f.active_variant_pages ?? []).map(p => [
+        p.page_id, p.name, p.slots.map(s => [s.slot_id, s.slot_revision]),
+      ])),
+      pages: (f.active_variant_pages ?? []).map((p, index) => ({
         page_id: p.page_id,
-        // Full slot detail so a section add/reorder/remove can rebuild the
-        // variant PUT `pages` payload faithfully — ab allocations + ruled
-        // cases are preserved (candidates are index-aligned with allocations
-        // and follow the [unique cases…, default] order the loader emits).
+        name: p.name,
+        saved_index: index,
+        // Retain the stored slot descriptors for a full-board PUT.
         slots: p.slots.map((s) => ({ slot_id: s.slot_id, kind: s.kind, section_ids: s.candidates.map((c) => c.section_id), allocations: s.allocations ?? null, rules: s.rules ?? null })),
       })),
     })),
-    sections: available.map((s) => ({ public_id: s.public_id, name: s.section_name, activity: s.activity, vertical: s.vertical })),
+    sections: available.map((s) => ({ id: s.id, public_id: s.public_id, name: s.section_name, activity: s.activity, vertical: s.vertical })),
     templates: templates.map((t) => ({ id: t.id, label: t.label })),
   };
   return JSON.stringify(data).replace(/</g, "\\u003c");
@@ -4524,17 +4527,25 @@ export const QUOTE_EDITOR_SCRIPT = `
   function allocInputs() { return root.querySelectorAll('[data-alloc-input]'); }
   function recomputeAllocSum() {
     var inputs = allocInputs();
+    var segments = root.querySelectorAll('[data-alloc-segment]');
     var sumBp = 0;
     var i;
     for (i = 0; i < inputs.length; i++) {
       var pct = parseFloat(inputs[i].value);
-      if (isFinite(pct)) { sumBp += Math.round(pct * 100); }
+      var bp = isFinite(pct) ? Math.round(pct * 100) : 0;
+      sumBp += bp;
+      if (segments[i]) {
+        var label = inputs[i].getAttribute('data-variant-label') + ' · ' + (bp / 100) + ' %';
+        segments[i].style.width = Math.max(0, Math.min(100, bp / 100)) + '%';
+        segments[i].textContent = label;
+        segments[i].setAttribute('title', label);
+      }
     }
     var sumEl = root.querySelector('[data-alloc-sum]');
     var noteEl = root.querySelector('[data-alloc-sum-note]');
-    if (sumEl) { sumEl.textContent = (sumBp / 100).toFixed(2) + '%'; }
+    if (sumEl) { sumEl.textContent = (sumBp / 100) + ' %'; }
     if (noteEl) {
-      noteEl.textContent = sumBp === 10000 ? '(ok — sums to 100%)' : '(must equal 100% to start)';
+      noteEl.textContent = sumBp === 10000 ? '✓' : '(must equal 100 % to start)';
     }
     return sumBp;
   }
@@ -4963,7 +4974,7 @@ export const QUOTE_EDITOR_SCRIPT = `
   // elements were removed from the rendered HTML with the P3b board rewrite.
   // 0064: the funnel-settings dialog's Facebook pixel input persists through
   // the dialog's own Save (PATCH /funnels/:id), like the quote-rename input.
-  var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
+  var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-quote-activity-select': 1, 'lg-quote-activity-new': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
   function markDirtyFor(el) {
     if (!el || !el.getAttribute) { return; }
     var id = el.id || '';
@@ -5134,7 +5145,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     for (obi = 0; obi < oldBodies.length; obi++) {
       colScroll[colKeyOf(oldBodies[obi], obi)] = oldBodies[obi].scrollTop;
     }
-    fetch(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
+    return fetch(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (html) {
         if (html === null) { window.location.reload(); return; }
@@ -5185,10 +5196,12 @@ export const QUOTE_EDITOR_SCRIPT = `
       .catch(function () { window.location.reload(); });
   }
   function reloadPage() { refreshBoard(); }
-  function req(method, url, body) {
+  function req(method, url, body, ifMatch) {
+    var headers = { 'content-type': 'application/json', 'Accept': 'application/json' };
+    if (ifMatch) { headers['If-Match'] = ifMatch; }
     return fetch(url, {
       method: method, credentials: 'same-origin',
-      headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+      headers: headers,
       body: body === undefined ? undefined : JSON.stringify(body)
     }).then(function (r) {
       return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
@@ -5198,6 +5211,145 @@ export const QUOTE_EDITOR_SCRIPT = `
     if (body && body.fields) { var k; for (k in body.fields) { if (Object.prototype.hasOwnProperty.call(body.fields, k)) { return body.fields[k]; } } }
     return (body && body.error) ? body.error : 'Something went wrong. Please try again.';
   }
+
+  // Like the name editor, the activity chip saves independently of the header Save.
+  // Refresh the board after a change so its section library comes from the saved activity.
+  (function () {
+    var chip = document.querySelector('[data-quote-activity]');
+    var label = chip && chip.querySelector('strong');
+    if (!label) { return; }
+    chip.setAttribute('role', 'button');
+    chip.setAttribute('tabindex', '0');
+    chip.setAttribute('title', 'Change activity');
+    chip.setAttribute('aria-expanded', 'false');
+    chip.style.cursor = 'pointer';
+    var arrow = document.createElement('span');
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.textContent = '▾';
+    chip.appendChild(arrow);
+
+    var dismiss = null;
+    function togglePicker() {
+      if (dismiss) { dismiss(); return; }
+      var current = label.textContent;
+      var editor = document.createElement('span');
+      editor.className = 'lg-rename-editor';
+      editor.style.flexWrap = 'wrap';
+      function control(tag, classes) {
+        var el = document.createElement(tag);
+        el.className = classes;
+        return editor.appendChild(el);
+      }
+      var select = control('select', 'form-select form-select-sm');
+      select.setAttribute('id', 'lg-quote-activity-select');
+      select.setAttribute('aria-label', 'Activity');
+      select.style.width = 'auto';
+      select.style.maxWidth = '16rem';
+      function option(value, text) {
+        var item = document.createElement('option');
+        item.value = value;
+        item.textContent = text;
+        return select.appendChild(item);
+      }
+      var loading = option(current, 'Loading activities…');
+      var name = control('input', 'form-input form-input-sm lg-hidden');
+      name.setAttribute('id', 'lg-quote-activity-new');
+      name.setAttribute('aria-label', 'New activity name');
+      name.setAttribute('placeholder', 'New activity name');
+      name.style.width = 'auto';
+      var save = control('button', 'btn btn-sm btn-primary');
+      save.type = 'button';
+      save.textContent = 'Save';
+      save.disabled = true;
+      var cancel = control('button', 'btn btn-sm btn-outline');
+      cancel.type = 'button';
+      cancel.textContent = 'Cancel';
+      var error = control('span', 'form-error');
+      error.setAttribute('role', 'alert');
+      chip.parentNode.insertBefore(editor, chip.nextSibling);
+      chip.setAttribute('aria-expanded', 'true');
+      select.focus();
+
+      function close() {
+        if (cancel.disabled) { return; }
+        editor.parentNode.removeChild(editor);
+        dismiss = null;
+        chip.setAttribute('aria-expanded', 'false');
+        chip.focus();
+      }
+      dismiss = close;
+      cancel.addEventListener('click', close);
+      select.addEventListener('change', function () {
+        error.textContent = '';
+        if (select.value === '') { show(name); name.focus(); } else { hide(name); }
+      });
+      function loadFailed() {
+        loading.textContent = current;
+        error.textContent = 'Could not load activities. Reopen the picker to try again.';
+      }
+      req('GET', API + '/activities').then(function (res) {
+        if (!editor.parentNode) { return; }
+        if (!res.ok || !res.body || !Array.isArray(res.body.items)) { loadFailed(); return; }
+        select.removeChild(loading);
+        var items = res.body.items;
+        if (items.indexOf(current) === -1) { option(current, 'Custom (kept)'); }
+        items.forEach(function (activity) { option(activity, activity); });
+        option('', '+ New activity');
+        select.value = current;
+        save.disabled = false;
+      }, loadFailed);
+
+      function setSaving(on) {
+        select.disabled = name.disabled = save.disabled = cancel.disabled = on;
+      }
+      function saveActivity() {
+        if (save.disabled) { return; }
+        var next = select.value || name.value.trim();
+        if (next === current) { close(); return; }
+        if (!next) { error.textContent = 'Enter an activity name.'; name.focus(); return; }
+        if (!window.confirm('Change the activity from ' + current + ' to ' + next + '? "+ section" will then list ' + next + "'s sections.")) { return; }
+        error.textContent = '';
+        setSaving(true);
+        // The current board can still create and place sections for the old activity.
+        // Its replacement becomes interactive as soon as the new library is mounted.
+        var panel = board.closest('[data-panel="builder"]');
+        var wasInert = panel.hasAttribute('inert');
+        panel.setAttribute('inert', '');
+        function saveFailed(message) {
+          if (!wasInert) { panel.removeAttribute('inert'); }
+          setSaving(false);
+          error.textContent = message;
+        }
+        req('PATCH', API + '/quotes/' + encodeURIComponent(quoteId), { activity: next }).then(function (res) {
+          if (!res.ok) { saveFailed(firstFieldError(res.body)); return; }
+          label.textContent = (res.body && res.body.activity) || next;
+          Promise.resolve(refreshBoard()).then(function () {
+            setSaving(false);
+            if (!panel.parentNode) { close(); return; }
+            // A full reload was requested. If the operator stayed to finish another edit,
+            // keep the stale board inert and give them a way back without a second PATCH.
+            error.textContent = 'Activity saved. Reload to see its sections.';
+            select.disabled = name.disabled = true;
+            save.textContent = 'Reload';
+            save.removeEventListener('click', saveActivity);
+            save.addEventListener('click', function () { window.location.reload(); });
+          });
+        }, function () {
+          saveFailed('Could not save the activity. Try again.');
+        });
+      }
+      save.addEventListener('click', saveActivity);
+      editor.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); }
+        if (ev.key === 'Enter' && ev.target === name) { ev.preventDefault(); saveActivity(); }
+      });
+    }
+    chip.addEventListener('click', togglePicker);
+    chip.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); togglePicker(); }
+    });
+  }());
+
   function funnelByPublic(pub) {
     var fs = BOARD.funnels || []; var i;
     for (i = 0; i < fs.length; i++) { if (fs[i].public_id === pub) { return fs[i]; } }
@@ -5260,21 +5412,24 @@ export const QUOTE_EDITOR_SCRIPT = `
   }
 
   /* ---- variant pages -> PUT pages-array shape (faithful fixed/ab/ruled) ---- */
+  function boardSectionRef(id) {
+    var sections = BOARD.sections || []; var i;
+    for (i = 0; i < sections.length; i++) { if (sections[i].id === id) { return sections[i].public_id; } }
+    // The route accepts stored numeric IDs too, including sections outside the picker.
+    return String(id);
+  }
   function slotToPut(slot) {
     if (slot.kind === 'ab' && slot.allocations) {
       var allocs = []; var k;
-      for (k = 0; k < slot.allocations.length; k++) { allocs.push({ section_id: slot.section_ids[k], bp: slot.allocations[k].bp }); }
+      for (k = 0; k < slot.allocations.length; k++) { allocs.push({ section_id: boardSectionRef(slot.allocations[k].section_id), bp: slot.allocations[k].bp }); }
       return { kind: 'ab', allocations: allocs };
     }
     if (slot.kind === 'ruled' && slot.rules) {
-      var cs = slot.rules.cases || []; var order = []; var seen = {}; var i;
-      for (i = 0; i < cs.length; i++) { var sid = cs[i].section_id; if (!seen[sid]) { seen[sid] = 1; order.push(sid); } }
+      var cs = slot.rules.cases || [];
       var def = slot.rules.default_section_id;
-      if (def !== null && def !== undefined && !seen[def]) { order.push(def); }
-      var map = {}; var j; for (j = 0; j < order.length; j++) { map[order[j]] = slot.section_ids[j]; }
-      var cases = []; var m; for (m = 0; m < cs.length; m++) { cases.push({ conditions: cs[m].conditions, section_id: map[cs[m].section_id] }); }
+      var cases = []; var m; for (m = 0; m < cs.length; m++) { cases.push({ conditions: cs[m].conditions, section_id: boardSectionRef(cs[m].section_id) }); }
       var out = { kind: 'ruled', cases: cases };
-      if (def !== null && def !== undefined) { out.default_section_id = map[def]; }
+      if (def !== null && def !== undefined) { out.default_section_id = boardSectionRef(def); }
       return out;
     }
     return { kind: 'fixed', section_id: slot.section_ids[0] };
@@ -5282,9 +5437,12 @@ export const QUOTE_EDITOR_SCRIPT = `
   function funnelPagesToPut(funnel) {
     var pages = funnel.pages || []; var out = []; var i, j;
     for (i = 0; i < pages.length; i++) {
-      var slots = []; var ps = pages[i].slots || [];
+      var page = pages[i]; var slots = []; var ps = page.slots || [];
       for (j = 0; j < ps.length; j++) { slots.push(slotToPut(ps[j])); }
-      out.push({ name: null, slots: slots });
+      var entry = { name: page.name, slots: slots };
+      // An existing page moved to another position still owns its original name.
+      if (page.saved_index !== undefined && page.saved_index !== i) { entry.page_id = page.page_id; }
+      out.push(entry);
     }
     return out;
   }
@@ -5320,7 +5478,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     var snapshot = typeof rollbackPages === 'string' ? rollbackPages : null;
     var putBody = { pages: funnelPagesToPut(funnel) };
     if (explicitRemoval === true && funnelPlacementCount(funnel) === 0) { putBody.clear_all = true; }
-    req('PUT', API + '/variants/' + encodeURIComponent(variantPub), putBody).then(function (res) {
+    req('PUT', API + '/variants/' + encodeURIComponent(variantPub), putBody, funnel.pages_tag).then(function (res) {
       // P8-2 MAJOR-1 sibling: a rejected save never reloads either, so a
       // 'lib' drop that resolved a target but failed here must not leave the
       // one-shot click guard armed for the next genuine tap to eat.
@@ -5382,6 +5540,14 @@ export const QUOTE_EDITOR_SCRIPT = `
   }
   // Fill a <select> with the quote's sections (BOARD.sections); optional blank
   // first option "Choose a section…". Used by both shared-slot editors.
+  function keepStoredChoice(sel, value) {
+    if (!value) { return; }
+    sel.value = value;
+    if (sel.value === value) { return; }
+    var kept = document.createElement('option'); kept.value = value;
+    kept.appendChild(document.createTextNode('Custom (kept)')); sel.appendChild(kept);
+    sel.value = value;
+  }
   function fillSectionSelect(sel, selectedPub, includeBlank) {
     while (sel.firstChild) { sel.removeChild(sel.firstChild); }
     if (includeBlank) { var o0 = document.createElement('option'); o0.value = ''; o0.appendChild(document.createTextNode('Choose a section\\u2026')); sel.appendChild(o0); }
@@ -5392,6 +5558,7 @@ export const QUOTE_EDITOR_SCRIPT = `
       if (secs[i].public_id === selectedPub) { o.selected = true; }
       sel.appendChild(o);
     }
+    keepStoredChoice(sel, selectedPub);
   }
   function showErr(el, msg) { if (el) { el.textContent = msg; el.className = el.className.replace(/\\s*lg-hidden/g, ''); } }
 
@@ -6006,7 +6173,7 @@ export const QUOTE_EDITOR_SCRIPT = `
   function addPage(funnelCol) {
     var f = funnelOfEl(funnelCol); if (!f || !f.model) { return; }
     var before = JSON.stringify(f.model.pages);
-    f.model.pages.push({ page_id: '', slots: [] });
+    f.model.pages.push({ page_id: '', name: null, slots: [] });
     // The operator sees the page NOW; the save settles behind them.
     paintProvisionalPage(funnelCol, f.model.pages.length);
     saveFunnel(f.model, funnelCol, before);
@@ -6014,7 +6181,7 @@ export const QUOTE_EDITOR_SCRIPT = `
   function addSectionToFunnelPage(funnelModel, pageIndex, sectionPublicId, nearEl) {
     var before = JSON.stringify(funnelModel.pages);
     var page = funnelModel.pages[pageIndex];
-    if (!page) { funnelModel.pages.push({ page_id: '', slots: [] }); page = funnelModel.pages[funnelModel.pages.length - 1]; }
+    if (!page) { funnelModel.pages.push({ page_id: '', name: null, slots: [] }); page = funnelModel.pages[funnelModel.pages.length - 1]; }
     page.slots.push({ slot_id: -1, kind: 'fixed', section_ids: [sectionPublicId], allocations: null, rules: null });
     saveFunnel(funnelModel, nearEl, before);
   }
@@ -6124,7 +6291,7 @@ export const QUOTE_EDITOR_SCRIPT = `
         if (boardSaveBlocked(null)) { return; }
         var putPages = funnelPagesToPut(f);
         putPages[pageIndex].slots[found] = overridePut;
-        req('PUT', API + '/variants/' + encodeURIComponent(variantPub), { pages: putPages }).then(function (res) {
+        req('PUT', API + '/variants/' + encodeURIComponent(variantPub), { pages: putPages }, f.pages_tag).then(function (res) {
           if (!res.ok) {
             if (onError) { onError(firstFieldError(res.body)); return; }
             showInlineErr(null, firstFieldError(res.body)); return;
@@ -6140,10 +6307,10 @@ export const QUOTE_EDITOR_SCRIPT = `
     abCtx = ctx;
     var slot = ctx.slot;
     var arms = abArmsEl(); while (arms.firstChild) { arms.removeChild(arms.firstChild); }
-    if (slot.kind === 'ab' && slot.section_ids && slot.section_ids.length > 0) {
-      var i; for (i = 0; i < slot.section_ids.length; i++) {
-        var bp = (slot.allocations && slot.allocations[i]) ? slot.allocations[i].bp : 0;
-        arms.appendChild(makeAbArm(slot.section_ids[i], bp / 100));
+    if (slot.kind === 'ab' && slot.allocations) {
+      var saved = slotToPut(slot).allocations; var i;
+      for (i = 0; i < saved.length; i++) {
+        arms.appendChild(makeAbArm(saved[i].section_id, saved[i].bp / 100));
       }
     } else {
       // converting a fixed slot -> its section becomes arm 1, plus one blank arm,
@@ -6197,12 +6364,18 @@ export const QUOTE_EDITOR_SCRIPT = `
 
   function ruledCasesEl() { return ruledDialog ? ruledDialog.querySelector('[data-ruled-cases]') : null; }
   function ruledCases() { var el = ruledCasesEl(); return el ? el.querySelectorAll('[data-ruled-case]') : []; }
-  function makeRuledCase(field, op, value, sectionPub) {
+  function makeRuledCase(field, op, value, sectionPub, storedConditions) {
     var row = document.createElement('div'); row.className = 'lg-ruled-case'; row.setAttribute('data-ruled-case', '1');
     var fSel = document.createElement('select'); fSel.className = 'form-select'; fSel.setAttribute('data-ruled-field', '1'); fSel.setAttribute('aria-label', 'Condition field');
     var i; for (i = 0; i < SLOT_RULE_FIELDS.length; i++) { var o = document.createElement('option'); o.value = SLOT_RULE_FIELDS[i].value; o.appendChild(document.createTextNode(SLOT_RULE_FIELDS[i].label)); if (SLOT_RULE_FIELDS[i].value === field) { o.selected = true; } fSel.appendChild(o); }
     var oSel = document.createElement('select'); oSel.className = 'form-select'; oSel.setAttribute('data-ruled-op', '1'); oSel.setAttribute('aria-label', 'Condition operator');
     for (i = 0; i < SLOT_RULE_OPS.length; i++) { var oo = document.createElement('option'); oo.value = SLOT_RULE_OPS[i].value; oo.appendChild(document.createTextNode(SLOT_RULE_OPS[i].label)); if (SLOT_RULE_OPS[i].value === op) { oo.selected = true; } oSel.appendChild(oo); }
+    keepStoredChoice(fSel, field);
+    keepStoredChoice(oSel, op);
+    if (storedConditions) {
+      row.storedConditions = storedConditions;
+      row.initialCondition = { field: field, op: op, value: value };
+    }
     var vIn = document.createElement('input'); vIn.type = 'text'; vIn.className = 'form-input'; vIn.setAttribute('data-ruled-value', '1'); vIn.setAttribute('aria-label', 'Condition value'); vIn.value = value || '';
     var arrow = document.createElement('span'); arrow.className = 'form-help lg-ruled-arrow'; arrow.appendChild(document.createTextNode(' \\u2192 '));
     var secSel = document.createElement('select'); secSel.className = 'form-select'; secSel.setAttribute('data-ruled-section', '1'); secSel.setAttribute('aria-label', 'Show section'); fillSectionSelect(secSel, sectionPub, true);
@@ -6253,12 +6426,11 @@ export const QUOTE_EDITOR_SCRIPT = `
     var casesEl = ruledCasesEl(); while (casesEl.firstChild) { casesEl.removeChild(casesEl.firstChild); }
     var defSel = ruledDialog.querySelector('[data-ruled-default]');
     if (slot.kind === 'ruled' && slot.rules) {
-      // Reconstruct public-id cases from the blob (rule section_ids are NUMERIC;
-      // slotToPut maps them back through the candidate order to public ids).
+      // Use the same section references as the full-board save.
       var put = slotToPut(slot); var cs = put.cases || []; var i;
       for (i = 0; i < cs.length; i++) {
         var g = (cs[i].conditions && cs[i].conditions.groups && cs[i].conditions.groups[0]) || {};
-        casesEl.appendChild(makeRuledCase(g.field || 'state', g.op || 'eq', (g.value !== undefined && g.value !== null) ? String(g.value) : '', cs[i].section_id));
+        casesEl.appendChild(makeRuledCase(g.field || 'state', g.op || 'eq', (g.value !== undefined && g.value !== null) ? String(g.value) : '', cs[i].section_id, cs[i].conditions));
       }
       fillSectionSelect(defSel, put.default_section_id || '', true);
     } else {
@@ -6281,7 +6453,22 @@ export const QUOTE_EDITOR_SCRIPT = `
       var value = arr[i].querySelector('[data-ruled-value]').value;
       var secPub = arr[i].querySelector('[data-ruled-section]').value;
       if (!secPub) { showErr(err, 'Each case needs a section to show.'); return; }
-      cases.push({ conditions: { groups: [{ field: field, op: op, value: value }] }, section_id: secPub });
+      var edited = { field: field, op: op, value: value };
+      var conditions = { groups: [edited] };
+      if (arr[i].storedConditions) {
+        // The dialog edits only the first group. Preserve other groups, keys
+        // and typed values, including when another case has been removed.
+        conditions = JSON.parse(JSON.stringify(arr[i].storedConditions));
+        var initial = arr[i].initialCondition;
+        if (field !== initial.field || op !== initial.op || value !== initial.value) {
+          var group = conditions.groups[0] || edited;
+          if (field !== initial.field) { group.field = field; }
+          if (op !== initial.op) { group.op = op; }
+          if (value !== initial.value) { group.value = value; }
+          conditions.groups[0] = group;
+        }
+      }
+      cases.push({ conditions: conditions, section_id: secPub });
     }
     if (cases.length === 0) { showErr(err, 'Add at least one case, or revert to a single section.'); return; }
     var defSel = ruledDialog.querySelector('[data-ruled-default]'); var def = defSel ? defSel.value : '';

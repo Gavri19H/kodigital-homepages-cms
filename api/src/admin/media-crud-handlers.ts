@@ -45,7 +45,12 @@ import { cfTransform } from "../public/templates/responsive-img";
 import { chunk, placeholders } from "./listicles/shared";
 import { siteTagsForPublicRow } from "./pages";
 
-// Keep the upload modal's type and size checks in sync with these limits.
+const FONT_UPLOAD_FORMATS = new Map([
+  ["font/woff2", { extension: ".woff2", signature: "wOF2" }],
+  ["font/woff", { extension: ".woff", signature: "wOFF" }],
+]);
+
+// The media dialog sends images and videos. The theme font control uses the same endpoint.
 const SUPPORTED_UPLOAD_TYPES: ReadonlySet<string> = new Set([
   "image/jpeg",
   "image/jpg",
@@ -56,6 +61,7 @@ const SUPPORTED_UPLOAD_TYPES: ReadonlySet<string> = new Set([
   "image/svg+xml",
   "video/mp4",
   "video/webm",
+  ...FONT_UPLOAD_FORMATS.keys(),
 ]);
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_VIDEO_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -162,6 +168,14 @@ export async function uploadMediaHandler(
     return c.json({ error: "Invalid filename" }, 400);
   }
 
+  const fontFormat = FONT_UPLOAD_FORMATS.get(mimeType);
+  if (fontFormat && (
+    !file.name.toLowerCase().endsWith(fontFormat.extension) ||
+    (await file.slice(0, 4).text()) !== fontFormat.signature
+  )) {
+    return c.json({ error: "This font file can't be used. Upload a WOFF2 or WOFF file." }, 400);
+  }
+
   // SECURITY CORE (B-2 10F): sanitize BEFORE an SVG can reach R2 / the
   // public serve path — the SAME shared gate the brand-logo endpoint calls
   // (admin/leadgen/assets-handlers.ts). A non-SVG upload is unaffected
@@ -193,10 +207,10 @@ export async function uploadMediaHandler(
   // original bytes) — size_bytes reflects the sanitized length, not
   // file.size, so the library's displayed size matches what is actually
   // served.
-  // R2 accepts a File directly. A video needs neither image dimensions nor
-  // a second in-memory copy of its bytes.
+  // R2 accepts a File directly. Videos and fonts need neither image
+  // dimensions nor a second in-memory copy of their bytes.
   let imageBytes: ArrayBuffer | undefined;
-  if (!isVideo) {
+  if (!isVideo && !fontFormat) {
     imageBytes = svgOutcome.isSvg ? svgOutcome.bytes : await file.arrayBuffer();
   }
   const sizeBytes = svgOutcome.isSvg ? svgOutcome.bytes.byteLength : file.size;

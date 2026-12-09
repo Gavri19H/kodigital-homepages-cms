@@ -275,10 +275,11 @@ export const hooks: Partial<LgDynHooks> = {
 
 export const css = `
 [data-l2-choice-units]{display:flex;justify-content:center;margin-bottom:var(--lg-space-md,1em)}
-.l2-number{display:grid;justify-items:center;gap:.5em;font-size:calc(var(--lg-dyn-number-size,var(--lg-space-xxl))/3);color:var(--lg-dyn-role-text_primary,inherit)}
+.l2-number{display:block;font-size:calc(var(--lg-dyn-number-size,var(--lg-space-xxl))/3);color:var(--lg-dyn-role-text_primary,inherit)}
 [hidden]+.l2-number{display:none}
-.l2-digits{display:flex;align-items:baseline;justify-content:center;gap:.3em;max-width:100%;min-width:0}
-.l2-digits input{min-width:0;max-width:8ch}
+.l2-digits{display:flex;flex-wrap:wrap;align-items:baseline;gap:.3em;margin-block-start:.5em;min-width:0}
+.l2-digits input{flex:1 1 0;min-width:0}
+.l2-digits input:only-of-type{flex-basis:100%}
 .lg-input[data-l2-look=big],[data-l2-look=big] .lg-input{font-size:var(--lg-dyn-number-size,var(--lg-space-xxl));font-weight:var(--lg-dyn-number-weight,inherit);text-align:center}
 [data-l2-units]{display:inline-flex;border-radius:var(--lg-radius-full);background:var(--lg-dyn-ink-wash,var(--lg-dyn-role-surface_wash,var(--lg-primary-wash)))}
 [data-l2-unit]{border:0;border-radius:inherit;background:none;color:var(--lg-dyn-ink-on-wash,inherit);font:inherit;padding:.4em .9em;cursor:pointer}

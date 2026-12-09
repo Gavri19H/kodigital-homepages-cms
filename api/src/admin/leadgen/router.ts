@@ -310,9 +310,11 @@ routes.put("/frame-template-records/:id/default", setDefaultFrameTemplateHandler
 routes.get("/sections", listSectionsHandler);
 routes.post("/sections", createSectionHandler);
 routes.post("/sections/preview", previewSectionHandler); // static BEFORE /sections/:id
+routes.post("/sections/check-save", createSectionHandler.checkSave);
 routes.get("/sections/:id", getSectionHandler);
 routes.patch("/sections/:id", patchSectionHandler);
 routes.delete("/sections/:id", deleteSectionHandler);
+routes.post("/sections/:id/check-save", patchSectionHandler.checkSave);
 routes.post("/sections/:id/duplicate", duplicateSectionHandler); // Round-4 A-2 (row R4-02)
 routes.get("/sections/:id/usage", sectionUsageHandler);
 routes.get("/sections/:id/offers", sectionOffersHandler);

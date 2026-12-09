@@ -99,6 +99,15 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode): 
       ? ""
       : `\n    <p class="form-help lg-ab-add-why" id="lg-add-variant-why" data-add-variant-blocked="${escapeHtml(addVariantState)}" role="status">&#9888; <strong>Add variant is unavailable:</strong> ${escapeHtml(addVariantReason)}</p>`;
 
+  const colours = ["#1B3A5C", "#2E6BB0", "#186A3B", "#8A5300", "#B23A2C"];
+  const totalBp = variants.reduce((sum, v) => sum + v.traffic_allocation_bp, 0);
+  const segments = variants.map((v, index) => {
+    const pct = v.traffic_allocation_bp / 100;
+    const label = escapeHtml(`${v.variant_label} · ${pct} %`);
+    return `<span data-alloc-segment="${escapeHtml(v.public_id)}" title="${label}"
+      style="width:${pct}%;background:${colours[index % colours.length]}">${label}</span>`;
+  }).join("");
+
   const allocRows = variants
     .map((v) => {
       const pct = v.traffic_allocation_bp / 100;
@@ -153,11 +162,16 @@ export function renderAbPanel(structure: StructureBody, selected: VariantNode): 
       : "";
 
   return `<div class="lg-qpanel" data-panel="ab">
+  <style>
+    [data-alloc-bar]{display:flex;overflow:hidden;border-radius:6px;background:var(--c-bg-dark)}
+    [data-alloc-segment]{flex:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:center;color:#fff;font-weight:600;line-height:2}
+  </style>
   <div class="card">
     <h3>Traffic allocation</h3>
     <p class="form-help">Test this funnel against variants of itself — a different template, theme, sections, or rules. Add a variant, change what you want on it, then split the traffic below (must sum to <strong>100%</strong>) before a test can start. Every variant is treated the same — none of them is a baseline.</p>
+    ${segments ? `<div data-alloc-bar role="group" aria-label="Traffic split by version">${segments}</div>` : ""}
     <div id="lg-ab-variant-list" class="lg-alloc-list">${allocRows || `<p class="form-help">No variants.</p>`}</div>
-    <p class="lg-alloc-summary">Σ = <strong data-alloc-sum>&mdash;</strong> <span data-alloc-sum-note class="form-help"></span></p>
+    <p class="lg-alloc-summary" role="status">Total <strong data-alloc-sum>${totalBp / 100} %</strong> <span data-alloc-sum-note class="form-help">${totalBp === 10000 ? "✓" : "(must equal 100 % to start)"}</span></p>
     <div class="toolbar">
       <button type="button" id="lg-save-allocations" class="btn btn-primary">Save allocations</button>
       <button type="button" id="lg-add-variant" class="btn btn-secondary" data-add-variant-state="${escapeHtml(addVariantState)}"${addVariantAttrs}>Add variant&#8230;</button>

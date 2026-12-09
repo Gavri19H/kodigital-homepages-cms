@@ -45,6 +45,7 @@ import { footerLegalPagePicks, parseSavedFrameTemplateDefaults } from "../../pub
 import type { EffectiveFrameConfig } from "../../public/leadgen/designs/frames";
 import { evictVariantPublishKv } from "../../public/leadgen/invalidate";
 import { cacheExecutionCtx } from "../../public/html-pipeline";
+import { leadgenPublicChange } from "../../edge/leadgen-change";
 // v3.1 §10.6/§12: the preview theme_id override re-uses the SAME PURE
 // resolveTokens the runtime/composed-preview path already calls (theme.ts);
 // getThemeRecord is the KV `lg-funnel-themes` lookup (themes-handlers.ts owns
@@ -891,12 +892,22 @@ function dynamicSectionWrites(db: D1Database, publicId: string, columns: Dynamic
 type SaveOutcome = { errors: FieldErrors } | {
   value: LeadgenSectionInput & DynamicSectionColumns;
   parsed: ParsedAnswerMaps;
+  matched: ReturnType<typeof matchAnswerMaps>;
   offerSchemas: Map<number, OfferSchemaInfo>;
   problems: ReturnType<typeof validateSection>["problems"];
 };
 
+function pausedOfferWarning(path: string): Problem {
+  return {
+    path, scope: "mapping", severity: "warning",
+    message: "This offer is paused — it receives nothing until you turn it back on.",
+  };
+}
+
 // Both create and PATCH validate the whole submitted graph before any writes.
-async function prepareSave(c: AdminContext, body: Record<string, unknown>): Promise<SaveOutcome> {
+async function prepareSave(
+  c: AdminContext, body: Record<string, unknown>, stored: StoredSectionMappings = { answerMaps: [], availableOffers: [] },
+): Promise<SaveOutcome> {
   ensureDynamicRegistered();
   const { errors, value, problems } = validateSection(body);
   const dyn = parseDynamicSectionFields(body, errors);
@@ -910,27 +921,52 @@ async function prepareSave(c: AdminContext, body: Record<string, unknown>): Prom
     return { errors: mergedErrors };
   }
 
-  const offerSchemas = await loadOfferSchemas(
-    c.env.DB,
-    [...parsed.selectedOfferIds, ...parsed.edges.map((e) => e.offer_id)],
-  );
+  const matched = matchAnswerMaps((body.answer_maps ?? []) as Record<string, unknown>[], parsed.edges, stored);
+  const previouslyMapped = new Set(stored.answerMaps.map(row => row.offer_id));
+  const previouslySelected = new Set(stored.availableOffers.filter(row => row.selected).map(row => row.offer_id));
+  const offerIds = new Set(parsed.selectedOfferIds);
+  // A PATCH that omits selected_offers also keeps the stored, unmapped selections.
+  if (parsed.explicitOfferIds === undefined) {
+    for (const id of previouslySelected) {
+      if (!previouslyMapped.has(id)) offerIds.add(id);
+    }
+  }
+  const offerSchemas = await loadOfferSchemas(c.env.DB, [...offerIds]);
+  const retainedPausedMaps = new Set<number>();
+  const warnedOffers = new Set<number>();
+  for (const [index, { input, previous }] of matched.maps.entries()) {
+    // The same stored row must still connect the same answer and destination.
+    // Reusing its id for a different binding is a new mapping.
+    if (previous && offerSchemas.get(input.offer_id)?.status === "paused" &&
+        input.offer_id === previous.offer_id && input.offer_payload_field_path === previous.offer_payload_field_path &&
+        input.question_id === previous.question_id && input.internal_field === previous.internal_field) {
+      retainedPausedMaps.add(index);
+      warnedOffers.add(input.offer_id);
+      problems.push(pausedOfferWarning(`answer_maps[${index}].offer_id`));
+    }
+  }
 
   // §12.4: block mapping into an archived / mismatched / schema-less Offer.
   const refErrors = validateMappingReferences(
     { activity: value.activity, vertical: value.vertical },
     parsed.edges,
     offerSchemas,
+    retainedPausedMaps,
   );
   // Also block SELECTING an offer that mismatches the Section activity/vertical
   // or is archived (a selected-but-unmapped offer still surfaces in the index).
-  for (const offerId of parsed.selectedOfferIds) {
+  for (const offerId of offerIds) {
     const info = offerSchemas.get(offerId);
+    const path = `selected_offers.${offerId}`;
+    const retainedPaused = info?.status === "paused" && (previouslySelected.has(offerId) || previouslyMapped.has(offerId));
+    if (retainedPaused && !warnedOffers.has(offerId)) problems.push(pausedOfferWarning(path));
+    if (!parsed.selectedOfferIds.has(offerId)) continue;
     if (info === undefined) {
-      refErrors[`selected_offers.${offerId}`] = `unknown offer id ${offerId}`;
-    } else if (info.status !== "active") {
-      refErrors[`selected_offers.${offerId}`] = `offer is ${info.status} — only active Offers can be selected`;
+      refErrors[path] = `unknown offer id ${offerId}`;
+    } else if (info.status !== "active" && !retainedPaused) {
+      refErrors[path] = `offer is ${info.status} — only active Offers can be selected`;
     } else if (info.activity !== value.activity || info.vertical !== value.vertical) {
-      refErrors[`selected_offers.${offerId}`] = "offer activity/vertical does not match the Section";
+      refErrors[path] = "offer activity/vertical does not match the Section";
     }
   }
   if (Object.keys(refErrors).length > 0) {
@@ -942,6 +978,7 @@ async function prepareSave(c: AdminContext, body: Record<string, unknown>): Prom
   // already use — one non-blocking-warning surface, never a second key.
   return {
     parsed,
+    matched,
     offerSchemas,
     value: { ...value, ...dyn },
     problems: [...problems, ...parsed.warnings],
@@ -952,12 +989,18 @@ async function prepareSave(c: AdminContext, body: Record<string, unknown>): Prom
 // POST /sections — create (§12.1)
 // ---------------------------------------------------------------------------
 
-export async function createSectionHandler(c: AdminContext): Promise<Response> {
+async function prepareSectionCreate(c: AdminContext) {
   const body = await readJsonBody(c);
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
   const prepared = await prepareSave(c, body);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
+  return prepared;
+}
+
+export async function createSectionHandler(c: AdminContext): Promise<Response> {
+  const prepared = await prepareSectionCreate(c);
+  if (prepared instanceof Response) return prepared;
   const { value, parsed, offerSchemas } = prepared;
   const rebuild = rebuildDerivedIndexes({
     content: value.content, answerMaps: parsed.edges, offerSchemas, selectedOfferIds: parsed.selectedOfferIds,
@@ -1001,6 +1044,11 @@ export async function createSectionHandler(c: AdminContext): Promise<Response> {
   // editor can surface them inline — the save itself is unaffected.
   return c.json({ ...(await sectionDetailJson(c.env.DB, row)), problems: prepared.problems }, 201);
 }
+
+createSectionHandler.checkSave = async function (c: AdminContext): Promise<Response> {
+  const prepared = await prepareSectionCreate(c);
+  return prepared instanceof Response ? prepared : c.json({ ok: true });
+};
 
 // ---------------------------------------------------------------------------
 // GET /sections/:id — detail (+ available offers, answer maps, validation)
@@ -1256,11 +1304,9 @@ function availableOfferAfterEdit(
 }
 
 async function patchMappingStatements(
-  db: D1Database, body: Record<string, unknown>, value: LeadgenSectionInput, parsed: ParsedAnswerMaps,
+  db: D1Database, { maps, removed }: ReturnType<typeof matchAnswerMaps>, value: LeadgenSectionInput, parsed: ParsedAnswerMaps,
   offerSchemas: Map<number, OfferSchemaInfo>, section: LeadgenSectionRow, stored: StoredSectionMappings,
 ): Promise<D1PreparedStatement[]> {
-  // parseAnswerMaps has validated one record per edge before this point.
-  const { maps, removed } = matchAnswerMaps(body.answer_maps as Record<string, unknown>[], parsed.edges, stored);
   const statements = removed.map(row => db.prepare(
     "DELETE FROM leadgen_section_answer_maps WHERE section_id = ? AND id = ?",
   ).bind(section.id, row.id));
@@ -1354,7 +1400,7 @@ async function patchMappingStatements(
   return statements;
 }
 
-export async function patchSectionHandler(c: AdminContext): Promise<Response> {
+async function prepareSectionPatch(c: AdminContext) {
   const existing = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
   if (existing === null) return c.json({ error: "Not Found" }, 404);
 
@@ -1392,10 +1438,17 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
   if (body["design_overrides_json"] === null || body["design_overrides"] === null) merged["design_overrides_json"] = null;
   if (body["subheadline_text"] === null) merged["subheadline_text"] = null;
 
-  const prepared = await prepareSave(c, merged);
+  const prepared = await prepareSave(c, merged, stored);
   if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
+  return { existing, body, stored, merged, prepared };
+}
+
+export async function patchSectionHandler(c: AdminContext): Promise<Response> {
+  const patch = await prepareSectionPatch(c);
+  if (patch instanceof Response) return patch;
+  const { existing, body, stored, merged, prepared } = patch;
   const { value, parsed, offerSchemas } = prepared;
-  const mappingWrites = await patchMappingStatements(c.env.DB, merged, value, parsed, offerSchemas, existing, stored);
+  const mappingWrites = await patchMappingStatements(c.env.DB, prepared.matched, value, parsed, offerSchemas, existing, stored);
   if (!mappingWrites.length && sameSectionValues(merged, value, existing)) {
     return c.json({ ...(await sectionDetailJson(c.env.DB, existing, stored)), problems: prepared.problems });
   }
@@ -1463,6 +1516,11 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
   // response (same shape as the POST leg — the island surfaces them inline).
   return c.json({ ...(await sectionDetailJson(c.env.DB, updated)), problems: prepared.problems });
 }
+
+patchSectionHandler.checkSave = async function (c: AdminContext): Promise<Response> {
+  const patch = await prepareSectionPatch(c);
+  return patch instanceof Response ? patch : c.json({ ok: true });
+};
 
 // The stored derived answer-map rows re-expressed as authored edge inputs, so a
 // scalar-only PATCH round-trips the mapping graph unchanged.
@@ -1616,19 +1674,23 @@ export async function prepareSectionDuplicate(
   src: LeadgenSectionRow,
   toSectionId: number | null,
   name = `${src.section_name} (copy)`,
+  requireVariantBump = false,
 ) {
   const [availableOfferRows, answerMapRows] = await Promise.all([
     readAvailableOffers(db, src.id),
     readAnswerMaps(db, src.id),
   ]);
   const publicId = mintPublicId("section");
+  // A scoped copy immediately follows its conditional version bump in the batch.
+  // If the page plan changed, reuse the clone constraint to roll back and re-read it.
+  const publicIdSql = requireVariantBump ? `CASE WHEN changes() = 1 THEN ${CLONE_PUBLIC_ID_SQL} END` : CLONE_PUBLIC_ID_SQL;
   const statements: D1PreparedStatement[] = [
     db.prepare(
       `INSERT INTO leadgen_sections
          (public_id, section_name, activity, vertical, headline_text, subheadline_text, image_json,
           content_json, content_html, continue_mode, design_overrides_json, address_validation_enabled,
           status, created_by)
-       VALUES (` + CLONE_PUBLIC_ID_SQL + `, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+       VALUES (` + publicIdSql + `, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
     ).bind(
       publicId,
       toSectionId,
@@ -1712,17 +1774,104 @@ export async function prepareSectionDuplicate(
   return { publicId, statements, copied: { available_offers: availableOfferRows.length, answer_maps: answerMapRows.length } };
 }
 
+type SectionCopyVariant = Pick<LeadgenFunnelVariantRow, "id" | "public_id" | "content_version">;
+
+// pushPageCloneStatements (quotes-handlers.ts:4324) remaps these same three
+// references: case targets, the default target and A/B allocation targets.
+function remappedSlotTargets(raw: string | null, fromId: number, toId: number): string | null {
+  const value = parseJsonColumn(raw);
+  const entries = isRecord(value) ? value.cases : value;
+  if (!Array.isArray(entries)) return null;
+  let changed = false;
+  for (const entry of entries) {
+    if (isRecord(entry) && entry.section_id === fromId) {
+      entry.section_id = toId;
+      changed = true;
+    }
+  }
+  if (isRecord(value) && value.default_section_id === fromId) {
+    value.default_section_id = toId;
+    changed = true;
+  }
+  return changed ? JSON.stringify(value) : null;
+}
+
+async function commitSectionSwap(
+  c: AdminContext, variant: SectionCopyVariant, fromId: number, toId: number, copy: D1PreparedStatement[],
+) {
+  const db = c.env.DB;
+  const slots = await db.prepare(`SELECT s.id, s.rules_json, s.ab_allocations_json
+    FROM leadgen_funnel_page_slots s JOIN leadgen_funnel_pages p ON p.id = s.page_id
+    WHERE p.variant_id = ?1 AND (s.rules_json IS NOT NULL OR s.ab_allocations_json IS NOT NULL)
+      AND s.id IN (SELECT slot_id FROM leadgen_funnel_variant_sections WHERE variant_id = ?1 AND section_id = ?2)`)
+    .bind(variant.id, fromId).all<{ id: number; rules_json: string | null; ab_allocations_json: string | null }>();
+  const slotWrites: D1PreparedStatement[] = [];
+  for (const slot of slots.results) {
+    const fields: string[] = [];
+    const values: string[] = [];
+    for (const column of ["rules_json", "ab_allocations_json"] as const) {
+      const remapped = remappedSlotTargets(slot[column], fromId, toId);
+      if (remapped !== null) {
+        fields.push(column + " = ?");
+        values.push(remapped);
+      }
+    }
+    if (fields.length) {
+      // preparePages (quotes-handlers.ts:4213) advances the revision on a slot settings change.
+      slotWrites.push(db.prepare(`UPDATE leadgen_funnel_page_slots SET ${fields.join(", ")}, slot_revision = slot_revision + 1
+        WHERE id = ? AND page_id IN (SELECT id FROM leadgen_funnel_pages WHERE variant_id = ?)`)
+        .bind(...values, slot.id, variant.id));
+    }
+  }
+
+  // Same commit order as commitLeadgenContentChange (offers-handlers.ts:124).
+  // Keep the two UPDATE results for the exact counts from the committed swap.
+  const results = await db.batch([
+    db.prepare(`UPDATE leadgen_funnel_variants SET content_version = content_version + 1
+      WHERE id = ?1 AND content_version = ?2 AND EXISTS
+        (SELECT 1 FROM leadgen_funnel_variant_sections WHERE variant_id = ?1 AND section_id = ?3)
+      RETURNING id`).bind(variant.id, variant.content_version, fromId),
+    ...copy, ...slotWrites,
+    db.prepare("UPDATE leadgen_funnel_variant_sections SET section_id = ? WHERE variant_id = ? AND section_id = ?")
+      .bind(toId, variant.id, fromId),
+    db.prepare("UPDATE leadgen_funnel_rules SET target_section_id = ? WHERE variant_id = ? AND target_section_id = ?")
+      .bind(toId, variant.id, fromId),
+  ]);
+  await leadgenPublicChange(c.env, cacheExecutionCtx(c) as ExecutionContext | undefined, {
+    variantIds: [variant.id], reason: "leadgen.section.duplicate-for-variant",
+  });
+  return {
+    variant_public_id: variant.public_id,
+    placements: results.at(-2)!.meta.changes,
+    rules: results.at(-1)!.meta.changes,
+  };
+}
+
 export async function duplicateSectionHandler(c: AdminContext): Promise<Response> {
-  const src = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
-  if (src === null) return c.json({ error: "Not Found" }, 404);
   const body = (await readJsonBody(c)) ?? {};
   const name = trimmedString(body["section_name"] ?? body["name"]) ?? undefined;
-  ensureDynamicRegistered();
+  const forVariant = body["for_variant"];
+  if (forVariant !== undefined && typeof forVariant !== "string") return c.json({ error: "Funnel version not found." }, 404);
   return retryCloneIdConflict(c, async () => {
-    const toSectionId = dynCloneSteps().some(step => step.onSectionDuplicate)
+    const variant = forVariant === undefined ? null : await c.env.DB.prepare(
+      "SELECT id, public_id, content_version FROM leadgen_funnel_variants WHERE public_id = ?",
+    ).bind(forVariant).first<SectionCopyVariant>();
+    if (forVariant !== undefined && !variant) return c.json({ error: "Funnel version not found." }, 404);
+    const src = await resolveSectionRow(c.env.DB, c.req.param("id") ?? "");
+    if (src === null) return c.json({ error: "Not Found" }, 404);
+    if (variant) {
+      const placement = await c.env.DB.prepare(
+        "SELECT 1 FROM leadgen_funnel_variant_sections WHERE variant_id = ? AND section_id = ? LIMIT 1",
+      ).bind(variant.id, src.id).first();
+      if (!placement) return c.json({ error: "Only sections placed on this version’s own pages can be copied here." }, 409);
+    }
+    ensureDynamicRegistered();
+    const toSectionId = variant || dynCloneSteps().some(step => step.onSectionDuplicate)
       ? await nextCloneId(c.env.DB, "leadgen_sections") : null;
-    const { publicId, statements, copied } = await prepareSectionDuplicate(c.env.DB, src, toSectionId, name);
-    await c.env.DB.batch(statements);
+    const { publicId, statements, copied } = await prepareSectionDuplicate(c.env.DB, src, toSectionId, name, variant !== null);
+    let swapped;
+    if (variant) swapped = await commitSectionSwap(c, variant, src.id, toSectionId!, statements);
+    else await c.env.DB.batch(statements);
 
     const dup = await resolveSectionRow(c.env.DB, publicId);
     if (!dup) return c.json({ error: "Duplicate failed" }, 500);
@@ -1731,6 +1880,7 @@ export async function duplicateSectionHandler(c: AdminContext): Promise<Response
       duplicated_from: { id: src.id, public_id: src.public_id, name: src.section_name },
       copied,
       not_copied: ["analytics"],
+      ...(swapped && { swapped }),
     }, 201);
   });
 }
