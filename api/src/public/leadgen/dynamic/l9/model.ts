@@ -1,6 +1,7 @@
 import { escapeHtml } from "../../../../editor/sanitize";
 import { isPublicId } from "../../../../leadgen/ids";
 import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
+import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
 import { paymentTextDefaults, type PaymentTextKey } from "../l10/shared/texts";
 import type { DynIssue } from "../registry";
 
@@ -10,6 +11,10 @@ const BADGE_LOOKS = ["pill", "square_tag", "text_only"] as const;
 const UNPICKED_BADGE_COLOURS = ["same_colour", "grey"] as const;
 const PLAN_COLUMNS = ["one_under_another", "side_side"] as const;
 const PLAN_PICK_MOTIONS = ["none", "pop", "glow"] as const;
+const PRICE_LOOKS = ["plain", "price_tag", "big_digits_small_cents"] as const;
+const RIBBON_LOOKS = ["band_above_card", "corner_tag"] as const;
+const RIBBON_MOTIONS = ["still", "gentle_pulse"] as const;
+const PLAN_SIZES = ["compact", "regular", "large"] as const;
 const CARD_FIELD_LOOKS = ["funnel_default", "boxed", "filled"] as const;
 const PRICES_SHOWN = ["per_day", "per_week", "total"] as const;
 const PARTS = [
@@ -75,6 +80,11 @@ export interface CheckoutProps {
     unpicked_badge_colour?: (typeof UNPICKED_BADGE_COLOURS)[number];
     columns_desktop?: (typeof PLAN_COLUMNS)[number];
     plan_picked?: (typeof PLAN_PICK_MOTIONS)[number];
+    price_look?: (typeof PRICE_LOOKS)[number];
+    ribbon_look?: (typeof RIBBON_LOOKS)[number];
+    ribbon_colour?: FunnelTokenRole;
+    most_popular_ribbon?: (typeof RIBBON_MOTIONS)[number];
+    size?: (typeof PLAN_SIZES)[number];
   };
   products?: string[];
   addon_look?: { steps_shown: "hidden" | "shown" };
@@ -175,7 +185,10 @@ function readPlanCardsLook(value: unknown, issues?: DynIssue[]): CheckoutProps["
     issue(issues, path, "Choose how the plan cards look.");
     return;
   }
-  checkFields(value, ["badge_look", "unpicked_badge_colour", "columns_desktop", "plan_picked"], path, issues);
+  checkFields(value, [
+    "badge_look", "unpicked_badge_colour", "columns_desktop", "plan_picked",
+    "price_look", "ribbon_look", "ribbon_colour", "most_popular_ribbon", "size",
+  ], path, issues);
   const look: NonNullable<CheckoutProps["plan_cards_look"]> = {};
   const badge = BADGE_LOOKS.find(choice => choice === value.badge_look);
   if (badge) look.badge_look = badge;
@@ -189,6 +202,20 @@ function readPlanCardsLook(value: unknown, issues?: DynIssue[]): CheckoutProps["
   const motion = PLAN_PICK_MOTIONS.find(choice => choice === value.plan_picked);
   if (motion) look.plan_picked = motion;
   else if (value.plan_picked !== undefined) issue(issues, `${path}.plan_picked`, "Choose None, Pop or Glow when a plan is picked.");
+  const price = PRICE_LOOKS.find(choice => choice === value.price_look);
+  if (price) look.price_look = price;
+  else if (value.price_look !== undefined) issue(issues, `${path}.price_look`, "Choose Plain, Price tag or Big digits, small cents.");
+  const ribbon = RIBBON_LOOKS.find(choice => choice === value.ribbon_look);
+  if (ribbon) look.ribbon_look = ribbon;
+  else if (value.ribbon_look !== undefined) issue(issues, `${path}.ribbon_look`, "Choose Band above the card or Corner tag.");
+  if (isFunnelTokenRole(value.ribbon_colour)) look.ribbon_colour = value.ribbon_colour;
+  else if (value.ribbon_colour !== undefined) issue(issues, `${path}.ribbon_colour`, "Choose a theme colour for the ribbon.");
+  const pulse = RIBBON_MOTIONS.find(choice => choice === value.most_popular_ribbon);
+  if (pulse) look.most_popular_ribbon = pulse;
+  else if (value.most_popular_ribbon !== undefined) issue(issues, `${path}.most_popular_ribbon`, "Choose Still or Gentle pulse for the ribbon.");
+  const size = PLAN_SIZES.find(choice => choice === value.size);
+  if (size) look.size = size;
+  else if (value.size !== undefined) issue(issues, `${path}.size`, "Choose Compact, Regular or Large for the plan cards.");
   return Object.keys(look).length ? look : undefined;
 }
 
