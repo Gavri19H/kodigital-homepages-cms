@@ -2,6 +2,7 @@ import { FUNNEL_TOKEN_ROLES, FUNNEL_TOKEN_ROLE_LABELS } from "../../../public/le
 import { escapeHtml } from "../../templates/layout";
 import { CATALOGUE } from "./catalogue.generated";
 import { SPEC_FILES } from "./spec";
+import { questionAnswersLinks } from "./spec/parts-questions";
 import type { Binding, CatalogueControl, CatalogueEntry, CatalogueOption, ControlId, ScalarBinding } from "./types";
 
 // These fragments are authored artwork in the compiled catalogue. Record data,
@@ -258,7 +259,10 @@ export function createControlRenderer(bindings: Readonly<Record<ControlId, Bindi
     }
   }
   return function render(control: CatalogueControl): string {
-    if (control.t !== "group") return renderControl(control, bindings[control.id], coveredBy.get(control.id));
+    if (control.t !== "group") {
+      const binding = bindings[control.id];
+      return renderControlRow(control, binding, coveredBy.get(control.id), binding?.kind === "link" ? undefined : questionAnswersLinks[control.id]);
+    }
     const children = (control.items ?? []).map(render).join("");
     return `<details class="lg-insp-group" data-insp-group="${escapeHtml(control.id)}"${control.open ? " open" : ""}><summary>${escapeHtml(control.label)}</summary>${children}</details>`;
   };
@@ -267,6 +271,12 @@ export function createControlRenderer(bindings: Readonly<Record<ControlId, Bindi
 export function renderControl(
   control: CatalogueControl, binding: Binding | undefined, coveredBy: ControlId | undefined = undefined,
 ): string {
+  return renderControlRow(control, binding, coveredBy);
+}
+
+function renderControlRow(
+  control: CatalogueControl, binding: Binding | undefined, coveredBy: ControlId | undefined, tableLink?: (typeof questionAnswersLinks)[string],
+): string {
   if (control.t === "group") return createControlRenderer()(control);
   const id = escapeHtml(control.id);
   const label = escapeHtml(control.label);
@@ -274,13 +284,18 @@ export function renderControl(
 
   const pending = !binding && !coveredBy;
   const readOnly = binding?.kind === "readonly";
-  const state = coveredBy ? ` data-insp-covered-by="${escapeHtml(coveredBy)}"` : pending ? ' data-insp-pending aria-disabled="true"'
+  const pendingState = tableLink ? " data-insp-pending" : ' data-insp-pending aria-disabled="true"';
+  const state = coveredBy ? ` data-insp-covered-by="${escapeHtml(coveredBy)}"` : pending ? pendingState
     : readOnly ? " data-insp-readonly" : "";
   let caption = `<span class="form-label">${label}</span>`;
-  if (binding?.kind === "link") {
-    const target = binding.to.startsWith("view:")
-      ? `href="#" data-insp-view="${escapeHtml(binding.to.slice(5))}"` : `href="${escapeHtml(binding.to)}"`;
-    if (control.t === "btns" && (control.label === "" || fixedActionCaptions.has(control.id))) {
+  let footer = "";
+  const link = binding?.kind === "link" ? binding : tableLink;
+  if (link) {
+    const target = link.to.startsWith("view:")
+      ? `href="#" data-insp-view="${escapeHtml(link.to.slice(5))}"` : `href="${escapeHtml(link.to)}"`;
+    if (tableLink) {
+      footer = `<a ${target}>${escapeHtml(tableLink.label)}</a>`;
+    } else if (control.t === "btns" && (control.label === "" || fixedActionCaptions.has(control.id))) {
       const links = actionCaptions(control).map(text =>
         `<a ${target}>${escapeHtml(text)}${text.endsWith("›") ? "" : " ›"}</a>`).join("");
       caption += `<div class="lg-insp-buttons">${links}</div>`;
@@ -295,7 +310,7 @@ export function renderControl(
   const readout = readOnly && !["text", "area", "select", "color", "table", "list"].includes(control.t)
     ? '<output data-insp-readonly-value></output>' : "";
   const source = pending ? "" : "<span data-lg-source hidden></span>";
-  return `<div class="form-group lg-inspector-field lg-insp-control" data-insp-control="${id}" data-insp-type="${escapeHtml(control.t)}"${state}>${caption}${body}${readout}${note}${source}</div>`;
+  return `<div class="form-group lg-inspector-field lg-insp-control" data-insp-control="${id}" data-insp-type="${escapeHtml(control.t)}"${state}>${caption}${body}${readout}${note}${footer}${source}</div>`;
 }
 
 // The engine populates scalars from its bound record. Read-only decorations run
