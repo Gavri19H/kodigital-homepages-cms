@@ -56,6 +56,13 @@ export const module: StudioModule = {
       <button type="button" data-outline-act="move-out">Move out of the group</button>
       <button type="button" data-outline-act="delete">Delete</button>
     </div>
+    <div class="studio-outline-tools" data-outline-screen-tools role="group" aria-label="Screen" hidden>
+      <label>Screen name <input class="form-input" type="text" data-outline-screen-name></label>
+      <button type="button" data-outline-screen-act="duplicate">Duplicate screen</button>
+      <button type="button" data-outline-screen-act="up">Move up</button>
+      <button type="button" data-outline-screen-act="down">Move down</button>
+      <button type="button" data-outline-screen-act="delete">Delete screen</button>
+    </div>
     <p data-outline-load-error role="status" hidden>Could not load the funnel outline.</p>
     <p data-outline-order-error role="alert" hidden></p>
     <ul data-outline-parts aria-label="Screens and sections"></ul>
@@ -86,6 +93,7 @@ export const module: StudioModule = {
     .studio-outline [data-outline-selected][data-outline-kept]{background:${STUDIO_COLOR.muted};color:${STUDIO_COLOR.white}}
     .studio-outline-tools,.studio-outline-tools fieldset{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
     .studio-outline-tools{margin-block:6px;padding-bottom:6px;border-bottom:1px solid ${STUDIO_COLOR.linePanel}}
+    .studio-outline-tools[hidden]{display:none}.studio-outline [data-outline-screen-tools] label{width:100%}
     .studio-outline-tools button,.studio-outline-tools summary,.studio-outline-tools select{max-width:100%;border:1px solid ${STUDIO_COLOR.lineControl};border-radius:6px;background:${STUDIO_COLOR.white};padding:3px 6px;font:inherit;font-size:12px;cursor:pointer}
     .studio-outline-tools fieldset{margin:4px 0;padding:4px;border:0}.studio-outline-tools button:disabled,.studio-outline-tools select:disabled{color:${STUDIO_COLOR.mutedLabel};cursor:default}
     .studio-outline button:hover{text-decoration:underline}.studio-outline [data-outline-issue]{display:block}
@@ -116,7 +124,10 @@ export const module: StudioModule = {
     quoteId = quoteId || (editor && editor.getAttribute('data-lg-quote-id')) || parts.closest('.studio-outline').getAttribute('data-outline-quote');
     var structure = null;
     var drag = null, hint = null;
-    var screenContext = null, screenWrite = null;
+    var screenContext = null, selectedPageId = null, screenWrite = null;
+    var screenTools = root.querySelector('[data-outline-screen-tools]');
+    var screenName = screenTools.querySelector('[data-outline-screen-name]');
+    var retryCopy = null;
     var screenHistory = Object.create(null);
     var orderError = root.querySelector('[data-outline-order-error]');
     var rowsById, rowsByPath;
@@ -256,6 +267,9 @@ export const module: StudioModule = {
           caption.textContent = context;
           item.appendChild(caption);
         }
+        var controls = document.createElement('div');
+        controls.setAttribute('data-outline-screen-controls', '');
+        item.appendChild(controls);
         item.appendChild(sections);
         parts.appendChild(item);
         page.slots.forEach(function (slot) {
@@ -276,8 +290,9 @@ export const module: StudioModule = {
       restoreFocus(focus);
     }
     parts.addEventListener('click', function (event) {
+      if (event.target.closest('[data-outline-screen-tools]')) return;
       var label = outlineRow(event.target);
-      screenContext = label && label.getAttribute('data-outline-row') === 'screen' ? funnelFor(label) : null;
+      selectScreenContext(label);
       var view = event.target.closest('[data-outline-view]');
       if (view) {
         var entryId = view.getAttribute('data-outline-view');
@@ -357,7 +372,7 @@ export const module: StudioModule = {
     function syncSelection(detail) {
       var selected = studio.selected && studio.selected();
       var qid = detail ? detail.qid : (selected && selected.question_id);
-      if (detail && qid) screenContext = null;
+      if (detail && qid) selectScreenContext(null);
       Object.keys(rowsById).forEach(function (id) {
         rowsById[id].forEach(function (row) {
           if (id === qid) row.setAttribute('data-outline-selected', '');
@@ -389,6 +404,7 @@ export const module: StudioModule = {
         moveInto.appendChild(option);
       });
       moveInto.value = '';
+      syncScreenControls();
       syncHistory();
     }
     // Grouping and moving across sibling lists drop layout.row and dissolve
@@ -423,6 +439,48 @@ export const module: StudioModule = {
       var id = screen && screen.getAttribute('data-outline-funnel');
       return id && structure && structure.funnels.find(function (f) { return f.public_id === id; });
     }
+    function selectScreenContext(row) {
+      var screen = row && row.getAttribute('data-outline-row') === 'screen' && row.closest('[data-outline-screen]');
+      selectedPageId = screen ? screen.getAttribute('data-outline-screen') : null;
+      screenContext = screen ? funnelFor(row) : null;
+    }
+    function selectedScreen() {
+      return selectedPageId && parts.querySelector('[data-outline-screen="' + selectedPageId + '"]');
+    }
+    function selectedPageIndex() {
+      return screenContext ? screenContext.active_variant_pages.findIndex(function (p) { return p.page_id === selectedPageId; }) : -1;
+    }
+    function syncScreenControls() {
+      var item = selectedScreen();
+      var heading = item && item.querySelector('[data-outline-row="screen"]');
+      var previous = parts.querySelector('[data-outline-row="screen"][data-outline-selected]');
+      if (previous && previous !== heading) {
+        previous.removeAttribute('data-outline-selected');
+        previous.setAttribute('aria-pressed', 'false');
+      }
+      screenTools.hidden = !item;
+      if (!item) return;
+      heading.setAttribute('data-outline-selected', '');
+      heading.setAttribute('aria-pressed', 'true');
+      var holder = item.querySelector('[data-outline-screen-controls]');
+      var index = selectedPageIndex();
+      var pages = screenContext && screenContext.active_variant_pages;
+      var page = index < 0 ? structure.shared_page : pages[index];
+      if (screenTools.parentNode !== holder) {
+        holder.appendChild(screenTools);
+        screenName.value = page.name || '';
+        screenName.placeholder = heading.textContent;
+      }
+      var locked = index < 0 || !screenContext.active_variant_public_id || !!screenWrite;
+      screenName.disabled = locked;
+      Array.prototype.forEach.call(screenTools.querySelectorAll('[data-outline-screen-act]'), function (button) {
+        var act = button.getAttribute('data-outline-screen-act');
+        var lastPage = !locked && act === 'delete' && pages.length === 1;
+        button.disabled = locked || lastPage || (act === 'up' && index === 0) || (act === 'down' && index === pages.length - 1);
+        if (lastPage) button.setAttribute('title', 'A funnel version needs at least one screen.');
+        else button.removeAttribute('title');
+      });
+    }
     // change/undo rebuilds the entire rail. Keep focus on the same occurrence
     // of the row (a section can appear twice), or its neighbour after deletion.
     function rowKey(row, newPageIds) {
@@ -437,9 +495,10 @@ export const module: StudioModule = {
     function rememberFocus(newPageIds) {
       var row = outlineRow(document.activeElement);
       if (!row) return null;
-      var rows = visibleRows(), index = rows.indexOf(row), key = rowKey(row, newPageIds);
-      var occurrence = rows.slice(0, index).filter(function (r) { return rowKey(r, newPageIds) === key; }).length;
-      return { key: key, index: index, occurrence: occurrence };
+      var rows = visibleRows(), index = rows.indexOf(row), key = rowKey(row);
+      // Two old rows can map to the same neighbour after a screen is deleted.
+      var occurrence = rows.slice(0, index).filter(function (r) { return rowKey(r) === key; }).length;
+      return { key: rowKey(row, newPageIds), index: index, occurrence: occurrence };
     }
     function restoreFocus(focus) {
       if (!focus) return;
@@ -450,7 +509,7 @@ export const module: StudioModule = {
     }
     function selectRow(row) {
       var kind = row.getAttribute('data-outline-row');
-      screenContext = kind === 'screen' ? funnelFor(row) : null;
+      selectScreenContext(row);
       row.focus();
       if (kind === 'view') row.click();
       else studio.select(kind === 'part' ? row.parentNode.getAttribute('data-outline-qid') : null);
@@ -459,14 +518,16 @@ export const module: StudioModule = {
     // As in the board's slotToPut and funnelPagesToPut (quotes-tabs/funnel.ts:5569,5585).
     // Fixed candidates already carry public IDs. Rule and allocation IDs use the
     // variant's section list, with the route's stored-ID fallback for other candidates.
-    function orderBody(funnel, stored, ordered) {
+    function sectionRefs(funnel) {
       var refs = Object.create(null);
       funnel.variants.forEach(function (variant) {
         variant.sections.forEach(function (s) { refs[s.section_id] = s.section_public_id; });
       });
-      function sectionRef(id) { return refs[id] || String(id); }
+      return function (id) { return refs[id] || String(id); };
+    }
+    function pageToPut(page, sectionRef) {
       function slotToPut(slot) {
-        if (slot.kind === 'fixed' && slot.candidates.length === 1) return { kind: 'fixed', section_id: slot.candidates[0].section_id };
+        if (slot.kind === 'fixed' && slot.candidates.length === 1) return { kind: 'fixed', section_id: sectionRef(slot.candidates[0].section_id) };
         if (slot.kind === 'ab') return { kind: 'ab', allocations: slot.allocations.map(function (a) {
           return { section_id: sectionRef(a.section_id), bp: a.bp };
         }) };
@@ -479,11 +540,105 @@ export const module: StudioModule = {
         }
         throw new Error('Could not read a slot in this funnel.');
       }
-      return { pages: ordered.map(function (page, index) {
-        var item = { name: page.name, slots: page.slots.map(slotToPut) };
-        if (page !== stored[index]) item.page_id = page.page_id;
+      return { name: page.name, slots: page.slots.map(slotToPut) };
+    }
+    function readScreenWrite(response) {
+      return response.json().then(function (body) {
+        if (!response.ok) {
+          var field = Object.keys(body.fields || {})[0];
+          throw new Error((field && body.fields[field]) || body.error || 'Could not save the screen.');
+        }
+        return body;
+      });
+    }
+    function duplicatePage(page) {
+      // The same section can occur in several slots, cases and allocations.
+      // The duplicate route returns both identities of its source (sections-handlers.ts:1921).
+      if (!retryCopy || retryCopy.pageId !== page.page_id) retryCopy = { pageId: page.page_id, refs: Object.create(null), names: [] };
+      var copies = retryCopy;
+      var chain = Promise.resolve();
+      page.slots.forEach(function (slot) {
+        slot.candidates.forEach(function (candidate) {
+          var id = candidate.section_id;
+          chain = chain.then(function () {
+            if (own(copies.refs, id)) return;
+            return fetch('/api/admin/leadgen/sections/' + encodeURIComponent(id) + '/duplicate', {
+              method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}'
+            }).then(readScreenWrite).then(function (copy) {
+              if (!copy.public_id || copy.public_id === id || !copy.duplicated_from || copy.duplicated_from.public_id !== id) {
+                throw new Error('Could not identify the copied section.');
+              }
+              copies.refs[id] = copies.refs[copy.duplicated_from.id] = copy.public_id;
+              copies.names.push(copy.section_name);
+            });
+          });
+        });
+      });
+      return chain.then(function () {
+        var copy = pageToPut(page, function (id) {
+          if (!own(copies.refs, id)) throw new Error('Could not find the copy of a section on this screen.');
+          return copies.refs[id];
+        });
+        if (copy.name) copy.name += ' (copy)';
+        return copy;
+      });
+    }
+    function restorablePage(funnel, page, sectionRef) {
+      // A placed section may have been archived or recategorised since placement.
+      // Removing it could succeed while preparePages rejects the inverse (quotes-handlers.ts:4106–4118).
+      // Section eligibility can change independently of the pages ETag.
+      return readStructure().then(function (tree) {
+        var fresh = tree.funnels.find(function (f) { return f.active_variant_public_id === funnel.active_variant_public_id; });
+        if (!fresh || pageVersion(fresh.active_variant_pages) !== pageVersion(funnel.active_variant_pages)) {
+          throw new Error('The pages changed. Select the screen and try again.');
+        }
+        var variant = fresh.variants.find(function (v) { return v.public_id === fresh.active_variant_public_id; });
+        var ids = new Set();
+        page.slots.forEach(function (slot) {
+          slot.candidates.forEach(function (candidate) { ids.add(candidate.section_id); });
+        });
+        var quote = tree.quote, verticals = quote.verticals_json;
+        var blocked = variant.sections.find(function (section) {
+          return ids.has(section.section_public_id) && (section.status !== 'active' || section.activity !== quote.activity ||
+            (verticals.length > 0 && verticals.indexOf(section.vertical) < 0));
+        });
+        if (blocked) throw new Error('Undo needs “' + blocked.section_name + '” to be active and match this funnel’s activity and vertical.');
+        return pageToPut(page, sectionRef);
+      });
+    }
+    function screenPlan(stored, step, undo, sectionRef) {
+      var ordered = stored.slice(), from = step.index, to = from;
+      if (step.kind === 'move') {
+        from = undo ? step.to : step.index;
+        to = undo ? step.index : step.to;
+        ordered.splice(to, 0, ordered.splice(from, 1)[0]);
+      } else if (step.kind === 'duplicate' || step.kind === 'delete') {
+        var duplicate = step.kind === 'duplicate';
+        var at = duplicate ? step.index + 1 : step.index;
+        var inserting = undo ? step.kind === 'delete' : duplicate;
+        if (inserting) {
+          ordered.splice(at, 0, null);
+          from = duplicate ? step.index : Math.min(at, stored.length - 1);
+          to = at;
+        } else {
+          ordered.splice(at, 1);
+          from = at;
+          to = duplicate ? step.index : Math.min(at, ordered.length - 1);
+        }
+      }
+      var body = { pages: ordered.map(function (page, i) {
+        if (!page) return step.page;
+        var item = pageToPut(page, sectionRef);
+        // Drag posts the board's full order. For screen edits the route inherits
+        // an omitted label from the matching page (preparePages, quotes-handlers.ts:4130).
+        if (step.kind === 'rename' && i === step.index) item.name = undo ? step.before : step.after;
+        else if (!step.fullOrder) delete item.name;
+        if (page !== stored[i]) item.page_id = page.page_id;
         return item;
       }) };
+      // Same explicit final-placement removal as the board (quotes-tabs/funnel.ts:5628).
+      if (ordered.length < stored.length && body.pages.every(function (p) { return !p.slots.length; })) body.clear_all = true;
+      return { ordered: ordered, body: body, from: from, to: to };
     }
     // The ordinary variant PUT uses boardPagesTag (quotes-handlers.ts:3926);
     // use the IDs and revisions the operator actually saw, including on Undo.
@@ -499,7 +654,7 @@ export const module: StudioModule = {
     }
     function canOrderHistory(funnel, action) {
       if (!funnel) return false;
-      if (screenWrite) return screenWrite.funnel === funnel && screenWrite.remaining[action] > 0;
+      if (screenWrite) return screenWrite.variant === funnel.active_variant_public_id && screenWrite.remaining[action] > 0;
       var history = screenHistory[funnel.active_variant_public_id];
       return history && history[action].length > 0;
     }
@@ -509,7 +664,7 @@ export const module: StudioModule = {
     }
     function runOrderHistory(funnel, action) {
       if (!funnel) return false;
-      if (screenWrite && screenWrite.funnel === funnel) {
+      if (screenWrite && screenWrite.variant === funnel.active_variant_public_id) {
         if (canOrderHistory(funnel, action)) {
           screenWrite.pending.push(action);
           reserveOrderStep(screenWrite, action);
@@ -523,58 +678,105 @@ export const module: StudioModule = {
     }
     function applyOrderHistory(funnel, action, write) {
       var steps = screenHistory[funnel.active_variant_public_id][action], last = steps[steps.length - 1];
-      saveOrder(funnel, action === 'undo' ? last.to : last.from, action === 'undo' ? last.from : last.to, action, write);
+      saveScreenStep(funnel, last, action, write);
     }
-    function saveOrder(funnel, from, to, action, write) {
-      if (screenWrite || from === to) return;
+    function saveScreenStep(funnel, step, action, write) {
+      if (screenWrite) return;
       var variant = funnel.active_variant_public_id;
-      var stored = funnel.active_variant_pages, ordered = stored.slice();
-      ordered.splice(to, 0, ordered.splice(from, 1)[0]);
+      var stored = funnel.active_variant_pages, plan;
       var history = screenHistory[variant] || (screenHistory[variant] = { undo: [], redo: [] });
       if (!write) {
         // Reserve only steps that will exist after all preceding requests succeed.
-        write = { funnel: funnel, pending: [], remaining: { undo: history.undo.length, redo: history.redo.length } };
-        if (action === 'move') { write.remaining.undo++; write.remaining.redo = 0; }
+        write = { variant: variant, pending: [], remaining: { undo: history.undo.length, redo: history.redo.length } };
+        if (action === 'edit') { write.remaining.undo++; write.remaining.redo = 0; }
         else reserveOrderStep(write, action);
       }
       screenWrite = write;
       orderError.hidden = true;
+      syncScreenControls();
       syncHistory();
-      Promise.resolve().then(function () { return pagesTag(stored); }).then(function (tag) {
+      var sectionRef = sectionRefs(funnel);
+      Promise.resolve().then(function () {
+        if (step.kind === 'delete' && action !== 'undo') {
+          return restorablePage(funnel, stored[step.index], sectionRef).then(function (page) { step.page = page; });
+        }
+        if (step.kind === 'duplicate' && action === 'edit') {
+          return duplicatePage(stored[step.index]).then(function (copy) { step.page = copy; });
+        }
+      }).then(function () {
+        plan = screenPlan(stored, step, action === 'undo', sectionRef);
+        return pagesTag(stored);
+      }).then(function (tag) {
         return fetch('/api/admin/leadgen/variants/' + encodeURIComponent(variant), {
           method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'If-Match': tag },
-          body: JSON.stringify(orderBody(funnel, stored, ordered))
+          body: JSON.stringify(plan.body)
         });
-      }).then(function (response) {
-        return response.json().then(function (body) {
-          if (!response.ok) {
-            var field = Object.keys(body.fields || {})[0];
-            throw new Error((field && body.fields[field]) || body.error || 'Could not save the screen order.');
-          }
-          if (!Array.isArray(body.pages) || body.pages.length !== ordered.length) throw new Error('Could not read the saved screen order.');
-          // A pages PUT replaces page and slot IDs. Keep the server's reply as
-          // the base of the next write; history only needs the two positions.
-          var newPageIds = Object.create(null);
-          ordered.forEach(function (p, i) { newPageIds[p.page_id] = body.pages[i].page_id; });
-          funnel.active_variant_pages = body.pages;
-          if (action === 'undo') history.redo.push(history.undo.pop());
-          else if (action === 'redo') history.undo.push(history.redo.pop());
-          else { history.undo.push({ from: from, to: to }); history.redo.length = 0; }
+      }).then(readScreenWrite).then(function (body) {
+        if (!Array.isArray(body.pages) || body.pages.length !== plan.ordered.length) throw new Error('Could not read the saved pages.');
+        var newPageIds = Object.create(null);
+        plan.ordered.forEach(function (page, i) { if (page) newPageIds[page.page_id] = body.pages[i].page_id; });
+        var focus = { from: stored[plan.from].page_id, to: body.pages[plan.to].page_id };
+        if (action === 'undo') history.redo.push(history.undo.pop());
+        else if (action === 'redo') history.undo.push(history.redo.pop());
+        else {
+          history.undo.push(step);
+          history.redo.length = 0;
+          if (step.kind === 'duplicate') retryCopy = null;
+        }
+        return loadStructure(newPageIds, funnel, body.pages, focus).then(function () {
           screenWrite = null;
-          refreshParts(studio.state(), newPageIds);
-          renderIssues();
-          if (write.pending.length) applyOrderHistory(funnel, write.pending.shift(), write);
+          var fresh = structure && structure.funnels.find(function (f) { return f.active_variant_public_id === variant; });
+          if (fresh && screenHistory[variant] === history && write.pending.length) applyOrderHistory(fresh, write.pending.shift(), write);
+          else { syncScreenControls(); syncHistory(); }
         });
       }).catch(function (error) {
-        orderError.textContent = error.message || 'Could not save the screen order.';
+        orderError.textContent = error.message || 'Could not save the screen.';
+        if (action === 'edit' && step.kind === 'duplicate' && retryCopy && retryCopy.names.length) {
+          orderError.textContent += ' The section library contains ' + retryCopy.names.join(', ') + '.';
+        }
         orderError.hidden = false;
         // A stale plan or lost reply needs a fresh base before another drag.
         write.pending.length = 0;
         write.remaining = { undo: 0, redo: 0 };
         syncHistory();
-        loadStructure().then(function () { screenWrite = null; syncHistory(); });
+        loadStructure().then(function () { screenWrite = null; syncScreenControls(); syncHistory(); });
       });
     }
+
+    function screenAction(action) {
+      var index = selectedPageIndex();
+      if (screenWrite || index < 0 || !screenContext.active_variant_public_id) return;
+      var pages = screenContext.active_variant_pages;
+      var heading = selectedScreen().querySelector('[data-outline-row="screen"]');
+      var step = { kind: action, index: index };
+      if (action === 'up' || action === 'down') {
+        step.kind = 'move';
+        step.to = index + (action === 'up' ? -1 : 1);
+        if (step.to < 0 || step.to >= pages.length) return;
+      } else if (action === 'delete') {
+        if (pages.length === 1 || !window.confirm('Delete “' + heading.textContent + '” from this funnel version?')) return;
+      } else if (action !== 'duplicate') return;
+      heading.focus();
+      saveScreenStep(screenContext, step, 'edit');
+    }
+    screenTools.addEventListener('click', function (event) {
+      var button = event.target.closest('[data-outline-screen-act]');
+      if (button && !button.disabled) screenAction(button.getAttribute('data-outline-screen-act'));
+    });
+    screenName.addEventListener('keydown', function (event) {
+      if (event.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      var index = selectedPageIndex();
+      if (index < 0 || screenName.disabled) return;
+      var before = screenContext.active_variant_pages[index].name;
+      var value = screenName.value, after = value.trim() || null;
+      selectedScreen().querySelector('[data-outline-row="screen"]').focus();
+      screenName.value = before || '';
+      if (event.key === 'Enter' && value !== (before || '') && after !== before) {
+        saveScreenStep(screenContext, { kind: 'rename', index: index, before: before, after: after }, 'edit');
+      }
+    });
 
     function clearHint() {
       if (hint) hint.item.removeAttribute('data-outline-drop');
@@ -663,7 +865,7 @@ export const module: StudioModule = {
       clearDrag();
       if (!place) return;
       if (source.kind === 'screen') {
-        saveOrder(source.funnel, place.from, place.to, 'move');
+        if (place.from !== place.to) saveScreenStep(source.funnel, { kind: 'move', index: place.from, to: place.to, fullOrder: true }, 'edit');
       } else {
         var ref = place.source, parent = place.parent;
         if (parent === ref.parent && place.to === ref.index) return;
@@ -751,8 +953,27 @@ export const module: StudioModule = {
       }
       if (event.defaultPrevented) return;
       var row = outlineRow(target);
+      if (row && target === row && row.getAttribute('data-outline-row') === 'screen' && !event.altKey && !event.shiftKey) {
+        if (key === 'Enter' && !event.ctrlKey && !event.metaKey && funnelFor(row) && !screenWrite) {
+          event.preventDefault();
+          event.stopPropagation();
+          selectRow(row);
+          screenName.focus();
+          if (screenName.select) screenName.select();
+          return;
+        }
+        if (selectedPageId === row.closest('li').getAttribute('data-outline-screen') && screenContext &&
+            ((deleteKey(event) && !event.ctrlKey && !event.metaKey) || ((key === 'd' || key === 'D') && (event.ctrlKey || event.metaKey)))) {
+          event.preventDefault();
+          event.stopPropagation();
+          screenAction(deleteKey(event) ? 'delete' : 'duplicate');
+          return;
+        }
+      }
       if (historyKey) {
-        if (row && row.getAttribute('data-outline-row') === 'screen' && runOrderHistory(funnelFor(row), event.shiftKey ? 'redo' : 'undo')) {
+        var historyFunnel = row && row.getAttribute('data-outline-row') === 'screen' ? funnelFor(row) :
+          target.closest('[data-outline-act]') && screenContext;
+        if (runOrderHistory(historyFunnel, event.shiftKey ? 'redo' : 'undo')) {
           event.preventDefault();
           event.stopPropagation();
         }
@@ -993,32 +1214,41 @@ export const module: StudioModule = {
       change();
     });
     change();
-    function loadStructure() {
+    function readStructure() {
       return fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quoteId) + '/structure', {
         credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' }
       }).then(function (response) {
         if (!response.ok) throw new Error('Funnel outline HTTP ' + response.status);
         return response.json();
-      }).then(function (tree) {
+      });
+    }
+    function loadStructure(newPageIds, savedFunnel, savedPages, focus) {
+      return readStructure().then(function (tree) {
         // Only a history based on the same server revision can be replayed.
         var previous = structure;
         tree.funnels.forEach(function (f) {
           var id = f.active_variant_public_id;
           if (!screenHistory[id]) return;
           var old = previous && previous.funnels.find(function (p) { return p.active_variant_public_id === id; });
-          if (!old || pageVersion(old.active_variant_pages) !== pageVersion(f.active_variant_pages)) delete screenHistory[id];
+          var expected = old === savedFunnel ? savedPages : old && old.active_variant_pages;
+          if (!expected || pageVersion(expected) !== pageVersion(f.active_variant_pages)) delete screenHistory[id];
         });
-        if (screenContext) screenContext = tree.funnels.find(function (f) { return f.active_variant_public_id === screenContext.active_variant_public_id; });
         structure = tree;
         root.querySelector('[data-outline-load-error]').hidden = true;
-        refreshParts(studio.state());
-        renderIssues();
       }).catch(function () {
-        structure = null;
-        screenContext = null;
-        screenHistory = Object.create(null);
+        // A confirmed PUT remains undoable even if the following structure read fails.
+        if (savedFunnel) savedFunnel.active_variant_pages = savedPages;
+        else {
+          structure = null;
+          selectedPageId = null;
+          screenHistory = Object.create(null);
+        }
         root.querySelector('[data-outline-load-error]').hidden = false;
-        refreshParts(studio.state());
+      }).then(function () {
+        if (screenContext) screenContext = structure && structure.funnels.find(function (f) { return f.active_variant_public_id === screenContext.active_variant_public_id; });
+        if (focus && selectedPageId === focus.from) newPageIds[selectedPageId] = focus.to;
+        if (newPageIds && own(newPageIds, selectedPageId)) selectedPageId = newPageIds[selectedPageId];
+        refreshParts(studio.state(), newPageIds);
         renderIssues();
       });
     }
