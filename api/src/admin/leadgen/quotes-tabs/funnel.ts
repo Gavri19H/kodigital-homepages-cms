@@ -4971,7 +4971,7 @@ export const QUOTE_EDITOR_SCRIPT = `
   // elements were removed from the rendered HTML with the P3b board rewrite.
   // 0064: the funnel-settings dialog's Facebook pixel input persists through
   // the dialog's own Save (PATCH /funnels/:id), like the quote-rename input.
-  var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
+  var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-quote-activity-select': 1, 'lg-quote-activity-new': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
   function markDirtyFor(el) {
     if (!el || !el.getAttribute) { return; }
     var id = el.id || '';
@@ -5142,7 +5142,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     for (obi = 0; obi < oldBodies.length; obi++) {
       colScroll[colKeyOf(oldBodies[obi], obi)] = oldBodies[obi].scrollTop;
     }
-    fetch(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
+    return fetch(window.location.href, { credentials: 'same-origin', headers: { 'Accept': 'text/html' } })
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (html) {
         if (html === null) { window.location.reload(); return; }
@@ -5206,6 +5206,145 @@ export const QUOTE_EDITOR_SCRIPT = `
     if (body && body.fields) { var k; for (k in body.fields) { if (Object.prototype.hasOwnProperty.call(body.fields, k)) { return body.fields[k]; } } }
     return (body && body.error) ? body.error : 'Something went wrong. Please try again.';
   }
+
+  // Like the name editor, the activity chip saves independently of the header Save.
+  // Refresh the board after a change so its section library comes from the saved activity.
+  (function () {
+    var chip = document.querySelector('[data-quote-activity]');
+    var label = chip && chip.querySelector('strong');
+    if (!label) { return; }
+    chip.setAttribute('role', 'button');
+    chip.setAttribute('tabindex', '0');
+    chip.setAttribute('title', 'Change activity');
+    chip.setAttribute('aria-expanded', 'false');
+    chip.style.cursor = 'pointer';
+    var arrow = document.createElement('span');
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.textContent = '▾';
+    chip.appendChild(arrow);
+
+    var dismiss = null;
+    function togglePicker() {
+      if (dismiss) { dismiss(); return; }
+      var current = label.textContent;
+      var editor = document.createElement('span');
+      editor.className = 'lg-rename-editor';
+      editor.style.flexWrap = 'wrap';
+      function control(tag, classes) {
+        var el = document.createElement(tag);
+        el.className = classes;
+        return editor.appendChild(el);
+      }
+      var select = control('select', 'form-select form-select-sm');
+      select.setAttribute('id', 'lg-quote-activity-select');
+      select.setAttribute('aria-label', 'Activity');
+      select.style.width = 'auto';
+      select.style.maxWidth = '16rem';
+      function option(value, text) {
+        var item = document.createElement('option');
+        item.value = value;
+        item.textContent = text;
+        return select.appendChild(item);
+      }
+      var loading = option(current, 'Loading activities…');
+      var name = control('input', 'form-input form-input-sm lg-hidden');
+      name.setAttribute('id', 'lg-quote-activity-new');
+      name.setAttribute('aria-label', 'New activity name');
+      name.setAttribute('placeholder', 'New activity name');
+      name.style.width = 'auto';
+      var save = control('button', 'btn btn-sm btn-primary');
+      save.type = 'button';
+      save.textContent = 'Save';
+      save.disabled = true;
+      var cancel = control('button', 'btn btn-sm btn-outline');
+      cancel.type = 'button';
+      cancel.textContent = 'Cancel';
+      var error = control('span', 'form-error');
+      error.setAttribute('role', 'alert');
+      chip.parentNode.insertBefore(editor, chip.nextSibling);
+      chip.setAttribute('aria-expanded', 'true');
+      select.focus();
+
+      function close() {
+        if (cancel.disabled) { return; }
+        editor.parentNode.removeChild(editor);
+        dismiss = null;
+        chip.setAttribute('aria-expanded', 'false');
+        chip.focus();
+      }
+      dismiss = close;
+      cancel.addEventListener('click', close);
+      select.addEventListener('change', function () {
+        error.textContent = '';
+        if (select.value === '') { show(name); name.focus(); } else { hide(name); }
+      });
+      function loadFailed() {
+        loading.textContent = current;
+        error.textContent = 'Could not load activities. Reopen the picker to try again.';
+      }
+      req('GET', API + '/activities').then(function (res) {
+        if (!editor.parentNode) { return; }
+        if (!res.ok || !res.body || !Array.isArray(res.body.items)) { loadFailed(); return; }
+        select.removeChild(loading);
+        var items = res.body.items;
+        if (items.indexOf(current) === -1) { option(current, 'Custom (kept)'); }
+        items.forEach(function (activity) { option(activity, activity); });
+        option('', '+ New activity');
+        select.value = current;
+        save.disabled = false;
+      }, loadFailed);
+
+      function setSaving(on) {
+        select.disabled = name.disabled = save.disabled = cancel.disabled = on;
+      }
+      function saveActivity() {
+        if (save.disabled) { return; }
+        var next = select.value || name.value.trim();
+        if (next === current) { close(); return; }
+        if (!next) { error.textContent = 'Enter an activity name.'; name.focus(); return; }
+        if (!window.confirm('Change the activity from ' + current + ' to ' + next + '? "+ section" will then list ' + next + "'s sections.")) { return; }
+        error.textContent = '';
+        setSaving(true);
+        // The current board can still create and place sections for the old activity.
+        // Its replacement becomes interactive as soon as the new library is mounted.
+        var panel = board.closest('[data-panel="builder"]');
+        var wasInert = panel.hasAttribute('inert');
+        panel.setAttribute('inert', '');
+        function saveFailed(message) {
+          if (!wasInert) { panel.removeAttribute('inert'); }
+          setSaving(false);
+          error.textContent = message;
+        }
+        req('PATCH', API + '/quotes/' + encodeURIComponent(quoteId), { activity: next }).then(function (res) {
+          if (!res.ok) { saveFailed(firstFieldError(res.body)); return; }
+          label.textContent = (res.body && res.body.activity) || next;
+          Promise.resolve(refreshBoard()).then(function () {
+            setSaving(false);
+            if (!panel.parentNode) { close(); return; }
+            // A full reload was requested. If the operator stayed to finish another edit,
+            // keep the stale board inert and give them a way back without a second PATCH.
+            error.textContent = 'Activity saved. Reload to see its sections.';
+            select.disabled = name.disabled = true;
+            save.textContent = 'Reload';
+            save.removeEventListener('click', saveActivity);
+            save.addEventListener('click', function () { window.location.reload(); });
+          });
+        }, function () {
+          saveFailed('Could not save the activity. Try again.');
+        });
+      }
+      save.addEventListener('click', saveActivity);
+      editor.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); close(); }
+        if (ev.key === 'Enter' && ev.target === name) { ev.preventDefault(); saveActivity(); }
+      });
+    }
+    chip.addEventListener('click', togglePicker);
+    chip.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); togglePicker(); }
+    });
+  }());
+
   function funnelByPublic(pub) {
     var fs = BOARD.funnels || []; var i;
     for (i = 0; i < fs.length; i++) { if (fs[i].public_id === pub) { return fs[i]; } }
