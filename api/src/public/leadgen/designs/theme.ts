@@ -668,6 +668,7 @@ export function readButtonStyle(
 const FIELD_DEFAULTS_STASH = Symbol("lgFieldDefaults");
 
 interface EffectiveFieldDefaults {
+  look?: ThemeRecordFieldLook;
   label?: ThemeRecordFieldLabel;
   focusRole?: FunnelTokenRole;
 }
@@ -1157,10 +1158,13 @@ export interface ThemeRecordControls {
   field_height: ThemeRecordFieldHeight;
   button_size: ThemeRecordButtonSize;
   corners: ThemeRecordCorners;
+  field_look?: ThemeRecordFieldLook;
   field_label?: ThemeRecordFieldLabel;
   field_focus_role?: FunnelTokenRole;
 }
 
+export const THEME_RECORD_FIELD_LOOKS = ["outline", "filled", "underline"] as const;
+export type ThemeRecordFieldLook = (typeof THEME_RECORD_FIELD_LOOKS)[number];
 export const THEME_RECORD_FIELD_LABELS = ["above_field", "inside_field"] as const;
 export type ThemeRecordFieldLabel = (typeof THEME_RECORD_FIELD_LABELS)[number];
 export { FUNNEL_TOKEN_ROLES as THEME_RECORD_FIELD_FOCUS_ROLES };
@@ -1168,11 +1172,16 @@ export { FUNNEL_TOKEN_ROLES as THEME_RECORD_FIELD_FOCUS_ROLES };
 // Like readRecordHeadlineType, return only the authored picks and per-control
 // messages the save handler can show directly. A null pick clears that control.
 export function validateThemeControlsExtras(raw: unknown) {
-  const value: Pick<ThemeRecordControls, "field_label" | "field_focus_role"> = {};
+  const value: Pick<ThemeRecordControls, "field_look" | "field_label" | "field_focus_role"> = {};
   const errors: Record<string, string> = {};
   if (!isRecord(raw)) {
     errors.controls = "Choose the field settings under Buttons & inputs.";
     return { value, errors };
+  }
+  if (raw.field_look != null) {
+    const look = THEME_RECORD_FIELD_LOOKS.find(choice => choice === raw.field_look);
+    if (look !== undefined) value.field_look = look;
+    else errors["controls.field_look"] = "Choose Outline, Filled or Underline for the field look.";
   }
   if (raw.field_label != null) {
     const label = THEME_RECORD_FIELD_LABELS.find(choice => choice === raw.field_label);
@@ -1192,18 +1201,23 @@ function applyRecordFieldDefaults(
   roles: EffectiveTokens["roles"],
   controls: ThemeRecordControls,
 ): ThemeRecordControls {
-  if (controls?.field_label === undefined && controls?.field_focus_role === undefined) return controls;
-  const { field_label, field_focus_role, ...otherControls } = controls;
-  const { value } = validateThemeControlsExtras({ field_label, field_focus_role });
+  if (controls?.field_look === undefined && controls?.field_label === undefined && controls?.field_focus_role === undefined) {
+    return controls;
+  }
+  const { field_look, field_label, field_focus_role, ...otherControls } = controls;
+  const { value } = validateThemeControlsExtras({ field_look, field_label, field_focus_role });
   const defaults: EffectiveFieldDefaults = {};
+  if (value.field_look !== undefined) {
+    defaults.look = value.field_look;
+    // An explicit Outline draws and serializes exactly like the inherited look.
+    if (value.field_look === "outline") delete value.field_look;
+  }
   if (value.field_label !== undefined) defaults.label = value.field_label;
   if (value.field_focus_role !== undefined) {
     defaults.focusRole = value.field_focus_role;
     design.input.focusBorderColor = roles[value.field_focus_role];
   }
   if (Object.keys(defaults).length) Object.defineProperty(design, FIELD_DEFAULTS_STASH, { value: defaults });
-  // Drop only invalid or cleared picks from the published controls. The KV
-  // record and the registry design both remain available to other resolutions.
   return { ...otherControls, ...value };
 }
 

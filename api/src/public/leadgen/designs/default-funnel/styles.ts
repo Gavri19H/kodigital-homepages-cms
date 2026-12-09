@@ -30,7 +30,8 @@ import type { DefaultFunnelDesign } from "./tokens";
 // own (separate) stash — see theme.ts's BUTTON_CASING_STASH note for why the
 // casing does not ride the button-style triple.
 import {
-  FUNNEL_TOKEN_ROLES, WCAG_AA_MIN_CONTRAST, baseTokenForRole, compositeHexOver, followTheme, parseHexColor,
+  FUNNEL_TOKEN_ROLES, WCAG_AA_MIN_CONTRAST, baseTokenForRole, compositeHexOver, followTheme,
+  funnelPartShape, isDarkPage, parseHexColor,
   readButtonCasing, readButtonStyle, readCardMarginY, readComponentPx, readFieldDefaults, relativeLuminance,
 } from "../theme";
 import type { EffectiveButtonStyle, EffectiveFunnelDesign, EffectiveTokens } from "../theme";
@@ -3204,6 +3205,20 @@ export function funnelChromeCss(
   );
 
   const fieldDefaults = readFieldDefaults(design);
+  if (fieldDefaults?.look === "filled" || fieldDefaults?.look === "underline") {
+    const underline = fieldDefaults.look === "underline";
+    const wash = isDarkPage(page.backgroundColor) ? cardPanel.backgroundWash : color.primaryWash;
+    const borderWidth = Number.parseFloat(funnelPartShape(design)?.borderWidth ?? input.border);
+    out.push(rule(`${scope} .lg-input`, {
+      // Keep the dropdown chevron and the existing resting, focus and error border colours.
+      "background-color": underline ? "transparent" : wash,
+      "border-style": "none none solid",
+      // Even on a borderless theme the line must be able to show focus and errors.
+      ...(borderWidth === 0 ? { "border-bottom-width": "1px !important" } : {}),
+      // A field can carry inline corners, but an underline always has square ends.
+      ...(underline ? { "border-radius": "0 !important" } : {}),
+    }));
+  }
   if (fieldDefaults?.label === "inside_field") {
     const label = `${scope} .lg-label`;
     // Text inputs and contact names keep the label beside the input or its
