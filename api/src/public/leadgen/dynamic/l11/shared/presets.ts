@@ -459,7 +459,8 @@ const gaEvents = new Set(["results_viewed", "select_plan", "begin_checkout", "ad
   "account_created", "stripe_promo_validated"]);
 function analyticsPlan(partner: "amplitude" | "ga4_server"): WalkPlan {
   const ga = partner === "ga4_server";
-  const transport = ga ? [fixed("tid", "G-GN0KVZK55V", "custom"), ready("cid", "session_id", "custom"),
+  // Walk 6620ff0, src/events/destinations.ts:308–311,323: a configured ID is required and supplies tid.
+  const transport = ga ? [ready("tid", "ga4_measurement_id", "custom"), ready("cid", "session_id", "custom"),
     ready("uid", "app_user_id", "custom")] : amplitudeIds;
   const common = [...transport, ...walkContext, ready("attribution.external_id", "visitor_id", "event", ga ? hashed : undefined)];
   const plan: WalkPlan = {};
@@ -468,7 +469,8 @@ function analyticsPlan(partner: "amplitude" | "ga4_server"): WalkPlan {
     if (events.length) plan[key as DynMoment] = events.map(cell => {
       const contextFields = cell.fields.some(field => field.name === "funnel_version")
         ? common.filter(field => field.name !== "funnel_version") : common;
-      return { ...cell, fields: [...contextFields, ...cell.fields] };
+      const rules = ga ? { ...cell.rules, require: [...(cell.rules.require ?? []), "tid"] } : cell.rules;
+      return { ...cell, fields: [...contextFields, ...cell.fields], rules };
     });
   }
   return plan;
