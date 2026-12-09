@@ -30,23 +30,65 @@ const script = `
     return root.querySelector('[data-l2="look-' + name + '"]');
   }
 
+  function showSelect(select, saved, supported) {
+    var kept = select.querySelector('option[value="kept"]');
+    if (kept) { select.removeChild(kept); }
+    if (saved === undefined || supported) {
+      select.value = saved === undefined ? '' : String(saved);
+      return;
+    }
+    kept = document.createElement('option');
+    kept.value = 'kept';
+    kept.textContent = 'Custom (kept)';
+    kept.disabled = true;
+    select.appendChild(kept);
+    select.value = kept.value;
+  }
+
+  function displayedFields(root) {
+    var fields = { label: control(root, 'label').value || undefined };
+    if (!control(root, 'phone-cols-field').hidden) {
+      var cols = control(root, 'phone-cols').value;
+      fields.phone_cols = cols === '1' || cols === '2' ? Number(cols) : cols || undefined;
+    }
+    if (!control(root, 'subtitles-field').hidden) {
+      fields.subtitles = control(root, 'subtitles').checked || undefined;
+    }
+    return fields;
+  }
+
   function populate(node, root) {
     var saved = node.props && node.props.dyn && node.props.dyn.choice_look || {};
     var subtitles = SUBTITLE_TYPES.indexOf(node.type) !== -1;
     var choice = CHOICE_TYPES.indexOf(node.type) !== -1;
-    control(root, 'label').value = saved.label === 'hidden' ? 'hidden' : '';
+    showSelect(control(root, 'label'), saved.label, saved.label === 'hidden');
     control(root, 'phone-cols-field').hidden = !choice;
-    control(root, 'phone-cols').value = choice && (saved.phone_cols === 1 || saved.phone_cols === 2) ? String(saved.phone_cols) : '';
+    showSelect(control(root, 'phone-cols'), choice ? saved.phone_cols : undefined, saved.phone_cols === 1 || saved.phone_cols === 2);
     control(root, 'subtitles-field').hidden = !subtitles;
     control(root, 'subtitles').checked = subtitles && saved.subtitles === true;
+    root.l2LookOpened = { saved: saved, fields: displayedFields(root), edited: {} };
   }
 
   function collect(node, root) {
-    var look = {};
-    if (control(root, 'label').value === 'hidden') { look.label = 'hidden'; }
-    var cols = control(root, 'phone-cols').value;
-    if (CHOICE_TYPES.indexOf(node.type) !== -1 && (cols === '1' || cols === '2')) { look.phone_cols = Number(cols); }
-    if (SUBTITLE_TYPES.indexOf(node.type) !== -1 && control(root, 'subtitles').checked) { look.subtitles = true; }
+    var opened = root.l2LookOpened;
+    var saved = node.props && node.props.dyn && node.props.dyn.choice_look || {};
+    var fields = displayedFields(root);
+    var look;
+    // The Studio can collect again into a fresh copy of the opened node.
+    // Replay only edited controls, retaining every other field and its order.
+    Object.keys(fields).forEach(function (key) {
+      var value = fields[key];
+      if (value === opened.fields[key]) {
+        if (!opened.edited[key]) { return; }
+        value = opened.saved[key];
+      } else {
+        opened.edited[key] = true;
+      }
+      if (value === saved[key]) { return; }
+      if (!look) { look = Object.assign(Object.create(null), saved); }
+      if (value === undefined) { delete look[key]; } else { look[key] = value; }
+    });
+    if (!look) { return; }
     if (Object.keys(look).length) {
       node.props = node.props || {};
       node.props.dyn = node.props.dyn || {};
