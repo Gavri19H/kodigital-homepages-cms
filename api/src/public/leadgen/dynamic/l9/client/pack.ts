@@ -4,14 +4,15 @@ import type { DynMoment } from "../../shared/moments";
 import type { GuardEngine } from "./guards";
 import { EVENT_TIMER_END, timerDefinitions } from "../../l1/client/timers";
 import { EVENT_DYN_VARS } from "../../shared/actions";
+import { formattedAmount } from "../../l10/client/money";
 import {
   applyExtraList, canRetryOffer, choosePlan, chosenPlan, extraFor, initOfferPage,
-  loadOffer, offerUnavailable, paymentInFlight, reportReachedOffer, setPaymentInFlight, subscribe,
+  loadOffer, offerUnavailable, paymentInFlight, reportReachedOffer, setPaymentInFlight, subscribe, type OfferState,
 } from "./offer";
 import type { AddonSettings, OneTapHost, OneTapPack } from "./onetap";
 import type { PaymentEngine } from "./pack-payment";
 import { pickedProduct, renderPlans, type CheckoutProps } from "./plans";
-import { productPrice, type OfferAnswer } from "./price";
+import { productPrice, type OfferAnswer, type OfferProduct } from "./price";
 import { appendElement, checkoutPart, installStyle } from "./style";
 import type { SummarySettings } from "./summary";
 
@@ -26,6 +27,29 @@ const entered = new Set<number>();
 const seen = new Set<string>();
 const arrivals = new WeakMap<OfferAnswer, number>();
 let refreshTimerLines: ((rescan?: boolean) => void) | undefined;
+
+type CheckoutTotal = {
+  product: OfferProduct; listId?: string; pays: boolean; current: () => boolean;
+  amount?: string; requested?: () => string; draw?: (amount?: string) => void;
+};
+const totals = new WeakMap<HTMLElement, CheckoutTotal>();
+
+// An operator can place Summary and Payment in separate parts of the same page.
+function refreshSeparateSummaries(state: OfferState): void {
+  const visible: CheckoutTotal[] = [];
+  for (const host of state.views.keys()) {
+    const view = totals.get(host);
+    if (view?.current()) visible.push(view);
+  }
+  for (const summary of visible) {
+    if (summary.pays || !summary.draw) continue;
+    const candidates = visible.filter(view => view.pays && view.product === summary.product);
+    // A submitted form can still hold the timed price when its sibling has already seen zero.
+    const forms = candidates.length === 1 ? candidates : candidates.filter(form => form.listId === summary.listId);
+    const amounts = forms.map(form => form.amount ?? (form.listId !== summary.listId ? form.requested?.() : undefined));
+    summary.draw(amounts.every(value => value === amounts[0]) ? amounts[0] : undefined);
+  }
+}
 
 function watchCheckoutTimerLines(config: LgDynEngineApi["config"]) {
   const timers: { id: string; at_zero?: string }[] = timerDefinitions(config);
@@ -201,6 +225,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     }
     if (guards?.observe(host, index, current, !!addon, { answer, product }, state && chosenPlan(state), extra, render)) return;
     displayedPrice = price;
+    if (totals.delete(host) && state && state.views.size > 1) refreshSeparateSummaries(state);
     const mount = guards?.mount ?? payment.mount;
     // Keep the server's reserved space during the initial request.
     if (answer === undefined) {
@@ -223,7 +248,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     host.textContent = "";
     if (answer.test_visit && current()) reportReachedOffer(engine, answer.offer.id);
     if (!addon && current()) {
-      if (show.plans) once("paywall_seen", { plan_ids: plans!.map(p => p.id), ab_variant: variantLabel });
+      if (show.plans) once("paywall_seen", { plan_ids: plans!.map(p => p.id), plan_type: planType, ab_variant: variantLabel });
       if (show.payment) once("checkout_opened", { plan_type: planType });
     }
     const receivedAt = arrivals.get(answer) ?? Date.now();
@@ -232,19 +257,42 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     if (code) once("code_applied", { code: code.code, discount_percent: price && price.savingPct, label: code.kind }, "code");
     if (!addon) {
       if (show.plans) renderPlans(host, props, { ...state!, onPick: () => render(true) }, variantLabel, format);
-      if (product && price && show.summary) {
+      let total: CheckoutTotal | undefined;
+      if (product && price && (show.summary || show.payment)) {
+        total = { product, listId: price.list?.id, pays: show.payment, current };
+        totals.set(host, total);
+      }
+      if (total && product && price && show.summary) {
         const summary = checkoutPart(host, "summary");
-        for (const [part, line] of payment.summary(answer, product, price, props)) {
-          checkoutPart(summary, part, format(line));
-        }
+        let last: string | undefined;
+        total.draw = payable => {
+          if (summary.firstChild && last === payable) return;
+          last = payable;
+          summary.textContent = "";
+          for (const [part, line] of payment.summary(answer, product, price, props, payable)) {
+            checkoutPart(summary, part, format(line));
+          }
+        };
       }
       const slot = show.payment && checkoutPart(host, "pay");
       const line = show.guarantee && format((props.texts && props.texts.guarantee) || "");
       if (line && line.trim()) checkoutPart(host, "guarantee", line);
-      if (slot && current() && product && price) {
+      if (slot && current() && total && product && price) {
         const req = payment.request(answer, product, price, engine.config);
         const pick = show.plans ? () => once("plan_picked", { plan_type: planType }) : undefined;
-        mount(slot, runtime, engine, state!, source!, req, receivedAt, index, current, redrawOnReady, facts, pick);
+        // For a timed price, Pay displays the charge currency even when the plan cards use a converted currency.
+        total.requested = () => formattedAmount(req.amountCents, req.currency, answer.offer.provider);
+        const quoted = props.timed_list?.timer ? total.requested() : undefined;
+        const showTotal = (payable = quoted) => {
+          total.amount = payable;
+          total.draw?.(payable);
+          if (state!.views.size > 1) refreshSeparateSummaries(state!);
+        };
+        showTotal();
+        mount(slot, runtime, engine, state!, source!, req, receivedAt, index, current, redrawOnReady, facts, pick, showTotal);
+      } else if (total?.draw) {
+        total.draw();
+        if (state!.views.size > 1) refreshSeparateSummaries(state!);
       }
     } else if (picker && addons) {
       addon.render(host, props, state!, picker, addons.products, addons.picked, price ?? undefined,
