@@ -31,6 +31,7 @@ describe("inspector widget registry", () => {
       ["frame", "8b"],
       ["ai-pictures", "6b"],
       ["build-checklist", "9b"],
+      ["offers-legacy", "9b"], // contract scr-lead-offer, L9b-39 (registered by L9b-30)
       ["dyn-group", "1"],
       ["value-ref", "1"],
       ["funnel-board", "10"],

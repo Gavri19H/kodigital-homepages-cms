@@ -20,6 +20,7 @@
 
 import { sampleAnswerComputed, sampleAnswerComputedByOffer, sampleVehicleAnswers } from "../../leadgen/sample-computed";
 import { mintPublicId } from "../../leadgen/ids";
+import { capExceeded, effectiveCountBy, readCapStatus, type LeadgenCapOffer } from "../../leadgen/caps";
 import { conditionsHash, orGroupConditionError, parseWaterfallTiers } from "../../leadgen/auction-rules";
 import { ruleClockConditionError } from "../../leadgen/computed";
 import type { LeadgenCarrierMatch } from "../../leadgen/auction-rules";
@@ -850,9 +851,8 @@ export async function auctionUsageHandler(c: AdminContext): Promise<Response> {
 // GET/PUT /auctions/:id/offers — participating placements (§18.5)
 // ---------------------------------------------------------------------------
 
-interface AuctionOfferJoinRow {
+interface AuctionOfferJoinRow extends LeadgenCapOffer {
   offer_placement_id: number;
-  offer_id: number;
   static_order: number | null;
   static_bid_override: number | null;
   enabled: number;
@@ -867,7 +867,6 @@ interface AuctionOfferJoinRow {
   offer_type: string | null;
   offer_status: string | null;
   calls_provider_api: number | null;
-  cap_enabled: number | null;
   active_payload_schema_id: number | null;
   schema_version: number | null;
   last_test_status: LeadgenOfferTestStatus | null;
@@ -891,10 +890,11 @@ async function readAuctionOffers(db: D1Database, auctionId: number): Promise<Auc
   // behind shows the 'passed' the gate acts on.
   const result = await db
     .prepare(
-      `SELECT ao.offer_placement_id, ao.offer_id, ao.static_order, ao.static_bid_override, ao.enabled,
+      `SELECT ao.offer_placement_id, o.id, ao.static_order, ao.static_bid_override, ao.enabled,
               p.public_id AS placement_public_id, p.label AS placement_label, p.placement_id AS placement_external_id,
               o.public_id AS offer_public_id, o.offer_name, o.provider, o.activity, o.vertical, o.offer_type,
               o.status AS offer_status, o.calls_provider_api, o.cap_enabled, o.active_payload_schema_id,
+              o.cap_amount, o.cap_count_by, o.cap_timezone, o.cap_fallback_offer_id, o.cap_fallback_url,
               s.version AS schema_version,
               o.last_test_status AS last_test_status, o.last_test_source AS last_test_source
        FROM leadgen_auction_offers ao
@@ -912,7 +912,7 @@ async function readAuctionOffers(db: D1Database, auctionId: number): Promise<Auc
 function auctionOfferRowToApi(row: AuctionOfferJoinRow): Record<string, unknown> {
   return {
     offer_placement_id: row.offer_placement_id,
-    offer_id: row.offer_id,
+    offer_id: row.id,
     offer_public_id: row.offer_public_id,
     offer_name: row.offer_name,
     provider: row.provider,
@@ -934,11 +934,40 @@ function auctionOfferRowToApi(row: AuctionOfferJoinRow): Record<string, unknown>
   };
 }
 
+// Same read and threshold as offerCapHandler (offers-handlers.ts:2845–2856).
+async function readOfferCapToday(db: D1Database, offer: LeadgenCapOffer) {
+  const status = await readCapStatus(db, offer);
+  const countBy = effectiveCountBy(offer);
+  return {
+    count: countBy === "conversions" ? status.conversion_count : status.click_count,
+    amount: offer.cap_amount,
+    count_by: countBy,
+    exceeded: capExceeded(status, offer),
+  };
+}
+
+export type AuctionOfferCapToday = Awaited<ReturnType<typeof readOfferCapToday>>;
+
 export async function getAuctionOffersHandler(c: AdminContext): Promise<Response> {
   const auction = await resolveAuctionRow(c.env.DB, c.req.param("id") ?? "");
   if (auction === null) return c.json({ error: "Not Found" }, 404);
   const rows = await readAuctionOffers(c.env.DB, auction.id);
-  return c.json({ items: rows.map(auctionOfferRowToApi) });
+  // Multiple placements of an offer share its counter and its read for this request.
+  const caps = new Map<number, Promise<AuctionOfferCapToday | undefined>>();
+  const items = await Promise.all(rows.map(async row => {
+    const item = auctionOfferRowToApi(row);
+    if (row.cap_enabled === 1) {
+      let cap = caps.get(row.id);
+      if (!cap) {
+        // An unavailable counter must not hide the placement from the editor.
+        cap = readOfferCapToday(c.env.DB, row).catch(() => undefined);
+        caps.set(row.id, cap);
+      }
+      item.cap_today = await cap;
+    }
+    return item;
+  }));
+  return c.json({ items });
 }
 
 interface PlacementRefRow {
