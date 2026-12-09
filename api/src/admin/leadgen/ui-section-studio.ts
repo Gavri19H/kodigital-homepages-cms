@@ -4553,7 +4553,7 @@ const STUDIO_HIDDEN_BUTTON_CANVAS = `
     return globalThis.fetch(url, init);
   }`;
 
-function studioInspectorClient(): string {
+function studioInspectorClient(live: boolean): string {
   return `
   var studioListeners = Object.create(null);
   function emitStudioEvent(event, detail) {
@@ -4811,8 +4811,7 @@ function studioInspectorClient(): string {
     if (key in studioModulesByKey) { return; }
     studioModulesByKey[key] = impl;
     if (studioBooted) { mountStudioModule(key); }
-  };
-  ${answerRowLocksScript}
+  };${live ? answerRowLocksScript : ""}
   ${studioModules.map(mod => mod.script).join("\n;\n")}
 `.replace(/<\/script/gi, "<\\/script");
 }
@@ -4827,7 +4826,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   if (!state.answer_maps) { state.answer_maps = []; }
   if (!state.selected_offers) { state.selected_offers = []; }
   if (!state.offer_values) { state.offer_values = []; }
-  if (state.design_overrides === undefined || typeof state.design_overrides !== 'object') { state.design_overrides = state.design_overrides || null; }${dyn?.script ?? ""}${inspector ? studioInspectorClient() : ""}${hasPartTiles ? STUDIO_DYN_CANVAS_TARGETS : ""}
+  if (state.design_overrides === undefined || typeof state.design_overrides !== 'object') { state.design_overrides = state.design_overrides || null; }${dyn?.script ?? ""}${inspector ? studioInspectorClient(inspector.live) : ""}${hasPartTiles ? STUDIO_DYN_CANVAS_TARGETS : ""}
 
   var componentSeeds = {};
   var seedEl = document.getElementById('lg-component-seeds');
@@ -15779,7 +15778,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     var i;
     for (i = 0; i < choices.length; i++) {
       c.appendChild(buildChoiceRow(choices[i], node));
-    }${inspector ? "\n    if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.paint(node, c, 'choice');" : ""}
+    }${inspector?.live ? "\n    if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.paint(node, c, 'choice');" : ""}
     if (typeof markSelectedChoiceRow !== 'undefined') { markSelectedChoiceRow(node, c); }
   }
   // Remember which row is the selected choice; a selection whose position no
@@ -15926,7 +15925,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       clearChildren(listEl);
       var vals = (other.choices && other.choices.length) ? other.choices : [];
       var oi;
-      for (oi = 0; oi < vals.length; oi++) { listEl.appendChild(buildOtherValueRow(vals[oi])); }${inspector ? "\n      if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.paint(node, listEl, 'other');" : ""}
+      for (oi = 0; oi < vals.length; oi++) { listEl.appendChild(buildOtherValueRow(vals[oi])); }${inspector?.live ? "\n      if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.paint(node, listEl, 'other');" : ""}
     }
   }
   function toggleOtherEnabled() {
@@ -15994,7 +15993,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
           choice = Object.assign(kept, choice);
         }` : ""}
         choices.push(choice);
-      }${inspector ? "\n      if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.collected(node, 'other', rows, choices);" : ""}
+      }${inspector?.live ? "\n      if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.collected(node, 'other', rows, choices);" : ""}
     }
     // P5-F11: the keep-vs-delete decision is driven SOLELY by the checkbox's
     // own enabled flag, never by choices.length. Before this fix, "enabled
@@ -16425,7 +16424,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
         choice = Object.assign(kept, choice);
       }` : ""}
       choices.push(choice);
-    }${inspector ? "\n    if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.collected(node, 'choice', rows, choices);" : ""}
+    }${inspector?.live ? "\n    if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.collected(node, 'choice', rows, choices);" : ""}
     if (choices.length > 0) { node.choices = choices; } else { delete node.choices; }
     // review 6 (F6-1): the canvas selection follows its ROW through an
     // inspector edit — a removed row drops it; a moved or re-valued row keeps it
