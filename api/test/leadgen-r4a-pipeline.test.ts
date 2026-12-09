@@ -1145,7 +1145,7 @@ describeDb("R4a E3-NEW-6 — theme rename (server already supported PATCH {name}
     const script = scripts.find((s) => s.includes("wireNameInput"))!;
     expect(script).toBeDefined();
     expect(script).toContain("function wireNameInput()");
-    expect(script).toContain("patchTheme(themeId, { name: input.value });");
+    expect(script).toMatch(/var name = input\.value;\s*patchTheme\(themeId, \{ name: name \}, function \(record\)/); // contract C6, L8b-01 (re-pinned by L8b-INT2-1)
     expect(script).toContain("wireNameInput();");
   });
 });

@@ -22,6 +22,9 @@ const env = buildEnv(makeFakeDb().db);
 const api = "/api/admin/leadgen/dyn";
 const ui = "/admin/leadgen/dyn";
 
+// spec modules register lanes at import since L3-17/L3-20 std() (L1-INT3-1)
+beforeEach(() => registry.__resetDynamicRegistryForTests());
+
 afterEach(() => {
   registry.__resetDynamicRegistryForTests();
   vi.unstubAllGlobals();

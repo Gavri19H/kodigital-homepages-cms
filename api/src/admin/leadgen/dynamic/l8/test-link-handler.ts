@@ -1,4 +1,4 @@
-import { quoteCanReachOffer } from "../../../../public/leadgen/dynamic/l8/resolve";
+import { forceOfferScreens, TEST_VISIT_RETENTION_SECONDS } from "../../../../public/leadgen/dynamic/l8/resolve";
 import { OFFER_FORCE_PARAM, TEST_VISIT_PARAM, testVisitSecret } from "../../../../public/leadgen/dynamic/l8/test-link";
 import { mintTestToken } from "../../../../public/leadgen/dynamic/shared/test-visit-server";
 import { readJsonBody, type AdminContext } from "../../offers-handlers";
@@ -9,6 +9,58 @@ const enabledActivations = `
   JOIN leadgen_site_quotes sq ON sq.quote_id = q.id
   JOIN sites s ON s.id = sq.site_id
   WHERE sq.enabled = ? AND s.domain <> ''`;
+
+type TestVisitRow = {
+  id: string;
+  quote_id: number;
+  variant_id: number;
+  answers_json: string;
+  reached_offer_at: number | null;
+  created_at: number;
+};
+
+const recentVisits = "FROM leadgen_test_visits WHERE quote_id = ? AND created_at BETWEEN ? AND ?";
+
+export async function readRecentTestVisits(db: D1Database, quoteId: number, nowSec = Math.floor(Date.now() / 1000)) {
+  const { results } = await db.prepare(`
+    SELECT id, quote_id, variant_id, answers_json, reached_offer_at, created_at
+    ${recentVisits} ORDER BY created_at DESC, rowid DESC
+  `).bind(quoteId, nowSec - TEST_VISIT_RETENTION_SECONDS, nowSec).all<TestVisitRow>();
+  return results.map(({ answers_json, ...visit }) => ({ ...visit, answers: JSON.parse(answers_json) as Record<string, unknown> }));
+}
+
+export async function testVisitsHandler(c: AdminContext): Promise<Response> {
+  // Studio starts with a numeric ID. Test-link minting accepts the stored public ID.
+  const id = c.req.param("quote_id") ?? "";
+  const column = /^\d+$/.test(id) ? "id" : "public_id";
+  const db = c.env.DB;
+  const quote = await db.prepare(`SELECT id FROM leadgen_quotes WHERE ${column} = ?`).bind(id).first<{ id: number }>();
+  if (!quote) return c.json({ error: "Funnel not found." }, 404);
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (c.req.query("summary") === "1") {
+    const last = await db.prepare(`SELECT MAX(reached_offer_at) AS last_reached_offer_at ${recentVisits}`)
+      .bind(quote.id, nowSec - TEST_VISIT_RETENTION_SECONDS, nowSec).first<{ last_reached_offer_at: number | null }>();
+    return c.json({ last_reached_offer_at: last?.last_reached_offer_at ?? null });
+  }
+  return c.json({ items: await readRecentTestVisits(db, quote.id, nowSec) });
+}
+
+async function forceOfferWarning(db: D1Database, quoteId: number, offer: string) {
+  const screens = await forceOfferScreens(db, quoteId, offer);
+  const noneCanForce = "No checkout in this funnel can show the selected offer";
+  if (!screens.length) return noneCanForce + ", so the link opens without forcing it.";
+
+  const anyCanForce = screens.some(screen => screen.can_force);
+  const affected = screens.filter(screen => screen.choose_offer || screen.choose_split);
+  return affected.map((screen, index) => {
+    const lead = !anyCanForce && index === 0 ? noneCanForce + ", so on" : "On";
+    const fixes = [];
+    if (screen.choose_offer) fixes.push("choose the selected offer as the checkout source");
+    if (screen.choose_split) fixes.push("use an active traffic split that includes the selected offer");
+    return `${lead} “${screen.name}”, ${fixes.join(" and ")}.`;
+  }).join(" ");
+}
 
 export async function testLinkHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
@@ -52,11 +104,9 @@ export async function testLinkHandler(c: AdminContext): Promise<Response> {
     `The link expires on ${expires.toUTCString()}.`,
   ].join(" ");
   const reply = { url: url.href, expires_at: expires.toISOString(), explainer };
-  if (force !== undefined && !await quoteCanReachOffer(c.env.DB, activation.id, force)) {
-    return c.json({
-      ...reply,
-      warning: "No checkout in this funnel can show the selected offer, so the link opens without forcing it.",
-    });
+  if (force !== undefined) {
+    const warning = await forceOfferWarning(c.env.DB, activation.id, force);
+    if (warning) return c.json({ ...reply, warning });
   }
   return c.json(reply);
 }

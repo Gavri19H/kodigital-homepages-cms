@@ -112,9 +112,11 @@ describe("the existing Studio palette", () => {
 });
 
 describe("stored part types resolve back to their catalogue entries", () => {
-  const emptyMaps = TYPE_MAPS.every(map => !Object.keys(map).length);
+  // L3-01/L4-04 filled their maps; rows go strict as maps fill (L2-INT2-1)
+  const mapped = new Set(TYPE_MAPS.flatMap(m => Object.values(m)));
   for (const [id, seed] of Object.entries(ADD_PART_TYPES)) {
-    const reason = !registered.has(seed.type) ? "type not registered at HEAD" : emptyMaps ? "spec typeMap empty at HEAD" : "";
+    const reason = !registered.has(seed.type) ? "type not registered at HEAD"
+      : !mapped.has(id) ? "entry not in any spec typeMap at HEAD" : "";
     it.skipIf(!!reason)(`${id} (${seed.type})${reason ? " — " + reason : ""}`, () => {
       expect(entryForNode({ type: seed.type, props: seed.defaultProps })).toBe(id);
     });

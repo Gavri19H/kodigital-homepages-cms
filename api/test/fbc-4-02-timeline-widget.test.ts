@@ -44,7 +44,7 @@ function openMotion(node: LeadgenComponentNode) {
 
 const animation = CATALOGUE.find(entry => entry.id === "part-button")!.controls.filter(c => c.tab === "Animation");
 it.each([
-  { label: "How it appears", group: "appear", key: "enter", stored: ["none", "slide", "pop"] },
+  { label: "How it appears", group: "appear", key: "enter", stored: ["none", "fade_up", "slide", "pop"] },
   { label: "Starts", group: "starts", key: "start", stored: ["after_prev", "scroll"] },
   { label: "Keeps drawing attention", group: "attention", key: "loop", stored: ["pulse", "shine", "float"] },
 ] as const)("maps the catalogue choices for $label to validated part motion", ({ label, group, key, stored }) => {
@@ -52,7 +52,7 @@ it.each([
   const absent = MOTION_ABSENT_OPTION[group];
   expect(labels[0]).toBe(absent);
   const map = MOTION_VALUE_MAP[group];
-  expect(map.map(entry => entry.option)).toEqual(labels.filter(option => option !== absent && option !== "Fade up"));
+  expect(map.map(entry => entry.option)).toEqual(labels.filter(option => option !== absent));
   expect(map.map(entry => entry.stored)).toEqual(stored);
   for (const entry of map) {
     const node = button({ [key]: entry.stored });
@@ -61,10 +61,11 @@ it.each([
   expect(motionOptionGroup.validate({}, button({}))).toEqual([]);
 });
 
-it("leaves the catalogue's Fade up unmapped while the part supports only an opacity fade", () => {
-  expect(animation.find(c => c.label === "How it appears")!.options!.map(option => option.label)).toContain("Fade up");
-  expect(motionOptionGroup.validate({ enter: "fade_up" }, button({}))).toMatchObject([{ path: "enter" }]);
-  expect(MOTION_VALUE_MAP.appear.some(entry => entry.option === "Fade up" || entry.stored === "fade")).toBe(false);
+// contract part motion, L7b-20 (re-pinned by L4-INT2-1)
+it("maps Fade up to the part's rising entrance and leaves the opacity-only fade unmapped", () => {
+  expect(MOTION_VALUE_MAP.appear).toContainEqual({ option: "Fade up", stored: "fade_up" });
+  expect(motionOptionGroup.validate({ enter: "fade_up" }, button({}))).toEqual([]);
+  expect(MOTION_VALUE_MAP.appear.some(entry => entry.stored === "fade")).toBe(false);
 });
 
 it.each([

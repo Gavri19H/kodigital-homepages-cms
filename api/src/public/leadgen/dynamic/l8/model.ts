@@ -563,3 +563,23 @@ export function validateOfferDoc(value: unknown): { doc?: OfferDoc; issues: DynI
   })(value, "", issues);
   return doc ? { doc, issues } : { issues };
 }
+
+export interface OfferReadyRow {
+  check: string;
+  ok: boolean | null;
+  detail: string;
+  fix?: string;
+}
+
+export function planPriceIdCheck(plans: Pick<OfferProduct, "name" | "provider_ref">[]): OfferReadyRow {
+  const check = "Every plan has a provider price ID";
+  // validateOfferDoc requires a product. Older empty offers need one before checkout.
+  if (!plans.length) return { check, ok: false, detail: "0 of 0 plans. Add a plan.", fix: "Add a plan in Plans." };
+  // PayPro's checkout (l10/server/paypro.ts:524) treats a whitespace-only reference as missing.
+  const missing = plans.filter(plan => !plan.provider_ref?.trim());
+  const count = `${plans.length - missing.length} of ${plans.length}`;
+  if (!missing.length) return { check, ok: true, detail: count };
+  const names = missing.map(plan => plan.name).join(", ");
+  return { check, ok: false, detail: `${count}. Missing a provider price ID for ${names}.`,
+    fix: "Open Plans and enter the provider price or product ID for each named plan." };
+}

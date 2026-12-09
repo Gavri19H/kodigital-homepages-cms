@@ -31,6 +31,7 @@ it("renders the pre-slot quote editor byte-for-byte with an empty registry", asy
   vi.setSystemTime(Date.UTC(2026, 11, 1, 12));
   // contract C1/C28, L10-01f: this capture includes L10-01's "+ New section" action and L10-02's Funnel wording.
   const golden = readFileSync(new URL("./fixtures/dyn-f-quote-golden.html", import.meta.url), "utf8");
+  // contract fn-ab/fn-analytics/fn-board/A12/fn-publish, L10-10/L10-11/L10-12/L10-36/L8b-22/L10-16/L10-17 (refreshed by L10-INT2-1)
   expect(await page(sql, editorPath)).toBe(golden);
 });
 

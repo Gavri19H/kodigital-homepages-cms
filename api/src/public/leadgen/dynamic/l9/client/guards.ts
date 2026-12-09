@@ -1,4 +1,5 @@
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
+import { L4_KEYS, type ButtonAction } from "../../l4/shared/types";
 import { ACTION_APPLY_PRICE_LIST, DYN_READY_GLOBAL, EVENT_DYN_VARS } from "../../shared/actions";
 import type { applyExtraList } from "./offer";
 import type { buildPurchaseProps, mountPayment, paymentState, PaymentSuccess, recordPurchase } from "./pay";
@@ -23,7 +24,8 @@ type Progress = {
 export type Purchase = Receipt & Progress;
 export type Returned = PaymentSuccess & { offerId: string; planId: string; mode: Mode; quote?: string; sectionIndex?: number; checkoutSource?: string };
 type Checkout = { answer?: OfferAnswer | null; product?: OfferProduct | null };
-type View = Checkout & { index: number; active: () => boolean; isAddon: boolean; buyKey?: string; deadline?: number; timer?: number };
+type View = Checkout & { index: number; active: () => boolean; isAddon: boolean; buyKey?: string; extra?: string; deadline?: number; timer?: number };
+type ListClaim = { key: string; view?: View; button?: HTMLButtonElement };
 type Services = {
   state: typeof paymentState; mount: typeof mountPayment; record: typeof recordPurchase; props: typeof buildPurchaseProps;
   apply: typeof applyExtraList; price: typeof productPrice;
@@ -148,10 +150,8 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
   let plan: View | undefined;
   let addon: View | undefined;
   let lastKeys: string[] = [];
-  let extra: string | undefined;
   let unknownFloor = -1;
-  let waitingList: string | undefined;
-  let confirmedList: string | undefined;
+  let waitingList: ListClaim | undefined;
   let registering = true;
   const heldViews = new Set<() => void>();
 
@@ -166,14 +166,14 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     memory?.save?.(record, newCharge);
   }
 
-  function selection(answer?: OfferAnswer | null, product?: OfferProduct | null): Facts {
+  function selection(answer: Checkout["answer"], product: Checkout["product"], extra: string | undefined): Facts {
     if (!answer) return {};
     const currency = answer.currency;
     const price = product && services.price(answer, product, extra);
     const interval = product?.interval;
     const code = answer.applied.code;
     const values: Facts = {
-      chosen_plan: product?.name, plan_id: product?.id, plan_key: product?.key,
+      chosen_plan: product?.name, plan_id: product?.id, plan_key: product?.key, plan_type: product?.plan_type,
       price: price ? displayAmount(price.cents, currency) : undefined,
       regular_price: product ? displayAmount(product.regular_cents, currency) : undefined,
       plan_days: interval && interval.unit !== "once" ? interval.count * (interval.unit === "week" ? 7 : 30) : undefined,
@@ -189,19 +189,20 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
   function currentSelection(): Facts {
     const saved = purchase?.selection;
     if (settling?.selection) return settling.selection;
-    if (plan?.active() && plan.answer) return selection(plan.answer, plan.product);
+    const visible = visiblePlan();
+    if (visible?.answer) return selection(visible.answer, visible.product, visible.extra);
     // On a restored post-purchase screen a hidden Checkout's editor default
     // can differ from the plan actually bought. Refresh that plan's prices.
     if (saved) {
       for (const view of checkouts.values()) {
         const product = view.answer?.products.find(p => !p.addon && (p.id === saved.plan_id || (!saved.plan_id && p.key === saved.plan_key)));
-        if (product) return selection(view.answer, product);
+        if (product) return selection(view.answer, product, view.extra);
       }
       return saved;
     }
-    if (plan) return selection(plan.answer, plan.product);
+    if (plan) return selection(plan.answer, plan.product, plan.extra);
     const product = addon?.answer?.products.find(p => !p.addon && p.key === addon?.buyKey);
-    return selection(addon?.answer, product);
+    return selection(addon?.answer, product, addon?.extra);
   }
 
   function primaryCharge(): Charge | undefined {
@@ -216,18 +217,21 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     const { answer: addonAnswer, product: addonProduct } = addon ?? {};
     const paidAddon = mode === "one_tap" &&
       (settling?.mode === "one_tap" || !addonProduct || addonProduct.key === planKey);
-    const addonPrice = addonAnswer && addonProduct && services.price(addonAnswer, addonProduct, extra);
+    const addonPrice = addonAnswer && addonProduct && services.price(addonAnswer, addonProduct, addon?.extra);
     const addonCurrency = addonAnswer?.currency.code;
     // A receipt fixes the currency of the charge facts. An uncharged add-on
     // can publish its offer amount here only when that same code describes it.
     const { transactionId, amount, currency } = primaryCharge() ?? {};
     const chargedCurrency = currency ?? (mode === "one_tap" ? undefined : addonCurrency ?? plan?.answer?.currency.code);
+    const hasPurchased = primaryPaid || !!purchase;
+    // Keep the existing publication order when the picked plan supplies plan_type before payment.
+    const { plan_type: selectedPlanType, ...selected } = currentSelection();
     const values: Facts = {
-      ...currentSelection(), has_purchased: primaryPaid || !!purchase,
+      ...selected, has_purchased: hasPurchased,
       transaction_id: transactionId, charged_amount: amount, charged_currency: chargedCurrency,
       addon_name: (paidAddon ? addonName : undefined) ?? addonProduct?.name,
       addon_amount: paidAddon ? latestAmount : addonPrice && addonCurrency === chargedCurrency ? addonPrice.cents / 100 : undefined,
-      plan_type: planType, first_purchase: firstPurchase,
+      plan_type: hasPurchased ? planType : selectedPlanType, first_purchase: firstPurchase,
       payment_method: paymentMethod, card_funding: cardFunding,
       predicted_value: predictedValue ?? latestAmount, payment_error: services.state.lastError,
     };
@@ -366,43 +370,91 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
       if (memory?.save) persistPurchase(purchase);
     }
     services.state.subscribers.add(paid);
+    bindPopupClaims();
     publish();
     void Promise.resolve().then(() => {
       registering = false;
-      if (!loading() && waitingList && !hasExtra(waitingList)) waitingList = undefined;
+      if (!heldViews.size) applyWaitingList();
       if (queued) handleReturn(queued);
       queued = undefined;
     });
   }
 
-  function hasExtra(key: string): boolean {
-    return Array.from(checkouts.values()).some(view => view.answer?.price_lists.some(list => list.kind === "extra" && list.key === key));
+  function visiblePlan(): View | undefined {
+    return plan?.active() ? plan : Array.from(checkouts.values()).find(view => !view.isAddon && view.active());
   }
 
-  function loading(): boolean {
-    return Array.from(checkouts.values()).some(view => view.answer === undefined);
+  function hasExtra(claim: ListClaim): boolean | undefined {
+    const view = visiblePlan();
+    if (claim.view && claim.view !== view) return false;
+    if (!view) return !registering && checkouts.size > 0 ? false : undefined;
+    // A Claim made during loading belongs to that checkout, even if a sibling answers first.
+    claim.view = view;
+    if (view.answer === undefined) return;
+    return !!view.answer?.price_lists.some(list => list.kind === "extra" && list.key === claim.key);
+  }
+
+  function applyWaitingList(): boolean {
+    if (!waitingList) return false;
+    const allowed = hasExtra(waitingList);
+    if (allowed === undefined) return false;
+    const { key } = waitingList;
+    waitingList = undefined;
+    return allowed && services.apply(key);
+  }
+
+  function claimList(key: string): void {
+    waitingList = { key };
+    if (applyWaitingList()) heldViews.clear();
+  }
+
+  function bindPopupClaims(): void {
+    const claims = new Map<Element, string>();
+    engine.config.sections.forEach((section, index) => {
+      if (!("display_mode" in section) || section.display_mode !== "popup") return;
+      for (const part of section.components) {
+        const action = (part as { dyn?: { [L4_KEYS.action]?: ButtonAction } }).dyn?.[L4_KEYS.action];
+        if (part.type !== "ContinueButton" || action?.do !== "price_list" || !action.list) continue;
+        const button = engine.sectionEl(index)?.querySelector(`button[data-question-id="${CSS.escape(part.question_id)}"]`);
+        if (button) claims.set(button, action.list);
+      }
+    });
+    // L7 reports conversion in dialog capture. Apply the same guarded, idempotent
+    // action before the click reaches the dialog. L4 still owns close and navigation.
+    if (claims.size) document.addEventListener("click", event => {
+      const button = event.target instanceof Element && event.target.closest("button");
+      if (!button || button.hasAttribute("data-lg-continue") || !button.closest("[data-lg-dyn-popup-open]")) return;
+      const key = claims.get(button);
+      if (!key) return;
+      claimList(key);
+      if (waitingList?.key === key && waitingList.view) {
+        // There is no price to report yet. Finish this tap when the offer settles.
+        waitingList.button = button;
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }, true);
   }
 
   // An exit sheet can be used while the offer request is in flight. Hold
   // its first render until the confirmed list can redraw every offer view.
   function waitForList(render: () => void): boolean {
-    if (waitingList && hasExtra(waitingList)) {
-      if (waitingList !== extra && !confirmedList) {
-        confirmedList = waitingList;
-        void Promise.resolve().then(() => {
-          const key = confirmedList!;
-          confirmedList = undefined;
-          const held = Array.from(heldViews);
-          heldViews.clear();
-          if (key !== extra) services.apply(key);
-          else held.forEach(draw => draw());
-        });
-      }
+    if (!waitingList) return false;
+    const allowed = hasExtra(waitingList);
+    if (allowed === undefined) return false;
+    if (!allowed && !waitingList.button) {
       waitingList = undefined;
-    } else if (!registering && !loading()) {
-      waitingList = undefined;
+      return false;
     }
-    if (!confirmedList) return false;
+    if (!heldViews.size) void Promise.resolve().then(() => {
+      const held = Array.from(heldViews);
+      heldViews.clear();
+      const claim = waitingList;
+      const button = claim?.button;
+      if (button && !button.closest("[data-lg-dyn-popup-open]")) waitingList = undefined;
+      if (!applyWaitingList()) held.forEach(draw => draw());
+      if (button?.closest("[data-lg-dyn-popup-open]") && claim?.view === visiblePlan()) button.click();
+    });
     heldViews.add(render);
     return true;
   }
@@ -412,8 +464,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     buyKey: string | undefined, appliedExtra: string | undefined, render: () => void,
   ): boolean {
     const source = checkouts.get(host) ?? { index, active, isAddon };
-    extra = appliedExtra;
-    Object.assign(source, view, { buyKey });
+    Object.assign(source, view, { buyKey, extra: appliedExtra });
     checkouts.set(host, source);
     watchSales(source, render);
     if (purchase && !purchase.mode && view.answer) {
@@ -425,7 +476,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
         purchase.mode = paid.addon ? "one_tap" : "buy";
         const buy = paid.addon ? view.answer.products.find(p => !p.addon && p.key === buyKey) : paid;
         if (paid.addon) purchase.addonName ??= paid.name;
-        purchase.selection = selection(view.answer, buy);
+        purchase.selection = selection(view.answer, buy, appliedExtra);
         persistPurchase(purchase);
       }
     }
@@ -512,7 +563,8 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     const provider = hostRuntime.payment;
     if (provider) {
       const product = state.answer?.products.find(p => p.id === req.planId);
-      const selected = req.mode === "buy" ? selection(state.answer, product) : currentSelection();
+      const list = req.priceListId && state.answer?.price_lists.find(list => list.id === req.priceListId)?.key;
+      const selected = req.mode === "buy" ? selection(state.answer, product, list) : currentSelection();
       const pending: Pending = { quote, sectionIndex, offerId: req.offerId, planId: req.planId, planKey: req.productKey, mode: req.mode, facts, selection: selected };
       args[1] = { ...hostRuntime, payment: { mount(el, request, callbacks) {
         mounted = pending;
@@ -577,7 +629,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     const addon = result.mode === "one_tap";
     if (addon && result.addonName === undefined && typeof facts.plan_name === "string") result = { ...result, addonName: facts.plan_name };
     const selected = pending.selection ? memory?.selection(pending.selection) ?? {} :
-      addon ? currentSelection() : selection(view?.answer, product);
+      addon ? currentSelection() : selection(view?.answer, product, view?.extra);
     returning = true;
     settling = { ...pending, planId: result.planId, mode: result.mode, facts, selection: selected };
     try {
@@ -607,20 +659,17 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
   runtime.actions[ACTION_APPLY_PRICE_LIST] = arg => {
     const key = (arg as { list?: unknown } | null)?.list;
     if (typeof key !== "string" || !key) return;
-    if (hasExtra(key)) {
-      waitingList = undefined;
-      if (confirmedList) confirmedList = key;
-      else services.apply(key);
-    } else if (!checkouts.size || loading()) waitingList = key;
+    claimList(key);
   };
   return {
     boot, enter, back, observe, mount,
     leave(index: number) {
       rememberPaymentPage();
       restoredPaymentPage();
+      if (waitingList?.button && waitingList.button.closest("[data-lg-section]") === engine.sectionEl(index)) waitingList = undefined;
       if (addon?.index === index) addon = undefined;
       if (plan?.index === index) {
-        const visible = Array.from(checkouts.values()).find(view => !view.isAddon && view.active());
+        const visible = visiblePlan();
         if (visible) plan = visible;
       }
       publish();

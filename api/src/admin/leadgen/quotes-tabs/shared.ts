@@ -258,6 +258,7 @@ export interface AvailableSection {
   activity: string;
   vertical: string;
   status: string;
+  display_mode?: string | null;
   // Present on the sections list body (LeadgenSectionApi) — the B3 rules-
   // builder `fields` derivation reads component internal_fields from it.
   content_json?: unknown;
@@ -282,6 +283,7 @@ export interface ActivationSite {
   activated: boolean;
   enabled: boolean;
   slug: string | null;
+  settings_overrides_json?: unknown;
   preview_url: string;
 }
 
@@ -799,6 +801,7 @@ export const LG_QUOTES_STYLES = `
 .lg-rule-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 @media (max-width:640px){.lg-rule-grid{grid-template-columns:1fr}}
 .lg-activation-row{display:flex;align-items:center;gap:10px;padding:8px;border-bottom:1px solid var(--c-border);flex-wrap:wrap}
+.lg-site-analytics{flex:1 1 21rem;min-width:0}
 .lg-preflight-blocked-title{font-weight:600;color:var(--c-danger,#8a1f11);margin:0 0 8px}
 .lg-preflight-ok-title{font-weight:600;color:var(--c-success,#186a3b);margin:0 0 8px}
 .lg-preflight-block{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--c-danger-bg,#fdecea);color:var(--c-danger,#8a1f11);border:1px solid var(--c-danger,#e5a49a);border-radius:6px;padding:10px 12px;margin-bottom:8px;font-size:13px}
@@ -1395,6 +1398,7 @@ export function quoteDataBlob(
     base_tokens: resolveTokens(getFunnelDesign(selected.funnel_design_id), null, null).roles,
     templates: templates.map((t) => ({ id: t.id, label: t.label, defaults: t.defaults })),
     sites,
+    site_overrides: Object.fromEntries((activation?.sites ?? []).map(site => [site.site_id, site.settings_overrides_json ?? null])),
     overrides: selected.frame_overrides_json,
     preflight: activation?.activation_preflight ?? null,
   };

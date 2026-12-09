@@ -12,7 +12,7 @@ export function checkTiming(value: unknown): ContinueTiming | TimingProblem {
   const settings = value as Record<string, unknown>;
   const mode = settings.mode;
   if (mode === "visual" && keys.length === 2 && settings.after === "unlock") return { mode, after: "unlock" };
-  if (mode === "visual" || mode === "slides") return keys.length === 1 ? { mode } : "fields";
+  if (mode === "visual" || mode === "slides" || mode === "valid_answers") return keys.length === 1 ? { mode } : "fields";
   if (mode !== "timer") return "mode";
   if (keys.some(key => key !== "mode" && key !== "seconds" && key !== "fill")) return "fields";
 
