@@ -20,23 +20,33 @@ const entries = [
 ] as const;
 
 const groupBackground = KEYS_6A.find(key => key.id === "K6a-19")!;
+const columnsAlign = KEYS_6A.find(key => key.id === "K6a-20")!;
+const columnsGap = KEYS_6A.find(key => key.id === "K6a-21")!;
 const spaces = { Small: "s", Medium: "m", Large: "l" };
+const gapChoices = choices({ "Extra small": "xs", ...spaces, "Extra large": "xl" });
+const alignChoices = choices({ Start: "start", Centre: "center", End: "end", Stretch: "stretch" });
 const cardSizes = { Small: "sm", Medium: "md", Large: "lg", "Extra large": "xl" };
+
+type ContainerEntry = "part-card" | "part-group" | "part-columns" | "part-grid";
+type ContainerType = "CardPanel" | "Stack" | "Columns" | "GridContainer";
 
 function choices(values: Readonly<Record<string, unknown>>) {
   return Object.entries(values).map(([option, stored]) => ({ option, stored }));
 }
 
-function existing(type: "CardPanel" | "Stack", path: string,
+function existing(type: ContainerType, path: string,
   options: Pick<ScalarBinding, "valueMap" | "absentOption" | "number" | "colour">): ScalarBinding {
   return { kind: "scalar", owner: "part", forTypes: [type], key: "existing:" + path, path, ...options };
 }
 
-function containerBindings(entry: "part-card" | "part-group", type: "CardPanel" | "Stack"): Record<ControlId, Binding> {
-  const children = entry + "/content/parts-inside";
+function containerBindings(entry: ContainerEntry, type: ContainerType): Record<ControlId, Binding> {
+  // renderColumns and renderGridContainer both render containerChildren(node) (presets.ts:5425,5447).
+  const children: [ControlId, ...ControlId[]] = entry === "part-columns"
+    ? [entry + "/content/left-column", entry + "/content/right-column"]
+    : [entry + "/content/parts-inside"];
   const limit = { min: 1, max: 50, step: 1 };
   return {
-    [children]: { kind: "widget", widget: "list", covers: [children], owns: [], config: { mode: "children" } },
+    [children[0]]: { kind: "widget", widget: "list", covers: children, owns: [], config: { mode: "children" } },
     // dynamic/l3/options.ts:851–859 accepts an empty steps group and defaults its line to Border.
     [entry + "/content/settings-for-the-chosen-way/steps-line-between-the-steps"]:
       existing(type, "props.dyn.steps.colour", { colour: "theme-role", absentOption: "Theme: Border" }),
@@ -57,8 +67,12 @@ function containerBindings(entry: "part-card" | "part-group", type: "CardPanel" 
 const bindings: Record<ControlId, Binding> = {
   ...std("part-card"),
   ...std("part-group"),
+  ...std("part-columns"),
+  ...std("part-grid"),
   ...containerBindings("part-card", "CardPanel"),
   ...containerBindings("part-group", "Stack"),
+  ...containerBindings("part-columns", "Columns"),
+  ...containerBindings("part-grid", "GridContainer"),
   // content-schema.ts:2020 and presets.ts:5330–5338. An absent shadow uses the medium token.
   "part-card/style/shadow": existing("CardPanel", "props.shadow", {
     absentOption: "Medium", valueMap: choices({ None: "none", ...cardSizes }),
@@ -95,11 +109,11 @@ const bindings: Record<ControlId, Binding> = {
   },
   // content-schema.ts:1998 and presets.ts:5281–5289. Absent and explicit m draw the same gap.
   "part-group/style/space-between-parts": existing("Stack", "props.gap", {
-    absentOption: "Medium", valueMap: choices({ "Extra small": "xs", ...spaces, "Extra large": "xl" }),
+    absentOption: "Medium", valueMap: gapChoices,
   }),
   // content-schema.ts:1999 and presets.ts:5389–5391
   "part-group/style/align-parts": existing("Stack", "props.align", {
-    absentOption: "Stretch", valueMap: choices({ Start: "start", Centre: "center", End: "end", Stretch: "stretch" }),
+    absentOption: "Stretch", valueMap: alignChoices,
   }),
   "part-group/style/background": {
     kind: "scalar", owner: "part", key: groupBackground.id, path: groupBackground.path,
@@ -110,7 +124,7 @@ const bindings: Record<ControlId, Binding> = {
     kind: "scalar",
     owner: "part",
     path: "props.ratio",
-    key: "existing:props.ratio", // content-schema.ts:2006 (LEADGEN_COLUMN_RATIOS)
+    key: "existing:props.ratio", // content-schema.ts:2012 (LEADGEN_COLUMN_RATIOS)
     forTypes: ["Columns"],
     absentOption: "50 / 50", // renderColumns falls back to 50/50 (presets.ts:5442).
     valueMap: [
@@ -119,6 +133,23 @@ const bindings: Record<ControlId, Binding> = {
       { option: "40 / 60", stored: "40/60" },
       { option: "70 / 30", stored: "70/30" },
     ],
+  },
+  // content-schema.ts:2013 and presets.ts:5444. Explicit stack and an absent mobile prop draw alike.
+  "part-columns/style/on-phones": existing("Columns", "props.mobile", {
+    absentOption: "Stack", valueMap: choices({ Stack: "stack", "Keep side by side": "keep" }),
+  }),
+  // content-schema.ts:2014–2015 accepts the Stack vocabulary. The plain grid stretches its children
+  // and uses columns.gap (default-funnel/styles.ts:2793–2797), the medium step in tokens.ts:165–167.
+  "part-columns/style/align-parts": {
+    kind: "scalar", owner: "part", key: columnsAlign.id, path: columnsAlign.path,
+    forTypes: [columnsAlign.record.slice("part-type:".length)], seed: "drawn",
+    absentOption: "Stretch", valueMap: alignChoices,
+  },
+  "part-columns/style/space-between-parts": {
+    kind: "scalar", owner: "part", key: columnsGap.id, path: columnsGap.path,
+    // The drawn Medium is also the reset option. Seed its registered value only on a new part.
+    forTypes: [columnsGap.record.slice("part-type:".length)], seed: { value: columnsGap.drawnStart },
+    absentOption: "Medium", valueMap: gapChoices,
   },
   "part-grid/style/columns-on-phones": {
     kind: "scalar",
@@ -133,15 +164,31 @@ const bindings: Record<ControlId, Binding> = {
       { option: "3", stored: 3 },
     ],
   },
+  // content-schema.ts:2005–2007 accepts integer counts. presets.ts:5419–5421 supplies the breakpoints' defaults.
+  "part-grid/style/columns-on-tablets": existing("GridContainer", "props.columnsTablet", {
+    absentOption: "2", valueMap: choices({ "1": 1, "2": 2, "3": 3, "4": 4 }),
+  }),
+  "part-grid/style/columns-on-desktop": existing("GridContainer", "props.columnsDesktop", {
+    absentOption: "3", valueMap: choices({ "2": 2, "3": 3, "4": 4, "5": 5 }),
+  }),
+  // content-schema.ts:2008 and presets.ts:5291–5299,5422.
+  "part-grid/style/space-between-tiles": existing("GridContainer", "props.gap", {
+    absentOption: "Medium", valueMap: gapChoices,
+  }),
+  // content-schema.ts:2009 and presets.ts:5415.
+  "part-grid/style/tile-sizes": existing("GridContainer", "props.sizing", {
+    absentOption: "All the same", valueMap: choices({ "All the same": "equal", "Fit their content": "auto" }),
+  }),
 };
 const claimed = new Set(Object.entries(bindings).flatMap(([id, binding]) =>
   binding.kind === "widget" ? [id, ...binding.covers] : [id]));
 
-function containerPending(entry: "part-card" | "part-group"): Record<ControlId, string> {
+function containerPending(entry: ContainerEntry, appear = "parts-inside-appear"): Record<ControlId, string> {
   const settings = entry + "/content/settings-for-the-chosen-way/";
   const overPicture = "NEEDS: L1-G4-21. Over-picture settings require picture=first.";
   const ranked = "NEEDS: L1-G4-21. Tap order requires Ranked list and a picked multi-choice answer.";
   const scratch = "NEEDS: L1-G4-21. Scratch settings require a saved cover.";
+  const together = entry === "part-columns" ? "Together" : "All at once";
   return {
     [entry + "/content/show-the-parts-as"]:
       "NEEDS: L1-G4-21. Changing modes must clear conflicting display groups while retaining unrelated limits.",
@@ -162,9 +209,12 @@ function containerPending(entry: "part-card" | "part-group"): Record<ControlId, 
     [entry + "/style/more-placement/height"]: "NEEDS: the height from dragging the edge for the Custom choice.",
     [entry + "/style/more-placement/side-by-side-with-the-next-part"]:
       "NEEDS: a Studio row operation that assigns the same layout.row to the adjacent parts.",
-    [entry + "/animation/parts-inside-appear"]:
-      "NEEDS: L1-G4-21. All at once must clear any gap_s and remove the limit group if reveal was its only setting.",
-    [entry + "/animation/gap-between-them"]: "NEEDS: L1-G4-21. The gap requires reveal=one_by_one.",
+    // dynamic/l3/container.ts:813–829 clears gap_s with reveal and drops an otherwise empty limit group.
+    [entry + "/animation/" + appear]:
+      `NEEDS: L1-G4-21. ${together} must clear any gap_s and remove the limit group if reveal was its only setting.`,
+    ...(entry !== "part-columns" && {
+      [entry + "/animation/gap-between-them"]: "NEEDS: L1-G4-21. The gap requires reveal=one_by_one.",
+    }),
   };
 }
 
@@ -176,6 +226,10 @@ export const spec: SpecFile = {
   pendingReasons: {
     ...containerPending("part-card"),
     ...containerPending("part-group"),
+    ...containerPending("part-columns", "columns-appear"),
+    ...containerPending("part-grid", "tiles-appear"),
+    "part-columns/style/look-for-the-whole-funnel": "NEEDS: L1-G4-2 / L8b-07. Columns has no funnel-default target.",
+    "part-grid/style/look-for-the-whole-funnel": "NEEDS: L1-G4-2 / L8b-07. Grid has no funnel-default target.",
     "part-card/style/background": "NEEDS: the Card background picker owned by L4-04.",
     "part-card/style/card-colour":
       "NEEDS: L1-G4-21. Theme card clears card_colour, including any solid strength and text override (dynamic/l3/container.ts:895–897).",
