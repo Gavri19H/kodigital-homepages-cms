@@ -115,11 +115,11 @@ import {
   renderMediaPickerModal,
 } from "./quotes-tabs/shared";
 import { withRequestReadCache } from "./request-read-cache";
-import { renderBuilderPanel, QUOTE_EDITOR_SCRIPT } from "./quotes-tabs/funnel";
+import { renderBuilderPanel, QUOTE_EDITOR_SCRIPT, PUBLISH_EDITOR_SCRIPT } from "./quotes-tabs/funnel";
 import { renderTemplatesTabPanel } from "./quotes-tabs/templates";
 import { renderThemesTabPanel } from "./quotes-tabs/themes";
 import { renderAbPanel } from "./quotes-tabs/ab";
-import { renderPublishBadge, renderActivationPanel } from "./quotes-tabs/activation";
+import { publishChipCounts, renderPublishBadge, renderActivationPanel } from "./quotes-tabs/activation";
 import { renderAnalyticsPanel } from "./quotes-tabs/analytics";
 import { buildChecklistHost } from "./inspector/widgets/build-checklist";
 export {
@@ -754,6 +754,56 @@ async function renderDynQuoteTabs(db: D1Database, quoteId: number) {
   };
 }
 
+// The activation GET parses JSON for the editor. Keep the occasional value
+// that cannot make a lossless round trip through JSON.parse / JSON.stringify.
+async function originalActivationJson(db: D1Database, quoteId: number): Promise<Record<string, string>> {
+  const rows = await db.prepare(`SELECT site_id, settings_overrides_json FROM leadgen_site_quotes
+    WHERE quote_id = ? AND settings_overrides_json IS NOT NULL`).bind(quoteId).all<{ site_id: string; settings_overrides_json: string }>();
+  const original: Record<string, string> = Object.create(null);
+  for (const { site_id, settings_overrides_json: raw } of rows.results) {
+    try {
+      const value: unknown = JSON.parse(raw);
+      if (value === null || JSON.stringify(value) !== raw) original[site_id] = raw;
+    } catch {
+      original[site_id] = raw;
+    }
+  }
+  return original;
+}
+
+function publishControls(status: string, activation: ActivationBody | null, originalOverrides: Record<string, string>): string {
+  const preflight = activation?.activation_preflight ?? null;
+  const { errors, warnings } = publishChipCounts(preflight);
+  const blocked = preflight && (!preflight.ok || errors > 0);
+  const count = blocked ? errors : warnings;
+  const check = preflight ? (blocked ? "Blocked" : "Ready") +
+    (count ? ` · ${count} ${blocked ? "error" : "warning"}${count === 1 ? "" : "s"}` : "") : "Check unavailable";
+  const choices = ["Draft", "Active", "Archived"].map(label => {
+    const value = label.toLowerCase();
+    const pressed = value === status;
+    return `<button type="button" class="btn btn-sm ${pressed ? "btn-primary" : "btn-outline"}" data-publish-status="${value}" aria-pressed="${pressed}">${label}</button>`;
+  }).join("");
+  return `
+  <section id="lg-publish-confirm" class="card" style="border-color:var(--c-warning)" aria-labelledby="lg-publish-confirm-title" hidden>
+    <h3 id="lg-publish-confirm-title">Before publishing this live funnel</h3>
+    <ul data-publish-changes></ul>
+    <div class="table-actions lg-insp-chips" role="group" aria-label="Then">
+      <button type="button" class="btn btn-primary" data-publish-anyway>Publish anyway</button>
+      <button type="button" class="btn btn-outline" data-publish-cancel>Cancel</button>
+    </div>
+  </section>
+  <section class="card"><h3>Status</h3>
+    <div class="form-group"><span class="form-label">Check</span>
+      <div id="lg-publish-check"><output>${check}</output>
+        <button type="button" class="btn btn-sm btn-outline" data-publish-fix-tab="activation" data-publish-fix-sel="#lg-preflight-panel">Open check ›</button>
+      </div>
+    </div>
+    <div class="form-group"><span class="form-label">Funnel status</span>
+      <div id="lg-publish-status" class="table-actions lg-insp-chips" role="group" aria-label="Funnel status" data-effective-status="${escapeHtml(status)}" data-original-overrides="${escapeHtml(JSON.stringify(originalOverrides))}">${choices}</div>
+    </div>
+  </section>`;
+}
+
 function quoteEditorHtml(
   structure: StructureBody,
   selected: VariantNode,
@@ -761,6 +811,7 @@ function quoteEditorHtml(
   auctions: AuctionListItem[],
   available: AvailableSection[],
   activation: ActivationBody | null,
+  originalOverrides: Record<string, string>,
   frame: FrameGetBody | null,
   theme: ThemeGetBody | null,
   templates: FrameTemplateItem[],
@@ -783,6 +834,9 @@ function quoteEditorHtml(
 ): string {
   const q = structure.quote;
   const sites = previewSiteOptions(activation);
+  // Every editor that can issue a site activation gets the confirmation.
+  // The builder also exposes lifecycle actions before the first site is added.
+  const hasPublishControls = sites.length > 0 || dynamicTabs.buttons !== "";
   const funnelPublicId =
     structure.funnels.find((f) => f.funnel_id === selected.funnel_id)?.public_id ??
     structure.funnels[0]?.public_id ??
@@ -857,7 +911,7 @@ function quoteEditorHtml(
   ${renderTemplatesTabPanel(selectedIsControl, answerFields)}
   ${renderThemesTabPanel(selectedIsControl, sites)}
   ${renderAbPanel(structure, selected)}
-  ${renderActivationPanel(activation)}${renderSiteBranding(activation)}
+  ${renderActivationPanel(activation, hasPublishControls ? publishControls(q.status, activation, originalOverrides) : "")}${renderSiteBranding(activation)}
   ${renderAnalyticsPanel()}${dynamicTabs.panels}
   ${renderMediaPickerModal(aiImageAvailable)}
   <script type="application/json" id="lg-quote-data">${quoteDataBlob(structure, selected, funnelPublicId, frame, theme, templates, sites, activation)}</script>
@@ -878,7 +932,7 @@ function quoteEditorHtml(
     // with the board rewrite) were CONFIRMED unreachable dead code bound to
     // absent DOM (0 real call sites anywhere) and DELETED entirely, including
     // this concatenation.
-    scripts: QUOTE_EDITOR_SCRIPT + RULES_BUILDER_SCRIPT + QUOTE_RULES_SCRIPT + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script,
+    scripts: (hasPublishControls ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT) + RULES_BUILDER_SCRIPT + QUOTE_RULES_SCRIPT + SITE_BRANDING_SCRIPT + dynamicTabs.scripts + checklist.script,
   });
 }
 
@@ -995,7 +1049,7 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
   // binding in a Proxy broke `db.batch()` on the save path with
   // "batch is not a function" — the native binding does not tolerate a facade.
   // Deduping belongs in the loaders themselves, not around the binding.
-  const [variantPages, sectionsRes, activationRes, frameRes, themeRes, dynamicTabs] = await Promise.all([
+  const [variantPages, sectionsRes, activationRes, frameRes, themeRes, dynamicTabs, originalOverrides] = await Promise.all([
     // Round-4 P3b: the FULL page/slot tree for the SELECTED variant (the one the
     // structure panel renders). loadVariantPages is the canonical loader — real
     // pages when the variant has any, else its own synthetic
@@ -1008,6 +1062,7 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
     timed("frame", () => apiJson<FrameGetBody>(c.env, `/api/admin/leadgen/funnels/${encodedFunnel}/frame`)),
     timed("theme", () => apiJson<ThemeGetBody>(c.env, `/api/admin/leadgen/funnels/${encodedFunnel}/theme`)),
     renderDynQuoteTabs(c.env.DB, structure.quote.id),
+    originalActivationJson(c.env.DB, structure.quote.id),
   ]);
   selected.pages = buildPageNodes(variantPages);
   const [auctionsRes, templatesRes, offersRes, routingRulesRes] = await Promise.all([
@@ -1112,6 +1167,7 @@ export async function leadgenQuoteEditorPage(c: UiContext): Promise<Response> {
       auctionsRes.ok ? auctionsRes.body.items : [],
       available,
       activationRes.ok ? activationRes.body : null,
+      originalOverrides,
       frameRes.ok ? frameRes.body : null,
       themeRes.ok ? themeRes.body : null,
       templatesRes.ok ? templatesRes.body.items : [],

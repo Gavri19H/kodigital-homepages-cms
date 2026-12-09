@@ -23,6 +23,9 @@ registerInspectorWidget({
       analytics: existing("[data-publish-analytics]"),
       branding: existing("[data-publish-branding]"),
       "site-settings": existing("[data-publish-settings-link]"),
+      then: existing("#lg-publish-confirm"),
+      check: existing("#lg-publish-check"),
+      status: existing("#lg-publish-status"),
     },
   },
 });
@@ -121,6 +124,13 @@ export const publishFieldsScript = `
       row.addEventListener('click', function (event) {
         var action = event.target;
         if (action !== save && action !== deactivate) return;
+        // The Status editor can turn off several sites without saving their inputs.
+        if (row.hasAttribute('data-draft-saved')) {
+          enabledAtLoad = false;
+          slugAtLoad = row.getAttribute('data-draft-saved');
+          submittedActivation = null;
+          row.removeAttribute('data-draft-saved');
+        }
         if (save.disabled || deactivate.disabled) { event.stopPropagation(); return; }
         if (submittedActivation) {
           event.stopPropagation();

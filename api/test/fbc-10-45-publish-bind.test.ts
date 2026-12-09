@@ -9,7 +9,7 @@ import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/i
 import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
 import { spec } from "../src/admin/leadgen/inspector/spec/screens-funnel";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
-import { QUOTE_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
+import { PUBLISH_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
 import { SITE_BRANDING_SCRIPT } from "../src/admin/leadgen/quotes-tabs/shared";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
 import { miniDocument, MiniNode } from "./helpers/mini-dom";
@@ -18,7 +18,6 @@ import { addSite, call, createDb, env, page, type SqliteDb } from "./helpers/x06
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 const original = { other: { labels: ["  keep  "], enabled: false }, ga4_measurement_id: "G-OLD" };
 const analyticsId = "per-site/analytics-id-for-this-funnel-on-this-site";
-const pendingPublish = ["live-funnel/then", "status/check", "status/funnel-status"];
 const api = "/api/admin/leadgen";
 type Entity = { id: number; public_id: string };
 type Quote = Entity & { funnels: { variants: Entity[] }[] };
@@ -94,9 +93,9 @@ async function openPublish() {
   const environment = env(db);
   const fetch = vi.fn((url: string, init?: RequestInit) => admin.request(url, init, environment));
   const context = { document, window, fetch, crypto, setTimeout, clearTimeout };
-  expect(html).toContain(QUOTE_EDITOR_SCRIPT);
+  expect(html.includes(PUBLISH_EDITOR_SCRIPT)).toBe(true);
   expect(html).toContain(SITE_BRANDING_SCRIPT);
-  runInNewContext(QUOTE_EDITOR_SCRIPT, context);
+  runInNewContext(PUBLISH_EDITOR_SCRIPT, context);
   runInNewContext(SITE_BRANDING_SCRIPT, context);
   const list = document.getElementById("lg-activation-list")!;
   function source(site: string) {
@@ -158,6 +157,7 @@ it("saves only the edited site's Analytics ID through its original button and ro
   document.querySelector('[data-insp-tab-btn="Sites"]')!.click();
   const sql = vi.spyOn(db, "prepare");
   west.save.click();
+  document.querySelector("[data-publish-anyway]")!.click(); // contract fn-publish/then, L10-47
   await vi.waitFor(() => expect(document.getElementById("lg-quote-ok")!.textContent).toBe("Activation saved for West"));
   const overrides = { ...original, ga4_measurement_id: "G-NEW" };
   expect(requests()).toEqual([{
@@ -186,11 +186,14 @@ it("keeps a refused address edit for retry and skips the next unchanged Save aft
   west.address.value = "invalid slug";
   west.address.fire("input");
   west.save.click();
+  document.querySelector("[data-publish-anyway]")!.click(); // contract fn-publish/then, L10-47
   await vi.waitFor(() => expect(document.getElementById("lg-quote-error")!.textContent).toContain("invalid slug"));
   expect(stored()).toEqual(before);
   west.address.value = "  members  ";
   west.address.fire("input");
   west.save.click();
+  await vi.waitFor(() => expect(document.getElementById("lg-publish-confirm")!.hidden).toBe(false));
+  document.querySelector("[data-publish-anyway]")!.click(); // contract fn-publish/then, L10-47
   await vi.waitFor(() => expect(stored()).toEqual([{ ...before[0] as object, slug: "members" }]));
   const count = writes();
   west.save.click();
@@ -217,6 +220,7 @@ it("keeps an independently saved address when retrying an earlier activation edi
   west.address.value = "local";
   west.address.fire("input");
   west.save.click();
+  document.querySelector("[data-publish-anyway]")!.click(); // contract fn-publish/then, L10-47
   await vi.waitFor(() => expect(document.getElementById("lg-quote-ok")!.textContent).toBe("Activation saved for West"));
   await request("PUT", activation + "/west", { enabled: true, slug: "elsewhere", settings_overrides: original });
   const before = stored(), count = writes();
@@ -227,9 +231,9 @@ it("keeps an independently saved address when retrying an earlier activation edi
   expect(stored()).toEqual(before);
 });
 
-it("ships seven Publish uses and the selected pop-up row's two catalogue choices through conformance", async () => {
+it("ships all Publish uses and the selected pop-up row's two catalogue choices through conformance", async () => {
   const ids = ["sites/insurissimo-com", "sites/address", "sites/visitors-open", "sites/btns-4", analyticsId,
-    "per-site/branding-read-from-the-site", "per-site/btns-5"];
+    "per-site/branding-read-from-the-site", "per-site/btns-5", "live-funnel/then", "status/check", "status/funnel-status"];
   const widget = inspectorWidgets().find(def => def.id === "publish")!;
   expect(widget.source.kind).toBe("legacy-dom");
   for (const path of ids) {
@@ -240,8 +244,8 @@ it("ships seven Publish uses and the selected pop-up row's two catalogue choices
       expect(widget.source.uses).toHaveProperty(String(binding.config?.use));
     }
   }
-  expect(spec.pending.filter(id => id.startsWith("fn-publish/"))).toEqual(pendingPublish.map(path => "fn-publish/" + path));
-  for (const path of pendingPublish) expect(spec.pendingReasons?.["fn-publish/" + path]).toBe("NEEDS: L10-47");
+  // contract fn-publish Live funnel and Status, L10-47
+  expect(spec.pending.filter(id => id.startsWith("fn-publish/"))).toEqual([]);
   const overlap = "fn-popups/where-and-how-often/if-another-pop-up-is-open";
   const binding = spec.bindings[overlap];
   if (binding?.kind !== "scalar") throw new Error("Missing pop-up overlap scalar");

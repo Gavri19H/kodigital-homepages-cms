@@ -41,7 +41,7 @@ export function problemFixLabel(fixUrl: string): string {
 // by severity. The ES5 re-renderer mirrors this EXACT copy.
 // ---------------------------------------------------------------------------
 
-function publishChipCounts(preflight: ActivationPreflight | null): { errors: number; warnings: number } {
+export function publishChipCounts(preflight: ActivationPreflight | null): { errors: number; warnings: number } {
   if (preflight === null) return { errors: 0, warnings: 0 };
   const problems = preflight.problems ?? [];
   return {
@@ -308,7 +308,7 @@ function renderPublishReasons(preflight: ActivationPreflight): string {
 
 
 // Activation panel (§17 per-site + the 05 §5.2 preflight panel).
-export function renderActivationPanel(activation: ActivationBody | null): string {
+export function renderActivationPanel(activation: ActivationBody | null, publishControls = ""): string {
   const preflight = activation?.activation_preflight ?? null;
   const sites = activation?.sites ?? [];
   const rows = sites
@@ -331,6 +331,6 @@ export function renderActivationPanel(activation: ActivationBody | null): string
     <h3>Site activation</h3>
     <p class="form-help">At most one enabled root (blank slug) per site. Activating a second root while one is enabled is rejected — disable it or set a slug.</p>
     <div id="lg-activation-list">${rows || `<p class="form-help" data-empty-activation>No sites available.</p>`}</div>
-  </div>
+  </div>${publishControls}
 </div>`;
 }

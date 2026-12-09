@@ -859,7 +859,10 @@ export function renderBuilderPanel(
 // narrative quoting the old copy inside the island is itself a defect.
 // ---------------------------------------------------------------------------
 
-export const QUOTE_EDITOR_SCRIPT = `
+// The empty-registry editor ships the original island. The builder adds its
+// Publish controls at the same per-site write and acknowledgement points.
+function quoteEditorScript(publish: boolean): string {
+  return `
 (function () {
   var root = document.getElementById('lg-quote-editor');
   if (!root) { return; }
@@ -960,7 +963,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     badge.setAttribute('data-publish-warnings', String(warnings));
     clearChildren(badge);
     badge.appendChild(document.createTextNode(publishChipText(errors, warnings)));
-    updatePublishReasons(badge, preflight);
+    updatePublishReasons(badge, preflight);${publish ? "\n    refreshPublishCheck();" : ""}
     syncBoardBlockMarkers(preflight);
   }
 
@@ -4900,7 +4903,7 @@ export const QUOTE_EDITOR_SCRIPT = `
         activationList.appendChild(analyticsHelp);
       }
     }
-    activationList.addEventListener('click', function (ev) {
+    ${publish ? "initPublishControls();\n    " : ""}activationList.addEventListener('click', function (ev) {
       var el = ev.target;
       if (!el || !el.getAttribute) { return; }
       var row = el;
@@ -4933,8 +4936,8 @@ export const QUOTE_EDITOR_SCRIPT = `
           // The PUT treats strings as raw JSON. Preserve a legacy JSON string on unrelated edits too.
           payload.settings_overrides = typeof overrides === 'string' ? JSON.stringify(overrides) : overrides;
         }
-        el.disabled = true;
-        fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
+        ${publish ? "reviewSiteSave(siteId, payload, function () {\n        " : ""}el.disabled = true;
+        ${publish ? "return " : ""}fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
           method: 'PUT', credentials: 'same-origin',
           headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
           body: JSON.stringify(payload)
@@ -4949,7 +4952,7 @@ export const QUOTE_EDITOR_SCRIPT = `
               if (analytics.value === draft) { analytics.value = nextId; }
               analytics.setAttribute('value', nextId);
             }
-            showMsg('lg-quote-ok', 'Activation saved for ' + siteName);
+            ${publish ? "acceptSiteActivation(siteId, res.body, idChanged, payload.settings_overrides);\n            " : ""}showMsg('lg-quote-ok', 'Activation saved for ' + siteName);
             // 05 5.2: the activation PUT recomputes the verdict — keep the
             // preflight panel + badge in sync with the authoritative state.
             if (res.body && res.body.activation_preflight) { renderPreflight(res.body.activation_preflight); }
@@ -4964,7 +4967,7 @@ export const QUOTE_EDITOR_SCRIPT = `
           // report + the additive problems[] (C2 LIVE) — render BOTH in the
           // preflight panel (operator copy), never raw JSON.
           if (res.status === 409 && res.body && res.body.error === 'quote_activation_blocked') {
-            renderPreflight({ ok: false, blocks: res.body.blocks || [], problems: res.body.problems || [] });
+            renderPreflight({ ok: false, blocks: res.body.blocks || [], problems: res.body.problems || [] });${publish ? "\n            openPublishCheck();" : ""}
             showMsg('lg-quote-error', 'Cannot activate this funnel \\u2014 fix the blocking issues listed in the Activation preflight panel.');
             return;
           }
@@ -4972,10 +4975,10 @@ export const QUOTE_EDITOR_SCRIPT = `
         }).catch(function () {
           el.disabled = false;
           showMsg('lg-quote-error', 'Could not save activation for ' + siteName + '. Try again.');
-        });
+        });${publish ? "\n        });" : ""}
         return;
       }
-      if (el.hasAttribute('data-deactivate')) {
+      if (el.hasAttribute('data-deactivate')) {${publish ? "\n        if (publishBusy || !publishSites[siteId].enabled) return;\n        closePublishReview();\n        publishBusy = true;" : ""}
         // P8-6 N8 class sweep: third fire-and-forget reload. Its sibling (the
         // PUT above) reports both outcomes; this DELETE reported neither, so a
         // refused deactivation looked exactly like a successful one - on the
@@ -4989,20 +4992,20 @@ export const QUOTE_EDITOR_SCRIPT = `
         }).then(function (res) {
           if (!res.ok) {
             el.disabled = false;
-            showMsg('lg-quote-error', (res.body && res.body.error) ? res.body.error : 'Could not deactivate ' + siteName + '.');
+            ${publish ? "publishBusy = false;\n            " : ""}showMsg('lg-quote-error', (res.body && res.body.error) ? res.body.error : 'Could not deactivate ' + siteName + '.');
             return;
           }
           flashAfterReload('lg-quote-ok', 'Deactivated for ' + siteName + '.');
           window.location.reload();
         }).catch(function (err) {
           el.disabled = false;
-          showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error while deactivating ' + siteName + '.');
+          ${publish ? "publishBusy = false;\n          " : ""}showMsg('lg-quote-error', (err && err.message) ? err.message : 'Network error while deactivating ' + siteName + '.');
         });
       }
     });
   }
 
-  // --- analytics panel (§15.6 read-only) ------------------------------------
+  ${publish ? PUBLISH_CONTROLS_SCRIPT + "\n  " : ""}// --- analytics panel (§15.6 read-only) ------------------------------------
   var analyticsLoaded = false;
   function fmtPct(v) { var n = Number(v); if (!isFinite(n)) { return '\\u2014'; } return (n * 100).toFixed(2) + '%'; }
   function orDash(v) { if (v === null || v === undefined) { return '\\u2014'; } var n = Number(v); return isFinite(n) ? String(n) : '\\u2014'; }
@@ -5151,7 +5154,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     if (closestAttr(el, 'data-funnel-settings')) { return; }
     var id = el.id || '';
     if (NON_PERSISTED_IDS[id] === 1) { return; }
-    if (el.getAttribute('data-site-select') !== null || el.getAttribute('data-site-analytics') !== null) { return; }
+    if (el.getAttribute('data-site-select') !== null || el.getAttribute('data-site-analytics') !== null${publish ? " || el.hasAttribute('data-site-enabled') || el.hasAttribute('data-site-slug')" : ""}) { return; }
     if (el.getAttribute('data-alloc-input') !== null) { allocDirty = true; return; }
     if (VARIANT_FIELD_IDS[id] === 1) { markVariantDirty(); return; }
     // §10/§8.9 (S5.3): the lg-rule-list / lg-section-list ancestor walk went with
@@ -5163,7 +5166,7 @@ export const QUOTE_EDITOR_SCRIPT = `
   root.addEventListener('change', function (ev) { markDirtyFor(ev.target); });
   window.addEventListener('beforeunload', function (e) {
     var analyticsDraft = Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
-    if (dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft) { e.preventDefault(); e.returnValue = ''; return ''; }
+    if (dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft${publish ? " || hasSiteActivationDraft()" : ""}) { e.preventDefault(); e.returnValue = ''; return ''; }
   });
 
   // P8-6 N8: paint the parked outcome of whatever action caused THIS load.
@@ -7427,4 +7430,323 @@ export const QUOTE_EDITOR_SCRIPT = `
   window.addEventListener('scroll', function () { if (openMenuEl && openMenuAnchor) { positionAt(openMenuEl, openMenuAnchor); } }, true);
 }());
 `;
+}
+
+const PUBLISH_CONTROLS_SCRIPT = String.raw`
+  var publishSites, publishBusy, pendingPublish, originalOverrides;
+
+  function hasSiteActivationDraft() {
+    return Object.keys(publishSites || {}).some(function (id) {
+      var site = publishSites[id];
+      return site.toggle.checked !== site.enabled || (site.address.value !== site.slug && site.address.value.trim() !== site.slug);
+    });
+  }
+
+  function publishStatus() { return byId('lg-publish-status').getAttribute('data-effective-status'); }
+
+  function showPublishStatus(status) {
+    var group = byId('lg-publish-status');
+    group.setAttribute('data-effective-status', status);
+    Array.prototype.forEach.call(group.querySelectorAll('[data-publish-status]'), function (button) {
+      var selected = button.getAttribute('data-publish-status') === status;
+      button.setAttribute('aria-pressed', String(selected));
+      button.className = 'btn btn-sm ' + (selected ? 'btn-primary' : 'btn-outline');
+    });
+    var badge = root.querySelector('.lg-editor-head .badge');
+    if (badge) {
+      badge.textContent = status;
+      badge.className = 'badge badge-' + (status === 'active' ? 'published' : status);
+    }
+  }
+
+  function refreshPublishCheck() {
+    var check = byId('lg-publish-check');
+    if (!check) return;
+    var badge = byId('lg-publish-badge');
+    var label = 'Check unavailable';
+    if (badge) {
+      var blocked = badge.getAttribute('data-publish-verdict') === 'blocked';
+      var count = Number(badge.getAttribute(blocked ? 'data-publish-errors' : 'data-publish-warnings'));
+      label = blocked ? 'Blocked' : 'Ready';
+      if (count) label += ' · ' + count + (blocked ? ' error' : ' warning') + (count === 1 ? '' : 's');
+    }
+    check.querySelector('output').textContent = label;
+    byId('lg-publish-confirm').querySelector('[data-publish-anyway]').disabled = !badge || blocked;
+    if (blocked && pendingPublish) { closePublishReview(); openPublishCheck(); }
+  }
+
+  // The v2 inspector moves the original nodes between its catalogue tabs.
+  function revealPublishControl(control) {
+    var entry = control.closest('[data-insp-entry]');
+    var tab = control.closest('[data-insp-tab]');
+    if (entry && tab) {
+      var name = tab.getAttribute('data-insp-tab');
+      Array.prototype.find.call(entry.querySelectorAll('[data-insp-tab-btn]'), function (button) {
+        return button.getAttribute('data-insp-tab-btn') === name;
+      }).click();
+    } else {
+      activate('activation');
+    }
+    control.focus();
+  }
+
+  function openPublishCheck() {
+    revealPublishFixTarget('activation', '#lg-preflight-panel');
+  }
+
+  function checkAllowsPublish() {
+    var check = byId('lg-preflight-panel');
+    if (check && check.getAttribute('data-preflight-state') === 'pass') return true;
+    openPublishCheck();
+    return false;
+  }
+
+  function closePublishReview() {
+    pendingPublish = null;
+    byId('lg-publish-confirm').hidden = true;
+  }
+
+  function acceptSiteActivation(id, saved, analyticsChanged, submittedOverrides) {
+    var site = publishSites[id];
+    if (analyticsChanged) {
+      if (typeof submittedOverrides === 'string') originalOverrides[id] = submittedOverrides;
+      else delete originalOverrides[id];
+    }
+    site.enabled = saved.enabled;
+    site.slug = saved.slug || '';
+    site.link.setAttribute('href', saved.preview_url);
+    site.link.textContent = saved.preview_url;
+    Array.prototype.forEach.call(root.querySelectorAll('[data-site-select] option'), function (option) {
+      if (option.value !== id) return;
+      var badge = saved.enabled ? 'Active' : 'Activation off';
+      option.setAttribute('data-badge', badge);
+      option.textContent = site.name + ' — ' + badge;
+    });
+    if (publishStatus() !== 'archived') {
+      var live = Object.keys(publishSites).some(function (key) { return publishSites[key].enabled; });
+      showPublishStatus(live ? 'active' : 'draft');
+    }
+  }
+
+  function patchPublishStatus(status) {
+    // Same two PATCH actions as the Funnels list (ui-quotes.ts:404–432). The response
+    // contains effectiveQuoteStatus, including reactivation with zero live sites.
+    return fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId), {
+      method: 'PATCH', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ status: status })
+    }).then(function (response) {
+      return response.json().then(function (body) {
+        if (!response.ok) throw new Error(body.error || 'Could not change the funnel status.');
+        showPublishStatus(body.status);
+      });
+    });
+  }
+
+  function publishWrite(action) {
+    if (publishBusy) return;
+    publishBusy = true;
+    hideMsg('lg-quote-error');
+    hideMsg('lg-quote-ok');
+    action().catch(function (error) {
+      showMsg('lg-quote-error', error.message || 'Could not save. Try again.');
+    }).then(function () { publishBusy = false; });
+  }
+
+  // Only the top-level Analytics ID belongs to this editor. Keep the other JSON
+  // members verbatim, including numbers beyond the browser's integer precision.
+  function updateOriginalAnalytics(raw, analyticsId) {
+    var tokens = /"(?:\\.|[^"\\])*"|[\[\]{},]/g;
+    var start = raw.indexOf('{') + 1;
+    var members = [], depth = 0, match;
+    while ((match = tokens.exec(raw)) !== null) {
+      var marker = match[0];
+      if (marker === '{' || marker === '[') depth++;
+      if (marker === '}' || marker === ']') depth--;
+      if (!(marker === ',' && depth === 1) && !(marker === '}' && depth === 0)) continue;
+      var member = raw.slice(start, match.index);
+      var key = /^\s*("(?:\\.|[^"\\])*")\s*:/.exec(member);
+      if (key && JSON.parse(key[1]) !== 'ga4_measurement_id') members.push(member);
+      start = tokens.lastIndex;
+    }
+    if (analyticsId) members.push('"ga4_measurement_id":' + JSON.stringify(analyticsId));
+    return '{' + members.join(',') + '}';
+  }
+
+  function keepOriginalOverrides(id, payload, saved, editingAnalytics) {
+    if (!Object.prototype.hasOwnProperty.call(originalOverrides, id)) return;
+    var raw = originalOverrides[id];
+    var decoded = null;
+    try { decoded = JSON.parse(raw); } catch (error) {
+      if (editingAnalytics) throw new Error('The saved site settings cannot be read. Its Analytics ID could not be changed.');
+    }
+    if (JSON.stringify(decoded) !== JSON.stringify(saved)) throw new Error('The site settings changed. Reload to review them.');
+    if (editingAnalytics) {
+      if (isRecordVal(decoded)) payload.settings_overrides = updateOriginalAnalytics(raw, siteAnalyticsId(payload.settings_overrides));
+      return;
+    }
+    // quotes-handlers.ts jsonStringOrNull accepts raw JSON, but maps all whitespace to SQL NULL.
+    if (!raw.trim()) throw new Error('Save cannot preserve the stored settings for ' + publishSites[id].name + '. To turn it off, use Deactivate.');
+    payload.settings_overrides = raw;
+  }
+
+  function reviewSiteSave(id, payload, submit) {
+    if (publishBusy) return;
+    var site = publishSites[id];
+    var analyticsId = site.analytics && site.analytics.value.trim();
+    var analyticsChanged = siteAnalyticsEdited(site.analytics) && analyticsId !== siteAnalyticsId(siteOverrides[id]);
+    var slug = (payload.slug || '').trim();
+    if (site.enabled === payload.enabled && (site.slug === (payload.slug || '') || site.slug === slug) && !analyticsChanged) return;
+    closePublishReview();
+    try { keepOriginalOverrides(id, payload, siteOverrides[id], analyticsChanged); }
+    catch (error) { showMsg('lg-quote-error', error.message); return; }
+    if (!payload.enabled) { publishWrite(submit); return; }
+    if (!checkAllowsPublish()) return;
+
+    var title = byId('lg-quote-title').textContent;
+    var address = site.link.getAttribute('href').replace(/\/lg(?:\/[^/]*)?$/, '/lg') + (slug ? '/' + slug : '');
+    var changes = [title + ' will be live on ' + site.name + ' at ' + address + '.'];
+    if (publishStatus() === 'archived') changes.unshift('Reactivate ' + title + '.');
+    if (analyticsChanged) changes.push(analyticsId ? 'Analytics ID: ' + analyticsId : 'Remove the Analytics ID for this site.');
+    // L1's check projects liveChangeRows at activation.check.live_change.*.
+    Array.prototype.forEach.call(byId('lg-preflight-panel').querySelectorAll('[data-problem-severity="warning"]'), function (problem) {
+      var path = problem.getAttribute('data-problem-path');
+      if (path.indexOf('activation.check.live_change.') !== 0) return;
+      var message = problem.querySelector('.lg-problem-msg').textContent;
+      var sectionPrefix = 'activation.check.live_change.section.';
+      if (path.indexOf(sectionPrefix) === 0 && message.indexOf('This section ') === 0) {
+        var section = root.querySelector('[data-lib-card][data-section-public-id="' + publishSafeId(path.slice(sectionPrefix.length)) + '"]');
+        if (section) message = 'Section “' + section.getAttribute('data-section-name') + '” ' + message.slice('This section '.length);
+      }
+      changes.push(message);
+    });
+    var card = byId('lg-publish-confirm');
+    var list = card.querySelector('[data-publish-changes]');
+    clearChildren(list);
+    changes.forEach(function (message) {
+      var item = document.createElement('li');
+      item.textContent = message;
+      list.appendChild(item);
+    });
+    // The payload and callbacks belong to this row, even after the inspector
+    // returns the inputs to their other tabs at the end of the Save click.
+    var draftId = site.analytics && site.analytics.value;
+    pendingPublish = { site: site, confirm: function () {
+      if (!site.toggle.checked || site.address.value.trim() !== slug || (site.analytics && site.analytics.value !== draftId)) {
+        showMsg('lg-quote-error', 'The site settings changed. Save again to review them.');
+        return;
+      }
+      if (!checkAllowsPublish()) return;
+      publishWrite(function () {
+        return publishStatus() === 'archived' ? patchPublishStatus('active').then(submit) : submit();
+      });
+    } };
+    card.hidden = false;
+    revealPublishControl(card.querySelector('[data-publish-cancel]'));
+  }
+
+  function makePublishDraft(liveSites) {
+    var names = liveSites.map(function (site) { return site.name; });
+    if (!window.confirm('Make this funnel a draft? It will turn off on ' + names.join(', ') + '.')) return;
+    publishWrite(function () {
+      var path = '/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation';
+      // PUT replaces the whole activation. Read its saved slug and overrides,
+      // and never include unsaved edits from a Sites or Per site control.
+      return fetch(path, { credentials: 'same-origin' }).then(function (response) {
+        if (!response.ok) throw new Error('Could not read the live sites. Try again.');
+        return response.json();
+      }).then(function (body) {
+        var live = body.sites.filter(function (site) { return site.enabled; });
+        if (live.length !== liveSites.length || live.some(function (s) { return liveSites.indexOf(publishSites[s.site_id]) < 0; })) {
+          throw new Error('The live sites changed. Reload to review them.');
+        }
+        return live.reduce(function (previous, saved) {
+          return previous.then(function () {
+            var payload = { enabled: false, slug: saved.slug };
+            var overrides = saved.settings_overrides_json;
+            if (overrides != null) payload.settings_overrides = typeof overrides === 'string' ? JSON.stringify(overrides) : overrides;
+            keepOriginalOverrides(saved.site_id, payload, overrides, false);
+            return putJson(path + '/' + encodeURIComponent(saved.site_id), payload).then(function (result) {
+              if (!result.ok) throw new Error(result.body.error || 'Could not turn off ' + saved.site_name + '.');
+              var site = publishSites[saved.site_id];
+              if (site.address.value === site.slug) site.address.value = result.body.slug || '';
+              if (site.analytics) {
+                if (!siteAnalyticsEdited(site.analytics)) site.analytics.value = siteAnalyticsId(overrides);
+                site.analytics.setAttribute('value', siteAnalyticsId(overrides));
+              }
+              site.toggle.checked = false;
+              siteOverrides[saved.site_id] = overrides;
+              acceptSiteActivation(saved.site_id, result.body);
+              site.row.setAttribute('data-draft-saved', result.body.slug || '');
+              if (result.body.activation_preflight) renderPreflight(result.body.activation_preflight);
+            });
+          });
+        }, Promise.resolve());
+      });
+    });
+  }
+
+  function choosePublishStatus(target) {
+    if (publishBusy || target === publishStatus()) return;
+    closePublishReview();
+    var sites = Object.keys(publishSites).map(function (id) { return publishSites[id]; });
+    if (target === 'archived' || (target === 'draft' && publishStatus() === 'archived')) {
+      var archive = target === 'archived';
+      if (!window.confirm(archive ? 'Archive this funnel?' : 'Reactivate this funnel?')) return;
+      publishWrite(function () { return patchPublishStatus(archive ? 'archived' : 'active'); });
+      return;
+    }
+    if (target === 'draft') {
+      var live = sites.filter(function (site) { return site.enabled; });
+      if (!live.length) { showMsg('lg-quote-error', 'Reload to see which sites are live.'); return; }
+      makePublishDraft(live);
+      return;
+    }
+    if (!checkAllowsPublish()) return;
+    // Active is derived from a site. These are the operator's existing site
+    // controls; the preview-site selector never chooses a publication target.
+    var candidates = sites.filter(function (site) { return site.toggle.checked; });
+    if (candidates.length === 1) { candidates[0].save.click(); return; }
+    var first = candidates[0] || sites[0];
+    if (!first) { showMsg('lg-quote-error', 'No sites available.'); return; }
+    showMsg('lg-quote-ok', 'Turn on a site, choose its address, and save to publish.');
+    revealPublishControl(first.toggle);
+  }
+
+  function initPublishControls() {
+    publishSites = Object.create(null);
+    originalOverrides = JSON.parse(byId('lg-publish-status').getAttribute('data-original-overrides'));
+    Array.prototype.forEach.call(activationList.querySelectorAll('[data-site-id]'), function (row) {
+      var toggle = row.querySelector('[data-site-enabled]');
+      var address = row.querySelector('[data-site-slug]');
+      publishSites[row.getAttribute('data-site-id')] = {
+        row: row, name: siteRowName(row), enabled: toggle.checked, slug: address.value,
+        toggle: toggle, address: address, analytics: row.querySelector('[data-site-analytics]'),
+        link: row.querySelector('[data-preview-url]'), save: row.querySelector('[data-save-activation]')
+      };
+    });
+    var card = byId('lg-publish-confirm');
+    card.querySelector('[data-publish-cancel]').addEventListener('click', function () {
+      if (!pendingPublish) return;
+      var site = pendingPublish.site;
+      closePublishReview();
+      revealPublishControl(site.save);
+    });
+    card.querySelector('[data-publish-anyway]').addEventListener('click', function () {
+      if (!pendingPublish) return;
+      var review = pendingPublish;
+      closePublishReview();
+      revealPublishControl(review.site.save);
+      review.confirm();
+    });
+    byId('lg-publish-status').addEventListener('click', function (event) {
+      var target = event.target.getAttribute('data-publish-status');
+      if (target) choosePublishStatus(target);
+    });
+    refreshPublishCheck();
+  }
+`;
+
+export const QUOTE_EDITOR_SCRIPT = quoteEditorScript(false);
+export const PUBLISH_EDITOR_SCRIPT = quoteEditorScript(true);
 
