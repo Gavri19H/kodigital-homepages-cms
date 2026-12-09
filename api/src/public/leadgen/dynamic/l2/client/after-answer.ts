@@ -1,9 +1,9 @@
-import { CHOICE_SEL } from "../../../runtime/render";
+import { CHOICE_SEL, showRuntimeNotice } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { ACTION_OPEN_POPUP, GLOBAL_TEXT } from "../../shared/actions";
 import { fillSpans } from "../../shared/variables";
-import { planAfterAnswer } from "../shared/after-answer-plan";
+import { AFTER_ANSWER_TYPED_TYPES, planAfterAnswer } from "../shared/after-answer-plan";
 import { L2_KEYS, type AfterAnswer, type SpanText } from "../shared/types";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
@@ -11,9 +11,11 @@ type Component = LgComponentConfig & { dyn?: { [L2_KEYS.afterAnswer]?: AfterAnsw
 type Question = { key: string; comp: Component; cfg: AfterAnswer; previous?: unknown };
 
 const questions = new Map<HTMLElement, Question>();
+const continueTargets = new Map<HTMLElement, string>();
 let engine: LgDynEngineApi;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let pending = false;
+let jump: { from: number; to?: number } | undefined;
 let toast: HTMLElement | undefined;
 const openSheet = ".lg-dyn-popup--sheet[data-lg-dyn-popup-open]";
 
@@ -21,6 +23,7 @@ function clearFeedback(): void {
   if (timer !== undefined) clearTimeout(timer);
   timer = undefined;
   pending = false;
+  jump = undefined;
   if (toast?.parentNode) {
     toast.parentNode.removeChild(toast);
     toast.textContent = "";
@@ -30,6 +33,35 @@ function clearFeedback(): void {
 function rememberSelection(question: Question): void {
   const { type, internal_field } = question.comp;
   if (type === "MultiChoiceCardGroup" && internal_field) question.previous = engine.answers()[internal_field];
+}
+
+function screenIndex(id: string): number {
+  return engine.config.sections.findIndex(section => section.section_public_id === id &&
+    !("display_mode" in section && section.display_mode === "popup"));
+}
+
+function pageHasErrors(): boolean {
+  return engine.config.sections.some((section, i) => {
+    if ("display_mode" in section && section.display_mode === "popup") return false;
+    const el = engine.sectionEl(i);
+    return el && !el.hidden && (el.querySelector('[aria-invalid="true"]') ||
+      Array.from(el.querySelectorAll<HTMLElement>("[data-lg-error-for]")).some(slot => !slot.hidden));
+  });
+}
+
+// l4/client/nav.ts:99-109,187-197. Continue validates the page before goTo
+// takes the engine's Back path. A deferred attempt keeps its destination.
+function requestNext(screen?: string): void {
+  const from = engine.current();
+  jump = { from, to: screen === undefined ? undefined : screenIndex(screen) };
+  // The engine still has to apply the answer's visibility rules and may try its
+  // own auto-advance in this event. Both native select events also finish here.
+  timer = setTimeout(() => {
+    timer = undefined;
+    if (!jump || engine.current() !== from) return;
+    engine.next();
+    if (jump && pageHasErrors()) jump = undefined;
+  }, 0);
 }
 
 function captureChoice(this: HTMLElement, event: MouseEvent): void {
@@ -85,12 +117,21 @@ export const hooks: Partial<LgDynHooks> = {
   boot(api) {
     clearFeedback();
     questions.clear();
+    continueTargets.clear();
     engine = api;
   },
   decorateComponent(comp: Component, el) {
     const cfg = comp.dyn?.[L2_KEYS.afterAnswer];
+    if (!cfg?.then) return;
+    if (cfg.then === "go_to" && (comp.type === "MultiChoiceCardGroup" || AFTER_ANSWER_TYPED_TYPES.includes(comp.type))) {
+      // A restored answer and a group of fields can Continue without an
+      // answer event for this component (QuestionGrid has no answer key).
+      const target = cfg.go_to?.["*"];
+      if (target) continueTargets.set(el, target);
+      return;
+    }
     const key = comp.question_key || comp.internal_field;
-    if (!cfg || !key) return;
+    if (!key) return;
     const question = { key, comp, cfg };
     rememberSelection(question);
     questions.set(el, question);
@@ -103,6 +144,10 @@ export const hooks: Partial<LgDynHooks> = {
       if (question.key !== key || el.closest("[hidden]")) continue;
       const plan = planAfterAnswer(question.cfg, question.previous, value);
       question.previous = value;
+      if (question.cfg.then === "go_to") {
+        requestNext(plan.goTo);
+        return;
+      }
       if (plan.message) showToast(question.comp, el, plan.message);
       if (plan.popup) window.__LG_DYN__.actions[ACTION_OPEN_POPUP]?.({ section: plan.popup, via: "answer" });
       if (plan.moveAfterMs !== undefined) {
@@ -118,12 +163,39 @@ export const hooks: Partial<LgDynHooks> = {
       return;
     }
   },
-  beforeNext() {
-    if (pending) return false;
+  beforeNext(index) {
+    if (pending || (jump && timer !== undefined)) return false;
+    const requested = jump;
+    jump = undefined;
+    let to = requested?.to;
+    if (requested) {
+      if (requested.from !== index) return;
+    } else {
+      for (const [el, target] of continueTargets) {
+        if (!el.closest("[hidden]")) {
+          to = screenIndex(target);
+          break;
+        }
+      }
+    }
+    if (to === undefined) return;
+    if (to >= 0 && to !== index && engine.sectionEl(to)?.hidden) engine.goTo(to);
+    if (engine.current() === index) {
+      const el = engine.sectionEl(index);
+      if (el) showRuntimeNotice(el, "That screen is unavailable.");
+    }
+    return false;
   },
   // Opening a pop-up enters its section, even when L2 showed the message first.
   screenEnter: liftInlineMessage,
-  screenLeave: clearFeedback,
+  screenLeave(index) {
+    // As in l4/client/nav.ts:203-208, a sibling disappearing on this page
+    // does not cancel the question's navigation.
+    if (!jump || jump.from === index) clearFeedback();
+  },
+  back() {
+    if (jump) clearFeedback();
+  },
 };
 
 export const css = `
