@@ -1,12 +1,15 @@
+import { parseSnapshot } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import { POPUP_ENDED_EVENT } from "../../l7/popups-model";
 import { DYN_ADS_GLOBAL, DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEST_TOKEN } from "../../shared/actions";
 import type { AdIds } from "../../shared/attribution";
+import { base64UrlDecode, type TestTokenClaims } from "../../shared/test-visit";
 import { AB_REPORT_NAME, abReportName, type AbNameFlow } from "./ab-name";
 import { captureAttribution, type AttributionFlow } from "./attribution";
 import { createBack, OPENED_WITH_BACK, SCREEN_REPORT_NAME, screenPlan, type ScreenFlow } from "./back";
 import { fillFromLink, linkValues, type PrefillFlow } from "./prefill";
 import { mirror, restoreBeforeBoot, type ProgressConfig, type ProgressFlow } from "./progress";
-import { safeStorage } from "./store";
+import { readJson, safeStorage, writeItem } from "./store";
 
 declare const window: Window & {
   __LG_DYN__: LgDynRuntime;
@@ -24,6 +27,59 @@ function visitorUuid(): string {
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
   const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
+
+// Server readers verify the signature. The pack reads the options for this browser's visit.
+function linkClaims(token: string | null): Partial<TestTokenClaims> | undefined {
+  if (!token) return;
+  const [payload, signature, extra] = token.split(".");
+  if (!payload || !signature || extra !== undefined) return;
+  try {
+    return JSON.parse(new TextDecoder().decode(base64UrlDecode(payload)));
+  } catch {
+    return;
+  }
+}
+
+function removeMatching(storage: Storage | undefined, matches: (key: string, store: Storage) => boolean): void {
+  if (!storage) return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (key !== null && matches(key, storage)) keys.push(key);
+    }
+    for (const key of keys) storage.removeItem(key);
+  } catch {
+    // A denied storage area must not prevent the funnel from starting.
+  }
+}
+
+function clearSavedVisit(config: ProgressConfig, quoteNumber: number, local?: Storage, session?: Storage): void {
+  const quote = config.quote_id;
+  const progressKey = "lgd:p:" + quote;
+  // A runtime snapshot identifies its variant. The quote's mirror can identify a previous A/B version too.
+  const remembered = readJson<{ v?: { tuple?: { funnel_variant_id?: string } } }>(local, progressKey);
+  const variants = new Set([config.funnel_variant_id, remembered?.v?.tuple?.funnel_variant_id]);
+  const timerPrefix = "lgd:t:" + quote + ":";
+  removeMatching(local, key => key === progressKey || key === progressKey + ":purchase" ||
+    key === "lg-dyn-l7:" + quote || key === "lg_dyn_l9_paid:" + quote || key.startsWith(timerPrefix));
+  removeMatching(session, (key, store) => {
+    if (key.startsWith("lg:")) {
+      const snapshot = parseSnapshot(store.getItem(key));
+      return snapshot !== null && variants.has(snapshot.tuple.funnel_variant_id);
+    }
+    if (key === "lg_dyn_l9_pending") {
+      try {
+        return JSON.parse(store.getItem(key) ?? "null")?.quote === quote;
+      } catch {
+        return false;
+      }
+    }
+    // A previously forced offer for this quote must not override the new link's choice.
+    if (key === "lg_dyn_offer") return linkClaims(store.getItem(key))?.q === quoteNumber;
+    return key === "lgd:test" || (key.startsWith("lg_dyn_l9_") && key.split(":")[1] === quote);
+  });
 }
 
 function load(): void {
@@ -44,6 +100,22 @@ function load(): void {
   const progress = { config, flow, local, session };
   const now = Date.now();
   const search = window.location.search;
+  const params = new URLSearchParams(search);
+  const token = params.get("lg_test");
+  const claims = linkClaims(token);
+  let attributionSearch = search;
+  let unmarkedOffer: string | null = null;
+  if (claims?.fresh === true) {
+    if (claims.test === false) {
+      // An unmarked link uses lg_test only for its one-time reset.
+      params.delete("lg_test");
+      attributionSearch = params.toString();
+    }
+    if (typeof claims.q === "number" && typeof claims.exp === "number" && claims.exp > now / 1000) {
+      clearSavedVisit(config, claims.q, local, session);
+      if (claims.test === false && claims.force_offer) unmarkedOffer = token;
+    }
+  }
   let consumedScreen: string | undefined;
   if (flow.remember || flow.links?.length) {
     // Deferred packs run at interactive, before the engine's DOMContentLoaded scan.
@@ -60,7 +132,7 @@ function load(): void {
     }
   }
   const ready = captureAttribution({
-    flow, search, host: window.location.origin, referrer: document.referrer, cookie,
+    flow, search: attributionSearch, host: window.location.origin, referrer: document.referrer, cookie,
     setCookie: value => { document.cookie = value; },
     local, session, now, uuid: visitorUuid,
   });
@@ -84,10 +156,12 @@ function load(): void {
   if (removeScreen || url.searchParams.has("lg_test")) {
     if (removeScreen) url.searchParams.delete("lg_screen");
     url.searchParams.delete("lg_test");
+    if (unmarkedOffer) url.searchParams.set("lg_offer", unmarkedOffer);
     try {
       window.history.replaceState(window.history.state, "", url.href);
     } catch {
-      // A restricted history API does not prevent lane registration.
+      // Checkout also reads this tab key when the address cannot be updated (l9/client/offer.ts).
+      if (unmarkedOffer) writeItem(session, "lg_dyn_offer", unmarkedOffer);
     }
   }
   const hooks: Partial<LgDynHooks> = {};
@@ -122,16 +196,23 @@ function load(): void {
 function screenHooks(hooks: Partial<LgDynHooks>, flow: ScreenFlow, store: Record<string, unknown>, byBack: boolean): void {
   let closedByBack = false;
   // A pop-up answers Back by closing; it can finish closing before this pack runs.
-  window.addEventListener("popup_closed", event => {
+  function popupEnded(event: Event) {
     if ((event as CustomEvent<{ reason?: string }>).detail?.reason !== "back") return;
     closedByBack = true;
     setTimeout(() => { closedByBack = false; }, 0);
-  });
+  }
+  window.addEventListener("popup_closed", popupEnded);
+  window.addEventListener(POPUP_ENDED_EVENT, popupEnded);
   hooks.boot = engine => {
     const plan = screenPlan(engine.config.sections, flow);
     if (plan.names.size) {
       Object.defineProperty(store, SCREEN_REPORT_NAME, {
-        configurable: true, enumerable: true, get: () => plan.names.get(engine.current()),
+        configurable: true, enumerable: true, get() {
+          // A deferred answer carries the page it left. Walk analytics.ts:1596
+          // attributes quiz_answer to the question's step.
+          const source = typeof store["ready:m_question_key"] === "string" && store["ready:m_screen_id"];
+          return typeof source === "string" ? flow.screens?.find(s => s.section === source)?.report_name : plan.names.get(engine.current());
+        },
       });
     }
     const backs = createBack({

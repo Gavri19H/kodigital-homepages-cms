@@ -1,3 +1,4 @@
+import type { PublicSectionComponent } from "../../config-dto";
 import { defaultFunnelDesign } from "../../designs/default-funnel/tokens";
 import type { DynIssue, DynThemeGroupDef } from "../registry";
 
@@ -70,6 +71,32 @@ export function motionThemeCssVars(value: Record<string, unknown>): Record<strin
 const pendingCss = `[data-lg-motion="pending"]{opacity:0}
 [data-lg-motion="pending"]:not([data-lg-motion-armed]){animation:lg-dyn-failsafe 0s 10s forwards}`;
 
+function pendingMedia(theme?: Record<string, unknown>): string {
+  return "(scripting: enabled)" + (theme?.reduce === false ? "" : " and (prefers-reduced-motion: no-preference)");
+}
+
+// The server marks every scheduled part pending. Only the projected config
+// distinguishes a loop with no entrance from a part that should start hidden.
+export function firstScreenMotionCss(parts: readonly PublicSectionComponent[], theme?: Record<string, unknown>): string {
+  const selectors: string[] = [];
+  function visit(part: PublicSectionComponent): void {
+    part.children?.forEach(visit);
+    const motion = part.dyn?.motion;
+    if (!motion || typeof motion !== "object") return;
+    // A turn-on effect alone has no pending marker (motion-option.ts).
+    if ("turns" in motion && Object.keys(motion).length === 1) return;
+    // Projection omits the default "Follow theme" choice.
+    const enter = "enter" in motion ? motion.enter : theme?.enter;
+    const id = part.dyn_id ?? part.question_id;
+    if (enter !== "none" || typeof id !== "string" || !id) return;
+    const attr = part.dyn_id ? "data-lg-dyn-id" : "data-question-id";
+    const cssId = id.replace(/[^a-zA-Z0-9_-]/gu, char => `\\${char.codePointAt(0)!.toString(16)} `);
+    selectors.push(`[data-lg-index="0"] [${attr}="${cssId}"][data-lg-motion="pending"]`);
+  }
+  parts.forEach(visit);
+  return selectors.length ? `@media ${pendingMedia(theme)}{${selectors.join(",")}{opacity:1;animation:none}}` : "";
+}
+
 const animationCss = `@keyframes lg-dyn-enter{from{opacity:var(--lg-dyn-motion-from-opacity);transform:var(--lg-dyn-motion-from)}to{opacity:1;transform:none}}
 @keyframes lg-dyn-screen{from{opacity:var(--lg-dyn-motion-screen-opacity);transform:var(--lg-dyn-motion-screen-from)}to{opacity:1;transform:none}}
 @keyframes lg-dyn-pulse{50%{transform:scale(1.04)}}
@@ -100,8 +127,7 @@ const reducedMotionCss = `
 
 export function motionThemeCss(value: Record<string, unknown>): string {
   const respectReduce = value.reduce !== false;
-  const hideWhen = "(scripting: enabled)" + (respectReduce ? " and (prefers-reduced-motion: no-preference)" : "");
-  return `@media ${hideWhen}{${pendingCss}}` + animationCss
+  return `@media ${pendingMedia(value)}{${pendingCss}}` + animationCss
     + (value.selected === "outline" ? outlineCss : "") + (respectReduce ? reducedMotionCss : "");
 }
 
