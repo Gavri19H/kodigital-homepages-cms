@@ -1,20 +1,371 @@
 import { CATALOGUE } from "./catalogue.generated";
+import { escapeHtml } from "../../templates/layout";
+import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
+import { widgetClientTable, widgetServerHtml } from "./adapter";
+import { collect, isUnchanged, load, touch } from "./binder";
+import { renderControl, renderTabStrip } from "./render";
+import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import type { Binding, CatalogueControl, ControlId, InspectorContext } from "./types";
+import { inspectorWidgets } from "./widgets";
+
+function mergedBindings(): Record<ControlId, Binding> {
+  return Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings));
+}
+
+function mergedTypeMap(): Record<string, string> {
+  return Object.assign(Object.create(null), ...TYPE_MAPS);
+}
+
+function flattenControls(controls: readonly CatalogueControl[]): CatalogueControl[] {
+  return controls.flatMap(control => control.items ? [control, ...flattenControls(control.items)] : [control]);
+}
+
+// Also embedded in the client so a saved node resolves identically on both sides.
+function resolveEntry(typeMap: Record<string, string>, node: { type: string; props?: Record<string, unknown> }): string | null {
+  if (!node || !node.type) return null;
+  var kind = node.props && node.props.kind;
+  if (typeof kind === "string") {
+    var variant = node.type + ":" + kind;
+    if (Object.prototype.hasOwnProperty.call(typeMap, variant)) return typeMap[variant]!;
+  }
+  return Object.prototype.hasOwnProperty.call(typeMap, node.type) ? typeMap[node.type]! : "part-older";
+}
 
 export function renderInspectorV2(ctx: InspectorContext): string {
-  return "";
+  const bindings = mergedBindings();
+  const widgets = new Map(inspectorWidgets().map(def => [escapeHtml(def.id), def]));
+  const panels = CATALOGUE.filter(entry => entry.kind === "part").map(entry => {
+    const tabs = entry.tabs.map((tab, index) => {
+      const fields = entry.controls.filter(c => c.tab === tab).map(c => renderControl(c, bindings[c.id])).join("");
+      return `<section data-insp-tab="${escapeHtml(tab)}"${index ? " hidden" : ""}>${fields}</section>`;
+    });
+    return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden>${renderTabStrip(entry)}${tabs.join("")}</div>`;
+  }).join("");
+  // renderControl also renders nested groups. Fill only its bound slot tags,
+  // after rendering, so the widget's own markup never undergoes substitution.
+  const filled = panels.replace(/<div data-insp-widget-slot="([^"]+)" data-insp-covers="[^"]*">/g, (tag, id: string) => {
+    const def = widgets.get(id);
+    return def ? tag + widgetServerHtml(def) : tag;
+  });
+  const quote = ctx.quoteId === null ? "" : ` data-insp-quote-id="${escapeHtml(ctx.quoteId)}"`;
+  return `<div class="lg-insp" data-insp-root data-insp-live="${ctx.live}"${quote}>${filled}</div>`
+    + `<script type="application/json" id="lg-inspector-bootstrap">${inspectorBootstrapJson()}</script>`;
 }
 
 export function inspectorClientScript(): string {
-  return "";
+  const bindings = mergedBindings();
+  const drawn: Record<string, unknown> = Object.create(null);
+  for (const entry of CATALOGUE) {
+    for (const control of flattenControls(entry.controls)) {
+      const binding = bindings[control.id];
+      if (binding?.kind === "scalar" && binding.seed === "drawn") drawn[control.id] = control.drawn;
+    }
+  }
+  return `
+(function () {
+  var root = document.querySelector('[data-insp-root]');
+  var boot = document.getElementById('lg-inspector-bootstrap');
+  if (!root || !boot) return;
+  var data = JSON.parse(boot.textContent);
+  var drawnSeeds = ${jsonForScriptTag(drawn)};
+  var resolveEntry = ${resolveEntry.toString()};
+  var load = ${load.toString()};
+  var touch = ${touch.toString()};
+  var isUnchanged = ${isUnchanged.toString()};
+  var binderCollect = ${collect.toString()};
+  var live = root.getAttribute('data-insp-live') === 'true';
+  var quote = root.getAttribute('data-insp-quote-id');
+  var widgets = Object.create(null);
+  var entries = Object.create(null);
+  var activeRecord, panel, state, lastCollected;
+  var fields = Object.create(null);
+  var bindings = Object.create(null);
+  var populating = false;
+
+  function each(el, selector, fn) {
+    Array.prototype.forEach.call(el.querySelectorAll(selector), fn);
+  }
+  function cloneRecord(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+  function own(record, key) {
+    return record != null && Object.prototype.hasOwnProperty.call(record, key);
+  }
+  function readPath(record, path) {
+    return path.split('.').reduce(function (parent, key) {
+      return own(parent, key) ? parent[key] : undefined;
+    }, record);
+  }
+  function put(record, key, value) {
+    Object.defineProperty(record, key, { value: value, writable: true, configurable: true, enumerable: true });
+  }
+  function writePath(record, path, value) {
+    var keys = path.split('.');
+    for (var i = 0; i < keys.length - 1; i++) {
+      var key = keys[i];
+      if (!own(record, key) || !record[key] || typeof record[key] !== 'object') {
+        if (value === undefined) return;
+        put(record, key, {});
+      }
+      record = record[key];
+    }
+    var last = keys[keys.length - 1];
+    if (value === undefined) delete record[last];
+    else put(record, last, cloneRecord(value));
+  }
+  function replaceFields(record, source) {
+    Object.keys(record).forEach(function (key) { delete record[key]; });
+    Object.keys(source).forEach(function (key) { put(record, key, source[key]); });
+  }
+  function widget(id, impl) {
+    widgets[id] = impl;
+  }
+  function widgetContext(id) {
+    return { owner: 'part', quoteId: quote === null ? null : Number(quote), live: live,
+      controlId: id, config: data.bindings[id].config };
+  }
+  function populateWidget(id, field, binding, record) {
+    var slot = field.querySelector('[data-insp-widget-slot]');
+    var impl = widgets[binding.widget];
+    if (!slot || !impl) return;
+    var ctx = widgetContext(id);
+    if (slot.inspectorMounted !== impl) {
+      if (impl.mount) impl.mount(slot, ctx);
+      slot.inspectorMounted = impl;
+    }
+    if (impl.populate) impl.populate(record, slot, ctx);
+  }
+  function acceptsType(binding, type) {
+    return !binding.forTypes || binding.forTypes.indexOf(type) !== -1;
+  }
+  function press(field, label) {
+    each(field, '[data-insp-option]', function (button) {
+      button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option') === label));
+    });
+  }
+  function populateScalar(id, field, binding, record) {
+    // Decorations belong to one value/selection. Start the next populate
+    // from the renderer's original scalar before asking the widgets again.
+    if (field.inspectorPlainHtml !== undefined) {
+      field.innerHTML = field.inspectorPlainHtml;
+      delete field.inspectorPlainHtml;
+    }
+    var stored = readPath(record, binding.path);
+    var value = stored === undefined ? binding.absentOption : stored;
+    var custom = false;
+    if (stored !== undefined && binding.valueMap) {
+      var match = binding.valueMap.find(function (item) {
+        return JSON.stringify(item.stored) === JSON.stringify(stored);
+      });
+      value = match && match.option;
+      custom = !match;
+    } else if (typeof stored === 'number' && binding.number && binding.number.scale) {
+      value = stored / binding.number.scale;
+    }
+    var locked = live && binding.lock && !state.touched.has('unlock:' + binding.path);
+    if (custom || locked) field.inspectorPlainHtml = field.innerHTML;
+    var input = field.querySelector('[data-insp-input]');
+    var type = field.getAttribute('data-insp-type');
+    if (type === 'chips' || type === 'pics') press(field, value);
+    else if (input && type === 'toggle') input.checked = stored === true;
+    else if (input) input.value = value == null ? '' : String(value);
+    if (custom && widgets['custom-kept'] && widgets['custom-kept'].populate) {
+      widgets['custom-kept'].populate(record, field, { controlId: id, value: stored });
+    }
+    if (locked) {
+      each(field, '[data-insp-input], [data-insp-option]', function (el) { el.setAttribute('disabled', ''); });
+      if (widgets.lock && widgets.lock.populate) {
+        widgets.lock.populate(record, field, { controlId: id, path: binding.path, fields: binding.lock.fields });
+      }
+    }
+  }
+  function inputValue(type, value, binding) {
+    if (value === undefined) return undefined;
+    if (type === 'toggle' && binding && binding.valueMap) {
+      var match = binding.valueMap.find(function (item) { return item.stored === value; });
+      return match ? match.option : binding.absentOption;
+    }
+    if (type === 'num') return value === '' || !isFinite(Number(value)) ? undefined : Number(value);
+    return value;
+  }
+  function readControl(id) {
+    var field = fields[id];
+    if (!field) return undefined;
+    var type = field.getAttribute('data-insp-type');
+    if (type === 'chips' || type === 'pics') {
+      var pressed = field.querySelector('[data-insp-option][aria-pressed="true"]');
+      return pressed ? pressed.getAttribute('data-insp-option') : undefined;
+    }
+    var input = field.querySelector('[data-insp-input]');
+    return input && inputValue(type, type === 'toggle' ? input.checked : input.value, data.bindings[id]);
+  }
+  function updateVisibility() {
+    Object.keys(bindings).forEach(function (id) {
+      var condition = bindings[id].showIf;
+      if (condition) fields[id].hidden = condition.equals.indexOf(readControl(condition.control)) === -1;
+    });
+  }
+  function populate(entryId, record) {
+    var next = entries[entryId];
+    if (panel && panel !== next) panel.hidden = true;
+    if (record !== activeRecord || panel !== next || !state) {
+      state = record ? load(record, { live: live }) : null;
+      lastCollected = null;
+    }
+    activeRecord = record;
+    panel = next;
+    fields = Object.create(null);
+    bindings = Object.create(null);
+    if (!record || !panel) return;
+    panel.hidden = false;
+    populating = true;
+    try {
+      each(panel, '[data-insp-control]', function (field) {
+        var id = field.getAttribute('data-insp-control');
+        var binding = data.bindings[id];
+        fields[id] = field;
+        if (!binding) return;
+        if (binding.kind === 'widget') {
+          // The binder calls back by widget key. Scope it to this slot so
+          // two uses of one widget can have different controls and config.
+          bindings[id] = { kind: 'widget', widget: id, covers: [id].concat(binding.covers), owns: binding.owns };
+          populateWidget(id, field, binding, record);
+        } else if (binding.kind === 'scalar') {
+          field.hidden = !acceptsType(binding, record.type);
+          if (!field.hidden) {
+            bindings[id] = binding;
+            populateScalar(id, field, binding, record);
+          }
+        }
+      });
+      updateVisibility();
+    } finally { populating = false; }
+  }
+  // collectSection can install the returned object in the component tree.
+  // Rebase only when the caller actually uses it. A read-only collect must
+  // still allow a subsequent selection change to commit to the original.
+  function acceptCollected(record) {
+    if (!lastCollected || lastCollected.record !== record) return;
+    state = load(record, { live: live });
+    state.touched = lastCollected.touched;
+    activeRecord = record;
+    lastCollected = null;
+  }
+  function onInput(id) {
+    if (!state || populating) return;
+    if (lastCollected && typeof selectedNode === 'function') acceptCollected(selectedNode());
+    touch(state, id);
+    if (lastCollected) lastCollected.touched.add(id);
+    var slot = fields[id] && fields[id].querySelector('[data-insp-widget-slot]');
+    if (slot && slot.inspectorRememberEdit) slot.inspectorRememberEdit();
+    updateVisibility();
+  }
+  function edits() {
+    return binderCollect(state, bindings, readControl, function (id, scratch) {
+      var impl = widgets[data.bindings[id].widget];
+      var slot = fields[id].querySelector('[data-insp-widget-slot]');
+      if (slot && impl && impl.collect) impl.collect(scratch, slot, widgetContext(id));
+    });
+  }
+  function applyEdits(record, result) {
+    result.paths.forEach(function (path) { writePath(record, path, readPath(result.record, path)); });
+  }
+  function collectRecord(record) {
+    acceptCollected(record);
+    if (!state || record !== activeRecord) return { record: record, changed: false };
+    var result = edits();
+    // The canvas may have edited siblings or children since this selection.
+    // Preserve those edits when the Studio takes the returned record.
+    if (!isUnchanged(state, record)) {
+      var current = cloneRecord(record);
+      applyEdits(current, result);
+      result.record = current;
+    }
+    if (result.changed) {
+      var touched = new Set();
+      state.touched.forEach(function (id) { if (id.indexOf('unlock:') === 0) touched.add(id); });
+      lastCollected = { record: result.record, touched: touched };
+    }
+    return { record: result.record, changed: result.changed };
+  }
+  function select(node) {
+    if (state) {
+      // As in studio-slots.ts:197-201, flush change while the outgoing DOM
+      // still belongs to this record.
+      var focused = document.activeElement;
+      if (activeRecord !== node && focused && panel && panel.contains(focused)) focused.blur();
+      applyEdits(activeRecord, edits());
+    }
+    state = null;
+    populate(resolveEntry(data.typeMap, node), node);
+  }
+  function seedNewPart(type) {
+    var entry = data.entries[resolveEntry(data.typeMap, { type: type })];
+    var record = {};
+    if (!entry) return record;
+    var fromDrawing = Object.create(null);
+    var values = Object.create(null);
+    entry.controls.forEach(function (control) {
+      var id = control.id;
+      var binding = data.bindings[id];
+      if (!binding || binding.kind !== 'scalar' || !binding.seed || binding.owner !== 'part' ||
+          binding.path.indexOf('props.') !== 0 || !acceptsType(binding, type)) return;
+      if (binding.seed === 'drawn') {
+        fromDrawing[id] = binding;
+        values[id] = inputValue(control.t, drawnSeeds[id], binding);
+      } else writePath(record, binding.path, binding.seed.value);
+    });
+    var fresh = load(record, { live: false });
+    Object.keys(fromDrawing).forEach(function (id) { touch(fresh, id); });
+    return binderCollect(fresh, fromDrawing, function (id) { return values[id]; }).record.props || {};
+  }
+
+  each(root, '[data-insp-entry]', function (el) { entries[el.getAttribute('data-insp-entry')] = el; });
+  function edited(event) {
+    var field = event.target.closest('[data-insp-control]');
+    if (!field || field.closest('[data-insp-entry]') !== panel || event.target.disabled) return;
+    onInput(field.getAttribute('data-insp-control'));
+  }
+  root.addEventListener('input', edited);
+  root.addEventListener('change', edited);
+  root.addEventListener('click', function (event) {
+    if (!panel || event.target.closest('[data-insp-entry]') !== panel || populating) return;
+    var tab = event.target.closest('[data-insp-tab-btn]');
+    if (tab) {
+      var name = tab.getAttribute('data-insp-tab-btn');
+      each(panel, '[data-insp-tab]', function (el) { el.hidden = el.getAttribute('data-insp-tab') !== name; });
+      each(panel, '[data-insp-tab-btn]', function (el) { el.setAttribute('aria-selected', String(el === tab)); });
+      return;
+    }
+    var button = event.target.closest('[data-insp-option]');
+    var field = button && button.closest('[data-insp-control]');
+    if (!field || button.disabled || button.hasAttribute('disabled')) return;
+    var id = field.getAttribute('data-insp-control');
+    if (!bindings[id] || bindings[id].kind !== 'scalar') return;
+    press(field, button.getAttribute('data-insp-option'));
+    onInput(id);
+  });
+  window.__LG_INSPECTOR__ = { widget: widget, select: select, populate: populate, onInput: onInput,
+    collect: collectRecord, seedNewPart: seedNewPart };
+  ${widgetClientTable()}
+}());`;
 }
 
 export function inspectorBootstrapJson(): string {
-  return "";
+  const entries = Object.fromEntries(CATALOGUE.map(entry => [entry.id, {
+    tabs: entry.tabs,
+    controls: flattenControls(entry.controls).map(({ id, t, label, options }) => ({ id, t, label, options: options ?? [] })),
+  }]));
+  const widgets = inspectorWidgets().map(({ id, owns, source }) => ({
+    id, owns, kind: source.kind,
+    ...(source.kind === "legacy-dom" && { selector: source.selector }),
+    ...(source.kind === "dyn-group" && { groupKey: source.groupKey }),
+  }));
+  return jsonForScriptTag({ entries, bindings: mergedBindings(), typeMap: mergedTypeMap(), widgets });
 }
 
 export function entryForNode(node: { type: string; props?: Record<string, unknown> }): string | null {
-  return null;
+  return resolveEntry(mergedTypeMap(), node);
 }
 
 export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
