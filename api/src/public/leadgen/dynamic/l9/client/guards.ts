@@ -173,7 +173,7 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     const interval = product?.interval;
     const code = answer.applied.code;
     const values: Facts = {
-      chosen_plan: product?.name, plan_id: product?.id, plan_key: product?.key,
+      chosen_plan: product?.name, plan_id: product?.id, plan_key: product?.key, plan_type: product?.plan_type,
       price: price ? displayAmount(price.cents, currency) : undefined,
       regular_price: product ? displayAmount(product.regular_cents, currency) : undefined,
       plan_days: interval && interval.unit !== "once" ? interval.count * (interval.unit === "week" ? 7 : 30) : undefined,
@@ -223,12 +223,15 @@ export function createCheckoutGuards(runtime: LgDynRuntime) {
     // can publish its offer amount here only when that same code describes it.
     const { transactionId, amount, currency } = primaryCharge() ?? {};
     const chargedCurrency = currency ?? (mode === "one_tap" ? undefined : addonCurrency ?? plan?.answer?.currency.code);
+    const hasPurchased = primaryPaid || !!purchase;
+    // Keep the existing publication order when the picked plan supplies plan_type before payment.
+    const { plan_type: selectedPlanType, ...selected } = currentSelection();
     const values: Facts = {
-      ...currentSelection(), has_purchased: primaryPaid || !!purchase,
+      ...selected, has_purchased: hasPurchased,
       transaction_id: transactionId, charged_amount: amount, charged_currency: chargedCurrency,
       addon_name: (paidAddon ? addonName : undefined) ?? addonProduct?.name,
       addon_amount: paidAddon ? latestAmount : addonPrice && addonCurrency === chargedCurrency ? addonPrice.cents / 100 : undefined,
-      plan_type: planType, first_purchase: firstPurchase,
+      plan_type: hasPurchased ? planType : selectedPlanType, first_purchase: firstPurchase,
       payment_method: paymentMethod, card_funding: cardFunding,
       predicted_value: predictedValue ?? latestAmount, payment_error: services.state.lastError,
     };
