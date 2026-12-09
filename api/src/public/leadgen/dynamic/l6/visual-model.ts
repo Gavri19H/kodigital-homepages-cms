@@ -62,6 +62,7 @@ type Bars = {
   value_position?: "end_row" | "inside_bar" | "above_bar";
 };
 type Zone = { upto: number; label: string; tone?: "good" | "mid" | "bad" | "highlight" };
+type ZoneMessage = { zone: number; message: string };
 type Scale = {
   zones: Zone[]; you_label: string;
   bubble?: "after_marker" | "with_marker";
@@ -72,6 +73,7 @@ type Scale = {
   show_title_page?: boolean;
   numbers_under_zone?: boolean;
   your_zone_label?: "bold" | "same_as_others";
+  zone_messages?: ZoneMessage[];
 };
 type CycleNode = { label: string; lit: VisualCond };
 type Cycle = {
@@ -404,7 +406,35 @@ const readZones: Reader<Zone[]> = (value, path, issues) => {
   })(value, path, issues);
 };
 
-const readScale = object("Scale settings", defaultScale, {
+function readZoneMessages(rows: unknown, path: string, issues: Issue[] | undefined, zoneCount: number): ZoneMessage[] | undefined {
+  if (!Array.isArray(rows)) return invalid(path, "Enter a list of zone messages.", issues);
+  const messages: ZoneMessage[] = [];
+  for (const [index, row] of rows.entries()) {
+    const name = `Zone message row ${index + 1}`;
+    const rowPath = `${path}[${index}]`;
+    if (!isRecord(row)) return invalid(rowPath, `${name} needs a zone and a message.`, issues);
+    const extra = Object.keys(row).find(key => key !== "zone" && key !== "message");
+    if (extra !== undefined) {
+      issues?.push({ path: `${rowPath}.${extra}`, code: "unknown_visual_field", message: `${name} has no field named '${extra}'.` });
+      return undefined;
+    }
+    const zone = hasField(row, "zone") ? row.zone : undefined;
+    if (!isNumber(zone) || !Number.isInteger(zone) || zone < 0 || zone >= zoneCount) {
+      return invalid(`${rowPath}.zone`, `Choose a zone from this scale for row ${index + 1}.`, issues);
+    }
+    if (messages.some(previous => previous.zone === zone)) {
+      return invalid(`${rowPath}.zone`, `${name} uses a zone that already has a message.`, issues);
+    }
+    const raw = hasField(row, "message") ? row.message : undefined;
+    const message = text(`The message in row ${index + 1}`, 500)(raw, `${rowPath}.message`, issues);
+    if (message === undefined) return undefined;
+    if (!message.trim()) return invalid(`${rowPath}.message`, `Enter a message in row ${index + 1}.`, issues);
+    messages.push({ zone, message });
+  }
+  return messages;
+}
+
+const scaleFields: Fields<Omit<Scale, "zone_messages">> = {
   zones: readZones,
   you_label: text("The scale marker label", 40),
   bubble: optional(choice("scale bubble timing", ["after_marker", "with_marker"])),
@@ -415,7 +445,20 @@ const readScale = object("Scale settings", defaultScale, {
   show_title_page: optional(flag("Show the title on the page")),
   numbers_under_zone: optional(flag("Numbers under the zone edges")),
   your_zone_label: optional(choice("visitor's zone label style", ["bold", "same_as_others"])),
-});
+};
+
+const readScale: Reader<Scale> = (value, path, issues) => {
+  if (!isRecord(value) || !hasField(value, "zone_messages")) {
+    return readFields(value, path, issues, "Scale settings", scaleFields, defaultScale());
+  }
+  const storedZones = hasField(value, "zones") ? value.zones : undefined;
+  const zones = readZones(storedZones, `${path}.zones`, issues);
+  return readFields<Scale>(value, path, issues, "Scale settings", {
+    ...scaleFields,
+    zones: () => zones,
+    zone_messages: optional((rows, rowsPath) => readZoneMessages(rows, rowsPath, issues, zones?.length ?? 0)),
+  }, defaultScale());
+};
 
 const readCycleRepeat = choice("cycle repeat option", ["once", "glow_keeps_travelling_round"]);
 
