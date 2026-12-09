@@ -26,16 +26,17 @@ const progressControls = {
   progress_hidden: "look/progress",
 };
 
-// Script widgets receive their per-use config at populate. Render the catalogue fields once
-// with the same enabled markup as a covered control, then mount the chosen field in its slot.
+// Only a rendered widget needs these catalogue fields. Its per-use config selects one at populate.
 function renderedControls(paths: Record<string, string>): string {
-  const entry = CATALOGUE.find(item => item.id === "screen-settings")!;
+  const entryId = "screen-settings";
+  const entry = CATALOGUE.find(item => item.id === entryId);
   const controls = Object.entries(paths).map(([field, path]) => {
-    const id = entry.id + "/" + path;
-    const control = entry.controls.find(item => item.id === id)!;
+    const id = entryId + "/" + path;
+    const control = entry?.controls.find(item => item.id === id);
+    if (!control) throw new Error(`Missing catalogue control "${id}" for flow settings.`);
     return [field, renderControl(control, undefined, id)];
   });
-  return jsonForScriptTag(Object.fromEntries(controls));
+  return `<script type="application/json" data-screen-controls>${jsonForScriptTag(Object.fromEntries(controls))}</script>`;
 }
 
 const commonScript = `
@@ -45,9 +46,9 @@ const commonScript = `
     var state = inspector.studio && inspector.studio.state && inspector.studio.state();
     return state && state.public_id;
   }
-  function rendered(key) {
+  function rendered(html) {
     var host = document.createElement('div');
-    host.innerHTML = controls[key];
+    host.innerHTML = html;
     var field = host.firstChild;
     // The existing outer control owns events and the binder identity.
     field.removeAttribute('data-insp-control');
@@ -57,7 +58,10 @@ const commonScript = `
   }
   function viewFor(slot, ctx) {
     var key = ctx.config && ctx.config.field;
-    var view = { key: key, id: sectionId(ctx), controlId: ctx.controlId };
+    // Reuse the slot's catalogue markup after its first populate clears the JSON element.
+    var controls = slot.screenView ? slot.screenView.controls
+      : JSON.parse(slot.querySelector('[data-screen-controls]').textContent);
+    var view = { key: key, id: sectionId(ctx), controlId: ctx.controlId, controls: controls };
     slot.screenView = view;
     slot.textContent = '';
     var outer = slot.closest('[data-insp-control]');
@@ -71,7 +75,7 @@ const commonScript = `
       view.note.textContent = view.id ? 'Screen setting unavailable.' : 'Save the section first.';
       return view;
     }
-    view.field = rendered(key);
+    view.field = rendered(controls[key]);
     if (caption) {
       if (key === 'show_when') view.field.querySelector('.form-label').textContent = caption.textContent;
       caption.hidden = true;
@@ -457,7 +461,7 @@ const flowScript = `
     });
   }
   function back(view, external, body, row) {
-    var field = external || rendered('chosen');
+    var field = external || rendered(view.controls.chosen);
     if (!external) view.field.appendChild(field);
     var select = field.querySelector('select');
     select.setAttribute('name', 'back');
@@ -663,10 +667,8 @@ registerInspectorWidget({
   owns: ["screens"],
   source: {
     kind: "script",
-    html: () => "",
-    get script() {
-      return `var controls = ${renderedControls(flowControls)};\n${commonScript}\n${ruleScript}\n${flowScript}\n${mergeFlowScript}`;
-    },
+    html: () => renderedControls(flowControls),
+    script: `${commonScript}\n${ruleScript}\n${flowScript}\n${mergeFlowScript}`,
   },
 });
 
@@ -676,9 +678,7 @@ registerInspectorWidget({
   owns: ["sections.segments", "counter.hide_on", "sections.hide_on"],
   source: {
     kind: "script",
-    html: () => "",
-    get script() {
-      return `var controls = ${renderedControls(progressControls)};\n${commonScript}\n${progressScript}`;
-    },
+    html: () => renderedControls(progressControls),
+    script: `${commonScript}\n${progressScript}`,
   },
 });
