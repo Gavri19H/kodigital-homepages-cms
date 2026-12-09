@@ -8,6 +8,7 @@ import { isThemeIdRef, validateTheme, type ThemeRecord } from "../../../public/l
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import type { KeyDef } from "../../../public/leadgen/dynamic/keys";
 import { defaultVisualProps, type VisualKind } from "../../../public/leadgen/dynamic/l6/visual-model";
+import { DEFAULT_OFFER_SETTINGS, validateOfferDoc } from "../../../public/leadgen/dynamic/l8/model";
 import { CHECKOUT_DEFAULTS } from "../../../public/leadgen/dynamic/l9/model";
 import { dynComponents, dynOptionGroups, dynQuoteAreas, dynSectionFields } from "../../../public/leadgen/dynamic/registry";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
@@ -343,6 +344,27 @@ function checkStoredValues<T extends Fields>(binding: ScalarBinding, control: Ca
   }
 }
 
+// A saved product offer of the editor's shape (model.ts:108–117). Its plan carries an
+// App plan ID so the App account choices are valid (model.ts:543–548).
+const productOfferSample = {
+  name: "Conformance", provider: "stripe", mode: "test", settings: DEFAULT_OFFER_SETTINGS,
+  products: [{ key: "plan", name: "Four weeks", kind: "subscription", addon: false, regular_cents: 1800,
+    interval: { unit: "week", count: 4 }, provider_ref: "price_conformance", app_plan_id: "plan_conformance", labels: [] }],
+  price_lists: [], codes: { from_link: false, items: [] }, payment_settings: { app_api_base: "https://example.com" },
+};
+
+// Versioned quote-area records of the saved shape. Each connector record holds one connector
+// at row 0, the row the editor selects (dynamic/l11/shared/model.ts:7–33).
+const quoteAreaSamples: Record<string, Fields[]> = {
+  flow: [{ v: 1 }],
+  connectors: [
+    { kind: "web", name: "Web address", web: { url: "https://example.com/collect", method: "POST", body: "json", headers: [] } },
+    { kind: "google_ads", name: "Google Ads", google_ads: { tag_id: "AW-123456789" } },
+    { kind: "applovin", name: "AppLovin", applovin: { event_key: "conformance-event-key" } },
+    { kind: "app_account", name: "App account", app_account: { base_url: "https://example.com" } },
+  ].map((connector, index) => ({ v: 1, connectors: [{ id: `00000000-0000-4000-8000-00000000000${index}`, ...connector }], plan: [] })),
+};
+
 function checkOfferField(edited: Fields, path: string): string | undefined {
   // Supply the other required create fields underneath the probe. A provider with a static bid
   // lets either calls_provider_api or bid_source change independently (validation.ts:225).
@@ -389,6 +411,9 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
   if (owner === "offer") {
     const split = binding.key.startsWith("existing:leadgen_auctions.") ||
       (entry === "scr-traffic-split" && canonicalPath(binding.key) === canonicalPath("existing:" + binding.path));
+    if (entry === "scr-product-offer") {
+      return checkStoredValues(binding, control, [productOfferSample], edited => validateOfferDoc(edited).issues[0]?.message);
+    }
     return checkStoredValues(binding, control, [{}], split ? checkSplitField : checkOfferField);
   }
   if (owner === "site") return checkStoredValues(binding, control, [{}], checkSiteSetting);
@@ -441,7 +466,7 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
     if (!area) return `Unknown quote area "${key}" for ${binding.path}.`;
     const records = (input.liveQuoteAreas ?? []).filter(isObject).filter(row => row.area === key)
       .map(row => objectColumn(row, "json")).filter(isObject);
-    return checkStoredValues(binding, control, records.length ? records : [{}], edited => {
+    return checkStoredValues(binding, control, records.length ? records : [{}, ...quoteAreaSamples[key] ?? []], edited => {
       const issue = area.validate(edited)[0];
       return issue && `${issue.code} at ${owner}${issue.path ? "." + issue.path : ""}: ${issue.message}`;
     });
