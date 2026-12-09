@@ -4,14 +4,53 @@ import { CATALOGUE } from "../catalogue.generated";
 
 export const WIDGET_ID = "ai-pictures";
 
-// The Studio binds the file, prompt and grid IDs to its existing media handlers.
+// Upload and library use the Studio's existing file input and media grid.
 export function renderAiPictures(aiImageAvailable = false): string {
   const entry = CATALOGUE.find(item => item.id === "fn-ai-pictures")!;
   const contents: Record<string, string> = {
     Create: `<label class="form-label" for="lg-media-ai-prompt">Describe the picture once</label>
-      <textarea class="form-input" id="lg-media-ai-prompt" rows="3"${aiImageAvailable ? "" : " disabled"}></textarea>
-      <button type="button" class="btn btn-sm btn-primary" id="lg-media-ai-generate" disabled>Create picture</button>`,
-    Results: '<p class="form-help">No pictures to review.</p>',
+      <textarea class="form-input" id="lg-media-ai-prompt" rows="3" maxlength="1000" placeholder="For example, a waist-up portrait in soft studio light"${aiImageAvailable ? "" : " disabled"}></textarea>
+      <div class="form-label">How many</div>
+      <div role="group" aria-label="How many">
+        <button type="button" class="btn btn-sm btn-outline" data-ai-one>One picture</button>
+        <button type="button" class="btn btn-sm btn-outline" data-ai-many>One for each answer (0)</button>
+      </div>
+      <label class="form-label" for="lg-ai-variation">What changes between them</label>
+      <select class="form-input" id="lg-ai-variation" data-ai-variation></select>
+      <div class="lg-media-grid" data-ai-examples aria-hidden="true"></div>
+      <div class="form-label">Style (the CMS AI image presets)</div>
+      <div role="group" aria-label="Style">
+        <span data-ai-presets></span>
+        <button type="button" class="btn btn-sm btn-outline" data-ai-match aria-describedby="lg-ai-match-note" disabled>Match this funnel’s pictures</button>
+      </div>
+      <p class="form-help" id="lg-ai-match-note">Matching existing funnel pictures is unavailable.</p>
+      <p class="form-help" data-ai-style-status role="status"></p>
+      <label class="form-label" for="lg-ai-size">Shape and size</label>
+      <input class="form-input" id="lg-ai-size" readonly value="Square, 1024 × 1024">
+      <div data-ai-site-field hidden>
+        <label class="form-label" for="lg-ai-site">Site for the monthly AI quota</label>
+        <select class="form-input" id="lg-ai-site"><option value="">Choose a site</option></select>
+      </div>
+      <div class="form-label">Cost</div>
+      <p class="form-help" role="status" data-ai-cost></p>
+      <button type="button" class="btn btn-sm btn-outline" data-ai-setup-retry hidden>Try again</button>
+      <button type="button" class="btn btn-sm btn-primary" id="lg-media-ai-generate" disabled>Create picture</button>
+      <button type="button" class="btn btn-sm btn-outline" data-ai-cancel>Cancel</button>`,
+    Results: `<div class="form-label">Created</div>
+      <p class="form-help" data-ai-empty>No pictures to review.</p>
+      <div class="lg-media-grid" data-ai-tiles></div>
+      <div data-ai-review hidden>
+        <button type="button" class="btn btn-sm btn-primary" data-ai-use-all>Use all</button>
+        <button type="button" class="btn btn-sm btn-secondary" data-ai-use>Use this one</button>
+        <button type="button" class="btn btn-sm btn-secondary" data-ai-redo>Redo this one</button>
+        <button type="button" class="btn btn-sm btn-secondary" data-ai-replace-upload>Upload my own</button>
+        <button type="button" class="btn btn-sm btn-secondary" data-ai-replace-library>Pick from the library</button>
+        <label class="form-label" for="lg-ai-change">Change only this picture</label>
+        <textarea class="form-input" id="lg-ai-change" data-ai-change rows="2" maxlength="200" placeholder="Optional, e.g. grey beard, same vest"></textarea>
+        <p class="form-help" data-ai-redo-cost></p>
+        <button type="button" class="btn btn-sm btn-outline" data-ai-cancel hidden>Cancel</button>
+        <p class="form-help">Nothing on the page changes until you click Use.</p>
+      </div>`,
     "Size and crop": '<p class="form-help">No picture selected.</p>',
     "Upload and library": `<div class="form-label">Add a picture</div>
       <div class="studio-pair" role="group" aria-label="Add a picture">
@@ -34,6 +73,481 @@ export function renderAiPictures(aiImageAvailable = false): string {
     <span class="form-help" id="lg-media-picker-status" role="status"></span>`;
 }
 
+const pictureReviewScript = String.raw`
+  function mountPictureReview(slot, available, show, prompt, generate) {
+    function field(selector) { return slot.querySelector(selector); }
+    var one = field('[data-ai-one]'), many = field('[data-ai-many]');
+    var variation = field('[data-ai-variation]'), presets = field('[data-ai-presets]');
+    var styleStatus = field('[data-ai-style-status]'), siteSelect = field('#lg-ai-site');
+    var cost = field('[data-ai-cost]'), retry = field('[data-ai-setup-retry]');
+    var tiles = field('[data-ai-tiles]'), change = field('[data-ai-change]');
+    var useAll = field('[data-ai-use-all]'), useOne = field('[data-ai-use]'), redo = field('[data-ai-redo]');
+    var file = field('#lg-media-upload-file'), library = field('#lg-media-library-btn');
+    var status = field('#lg-media-picker-status'), grid = field('#lg-media-picker-grid');
+    var cancelButtons = slot.querySelectorAll('[data-ai-cancel]');
+    var form, review, internalOpen = false;
+
+    function option(select, value, label) {
+      var el = document.createElement('option');
+      el.value = value;
+      el.textContent = label;
+      select.appendChild(el);
+    }
+    function button(label, onClick) {
+      var el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'btn btn-sm btn-outline';
+      el.textContent = label;
+      el.addEventListener('click', onClick);
+      return el;
+    }
+    function pressed(el, active) {
+      el.setAttribute('aria-pressed', String(active));
+      el.className = 'btn btn-sm ' + (active ? 'btn-primary' : 'btn-outline');
+    }
+    function request(url, body) {
+      var init = { credentials: 'same-origin', headers: { Accept: 'application/json' } };
+      if (body) {
+        init.method = 'POST';
+        init.headers['Content-Type'] = 'application/json';
+        init.body = JSON.stringify(body);
+      }
+      return Promise.resolve(fetch(url, init)).then(function (response) {
+        return response.json().then(function (data) {
+          if (!response.ok) {
+            var error = new Error(data.error || 'The request failed.');
+            error.quota = data.quota;
+            throw error;
+          }
+          return data;
+        });
+      });
+    }
+    function reason(error, fallback) {
+      return String(error && error.message || fallback).replace(/\s+/g, ' ').trim();
+    }
+    function newSetId() {
+      return typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() :
+        'pictures-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+    }
+    function count() { return form.many ? form.choices.length : 1; }
+    function label(choice, i) {
+      return String(choice && (choice.label || choice.value) || 'Picture ' + (i + 1));
+    }
+    function variant(choice, i) {
+      return variation.value === 'value' && choice && choice.value ? String(choice.value) : label(choice, i);
+    }
+    function quantity(n) { return n + (n === 1 ? ' picture' : ' pictures'); }
+    function costLine(n, quota) {
+      return quantity(n) + (quota ? ' · ' + quota.used + ' of ' + quota.limit + ' this month (site quota)' : '');
+    }
+    function updateCreate() {
+      generate.disabled = !available || !prompt.value.trim() || !form || !form.target || !form.site || !form.style ||
+        !form.estimate || !!(review && review.busy);
+      retry.hidden = !(form && (form.costError || form.styleError || form.siteError));
+    }
+    function loadStyles(current) {
+      if (current.requestedStyles) return;
+      current.requestedStyles = true;
+      styleStatus.textContent = 'Loading image presets…';
+      function page(number) {
+        return request('/api/admin/ai/presets?category=image&active_only=true&per_page=200&page=' + number)
+          .then(function (data) {
+            if (form !== current) return;
+            data.items.forEach(function (preset) {
+              var chip = button(preset.name || preset.slug, function () {
+                current.style = preset.id;
+                Array.prototype.forEach.call(presets.children, function (el) { pressed(el, el === chip); });
+                updateCreate();
+              });
+              presets.appendChild(chip);
+              if (!current.style) current.style = preset.id;
+              pressed(chip, current.style === preset.id);
+            });
+            if (number < data.pagination.total_pages) return page(number + 1);
+            current.styleError = !current.style;
+            styleStatus.textContent = current.style ? '' : 'No active CMS image presets are available.';
+            updateCreate();
+          });
+      }
+      page(1).catch(function (err) {
+        if (form !== current) return;
+        presets.textContent = '';
+        current.style = null;
+        current.styleError = true;
+        styleStatus.textContent = reason(err, 'Could not load image presets.');
+        updateCreate();
+      });
+    }
+    function loadSites(current) {
+      if (current.site || current.requestedSites) return;
+      current.requestedSites = true;
+      field('[data-ai-site-field]').hidden = false;
+      request('/api/admin/sites').then(function (data) {
+        if (form !== current) return;
+        data.resource.forEach(function (site) { option(siteSelect, site.id, site.name || site.id); });
+        if (!data.resource.length) {
+          current.siteError = true;
+          status.textContent = 'No CMS site is available for the monthly AI quota.';
+          updateCreate();
+        } else if (data.resource.length === 1) {
+          siteSelect.value = data.resource[0].id;
+          current.site = siteSelect.value;
+          estimate();
+        }
+      }).catch(function (err) {
+        if (form !== current) return;
+        current.siteError = true;
+        status.textContent = reason(err, 'Could not load sites.');
+        updateCreate();
+      });
+    }
+    function estimate() {
+      if (!form || !available || !prompt.value.trim()) { updateCreate(); return; }
+      var current = form, n = count(), site = form.site, body = { estimate: true, count: n, site_id: site || null };
+      // The plain estimate supports 1–12. Set preview returns the same cost for all 50.
+      if (n > 12) {
+        if (!site) {
+          cost.textContent = 'Choose a site to see its monthly AI quota.';
+          current.costRequest = null;
+          current.estimate = null;
+          updateCreate();
+          return;
+        }
+        body = { preview: true, site_id: site, presetId: current.style || null, set: { id: current.id, kind: 'answers', description: prompt.value.trim(),
+          count: n, index: 0, variant: variant(current.choices[0], 0) } };
+      }
+      var last = current.costRequest;
+      if (last && last.site_id === body.site_id && (last.count || last.set.count) === n && !current.costError) {
+        updateCreate();
+        return;
+      }
+      current.costRequest = body;
+      current.estimate = null;
+      current.costError = false;
+      cost.textContent = 'Checking cost…';
+      updateCreate();
+      request('/api/admin/ai/image', body).then(function (data) {
+        if (form !== current || current.costRequest !== body) return;
+        var result = body.preview ? data.cost : data.estimate;
+        if (!result || result.pictures !== n || (site && !result.quota)) throw new Error('Cost is unavailable.');
+        current.estimate = result;
+        cost.textContent = costLine(result.pictures, result.quota) + (result.quota_note ? ' · ' + result.quota_note : '');
+        updateCreate();
+      }).catch(function (err) {
+        if (form !== current || current.costRequest !== body) return;
+        current.costError = true;
+        cost.textContent = reason(err, 'Could not check the cost.');
+        updateCreate();
+      });
+    }
+    function prepare() {
+      field('[data-ai-examples]').hidden = !available || !!prompt.value.trim();
+      if (form && available && prompt.value.trim()) {
+        loadStyles(form);
+        loadSites(form);
+        estimate();
+      } else {
+        if (form) {
+          form.estimate = form.costRequest = null;
+          form.costError = false;
+        }
+        cost.textContent = available ? 'Enter a description to check the cost.' : '';
+        updateCreate();
+      }
+    }
+    function howMany(all) {
+      form.many = all;
+      pressed(one, !all);
+      pressed(many, all);
+      variation.textContent = '';
+      if (all) {
+        option(variation, 'label', 'The answer: ' + form.choices.map(label).join(', '));
+        if (form.choices.some(function (choice) { return choice.value && choice.value !== choice.label; })) {
+          option(variation, 'value', 'The answer value: ' + form.choices.map(function (choice) { return choice.value; }).join(', '));
+        }
+      } else option(variation, 'label', 'One picture');
+      variation.value = 'label';
+      variation.disabled = !all;
+      var examples = field('[data-ai-examples]');
+      examples.textContent = '';
+      var choices = all ? form.choices : [form.choices[form.row]];
+      choices.forEach(function (choice, i) {
+        var box = document.createElement('div');
+        box.className = 'form-help';
+        box.style.backgroundColor = 'var(--c-border)';
+        box.style.padding = '12px';
+        box.textContent = label(choice, i);
+        examples.appendChild(box);
+      });
+      generate.textContent = count() === 1 ? 'Create picture' : 'Create ' + quantity(count());
+      prepare();
+    }
+
+    // Reuse the Studio's real upload, library and apply handlers. A detached
+    // input holds each replacement until Use targets the actual answer or input.
+    function openTarget(target) {
+      internalOpen = true;
+      try { inspector.studio.openMediaPicker(target); } finally { internalOpen = false; }
+    }
+    function selectTile(index) {
+      var group = review, tile = group.items[index];
+      group.index = index;
+      change.value = tile.change;
+      var input = document.createElement('input');
+      var target = { input: input, onpick: function () {
+        if (group !== review || group.index !== index) return;
+        tile.key = input.value;
+        tile.state = 'ready';
+        tile.error = '';
+        selectTile(index);
+        status.textContent = '';
+        show(1);
+      } };
+      openTarget(target);
+      grid.textContent = '';
+      paint();
+    }
+    function replace(index, upload) {
+      selectTile(index);
+      show(3);
+      if (upload) { file.value = ''; file.click(); }
+      else library.click();
+    }
+    function createTile(tile, index) {
+      var wrap = document.createElement('div');
+      wrap.setAttribute('data-ai-tile', String(index));
+      var pick = button('', function () { selectTile(index); });
+      var caption = document.createElement('span');
+      caption.textContent = tile.label;
+      pick.appendChild(caption);
+      wrap.appendChild(pick);
+      var message = document.createElement('p');
+      message.className = 'form-help';
+      message.setAttribute('role', 'status');
+      wrap.appendChild(message);
+      var again = button('Try again', function () { selectTile(index); redoTile(); });
+      var upload = button('Upload my own', function () { replace(index, true); });
+      wrap.appendChild(again);
+      wrap.appendChild(upload);
+      tiles.appendChild(wrap);
+      return { pick: pick, message: message, again: again, upload: upload };
+    }
+    function paint() {
+      var group = review;
+      field('[data-ai-empty]').hidden = !!group;
+      field('[data-ai-review]').hidden = !group;
+      cancelButtons[1].hidden = !group || !group.busy;
+      updateCreate();
+      if (!group) return;
+      group.items.forEach(function (tile, i) {
+        var el = tile.el;
+        pressed(el.pick, i === group.index);
+        if (tile.key) {
+          if (!el.img) {
+            el.img = document.createElement('img');
+            el.img.setAttribute('alt', '');
+            el.img.setAttribute('width', '80');
+            el.img.setAttribute('height', '80');
+            el.pick.appendChild(el.img);
+          }
+          var src = mediaSrc(tile.key);
+          if (el.img.getAttribute('src') !== src) el.img.setAttribute('src', src);
+        }
+        var waiting = tile.state === 'queued' || tile.state === 'creating';
+        el.message.textContent = waiting ? (tile.key ? 'Redoing…' : 'Creating…') :
+          tile.state === 'cancelled' ? 'Cancelled' : tile.error;
+        el.again.hidden = el.upload.hidden = tile.state !== 'error';
+        el.again.disabled = group.busy;
+      });
+      var selected = group.items[group.index];
+      useAll.textContent = 'Use all ' + group.items.length;
+      useAll.hidden = group.items.length === 1;
+      useAll.disabled = group.busy || !group.items.every(function (item) { return !!item.key; });
+      useOne.disabled = group.busy || !selected.key;
+      redo.disabled = group.busy;
+      field('[data-ai-replace-upload]').disabled = field('[data-ai-replace-library]').disabled =
+        selected.state === 'creating' || selected.state === 'queued';
+      field('[data-ai-redo-cost]').textContent = 'Redo this one · ' + costLine(1, group.quota);
+    }
+    function generateTile(group, index) {
+      var tile = group.items[index];
+      tile.state = 'creating';
+      tile.error = '';
+      var set = { kind: 'answers', id: group.id, description: group.description,
+        count: group.items.length, index: index, variant: tile.variant };
+      if (tile.change) set.change = tile.change;
+      paint();
+      request('/api/admin/ai/image', { site_id: group.site, presetId: group.style, set: set, alt_text: tile.label })
+        .then(function (data) {
+          if (review !== group) return;
+          if (!data.storage_key || !data.set || data.set.id !== group.id || data.set.index !== index ||
+              data.set.variant !== tile.variant) throw new Error('The service did not return this picture.');
+          group.quota = data.quota;
+          if (tile.state === 'creating') {
+            tile.key = data.storage_key;
+            tile.state = 'ready';
+          }
+        }).catch(function (err) {
+          if (review !== group) return;
+          if (err.quota) group.quota = err.quota;
+          if (tile.state !== 'creating') return;
+          tile.error = reason(err, 'Image generation failed.');
+          tile.state = 'error';
+        }).then(function () {
+          if (review !== group) return;
+          var next = group.items.findIndex(function (item) { return item.state === 'queued'; });
+          if (next !== -1) { generateTile(group, next); return; }
+          group.busy = false;
+          if (form.site === group.site && form.estimate) {
+            form.estimate.quota = group.quota;
+            cost.textContent = costLine(count(), group.quota);
+          }
+          paint();
+        });
+    }
+    function start() {
+      if (generate.disabled || !form || !form.estimate || form.estimate.pictures !== count()) return;
+      var choices = form.many ? form.choices : [form.choices[form.row]];
+      review = { id: form.id, description: prompt.value.trim(), site: form.site, style: form.style,
+        quota: form.estimate.quota, busy: true, index: 0,
+        items: choices.map(function (choice, i) {
+          return { choice: choice, row: form.many ? i : form.row, label: label(choice, i), variant: variant(choice, i),
+            key: '', change: '', error: '', state: 'queued' };
+        }) };
+      form.id = newSetId();
+      tiles.textContent = '';
+      review.items.forEach(function (tile, i) { tile.el = createTile(tile, i); });
+      status.textContent = '';
+      selectTile(form.many ? form.row : 0);
+      show(1);
+      review.items[review.index].el.pick.focus();
+      generateTile(review, 0);
+    }
+    function redoTile() {
+      if (!review || review.busy) return;
+      review.busy = true;
+      generateTile(review, review.index);
+    }
+    function cancel() {
+      if (review && review.busy) {
+        review.items.forEach(function (tile) { if (tile.state === 'queued') tile.state = 'cancelled'; });
+        paint();
+      } else {
+        var close = field('#lg-media-picker-close');
+        if (close) close.click();
+      }
+    }
+    function use(items) {
+      if (!review || review.busy) return;
+      var boundSlot = observedSlot;
+      var ref = form.qid && findRef(form.qid);
+      var list = ref && ref.node.choices;
+      var targets = items.map(function (tile) {
+        if (!tile.key) return null;
+        if (!tile.choice) {
+          var selected = inspector.studio.selected();
+          return form.target && form.target.input && (!form.qid || selected && selected.question_id === form.qid) ? form.target : null;
+        }
+        if (!list) return null;
+        var index = list.indexOf(tile.choice);
+        if (index < 0 && list !== form.list && !list.some(function (c) { return form.choices.indexOf(c) !== -1; })) {
+          // A rebuilt list has new objects. A duplicate answer value alone
+          // cannot identify a picture after an answer was removed or moved.
+          var matches = function (c) {
+            return c.value === tile.choice.value && (!tile.choice.analytics_id || c.analytics_id === tile.choice.analytics_id);
+          };
+          if (form.choices.filter(matches).length === 1 && list.filter(matches).length === 1) {
+            index = list.findIndex(matches);
+          }
+        }
+        return index < 0 ? null : { qid: form.qid, value: { index: index, value: list[index].value } };
+      });
+      if (targets.some(function (target) { return !target; })) {
+        status.textContent = 'The picture target changed. Reopen the picker for that answer.';
+        return;
+      }
+      review = null;
+      pendingPick = null;
+      items.forEach(function (tile, i) {
+        openTarget(targets[i]);
+        if (boundSlot && boundSlot.pictureRow && boundSlot.pictureRow.choice === tile.choice) {
+          boundSlot.pictureRow.list = list;
+          boundSlot.pictureRow.choice = list[targets[i].value.index];
+          observePick(boundSlot);
+        }
+        inspector.studio.applyMediaPick(tile.key);
+      });
+    }
+    function reset(focus) {
+      if (internalOpen) return;
+      if (focus) {
+        pendingPick = observedSlot = null;
+        if (slot.pictureRow) observePick(slot);
+      }
+      var target = typeof mediaPickTarget !== 'undefined' && mediaPickTarget;
+      var node = inspector.studio && inspector.studio.selected();
+      var row = -1;
+      if (target && target.qid) {
+        var ref = findRef(target.qid);
+        node = ref && ref.node;
+        row = choiceIndexOf(node, target.value);
+      } else if (target && target.input) {
+        var rowEl = target.input.closest('[data-choice-row]');
+        if (rowEl) row = Array.prototype.indexOf.call(rowEl.parentNode.querySelectorAll('[data-choice-row]'), rowEl);
+      } else if (slot.pictureRow) row = slot.pictureRow.row;
+      var list = node && node.choices && node.choices[row] ? node.choices : [];
+      var frameSite = document.querySelector('[data-frame-pick-site]');
+      form = { id: newSetId(), target: target, list: list, choices: list.slice(), qid: node && node.question_id,
+        row: row, site: frameSite && frameSite.value || '' };
+      review = null;
+      prompt.value = file.value = change.value = '';
+      tiles.textContent = presets.textContent = status.textContent = grid.textContent = '';
+      siteSelect.textContent = '';
+      option(siteSelect, '', 'Choose a site');
+      field('[data-ai-site-field]').hidden = true;
+      styleStatus.textContent = available ? 'Enter a description to see the image presets.' : '';
+      many.textContent = 'One for each answer (' + list.length + ')';
+      many.disabled = !available || !list.length || list.length > 50;
+      many.title = list.length > 50 ? 'The AI service supports up to 50 pictures per set.' : '';
+      one.disabled = !available;
+      howMany(!many.disabled && list.length > 1);
+      show(0);
+      paint();
+      if (focus) (available ? prompt : field('[role="tab"]')).focus();
+    }
+    slot.openAiPictures = reset;
+    field('[data-ai-match]').disabled = true;
+    one.addEventListener('click', function () { howMany(false); });
+    many.addEventListener('click', function () { howMany(true); });
+    prompt.addEventListener('input', prepare);
+    siteSelect.addEventListener('change', function () { form.site = siteSelect.value; estimate(); });
+    retry.addEventListener('click', function () {
+      if (form.styleError) { form.requestedStyles = form.styleError = false; }
+      if (form.siteError) {
+        form.requestedSites = form.siteError = false;
+        status.textContent = '';
+      }
+      prepare();
+    });
+    generate.addEventListener('click', function (event) {
+      // This widget owns generation in V2. Studio's older listener also checks
+      // the button's disabled state, set synchronously when the queue starts.
+      if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+      start();
+    });
+    change.addEventListener('input', function () { if (review) review.items[review.index].change = change.value.trim(); });
+    Array.prototype.forEach.call(cancelButtons, function (el) { el.addEventListener('click', cancel); });
+    useAll.addEventListener('click', function () { use(review.items); });
+    useOne.addEventListener('click', function () { use([review.items[review.index]]); });
+    redo.addEventListener('click', redoTile);
+    field('[data-ai-replace-upload]').addEventListener('click', function () { replace(review.index, true); });
+    field('[data-ai-replace-library]').addEventListener('click', function () { replace(review.index, false); });
+    var close = field('#lg-media-picker-close');
+    if (close) close.addEventListener('click', function () { review = form = pendingPick = observedSlot = null; });
+  }
+`;
+
 registerInspectorWidget({
   id: WIDGET_ID,
   lane: "6b",
@@ -45,9 +559,11 @@ registerInspectorWidget({
     script: `
   var inspector = window.__LG_INSPECTOR__;
   var dialog = document.querySelector('#lg-media-picker[data-insp-widget-slot="${WIDGET_ID}"]');
-  var pendingPick, listening = false;
+  var pendingPick, observedSlot, listening = false;
+  ${pictureReviewScript}
 
   function observePick(slot) {
+    observedSlot = slot;
     var bound = slot.pictureRow;
     var choice = bound.choice;
     var image = choice.imageMediaId, alt = choice.image_alt;
@@ -150,14 +666,12 @@ registerInspectorWidget({
           tabs[next].focus();
         });
       });
-      function updateCreate() { generate.disabled = !available || !prompt.value.trim(); }
       reason.hidden = available;
       create.disabled = prompt.disabled = !available;
       if (!available) {
         create.setAttribute('aria-describedby', reason.id);
         generate.setAttribute('aria-describedby', reason.id);
       }
-      prompt.addEventListener('input', updateCreate);
       create.addEventListener('click', function () {
         if (!available) return;
         show(0);
@@ -167,20 +681,7 @@ registerInspectorWidget({
         file.value = '';
         file.click();
       });
-      var close = slot.querySelector('#lg-media-picker-close');
-      if (close) close.addEventListener('click', function () { pendingPick = null; });
-      slot.openAiPictures = function (focus) {
-        if (focus) {
-          pendingPick = null;
-          if (slot.pictureRow) observePick(slot);
-        }
-        prompt.value = file.value = '';
-        slot.querySelector('#lg-media-picker-status').textContent = '';
-        slot.querySelector('#lg-media-picker-grid').textContent = '';
-        show(0);
-        updateCreate();
-        if (focus) (available ? prompt : tabs[0]).focus();
-      };
+      mountPictureReview(slot, available, show, prompt, generate);
     },
     populate: function (record, slot, ctx) {
       var row = ctx && ctx.row;
