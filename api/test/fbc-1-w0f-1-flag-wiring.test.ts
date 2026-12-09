@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { VAR_PICKER_SCRIPT } from "../src/admin/leadgen/dynamic/var-picker";
 import { inspectorClientScript } from "../src/admin/leadgen/inspector/engine";
 import admin from "../src/admin/router";
 import { __resetDynamicRegistryForTests } from "../src/public/leadgen/dynamic/registry";
-import { miniDocument } from "./helpers/mini-dom";
+import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 import { createDb, env, page, type SqliteDb } from "./helpers/x06-a2-sqlite";
 
 const sections = "/admin/leadgen/sections";
@@ -29,7 +30,14 @@ afterEach(() => {
 it("serves the three Studio panes and the real engine only for inspector=2 on a saved section", async () => {
   vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
   const classic = await page(db, edit);
-  expect(/data-insp-root|__LG_INSPECTOR__/.test(classic)).toBe(false);
+  // contract fn-values-picker, L3-05 (guard narrowed by L1-INT1)
+  expect(classic.includes("data-insp-root")).toBe(false);
+  expect(classic.includes("data-insp-entry")).toBe(false);
+  expect(classic.includes(inspectorClientScript())).toBe(false);
+  expect(/\b__LG_INSPECTOR__\s*=(?!=)/.test(classic)).toBe(false);
+  const pickerCheck = "var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;";
+  const pickerLines = classic.split("\n").filter(line => line.trim() === pickerCheck);
+  expect(classic.match(/__LG_INSPECTOR__/g) ?? []).toHaveLength(pickerLines.length);
 
   const doc = miniDocument(await page(db, edit + "?inspector=2"));
   expect(doc.getElementById("lg-section-editor")!.getAttribute("data-section-public-id")).toBe(publicId);
@@ -43,6 +51,25 @@ it("serves the three Studio panes and the real engine only for inspector=2 on a 
   for (const suffix of ["", "?inspector=1", "?inspector=02"]) {
     expect((await page(db, edit + suffix)) === classic, edit + suffix).toBe(true);
   }
+});
+
+it("requests variables with only the quote ID when the classic Studio picker opens", async () => {
+  vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
+  const document = miniDocument(await page(db, edit + "?quote_id=17"));
+  const studioScript = document.querySelectorAll("script").at(-1)!.textContent;
+  const start = studioScript.indexOf(VAR_PICKER_SCRIPT);
+  expect(start, "value picker in the served Studio script").toBeGreaterThanOrEqual(0);
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ groups: [] }));
+  runInNewContext(studioScript.slice(start, start + VAR_PICKER_SCRIPT.length), { document, window: {}, fetch });
+
+  const button = document.querySelector("button[data-dyn-var-target]")!;
+  const field = document.getElementById(button.getAttribute("data-dyn-var-target")!)!;
+  Object.assign(field, { insertAdjacentElement: (_where: string, row: MiniNode) => field.parentNode!.appendChild(row) });
+  const dialog = document.getElementById("lg-dyn-var-picker")!;
+  Object.assign(dialog, { showModal: () => dialog.setAttribute("open", "") });
+  button.click();
+  expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/admin/leadgen/dyn/variables?quote_id=17");
+  await vi.waitFor(() => expect(dialog.querySelector('[role="status"]')!.textContent).toBe("No matching variables."));
 });
 
 it("serves the complete flag-off new-section page from the a1019481 Studio golden", async () => {
