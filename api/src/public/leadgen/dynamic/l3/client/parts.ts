@@ -104,5 +104,17 @@ export const clampHooks: Partial<LgDynHooks> = {
   },
 };
 
+const dividerHooks: Partial<LgDynHooks> = {
+  decorateComponent(component, el) {
+    if (component.type !== "Spacer" || !el.classList.contains("lg-divider-colour")) return;
+    if (document.getElementById("lg-l3-divider-colour")) return;
+    const sheet = document.createElement("style");
+    sheet.setAttribute("id", "lg-l3-divider-colour");
+    // The line's width and stroke come from renderSpacer's inline border-top.
+    sheet.textContent = ".lg-spacer-line.lg-divider-colour > span{border-top-color:var(--lg-divider-line-colour)!important}";
+    document.head.appendChild(sheet);
+  },
+};
+
 // Compare loads in its own pack (pack-compare.ts, l3-compare).
-export const partHooks: Partial<LgDynHooks>[] = [countUpHooks, mediaHooks, clampHooks];
+export const partHooks: Partial<LgDynHooks>[] = [countUpHooks, mediaHooks, clampHooks, dividerHooks];

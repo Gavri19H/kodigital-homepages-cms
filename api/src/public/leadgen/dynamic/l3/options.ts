@@ -610,6 +610,26 @@ const spacingOption: DynOptionGroupDef = {
   },
 };
 
+const dividerLook = optionGroup<{ line_colour: FunnelTokenRole }>(
+  "divider_look", "l3", ["Spacer"], ["line_colour"], ({ line_colour }, report, node) => {
+    if (line_colour === undefined) return undefined;
+    if (!isRecord(node.props) || node.props.variant !== "line") {
+      report("line_colour", "Choose Divider line to set the line colour.");
+      return undefined;
+    }
+    if (isFunnelTokenRole(line_colour)) return { line_colour };
+    report("line_colour", "Pick a theme colour for the divider line.");
+    return undefined;
+  }, "Line colour",
+);
+const dividerLookOption: DynOptionGroupDef = {
+  ...dividerLook,
+  serverAttrs(value, node): Record<string, string> {
+    const look = dividerLook.project(value, node);
+    return look ? { class: "lg-divider-colour", style: `--lg-divider-line-colour:var(--lg-dyn-role-${look.line_colour})` } : {};
+  },
+};
+
 // Over picture is a display choice next to Slides and Collapsible. It is kept
 // under its own key so only containers that use it load its pack.
 export const overPictureOption = optionGroup<OverPictureOptions>(
@@ -907,5 +927,5 @@ const labelForInputOption: DynOptionGroupDef = {
 export const l3OptionGroups = [
   countUpOption, mediaOption, compareOption, showAsOption, limitOption, stickOption, pullUpOption, overPictureOption,
   highlightOption, clampOption, iconListOption, cornerOption, stepsOption, scratchOption, cardColourOption, labelForInputOption,
-  spacingOption,
+  spacingOption, dividerLookOption,
 ];
