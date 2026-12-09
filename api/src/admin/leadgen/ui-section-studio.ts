@@ -87,6 +87,7 @@ import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import { inspectorClientScript, renderInspectorV2 } from "./inspector/engine";
+import { answerRowLocksScript } from "./inspector/widgets/answers-table";
 import { studioRecordsScript } from "./inspector/studio-records";
 import { renderAiPictures } from "./inspector/widgets/ai-pictures";
 import type { InspectorContext, StudioModule } from "./inspector/types";
@@ -4811,6 +4812,7 @@ function studioInspectorClient(): string {
     studioModulesByKey[key] = impl;
     if (studioBooted) { mountStudioModule(key); }
   };
+  ${answerRowLocksScript}
   ${studioModules.map(mod => mod.script).join("\n;\n")}
 `.replace(/<\/script/gi, "<\\/script");
 }
@@ -15777,7 +15779,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     var i;
     for (i = 0; i < choices.length; i++) {
       c.appendChild(buildChoiceRow(choices[i], node));
-    }
+    }${inspector ? "\n    if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.paint(node, c, 'choice');" : ""}
     if (typeof markSelectedChoiceRow !== 'undefined') { markSelectedChoiceRow(node, c); }
   }
   // Remember which row is the selected choice; a selection whose position no
@@ -15924,7 +15926,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       clearChildren(listEl);
       var vals = (other.choices && other.choices.length) ? other.choices : [];
       var oi;
-      for (oi = 0; oi < vals.length; oi++) { listEl.appendChild(buildOtherValueRow(vals[oi])); }
+      for (oi = 0; oi < vals.length; oi++) { listEl.appendChild(buildOtherValueRow(vals[oi])); }${inspector ? "\n      if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.paint(node, listEl, 'other');" : ""}
     }
   }
   function toggleOtherEnabled() {
@@ -15992,7 +15994,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
           choice = Object.assign(kept, choice);
         }` : ""}
         choices.push(choice);
-      }
+      }${inspector ? "\n      if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.collected(node, 'other', rows, choices);" : ""}
     }
     // P5-F11: the keep-vs-delete decision is driven SOLELY by the checkbox's
     // own enabled flag, never by choices.length. Before this fix, "enabled
@@ -16423,7 +16425,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
         choice = Object.assign(kept, choice);
       }` : ""}
       choices.push(choice);
-    }
+    }${inspector ? "\n    if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.collected(node, 'choice', rows, choices);" : ""}
     if (choices.length > 0) { node.choices = choices; } else { delete node.choices; }
     // review 6 (F6-1): the canvas selection follows its ROW through an
     // inspector edit — a removed row drops it; a moved or re-valued row keeps it
