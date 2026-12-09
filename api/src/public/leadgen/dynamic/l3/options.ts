@@ -18,6 +18,7 @@ export type PublicCountUpOptions = CountUpOptions & { on: true };
 export type MediaOptions =
   | { kind: "video"; video: string; loop?: boolean }
   | { kind: "moving"; video?: string; loop?: boolean };
+type CompareRow = { label: string; left: string | number; right: string | number; shown_as: "text" | "level_bars" };
 export type CompareOptions = {
   right: string;
   left_caption?: string;
@@ -29,6 +30,10 @@ export type CompareOptions = {
   gradient?: true;
   spans?: Record<string, VarSpan>;
   start?: number;
+  rows_under_pictures?: CompareRow[];
+  shape?: "square" | "4_3" | "tall_3_4";
+  handle_colour?: FunnelTokenRole;
+  handle_hint?: "none" | "slides_once_show_moves" | "wiggles_until_first_touch";
 };
 export type ShowAsOptions =
   | {
@@ -209,17 +214,81 @@ function compareChipList(value: unknown, key: (typeof compareChips)[number], use
   return value.length ? [...value as string[]] : undefined;
 }
 
-function compareSpans(value: unknown, used: Set<string>, report: Report): Record<string, VarSpan> | undefined {
+const maxCompareRows = 12;
+const levelOrSpan = new RegExp(`^(?:[0-5]|${SPAN_TOKEN_RE.source})$`);
+
+function compareRows(value: unknown, spans: unknown, used: Set<string>, report: Report): CompareRow[] | undefined {
+  if (value === undefined) return undefined;
+  const control = "Rows under the pictures";
+  if (!Array.isArray(value) || value.length > maxCompareRows) {
+    report("rows_under_pictures", `Add up to ${maxCompareRows} rows in ${control}.`);
+    return undefined;
+  }
+  const rows: CompareRow[] = [];
+  for (const [index, row] of value.entries()) {
+    const path = `rows_under_pictures[${index}]`;
+    if (!isRecord(row)) {
+      report(path, `Enter a row for ${control}.`);
+      continue;
+    }
+    checkKeys(row, ["label", "left", "right", "shown_as"], key =>
+      report(`${path}.${key}`, `Use only Label, Left, Right and Shown as in ${control}.`));
+    const { label, shown_as } = row;
+    if (typeof label !== "string" || label.length > 120) {
+      report(`${path}.label`, `Enter up to 120 characters for Label in ${control}.`);
+      continue;
+    }
+    if (shown_as !== "text" && shown_as !== "level_bars") {
+      report(`${path}.shown_as`, `Choose Text or Level bars for Shown as in ${control}.`);
+      continue;
+    }
+    const tokens = new Set<string>();
+    function cell(side: "left" | "right"): string | number | undefined {
+      const entry = row[side];
+      const column = side === "left" ? "Left" : "Right";
+      if (shown_as === "level_bars") {
+        if (typeof entry === "number" && Number.isInteger(entry) && entry >= 0 && entry <= 5) return entry;
+        if (typeof entry !== "string" || !levelOrSpan.test(entry.trim())) {
+          report(`${path}.${side}`, `For ${column} in ${control}, enter a whole number from 0 to 5 or pick one variable.`);
+          return undefined;
+        }
+      }
+      if (typeof entry !== "string" || entry.length > 120) {
+        report(`${path}.${side}`, `Enter up to 120 characters for ${column} in ${control}.`);
+        return undefined;
+      }
+      for (const match of entry.matchAll(SPAN_TOKEN_RE)) {
+        const key = match[1]!;
+        if (!isRecord(spans) || !Object.hasOwn(spans, key)) {
+          report(`${path}.${side}`, `Pick the variable for ${column} in ${control}.`);
+          return undefined;
+        }
+        tokens.add(key);
+      }
+      return entry;
+    }
+    const left = cell("left");
+    const right = cell("right");
+    if (left === undefined || right === undefined) continue;
+    rows.push({ label, left, right, shown_as });
+    for (const token of tokens) used.add(token);
+  }
+  return rows.length ? rows : undefined;
+}
+
+function compareSpans(value: unknown, used: Set<string>, report: Report, hasRows: boolean): Record<string, VarSpan> | undefined {
   if (value === undefined) return undefined;
   if (!isRecord(value)) {
-    report("spans", "Choose variables for the compare captions and labels.");
+    report("spans", hasRows ? "Choose variables for the compare text and Rows under the pictures."
+      : "Choose variables for the compare captions and labels.");
     return undefined;
   }
   const entries: [string, VarSpan][] = [];
   for (const [key, span] of Object.entries(value)) {
     const path = `spans.${key}`;
     if (!used.has(key)) {
-      report(path, `The variable '${key}' must appear in a compare caption or label.`);
+      const where = hasRows ? "a compare caption, label, chip or Rows under the pictures" : "a compare caption or label";
+      report(path, `The variable '${key}' must appear in ${where}.`);
       continue;
     }
     if (!isRecord(span)) {
@@ -241,7 +310,9 @@ function compareSpans(value: unknown, used: Set<string>, report: Report): Record
 }
 
 export const compareOption = optionGroup<CompareOptions>(
-  "compare", "l3-compare", L3_IMAGE_TYPES, ["right", ...compareTexts, ...compareChips, "gradient", "spans", "start"], (fields, report, node) => {
+  "compare", "l3-compare", L3_IMAGE_TYPES,
+  ["right", ...compareTexts, ...compareChips, "gradient", "spans", "start", "rows_under_pictures", "shape", "handle_colour", "handle_hint"],
+  (fields, report, node) => {
     const props = isRecord(node.props) ? node.props : {};
     const media = isRecord(props.dyn) ? props.dyn.media : undefined;
     if (isRecord(media) && media.kind === "video") {
@@ -273,11 +344,23 @@ export const compareOption = optionGroup<CompareOptions>(
       if (chips) projected[key] = chips;
     }
     if (booleanField(fields, "gradient", report)) projected.gradient = true;
-    const spans = compareSpans(fields.spans, used, report);
+    const rows = compareRows(fields.rows_under_pictures, fields.spans, used, report);
+    if (rows) projected.rows_under_pictures = rows;
+    const spans = compareSpans(fields.spans, used, report, fields.rows_under_pictures !== undefined);
     if (spans) projected.spans = spans;
     const start = numberField(fields, "start", n => Number.isInteger(n) && n >= 5 && n <= 95,
       "The handle start must be a whole percentage from 5 to 95.", report);
     if (start !== undefined && start !== 50) projected.start = start;
+    const { shape, handle_colour, handle_hint } = fields;
+    if (shape === "square" || shape === "4_3" || shape === "tall_3_4") projected.shape = shape;
+    else if (shape !== undefined) report("shape", "Choose Square, 4:3 or Tall 3:4 for Shape.");
+    if (isFunnelTokenRole(handle_colour)) projected.handle_colour = handle_colour;
+    else if (handle_colour !== undefined) report("handle_colour", "Pick a theme colour for Handle colour.");
+    if (handle_hint === "none" || handle_hint === "slides_once_show_moves" || handle_hint === "wiggles_until_first_touch") {
+      projected.handle_hint = handle_hint;
+    } else if (handle_hint !== undefined) {
+      report("handle_hint", "For Handle hint, choose None, Slides once to show it moves, or Wiggles until first touch.");
+    }
     return projected;
   },
 );

@@ -1,7 +1,17 @@
 import { contrastRatioAA, FUNNEL_TOKEN_ROLES } from "../../../designs/theme";
-import { registerDrawer, visualRoot } from "./core";
+import { registerDrawer, visualRoot, type VisualCtx } from "./core";
 
-const tones = ["good", "mid", "bad", "line", "highlight"] as const;
+const tones = ["good", "mid", "line", "highlight"] as const;
+
+function singleBarColour(ctx: VisualCtx, root: HTMLElement, showsValue: boolean): string {
+  if (ctx.host.closest("[data-lg-rank-colour]")) return ctx.color("line");
+  const fill = ctx.color("fill");
+  if (!showsValue) return fill;
+  // A value needs ink against the track. Retain a chosen fill or the part's own colour.
+  const automaticFill = getComputedStyle(root).getPropertyValue("--lg-dyn-ink-wash").trim() || "var(--lg-primary-wash)";
+  const partColour = root.style.getPropertyValue("--lg-dyn-visual-line");
+  return partColour || fill === automaticFill ? ctx.color("line") : fill;
+}
 
 function percentLabels(fractions: number[], shares: boolean): number[] {
   const exact = fractions.map(fraction => fraction * 100);
@@ -68,7 +78,9 @@ registerDrawer("bars", ctx => {
 
   const count = items.length;
   const loading = fill.mode === "time";
-  const maximum = Math.max(0, ...items.map(item => item.value ?? 0), shares ? 0 : ctx.value(max) ?? 0);
+  // A lone value has no peer for comparison. On a 0–100 scale the Studio's 50 fills half the track.
+  const chartMax = shares ? 0 : ctx.value(max) ?? (count === 1 ? 100 : 0);
+  const maximum = Math.max(0, chartMax, ...items.map(item => item.value ?? 0));
   // Scaling first also keeps the sum finite for very large picked values.
   const relative = items.map(item => maximum > 0 ? Math.max(0, item.value ?? 0) / maximum : 0);
   const total = relative.reduce((sum, value) => sum + value, 0);
@@ -92,8 +104,6 @@ registerDrawer("bars", ctx => {
     display: "flex", flexDirection: up ? "row" : "column", gap: "var(--lg-space-sm)", color: ctx.color("labels"),
   });
   const trackColor = ctx.color("track");
-  // A single bar in a ranked list item that colours by position takes that colour.
-  const ranked = ctx.host.closest("[data-lg-rank-colour]");
   const rtl = numbers && !up && getComputedStyle(chart).direction === "rtl";
   const length = up ? "height" : "width";
   const rows = items.map(({ label, nonnumeric }, i) => {
@@ -102,6 +112,7 @@ registerDrawer("bars", ctx => {
     const name = div(item);
     name.textContent = label;
     name.style.overflowWrap = "anywhere";
+    name.style[up ? "marginBlockStart" : "marginBlockEnd"] = "var(--lg-space-xs)";
     let tick: HTMLDivElement | undefined;
     if (ticks) {
       // "Tick when full": the label row ends with a tick in the theme's good colour.
@@ -135,7 +146,9 @@ registerDrawer("bars", ctx => {
     const bar = div(track);
     Object.assign(bar.style, {
       flex: "none", [up ? "width" : "height"]: "100%", borderRadius: "inherit",
-      backgroundColor: ctx.color(count === 1 ? ranked ? "line" : "fill" : tones[i % tones.length]!),
+      backgroundColor: count === 1
+        ? singleBarColour(ctx, root, !loading && fractions[i]! > 0)
+        : ctx.color(tones[i % tones.length]!),
     });
     if (loading) ensureLoaderContrast(bar, track);
     const tip = showTip ? div(numbers ? item : track) : undefined;

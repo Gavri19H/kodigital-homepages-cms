@@ -350,8 +350,9 @@ describe("L7 pop-up pages", () => {
     h.root.addEventListener("click", rootClick);
     click(h.find("[data-lg-continue] span"));
     vi.runAllTimers();
-    expect(rootClick).toHaveBeenCalledTimes(1);
-    expect(h.el(2).hidden).toBe(false);
+    // contract A20, L6a-11
+    expect(rootClick).not.toHaveBeenCalled();
+    expect(h.el(2).hidden).toBe(true);
     expect(h.next).not.toHaveBeenCalled();
     expect(h.leave.mock.calls.filter(([i]) => i === 1)).toEqual([[1, h.config[1]]]);
     // X3 P6: a converted pop-up reports the conversion only (live: Claim sends converted, never dismissed).

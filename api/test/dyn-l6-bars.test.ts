@@ -101,8 +101,8 @@ describe("Bars in the visitor's L6 pack", () => {
     expect(page.chart().style.flexDirection).toBe(up ? "row" : "column");
     expect(page.chart().style.color).toBe(palette.labels);
     const rows = page.rows();
-    expect(rows.map(row => row.bar.style.backgroundColor)).toEqual([
-      palette.good, palette.mid, palette.bad, palette.line, palette.highlight, palette.good,
+    expect(rows.map(row => row.bar.style.backgroundColor)).toEqual([ // contract A20, L6a-11
+      palette.good, palette.mid, palette.line, palette.highlight, palette.good, palette.mid,
     ]);
     rows.forEach(({ track, bar, label, percent }, i) => {
       expect(track.style.flexDirection).toBe(up ? "column-reverse" : "row");
