@@ -1,3 +1,4 @@
+import { sha256Hex } from "../../../../public/leadgen/auction/parse";
 import { flattenComponents, leadgenComponentName } from "../../../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG } from "../../../../public/leadgen/components/registry";
 import { dynPartId, parseSectionComponents } from "../../../../public/leadgen/config-dto";
@@ -19,21 +20,28 @@ declare module "hono" {
 
 const path = "l11/quotes/:quote_id/connectors";
 const copyPath = path + "/copy-from/:source_quote_id";
+const selectConnectors = "SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'connectors'";
 export const UNREADABLE_AREA = "The saved connector settings could not be read.";
 
 function editableArea({ v, connectors, plan }: ConnectorsArea): ConnectorsArea {
   return { v, connectors, plan };
 }
 
-export async function readConnectorsArea(db: D1Database, quoteId: number): Promise<ConnectorsArea | null> {
-  const row = await db.prepare(
-    "SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = 'connectors'",
-  ).bind(quoteId).first<{ json: string }>();
-  if (!row) return { v: 1, connectors: [], plan: [] };
+function connectorsEtag(area: ConnectorsArea): string {
+  return `"${sha256Hex(JSON.stringify(area))}"`;
+}
+
+async function readConnectorsSnapshot(db: D1Database, quoteId: number): Promise<{ area: ConnectorsArea; json: string | null } | null> {
+  const row = await db.prepare(selectConnectors).bind(quoteId).first<{ json: string }>();
+  if (!row) return { area: { v: 1, connectors: [], plan: [] }, json: null };
   const stored = parseJsonColumn(row.json);
   // Older plans may still need a hidden-answer mapping corrected in the editor.
   if (validateConnectorsArea(stored, { secretAnswerKeys: [] }).length) return null;
-  return editableArea(stored as ConnectorsArea);
+  return { area: editableArea(stored as ConnectorsArea), json: row.json };
+}
+
+export async function readConnectorsArea(db: D1Database, quoteId: number): Promise<ConnectorsArea | null> {
+  return (await readConnectorsSnapshot(db, quoteId))?.area ?? null;
 }
 
 export async function readConnectorSections(db: D1Database, quoteId: number) {
@@ -66,7 +74,9 @@ async function getConnectors(c: AdminContext): Promise<Response> {
   const quote = await quoteForRequest(c);
   if (!quote) return c.json({ error: "Funnel not found." }, 404);
   const area = await readConnectorsArea(c.env.DB, quote.id);
-  return area ? c.json(area) : c.json({ error: UNREADABLE_AREA }, 500);
+  if (!area) return c.json({ error: UNREADABLE_AREA }, 500);
+  c.header("ETag", connectorsEtag(area));
+  return c.json(area);
 }
 
 type ConnectorSections = Awaited<ReturnType<typeof readConnectorSections>>;
@@ -91,10 +101,33 @@ function secretAnswersForSections(sections: ConnectorSections): string[] {
   return [...hidden];
 }
 
+function staleSettings(c: AdminContext): Response {
+  return c.json({ error: "The connector settings changed. Reload and try again." }, 412);
+}
+
 async function putConnectors(c: AdminContext, validate: typeof validateConnectorsForSave): Promise<Response> {
   const quote = await quoteForRequest(c);
   if (!quote) return c.json({ error: "Funnel not found." }, 404);
   const db = c.env.DB;
+  const ifMatch = c.req.header("If-Match")?.trim();
+  let guard = "";
+  let expected: (string | number)[] = [];
+  if (ifMatch !== undefined && ifMatch !== "*") {
+    const snapshot = await readConnectorsSnapshot(db, quote.id);
+    if (!snapshot) return staleSettings(c);
+    const etag = connectorsEtag(snapshot.area);
+    // The edge can weaken a GET tag. Use the progress route's comparison (l6/progress-handlers.ts:105–109).
+    const matches = (tag: string) => tag.trim().replace(/^W\//, "") === etag;
+    if (!ifMatch.split(",").some(matches)) return staleSettings(c);
+    // Both writes must still see the exact row used for this tag, including its server-only fields.
+    if (snapshot.json === null) {
+      guard = `NOT EXISTS (${selectConnectors})`;
+      expected = [quote.id];
+    } else {
+      guard = `EXISTS (${selectConnectors} AND json IS ?)`;
+      expected = [quote.id, snapshot.json];
+    }
+  }
   const [input, sections] = await Promise.all([readJsonBody(c), readConnectorSections(db, quote.id)]);
   const secretAnswerKeys = secretAnswersForSections(sections);
   // A caller may have a server-side copy of the area. Check its input shape
@@ -110,7 +143,9 @@ async function putConnectors(c: AdminContext, validate: typeof validateConnector
 
   // A copy shares its source's connector IDs and keys. Read the previous
   // membership, check the other quotes and replace this area in one D1 write.
-  await db.batch([
+  const values = "?, 'connectors', ?, datetime('now')";
+  const source = guard ? `SELECT ${values} WHERE ${guard}` : `VALUES (${values})`;
+  const results = await db.batch([
     db.prepare(`
       DELETE FROM leadgen_dyn_vault WHERE owner_kind = 'connector'
         AND owner_id IN (
@@ -128,14 +163,15 @@ async function putConnectors(c: AdminContext, validate: typeof validateConnector
               SELECT 1 FROM json_each(s.json, '$.connectors') other
               WHERE other.type = 'object' AND json_extract(other.value, '$.id') = leadgen_dyn_vault.owner_id
             ) ELSE 1 END
-        )
-    `).bind(quote.id, JSON.stringify(area.connectors.map(connector => connector.id)), quote.id),
+        )${guard ? ` AND ${guard}` : ""}
+    `).bind(quote.id, JSON.stringify(area.connectors.map(connector => connector.id)), quote.id, ...expected),
     db.prepare(`
       INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at)
-      VALUES (?, 'connectors', ?, datetime('now'))
+      ${source}
       ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at
-    `).bind(quote.id, JSON.stringify(body)),
+    `).bind(quote.id, JSON.stringify(body), ...expected),
   ]);
+  if (guard && results[1]!.meta.changes === 0) return staleSettings(c);
   // The next visit served by this isolate uses the saved settings at once.
   forgetConnectorsArea(c.req.param("quote_id") ?? "");
   c.set("l11SavedQuoteId", quote.id);
