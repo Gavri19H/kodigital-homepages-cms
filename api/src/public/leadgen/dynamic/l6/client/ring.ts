@@ -4,7 +4,9 @@ import { registerDrawer, targetFraction, visualRoot } from "./core";
 registerDrawer("ring", ctx => {
   const { props, svg, color } = ctx;
   const root = visualRoot(ctx.host);
-  const centre = props.ring;
+  const settings = props.ring;
+  // Legacy empty ring settings select the centre grid. An end style alone uses the plain ring.
+  const centre = settings?.ring_ends && Object.keys(settings).length === 1 ? undefined : settings;
   const ring = svg("svg", {
     viewBox: "0 0 220 220", width: 220, height: 220,
     style: `grid-area:${centre ? "1 / 1 / 6" : "1 / 1"};max-width:100%;height:auto`,
@@ -18,7 +20,7 @@ registerDrawer("ring", ctx => {
   const circle = { cx: 110, cy: 110, r: radius, fill: "none", "stroke-width": 12 };
   ring.appendChild(svg("circle", { ...circle, stroke: color("track") }));
   const arc = svg("circle", {
-    ...circle, stroke: color("line"), "stroke-linecap": "round",
+    ...circle, stroke: color("line"), "stroke-linecap": settings?.ring_ends === "square" ? "butt" : "round",
     "stroke-dasharray": length, transform: "rotate(-90 110 110)",
   });
   ring.appendChild(arc);

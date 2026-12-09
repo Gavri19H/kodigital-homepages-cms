@@ -16,6 +16,7 @@ export type VisualCond =
 // pause_for_popup (walk-fit 036): the fill stops while a pop-up is open over its screen.
 type Fill = {
   mode: "value" | "time"; seconds: number; show: "none" | "percent" | "number"; messages?: string[]; pause_for_popup?: boolean;
+  curve?: "steady" | "slows_end" | "stops_starts_like_real";
 };
 type Point = "end" | number;
 // weeks (walk-fit 051): "Week 1".."Week N" under the N points instead of dates.
@@ -63,7 +64,7 @@ type Cycle = {
 };
 // Ring centre (live screen 03): an emoji or a picked picture above the number,
 // a small word under it. Absent = the ring draws only its number, as before.
-export type RingCentre = { emoji?: string; picture?: string; word?: string };
+export type RingCentre = { emoji?: string; picture?: string; word?: string; ring_ends?: "round" | "square" };
 
 export type VisualProps = {
   kind: VisualKind;
@@ -252,6 +253,7 @@ const readFill = object("Fill settings", defaultFill, {
   show: choice("fill display", ["none", "percent", "number"]),
   messages: optional(list(0, 8, "Fill allows up to 8 messages.", text("Each fill message", 120))),
   pause_for_popup: optional(flag("Pause while a pop-up is open")),
+  curve: optional(choice("fill speed", ["steady", "slows_end", "stops_starts_like_real"])),
 });
 
 const readLine = object("Line settings", defaultLine, {
@@ -353,6 +355,7 @@ const readRingFields = object<RingCentre>("Ring centre settings", () => ({}), {
   emoji: optional(text("The centre emoji", 16)),
   picture: optional(mediaKey),
   word: optional(text("The word under the number", 24)),
+  ring_ends: optional(choice("ring end style", ["round", "square"])),
 });
 
 const readRing: Reader<RingCentre> = (value, path, issues) => {
