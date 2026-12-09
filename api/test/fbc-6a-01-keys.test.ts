@@ -2,7 +2,8 @@ import { expect, it } from "vitest";
 import { KEYS_6A } from "../src/public/leadgen/dynamic/keys/6a";
 
 it("exports the stored ids in TSV order with their exact records and paths", () => {
-  expect(KEYS_6A).toHaveLength(46);
+  // contract A17, L6a-08
+  expect(KEYS_6A).toHaveLength(47);
   expect(KEYS_6A.map(({ id, record, path }) => [id, record, path])).toEqual([
     ["K6a-01", "part", "props.dyn.spacing.space_above_below"],
     ["K6a-03", "part", "props.dyn.text_look.weight"],
@@ -50,6 +51,7 @@ it("exports the stored ids in TSV order with their exact records and paths", () 
     ["K6a-47", "quote-area:flow", "screens[].keep_on_top"],
     ["K6a-48", "quote-area:flow", "screens[].background_role"],
     ["K6a-49", "quote-area:flow", "screens[].background_media"],
+    ["K6a-50", "part", "props.dyn.label_for_input"],
   ]);
 });
 
