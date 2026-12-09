@@ -44,20 +44,29 @@ function resolveEntry(typeMap: Record<string, string>, node: { type: string; pro
     var bestLength = 0;
     Object.keys(typeMap).forEach(function (key) {
       if (key.indexOf(prefix) !== 0) return;
-      var equals = key.indexOf("=", prefix.length);
-      var path = key.slice(prefix.length, equals < 0 ? undefined : equals);
-      var rank = equals < 0 ? 1 : 2;
-      if (!path || rank < bestRank || (rank === bestRank && path.length <= bestLength)) return;
-      var value = path.split(".").reduce<unknown>(function (parent, field) {
-        return parent !== null && typeof parent === "object" && hasOwn.call(parent, field)
-          ? (parent as Record<string, unknown>)[field] : undefined;
-      }, node);
-      if (value === undefined) return;
-      var matches = equals < 0 ? value !== null && value !== false : String(value) === key.slice(equals + 1);
+      // "a=x&b=y" needs every predicate. It ranks as equality only if all are, by the paths' summed length.
+      var terms = key.slice(prefix.length).split("&");
+      var rank = terms.every(function (term) { return term.indexOf("=") >= 0; }) ? 2 : 1;
+      var length = 0;
+      for (var i = 0; i < terms.length; i++) {
+        var equals = terms[i]!.indexOf("=");
+        if (equals === 0 || !terms[i]) return;
+        length += equals < 0 ? terms[i]!.length : equals;
+      }
+      if (rank < bestRank || (rank === bestRank && length <= bestLength)) return;
+      var matches = terms.every(function (term) {
+        var equals = term.indexOf("=");
+        var value = term.slice(0, equals < 0 ? undefined : equals).split(".").reduce<unknown>(function (parent, field) {
+          return parent !== null && typeof parent === "object" && hasOwn.call(parent, field)
+            ? (parent as Record<string, unknown>)[field] : undefined;
+        }, node);
+        if (value === undefined) return false;
+        return equals < 0 ? value !== null && value !== false : String(value) === term.slice(equals + 1);
+      });
       if (matches) {
         bestKey = key;
         bestRank = rank;
-        bestLength = path.length;
+        bestLength = length;
       }
     });
     if (bestKey) return typeMap[bestKey]!;

@@ -109,7 +109,8 @@ it.skipIf(!storedAddons.length)("round-trips every stored one-tap Checkout from 
   const { client, document } = panel([addon, planCards]);
   for (const part of storedAddons) {
     const original = JSON.stringify(part);
-    const entry = part.props?.show?.payment === false ? planCards : addon;
+    // WC-1 one-tap add-on route: payment hidden or shown, a stored one-tap opens as the add-on offer.
+    const entry = addon;
     expect(entryForNode(part)).toBe(entry);
     client.select(part);
     expect(document.querySelector('[data-insp-entry="' + entry + '"]')!.hidden).toBe(false);

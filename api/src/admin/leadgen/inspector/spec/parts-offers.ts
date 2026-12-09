@@ -18,12 +18,13 @@ const entries = [
   planCards,
 ] as const;
 
-// resolveEntry prefers the longer equality path. With both predicates present,
-// an add-on with its payment panel explicitly hidden opens as Plan cards.
+// resolveEntry prefers the longer equality path. WC-1 one-tap add-on route: the combined
+// key keeps a one-tap add-on with its payment panel hidden (Walk 41, Walk 42) on the add-on entry.
 export const typeMap: Readonly<Record<string, string>> = {
   Checkout: "part-checkout",
   "Checkout?props.show.payment=false": planCards,
   "Checkout?props.mode=one_tap": addon,
+  "Checkout?props.mode=one_tap&props.show.payment=false": addon,
   GetApp: getApp,
 };
 

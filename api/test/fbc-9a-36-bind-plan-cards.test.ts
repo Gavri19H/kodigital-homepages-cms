@@ -52,8 +52,8 @@ it("resolves the stored Checkout show flags and the one-tap discriminator", () =
     [regular, "part-checkout"],
     [plans(), entry],
     [checkout({ mode: "one_tap" }), "part-addon-offer"],
-    // resolveEntry compares equally ranked predicates by path length.
-    [checkout({ mode: "one_tap", show: plans().props.show }), entry],
+    // WC-1 one-tap add-on route: a one-tap add-on with its payment panel hidden is the add-on offer.
+    [checkout({ mode: "one_tap", show: plans().props.show }), "part-addon-offer"],
   ] as const;
   for (const [part, expected] of cases) {
     expect(validateCheckout(part)).toEqual([]);
