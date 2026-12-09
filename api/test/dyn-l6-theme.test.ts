@@ -1,3 +1,4 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { expect, it, vi } from "vitest";
 import admin from "../src/admin/router";
@@ -171,7 +172,11 @@ it("saves a custom colour through the existing form and switches back to a palet
   form.fire("submit");
   await vi.waitFor(() => expect(JSON.parse(form.getAttribute("data-dyn-values")!).fill).toBe("#020305"));
   expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
-  expect(await getThemeRecord(kv, theme.id)).toEqual({ ...theme, dyn: { visuals: { ...defaults, fill: "#020305" } } });
+  const stored = await getThemeRecord(kv, theme.id);
+  // contract C6 changed-only save, L8b-07 (L8b-INT3-1)
+  expect(stored).toEqual({ ...theme, dyn: { visuals: { fill: "#020305" } } });
+  expect(visualsThemeGroup.cssVars(stored!.dyn!.visuals!))
+    .toEqual(visualsThemeGroup.cssVars({ ...defaults, fill: "#020305" }));
   select.value = "text";
   select.fire("change");
   expect(picker.hidden).toBe(true);
@@ -179,5 +184,21 @@ it("saves a custom colour through the existing form and switches back to a palet
   form.fire("submit");
   await vi.waitFor(() => expect(JSON.parse(form.getAttribute("data-dyn-values")!).fill).toBe("text"));
   expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
-  expect(await getThemeRecord(kv, theme.id)).toEqual({ ...theme, dyn: { visuals: { ...defaults, fill: "text" } } });
+  // contract C6 changed-only save, L8b-07 (L8b-INT3-1)
+  expect(await getThemeRecord(kv, theme.id)).toEqual({ ...theme, dyn: { visuals: { fill: "text" } } });
+});
+
+it("submits the untouched Visuals form without a request and preserves the stored theme", async () => {
+  const { request, kv, editor } = await createTestTheme();
+  const before = await getThemeRecord(kv, theme.id);
+  const document = await editor();
+  const fetch = vi.fn(request);
+  const script = document.querySelectorAll("script").find(el => el.textContent.includes(visualsThemeTab.script!))!;
+  runInNewContext(script.textContent, { document, window: { location: { hash: "" } }, fetch });
+  document.getElementById("tm-tab-visuals")!.click();
+  const form = document.querySelector('#tm-panel-visuals form[data-tm-dyn="visuals"]')!;
+  expect(form.fire("submit").defaultPrevented).toBe(true);
+  await nextTurn();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(await getThemeRecord(kv, theme.id)).toEqual(before);
 });
