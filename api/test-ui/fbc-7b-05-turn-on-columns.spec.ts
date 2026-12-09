@@ -14,8 +14,8 @@ const palettes = {
   dark: { brand_primary: "#9AC8FF", page_bg: "#17212B", card: "#253340", text: "#F1F6FC" },
 };
 const effects = [
-  { turns: "pulse_once", name: "lg-dyn-pulse", property: "transform" },
-  { turns: "glow", name: "lg-dyn-turn-glow", property: "boxShadow" },
+  { turns: "pulse_once", name: "lg-dyn-pulse", property: "transform", revealButton: false },
+  { turns: "glow", name: "lg-dyn-turn-glow", property: "boxShadow", revealButton: true },
 ] as const;
 const labels = ["Your activity", "Your plan"];
 
@@ -27,13 +27,17 @@ async function seedScreens(request: APIRequestContext, scheme: keyof typeof pale
       children: labels.map((text, i) => ({ type: "TextBlock", question_id: i === 0 ? "left" : "right", props: { text } })),
     }] },
   ]);
-  for (const [i, { turns }] of effects.entries()) {
+  for (const [i, { turns, revealButton }] of effects.entries()) {
     const ring = visual("loader", { kind: "ring", fill: { mode: "time", seconds: 2, show: "percent" } });
+    const button = { type: "ContinueButton", question_id: "next", props: { label: "Continue", dyn: { motion: { turns } } } };
+    // An inline Continue can keep a container's finished reveal while it glows.
+    const parts = revealButton ? [{
+      type: "Stack", question_id: "checking", props: { dyn: { limit: { reveal: "one_by_one", gap_s: 0.2 } } },
+      children: [ring, button],
+    }] : [ring, button];
     await json(await request.patch(`${LG_API}/sections/${quote.screens[i + 1]!.public_id}`, { data: {
-      continue_timing: { mode: "visual", after: "unlock" },
-      content_json: { components: [ring, {
-        type: "ContinueButton", question_id: "next", props: { label: "Continue", dyn: { motion: { turns } } },
-      }] },
+      continue_timing: { mode: "visual", after: "unlock" }, continue_placement: "inside_unit",
+      content_json: { components: parts },
     } }), "save the timed ring and its Continue button");
   }
   const { item } = await json<{ item: { id: string } }>(await request.post(`${LG_API}/themes`, { data: {
@@ -72,17 +76,18 @@ function observeButton(button: Locator, property: "transform" | "boxShadow") {
 }
 
 for (const width of [390, 1280]) {
+  const viewport = { width, height: width === 390 ? 844 : 800 };
+  const recordedTest = test.extend({ video: { mode: "on", size: viewport } });
   for (const scheme of ["light", "dark"] as const) {
-    test.describe(`Button and Columns at ${width}px in the ${scheme} theme`, () => {
-      const viewport = { width, height: width === 390 ? 844 : 800 };
-      test.use({ viewport, colorScheme: scheme, userAgent: width === 390 ? IPHONE_UA : REAL_CHROME_UA, video: { mode: "on", size: viewport } });
+    recordedTest.describe(`Button and Columns at ${width}px in the ${scheme} theme`, () => {
+      recordedTest.use({ viewport, colorScheme: scheme, userAgent: width === 390 ? IPHONE_UA : REAL_CHROME_UA });
 
-      test("pulses then glows on loader completion and reveals the left column before the right", async ({ page, request }) => {
+      recordedTest("pulses then glows on loader completion and reveals the left column before the right", async ({ page, request }) => {
         const quote = await seedScreens(request, scheme);
         await page.goto(shellUrl(quote.host, quote.slug), { waitUntil: "domcontentloaded" });
         await ready(page);
         const screens = quote.screens.map(screen => page.locator(`[data-lg-section-id="${screen.public_id}"]`));
-        for (const [i, { name, property }] of effects.entries()) {
+        for (const [i, { name, property, revealButton }] of effects.entries()) {
           const button = screens[i + 1]!.locator("[data-lg-continue]");
           const observed = await observeButton(button, property);
           await screens[i]!.locator("[data-lg-continue]").click();
@@ -91,10 +96,15 @@ for (const width of [390, 1280]) {
           expect(await button.evaluate(el => getComputedStyle(el).getPropertyValue("--lg-dyn-role-brand_primary").trim().toUpperCase()))
             .toBe(palettes[scheme].brand_primary);
           await expect.poll(() => observed.jsonValue()).toEqual({
-            ringsFinished: 1, starts: [{ name, unlocked: true, afterRing: true, iterations: 1, paints: true }], ends: [name],
+            ringsFinished: 1,
+            starts: [
+              ...(revealButton ? [expect.objectContaining({ name: "lg-dyn-enter", unlocked: false })] : []),
+              { name, unlocked: true, afterRing: true, iterations: 1, paints: true },
+            ],
+            ends: revealButton ? ["lg-dyn-enter", name] : [name],
           });
           await expect(button).toBeEnabled();
-          await expect(button).toHaveCSS("animation-name", "none");
+          await expect(button).toHaveCSS("animation-name", revealButton ? "lg-dyn-enter" : "none");
           await observed.dispose();
         }
 

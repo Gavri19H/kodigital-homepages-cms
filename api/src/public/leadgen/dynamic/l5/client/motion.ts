@@ -28,6 +28,7 @@ const stateAttribute = "data-lg-motion";
 const screenAttribute = "data-lg-screen-in";
 const loopAttribute = "data-lg-loop";
 const turnAttribute = "data-lg-turn-on";
+const turnBaseProperty = "--lg-dyn-turn-base";
 const fromProperty = "--lg-dyn-motion-from";
 const opacityProperty = "--lg-dyn-motion-from-opacity";
 const threshold = 0.3;
@@ -87,9 +88,9 @@ function installTurnStyle(): void {
   style.setAttribute("id", "lg-dyn-turn-on");
   style.textContent = `@keyframes lg-dyn-turn-glow{50%{box-shadow:0 0 16px 3px var(--lg-dyn-role-brand_primary)}}
 @media (prefers-reduced-motion: no-preference){
-  button[${turnAttribute}=""]{animation:none}
-  button[${turnAttribute}="pulse_once"]{animation:lg-dyn-pulse var(--lg-dyn-motion-ms) ease-in-out}
-  button[${turnAttribute}="glow"]{animation:lg-dyn-turn-glow var(--lg-dyn-motion-ms) ease-in-out}
+  button[data-lg-continue][${turnAttribute}=""]{animation:none}
+  button[data-lg-continue][${turnAttribute}="pulse_once"]{animation:var(${turnBaseProperty},none),lg-dyn-pulse var(--lg-dyn-motion-ms) ease-in-out}
+  button[data-lg-continue][${turnAttribute}="glow"]{animation:var(${turnBaseProperty},none),lg-dyn-turn-glow var(--lg-dyn-motion-ms) ease-in-out}
 }`;
   document.head.appendChild(style);
 }
@@ -97,7 +98,10 @@ function installTurnStyle(): void {
 function watchTurnOn(el: HTMLElement, turns: TurnOn): () => void {
   const animationName = turns === "pulse_once" ? "lg-dyn-pulse" : "lg-dyn-turn-glow";
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const clear = () => el.removeAttribute(turnAttribute);
+  const clear = () => {
+    el.removeAttribute(turnAttribute);
+    el.style.removeProperty(turnBaseProperty);
+  };
   const ended = (event: AnimationEvent) => {
     if (event.target === el && event.animationName === animationName) clear();
   };
@@ -109,10 +113,16 @@ function watchTurnOn(el: HTMLElement, turns: TurnOn): () => void {
     }
     if (reduced.matches || !changes.some(change => change.oldValue === "true")) return;
     installTurnStyle();
-    // Restart a still-running effect or a Pulse loop sharing the same keyframes.
-    if (getComputedStyle(el).animationName === animationName) {
+    // Read the underlying animation after clearing any previous turn-on effect.
+    // L3's reveal (l3/client/limit.ts:92) stays on the item after it finishes.
+    clear();
+    const base = getComputedStyle(el);
+    if (base.animationName === animationName) {
+      // A Pulse loop shares the keyframes. Restart them for one iteration.
       el.setAttribute(turnAttribute, "");
       void getComputedStyle(el).animationName;
+    } else if (base.animationName !== "none") {
+      el.style.setProperty(turnBaseProperty, base.animation);
     }
     el.setAttribute(turnAttribute, turns);
   });

@@ -81,14 +81,20 @@ async function openScreen(nodes: LeadgenComponentNode[], reduced = false) {
       dataset: { lgDyn: el.getAttribute("data-lg-dyn") },
       dispatchEvent: (event: Event) => !el.fire(event.type).defaultPrevented,
     });
-    Object.assign(el.style, { setProperty: (key: string, value: string) => { el.style[key] = value; } });
+    Object.assign(el.style, {
+      setProperty: (key: string, value: string) => { el.style[key] = value; },
+      removeProperty: (key: string) => { delete el.style[key]; },
+    });
   }
   const browser = Object.create(globalThis) as { __LG_DYN__: { c(name: "boot", engine: object): void } };
   vi.stubGlobal("window", browser);
   vi.stubGlobal("document", doc);
   vi.stubGlobal("__LG_DYN__", true);
   vi.stubGlobal("CSS", { escape: String });
-  vi.stubGlobal("getComputedStyle", (el: MiniNode) => ({ display: "block", getPropertyValue: (key: string) => el.style[key] ?? "" }));
+  vi.stubGlobal("getComputedStyle", (el: MiniNode) => ({
+    display: "block", animation: "none", animationName: "none",
+    getPropertyValue: (key: string) => el.style[key] ?? "",
+  }));
   vi.stubGlobal("matchMedia", (query: string) => Object.assign(new EventTarget(), {
     matches: reduced && query === "(prefers-reduced-motion: reduce)",
   }));
@@ -179,6 +185,21 @@ it.each(["pulse_once", "glow"])("suppresses %s when the visitor requests reduced
   const host = page.host("next");
   await page.change(host, "aria-disabled", "true", null);
   expect(host.hasAttribute(turnsAttribute)).toBe(false);
+});
+
+it("preserves the Button's existing reveal animation through a turn-on glow", async () => {
+  const page = await openScreen([button({ turns: "glow" })]);
+  const host = page.host("next");
+  // A revealed item keeps its entry animation with fill-mode both.
+  const reveal = "0.4s ease 0s 1 normal both running lg-dyn-enter";
+  vi.stubGlobal("getComputedStyle", () => ({ animation: reveal, animationName: "lg-dyn-enter" }));
+  await page.change(host, "aria-disabled", "true", null);
+  expect(host.style["--lg-dyn-turn-base"]).toBe(reveal);
+  animationEnded(host, "lg-dyn-enter");
+  expect(host.getAttribute(turnsAttribute)).toBe("glow");
+  animationEnded(host, "lg-dyn-turn-glow");
+  expect(host.style["--lg-dyn-turn-base"]).toBeUndefined();
+  expect(host.style.animation).toBeUndefined();
 });
 
 it.each([undefined, "glow"])(
