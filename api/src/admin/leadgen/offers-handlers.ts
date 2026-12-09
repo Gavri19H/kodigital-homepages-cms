@@ -1137,7 +1137,7 @@ interface PlacementInput {
 // Validate the provided scalar PATCH fields into a column→value map. Enum /
 // type / URL / template guards run per field; merged-state rules (flag combo,
 // cap coherence, client mode) run in the handler over the merge result.
-function collectScalarUpdates(body: Record<string, unknown>, errors: FieldErrors): Map<string, unknown> {
+export function collectScalarUpdates(body: Record<string, unknown>, errors: FieldErrors): Map<string, unknown> {
   const updates = new Map<string, unknown>();
 
   for (const key of ["offer_name", "activity", "vertical"] as const) {

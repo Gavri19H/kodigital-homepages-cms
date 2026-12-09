@@ -2,7 +2,7 @@ import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONNECTORS_SCRIPT, L11_AREA_GLOBAL } from "../src/admin/leadgen/dynamic/l11/connectors-ui";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
-import { allControlsOf, inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
 import { spec } from "../src/admin/leadgen/inspector/spec/screens-offers";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
 import { buildChecklistHost } from "../src/admin/leadgen/inspector/widgets/build-checklist";
@@ -507,7 +507,8 @@ describe("Build checklist", () => {
     expect(bindings).toMatchObject([{ owns: [], covers: checklist.map(c => c.id) }]);
     expect(spec.bindings[measurement.id]).toMatchObject({ kind: "readonly", source: "site", href: "#tab=activation" });
     const claimed = new Set([...checklist, measurement].map(c => c.id));
-    expect(spec.pending).toEqual(allControlsOf(spec.entries).filter(id => !claimed.has(id)));
+    // Scope this check to the checklist task's own claims (contract C14, L9b-29).
+    expect(spec.pending.filter(id => claimed.has(id))).toEqual([]);
     expect(spec.pending).toContain(conversion.id);
     expect(spec.pendingReasons?.[conversion.id]).toContain("every Purchase cell of the selected connector");
   });

@@ -1,4 +1,8 @@
-import { THEME_FONT_IDS, THEME_FONT_STACKS, THEME_RECORD_FONT_NAMES } from "../../../../public/leadgen/designs/theme";
+import { LEADGEN_SELF_HOSTED_FONT_FAMILIES, selfHostedFontFaceCss } from "../../../../public/leadgen/designs/fonts.generated";
+import {
+  isThemeRecordFontName, THEME_FONT_IDS, THEME_FONT_STACKS, THEME_RECORD_FONT_NAMES, THEME_RECORD_FONT_STACKS,
+  type ThemeRecordFontName,
+} from "../../../../public/leadgen/designs/theme";
 import { escapeHtml } from "../../../templates/layout";
 import { jsonForScriptTag } from "../../dynamic/l11/connectors-ui";
 import { registerInspectorWidget } from "../adapter";
@@ -6,24 +10,34 @@ import { CATALOGUE } from "../catalogue.generated";
 
 export const WIDGET_ID = "font";
 
+export const THEME_RECORD_FONT_LEGACY_NAMES: ReadonlySet<ThemeRecordFontName> = new Set(["Newsreader", "Inter", "Roboto Mono"]);
+export const FONT_NOT_SERVED_NOTE = "Shows as default font";
+export const THEME_FONT_PREVIEW_CSS = selfHostedFontFaceCss(LEADGEN_SELF_HOSTED_FONT_FAMILIES);
+const fontScreen = CATALOGUE.find(entry => entry.id === "theme-fonts")!;
+const headingPictures = fontScreen.controls.find(control => control.id === "theme-fonts/fonts/heading-font")!;
+export const THEME_HEADING_FONT_PICTURES: readonly ThemeRecordFontName[] =
+  headingPictures.options!.map(option => option.label).filter(isThemeRecordFontName);
+
 const inlineFonts = Object.fromEntries(THEME_FONT_IDS.map(id => {
   const family = THEME_FONT_STACKS[id].split(",")[0]!.replace(/^'|'$/g, "");
   return [id === "system" ? "Phone’s own font" : family, id];
 }));
 const recordFonts = Object.fromEntries(THEME_RECORD_FONT_NAMES.map(name => [name, name]));
+const fallbackFonts = [
+  ...THEME_RECORD_FONT_LEGACY_NAMES,
+  ...Object.entries(inlineFonts).filter(([name]) => !LEADGEN_SELF_HOSTED_FONT_FAMILIES.includes(name)).map(([, id]) => id),
+];
 const formats = {
   inline: { heading: "display", body: "body", fonts: inlineFonts },
   "theme-record": { heading: "headline_font", body: "body_font", fonts: recordFonts },
 };
 
 function fontHtml(): string {
-  const screen = CATALOGUE.find(entry => entry.id === "theme-fonts")!;
-  const pictures = screen.controls.find(control => control.id === "theme-fonts/fonts/heading-font")!;
-  const buttons = pictures.options!.map(option => {
-    const label = escapeHtml(option.label);
-    return `<button type="button" data-font-picture="${label}" aria-pressed="false"><span data-insp-drawing aria-hidden="true">${option.html ?? ""}</span>${label}</button>`;
+  const buttons = THEME_HEADING_FONT_PICTURES.map(name => {
+    const label = escapeHtml(name);
+    return `<button type="button" data-font-picture="${label}" aria-pressed="false" style="font-family:${escapeHtml(THEME_RECORD_FONT_STACKS[name])}"><span data-insp-drawing aria-hidden="true" style="font-size:15px;font-weight:700">Aa</span>${label}</button>`;
   }).join("");
-  return `<div class="studio-segmented lg-insp-pics" role="group" aria-label="Heading font">${buttons}</div>
+  return `<style>${THEME_FONT_PREVIEW_CSS}</style><div class="studio-segmented lg-insp-pics" role="group" aria-label="Heading font">${buttons}</div>
     <label><span class="form-label">All heading fonts</span><select class="form-select" data-font-field="heading"></select></label>
     <label><span class="form-label">Body font</span><select class="form-select" data-font-field="body"></select></label>`;
 }
@@ -37,13 +51,21 @@ registerInspectorWidget({
     html: fontHtml,
     script: `
   var formats = ${jsonForScriptTag(formats)};
+  var stacks = ${jsonForScriptTag({ ...THEME_FONT_STACKS, ...THEME_RECORD_FONT_STACKS })};
+  var fallbackFonts = ${jsonForScriptTag(fallbackFonts)};
 
   function addOption(select, value, label) {
     var option = document.createElement('option');
     option.value = value;
     option.textContent = label;
+    option.style.fontFamily = stacks[value] || '';
     select.appendChild(option);
     return option;
+  }
+
+  function previewFont(select) {
+    select.style.fontFamily = stacks[select.value] || '';
+    select.inspectorFontNote.hidden = fallbackFonts.indexOf(select.value) === -1;
   }
 
   function fillSelect(select, fonts, stored) {
@@ -60,6 +82,7 @@ registerInspectorWidget({
       kept.setAttribute('title', typeof stored === 'string' ? stored : JSON.stringify(stored));
     }
     select.value = matched ? stored : '';
+    previewFont(select);
     select.inspectorStoredFont = stored;
     select.inspectorPickedFont = undefined;
   }
@@ -74,8 +97,15 @@ registerInspectorWidget({
     var local = slot.querySelector('[data-font-field="' + field + '"]');
     var row = ctx.covered && ctx.covered[controlId];
     var select = row && row.querySelector('select[data-insp-input]');
-    if (!select) return local;
-    slot.removeChild(local.parentNode);
+    if (select) slot.removeChild(local.parentNode);
+    else select = local;
+    var note = document.createElement('small');
+    note.className = 'form-help';
+    note.setAttribute('data-font-note', field);
+    note.textContent = ${jsonForScriptTag(FONT_NOT_SERVED_NOTE)};
+    note.hidden = true;
+    select.parentNode.appendChild(note);
+    select.inspectorFontNote = note;
     return select;
   }
 
@@ -93,6 +123,7 @@ registerInspectorWidget({
       function edited(event) {
         var select = event.target;
         if (select.disabled || !select.value) return;
+        previewFont(select);
         select.inspectorPickedFont = select.value;
         var kept = select.querySelector('[data-insp-custom-kept]');
         if (kept) select.removeChild(kept);

@@ -49,4 +49,5 @@ export const TYPE_MAPS: readonly Readonly<Record<string, string>>[] = [
   partsContent.typeMap,
   partsLayout.typeMap,
   partsMotion.typeMap,
+  partsOffers.typeMap,
 ];

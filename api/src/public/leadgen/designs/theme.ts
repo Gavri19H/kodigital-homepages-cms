@@ -150,7 +150,19 @@ type WidenLeaves<T> = T extends string
       ? boolean
       : { -readonly [K in keyof T]: WidenLeaves<T[K]> };
 
-export type EffectiveFunnelDesign = WidenLeaves<FunnelDesign>;
+export type EffectiveFunnelDesign = WidenLeaves<FunnelDesign> & {
+  readonly funnelShape?: { radius?: string; borderWidth?: string };
+};
+
+export function funnelPartShape(design: EffectiveFunnelDesign) {
+  return design.funnelShape;
+}
+
+export function funnelPartBorder(design: EffectiveFunnelDesign, border: string): string {
+  // An inline outline must keep its colour and style while its width inherits.
+  return design.funnelShape?.borderWidth
+    ? border.replace(/^[\d.]+px\b/, `var(${THEME_SHAPE_BORDER_VAR},$&)`) : border;
+}
 
 // Runtime read of a role's base token value. For a conforming design (which
 // the compile-time mapping guarantees) this always yields a non-empty string;
@@ -930,6 +942,57 @@ export type ThemeRecordButtonSize = (typeof THEME_RECORD_BUTTON_SIZES)[number];
 export const THEME_RECORD_CORNERS = ["sharp", "rounded", "pill"] as const;
 export type ThemeRecordCorners = (typeof THEME_RECORD_CORNERS)[number];
 
+// K8a-20. The radii are the five pictures in the catalogue's Shapes tab.
+export const THEME_SHAPE_RADIUS_VAR = "--lg-dyn-shape-radius";
+export const THEME_SHAPE_BORDER_VAR = "--lg-dyn-shape-border-width";
+const shapeCornersPx = { square: 0, soft: 4, rounded: 7, round: 9, pill: 999 } as const;
+const shapeBorders = ["none", "thin", "medium", "thick"] as const;
+type FunnelShape = {
+  corners?: keyof typeof shapeCornersPx;
+  radius_px?: number;
+  border?: (typeof shapeBorders)[number];
+};
+
+function readThemeShape(value: unknown): FunnelShape {
+  const shape: FunnelShape = {};
+  if (!isRecord(value)) return shape;
+  const { corners, radius_px, border } = value;
+  if (typeof corners === "string" && Object.prototype.hasOwnProperty.call(shapeCornersPx, corners)) {
+    shape.corners = corners as keyof typeof shapeCornersPx;
+  }
+  if (typeof radius_px === "number" && radius_px >= 0 && radius_px <= 48) shape.radius_px = radius_px;
+  const matchedBorder = shapeBorders.find(choice => choice === border);
+  if (matchedBorder !== undefined) shape.border = matchedBorder;
+  return shape;
+}
+
+export function validateThemeShape(value: unknown) {
+  if (!isRecord(value)) return [{ path: "", code: "invalid_shape", message: "Enter the Shapes settings as a group." }];
+  const messages = {
+    corners: "Choose Square, Soft, Rounded, Round or Pill.",
+    radius_px: "Enter a corner radius between 0 and 48 pixels.",
+    border: "Choose None, Thin, Medium or Thick.",
+  } satisfies Record<keyof FunnelShape, string>;
+  const validKeys = Object.keys(readThemeShape(value));
+  return Object.keys(value).filter(path => !validKeys.includes(path)).map(path => ({
+    path,
+    code: "invalid_shape",
+    message: Object.prototype.hasOwnProperty.call(messages, path)
+      ? messages[path as keyof FunnelShape] : "Remove this unrecognised Shapes setting.",
+  }));
+}
+
+export function themeShapeLengths(value: unknown, base: FunnelDesign) {
+  const shape = readThemeShape(value);
+  const radius = shape.radius_px ?? (shape.corners === undefined ? undefined : shapeCornersPx[shape.corners]);
+  // Use the widths already painted by the card, field and range thumb.
+  const borders = { none: "0px", thin: base.questionCard.border, medium: base.input.border, thick: base.rangeQuestion.thumbBorder };
+  return {
+    radius: radius === undefined ? undefined : px(radius),
+    borderWidth: shape.border === undefined ? undefined : px(Number.parseFloat(borders[shape.border])),
+  };
+}
+
 // R2 F-1 — the record path's corner vocabulary bridged onto the §9.3 radius
 // SCALE, exactly the way THEME_RECORD_ROLE_TO_TOKEN_ROLE bridges the record's
 // colour roles onto FUNNEL_TOKEN_ROLES.
@@ -1257,6 +1320,7 @@ export interface ThemeRecord {
   roles: ThemeRecordRoles;
   typography: ThemeRecordTypography;
   controls: ThemeRecordControls;
+  dyn?: Record<string, Record<string, unknown>> & { shape?: FunnelShape };
   spacing?: ThemeRecordSpacing;
   // P6 THEME v2 (follow-on ruling — "save-as-preset must carry the SAME
   // richness as inline theme_json; a resolved ThemeRecord must not drop the
@@ -1941,6 +2005,14 @@ export function resolveTokens(
   // Keep the renderer's decision on the resolved tokens, outside the public JSON.
   Object.defineProperty(result, FOLLOW_THEME_STASH, { value: followsTheme });
   if (followTheme(result)) {
+    // Inline part styles need to distinguish an inherited corner from a fixed
+    // step. Keep that decision off the public design_tokens JSON.
+    if (record?.dyn?.shape) {
+      const shape = themeShapeLengths(record.dyn.shape, baseDesign);
+      if (shape.radius !== undefined || shape.borderWidth !== undefined) {
+        Object.defineProperty(design, "funnelShape", { value: shape });
+      }
+    }
     const { text_primary: text, text_muted: muted, card_background: card, page_background: page } = roles;
     const textSurfaces = [page, card, design.questionCard.background];
     design.headline.color = text;

@@ -1,14 +1,14 @@
 import { isAnswered } from "../../../runtime/dependencies";
 import type { LgPublicConfig } from "../../../runtime/state";
 import type { VarScope } from "../../client/hooks";
-import { SPAN_TOKEN_RE, type VarSpan } from "../../shared/variables";
+import { SPAN_TOKEN_RE } from "../../shared/variables";
 import { findUnknownCodes } from "../codes";
-import { formatLetters, formatValue, isLettersFormat, ownValue } from "../formats";
+import { formatLetters, formatValue, isLettersFormat, ownValue, type ValueSpan } from "../formats";
 import { questionsFor } from "./resolve";
 import { usesVariableSettings } from "./rules";
 import { quoteVariables } from "./timers";
 
-export type ValueSpan = VarSpan;
+export type { ValueSpan } from "../formats";
 export type Spans = Record<string, ValueSpan>;
 // While a text is filled, the resolver carries the element being filled. Item-scoped
 // ready values (a ranked list's position and count, l3/client/limit.ts) read it.
@@ -16,7 +16,7 @@ export type ScopedVars = VarScope & { at?: Element | 0 };
 
 export function formatForRef(
   value: unknown, format: string | undefined, ref: string | undefined, resolver: VarScope, config?: LgPublicConfig,
-  fallback?: string,
+  fallback?: string, round?: ValueSpan["round"],
 ): string {
   // Plain && checks keep this pack small: es2019 output spells out every ?. and ??.
   const answer = config && ref && ref.startsWith("answer:") ? questionsFor(config).find(ref.slice(7)) : undefined;
@@ -66,6 +66,7 @@ export function formatForRef(
   const feetAndInches = valueFormat === "unit_visitor" && chosen === "alt" && units!.pair === "cm_ftin";
   return display(formatValue(value, feetAndInches ? "cm_ftin" : valueFormat, {
     locale,
+    round,
     currency: typeof currency === "string" ? currency : undefined,
     choices,
     unit: units ? { ...units, chosen } : undefined,
@@ -74,8 +75,9 @@ export function formatForRef(
 
 export function formatRef(
   ref: string, format: string | undefined, resolver: VarScope, config?: LgPublicConfig, fallback?: string,
+  round?: ValueSpan["round"],
 ): string {
-  return formatForRef(resolver(ref), format, ref, resolver, config, fallback);
+  return formatForRef(resolver(ref), format, ref, resolver, config, fallback, round);
 }
 
 
@@ -155,7 +157,7 @@ export function parseTextFragments(fragments: string[], spans: Spans, checkUnkno
 
 function asText(parts: TextParts, resolver: VarScope, config?: LgPublicConfig): string {
   return parts.map(part => typeof part === "string" ? part
-    : formatRef(part.var, part.format, resolver, config, part.fallback)).join("");
+    : formatRef(part.var, part.format, resolver, config, part.fallback, part.round)).join("");
 }
 
 function parseText(raw: string, spans: Spans, config?: LgPublicConfig, checkUnknown?: boolean) {
@@ -197,7 +199,7 @@ export function renderTextParts(
     else {
       const el = doc.createElement("span");
       el.setAttribute("data-lg-var", part.var);
-      el.textContent = formatRef(part.var, part.format, resolver, config, part.fallback);
+      el.textContent = formatRef(part.var, part.format, resolver, config, part.fallback, part.round);
       target.appendChild(el);
     }
   }

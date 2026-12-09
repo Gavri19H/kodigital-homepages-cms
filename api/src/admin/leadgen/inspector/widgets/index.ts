@@ -1,4 +1,5 @@
 // Frozen after the ENGINE-EXT C8 registry addition (OWNERSHIP.md, rule 7).
+export { WIDGET_IDS } from "./ids";
 import "./custom-kept";
 import "./lock";
 import "./advanced";
@@ -19,39 +20,11 @@ import "./font";
 import "./frame";
 import "./ai-pictures";
 import "./build-checklist";
+import "./offers-legacy";
 import "./dyn-group";
 import "./value-ref";
 import "./funnel-board";
 import "./flow-settings";
-
-export const WIDGET_IDS: readonly string[] = Object.freeze([
-  "custom-kept",
-  "lock",
-  "advanced",
-  "answers-table",
-  "saved-values",
-  "rules",
-  "values",
-  "units",
-  "vehicle",
-  "address",
-  "phone",
-  "date",
-  "media",
-  "timeline",
-  "list",
-  "colour",
-  "font",
-  "frame",
-  "ai-pictures",
-  "build-checklist",
-  "dyn-group",
-  "value-ref",
-  "funnel-board",
-  "funnel-routing",
-  "funnel-ab",
-  "flow-screen",
-  "progress-steps",
-]);
+import "./checkout";
 
 export { inspectorWidgets } from "../adapter";
