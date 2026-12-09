@@ -65,7 +65,11 @@ async function visit({ savedAs, unlock = false, shownFor }: { savedAs?: string; 
     return Response.json({ unfilled: true });
   };
   const warn = vi.fn();
+  // window.__LG_DYN__.emit dispatches each moment on the window (L6a-25 K6a-40: scratch_revealed).
+  const moments: { type: string; detail: unknown }[] = [];
+  const dispatchEvent = (event: CustomEvent) => { moments.push({ type: event.type, detail: event.detail }); return true; };
   const context = createContext({
+    dispatchEvent, CustomEvent,
     document, window, fetch, location: new URL("https://funnel.example/"), URLSearchParams, crypto,
     Element: MiniNode, HTMLElement: MiniNode, HTMLInputElement: MiniNode, CSS: { escape: String },
     getComputedStyle: () => ({ position: "relative" }), addEventListener: document.addEventListener,
@@ -82,7 +86,7 @@ async function visit({ savedAs, unlock = false, shownFor }: { savedAs?: string; 
   const engine = window.__LG_ENGINE__!;
   expect(engine.getState().funnel_attempt_id).toBe("visit");
   const find = (selector: string) => document.querySelector(selector)!;
-  return { find, engine, answer, saved, submissions,
+  return { find, engine, answer, saved, submissions, moments,
     next: (i: number) => find(`[data-lg-index="${i}"] [data-lg-continue]`).click(),
     reveal: () => find("[data-lg-scratch-cover]").fire("keydown", { key: "Enter" }),
     name: (value: string) => {
@@ -121,6 +125,10 @@ it("records one named reveal alongside a question and keeps both through Back an
   const answers = { first_name: "Ada", "Gift revealed": true };
   expect(page.engine.getAnswers()).toEqual(answers);
   expect(page.answer.mock.calls).toEqual([["first_name", "Ada"], ["Gift revealed", true]]);
+  // L6a-25's moment and L5b-42's answer share the one Saved as name, once per card.
+  expect(page.moments.filter(moment => moment.type === "scratch_revealed")).toEqual([
+    { type: "scratch_revealed", detail: expect.objectContaining({ saved_as: "Gift revealed" }) },
+  ]);
   expect(JSON.parse(page.saved.get("lg:visit")!).answers).toEqual({
     first_name: { value: "Ada", answer_source: "user_selected", question_id: "name", section_public_id: "intro", answered_at: expect.any(Number) },
     "Gift revealed": { value: true, answer_source: "user_selected", question_id: "gift-card", section_public_id: "reward", answered_at: expect.any(Number) },
