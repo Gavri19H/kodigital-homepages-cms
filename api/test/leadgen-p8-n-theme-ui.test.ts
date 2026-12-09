@@ -2736,7 +2736,7 @@ describeDb("MINOR-1 — the rail and the Themes manager OFFER the same font voca
     );
     const { html: freshHtml } = await getHtml(env, `/admin/leadgen/themes?theme=${fresh.item.id}`);
     expect(freshHtml).not.toContain("<optgroup");
-    expect(freshHtml).not.toContain("data-tm-font-note");
+    expect(freshHtml).not.toContain("<div data-tm-font-note="); // contract C6, L8b-01
     expect(freshHtml).not.toContain("Shows as default font");
   });
 

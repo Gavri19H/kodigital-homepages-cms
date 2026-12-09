@@ -436,7 +436,9 @@ describeDb("Rework P4 S4.2 — §8.4 Themes tab live canvas (ui-theme-manager.ts
     const { env } = newHarness();
     const theme = await createTheme(env, "Calibration");
     const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${theme.id}`);
-    expect(html).not.toContain("Preview unavailable.");
+    // contract C6, L8b-01
+    expect(html).toContain('<div class="lg-theme-canvas-error" role="status" hidden ');
+    expect(extractCanvasSrcdoc(html)).not.toBeNull();
   });
 });
 
@@ -783,7 +785,9 @@ describeDb("Rework P4 S4.2 — L-196 rendered-string scan", () => {
 
     const { html } = await getHtml(env, `/admin/leadgen/themes?theme=${theme.id}`);
     expect(html).not.toMatch(/\$\{[^}]*\}/);
-    expect(html).not.toContain("undefined");
+    // contract C6, L8b-09: the inline client script compares against undefined (ui-theme-manager.ts:1635); painted markup must still never show it
+    const painted = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+    expect(painted).not.toContain("undefined");
     expect(html).not.toContain("[object Object]");
   });
 

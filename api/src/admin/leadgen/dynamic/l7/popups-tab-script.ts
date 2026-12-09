@@ -13,6 +13,8 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   var url = '/api/admin/leadgen/dyn/l7/settings?quote=' + encodeURIComponent(quote);
   var fields = root.querySelector('[data-l7-fields]');
   var rows = root.querySelector('[data-l7-rows]');
+  var partRows = root.querySelector('[data-l7-parts]');
+  var headings = root.querySelectorAll('[data-l7-heading]');
   var warnings = root.querySelector('[data-l7-warnings]');
   var empty = root.querySelector('[data-l7-empty]');
   var add = root.querySelector('[data-l7-add]');
@@ -338,10 +340,27 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     return cell;
   }
 
+  function renderPartPopups(parts) {
+    if (!parts || !parts.length) return;
+    var caption = root.querySelector('[data-l7-caption]');
+    caption.hidden = false;
+    root.querySelector('[data-l7-table]').setAttribute('aria-label', caption.textContent);
+    for (var i = 0; i < headings.length; i++) headings[i].textContent = headings[i].getAttribute('data-l7-heading');
+    parts.forEach(function (part) {
+      var row = append(partRows, 'tr');
+      append(ruleCell(row, headings[0].textContent), 'span', part.name);
+      append(ruleCell(row, headings[1].textContent), 'span', part.opened_by);
+      var screen = ruleCell(row, headings[2].textContent);
+      screen.setAttribute('colspan', '3');
+      append(screen, 'span', part.screen_name);
+    });
+    partRows.hidden = false;
+  }
+
   function renderRule(rule) {
     var row = append(rows, 'tr');
     row.setAttribute('data-l7-rule', rule.id);
-    var openCell = ruleCell(row, 'Open');
+    var openCell = ruleCell(row, headings[0].textContent);
     var choices = [['', 'Choose a pop-up']].concat(data.popups.map(function (p) {
       return [p.section_public_id, p.name];
     }));
@@ -366,7 +385,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     issues.setAttribute('data-l7-issues', '');
     issues.setAttribute('role', 'alert');
 
-    var when = ruleCell(row, 'When');
+    var when = ruleCell(row, headings[1].textContent);
     var kind = picker(when, 'kind', 'When', kinds, rule.trigger.kind);
     var params = append(when, 'div');
     params.setAttribute('data-l7-params', '');
@@ -380,7 +399,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
       showWhen(only, rule, row);
       parameters(params, rule, row, kind.value === 'condition');
     });
-    screenChecks(ruleCell(row, 'Where'), rule);
+    screenChecks(ruleCell(row, headings[2].textContent), rule);
     var current = rule.once === false ? 'always' : rule.once === 'screen_visit' ? 'screen_visit' : 'visitor';
     var once = picker(ruleCell(row, 'How often'), 'once', 'How often', often, current);
     once.addEventListener('change', function () {
@@ -392,7 +411,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
       closeCondition(rule);
       data.rules.splice(data.rules.indexOf(rule), 1);
       rows.removeChild(row);
-      empty.hidden = data.rules.length > 0;
+      empty.hidden = data.rules.length > 0 || partRows.children.length > 0;
       edited();
       add.focus();
     });
@@ -461,8 +480,9 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
       if (p.placed) warnPlaced(p.name);
     });
     (data.otherPlacedPopupNames || []).forEach(warnPlaced);
+    renderPartPopups(data.part_popups);
     data.rules.forEach(renderRule);
-    empty.hidden = data.rules.length > 0;
+    empty.hidden = data.rules.length > 0 || partRows.children.length > 0;
     if (!data.popups.length) empty.textContent = 'Set a section to Pop-up in the Studio to add a rule.';
     status.textContent = '';
     setBusy(false);

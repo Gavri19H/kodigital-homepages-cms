@@ -53,6 +53,7 @@ export function isFrameTemplateId(value: unknown): value is FrameTemplateId {
 export const DEFAULT_FRAME_TEMPLATE_ID: FrameTemplateId = "centered";
 
 export const FRAME_LOGO_SOURCES = ["site", "cms_fallback", "manual"] as const;
+export const FRAME_TAGLINE_SOURCES = ["site", "own"] as const;
 export const FRAME_SIZES = ["s", "m", "l"] as const;
 // R2 P8 (§7 N12 — "Logo Alignment offers Left/Center; progress Alignment offers
 // Left/Center/Right"). The asymmetry was real and its cause was the STYLESHEET:
@@ -263,6 +264,7 @@ export interface FrameHeaderConfig {
   logo_size: (typeof FRAME_SIZES)[number];
   logo_align: (typeof FRAME_LOGO_ALIGNS)[number];
   brand_name?: string; // Empty follows the site name; absent leaves the logo alone.
+  tagline_source?: (typeof FRAME_TAGLINE_SOURCES)[number];
   tagline: string | null;
   secure_badge: FrameSecureBadgeConfig;
   cta: FrameHeaderCtaConfig;
@@ -1218,6 +1220,7 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
       logo_size: oneOf(FRAME_SIZES),
       logo_align: oneOf(FRAME_LOGO_ALIGNS),
       brand_name: { kind: "text", maxLength: 80 },
+      tagline_source: oneOf(FRAME_TAGLINE_SOURCES),
       tagline: textOrNull,
       secure_badge: {
         kind: "object",
@@ -1554,6 +1557,7 @@ const FRAME_ENUM_LABELS: ReadonlyMap<readonly string[], Readonly<Record<string, 
   [FRAME_PROGRESS_WIDTHS, FRAME_PROGRESS_WIDTH_LABELS],
   [FRAME_BACKGROUND_STYLES, FRAME_BACKGROUND_STYLE_LABELS],
   [FRAME_LOGO_SOURCES, FRAME_LOGO_SOURCE_LABELS],
+  [FRAME_TAGLINE_SOURCES, { site: "Site tagline (from site settings)", own: "Own tagline for this funnel" }],
   [FRAME_BACK_STYLES, FRAME_BACK_STYLE_LABELS],
   [FRAME_BACK_POSITIONS, FRAME_BACK_POSITION_LABELS],
   // FRAME_SIZES / FRAME_TYPO_SIZES: the s/m/l(/xl) maps already converged with

@@ -25,6 +25,7 @@ export function unitLabels(units: Pick<Units, "pair"> & { custom?: { a: string; 
 
 // Ready value with the name of the unit the visitor chose for a number question.
 export const UNIT_CHOSEN_PREFIX = "ready:unitlabel_";
+export const UNIT_EXACT_PREFIX = "ready:exact_";
 
 // The feet-and-inches unit is named ft, as the live funnel records it.
 export function unitName(units: Units, unit: Unit): string {
@@ -48,13 +49,14 @@ export function roundToStep(value: number, step = 1, base = 0): number {
   return decimal(base + steps * spacing);
 }
 
-export function toStored(units: Units, unit: Unit, parts: number[], step = 1, base = 0): number {
+export function toExact(units: Units, unit: Unit, parts: number[]): number {
   const [first = NaN, inches = 0] = parts;
-  let value = first;
-  if (unit === "b") {
-    value = units.pair === "cm_ftin" ? first * 30.48 + inches * CM_PER_INCH : first / alternatePerBase(units);
-  }
-  return roundToStep(value, step, base);
+  if (unit !== "b") return first;
+  return units.pair === "cm_ftin" ? first * 30.48 + inches * CM_PER_INCH : first / alternatePerBase(units);
+}
+
+export function toStored(units: Units, unit: Unit, parts: number[], step = 1, base = 0): number {
+  return roundToStep(toExact(units, unit, parts), step, base);
 }
 
 export function fromStored(units: Units, unit: Unit, stored: number): number[] {

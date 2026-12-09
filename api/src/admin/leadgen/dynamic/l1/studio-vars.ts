@@ -117,18 +117,38 @@ function groupScript(key: "vars" | "vars_section"): string {
   var buttons = new Map();
   var previews = new Map();
   var urlFallbacks = new WeakSet();
+  var listeningToInspector;
   var view;
   var pendingHeadline;
   var refreshCanvas;
 
+  function controlId(field) {
+    var control = field.closest('[data-insp-control]');
+    return control && control.getAttribute('data-insp-control');
+  }
+
+  function freeTextName(name) {
+    return !/(Icon|MediaId|Url)$/i.test(name) && name !== 'currency' && name !== 'image_fit';
+  }
+
   function fields() {
     if (section) return Array.from(document.querySelectorAll('#lg-section-headline, #lg-section-subheadline'));
-    return Array.from(inspector.querySelectorAll('[data-inspector-field]')).filter(function (field) {
+    var classic = Array.from(inspector.querySelectorAll('[data-inspector-field]')).filter(function (field) {
       var name = field.getAttribute('data-inspector-field');
       var text = field.tagName === 'TEXTAREA' || (field.tagName === 'INPUT' && field.type === 'text');
-      return text && !/(Icon|MediaId|Url)$/i.test(name) && name !== 'currency' && name !== 'image_fit' &&
-        !field.closest('[hidden]') && field.getClientRects().length > 0;
+      return text && freeTextName(name) && !field.closest('[hidden]') && field.getClientRects().length > 0;
     });
+    var engine = window.__LG_INSPECTOR__;
+    if (!engine || typeof engine.textFields !== 'function' || view.root.closest('[data-insp-entry][hidden]')) return classic;
+    return classic.concat(engine.textFields().filter(function (field) {
+      var id = controlId(field);
+      if (!id) return false;
+      var name = id.split('/').pop();
+      var setting = /(^|[-_])(icon|media|url|currency|image[-_]fit)([-_]|$)/i.test(name);
+      // The catalogue names URL destinations "iPhone link" and "Link on iPhone".
+      var link = /(^|-)link$|^link-(on|elsewhere)-/.test(name);
+      return freeTextName(name) && !setting && !link;
+    }));
   }
 
   function quoteFor(element) {
@@ -151,7 +171,11 @@ function groupScript(key: "vars" | "vars_section"): string {
 
   function decorate(field) {
     if (buttons.has(field)) return;
-    if (!field.id) field.setAttribute('id', 'lg-l1-f-' + field.getAttribute('data-inspector-field'));
+    var name = field.getAttribute('data-inspector-field');
+    if (!field.id) {
+      var id = name !== null ? 'lg-l1-f-' + name : 'lg-l1-v2-' + controlId(field).replace(/[^a-z0-9-]/g, '-');
+      field.setAttribute('id', id);
+    }
     var button = document.createElement('button');
     button.setAttribute('type', 'button');
     button.className = 'btn btn-secondary btn-sm';
@@ -160,7 +184,7 @@ function groupScript(key: "vars" | "vars_section"): string {
     button.setAttribute('aria-controls', 'lg-dyn-var-picker');
     button.setAttribute('aria-expanded', 'false');
     button.textContent = '+ Variable';
-    field.setAttribute('data-l1-variable-field', '');
+    if (section || name !== null) field.setAttribute('data-l1-variable-field', '');
     field.insertAdjacentElement('afterend', button);
     buttons.set(field, button);
     if (section) button.addEventListener('click', function (event) {
@@ -533,9 +557,14 @@ function groupScript(key: "vars" | "vars_section"): string {
     }
   }
 
+  function fieldTokens(field) {
+    return (field.value.match(tokenPattern) || []).join('');
+  }
+
   function bindFields(visible) {
     view.fields = visible;
     visible.forEach(decorate);
+    if (view.widgetControl) visible.forEach(function (field) { view.tokens.set(field, fieldTokens(field)); });
     buttons.forEach(function (button, field) {
       var hide = visible.indexOf(field) === -1;
       if (button.hidden !== hide) button.hidden = hide;
@@ -548,6 +577,22 @@ function groupScript(key: "vars" | "vars_section"): string {
     var owner = section ? node : node.props;
     var saved = owner && owner.dyn && owner.dyn[key];
     view = { node: node, root: root, list: root.querySelector('[data-l1-spans]'), spans: saved && saved.spans || {} };
+    // Studio loads the groups before it installs the V2 engine.
+    var engine = !section && window.__LG_INSPECTOR__;
+    if (engine && typeof engine.on === 'function') {
+      view.widgetControl = root.getAttribute('data-insp-covers');
+      if (view.widgetControl) view.tokens = new Map();
+      if (listeningToInspector !== engine) {
+        listeningToInspector = engine;
+        // The full sentence preview already shows each inserted chip.
+        var style = document.createElement('style');
+        style.textContent = '[data-insp-input] + [aria-label="Inserted variables"]:has(~ [data-l1-preview-for]){display:none}';
+        (document.head || document.body).appendChild(style);
+        engine.on('populate', function () {
+          if (view && !view.root.hidden) bindFields(fields());
+        });
+      }
+    }
     bindFields(fields());
     if (section && pendingHeadline && !root.hidden) {
       var button = pendingHeadline;
@@ -568,9 +613,17 @@ function groupScript(key: "vars" | "vars_section"): string {
     var target = event.target;
     if (view && target === frameQuote) { render(); return; }
     if (view && (section || !view.root.hidden) && view.fields.indexOf(target) !== -1) {
-      // The Studio field listener has updated the text before the event
-      // bubbles here. Collect the picker's span map before painting it.
-      collect(view.node, view.root);
+      if (view.widgetControl && target.hasAttribute('data-insp-input')) {
+        // The engine has touched the text binding. When tokens change, collect
+        // the span widget after the text, including on the picker's final change.
+        if (view.tokensEdited || fieldTokens(target) !== view.tokens.get(target)) {
+          view.tokensEdited = true;
+          syncSpans();
+          window.__LG_INSPECTOR__.onInput(view.widgetControl);
+        }
+      } else {
+        collect(view.node, view.root);
+      }
       render();
       return;
     }
@@ -597,13 +650,21 @@ function groupScript(key: "vars" | "vars_section"): string {
       }
       whenLoaded(50);
     });
-  } else new MutationObserver(function () {
-    if (!view || view.root.hidden) return;
-    var visible = fields();
-    if (visible.length !== view.fields.length || visible.some(function (field, i) { return field !== view.fields[i]; })) {
-      bindFields(visible);
-    }
-  }).observe(inspector, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  } else {
+    var observer = new MutationObserver(function () {
+      if (!view || view.root.hidden) return;
+      var visible = fields();
+      if (visible.length !== view.fields.length || visible.some(function (field, i) { return field !== view.fields[i]; })) {
+        bindFields(visible);
+      }
+    });
+    observer.observe(inspector, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    // Tabs and disclosures can reveal a field without populating another part.
+    var panel = document.querySelector('[data-insp-root]');
+    if (panel) observer.observe(panel, {
+      subtree: true, attributes: true, attributeFilter: ['hidden', 'open', 'disabled', 'readonly', 'inert']
+    });
+  }
 
   window.__LG_STUDIO_DYN__.group(key, { populate: populate, collect: collect });
 }());`;

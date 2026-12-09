@@ -126,7 +126,12 @@ function readDateLook(raw: unknown, issues: DynIssue[]) {
     invalid("", "Choose a Date look or clear the setting.");
     return undefined;
   }
-  const settings: { look?: string; add_no_specific?: boolean; no_date_label?: string } = {};
+  const settings: {
+    look?: string;
+    date_order?: "day_month_year" | "month_day_year" | "by_country";
+    add_no_specific?: boolean;
+    no_date_label?: string;
+  } = {};
   for (const [key, value] of Object.entries(raw)) {
     if (key === "add_no_specific") {
       if (typeof value !== "boolean") invalid(key, "Turn the No specific date answer on or off.");
@@ -134,6 +139,9 @@ function readDateLook(raw: unknown, issues: DynIssue[]) {
     } else if (key === "no_date_label") {
       if (typeof value !== "string" || [...value].length > 60) invalid(key, "Enter a label of up to 60 characters.");
       else if (raw.add_no_specific === true && value.trim()) settings.no_date_label = value;
+    } else if (key === "date_order") {
+      if (value === "day_month_year" || value === "month_day_year" || value === "by_country") settings.date_order = value;
+      else invalid(key, "Choose Day / Month / Year, Month / Day / Year, or By the visitor’s country.");
     } else if (key === "look" && typeof value === "string" && dateLooks.has(value)) {
       settings.look = value;
     } else {
@@ -145,6 +153,7 @@ function readDateLook(raw: unknown, issues: DynIssue[]) {
 
 const dateLook: DynOptionGroupDef = {
   lane: "l1", key: "date_look", forTypes: ["DateQuestion"], packs: ["l1-inputs"],
+  valuePacks: value => isRecord(value) && value.date_order === "by_country" ? ["l1"] : [],
   validate(value) {
     const issues: DynIssue[] = [];
     readDateLook(value, issues);

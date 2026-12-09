@@ -1,13 +1,18 @@
-import { CHOICE_SEL, INPUT_SEL } from "../../../runtime/render";
+import { CHOICE_SEL, INPUT_SEL, QUESTION_SEL } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import type { answerRefNames } from "../../l1/answer-key";
+import { indexQuestions } from "../../l1/client/resolve";
 import { ACTION_UNIT, DYN_READY_GLOBAL, EVENT_DYN_VARS, EVENT_UNIT_CHOSEN } from "../../shared/actions";
 import { CHOICE_UNITS_KEY, L2_KEYS, type ChoiceUnits, type NumberLook, type Units } from "../shared/types";
 import {
-  convertNumbersInText, fromStored, startUnit, toStored, UNIT_CHOSEN_PREFIX, unitLabels, unitName, type Unit,
+  convertNumbersInText, fromStored, roundToStep, startUnit, toExact, UNIT_CHOSEN_PREFIX, UNIT_EXACT_PREFIX, unitLabels, unitName, type Unit,
 } from "../shared/units-math";
 
-declare const window: Window & { __LG_DYN__: LgDynRuntime; [DYN_READY_GLOBAL]?: Record<string, unknown> };
+declare const window: Window & {
+  __LG_DYN__: LgDynRuntime & { answerRefNames?: typeof answerRefNames };
+  [DYN_READY_GLOBAL]?: Record<string, unknown>;
+};
 type Component = LgComponentConfig & {
   dyn?: { [L2_KEYS.units]?: Units; [L2_KEYS.numberLook]?: NumberLook; [CHOICE_UNITS_KEY]?: ChoiceUnits };
 };
@@ -175,14 +180,68 @@ function mount(comp: Component, input: HTMLInputElement, units: Units, field: st
     if (!input.value) input.value = String(engine.answers()[field] ?? comp.default_answer?.value ?? "");
     refresh();
   }
+
+  let exactIds: string[] | undefined;
+  let precision: number | undefined;
   row.addEventListener("input", () => {
     control.keep();
     const values = proxies.map(proxy => proxy.value);
     const unit = control.unit();
-    const stored = toStored(units, unit, values.map(Number), Number(comp.props.step ?? 1), Number(comp.props.min ?? 0));
+    const exact = toExact(units, unit, values.map(Number));
+    const stored = roundToStep(exact, Number(comp.props.step ?? 1), Number(comp.props.min ?? 0));
     input.value = values.some(Boolean) && Number.isFinite(stored) ? String(stored) : "";
-    lastEdit = { unit, stored: input.value, values };
+    const edit = { unit, stored: input.value, values };
+    lastEdit = edit;
+
+    // Resolve every alias for this recorded field, including aliases from other sections.
+    const refNames = runtime.answerRefNames;
+    if (!exactIds && refNames) {
+      const names = new Set([field]);
+      const questions = indexQuestions(engine.config, component => {
+        const aliases = refNames(component);
+        for (const alias of aliases) names.add(alias);
+        return aliases;
+      });
+      exactIds = [];
+      for (const name of names) {
+        const binding = questions.find(name);
+        if (binding.field === field && !binding.secret) exactIds.push(UNIT_EXACT_PREFIX + name);
+      }
+      const expire = () => {
+        if (precision === undefined) return;
+        precision = undefined;
+        emit(EVENT_DYN_VARS, { ids: exactIds });
+      };
+      // Plain controls can write the same rounded value. Unit controls publish their own precision.
+      if (exactIds.length) engine.config.sections.forEach((section, i) => {
+        const peers = engine.sectionEl?.(i)?.querySelectorAll<HTMLElement>(INPUT_SEL + "," + CHOICE_SEL);
+        peers?.forEach(peer => {
+          if (peer === input || peer.closest("[data-lg-field]")?.getAttribute("data-lg-field") !== field) return;
+          const id = peer.closest(QUESTION_SEL)?.getAttribute("data-lg-question");
+          const owner = section.components.find(part => part.question_id === id) as Component | undefined;
+          if (owner?.dyn?.[L2_KEYS.units]) return;
+          if (peer.hasAttribute("data-lg-input")) {
+            peer.addEventListener("input", expire);
+            peer.addEventListener("change", expire);
+          } else if (peer.localName !== "option") peer.addEventListener("click", expire);
+        });
+      });
+    }
+    precision = input.value && Number.isFinite(exact) ? exact : undefined;
+    function readExact(): number | undefined {
+      // An independent write to the engine or the hidden input expires this edit's calculation value.
+      if (edit !== lastEdit || input.value !== edit.stored || String(engine.answers()[field]) !== edit.stored) {
+        precision = undefined;
+      }
+      return precision;
+    }
+    const ready = window[DYN_READY_GLOBAL] ??= {};
+    for (const id of exactIds ?? []) {
+      if (!input.value || !Number.isFinite(exact)) delete ready[id];
+      else Object.defineProperty(ready, id, { enumerable: true, configurable: true, get: readExact });
+    }
     notify("input");
+    if (exactIds?.length) emit(EVENT_DYN_VARS, { ids: exactIds });
   });
 
   function show(unit: Unit): void {
