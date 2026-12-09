@@ -37,13 +37,87 @@ export function renderAiPictures(aiImageAvailable = false): string {
 registerInspectorWidget({
   id: WIDGET_ID,
   lane: "6b",
-  owns: [],
+  owns: ["choices.$row.imageMediaId", "choices.$row.image_alt"],
   source: {
     kind: "script",
-    html: renderAiPictures,
+    // Only the shared dialog may expose the IDs that Studio wires at startup.
+    html: () => `<template>${renderAiPictures()}</template>`,
     script: `
+  var inspector = window.__LG_INSPECTOR__;
+  var dialog = document.querySelector('#lg-media-picker[data-insp-widget-slot="${WIDGET_ID}"]');
+  var pendingPick, listening = false;
+
+  function observePick(slot) {
+    var bound = slot.pictureRow;
+    var choice = bound.choice;
+    var image = choice.imageMediaId, alt = choice.image_alt;
+    // Studio closes the picker, applies its alt rule, then emits change via
+    // afterModelChange (ui-section-studio.ts:16492–16512, :7675, :4693).
+    // Upload and AI use this same path without going through the grid button.
+    pendingPick = function () {
+      if (slot.pictureRow !== bound || (image === choice.imageMediaId && alt === choice.image_alt)) return;
+      if (image !== choice.imageMediaId) bound.picked.imageMediaId = true;
+      if (alt !== choice.image_alt) bound.picked.image_alt = true;
+      if (bound.controlId) inspector.onInput(bound.controlId);
+    };
+    if (!listening) {
+      inspector.studio.on('change', function () {
+        if (!pendingPick || !dialog.classList.contains('lg-hidden')) return;
+        var finish = pendingPick;
+        pendingPick = null;
+        finish();
+      });
+      listening = true;
+    }
+  }
+
+  function mountRow(slot, actions) {
+    var library = actions.querySelector('#lg-media-library-btn');
+    var create = actions.querySelector('[data-ai-create]');
+    library.removeAttribute('id');
+    slot.appendChild(actions);
+    var available = dialog.getAttribute('data-ai-image-available') === 'true';
+    slot.enablePictureActions = function (enabled) {
+      actions.querySelector('[data-ai-upload]').disabled = library.disabled = !enabled;
+      create.disabled = !enabled || !available;
+    };
+    actions.addEventListener('click', function (event) {
+      var button = event.target.closest('button');
+      var bound = slot.pictureRow;
+      if (!button || button.disabled || !bound) return;
+      var node = inspector.studio.selected();
+      if (!node || node.question_id !== bound.qid || !node.choices) return;
+      var index = node.choices.indexOf(bound.choice);
+      // Like the row binder (engine.ts:242–250), only fall back to Studio's
+      // index/value lookup (ui-section-studio.ts:5046) for a rebuilt list.
+      if (index === -1 && node.choices !== bound.list && typeof choiceIndexOf === 'function' &&
+          !node.choices.some(function (item) { return bound.list.indexOf(item) !== -1; })) {
+        index = choiceIndexOf(node, { index: bound.row, value: bound.choice.value });
+      }
+      if (index === -1) return;
+      bound.list = node.choices;
+      bound.choice = node.choices[index];
+      inspector.studio.openMediaPicker({ qid: node.question_id, value: { index: index, value: bound.choice.value } });
+      observePick(slot);
+      if (button === create) return; // The dialog opens on Create with its prompt focused.
+      var action = dialog.querySelector(button === library ? '#lg-media-library-btn' : '[data-ai-upload]');
+      document.getElementById(action.closest('[role="tabpanel"]').getAttribute('aria-labelledby')).click();
+      action.click();
+    });
+  }
+
   var pictures = {
     mount: function (slot) {
+      var template = slot.querySelector('template');
+      if (template) {
+        if (dialog && slot !== dialog) {
+          mountRow(slot, template.content.querySelector('[data-ai-upload]').closest('[role="group"]'));
+          slot.removeChild(template);
+          return;
+        }
+        slot.appendChild(template.content);
+        slot.removeChild(template);
+      }
       var signal = slot.closest('[data-ai-image-available]') || document.querySelector('[data-ai-image-available]');
       var available = !!signal && signal.getAttribute('data-ai-image-available') === 'true';
       var tabs = slot.querySelectorAll('[role="tab"]');
@@ -93,7 +167,13 @@ registerInspectorWidget({
         file.value = '';
         file.click();
       });
+      var close = slot.querySelector('#lg-media-picker-close');
+      if (close) close.addEventListener('click', function () { pendingPick = null; });
       slot.openAiPictures = function (focus) {
+        if (focus) {
+          pendingPick = null;
+          if (slot.pictureRow) observePick(slot);
+        }
         prompt.value = file.value = '';
         slot.querySelector('#lg-media-picker-status').textContent = '';
         slot.querySelector('#lg-media-picker-grid').textContent = '';
@@ -102,12 +182,30 @@ registerInspectorWidget({
         if (focus) (available ? prompt : tabs[0]).focus();
       };
     },
-    populate: function (record, slot) { slot.openAiPictures(false); },
-    // A confirmed pick belongs to the Studio target. Navigation owns no stored paths.
-    collect: function () {}
+    populate: function (record, slot, ctx) {
+      var row = ctx && ctx.row;
+      var choice = Array.isArray(record.choices) && Number.isInteger(row) && record.choices[row];
+      var bound = slot.pictureRow;
+      if (!choice) slot.pictureRow = null;
+      else if (!bound || bound.choice !== choice || bound.row !== row) {
+        slot.pictureRow = { qid: record.question_id, list: record.choices, row: row, choice: choice,
+          controlId: ctx.controlId, picked: {} };
+      }
+      if (slot.enablePictureActions) slot.enablePictureActions(!!choice);
+      else slot.openAiPictures(false);
+    },
+    collect: function (scratch, slot, ctx) {
+      var bound = slot.pictureRow;
+      if (!bound || bound.row !== ctx.row || !scratch.choices || !scratch.choices[ctx.row]) return;
+      var choice = scratch.choices[ctx.row];
+      // A later Studio pick can update this same choice before Save.
+      Object.keys(bound.picked).forEach(function (field) {
+        if (Object.prototype.hasOwnProperty.call(bound.choice, field)) choice[field] = bound.choice[field];
+        else delete choice[field];
+      });
+    }
   };
-  window.__LG_INSPECTOR__.widget('${WIDGET_ID}', pictures);
-  var dialog = document.querySelector('#lg-media-picker[data-insp-widget-slot="${WIDGET_ID}"]');
+  inspector.widget('${WIDGET_ID}', pictures);
   if (dialog) pictures.mount(dialog);`,
   },
 });
