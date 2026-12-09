@@ -27,8 +27,13 @@ const requiredWhen = control("must-be-answered-only-when");
 const afterAnswer = control("after-an-answer");
 const mapping = control("where-the-answer-goes");
 const unitPair = control("units-for-these-answers/units");
+const answers = control("content/answers");
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
+  // WC-3: Studio's answer rows plus the catalogue's "Clears the others" column (only_this.values).
+  [answers]: {
+    kind: "widget", widget: "answers-table", covers: [answers], owns: ["choices", "props.dyn.only_this"], config: { use: "multi" },
+  },
   [control("least-picks")]: existing("props.min", "ui-section-studio.ts:10706", { absentOption: "", number: { min: 0, step: 1 } }),
   [control("most-picks")]: existing("props.max", "ui-section-studio.ts:10706", { absentOption: "", number: { min: 0, step: 1 } }),
   [control("if-the-answer-is-wrong-too-few-picked-say")]: existing("props.error_text", "components/content-schema.ts:2819", { absentOption: "" }),
@@ -121,7 +126,6 @@ export const part: EntrySpecPart = {
   entry,
   bindings,
   pendingReasons: {
-    [control("content/answers")]: "NEEDS: only_this.values checkboxes on the multi-select rows in the answers-table editor.",
     [control("pre-picked-answers")]: "NEEDS: validated multi-answer defaults and a picker for this part’s saved answers. Section validation rejects props.defaultValue on Multi-select.",
     [control("keep-only-this-answer-answers-and-other-last-when-shuffled")]: "NEEDS: K5a-02 default-on toggle. An absent setting keeps special answers last and the first Off edit must store false.",
     [control("custom-pair-first-unit-saved-second-unit")]: units,

@@ -123,7 +123,8 @@ function edit(input: MiniNode, value: string) {
 
 it("registers one legacy widget for the answer rows and the Other list", () => {
   expect(inspectorWidgets().filter(def => def.id === widget)).toEqual([{
-    id: widget, lane: "3", owns: ["choices", "props.other"],
+    // contract part-multi-select/content/answers, WC-3: the multi use also owns only_this.values.
+    id: widget, lane: "3", owns: ["choices", "props.other", "props.dyn.only_this"],
     source: {
       kind: "legacy-dom", selector: listSelector, populate: "renderChoiceEditor", collect: "collectChoices",
       uses: {
@@ -131,6 +132,11 @@ it("registers one legacy widget for the answer rows and the Other list", () => {
         // contract part-dropdown#N1, L3-16
         range: { roots: [listSelector, "#lg-choice-add"], populate: "populateRangeAnswers", fill: ["record", "slot"], collect: "", direct: true },
         other: { roots: [otherSelector], populate: "populateOtherEditor", collect: "collectOther" },
+        // contract part-multi-select/content/answers, WC-3
+        multi: {
+          roots: [listSelector, "#lg-choice-add"], populate: "populateMultiAnswers", fill: ["record", "slot"],
+          collect: "collectMultiAnswers", save: ["record", "slot"],
+        },
       },
     },
   }]);
