@@ -8,7 +8,7 @@ import { escapeHtml } from "../../templates/layout";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
-import { renderControl, renderTabStrip } from "./render";
+import { createControlRenderer, renderTabStrip } from "./render";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import type {
   Binding, CatalogueControl, ControlId, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, WidgetBinding,
@@ -67,12 +67,13 @@ function resolveEntry(typeMap: Record<string, string>, node: { type: string; pro
 
 export function renderInspectorV2(ctx: InspectorContext, options: InspectorRenderOptions = {}): string {
   const bindings = mergedBindings();
+  const renderControl = createControlRenderer(bindings);
   const widgets = new Map(inspectorWidgets().map(def => [escapeHtml(def.id), def]));
   const entries = options.entries?.map(id => CATALOGUE.find(entry => entry.id === id)).filter(entry => entry !== undefined)
     ?? CATALOGUE.filter(entry => entry.kind === "part");
   const panels = entries.map((entry, index) => {
     const tabs = entry.tabs.map((tab, index) => {
-      const fields = entry.controls.filter(c => c.tab === tab).map(c => renderControl(c, bindings[c.id])).join("");
+      const fields = entry.controls.filter(c => c.tab === tab).map(renderControl).join("");
       return `<section data-insp-tab="${escapeHtml(tab)}"${index ? " hidden" : ""}>${fields}</section>`;
     });
     return `<div data-insp-entry="${escapeHtml(entry.id)}" hidden>${renderTabStrip(entry, index === 0)}${tabs.join("")}</div>`;
@@ -119,6 +120,8 @@ export function inspectorClientScript(): string {
   var live = root.getAttribute('data-insp-live') === 'true';
   var quote = root.getAttribute('data-insp-quote-id');
   var widgets = Object.create(null);
+  var actions = Object.create(null);
+  var readOnlyProviders = Object.create(null);
   var entries = Object.create(null);
   var activeRecord, activeRow, panel, state, lastCollected;
   var views = [], backButton;
@@ -133,6 +136,7 @@ export function inspectorClientScript(): string {
   var historyWrites = new Map();
   var studioContent;
   var listeners = [];
+  var populateListeners = [];
   var labels = Object.create(null);
   Object.keys(data.entries || {}).forEach(function (entryId) {
     data.entries[entryId].controls.forEach(function (control) { labels[control.id] = control.label; });
@@ -142,6 +146,7 @@ export function inspectorClientScript(): string {
   var noChanges = root.querySelector('[data-insp-no-changes]');
   var published = '[]';
   var fields = Object.create(null);
+  var coveredFields = Object.create(null);
   var populating = false;
 
   function each(el, selector, fn) {
@@ -208,6 +213,8 @@ export function inspectorClientScript(): string {
   function widgetContext(id) {
     var ctx = { owner: data.bindings[id].owner || 'part', quoteId: quote === null ? null : Number(quote), live: live,
       controlId: id, config: data.bindings[id].config };
+    // DOM references belong to this panel only. Keep them out of serialized widget metadata.
+    Object.defineProperty(ctx, 'covered', { value: coveredFields[id] || Object.create(null) });
     var session = inputSessions[id];
     var binding = session && session.bindings[id];
     var row = binding ? binding.row : activeRow;
@@ -384,9 +391,9 @@ export function inspectorClientScript(): string {
     }
   }
   function recordOwner(binding) {
-    if (binding && (binding.kind === 'scalar' || binding.kind === 'widget' || (binding.kind === 'readonly' && binding.path))) {
-      return binding.owner || 'part';
-    }
+    if (!binding) return;
+    if (binding.kind === 'readonly' && !binding.path) return binding.owner || primaryOwner;
+    if (binding.kind === 'scalar' || binding.kind === 'widget' || binding.kind === 'readonly') return binding.owner || 'part';
   }
   function startSession(owner) {
     var binder = load(owner.record, { live: live });
@@ -395,6 +402,7 @@ export function inspectorClientScript(): string {
       selectionWrites: owner.paths, draft: null };
   }
   function availability(field, reason) {
+    if (!reason && !field.hasAttribute('data-insp-unavailable')) return;
     var note = field.querySelector('[data-insp-unavailable-reason]');
     var slot = field.querySelector('[data-insp-widget-slot]');
     if (reason) {
@@ -430,16 +438,84 @@ export function inspectorClientScript(): string {
       });
     }
   }
+  function controlContext(id, owner) {
+    return { controlId: id, owner: owner, row: activeRow, studio: window.__LG_INSPECTOR__.studio };
+  }
+  function populateReadOnly(id, field, binding, record) {
+    var provider = readOnlyProviders[binding.describe];
+    var value, rows;
+    if (record) {
+      if (binding.path) value = readPath(record, binding.path);
+      else if (provider) {
+        value = provider(record, controlContext(id, recordOwner(binding)));
+        if (value && Array.isArray(value.rows)) rows = value.rows;
+      } else if (binding.source === 'computed' && binding.describe === 'question_id') value = record.question_id;
+    }
+    var text = rows || value === undefined ? '' : Array.isArray(value) ? String(value.length)
+      : typeof value === 'object' ? JSON.stringify(value) : String(value);
+    var type = field.getAttribute('data-insp-type');
+    var body = type === 'table' ? field.querySelector('tbody') : type === 'list' && field.querySelector('ul');
+    if (body) {
+      body.textContent = '';
+      (rows || (text ? [[text]] : [])).forEach(function (cells) {
+        var row = document.createElement(body.tagName === 'UL' ? 'li' : 'tr');
+        if (body.tagName === 'UL') row.textContent = cells.join(' · ');
+        else cells.forEach(function (cell) {
+          var td = document.createElement('td');
+          td.textContent = cell;
+          row.appendChild(td);
+        });
+        body.appendChild(row);
+      });
+      return;
+    }
+    var input = field.querySelector('[data-insp-input]');
+    if (input) {
+      if (input.hasAttribute('data-insp-record-id')) input.inspectorUsesStudioId = !!record && !provider && primaryOwner === 'part';
+      if (input.tagName === 'SELECT') {
+        input.textContent = '';
+        if (text) {
+          var option = document.createElement('option');
+          option.textContent = text;
+          input.appendChild(option);
+        }
+      }
+      if (type === 'toggle') input.checked = value === true;
+      else input.value = text;
+    }
+    if (type === 'chips' || type === 'pics') press(field, text);
+    var output = field.querySelector('[data-insp-readonly-value]');
+    if (output) {
+      var displayed = (type === 'num' && input.value === text) || field.querySelector('[data-insp-option][aria-pressed="true"]');
+      output.textContent = displayed ? '' : text;
+    }
+  }
+  function readonly(describe, fn) {
+    readOnlyProviders[describe] = fn;
+    Object.keys(fields).forEach(function (id) {
+      var binding = data.bindings[id];
+      if (!binding || binding.kind !== 'readonly' || binding.path || binding.describe !== describe) return;
+      var session = sessions[recordOwner(binding)];
+      if (session) populateReadOnly(id, fields[id], binding, draftRecord(session));
+    });
+  }
   function showField(id, session, shown) {
     var field = fields[id];
     var binding = data.bindings[id];
+    var reason;
     if (!session) {
       var owner = providers[recordOwner(binding)];
+      reason = owner && owner.loading ? 'Loading…' : (owner && owner.provider.why) || 'Not available on this page.';
       field.hidden = false;
-      availability(field, owner && owner.loading ? 'Loading…' : (owner && owner.provider.why) || 'Not available on this page.');
+    }
+    availability(field, reason);
+    if (coveredFields[id]) Object.keys(coveredFields[id]).forEach(function (control) {
+      availability(coveredFields[id][control], reason);
+    });
+    if (!session) {
+      if (binding.kind === 'readonly') populateReadOnly(id, field, binding, null);
       return;
     }
-    if (field.hasAttribute('data-insp-unavailable')) availability(field, null);
     var path = bindField(id, session);
     if (binding.kind === 'widget') {
       populateWidget(id, field, binding, shown);
@@ -447,9 +523,7 @@ export function inspectorClientScript(): string {
       field.hidden = path === undefined;
       if (!field.hidden) populateScalar(id, field, binding, shown, path, session);
     } else if (binding.kind === 'readonly') {
-      var input = field.querySelector('[data-insp-input]');
-      var value = readPath(shown, binding.path);
-      if (input) input.value = value == null ? '' : String(value);
+      populateReadOnly(id, field, binding, shown);
     }
   }
   // A provider may resolve after a new selection. Bind only its fields in the
@@ -575,21 +649,32 @@ export function inspectorClientScript(): string {
       if (backButton.parentNode !== panel) panel.insertBefore(backButton, panel.firstChild);
     } else if (backButton && backButton.parentNode) backButton.parentNode.removeChild(backButton);
     fields = Object.create(null);
+    coveredFields = Object.create(null);
     inputSessions = Object.create(null);
     sessions = Object.create(null);
     if (!record || !panel) {
-      publishChanges(restored);
+      if (panel) panel.hidden = true;
+      finishPopulate(restored);
       return;
     }
     sessions[name] = primary;
     primary.bindings = Object.create(null);
     primary.rowPaths = Object.create(null);
     panel.hidden = false;
+    var wasPopulating = populating;
     populating = true;
     try {
       each(panel, '[data-insp-control]', function (field) {
         var id = field.getAttribute('data-insp-control');
         fields[id] = field;
+        var covering = field.getAttribute('data-insp-covered-by');
+        if (covering) {
+          if (!coveredFields[covering]) coveredFields[covering] = Object.create(null);
+          coveredFields[covering][id] = field;
+        }
+      });
+      // Mount only after every covered field is available, in any catalogue order.
+      Object.keys(fields).forEach(function (id) {
         var fieldOwner = recordOwner(data.bindings[id]);
         if (!fieldOwner) return;
         if (!own(sessions, fieldOwner)) sessions[fieldOwner] = providerSession(fieldOwner);
@@ -597,8 +682,8 @@ export function inspectorClientScript(): string {
         showField(id, session, session === primary ? shown : session && session.owner.record);
       });
       updateVisibility();
-    } finally { populating = false; }
-    publishChanges(restored);
+    } finally { populating = wasPopulating; }
+    finishPopulate(restored);
   }
   function openView(entryId, record, target) {
     if (record && entries[entryId]) populate(entryId, record, target, false, 'open');
@@ -635,6 +720,7 @@ export function inspectorClientScript(): string {
   }
   function onInput(id) {
     if (!state || populating) return;
+    if (fields[id]) id = fields[id].getAttribute('data-insp-covered-by') || id;
     if (lastCollected && typeof selectedNode === 'function') acceptCollected(selectedNode());
     var session = inputSessions[id];
     if (id.indexOf('unlock:') === 0) {
@@ -874,6 +960,36 @@ export function inspectorClientScript(): string {
   function canSave() { return changes().length > 0; }
   function on(event, fn) {
     if (event === 'changes') listeners.push(fn);
+    if (event === 'populate') populateListeners.push(fn);
+  }
+  function finishPopulate(restored) {
+    publishChanges(restored);
+    var wasPopulating = populating;
+    populating = true;
+    try { populateListeners.forEach(function (fn) { fn(); }); }
+    finally { populating = wasPopulating; }
+  }
+  function textFields() {
+    if (!panel || !activeRecord) return [];
+    return Array.prototype.filter.call(panel.querySelectorAll('input[data-insp-input], textarea[data-insp-input]'), function (input) {
+      if (input.tagName === 'INPUT' && (input.getAttribute('type') || 'text') !== 'text') return false;
+      if (input.disabled || input.closest('[disabled], [readonly], [hidden], [inert]')) return false;
+      for (var el = input.parentNode; el && el !== panel; el = el.parentNode) {
+        if (el.tagName === 'DETAILS' && !el.hasAttribute('open')) return false;
+      }
+      return !input.getClientRects || input.getClientRects().length > 0;
+    });
+  }
+  function action(name, handler) {
+    actions[name] = handler;
+    each(root, '[data-insp-action]', function (button) {
+      if (button.getAttribute('data-insp-action') !== name) return;
+      var field = button.closest('[data-insp-control]');
+      var binding = field && data.bindings[field.getAttribute('data-insp-control')];
+      if (!binding || binding.kind !== 'action') return;
+      if (handler) button.removeAttribute('title');
+      else button.setAttribute('title', 'Not available yet');
+    });
   }
   function appendChange(label, status) {
     var row = document.createElement('li');
@@ -972,13 +1088,13 @@ export function inspectorClientScript(): string {
   each(root, '[data-insp-entry]', function (el) { entries[el.getAttribute('data-insp-entry')] = el; });
   function edited(event) {
     var field = event.target.closest('[data-insp-control]');
-    if (!field || field.closest('[data-insp-entry]') !== panel || event.target.disabled) return;
+    if (!field || field.closest('[data-insp-entry]') !== panel || event.target.disabled || event.target.closest('[disabled]')) return;
     onInput(field.getAttribute('data-insp-control'));
   }
   root.addEventListener('input', edited);
   root.addEventListener('change', edited);
   root.addEventListener('click', function (event) {
-    if (!panel || event.target.closest('[data-insp-entry]') !== panel || populating) return;
+    if (!activeRecord || !panel || event.target.closest('[data-insp-entry]') !== panel || populating) return;
     if (event.target.closest('[data-insp-back]')) { back(); return; }
     var link = event.target.closest('[data-insp-view]');
     if (link) {
@@ -993,18 +1109,37 @@ export function inspectorClientScript(): string {
       each(panel, '[data-insp-tab-btn]', function (el) { el.setAttribute('aria-selected', String(el === tab)); });
       return;
     }
+    var field = event.target.closest('[data-insp-control]');
+    if (!field || event.target.disabled || event.target.closest('[disabled]')) return;
     var button = event.target.closest('[data-insp-option]');
-    var field = button && button.closest('[data-insp-control]');
-    if (!field || button.disabled || button.hasAttribute('disabled')) return;
+    var covering = field.getAttribute('data-insp-covered-by');
+    if (covering) {
+      if (!inputSessions[covering]) return;
+      if (button) press(field, button.getAttribute('data-insp-option'));
+      onInput(covering);
+      return;
+    }
     var id = field.getAttribute('data-insp-control');
+    var actionButton = event.target.closest('[data-insp-action]');
+    if (actionButton && data.bindings[id] && data.bindings[id].kind === 'action') {
+      var handler = actions[actionButton.getAttribute('data-insp-action')];
+      if (handler) {
+        var ctx = controlContext(id, primaryOwner);
+        ctx.record = activeRecord;
+        ctx.caption = actionButton.textContent;
+        handler(ctx);
+      }
+      return;
+    }
     var session = inputSessions[id];
-    if (!session || !session.bindings[id] || session.bindings[id].kind !== 'scalar') return;
+    if (!button || !session || !session.bindings[id] || session.bindings[id].kind !== 'scalar') return;
     press(field, button.getAttribute('data-insp-option'));
     onInput(id);
   });
   window.__LG_INSPECTOR__ = { widget: widget, select: select, populate: populate, openView: openView, back: back, onInput: onInput,
     collect: collectRecord, records: records, collectOwners: collectOwners, saveOwners: saveOwners,
-    seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on };
+    seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
+    action: action, readonly: readonly, textFields: textFields };
   ${widgetClientTable()}
 }());`;
 }
