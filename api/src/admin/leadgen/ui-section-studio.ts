@@ -87,6 +87,7 @@ import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import { inspectorClientScript, renderInspectorV2 } from "./inspector/engine";
+import { checkPanelScript, renderCheckPanel } from "./dynamic/check/panel";
 import { answerRowLocksScript } from "./inspector/widgets/answers-table";
 import { STUDIO_SECTION_RECORD, studioRecordsScript } from "./inspector/studio-records";
 import { renderAiPictures } from "./inspector/widgets/ai-pictures";
@@ -3616,7 +3617,7 @@ const MAPPING_TABLE_COLUMNS = [
 // in §2/Appendix A) — kept reachable (preserve-every-mechanism) as a smaller,
 // visually-subordinate 4th control so it never competes with the 3 golden
 // pills for attention.
-export function renderStudioDrawer(summary: StudioMappingSummary, answerMapCount: number, sectionPublicId: string | null): string {
+export function renderStudioDrawer(summary: StudioMappingSummary, answerMapCount: number, sectionPublicId: string | null, inspector?: InspectorContext): string {
   // v3.1 §10.2 fix round (M1): same ?from= completion as renderStudioInspector's
   // Style-tab link, for the drawer's "Preview theme" → "Manage theme →" link.
   // No server-known "current preview theme_id" exists at this SSR point (the
@@ -3736,7 +3737,7 @@ export function renderStudioDrawer(summary: StudioMappingSummary, answerMapCount
   </div>
   <div class="studio-drawer-panel" data-studio-drawer-panel="validation" hidden>
     <p class="form-help">Structural issues, live from the studio model — the server re-validates on save. Click an issue to focus its component.</p>
-    <ul class="studio-issue-list" data-studio-validation-list></ul>
+    ${inspector ? renderCheckPanel(inspector) : ""}<ul class="studio-issue-list" data-studio-validation-list></ul>
   </div>
   <div class="studio-drawer-panel" data-studio-drawer-panel="design" hidden>
     ${renderSectionOverridesPanel()}
@@ -3919,7 +3920,7 @@ ${mapsJobRiskBanner}
   <div class="card studio-cell-canvas">${modulesIn("canvas")}${renderStudioCanvas(view.content, design, { headline_text: view.headline_text, subheadline_text: view.subheadline_text, ...(editsButtons ? { studio_hidden_buttons: true } : {}) })}</div>
   <div class="card studio-cell-inspector">${inspectorHtml}</div>
 </div>
-${renderStudioDrawer(summary, answerMapCount, view.public_id)}
+${renderStudioDrawer(summary, answerMapCount, view.public_id, inspector)}
 ${renderStudioMediaPicker(aiImageAvailable, inspector)}
 ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
@@ -4891,6 +4892,7 @@ function studioInspectorClient(live: boolean): string {
     if (studioBooted) { mountStudioModule(key); }
   };${live ? answerRowLocksScript : ""}
   ${studioModules.map(mod => mod.script).join("\n;\n")}
+  ${checkPanelScript}
 `.replace(/<\/script/gi, "<\\/script");
 }
 
