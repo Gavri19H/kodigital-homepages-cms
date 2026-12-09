@@ -37,12 +37,36 @@ export const ratingInspector: DynInspectorGroup = {
         <button type="button" class="studio-link-btn" data-l6-rating-clear hidden>Clear variable</button>
       </div>
       <span class="form-help" data-l6-rating-help role="status"></span>
-    </div>`;
+    </div>
+    <style>[data-insp-covers="part-rating/content/value"] [data-dyn-var-clear]{display:none!important}</style>`;
   },
   script: `(function () {
   'use strict';
   var token = /^\\{\\{v:(s[0-9]+)\\}\\}$/;
+  var selectKeys = ['stars', 'colour', 'show'];
+  var defaults = ${JSON.stringify(RATING_DEFAULTS)};
   function field(root, key) { return root.querySelector('#${id}-' + key); }
+  function valueOnly(root) { return root.getAttribute('data-insp-covers') === 'part-rating/content/value'; }
+  function fillSelect(select, stored, fallback) {
+    var kept = select.querySelector('[data-l6-rating-kept], [data-insp-record-option]');
+    if (kept) select.removeChild(kept);
+    var value = stored === undefined ? fallback : stored;
+    if (typeof value === typeof fallback) {
+      select.value = String(value);
+      if (select.value !== '') return;
+    }
+    kept = select.querySelector('option').cloneNode(false);
+    kept.value = '';
+    kept.textContent = 'Custom (kept)';
+    kept.setAttribute('disabled', '');
+    kept.setAttribute('data-l6-rating-kept', '');
+    if (select === stars) {
+      kept.setAttribute('data-insp-record-option', '');
+      kept.setAttribute('data-insp-custom-kept', '');
+    }
+    select.appendChild(kept);
+    select.value = '';
+  }
   function pickedRef(input) {
     var match = token.exec(input.value);
     if (!match) return undefined;
@@ -52,20 +76,56 @@ export const ratingInspector: DynInspectorGroup = {
       return span && typeof span.var === 'string' ? span.var : undefined;
     } catch (error) { return undefined; }
   }
-  function sync(root) {
+  function showPicked(root, avatar) {
+    var picked = field(root, 'var');
+    var ref = avatar && avatar.var;
+    picked.value = typeof ref === 'string' ? '{{v:s1}}' : '';
+    picked.setAttribute('data-dyn-spans', typeof ref === 'string' ? JSON.stringify({ s1: { var: ref } }) : '{}');
+  }
+  function canClear(node, root) {
+    var show = node.props && node.props.show;
+    if (!valueOnly(root) || show === undefined || show === 'stars') return true;
+    // Rating requires an avatar for its two avatar looks (l6/rating.ts:72–77).
+    // This picker can undo to a saved letter or picture. Only classic can type a new letter.
+    var original = root.l6RatingOpened.fields.avatar.stored;
+    return !!original && (typeof original.letter === 'string' || typeof original.picture === 'string');
+  }
+  function displayed(root) {
+    var values = {};
+    if (!valueOnly(root)) selectKeys.forEach(function (key) { values[key] = field(root, key).value; });
+    var picked = pickedRef(field(root, 'var'));
+    var letter = valueOnly(root) ? '' : field(root, 'letter').value.trim();
+    values.avatar = picked ? { var: picked } : letter ? { letter: letter } : undefined;
+    return values;
+  }
+  function same(left, right) { return JSON.stringify(left) === JSON.stringify(right); }
+  function sync(node, root) {
     var show = field(root, 'show').value;
     var picked = pickedRef(field(root, 'var'));
-    root.querySelector('[data-l6-rating-avatar]').hidden = show === 'stars';
+    var only = valueOnly(root);
+    var letter = field(root, 'letter').value.trim();
+    var avatar = node.props ? node.props.avatar : undefined;
+    root.querySelector('[data-l6-rating-avatar]').hidden = !only && show === 'stars';
     field(root, 'letter').disabled = !!picked;
-    root.querySelector('[data-l6-rating-clear]').hidden = !picked;
+    var clear = root.querySelector('[data-l6-rating-clear]');
+    clear.hidden = !picked || !canClear(node, root);
+    clear.disabled = clear.hidden;
     root.querySelector('[data-l6-rating-help]').textContent = picked
       ? 'Shows the first letter of the picked variable (' + picked + ').'
-      : show !== 'stars' && !field(root, 'letter').value.trim() ? 'Type a letter or pick a variable for the avatar.' : '';
+      : avatar !== undefined && (only || !letter) ? 'Custom (kept)'
+      : !only && show !== 'stars' && !letter ? 'Type a letter or pick a variable for the avatar.' : '';
   }
   function bind(root) {
     if (root.l6RatingBound) return;
     root.l6RatingBound = true;
+    if (valueOnly(root)) {
+      selectKeys.forEach(function (key) { field(root, key).parentNode.hidden = true; });
+      field(root, 'letter').hidden = true;
+      root.querySelector('label[for="${id}-letter"]').hidden = true;
+      root.querySelector('label[for="${id}-var"]').textContent = 'First letter of a value';
+    }
     root.querySelector('[data-l6-rating-clear]').addEventListener('click', function () {
+      if (this.disabled) return;
       var picked = field(root, 'var');
       picked.value = '';
       picked.setAttribute('data-dyn-spans', '{}');
@@ -75,28 +135,86 @@ export const ratingInspector: DynInspectorGroup = {
   function populate(node, root) {
     var props = node.props || {};
     var avatar = props.avatar || {};
-    field(root, 'stars').value = String(typeof props.stars === 'number' ? props.stars : ${RATING_DEFAULTS.stars});
-    field(root, 'colour').value = props.colour === 'accent' ? 'accent' : 'success';
-    field(root, 'show').value = props.show === 'avatar' || props.show === 'stars_avatar' ? props.show : 'stars';
+    if (valueOnly(root)) {
+      if (stars) fillSelect(stars, props.stars, defaults.stars);
+    } else selectKeys.forEach(function (key) { fillSelect(field(root, key), props[key], defaults[key]); });
     field(root, 'letter').value = typeof avatar.letter === 'string' ? avatar.letter : '';
-    var picked = field(root, 'var');
-    picked.value = typeof avatar.var === 'string' ? '{{v:s1}}' : '';
-    picked.setAttribute('data-dyn-spans', typeof avatar.var === 'string' ? JSON.stringify({ s1: { var: avatar.var } }) : '{}');
+    showPicked(root, avatar);
+    var previous = root.l6RatingOpened;
+    var opened = { node: node, fields: {} };
+    var values = displayed(root);
+    Object.keys(values).forEach(function (key) {
+      var prior = previous && previous.node === node && previous.fields[key];
+      // Repainting this draft keeps its original value available if an edit is undone.
+      opened.fields[key] = prior && prior.edited && same(props[key], prior.written)
+        ? prior : { shown: values[key], stored: props[key] };
+    });
+    root.l6RatingOpened = opened;
     bind(root);
-    sync(root);
+    sync(node, root);
   }
   function collect(node, root) {
-    node.props = node.props || {};
-    var props = node.props;
-    props.stars = Number(field(root, 'stars').value);
-    props.colour = field(root, 'colour').value;
-    props.show = field(root, 'show').value;
-    var ref = pickedRef(field(root, 'var'));
-    var letter = field(root, 'letter').value.trim();
-    if (ref) { props.avatar = { var: ref }; }
-    else if (letter) { props.avatar = { letter: letter }; }
-    else { delete props.avatar; }
-    sync(root);
+    var values = displayed(root);
+    Object.keys(values).forEach(function (key) {
+      var opened = root.l6RatingOpened.fields[key];
+      var value = values[key];
+      if (key === 'avatar' && value === undefined && !canClear(node, root)) {
+        showPicked(root, node.props && node.props.avatar);
+        return;
+      }
+      if (same(value, opened.shown)) {
+        if (!opened.edited) return;
+        value = opened.stored;
+      } else {
+        if (value === '') return;
+        opened.edited = true;
+        if (key === 'stars') value = Number(value);
+      }
+      opened.written = value;
+      var props = node.props || {};
+      if (same(props[key], value)) return;
+      if (value === undefined) {
+        opened.order = Object.keys(props);
+        delete props[key];
+      } else {
+        var restoring = opened.order && !Object.prototype.hasOwnProperty.call(props, key);
+        props[key] = value;
+        if (restoring) {
+          // Preserve the stored key position and sibling identities, as in inspector/engine.ts put().
+          var position = opened.order.indexOf(key);
+          var following = false;
+          Object.keys(props).forEach(function (sibling) {
+            if (sibling === key) return;
+            var at = opened.order.indexOf(sibling);
+            if (at > position || at === -1) following = true;
+            if (following) {
+              var descriptor = Object.getOwnPropertyDescriptor(props, sibling);
+              delete props[sibling];
+              Object.defineProperty(props, sibling, descriptor);
+            }
+          });
+        }
+        node.props = props;
+      }
+    });
+    sync(node, root);
+  }
+  // The catalogue Stars select draws its choices from the Rating validator.
+  var stars = typeof document !== 'undefined' && document.querySelector &&
+    document.querySelector('[data-insp-control="part-rating/content/stars"] select[data-insp-input]');
+  if (stars) {
+    var selected = stars.value;
+    ${JSON.stringify(RATING_STARS)}.forEach(function (number) {
+      var value = String(number);
+      var option = stars.querySelector('option[value="' + value + '"]') || document.createElement('option');
+      option.value = value;
+      option.textContent = value;
+      stars.appendChild(option);
+    });
+    stars.setAttribute('data-insp-fixed-options', '');
+    // This slot paints typed Stars after the scalar. The generic select would coerce a stored string or null.
+    stars.removeAttribute('data-insp-unmapped-path');
+    stars.value = selected || String(defaults.stars);
   }
   window.__LG_STUDIO_DYN__.group('l6_rating', { populate: populate, collect: collect });
 }());`,
