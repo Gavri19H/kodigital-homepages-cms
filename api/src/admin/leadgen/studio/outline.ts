@@ -57,6 +57,7 @@ export const module: StudioModule = {
       <button type="button" data-outline-act="delete">Delete</button>
     </div>
     <p data-outline-load-error role="status" hidden>Could not load the funnel outline.</p>
+    <p data-outline-order-error role="alert" hidden></p>
     <ul data-outline-parts aria-label="Screens and sections"></ul>
     <script type="application/json" data-outline-names>${outlineNames()}</script>
   </section>`,
@@ -69,8 +70,15 @@ export const module: StudioModule = {
     .studio-outline ul{list-style:none;margin:4px 0;padding:0}.studio-outline li>ul{padding-inline-start:12px;border-inline-start:1px solid var(--c-border)}
     .studio-outline button{display:block;max-width:100%;text-align:start;font:inherit;color:inherit;background:none;border:0;padding:4px 0;cursor:pointer;overflow-wrap:anywhere}
     .studio-outline .studio-outline-name{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .studio-outline [data-outline-screen]>span,.studio-outline [data-outline-current-section]{font-weight:600}
+    .studio-outline [data-outline-row="screen"],.studio-outline [data-outline-current-section]{font-weight:600}
     .studio-outline [data-outline-screen]>small{display:block;color:${STUDIO_COLOR.mutedLabel}}
+    .studio-outline li{position:relative}
+    .studio-outline [data-outline-row]{display:block;margin-inline-start:20px;max-width:calc(100% - 20px)}
+    .studio-outline [data-outline-handle]{position:absolute;inset-inline-start:0;top:0;width:18px;line-height:24px;text-align:center;color:${STUDIO_COLOR.mutedLabel};user-select:none}
+    .studio-outline [data-outline-handle][draggable="true"]{cursor:grab}
+    .studio-outline [data-outline-drop]::after{content:"";position:absolute;z-index:1;pointer-events:none;inset-inline:0;height:2px;bottom:0;background:#5B3FD6}
+    .studio-outline [data-outline-drop="before"]::after{top:0;bottom:auto}
+    .studio-outline [data-outline-drop="inside"]::after{inset-inline-start:13px}
     .studio-outline [data-outline-qid],.studio-outline [data-outline-view]{padding-inline:6px;border-radius:6px}
     .studio-outline [data-outline-kept]{color:${STUDIO_COLOR.mutedLabel}}
     .studio-outline [data-outline-kept] .studio-outline-name::after{content:" · Kept";font-size:11px}
@@ -107,6 +115,10 @@ export const module: StudioModule = {
     var quoteId = window.location && window.location.search && new URLSearchParams(window.location.search).get('quote_id');
     quoteId = quoteId || (editor && editor.getAttribute('data-lg-quote-id')) || parts.closest('.studio-outline').getAttribute('data-outline-quote');
     var structure = null;
+    var drag = null, hint = null;
+    var screenContext = null, screenWrite = null;
+    var screenHistory = Object.create(null);
+    var orderError = root.querySelector('[data-outline-order-error]');
     var rowsById, rowsByPath;
     var checked = [];
     var saveOnly = [];
@@ -142,6 +154,17 @@ export const module: StudioModule = {
       el.setAttribute('title', text);
       return el;
     }
+    function addHandle(parent, label, kind, movable) {
+      label.setAttribute('data-outline-row', kind);
+      if (label.tagName === 'SPAN') label.setAttribute('tabindex', '0');
+      var grip = document.createElement('span');
+      grip.setAttribute('data-outline-handle', '');
+      grip.setAttribute('aria-hidden', 'true');
+      grip.setAttribute('draggable', movable ? 'true' : 'false');
+      if (movable) grip.setAttribute('title', 'Drag to move ' + label.textContent);
+      grip.textContent = '⋮⋮';
+      parent.appendChild(grip);
+    }
     function viewRow(text, entryId, questionId) {
       var item = document.createElement('li');
       var button = rowLabel(text, true);
@@ -149,6 +172,7 @@ export const module: StudioModule = {
       button.setAttribute('data-outline-view', entryId);
       if (questionId) button.setAttribute('data-outline-for', questionId);
       item.appendChild(button);
+      addHandle(item, button, 'view', false);
       return item;
     }
     function drawParts(nodes, list, base) {
@@ -157,6 +181,7 @@ export const module: StudioModule = {
         if (!node) return;
         var path = base + '[' + index + ']';
         var item = document.createElement('li');
+        item.setAttribute('data-outline-path', path);
         var row = document.createElement('div');
         var entry = entryName(node);
         var label = rowLabel(partName(node, entry), node.question_id);
@@ -166,6 +191,7 @@ export const module: StudioModule = {
           label.setAttribute('aria-label', label.textContent + ' (kept, read-only)');
         }
         row.appendChild(label);
+        addHandle(row, label, 'part', entry && node.question_id);
         (rowsByPath[path] || (rowsByPath[path] = [])).push(row);
         if (node.question_id) {
           row.setAttribute('data-outline-qid', node.question_id);
@@ -182,7 +208,9 @@ export const module: StudioModule = {
         list.appendChild(item);
       });
     }
-    function refreshParts(state) {
+    function refreshParts(state, movedScreen) {
+      var focus = rememberFocus(movedScreen);
+      clearDrag();
       rowsById = Object.create(null);
       rowsByPath = Object.create(null);
       parts.textContent = '';
@@ -198,6 +226,7 @@ export const module: StudioModule = {
           heading.setAttribute('data-outline-current-section', '');
           heading.setAttribute('aria-current', 'page');
           item.appendChild(heading);
+          addHandle(item, heading, 'section', false);
           var children = document.createElement('ul');
           item.appendChild(children);
           if (state.display_mode === 'popup') children.appendChild(viewRow('Pop-up', 'part-popup'));
@@ -207,6 +236,7 @@ export const module: StudioModule = {
           link.textContent = name || 'Section';
           link.setAttribute('href', '/admin/leadgen/sections/' + encodeURIComponent(id) + '/edit?quote_id=' + encodeURIComponent(quoteId) + '&inspector=2');
           item.appendChild(link);
+          addHandle(item, link, 'section', false);
         }
       }
       // quoteStructureHandler (quotes-handlers.ts:6733-6743) supplies the
@@ -216,7 +246,9 @@ export const module: StudioModule = {
         var sections = document.createElement('ul');
         item.setAttribute('data-outline-screen', page.page_id);
         var name = page.name || (funnel ? 'Screen ' + (index + 1) : 'Shared first page');
-        item.appendChild(rowLabel(name));
+        var heading = rowLabel(name, true);
+        item.appendChild(heading);
+        addHandle(item, heading, 'screen', funnel && funnel.active_variant_public_id);
         if (funnel) item.setAttribute('data-outline-funnel', funnel.public_id);
         var context = funnel ? (structure.funnels.length > 1 && funnel.funnel_name) : (page.name && 'Shared first page');
         if (context && context !== name) {
@@ -241,8 +273,11 @@ export const module: StudioModule = {
       // A library section can be open in a quote before it has a placement.
       if (!foundCurrent) section(parts, state.public_id, state.public_id ? 'Current section' : 'New section', true);
       syncSelection();
+      restoreFocus(focus);
     }
     parts.addEventListener('click', function (event) {
+      var label = outlineRow(event.target);
+      screenContext = label && label.getAttribute('data-outline-row') === 'screen' ? funnelFor(label) : null;
       var view = event.target.closest('[data-outline-view]');
       if (view) {
         var entryId = view.getAttribute('data-outline-view');
@@ -260,44 +295,47 @@ export const module: StudioModule = {
       }
       var row = event.target.closest('[data-outline-qid]');
       if (row) studio.select(row.getAttribute('data-outline-qid'));
-      else if (event.target.closest('[data-outline-current-section]')) studio.select(null);
+      else if (event.target.closest('[data-outline-current-section]') || (label && label.getAttribute('data-outline-row') === 'screen')) studio.select(null);
     });
 
     var maxDepth = studioMeta.max_depth || 4;
     // References belong to one action/paint. historyUndo/Redo replaces the
     // content object, so always start with the current Studio model.
-    function arrangement(selected) {
-      if (!selected || !entryName(selected)) return null;
-      var picked, groups = [];
-      function visit(list, parent) {
+    function arrangement(qid, targetPath) {
+      if (!qid) return null;
+      var picked, target, groups = [];
+      function visit(list, parent, base) {
         var height = 0;
         list.forEach(function (node, index) {
           if (!node) return;
           var type = types[node.type] || {};
-          var ref = { node: node, type: type, list: list, index: index, parent: parent, depth: parent ? parent.depth + 1 : 1, height: 0 };
-          if (!picked && node.question_id === selected.question_id) picked = ref;
+          var path = base + '[' + index + ']';
+          var ref = { node: node, type: type, list: list, index: index, parent: parent, depth: parent ? parent.depth + 1 : 1, height: 0, path: path };
+          if (!picked && node.question_id === qid) picked = ref;
+          if (path === targetPath) target = ref;
           if (type.container || type.question_group) {
             groups.push(ref);
-            ref.height = 1 + visit(node.children || [], ref);
+            ref.height = 1 + visit(node.children || [], ref, path + '.children');
             height = Math.max(height, ref.height);
           }
         });
         return height;
       }
-      visit(studio.state().content.components, null);
-      if (!picked) return null;
+      visit(studio.state().content.components, null, 'components');
+      if (!picked || !entryName(picked.node)) return null;
       // subtreeMaxContainerDepth / moveIntoTargets (ui-section-studio.ts:6697,7198):
       // question groups hold only questions; no move into self, a child or the current parent.
       function fitsAt(depth) { return !picked.height || depth + picked.height - 1 <= maxDepth; }
       function accepts(group) {
         return (!group || !group.type.question_group || picked.type.question) && fitsAt(group ? group.depth + 1 : 1);
       }
-      var targets = groups.filter(function (group) {
-        if (group === picked.parent || !entryName(group.node) || !accepts(group)) return false;
+      function canLandIn(group) {
+        if ((group && !entryName(group.node)) || !accepts(group)) return false;
         for (var up = group; up; up = up.parent) if (up === picked) return false;
         return true;
-      });
-      return { ref: picked, targets: targets, wrap: picked.depth <= maxDepth && fitsAt(picked.depth + 1),
+      }
+      var targets = targetPath ? [] : groups.filter(function (group) { return group !== picked.parent && canLandIn(group); });
+      return { ref: picked, target: target, canLandIn: canLandIn, targets: targets, wrap: picked.depth <= maxDepth && fitsAt(picked.depth + 1),
         ungroup: picked.type.container && picked.node.children && picked.node.children.length,
         moveOut: picked.parent && accepts(picked.parent.parent) };
     }
@@ -305,7 +343,7 @@ export const module: StudioModule = {
     function syncHistory() {
       ['undo', 'redo'].forEach(function (action) {
         var original = document.querySelector('[data-studio-act="' + action + '"]');
-        actionButton(action).disabled = !studio[action] || !!(original && original.disabled);
+        actionButton(action).disabled = !canOrderHistory(screenContext, action) && (!studio[action] || !!(original && original.disabled));
       });
     }
     // A Save may clear history after other pending owner saves finish.
@@ -319,6 +357,7 @@ export const module: StudioModule = {
     function syncSelection(detail) {
       var selected = studio.selected && studio.selected();
       var qid = detail ? detail.qid : (selected && selected.question_id);
+      if (detail && qid) screenContext = null;
       Object.keys(rowsById).forEach(function (id) {
         rowsById[id].forEach(function (row) {
           if (id === qid) row.setAttribute('data-outline-selected', '');
@@ -326,7 +365,7 @@ export const module: StudioModule = {
           row.querySelector('.studio-outline-name').setAttribute('aria-pressed', String(id === qid));
         });
       });
-      var selection = arrangement(selected);
+      var selection = arrangement(selected && selected.question_id);
       actionButton('duplicate').disabled = !selection || selected.bind !== undefined;
       actionButton('delete').disabled = !selection;
       actionButton('ungroup').disabled = !selection || !selection.ungroup;
@@ -355,7 +394,8 @@ export const module: StudioModule = {
     // Grouping and moving across sibling lists drop layout.row and dissolve
     // a one-member remainder, as in clearNodeRow / leaveRow (ui-section-studio.ts:7399,7432).
     function clearRow(node) {
-      if (!node.layout || node.layout.row === undefined) return;
+      // A lone row ID is valid. The outline preserves every stored field on a kept part.
+      if (!node.layout || node.layout.row === undefined || !entryName(node)) return;
       delete node.layout.row;
       if (!Object.keys(node.layout).length) delete node.layout;
     }
@@ -370,13 +410,282 @@ export const module: StudioModule = {
       studio.afterModelChange();
       studio.select(qid);
     }
+
+    function outlineRow(target) {
+      var item = target && target.closest && target.closest('li');
+      return item && item.closest('[data-outline-parts]') === parts ? item.querySelector('[data-outline-row]') : null;
+    }
+    function visibleRows() {
+      return Array.prototype.filter.call(parts.querySelectorAll('[data-outline-row]'), function (row) { return !row.closest('[hidden]'); });
+    }
+    function funnelFor(row) {
+      var screen = row && row.closest('[data-outline-screen]');
+      var id = screen && screen.getAttribute('data-outline-funnel');
+      return id && structure && structure.funnels.find(function (f) { return f.public_id === id; });
+    }
+    // change/undo rebuilds the entire rail. Keep focus on the same occurrence
+    // of the row (a section can appear twice), or its neighbour after deletion.
+    function rowKey(row, newPageIds) {
+      var item = row.closest('li'), screen = item.closest('[data-outline-screen]');
+      var page = screen && screen.getAttribute('data-outline-screen');
+      if (page && newPageIds && own(newPageIds, page)) page = newPageIds[page];
+      var kind = row.getAttribute('data-outline-row');
+      var id = kind === 'part' ? row.parentNode.getAttribute('data-outline-qid') || item.getAttribute('data-outline-path')
+        : kind === 'section' ? item.getAttribute('data-outline-section') : row.getAttribute('data-outline-view');
+      return JSON.stringify([page, kind, id, row.getAttribute('data-outline-for')]);
+    }
+    function rememberFocus(newPageIds) {
+      var row = outlineRow(document.activeElement);
+      if (!row) return null;
+      var rows = visibleRows(), index = rows.indexOf(row), key = rowKey(row, newPageIds);
+      var occurrence = rows.slice(0, index).filter(function (r) { return rowKey(r, newPageIds) === key; }).length;
+      return { key: key, index: index, occurrence: occurrence };
+    }
+    function restoreFocus(focus) {
+      if (!focus) return;
+      var rows = visibleRows();
+      var same = rows.filter(function (row) { return rowKey(row) === focus.key; });
+      var row = same[focus.occurrence] || rows[Math.min(focus.index, rows.length - 1)];
+      if (row) row.focus();
+    }
+    function selectRow(row) {
+      var kind = row.getAttribute('data-outline-row');
+      screenContext = kind === 'screen' ? funnelFor(row) : null;
+      row.focus();
+      if (kind === 'view') row.click();
+      else studio.select(kind === 'part' ? row.parentNode.getAttribute('data-outline-qid') : null);
+    }
+
+    // As in the board's slotToPut and funnelPagesToPut (quotes-tabs/funnel.ts:5569,5585).
+    // Fixed candidates already carry public IDs. Rule and allocation IDs use the
+    // variant's section list, with the route's stored-ID fallback for other candidates.
+    function orderBody(funnel, stored, ordered) {
+      var refs = Object.create(null);
+      funnel.variants.forEach(function (variant) {
+        variant.sections.forEach(function (s) { refs[s.section_id] = s.section_public_id; });
+      });
+      function sectionRef(id) { return refs[id] || String(id); }
+      function slotToPut(slot) {
+        if (slot.kind === 'fixed' && slot.candidates.length === 1) return { kind: 'fixed', section_id: slot.candidates[0].section_id };
+        if (slot.kind === 'ab') return { kind: 'ab', allocations: slot.allocations.map(function (a) {
+          return { section_id: sectionRef(a.section_id), bp: a.bp };
+        }) };
+        if (slot.kind === 'ruled') {
+          var result = { kind: 'ruled', cases: slot.rules.cases.map(function (c) {
+            return { conditions: c.conditions, section_id: sectionRef(c.section_id) };
+          }) };
+          if (slot.rules.default_section_id != null) result.default_section_id = sectionRef(slot.rules.default_section_id);
+          return result;
+        }
+        throw new Error('Could not read a slot in this funnel.');
+      }
+      return { pages: ordered.map(function (page, index) {
+        var item = { name: page.name, slots: page.slots.map(slotToPut) };
+        if (page !== stored[index]) item.page_id = page.page_id;
+        return item;
+      }) };
+    }
+    // The ordinary variant PUT uses boardPagesTag (quotes-handlers.ts:3926);
+    // use the IDs and revisions the operator actually saw, including on Undo.
+    function pageVersion(pages) {
+      return JSON.stringify(pages.map(function (p) {
+        return [p.page_id, p.name, p.slots.map(function (s) { return [s.slot_id, s.slot_revision]; })];
+      }));
+    }
+    function pagesTag(pages) {
+      return crypto.subtle.digest('SHA-256', new TextEncoder().encode(pageVersion(pages))).then(function (bytes) {
+        return '"' + Array.from(new Uint8Array(bytes), function (n) { return n.toString(16).padStart(2, '0'); }).join('') + '"';
+      });
+    }
+    function canOrderHistory(funnel, action) {
+      if (!funnel) return false;
+      if (screenWrite) return screenWrite.funnel === funnel && screenWrite.remaining[action] > 0;
+      var history = screenHistory[funnel.active_variant_public_id];
+      return history && history[action].length > 0;
+    }
+    function reserveOrderStep(write, action) {
+      write.remaining[action]--;
+      write.remaining[action === 'undo' ? 'redo' : 'undo']++;
+    }
+    function runOrderHistory(funnel, action) {
+      if (!funnel) return false;
+      if (screenWrite && screenWrite.funnel === funnel) {
+        if (canOrderHistory(funnel, action)) {
+          screenWrite.pending.push(action);
+          reserveOrderStep(screenWrite, action);
+          syncHistory();
+        }
+        return true;
+      }
+      if (!canOrderHistory(funnel, action)) return false;
+      applyOrderHistory(funnel, action);
+      return true;
+    }
+    function applyOrderHistory(funnel, action, write) {
+      var steps = screenHistory[funnel.active_variant_public_id][action], last = steps[steps.length - 1];
+      saveOrder(funnel, action === 'undo' ? last.to : last.from, action === 'undo' ? last.from : last.to, action, write);
+    }
+    function saveOrder(funnel, from, to, action, write) {
+      if (screenWrite || from === to) return;
+      var variant = funnel.active_variant_public_id;
+      var stored = funnel.active_variant_pages, ordered = stored.slice();
+      ordered.splice(to, 0, ordered.splice(from, 1)[0]);
+      var history = screenHistory[variant] || (screenHistory[variant] = { undo: [], redo: [] });
+      if (!write) {
+        // Reserve only steps that will exist after all preceding requests succeed.
+        write = { funnel: funnel, pending: [], remaining: { undo: history.undo.length, redo: history.redo.length } };
+        if (action === 'move') { write.remaining.undo++; write.remaining.redo = 0; }
+        else reserveOrderStep(write, action);
+      }
+      screenWrite = write;
+      orderError.hidden = true;
+      syncHistory();
+      Promise.resolve().then(function () { return pagesTag(stored); }).then(function (tag) {
+        return fetch('/api/admin/leadgen/variants/' + encodeURIComponent(variant), {
+          method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'If-Match': tag },
+          body: JSON.stringify(orderBody(funnel, stored, ordered))
+        });
+      }).then(function (response) {
+        return response.json().then(function (body) {
+          if (!response.ok) {
+            var field = Object.keys(body.fields || {})[0];
+            throw new Error((field && body.fields[field]) || body.error || 'Could not save the screen order.');
+          }
+          if (!Array.isArray(body.pages) || body.pages.length !== ordered.length) throw new Error('Could not read the saved screen order.');
+          // A pages PUT replaces page and slot IDs. Keep the server's reply as
+          // the base of the next write; history only needs the two positions.
+          var newPageIds = Object.create(null);
+          ordered.forEach(function (p, i) { newPageIds[p.page_id] = body.pages[i].page_id; });
+          funnel.active_variant_pages = body.pages;
+          if (action === 'undo') history.redo.push(history.undo.pop());
+          else if (action === 'redo') history.undo.push(history.redo.pop());
+          else { history.undo.push({ from: from, to: to }); history.redo.length = 0; }
+          screenWrite = null;
+          refreshParts(studio.state(), newPageIds);
+          renderIssues();
+          if (write.pending.length) applyOrderHistory(funnel, write.pending.shift(), write);
+        });
+      }).catch(function (error) {
+        orderError.textContent = error.message || 'Could not save the screen order.';
+        orderError.hidden = false;
+        // A stale plan or lost reply needs a fresh base before another drag.
+        write.pending.length = 0;
+        write.remaining = { undo: 0, redo: 0 };
+        syncHistory();
+        loadStructure().then(function () { screenWrite = null; syncHistory(); });
+      });
+    }
+
+    function clearHint() {
+      if (hint) hint.item.removeAttribute('data-outline-drop');
+      hint = null;
+    }
+    function clearDrag() { clearHint(); drag = null; }
+    function landing(item, mode, y) {
+      if (!item) return null;
+      var label = item.querySelector('[data-outline-row]');
+      if (!label) return null;
+      var rect = label.getBoundingClientRect();
+      var band = (y - rect.top) / rect.height;
+      if (drag.kind === 'screen') {
+        if (screenWrite || !item.hasAttribute('data-outline-screen') || funnelFor(item) !== drag.funnel) return null;
+        var pages = drag.funnel.active_variant_pages;
+        var from = pages.findIndex(function (p) { return p.page_id === drag.id; });
+        var over = pages.findIndex(function (p) { return p.page_id === item.getAttribute('data-outline-screen'); });
+        if (from < 0 || over < 0 || from === over) return null;
+        mode = mode || (band < 0.5 ? 'before' : 'after');
+        var to = over + (mode === 'after' ? 1 : 0);
+        return { item: item, mode: mode, from: from, to: from < to ? to - 1 : to };
+      }
+      var selection = arrangement(drag.id, item.getAttribute('data-outline-path'));
+      if (!selection || selection.ref.path !== drag.path || !selection.target || selection.target === selection.ref) return null;
+      var overRef = selection.target, source = selection.ref;
+      var group = overRef.type.container || overRef.type.question_group;
+      mode = mode || (group && band > 0.25 && band < 0.75 ? 'inside' : band < 0.5 ? 'before' : 'after');
+      var parent = mode === 'inside' ? overRef : overRef.parent;
+      if ((mode === 'inside' && !group) || !selection.canLandIn(parent)) return null;
+      var list = mode === 'inside' ? overRef.node.children || [] : overRef.list;
+      var index = mode === 'inside' ? list.length : overRef.index + (mode === 'after' ? 1 : 0);
+      var to = source.list === list && source.index < index ? index - 1 : index;
+      if (source.list !== list || source.index !== to) {
+        // A vertical drop between two side-by-side siblings would split their
+        // row into two unsaveable runs (content-schema.ts:2525–2530).
+        var left = list[index - 1], right = list[index];
+        if (left === source.node) left = list[index - 2];
+        if (right === source.node) right = list[index + 1];
+        if (left && left.layout && left.layout.row && right && right.layout && right.layout.row === left.layout.row) return null;
+      }
+      return { item: item, mode: mode, source: source, parent: parent, to: to };
+    }
+    function dropItem(target) { return target.closest(drag.kind === 'screen' ? '[data-outline-screen]' : 'li'); }
+    parts.addEventListener('dragstart', function (event) {
+      clearDrag();
+      var handle = event.target.closest('[data-outline-handle]');
+      if (!handle || handle.getAttribute('draggable') !== 'true') { event.preventDefault(); return; }
+      var item = handle.closest('li'), label = outlineRow(handle), kind = label.getAttribute('data-outline-row');
+      if (kind === 'screen') {
+        if (screenWrite) { event.preventDefault(); return; }
+        drag = { kind: kind, id: item.getAttribute('data-outline-screen'), funnel: funnelFor(item) };
+      } else {
+        drag = { kind: kind, id: label.parentNode.getAttribute('data-outline-qid'), path: item.getAttribute('data-outline-path') };
+      }
+      selectRow(label);
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('application/x-lg-outline', kind);
+      }
+    });
+    parts.addEventListener('dragover', function (event) {
+      if (!drag) return;
+      var place = landing(dropItem(event.target), null, event.clientY);
+      if (!place) { clearHint(); return; }
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      if (!hint || hint.item !== place.item || hint.mode !== place.mode) {
+        clearHint();
+        hint = { item: place.item, mode: place.mode };
+        hint.item.setAttribute('data-outline-drop', hint.mode);
+      }
+    });
+    parts.addEventListener('dragleave', function (event) {
+      var next = event.relatedTarget;
+      if (!next || !next.closest || next.closest('[data-outline-parts]') !== parts) clearHint();
+    });
+    parts.addEventListener('dragend', clearDrag);
+    parts.addEventListener('drop', function (event) {
+      if (!drag) return;
+      event.preventDefault();
+      var item = dropItem(event.target);
+      // Recheck the displayed boundary on today's model. A drop without a
+      // preview, or a drop on a different row, must never guess a destination.
+      var place = hint && item === hint.item && landing(item, hint.mode, event.clientY);
+      var source = drag;
+      clearDrag();
+      if (!place) return;
+      if (source.kind === 'screen') {
+        saveOrder(source.funnel, place.from, place.to, 'move');
+      } else {
+        var ref = place.source, parent = place.parent;
+        if (parent === ref.parent && place.to === ref.index) return;
+        // A vertical canvas drop leaves its side-by-side row, then moveNodeTo
+        // transfers the node (ui-section-studio.ts:9117–9121,7145).
+        leaveSiblingRow(ref);
+        var dest = parent ? parent.node.children || (parent.node.children = []) : studio.state().content.components;
+        ref.list.splice(ref.index, 1);
+        dest.splice(place.to, 0, ref.node);
+        changed(ref.node.question_id);
+      }
+    });
     tools.addEventListener('click', function (event) {
       var button = event.target.closest('[data-outline-act], [data-outline-wrap]');
       if (!button || button.disabled) return;
       var action = button.getAttribute('data-outline-act');
-      if (action === 'undo') { studio.undo(); return; }
-      if (action === 'redo') { studio.redo(); return; }
-      var selection = arrangement(studio.selected());
+      if (action === 'undo' || action === 'redo') {
+        if (!runOrderHistory(screenContext, action)) studio[action]();
+        return;
+      }
+      var selected = studio.selected();
+      var selection = arrangement(selected && selected.question_id);
       if (!selection) return;
       var ref = selection.ref, qid = ref.node.question_id;
       var type = button.getAttribute('data-outline-wrap');
@@ -406,7 +715,8 @@ export const module: StudioModule = {
     moveInto.addEventListener('change', function () {
       var id = moveInto.value;
       moveInto.value = '';
-      var selection = arrangement(studio.selected());
+      var selected = studio.selected();
+      var selection = arrangement(selected && selected.question_id);
       if (!id || !selection) return;
       var ref = selection.ref;
       var group = selection.targets.find(function (target) { return target.node.question_id === id; });
@@ -430,17 +740,65 @@ export const module: StudioModule = {
     function deleteKey(event) {
       return event.key === 'Delete' || event.key === 'Backspace';
     }
+    root.addEventListener('keydown', function (event) {
+      var key = event.key, target = event.target;
+      var historyKey = (event.metaKey || event.ctrlKey) && !event.altKey && (key === 'z' || key === 'Z');
+      if (editingField(target) || event.isComposing) {
+        // Native editing owns undo and Escape, including descendants of an
+        // editable region. The Studio document has its own listeners for both.
+        if (historyKey || key === 'Escape') event.stopPropagation();
+        return;
+      }
+      if (event.defaultPrevented) return;
+      var row = outlineRow(target);
+      if (historyKey) {
+        if (row && row.getAttribute('data-outline-row') === 'screen' && runOrderHistory(funnelFor(row), event.shiftKey ? 'redo' : 'undo')) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        // Part history belongs to the single document handler (ui-section-studio.ts:18829).
+        return;
+      }
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          (key !== 'ArrowUp' && key !== 'ArrowDown' && key !== 'Escape')) return;
+      if (!row && target !== root && target !== parts && !(target.classList && target.classList.contains('studio-outline'))) return;
+      var rows = visibleRows();
+      if (!row) {
+        var selected = studio.selected();
+        if (selected && rowsById[selected.question_id]) row = rowsById[selected.question_id][0].querySelector('[data-outline-row]');
+      }
+      if (key === 'Escape') {
+        if (!row) return;
+        var parent = row.closest('li').parentNode.closest('li');
+        if (!parent) return;
+        row = parent.querySelector('[data-outline-row]');
+      } else {
+        if (!rows.length) return;
+        var index = rows.indexOf(row);
+        row = index < 0 ? rows[key === 'ArrowDown' ? 0 : rows.length - 1] :
+          rows[Math.max(0, Math.min(rows.length - 1, index + (key === 'ArrowDown' ? 1 : -1)))];
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      selectRow(row);
+    });
     function partShortcut(event, allowDelete) {
       if (event.defaultPrevented || event.isComposing) return;
       var remove = allowDelete && deleteKey(event);
       var duplicate = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey &&
         (event.key === 'd' || event.key === 'D');
       if ((!remove && !duplicate) || editingField(event.target)) return;
+      var label = outlineRow(event.target);
       var selected = studio.selected();
       if (!selected || !entryName(selected) || (duplicate && (!duplicateButton || duplicateButton.disabled))) return;
+      var occurrence = label && label.getAttribute('data-outline-row') === 'part'
+        ? (rowsById[selected.question_id] || []).indexOf(label.parentNode) : -1;
       event.preventDefault();
       if (remove) studio.remove(selected.question_id);
       else duplicateButton.click();
+      var next = occurrence >= 0 && studio.selected();
+      var newRow = next && rowsById[next.question_id] && rowsById[next.question_id][occurrence];
+      if (newRow) newRow.querySelector('[data-outline-row]').focus();
     }
     document.addEventListener('keydown', function (event) {
       var target = event.target;
@@ -635,22 +993,35 @@ export const module: StudioModule = {
       change();
     });
     change();
-    if (quoteId) {
-      fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quoteId) + '/structure', {
-        credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+    function loadStructure() {
+      return fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quoteId) + '/structure', {
+        credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' }
       }).then(function (response) {
         if (!response.ok) throw new Error('Funnel outline HTTP ' + response.status);
         return response.json();
       }).then(function (tree) {
+        // Only a history based on the same server revision can be replayed.
+        var previous = structure;
+        tree.funnels.forEach(function (f) {
+          var id = f.active_variant_public_id;
+          if (!screenHistory[id]) return;
+          var old = previous && previous.funnels.find(function (p) { return p.active_variant_public_id === id; });
+          if (!old || pageVersion(old.active_variant_pages) !== pageVersion(f.active_variant_pages)) delete screenHistory[id];
+        });
+        if (screenContext) screenContext = tree.funnels.find(function (f) { return f.active_variant_public_id === screenContext.active_variant_public_id; });
         structure = tree;
+        root.querySelector('[data-outline-load-error]').hidden = true;
         refreshParts(studio.state());
         renderIssues();
       }).catch(function () {
         structure = null;
+        screenContext = null;
+        screenHistory = Object.create(null);
         root.querySelector('[data-outline-load-error]').hidden = false;
         refreshParts(studio.state());
         renderIssues();
       });
     }
+    if (quoteId) loadStructure();
   }});`,
 };
