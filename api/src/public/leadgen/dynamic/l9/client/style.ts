@@ -75,6 +75,19 @@ export function installCheckoutLayout(): void {
 `;
 }
 
+// A Checkout's own discount and save colour: one of the 14 theme roles, scoped to that part.
+// Without it the part keeps the theme rule in installCheckoutLayout.
+export function installDiscountColour(host: HTMLElement, colour: FunnelTokenRole | undefined): void {
+  if (!colour) return;
+  host.setAttribute("data-l9-discount-colour", colour);
+  const id = "lg-l9-discount-" + colour;
+  if (document.getElementById(id)) return;
+  const sheet = appendElement(document.head, "style");
+  sheet.setAttribute("id", id);
+  const part = '[data-l9-discount-colour="' + colour + '"]';
+  sheet.textContent = `${part} [data-l9-discount] [data-l9-amount],${part} [data-l9-save]{color:${role(colour)}}`;
+}
+
 export function installPlanBadgeStyle(): void {
   if (document.getElementById("lg-plan-badge-style")) return;
   const sheet = appendElement(document.head, "style");

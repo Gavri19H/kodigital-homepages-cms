@@ -108,6 +108,7 @@ export interface CheckoutProps {
   show_day_total?: boolean;
   only_on_discount?: boolean;
   after_payment?: { after_payment_go: string };
+  summary_look?: { discount_save_colour?: FunnelTokenRole };
 }
 
 export const CHECKOUT_DEFAULTS = {
@@ -119,7 +120,7 @@ export const CHECKOUT_DEFAULTS = {
 
 const PROP_FIELDS = [
   "source", ...Object.keys(CHECKOUT_DEFAULTS), "products", ...PRODUCT_PICKERS, "picked_first_by_variant",
-  "popular_text", "items", "texts", ...FLAGS, "timed_list", "plan_cards_look", "addon_look", "pay_look", "after_payment", "dyn",
+  "popular_text", "items", "texts", ...FLAGS, "timed_list", "plan_cards_look", "addon_look", "pay_look", "after_payment", "summary_look", "dyn",
 ];
 const ITEM_FIELDS = [...ITEM_TEXT_FIELDS, "media", "note_when", "note_hide"];
 const SHOW_FIELDS = PARTS.map(part => part.key);
@@ -240,6 +241,20 @@ function readPayLook(value: unknown, issues?: DynIssue[]): CheckoutProps["pay_lo
   const cardFields = CARD_FIELD_LOOKS.find(choice => choice === value.card_fields);
   if (cardFields) look.card_fields = cardFields;
   else if (value.card_fields !== undefined) issue(issues, `${path}.card_fields`, "Choose Funnel default, Boxed or Filled for Card fields.");
+  return Object.keys(look).length ? look : undefined;
+}
+
+function readSummaryLook(value: unknown, issues?: DynIssue[]): CheckoutProps["summary_look"] {
+  if (value === undefined) return;
+  const path = "props.summary_look";
+  if (!isRecord(value)) {
+    issue(issues, path, "Choose how the order summary looks.");
+    return;
+  }
+  checkFields(value, ["discount_save_colour"], path, issues);
+  const look: NonNullable<CheckoutProps["summary_look"]> = {};
+  if (isFunnelTokenRole(value.discount_save_colour)) look.discount_save_colour = value.discount_save_colour;
+  else if (value.discount_save_colour !== undefined) issue(issues, `${path}.discount_save_colour`, "Choose a theme colour.");
   return Object.keys(look).length ? look : undefined;
 }
 
@@ -387,6 +402,8 @@ function readCheckout(node: Record<string, unknown>, issues?: DynIssue[]): Proje
   }
   const payLook = readPayLook(raw.pay_look, issues);
   if (payLook) props.pay_look = payLook;
+  const summaryLook = readSummaryLook(raw.summary_look, issues);
+  if (summaryLook) props.summary_look = summaryLook;
   for (const key of PRODUCT_PICKERS) {
     const product = raw[key];
     if (product !== undefined && isProductKey(product, `props.${key}`, issues)) props[key] = product;
