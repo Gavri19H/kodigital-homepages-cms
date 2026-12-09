@@ -196,10 +196,14 @@ describe.skipIf(!hasSqlite)("bulk pictures in the inspector and media library", 
       finally { inFlight--; }
     });
     const sandbox = { document, window: { __LG_INSPECTOR__: inspector }, inspectorApi: inspector, fetch, FormData,
+      state: { public_id: "section" },
       afterModelChange, renderChoiceEditor: vi.fn(), selectedNode: () => part, findRef: (id: string) => id === part.question_id && { node: part },
       selectComponent: vi.fn(), deleteSelectedWithUndo: vi.fn(), computeIssues: vi.fn() };
     const studio = runInNewContext([
-      widget.script, studioCode("  var studioListeners =", "  var studioBooted"),
+      widget.script,
+      // ENGINE-EXT C11/C12, L1-X10/L1-X12 (adapted by L6b-INT2-1)
+      studioCode("  var studioListeners =", "  // Register before"),
+      studioCode("  var inspectorApi = window.__LG_INSPECTOR__", "  var studioBooted"),
       studioCode("  function trimStr(", "\n  function "), studioCode("  function findChoice(", "  function selectedChoiceKey("),
       studioCode("  var mediaPickTarget = null;", "  // --- §5.4 Move to funnel layout"),
       studioCode("  // Media picker chrome.", "  // §6.1.3 keyboard:"), "inspectorApi.studio",

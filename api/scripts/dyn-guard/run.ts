@@ -138,7 +138,7 @@ interface Page {
   funnels: Funnel[]; rules: ParsedQuoteRule[]; publicRequired: Set<string>; routing: Routing;
   twinOnly: boolean; funnelRules: TerminalRule[]; sampleOffers: Map<number, string[]>;
 }
-type TerminalRule = LeadgenFunnelRuleRow & { redirect_pct?: number; status?: string };
+type TerminalRule = LeadgenFunnelRuleRow & { redirect_pct?: number; status?: string; target_offer_public_id?: string };
 
 export function publishedPages(dir: string, routing: Routing, allHosts = false): Page[] {
   const read = <T>(name: string): T => JSON.parse(readFileSync(join(dir, name + ".json"), "utf8"));
@@ -156,6 +156,10 @@ export function publishedPages(dir: string, routing: Routing, allHosts = false):
   const sampleOffers = new Map<number, string[]>();
   if (hasTable("leadgen_offers") && hasTable("leadgen_auction_offers")) {
     const offers = read<{ id: number; public_id: string; active_payload_schema_id: number | null; status: string }[]>("leadgen_offers");
+    const offerPublicIds = new Map(offers.map(o => [o.id, o.public_id]));
+    for (const rule of funnelRules) {
+      if (rule.target_offer_id != null) rule.target_offer_public_id = offerPublicIds.get(rule.target_offer_id);
+    }
     for (const link of read<{ auction_id: number; offer_id: number; enabled: number }[]>("leadgen_auction_offers")) {
       const offer = offers.find(o => o.id === link.offer_id);
       if (!link.enabled || !offer?.active_payload_schema_id || offer.status !== "active") continue;
@@ -525,7 +529,7 @@ function answerSamples(rule: TerminalRule): Record<string, unknown>[] {
 // Only the seeded workers enter this flow. The visitor's request envelope
 // comes from runtime/auction-client.ts; each side posts its OWN minted tuple.
 async function terminalChecks(page: Page, variant: LeadgenFunnelVariantRow, samples: Visitor[], configs: Map<string, Pair<Capture>>, dir: string, read: Read,
-  comparisons: Comparison[], errors: string[], signal?: AbortSignal) {
+  comparisons: Comparison[], errors: string[], coverageGaps: string[], signal?: AbortSignal) {
   const id = variant.public_id;
   const rules = page.funnelRules.filter(r => r.variant_id === variant.id);
   const redirects = rules.filter(r => r.rule_type === "redirect_direct_offer" && (r.redirect_pct ?? 0) > 0);
@@ -557,12 +561,17 @@ async function terminalChecks(page: Page, variant: LeadgenFunnelVariantRow, samp
   for (const ua of [phone, desktop]) {
     if (!contexts.some(s => s.ua === ua && s.path === page.path)) contexts.push({ path: page.path, ua, cookie: "ko_sid=" + sessionId(0) });
   }
-  const cardsSeen = new Set<string>();
-  const redirectsSeen = new Map<string, Set<string>>();
+  type Witnesses = {
+    valid: Pair<boolean>; cards: Pair<boolean>; redirects: Pair<Set<string>>;
+    baseOffers: Set<string>; baseUnfilledReasons: Set<string>;
+  };
+  const witnesses = new Map<string, Witnesses>();
   for (const [n, visitor] of contexts.entries()) {
     const ua = visitor.ua ?? "";
-    const observed = redirectsSeen.get(ua) ?? new Set<string>();
-    redirectsSeen.set(ua, observed);
+    const observed: Witnesses = witnesses.get(ua) ?? {
+      valid: [false, false], cards: [false, false], redirects: [new Set(), new Set()], baseOffers: new Set(), baseUnfilledReasons: new Set(),
+    };
+    witnesses.set(ua, observed);
     const inputs = new Map<string, { cookie: string; answers: Record<string, unknown> }>();
     function add(cookie: string, values: Record<string, unknown>) {
       inputs.set(JSON.stringify([cookie, values]), { cookie, answers: values });
@@ -615,12 +624,21 @@ async function terminalChecks(page: Page, variant: LeadgenFunnelVariantRow, samp
         });
       }
       const result = await probe("/lg/auction", auctionCapture, posts);
+      const payloads = mapPair(result, (capture, j) => {
+        if (capture.error) return null;
+        const p = JSON.parse(capture.parts["reply.json"]!.toString());
+        observed.valid[j] = true;
+        if (p.banners_html && (p.banners?.length || p.fill_reason)) observed.cards[j] = true;
+        if (p.redirect_after?.rule_public_id) observed.redirects[j].add(p.redirect_after.rule_public_id);
+        if (j === 0) {
+          if (p.unfilled_reason) observed.baseUnfilledReasons.add(p.unfilled_reason);
+          if (Array.isArray(p.banners)) for (const card of p.banners) {
+            if (card?.offer_public_id) observed.baseOffers.add(card.offer_public_id);
+          }
+        }
+        return p;
+      });
       if (result.some(c => c.error)) continue;
-      const payloads = result.map(c => JSON.parse(c.parts["reply.json"]!.toString()));
-      if (payloads.every(p => p.banners_html && (p.banners?.length || p.fill_reason))) cardsSeen.add(ua);
-      if (payloads[0].redirect_after?.rule_public_id === payloads[1].redirect_after?.rule_public_id && payloads[0].redirect_after) {
-        observed.add(payloads[0].redirect_after.rule_public_id);
-      }
       // Read first-party click replies (204/302, including Location). Never
       // visit a card's external destination, a pixel, or a URL from Location.
       const clicks = new Set<string>();
@@ -649,12 +667,27 @@ async function terminalChecks(page: Page, variant: LeadgenFunnelVariantRow, samp
       recordParts(comparisons, dir, name, "GET " + path, "postback-" + (n + 1), replies, id);
     }
   }
-  // A force-offer campaign can intentionally suppress the cards or a
-  // redirect. Require a positive witness across the sampled routes.
-  for (const ua of [phone, desktop]) {
-    if (variant.auction_id != null && !cardsSeen.has(ua)) errors.push(`No offers or banners witnessed for ${id} on ${name} (${ua})`);
-    for (const rule of redirects) if (rule.redirect_show_seconds != null && !redirectsSeen.get(ua)?.has(rule.public_id)) {
-      errors.push(`No redirect screen for ${rule.public_id} on ${name} (${ua})`);
+  // A force-offer campaign or a stubbed partner can suppress a screen on
+  // both builds. Compare each side's witnesses across all routes for this UA.
+  function compareWitness(oldSeen: boolean, newSeen: boolean, error: string, gap: string) {
+    if (oldSeen !== newSeen) errors.push(error);
+    else if (!oldSeen) coverageGaps.push(gap);
+  }
+  for (const [ua, observed] of witnesses) {
+    const location = `on ${name} (${ua})`;
+    const base = observed.valid[0] ? "Base also shows no" : "Base auction reply unavailable to check";
+    const missingCandidate = observed.valid[1] ? "" : " (candidate auction reply unavailable)";
+    if (variant.auction_id != null) {
+      const reasons = [...observed.baseUnfilledReasons].join(", ");
+      compareWitness(...observed.cards, `No offers or banners witnessed for ${id} ${location}`,
+        `${base} offers for ${id} ${location}` + (reasons ? ": " + reasons : "") + missingCandidate);
+    }
+    for (const rule of redirects) if (rule.redirect_show_seconds != null) {
+      const target = rule.target_offer_public_id;
+      const detail = target && observed.valid[0]
+        ? `: target ${target} ${observed.baseOffers.has(target) ? "was among the cards" : "not among the cards"}` : "";
+      compareWitness(observed.redirects[0].has(rule.public_id), observed.redirects[1].has(rule.public_id),
+        `No redirect screen for ${rule.public_id} ${location}`, `${base} redirect for ${rule.public_id} ${location}${detail}${missingCandidate}`);
     }
   }
 }
@@ -664,6 +697,7 @@ export async function checkPage(page: Page, dir: string, read: Read, signal?: Ab
   const name = page.host + page.path;
   const comparisons: Comparison[] = [];
   const errors: string[] = [];
+  const coverageGaps: string[] = [];
   const paths = new Map([...page.variants].map(id => [id, new Set<string>()]));
   const needed = new Set(page.twinOnly ? [] : page.publicRequired);
 
@@ -796,14 +830,14 @@ export async function checkPage(page: Page, dir: string, read: Read, signal?: Ab
         }, { mode: "all", site_id: page.siteId }));
         await compareDocument(loopback, "POST " + previewPath + " (all screens)", "variant", all, id);
       }
-      await terminalChecks(page, variant, samples, configs, dir, read, comparisons, errors, signal);
+      await terminalChecks(page, variant, samples, configs, dir, read, comparisons, errors, coverageGaps, signal);
     }
   }
   for (const id of needed) errors.push(`No matching public shell for required variant ${id} on ${name}`);
   const variants = [...paths].map(([id, proof]) => ({
     page: name, variant_id: id, public_shell_required: !page.twinOnly && page.publicRequired.has(id), paths: [...proof],
   }));
-  return { comparisons, variants, errors };
+  return { comparisons, variants, errors, coverage_gaps: coverageGaps };
 }
 
 type LiveKind = "shell" | "config" | "asset";
@@ -986,7 +1020,7 @@ export function compareCaptures(before: string, after: string, out: string) {
   mkdirSync(out, { recursive: true, mode: 0o700 });
   const file = join(out, "report.json");
   const report = { equal: false, snapshot: [before, after], builds: sides.map((side, i) => ({ side, capture: [before, after][i] })),
-    comparisons: [] as Comparison[], variants: [] as CaptureSet["variants"], errors: [] as string[] };
+    comparisons: [] as Comparison[], variants: [] as CaptureSet["variants"], errors: [] as string[], coverage_gaps: [] as string[] };
   writeFileSync(file, JSON.stringify(report), { flag: "wx", mode: 0o600 });
   try {
     const maps = [before, after].map((dir, i) => {
@@ -1306,7 +1340,7 @@ async function main() {
   const options = guardArgs(process.argv.slice(2));
   if (options.mode === "compare") {
     const report = compareCaptures(options.before, options.after, options.out);
-    console.log(`${report.comparisons.filter(c => c.equal).length}/${report.comparisons.length} comparisons equal; ${join(options.out, "report.json")}`);
+    console.log(`${report.comparisons.filter(c => c.equal).length}/${report.comparisons.length} comparisons equal; ${report.coverage_gaps.length} coverage gaps; ${join(options.out, "report.json")}`);
     if (!report.equal) process.exitCode = 1;
     return;
   }
@@ -1320,9 +1354,9 @@ async function main() {
   mkdirSync(out, { recursive: true, mode: 0o700 });
   const reportPath = join(out, "report.json");
   // Reserve this evidence set. A retry uses a fresh --out, preserving earlier evidence.
-  writeFileSync(reportPath, JSON.stringify({ equal: false, errors: ["Guard in progress"] }), { flag: "wx", mode: 0o600 });
+  writeFileSync(reportPath, JSON.stringify({ equal: false, errors: ["Guard in progress"], coverage_gaps: [] }), { flag: "wx", mode: 0o600 });
   const report = { equal: false, snapshot, builds: builds.map(({ side, cwd, port }) => ({ side, cwd, port })), comparisons: [] as Comparison[],
-    variants: [] as Awaited<ReturnType<typeof checkPage>>["variants"], errors: [] as string[] };
+    variants: [] as Awaited<ReturnType<typeof checkPage>>["variants"], errors: [] as string[], coverage_gaps: [] as string[] };
   const abort = new AbortController();
   const interrupt = () => abort.abort(new Error("Guard interrupted"));
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
@@ -1361,6 +1395,7 @@ async function main() {
       report.comparisons.push(...result.comparisons);
       report.variants.push(...result.variants);
       report.errors.push(...result.errors);
+      report.coverage_gaps.push(...result.coverage_gaps);
     }
   } catch (error) {
     report.errors.push(message(error));
@@ -1373,7 +1408,7 @@ async function main() {
     report.equal = !report.errors.length && report.comparisons.length > 0 && report.comparisons.every(c => c.equal);
     writeFileSync(reportPath, JSON.stringify(report, null, 2) + "\n");
   }
-  console.log(`${report.comparisons.filter(c => c.equal).length}/${report.comparisons.length} comparisons equal; ${reportPath}`);
+  console.log(`${report.comparisons.filter(c => c.equal).length}/${report.comparisons.length} comparisons equal; ${report.coverage_gaps.length} coverage gaps; ${reportPath}`);
   if (!report.equal) process.exitCode = 1;
 }
 

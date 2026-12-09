@@ -24,10 +24,14 @@ export const showAsGroup: DynInspectorGroup = {
         var popup = state.display_mode === 'popup';
         root.querySelector('#lg-l7-show-as-screen').checked = !popup;
         root.querySelector('#lg-l7-show-as-popup').checked = popup;
+        root.lgShowAsPopup = popup;
         root.querySelector('#lg-l7-show-as-warning').hidden = !hasQuestion(state.content && state.content.components);
       },
       collect: function (state, root) {
-        state.display_mode = root.querySelector('#lg-l7-show-as-popup').checked ? 'popup' : 'screen';
+        var popup = root.querySelector('#lg-l7-show-as-popup').checked;
+        if (popup === root.lgShowAsPopup) { return; }
+        state.display_mode = popup ? 'popup' : 'screen';
+        root.lgShowAsPopup = popup;
       }
     });`,
 };

@@ -108,7 +108,9 @@ describe.skipIf(!hasSqlite)("review pictures in the Studio picker", () => {
     const widget = vi.fn(), onInput = vi.fn(), inspector = { widget, onInput };
     const studio = runInNewContext([
       source.script,
-      studioCode("  var studioListeners =", "  var studioBooted"),
+      // ENGINE-EXT C11/C12, L1-X10/L1-X12 (adapted by L6b-INT2-1)
+      studioCode("  var studioListeners =", "  // Register before"),
+      studioCode("  var inspectorApi = window.__LG_INSPECTOR__", "  var studioBooted"),
       studioCode("  function markDirty()", "\n"),
       "function afterModelChange() { markDirty(); }",
       studioCode("  function trimStr(", "\n  function "),
@@ -119,6 +121,7 @@ describe.skipIf(!hasSqlite)("review pictures in the Studio picker", () => {
       "inspectorApi.studio",
     ].join("\n"), {
       document, window: { __LG_INSPECTOR__: inspector }, inspectorApi: inspector, fetch, FormData, crypto,
+      state: { public_id: "section" },
       selectedNode: () => part, findRef: (qid: string) => qid === part.question_id && { node: part },
       selectComponent: vi.fn(), deleteSelectedWithUndo: vi.fn(), computeIssues: vi.fn(),
       renderDirtyIndicator: vi.fn(), renderChoiceEditor: vi.fn(),

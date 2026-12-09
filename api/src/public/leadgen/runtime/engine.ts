@@ -60,6 +60,7 @@ import {
 import { lgSearch, vehicleNames, vehicleQs, vehicleScan } from "./vehicle";
 /*LG_DYN*/ import type { LgDynEngineApi, LgDynRuntime, LgDynSection } from "../dynamic/client/hooks";
 import { validateValue, type LgSectionValidationFailure } from "./validation";
+import type { PopupSection } from "../dynamic/l7/client/popup";
 import { usesVariableSettings } from "../dynamic/l1/client/rules"; /*END_LG_DYN*/
 /*LG_DYN*/ if (__LG_DYN__) {
   var dynamic = (window as unknown as { __LG_DYN__?: LgDynRuntime }).__LG_DYN__!;
@@ -955,6 +956,13 @@ export class LgEngine {
       assignment_bucket: assignmentBucket === null ? "" : String(assignmentBucket),
     });
     const restored = attempt && hit;
+    /*LG_DYN*/ if (__LG_DYN__ && restored) {
+      // The bound snapshot already identifies the section that supplied each answer.
+      const answeredSections = new Set(Object.values(restored.snapshot.answers).map(entry => entry.section_public_id));
+      for (const section of config.sections as PopupSection[]) {
+        if (section.display_mode === "popup" && answeredSections.has(section.section_public_id)) section.lgPopupOpened = true;
+      }
+    } /*END_LG_DYN*/
     if (attempt) {
       this.ctx = attempt.ctx;
       if (attempt.page_plan) this.applyPlan(attempt.page_plan);
@@ -1034,7 +1042,13 @@ export class LgEngine {
     this.drafts = [];
     for (const pair of drafts) {
       const [field, entry] = pair;
+      /*LG_DYN*/ deferUnselectedSlot: /*END_LG_DYN*/
       if (this.planMeta && !this.planMeta.has(entry.section_public_id)) {
+        /*LG_DYN*/ if (__LG_DYN__ && this.config.sections.some((section: PopupSection) =>
+          section.lgPopupOpened && section.section_public_id === entry.section_public_id)) {
+          // Attached pop-ups sit outside the plan. Replay their visitor edits with the selected slots.
+          break deferUnselectedSlot;
+        } /*END_LG_DYN*/
         this.drafts.push(pair);
         continue;
       }
@@ -1174,6 +1188,15 @@ export class LgEngine {
       ...s,
       components: s.components.filter((c) => !NON_ANSWER_PRODUCING_TYPES.includes(c.type)),
     }));
+    /*LG_DYN*/ if (__LG_DYN__) {
+      for (const section of sections as PopupSection[]) {
+        const conditions = section.lgPopupConditions;
+        if (section.lgPopupOpened && conditions) {
+          // Only the step walk needs the synthetic gate. Keep each producer's authored condition.
+          section.components = section.components.map(part => ({ ...part, conditional: conditions.get(part.question_id) }));
+        }
+      }
+    } /*END_LG_DYN*/
     return hiddenAnswerFields(sections, this.evalAnswers());
   }
 

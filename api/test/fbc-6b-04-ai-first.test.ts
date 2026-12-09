@@ -127,6 +127,8 @@ function studio(available: boolean, pictureRead?: (url: string, init?: RequestIn
   };
   runInNewContext(widgetSource().script, sandbox);
   runInNewContext([
+    // ENGINE-EXT C11/C12, L1-X10/L1-X12 (adapted by L6b-INT2-1)
+    fragment(script, "  var studioListeners =", "  // Register before"),
     fragment(script, "  inspectorApi.studio = {", "  var studioBooted"),
     fragment(script, "  function trimStr(", "\n  function "),
     fragment(script, "  function clearChildren(", "\n  function "),
