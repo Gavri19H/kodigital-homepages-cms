@@ -39,6 +39,9 @@ export const FORMAT_DEFS: ReadonlyArray<{ id: string; label: string; for: Readon
   // The operator's own joining word follows a colon in the stored format: "list: y ".
   { id: "list", label: "A, B and C", for: ["choice"] },
   { id: "list_each", label: "A and B and C", for: ["choice"] },
+  { id: "text_lower", label: "lower case", for: ["text", "choice"] },
+  { id: "text_capitalised", label: "Capitalised", for: ["text", "choice"] },
+  { id: "text_caps", label: "CAPITALS", for: ["text", "choice"] },
 ];
 
 // Only the value of a unit the visitor chose has unit names to spell, so this format is
@@ -68,6 +71,25 @@ function asText(value: unknown): string {
   if (Array.isArray(value)) return value.map(asText).join(", ");
   const text = String(value);
   return /^(NaN|-?Infinity|undefined)$/.test(text) ? "" : text;
+}
+
+export function isLettersFormat(id: string | undefined): boolean {
+  return id === "text_lower" || id === "text_capitalised" || id === "text_caps";
+}
+
+export function formatLetters(text: string, id: string, locale: string): string {
+  try {
+    if (id === "text_lower") return text.toLocaleLowerCase(locale);
+    if (id === "text_caps") return text.toLocaleUpperCase(locale);
+    if (id === "text_capitalised") {
+      return text.replace(/(\p{L})([\p{L}\p{M}\p{N}'\u2019]*)/gu,
+        (_, first: string, rest: string) => first.toLocaleUpperCase(locale) + rest);
+    }
+  } catch (error) {
+    // Keep the displayed words if a stored language tag is malformed.
+    if (!(error instanceof RangeError)) throw error;
+  }
+  return text;
 }
 
 function roundedWithSuffix(value: number, suffix: string): string {
@@ -142,8 +164,10 @@ export function formatValue(value: unknown, format: string | undefined, ctx: For
     const joiner = words || " and ";
     return items.length ? items.join(formatId === "list" ? ", " : joiner) + joiner + last : last || "";
   }
-  if (choices && (!formatId || formatId === "words")) {
-    return Array.isArray(value) ? value.map(label).join(", ") : label(value);
+  const letters = isLettersFormat(formatId);
+  if (letters || (choices && (!formatId || formatId === "words"))) {
+    const text = Array.isArray(value) ? value.map(label).join(", ") : label(value);
+    return letters ? formatLetters(text, formatId, ctx.locale) : text;
   }
   if (formatId === "unit_label") {
     // "lbs=lb/kg=kilograms": a unit name the visitor can choose, then the operator's spelling.
