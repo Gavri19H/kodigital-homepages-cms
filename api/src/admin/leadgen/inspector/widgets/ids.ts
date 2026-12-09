@@ -26,6 +26,7 @@ export const WIDGET_IDS: readonly string[] = Object.freeze([
   "funnel-board",
   "funnel-routing",
   "funnel-ab",
+  "offer-map",
   "flow-screen",
   "progress-steps",
   "checkout",
