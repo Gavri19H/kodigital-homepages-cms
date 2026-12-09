@@ -72,6 +72,9 @@ const beforeAfter = "part-beforeafter";
 const table = "part-table";
 const divider = "part-divider";
 const iconList = "part-iconlist";
+const trust = "part-trust";
+const legal = "part-legal";
+const legalValues = legal + "/content/values-from-answers/values-used";
 
 function partKey(id: string, type: string): ScalarBinding {
   const key = ALL_KEYS.find(def => def.id === id);
@@ -322,6 +325,43 @@ const bindings: Record<ControlId, Binding> = {
     ...partKey("K6b-20", "TextBlock"), absentOption: "Shown",
     valueMap: [{ option: "Shown", stored: "shown" }, { option: "Tick in one by one", stored: "tick_one_one" }],
   },
+  ...std(trust),
+  // trust/model.ts:25–41 accepts logo colour on both trust types, and title and motion on LogoStrip.
+  [trust + "/content/title-above-the-logos"]: {
+    ...partKey("K6b-26", "LogoStrip"), forTypes: ["LogoStrip"], absentOption: "",
+  },
+  [trust + "/style/logos"]: {
+    ...partKey("K6b-24", "LogoStrip"), forTypes: ["TrustBar", "LogoStrip"], absentOption: "Original colours",
+    valueMap: [{ option: "Original colours", stored: "original" }, { option: "Greyed out", stored: "greyed_out" }],
+  },
+  // content-schema.ts:136,200,2390–2402 accepts a theme role or an existing hex override.
+  [trust + "/style/icon-colour"]: {
+    kind: "scalar", owner: "part", path: "design_overrides.iconColor", key: "existing:design_overrides.iconColor",
+    colour: "theme-role", absentOption: "Theme: Success",
+  },
+  [trust + "/animation/logos"]: {
+    ...partKey("K6b-29", "LogoStrip"), forTypes: ["LogoStrip"], absentOption: "Still",
+    valueMap: [{ option: "Still", stored: "still" }, { option: "Scroll slowly in a loop", stored: "scroll_loop" }],
+  },
+  ...std(legal),
+  // content-schema.ts:1709,4492–4503 and ui-section-studio.ts:528,10663–10668 bind LegalNote.html.
+  // NEEDS: per-type text paths for this control. A legal TextBlock reads props.text (presets.ts:5104).
+  [legal + "/content/text"]: {
+    kind: "scalar", owner: "part", path: "props.html", key: "existing:props.html", forTypes: ["LegalNote"], absentOption: "",
+  },
+  [legalValues]: {
+    kind: "widget", owner: "part", widget: "values", covers: [legalValues], owns: ["props.dyn.vars"],
+  },
+  // legal/index.ts:19 and legal/model.ts:82–86. The inspector's Brand role is brand_primary (render.ts:131).
+  [legal + "/style/links"]: {
+    ...partKey("K6b-28", "LegalNote"), forTypes: ["LegalNote"], absentOption: "Underlined",
+    valueMap: [{ option: "Underlined, in brand colour", stored: "brand_primary" }],
+  },
+  // Both legal renderers read featureColor (presets.ts:4931,5101). content-schema.ts:2390–2402 validates the override.
+  [legal + "/style/text-colour"]: {
+    kind: "scalar", owner: "part", path: "design_overrides.featureColor", key: "existing:design_overrides.featureColor",
+    colour: "theme-role", absentOption: "Theme: Muted text",
+  },
   "part-older/content/older-types-and-what-each-holds": {
     kind: "readonly", source: "computed", describe: "older-summary",
   },
@@ -371,6 +411,22 @@ export const spec: SpecFile = {
   bindings,
   pending: allControlsOf(entries).filter(id => !claimed.has(id)),
   pendingReasons: {
+    ...placementAndLooksPending(trust),
+    ...placementAndLooksPending(legal),
+    // registry.ts:161–162 and presets.ts:4800–4817,4848–4861. Each stored node carries one kind of content.
+    [trust + "/content/show"]: "NEEDS: a stored choice for Both across badges and logos.",
+    [trust + "/content/badges"]: "NEEDS: L4-11 / L1-G4-22. The pair editor for TrustBar props.items needs a type guard on this shared entry.",
+    [trust + "/content/logos"]: "NEEDS: L4-03b / L1-G4-22. Existing LogoStrip props.logos rows need mediaId and alt editors. E28 keeps the multi-logo strip retired.",
+    [trust + "/style/badges-look"]: "NEEDS: a single-path choice for all three looks. Pills uses K6b-25. Side by side and One per line use TrustBar props.layout.",
+    [trust + "/style/logo-height"]: "NEEDS: a strip-wide logo height. Each stored logo can have its own size.",
+    [trust + "/style/alignment"]: "NEEDS: a stored alignment for the badge or logo contents.",
+    // legal/model.ts:36–73,87–96 checks each destination against its linked words in props.html.
+    [legal + "/content/links-in-the-text"]: "NEEDS: L4-03b / L1-G4-22. K6b-27 rows need one destination per label, including the K6b-31 web address.",
+    [legal + "/content/pop-up-text-for-partners"]: "NEEDS: L1-G4-22. The text belongs to the selected text_popup link in K6b-27.",
+    [legal + "/content/values-from-answers/btns-1"]: "NEEDS: L3-09 handlers for + Value and Format of a value at the selected text.",
+    [legal + "/style/size"]: "NEEDS: a stored legal text size for Extra small and Small.",
+    [legal + "/style/alignment"]: "NEEDS: a stored alignment for the legal text.",
+    [legal + "/style/position"]: "NEEDS: L6a-22. The stick validator must accept LegalNote before this can write props.dyn.stick.to.",
     ...placementAndLooksPending(table),
     ...placementAndLooksPending(divider),
     ...placementAndLooksPending(iconList),
@@ -460,6 +516,12 @@ export const typeMap: Readonly<Record<string, string>> = {
   Subheadline: "part-subheadline",
   TextBlock: "part-text",
   "TextBlock?props.dyn.icon_list": iconList,
+  "TextBlock?props.role=reassurance": trust,
+  "TextBlock?props.role=secure_badge": trust,
+  "TextBlock?props.role=legal": legal,
+  TrustBar: trust,
+  LogoStrip: trust,
+  LegalNote: legal,
   BigNumber: "part-highlight",
   ImageBlock: picture,
   "ImageBlock?props.dyn.compare": beforeAfter,
