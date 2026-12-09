@@ -68,12 +68,14 @@ async function page(path: string): Promise<string> {
 // Substituting only templates.ts from 0297ed66 at the same fixed date
 // reproduces 11027804… (the pre-A12 digest). The canvas now omits an untouched frame draft.
 // contract A12, L8b-22
+// contract theme-frame#N5/#A6, L8b-11. Removing the Back toggle and restoring
+// its previous help reproduces the prior Templates digest (305fe225…).
 describe("empty admin registries", () => {
   it.each([
     ["offers", "9b9e0195657610b3aceea4543c481fb3ec9c60b0c4c04b3a870c82e2c1b5b3d8"],
     ["auction", "dab1614db1913cfe7803b4d794d4e555ed1085d8824c7c0ba4ada8f363c1dd4f"],
     [auctionPath, "fdd9dbd9d0b625b5e69a79b03add4ea80c647182086e1650caadde8a899e647c"],
-    ["templates", "305fe225bc178288d73b166d4b2296a63d4e16bee0c4e6c41beb6be1193610b8"],
+    ["templates", "0597b1ba545c9fa8d43289ec5b310dcdbbf35648aa502d75fdd6fe3c1c9a8aca"],
   ])("preserves the pre-slot bytes for %s", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 1));
@@ -92,6 +94,8 @@ const editorIds = [
   "tm-colours-links", "tm-type-fonts-tab", "tm-type-sizes-tab", "tm-type-fonts",
   "tm-headline-font", "tm-body-font", "tm-headline-weight",
   "tm-type-sizes", "tm-body-px", "tm-body-px-range", "tm-body-px-error", "tm-headline-px",
+  // contract theme-fonts#A3, L8b-11
+  "tm-size-scale", "tm-size-scale-error", "tm-size-scale-retry",
   "tm-adv-toggle", "tm-adv-chevron", "tm-adv-body", "tm-delete-theme",
 ];
 const tabLabels = { motion: "Motion", popups: "Pop-ups", visuals: "Visuals", checkout: "Checkout" } as const;
@@ -137,7 +141,7 @@ describe("theme editor tabs", () => {
     // Advanced starts collapsed. The font selects also hide unoffered legacy options.
     expect(editor.querySelectorAll("[hidden]").filter(el => el.tagName !== "OPTION").map(el => el.id)).toEqual([
       "tm-read-warning", "tm-read-quick-fix", "tm-readability", "tm-read-error", "tm-colours-links",
-      "tm-type-sizes", "tm-body-px-error", "tm-adv-body",
+      "tm-type-sizes", "tm-body-px-error", "tm-size-scale-error", "tm-adv-body",
     ]);
 
     const tabs = doc.querySelectorAll('[role="tab"]');

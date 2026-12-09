@@ -868,6 +868,14 @@ function renderTplBoxProgress(styles: readonly DynFrameProgressStyle[]): string 
 }
 
 
+export function backHistoryToggle(): string {
+  return toggleControl(
+    "On the first screen, go back to the previous page",
+    "back.history_fallback",
+    "When on, visitors who came from another page on this site can use Back to return there. The first screen hides Back when this is off or the Back style is Hidden.",
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Gap-fix G row 1 - element "H - Back button". The frame has always stored
 // and rendered back.style / back.position / back.label (frames.ts
@@ -880,10 +888,11 @@ function renderTplBoxProgress(styles: readonly DynFrameProgressStyle[]): string 
 function renderTplBoxBack(): string {
   return `<div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="back">
   <h3>H &middot; Back button</h3>
-  <p class="form-help">Takes the visitor to the previous screen. It is hidden on the first screen.</p>
+  <p class="form-help">Back returns to the previous funnel screen.</p>
   ${frameSelect("Style", "back.style", FRAME_BACK_STYLES, FRAME_BACK_STYLE_LABELS)}
   ${frameSelect("Position", "back.position", FRAME_BACK_POSITIONS, FRAME_BACK_POSITION_LABELS, "Beside the progress bar puts the button at the start of the progress row; with the progress bar off it sits under the header.")}
   ${frameInput("Label", "back.label", "Back", "The words on the button. With Round icon they are read out by screen readers instead.")}
+  ${backHistoryToggle()}
 </div>`;
 }
 

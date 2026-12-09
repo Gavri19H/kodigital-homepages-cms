@@ -47,6 +47,7 @@ import type { Env } from "../../env";
 import { escapeHtml } from "../templates/layout";
 import { apiJson, leadgenPageShell, leadgenStandalonePageShell, branding, type UiContext } from "./ui";
 import { parseJsonColumn } from "./offers-handlers";
+import { getThemeRecord, validateThemeBody } from "./themes-handlers";
 import { colourBaseData, colourLinksHtml, colourModeHtml, COLOUR_TOOLS_SCRIPT, COLOUR_TOOLS_STYLE } from "./inspector/widgets/colour";
 import {
   FONT_NOT_SERVED_NOTE, THEME_FONT_PREVIEW_CSS, THEME_HEADING_FONT_PICTURES, THEME_RECORD_FONT_LEGACY_NAMES,
@@ -98,6 +99,7 @@ import {
   resolveTokens,
   themeFooterPalette,
   winningThemeId,
+  type EffectiveTokens,
   type FunnelTokenRole,
   type ThemeButtonLayout,
   type ThemeButtonSelectedStyle,
@@ -634,8 +636,7 @@ function nearestReadableColour(foreground: string, background: string): { hex: s
   return best;
 }
 
-function renderReadability(theme: ThemeRecord, funnelId: string | undefined): string {
-  const { roles, design } = resolveTokens(getFunnelDesign(), { theme_id: theme.id }, null, theme);
+function renderReadability(theme: ThemeRecord, funnelId: string | undefined, { roles, design }: EffectiveTokens): string {
   const backgrounds = {
     ...roles, reassurance_badge: design.reassuranceBadge.background, tooltip: design.color.primaryDark,
     range_label: design.rangeQuestion.filledTrackColor, button_hover: design.primaryButton.hoverBackground,
@@ -1022,6 +1023,65 @@ function fontPictures(current: ThemeRecordFontName): string {
   }).join("")}</div></fieldset>`;
 }
 
+// A single token applies at both widths unless the design supplies a mobile/desktop pair.
+const SIZE_SCALE_ROWS: ReadonlyArray<readonly [label: string, phone: string, desktop?: string]> = [
+  ["Big heading", "headline.fontSizeMobile", "headline.fontSizeDesktop"],
+  ["Heading", "successState.headingFontSize"],
+  ["Body", "theme_typography.base_px"],
+  ["Small", "subheadline.fontSize"],
+  ["Labels in capitals", "categoryLabel.fontSize"],
+  ["Range value", "rangeQuestion.valueFontSize"],
+  ["Answer title", "iconCard.titleFontSize"],
+  ["Input text", "input.fontSize"],
+  ["Continue button", "primaryButton.fontSize"],
+  ["Validation message", "validation.errorFontSize"],
+  ["Success message", "successState.messageFontSize"],
+  ["Reassurance badge", "reassuranceBadge.fontSize"],
+  ["Secure form badge", "secureFormBadge.fontSize"],
+  ["Trust strip", "trustBar.fontSize"],
+  ["Logo text", "header.logoFontSize"],
+  ["Header secure badge", "headerBar.secureFontSize"],
+  ["Header button", "headerBar.ctaFontSize"],
+  ["Back button", "backButton.fontSize"],
+  ["Disclosure", "disclosure.fontSize"],
+  ["Banner name", "banner.nameFontSize"],
+  ["Footer", "footerBar.fontSize"],
+  ["Footer trust text", "footerBar.trustFontSize"],
+];
+
+function themeSizeValues({ design, theme_typography }: EffectiveTokens): Record<string, string> {
+  const sizes: Record<string, string> = {};
+  for (const [group, tokens] of Object.entries(design)) {
+    if (typeof tokens !== "object" || !tokens) continue;
+    for (const [key, value] of Object.entries(tokens)) {
+      if (!/fontSize/i.test(key) || typeof value !== "string") continue;
+      // The design uses the CSS default root of 16px. resolveTokens already
+      // applied the body/display ramps, exact headline and minimum input size.
+      const match = /^(\d*\.?\d+)(rem|px)$/.exec(value);
+      sizes[group + "." + key] = match
+        ? Number((Number(match[1]) * (match[2] === "rem" ? 16 : 1)).toFixed(4)) + " px"
+        : value;
+    }
+  }
+  const basePx = theme_typography?.base_px;
+  // A legacy out-of-range base uses the resolver's normalized 1rem text slot.
+  sizes["theme_typography.base_px"] = basePx !== undefined && basePx >= 10 && basePx <= 24
+    ? basePx + " px" : sizes["iconCard.titleFontSize"]!;
+  return sizes;
+}
+
+function renderSizeScale(themeId: string, tokens: EffectiveTokens): string {
+  const sizes = themeSizeValues(tokens);
+  const cell = (token: string) => `<td data-size-token="${token}">${escapeHtml(sizes[token]!)}</td>`;
+  return `<table id="tm-size-scale" data-href="${escapeHtml(buildThemesHref(themeId, ""))}">
+    <caption>Size scale (phone · desktop)</caption>
+    <thead><tr><th scope="col">Text</th><th scope="col">Phone</th><th scope="col">Desktop</th></tr></thead>
+    <tbody>${SIZE_SCALE_ROWS.map(([label, phone, desktop = phone]) =>
+      `<tr><th scope="row">${escapeHtml(label)}</th>${cell(phone)}${cell(desktop)}</tr>`).join("")}</tbody>
+    </table>
+    <p id="tm-size-scale-error" role="status" hidden>The latest text sizes could not be loaded. <button type="button" id="tm-size-scale-retry">Try again</button></p>`;
+}
+
 function themeSubtab(id: string, panelId: string, name: string, selected = false): string {
   return `<button type="button" id="${id}" aria-controls="${panelId}" aria-pressed="${selected}">${name}</button>`;
 }
@@ -1292,6 +1352,7 @@ function renderCenterEditor(
   theme: ThemeRecord, matches: VariantThemeUsage[], canvasHtml: string,
   tabs: readonly ThemeTabPanel[], shapes: readonly DynThemeShapesOption[],
 ): string {
+  const tokens = resolveTokens(getFunnelDesign(), { theme_id: theme.id }, null, theme);
   const jumpLinks = [
     { key: "colours", label: "Colours" }, { key: "type", label: "Type" }, { key: "shapes", label: "Shapes" },
   ].map(({ key, label }) =>
@@ -1455,7 +1516,7 @@ function renderCenterEditor(
       </div>
       ${colourModeHtml(theme.extra_roles?.button_primary_bg?.toLowerCase() === theme.roles.brand_primary.toLowerCase())}
       </div>
-      ${renderReadability(theme, primaryUsage(matches)?.funnelPublicId)}
+      ${renderReadability(theme, primaryUsage(matches)?.funnelPublicId, tokens)}
       <div id="tm-colours-links" role="region" aria-labelledby="tm-colours-links-tab" hidden>${colourLinksHtml(false)}</div>
       </div>
 
@@ -1487,6 +1548,7 @@ function renderCenterEditor(
         ${headlineTypeSelectRow("tm-headline-px", "Headline size (px)", "headline_px", HEADLINE_PX_OPTS, theme.typography.headline_px, theme.id)}
       </div>
       <div style="font-size:11.5px;color:${TM_COLOR.subtitle};line-height:1.45;margin-bottom:24px">An exact headline size replaces the Display size above for question headlines on every screen width.</div>
+      ${renderSizeScale(theme.id, tokens)}
       </div>
       </div>
 
@@ -1659,9 +1721,10 @@ ${THEME_FONT_PREVIEW_CSS}
 [data-tm-subtabs] button{font:inherit;color:inherit;background:transparent;border:0;padding:4px 9px;cursor:pointer}
 [data-tm-subtabs] [aria-pressed="true"]{font-weight:700;box-shadow:inset 0 -2px currentColor}
 #tm-readability{font-size:13px}
-#tm-read-results table{border-collapse:collapse;width:100%;margin-bottom:12px}
-#tm-read-results caption,.tm-font-pictures legend{font-weight:700;text-align:left;margin-bottom:8px}
-#tm-read-results th,#tm-read-results td{text-align:left;padding:6px 3px;vertical-align:top;border-bottom:1px solid ${TM_COLOR.divider}}
+#tm-read-results table,#tm-size-scale{border-collapse:collapse;width:100%;margin-bottom:12px}
+#tm-read-results caption,#tm-size-scale caption,.tm-font-pictures legend{font-weight:700;text-align:left;margin-bottom:8px}
+#tm-read-results th,#tm-read-results td,#tm-size-scale th,#tm-size-scale td{text-align:left;padding:6px 3px;vertical-align:top;border-bottom:1px solid ${TM_COLOR.divider}}
+#tm-size-scale{font-size:13px;font-variant-numeric:tabular-nums}
 #tm-read-results [data-tm-suggestion-for] button{margin:4px 4px 0 0}
 #tm-read-warning{font:inherit;text-align:left;background:transparent;color:inherit;border:0;padding:0;margin-bottom:12px;text-decoration:underline;cursor:pointer}
 .tm-font-pictures{border:0;padding:0;margin:0 0 12px}
@@ -1785,6 +1848,44 @@ export const THEME_MGR_SCRIPT = `
   var saveQueue = Promise.resolve();
   var readability;
   var recordColourRoles = ${JSON.stringify({ ...THEME_RECORD_ROLE_TO_TOKEN_ROLE, ...THEME_RECORD_EXTRA_ROLE_TO_TOKEN_ROLE })};
+  var pendingTypography, loadingTypography;
+
+  function refreshSizeScale() {
+    var snapshot = pendingTypography;
+    var table = document.getElementById('tm-size-scale');
+    if (!snapshot || !table || loadingTypography === snapshot || document.getElementById('tm-type-sizes').hidden) return;
+    var error = document.getElementById('tm-size-scale-error');
+    loadingTypography = snapshot;
+    error.hidden = true;
+    table.setAttribute('aria-busy', 'true');
+    fetch(table.getAttribute('data-href') + '&size_scale=' + encodeURIComponent(JSON.stringify(snapshot)), {
+      method: 'GET', cache: 'no-store'
+    }).then(function (response) {
+      if (!response.ok) throw new Error();
+      return response.json();
+    }).then(function (sizes) {
+      if (pendingTypography !== snapshot) return;
+      var cells = table.querySelectorAll('[data-size-token]');
+      for (var i = 0; i < cells.length; i++) {
+        var value = sizes[cells[i].getAttribute('data-size-token')];
+        if (typeof value !== 'string') throw new Error();
+        cells[i].textContent = value;
+      }
+      table.hidden = false;
+      pendingTypography = null;
+    }).catch(function () {
+      if (pendingTypography !== snapshot) return;
+      table.hidden = true;
+      error.hidden = false;
+    }).then(function () {
+      if (loadingTypography !== snapshot) return;
+      loadingTypography = null;
+      table.setAttribute('aria-busy', 'false');
+    });
+  }
+
+  var retrySizes = document.getElementById('tm-size-scale-retry');
+  if (retrySizes) retrySizes.addEventListener('click', refreshSizeScale);
 
   function refreshCanvas(version) {
     fetch('${CANVAS_PREVIEW_PATH}', {
@@ -1815,6 +1916,11 @@ export const THEME_MGR_SCRIPT = `
 
     var record = reply && reply.item;
     if (!record) { return; }
+    var type = patch.typography;
+    if (type && (type.base_px !== undefined || type.display_size !== undefined || type.headline_px !== undefined)) {
+      pendingTypography = record.typography;
+      refreshSizeScale();
+    }
     if (readability) { readability.saved(patch); }
     var segs = document.querySelectorAll('[data-tm-seg]');
     for (var i = 0; i < segs.length; i++) {
@@ -2011,6 +2117,7 @@ export const THEME_MGR_SCRIPT = `
             document.getElementById(other.getAttribute('aria-controls')).hidden = !selected;
           });
           if (readability && button.id === 'tm-colours-readable-tab') readability.opened();
+          if (button.id === 'tm-type-sizes-tab') refreshSizeScale();
         });
       });
     });
@@ -2670,6 +2777,19 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
   const env: Env = c.env;
   const from = (c.req.query("from") ?? "").trim();
   const requestedTheme = (c.req.query("theme") ?? "").trim();
+  const requestedSizes = c.req.query("size_scale");
+  if (requestedSizes !== undefined) {
+    const theme = await getThemeRecord(env.CACHE, requestedTheme);
+    if (!theme) return c.notFound();
+    // KV may still return the previous typography just after a save. Project
+    // the complete acknowledged typography, including a cleared headline.
+    const { value } = validateThemeBody({
+      name: theme.name, roles: theme.roles, controls: theme.controls, typography: parseJsonColumn(requestedSizes),
+    });
+    if (!value) return c.json({ error: "Invalid theme typography." }, 400);
+    const tokens = resolveTokens(getFunnelDesign(), { theme_id: theme.id }, null, { ...theme, typography: value.typography });
+    return c.json(themeSizeValues(tokens));
+  }
   // R5 D6 (register S4-A11): ?embed=1 marks the request as the Section
   // Studio's in-page overlay (an <iframe> the studio opens instead of
   // navigating away). The standalone route above still works UNCHANGED for

@@ -9,7 +9,7 @@ import {
   BENEFIT_BAR_ICONS, enumOptions, frameCheck, frameControl, frameInput, frameSelect, frameTextarea,
   mediaFieldMarkup, mediaPickerControl, roleLabel,
 } from "../../quotes-tabs/shared";
-import { PROGRESS_STYLE_LABELS } from "../../quotes-tabs/templates";
+import { backHistoryToggle, PROGRESS_STYLE_LABELS } from "../../quotes-tabs/templates";
 import { registerInspectorWidget } from "../adapter";
 
 export const WIDGET_ID = "frame";
@@ -80,7 +80,7 @@ function renderFrame(): string {
     group("Back button",
       frameSelect("Look", "back.style", frame.FRAME_BACK_STYLES, frame.FRAME_BACK_STYLE_LABELS),
       frameSelect("Where", "back.position", frame.FRAME_BACK_POSITIONS, frame.FRAME_BACK_POSITION_LABELS),
-      frameInput("Label", "back.label"), frameCheck("On the first screen, go back to the previous page", "back.history_fallback")),
+      frameInput("Label", "back.label"), backHistoryToggle()),
     group("Disclosure",
       frameCheck("Show the disclosure", "disclosure.enabled"), frameSelect("Where it goes", "disclosure.location", frame.FRAME_DISCLOSURE_LOCATIONS),
       frameInput("Link label", "disclosure.link_label"), frameTextarea("Disclosure text", "disclosure.text"),
@@ -611,6 +611,9 @@ const script = String.raw`
   var brandDefaults = { enabled: false, layout: 'row', slot: 'below_section', align: 'left' };
   function displayValue(state, path) {
     var value = get(state.effective, path);
+    if (value === undefined && path === 'back.history_fallback') {
+      return ${frame.FRAME_TEMPLATES[frame.DEFAULT_FRAME_TEMPLATE_ID].defaults.back.history_fallback};
+    }
     if (value == null && path.indexOf('redirect.') === 0) {
       var key = path.slice('redirect.'.length);
       var fallback = redirectDefaults[key];
@@ -831,7 +834,7 @@ const script = String.raw`
   function collect(scratch, slot) {
     var state = slot.frameState;
     if (!state) return;
-    var changed = false;
+    var needsFrameMetadata = false;
     Object.keys(state.edits).forEach(function (path) {
       var value = state.edits[path]();
       if (same(value, state.initial[path]) || same(value, get(scratch, path))) return;
@@ -849,10 +852,11 @@ const script = String.raw`
         else delete scratch.brand_logos.pages;
       }
       else put(scratch, path, value);
-      changed = true;
+      if (path !== 'back.history_fallback') needsFrameMetadata = true;
     });
-    // quotes-tabs/funnel.ts:2027 writeConfigValue, funnel-wide branch.
-    if (changed) {
+    // The first-screen Back setting validates on its own. Other frame edits
+    // carry the template and version from quotes-tabs/funnel.ts writeConfigValue.
+    if (needsFrameMetadata) {
       if (scratch.template === undefined) scratch.template = state.effective.template || '${frame.DEFAULT_FRAME_TEMPLATE_ID}';
       scratch.version = 1;
     }
