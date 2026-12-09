@@ -95,7 +95,10 @@ describe("settings engine contract", () => {
       runWidget: (id: WidgetId, scratch: unknown) => void,
     ) => { record: unknown; changed: boolean; paths: string[] }>();
     expectTypeOf(isUnchanged).toEqualTypeOf<(state: BinderState, record: unknown) => boolean>();
-    expectTypeOf(renderControl).toEqualTypeOf<(c: CatalogueControl, b: Binding | undefined) => string>();
+    // contract ENGINE-EXT L1-X04
+    expectTypeOf(renderControl).toEqualTypeOf<(
+      control: CatalogueControl, binding: Binding | undefined, coveredBy?: ControlId,
+    ) => string>();
     // contract ENGINE-EXT, L1-X03
     expectTypeOf(renderTabStrip).toEqualTypeOf<(entry: CatalogueEntry, assets?: boolean) => string>();
   });
