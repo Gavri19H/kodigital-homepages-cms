@@ -124,6 +124,12 @@ registerInspectorWidget({
     var original = JSON.stringify(stored === undefined ? [] : stored);
     var previous = slot.listDraft;
     if (previous && previous.owner === record && previous.path === path && previous.original === original) return;
+    // ENGINE c137755c L1-16 populates with the draft projection (L4-INT2-1).
+    // The engine keys this owner by question_id or by the loaded node (engine.ts:801–806).
+    // A flushed node already holds the edit and supplies the next baseline.
+    var engineOwner = sessions[ctx.owner].owner;
+    if (previous && previous.edited && previous.engineOwner === engineOwner && previous.path === path &&
+        record !== engineOwner.record && JSON.stringify(previous.rows) === original) return;
     slot.listDraft = null;
     host.textContent = '';
     if (path === undefined) return;
@@ -132,9 +138,9 @@ registerInspectorWidget({
       return;
     }
 
-    var draft = { owner: record, path: path, original: original, rows: JSON.parse(original), edited: false,
-      max: config.max === undefined ? Infinity : config.max, shape: rowShape(record, path, config.row),
-      list: document.createElement('ol') };
+    var draft = { owner: record, engineOwner: engineOwner, path: path, original: original,
+      rows: JSON.parse(original), edited: false, max: config.max === undefined ? Infinity : config.max,
+      shape: rowShape(record, path, config.row), list: document.createElement('ol') };
     slot.listDraft = draft;
     host.appendChild(draft.list);
     var nouns = { left_chips: 'chip', right_chips: 'chip', messages: 'message', steps: 'step', segments: 'step', reviews: 'review' };

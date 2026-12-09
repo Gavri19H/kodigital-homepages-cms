@@ -1,4 +1,5 @@
 import { parseMapsConfig } from "../../../runtime/maps";
+import { SECTION_SEL, setFieldError } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import { REQUIRED_MSG, type LgValidationCode } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSection } from "../../client/hooks";
@@ -17,10 +18,12 @@ declare const window: Window & {
 type LookupMotion = "none" | "one_by_one" | "fade";
 type InputPart = LgComponentConfig & {
   dyn?: {
-    input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands" };
+    input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands"; text_box?: "centre"; box_size?: "several_lines" };
+    email_check?: { blocked_domains?: string[]; suggest_fix_common?: boolean };
     zip_town?: { show_town_under?: boolean };
     date_look?: {
       look?: "day_month_year_boxes" | "scroll_wheels" | "calendar_on_page" | "year_only";
+      date_order?: "day_month_year" | "month_day_year" | "by_country";
       add_no_specific?: boolean;
       no_date_label?: string;
     };
@@ -39,6 +42,14 @@ type InputPart = LgComponentConfig & {
 
 const row = '[data-l1-layout-boxes="street_then_city_state"] > .lg-address-fields';
 const box = row + " > .lg-address-field-wrap";
+const centred = '[data-l1-align="centre"]';
+// A typed box can be the marked input, a child of a composite, or one of the
+// Number unit inputs mounted beside the marked input (l2/client/units.ts:164).
+const centreCss = `
+.lg-input${centred},${centred} .lg-input,${centred} + .l2-number .lg-input{text-align:center}
+select${centred},${centred} select{text-align-last:center}
+input[type=date]${centred}::-webkit-date-and-time-value{text-align:center}
+`;
 export const css = `
 ${row}{flex-direction:row!important;flex-wrap:wrap}
 ${box}{min-width:0;max-width:100%;flex-grow:1;flex-shrink:1;flex-basis:4rem;overflow-wrap:anywhere}
@@ -235,7 +246,7 @@ const bubbleCss = `
 }
 `;
 
-function addSliderStyles(marker: string, rules: string): void {
+function addInputStyles(marker: string, rules: string): void {
   const style = document.getElementById("lg-dyn-l1-inputs");
   if (style && !style.hasAttribute(marker)) {
     style.appendChild(document.createTextNode(rules));
@@ -247,7 +258,7 @@ function decorateRuler(track: HTMLElement, rail: HTMLInputElement): void {
   const min = Number(rail.getAttribute("min")), max = Number(rail.getAttribute("max"));
   const steps = (max - min) / Number(rail.getAttribute("step"));
   if (!(steps > 0) || !Number.isFinite(steps)) return;
-  addSliderStyles("data-l1-ruler-styles", rulerCss);
+  addInputStyles("data-l1-ruler-styles", rulerCss);
   const ruler = document.createElement("div");
   ruler.className = "l1-slider-ruler";
   ruler.setAttribute("aria-hidden", "true");
@@ -427,7 +438,7 @@ function decorateSliderValues(el: HTMLElement, track: HTMLElement, display: "bub
   if (display === "hidden") {
     labels.forEach(label => { label.hidden = true; });
   } else {
-    addSliderStyles("data-l1-slider-bubble-styles", bubbleCss);
+    addInputStyles("data-l1-slider-bubble-styles", bubbleCss);
     el.classList.add("l1-slider-bubbles");
     if (big) {
       // Keep render.ts:158's actual write target. In flow above the track its
@@ -483,7 +494,7 @@ function decorateSlider(part: InputPart, el: HTMLElement) {
     if (surface) decorateRuler(surface, rails[0]!);
   }
   if (motion === "handle_grows") {
-    addSliderStyles("data-l1-slider-styles", sliderCss);
+    addInputStyles("data-l1-slider-styles", sliderCss);
     const handles = el.querySelectorAll(".lg-range-handle,.lg-range-radial-handle");
     rails.forEach((rail, index) => {
       const handle = handles[index];
@@ -696,6 +707,116 @@ function decorateDate(input: HTMLInputElement): void {
 
 const inputRefresh = new WeakMap<InputPart, () => void>();
 let inputEngine: LgDynEngineApi;
+const emailChecks = new Map<HTMLElement, { part: InputPart; field: string; domains: string[] }>();
+
+function checkEmailEndings(): false | void {
+  if (!emailChecks.size) return;
+  const answers = inputEngine.answers();
+  let blocked = false;
+  for (const [input, { part, field, domains }] of emailChecks) {
+    const value = answers[field];
+    if (typeof value !== "string" || input.closest("[hidden]")) continue;
+    const at = value.lastIndexOf("@");
+    if (at === -1) continue;
+    const ending = value.slice(at + 1).trim().toLowerCase();
+    if (!domains.some(domain => domain === ending)) continue;
+    const section = input.closest(SECTION_SEL);
+    if (section) {
+      // config-dto.ts:463–465 projects props.error_text. The fallback is validation.ts:174.
+      const text = part.client_validation?.error_text;
+      const message = typeof text === "string" && text !== "" ? text : "Enter a valid email address.";
+      // engine.ts:1961–1968 formats authored copy with the failure code, including variable references.
+      const format: (name: "formatText", text: string, part: LgComponentConfig, code: LgValidationCode) =>
+        string | undefined = window.__LG_DYN__.c;
+      // The engine clears this same field error on the next edit (engine.ts:1908).
+      setFieldError(section, field, format("formatText", message, part, "email_format") ?? message);
+      blocked = true;
+    }
+  }
+  if (blocked) return false;
+}
+
+const commonEmailDomains = [
+  "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com",
+  "aol.com", "live.com", "msn.com", "comcast.net", "me.com",
+];
+
+function domainEditDistance(domain: string, candidate: string): number {
+  let previous = Array.from({ length: candidate.length + 1 }, (_, index) => index);
+  for (let row = 1; row <= domain.length; row++) {
+    const current = [row];
+    for (let col = 1; col <= candidate.length; col++) {
+      const substitution = domain[row - 1] === candidate[col - 1] ? 0 : 1;
+      current[col] = Math.min(previous[col]! + 1, current[col - 1]! + 1, previous[col - 1]! + substitution);
+    }
+    previous = current;
+  }
+  return previous[candidate.length]!;
+}
+
+function suggestedEmail(value: string, blocked: string[]): string | undefined {
+  const address = /^([^\s@]+)@([^\s@]+)$/.exec(value.trim());
+  if (!address) return;
+  const domain = address[2]!.toLowerCase();
+  if (commonEmailDomains.includes(domain)) return;
+
+  let closest: string | undefined;
+  let bestDistance = 3; // Accept up to two edits. Equal distances keep the list order.
+  for (const candidate of commonEmailDomains) {
+    if (blocked.includes(candidate) || Math.abs(domain.length - candidate.length) >= bestDistance) continue;
+    const distance = domainEditDistance(domain, candidate);
+    if (distance < bestDistance) {
+      closest = candidate;
+      bestDistance = distance;
+    }
+  }
+  if (closest) return address[1] + "@" + closest;
+}
+
+const emailFixCss = `
+.l1-email-fix:empty{position:absolute}
+.l1-email-fix:not(:empty):not([hidden]){display:block;margin-block-start:var(--lg-space-xs);color:var(--lg-dyn-role-text_muted,var(--lg-role-text_muted,inherit))}
+.l1-email-fix button{max-width:100%;overflow-wrap:anywhere;font:inherit;color:var(--lg-dyn-role-brand_primary,var(--lg-role-brand_primary,var(--lg-primary)));background:transparent;border:0;padding:0;text-decoration:underline;cursor:pointer}
+`;
+
+function mountEmailSuggestion(part: InputPart, input: HTMLInputElement, blocked: string[]): void {
+  addInputStyles("data-l1-email-fix-styles", emailFixCss);
+  const line = document.createElement("span");
+  line.className = "lg-field-help l1-email-fix";
+  line.setAttribute("aria-live", "polite");
+  line.setAttribute("aria-atomic", "true");
+  (input.closest(".lg-field-box") ?? input).after(line);
+
+  let offeredFor: string | undefined;
+  function clear() {
+    if (offeredFor === undefined) return;
+    line.textContent = "";
+    offeredFor = undefined;
+  }
+  function offer() {
+    const value = input.value;
+    if (value === offeredFor) return; // A change followed by blur must keep the same tappable button.
+    clear();
+    const correction = suggestedEmail(value, blocked);
+    if (!correction) return;
+    offeredFor = value;
+    line.textContent = "Did you mean ";
+    const button = line.appendChild(document.createElement("button"));
+    button.type = "button";
+    button.textContent = correction;
+    line.appendChild(document.createTextNode("?"));
+    button.addEventListener("click", () => {
+      if (input.value !== value) { clear(); return; }
+      input.value = correction;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+  input.addEventListener("input", clear);
+  input.addEventListener("change", offer);
+  input.addEventListener("blur", offer);
+  inputRefresh.set(part, clear);
+}
 
 function mountZipTown(part: InputPart, input: HTMLInputElement): void {
   const box = input.closest(".lg-field-box") ?? input;
@@ -740,6 +861,23 @@ function mountZipTown(part: InputPart, input: HTMLInputElement): void {
   input.addEventListener("change", sync);
   inputRefresh.set(part, sync);
   if (!input.closest("[hidden]")) sync();
+}
+
+function mountSeveralLines(input: HTMLInputElement): void {
+  const box = document.createElement("textarea");
+  for (const { name, value } of Array.from(input.attributes)) box.setAttribute(name, value);
+  box.rows = 3;
+  box.defaultValue = input.defaultValue;
+  box.value = input.value;
+
+  // A deferred pack can arrive after autofill or while the visitor is typing.
+  const focused = document.activeElement === input;
+  const { selectionStart, selectionEnd, selectionDirection } = input;
+  input.replaceWith(box);
+  if (focused) {
+    box.focus({ preventScroll: true });
+    box.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+  }
 }
 
 function mountAmount(part: InputPart, input: HTMLInputElement): void {
@@ -904,7 +1042,48 @@ function dateCalendar(host: HTMLElement, input: HTMLInputElement, save: ShowDate
   };
 }
 
+function orderDateByCountry(host: HTMLElement): void {
+  const [day, month, year] = Array.from(host.children);
+  const controls: Record<string, Element | undefined> = { day, month, year, relatedYear: year };
+  function applyLocale(locale: string): boolean {
+    let parts: Intl.DateTimeFormatPart[];
+    try { parts = new Intl.DateTimeFormat(locale).formatToParts(); }
+    catch { return false; }
+    const order = parts.map(({ type }) => controls[type]).filter((el): el is Element => el !== undefined);
+    if (order.length !== 3) return false;
+    if (order.every((el, i) => host.children[i] === el)) return true;
+
+    // Keep the active control attached so a late country preserves focus and in-progress typing.
+    let anchor = order.find(el => el === document.activeElement) ?? null;
+    for (const control of order) {
+      if (control === anchor) anchor = null;
+      else {
+        const scrollTop = control.scrollTop;
+        host.insertBefore(control, anchor);
+        control.scrollTop = scrollTop;
+      }
+    }
+    return true;
+  }
+
+  const lang = document.documentElement.lang;
+  if (!lang || !applyLocale(lang)) applyLocale(navigator.language || "en-US");
+  const countryRef = "ready:visitor_country";
+  function readCountry(event?: Event) {
+    // pack.ts:159 announces l1 boot with []; resolve.ts:156 announces the visitor response.
+    const ids = (event as CustomEvent<{ ids: string[] }> | undefined)?.detail?.ids;
+    if (ids?.length && !ids.includes(countryRef)) return;
+    const country = window.__LG_DYN__.vars(countryRef);
+    if (country === undefined) return;
+    window.removeEventListener(EVENT_DYN_VARS, readCountry);
+    if (typeof country === "string" && /^[a-z]{2}$/i.test(country)) applyLocale("en-" + country);
+  }
+  window.addEventListener(EVENT_DYN_VARS, readCountry);
+  readCountry();
+}
+
 function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): void {
+  const order = look === "day_month_year_boxes" || look === "scroll_wheels" ? part.dyn?.date_look?.date_order : undefined;
   const host = document.createElement("div");
   host.className = "l1-date-look";
   host.setAttribute("data-look", look);
@@ -941,12 +1120,18 @@ function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): 
       box.className = "lg-input"; box.placeholder = label; box.setAttribute("aria-label", label);
       box.addEventListener("input", () => {
         edit(box.value);
-        if (i < 2 && /^\d{2}$/.test(box.value) && +box.value > 0 && +box.value <= limit) host.querySelectorAll("input")[i + 1]?.focus();
+        const complete = i === 2 ? order === "by_country" && /^\d{4}$/.test(box.value) : /^\d{2}$/.test(box.value);
+        if (complete && +box.value > 0 && +box.value <= limit) {
+          const boxes = Array.from(host.querySelectorAll("input"));
+          boxes[boxes.indexOf(box) + 1]?.focus();
+        }
       });
       show = value => { box.value = value; };
     }
     shows.push(iso => { segments[i] = iso.split("-")[2 - i] || ""; show(segments[i]!); });
   });
+  if (order === "month_day_year") host.insertBefore(host.children[1]!, host.children[0]!);
+  else if (order === "by_country") orderDateByCountry(host);
   const sync = () => { if (!writing) shows.forEach(show => show(input.value)); };
   input.addEventListener("input", sync);
   input.addEventListener("change", sync);
@@ -962,7 +1147,8 @@ function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): 
 }
 
 export const hooks: Partial<LgDynHooks> = {
-  boot(api) { inputEngine = api; },
+  boot(api) { inputEngine = api; emailChecks.clear(); },
+  beforeNext: checkEmailEndings,
   answer(key) { for (const repaint of sliderAnswers) repaint(key); },
   screenEnter(_index, section) { for (const part of section.components) inputRefresh.get(part)?.(); },
   decorateSection(section: LgDynSection, el) {
@@ -977,6 +1163,7 @@ export const hooks: Partial<LgDynHooks> = {
     if (text === REQUIRED_MSG && (code === undefined || code === "required")) return requiredMessage(part);
   },
   decorateComponent(part: InputPart, el) {
+    if (part.dyn?.input_look?.text_box === "centre") addInputStyles("data-l1-align-styles", centreCss);
     if (part.type === "QuestionGrid" || part.type === "Stack") {
       decorateGroup(part, el);
     } else if (part.type === "NumberRangeQuestion") {
@@ -984,9 +1171,21 @@ export const hooks: Partial<LgDynHooks> = {
     } else if (part.type === "AddressAutocompleteQuestion") {
       decorateLayout(part, el);
       decorateLookup(el, part.dyn?.answer_motion?.lookup_fills_boxes);
+    } else if (part.type === "EmailInputQuestion" && part.dyn?.email_check) {
+      const check = part.dyn.email_check;
+      if (part.internal_field && check.blocked_domains?.length) {
+        emailChecks.set(el, { part, field: part.internal_field, domains: check.blocked_domains });
+      }
+      if (check.suggest_fix_common === true && !inputRefresh.has(part)) {
+        const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>('input[type="email"]');
+        if (input) mountEmailSuggestion(part, input, check.blocked_domains ?? []);
+      }
     } else if (part.type === "ZIPInputQuestion" && part.dyn?.zip_town?.show_town_under === true && !inputRefresh.has(part)) {
       const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>("input[data-lg-input]");
       if (input) mountZipTown(part, input);
+    } else if (part.type === "FreeTextQuestion" && part.dyn?.input_look?.box_size === "several_lines") {
+      const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>("input[data-lg-input]");
+      if (input) mountSeveralLines(input);
     } else if (part.type === "CurrencyInputQuestion" && part.dyn?.input_look?.format === "thousands" && !inputRefresh.has(part)) {
       const input = el.querySelector<HTMLInputElement>("input[data-lg-input]");
       if (input) mountAmount(part, input);

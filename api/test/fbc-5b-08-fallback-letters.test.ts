@@ -136,8 +136,20 @@ it("uses the operator's Yes/No label before applying Letters to a false answer",
   page.shows("Your plan for maybe later");
 });
 
-it("leaves secret answers blank both before and after a value is recorded", () => {
+// contract part-exit-offer fallback, L5b-18 (re-pinned by L5b-INT2-1)
+it("shows only the uppercase fallback for a secret answer", () => {
   const page = visit({ s1: { var: ref, format: "text_caps", fallback: "your goal" } }, template, {
+    ...question, props: { dyn: { secret: true, hidden_typing: {} } },
+  });
+  page.shows("Your plan for YOUR GOAL");
+  page.answer("private answer");
+  page.shows("Your plan for YOUR GOAL");
+  page.answer("");
+  page.shows("Your plan for YOUR GOAL");
+});
+
+it("keeps a secret answer blank when the span has no fallback", () => {
+  const page = visit({ s1: { var: ref, format: "text_caps" } }, template, {
     ...question, props: { dyn: { secret: true, hidden_typing: {} } },
   });
   page.shows("Your plan for ");

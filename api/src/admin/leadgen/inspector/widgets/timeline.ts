@@ -10,9 +10,10 @@ export const MOTION_ABSENT_OPTION = {
 } as const;
 
 export const MOTION_VALUE_MAP: Record<keyof typeof MOTION_ABSENT_OPTION, readonly ValueMapEntry[]> = {
-  // Part "fade" has no upward movement (l5/client/motion.ts:26).
+  // The part's "fade_up" starts at translateY(16px). "fade" changes only opacity (l5/client/motion.ts:26–29).
   appear: [
     { option: "None", stored: "none" },
+    { option: "Fade up", stored: "fade_up" },
     { option: "Slide in", stored: "slide" },
     { option: "Pop", stored: "pop" },
   ],

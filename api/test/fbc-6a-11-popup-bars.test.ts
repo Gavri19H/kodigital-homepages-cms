@@ -110,7 +110,8 @@ it.each([false, true])("a pop-up Continue closes on the loader without calling n
   expect(next).toHaveBeenCalledTimes(0);
   expect(current()).toBe(0);
   expect(popup.hidden).toBe(true);
-  expect(runtime.emit).toHaveBeenCalledWith("popup_converted", { popup: "popup" });
+  // contract B21, L7b-19
+  expect(runtime.emit).toHaveBeenCalledWith("popup_converted", { popup: "popup", source: "button" });
   click(loader.querySelector(".lg-btn-label")!);
   expect(next).toHaveBeenCalledTimes(1);
   expect(current()).toBe(1);

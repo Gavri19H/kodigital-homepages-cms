@@ -23,6 +23,7 @@ function unitsHtml(choice = false): string {
       ${pairs}
       <label><input type="radio" name="${name}-pair" data-l2="units-pair" value="custom"> Custom pair</label>
       <label><input type="radio" name="${name}-pair" data-l2="units-pair" value="" checked> None</label>
+      <label data-l2="units-kept-pair" hidden><input type="radio" name="${name}-pair" disabled> Custom (kept)</label>
     </div>
     <div data-l2="units-settings" hidden>
       <div class="form-group" data-l2="units-custom" hidden>
@@ -38,7 +39,7 @@ function unitsHtml(choice = false): string {
         </label>`}
         <p class="form-help" id="${name}-error" data-l2="units-error" aria-live="polite" hidden></p>
       </div>
-      <div class="form-group">
+      <div class="form-group" data-l2="units-follow-row">
         <label class="form-label">Follow the unit chosen on
           <select class="form-select" data-l2="units-follow" aria-describedby="${name}-follow-help">
             <option value="">No other question</option>
@@ -46,11 +47,12 @@ function unitsHtml(choice = false): string {
         </label>
         <p class="form-help" id="${name}-follow-help">Starts on the unit the visitor chose there. Changing it here changes both.</p>
       </div>
-      <fieldset class="form-group">
+      <fieldset class="form-group" data-l2="units-start-row">
         <legend class="form-label">Start in</legend>
         <label><input type="radio" name="${name}-start" data-l2="units-start" value="a" checked> <span data-unit-label="a">first unit</span></label>
         <label><input type="radio" name="${name}-start" data-l2="units-start" value="b"> <span data-unit-label="b">second unit</span></label>
         <label><input type="radio" name="${name}-start" data-l2="units-start" value="country"> By country</label>
+        <label data-l2="units-kept-start" hidden><input type="radio" name="${name}-start" disabled> Custom (kept)</label>
       </fieldset>
       <fieldset class="form-group" data-l2="units-countries" hidden>
         <legend class="form-label">Start in <span data-unit-label="b">second unit</span> in these countries</legend>
@@ -135,7 +137,8 @@ function unitsScript(choice: boolean): string {
     if (selected && !found) {
       var saved = document.createElement('option');
       saved.value = selected;
-      saved.textContent = 'Saved question';
+      saved.textContent = 'Custom (kept)';
+      saved.title = selected;
       select.appendChild(saved);
     }
     select.value = selected || '';
@@ -164,11 +167,18 @@ function unitsScript(choice: boolean): string {
 
   function readControls(root) {
     var radio = radios(root, 'pair').find(checked);
-    var pair = radio.value;
+    var startRadio = radios(root, 'start').find(checked);
+    var pair = radio ? radio.value : root.l2StoredUnits && root.l2StoredUnits.pair;
+    var start = startRadio ? startRadio.value : root.l2StoredUnits && root.l2StoredUnits.start;
+    field(root, 'kept-pair').hidden = !!radio;
+    field(root, 'kept-pair').querySelector('input').checked = !radio;
+    field(root, 'kept-start').hidden = !!startRadio;
+    field(root, 'kept-start').querySelector('input').checked = !startRadio;
     var custom = pair === 'custom';
-    var start = radios(root, 'start').find(checked).value;
-    var a = custom ? field(root, 'a').value : radio.getAttribute('data-unit-a') || '';
-    var b = custom ? field(root, 'b').value : radio.getAttribute('data-unit-b') || '';
+    var names = { a: field(root, 'a').value, b: field(root, 'b').value };
+    if (!CHOICE) { names.factor = Number(field(root, 'factor').value); }
+    var a = custom ? names.a : radio && radio.getAttribute('data-unit-a') || '';
+    var b = custom ? names.b : radio && radio.getAttribute('data-unit-b') || '';
     root.querySelectorAll('[data-unit-label="a"]').forEach(function (label) { label.textContent = a || 'first unit'; });
     root.querySelectorAll('[data-unit-label="b"]').forEach(function (label) { label.textContent = b || 'second unit'; });
     field(root, 'settings').hidden = !pair;
@@ -176,30 +186,22 @@ function unitsScript(choice: boolean): string {
     field(root, 'countries').hidden = !pair || start !== 'country';
     if (!CHOICE) { field(root, 'hint').hidden = !a.trim(); }
 
-    var units = { pair: pair, start: start };
     var message = '';
     if (custom) {
-      var factor = CHOICE ? 1 : Number(field(root, 'factor').value);
       if (!validLabel(a)) { message = 'Enter 1 to 8 characters for the first unit.'; }
       else if (!validLabel(b)) { message = 'Enter 1 to 8 characters for the second unit.'; }
-      else if (!Number.isFinite(factor) || factor <= 0 || factor > 1000000) {
+      else if (!CHOICE && (!Number.isFinite(names.factor) || names.factor <= 0 || names.factor > 1000000)) {
         message = 'Enter a number greater than 0 and no more than 1,000,000.';
       }
-      units.custom = CHOICE ? { a: a, b: b } : { a: a, b: b, factor: factor };
     }
     var error = field(root, 'error');
     error.textContent = message;
     error.hidden = !message;
-    if (message) { return undefined; }
-    if (!pair) { return null; }
-    var follow = field(root, 'follow').value;
-    if (follow) { units.follow = follow; }
-    if (start === 'country') {
-      units.b_countries = Array.from(root.querySelectorAll('[data-l2="units-country"]'))
-        .filter(checked).map(function (input) { return input.value; });
-    }
-    if (CHOICE) { units.labels = readAnswers(root); }
-    return units;
+    return {
+      pair: pair, start: start, follow: field(root, 'follow').value || undefined, custom: names,
+      countries: radios(root, 'country').filter(checked).map(function (input) { return input.value; }),
+      labels: CHOICE ? readAnswers(root) : undefined
+    };
   }
 
   // One "Label in the second unit" field per answer, from the question's own answers.
@@ -219,23 +221,24 @@ function unitsScript(choice: boolean): string {
   }
 
   function readAnswers(root) {
-    var labels = {};
+    var labels = Object.create(null);
     root.querySelectorAll('[data-l2="units-answer"]').forEach(function (input) {
-      if (input.value.trim()) { labels[input.getAttribute('data-value')] = input.value; }
+      labels[input.getAttribute('data-value')] = input.value.trim() ? input.value : undefined;
     });
     return labels;
   }
 
   function populate(node, root) {
-    var saved = node.props && node.props.dyn && node.props.dyn[KEY] || {};
+    root.l2StoredUnits = node.props && node.props.dyn && node.props.dyn[KEY];
+    var saved = root.l2StoredUnits || {};
     radios(root, 'pair').forEach(function (radio) { radio.checked = radio.value === (saved.pair || ''); });
     radios(root, 'start').forEach(function (radio) { radio.checked = radio.value === (saved.start || 'a'); });
-    field(root, 'a').value = saved.custom ? saved.custom.a : '';
-    field(root, 'b').value = saved.custom ? saved.custom.b : '';
+    field(root, 'a').value = saved.custom && saved.custom.a != null ? saved.custom.a : '';
+    field(root, 'b').value = saved.custom && saved.custom.b != null ? saved.custom.b : '';
     if (CHOICE) { renderAnswers(node, root, saved.labels || {}); }
-    else { field(root, 'factor').value = saved.custom ? String(saved.custom.factor) : ''; }
+    else { field(root, 'factor').value = saved.custom && saved.custom.factor != null ? String(saved.custom.factor) : ''; }
     root.querySelectorAll('[data-l2="units-country"]').forEach(function (input) {
-      input.checked = saved.b_countries ? saved.b_countries.indexOf(input.value) !== -1 : input.hasAttribute('checked');
+      input.checked = Array.isArray(saved.b_countries) ? saved.b_countries.indexOf(input.value) !== -1 : input.hasAttribute('checked');
     });
     if (!CHOICE) { field(root, 'hint').onmouseenter = describeRange; }
     root.l2FollowSelf = node.internal_field || '';
@@ -243,24 +246,93 @@ function unitsScript(choice: boolean): string {
     loadFollow(root);
     // Collect also runs on save and when leaving a tab. An untouched form must
     // preserve the stored representation, including an implicit country list.
-    root.l2UnitsSnapshot = JSON.stringify(readControls(root));
+    root.l2InitialControls = root.l2UnitsSnapshot = readControls(root);
+  }
+
+  function same(left, right) { return JSON.stringify(left) === JSON.stringify(right); }
+  function copyFields(value, original) {
+    var copy = Object.create(null);
+    // A deleted and reselected field goes back in its saved position.
+    Object.keys(original || {}).forEach(function (key) {
+      if (Object.prototype.hasOwnProperty.call(value, key)) { copy[key] = value[key]; }
+    });
+    return Object.assign(copy, value);
+  }
+
+  // Patch just the displayed leaves that differ. A control returned to its loaded
+  // value gets its original representation, including a missing or empty key.
+  function patchFields(result, stored, initial, previous, controls, keys) {
+    keys.forEach(function (key) {
+      if (controls[key] === previous[key]) { return; }
+      var value = controls[key];
+      if (value === initial[key]) {
+        value = stored && Object.prototype.hasOwnProperty.call(stored, key) ? stored[key] : undefined;
+      }
+      if (value === undefined) { delete result[key]; }
+      else { result[key] = value; }
+    });
+  }
+
+  function selectedCountries(stored, initial, selected) {
+    if (same(selected, initial)) { return stored; }
+    // Preserve saved order, duplicates and unlisted codes when a checkbox changes.
+    var countries = Array.isArray(stored) ? stored : initial;
+    return countries.filter(function (code) {
+      return initial.indexOf(code) === -1 || selected.indexOf(code) !== -1;
+    }).concat(selected.filter(function (code) { return countries.indexOf(code) === -1; }));
   }
 
   function collect(node, root) {
-    var follow = field(root, 'follow');
-    renderFollow(root, follow.value);
-    var units = readControls(root);
-    if (units === undefined) { return; }
-    var snapshot = JSON.stringify(units);
-    if (root.l2UnitsSnapshot === snapshot) { return; }
-    if (units) {
-      node.props = node.props || {};
-      node.props.dyn = node.props.dyn || {};
-      node.props.dyn[KEY] = units;
-    } else if (node.props && node.props.dyn) {
-      delete node.props.dyn[KEY];
+    renderFollow(root, field(root, 'follow').value);
+    var controls = readControls(root);
+    var previous = root.l2UnitsSnapshot;
+    if (!field(root, 'error').hidden || same(controls, previous)) { return; }
+    root.l2UnitsSnapshot = controls;
+    var dyn = node.props && node.props.dyn;
+    var initial = root.l2InitialControls;
+    if (!controls.pair) {
+      if (dyn && previous.pair) {
+        if (!initial.pair && root.l2StoredUnits !== undefined) { dyn[KEY] = root.l2StoredUnits; }
+        else { delete dyn[KEY]; }
+      }
+      return;
     }
-    root.l2UnitsSnapshot = snapshot;
+
+    var original = root.l2StoredUnits || {};
+    // None explicitly removes the group. Picking a pair again in this session
+    // can recover the saved fields that have no control of their own.
+    var saved = dyn && dyn[KEY] || original;
+    if (!previous.pair) { previous = initial; }
+    var units = copyFields(saved);
+    patchFields(units, original, initial, previous, controls, ['pair', 'start', 'follow']);
+    if (!saved.pair) {
+      units.pair = controls.pair;
+      units.start = controls.start;
+    }
+    if (controls.pair === 'custom' && (!saved.custom || !same(controls.custom, previous.custom))) {
+      units.custom = copyFields(saved.custom || controls.custom);
+      patchFields(units.custom, original.custom, initial.custom, previous.custom, controls.custom, Object.keys(controls.custom));
+    }
+    if (CHOICE && (!saved.pair || !same(controls.labels, previous.labels))) {
+      var labels = copyFields(saved.labels);
+      patchFields(labels, original.labels, initial.labels, previous.labels, controls.labels, Object.keys(controls.labels));
+      units.labels = copyFields(labels, original.labels);
+    }
+    if (controls.start === 'country') {
+      if (previous.start !== 'country' || !same(controls.countries, previous.countries)) {
+        var countries = selectedCountries(original.b_countries, initial.countries, controls.countries);
+        if (countries === undefined) { delete units.b_countries; }
+        else { units.b_countries = countries; }
+      }
+    } else if (previous.start === 'country') {
+      // The existing validator permits b_countries only for a country start.
+      delete units.b_countries;
+    }
+    var updated = copyFields(units, original);
+    if (dyn && same(dyn[KEY], updated)) { return; }
+    node.props = node.props || {};
+    node.props.dyn = node.props.dyn || {};
+    node.props.dyn[KEY] = updated;
   }
 
   window.__LG_STUDIO_DYN__.group(KEY, { populate: populate, collect: collect });`;
@@ -269,17 +341,33 @@ function unitsScript(choice: boolean): string {
 const lookScript = `
   function populate(node, root) {
     var saved = node.props && node.props.dyn && node.props.dyn.number_look;
-    root.querySelector('[data-l2="number-look"]').value = saved ? saved.look : '';
+    var select = root.querySelector('[data-l2="number-look"]');
+    var kept = select.querySelector('[data-kept]');
+    if (kept) { select.removeChild(kept); }
+    if (saved && saved.look && saved.look !== ${JSON.stringify(bigLook.look)}) {
+      kept = document.createElement('option');
+      kept.setAttribute('data-kept', '');
+      kept.disabled = true;
+      kept.textContent = 'Custom (kept)';
+      kept.value = saved.look;
+      select.appendChild(kept);
+    }
+    select.value = saved && saved.look || '';
+    root.l2SavedLook = saved;
+    root.l2LookSnapshot = select.value;
   }
 
   function collect(node, root) {
     var look = root.querySelector('[data-l2="number-look"]').value;
+    if (look === root.l2LookSnapshot) { return; }
+    root.l2LookSnapshot = look;
     if (look === ${JSON.stringify(bigLook.look)}) {
       node.props = node.props || {};
       node.props.dyn = node.props.dyn || {};
-      node.props.dyn.number_look = { look: look };
+      node.props.dyn.number_look = Object.assign(Object.create(null), node.props.dyn.number_look || root.l2SavedLook, { look: look });
     } else if (node.props && node.props.dyn) {
-      delete node.props.dyn.number_look;
+      if (root.l2SavedLook && !root.l2SavedLook.look) { node.props.dyn.number_look = root.l2SavedLook; }
+      else { delete node.props.dyn.number_look; }
     }
   }
 

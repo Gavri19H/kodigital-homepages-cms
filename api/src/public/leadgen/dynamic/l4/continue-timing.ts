@@ -8,6 +8,8 @@ const problems = {
   seconds: { path: "seconds", message: "Move on after must be between 0.5 and 120 seconds." },
   precision: { path: "seconds", message: "Use at most one decimal place for the number of seconds." },
   fill: { path: "mode", message: "Choose whether the button fills while the screen waits." },
+  part: { path: "part", message: "Choose a part on this screen." },
+  until: { path: "until", message: "Choose Dimmed or Hidden while the button waits." },
 };
 
 export const field: DynSectionFieldDef = {

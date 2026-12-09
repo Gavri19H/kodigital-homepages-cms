@@ -87,6 +87,7 @@ import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import { inspectorClientScript, renderInspectorV2 } from "./inspector/engine";
+import { answerRowLocksScript } from "./inspector/widgets/answers-table";
 import { studioRecordsScript } from "./inspector/studio-records";
 import { renderAiPictures } from "./inspector/widgets/ai-pictures";
 import type { InspectorContext, StudioModule } from "./inspector/types";
@@ -4552,7 +4553,7 @@ const STUDIO_HIDDEN_BUTTON_CANVAS = `
     return globalThis.fetch(url, init);
   }`;
 
-function studioInspectorClient(): string {
+function studioInspectorClient(live: boolean): string {
   return `
   var studioListeners = Object.create(null);
   function emitStudioEvent(event, detail) {
@@ -4810,7 +4811,7 @@ function studioInspectorClient(): string {
     if (key in studioModulesByKey) { return; }
     studioModulesByKey[key] = impl;
     if (studioBooted) { mountStudioModule(key); }
-  };
+  };${live ? answerRowLocksScript : ""}
   ${studioModules.map(mod => mod.script).join("\n;\n")}
 `.replace(/<\/script/gi, "<\\/script");
 }
@@ -4825,7 +4826,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   if (!state.answer_maps) { state.answer_maps = []; }
   if (!state.selected_offers) { state.selected_offers = []; }
   if (!state.offer_values) { state.offer_values = []; }
-  if (state.design_overrides === undefined || typeof state.design_overrides !== 'object') { state.design_overrides = state.design_overrides || null; }${dyn?.script ?? ""}${inspector ? studioInspectorClient() : ""}${hasPartTiles ? STUDIO_DYN_CANVAS_TARGETS : ""}
+  if (state.design_overrides === undefined || typeof state.design_overrides !== 'object') { state.design_overrides = state.design_overrides || null; }${dyn?.script ?? ""}${inspector ? studioInspectorClient(inspector.live) : ""}${hasPartTiles ? STUDIO_DYN_CANVAS_TARGETS : ""}
 
   var componentSeeds = {};
   var seedEl = document.getElementById('lg-component-seeds');
@@ -14400,7 +14401,9 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   // value. The saved value is read from the row at the moment of each edit, so
   // renaming it in the row never writes under a stale key.
   function rowSavedValue(rowEl, fallback) {
-    var inp = rowEl && rowEl.querySelector ? rowEl.querySelector('[data-choice-field="value"], [data-other-field="value"]') : null;
+    var inp = rowEl && rowEl.querySelector ? rowEl.querySelector('[data-choice-field="value"], [data-other-field="value"]') : null;${inspector?.live ? `
+    // Comparing a trimmed literal on label change would rename its offer-map key.
+    if (inp && rowEl.inspectorProtectedChoice && inp.value === String(rowEl.inspectorProtectedChoice.value)) return inp.value;` : ""}
     return inp ? trimStr(inp.value) : fallback;
   }
   // F09 (owner 2026-10-01, decided 2026-11-08): how a choice is sent —
@@ -15656,7 +15659,23 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     if (analyticsInput) {
       analyticsInput.setAttribute('data-auto', (analyticsInput.value === '' || (valueInput && analyticsInput.value === valueInput.value)) ? 'true' : 'false');
       analyticsInput.addEventListener('input', function () { this.setAttribute('data-auto', 'false'); });
-    }
+    }${inspector ? `
+    // A saved row carries its original fields through edits and reordering. The
+    // Studio's saved-value baseline also distinguishes a newly added canvas row.
+    if (choice && node && Array.isArray(node.choices) && node.choices.indexOf(choice) !== -1 &&
+        (typeof choice.value !== 'string' || !choice.value || !isNewSinceLoad(node, choice.value))) {
+      wrap.inspectorStoredChoice = cloneJson(choice);
+      // The calculation control formats its carrier while painting. Keep the
+      // authored JSON until the operator changes the calculation itself.
+      if (choice.value_calc && typeof choice.value_calc === 'object') {
+        var calcInput = wrap.querySelector('[data-choice-field="value_calc"]');
+        if (calcInput) { calcInput.value = JSON.stringify(choice.value_calc); }
+      }
+      if (trimStr(choice.value) !== '') {
+        if (valueInput) { valueInput.setAttribute('data-auto', 'false'); }
+        if (analyticsInput) { analyticsInput.setAttribute('data-auto', 'false'); }
+      }
+    }` : ""}
     if (labelInput && valueInput) {
       labelInput.addEventListener('input', function () {
         if (valueInput.getAttribute('data-auto') === 'true') {
@@ -15761,7 +15780,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     var i;
     for (i = 0; i < choices.length; i++) {
       c.appendChild(buildChoiceRow(choices[i], node));
-    }
+    }${inspector?.live ? "\n    if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.paint(node, c, 'choice');" : ""}
     if (typeof markSelectedChoiceRow !== 'undefined') { markSelectedChoiceRow(node, c); }
   }
   // Remember which row is the selected choice; a selection whose position no
@@ -15844,7 +15863,21 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     if (analyticsInput) {
       analyticsInput.setAttribute('data-auto', (analyticsInput.value === '' || (valueInput && analyticsInput.value === valueInput.value)) ? 'true' : 'false');
       analyticsInput.addEventListener('input', function () { this.setAttribute('data-auto', 'false'); });
-    }
+    }${inspector ? `
+    var node = selectedNode();
+    var other = node && node.props && node.props.other;
+    // The binder can repaint from a clone. Match its saved value as well as
+    // its identity, leaving both the fresh toggle seed and "+ Add value" alone.
+    var inOtherList = choice && other && Array.isArray(other.choices) && other.choices.some(function (item) {
+      return item === choice || (item && hasOwn(choice, 'value') && item.value === choice.value);
+    });
+    if (inOtherList && (other.enabled !== true || typeof choice.value !== 'string' || !choice.value || !isNewSinceLoad(node, choice.value))) {
+      wrap.inspectorStoredChoice = cloneJson(choice);
+      if (trimStr(choice.value) !== '') {
+        valueInput.setAttribute('data-auto', 'false');
+        analyticsInput.setAttribute('data-auto', 'false');
+      }
+    }` : ""}
     if (labelInput && valueInput) {
       labelInput.addEventListener('input', function () {
         if (valueInput.getAttribute('data-auto') === 'true') {
@@ -15894,7 +15927,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       clearChildren(listEl);
       var vals = (other.choices && other.choices.length) ? other.choices : [];
       var oi;
-      for (oi = 0; oi < vals.length; oi++) { listEl.appendChild(buildOtherValueRow(vals[oi])); }
+      for (oi = 0; oi < vals.length; oi++) { listEl.appendChild(buildOtherValueRow(vals[oi])); }${inspector?.live ? "\n      if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.paint(node, listEl, 'other');" : ""}
     }
   }
   function toggleOtherEnabled() {
@@ -15949,9 +15982,20 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
         // missing-label/invalid-value/missing-analytics-id checks (and the
         // unchanged server validateOtherEditor) flag it identically instead
         // of discarding it pre-validation.
-        if (choice.value !== undefined && choice.analytics_id === undefined) { choice.analytics_id = choice.value; }
+        if (choice.value !== undefined && choice.analytics_id === undefined) { choice.analytics_id = choice.value; }${inspector ? `
+        var stored = rows[i].inspectorStoredChoice;
+        if (stored) {
+          var kept = cloneJson(stored);
+          for (j = 0; j < inputs.length; j++) {
+            f = inputs[j].getAttribute('data-other-field');
+            if (!hasOwn(choice, f) && stored[f] !== '') { delete kept[f]; }
+          }
+          // A text box also displays saved numeric and boolean answer values.
+          if (hasOwn(stored, 'value') && choice.value === String(stored.value)) { choice.value = stored.value; }
+          choice = Object.assign(kept, choice);
+        }` : ""}
         choices.push(choice);
-      }
+      }${inspector?.live ? "\n      if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.collected(node, 'other', rows, choices);" : ""}
     }
     // P5-F11: the keep-vs-delete decision is driven SOLELY by the checkbox's
     // own enabled flag, never by choices.length. Before this fix, "enabled
@@ -15969,7 +16013,13 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     if (enabled) {
       var otherOut = { enabled: true };
       if (labelEl && trimStr(labelEl.value) !== '') { otherOut.label = trimStr(labelEl.value); }
-      otherOut.choices = choices;
+      otherOut.choices = choices;${inspector ? `
+      if (props.other && typeof props.other === 'object') {
+        var keptOther = cloneJson(props.other);
+        if (labelEl && labelEl.value === keptOther.label) { otherOut.label = keptOther.label; }
+        else if (labelEl && !hasOwn(otherOut, 'label')) { delete keptOther.label; }
+        otherOut = Object.assign(keptOther, otherOut);
+      }` : ""}
       props.other = otherOut;
     } else {
       delete props.other;
@@ -16361,9 +16411,22 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       if (choiceReq.choice_image === true && trimStr(choice.imageMediaId) === '') {
         choice.imageMediaId = '${MEDIA_PENDING_REF}';
         if (trimStr(choice.image_alt) === '') { choice.image_alt = choice.label || 'Image'; }
-      }
+      }${inspector ? `
+      var stored = rows[i].inspectorStoredChoice;
+      if (stored) {
+        // Overlay the Studio result in stored key order. A cleared control
+        // removes its key. Fields this part doesn't draw survive the edit.
+        var kept = cloneJson(stored);
+        for (j = 0; j < inputs.length; j++) {
+          f = inputs[j].getAttribute('data-choice-field');
+          if (!hasOwn(choice, f) && stored[f] !== '') { delete kept[f]; }
+        }
+        if (disabledCb && !disabledCb.checked && stored.disabled !== false) { delete kept.disabled; }
+        if (hasOwn(stored, 'value') && choice.value === String(stored.value)) { choice.value = stored.value; }
+        choice = Object.assign(kept, choice);
+      }` : ""}
       choices.push(choice);
-    }
+    }${inspector?.live ? "\n    if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.collected(node, 'choice', rows, choices);" : ""}
     if (choices.length > 0) { node.choices = choices; } else { delete node.choices; }
     // review 6 (F6-1): the canvas selection follows its ROW through an
     // inspector edit — a removed row drops it; a moved or re-valued row keeps it

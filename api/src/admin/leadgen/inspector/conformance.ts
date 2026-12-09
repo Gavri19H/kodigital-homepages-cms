@@ -8,6 +8,7 @@ import { defaultVisualProps, type VisualKind } from "../../../public/leadgen/dyn
 import { dynComponents, dynOptionGroups, dynQuoteAreas, dynSectionFields } from "../../../public/leadgen/dynamic/registry";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
 import { dynLibraryTiles } from "../dynamic/slots";
+import { ADD_PART_TYPES } from "../studio/add-part";
 import { validateThemeBody } from "../themes-handlers";
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { entryForNode } from "./engine";
@@ -41,7 +42,7 @@ type Report = (check: ConformanceProblem["check"], lane: ExecLane | null, entry:
   control: ControlId | null, message: string) => void;
 type Fields = Record<string, unknown>;
 type Part = Fields & { type: string; props?: Fields };
-type Sample = { node: Part; content: Fields; nodePath: string };
+type Sample = { node: Part; content: Fields; nodePath: string; mapKey?: string };
 type LivePart = Sample & { entry: string | null; location: string };
 type Selection = { input: unknown; stored: unknown; path: string };
 
@@ -196,9 +197,18 @@ function selections(binding: ScalarBinding, control: CatalogueControl): Selectio
     .map(input => ({ input, stored: input, path }));
 }
 
+function mergeProps(base: Fields, overrides: Fields): Fields {
+  const props = { ...base, ...overrides };
+  for (const [key, value] of Object.entries(overrides)) {
+    const previous = base[key];
+    if (isObject(previous) && isObject(value)) props[key] = mergeProps(previous, value);
+  }
+  return props;
+}
+
 // For types absent from the copy, start with the fields used by the Studio's makeNode.
 // The section validator still decides acceptance.
-function sampleForType(type: string, mapKey: string): Sample {
+function sampleForType(type: string, mapKey: string, tileProps?: Fields): Sample {
   let node: Part = { type, question_id: "conformance" };
   if (Object.hasOwn(REQUIRED_FIELDS, type)) {
     const required = REQUIRED_FIELDS[type as ComponentType];
@@ -228,6 +238,7 @@ function sampleForType(type: string, mapKey: string): Sample {
     ensureDynamicRegistered();
     node.props = dynLibraryTiles().find(tile => tile.defaultType === type)?.defaultProps;
   }
+  if (tileProps) node.props = mergeProps(node.props ?? {}, tileProps);
   if (path) {
     const stored = readPath(node, path);
     if (value === true) {
@@ -244,7 +255,7 @@ function sampleForType(type: string, mapKey: string): Sample {
       node = withValue(node, path, replacement);
     }
   }
-  return { node, content: { components: [node] }, nodePath: "components.0" };
+  return { node, content: { components: [node] }, nodePath: "components.0", mapKey };
 }
 
 function samplesForEntry(entry: string, types: readonly string[], allowUnmapped = false): Sample[] {
@@ -371,10 +382,24 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
     if (group && group.forTypes !== "*" && !group.forTypes.includes(node.type)) {
       return `${group.key} is unavailable on ${node.type}`;
     }
-    const issues = group
-      ? group.validate(readPath(node, "props.dyn." + group.key), node)
-      : validateSectionContent(withValue(sample.content, sample.nodePath, node)).errors;
-    return issues[0] && `${issues[0].code} at ${issues[0].path} on ${node.type}`;
+    function validate(candidate: Part): string | undefined {
+      const [issue] = group
+        ? group.validate(readPath(candidate, "props.dyn." + group.key), candidate)
+        : validateSectionContent(withValue(sample.content, sample.nodePath, candidate)).errors;
+      return issue && `${issue.code} at ${issue.path} on ${candidate.type}`;
+    }
+    const problem = validate(node);
+    if (!problem || sample.mapKey === undefined) return problem;
+
+    // Only a refused synthetic sample can borrow the entry's Studio defaults.
+    // Replay the same selection so a tile cannot replace the value under test.
+    const defaults = ADD_PART_TYPES[entry]?.defaultProps;
+    if (!defaults) return problem;
+    const seeded = sampleForType(sample.node.type, sample.mapKey, defaults).node;
+    const paths = samplePaths(seeded, binding);
+    const targets = [...paths.values()];
+    if (!paths.has(binding.path) || !targets.includes(path)) return problem;
+    return validate(expectedSelection(seeded, targets, path, readPath(node, path)).record);
   });
 }
 
