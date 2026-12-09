@@ -262,6 +262,7 @@ export interface FrameHeaderConfig {
   logo_media_id: string | null; // manual only
   logo_size: (typeof FRAME_SIZES)[number];
   logo_align: (typeof FRAME_LOGO_ALIGNS)[number];
+  brand_name?: string; // Empty follows the site name; absent leaves the logo alone.
   tagline: string | null;
   secure_badge: FrameSecureBadgeConfig;
   cta: FrameHeaderCtaConfig;
@@ -1174,7 +1175,7 @@ const SAFE_TEL_RE = /^(tel:)?\+?[0-9(). -]{3,}$/i;
 type FrameScalarFieldSpec =
   | { kind: "boolean" }
   | { kind: "enum"; values: readonly string[] }
-  | { kind: "text" } // plain text; may be empty (escaped at render)
+  | { kind: "text"; maxLength?: number } // plain text; may be empty (escaped at render)
   | { kind: "text_or_null" }
   | { kind: "required_text" } // non-empty plain text (list-entry fields)
   | { kind: "media_id" } // non-empty media_id string
@@ -1216,6 +1217,7 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
       logo_media_id: { kind: "media_id_or_null" },
       logo_size: oneOf(FRAME_SIZES),
       logo_align: oneOf(FRAME_LOGO_ALIGNS),
+      brand_name: { kind: "text", maxLength: 80 },
       tagline: textOrNull,
       secure_badge: {
         kind: "object",
@@ -2311,7 +2313,11 @@ function validateField(
       }
       return;
     case "text":
-      if (typeof value !== "string") push("error", path, `The ${label} setting must be plain text.`);
+      if (typeof value !== "string") {
+        push("error", path, `The ${label} setting must be plain text.`);
+      } else if (spec.maxLength !== undefined && value.length > spec.maxLength) {
+        push("error", path, `The ${label} can be at most ${spec.maxLength} characters.`);
+      }
       return;
     case "text_or_null":
       if (value !== null && typeof value !== "string") {
