@@ -1116,7 +1116,7 @@ function segmentedControl<T extends string>(
     .map((opt) => {
       const active = opt.value === current;
       const style = active ? SEG_ACTIVE_STYLE : SEG_INACTIVE_STYLE;
-      return `<div data-tm-seg data-top="${topGroup}" data-group="${group}" data-value="${escapeHtml(opt.value)}" data-theme-id="${escapeHtml(themeId)}" style="${style}">${escapeHtml(opt.label)}</div>`;
+      return `<div data-tm-seg data-top="${topGroup}" data-group="${group}" data-value="${escapeHtml(opt.value)}" data-theme-id="${escapeHtml(themeId)}" aria-current="${active}" style="${style}">${escapeHtml(opt.label)}</div>`;
     })
     .join("");
   return `<div style="display:flex;background:${TM_COLOR.segBg};border-radius:8px;padding:2px">${segs}</div>`;
@@ -1809,6 +1809,7 @@ export const THEME_MGR_SCRIPT = `
       var group = seg.getAttribute('data-group');
       if (patch[top] && patch[top][group] !== undefined && record[top]) {
         var active = seg.getAttribute('data-value') === record[top][group];
+        seg.setAttribute('aria-current', String(active));
         seg.setAttribute('style', active ? '${SEG_ACTIVE_STYLE}' : '${SEG_INACTIVE_STYLE}');
       }
     }
@@ -1868,6 +1869,7 @@ export const THEME_MGR_SCRIPT = `
     for (i = 0; i < segs.length; i++) {
       (function (el) {
         el.addEventListener('click', function () {
+          if (el.getAttribute('aria-current') === 'true') { return; }
           var top = el.getAttribute('data-top') || 'controls';
           var group = el.getAttribute('data-group');
           var value = el.getAttribute('data-value');
