@@ -12,18 +12,27 @@ const styles = `<style>
 .lg-plan-panel h3,.lg-plan-panel p{white-space:pre-wrap;margin:var(--lg-space-sm,.75rem)}
 </style>`;
 
+const barStyles = `<style>
+.lg-plan-bar{height:.25rem;margin-block-start:var(--lg-space-xs,.25rem);overflow:hidden;border-radius:var(--lg-radius-full,999px);background:var(--lg-dyn-role-surface_wash,var(--lg-primary-wash))}
+.lg-plan-bar [role="progressbar"]{height:100%;background:var(--lg-dyn-role-brand_primary,var(--lg-primary));border-radius:inherit;transition:width .2s ease-out}
+@media (prefers-reduced-motion:reduce){.lg-plan-bar [role="progressbar"]{transition:none}}
+</style>`;
+
 function stageContent(stage: PlanStage, index: number): string {
   const src = mediaUrl(stage.picture);
   const image = src ? `<img src="${escapeHtml(src)}" alt=""${index ? ' loading="lazy"' : ""}>` : "";
   return `<div data-lg-plan-stage>${image}<h3>${escapeHtml(stage.title)}</h3><p>${escapeHtml(stage.text)}</p></div>`;
 }
 
-export function renderPlanStages({ stages }: PlanStagesProps): string {
+export function renderPlanStages({ stages, small_bar_fills, next_label }: PlanStagesProps): string {
   if (!stages?.length) return "";
   const tabs = stages.map((stage, i) => `<button type="button" role="tab" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${escapeHtml(stage.tab)}</button>`);
   const [first, ...others] = stages.map(stageContent);
-  // Hidden stage nodes stay in L1's text walk and keep their filled variables when selected.
-  return styles + `<div class="lg-plan-tabs" role="tablist" aria-label="Plan stages">${tabs.join("")}</div>` +
+  const bar = small_bar_fills ? `<div class="lg-plan-bar"><div role="progressbar" aria-label="Plan progress" aria-valuemin="0" aria-valuemax="${stages.length}" aria-valuenow="1" style="width:${100 / stages.length}%"></div></div>` : "";
+  // L1 fills both the inactive stages and the button copy using this part's own picked values.
+  const label = next_label ? `<span data-lg-plan-next hidden>${escapeHtml(next_label)}</span>` : "";
+  return styles + (small_bar_fills ? barStyles : "") +
+    `<div class="lg-plan-tabs" role="tablist" aria-label="Plan stages">${tabs.join("")}</div>` + bar +
     `<div class="lg-plan-panel" role="tabpanel" aria-label="${escapeHtml(stages[0]!.tab)}" aria-live="polite" tabindex="0">${first}</div>` +
-    `<div data-lg-plan-inactive hidden>${others.join("")}</div>`;
+    `<div data-lg-plan-inactive hidden>${others.join("")}</div>` + label;
 }

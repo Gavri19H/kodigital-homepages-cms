@@ -10,6 +10,8 @@ export interface PlanStage {
 
 export interface PlanStagesProps {
   stages?: PlanStage[];
+  small_bar_fills?: boolean;
+  next_label?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -32,7 +34,19 @@ export function readPlanStagesProps(props: unknown, issues?: DynIssue[]): PlanSt
     return {};
   }
   for (const key of Object.keys(props)) {
-    if (key !== "stages" && key !== "dyn") issue("props." + key, `Plan stages has no setting named '${key}'.`);
+    if (!["stages", "dyn", "small_bar_fills", "next_label"].includes(key)) {
+      issue("props." + key, `Plan stages has no setting named '${key}'.`);
+    }
+  }
+  const options: PlanStagesProps = {};
+  if (props.small_bar_fills === true) options.small_bar_fills = true;
+  else if (props.small_bar_fills !== undefined && props.small_bar_fills !== false) {
+    issue("props.small_bar_fills", "Turn the small stage bar on or off.");
+  }
+  // Match the Continue label on the last slide (l3/options.ts:466–468).
+  if (props.next_label !== undefined && props.next_label !== "") {
+    if (typeof props.next_label === "string" && props.next_label.length <= 80) options.next_label = props.next_label;
+    else issue("props.next_label", "Use text of up to 80 characters for the button label.");
   }
   if (!Array.isArray(props.stages) || props.stages.length < 2 || props.stages.length > 8) {
     issue("props.stages", "Add between 2 and 8 stages.");
@@ -69,5 +83,5 @@ export function readPlanStagesProps(props: unknown, issues?: DynIssue[]): PlanSt
       stages.push(stage);
     }
   }
-  return stages.length === props.stages.length ? { stages } : {};
+  return stages.length === props.stages.length ? { stages, ...options } : {};
 }
