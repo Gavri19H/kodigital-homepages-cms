@@ -2113,6 +2113,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     // Either way it must not arm an override for an arm this panel is not
     // editing: repaint the honest state and stand down.
     if (!overrideSwitchOfferable()) { syncOverrideSwitches(); return; }
+    if (group === 'footer' && overrideMode[group] !== el.value) { footerBlocksTouched = false; }
     overrideMode[group] = el.value === 'override' ? 'override' : 'inherit';
     if (overrideMode[group] === 'inherit' && workingOverrides[group] !== undefined) {
       delete workingOverrides[group];
@@ -2146,6 +2147,14 @@ export const QUOTE_EDITOR_SCRIPT = `
     var el = ev.target;
     if (!el || !el.getAttribute || el.getAttribute('data-manual-logo') === null) { return; }
     writeConfigValue('header.logo_source', el.checked ? 'manual' : 'site');
+  });
+  root.addEventListener('change', function (ev) {
+    var el = ev.target;
+    if (!el || !el.hasAttribute || !el.hasAttribute('data-footer-hide-mobile')) { return; }
+    var clearMobile = !el.checked && getPath(clientEffective(), 'mobile.hide_footer') === true;
+    el.setAttribute('data-footer-cleared-mobile', String(clearMobile));
+    writeConfigValue('footer.hide_on_mobile', el.checked);
+    if (clearMobile) { writeConfigValue('mobile.hide_footer', false); }
   });
 
   // --- editable lists (arrays replace whole, §13.2) ---------------------------
@@ -2762,6 +2771,8 @@ export const QUOTE_EDITOR_SCRIPT = `
     }
     var manual = root.querySelector('[data-manual-logo]');
     if (manual) { manual.checked = eff.header && eff.header.logo_source === 'manual'; }
+    var hideFooter = root.querySelector('[data-footer-hide-mobile]');
+    if (hideFooter) { hideFooter.checked = getPath(eff, 'footer.hide_on_mobile') === true || getPath(eff, 'mobile.hide_footer') === true; }
     fillList('footer.links', eff.footer ? eff.footer.links : []);
     fillList('trust_strip.logos', eff.trust_strip ? eff.trust_strip.logos : []);
     fillList('benefit_bar.items', eff.benefit_bar ? eff.benefit_bar.items : []);
@@ -2818,6 +2829,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     if (!detail || !detail.frame) { return; }
     frameState = detail.frame;
     workingFrame = deepClone(frameState.frame_config || {});
+    footerBlocksTouched = false;
     workingTheme = {};
     frameDirty = false;
     themeDirty = false;
@@ -3218,6 +3230,16 @@ export const QUOTE_EDITOR_SCRIPT = `
       } else {
         var textEl = row.querySelector('[data-ft-block-text]');
         if (textEl) { textEl.value = values.html || values.text || ''; }
+        var level = row.querySelector('[data-ft-block-level]');
+        if (level && values.type === 'heading' && values.level != null) {
+          if (!selectHasOption(level, String(values.level))) {
+            var kept = document.createElement('option');
+            kept.value = String(values.level);
+            kept.textContent = 'Custom (kept) · ' + kept.value;
+            level.appendChild(kept);
+          }
+          level.value = String(values.level);
+        }
       }
     }
     box.appendChild(row);
@@ -3240,7 +3262,10 @@ export const QUOTE_EDITOR_SCRIPT = `
     }
     var text = blockRow.querySelector('[data-ft-block-text]').value;
     if (text === '') { return null; }
-    return { type: type, html: text };
+    var block = { type: type, html: text };
+    var level = blockRow.querySelector('[data-ft-block-level]');
+    if (type === 'heading' && level && level.value !== '') { block.level = Number(level.value); }
+    return block;
   }
   function collectFreeTextBlocks(entryRow) {
     var box = entryRow.querySelector('[data-ft-blocks]');
@@ -3491,10 +3516,8 @@ export const QUOTE_EDITOR_SCRIPT = `
   // two collectors can never disagree about what an authored footer IS.
   // R2 P3 FIX-FIRST (BLOCKER-1, structural guard) — a save must NEVER silently
   // replace a non-empty SERVED block set with []. The hydration fix above
-  // removes the cause (the editor now shows what the visitor gets), but the
-  // wipe class must also be unreachable by construction, because the collector
-  // runs on EVERY footer-panel change — including controls that have nothing
-  // to do with blocks (the reviewer's repro was the "Text size" select).
+  // fills the controls from what the visitor sees. The change dispatcher
+  // leaves this list inherited until a block is edited for this target.
   //
   // The invariant: an EMPTY collect is honoured only when the operator has
   // actually touched the block list in this session. 'footerBlocksTouched' is
@@ -3796,6 +3819,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     // Font family, the palette strips, Show the footer) is NOT, and must
     // never be able to author an empty block set. See collectFooterBlocks.
     if (panel === 'footer' && closestAttr(el, 'data-footer-block-row') !== null) { touchFooterBlocks(); }
+    if (panel === 'footer' && !footerBlocksTouched) { return; }
     writeTplboxList(listKey);
   });
 

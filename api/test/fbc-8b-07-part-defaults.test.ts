@@ -226,7 +226,7 @@ it("replays unsaved screen and entrance settings on the rendered sample and resp
   expect(await getThemeRecord(kv, theme.id)).toEqual(theme);
 });
 
-it("draws Replay under Motion and keeps the three Shapes controls pending", () => {
+it("draws Replay under Motion and keeps the bound Shapes controls out of pending", () => {
   const entry = CATALOGUE.find(item => item.id === "part-defaults")!;
   const replay = entry.controls.find(control => control.options?.some(option => option.label === "▶ Replay on the sample"))!;
   const binding = spec.bindings[replay.id];
@@ -235,10 +235,11 @@ it("draws Replay under Motion and keeps the three Shapes controls pending", () =
     .toBe("▶ Replay on the sample");
   expect(spec.pending).not.toContain(replay.id);
   expect(PENDING_CONTROLS[replay.id]).toBeUndefined();
+  // contract part-defaults/shapes, L8b-07b
   for (const name of ["corners", "corners-exact-the-same-stored-corner-as-corners-above-in-px", "borders"]) {
     const id = "part-defaults/shapes/" + name;
-    expect(spec.pending).toContain(id);
-    expect(PENDING_CONTROLS[id]).toBeTruthy();
+    expect(spec.pending).not.toContain(id);
+    expect(spec.pendingReasons?.[id]).toBeUndefined();
   }
 });
 
