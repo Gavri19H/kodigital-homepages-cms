@@ -23,7 +23,7 @@ interface Inspector {
 
 const roleId = "part-text/content/role";
 const lookId = "part-ring-loader/style/look";
-const timerIds = ["part-timer/style/position", "part-timer/content/show", "part-timer/content/words-under-the-digits"];
+const timerIds = ["part-timer/content/show", "part-timer/content/words-under-the-digits"];
 const roles: Record<string, string> = {
   Heading: "heading", Body: "body", Kicker: "category_label", Helper: "helper",
   Legal: "legal", Reassurance: "reassurance", "Secure badge": "secure_badge",
@@ -177,12 +177,13 @@ describe("part-ring-loader Style › Look (K7a-75 props.ring.look)", () => {
 });
 
 describe("part-timer Position / Show / Words under the digits", () => {
-  it("stay pending with their blocking reason until the Timer type, stick group and format field exist", () => {
+  it("uses the stick editor for Position and keeps missing format fields pending", () => {
     for (const id of timerIds) {
       expect(motion.bindings[id], id).toBeUndefined();
       expect(motion.pending, id).toContain(id);
       expect(motion.pendingReasons?.[id], id).toMatch(/^NEEDS: /);
     }
-    expect(motion.pendingReasons?.["part-timer/style/position"]).toContain("L6a-37");
+    // contract part-timer Position, L4-27
+    expect(motion.bindings["part-timer/style/position"]).toMatchObject({ kind: "widget", config: { groupKey: "stick" } });
   });
 });

@@ -28,6 +28,12 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    // dynamic/l3/options.ts:614–640 requires an edge whenever stick exists.
+    // dynamic/l3/container.ts collects the entire group for In place and preserves its other fields on an edge change.
+    "part-timer/style/position": {
+      kind: "widget", widget: "dyn-group", config: { groupKey: "stick" },
+      covers: ["part-timer/style/position"], owns: ["props.dyn.stick"],
+    },
     // timer/render.ts renderTimer: `props.digits_look ?? "plain"`.
     "part-timer/style/digits-look": timerKey("K7b-33", "Plain", [
       option("Plain", "plain"), option("Boxes", "boxes"), option("Flip cards", "flip_cards"),
@@ -61,10 +67,6 @@ export const part: EntrySpecPart = {
       "NEEDS: a stored Timer field for the words under the digits; readTimerProps stores none.",
     "part-timer/content/values-from-answers": "NEEDS: a Timer text field the values widget can insert into.",
     "part-timer/content/advanced/saved-looks": "NEEDS: Studio actions for applying and saving a Timer look.",
-    // Catalogue: "Stuck to the top or bottom (today’s stick-to-screen setting)". dynamic/l3/options.ts L3_STICK_TYPES
-    // (containers + ContinueButton) rejects a Timer node.
-    "part-timer/style/position":
-      "NEEDS: L6a-37 (stick group accepts Timer nodes). Bind props.dyn.stick.to: In place = absent, top, bottom.",
     "part-timer/style/size": "NEEDS: a stored Timer size; readTimerProps accepts none.",
     "part-timer/style/separator": "NEEDS: a stored Timer separator; readTimerProps accepts none.",
     "part-timer/style/digits-colour": "NEEDS: a stored Timer digits colour; readTimerProps accepts none.",

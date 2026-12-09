@@ -925,7 +925,7 @@ const limit: DynInspectorGroup = {
 };
 
 const stick: DynInspectorGroup = {
-  lane: "l3", key: "stick", target: { kind: "component", forTypes: L3_STICK_TYPES },
+  lane: "l3", key: "stick", target: { kind: "component", forTypes: [...L3_STICK_TYPES, "Timer"] },
   tab: "content", title: "Stick to screen",
   html: () => `<div role="radiogroup" aria-label="Stick to screen" class="studio-toolbar">
     <label class="lg-check"><input type="radio" name="lg-l3-stick" value="no" checked> No</label>
@@ -938,16 +938,30 @@ const stick: DynInspectorGroup = {
       populate: function (node, root) {
         var saved = node.props && node.props.dyn && node.props.dyn.stick;
         var to = saved && saved.to;
+        var timer = node.type === 'Timer' && root.getAttribute('data-insp-covers') === 'part-timer/style/position';
+        var custom = timer && saved !== undefined && to !== 'top' && to !== 'bottom';
         if (to !== 'top' && to !== 'bottom' && to !== 'bottom_after_first') { to = 'no'; }
-        root.lgStickShown = to;
+        root.lgStickShown = custom ? 'custom' : to;
         root.lgStickSaved = saved;
         var radios = root.querySelectorAll('[name="lg-l3-stick"]');
-        for (var i = 0; i < radios.length; i++) { radios[i].checked = radios[i].value === to; }
+        var captions = { no: 'In place', top: 'Stuck to the top', bottom: 'Stuck to the bottom', bottom_after_first: 'Custom (kept)' };
+        for (var i = 0; i < radios.length; i++) {
+          var radio = radios[i];
+          radio.checked = radio.value === to;
+          if (!timer) continue;
+          var label = radio.parentNode;
+          label.textContent = '';
+          label.appendChild(radio);
+          label.appendChild(document.createTextNode(' ' + captions[radio.value]));
+          radio.disabled = radio.value === 'bottom_after_first';
+          label.hidden = radio.disabled && !custom;
+          if (custom) radio.checked = radio.disabled;
+        }
       },
       collect: function (node, root) {
         var radios = root.querySelectorAll('[name="lg-l3-stick"]');
         for (var i = 0; i < radios.length; i++) {
-          if (!radios[i].checked) continue;
+          if (!radios[i].checked || radios[i].disabled) continue;
           var to = radios[i].value;
           if (to === root.lgStickShown) return;
           if (to === 'no') {

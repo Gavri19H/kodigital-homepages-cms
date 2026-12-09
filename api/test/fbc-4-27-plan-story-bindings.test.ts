@@ -1,0 +1,255 @@
+import { Script } from "node:vm";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { dynInspectorGroups, dynLibraryTiles } from "../src/admin/leadgen/dynamic/slots";
+import { collect, load, touch } from "../src/admin/leadgen/inspector/binder";
+import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
+import { entryForNode, inspectorClientScript, renderInspectorV2, std } from "../src/admin/leadgen/inspector/engine";
+import { spec, typeMap } from "../src/admin/leadgen/inspector/spec/parts-motion";
+import type { Binding, CatalogueControl } from "../src/admin/leadgen/inspector/types";
+import { validateSectionContent } from "../src/public/leadgen/components/content-schema";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
+import { dynComponents, dynOptionGroups } from "../src/public/leadgen/dynamic/registry";
+import { miniDocument } from "./helpers/mini-dom";
+
+vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
+afterAll(() => { vi.unstubAllGlobals(); });
+ensureDynamicRegistered();
+
+const entries = [
+  { type: "PlanStages", entry: "part-plan-stages", look: "/style/tabs-look", option: "Dots", key: "K7a-74" },
+  { type: "Story", entry: "part-story", look: "/style/look", option: "Card", key: "K7a-69" },
+] as const;
+const spacing = "/style/more-placement/space-above-and-below-overrides-the-section-gap";
+const position = "part-timer/style/position";
+type Part = { type: string; question_id: string; props: Record<string, unknown> };
+interface Inspector {
+  select(node: Part): void;
+  changes(): { path: string }[];
+  collect(node: Part): { changed: boolean; record: Part };
+}
+
+function nodeFor(type: string, dyn: Record<string, unknown> = {}): Part {
+  const tile = dynLibraryTiles().find(tile => tile.defaultType === type);
+  // The binder can select either type before this lane has its visitor pack.
+  // These fallback rows follow the library tiles on builder/L7a at 725819e9.
+  const props = tile?.defaultProps ?? (type === "PlanStages"
+    ? { stages: [{ tab: "Start", title: "First stage", text: "Start here." }, { tab: "Finish", title: "Last stage", text: "Finish here." }] }
+    : { slides: [{ text: "First slide", time: 3 }, { text: "Last slide", time: 3 }] });
+  return { type, question_id: "journey", props: { ...structuredClone(props), dyn } };
+}
+function drawn(controls: readonly CatalogueControl[]): string[] {
+  return controls.flatMap(control => control.items ? drawn(control.items) : control.t === "note" ? [] : [control.id]);
+}
+function claims(bindings: Readonly<Record<string, Binding>>, entry: string): string[] {
+  return Object.entries(bindings).filter(([id]) => id.startsWith(entry + "/")).flatMap(([id, binding]) =>
+    binding.kind === "widget" ? [id, ...binding.covers.filter(other => other !== id)] : [id]);
+}
+function unexpected(id: string): never { throw new Error("Unexpected collect for " + id); }
+
+let html: string;
+let script: Script;
+beforeAll(() => {
+  html = renderInspectorV2({ live: true, quoteId: null, sectionPublicId: null }, {
+    entries: [...entries.map(item => item.entry), "part-timer", "part-table", "part-older"],
+  });
+  script = new Script(inspectorClientScript());
+});
+function open(node: Part) {
+  const document = miniDocument("<main>" + html + "</main>");
+  const groups: Record<string, unknown> = {};
+  const window = {
+    __LG_STUDIO_DYN__: { _groups: groups, group(key: string, impl: unknown) { groups[key] = impl; } },
+  } as { __LG_INSPECTOR__?: Inspector; __LG_STUDIO_DYN__: object };
+  const context = { document, window, Event };
+  const stick = dynInspectorGroups().find(group => group.key === "stick")!;
+  new Script(stick.script).runInNewContext(context);
+  script.runInNewContext(context);
+  const client = window.__LG_INSPECTOR__!;
+  Object.assign(client, { studio: { selected: () => node, state: () => ({ content: { components: [node] } }), on() {} } });
+  client.select(node);
+  const field = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!;
+  return { client, field };
+}
+
+describe.each(entries)("$entry", ({ type, entry, look, option, key }) => {
+  it("accounts for every catalogue control and resolves the stored part type", () => {
+    const ids = drawn(CATALOGUE.find(item => item.id === entry)!.controls);
+    const pending = spec.pending.filter(id => id.startsWith(entry + "/"));
+    expect(ids).toHaveLength(32);
+    expect([...claims(spec.bindings, entry), ...pending].sort()).toEqual(ids.sort());
+    for (const id of pending) expect(spec.pendingReasons?.[id], id).toMatch(/^NEEDS: /);
+    expect(claims(std(entry), entry)).toHaveLength(12);
+    expect(spec.bindings[entry + "/animation/how-it-appears"]).toMatchObject({ widget: "timeline", owns: ["props.dyn.motion"] });
+    expect(spec.bindings[entry + "/content/values-from-answers"]).toMatchObject({ widget: "values", owns: ["props.dyn.vars"] });
+    for (const [id, binding] of Object.entries(spec.bindings)) {
+      if (!id.startsWith(entry + "/") || binding.kind !== "scalar" || binding.key.startsWith("existing:")) continue;
+      const def = ALL_KEYS.find(item => item.id === binding.key);
+      expect(def?.path, id).toBe(binding.path);
+      expect(["part", "part-type:" + type], id).toContain(def?.record);
+    }
+    expect(typeMap[type]).toBe(entry);
+    expect(entryForNode(nodeFor(type))).toBe(entry);
+  });
+
+  it("checks the library node with the registered section save validator", () => {
+    const errors = validateSectionContent({ components: [nodeFor(type)] }).errors;
+    const registered = dynComponents().some(def => def.type === type);
+    expect(errors.map(error => error.code)).toEqual(registered ? [] : ["unknown_component_type"]);
+  });
+
+  it("populates without writing and saves the unchanged JSON byte for byte", () => {
+    const node = nodeFor(type, { spacing: { space_above_below: "s" } });
+    const before = JSON.stringify(node);
+    const { client } = open(node);
+    expect(JSON.stringify(node)).toBe(before);
+    expect(client.changes()).toEqual([]);
+    const saved = client.collect(node);
+    expect(saved.changed).toBe(false);
+    expect(JSON.stringify(saved.record)).toBe(before);
+    expect(collect(load(node, { live: true }), spec.bindings, unexpected, unexpected))
+      .toEqual({ record: node, changed: false, paths: [] });
+  });
+
+  it("writes one spacing path, validates the setting, and removes it on Section gap", () => {
+    const id = entry + spacing;
+    const node = nodeFor(type, { spacing: { space_above_below: "s" } });
+    const savedText = JSON.stringify(node);
+    const validator = dynOptionGroups().find(group => group.key === "spacing")!;
+    expect(validator.forTypes).toBe("*");
+    const { client, field } = open(node);
+    const large = field(id).querySelectorAll("[data-insp-option]")
+      .find(button => button.getAttribute("data-insp-option") === "Extra large");
+    expect(large).toBeDefined();
+    large!.click();
+    const path = ALL_KEYS.find(def => def.id === "K6a-01")!.path;
+    const updated = nodeFor(type, { spacing: { space_above_below: "xl" } });
+    expect(validator.validate({ space_above_below: "xl" }, updated)).toEqual([]);
+    expect(client.changes().map(change => change.path)).toEqual([path]);
+    expect(client.collect(node)).toEqual({ changed: true, record: updated });
+    expect(JSON.stringify(node)).toBe(savedText);
+    const state = load(updated, { live: true });
+    touch(state, id);
+    const cleared = collect(state, spec.bindings, control => control === id ? "Section gap" : unexpected(control), unexpected);
+    expect(cleared).toEqual({ changed: true, paths: [path], record: nodeFor(type, { spacing: {} }) });
+  });
+
+  it("shows Custom (kept) for an unmatched stored choice and retains it", () => {
+    const node = nodeFor(type, { spacing: { space_above_below: "legacy-gap" } });
+    const before = JSON.stringify(node);
+    const { client, field } = open(node);
+    expect(field(entry + spacing).querySelector('[data-insp-custom-kept][aria-pressed="true"]')?.textContent)
+      .toBe("Custom (kept)");
+    expect(client.collect(node).changed).toBe(false);
+    expect(JSON.stringify(client.collect(node).record)).toBe(before);
+  });
+
+  // These positive save-path proofs run when L7a-14 / L7a-30 register the real component.
+  it.skipIf(!dynComponents().some(def => def.type === type))("accepts the edited library node through the real section validator", () => {
+    const node = nodeFor(type);
+    const id = entry + look;
+    const path = ALL_KEYS.find(def => def.id === key)!.path;
+    expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
+    const { client, field } = open(node);
+    field(id).querySelector(`[data-insp-option="${option}"]`)!.click();
+    expect(client.changes().map(change => change.path)).toEqual([path]);
+    const saved = client.collect(node);
+    expect(saved.changed).toBe(true);
+    expect(validateSectionContent({ components: [saved.record] }).errors).toEqual([]);
+  });
+});
+
+it("finds every PlanStages and Story key at the contracted record and path", () => {
+  const fields = {
+    PlanStages: { "K7a-61": "small_bar_fills", "K7a-62": "next_label", "K7a-63": "stages", "K7a-74": "tabs_look" },
+    Story: { "K7a-64": "logo_photo_slides", "K7a-65": "text_comes", "K7a-66": "photo_motion",
+      "K7a-67": "visitor_can", "K7a-68": "slides", "K7a-69": "look", "K7a-70": "story_bars" },
+  };
+  for (const [type, keys] of Object.entries(fields)) {
+    for (const [id, field] of Object.entries(keys)) {
+      expect(ALL_KEYS.find(def => def.id === id), id).toMatchObject({ record: "part-type:" + type, path: "props." + field });
+    }
+  }
+  expect(ALL_KEYS.find(def => def.id === "K6a-24")).toMatchObject({ record: "part", path: "props.dyn.show_as.pause_while_touched" });
+  expect(ALL_KEYS.find(def => def.id === "K7b-03")).toMatchObject({ record: "part", path: "props.dyn.motion.picture_motion" });
+});
+
+it("edits Timer Position through the registered Studio group and preserves its other stick settings", () => {
+  const stick = { to: "top", arrives: "slides", leave_room: false };
+  const node: Part = { type: "Timer", question_id: "offer", props: { timer_id: "offer", dyn: { stick } } };
+  const { client, field } = open(node);
+  const radios = field(position).querySelectorAll('input[type="radio"]');
+  expect(radios.filter(radio => !radio.parentNode!.hidden).map(radio => radio.parentNode!.textContent.trim()))
+    .toEqual(["In place", "Stuck to the top", "Stuck to the bottom"]);
+  expect(client.collect(node)).toEqual({ changed: false, record: node });
+  const choose = (edge: string) => {
+    const selected = radios.find(radio => radio.value === edge)!;
+    for (const radio of radios) radio.checked = radio === selected;
+    selected.fire("change");
+  };
+  choose("bottom");
+  const bottom = { ...stick, to: "bottom" };
+  const validator = dynOptionGroups().find(group => group.key === "stick")!;
+  expect(validator.validate(bottom, node)).toEqual([]);
+  expect(client.collect(node)).toEqual({ changed: true, record: { ...node, props: { ...node.props, dyn: { stick: bottom } } } });
+  choose("no");
+  expect(client.collect(node)).toEqual({ changed: true, record: { ...node, props: { ...node.props, dyn: {} } } });
+  expect(stick.to).toBe("top");
+
+  const legacy = { ...node, props: { ...node.props, dyn: { stick: { ...stick, to: "bottom_after_first" } } } };
+  const kept = open(legacy);
+  const selected = kept.field(position).querySelectorAll('input[type="radio"]').find(radio => radio.checked)!;
+  expect(selected.parentNode!.textContent.trim()).toBe("Custom (kept)");
+  expect(selected.disabled).toBe(true);
+  expect(kept.client.collect(legacy)).toEqual({ changed: false, record: legacy });
+});
+
+it("edits a Table cell without losing the neighbouring cell's picked answer", () => {
+  const goal = { text: "{{v:goal}} kg", spans: { goal: { var: "answer:goal_weight" } } };
+  const node = { type: "Table", question_id: "comparison", props: {
+    columns: ["Measure", "Goal"], rows: [[{ text: "Weight" }, goal]],
+  } };
+  expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
+  const { client, field } = open(node);
+  const input = field("part-table/content/rows").querySelector('input[type="text"]')!;
+  expect(input.value).toBe("Weight");
+  input.value = "Target weight";
+  input.fire("input");
+  const saved = client.collect(node);
+  expect(saved).toEqual({ changed: true, record: { ...node, props: { ...node.props, rows: [[{ text: "Target weight" }, goal]] } } });
+  expect(validateSectionContent({ components: [saved.record] }).errors).toEqual([]);
+});
+
+it("protects a live Scratch answer key while a cover pattern changes", () => {
+  const scratch = { cover: "accent", saved_as: "gift", hint: true };
+  const node = { type: "Stack", question_id: "gift", props: { dyn: { scratch } },
+    children: [{ type: "TextBlock", question_id: "message", props: { role: "body", text: "Your gift" } }] };
+  const pattern = "part-scratch/style/cover-pattern";
+  const state = load(node, { live: true });
+  touch(state, "part-scratch/action/saved-as");
+  touch(state, pattern);
+  const saved = collect(state, spec.bindings, id => id === pattern ? "Sparkles" : unexpected(id), unexpected);
+  expect(saved).toEqual({ changed: true, paths: ["props.dyn.scratch.cover_pattern"], record: {
+    ...node, props: { dyn: { scratch: { ...scratch, cover_pattern: "sparkles" } } },
+  } });
+  expect(validateSectionContent({ components: [saved.record] }).errors).toEqual([]);
+});
+
+it("edits the icon on older parts that store a glyph and hides it on the text-only error message", () => {
+  const id = "part-older/content/still-editable-on-four-older-types/icon-emoji-or-symbol";
+  for (const type of ["ReassuranceBadge", "SecureFormBadge", "SuccessState"]) {
+    const node = { type, question_id: "old_part", props: type === "SuccessState" ? { message: "Saved" } : { text: "Saved" } };
+    const { field, client } = open(node);
+    expect(field(id).hidden).toBe(false);
+    const glyph = field(id).querySelector("[data-insp-input]")!;
+    glyph.value = "✓";
+    glyph.fire("input");
+    const saved = client.collect(node);
+    expect(saved).toEqual({ changed: true, record: { ...node, props: { ...node.props, icon: "✓" } } });
+    expect(validateSectionContent({ components: [saved.record] }).errors).toEqual([]);
+  }
+  const error = { type: "ValidationError", question_id: "invalid", props: { text: "Try again" } };
+  const { field, client } = open(error);
+  expect(field(id).hidden).toBe(true);
+  expect(client.collect(error)).toEqual({ changed: false, record: error });
+});

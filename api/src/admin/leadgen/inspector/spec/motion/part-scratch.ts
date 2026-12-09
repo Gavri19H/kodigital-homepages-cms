@@ -1,9 +1,21 @@
+import { KEYS_6A } from "../../../../../public/leadgen/dynamic/keys/6a";
 import { L3_CONTAINER_TYPES } from "../../../../../public/leadgen/dynamic/l3/options";
 import { std } from "../../engine";
+import type { ScalarBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
 
 const entry = "part-scratch";
 const values = `${entry}/content/values-from-answers`;
+
+function scratchKey(id: string): ScalarBinding {
+  const key = KEYS_6A.find(def => def.id === id);
+  if (!key || key.record !== "part") throw new Error("Missing Scratch key " + id);
+  return {
+    kind: "scalar", owner: key.record, key: key.id, path: key.path, forTypes: L3_CONTAINER_TYPES,
+    ...(key.drawnStart !== undefined && { seed: "drawn" }),
+  };
+}
+const savedAs = scratchKey("K6a-40");
 
 export const part: EntrySpecPart = {
   entry,
@@ -15,6 +27,30 @@ export const part: EntrySpecPart = {
       forTypes: L3_CONTAINER_TYPES, absentOption: "",
     },
     [values]: { kind: "widget", widget: "values", covers: [values], owns: ["props.dyn.vars"] },
+    // dynamic/l3/options.ts:1089–1092,1106–1117,1144–1148.
+    [entry + "/style/cover-pattern"]: {
+      ...scratchKey("K6a-36"), absentOption: "Plain", valueMap: [
+        { option: "Stripes", stored: "stripes" }, { option: "Plain", stored: "plain" }, { option: "Sparkles", stored: "sparkles" },
+      ],
+    },
+    [entry + "/style/how-it-opens"]: {
+      ...scratchKey("K6a-35"), absentOption: "Scratch", valueMap: [
+        { option: "Scratch", stored: "scratch" }, { option: "Tap to flip", stored: "tap_flip" }, { option: "Tap to open", stored: "tap_open" },
+      ],
+    },
+    [entry + "/style/size"]: {
+      ...scratchKey("K6a-37"), absentOption: "Full width", valueMap: [
+        { option: "Small", stored: "small" }, { option: "Medium", stored: "medium" }, { option: "Full width", stored: "full_width" },
+      ],
+    },
+    [entry + "/animation/gift-appears"]: {
+      ...scratchKey("K6a-39"), valueMap: [{ option: "Pops", stored: "pops" }, { option: "Fades in", stored: "fades" }],
+    },
+    // dynamic/l3/options.ts:1122–1131. The scratch_revealed answer name is locked on live sections.
+    [entry + "/animation/opens-fully-when-scratched"]: {
+      ...scratchKey("K6a-38"), number: { min: 10, max: 90, step: 1 },
+    },
+    [entry + "/action/saved-as"]: { ...savedAs, absentOption: "", lock: { fields: [savedAs.path], when: "live" } },
     // dynamic/l3/options.ts:873–879 accepts a theme role or the first child picture as the required cover.
     [`${entry}/style/cover-colour`]: {
       kind: "scalar", owner: "part", path: "props.dyn.scratch.cover", key: "existing:props.dyn.scratch.cover",
@@ -27,23 +63,17 @@ export const part: EntrySpecPart = {
     },
   },
   pendingReasons: {
-    [`${entry}/content/under-the-cover`]: "NEEDS: L6a-26 to validate K6a-34.",
+    [`${entry}/content/under-the-cover`]: "NEEDS: L1-G4-21. K6a-34 requires a matching text or picture child distinct from the cover (dynamic/l3/options.ts:1134–1143).",
     [`${entry}/content/hidden-text`]: "NEEDS: a child text editor. The revealed copy belongs to the container's text parts.",
     [`${entry}/content/cover`]: "NEEDS: a cover picker that keeps the current theme role and offers A picture when the container has an ImageBlock.",
     [`${entry}/content/advanced/saved-looks`]: "NEEDS: Studio actions to apply and save a Scratch card look.",
-    [`${entry}/style/how-it-opens`]: "NEEDS: L6a-23 to validate K6a-35.",
-    [`${entry}/style/cover-pattern`]: "NEEDS: L6a-22 to validate K6a-36.",
-    [`${entry}/style/size`]: "NEEDS: L6a-26 to validate K6a-37.",
     [`${entry}/style/more-placement/height`]: "NEEDS: a placement editor that reads the custom height from dragging the edge.",
     [`${entry}/style/more-placement/side-by-side-with-the-next-part`]: "NEEDS: a placement action that puts both neighbouring parts in the same row.",
     [`${entry}/style/look-for-the-whole-funnel`]: "NEEDS: a Scratch card destination in FUNNEL_DEFAULT_TARGETS.",
-    [`${entry}/animation/opens-fully-when-scratched`]: "NEEDS: L6a-25 to validate K6a-38.",
     [`${entry}/animation/celebrate-on-reveal`]: "NEEDS: a stored Stars choice. The confetti field accepts only a boolean.",
-    [`${entry}/animation/gift-appears`]: "NEEDS: L6a-23 to validate K6a-39.",
     [`${entry}/action/when-revealed`]: "NEEDS: L6a-24 (K6a-42) and an action picker that keeps the destination with the action and handles the existing pop-up field.",
     [`${entry}/action/price-list`]: "NEEDS: L6a-24 (K6a-42) and the selected funnel's price-list picker.",
     [`${entry}/action/pop-up`]: "NEEDS: the quote's pop-up picker from dynamic/l3/container.ts:515–553. It supplies section IDs for scratch.popup.",
-    [`${entry}/action/saved-as`]: "NEEDS: L6a-25 to validate K6a-40.",
     [`${entry}/action/events-it-sends`]: "NEEDS: a link to the selected quote's Event plan in its Connectors tab.",
   },
   typeMap: {
