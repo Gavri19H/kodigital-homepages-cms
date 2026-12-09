@@ -1,3 +1,4 @@
+import { readVehicleSource } from "../../../../leadgen/vehicles/props";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { isChoiceType, L2_LABEL_TYPES } from "./shared/answer-label";
 import { CHOICE_LOOK_KEY, choiceLookCss } from "./shared/choice-look-css";
@@ -20,7 +21,7 @@ function readChoiceLook(raw: unknown, node: Record<string, unknown>, issues: Dyn
     return undefined;
   }
   const look: ChoiceLook = {};
-  const { label, phone_cols, subtitles } = raw;
+  const { label, phone_cols, subtitles, car_look } = raw;
   if (label === "hidden") look.label = label;
   else if (label !== undefined) issues.push(invalid("label", "Show the question label or hide it."));
   // Every answer part can hide its label; columns and subtitles are choice-only.
@@ -31,6 +32,15 @@ function readChoiceLook(raw: unknown, node: Record<string, unknown>, issues: Dyn
     : "Columns on phones can be picked for answer choices only."));
   if (subtitles === true && (SUBTITLE_TYPES as readonly unknown[]).includes(node.type)) look.subtitles = true;
   else if (subtitles !== undefined) issues.push(invalid("subtitles", "Subtitles can be turned on for answer buttons only."));
+  if (car_look !== undefined) {
+    if (typeof node.type !== "string" || readVehicleSource(node.type, node.props) === null) {
+      issues.push(invalid("car_look", "The car look is for car-database questions only."));
+    } else if (car_look === "logo_tiles" || car_look === "buttons" || car_look === "dropdown" || car_look === "list_circles") {
+      look.car_look = car_look;
+    } else {
+      issues.push(invalid("car_look", "Choose Logo tiles, Buttons, Dropdown or List with circles."));
+    }
+  }
   if (!Object.keys(look).length) {
     if (!issues.length) issues.push(invalid("", "Choose at least one answer layout setting or clear them."));
     return undefined;
@@ -58,6 +68,7 @@ export const groups: DynOptionGroupDef[] = [
         ...(look.label && { "data-l2-label": look.label }),
         ...(look.phone_cols && { "data-l2-phone-cols": String(look.phone_cols) }),
         ...(look.subtitles && { "data-l2-subtitles": "" }),
+        ...(look.car_look && { "data-l2-look": look.car_look }),
       };
     },
   },

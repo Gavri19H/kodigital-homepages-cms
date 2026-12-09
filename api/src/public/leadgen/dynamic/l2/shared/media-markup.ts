@@ -2,17 +2,21 @@ import { escapeHtml } from "../../../../../editor/sanitize";
 import type { AnswerMedia, AnswerMediaItem } from "./types";
 
 export const MEDIA_SIZE_PX = { s: 24, m: 32, l: 48, xl: 72 } as const satisfies Record<AnswerMedia["size"], number>;
+// Fill uses the column's actual width in CSS. Its intrinsic image size is the default funnel content width.
+export const TILE_SIZE_PX = { small: 96, medium: 160, large: 240, fill_row: 600 } as const;
+export type TileSize = keyof typeof TILE_SIZE_PX;
 
 export interface PublicMediaItem extends Pick<AnswerMediaItem, "kind" | "emoji" | "alt"> {
   svg?: string;
   src?: string;
 }
 
-export interface PublicAnswerMedia extends Omit<AnswerMedia, "items"> {
+export interface PublicAnswerMedia extends Partial<Omit<AnswerMedia, "items">> {
+  tile_size?: TileSize;
   items?: Record<string, PublicMediaItem>;
 }
 
-export function mediaHtml(item: PublicMediaItem, size: AnswerMedia["size"]): string {
+export function mediaHtml(item: PublicMediaItem, size: AnswerMedia["size"], tileSize?: TileSize): string {
   let content: string;
   switch (item.kind) {
     case "emoji":
@@ -24,7 +28,7 @@ export function mediaHtml(item: PublicMediaItem, size: AnswerMedia["size"]): str
       break;
     case "picture": {
       if (!item.src) return "";
-      const px = MEDIA_SIZE_PX[size];
+      const px = tileSize === undefined ? MEDIA_SIZE_PX[size] : TILE_SIZE_PX[tileSize];
       content = `<img src="${escapeHtml(item.src)}" loading="lazy" decoding="async" width="${px}" height="${px}" alt="${escapeHtml(item.alt ?? "")}">`;
       break;
     }
@@ -35,7 +39,7 @@ export function mediaHtml(item: PublicMediaItem, size: AnswerMedia["size"]): str
   return content ? `<span class="lg-l2-media" data-l2-media="${item.kind}" aria-hidden="${hidden}">${content}</span>` : "";
 }
 
-export function mediaCss(): string {
+export function mediaCss(includeTiles = false): string {
   const group = ":is(.lg-answer-group,.lg-card-grid)";
   const media = ":is(.lg-l2-media,.lg-card-icon:not(:empty),.lg-card-img)";
   const picture = ":is([data-l2-media=picture],.lg-card-img)";
@@ -49,7 +53,7 @@ export function mediaCss(): string {
     `${group}[data-l2-size=${size}]{--lg-l2-size:${px}px}`,
   ).join("");
 
-  return sizes + `
+  const css = sizes + `
 ${placed} > ${choice} {display:flex;flex-direction:row;align-items:center}
 ${sides} > ${choice}:dir(rtl) {flex-direction:row-reverse}
 ${sides} > ${choice}:has(> ${subtitle}) {flex-wrap:wrap}
@@ -81,5 +85,38 @@ ${background} > [data-lg-choice] > ${media} {
 ${background}[data-l2-bleed] > [data-lg-choice] > ${media} {padding:0}
 ${background} ${media} > :is(svg,img) {width:100%;height:100%}
 ${background} .lg-card-img {object-fit:cover!important}
+`;
+  if (!includeTiles) return css;
+
+  const tiled = `${group}[data-l2-tile]`;
+  // A per-answer override replaces the native image, even if the override is an icon.
+  const withPhoto = ":is(:has(> [data-l2-media=picture]),:has(> .lg-card-img):not(:has(> .lg-l2-media)))";
+  const photoChoice = `:is(.lg-card,.lg-btn)[data-lg-choice]${withPhoto}`;
+  const tile = `${tiled} > ${photoChoice}`;
+  const title = ":is(.lg-card-title,.lg-tscard-title)";
+  // Keep a theme's selected-band colour more specific than the resting bar.
+  const bar = `${tiled} > :where(${photoChoice}) > ${title}`;
+  const textButton = `${tile}.lg-btn-answer:not(.lg-tscard)`; // Its label is a bare text node.
+  const widths = Object.entries(TILE_SIZE_PX).map(([size, px]) =>
+    `${group}[data-l2-tile=${size}]{--lg-l2-tile-width:${size === "fill_row" ? "100%" : `${px}px`}}`,
+  ).join("");
+  return css + widths + `
+${tile} {
+  display:flex;flex-flow:column nowrap;align-items:stretch;justify-content:flex-start;justify-self:center;
+  box-sizing:border-box;width:var(--lg-l2-tile-width);min-width:0;max-width:100%;padding:0;gap:0;overflow:hidden
+}
+${tile} > ${picture} {
+  position:relative;inset:auto;z-index:auto;opacity:1;order:-1;flex:none;box-sizing:border-box;
+  width:100%;max-width:100%;height:auto;max-height:none;aspect-ratio:1;margin:0;padding:0;object-fit:cover!important
+}
+${tile} > [data-l2-media=picture] > img {position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover}
+${tiled} > [data-lg-choice]:has(> .lg-l2-media) > :is(.lg-card-icon,.lg-card-img,.lg-card-img-placeholder) {display:none}
+${bar},${textButton} {
+  background:var(--lg-dyn-role-brand_primary,var(--lg-role-brand_primary,var(--lg-primary)));
+  color:var(--lg-dyn-role-button_primary_text,var(--lg-role-button_primary_text,var(--lg-card)));
+  text-align:center;white-space:normal;overflow-wrap:anywhere
+}
+${tile} > ${title} {box-sizing:border-box;width:100%;padding:.5em .75em}
+${textButton} {row-gap:.5em;padding-bottom:.5em}
 `;
 }

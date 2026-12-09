@@ -2,7 +2,9 @@ import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
 import { LEADGEN_ICONS, leadgenIconSvg } from "../../components/icons.generated";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { choiceLookCss, usesChoiceLook } from "./choice-look";
-import { MEDIA_SIZE_PX, mediaCss, type PublicAnswerMedia, type PublicMediaItem } from "./shared/media-markup";
+import {
+  MEDIA_SIZE_PX, TILE_SIZE_PX, mediaCss, type PublicAnswerMedia, type PublicMediaItem, type TileSize,
+} from "./shared/media-markup";
 import { L2_CHOICE_TYPES, L2_KEYS, type AnswerMedia } from "./shared/types";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -15,6 +17,10 @@ function hasText(value: unknown): value is string {
 
 function isSize(value: unknown): value is AnswerMedia["size"] {
   return typeof value === "string" && Object.hasOwn(MEDIA_SIZE_PX, value);
+}
+
+function isTileSize(value: unknown): value is TileSize {
+  return typeof value === "string" && Object.hasOwn(TILE_SIZE_PX, value);
 }
 
 function issue(issues: DynIssue[], path: string, message: string): undefined {
@@ -65,11 +71,18 @@ function hasNativeMedia(type: unknown, choice: Record<string, unknown>): boolean
 
 function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue[]): PublicAnswerMedia | undefined {
   if (!isRecord(raw)) return issue(issues, "", "Choose how to display answer media.");
-  const { place, size, bleed, items } = raw;
-  if (place !== "left" && place !== "right" && place !== "top" && place !== "background") {
+  const { place, size, bleed, items, tile_size } = raw;
+  if (tile_size !== undefined && !isTileSize(tile_size)) {
+    return issue(issues, "tile_size", "Choose Small, Medium, Large or Fill the row for the picture tiles.");
+  }
+  // Tile size can be the first setting saved on a native picture grid.
+  if ((place !== undefined || tile_size === undefined)
+    && place !== "left" && place !== "right" && place !== "top" && place !== "background") {
     return issue(issues, "place", "Choose left, right, top or background for the answer media.");
   }
-  if (!isSize(size)) return issue(issues, "size", "Choose a small, medium, large or extra-large media size.");
+  if ((size !== undefined || tile_size === undefined) && !isSize(size)) {
+    return issue(issues, "size", "Choose a small, medium, large or extra-large media size.");
+  }
   if (bleed !== undefined && bleed !== true) return issue(issues, "bleed", "Turn picture bleed on or clear the setting.");
   if (items !== undefined && !isRecord(items)) return issue(issues, "items", "Choose media for each answer separately.");
   const entries = Object.entries(items ?? {});
@@ -92,10 +105,15 @@ function readMedia(raw: unknown, node: Record<string, unknown>, issues: DynIssue
       issue(issues, path, `No answer has the saved value “${key}”. Choose an answer from this question.`);
       continue;
     }
-    const result = readItem(item, size, path, label, issues);
+    const result = readItem(item, size ?? "m", path, label, issues);
     if (result) projected[key] = result;
   }
-  const layout = { place, size, ...(bleed === true && { bleed }) } satisfies PublicAnswerMedia;
+  const layout = {
+    ...(place && { place }),
+    ...(size && { size }),
+    ...(bleed === true && { bleed }),
+    ...(tile_size && { tile_size }),
+  } satisfies PublicAnswerMedia;
   if (Object.keys(projected).length) return { ...layout, items: projected };
   if (grid && choices.some(choice => hasNativeMedia(node.type, choice))) return layout;
   return undefined;
@@ -119,22 +137,25 @@ export const groups: DynOptionGroupDef[] = [
       const media = readMedia(value, node, []);
       if (!media) return {};
       return {
-        "data-l2-place": media.place,
-        "data-l2-size": media.size,
+        ...(media.place && { "data-l2-place": media.place }),
+        ...(media.size && { "data-l2-size": media.size }),
         ...(media.bleed === true && { "data-l2-bleed": "" }),
+        ...(media.tile_size && { "data-l2-tile": media.tile_size }),
       };
     },
   },
 ];
 
-function usesAnswerMedia(nodes: unknown): boolean {
+function usesAnswerMedia(nodes: unknown, tilesOnly = false): boolean {
   if (!Array.isArray(nodes)) return false;
   return nodes.some(node => {
     if (!isRecord(node)) return false;
     const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
-    if (dyn && Object.hasOwn(dyn, L2_KEYS.media) && (L2_CHOICE_TYPES as readonly unknown[]).includes(node.type)
-      && readMedia(dyn[L2_KEYS.media], node, []) !== undefined) return true;
-    return usesAnswerMedia(node.children);
+    if (dyn && Object.hasOwn(dyn, L2_KEYS.media) && (L2_CHOICE_TYPES as readonly unknown[]).includes(node.type)) {
+      const value = dyn[L2_KEYS.media];
+      if ((!tilesOnly || (isRecord(value) && value.tile_size !== undefined)) && readMedia(value, node, [])) return true;
+    }
+    return usesAnswerMedia(node.children, tilesOnly);
   });
 }
 
@@ -145,5 +166,6 @@ function usesLook(nodes: unknown): boolean {
 // Answer-media and answer-layout rules for a script-free admin preview of
 // these components; "" when no component uses either.
 export function answerMediaPreviewCss(nodes: unknown): string {
-  return (usesAnswerMedia(nodes) ? mediaCss() : "") + (usesLook(nodes) ? choiceLookCss() : "");
+  const tiles = usesAnswerMedia(nodes, true);
+  return (tiles || usesAnswerMedia(nodes) ? mediaCss(tiles) : "") + (usesLook(nodes) ? choiceLookCss() : "");
 }
