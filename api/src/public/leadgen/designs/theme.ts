@@ -1332,7 +1332,10 @@ export interface EffectiveCardDefaults {
   shadow: string;
 }
 
+const FOLLOW_THEME_STASH = Symbol("lgFollowTheme");
+
 export interface EffectiveTokens {
+  readonly [FOLLOW_THEME_STASH]?: boolean;
   design: EffectiveFunnelDesign;
   roles: Record<FunnelTokenRole, string>;
   typography: EffectiveTypography;
@@ -1349,6 +1352,10 @@ export interface EffectiveTokens {
   // shapes — strictly additive, no existing reader is affected).
   theme_controls?: ThemeRecordControls;
   theme_typography?: ThemeRecordTypography;
+}
+
+export function followTheme(tokens: EffectiveTokens): boolean {
+  return tokens[FOLLOW_THEME_STASH] === true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1440,6 +1447,7 @@ export function resolveTokens(
       roles[role] = baseTokenForRole(baseDesign, role);
     }
   }
+  const followsTheme = record !== null || isDarkPage(roles.page_background);
 
   // R2 P8 M2 / S3.6 — TWO ROLES THAT DID NOT PAINT WHAT THEY NAME.
   //
@@ -1898,6 +1906,8 @@ export function resolveTokens(
     const inlineControls = inlineThemeControls(theme);
     if (inlineControls !== undefined) result.theme_controls = inlineControls;
   }
+  // Keep the renderer's decision on the resolved tokens, outside the public JSON.
+  Object.defineProperty(result, FOLLOW_THEME_STASH, { value: followsTheme });
   return result;
 }
 
@@ -2546,6 +2556,19 @@ function channelLuminance(byte: number): number {
   return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 }
 
+function relativeLuminance(rgb: [number, number, number]): number {
+  return (
+    0.2126 * channelLuminance(rgb[0]) +
+    0.7152 * channelLuminance(rgb[1]) +
+    0.0722 * channelLuminance(rgb[2])
+  );
+}
+
+function isDarkPage(background: string): boolean {
+  const rgb = parseHexColor(background);
+  return rgb !== null && relativeLuminance(rgb) < 0.4;
+}
+
 export interface ContrastVerdict {
   ratio: number; // e.g. 4.52 (rounded to 2 decimals)
   passes: boolean; // ratio >= WCAG_AA_MIN_CONTRAST
@@ -2555,12 +2578,8 @@ export function contrastRatioAA(fg: string, bg: string): ContrastVerdict | null 
   const f = parseHexColor(fg);
   const b = parseHexColor(bg);
   if (f === null || b === null) return null;
-  const lum = (rgb: [number, number, number]): number =>
-    0.2126 * channelLuminance(rgb[0]) +
-    0.7152 * channelLuminance(rgb[1]) +
-    0.0722 * channelLuminance(rgb[2]);
-  const lf = lum(f);
-  const lb = lum(b);
+  const lf = relativeLuminance(f);
+  const lb = relativeLuminance(b);
   const ratio = (Math.max(lf, lb) + 0.05) / (Math.min(lf, lb) + 0.05);
   const rounded = Math.round(ratio * 100) / 100;
   return { ratio: rounded, passes: rounded >= WCAG_AA_MIN_CONTRAST };
