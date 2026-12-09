@@ -8,6 +8,8 @@ const MODES = ["buy", "one_tap"] as const;
 const PLAN_LOOKS = ["theme", "cards", "list", "tabs"] as const;
 const BADGE_LOOKS = ["pill", "square_tag", "text_only"] as const;
 const UNPICKED_BADGE_COLOURS = ["same_colour", "grey"] as const;
+const PLAN_COLUMNS = ["one_under_another", "side_side"] as const;
+const PLAN_PICK_MOTIONS = ["none", "pop", "glow"] as const;
 const CARD_FIELD_LOOKS = ["funnel_default", "boxed", "filled"] as const;
 const PRICES_SHOWN = ["per_day", "per_week", "total"] as const;
 const PARTS = [
@@ -71,6 +73,8 @@ export interface CheckoutProps {
   plan_cards_look?: {
     badge_look?: (typeof BADGE_LOOKS)[number];
     unpicked_badge_colour?: (typeof UNPICKED_BADGE_COLOURS)[number];
+    columns_desktop?: (typeof PLAN_COLUMNS)[number];
+    plan_picked?: (typeof PLAN_PICK_MOTIONS)[number];
   };
   products?: string[];
   addon_look?: { steps_shown: "hidden" | "shown" };
@@ -171,7 +175,7 @@ function readPlanCardsLook(value: unknown, issues?: DynIssue[]): CheckoutProps["
     issue(issues, path, "Choose how the plan cards look.");
     return;
   }
-  checkFields(value, ["badge_look", "unpicked_badge_colour"], path, issues);
+  checkFields(value, ["badge_look", "unpicked_badge_colour", "columns_desktop", "plan_picked"], path, issues);
   const look: NonNullable<CheckoutProps["plan_cards_look"]> = {};
   const badge = BADGE_LOOKS.find(choice => choice === value.badge_look);
   if (badge) look.badge_look = badge;
@@ -179,6 +183,12 @@ function readPlanCardsLook(value: unknown, issues?: DynIssue[]): CheckoutProps["
   const colour = UNPICKED_BADGE_COLOURS.find(choice => choice === value.unpicked_badge_colour);
   if (colour) look.unpicked_badge_colour = colour;
   else if (value.unpicked_badge_colour !== undefined) issue(issues, `${path}.unpicked_badge_colour`, "Choose Same colour or Grey for plans not picked.");
+  const columns = PLAN_COLUMNS.find(choice => choice === value.columns_desktop);
+  if (columns) look.columns_desktop = columns;
+  else if (value.columns_desktop !== undefined) issue(issues, `${path}.columns_desktop`, "Choose One under another or Side by side for desktop.");
+  const motion = PLAN_PICK_MOTIONS.find(choice => choice === value.plan_picked);
+  if (motion) look.plan_picked = motion;
+  else if (value.plan_picked !== undefined) issue(issues, `${path}.plan_picked`, "Choose None, Pop or Glow when a plan is picked.");
   return Object.keys(look).length ? look : undefined;
 }
 

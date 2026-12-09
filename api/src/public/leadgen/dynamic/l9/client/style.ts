@@ -89,6 +89,37 @@ ${grey}${textOnly} ${unpicked} [data-l9-badge]{color:var(--lg-dyn-ink-checkout-c
 `;
 }
 
+export function installPlanCardStyle(host: HTMLElement): void {
+  if (document.getElementById("lg-plan-card-style")) return;
+  const desktop = getComputedStyle(host).getPropertyValue("--lg-bp-desktop-min").trim() || "768px";
+  const columns = '[data-l9-columns-desktop="side_side"]';
+  const grid = columns + " .l9-plans";
+  const circle = '[data-l9-selected="circle_left"] [data-l9-mode="buy"] .l9-cards';
+  const sheet = appendElement(document.head, "style");
+  sheet.setAttribute("id", "lg-plan-card-style");
+  // Explicit columns override the auto-fit tracks, including the more specific headed three-card rule.
+  // The checked border and left radio follow walk 6620ff0, src/client/controller.ts:1746 (makePlans).
+  sheet.textContent = `
+${grid}{display:grid;grid-template-columns:minmax(0,1fr)!important}
+${columns} .l9-tabs{overflow:visible}
+${columns} .l9-cards .l9-row{grid-template-columns:minmax(0,1fr)}
+${columns} .l9-cards [data-l9-popular]{max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+@media (min-width: ${desktop}){
+${grid}{grid-template-columns:none!important;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+${grid} > [data-l9-heading]{grid-row:1;grid-column:var(--l9-plan-column)}
+${grid}:has(> [data-l9-heading]) > [data-l9-plan]{grid-row:2}
+}
+${circle} .l9-row{position:relative;grid-template-columns:minmax(0,1fr);padding-inline-start:calc(1.15em + var(--lg-space-sm))}
+${circle} .l9-dot{position:absolute;inset-inline-start:0;top:50%;transform:translateY(-50%)}
+${circle} [aria-checked=true]{border-color:${role("accent")}}
+[data-l9-pick-motion="pop"]{animation:l9-plan-pop 200ms ease-out}
+[data-l9-pick-motion="glow"]{animation:l9-plan-glow 320ms ease-out}
+@keyframes l9-plan-pop{50%{transform:scale(1.035)}}
+@keyframes l9-plan-glow{50%{box-shadow:0 0 .65em .12em ${role("accent")}}}
+@media (prefers-reduced-motion: reduce){[data-l9-pick-motion]{animation:none}}
+`;
+}
+
 export function installOneTapStyle(): void {
   appendElement(document.head, "style").textContent = `
 [data-l9-mode=one_tap] .l9-plans:not(.l9-tabs){flex-direction:column;gap:var(--lg-space-md)}

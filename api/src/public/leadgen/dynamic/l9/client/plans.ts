@@ -1,6 +1,6 @@
 import { appliedExtraKey, choosePlan, chosenPlan, extraFor, keyedValues, type OfferSource, type OfferState } from "./offer";
 import { formatMoney, perUnit, productPrice, type OfferProduct, type PriceShown } from "./price";
-import { appendElement, installPlanBadgeStyle } from "./style";
+import { appendElement, installPlanBadgeStyle, installPlanCardStyle } from "./style";
 
 // Browser projection of the Checkout settings used by the plan picker.
 export type CheckoutProps = {
@@ -11,6 +11,8 @@ export type CheckoutProps = {
   plan_cards_look?: {
     badge_look?: "pill" | "square_tag" | "text_only";
     unpicked_badge_colour?: "same_colour" | "grey";
+    columns_desktop?: "one_under_another" | "side_side";
+    plan_picked?: "none" | "pop" | "glow";
   };
   products?: string[];
   picked_first?: string;
@@ -74,6 +76,13 @@ export function renderPlans(
   const tabs = look === "tabs";
   const addon = props.mode === "one_tap";
   const buyCards = look === "cards" && !addon;
+  const circleLeft = buyCards && document.documentElement.getAttribute("data-l9-selected") === "circle_left";
+  const sideBySide = props.plan_cards_look?.columns_desktop === "side_side";
+  const motion = props.plan_cards_look?.plan_picked;
+  const animatePick = motion === "pop" || motion === "glow";
+  if (sideBySide) host.setAttribute("data-l9-columns-desktop", "side_side");
+  else host.removeAttribute("data-l9-columns-desktop");
+  if (sideBySide || animatePick || circleLeft) installPlanCardStyle(host);
   const selectedAttr = tabs ? "aria-selected" : "aria-checked";
   const group = appendElement(host, "div");
   group.className = "l9-plans l9-" + look;
@@ -89,11 +98,21 @@ export function renderPlans(
     panel.tabIndex = 0;
   }
 
-  function select(product: OfferProduct): void {
+  function select(product: OfferProduct, fromTap = false): void {
     tapped.push(product.key);
     choosePlan(state, product.key);
     // All views redraw together. Keep focus in the picker the visitor used.
-    host.querySelector<HTMLElement>("[" + selectedAttr + "=true]")?.focus();
+    const button = host.querySelector<HTMLElement>("[" + selectedAttr + "=true]");
+    button?.focus();
+    if (fromTap && animatePick && product !== picked && button?.dataset.l9Plan === product.key) {
+      if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      button.setAttribute("data-l9-pick-motion", motion);
+      const clearMotion = (event: AnimationEvent) => {
+        if (event.target === button && event.animationName === "l9-plan-" + motion) button.removeAttribute("data-l9-pick-motion");
+      };
+      button.addEventListener("animationend", clearMotion);
+      button.addEventListener("animationcancel", clearMotion);
+    }
   }
 
   function part(parent: HTMLElement, name: string, text?: string, tag: "b" | "s" | "span" = "span") {
@@ -110,14 +129,18 @@ export function renderPlans(
     const name = item.name ?? product.name;
     const selected = product === picked;
     // The plan's heading sits above its card; with tabs, at the top of the picked plan's panel.
-    if (!panel || selected) part(panel ?? group, "heading", item.heading);
+    if (!panel || selected) {
+      const heading = part(panel ?? group, "heading", item.heading);
+      // A plan can have a heading even when the columns on either side do not.
+      if (heading && sideBySide && !panel) heading.setAttribute("style", "--l9-plan-column:" + (index + 1));
+    }
     const button = appendElement(group, "button");
     button.type = "button";
     button.dataset.l9Plan = key;
     button.setAttribute("role", tabs ? "tab" : "radio");
     button.setAttribute(selectedAttr, String(selected));
     button.tabIndex = selected ? 0 : -1;
-    button.onclick = () => select(product);
+    button.onclick = () => select(product, true);
     button.onkeydown = event => {
       const moves: Record<string, number> = {
         ArrowLeft: index - 1, ArrowRight: index + 1,
@@ -147,7 +170,7 @@ export function renderPlans(
     if (addon) part(ribbons, "badge", badge);
 
     const row = span(details, "l9-row");
-    if (!tabs && (look === "list" || addon)) span(row, "l9-dot").setAttribute("aria-hidden", "true");
+    if (!tabs && (look === "list" || addon || circleLeft)) span(row, "l9-dot").setAttribute("aria-hidden", "true");
     if (item.media) {
       const image = appendElement(row, "img");
       image.loading = "lazy";
