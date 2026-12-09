@@ -20,7 +20,13 @@ type InputPart = LgComponentConfig & {
     input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands" };
     date_look?: { look?: "day_month_year_boxes" | "scroll_wheels" | "calendar_on_page" | "year_only" };
     group_look?: { look?: "label_left_right" | "label_above" | "two_per_row" | "labels_inside" | "underline"; line_between_questions?: boolean };
-    slider_look?: { number_format?: string; look?: "ruler"; while_dragging?: "none" | "number_counts" | "handle_grows" };
+    slider_look?: {
+      number_format?: string;
+      look?: "ruler";
+      while_dragging?: "none" | "number_counts" | "handle_grows";
+      value_shown?: "big_above" | "bubble_over_handle" | "hidden";
+      track_thickness?: "thin" | "medium" | "thick";
+    };
     answer_motion?: { lookup_fills_boxes?: LookupMotion };
     messages?: { if_not_answered?: string };
   };
@@ -203,6 +209,25 @@ const rulerCss = `
 .l1-slider-ruler{position:absolute;top:calc(100% + var(--lg-space-xs,.25rem));left:0;right:0;height:.5rem;pointer-events:none;color:var(--lg-dyn-role-text_muted,var(--lg-role-text_muted,currentColor))}
 .l1-slider-ruler>span{position:absolute;top:0;height:65%;border-left:1px solid currentColor}
 .l1-slider-ruler>span:nth-child(5n+1),.l1-slider-ruler>span:last-child{height:100%}
+`;
+
+// styles.ts:1353 supplies the native pill. Mirror its close-pair offset
+// (styles.ts:1425) above the handles when the operator chooses the bubble.
+const bubbleCss = `
+.l1-slider-bubble-row{display:flex;direction:ltr;pointer-events:none}
+.l1-slider-bubble-row::before,.l1-slider-bubble-row::after{content:"";flex-basis:0}
+.l1-slider-bubble-row::before{flex-grow:var(--l1-slider-position)}
+.l1-slider-bubble-row::after{flex-grow:calc(100 - var(--l1-slider-position))}
+.l1-slider-bubble-row>.lg-range-value.lg-range-handle-value{
+  position:static;transform:none;flex:none;box-sizing:border-box;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+  margin:0 0 calc(var(--l1-thumb-height) / 2 + var(--lg-space-sm));font-family:inherit;
+  background:var(--lg-dyn-role-button_primary_bg,var(--lg-role-button_primary_bg,var(--lg-primary)));
+  color:var(--lg-dyn-role-button_primary_text,var(--lg-role-button_primary_text,var(--lg-card)))
+}
+.lg-range.l1-slider-bubbles .lg-range-handle .lg-range-handle-value{top:auto;bottom:calc(100% + var(--lg-space-sm))}
+@container lg-range-fill (max-width:96px){
+  .lg-range.l1-slider-bubbles .lg-range-handle-min .lg-range-handle-value{bottom:calc(100% + var(--lg-space-sm) + var(--lg-space-xl))}
+}
 `;
 
 function addSliderStyles(marker: string, rules: string): void {
@@ -390,19 +415,67 @@ function bindSliderDrag(surface: HTMLElement, start: () => () => void, reduced?:
   });
 }
 
+function decorateSliderValues(el: HTMLElement, track: HTMLElement, display: "bubble_over_handle" | "hidden",
+  rails: HTMLInputElement[], labels: NodeListOf<HTMLElement>, format?: (value: number) => string) {
+  const big = el.querySelector<HTMLElement>(".lg-range-value");
+  const fill = track.querySelector<HTMLElement>(".lg-range-fill");
+  if (display === "hidden") {
+    labels.forEach(label => { label.hidden = true; });
+  } else {
+    addSliderStyles("data-l1-slider-bubble-styles", bubbleCss);
+    el.classList.add("l1-slider-bubbles");
+    if (big) {
+      // Keep render.ts:158's actual write target. In flow above the track its
+      // full height clears the label (or the stepper buttons), even if it wraps.
+      const row = document.createElement("div");
+      row.className = "l1-slider-bubble-row";
+      track.before(row);
+      row.appendChild(big);
+      track.style.marginTop = ""; // The row now provides the stepper's clearance (presets.ts:1440).
+      big.classList.add("lg-range-handle-value");
+      big.style.color = "";
+      big.style.fontFamily = "";
+      big.style.setProperty("--l1-thumb-height", getComputedStyle(track.querySelector(".lg-range-handle")!).height);
+      big.setAttribute("aria-hidden", "true");
+      big.dir = "auto";
+    }
+  }
+  return () => {
+    // Split only the space left over after the pill. At 0 or 100 all that
+    // space goes to one side, so even a long formatted value stays on-card.
+    if (display === "bubble_over_handle" && big && fill) {
+      el.style.setProperty("--l1-slider-position", String(parseFloat(fill.style.width)));
+    }
+    rails.forEach((rail, i) => {
+      const text = format ? format(Number(rail.getAttribute("aria-valuenow"))) : labels[i]!.textContent;
+      rail.setAttribute("aria-valuetext", text ?? "");
+    });
+  };
+}
+
 function decorateSlider(part: InputPart, el: HTMLElement) {
   const look = part.dyn?.slider_look;
   if (!look || wiredSliders.has(el)) return;
   const motion = look.while_dragging;
-  if (!look.number_format && look.look !== "ruler" && motion !== "number_counts" && motion !== "handle_grows") return;
+  const track = el.querySelector<HTMLElement>(".lg-range-track");
+  const display = track && (look.value_shown === "bubble_over_handle" || look.value_shown === "hidden") ? look.value_shown : undefined;
+  const scale = look.track_thickness === "thin" ? 0.5 : look.track_thickness === "thick" ? 2 : 1;
+  if (!display && !(track && scale !== 1) && !look.number_format && look.look !== "ruler" &&
+      motion !== "number_counts" && motion !== "handle_grows") return;
   const rails = Array.from(el.querySelectorAll<HTMLInputElement>(".lg-range-input"));
   if (!rails.length) return;
   wiredSliders.add(el);
+  if (track && scale !== 1) {
+    // styles.ts:1306–1333 gives the fill 100% height and centres the handle
+    // at 50%. Scaling just the theme's track height preserves that geometry.
+    track.style.setProperty("--l1-track-height", getComputedStyle(track).height);
+    track.style.height = "calc(var(--l1-track-height) * " + scale + ")";
+  }
   const reduced = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : undefined;
   const dial = el.querySelector<HTMLElement>(".lg-range-radial-outer");
   if (look.look === "ruler") {
-    const track = dial ?? el.querySelector<HTMLElement>(".lg-range-track");
-    if (track) decorateRuler(track, rails[0]!);
+    const surface = dial ?? track;
+    if (surface) decorateRuler(surface, rails[0]!);
   }
   if (motion === "handle_grows") {
     addSliderStyles("data-l1-slider-styles", sliderCss);
@@ -415,12 +488,21 @@ function decorateSlider(part: InputPart, el: HTMLElement) {
       }, reduced);
     });
   }
-  if (!look.number_format && motion !== "number_counts") return;
+  if (!display && !look.number_format && motion !== "number_counts") return;
   const formatter = look.number_format ? sliderFormatter(part, el, rails, look.number_format) : undefined;
   const labels = el.querySelectorAll<HTMLElement>(".lg-range-value,.lg-range-handle-value");
   const prefix = el.getAttribute("data-currency") ?? "";
   const keys = rails.map(rail => part.question_key || rail.closest("[data-lg-field]")?.getAttribute("data-lg-field") || "");
   const repaints: Array<() => void> = [];
+  if (track && display) {
+    const sync = decorateSliderValues(el, track, display, rails, labels, formatter?.format);
+    sync();
+    // engine.ts:1857–1870 dispatches answer before its single-rail paint.
+    // Read after that write, before number_counts can draw an intermediate value.
+    sliderAnswers.add(key => { if (keys.includes(key)) queueMicrotask(sync); });
+    if (formatter) repaints.push(sync);
+    if (!formatter && motion !== "number_counts") return;
+  }
   rails.forEach((rail, i) => {
     const label = labels[i];
     if (!label) return;

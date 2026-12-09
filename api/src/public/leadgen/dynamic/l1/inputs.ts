@@ -174,7 +174,13 @@ function readSliderLook(raw: unknown, issues: DynIssue[]) {
     invalid("", "Choose settings for this Slider, or clear them.");
     return undefined;
   }
-  const settings: { number_format?: string; look?: "ruler"; while_dragging?: "number_counts" | "handle_grows" } = {};
+  const settings: {
+    number_format?: string;
+    look?: "ruler";
+    while_dragging?: "number_counts" | "handle_grows";
+    value_shown?: "bubble_over_handle" | "hidden";
+    track_thickness?: "thin" | "thick";
+  } = {};
   for (const [key, value] of Object.entries(raw)) {
     if (key === "number_format") {
       if (typeof value === "string" && FORMAT_DEFS.some(def => def.id === value && def.for.includes("number"))) {
@@ -186,6 +192,12 @@ function readSliderLook(raw: unknown, issues: DynIssue[]) {
     } else if (key === "while_dragging") {
       if (value === "number_counts" || value === "handle_grows") settings.while_dragging = value;
       else if (value !== "none") invalid(key, "Choose None, Number counts or Handle grows.");
+    } else if (key === "value_shown") {
+      if (value === "bubble_over_handle" || value === "hidden") settings.value_shown = value;
+      else if (value !== "big_above") invalid(key, "Choose Big above, Bubble over the handle or Hidden.");
+    } else if (key === "track_thickness") {
+      if (value === "thin" || value === "thick") settings.track_thickness = value;
+      else if (value !== "medium") invalid(key, "Choose Thin, Medium or Thick.");
     } else {
       invalid(key, "This setting is unavailable for a Slider.");
     }
