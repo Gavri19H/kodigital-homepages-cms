@@ -1235,10 +1235,11 @@ export function renderQuestionHeadline(
   // use; absent override falls to the SAME design.headline.color already
   // unconditionally emitted here (byte-identical when unauthored).
   const color = ovColor(node, "featureColor", design, ctx) ?? design.headline.color;
+  const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
     `<h1 class="lg-headline"${hydration(node)}` +
     style({ "font-family": design.headline.fontFamily, color }) +
-    `>${esc(text)}</h1>`
+    `>${content}</h1>`
   );
 }
 
@@ -1256,9 +1257,10 @@ export function renderSubheadline(
   );
   // v3.1 R3b E2-C1: wire the pre-existing Style-tab "Text color role" control.
   const color = ovColor(node, "featureColor", design, ctx) ?? design.subheadline.color;
+  const content = dynOption(node, "highlight") ? highlightedText(node, design, {}, text ?? "", ctx) : esc(text);
   return (
     `<p class="lg-subheadline"${hydration(node)}${style({ color })}>` +
-    `${esc(text)}</p>`
+    `${content}</p>`
   );
 }
 

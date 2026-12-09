@@ -83,7 +83,8 @@ describe("registered L3 options on existing parts", () => {
     // contract A17, L6a-08. These three options render on the server and have no projection fixture.
     // contract C03, L6a-15. Every part can override the section gap.
     // contract part-divider, L6a-16. A line divider can pick a theme colour.
-    expect(keys.sort()).toEqual([...fixtures.map(row => row.key), "highlight", "icon_list", "label_for_input", "spacing", "divider_look"].sort());
+    // contract K6a-04, L6a-20. Headline looks render through server attributes.
+    expect(keys.sort()).toEqual([...fixtures.map(row => row.key), "highlight", "icon_list", "label_for_input", "spacing", "divider_look", "text_look"].sort());
   });
 
   for (const { key, pack, types, additionalTypes = [], value } of fixtures) {
@@ -422,7 +423,9 @@ describe("text gap options: count up in turn, highlight, shorten (rows 8, 10, 14
     expectIssue(part("TextBlock", { clamp: { max: 3, more: "" } }), "clamp", "more");
     expectIssue(part("TextBlock", { highlight: { words: [] } }), "highlight", "words");
     expectIssue(part("TextBlock", { highlight: { words: [" "] } }), "highlight", "words");
-    expectIssue(part("Subheadline", { highlight: { words: ["x"] } }), "highlight");
+    // contract E03, L6a-20. Subheadline now accepts highlights. Spacer still rejects them.
+    expect(validateSectionContent({ components: [part("Subheadline", { highlight: { words: ["x"] } })] }).errors).toEqual([]);
+    expectIssue(part("Spacer", { highlight: { words: ["x"] } }), "highlight");
     expect(toPublicComponent(part("TextBlock", { clamp: { max: 0 } })).dyn).toBeUndefined();
   });
 

@@ -750,7 +750,7 @@ const cardColourOption: DynOptionGroupDef = {
 // crossed out; "words" the bold accent ones. Together up to 20 phrases.
 // R3 N-1: "colours" gives a bold phrase another theme colour role.
 export const highlightOption = optionGroup<HighlightOptions>(
-  "highlight", null, ["TextBlock"], ["words", "struck", "colours"], (fields, report) => {
+  "highlight", null, L3_TEXT_TYPES, ["words", "struck", "colours"], (fields, report, node) => {
     const { colours, words } = fields;
     if (colours !== undefined) {
       const bold = Array.isArray(words) ? words : [];
@@ -758,7 +758,9 @@ export const highlightOption = optionGroup<HighlightOptions>(
         report("colours", "Pick a theme colour for a bold highlighted phrase.");
       }
     }
-    const message = "Select words in the Text box and press Highlight (up to 20 phrases).";
+    const box = node.type === "QuestionHeadline" ? "Headline text box"
+      : node.type === "Subheadline" ? "Subheadline text box" : "Text box";
+    const message = `Select words in the ${box} and press Highlight (up to 20 phrases).`;
     const lists = (["words", "struck"] as const).filter(key => fields[key] !== undefined);
     let total = 0;
     let bad = false;
@@ -773,6 +775,31 @@ export const highlightOption = optionGroup<HighlightOptions>(
     return undefined;
   },
 );
+
+// Project the active look so the public shell supplies the band's theme roles.
+const textLook = optionGroup<{ look: "band" | "strong" }>(
+  "text_look", null, ["QuestionHeadline", "Subheadline"], ["look"], ({ look }, report, node) => {
+    if (look === undefined || look === "plain") return undefined;
+    if ((node.type === "QuestionHeadline" && look === "band") || (node.type === "Subheadline" && look === "strong")) {
+      return { look };
+    }
+    report("look", node.type === "QuestionHeadline"
+      ? "For Headline look, choose Plain or In a band."
+      : "For Subheadline look, choose Muted line or Strong.");
+    return undefined;
+  }, "Look",
+);
+const textLookOption: DynOptionGroupDef = {
+  ...textLook,
+  serverAttrs(value, node): Record<string, string> {
+    if (textLook.project(value, node)?.look !== "band") return {};
+    return {
+      style: "width:100%;box-sizing:border-box;" +
+        "background:var(--lg-dyn-role-brand_primary);color:var(--lg-dyn-role-button_primary_text);" +
+        "padding:var(--lg-space-sm) var(--lg-space-md);border-radius:var(--lg-radius-md)",
+    };
+  },
+};
 
 function iconListMedia(value: unknown, path: string, report: Report): PublicMediaItem | undefined {
   if (!isRecord(value)) {
@@ -977,5 +1004,5 @@ const labelForInputOption: DynOptionGroupDef = {
 export const l3OptionGroups = [
   countUpOption, mediaOption, compareOption, showAsOption, limitOption, stickOption, pullUpOption, overPictureOption,
   highlightOption, clampOption, iconListOption, cornerOption, stepsOption, scratchOption, cardColourOption, labelForInputOption,
-  spacingOption, dividerLookOption,
+  spacingOption, dividerLookOption, textLookOption,
 ];
