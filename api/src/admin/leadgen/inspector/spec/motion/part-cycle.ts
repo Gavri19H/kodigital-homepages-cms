@@ -1,4 +1,5 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
+import { defaultVisualProps } from "../../../../../public/leadgen/dynamic/l6/visual-model";
 import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { ListConfig } from "../../widgets/list";
@@ -12,6 +13,8 @@ const wordsList = entry + "/content/words-in-the-loop-3-to-8";
 // (visual-model.ts:267); an answer rule ({ var, op, value }) is kept as Custom (kept) in its cell.
 const wordsConfig = {
   mode: "values", path: "props.cycle.nodes", min: 3, max: 8,
+  // An older Visual can omit cycle (visual-model.ts:532–536); its first rows are saved inside the neutral default.
+  parent: { path: "props.cycle", value: defaultVisualProps("cycle").cycle },
   row: { fields: [
     { key: "label", label: "Word", kind: "text" },
     { key: "lit", label: "Lights up when", kind: "choice", options: [
@@ -33,7 +36,7 @@ export const part: EntrySpecPart = {
   bindings: {
     ...standard,
     [wordsList]: {
-      kind: "widget", owner: "part", widget: "list", covers: [wordsList], owns: [wordsConfig.path], config: wordsConfig,
+      kind: "widget", owner: "part", widget: "list", covers: [wordsList], owns: [wordsConfig.path, wordsConfig.parent.path], config: wordsConfig,
     } satisfies WidgetBinding,
     [entry + "/content/word-in-the-middle"]: { ...cycleKey("K7a-25"), absentOption: "" },
     // l6/inspector-script.ts:347–348 stores the accessible title and removes it when cleared.
@@ -70,6 +73,7 @@ export const part: EntrySpecPart = {
       ...visual, path: "props.cycle.reveal", key: "existing:props.cycle.reveal",
       valueMap: [{ option: "One by one", stored: "one_by_one" }, { option: "All at once", stored: "all" }],
       clears: { "All at once": ["props.cycle.gap_between_words"] },
+      parent: { path: "props.cycle", value: defaultVisualProps("cycle").cycle },
     },
     [entry + "/animation/lines"]: {
       ...cycleKey("K7a-29"), absentOption: "Appear with the words",

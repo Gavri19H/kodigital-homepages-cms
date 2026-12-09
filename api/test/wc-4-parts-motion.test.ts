@@ -360,3 +360,47 @@ describe("Scale: Zones (2 to 6) (walk screen 26)", () => {
     valid(result.record);
   });
 });
+
+describe("an older Visual without its kind's settings object", () => {
+  function sparse(kind: "bars" | "cycle" | "scale"): Node {
+    return { type: "Visual", question_id: "sparse-" + kind, props: { kind, fill: defaultVisualProps(kind).fill } };
+  }
+
+  it("saves nothing untouched, then stores a whole valid settings object around the first edit", () => {
+    const bars = sparse("bars");
+    valid(bars);
+    const barsUi = listUi("part-bars-chart", "content/bars-1-to-8", bars);
+    expect(barsUi.client.collect(bars)).toEqual({ changed: false, record: bars });
+    barsUi.click("+ Add bar");
+    const label = barsUi.input("Label 1");
+    label.value = "Week 1";
+    label.fire("input");
+    const barsSaved = barsUi.client.collect(bars).record;
+    expect(barsSaved.props.bars).toEqual({ ...defaultVisualProps("bars").bars, items: [{ label: "Week 1", value: { num: 0 } }] });
+    valid(barsSaved);
+
+    const cycle = sparse("cycle");
+    valid(cycle);
+    const cycleUi = open("part-cycle", cycle);
+    expect(cycleUi.client.collect(cycle)).toEqual({ changed: false, record: cycle });
+    cycleUi.pick("animation/words-appear", "All at once");
+    const cycleSaved = cycleUi.client.collect(cycle).record;
+    expect(cycleSaved.props.cycle).toEqual({ ...defaultVisualProps("cycle").cycle, reveal: "all" });
+    valid(cycleSaved);
+
+    const scale = sparse("scale");
+    const scaleUi = listUi("part-scale", "content/zones-2-to-6", scale);
+    expect(scaleUi.client.collect(scale)).toEqual({ changed: false, record: scale });
+    scaleUi.click("+ Add zone");
+    scaleUi.click("+ Add zone");
+    [["Up to 1", "25"], ["Label 1", "Normal"], ["Up to 2", "30"], ["Label 2", "Over"]].forEach(([name, text]) => {
+      const input = scaleUi.input(name!);
+      input.value = text!;
+      input.fire("input");
+    });
+    const scaleSaved = scaleUi.client.collect(scale).record;
+    expect(scaleSaved.props.scale).toEqual({ ...defaultVisualProps("scale").scale,
+      zones: [{ label: "Normal", upto: 25 }, { label: "Over", upto: 30 }] });
+    valid(scaleSaved);
+  });
+});

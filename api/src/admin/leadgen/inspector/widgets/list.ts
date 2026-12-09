@@ -18,7 +18,10 @@ export type ListConfig =
       /** false: rows keep their stored order (no ↑ ↓). */
       move?: false;
       /** Rows referenced by index from another list (each entry's `key`) cannot be removed, nor can rows before them. */
-      guard?: { path: string; key: string } }
+      guard?: { path: string; key: string };
+      /** An optional settings object the validator requires whole. Saving rows into an absent one first stores `value`
+       *  there; the binding also owns `path`. */
+      parent?: { path: string; value: unknown } }
   | { mode: "children" }
   | { mode: "link"; to: string }
   // Saved reviews (KEYS.md saved-reviews-library, no new stored key): one Reviews part per ordinary
@@ -684,6 +687,8 @@ registerInspectorWidget({
       if (draft.tableHeadings && rows && rows.length < 2) throw new Error('Add a label column and at least one value column.');
       if (draft.rows.length > draft.max) throw new Error('Keep at most ' + draft.max + ' items.');
       if (draft.inlineEdits) return; // Its touched fields are already on the scratch.
+      var parent = ctx.config.parent;
+      if (parent && readPath(scratch, parent.path) === undefined) writePath(scratch, parent.path, cloneRecord(parent.value));
       writePath(scratch, path, rows);
       if ((path === 'props.dyn.compare.left_chips' || path === 'props.dyn.compare.right_chips') && Array.isArray(previous)) {
         var compare = scratch.props.dyn.compare;

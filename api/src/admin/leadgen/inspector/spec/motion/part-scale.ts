@@ -31,6 +31,7 @@ const zones = "part-scale/content/zones-2-to-6";
 const zonesConfig = {
   mode: "values", path: "props.scale.zones", min: 2, max: 6, move: false,
   guard: { path: "props.scale.zone_messages", key: "zone" },
+  parent: { path: "props.scale", value: defaultVisualProps("scale").scale },
   row: { fields: [
     { key: "upto", label: "Up to", kind: "num" },
     { key: "label", label: "Label", kind: "text" },
@@ -53,7 +54,9 @@ export const part: EntrySpecPart = {
       kind: "widget", owner: "part", widget: "values", covers: ["part-scale/content/values-from-answers"], owns: ["props.dyn.vars"],
     },
     "part-scale/content/accessibility/described-for-screen-readers-as": title,
-    [zones]: { kind: "widget", owner: "part", widget: "list", covers: [zones], owns: [zonesConfig.path], config: zonesConfig },
+    [zones]: {
+      kind: "widget", owner: "part", widget: "list", covers: [zones], owns: [zonesConfig.path, zonesConfig.parent.path], config: zonesConfig,
+    },
     // visual-model.ts:439 requires the marker label (40 characters). An older Visual can omit scale (visual-model.ts:437–447,534),
     // so the first label edit stores the neutral default scale (zones and label) around it.
     "part-scale/content/you-label": {

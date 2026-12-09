@@ -1,4 +1,5 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
+import { defaultVisualProps } from "../../../../../public/leadgen/dynamic/l6/visual-model";
 import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { ListConfig } from "../../widgets/list";
@@ -15,6 +16,8 @@ const barsList = entry + "/content/bars-1-to-8";
 // Show when: Always deletes the bar's rule; an authored rule is kept (its editor is K7a-76, NEEDS L7a-34).
 const barsConfig = {
   mode: "values", path: "props.bars.items", min: 1, max: 8,
+  // An older Visual can omit bars (visual-model.ts:532–536); its first rows are saved inside the neutral default.
+  parent: { path: "props.bars", value: defaultVisualProps("bars").bars },
   row: { fields: [
     { key: "icon", label: "Icon", kind: "text", optional: true },
     { key: "label", label: "Label", kind: "text" },
@@ -51,7 +54,7 @@ export const part: EntrySpecPart = {
     [entry + "/content/number-in-the-headline-follows-the-bars-shown"]: barKey("K7a-16"),
     [values]: { kind: "widget", owner: "part", widget: "values", covers: [values], owns: ["props.dyn.vars"] },
     [barsList]: {
-      kind: "widget", owner: "part", widget: "list", covers: [barsList], owns: [barsConfig.path], config: barsConfig,
+      kind: "widget", owner: "part", widget: "list", covers: [barsList], owns: [barsConfig.path, barsConfig.parent.path], config: barsConfig,
     } satisfies WidgetBinding,
     // l6/inspector-script.ts:347–348 clears a blank screen-reader title.
     [entry + "/content/accessibility/described-for-screen-readers-as"]: { ...existing("props.title"), absentOption: "" },
