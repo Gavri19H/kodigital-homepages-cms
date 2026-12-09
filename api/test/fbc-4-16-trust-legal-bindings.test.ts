@@ -145,6 +145,9 @@ it.each([trust, legal])("accounts for every %s control and uses the registered k
     expect(spec.pendingReasons?.[id], id).toMatch(/^NEEDS: /);
     // contract part-legal Position, L4-27. L6a-22 now accepts LegalNote. Its editor still needs a type-aware group.
     if (id === "part-legal/style/position") expect(spec.pendingReasons![id]).toContain("L1-G4-21");
+    // contract E28, L4-11. Round 42 supersedes the fallback reasons for the two Trust tables.
+    else if (id === "part-trust/content/badges") expect(spec.pendingReasons![id]).toBe("NEEDS: TrustBar-only list guard (L1-G4-22)");
+    else if (id === "part-trust/content/logos") expect(spec.pendingReasons![id]).toContain("E28 retired by conductor ruling 2026-12-09");
     else expect(PENDING_CONTROLS[id]).toBe(spec.pendingReasons![id]);
   }
 });

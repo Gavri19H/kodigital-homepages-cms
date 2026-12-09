@@ -447,10 +447,11 @@ export const spec: SpecFile = {
   pendingReasons: {
     ...placementAndLooksPending(trust),
     ...placementAndLooksPending(legal),
-    // registry.ts:161–162 and presets.ts:4800–4817,4848–4861. Each stored node carries one kind of content.
+    // registry.ts:161–162. TrustBar stores items and LogoStrip stores logos. Each node carries one list.
     [trust + "/content/show"]: "NEEDS: a stored choice for Both across badges and logos.",
-    [trust + "/content/badges"]: "NEEDS: L4-11 / L1-G4-22. The pair editor for TrustBar props.items needs a type guard on this shared entry.",
-    [trust + "/content/logos"]: "NEEDS: L4-03b / L1-G4-22. Existing LogoStrip props.logos rows need mediaId and alt editors. E28 keeps the multi-logo strip retired.",
+    [trust + "/content/badges"]: "NEEDS: TrustBar-only list guard (L1-G4-22)",
+    [trust + "/content/logos"]: "NEEDS: wave-C catalogue ruling. E28 retired by conductor ruling 2026-12-09 (no multi-logo strip). " +
+      "Classic Studio rewrites LogoStrip to one auto logo (ui-section-studio.ts:20708–20712).",
     [trust + "/style/badges-look"]: "NEEDS: a single-path choice for all three looks. Pills uses K6b-25. Side by side and One per line use TrustBar props.layout.",
     [trust + "/style/logo-height"]: "NEEDS: a strip-wide logo height. Each stored logo can have its own size.",
     [trust + "/style/alignment"]: "NEEDS: a stored alignment for the badge or logo contents.",
