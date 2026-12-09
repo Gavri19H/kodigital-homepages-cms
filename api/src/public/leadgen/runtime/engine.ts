@@ -59,6 +59,7 @@ import {
 } from "./auction-client";
 import { lgSearch, vehicleNames, vehicleQs, vehicleScan } from "./vehicle";
 /*LG_DYN*/ import type { LgDynRuntime, LgDynSection } from "../dynamic/client/hooks";
+import { validateValue } from "./validation";
 import { usesVariableSettings } from "../dynamic/l1/client/rules"; /*END_LG_DYN*/
 /*LG_DYN*/ if (__LG_DYN__) {
   var dynamic = (window as unknown as { __LG_DYN__?: LgDynRuntime }).__LG_DYN__!;
@@ -1504,6 +1505,11 @@ export class LgEngine {
     value = this.vAns(questionEl, internalField, value, meta);
     const write = this.store.recordUserAnswer(internalField, value, meta);
     /*LG_DYN*/ if (__LG_DYN__) {
+      // Clear a shown error only for a nonempty selection that meets the field's rules.
+      if (multi && questionEl?.classList.contains(render.ERROR_CLASS) && validateValue(component, value, true).length === 0) {
+        const sectionEl = choiceEl.closest(render.SECTION_SEL);
+        if (sectionEl !== null) render.setFieldError(sectionEl, internalField, null);
+      }
       dynamic.c("answer", (component && component.question_key) || internalField, value);
     } /*END_LG_DYN*/
     if (questionEl !== null) {
