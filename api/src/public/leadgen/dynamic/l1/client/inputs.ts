@@ -1,12 +1,14 @@
 import { parseMapsConfig } from "../../../runtime/maps";
 import type { LgComponentConfig } from "../../../runtime/state";
 import { REQUIRED_MSG, type LgValidationCode } from "../../../runtime/validation";
-import type { LgDynHooks, LgDynSection } from "../../client/hooks";
+import type { LgDynEngineApi, LgDynHooks, LgDynSection } from "../../client/hooks";
+import { isoDateMillis } from "../calc";
 
 type LookupMotion = "none" | "one_by_one" | "fade";
 type InputPart = LgComponentConfig & {
   dyn?: {
     input_look?: { layout_boxes?: string; clear_button_box?: boolean };
+    date_look?: { look?: "day_month_year_boxes" | "scroll_wheels" | "calendar_on_page" | "year_only" };
     answer_motion?: { lookup_fills_boxes?: LookupMotion };
     messages?: { if_not_answered?: string };
   };
@@ -26,6 +28,23 @@ ${box}[data-l1-box="zip"]{order:3}
 .l1-date-box>input.lg-input{padding-inline-end:2.75rem}
 .l1-date-box>button{position:absolute;inset-block:1px;inset-inline-end:1px;width:2.5rem;padding:0;border:0;background:transparent;color:inherit;font:inherit;font-size:1.25em;line-height:1;cursor:pointer}
 .l1-date-box>button[hidden],.l1-date-box>input[hidden]+button{display:none}
+.l1-date-look{box-sizing:border-box;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(44px,1fr);gap:.25rem;min-width:0;max-width:100%;overflow-x:auto}
+[hidden]+.l1-date-look{display:none!important}
+.l1-date-look input.lg-input,.l1-date-look button,.l1-wheel{box-sizing:border-box;min-width:44px;min-height:44px;font:inherit;font-size:max(16px,1em);text-align:center}
+.l1-date-look input.lg-input{width:100%;padding-inline:.25em}
+.l1-date-look button,.l1-wheel{color:var(--lg-dyn-role-text_primary,var(--lg-role-text_primary,inherit));background:var(--lg-dyn-role-card_background,var(--lg-role-card_background,transparent));border:1px solid var(--lg-dyn-role-border,var(--lg-role-border,currentColor));border-radius:var(--lg-radius-md,.4em)}
+.l1-date-look [aria-pressed=true],.l1-wheel [aria-current]{color:var(--lg-dyn-role-button_primary_text,var(--lg-role-button_primary_text,var(--lg-card)));background:var(--lg-dyn-role-button_primary_bg,var(--lg-role-button_primary_bg,var(--lg-primary)));font-weight:bold}
+.l1-wheel{height:134px;overflow-y:auto;overscroll-behavior-y:contain;scroll-snap-type:y mandatory;scroll-behavior:auto;overflow-anchor:none}
+.l1-wheel::before,.l1-wheel::after{content:"";height:44px;display:block}
+.l1-wheel>span{height:44px;display:grid;place-items:center;scroll-snap-align:center;cursor:pointer}
+.l1-date-look[data-look=calendar_on_page]{display:block}
+.l1-date-nav{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;text-align:center}
+.l1-date-days{display:grid;grid-template-columns:repeat(7,minmax(44px,1fr));text-align:center}
+.l1-date-days button:disabled{opacity:.45}
+.lg-field-box .l1-date-look:not([data-look=calendar_on_page]),.lg-field-box .l1-date-nav{padding-inline-start:42px}
+.lg-field-box:has(.l1-date-nav)>.lg-field-icon{height:44px;bottom:auto!important}
+.l1-date-look:has(+button:not([hidden])):not([data-look=calendar_on_page]),.l1-date-look:has(+button:not([hidden])) .l1-date-nav{padding-inline-end:44px}
+.l1-date-box>.l1-date-look+button{width:44px;height:44px}
 `;
 
 // The renderer keeps authored order and uses these four fields for an absent or
@@ -115,9 +134,8 @@ function bindRangeError(part: InputPart, sectionEl: HTMLElement): void {
   if (!slot(minField)) slot(base)?.setAttribute("data-lg-error-for", minField);
 }
 
-function decorateDate(el: HTMLElement): void {
-  const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>('input[type="date"]');
-  if (!input?.parentNode || input.closest(".l1-date-box")) return;
+function decorateDate(input: HTMLInputElement): void {
+  if (!input.parentNode || input.closest(".l1-date-box")) return;
   const wrap = document.createElement("span");
   wrap.className = "l1-date-box";
   // The box carries the authored width and alignment. The native input fills
@@ -139,7 +157,7 @@ function decorateDate(el: HTMLElement): void {
   button.addEventListener("click", () => {
     if (!input.value || input.hidden) return;
     input.value = "";
-    input.focus();
+    (wrap.querySelector<HTMLElement>('.l1-date-look input,.l1-wheel,.l1-date-look button:not(:disabled)') ?? input).focus();
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
   });
@@ -148,7 +166,151 @@ function decorateDate(el: HTMLElement): void {
   wrap.appendChild(button);
 }
 
+const dateRefresh = new WeakMap<InputPart, () => void>();
+let dateEngine: LgDynEngineApi;
+type ShowDate = (iso: string) => void;
+
+function dateWheel(host: HTMLElement, label: string, limit: number, edit: ShowDate): ShowDate {
+  const wheel = host.appendChild(document.createElement("div"));
+  wheel.className = "l1-wheel";
+  wheel.tabIndex = 0;
+  wheel.setAttribute("role", "spinbutton");
+  wheel.setAttribute("aria-label", label);
+  wheel.setAttribute("aria-valuemin", "0");
+  wheel.setAttribute("aria-valuemax", String(limit));
+  const start = label === "Year" ? new Date().getFullYear() : 1;
+  let low = 1, high = 0, selected = "";
+  let rows: string[] = [];
+  const align = () => { wheel.scrollTop = rows.indexOf(selected) * 44; };
+  function show(value: string, snap = true) {
+    const n = Number(value) || start;
+    // Extend the year list at either edge, keeping all four-digit years reachable.
+    if (!rows.length || Boolean(value) !== Boolean(selected) || (n <= low && low > 1) || (n >= high && high < limit)) {
+      low = Math.max(1, n - 60); high = Math.min(limit, n + 60);
+      rows = Array.from({ length: high - low + 1 }, (_, i) => String(low + i).padStart(label === "Year" ? 4 : 2, "0"));
+      if (!value) rows.splice(start - low, 0, "");
+      wheel.innerHTML = rows.map(v => `<span data-value="${v}">${v || label}</span>`).join("");
+      snap = true;
+    }
+    selected = value;
+    wheel.querySelector("[aria-current]")?.removeAttribute("aria-current");
+    wheel.children[rows.indexOf(value)]?.setAttribute("aria-current", "true");
+    wheel.setAttribute("aria-valuenow", String(Number(value)));
+    wheel.setAttribute("aria-valuetext", value || "Not set");
+    if (snap) align();
+  }
+  function choose(value: string | null | undefined, snap: boolean) {
+    if (value == null || value === selected) return;
+    show(value, snap);
+    edit(value);
+  }
+  wheel.addEventListener("click", e => choose((e.target as HTMLElement).getAttribute("data-value"), true));
+  wheel.addEventListener("scroll", () => { if (wheel.clientHeight !== 0) choose(rows[Math.round(wheel.scrollTop / 44)], false); });
+  wheel.addEventListener("keydown", e => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    choose(rows[rows.indexOf(selected) + (e.key === "ArrowDown" ? 1 : -1)], true);
+  });
+  // Sections and conditional parts can be hidden when the pack first mounts.
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(align).observe(wheel);
+  return show;
+}
+
+function dateCalendar(host: HTMLElement, input: HTMLInputElement, save: ShowDate): ShowDate {
+  host.innerHTML = '<div class="l1-date-nav"><button type="button" aria-label="Previous month">‹</button><strong aria-live="polite"></strong><button type="button" aria-label="Next month">›</button></div><div class="l1-date-days"></div>';
+  const [prev, next] = Array.from(host.querySelectorAll("button"));
+  const grid = host.querySelector<HTMLElement>(".l1-date-days")!;
+  const min = input.getAttribute("min") || "0001-01-01", max = input.getAttribute("max") || "9999-12-31";
+  let month: Date;
+  function draw() {
+    const prefix = month.toISOString().slice(0, 7);
+    prev!.disabled = prefix <= min.slice(0, 7); next!.disabled = prefix >= max.slice(0, 7);
+    host.querySelector("strong")!.textContent = month.toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" });
+    let days = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map(s => `<span>${s}</span>`).join("") + "<span></span>".repeat(month.getUTCDay());
+    for (let day = 1; day <= 31; day++) {
+      const iso = prefix + "-" + String(day).padStart(2, "0");
+      if (isoDateMillis(iso) === undefined) break;
+      days += `<button type="button" aria-label="${iso}" aria-pressed="${iso === input.value}"${iso < min || iso > max ? " disabled" : ""}>${day}</button>`;
+    }
+    grid.innerHTML = days;
+  }
+  [prev!, next!].forEach((button, i) => button.addEventListener("click", () => {
+    month.setUTCMonth(month.getUTCMonth() + (i ? 1 : -1)); draw();
+  }));
+  grid.addEventListener("click", e => {
+    const day = (e.target as HTMLElement).closest("button");
+    if (!day || day.hasAttribute("disabled")) return;
+    grid.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+    day.setAttribute("aria-pressed", "true");
+    save(day.getAttribute("aria-label")!);
+  });
+  return iso => {
+    const today = new Date().toISOString().slice(0, 10);
+    const start = isoDateMillis(iso) !== undefined ? iso : (today < min ? min : today > max ? max : today);
+    month = new Date(start.slice(0, 7) + "-01"); draw();
+  };
+}
+
+function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): void {
+  const host = document.createElement("div");
+  host.className = "l1-date-look";
+  host.setAttribute("data-look", look);
+  for (const prop of ["width", "marginLeft", "marginRight"] as const) host.style[prop] = input.style[prop];
+  input.after(host);
+  input.style.display = "none";
+  input.tabIndex = -1;
+  input.setAttribute("aria-hidden", "true");
+  let writing = false;
+  function save(iso: string) {
+    writing = true;
+    input.value = iso;
+    for (const type of ["input", "change"]) input.dispatchEvent(new Event(type, { bubbles: true }));
+    writing = false;
+  }
+  const segments = ["", "", ""];
+  const shows: ShowDate[] = [];
+  if (look === "calendar_on_page") shows.push(dateCalendar(host, input, save));
+  else ["Day", "Month", "Year"].forEach((label, i) => {
+    if (look === "year_only" && i !== 2) return;
+    const edit = (value: string) => {
+      segments[i] = value;
+      const [day, month, year] = segments;
+      const iso = look === "year_only" ? year + "-07-01" : `${year}-${month!.padStart(2, "0")}-${day!.padStart(2, "0")}`;
+      save(Number(year) > 0 && isoDateMillis(iso) !== undefined ? iso : "");
+    };
+    const limit = [31, 12, 9999][i]!;
+    let show: ShowDate;
+    if (look === "scroll_wheels") show = dateWheel(host, label, limit, edit);
+    else {
+      const box = host.appendChild(document.createElement("input"));
+      box.setAttribute("type", "number");
+      box.inputMode = "numeric"; box.min = "1"; box.max = String(limit);
+      box.className = "lg-input"; box.placeholder = label; box.setAttribute("aria-label", label);
+      box.addEventListener("input", () => {
+        edit(box.value);
+        if (i < 2 && /^\d{2}$/.test(box.value) && +box.value > 0 && +box.value <= limit) host.querySelectorAll("input")[i + 1]?.focus();
+      });
+      show = value => { box.value = value; };
+    }
+    shows.push(iso => { segments[i] = iso.split("-")[2 - i] || ""; show(segments[i]!); });
+  });
+  const sync = () => { if (!writing) shows.forEach(show => show(input.value)); };
+  input.addEventListener("input", sync);
+  input.addEventListener("change", sync);
+  const restore = () => {
+    const stored = dateEngine?.answers()[part.internal_field ?? ""] ?? part.default_answer?.value;
+    if (typeof stored === "string") input.value = stored;
+    sync();
+    const clear = input.closest(".l1-date-box")?.querySelector("button[aria-label=Clear]") as HTMLButtonElement | null;
+    if (clear) clear.hidden = !input.value;
+  };
+  dateRefresh.set(part, restore);
+  restore();
+}
+
 export const hooks: Partial<LgDynHooks> = {
+  boot(api) { dateEngine = api; },
+  screenEnter(_index, section) { for (const part of section.components) dateRefresh.get(part)?.(); },
   decorateSection(section: LgDynSection, el) {
     // Flattening retains these child objects, including children with no dyn.
     for (const grid of section.lgGrids ?? []) {
@@ -164,8 +326,11 @@ export const hooks: Partial<LgDynHooks> = {
     if (part.type === "AddressAutocompleteQuestion") {
       decorateLayout(part, el);
       decorateLookup(el, part.dyn?.answer_motion?.lookup_fills_boxes);
-    } else if (part.type === "DateQuestion" && part.dyn?.input_look?.clear_button_box === true) {
-      decorateDate(el);
+    } else if (part.type === "DateQuestion" && (part.dyn?.date_look?.look || part.dyn?.input_look?.clear_button_box)) {
+      const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>('input[type="date"]');
+      if (!input) return;
+      if (part.dyn.input_look?.clear_button_box) decorateDate(input);
+      if (part.dyn.date_look?.look && !dateRefresh.has(part)) mountDateLook(part, input, part.dyn.date_look.look);
     }
   },
 };

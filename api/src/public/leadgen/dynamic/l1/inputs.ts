@@ -108,4 +108,16 @@ const messages: DynOptionGroupDef = {
   project: value => readMessages(value, []),
 };
 
-export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages];
+const dateLooks = new Set<unknown>(["day_month_year_boxes", "scroll_wheels", "calendar_on_page", "year_only"]);
+const dateLook: DynOptionGroupDef = {
+  lane: "l1", key: "date_look", forTypes: ["DateQuestion"], packs: ["l1-inputs"],
+  validate(value) {
+    if (value === undefined) return [];
+    const issue = (path: string) => ({ path, code: "invalid_date_look", message: "Choose a Date look or clear the setting." });
+    if (!isRecord(value)) return [issue("")];
+    return Object.keys(value).filter(key => key !== "look" || !dateLooks.has(value.look)).map(issue);
+  },
+  project: value => isRecord(value) && dateLooks.has(value.look) ? { look: value.look } : undefined,
+};
+
+export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages, dateLook];
