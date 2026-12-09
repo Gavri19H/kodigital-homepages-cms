@@ -5,7 +5,7 @@ import type { ChoiceLook as BaseChoiceLook } from "./types";
 export const CHOICE_LOOK_KEY = "choice_look";
 
 export type AnswerLook = "list_circles" | "picture_right" | "list_ticks" | "side_by_side" | "stacked" | "big_cards" | "pills";
-export type ChoiceLook = BaseChoiceLook & { look?: AnswerLook };
+export type ChoiceLook = BaseChoiceLook & { look?: AnswerLook; order?: "no_first" | "yes_first" };
 
 // Pills and side-by-side use the existing part presentation. Car looks keep
 // their original attribute, including the circle list shared by both pickers.
@@ -81,6 +81,7 @@ ${pictureRow} > ${media}{
 }
 ${pictureRow} > .lg-card-icon > svg,${pictureRow} > .lg-l2-media > :is(img,svg){width:100%;height:100%;object-fit:contain}
 .lg-yesno[data-l2-look="stacked"] > button[data-lg-choice]{grid-column:1 / -1;width:100%}
+.lg-yesno[data-l2-order="no_first"] > button[data-lg-choice="false"]{order:-1}
 .lg-answer-group.lg-yesno[data-l2-look="big_cards"] > button[data-lg-choice]{display:flex;align-items:center;justify-content:center;min-height:8.75rem;text-align:center}
 @media (max-width:${PHONE_MAX}){
 ${cols}{grid-template-columns:repeat(var(--lg-l2-phone-cols),minmax(0,1fr))}
