@@ -1,4 +1,5 @@
 import type { LgDynRuntime } from "../../client/hooks";
+import { revealTimes } from "../../l3/client/limit";
 import type { VisualCond } from "../visual-model";
 import { registerDrawer, visualRoot } from "./core";
 
@@ -60,11 +61,26 @@ registerDrawer("cycle", ctx => {
   marker.appendChild(svg("polygon", { points: "0,0 8,4 0,8", fill: line }));
 
   const labels = color("labels");
+  const middleText = cycle.word_middle && ctx.text(cycle.word_middle);
+  let middle: HTMLSpanElement | undefined;
+  if (middleText?.trim()) {
+    middle = chart.appendChild(document.createElement("span"));
+    middle.dir = "auto";
+    middle.textContent = middleText;
+    Object.assign(middle.style, {
+      position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)",
+      width: "max-content", maxWidth: "28%", maxHeight: "28%", boxSizing: "border-box",
+      textAlign: "center", color: labels, fontSize: "0.875em", lineHeight: "1.2",
+      whiteSpace: "normal", overflowWrap: "anywhere", overflow: "auto",
+    });
+  }
   const highlight = color("highlight");
   const track = color("track");
   // Probe with a literal colour. A var() in the probe can defer validation.
   const canMix = typeof CSS !== "undefined" && CSS.supports?.("background-color", "color-mix(in srgb, currentColor 15%, transparent)");
   const step = 2 * Math.PI / nodes.length;
+  const gapTimes = reveal === "one_by_one" && cycle.gap_between_words !== undefined
+    ? revealTimes(nodes.length, cycle.gap_between_words) : undefined;
   const parts = nodes.map((node, i) => {
     const angle = i * step - Math.PI / 2;
     const position = onCircle(angle, 120);
@@ -89,19 +105,28 @@ registerDrawer("cycle", ctx => {
       borderRadius: "var(--lg-radius-full)", border: "1px solid", borderColor: lit ? highlight : track,
       color: lit && !canMix ? highlight : labels, opacity: lit ? "1" : "0.6",
     });
+    if (middle) {
+      // A 28%-wide, 28%-tall label fits clear of the middle on the 40% radius.
+      pill.style.maxHeight = "28%";
+      pill.style.overflow = "auto";
+    }
     if (lit && canMix) pill.style.backgroundColor = `color-mix(in srgb, ${highlight} 15%, transparent)`;
-    return { pill, arrow, threshold: (i + 1) / (nodes.length + 1) };
+    const threshold = gapTimes ? gapTimes[i]! / 1000 : (i + 1) / (nodes.length + 1);
+    return { pill, arrow, threshold };
   });
 
   return {
     frame(t) {
-      const reduced = ctx.reduced;
+      const complete = ctx.reduced || t === 1;
+      // Explicit gaps use seconds. The original thresholds use a fraction of the fill.
+      const progress = gapTimes ? t * ctx.props.fill.seconds : t;
       for (const { pill, arrow, threshold } of parts) {
-        const visible = reduced || (reveal === "all" ? t > 0 : t >= threshold);
+        const visible = complete || (reveal === "all" ? t > 0 : progress >= threshold);
         const visibility = visible ? "visible" : "hidden";
         if (pill.style.visibility !== visibility) {
           pill.style.visibility = visibility;
           arrow.style.visibility = visibility;
+          if (middle && pill === parts[0]!.pill) middle.style.visibility = visibility;
         }
       }
     },
