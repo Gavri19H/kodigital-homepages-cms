@@ -2,7 +2,7 @@ import { flattenComponents, type DynamicComponentNode, type LeadgenComponentNode
 import { dynPartId } from "../../config-dto";
 import type { OfferDoc } from "../l8/model";
 import type { DynReadyVariable, DynRuleFieldProvider, DynServerRuleEvaluator } from "../registry";
-import { projectCheckout } from "./model";
+import { projectCheckout, type CheckoutProps } from "./model";
 
 export const HAS_PURCHASED_FIELD = "dyn:l9:has_purchased";
 export const OFFER_AVAILABLE_FIELD = "dyn:l9:offer_available";
@@ -10,6 +10,13 @@ export const BACK_FROM_PAYMENT_FIELD = "dyn:l9:back_from_payment";
 // Page memory: an extra price list (exit pop-up) was applied / the offer applied a code from the link.
 export const EXIT_CLAIMED_FIELD = "dyn:l9:exit_claimed";
 export const COUPON_APPLIED_FIELD = "dyn:l9:coupon_applied";
+
+/** Read the saved Checkout props, before the visitor projection omits an unpaired list. */
+export function checkoutTimedListWarning(
+  { timed_list }: Pick<CheckoutProps, "timed_list">, timerIds: readonly string[],
+): "Pick a timer" | undefined {
+  if (timed_list?.list && (!timed_list.timer || !timerIds.includes(timed_list.timer))) return "Pick a timer";
+}
 
 export async function quoteHasCheckout(db: D1Database, quoteId: number): Promise<boolean> {
   const row = await db.prepare(`
