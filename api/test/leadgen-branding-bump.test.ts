@@ -383,6 +383,12 @@ describeDb("10 §10.2 — branding settings save bumps the activation_version ca
       "privacy_email",
       "site_logo_url",
       "site_name",
+      // contract theme-frame#N8, L8a-16
+      "social_facebook_url",
+      "social_instagram_url",
+      "social_linkedin_url",
+      "social_twitter_url",
+      "social_youtube_url",
       "tagline",
       "trust_logo_media_ids",
     ]);
