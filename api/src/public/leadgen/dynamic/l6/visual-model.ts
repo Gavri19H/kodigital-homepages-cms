@@ -63,6 +63,9 @@ type Scale = {
   zones: Zone[]; you_label: string;
   bubble?: "after_marker" | "with_marker";
   marker?: "slides" | "at_value";
+  track?: "smooth" | "blocks" | "one_colour";
+  marker_look?: "dot_bubble" | "pin" | "line";
+  reference_mark?: string;
 };
 type CycleNode = { label: string; lit: VisualCond };
 type Cycle = {
@@ -361,6 +364,9 @@ const readScale = object("Scale settings", defaultScale, {
   you_label: text("The scale marker label", 40),
   bubble: optional(choice("scale bubble timing", ["after_marker", "with_marker"])),
   marker: optional(choice("scale marker motion", ["slides", "at_value"])),
+  track: optional(choice("scale track", ["smooth", "blocks", "one_colour"])),
+  marker_look: optional(choice("scale marker look", ["dot_bubble", "pin", "line"])),
+  reference_mark: optional(text("The scale reference mark", 80)),
 });
 
 const readCycleRepeat = choice("cycle repeat option", ["once", "glow_keeps_travelling_round"]);
