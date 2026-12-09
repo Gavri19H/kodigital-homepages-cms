@@ -41,19 +41,20 @@ function claims(bindings: Readonly<Record<string, Binding>>): Set<string> {
 
 type Inspector = {
   select(node: LeadgenComponentNode): void;
+  populate(entry: string, node: LeadgenComponentNode): void;
   collect(node: LeadgenComponentNode): { record: LeadgenComponentNode; changed: boolean };
   changes(): { path: string }[];
 };
 
-function open(node: LeadgenComponentNode) {
+function open(node: LeadgenComponentNode, entry = entryForNode(node)!) {
   valid(node);
   const before = JSON.stringify(node);
-  const entry = entryForNode(node)!;
   const document = miniDocument(renderInspectorV2(
     { live: true, sectionPublicId: null, quoteId: null }, { entries: [entry] },
   ));
   const client: Inspector = runInNewContext(inspectorClientScript() + "\nwindow.__LG_INSPECTOR__", { document, window: {} });
-  client.select(node);
+  if (entry === entryForNode(node)) client.select(node);
+  else client.populate(entry, node);
   const panel = document.querySelector(`[data-insp-entry="${entry}"]`)!;
   expect(panel.hidden).toBe(false);
   expect(JSON.stringify(node)).toBe(before);
@@ -216,7 +217,8 @@ it.each([card, group])("edits limits and the Steps line on a $type without repla
 
 it.each([card, group])("removes the whole stick setting from a $type when the operator picks No", part => {
   const node = { ...part, props: { ...part.props, dyn: { stick: { to: "bottom_after_first" }, limit: { min: 1 } } } };
-  const { client, field } = open(node);
+  // contract §5, L4-19: a saved edge opens Sticky area. Exercise the Card or Group placement control in its own view.
+  const { client, field } = open(node, entryForNode(part)!);
   const stick = field("style/more-placement/stick-to-the-screen");
   expect(stick.querySelector('[aria-pressed="true"]')?.textContent).toBe("Bottom, after the first part scrolls away");
   stick.querySelector('[data-insp-option="No"]')!.click();

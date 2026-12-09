@@ -4,9 +4,12 @@ import {
 } from "../../../../public/leadgen/components/content-schema";
 import { funnelTokenRoleLabel } from "../../../../public/leadgen/designs/theme";
 import { KEYS_6A } from "../../../../public/leadgen/dynamic/keys/6a";
+import { L3_CONTAINER_TYPES } from "../../../../public/leadgen/dynamic/l3/options";
 import { isPendingMediaRef } from "../../../../public/view-models/media-url";
 import { allControlsOf, std } from "../engine";
 import type { Binding, ControlId, ScalarBinding, SpecFile } from "../types";
+
+const displayEntries = ["part-slides", "part-foldout", "part-sticky"] as const;
 
 const entries = [
   "part-divider",
@@ -14,14 +17,14 @@ const entries = [
   "part-group",
   "part-columns",
   "part-grid",
-  "part-slides",
-  "part-foldout",
-  "part-sticky",
+  ...displayEntries,
 ] as const;
 
 const groupBackground = KEYS_6A.find(key => key.id === "K6a-19")!;
 const columnsAlign = KEYS_6A.find(key => key.id === "K6a-20")!;
 const columnsGap = KEYS_6A.find(key => key.id === "K6a-21")!;
+const stickyShadow = KEYS_6A.find(key => key.id === "K6a-29")!;
+const stickyPadding = KEYS_6A.find(key => key.id === "K6a-30")!;
 const spaces = { Small: "s", Medium: "m", Large: "l" };
 const gapChoices = choices({ "Extra small": "xs", ...spaces, "Extra large": "xl" });
 const alignChoices = choices({ Start: "start", Centre: "center", End: "end", Stretch: "stretch" });
@@ -37,6 +40,10 @@ function choices(values: Readonly<Record<string, unknown>>) {
 function existing(type: ContainerType, path: string,
   options: Pick<ScalarBinding, "valueMap" | "absentOption" | "number" | "colour">): ScalarBinding {
   return { kind: "scalar", owner: "part", forTypes: [type], key: "existing:" + path, path, ...options };
+}
+
+function displayField(path: string, options: Pick<ScalarBinding, "valueMap" | "absentOption" | "number"> = {}): ScalarBinding {
+  return { kind: "scalar", owner: "part", path, key: "existing:" + path, ...options };
 }
 
 function containerBindings(entry: ContainerEntry, type: ContainerType): Record<ControlId, Binding> {
@@ -69,6 +76,9 @@ const bindings: Record<ControlId, Binding> = {
   ...std("part-group"),
   ...std("part-columns"),
   ...std("part-grid"),
+  ...std("part-slides"),
+  ...std("part-foldout"),
+  ...std("part-sticky"),
   ...containerBindings("part-card", "CardPanel"),
   ...containerBindings("part-group", "Stack"),
   ...containerBindings("part-columns", "Columns"),
@@ -179,6 +189,48 @@ const bindings: Record<ControlId, Binding> = {
   "part-grid/style/tile-sizes": existing("GridContainer", "props.sizing", {
     absentOption: "All the same", valueMap: choices({ "All the same": "equal", "Fit their content": "auto" }),
   }),
+  "part-slides/content/slides": {
+    kind: "widget", widget: "list", covers: ["part-slides/content/slides"], owns: [], config: { mode: "children" },
+  },
+  // dynamic/l3/options.ts:389–402. Labels keep their slide positions, including empty strings.
+  "part-slides/content/tab-labels-when-moving-with-tabs": {
+    kind: "widget", widget: "list", covers: ["part-slides/content/tab-labels-when-moving-with-tabs"],
+    owns: ["props.dyn.show_as.labels"], config: { mode: "values", path: "props.dyn.show_as.labels", max: 12, row: "text" },
+  },
+  // dynamic/l3/options.ts:466–469
+  "part-slides/content/continue-label-on-the-last-slide": displayField("props.dyn.show_as.last_label", { absentOption: "" }),
+  // dynamic/l3/options.ts:461–463 and dynamic/l3/client/slides.ts:81. An explicit dots also opens as Dots.
+  "part-slides/style/move-between-slides-with": displayField("props.dyn.show_as.nav", {
+    absentOption: "Dots", valueMap: choices({ Dots: "dots", Tabs: "tabs", Arrows: "arrows", "Swipe only": "swipe" }),
+  }),
+  // dynamic/l3/options.ts:464,470–472,465
+  "part-slides/style/next-slide-peeks-in": displayField("props.dyn.show_as.peek"),
+  "part-slides/animation/auto-play-every": displayField("props.dyn.show_as.autoplay_s", { absentOption: "0", number: { min: 0, max: 30 } }),
+  "part-slides/action/continue-goes-through-the-slides-first": displayField("props.dyn.show_as.continue_through"),
+  // dynamic/l3/container.ts:137,251,316. The existing Items editor operates on the child tree.
+  "part-foldout/content/items": {
+    kind: "widget", widget: "dyn-group", covers: ["part-foldout/content/items"], owns: ["children"], config: { groupKey: "show_as" },
+  },
+  // dynamic/l3/options.ts:434–438
+  "part-foldout/content/title-while-open": displayField("props.dyn.show_as.open_title", { absentOption: "" }),
+  "part-foldout/action/first-item-starts-open": displayField("props.dyn.show_as.first_open"),
+  "part-foldout/action/only-one-open-at-a-time": displayField("props.dyn.show_as.single_open"),
+  "part-sticky/content/parts-inside": {
+    kind: "widget", widget: "list", covers: ["part-sticky/content/parts-inside"], owns: [], config: { mode: "children" },
+  },
+  // dynamic/l3/options.ts:558–563 requires the edge whenever a stick group exists.
+  "part-sticky/style/stick-to": displayField("props.dyn.stick.to", {
+    valueMap: choices({ Top: "top", Bottom: "bottom", "Bottom, after the first part scrolls away": "bottom_after_first" }),
+  }),
+  // content-schema.ts:2001–2002. Only Stack has these registered Sticky settings.
+  "part-sticky/style/shadow": {
+    kind: "scalar", owner: "part", key: stickyShadow.id, path: stickyShadow.path,
+    forTypes: [stickyShadow.record.slice("part-type:".length)], seed: "drawn", valueMap: choices({ None: "none", Soft: "sm" }),
+  },
+  "part-sticky/style/inner-space": {
+    kind: "scalar", owner: "part", key: stickyPadding.id, path: stickyPadding.path,
+    forTypes: [stickyPadding.record.slice("part-type:".length)], seed: "drawn", valueMap: choices(spaces),
+  },
 };
 const claimed = new Set(Object.entries(bindings).flatMap(([id, binding]) =>
   binding.kind === "widget" ? [id, ...binding.covers] : [id]));
@@ -218,12 +270,45 @@ function containerPending(entry: ContainerEntry, appear = "parts-inside-appear")
   };
 }
 
+function displayPlacementPending(entry: typeof displayEntries[number]): Record<ControlId, string> {
+  return {
+    [entry + "/content/advanced/saved-looks"]: "NEEDS: L1-G4-2. Studio actions to apply and save a part look.",
+    [entry + "/style/more-placement/height"]: "NEEDS: a pixel height from the Custom (drag the edge) editor.",
+    [entry + "/style/more-placement/side-by-side-with-the-next-part"]: "NEEDS: a Studio row action for both neighbouring parts.",
+    [entry + "/style/look-for-the-whole-funnel"]: "NEEDS: L1-G4-2 / L8b-07. This entry has no funnel-default target.",
+  };
+}
+
 export const spec: SpecFile = {
   lane: "4",
   entries,
   bindings,
   pending: allControlsOf(entries).filter(id => !claimed.has(id)),
   pendingReasons: {
+    ...displayPlacementPending("part-slides"),
+    ...displayPlacementPending("part-foldout"),
+    ...displayPlacementPending("part-sticky"),
+    "part-slides/style/space-between-slides": "NEEDS: L6a-27 (K6a-22).",
+    "part-slides/style/dot-and-tab-colour": "NEEDS: L6a-27 (K6a-23).",
+    "part-slides/animation/slides-move": "NEEDS: L1-G4-21. Changing to continuous scroll must clear incompatible stepped settings.",
+    "part-slides/animation/time-for-one-full-round-continuous-scroll":
+      "NEEDS: a SCROLL_TIMES picker for continuous slides. A free number can invalidate the mode.",
+    "part-slides/animation/wait-before-the-first-slide":
+      "NEEDS: a SLIDE_START_TIMES picker with No wait, available on stepped slides without peek.",
+    "part-slides/animation/time-on-each-slide-optional": "NEEDS: L1-G4-22. The list widget edits text. Slide times require picked numbers.",
+    "part-slides/animation/slide-change": "NEEDS: L6a-27 (K6a-25). The validator accepts Fade and Leave upward. Slide across is pending.",
+    "part-slides/animation/slide-change-takes": "NEEDS: a SLIDE_CHANGE_TIMES picker for slides with an explicit transition.",
+    "part-slides/animation/pause-while-touched": "NEEDS: L6a-27 (K6a-24).",
+    "part-slides/action/when-the-slides-finish": "NEEDS: a stored completion action for this slide deck.",
+    "part-foldout/style/look": "NEEDS: L6a-18 (K6a-28).",
+    "part-foldout/style/open-sign": "NEEDS: L6a-18 (K6a-26).",
+    "part-foldout/style/title-size": "NEEDS: a stored fold-out title size.",
+    "part-foldout/style/line-colour": "NEEDS: a stored fold-out line colour.",
+    "part-foldout/animation/opening": "NEEDS: L6a-18 (K6a-27).",
+    "part-sticky/style/background": "NEEDS: a K6a-19 mapping for Fades into the page.",
+    "part-sticky/style/leave-room-so-nothing-is-covered-footer-last-part-phone-edge": "NEEDS: L6a-28 (K6a-31).",
+    "part-sticky/animation/arrives": "NEEDS: L6a-28 (K6a-32).",
+    "part-sticky/action/hide-when": "NEEDS: L6a-28 (K6a-33).",
     ...containerPending("part-card"),
     ...containerPending("part-group"),
     ...containerPending("part-columns", "columns-appear"),
@@ -241,6 +326,11 @@ export const spec: SpecFile = {
 };
 
 export const typeMap: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(L3_CONTAINER_TYPES.flatMap(type => [
+    [type + "?props.dyn.show_as.mode=slides", "part-slides"],
+    [type + "?props.dyn.show_as.mode=collapsible", "part-foldout"],
+    [type + "?props.dyn.stick", "part-sticky"],
+  ])),
   CardPanel: "part-card",
   Stack: "part-group",
   Columns: "part-columns",
