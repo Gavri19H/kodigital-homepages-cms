@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { setImmediate } from "node:timers/promises";
-import { Script } from "node:vm";
+import { runInNewContext, Script } from "node:vm";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
 import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
@@ -10,9 +10,14 @@ import { spec } from "../src/admin/leadgen/inspector/spec/parts-button";
 import type { CatalogueControl } from "../src/admin/leadgen/inspector/types";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
 import { validateSectionContent, type LeadgenComponentNode, type LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
+import { renderContinueButton } from "../src/public/leadgen/components/presets";
+import { projectSectionComponents } from "../src/public/leadgen/config-dto";
+import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { L4_EXTRA_ICONS } from "../src/public/leadgen/dynamic/l4/icons";
+import { LG_DYN_PACKS } from "../src/public/leadgen/dynamic/packs.generated";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
-import { miniDocument, MiniNode } from "./helpers/mini-dom";
+import { miniDocument, MiniNode, parseHtml } from "./helpers/mini-dom";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
 
@@ -288,4 +293,36 @@ it("More icons… opens the full icon list and a rarer icon saves with its posit
   const saved = inspector.collect(copy.node);
   expect(action(saved.record).icon).toEqual({ name: "star", place: "left" });
   expect(valid(copy, saved.record)).toEqual([]);
+});
+
+it("Arrow → saves the arrow icon and the visitor's Button pack draws it beside the label", async () => {
+  const copy = button("q_mxdyawrw_jxsm");
+  const { inspector, row } = await open(copy, copy.node);
+  const arrow = row("Icon").querySelector('[data-insp-option="Arrow →"]')!;
+  expect(arrow.disabled).toBe(false);
+  arrow.click();
+  expect(row("Icon position").hidden).toBe(false);
+  const saved = inspector.collect(copy.node);
+  const dyn = { button_action: { ...action(copy.node), icon: { name: "arrow-right", place: "left" } } };
+  expect(saved.record).toEqual({ ...copy.node, props: { ...copy.node.props, dyn } });
+  expect(valid(copy, saved.record)).toEqual([]);
+
+  // The worker projects the glyph; the generated L4 pack inserts it into the rendered Button.
+  const published = projectSectionComponents([saved.record])[0]!;
+  expect(published.dyn?.button_action).toMatchObject({ icon_svg: L4_EXTRA_ICONS["arrow-right"], icon_place: "left" });
+  const document = miniDocument(`<main><section>${renderContinueButton(saved.record, defaultFunnelDesign)}</section></main>`);
+  const rendered = document.querySelector("button")!;
+  const label = rendered.querySelector(".lg-btn-label") ?? rendered;
+  const insert = vi.fn();
+  Object.assign(label, { insertAdjacentHTML: insert });
+  const register = vi.fn<(lane: string, hooks: { boot(engine: unknown): void; decorateComponent(comp: unknown, el: MiniNode): void }) => void>();
+  runInNewContext(LG_DYN_PACKS.l4!.js, { window: { __LG_DYN__: { register, emit: vi.fn(), actions: {} } }, document, Event });
+  const hooks = register.mock.calls[0]![1];
+  hooks.boot({ config: { sections: [{ section_public_id: "walk-43" }] }, answers: () => ({}), current: () => 0,
+    sectionEl: () => document.querySelector("section"), goTo: vi.fn(), next: vi.fn() });
+  hooks.decorateComponent(published, rendered);
+  expect(insert.mock.calls[0]).toEqual([label === rendered ? "afterbegin" : "beforebegin",
+    `<span class="lg-l4-icon" aria-hidden="true">${L4_EXTRA_ICONS["arrow-right"]}</span>`]);
+  const svg = parseHtml(L4_EXTRA_ICONS["arrow-right"]!).querySelector("svg")!;
+  expect([svg.getAttribute("width"), svg.getAttribute("viewBox"), svg.getAttribute("fill")]).toEqual(["20", "0 0 24 24", "currentColor"]);
 });

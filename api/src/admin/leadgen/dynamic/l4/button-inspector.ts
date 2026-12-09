@@ -94,8 +94,10 @@ const tapLabels: Record<ButtonDo, string> = {
   price_list: "Apply a price list",
   scroll: "Scroll to a part",
 };
-// The catalogue's Icon chips that name a stored icon. "Arrow →" has no icon yet.
-const iconChips: Record<string, string> = { None: "", Lock: "lock", Check: "check", "App Store": "apple", "Google Play": "google-play" };
+// The catalogue's Icon chips and the stored icon each one names.
+const iconChips: Record<string, string> = {
+  None: "", "Arrow →": "arrow-right", Lock: "lock", Check: "check", "App Store": "apple", "Google Play": "google-play",
+};
 const moreIcons = "More icons…";
 
 const script = String.raw`(function () {
