@@ -86,7 +86,8 @@ export type StepsOptions = { colour?: FunnelTokenRole };
 // T5 G11: "Scratch to reveal". The cover is a theme colour or the container's
 // first own picture; "popup" is the pop-up section opened when it is revealed.
 export type ScratchOptions = {
-  cover: FunnelTokenRole | "picture"; text?: string; popup?: string; hint?: true; confetti?: true;
+  cover: FunnelTokenRole | "picture"; cover_pattern?: "stripes" | "plain" | "sparkles";
+  text?: string; popup?: string; hint?: true; confetti?: true;
 };
 
 export const CORNERS = ["top_right", "top_left", "bottom_right", "bottom_left"] as const;
@@ -579,7 +580,12 @@ export const limitOption = optionGroup<LimitOptions>(
 );
 
 export const stickOption = optionGroup<StickOptions>(
-  "stick", "l3-stick", L3_STICK_TYPES, ["to"], ({ to }, report) => {
+  // The classic three-position picker uses L3_STICK_TYPES. Legal's Position only offers the bottom edge.
+  "stick", "l3-stick", [...L3_STICK_TYPES, "LegalNote"], ["to"], ({ to }, report, node) => {
+    if (node.type === "LegalNote" && to !== "bottom") {
+      report("to", "Place the Legal line after the parts or at the bottom of the screen.");
+      return undefined;
+    }
     if (to === "top" || to === "bottom" || to === "bottom_after_first") return { to };
     report("to", "Choose the top or bottom edge to stick to.");
     return undefined;
@@ -980,12 +986,12 @@ export const stepsOption = optionGroup<Required<StepsOptions>>(
 // under its own key so only scratch containers load its pack (client scratch.ts).
 // At half scratched the content shows and the picked pop-up (if any) opens.
 export const scratchOption = optionGroup<ScratchOptions>(
-  "scratch", "l3-scratch", L3_CONTAINER_TYPES, ["cover", "text", "popup", "hint", "confetti"], (fields, report, node) => {
+  "scratch", "l3-scratch", L3_CONTAINER_TYPES, ["cover", "cover_pattern", "text", "popup", "hint", "confetti"], (fields, report, node) => {
     const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
     if (dyn && (Object.hasOwn(dyn, "show_as") || Object.hasOwn(dyn, "over_picture"))) {
       report("cover", "Choose one way to show this container.");
     }
-    const { cover, text, popup } = fields;
+    const { cover, cover_pattern, text, popup } = fields;
     let projected: ScratchOptions | undefined;
     if (cover === "picture") {
       const pictures = (Array.isArray(node.children) ? node.children : [])
@@ -994,6 +1000,11 @@ export const scratchOption = optionGroup<ScratchOptions>(
       else report("cover", "Add a picture to this container to use it as the cover.");
     } else if (isFunnelTokenRole(cover)) projected = { cover };
     else report("cover", "Pick a theme colour or the first picture for the cover.");
+    if (cover_pattern === "stripes" || cover_pattern === "sparkles") {
+      if (projected) projected.cover_pattern = cover_pattern;
+    } else if (cover_pattern !== undefined && cover_pattern !== "plain") {
+      report("cover_pattern", "Choose Stripes, Plain or Sparkles for the cover pattern.");
+    }
     if (text !== undefined && text !== "") {
       if (typeof text === "string" && text.length <= 80) {
         if (projected && text.trim() !== "") projected.text = text;

@@ -1,10 +1,14 @@
+import { isDarkPage } from "../../../designs/theme";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { ACTION_OPEN_POPUP } from "../../shared/actions";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 // Same shape as ScratchOptions in ../options.ts (kept local: browser code only).
-type ScratchOptions = { cover: string; text?: string; popup?: string; hint?: true; confetti?: true };
+type ScratchOptions = {
+  cover: string; cover_pattern?: "stripes" | "plain" | "sparkles";
+  text?: string; popup?: string; hint?: true; confetti?: true;
+};
 type ScratchComponent = LgComponentConfig & { dyn?: { scratch?: ScratchOptions } };
 
 interface Card {
@@ -103,6 +107,37 @@ function lines(ctx: CanvasRenderingContext2D, text: string, max: number): string
   return out;
 }
 
+function paintPattern(
+  ctx: CanvasRenderingContext2D, pattern: "stripes" | "sparkles", colour: string, width: number, height: number,
+): void {
+  ctx.save();
+  ctx.beginPath();
+  if (pattern === "stripes") {
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 7;
+    for (let x = -height; x < width; x += 24) {
+      ctx.moveTo(x, height);
+      ctx.lineTo(x + height, 0);
+    }
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = colour;
+    for (let y = Math.min(12, height / 2), row = 0; y < height; y += 24, row++) {
+      const firstX = Math.min(8 + (row % 2) * 14, width / 2);
+      for (let x = firstX; x < width; x += 28) {
+        ctx.moveTo(x, y - 6);
+        ctx.quadraticCurveTo(x, y, x + 5, y);
+        ctx.quadraticCurveTo(x, y, x, y + 6);
+        ctx.quadraticCurveTo(x, y, x - 5, y);
+        ctx.quadraticCurveTo(x, y, x, y - 6);
+        ctx.closePath();
+      }
+    }
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 function paint(card: Card): void {
   if (card.done) return;
   const { width, height } = card.host.getBoundingClientRect();
@@ -121,7 +156,9 @@ function paint(card: Card): void {
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.globalCompositeOperation = "source-over";
   const { image, options, host } = card;
-  ctx.fillStyle = roleColour(host, image ? "surface_wash" : options.cover);
+  const coverRole = image ? "surface_wash" : options.cover;
+  const coverColour = roleColour(host, coverRole);
+  ctx.fillStyle = coverColour;
   ctx.fillRect(0, 0, width, height);
   if (image) {
     if (image.complete && image.naturalWidth) {
@@ -137,6 +174,14 @@ function paint(card: Card): void {
         paint(card);
       }, { once: true });
     }
+  }
+  if (options.cover_pattern === "stripes" || options.cover_pattern === "sparkles") {
+    const theme = getComputedStyle(host);
+    // theme-dyn.ts supplies a contrasting palette ink for each role on saved themes and dark pages.
+    const ink = theme.getPropertyValue("--lg-dyn-ink-on-" + coverRole).trim()
+      || roleColour(host, isDarkPage(theme.getPropertyValue("--lg-dyn-role-" + coverRole)) ? "page_background" : "text_primary");
+    const shade = `color-mix(in srgb, ${coverColour} 68%, ${ink})`;
+    paintPattern(ctx, options.cover_pattern, shade, width, height);
   }
   if (options.text) {
     const style = getComputedStyle(host);

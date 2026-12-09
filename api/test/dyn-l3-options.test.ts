@@ -41,7 +41,8 @@ const fixtures = [
   { key: "limit", pack: "l3-layout", types: containers,
     additionalTypes: ["ButtonAnswerGroup", "IconCardAnswerGrid", "ImageCardAnswerGrid", "MultiChoiceCardGroup"],
     value: { max: 7, reveal: "one_by_one", gap_s: 0.25 } },
-  { key: "stick", pack: "l3-stick", types: [...containers, "ContinueButton"], value: { to: "bottom" } },
+  { key: "stick", pack: "l3-stick", types: [...containers, "ContinueButton"],
+    additionalTypes: ["LegalNote"], value: { to: "bottom" } }, // contract K6a-18, L6a-22
   { key: "pull_up", pack: null, types: containers, value: { step: "md" } },
   { key: "over_picture", pack: "l3-picture", types: containers, value: { picture: "first" } },
   { key: "clamp", pack: "l3", types: ["TextBlock"], value: { max: 160, unit: "characters", more: "more", less: "less" } },
