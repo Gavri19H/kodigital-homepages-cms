@@ -5,6 +5,7 @@ import { buttonIconSvg } from "./icons";
 import { BUTTON_DOS, L4_KEYS, type ButtonAction, type ButtonDo, type ButtonLook } from "./shared/types";
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
+const PART_TAP_TYPES: readonly string[] = ["ImageBlock"];
 const FIELDS: Record<ButtonDo, readonly (keyof ButtonAction)[]> = {
   continue: [],
   go_to: ["screen"],
@@ -90,6 +91,10 @@ export function copiesSecret(node: Record<string, unknown> | undefined): boolean
   return isRecord(props) && isRecord(props.dyn) && props.dyn[L4_KEYS.secret] !== undefined;
 }
 
+function hasPartTap(node?: Record<string, unknown>): boolean {
+  return typeof node?.type === "string" && PART_TAP_TYPES.includes(node.type);
+}
+
 function validate(value: unknown, node?: Record<string, unknown>): DynIssue[] {
   if (!isRecord(value)) return [issue("", "Choose a button action.")];
   const hasSecret = copiesSecret(node);
@@ -97,8 +102,13 @@ function validate(value: unknown, node?: Record<string, unknown>): DynIssue[] {
   const isGetApp = node?.type === "GetApp";
   if (isGetApp && action !== "link") return [issue("do", "The Get the app part can only open a link.")];
   if (!action) return [issue("do", "Choose a supported button action.")];
+  const partTap = hasPartTap(node);
+  if (partTap && action !== "continue" && action !== "link" && action !== "popup_open") {
+    return [issue("do", "Choose Open a link, Open a pop-up or Go to the next screen.")];
+  }
   const fields: readonly (keyof ButtonAction)[] = isGetApp ? ["links", "new_tab"] : FIELDS[action];
-  const issues = unexpectedFields(value, isGetApp ? ["do", ...fields] : ["do", "icon", ...fields]);
+  const allowIcon = !isGetApp && !partTap;
+  const issues = unexpectedFields(value, allowIcon ? ["do", "icon", ...fields] : ["do", ...fields]);
   for (const key of fields) {
     const entry = value[key];
     switch (key) {
@@ -151,7 +161,7 @@ function validate(value: unknown, node?: Record<string, unknown>): DynIssue[] {
         break;
     }
   }
-  if (!isGetApp && value.icon !== undefined) {
+  if (allowIcon && value.icon !== undefined) {
     const { icon } = value;
     if (!isRecord(icon)) return [...issues, issue("icon", "Choose an icon and its position.")];
     issues.push(...unexpectedFields(icon, ["name", "place"], "icon"));
@@ -166,14 +176,14 @@ function validate(value: unknown, node?: Record<string, unknown>): DynIssue[] {
 export const group: DynOptionGroupDef = {
   lane: "l4",
   key: L4_KEYS.action,
-  forTypes: ["ContinueButton", "GetApp"],
+  forTypes: ["ContinueButton", "GetApp", ...PART_TAP_TYPES],
   packs: ["l4"],
   validate,
   project(value, node) {
     if (validate(value, node).length > 0) return undefined;
     const { icon, ...action } = value as ButtonAction;
     if (icon) return { ...action, icon_svg: buttonIconSvg(icon.name), icon_place: icon.place };
-    return action.do === "continue" ? undefined : action;
+    return action.do === "continue" && !hasPartTap(node) ? undefined : action;
   },
 };
 

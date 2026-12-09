@@ -2,6 +2,7 @@ import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { resolveCopyText } from "../shared/copy-text";
 import { devicePlatform, pickLink } from "../shared/device";
+import { tapLabel } from "./nav";
 import { onTyping } from "./on-typing";
 import { secretText, secretValue } from "./secret-text";
 import { L4_KEYS, type ButtonAction } from "../shared/types";
@@ -124,7 +125,8 @@ export const hooks: Partial<LgDynHooks> = {
     const section = sectionId;
     const label = el.querySelector(".lg-btn-label");
     // Use the authored label in moments, even when its displayed text contains an answer.
-    const authoredLabel = typeof comp.props?.label === "string" ? comp.props.label : (label ?? el).textContent ?? "";
+    const authoredLabel = tapLabel(comp, el, label);
+    if (authoredLabel === undefined) return;
     const tapped = () => runtime.emit("button_tapped", {
       section, part: comp.question_id, action: action.do, label: authoredLabel,
     });
