@@ -224,8 +224,10 @@ describe("theme editor tabs", () => {
     const duration = panel.querySelector('[name="duration"]')!;
     expect(duration.value).toBe("25");
     duration.value = "0";
-    panel.querySelector("form")!.fire("submit");
-    await vi.waitFor(() => expect(ctx.window.location.reload).toHaveBeenCalledTimes(1));
+    const motionForm = panel.querySelector("form")!;
+    motionForm.fire("submit");
+    await vi.waitFor(() => expect(JSON.parse(motionForm.getAttribute("data-dyn-values")!).duration).toBe(0));
+    expect(ctx.window.location.reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
     const [url, init] = ctx.fetch.mock.calls[0]!;
     expect([url, init.method, JSON.parse(String(init.body))]).toEqual([
       "/api/admin/leadgen/themes/" + theme.id, "PATCH", { dyn: { motion: { duration: 0, easing: "linear" } } },
@@ -235,7 +237,8 @@ describe("theme editor tabs", () => {
     expect(doc.getElementById("tm-panel-shapes")!.getAttribute("data-ready")).toBe("yes");
     shape.querySelector("input")!.checked = true;
     shape.fire("submit");
-    await vi.waitFor(() => expect(ctx.window.location.reload).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(JSON.parse(shape.getAttribute("data-dyn-values")!).round).toBe(true));
+    expect(ctx.window.location.reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
     const records = JSON.parse((await bindings.CACHE.get(LEADGEN_THEMES_KV_KEY))!);
     expect(records[theme.id].dyn).toEqual({ ...prior, motion: { duration: 0, easing: "linear" }, card_look: { round: true } });
   });
