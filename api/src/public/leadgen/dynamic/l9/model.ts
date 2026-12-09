@@ -15,6 +15,10 @@ const PRICE_LOOKS = ["plain", "price_tag", "big_digits_small_cents"] as const;
 const RIBBON_LOOKS = ["band_above_card", "corner_tag"] as const;
 const RIBBON_MOTIONS = ["still", "gentle_pulse"] as const;
 const PLAN_SIZES = ["compact", "regular", "large"] as const;
+export const RENEWAL_LINE_TOKENS = [
+  { value: "{renews_at}", label: "Renews at" },
+  { value: "{period}", label: "Period" },
+] as const;
 const CARD_FIELD_LOOKS = ["funnel_default", "boxed", "filled"] as const;
 const PRICES_SHOWN = ["per_day", "per_week", "total"] as const;
 const PARTS = [
@@ -85,6 +89,7 @@ export interface CheckoutProps {
     ribbon_colour?: FunnelTokenRole;
     most_popular_ribbon?: (typeof RIBBON_MOTIONS)[number];
     size?: (typeof PLAN_SIZES)[number];
+    line_under_button?: string;
   };
   products?: string[];
   addon_look?: { steps_shown: "hidden" | "shown" };
@@ -187,7 +192,7 @@ function readPlanCardsLook(value: unknown, issues?: DynIssue[]): CheckoutProps["
   }
   checkFields(value, [
     "badge_look", "unpicked_badge_colour", "columns_desktop", "plan_picked",
-    "price_look", "ribbon_look", "ribbon_colour", "most_popular_ribbon", "size",
+    "price_look", "ribbon_look", "ribbon_colour", "most_popular_ribbon", "size", "line_under_button",
   ], path, issues);
   const look: NonNullable<CheckoutProps["plan_cards_look"]> = {};
   const badge = BADGE_LOOKS.find(choice => choice === value.badge_look);
@@ -216,6 +221,8 @@ function readPlanCardsLook(value: unknown, issues?: DynIssue[]): CheckoutProps["
   const size = PLAN_SIZES.find(choice => choice === value.size);
   if (size) look.size = size;
   else if (value.size !== undefined) issue(issues, `${path}.size`, "Choose Compact, Regular or Large for the plan cards.");
+  const line = readText(value.line_under_button, `${path}.line_under_button`, issues);
+  if (line !== undefined) look.line_under_button = line;
   return Object.keys(look).length ? look : undefined;
 }
 
@@ -498,9 +505,12 @@ function renderCheckoutPreview(props: ProjectedProps): string {
     const heading = item?.heading ? `<small>${escapeHtml(item.heading)}</small>` : "";
     return `<div data-l9-preview-plan${key === picked ? " data-picked" : ""}><span>${heading}<b>${escapeHtml(planName(key))}</b>${secondary}</span><span>${escapeHtml(unitPrice)}</span></div>`;
   }).join("");
+  const renewal = props.plan_cards_look?.line_under_button;
+  const finePrint = renewal && keys.length
+    ? `<small data-l9-preview-renewal class="lg-legal" style="text-align:center">${escapeHtml(renewal)}</small>` : "";
   const pair = (label: string) => `<div class="l9-preview-pair"><span>${escapeHtml(label)}</span><span>—</span></div>`;
   const parts = {
-    plans: `<b>${escapeHtml(texts.plans_label ?? CHECKOUT_TEXT_DEFAULTS.plans_label)}</b>${rows}`,
+    plans: `<b>${escapeHtml(texts.plans_label ?? CHECKOUT_TEXT_DEFAULTS.plans_label)}</b>${rows}${finePrint}`,
     summary: `<b>Order summary</b>${pair(items.get(picked)?.summary_name ?? planName(picked))}${pair(texts.total ?? "Total today:")}`,
     payment: oneTap ? `<b>${escapeHtml(texts.button ?? "Add to my plan")}</b><span>${escapeHtml(texts.skip ?? "No thanks")}</span>` : "Payment",
     guarantee: escapeHtml(texts.guarantee ?? "Guarantee line"),
