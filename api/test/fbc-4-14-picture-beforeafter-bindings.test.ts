@@ -227,7 +227,7 @@ it("shares the library, upload and AI dialog, and edits the actual picture URL a
   const dialog = ui.document.getElementById("lg-media-picker")!;
   expect(ui.document.querySelectorAll('[data-insp-widget-slot="ai-pictures"]')).toEqual([dialog]);
   const library = vi.fn();
-  dialog.querySelector("#lg-media-library-btn")!.addEventListener("click", library);
+  dialog.querySelector("[data-picture-library]")!.addEventListener("click", library); // renamed by L6b-31 (e23e97f6)
   actions.querySelectorAll("button").find(button => button.textContent === "Library")!.click();
   expect(library).toHaveBeenCalledOnce();
   const file = dialog.querySelector("#lg-media-upload-file")!;

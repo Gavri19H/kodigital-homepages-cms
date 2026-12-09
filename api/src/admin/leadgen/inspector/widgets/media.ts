@@ -69,14 +69,14 @@ registerInspectorWidget({
           } });
         }
       });
-      var library = document.getElementById('lg-media-library-btn');
+      // L6b-31 replaced the dialog's #lg-media-library-btn with [data-picture-library] (widgets/ai-pictures.ts).
+      var library = document.querySelector('#lg-media-picker [data-picture-library]');
       var address = ctx.covered && ctx.covered['part-picture/content/or-a-web-address'];
       if (library && (address || ctx.controlId.indexOf('part-beforeafter/content/') === 0)) {
         if (!address) input.hidden = true;
         var actions = library.parentNode;
         var tab = document.getElementById(library.closest('[role="tabpanel"]').getAttribute('aria-labelledby'));
         slot.mediaActions = actions.cloneNode(true);
-        slot.mediaActions.querySelector('#lg-media-library-btn').removeAttribute('id');
         each(slot.mediaActions, 'button', function (button, index) {
           var original = actions.querySelectorAll('button')[index];
           button.addEventListener('click', function () {
