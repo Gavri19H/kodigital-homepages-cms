@@ -1,0 +1,105 @@
+import { existsSync, readFileSync } from "node:fs";
+import { afterAll, expect, it, vi } from "vitest";
+import { collect, load, touch } from "../src/admin/leadgen/inspector/binder";
+import { CATALOGUE } from "../src/admin/leadgen/inspector/catalogue.generated";
+import { checkConformance, formatProblems } from "../src/admin/leadgen/inspector/conformance";
+import { allControlsOf } from "../src/admin/leadgen/inspector/engine";
+import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
+import { spec } from "../src/admin/leadgen/inspector/spec/parts-offers";
+import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
+import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
+import { projectCheckout, validateCheckout, type CheckoutProps } from "../src/public/leadgen/dynamic/l9/model";
+
+vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
+afterAll(() => { vi.unstubAllGlobals(); });
+
+const checkoutEntry = "part-checkout";
+const exitEntry = "part-exit-offer";
+const offer = "lgpo_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+const content = checkoutEntry + "/content/";
+const summary = content + "order-summary/";
+const legal = content + "guarantee-and-legal/";
+const methods = content + "payment-methods/";
+
+// The W0 live copy stores no Checkout and no pop-up rule, so the proof row is the
+// production projector's output for a Checkout with stored summary overrides.
+function part(overrides: Partial<CheckoutProps> = {}) {
+  const normalized = projectCheckout({ props: { source: { offer }, ...overrides } });
+  return { type: "Checkout", question_id: "walk_checkout", ...normalized };
+}
+function unexpected(id: string): never {
+  throw new Error("Unexpected binder read of " + id);
+}
+const live = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/sections.json", import.meta.url);
+const liveRows = existsSync(live) ? (JSON.parse(readFileSync(live, "utf8")) as { content_json: string | null }[]) : [];
+
+it("keeps every part-checkout control bound or pending with a reason, and every part-exit-offer control pending", () => {
+  const drawn = allControlsOf([checkoutEntry]);
+  expect(drawn).toHaveLength(53);
+  const pending = spec.pending.filter(id => id.startsWith(checkoutEntry + "/"));
+  const covered = Object.entries(spec.bindings).filter(([id]) => id.startsWith(checkoutEntry + "/"))
+    .flatMap(([id, binding]) => binding.kind === "widget" ? [...binding.covers] : [id]);
+  expect([...covered, ...pending].sort()).toEqual([...drawn].sort());
+  for (const id of pending) expect(spec.pendingReasons?.[id], id).toMatch(/^NEEDS: \S/);
+  const exitIds = allControlsOf([exitEntry]);
+  expect(exitIds).toHaveLength(33);
+  const exitPending = spec.pending.filter(id => id.startsWith(exitEntry + "/"));
+  expect(exitPending.sort()).toEqual([...exitIds].sort());
+  for (const id of exitIds) expect(spec.pendingReasons?.[id], id).toContain("NEEDS: exit-offer addressing");
+  expect(Object.keys(spec.bindings).filter(id => id.startsWith(exitEntry + "/"))).toEqual([]);
+  expect(pending.length + exitPending.length).toBeLessThan(86);
+});
+
+it("passes the conformance checks on a real Checkout row and on the live copy", () => {
+  const row = part({ texts: { total: "Total today" } });
+  const sections = [...liveRows, { content_json: JSON.stringify({ components: [row] }) }];
+  const problems = checkConformance({ catalogue: CATALOGUE, specs: SPEC_FILES, keys: ALL_KEYS,
+    widgets: inspectorWidgets(), liveSections: sections });
+  expect(problems, formatProblems(problems)).toEqual([]);
+});
+
+it("opens and saves a stored Checkout untouched with changed:false and identical JSON", () => {
+  const row = part({ texts: { total: "Total today", guarantee: "" }, show_save_line: false });
+  const original = JSON.stringify(row);
+  expect(validateCheckout(row)).toEqual([]);
+  const state = load(row, { live: true });
+  const result = collect(state, spec.bindings, unexpected, unexpected);
+  expect(result.changed).toBe(false);
+  expect(result.paths).toEqual([]);
+  expect(JSON.stringify(result.record)).toBe(original);
+  expect(validateCheckout(result.record as Record<string, unknown>)).toEqual([]);
+});
+
+it("changes exactly the touched summary line and the show-save tick", () => {
+  const row = part();
+  const totalId = summary + "total-line";
+  const state = load(row, { live: true });
+  touch(state, totalId);
+  const changed = collect(state, spec.bindings, id => id === totalId ? "Pay today" : unexpected(id), unexpected);
+  expect(changed.changed).toBe(true);
+  expect(changed.paths).toEqual(["props.texts.total"]);
+  expect((changed.record as typeof row).props.texts?.total).toBe("Pay today");
+  expect(validateCheckout(changed.record as Record<string, unknown>)).toEqual([]);
+
+  const tickId = summary + "show-what-they-save";
+  const ticked = load(row, { live: true });
+  touch(ticked, tickId);
+  const off = collect(ticked, spec.bindings, id => id === tickId ? true : unexpected(id), unexpected);
+  expect(off.paths).toEqual(["props.show_save_line"]);
+  expect(validateCheckout(off.record as Record<string, unknown>)).toEqual([]);
+});
+
+it("binds the offer wallets as readonly facts and the offer link, with no stored key", () => {
+  expect(spec.bindings[methods + "from-the-offer"]).toMatchObject({ kind: "readonly", owner: "offer" });
+  expect(spec.bindings[methods + "layout"]).toMatchObject({ kind: "readonly", owner: "offer" });
+  expect(spec.bindings[methods + "btns-6"]).toMatchObject({ kind: "link" });
+  expect(spec.bindings[legal + "guarantee-line"]).toMatchObject({ key: "existing:props.texts.guarantee" });
+});
+
+it("names the stored-key search for the two payment-failure controls and does not invent keys", () => {
+  for (const suffix of ["action/if-payment-fails", "action/load-the-payment-form-only-when-this-screen-opens"]) {
+    const id = checkoutEntry + "/" + suffix;
+    expect(spec.pending).toContain(id);
+    expect(spec.pendingReasons?.[id]).toMatch(/stored key not found \(searched: /);
+  }
+});

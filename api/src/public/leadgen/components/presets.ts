@@ -37,6 +37,7 @@ import { escapeHtml } from "../../../editor/sanitize";
 import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
 import { TILE_SIZE_PX, type TileSize } from "../dynamic/l2/shared/media-markup";
+import { stickOption } from "../dynamic/l3/options";
 import { dynComponents, dynOptionGroups } from "../dynamic/registry";
 import { COMPONENT_CATALOG } from "./registry";
 import type { ComponentType } from "./registry";
@@ -5409,6 +5410,13 @@ export function renderStack(
     stackStyle.border = design.cardPanel.border;
     stackStyle["border-radius"] = cardPanelRadiusValue(design, undefined);
     stackStyle.padding = cardPanelPaddingValue(design, undefined);
+  } else if (background === "fade") {
+    const stick = stickOption.project(dynOption(node, "stick"), node);
+    if (stick) {
+      const edge = stick.to === "top" ? "top" : "bottom";
+      const page = `var(--lg-dyn-role-page_background,${design.page.backgroundColor})`;
+      stackStyle.background = `linear-gradient(to ${edge},transparent,${page} var(--lg-space-md,1rem))`;
+    }
   }
   // L6a-29 K6a-29 / K6a-30: the Card part's shadow and inner space (CardPanel tokens);
   // absent = today. Only Stacks that store them change.

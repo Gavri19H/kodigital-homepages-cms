@@ -1,6 +1,7 @@
 import type { conditionMet } from "../../../runtime/dependencies";
 import type { LgSectionConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynRuntime } from "../../client/hooks";
+import type { ButtonAction } from "../../l4/shared/types";
 import { POPUP_ENDED_EVENT, type PopupRule, type PopupsSettings } from "../popups-model";
 import type { isOpen, open } from "./popup";
 
@@ -14,6 +15,8 @@ interface PopupApi {
   conditionMet: typeof conditionMet;
 }
 type Section = LgSectionConfig & { display_mode?: string };
+type PopupButton = Section["components"][number] & { dyn?: { button_action?: ButtonAction } };
+type PopupConfig = { dyn?: { quote?: { popups?: PopupsSettings } } };
 type Shown = Record<string, number>;
 const visitorMemory = new Map<string, Shown>();
 const retention = 90 * 24 * 60 * 60 * 1000;
@@ -23,11 +26,44 @@ function handlesOverlap(rule: PopupRule): boolean {
   return choice === "wait_then_open" || choice === "replace" || choice === "open_top";
 }
 
+// "leave" listens to both pointer exit and Back. The other two listen to one gesture.
+const onPointer = (kind: string) => kind === "leave" || kind === "leave_pointer";
+const onBack = (kind: string) => kind === "leave" || kind === "back_press";
+const exitRule = (rule: PopupRule) => onPointer(rule.trigger.kind) || onBack(rule.trigger.kind);
+
+// A first-screen Visual can boot before L7. With reduced motion its only report
+// is synchronous. Keep those reports until the engine has bound the pop-up sections.
+function captureBootPercents(): (() => Event[]) | undefined {
+  const raw = typeof document !== "undefined" && document.getElementById?.("lg-config")?.textContent;
+  if (!raw || !raw.includes('"part_percent"')) return;
+  const root = document.getElementById("lg-funnel-root");
+  if (!root || root.getAttribute("data-lg-ready") === "1") return;
+  try {
+    const config: PopupConfig = JSON.parse(raw);
+    if (!config.dyn?.quote?.popups?.rules.some(rule => rule.trigger.kind === "part_percent")) return;
+  } catch { return; }
+  const reports: Event[] = [];
+  const collect = (event: Event) => { reports.push(event); };
+  window.addEventListener("part_percent", collect);
+  return () => {
+    window.removeEventListener("part_percent", collect);
+    return reports;
+  };
+}
+let takeBootPercents = captureBootPercents();
+
 export function createTriggers(engine: LgDynEngineApi, { open, isOpen, conditionMet }: PopupApi) {
-  const config = engine.config as typeof engine.config & { dyn?: { quote?: { popups?: PopupsSettings } } };
+  const config = engine.config as typeof engine.config & PopupConfig;
   const rules = config.dyn?.quote?.popups?.rules ?? [];
   const polled = rules.filter(({ trigger }) => trigger.kind === "condition" || trigger.kind === "timer_end");
   const polledWhileOpen = polled.filter(handlesOverlap);
+  const percentRules = rules.flatMap(rule => {
+    const trigger = rule.trigger;
+    return trigger.kind === "part_percent" ? [{ rule, trigger }] : [];
+  });
+  let pendingPercent: Set<typeof percentRules[number]> | undefined;
+  let bootPercents = takeBootPercents?.();
+  takeBootPercents = undefined;
   const canWait = rules.some(rule => rule.if_another_open === "wait_then_open");
   const waiting = new Set<PopupRule>();
   // A closing dialog (including one underneath a stack) leaves at the end of its animation.
@@ -75,12 +111,31 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
 
   let screen = -1;
   let opening: PopupRule | undefined;
-  function fire(rule: PopupRule): boolean {
+  const unconverted = new Map<string, { rule: PopupRule; from: number }>();
+  let dismissedScreen = -1;
+  let closingScreen = -1;
+  let thenScreen: string | undefined;
+
+  function onDismissedVisit(): boolean {
+    const current = engine.current();
+    return current === dismissedScreen || (closingScreen >= 0 && current !== closingScreen) ||
+      (thenScreen !== undefined && config.sections[current]?.section_public_id === thenScreen);
+  }
+
+  function fire(rule: PopupRule, freshExit = false): boolean {
+    if (closingScreen >= 0 || (!freshExit && onDismissedVisit())) return false;
     const wait = rule.if_another_open === "wait_then_open";
     // A synchronous hook inside open() can queue a different rule before open() returns.
     if (waiting.has(rule) || opening === rule || (opening && !wait)) return false;
     const busy = opening !== undefined || isOpen();
     if (busy && !handlesOverlap(rule)) return false;
+    // close() drops isOpen before its animation and popup_closed. An answer or timeout
+    // during that gap must not replace the exiting dialog and preempt its dismissal.
+    if (!busy && unconverted.size) {
+      for (const popup of unconverted.values()) {
+        if (exitRule(popup.rule) || popup.from !== engine.current() || thenScreen !== undefined) return false;
+      }
+    }
     // "Only when" is read at the moment the trigger fires; a false check leaves the trigger armed.
     if (!eligible(rule) ||
         (rule.show_when && !conditionMet(rule.show_when as Parameters<typeof conditionMet>[0], engine.answers()))) return false;
@@ -118,7 +173,7 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
 
   function updatePolling(): void {
     const candidates = isOpen() || popupSections.size > 0 ? polledWhileOpen : polled;
-    if (screen !== engine.current() || !candidates.some(eligible)) return stopPolling();
+    if (screen !== engine.current() || onDismissedVisit() || !candidates.some(eligible)) return stopPolling();
     if (polling?.rules === candidates) return;
     stopPolling();
     polling = { rules: candidates, interval: window.setInterval(() => check(candidates), 1000) };
@@ -136,7 +191,7 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
   }
 
   function check(candidates = polled): void {
-    if (screen !== engine.current()) return;
+    if (screen !== engine.current() || onDismissedVisit()) return;
     for (const rule of candidates) {
       if (waiting.has(rule) || !eligible(rule)) continue;
       const trigger = rule.trigger;
@@ -158,24 +213,111 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
     updatePolling();
   }
 
-  function popupEnded(): void {
+  function popupShown(event: Event): void {
+    const { rule, popup } = (event as CustomEvent<{ rule?: string; popup: string }>).detail;
+    if (opening && opening.id === rule) unconverted.set(popup, { rule: opening, from: engine.current() });
+  }
+
+  function partPercent(event: Event): void {
+    if (bootPercents) {
+      bootPercents.push(event);
+      return;
+    }
+    const pending = pendingPercent;
+    const detail = (event as CustomEvent<{ part: string; section: string; percent: number }>).detail;
+    if (!pending?.size || screen !== engine.current() || !detail || detail.section !== config.sections[screen]?.section_public_id ||
+        !Number.isInteger(detail.percent) || detail.percent > 100) return;
+    for (const entry of pending) {
+      if (entry.trigger.part !== detail.part || entry.trigger.percent > detail.percent) continue;
+      // Consume the crossing before open() can synchronously run other hooks.
+      pending.delete(entry);
+      fire(entry.rule);
+    }
+  }
+
+  function visualStarted(event: Event): void {
+    const index = engine.current();
+    if (bootPercents || index === screen) return;
+    const section: Section | undefined = config.sections[index];
+    const detail = (event as CustomEvent<{ part: string; section: string }>).detail;
+    // L6 announces entry before reporting a percent, even when its screenEnter hook runs first.
+    if (section && section.display_mode !== "popup" && section.section_public_id === detail?.section &&
+        percentRules.some(({ trigger }) => trigger.part === detail.part)) screenEnter(index, section);
+  }
+
+  function closeButton(event: Event): void {
+    const { action, section, part } = (event as CustomEvent<{ action: string; section: string; part: string }>).detail;
+    thenScreen = undefined;
+    if (action !== "popup_close" || !unconverted.has(section)) return;
+    const popup = config.sections.find(item => item.section_public_id === section);
+    const button: PopupButton | undefined = popup?.components.find(item => item.question_id === part);
+    // Close then go to can wait for the engine to bind the attempt. Keep its authored
+    // destination until that navigation or another tap, including under reduced motion.
+    const destination = button?.dyn?.button_action?.then_screen;
+    if (destination !== config.sections[engine.current()]?.section_public_id) thenScreen = destination;
+  }
+
+  function popupConverted(event: Event): void {
+    unconverted.delete((event as CustomEvent<{ popup: string }>).detail.popup);
+  }
+
+  function popupEnded(event: Event): void {
+    const { popup, reason } = (event as CustomEvent<{ popup: string; reason: string }>).detail;
+    const closed = unconverted.get(popup);
+    unconverted.delete(popup);
+    if (closed && event.type === "popup_closed" && reason !== "replaced") {
+      const current = engine.current();
+      const exit = exitRule(closed.rule) || reason === "back";
+      // Live openExit's exitShown (origin/main:src/client/controller.ts:1836) protects
+      // the page after dismissal. Keep this mark local to the actual screen visit.
+      if (current !== closed.from || exit || thenScreen !== undefined) {
+        dismissedScreen = current;
+        waiting.clear();
+        stopPolling();
+      }
+      // A close may resume a held navigation synchronously after emitting this event.
+      // A queued timed dialog closed in place still releases its ordinary waiters.
+      if (dismissedScreen === current || reason === "x" || reason === "backdrop") {
+        closingScreen = current;
+        void Promise.resolve().then(() => { closingScreen = -1; });
+      }
+    }
     if (!waiting.size) return;
     // finishClose can still close a lower dialog, install a replacement, or advance the screen.
     void Promise.resolve().then(() => {
       if (screen < 0 || screen !== engine.current() || popupSections.size || isOpen()) return;
       for (const rule of waiting) {
         waiting.delete(rule);
-        if (triggerMet(rule.trigger) && fire(rule)) break;
+        if (triggerMet(rule.trigger) && fire(rule, exitRule(rule))) break;
       }
     });
   }
-  if (canWait) {
-    window.addEventListener("popup_closed", popupEnded);
-    window.addEventListener(POPUP_ENDED_EVENT, popupEnded);
+  const observePopups = rules.length > 0 && typeof window.addEventListener === "function";
+  if (observePopups) {
+    if (percentRules.length) {
+      window.addEventListener("visual_started", visualStarted);
+      window.addEventListener("part_percent", partPercent);
+      if (bootPercents) void Promise.resolve().then(() => {
+        const reports = bootPercents;
+        bootPercents = undefined;
+        reports?.forEach(partPercent);
+      });
+    }
+    window.addEventListener("button_tapped", closeButton);
+    // Observe the lifecycle before another moment listener reacts to the same gesture.
+    window.addEventListener("popup_shown", popupShown, true);
+    window.addEventListener("popup_converted", popupConverted, true);
+    window.addEventListener("popup_closed", popupEnded, true);
+    if (canWait) window.addEventListener(POPUP_ENDED_EVENT, popupEnded);
   }
 
   function endScreen(): void {
+    if (screen >= 0 && bootPercents?.length) {
+      const leaving = config.sections[screen]?.section_public_id;
+      bootPercents = bootPercents.filter(event => (event as CustomEvent<{ section: string }>).detail?.section !== leaving);
+    }
     screen = -1;
+    pendingPercent?.clear();
     waiting.clear();
     shownThisVisit.clear();
     for (const timeout of timeouts) window.clearTimeout(timeout);
@@ -190,8 +332,12 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
       return updatePolling();
     }
     if (index !== engine.current() || index === screen) return;
+    dismissedScreen = onDismissedVisit() ? index : -1;
+    thenScreen = undefined;
     endScreen();
     screen = index;
+    if (dismissedScreen === index) return;
+    if (percentRules.length) pendingPercent = new Set(percentRules);
     for (const rule of rules) {
       const trigger = rule.trigger;
       if (trigger.kind === "timer_end") lastMet.delete(rule);
@@ -206,8 +352,10 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
   }
 
   function screenLeave(index: number, section: Section): void {
-    if (index === screen) endScreen();
-    else if (section.display_mode === "popup") {
+    if (index === screen) {
+      if (dismissedScreen === index) dismissedScreen = -1;
+      endScreen();
+    } else if (section.display_mode === "popup") {
       popupSections.delete(index);
       updatePolling();
     }
@@ -224,10 +372,10 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
     check();
   }
 
-  // "leave" listens to both; "leave_pointer" to the desktop top-edge exit only; "back_press" to back only.
-  const onPointer = (kind: string) => kind === "leave" || kind === "leave_pointer";
-  const onBack = (kind: string) => kind === "leave" || kind === "back_press";
-  const fireOn = (listens: (kind: string) => boolean) => rules.some(rule => listens(rule.trigger.kind) && fire(rule));
+  const fireOn = (listens: (kind: string) => boolean) => {
+    if (closingScreen < 0) thenScreen = undefined;
+    return rules.some(rule => listens(rule.trigger.kind) && fire(rule, true));
+  };
   const hasPointer = rules.some(rule => onPointer(rule.trigger.kind));
   const hasBack = rules.some(rule => onBack(rule.trigger.kind));
   const mouseLeave = (event: MouseEvent) => { if (event.clientY <= 0) fireOn(onPointer); };
@@ -259,14 +407,22 @@ export function createTriggers(engine: LgDynEngineApi, { open, isOpen, condition
     answer, screenEnter, screenLeave,
     back(closed: boolean) {
       // Both frame back and every browser popstate call this hook before our history listener.
-      handledBack = closed || fireOn(onBack);
+      handledBack = closed || closingScreen >= 0 || fireOn(onBack);
       return handledBack || undefined;
     },
     dispose() {
+      bootPercents = undefined;
       endScreen();
-      if (canWait) {
-        window.removeEventListener("popup_closed", popupEnded);
-        window.removeEventListener(POPUP_ENDED_EVENT, popupEnded);
+      if (observePopups) {
+        if (percentRules.length) {
+          window.removeEventListener("visual_started", visualStarted);
+          window.removeEventListener("part_percent", partPercent);
+        }
+        window.removeEventListener("button_tapped", closeButton);
+        window.removeEventListener("popup_shown", popupShown, true);
+        window.removeEventListener("popup_converted", popupConverted, true);
+        window.removeEventListener("popup_closed", popupEnded, true);
+        if (canWait) window.removeEventListener(POPUP_ENDED_EVENT, popupEnded);
       }
       guarded = false;
       if (hasBack) window.removeEventListener("popstate", popstate);

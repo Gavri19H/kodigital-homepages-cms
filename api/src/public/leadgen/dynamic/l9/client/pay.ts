@@ -1,6 +1,6 @@
 import type { LgDynEngineApi, LgDynRuntime, PaymentHost } from "../../client/hooks";
 import type { LgComponentConfig, LgSectionConfig } from "../../../runtime/state";
-import { paymentTextDefaults, type PaymentTextKey, type PaymentTexts } from "../../l10/shared/texts";
+import { paymentText, paymentTextDefaults, type PaymentTextKey, type PaymentTexts } from "../../l10/shared/texts";
 import type { Returned } from "./guards";
 import type { OfferSource, OfferState } from "./offer";
 import type { CheckoutProps } from "./plans";
@@ -67,12 +67,18 @@ export function buildPaymentRequest(
 }
 
 function checkoutPaymentTexts(component: LgComponentConfig | undefined, runtime: LgDynRuntime): PaymentTexts | undefined {
-  if (!component?.props.texts) return;
-  const texts = component.props.texts as PaymentTexts & { payment_retry?: string };
+  if (!component) return;
+  const texts = component.props.texts as (PaymentTexts & { payment_retry?: string }) | undefined;
+  const timed = (component.props.timed_list as CheckoutProps["timed_list"])?.timer && component.props.mode !== "one_tap";
+  if (!texts && !timed) return;
   const overrides: PaymentTexts = {};
   for (const key of Object.keys(paymentTextDefaults) as PaymentTextKey[]) {
-    const value = key === "retry" ? texts.payment_retry : texts[key];
+    const value = key === "retry" ? texts?.payment_retry : texts?.[key];
     if (typeof value === "string") overrides[key] = runtime.c("formatText", value, component) ?? value;
+  }
+  if (timed) {
+    const pay = overrides.pay ?? overrides.pay_amount ?? paymentTextDefaults.pay_amount;
+    overrides.pay = pay.includes("{amount}") ? pay : pay + " {amount}";
   }
   return Object.keys(overrides).length ? overrides : undefined;
 }
@@ -195,12 +201,47 @@ export function recordPurchase(result: PaymentSuccess, planKey: string, quote: s
   return replay ? "replay" : "new";
 }
 
+function totalPrompt(child: HTMLElement): string | null | undefined {
+  const total = child.querySelector<HTMLElement>(".lg-dyn-pay-total");
+  return total && !total.hidden ? total.textContent : undefined;
+}
+
+// Stripe and PayPro publish the formatted charge in this prompt at prepare or confirmation.
+// Use L10's own template so translated copy, repeated placeholders and currency precision survive.
+function watchRevisedTotal(child: HTMLElement, texts: PaymentTexts | undefined, draw: (total?: string) => void): void {
+  const format = paymentText(texts);
+  const parts = format("revised_total", { total: "{total}" }).split("{total}");
+  const literalLength = parts.join("").length;
+  const plainPay = texts?.pay_amount;
+  function amountIn(message: string | null | undefined): string | undefined {
+    if (!message) return;
+    // Removing the literal text leaves one identical copy of the charge for each placeholder.
+    const length = (message.length - literalLength) / (parts.length - 1);
+    const start = parts[0]!.length;
+    const value = message.slice(start, start + length);
+    if (value && format("revised_total", { total: value }) === message) return value;
+  }
+  let previous: string | undefined;
+  const observer = new MutationObserver(() => {
+    if (!child.isConnected) { observer.disconnect(); return; }
+    const total = amountIn(totalPrompt(child));
+    // The author may use a plain confirmation label. Keep the charge on that button at repricing too.
+    if (total && plainPay !== undefined && !plainPay.includes("{amount}")) {
+      const pay = child.querySelector<HTMLButtonElement>(".lg-dyn-pay-submit");
+      if (pay?.getAttribute("data-lg-pay-confirm") === "true" && pay.textContent === plainPay) {
+        pay.textContent = plainPay + " " + total;
+      }
+    }
+    if (total !== previous) {
+      previous = total;
+      draw(total);
+    }
+  });
+  observer.observe(child, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
+}
+
 function trackBuyForm(child: HTMLElement, planId: string, current: () => boolean, onSubmit?: () => void): () => void {
   const primary = () => child.querySelector<HTMLButtonElement>(".lg-dyn-pay-submit");
-  function totalPrompt(): string | null | undefined {
-    const total = child.querySelector<HTMLElement>(".lg-dyn-pay-total");
-    return total && !total.hidden ? total.textContent : undefined;
-  }
   let submitted = false;
   let controlAtSubmit: HTMLButtonElement | null = null;
   let totalAtSubmit: string | null | undefined;
@@ -216,7 +257,7 @@ function trackBuyForm(child: HTMLElement, planId: string, current: () => boolean
       // while an accepted order is open or polling for confirmation.
       if (submitted && !starting && !pay.disabled && pay.getAttribute("data-lg-pay-confirm") === "true") {
         const reopened = controlAtSubmit !== null && pay !== controlAtSubmit;
-        const total = totalPrompt();
+        const total = totalPrompt(child);
         if (reopened || (pay.getAttribute("aria-busy") === "false" && total && total !== totalAtSubmit)) submitted = false;
       }
     }
@@ -227,7 +268,7 @@ function trackBuyForm(child: HTMLElement, planId: string, current: () => boolean
     if (!current()) return;
     submitted = starting = true;
     controlAtSubmit = primary();
-    totalAtSubmit = totalPrompt();
+    totalAtSubmit = totalPrompt(child);
     track();
     void Promise.resolve().then(() => { starting = false; });
     onSubmit?.();
@@ -263,6 +304,7 @@ export function mountPayment(
   slot: HTMLElement, runtime: LgDynRuntime, engine: LgDynEngineApi, state: OfferState, source: OfferSource,
   req: ReturnType<typeof buildPaymentRequest>, receivedAt: number, sectionIndex: number,
   entered: () => boolean, redrawOnReady: () => void, facts: Record<string, unknown>, onSubmit?: () => void,
+  onRevisedTotal?: (total?: string) => void,
 ): void {
   if (!runtime.payment) {
     // Each Checkout supplies the same callback on every draw while waiting.
@@ -306,6 +348,7 @@ export function mountPayment(
   try {
     const texts = checkoutPaymentTexts(component, runtime);
     const request = texts ? { ...req, texts } : req;
+    if (onRevisedTotal && typeof MutationObserver !== "undefined") watchRevisedTotal(child, texts, onRevisedTotal);
     runtime.payment.mount(child, request, {
       success(result) {
         settle();

@@ -1,5 +1,6 @@
 import { l1RuleFields, readL1Settings, variablesArea, type L1Settings } from "../../../../public/leadgen/dynamic/l1/area";
 import type { quoteSections } from "../../../../public/leadgen/dynamic/l1/samples";
+import type { Units } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import { dynReadyVariables, registerDynAdminRoute, type DynIssue } from "../../../../public/leadgen/dynamic/registry";
 import { SPAN_TOKEN_RE, validateCalc, type CalcNode } from "../../../../public/leadgen/dynamic/shared/variables";
 import type { AdminContext } from "../../offers-handlers";
@@ -321,6 +322,50 @@ async function putVariables(c: AdminContext, id: number): Promise<Response> {
 async function example(c: AdminContext, id: number): Promise<Response> {
   const { readJsonBody } = await import("../../offers-handlers");
   const body = (await readJsonBody(c)) ?? {};
+  const { readVariableSamples } = await import("../../../../public/leadgen/dynamic/l1/samples");
+  if ("ref" in body && !("tree" in body)) {
+    const { varsOption } = await import("../../../../public/leadgen/dynamic/l1/vars-option");
+    const issues = varsOption.validate({ spans: { preview: { var: body.ref, format: body.format } } }, {});
+    if (issues.length) return c.json({ issues }, 400);
+    const ref = body.ref as string;
+    let format = body.format as string | undefined;
+    const settings = await readL1Settings(c.env.DB, id);
+    const samples = await readVariableSamples(c.env.DB, id, settings, Date.now());
+    const { formatValue } = await import("../../../../public/leadgen/dynamic/l1/formats");
+    const context: Parameters<typeof formatValue>[2] = { locale: "en-US" };
+    const currency = samples.resolve("ready:currency");
+    if (typeof currency === "string") context.currency = currency;
+
+    const source = format === "unit_visitor" ? settings.calcs.find(calc => "calc:" + calc.id === ref)?.unit_from ?? ref : ref;
+    const answer = samples.answersByRef.get(source);
+    if (source.startsWith("answer:") && (!answer || answer.variable.choices || (format === "unit_visitor" && answer.units))) {
+      const { answerQuestionsBySection } = await import("../../../../public/leadgen/dynamic/l1/answer-questions");
+      const questions = answerQuestionsBySection(samples.sections).flatMap(section => section.questions);
+      const name = source.slice("answer:".length);
+      const named = questions.find(q => q.key === name || q.alias === name);
+      const question = named ?? questions.find(q => q.fields.some(field => field.spec.field === name));
+      const field = named ? named.fields[0] : question?.fields.find(field => field.spec.field === name);
+      if (ref === source) {
+        context.choices = field?.rule?.stored_choices?.map(({ stored, label }) => ({ value: stored, label }))
+          ?? field?.rule?.choices;
+      }
+      if (format === "unit_visitor" && question?.node.type === "NumberInputQuestion" && field) {
+        const { groups } = await import("../../../../public/leadgen/dynamic/l2/units");
+        const { UNIT_CHOSEN_PREFIX, unitName } = await import("../../../../public/leadgen/dynamic/l2/shared/units-math");
+        const unitGroup = groups.find(group => group.key === "units")!;
+        const units = unitGroup.project(object(question.node.props?.dyn)?.units, question.node) as
+          (Units & { base: string; alt: string; factor: number }) | undefined;
+        if (units) {
+          const alternate = samples.resolve(UNIT_CHOSEN_PREFIX + field.spec.field) === unitName(units, "b");
+          context.unit = { ...units, chosen: alternate ? "alt" : "base" };
+          // The visitor displays the alternate height as feet and inches (l1/client/fill.ts).
+          if (alternate && units.pair === "cm_ftin") format = "cm_ftin";
+        }
+      }
+    }
+    const value = samples.resolve(ref) ?? null;
+    return c.json({ value, text: formatValue(value, format, context) });
+  }
   const treeIssues = validateCalc(body.tree);
   if (treeIssues.length) return c.json({ issues: treeIssues }, 400);
   const settingsIssues = variablesArea.validate(body.settings);
@@ -330,7 +375,6 @@ async function example(c: AdminContext, id: number): Promise<Response> {
   // Evaluate the draft with the same raw samples, rule fields and result formatting
   // as the saved rows. Saved calculation IDs are c + digits.
   const draft = { id: "preview", label: "Preview", tree: body.tree as CalcNode };
-  const { readVariableSamples } = await import("../../../../public/leadgen/dynamic/l1/samples");
   const { calculation } = await readVariableSamples(c.env.DB, id, { ...settings, calcs: [...settings.calcs, draft] }, Date.now());
   const { value, text } = calculation(draft.id);
   return c.json({ value, text });

@@ -458,7 +458,7 @@ function pickedNumber(fields: Fields, key: "transition_s" | "scroll_s" | "start_
 }
 
 export const showAsOption = optionGroup<ShowAsOptions>(
-  "show_as", ["l3-containers", "l3-fold"], L3_CONTAINER_TYPES, ["mode", ...slideFields, ...collapsibleFields], (fields, report) => {
+  "show_as", ["l3-containers", "l3-fold"], [...L3_CONTAINER_TYPES, "Story"], ["mode", ...slideFields, ...collapsibleFields], (fields, report) => {
     const { mode } = fields;
     if (mode !== "slides" && mode !== "collapsible") {
       report("mode", "Choose Slides or Collapsible for the display mode.");
@@ -839,7 +839,7 @@ export const highlightOption = optionGroup<HighlightOptions>(
 
 const headlineWeights = { regular: 400, bold: 700, extra_bold: 800 };
 type TextLook = {
-  look?: "band" | "strong"; weight?: keyof typeof headlineWeights;
+  look?: "band" | "small_caps" | "strong"; weight?: keyof typeof headlineWeights;
   // L6a-30 K6a-05 / K6a-06 (Text part): absent = no box / Box.
   background?: "soft_box_theme_colour"; box_shape?: "pill";
 };
@@ -851,13 +851,13 @@ const textLook = optionGroup<TextLook>(
     const projected: TextLook = {};
     const headline = node.type === "QuestionHeadline";
     const textPart = node.type === "TextBlock";
-    if ((headline && look === "band") || (node.type === "Subheadline" && look === "strong")) {
+    if ((headline && look === "band") || (node.type === "Subheadline" && (look === "small_caps" || look === "strong"))) {
       projected.look = look;
     } else if (look !== undefined && look !== "plain") {
       report("look", headline
         ? "For Headline look, choose Plain or In a band."
         : textPart ? "Look is available on the Headline and Subheadline."
-          : "For Subheadline look, choose Muted line or Strong.");
+          : "For Subheadline look, choose Muted line, Small capitals or Strong.");
     }
     // L6a-30 K6a-05 / K6a-06: the Text part's soft box and its shape.
     if (background !== undefined && background !== "none") {
@@ -893,6 +893,7 @@ const textLookOption: DynOptionGroupDef = {
       styles.push(`background:${cardTint("brand_primary", CARD_TINT_FILL)};`
         + `border-radius:var(--lg-radius-${options.box_shape === "pill" ? "full" : "md"});padding:var(--lg-space-sm) var(--lg-space-md)`);
     }
+    if (options?.look === "small_caps") styles.push("font-variant-caps:all-small-caps;font-weight:600;letter-spacing:.1em");
     // L6a-29 K6a-04: Subheadline "Strong" = the text role at weight 600.
     if (options?.look === "strong") styles.push("color:var(--lg-dyn-role-text_primary);font-weight:600");
     if (options?.weight) styles.push(`font-weight:${headlineWeights[options.weight]}`);

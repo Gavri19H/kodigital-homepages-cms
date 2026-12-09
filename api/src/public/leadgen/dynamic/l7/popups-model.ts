@@ -4,6 +4,7 @@ export type PopupTrigger =
   | { kind: "leave_pointer" }
   | { kind: "back_press" }
   | { kind: "time_on_screen"; seconds: number }
+  | { kind: "part_percent"; part: string; percent: number }
   | { kind: "timer_end"; timer: string }
   | { kind: "condition"; condition: unknown }
   | { kind: "manual" };
@@ -53,6 +54,7 @@ type Issue = { path: string; code: string; message: string };
 type Report = (path: string, code: string, message: string) => void;
 
 const sectionId = /^[A-Za-z0-9_-]{6,64}$/;
+const partId = /^[A-Za-z0-9_-]{1,64}$/;
 const maxRules = 20;
 // A pop-up that closes after its conversion reports the conversion only (live
 // exit offer: Claim sends converted, No thanks sends dismissed). Parts that
@@ -93,7 +95,7 @@ function checkTrigger(trigger: unknown, report: Report): void {
   switch (trigger.kind) {
     case "after_answer": {
       keys.push("question", "value");
-      if (trigger.question !== undefined && !matches(trigger.question, /^[A-Za-z0-9_-]{1,64}$/)) {
+      if (trigger.question !== undefined && !matches(trigger.question, partId)) {
         report("trigger.question", "invalid_question", "Choose a question for this answer.");
       }
       const answer = trigger.value;
@@ -108,6 +110,16 @@ function checkTrigger(trigger: unknown, report: Report): void {
         report("trigger.seconds", "invalid_seconds", '"Time on a screen" needs between 1 and 600 seconds.');
       }
       break;
+    case "part_percent": {
+      keys.push("part", "percent");
+      const message = "Choose the part and a percent from 1 to 99.";
+      if (!matches(trigger.part, partId)) report("trigger.part", "invalid_part", message);
+      const percent = trigger.percent;
+      if (typeof percent !== "number" || !Number.isInteger(percent) || percent < 1 || percent > 99) {
+        report("trigger.percent", "invalid_percent", message);
+      }
+      break;
+    }
     case "timer_end":
       keys.push("timer");
       if (!matches(trigger.timer, /^timer:[A-Za-z0-9_-]+$/)) {

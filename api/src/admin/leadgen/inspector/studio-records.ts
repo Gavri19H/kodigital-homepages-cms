@@ -2,6 +2,11 @@ import { decodeHtmlEntities } from "../../../lib/inline-sanitizer";
 import { FUNNEL_TOKEN_ROLE_LABELS } from "../../../public/leadgen/designs/theme";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
+import type { sectionRowToApi } from "../sections-handlers";
+import { CATALOGUE } from "./catalogue.generated";
+// The spec registry initializes through the engine, including when this script is imported on its own.
+import "./engine";
+import { FUNNEL_DEFAULT_TARGETS } from "./spec/screens-theme";
 
 // The frame sanitizer uses HTML 4 named references plus apos. Send its decoded
 // characters so Studio and the server agree even where HTML 5 differs.
@@ -24,8 +29,53 @@ const entityNames = (
 ).split(" ");
 const olderEntities = jsonForScriptTag(Object.fromEntries(entityNames.map(name => [name, decodeHtmlEntities("&" + name + ";")])));
 
+type SectionColumns = Pick<ReturnType<typeof sectionRowToApi>, "public_id" | "dyn" | "display_mode" | "continue_timing">;
+
+/** The detail response omits unset columns. Even an empty set is fully loaded. */
+export function studioSectionBootstrap(section: SectionColumns | null) {
+  return {
+    section_settings_loaded: true,
+    dyn: section?.dyn,
+    display_mode: section?.display_mode,
+    continue_timing: section?.continue_timing,
+  };
+}
+
+export const STUDIO_SECTION_RECORD = `
+  function sectionRecordFields(source) {
+    var record = {};
+    sectionKeys.forEach(function (key) {
+      if (Object.prototype.hasOwnProperty.call(source, key)) { record[key] = source[key]; }
+    });
+    return record;
+  }
+  function studioSectionState() {
+    var view = { content: state.content, public_id: state.public_id, answer_maps: state.answer_maps };
+    if (state.section_settings_loaded) { Object.assign(view, sectionRecordFields(state)); }
+    return view;
+  }
+  function openStudioSectionRecord() {
+    var studio = inspectorApi.studio;
+    if (!state.section_settings_loaded || !studio || typeof studio.state !== 'function') { return null; }
+    var open = studio.state();
+    return open && open.public_id === state.public_id ? sectionRecordFields(open) : null;
+  }
+  function loadStudioSectionColumns(section) {
+    // The Studio may have opened its draft while the fallback GET was in flight.
+    if (openStudioSectionRecord()) { return; }
+    Object.keys(clearedSectionColumns).forEach(function (key) {
+      if (section[key] != null) { state[key] = section[key]; }
+      else { delete state[key]; }
+    });
+    state.section_settings_loaded = true;
+  }`;
+
 /** V2 section Studio controls and lazy remote owner records. */
 export function studioRecordsScript(): string {
+  const looks = Object.fromEntries(CATALOGUE.filter(entry => Object.hasOwn(FUNNEL_DEFAULT_TARGETS, entry.id)).map(entry => [
+    entry.id, { name: entry.name.toLowerCase(),
+      targets: FUNNEL_DEFAULT_TARGETS[entry.id]!.map(({ from, path, clears }) => ({ from, path, clears })) },
+  ]));
   return String.raw`
 (function () {
   var inspector = window.__LG_INSPECTOR__;
@@ -284,10 +334,11 @@ export function studioRecordsScript(): string {
   function request(path, options) {
     return fetch('/api/admin/leadgen' + path, options).then(function (reply) {
       if (!reply.ok) return reply.text().then(function (text) {
-        var message = text;
-        try { message = JSON.parse(text).error || text; } catch (e) {}
+        var message = text, body;
+        try { body = JSON.parse(text); message = body.error || text; } catch (e) {}
         var error = new Error(message || reply.statusText || ('HTTP ' + reply.status));
         error.status = reply.status;
+        error.body = body;
         throw error;
       });
       return reply.json().then(function (body) {
@@ -418,6 +469,7 @@ export function studioRecordsScript(): string {
     }
     var provider = { label: def.label, why: openFromFunnel, read: read, write: write };
     inspector.records(owner, provider);
+    return provider;
   }
 
   function funnelUrl(row, field) { return '/funnels/' + encodeURIComponent(row.public_id) + '/' + field; }
@@ -452,7 +504,7 @@ export function studioRecordsScript(): string {
       body: savedThemeBody
     });
   }
-  register('funnel-theme', {
+  var funnelTheme = register('funnel-theme', {
     label: 'Funnel theme',
     url: function (row) { return funnelUrl(row, 'theme'); },
     read: function (body) { return body.theme || {}; },
@@ -463,6 +515,75 @@ export function studioRecordsScript(): string {
       if (savedThemeUrl(row) !== previous) registerSavedTheme();
     }
   });
+  if (typeof inspector.action === 'function') {
+    var looks = ${jsonForScriptTag(looks)};
+    var promotions = Promise.resolve();
+    Array.prototype.forEach.call(root.querySelectorAll('[data-insp-entry]'), function (panel) {
+      var id = panel.getAttribute('data-insp-entry');
+      if (own(looks, id)) return;
+      var row = panel.querySelector('[data-insp-control="' + id + '/style/look-for-the-whole-funnel"]');
+      if (row) row.hidden = true;
+    });
+    function partLook(ctx) {
+      var id = ctx.controlId.split('/')[0];
+      return ctx.owner === 'part' && ctx.record && own(looks, id) ? looks[id] : null;
+    }
+    function resetLook(ctx) {
+      var look = partLook(ctx);
+      if (!look) return;
+      var paths = [];
+      look.targets.forEach(function (target) { paths = paths.concat(target.clears); });
+      inspector.clearPaths(paths);
+    }
+    function lookMessage(message) {
+      if (typeof showMoveNote === 'function') showMoveNote(message);
+      else window.alert(message);
+    }
+    function lookFailure(error) {
+      var body = error.body || {};
+      var reasons = (Array.isArray(body.problems) ? body.problems : []).filter(function (problem) {
+        return problem && problem.severity !== 'warning' && problem.message;
+      }).map(function (problem) { return problem.message; });
+      Object.keys(body.fields || {}).forEach(function (key) { reasons.push(body.fields[key]); });
+      lookMessage(reasons.length ? reasons.join(' ') : error.message || String(error));
+    }
+    inspector.action('look-funnel-reset', resetLook);
+    inspector.action('look-funnel-default', function (ctx) {
+      // Both captions belong to one catalogue control. C5 dispatch includes the clicked caption.
+      if (ctx.caption === 'Back to the funnel default') return resetLook(ctx);
+      var look = partLook(ctx);
+      if (!look || !window.confirm('Use this look for every ' + look.name + ' in this funnel? Parts that set their own look keep it.')) return;
+      var values = {};
+      try {
+        // Studio Save can install a collected clone before the open panel receives it.
+        var selected = ctx.studio && typeof ctx.studio.selected === 'function' && ctx.studio.selected();
+        var node = selected && selected.question_id && selected.question_id === ctx.record.question_id ? selected : ctx.record;
+        var part = inspector.collect(node).record;
+        look.targets.forEach(function (target) {
+          var keys = target.path.split('.');
+          var group = keys[0];
+          if (!own(values, group)) values[group] = {};
+          values[group][keys[1]] = target.from.split('.').reduce(function (record, key) {
+            return own(record, key) ? record[key] : undefined;
+          }, part);
+        });
+      } catch (error) { lookFailure(error); return; }
+      // Each full-theme PUT starts from the last acknowledged record, even on rapid clicks.
+      promotions = promotions.then(function () { return funnelTheme.read(); }).then(function (record) {
+        if (!record) throw new Error(funnelTheme.why);
+        var next = JSON.parse(JSON.stringify(record));
+        var paths = [];
+        look.targets.forEach(function (target) {
+          if (copyPath(next, values, target.path.split('.'), 0)) paths.push(target.path);
+        });
+        return Promise.resolve(funnelTheme.write(next, paths)).then(function () {
+          if (paths.length) inspector.records('funnel-theme', funnelTheme);
+        });
+      }).then(function () {
+        lookMessage('Saved as the funnel default.');
+      }, lookFailure);
+    });
+  }
   registerSavedTheme();
   register('frame', {
     label: 'Frame',

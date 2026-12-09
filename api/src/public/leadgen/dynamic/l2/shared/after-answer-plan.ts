@@ -6,6 +6,11 @@ export const AFTER_ANSWER_TYPED_TYPES: readonly string[] = [
   "NameFieldsGroup", "AddressAutocompleteQuestion", "ZIPInputQuestion", "FreeTextQuestion", "CurrencyInputQuestion", "QuestionGrid",
 ];
 
+export function acceptsValidMessage(type: unknown, tickBox: unknown): boolean {
+  if (type === "TwoButtonYesNo") return tickBox !== null && typeof tickBox === "object" && !Array.isArray(tickBox);
+  return typeof type === "string" && AFTER_ANSWER_TYPED_TYPES.includes(type);
+}
+
 interface AfterAnswerPlan {
   message?: SpanText;
   moveAfterMs?: number;

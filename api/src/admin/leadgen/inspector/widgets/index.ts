@@ -19,9 +19,11 @@ import "./font";
 import "./frame";
 import "./ai-pictures";
 import "./build-checklist";
+import "./offers-legacy";
 import "./dyn-group";
 import "./value-ref";
 import "./funnel-board";
+import "./checkout";
 
 export const WIDGET_IDS: readonly string[] = Object.freeze([
   "custom-kept",
@@ -44,11 +46,14 @@ export const WIDGET_IDS: readonly string[] = Object.freeze([
   "frame",
   "ai-pictures",
   "build-checklist",
+  "offers-legacy",
   "dyn-group",
   "value-ref",
   "funnel-board",
   "funnel-routing",
   "funnel-ab",
+  "checkout",
+  "account-messages",
 ]);
 
 export { inspectorWidgets } from "../adapter";

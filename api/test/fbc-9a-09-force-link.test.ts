@@ -61,7 +61,7 @@ afterEach(() => {
   sqlite.close();
 });
 
-async function followForceLink(source: CheckoutSource, force: string, warns: boolean) {
+async function followForceLink(source: CheckoutSource, force: string, warns: boolean | string) {
   const response = await admin.request("/api/admin/leadgen/dyn/l8/test-link", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ quote, mark: false, force }),
   }, bindings);
@@ -82,7 +82,7 @@ async function followForceLink(source: CheckoutSource, force: string, warns: boo
     // contract scr-test-links#A3, L9b-22
     expect(reply).toEqual({
       ...expected,
-      warning: expect.stringContaining("No checkout in this funnel can show the selected offer"),
+      warning: expect.stringContaining(warns === true ? "No checkout in this funnel can show the selected offer" : warns),
     });
   } else {
     // contract scr-test-links#A3, L9b-22
@@ -103,7 +103,8 @@ it.each([
 });
 
 it.each([
-  { force: alternate, warns: false, served: alternate, arm: "forced" },
+  // contract scr-test-links#A2, L9a-35 (force-link-warning)
+  { force: alternate, warns: "“Checkout”", served: alternate, arm: "forced" },
   { force: nonmember, warns: true, served: standard, arm: "split" },
 ])("auction checkout serves $served with arm $arm when the link forces $force", async ({ force, warns, served, arm }) => {
   placeCheckout(quoteId, split);
