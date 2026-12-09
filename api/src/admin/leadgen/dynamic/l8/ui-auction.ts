@@ -73,6 +73,7 @@ function editor(auction: Auction, activeOffers: OfferChoice[]) {
       <p id="l8-no-members"${names.size ? " hidden" : ""}>No product offers in this auction.</p>
       <p id="l8-total">Shares add up to ${sum} %${sum === 100 ? "" : proportional}</p>
       <button class="btn btn-primary" type="submit">Save shares</button>
+      <button class="btn btn-secondary" type="button" id="l8-equal-shares"${names.size ? "" : " disabled"}>Make shares equal</button>
     </fieldset></form>
     <form class="card" id="l8-rule-form"><fieldset data-l8-controls>
       <h2>Rules</h2>
@@ -154,9 +155,9 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
     }).then(function () { busy(false); });
   }
 
-  function updateTotal() {
+  function updateTotal(filledInHundredths) {
     var sum = all(members, 'input').reduce(function (n, input) { return n + Number(input.value); }, 0);
-    sum = Number(sum.toPrecision(15));
+    sum = filledInHundredths === true ? Math.round(sum * 100) / 100 : Number(sum.toPrecision(15));
     byId('l8-total').textContent = 'Shares add up to ' + sum + ' %' + (sum === 100 ? '' : ${JSON.stringify(proportional)});
   }
   function appendOption(select, id, label) {
@@ -203,6 +204,7 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
     });
     if (data.members.length) { ruleOffer.value = selected in names ? selected : data.members[0].offer; }
     byId('l8-add-rule').disabled = data.members.length === 0;
+    byId('l8-equal-shares').disabled = data.members.length === 0;
     byId('l8-no-members').hidden = data.members.length > 0;
     addOffer.textContent = '';
     var available = active.filter(function (o) { return !(o.id in names); });
@@ -229,6 +231,19 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
     request('/members', 'PUT', { members: items }, showMembers);
   }
   members.addEventListener('input', updateTotal);
+  byId('l8-equal-shares').addEventListener('click', function () {
+    var boxes = all(members, 'input');
+    if (!boxes.length) { return; }
+    var share = Math.round(10000 / boxes.length);
+    // With many members, rounding up every box could leave a negative last share.
+    if (share * (boxes.length - 1) > 10000) { share = Math.floor(10000 / boxes.length); }
+    var remainder = 10000 - share * (boxes.length - 1);
+    boxes.forEach(function (box, index) {
+      var hundredths = index === boxes.length - 1 ? remainder : share;
+      box.value = (hundredths / 100).toFixed(2);
+    });
+    updateTotal(true);
+  });
   members.addEventListener('click', function (e) {
     if (e.target.hasAttribute('data-l8-remove-member')) {
       saveMembers(null, e.target.closest('[data-l8-member]').getAttribute('data-l8-member'));
