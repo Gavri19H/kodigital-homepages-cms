@@ -1,5 +1,6 @@
 import type { LgComponentConfig } from "../../../runtime/state";
-import type { LgDynHooks } from "../../client/hooks";
+import type { LgDynEngineApi, LgDynHooks } from "../../client/hooks";
+import { questionsFor } from "../../l1/client/resolve";
 
 type PictureComponent = LgComponentConfig & {
   dyn?: {
@@ -11,6 +12,75 @@ type PictureComponent = LgComponentConfig & {
 interface PictureSettings {
   crop?: { w?: number; h?: number; focus?: { x: number; y: number } };
   edge_to_edge?: true;
+  picture_changes?: true;
+  per_answer?: AnswerPicture[];
+}
+
+interface AnswerPicture {
+  answer: string;
+  value: string | number | boolean;
+  src: string;
+  srcset?: string;
+  alt: string;
+}
+
+interface PictureBinding {
+  img: HTMLImageElement;
+  eventKey: string;
+  field: string;
+  rows: AnswerPicture[];
+  original: { src: string | null; srcset: string | null; sizes: string | null; alt: string | null };
+  showing?: AnswerPicture;
+}
+
+let engine: LgDynEngineApi | undefined;
+const bindings = new Map<HTMLImageElement, PictureBinding>();
+
+function setImageAttr(img: HTMLImageElement, name: string, value: string | null): void {
+  if (img.getAttribute(name) === value) return;
+  if (value === null) img.removeAttribute(name);
+  else img.setAttribute(name, value);
+}
+
+function showAnswer(binding: PictureBinding, value: unknown): void {
+  const { img, original, rows } = binding;
+  const scalar = typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+  const row = scalar ? rows.find(row => String(row.value) === String(value)) : undefined;
+  if (binding.showing === row) return;
+  // A fluid ImageBlock often has no explicit dimensions. Keep its decoded box
+  // across pictures of different shapes. The column's responsive width cap still applies.
+  if (img.naturalWidth && img.naturalHeight && !img.style.aspectRatio &&
+      !(img.hasAttribute("width") && img.hasAttribute("height"))) {
+    img.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
+    if (!img.hasAttribute("width") && !img.hasAttribute("height") && !img.style.width && !img.style.height) {
+      img.style.width = `${img.naturalWidth}px`;
+    }
+  }
+  const source = row ?? original;
+  setImageAttr(img, "sizes", row ? (row.srcset ? "100vw" : null) : original.sizes);
+  setImageAttr(img, "srcset", source.srcset ?? null);
+  setImageAttr(img, "src", source.src);
+  setImageAttr(img, "alt", source.alt);
+  binding.showing = row;
+}
+
+function showStoredAnswer(binding: PictureBinding, answers: Record<string, unknown>): void {
+  showAnswer(binding, Object.prototype.hasOwnProperty.call(answers, binding.field) ? answers[binding.field] : undefined);
+}
+
+function bindAnswerPicture(host: HTMLElement, rows: AnswerPicture[]): void {
+  if (!engine || !rows.length) return;
+  const img = host.querySelector<HTMLImageElement>("img.lg-image-block-img");
+  if (!img || bindings.has(img)) return;
+  // The picker offers question keys (and stable ID aliases). Restored answers
+  // are indexed by the recorded field, which can have a different name.
+  const { component, field, secret } = questionsFor(engine.config).find(rows[0]!.answer.slice("answer:".length));
+  if (!component || secret) return;
+  const original = { src: img.getAttribute("src"), srcset: img.getAttribute("srcset"),
+    sizes: img.getAttribute("sizes"), alt: img.getAttribute("alt") };
+  const binding = { img, field, eventKey: component.question_key || field, rows, original };
+  bindings.set(img, binding);
+  showStoredAnswer(binding, engine.answers());
 }
 
 const cropBox = ".lg-image-block[data-lg-picture-crop]";
@@ -40,7 +110,7 @@ const observedPictures = new WeakSet<HTMLElement>();
 
 function decoratePicture(host: HTMLElement, picture: PictureSettings): void {
   const { crop, edge_to_edge } = picture;
-  installPictureStyles();
+  if (crop || edge_to_edge) installPictureStyles();
   if (edge_to_edge) host.setAttribute("data-lg-picture-edge", "");
   if (crop?.focus) {
     host.setAttribute("data-lg-picture-focus", "");
@@ -53,6 +123,7 @@ function decoratePicture(host: HTMLElement, picture: PictureSettings): void {
   // The existing srcset is scaled proportionally. Its decoded dimensions
   // give the same crop shape without fetching the full-size original.
   function sizeBox() {
+    if (picture.per_answer?.length && host.style.getPropertyValue("--lg-picture-ratio")) return;
     const video = host.querySelector("video");
     const img = host.querySelector("img");
     const width = video?.videoWidth || img?.naturalWidth;
@@ -74,8 +145,27 @@ const CARD = "justify-self:center;margin:var(--lg-space-md,1rem);padding:var(--l
 // The container's first own picture becomes the background. Its other parts
 // stay in authored order on top, over a gradient made from the theme text colour.
 export const pictureHooks: Partial<LgDynHooks> = {
+  boot(api) {
+    for (const binding of bindings.values()) showAnswer(binding, undefined);
+    bindings.clear();
+    engine = api;
+  },
+  answer(key, value) {
+    for (const binding of bindings.values()) {
+      if (key === binding.eventKey) showAnswer(binding, value);
+    }
+  },
+  screenEnter() {
+    if (!engine || !bindings.size) return;
+    const answers = engine.answers();
+    for (const binding of bindings.values()) showStoredAnswer(binding, answers);
+  },
   decorateComponent(comp: PictureComponent, host) {
-    if (comp.type === "ImageBlock" && comp.dyn?.picture) decoratePicture(host, comp.dyn.picture);
+    const settings = comp.dyn?.picture;
+    if (comp.type === "ImageBlock" && settings) {
+      decoratePicture(host, settings);
+      if (settings.picture_changes && settings.per_answer) bindAnswerPicture(host, settings.per_answer);
+    }
     const over = comp.dyn?.over_picture;
     if (over?.picture !== "first") return;
     const part = "[data-component-type],[data-lg-dyn]";
@@ -109,7 +199,10 @@ export const pictureHooks: Partial<LgDynHooks> = {
       if (value) inner.setAttribute(key, value);
     }
     const image = picture.querySelector("img");
-    if (image) Object.assign(image.style, { width: "100%", height: "100%", objectFit: "cover" });
+    if (image) {
+      Object.assign(image.style, { width: "100%", height: "100%" });
+      if (!image.style.getPropertyPriority?.("object-fit")) image.style.objectFit = "cover";
+    }
     frame.appendChild(content);
     host.appendChild(frame);
   },

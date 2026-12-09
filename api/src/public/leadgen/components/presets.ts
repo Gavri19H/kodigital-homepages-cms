@@ -5254,9 +5254,12 @@ function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnel
       `>Image</div>`
     );
   }
+  const fit = propStr(node, "image_fit");
+  // An explicit Fit also wins inside a cropped box, whose default is cover.
+  const fitStyle = fit === "cover" || fit === "contain" ? style({ "object-fit": fit + "!important" }) : "";
   return (
     `<div class="lg-image-block"${hydration(node)} data-source="media">` +
-    `<img class="lg-image-block-img" ${fluidImageAttrs(url, alt, [640, 960, 1280], "100vw")} loading="lazy">` +
+    `<img class="lg-image-block-img" ${fluidImageAttrs(url, alt, [640, 960, 1280], "100vw")}${fitStyle} loading="lazy">` +
     `</div>`
   );
 }
