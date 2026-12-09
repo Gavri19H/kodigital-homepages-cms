@@ -14,6 +14,7 @@ type Part = LgComponentConfig & {
       loop?: "pulse" | "shine" | "float";
       turns?: "none" | TurnOn;
       line_draws?: "no" | "left" | "centre";
+      picture_motion?: "none" | "slow_zoom";
     };
     count_up?: { seconds?: number };
     limit?: { reveal?: "one_by_one"; gap_s?: number; max?: number };
@@ -82,6 +83,20 @@ function timing(part: Part, index: number, enterMs: number): SchedulePart {
 function leave(index: number): void {
   visits.get(index)?.();
   visits.delete(index);
+}
+
+function installPictureZoomStyle(): void {
+  if (document.getElementById("lg-dyn-picture-zoom")) return;
+  const style = document.createElement("style");
+  style.setAttribute("id", "lg-dyn-picture-zoom");
+  // The entry scheduler sets "done" after the entrance and restores "pending" on leave.
+  const box = `[data-lg-picture-zoom][${stateAttribute}="done"]`;
+  style.textContent = `@keyframes lg-dyn-picture-zoom{from{transform:scale(1)}to{transform:scale(1.08)}}
+@media (prefers-reduced-motion: no-preference){
+  ${box}{overflow:clip}
+  ${box} :is(img,video){animation:lg-dyn-picture-zoom 12s linear forwards}
+}`;
+  document.head.appendChild(style);
 }
 
 function installTurnStyle(): void {
@@ -317,6 +332,10 @@ export const motionHooks: Partial<LgDynHooks> = {
     if (!motion) return;
     el.setAttribute(stateAttribute, "pending");
     el.setAttribute("data-lg-motion-armed", "");
+    if (part.type === "ImageBlock" && motion.picture_motion === "slow_zoom") {
+      installPictureZoomStyle();
+      el.setAttribute("data-lg-picture-zoom", "");
+    }
     if (motion.enter && motion.enter !== "theme") {
       el.style.setProperty(fromProperty, enterFrom[motion.enter]);
       el.style.setProperty(opacityProperty, motion.enter === "none" ? "1" : "0");
