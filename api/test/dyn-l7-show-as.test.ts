@@ -99,7 +99,8 @@ it("shows the answer warning for a nested catalog question and hides it for text
   const ui = await studio();
   const warning = ui.root.querySelector("#lg-l7-show-as-warning")!;
   expect(warning.hidden).toBe(true);
-  expect(warning.textContent).toBe("Answers typed into a pop-up are not saved with the visitor's answers.");
+  // contract popup-question-inplace, L4-08b
+  expect(warning.textContent).toBe("Answers inside a pop-up are saved and sent once it is opened.");
   ui.state.content.components = [{ type: "Stack", children: [
     { type: "QuestionGrid", children: [{ type: "TwoButtonYesNo" }] },
   ] }];

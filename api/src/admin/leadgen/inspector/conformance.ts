@@ -213,7 +213,7 @@ function mergeProps(base: Fields, overrides: Fields): Fields {
 
 // For types absent from the copy, start with the fields used by the Studio's makeNode.
 // The section validator still decides acceptance.
-function sampleForType(type: string, mapKey: string, tileProps?: Fields): Sample {
+function sampleForType(type: string, mapKey: string, entry: string, tileProps?: Fields): Sample {
   let node: Part = { type, question_id: "conformance" };
   if (Object.hasOwn(REQUIRED_FIELDS, type)) {
     const required = REQUIRED_FIELDS[type as ComponentType];
@@ -247,7 +247,14 @@ function sampleForType(type: string, mapKey: string, tileProps?: Fields): Sample
   if (path) {
     const stored = readPath(node, path);
     if (value === true) {
-      if (stored == null || stored === false) node = withValue(node, path, true);
+      if (stored == null || stored === false) {
+        const initial = readPath({ props: ADD_PART_TYPES[entry]?.defaultProps }, path);
+        node = withValue(node, path, initial == null || initial === false ? true : initial);
+        // studio/add-part.ts:457–463 fills the required right picture after the operator picks it.
+        if (entry === "part-beforeafter" && path === "props.dyn.compare") {
+          node = withValue(node, path + ".right", "conformance/after.webp");
+        }
+      }
     } else if (stored === undefined || String(stored) !== value) {
       // Equality compares String(stored), but the component validator still expects its stored type.
       let replacement: string | number | boolean = value;
@@ -271,7 +278,7 @@ function samplesForEntry(entry: string, types: readonly string[], allowUnmapped 
     const keys = entryKeys.filter(key => key === type || key.startsWith(type + ":") || key.startsWith(type + "?"));
     if (!keys.length && !allowUnmapped && entryForNode({ type }) !== entry) continue;
     for (const key of keys.length ? keys : [type]) {
-      const sample = sampleForType(type, key);
+      const sample = sampleForType(type, key, entry);
       // An explicit forTypes also serves views with no type-map key, even if the primary panel owns this type's route.
       if ((allowUnmapped && !keys.length) || entryForNode(sample.node) === entry) samples.push(sample);
     }
@@ -445,7 +452,7 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
     // Replay the same selection so a tile cannot replace the value under test.
     const defaults = ADD_PART_TYPES[entry]?.defaultProps;
     if (!defaults) return problem;
-    const seeded = sampleForType(sample.node.type, sample.mapKey, defaults).node;
+    const seeded = sampleForType(sample.node.type, sample.mapKey, entry, defaults).node;
     const paths = samplePaths(seeded, binding);
     const targets = [...paths.values()];
     if (!paths.has(binding.path) || !targets.includes(path)) return problem;
