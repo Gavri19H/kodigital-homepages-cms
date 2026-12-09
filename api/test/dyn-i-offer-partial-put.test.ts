@@ -58,7 +58,7 @@ it.each(["saved", "concurrent"] as const)("uses the %s App account identity for 
   expect(res.status).toBe(400);
   const message = "With App account buyers, every plan needs its App plan ID.";
   expect(await res.json()).toEqual({ error: message, issues: [{ path: "products[1].app_plan_id", code: "invalid_value", message }] });
-  expect(await (await request("GET", saved.id)).json()).toEqual(configured);
+  expect(await (await request("GET", saved.id)).json()).toEqual({ ...configured, split: [] }); // contract C8, L10-20
 
   const corrected = { ...added, app_plan_id: "100000000000000000000002" };
   const valid = await request("PUT", saved.id, { ...edit, products: [existing, corrected] });
@@ -88,7 +88,7 @@ it("checks the inherited plan type against an edited subscription interval", asy
   const res = await request("PUT", saved.id, { ...saved, products: [trial, renewal] });
   expect(res.status).toBe(400);
   expect(await res.json()).toMatchObject({ issues: [{ path: "products[0].plan_type_label", code: "invalid_value" }] });
-  expect(await (await request("GET", saved.id)).json()).toEqual(saved);
+  expect(await (await request("GET", saved.id)).json()).toEqual({ ...saved, split: [] }); // contract C8, L10-20
 });
 
 it.each([

@@ -94,13 +94,13 @@ async function mountedEditor() {
 describe("product offers in an auction", () => {
   it("replaces and reorders members in a single batch, including fractional and zero shares", async () => {
     const batch = vi.spyOn(bindings.DB, "batch");
-    const expected = { auction, members: [{ ...paypro, share: 42.5 }, { ...stripe, share: 0 }], rules: [] };
+    const expected = { auction, members: [{ ...paypro, share: 42.5 }, { ...stripe, share: 0 }], rules: [], price_list_gaps: [] }; // contract C8, L10-20
     expect(await put([{ offer: paypro.offer, share: 42.5 }, { offer: stripe.offer, share: 0 }])).toEqual(expected);
     expect(batch).toHaveBeenCalledTimes(1);
     expect(await api("GET", "/members")).toEqual(expected);
     await split();
     expect((await api("GET", "/members"))!.members).toEqual([{ ...stripe, share: 0 }, { ...paypro, share: 100 }]);
-    expect(await put([])).toEqual({ auction, members: [], rules: [] });
+    expect(await put([])).toEqual({ auction, members: [], rules: [], price_list_gaps: [] }); // contract C8, L10-20
   });
 
   it("rejects invalid replacements without changing an existing share or its rules", async () => {
