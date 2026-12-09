@@ -15,6 +15,7 @@ export function installStyle(): string {
 
 export function installCheckoutLayout(): void {
   const picked = "[data-l9-plan]:is([aria-checked=true],[aria-selected=true])";
+  // A full-row plan heading occupies even the empty auto-fit tracks. Cap a headed three-plan grid at three tracks.
   appendElement(document.head, "style").textContent = `
 .l9-plans{display:flex;flex-wrap:wrap;gap:var(--lg-space-sm)}
 [data-l9-plan],.l9-panel{box-sizing:border-box;min-width:0;font:inherit;color:var(--lg-dyn-ink-on-card_background,inherit);overflow-wrap:anywhere;background:${role("card_background")};border:1px solid ${role("border")};border-radius:var(--lg-radius-md)}
@@ -28,6 +29,8 @@ export function installCheckoutLayout(): void {
 [data-l9-crossed-look=strike_muted] [data-l9-crossed]{color:var(--l9-filled-muted,var(--lg-dyn-ink-checkout-card-muted,${role("text_muted")}))}
 [data-l9-crossed-look=strike_colour] [data-l9-crossed]{color:var(--l9-filled-crossed,var(--lg-dyn-ink-checkout-card-crossed,var(--lg-dyn-checkout-crossed-colour)))}
 .l9-cards > [data-l9-plan]{flex:1 1 8em;padding:var(--lg-space-md);text-align:center}
+.l9-cards{grid-template-columns:repeat(auto-fit,minmax(min(8em,100%),1fr))}
+[data-l9-mode=buy] .l9-cards:has(> [data-l9-plan]:nth-of-type(3)){display:grid}
 .l9-cards .l9-row{display:grid;justify-items:center;justify-content:center;gap:var(--lg-space-xs)}
 .l9-cards [data-l9-popular]{overflow-wrap:normal}
 .l9-plans img,.l9-panel img{max-width:100%;object-fit:contain}
@@ -39,6 +42,9 @@ export function installCheckoutLayout(): void {
 .l9-list .l9-info,.l9-panel .l9-info{flex:1;text-align:start}
 .l9-info > [data-l9-note]{display:block;color:var(--l9-filled-muted,var(--lg-dyn-ink-checkout-card-muted,${role("text_muted")}))}
 [data-l9-heading]{display:block;flex:0 0 100%;text-align:start;font-weight:bold;color:${role("text_primary")}}
+.l9-cards > [data-l9-heading]{grid-column:1/-1}
+.l9-cards:has(> [data-l9-heading]):has(> [data-l9-plan]:nth-of-type(3):last-of-type){
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,max(8em,(100% - 2 * var(--lg-space-sm)) / 3)),1fr))}
 .l9-dot{display:grid;place-items:center;box-sizing:border-box;flex:none;width:1.15em;height:1.15em;border:2px solid ${role("border")};border-radius:var(--lg-radius-full)}
 [aria-checked=true] .l9-dot{border-color:${role("accent")}}
 [aria-checked=true] .l9-dot::after{content:"";width:55%;height:55%;border-radius:inherit;background:${role("accent")}}

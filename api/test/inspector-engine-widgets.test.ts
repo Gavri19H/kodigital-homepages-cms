@@ -4,10 +4,11 @@ import { inspectorWidgets, WIDGET_IDS } from "../src/admin/leadgen/inspector/wid
 
 describe("inspector widget registry", () => {
   // contract ENGINE-EXT C8 (L1-X06) + L10-28 funnel widgets (L10-WREG) — integrator merge
-  it("loads all 25 widgets in contract order with their owner lanes", () => { // contract part-answers-table "Saved values shown on the preview", L3-15
+  // contract checkout and account-messages registration, L9a-36; flow-settings widgets, L10 (INT-M15 union)
+  it("loads all 29 widgets in contract order with their owner lanes", () => { // contract part-answers-table "Saved values shown on the preview", L3-15
     const widgets = inspectorWidgets();
 
-    expect(widgets).toHaveLength(25); // contract part-answers-table "Saved values shown on the preview", L3-15
+    expect(widgets).toHaveLength(29); // contract part-answers-table "Saved values shown on the preview", L3-15
     expect(widgets.map(({ id }) => id)).toEqual(WIDGET_IDS);
     expect(widgets.map(({ id, lane }) => [id, lane])).toEqual([
       ["custom-kept", "1"],
@@ -35,6 +36,10 @@ describe("inspector widget registry", () => {
       ["funnel-board", "10"],
       ["funnel-routing", "10"],
       ["funnel-ab", "10"],
+      ["flow-screen", "10"],
+      ["progress-steps", "10"],
+      ["checkout", "9a"],
+      ["account-messages", "9a"],
     ]);
   });
 
@@ -46,6 +51,7 @@ describe("inspector widget registry", () => {
       source: { kind: "script", html: () => "", script: "" },
     })).toThrow(new Error('Duplicate dynamic inspector widget "ai-pictures"'));
     // contract ENGINE-EXT C8 (L1-X06: dyn-group, value-ref) + L10-28 funnel widgets (L10-WREG) — integrator merge
-    expect(inspectorWidgets()).toHaveLength(25); // contract part-answers-table "Saved values shown on the preview", L3-15
+    // contract checkout and account-messages registration, L9a-36; flow-settings widgets, L10 (INT-M15 union)
+    expect(inspectorWidgets()).toHaveLength(29); // contract part-answers-table "Saved values shown on the preview", L3-15
   });
 });
