@@ -3155,17 +3155,17 @@ async function updateSharedPage(c: AdminContext): Promise<Response> {
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
   const sectionsProvided = body["sections"] !== undefined;
-  const slotsProvided = body["slots"] !== undefined;
+  let replaceSlots = body["slots"] !== undefined;
   // §8.2 (S5.3): `slots` (full fixed/ab/ruled descriptors — the board's shared-
   // chip menu editors) and the legacy flat `sections` replace-set both rewrite
   // the SAME shared-page rows; accepting both in one call would let the atomic
   // batch order silently pick a winner (the SAME guard putVariantHandler applies
   // to its pages-vs-sections pair).
-  if (sectionsProvided && slotsProvided) {
+  if (sectionsProvided && replaceSlots) {
     return c.json({ error: "Validation failed", fields: { slots: "slots and sections cannot both be provided in the same save" } }, 400);
   }
-  const name = body["name"] !== undefined ? trimmedString(body["name"]) : undefined;
   const existing = await readSharedPageRow(c.env.DB, quote.id);
+  const name = submittedPageName(body["name"], existing?.name ?? null);
   const pagePublicId = existing?.public_id ?? mintPublicId("funnel_page");
 
   // Validate the prospective plan (either shape) fully BEFORE any statement.
@@ -3175,19 +3175,22 @@ async function updateSharedPage(c: AdminContext): Promise<Response> {
     const resolved = await resolveSectionOrder(c.env.DB, quote, body["sections"]);
     if (Object.keys(resolved.errors).length > 0) return c.json({ error: "Validation failed", fields: resolved.errors }, 400);
     sectionItems = resolved.items;
-  } else if (slotsProvided) {
+  } else if (replaceSlots) {
     // Reuse the variant page/slot validator over the ONE shared page (§4.3-1):
     // fixed/ruled/ab shape checks, ruled default-required + entry-known field
     // scope, A/B Sigma==10000, AND slot_revision carry-forward (an unchanged
     // slot keeps its revision; an edited one bumps — the A/B re-bucket note
     // machinery, :2880-2889). oldPages = the shared page's CURRENT resolved slots.
     const oldShared = await loadSharedPages(c.env.DB, quote.id);
-    const prep = await preparePages(c.env.DB, quote, [{ name: name ?? existing?.name ?? null, slots: body["slots"] }], oldShared);
-    if (Object.keys(prep.errors).length > 0) return c.json({ error: "Validation failed", fields: prep.errors }, 400);
-    preparedSharedSlots = prep.pages[0]?.slots ?? [];
+    replaceSlots = existing === null || !sameStoredSlots(body["slots"], oldShared[0]?.slots ?? []);
+    if (replaceSlots) {
+      const prep = await preparePages(c.env.DB, quote, [{ name, slots: body["slots"] }], oldShared);
+      if (Object.keys(prep.errors).length > 0) return c.json({ error: "Validation failed", fields: prep.errors }, 400);
+      preparedSharedSlots = prep.pages[0]?.slots ?? [];
+    }
   }
   let checkedVersions: string | null = null;
-  if (sectionsProvided || slotsProvided) {
+  if (sectionsProvided || replaceSlots) {
     const fixedIds = sectionsProvided ? sectionItems.map(item => item.section_id) : preparedFixedIds(preparedSharedSlots);
     const check = await checkSharedPagePlacements(c.env.DB, quote.id, fixedIds);
     if (Object.keys(check.fields).length) return c.json({ error: "Validation failed", fields: check.fields }, 400);
@@ -3203,7 +3206,7 @@ async function updateSharedPage(c: AdminContext): Promise<Response> {
         name ?? null,
       ),
     );
-  } else if (name !== undefined) {
+  } else if (name !== existing.name) {
     statements.push(c.env.DB.prepare("UPDATE leadgen_funnel_pages SET name = ? WHERE id = ?").bind(name, existing.id));
   }
   if (sectionsProvided) {
@@ -3221,7 +3224,7 @@ async function updateSharedPage(c: AdminContext): Promise<Response> {
         ).bind(quote.id, s.section_id, s.position, pagePublicId),
       );
     }
-  } else if (slotsProvided) {
+  } else if (replaceSlots) {
     // Slotted replace-set — the SAME atomic idiom putVariantHandler uses for a
     // variant's pages (pre-minted page public_id + slot-position subquery link),
     // keyed by quote_id instead of variant_id. Clears then reinserts slot rows +
@@ -3259,7 +3262,7 @@ async function updateSharedPage(c: AdminContext): Promise<Response> {
   // content_version (serve.ts leadgenShellKey/leadgenConfigKey) — so a shared-page
   // plan change must bump the quote's active variants or visitors keep serving the
   // stale composition. Bump like the sibling mutating verbs (putVariantHandler).
-  if (sectionsProvided || slotsProvided) {
+  if (sectionsProvided || replaceSlots) {
     statements.push(bumpQuoteActiveVariants(c.env.DB, quote.id, checkedVersions));
   }
   if (statements.length > 0) {
@@ -3907,6 +3910,66 @@ interface PreparedPage {
   slots: PreparedSlot[];
 }
 
+// The board submits a whole plan. Detect a stale tab even when the intervening
+// edit was just an author label (which does not bump the visitor's version).
+export function boardPagesTag(pages: readonly [pageId: string, name: string | null, slots: [id: number, revision: number][]][]): string {
+  return '"' + sha256Hex(JSON.stringify(pages)) + '"';
+}
+
+// Compare the submitted descriptors with the persisted slots before validating
+// a replacement. An unchanged placement can predate today's authoring choices.
+function sameStoredSlots(raw: unknown, stored: readonly ResolvedPageSlot[]): boolean {
+  if (!Array.isArray(raw) || raw.length !== stored.length) return false;
+  return stored.every((slot, i) => {
+    const input = raw[i];
+    if (!isRecord(input)) return false;
+    const matchesRef = (ref: unknown, id: number) => ref === id || ref === String(id) ||
+      slot.candidates.some(({ section }) => section.id === id && section.public_id === ref);
+    if (slot.rules !== null) {
+      const cases = input["cases"];
+      return input["kind"] === "ruled" && matchesRef(input["default_section_id"], slot.rules.default_section_id) &&
+        Array.isArray(cases) && cases.length === slot.rules.cases.length && slot.rules.cases.every((saved, j) =>
+          isRecord(cases[j]) && matchesRef(cases[j].section_id, saved.section_id) &&
+          JSON.stringify(cases[j].conditions) === JSON.stringify(saved.conditions));
+    }
+    if (slot.ab_allocations !== null) {
+      const allocations = input["allocations"];
+      return input["kind"] === "ab" && Array.isArray(allocations) && allocations.length === slot.ab_allocations.length &&
+        slot.ab_allocations.every((saved, j) => isRecord(allocations[j]) &&
+          matchesRef(allocations[j].section_id, saved.section_id) && allocations[j].bp === saved.bp);
+    }
+    const fixed = slot.candidates[0];
+    return input["kind"] === "fixed" && fixed !== undefined && matchesRef(input["section_id"], fixed.section.id);
+  });
+}
+
+function submittedPageName(input: unknown, stored: string | null): string | null {
+  return input === undefined || input === stored ? stored : trimmedString(input);
+}
+
+// null means a structural save. An empty map means the submitted plan needs no writes.
+function pageNameEdits(raw: unknown, stored: readonly ResolvedFunnelPage[]): Map<string, string | null> | null {
+  if (!Array.isArray(raw) || raw.length !== stored.length) return null;
+  const edits = new Map<string, string | null>();
+  for (const [i, page] of stored.entries()) {
+    const input = raw[i];
+    if (!isRecord(input) || (input.page_id !== undefined && input.page_id !== page.public_id) ||
+        !sameStoredSlots(input.slots, page.slots)) return null;
+    const name = submittedPageName(input.name, page.name);
+    if (name === page.name) continue;
+    if (page.id < 0) return null; // A synthetic legacy page must be materialised to store a name.
+    edits.set(page.public_id, name);
+  }
+  return edits;
+}
+
+// A label edit does not change content_version. Check both the version and the
+// labels in the write itself so a concurrent rename cannot be lost in a rebuild.
+const boardPlanCurrent = `content_version = ? AND NOT EXISTS (
+  SELECT 1 FROM json_each(?) saved LEFT JOIN leadgen_funnel_pages p
+    ON p.variant_id = leadgen_funnel_variants.id AND p.public_id = saved.key
+  WHERE p.id IS NULL OR p.name IS NOT saved.value)`;
+
 // Byte-lean content compare for the revision-diff below — re-serializes the
 // OLD (parsed) shape the SAME way the new one is built, so an unchanged
 // slot keeps its revision and an edited one bumps (§16.2 discipline).
@@ -4037,7 +4100,9 @@ async function preparePages(
       errors[pagePath] = "each page must be an object";
       continue;
     }
-    const name = trimmedString(pageRaw["name"]);
+    const storedPage = pageRaw["page_id"] === undefined ? oldPages[pi]
+      : oldPages.find(page => page.public_id === pageRaw["page_id"]);
+    const name = submittedPageName(pageRaw["name"], storedPage?.name ?? null);
     const slotsRaw = pageRaw["slots"];
     if (!Array.isArray(slotsRaw)) {
       errors[`${pagePath}.slots`] = "slots must be an array";
@@ -4561,11 +4626,40 @@ async function putVariant(c: AdminContext): Promise<Response> {
   // `sections` untouched; the page-aware structure panel (P3b) uses `pages`.
   const pagesProvided = body["pages"] !== undefined;
   let preparedPages: PreparedPage[] = [];
+  let boardNames: string | null = null;
   if (pagesProvided && sectionsProvided) {
     errors["pages"] = "pages and sections cannot both be provided in the same save";
   } else if (pagesProvided) {
     const oldPages = await loadVariantPages(c.env.DB, variant.id);
-    const prep = await preparePages(c.env.DB, owner.quote, body["pages"], oldPages);
+    const raw = body["pages"];
+    const ifMatch = c.req.header("If-Match");
+    if (ifMatch !== undefined && ifMatch !== "*") {
+      const tag = boardPagesTag(oldPages.map(p => [p.public_id, p.name, p.slots.map(s => [s.id, s.slot_revision])]));
+      if (!ifMatch.split(",").some(t => t.trim().replace(/^W\//, "") === tag)) {
+        return c.json({ error: "The pages changed. Reload the board and try again." }, 412);
+      }
+    }
+    const names = JSON.stringify(Object.fromEntries(oldPages.filter(p => p.id > 0).map(p => [p.public_id, p.name])));
+    if (ifMatch !== undefined) boardNames = names;
+
+    // Page names are author labels (0042_leadgen_pages.sql:21). With the
+    // same placements, one rename needs one row update and no public change.
+    const pagesOnly = Object.keys(body).every(key => key === "pages" || key === "clear_all");
+    const edits = pagesOnly ? pageNameEdits(raw, oldPages) : null;
+    if (edits !== null) {
+      if (edits.size > 0) {
+        const result = await c.env.DB.prepare(`UPDATE leadgen_funnel_pages AS p SET name = edit.value
+          FROM json_each(?) edit WHERE p.public_id = edit.key AND p.variant_id = ?
+            AND EXISTS (SELECT 1 FROM leadgen_funnel_variants WHERE id = ? AND ${boardPlanCurrent})`)
+          .bind(JSON.stringify(Object.fromEntries(edits)), variant.id, variant.id, variant.content_version, names).run();
+        if (result.meta.changes !== edits.size) return c.json({ error: "The pages changed. Reload the board and try again." }, 409);
+      }
+      const [detail, preflight] = await Promise.all([
+        variantDetailJson(c.env.DB, variant), storeVariantPreflight(c, variant, owner.quote, false),
+      ]);
+      return c.json({ ...detail, activation_preflight: preflight });
+    }
+    const prep = await preparePages(c.env.DB, owner.quote, raw, oldPages);
     Object.assign(errors, prep.errors);
     preparedPages = prep.pages;
   }
@@ -4582,7 +4676,7 @@ async function putVariant(c: AdminContext): Promise<Response> {
   // builder (the board keeps a refused section in its unsaved model). Storage
   // allows it: the only uniqueness the schema has is (variant_id, position) /
   // (quote_id, position), never section_id.
-  let checkedVersion: number | null = null;
+  let checkedVersion: number | null = boardNames === null ? null : variant.content_version;
   if ((pagesProvided || sectionsProvided) && variant.status === "active" && Object.keys(errors).length === 0) {
     // A flat variant save wraps each section in its own page at its stored position.
     const fixedIds = pagesProvided ? preparedFixedIds(preparedPages[0]?.slots ?? [])
@@ -4706,18 +4800,20 @@ async function putVariant(c: AdminContext): Promise<Response> {
   // is written as a SEPARATE conditional statement below — like frame_overrides_
   // json — so a pre-rework schema (no such column) is byte-unaffected unless the
   // caller actually sends the key.
+  const versionGuard = boardNames === null ? "content_version = ?" : boardPlanCurrent;
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
       `UPDATE leadgen_funnel_variants SET
          variant_label = ?, traffic_allocation_bp = ?, funnel_design_id = ?, auction_id = ?,
          lander_enabled = ?, lander_headline = ?, lander_subheadline = ?, lander_body_json = ?,
          lander_hero_media_url = ?, lander_cta_json = ?, content_version = ${checkedVersion === null
-           ? "content_version + 1" : "CASE WHEN content_version = ? THEN content_version + 1 END"}
+           ? "content_version + 1" : `CASE WHEN ${versionGuard} THEN content_version + 1 END`}
        WHERE id = ?`,
     ).bind(
       variantLabel, trafficBp, designId, auctionId,
       landerEnabled, landerHeadline, landerSub, landerBody,
-      landerHeroUrl, landerCta, ...(checkedVersion === null ? [] : [checkedVersion]), variant.id,
+      landerHeroUrl, landerCta, ...(checkedVersion === null ? [] : [checkedVersion]),
+      ...(boardNames === null ? [] : [boardNames]), variant.id,
     ),
   ];
   // Rework M5: only touch frame_template_id when the caller set it (the column
@@ -8277,6 +8373,7 @@ async function storeVariantPreflight(
   c: AdminContext,
   variant: LeadgenFunnelVariantRow,
   quote: LeadgenQuoteRow,
+  persist = true,
 ): Promise<QuoteActivationPreflight> {
   const blocks = await computeVariantPreflightBlocks(c.env.DB, variant, createDynamicFieldLookup(c.env.DB, quote.id));
   const funnel = await c.env.DB.prepare("SELECT * FROM leadgen_funnels WHERE id = ? LIMIT 1")
@@ -8318,6 +8415,7 @@ async function storeVariantPreflight(
     computed_at: Date.now(),
     problems,
   };
+  if (!persist) return preflight;
   try {
     await c.env.CACHE.put(preflightKvKey(variant.public_id), JSON.stringify(preflight));
   } catch {

@@ -20,6 +20,7 @@ import "./ai-pictures";
 import "./build-checklist";
 import "./dyn-group";
 import "./value-ref";
+import "./funnel-board";
 
 export const WIDGET_IDS: readonly string[] = Object.freeze([
   "custom-kept",
@@ -43,6 +44,9 @@ export const WIDGET_IDS: readonly string[] = Object.freeze([
   "build-checklist",
   "dyn-group",
   "value-ref",
+  "funnel-board",
+  "funnel-routing",
+  "funnel-ab",
 ]);
 
 export { inspectorWidgets } from "../adapter";

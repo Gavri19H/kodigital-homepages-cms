@@ -174,6 +174,7 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
   }
   const queue = deliveryQueue(quote, token);
   const pageOnce = new Set<string>();
+  let formFailureReported = false;
   const pending = new Set<() => void>();
   const reportAcquisition = plan.m.purchase?.some(cell => cell.r?.on_existing === SKIP_RETURNING_PURCHASE);
   // The engine has already advanced current() when it hides an old screen.
@@ -210,7 +211,14 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
     }
     publish(props);
     const cells = plan.m[moment] ?? [];
+    if (moment === "payment_retried") formFailureReported = false;
     if (!cells.length) return;
+    // Walk 6620ff0 controller.ts:314 and analytics.ts:1715–1716 report each loader callback.
+    // B13 counts the callbacks before a shopper retry as one form load failure.
+    if (moment === "payment_form_failed") {
+      if (formFailureReported) return;
+      formFailureReported = true;
+    }
     const eventId = transactionMoment ? props.transaction_id : newEventId();
     if (typeof eventId !== "string" || !eventId) return;
     const page = { url: reportingUrl(window.location.href), referrer: reportingUrl(document.referrer) };

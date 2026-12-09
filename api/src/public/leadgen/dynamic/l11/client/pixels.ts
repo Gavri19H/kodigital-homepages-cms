@@ -186,19 +186,29 @@ const currencies = new Set((
 ).split(" "));
 
 const axonKeys = new Set<string>();
-function appLovin(win: PixelWindow, key: string, event: string, fields: Fields, user: Fields) {
+function appLovin(win: PixelWindow, key: string, event: string, fields: Fields, user: Fields, props: Fields) {
   const code = trimmed(fields.currency);
   if (!code || !/^[A-Za-z]{3}$/.test(code)) return;
   const currency = code.toUpperCase();
   const value = finiteNumber(fields.value);
   if (!currencies.has(currency) || value === undefined || value < 0) return;
   const payload: Fields = { value, currency };
+  const purchase = event === "purchase";
   if (event !== "page_view") {
     const items = commerceItems(fields, value);
     if (!items) return;
+    // Walk 6620ff0 analytics.ts:587–589,609. Checkout publishes the receipt's planType as plan_type.
+    const contentName = purchase ? trimmed(props.content_name) : undefined;
+    const planId = (purchase ? trimmed(props.planId) : undefined) ?? trimmed(props.plan_id) ?? contentName;
+    const planItem = items.length === 1 ? items[0] : items.find(item => item.item_id === planId);
+    if (planItem && !planItem.item_name) {
+      const planType = (purchase ? trimmed(props.planType) : undefined) ?? trimmed(props.plan_type);
+      const name = planType ?? contentName?.match(/^plan_(.+)$/u)?.[1];
+      if (name) planItem.item_name = name;
+    }
     payload.items = items;
   }
-  if (event === "purchase") {
+  if (purchase) {
     const transaction = trimmed(fields.transaction_id);
     if (!transaction) return;
     const flag = trimmed(fields.is_new_customer)?.toLowerCase();
@@ -251,7 +261,7 @@ export function runPixelCell(cell: ProjectedCell, ctx: Context): string[] {
     if (cell.r?.require?.some(name => !isAnswered(fields[name]) && !isAnswered(user[name.replace(/^user_data\./, "")]))) return [];
     if (cell.c === "fb" && plan.fb?.pixel_ids.length) return facebook(win, plan.fb.pixel_ids, cell.e, ctx.eventId, fields, user);
     if (cell.c === "gads" && plan.gads) googleAds(win, plan.gads.tag_id, cell.e, fields, user, ctx.props);
-    if (cell.c === "al" && plan.al) appLovin(win, plan.al.event_key, cell.e, fields, user);
+    if (cell.c === "al" && plan.al) appLovin(win, plan.al.event_key, cell.e, fields, user, ctx.props);
   } catch { /* A refused SDK load or call leaves the purchase's delivery status intact. */ }
   return [];
 }
