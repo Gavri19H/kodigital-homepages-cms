@@ -1,5 +1,8 @@
+/// <reference lib="es2022.object" />
+// The browser project follows VisualProps for types. The Button catalogue uses Object.hasOwn in the Worker.
 import { isPendingMediaRef } from "../../../view-models/media-url";
 import { FORMAT_DEFS } from "../l1/formats";
+import { buttonIconSvg } from "../l4/icons";
 import { parseVarRef, type VarRef } from "../shared/variables";
 
 const kinds = ["line", "bars", "scale", "ring", "cycle"] as const;
@@ -36,14 +39,18 @@ type Line = {
   zone?: { after: Point; label: string };
   callout?: { point: Point; text: string };
 };
-type Bar = { label: string; value: ValueRef };
+type Bar = { label: string; value: ValueRef; icon?: string };
 // tick (walk-fit 036-042): a tick replaces a bar's number once that bar has filled.
 type Bars = {
   direction: "across" | "up" | "behind_label";
-  items: Bar[];
+  // Only the public projection supplies SVG for a chosen Button icon.
+  items: (Bar & { icon_svg?: string })[];
   shares: boolean;
   tick?: boolean;
   number_headline_follows?: boolean;
+  icon?: "none" | "plain" | "circle";
+  sort?: "biggest_first";
+  value_position?: "end_row" | "inside_bar" | "above_bar";
 };
 type Zone = { upto: number; label: string; tone?: "good" | "mid" | "bad" | "highlight" };
 type Scale = { zones: Zone[]; you_label: string };
@@ -275,14 +282,29 @@ const readLine = object("Line settings", defaultLine, {
   })),
 });
 
+const barEmoji = new RegExp("^\\p{RGI_Emoji}$", "v");
+const readBarIcon: Reader<string> = (value, path, issues) => {
+  if (typeof value === "string") {
+    if (buttonIconSvg(value) || barEmoji.test(value)) return value;
+    // Keycaps and joined emoji can be entered without their emoji presentation selectors.
+    const qualified = value.replace(/(?!\p{Emoji_Presentation})\p{Emoji}(?=[\u200d\u20e3]|$)/gu, "$&\uFE0F");
+    if (qualified !== value && barEmoji.test(qualified)) return value;
+  }
+  return invalid(path, "Choose a Button icon or enter one emoji for this bar.", issues);
+};
+
 const readBars = object("Bar settings", defaultBars, {
   direction: choice("bar direction", ["across", "up", "behind_label"]),
   items: list(1, 8, "Bars need between 1 and 8 items.", object<Bar>("Each bar", () => ({ label: "", value: { num: 0 } }), {
     label: text("The bar label", 60), value: valueRef("the bar value"),
+    icon: optional(readBarIcon),
   })),
   shares: flag("Bar shares"),
   tick: optional(flag("Tick when full")),
   number_headline_follows: optional(flag("Number in the headline follows the bars shown")),
+  icon: optional(choice("bar icon style", ["none", "plain", "circle"])),
+  sort: optional(choice("bar order", ["biggest_first"])),
+  value_position: optional(choice("bar value position", ["end_row", "inside_bar", "above_bar"])),
 });
 
 const readZone = object<Zone>("Each scale zone", () => ({ label: "", upto: 0 }), {
@@ -408,5 +430,13 @@ export function validateVisualProps(props: unknown): Issue[] {
 }
 
 export function projectVisualProps(props: unknown): VisualProps {
-  return readVisual(props);
+  const visual = readVisual(props);
+  const bars = visual.bars;
+  if (bars?.icon === "plain" || bars?.icon === "circle") {
+    for (const item of bars.items) {
+      const svg = buttonIconSvg(item.icon);
+      if (svg) item.icon_svg = svg;
+    }
+  }
+  return visual;
 }
