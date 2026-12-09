@@ -47,6 +47,7 @@ const successMoments = new WeakSet<Fields>();
 let failed: { email: string; registration: number } | undefined;
 let retryAt = -1;
 let retryInput: HTMLInputElement | undefined;
+let showExistingAccountMessage: ((email: string, message: string) => void) | undefined;
 export const SIGN_UP_FAILED = "Registration failed. Please try again.";
 const SIGN_UP_WAIT_MS = 15_000;
 
@@ -243,13 +244,20 @@ async function register(cell: ProjectedCell, ctx: Context, base: string, key: st
   }
 }
 
+function readRegisterMessages(cell: ProjectedCell) {
+  return cell.msg ?? {};
+}
+
 async function signUp(cell: ProjectedCell, fields: Fields, base: string, key: string, registration: number) {
+  const { already_has_account: existingMessage } = readRegisterMessages(cell);
   const reply = await request(base, "/auth/register", "POST", { name: "", ...fields }, undefined, SIGN_UP_WAIT_MS);
   if (registration !== latestRegistration) return;
   if (reply.status === 401 || reply.status === 409) {
     publish({ [returningRef]: true });
     // Live runtime.ts:530-536 sends the sign-in link independently of the registration result.
     if (cell.r?.on_existing !== "none") void request(base, "/auth/forgot-password", "POST", { email: fields.email });
+    // Walk 6620ff0 controller.ts:1512-1517 shows ACCOUNT_EXISTS on the email screen as soon as registration answers.
+    if (existingMessage) showExistingAccountMessage?.(String(fields.email), existingMessage);
     return;
   }
   const data = reply.data;
@@ -377,26 +385,32 @@ export async function runAccountCell(cell: ProjectedCell, ctx: Context): Promise
 // Continue there gives the email again, which runs the sign-up again.
 export const signUpRetry: NonNullable<Runners["signup"]> = {
   boot(api) {
-    window.addEventListener("payment_failed", event => {
-      if ((event as CustomEvent<Fields>).detail?.reason !== "account_missing" || !failed
-        || failed.registration !== latestRegistration || window[GLOBAL_ACCOUNT]) return;
-      const email = failed.email.toLowerCase();
+    function showMessage(email: string, message: string, retry = false) {
+      const address = email.trim().toLowerCase();
       api.config.sections.some((section, index) => {
         const sectionEl = api.sectionEl(index);
         if (!sectionEl) return false;
         for (const input of Array.from(sectionEl.querySelectorAll("input"))) {
-          if (input.value.trim().toLowerCase() !== email) continue;
+          if (input.value.trim().toLowerCase() !== address) continue;
           const id = input.closest("[data-lg-question]")?.getAttribute("data-lg-question");
           const part = flattenGridChildren(section.components).find(node => node.question_id === id);
           if (!part?.internal_field || formatKindFor(part) !== "email") continue;
-          api.goTo(index);
-          retryAt = index;
-          retryInput = input;
-          setFieldError(sectionEl, part.internal_field, SIGN_UP_FAILED);
+          if (retry || sectionEl.hidden) api.goTo(index);
+          if (retry) {
+            retryAt = index;
+            retryInput = input;
+          }
+          setFieldError(sectionEl, part.internal_field, message);
           return true;
         }
         return false;
       });
+    }
+    showExistingAccountMessage = showMessage;
+    window.addEventListener("payment_failed", event => {
+      if ((event as CustomEvent<Fields>).detail?.reason !== "account_missing" || !failed
+        || failed.registration !== latestRegistration || window[GLOBAL_ACCOUNT]) return;
+      showMessage(failed.email, SIGN_UP_FAILED, true);
     });
   },
   beforeNext(index) {
