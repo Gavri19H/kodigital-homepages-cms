@@ -372,21 +372,14 @@ export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
   return {};
 }
 
+// Specs call this during the import cycle, before esbuild initializes its name helper.
 export function allControlsOf(entries: readonly string[]): ControlId[] {
   const ids: ControlId[] = [];
-
-  function visit(controls: readonly CatalogueControl[]): void {
-    for (const control of controls) {
-      if (control.t === "group") {
-        visit(control.items ?? []);
-      } else if (control.t !== "note") {
-        ids.push(control.id);
-      }
-    }
-  }
-
   for (const entry of CATALOGUE) {
-    if (entries.includes(entry.id)) visit(entry.controls);
+    if (!entries.includes(entry.id)) continue;
+    for (const control of flattenControls(entry.controls)) {
+      if (control.t !== "group" && control.t !== "note") ids.push(control.id);
+    }
   }
   return ids;
 }
