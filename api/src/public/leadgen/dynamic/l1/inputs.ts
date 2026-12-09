@@ -215,4 +215,15 @@ const sliderLook: DynOptionGroupDef = {
   project: value => readSliderLook(value, []),
 };
 
-export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages, dateLook, groupLook, sliderLook];
+const zipTown: DynOptionGroupDef = {
+  lane: "l1", key: "zip_town", forTypes: ["ZIPInputQuestion"], packs: ["l1-inputs"],
+  validate(value) {
+    if (value === undefined) return [];
+    const issue = (path: string) => ({ path, code: "invalid_zip_town", message: "Turn Show the town under the box on or off." });
+    if (!isRecord(value)) return [issue("")];
+    return Object.keys(value).filter(key => key !== "show_town_under" || typeof value[key] !== "boolean").map(issue);
+  },
+  project: value => isRecord(value) && value.show_town_under === true ? { show_town_under: true } : undefined,
+};
+
+export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages, dateLook, groupLook, sliderLook, zipTown];

@@ -18,6 +18,7 @@ type LookupMotion = "none" | "one_by_one" | "fade";
 type InputPart = LgComponentConfig & {
   dyn?: {
     input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands" };
+    zip_town?: { show_town_under?: boolean };
     date_look?: { look?: "day_month_year_boxes" | "scroll_wheels" | "calendar_on_page" | "year_only" };
     group_look?: { look?: "label_left_right" | "label_above" | "two_per_row" | "labels_inside" | "underline"; line_between_questions?: boolean };
     slider_look?: {
@@ -643,6 +644,51 @@ function decorateDate(input: HTMLInputElement): void {
 const inputRefresh = new WeakMap<InputPart, () => void>();
 let inputEngine: LgDynEngineApi;
 
+function mountZipTown(part: InputPart, input: HTMLInputElement): void {
+  const box = input.closest(".lg-field-box") ?? input;
+  const line = document.createElement("div");
+  line.className = "lg-helper lg-field-help";
+  line.setAttribute("role", "status");
+  let lastZip = "";
+  let revision = 0;
+  let timer: ReturnType<typeof setTimeout>;
+
+  function sync() {
+    // engine.ts:1818 trims ZIP answers at capture. Read the same value here.
+    const zip = input.value.trim();
+    if (zip === lastZip) return;
+    lastZip = zip;
+    const edit = ++revision;
+    clearTimeout(timer);
+    line.textContent = "";
+    line.parentNode?.removeChild(line);
+    if (!/^\d{5}$/.test(zip)) return;
+
+    timer = setTimeout(async () => {
+      try {
+        const response = await fetch("/lg/dyn/l1/zip-town?zip=" + zip, { cache: "no-store" });
+        if (!response.ok) return;
+        const town = await response.json();
+        if (edit !== revision || input.value.trim() !== zip) return;
+        if (typeof town?.city !== "string" || typeof town.state !== "string") return;
+        const city = town.city.trim();
+        const state = town.state.trim();
+        if (!city || !state) return;
+        line.textContent = city + ", " + state;
+        // render.toggleHidden hides the whole boxed field, or the bare input's helper siblings.
+        line.hidden = input.hidden && !input.closest(".lg-field-boxed");
+        box.after(line);
+      } catch {
+        // A town is optional. The ZIP input and Continue use ordinary validation.
+      }
+    }, 300);
+  }
+  input.addEventListener("input", sync);
+  input.addEventListener("change", sync);
+  inputRefresh.set(part, sync);
+  if (!input.closest("[hidden]")) sync();
+}
+
 function mountAmount(part: InputPart, input: HTMLInputElement): void {
   const context = { locale: document.documentElement.lang || navigator.language || "en-US" };
   const format = (value: string) => formatValue(value, "thousands", context);
@@ -885,6 +931,9 @@ export const hooks: Partial<LgDynHooks> = {
     } else if (part.type === "AddressAutocompleteQuestion") {
       decorateLayout(part, el);
       decorateLookup(el, part.dyn?.answer_motion?.lookup_fills_boxes);
+    } else if (part.type === "ZIPInputQuestion" && part.dyn?.zip_town?.show_town_under === true && !inputRefresh.has(part)) {
+      const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>("input[data-lg-input]");
+      if (input) mountZipTown(part, input);
     } else if (part.type === "CurrencyInputQuestion" && part.dyn?.input_look?.format === "thousands" && !inputRefresh.has(part)) {
       const input = el.querySelector<HTMLInputElement>("input[data-lg-input]");
       if (input) mountAmount(part, input);
