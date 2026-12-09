@@ -316,15 +316,21 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
       for (const cell of cells) {
         if (cell.c !== "app" || !allowed(cell)) continue;
         cap ??= new Promise<void>(resolve => { timer = setTimeout(resolve, 6000); });
+        let registerTimer: ReturnType<typeof setTimeout> | undefined;
         try {
+          const seconds = cell.wait_s;
+          const deadline = cell.op === "register" && seconds !== undefined
+            ? new Promise<void>(resolve => { registerTimer = setTimeout(resolve, seconds * 1000); })
+            : cap;
           const account = Promise.race([runners.account(cell, {
             plan, values, props, quotePublicId: quote, emit: runtime.emit, answers: () => engine.answers(),
-          }), cap]);
+          }), deadline]);
           // Walk 6620ff0 controller.ts:1495,1523–1526 and analytics.ts:1750–1771.
           // Start sign-up and dispatch the lead and identifies before opening the next screen.
           if (moment === "email_given" && !dispatched) dispatchPartners();
           await account;
         } catch { /* One failed account action does not block other cells. */ }
+        finally { if (registerTimer !== undefined) clearTimeout(registerTimer); }
         if (!pending.has(onHide)) return;
       }
       if (!dispatched) dispatchPartners();
