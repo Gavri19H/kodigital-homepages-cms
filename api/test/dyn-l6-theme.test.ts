@@ -171,7 +171,8 @@ it("saves a custom colour through the existing form and switches back to a palet
   form.fire("submit");
   await vi.waitFor(() => expect(JSON.parse(form.getAttribute("data-dyn-values")!).fill).toBe("#020305"));
   expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
-  expect(await getThemeRecord(kv, theme.id)).toEqual({ ...theme, dyn: { visuals: { ...defaults, fill: "#020305" } } });
+  // contract red line 8, L4-40
+  expect(await getThemeRecord(kv, theme.id)).toStrictEqual({ ...theme, dyn: { visuals: { fill: "#020305" } } });
   select.value = "text";
   select.fire("change");
   expect(picker.hidden).toBe(true);
@@ -179,5 +180,6 @@ it("saves a custom colour through the existing form and switches back to a palet
   form.fire("submit");
   await vi.waitFor(() => expect(JSON.parse(form.getAttribute("data-dyn-values")!).fill).toBe("text"));
   expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
-  expect(await getThemeRecord(kv, theme.id)).toEqual({ ...theme, dyn: { visuals: { ...defaults, fill: "text" } } });
+  // contract red line 8, L4-40
+  expect(await getThemeRecord(kv, theme.id)).toStrictEqual({ ...theme, dyn: { visuals: { fill: "text" } } });
 });
