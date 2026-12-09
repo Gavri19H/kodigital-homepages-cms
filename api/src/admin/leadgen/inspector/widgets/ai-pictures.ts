@@ -1,8 +1,14 @@
 import { escapeHtml } from "../../../templates/layout";
+import { cycleChoicesPath } from "../../dynamic/l6/inspector-formats";
 import { registerInspectorWidget } from "../adapter";
 import { CATALOGUE } from "../catalogue.generated";
 
 export const WIDGET_ID = "ai-pictures";
+const perAnswerControl = "part-picture/content/picture-for-each-answer";
+// The part's table binding owns this path independently of the answer-row and crop controls.
+export const picturePerAnswerBinding = {
+  kind: "widget", widget: WIDGET_ID, covers: [perAnswerControl], owns: ["props.dyn.picture.per_answer"],
+} as const;
 
 const cropHtml = `<p class="form-help" role="status" data-picture-summary>No picture selected.</p>
   <div class="form-label">Crop to the box</div>
@@ -34,6 +40,9 @@ const cropHtml = `<p class="form-help" role="status" data-picture-summary>No pic
   </ul>`;
 
 const bulkPicturesHtml = `<div data-picture-upload hidden>
+    <label class="form-label" data-picture-question hidden>Question
+      <select class="form-select" aria-label="Question"></select>
+    </label>
     <div class="form-label">Upload several</div>
     <button type="button" class="btn btn-sm btn-secondary" data-picture-choose>Choose pictures…</button>
     <button type="button" class="btn btn-sm btn-outline" data-picture-drop>Drop a set here</button>
@@ -47,10 +56,10 @@ const bulkPicturesHtml = `<div data-picture-upload hidden>
     <template><tr><td><img class="lg-choice-thumb" alt="" hidden> <span></span>
       <div class="form-help" role="status"></div></td><td><select class="form-select"></select></td></tr></template>
     <button type="button" class="btn btn-sm btn-primary" data-picture-use disabled>Use these</button>
+    <button type="button" class="btn btn-sm btn-outline" data-picture-cancel hidden>Cancel</button>
     <p class="form-help" role="status" data-picture-status></p>
   </div>`;
 
-// Single-picture upload and library keep the Studio's existing input and media grid.
 export function renderAiPictures(aiImageAvailable = false): string {
   const entry = CATALOGUE.find(item => item.id === "fn-ai-pictures")!;
   const contents: Record<string, string> = {
@@ -104,7 +113,9 @@ export function renderAiPictures(aiImageAvailable = false): string {
         <button type="button" class="btn btn-sm btn-secondary" data-picture-library>Library</button>
         <button type="button" class="btn btn-sm btn-secondary" data-ai-create${aiImageAvailable ? "" : " disabled"}>Create with AI</button>
       </div>
-      <input type="file" id="lg-media-upload-file" accept="image/*" aria-label="Upload an image" hidden>
+      <input type="file" id="lg-media-upload-file" accept="image/*" multiple aria-label="Upload pictures" hidden>
+      <button type="button" class="btn btn-sm btn-outline" data-library-drop>Drop pictures here</button>
+      <ul aria-label="Upload results" aria-live="polite" data-library-uploads></ul>
       <label class="form-label" for="lg-picture-search">Search the library (same search as the CMS Media page)</label>
       <input class="form-input" type="search" id="lg-picture-search" placeholder="Name or description">
       <div class="form-label">Library</div>
@@ -188,23 +199,98 @@ const bulkPicturesScript = String.raw`
     }, Promise.resolve());
   }
 
-  var bulkPicked = new WeakMap();
+  // A section being built outside a funnel can use choices above the Picture
+  // in its own draft. Keep the id alias used by l1/answer-key.ts:48–56.
+  function sectionPictureQuestions(nodes, picture, savedRef) {
+    var earlier = [];
+    function visit(parts) {
+      return parts.some(function (node) {
+        if (node.question_id === picture.question_id) return true;
+        if (node.internal_field && (node.choices && node.choices.length || node.type === 'TwoButtonYesNo')) earlier.push(node);
+        return node.children && visit(node.children);
+      });
+    }
+    if (!visit(nodes)) return Promise.resolve([]);
+    return Promise.all(earlier.map(function (node) {
+      var props = node.props || {}, id = node.question_id || '', safe = id.replace(/[^A-Za-z0-9_-]/gu, '_');
+      var primary = node.question_key && 'answer:' + node.question_key;
+      var alias = 'answer:q_' + safe;
+      var choices = node.choices && node.choices.length ? node.choices : [
+        { label: props.yesLabel || 'Yes', value: true }, { label: props.noLabel || 'No', value: false }
+      ];
+      function question(idRef) {
+        return { id: savedRef === idRef ? idRef : primary || idRef, label: props.label || node.internal_field, choices: choices };
+      }
+      if (safe === id) return question(alias);
+      if (primary && savedRef.indexOf(alias + '_') !== 0) return question(primary);
+      return crypto.subtle.digest('SHA-1', new TextEncoder().encode(id)).then(function (digest) {
+        var prefix = Array.from(new Uint8Array(digest, 0, 3), function (byte) { return byte.toString(16).padStart(2, '0'); }).join('');
+        return question(alias + '_' + prefix);
+      });
+    }));
+  }
+  function pictureQuestions(picture, quote, savedRef) {
+    var model = inspector.studio.state();
+    var editor = document.querySelector('[data-insp-quote-id]'), frame = document.querySelector('[data-frame-pick-quote]');
+    quote = quote || editor && editor.getAttribute('data-insp-quote-id') || frame && frame.value;
+    if (!quote || !model.public_id) return sectionPictureQuestions(model.content.components, picture, savedRef);
+    var query = 'quote_id=' + encodeURIComponent(quote);
+    var scope = query + '&section_id=' + encodeURIComponent(model.public_id) + '&before=' + encodeURIComponent(picture.question_id);
+    // The variable picker scopes earlier questions. Its condition-choices route
+    // supplies the authored labels and values, including the question's id alias.
+    return Promise.all([readPictureJson('/api/admin/leadgen/dyn/variables?' + scope),
+      readPictureJson('/api/admin/leadgen/dyn/${cycleChoicesPath}?' + query)]).then(function (data) {
+      var group = data[0].groups.find(function (group) { return group.group === 'Answers'; });
+      var questions = (group ? group.items : []).map(function (item) {
+        return { id: item.id, label: item.label, choices: data[1].choices[item.id] || [] };
+      }).filter(function (item) { return item.choices.length; });
+      if (!savedRef || !data[1].choices[savedRef] || questions.some(function (q) { return q.id === savedRef; })) return questions;
+      // A saved id-based pick survives the question receiving an analytics name.
+      return readPictureJson('/api/admin/leadgen/dyn/l1/variables?answer_refs=1&' + query).then(function (refs) {
+        var items = refs.groups[0].items, saved = items.find(function (item) { return item.id === savedRef; });
+        var current = saved && questions.find(function (q) {
+          return items.some(function (item) { return item.id === q.id && item.questionId === saved.questionId; });
+        });
+        if (current) current.id = savedRef;
+        return questions;
+      });
+    });
+  }
+  function mergeAnswerPictures(stored, picked) {
+    var rows = (stored || []).slice();
+    picked.forEach(function (row) {
+      var index = rows.findIndex(function (old) { return old.answer === row.answer && String(old.value) === String(row.value); });
+      if (index < 0) rows.push(row);
+      else rows[index] = row;
+    });
+    return rows;
+  }
+
+  var bulkPicked = new WeakMap(), pickedAnswerRows = new WeakMap();
   function mountBulkPictures(slot, upload, matches, controlId) {
     var input = upload.querySelector('input'), drop = upload.querySelector('[data-picture-drop]');
     var choose = upload.querySelector('[data-picture-choose]'), use = matches.querySelector('[data-picture-use]');
     var body = matches.querySelector('tbody'), template = matches.querySelector('template').content.querySelector('tr');
     var status = matches.querySelector('[data-picture-status]'), batch;
+    var cancel = matches.querySelector('[data-picture-cancel]'), questionLabel = upload.querySelector('[data-picture-question]');
+    var selectQuestion = questionLabel.querySelector('select'), source, questions = [];
+    var heads = matches.querySelectorAll('th'), caption = matches.querySelector('caption');
+    function isPicture() { return slot.bulkOwner && slot.bulkOwner.type === 'ImageBlock'; }
+    function choices() { return isPicture() ? source && source.choices : slot.bulkOwner && slot.bulkOwner.choices; }
+    function savedRows() { return mergeAnswerPictures(savedPicture(slot.bulkOwner).per_answer, pickedAnswerRows.get(slot.bulkTarget) || []); }
 
     function enabled() {
       var uploading = batch && batch.pending > 0;
-      choose.disabled = drop.disabled = !slot.bulkOwner || !slot.bulkOwner.choices.length || !!uploading;
+      var list = choices();
+      choose.disabled = drop.disabled = !list || !list.length || !!uploading;
       use.disabled = !batch || uploading || !batch.rows.some(function (row) { return row.item && row.answerIndex >= 0; });
+      cancel.hidden = !batch;
     }
     function paint(row) {
       row.select.value = String(row.answerIndex);
       row.select.disabled = !row.item;
-      row.message.textContent = row.error || (row.item ? row.item.size_bytes + ' bytes' : 'Uploading…') +
-        (row.tied ? ' · More than one match. Choose an answer.' : '');
+      var outcome = row.libraryResult ? '' : row.error || (row.item ? 'Uploaded · ' + row.item.size_bytes + ' bytes' : 'Uploading…');
+      row.message.textContent = row.tied && !row.error ? (outcome ? outcome + ' · ' : '') + 'More than one match. Choose an answer.' : outcome;
     }
     function option(select, index, label) {
       var el = document.createElement('option');
@@ -235,13 +321,14 @@ const bulkPicturesScript = String.raw`
         enabled();
       });
       row.preview = el.querySelector('img');
+      if (isPicture()) el.appendChild(el.children[0]);
       paint(row);
       body.appendChild(el);
     }
-    function start(files) {
+    function beginReview(files, libraryResult) {
       if (choose.disabled || !slot.bulkOwner || !files || !files.length) return;
       files = Array.prototype.slice.call(files);
-      var list = slot.bulkOwner.choices, answers = list.slice();
+      var list = choices(), answers = list.slice();
       var labels = answers.map(function (answer) { return answer.label || String(answer.value); });
       var current = { list: list, answers: answers, rows: matchPicturesToAnswers(files, answers), pending: files.length,
         labels: labels.map(function (label, i) {
@@ -249,9 +336,9 @@ const bulkPicturesScript = String.raw`
         }) };
       batch = current;
       body.textContent = status.textContent = '';
-      current.rows.forEach(function (row) { draw(current, row); });
+      current.rows.forEach(function (row) { row.libraryResult = libraryResult; draw(current, row); });
       enabled();
-      uploadSeveral(files, function (result, index) {
+      return function (result, index) {
         if (batch !== current) return;
         var row = current.rows[index];
         if (result.ok && /^image\//.test(result.item.mime_type)) {
@@ -265,8 +352,23 @@ const bulkPicturesScript = String.raw`
         current.pending--;
         paint(row);
         enabled();
+      };
+    }
+    function start(files) {
+      var receive = beginReview(files, false);
+      if (!receive) return;
+      uploadSeveral(files, receive).then(function () {
+        var library = slot.refreshPictureLibrary ? slot : dialog;
+        if (library && library.refreshPictureLibrary) library.refreshPictureLibrary(false);
       });
     }
+    slot.reviewLibraryFiles = function (files) {
+      if (files.length < 2 || !slot.bulkOwner || slot.bulkOwner.type !== 'ImageCardAnswerGrid') return;
+      // A detached AI replacement input addresses a single tile in Results.
+      var target = typeof mediaPickTarget !== 'undefined' && mediaPickTarget;
+      if (target && target.input && !target.input.closest('[data-choice-row]')) return;
+      return beginReview(files, true);
+    };
     function chooseFiles() { input.value = ''; input.click(); }
     choose.addEventListener('click', chooseFiles);
     drop.addEventListener('click', chooseFiles);
@@ -281,24 +383,104 @@ const bulkPicturesScript = String.raw`
     [upload, matches].forEach(function (el) {
       ['input', 'change'].forEach(function (type) { el.addEventListener(type, function (event) { event.stopPropagation(); }); });
     });
-    slot.setBulkOwner = function (record) {
-      var owner = record && record.type === 'ImageCardAnswerGrid' && Array.isArray(record.choices) ? record : null;
-      if (slot.bulkOwner !== owner) {
-        batch = null;
-        body.textContent = status.textContent = input.value = '';
-        use.disabled = true;
-      }
-      slot.bulkOwner = owner;
-      upload.hidden = matches.hidden = !owner;
+    function resetReview() {
+      batch = null;
+      body.textContent = status.textContent = input.value = '';
+      if (isPicture()) savedRows().forEach(function (row) {
+        var tr = document.createElement('tr'), answer = document.createElement('td'), cell = document.createElement('td');
+        var choice = source && source.choices.find(function (c) { return String(c.value) === String(row.value); });
+        answer.textContent = choice ? choice.label : String(row.value) + (source ? ' · Custom (kept)' : '');
+        var image = document.createElement('img');
+        image.className = 'lg-choice-thumb';
+        image.setAttribute('src', mediaSrc(row.media));
+        image.setAttribute('alt', row.alt);
+        cell.appendChild(image);
+        tr.appendChild(answer);
+        tr.appendChild(cell);
+        body.appendChild(tr);
+      });
       enabled();
+    }
+    cancel.addEventListener('click', resetReview);
+    selectQuestion.addEventListener('change', function () {
+      source = questions.find(function (q) { return q.id === selectQuestion.value; });
+      resetReview();
+    });
+    slot.setBulkOwner = function (record, quote, changesWithAnswer) {
+      var picture = record && record.type === 'ImageBlock' &&
+        (changesWithAnswer === undefined ? savedPicture(record).picture_changes === true : changesWithAnswer);
+      var owner = picture || (record && record.type === 'ImageCardAnswerGrid' && Array.isArray(record.choices)) ? record : null;
+      upload.hidden = matches.hidden = !owner;
+      if (slot.bulkOwner === owner && slot.bulkQuote === quote) { enabled(); return; }
+      slot.bulkOwner = owner;
+      slot.bulkQuote = quote;
+      // A bound table may be populated with the binder's draft. The shared
+      // dialog uses the live node. Both collect the same confirmed picks.
+      slot.bulkTarget = picture && inspector.studio ? inspector.studio.selected() : owner;
+      source = null;
+      questions = [];
+      questionLabel.hidden = !picture;
+      heads[0].textContent = picture ? 'Answer' : 'Picture';
+      heads[1].textContent = picture ? 'Picture' : 'Answer';
+      caption.textContent = picture ? 'Picture for each answer' : 'Match pictures to answers';
+      matches.querySelector('table').setAttribute('aria-label', caption.textContent);
+      resetReview();
+      if (!picture) return;
+      var rows = savedRows(), ref = rows.length ? rows[0].answer : '';
+      selectQuestion.textContent = '';
+      option(selectQuestion, '', 'Choose a question');
+      selectQuestion.disabled = true;
+      status.textContent = 'Loading answers…';
+      var request = slot.questionRequest = pictureQuestions(owner, quote, ref);
+      request.then(function (items) {
+        if (slot.bulkOwner !== owner || slot.questionRequest !== request) return;
+        questions = items;
+        items.forEach(function (q) { option(selectQuestion, q.id, q.label); });
+        source = items.find(function (q) { return q.id === ref; });
+        if (ref && !source) option(selectQuestion, ref, 'Custom (kept)');
+        selectQuestion.value = ref;
+        selectQuestion.disabled = !!ref;
+        resetReview();
+        if (ref && !source) status.textContent = 'The referenced question is unavailable.';
+        else if (!items.length) status.textContent = 'Choose an earlier question with answer choices.';
+      }).catch(function () {
+        if (slot.bulkOwner === owner && slot.questionRequest === request) status.textContent = 'Could not load the answer choices.';
+      });
     };
     use.addEventListener('click', function () {
       if (use.disabled || !batch) return;
       var owner = slot.bulkOwner, answers = batch.answers;
       var rows = batch.rows.filter(function (row) { return row.item && row.answerIndex >= 0; });
-      var targets = rows.map(function (row) { return pictureChoiceIndex(answers[row.answerIndex], batch.list, answers, owner.choices); });
-      if (owner !== inspector.studio.selected() || targets.indexOf(-1) >= 0) {
+      var list = choices();
+      var targets = rows.map(function (row) { return pictureChoiceIndex(answers[row.answerIndex], batch.list, answers, list); });
+      if (slot.bulkTarget !== inspector.studio.selected() || !slot.bulkTarget ||
+          slot.bulkTarget.question_id !== owner.question_id || targets.indexOf(-1) >= 0) {
         status.textContent = 'The answers changed. Clear or change the missing match before using these pictures.';
+        return;
+      }
+      if (isPicture()) {
+        var picked = rows.map(function (row, i) {
+          var answer = list[targets[i]];
+          return { answer: source.id, value: answer.value, media: row.item.storage_key, alt: String(answer.label || answer.value) };
+        });
+        var next = mergeAnswerPictures(savedRows(), picked);
+        // K6b-10 (l2/media.ts:169–203) is one question, up to 50 distinct
+        // values, with a 1–200 character description for every library picture.
+        if (next.length > 50 || next.some(function (row) { return row.answer !== source.id; }) ||
+            new Set(picked.map(function (row) { return String(row.value); })).size !== picked.length ||
+            picked.some(function (row) { return !row.alt.trim() || Array.from(row.alt).length > 200; })) {
+          status.textContent = 'Use up to 50 distinct answers from one question with labels of 1 to 200 characters.';
+          return;
+        }
+        pickedAnswerRows.set(slot.bulkTarget, mergeAnswerPictures(pickedAnswerRows.get(slot.bulkTarget), picked));
+        if (slot === dialog) savedPicture(owner).per_answer = next;
+        selectQuestion.disabled = true;
+        resetReview();
+        if (inspector.onInput) inspector.onInput(controlId || '${perAnswerControl}');
+        if (slot === dialog) {
+          inspector.studio.afterModelChange();
+          slot.querySelector('#lg-media-picker-close').click();
+        }
         return;
       }
       var changed = false;
@@ -328,6 +510,7 @@ const bulkPicturesScript = String.raw`
         renderChoiceEditor(owner);
       }
       use.disabled = true;
+      cancel.hidden = true;
       status.textContent = 'Pictures applied.';
       if (slot === dialog) slot.querySelector('#lg-media-picker-close').click();
     });
@@ -351,6 +534,9 @@ const pictureLibraryScript = String.raw`
     var next = slot.querySelector('[data-library-next]'), range = slot.querySelector('[data-library-range]');
     var status = slot.querySelector('#lg-media-picker-status'), limit = 24;
     var session, shown = [], page = 0, counts = new Map(), pending = 0;
+    var file = slot.querySelector('#lg-media-upload-file'), upload = slot.querySelector('[data-ai-upload]');
+    var drop = slot.querySelector('[data-library-drop]'), results = slot.querySelector('[data-library-uploads]');
+    var singleTarget;
 
     function visible() { return session && slot.pictureTab === 3 && !slot.classList.contains('lg-hidden'); }
     function readCounts() {
@@ -411,19 +597,80 @@ const pictureLibraryScript = String.raw`
       if (session.items) { render(); return; }
       if (session.loading) return;
       var current = session, site = pictureSiteQuery(current.site);
-      current.loading = true;
       status.textContent = 'Loading…';
-      readPictureJson('/api/admin/media' + (site ? '?' + site : '')).then(function (body) {
-        if (current !== session) return;
+      var request = current.loading = readPictureJson('/api/admin/media' + (site ? '?' + site : ''));
+      request.then(function (body) {
+        if (current !== session || current.loading !== request) return;
         current.items = body.media.filter(function (item) {
           return item && item.storage_key && (!item.mime_type || item.mime_type.indexOf('image/') === 0);
         });
         render();
       }).catch(function () {
-        if (current === session && visible()) status.textContent = 'Could not load the Media library.';
-      }).then(function () { current.loading = false; });
+        if (current === session && current.loading === request && visible()) status.textContent = 'Could not load the Media library.';
+      }).then(function () { if (current.loading === request) current.loading = null; });
     }
+    slot.refreshPictureLibrary = function (showResults) {
+      if (!session || (!showResults && !session.items && !session.loading)) return;
+      // Invalidate an older list read without interrupting any new uploads.
+      // A hidden tab loads the fresh list when it becomes visible again.
+      session.items = session.loading = null;
+      page = 0;
+      load();
+    };
+    function addFiles(files, target) {
+      if (!session || session.uploading || !files || !files.length) return;
+      var current = session, list = Array.prototype.slice.call(files);
+      var receive = slot.reviewLibraryFiles(list);
+      current.uploading = upload.disabled = drop.disabled = true;
+      results.textContent = '';
+      var lines = list.map(function (picture) {
+        var line = document.createElement('li');
+        line.textContent = picture.name + ' — Uploading…';
+        results.appendChild(line);
+        return line;
+      });
+      uploadSeveral(list, function (result, index) {
+        if (current !== session) return;
+        var bytes = result.ok && Number.isFinite(result.item.size_bytes) ? ' · ' + result.item.size_bytes + ' bytes' : '';
+        lines[index].textContent = list[index].name + ' — ' + (result.ok ? 'Uploaded' + bytes : result.error);
+        if (receive) receive(result, index);
+        // Upload on an answer row, or Upload my own on one AI tile, already names
+        // a destination. A single explicit pick retains Studio's applyMediaPick semantics.
+        if (result.ok && list.length === 1 && target && target === mediaPickTarget) {
+          inspector.studio.applyMediaPick(result.item.storage_key);
+        }
+      }).then(function () {
+        if (current === session) current.uploading = upload.disabled = drop.disabled = false;
+        slot.refreshPictureLibrary(current === session);
+      });
+    }
+    slot.chooseLibraryFiles = function (forTarget) {
+      if (upload.disabled) return;
+      singleTarget = forTarget && typeof mediaPickTarget !== 'undefined' && mediaPickTarget;
+      file.value = '';
+      file.click();
+    };
+    upload.addEventListener('click', function () { slot.chooseLibraryFiles(false); });
+    drop.addEventListener('click', function () { slot.chooseLibraryFiles(false); });
+    drop.addEventListener('dragover', function (event) { event.preventDefault(); });
+    drop.addEventListener('drop', function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      addFiles(event.dataTransfer.files);
+    });
+    file.addEventListener('input', function (event) { event.stopPropagation(); });
+    file.addEventListener('change', function (event) {
+      event.stopPropagation();
+      addFiles(file.files, singleTarget);
+      singleTarget = null;
+    });
     slot.resetPictureLibrary = function (site) {
+      // Studio installs its single-file change listener after this widget mounts.
+      // The V2 dialog owns this input when opened (ui-section-studio.ts:18618).
+      if (typeof uploadMediaFile === 'function') file.removeEventListener('change', uploadMediaFile);
+      results.textContent = '';
+      singleTarget = null;
+      upload.disabled = drop.disabled = false;
       session = site === null ? null : { site: site };
       page = 0;
       shown = [];
@@ -871,7 +1118,7 @@ const pictureReviewScript = String.raw`
     function replace(index, upload) {
       selectTile(index);
       show(3);
-      if (upload) { file.value = ''; file.click(); }
+      if (upload) slot.chooseLibraryFiles(true);
       else library.click();
     }
     function createTile(tile, index) {
@@ -1049,7 +1296,7 @@ const pictureReviewScript = String.raw`
       var list = node && node.choices && node.choices[row] ? node.choices : [];
       if (focus) {
         slot.setBulkOwner(null);
-        slot.setBulkOwner(list.length ? node : null);
+        slot.setBulkOwner(list.length || (node && node.type === 'ImageBlock' && target && target.input) ? node : null);
       }
       var frameSite = document.querySelector('[data-frame-pick-site]');
       form = { id: newSetId(), target: target, list: list, choices: list.slice(), qid: node && node.question_id,
@@ -1181,7 +1428,8 @@ registerInspectorWidget({
       if (button === create) return; // The dialog opens on Create with its prompt focused.
       var action = dialog.querySelector(button === library ? '[data-picture-library]' : '[data-ai-upload]');
       document.getElementById(action.closest('[role="tabpanel"]').getAttribute('aria-labelledby')).click();
-      action.click();
+      if (button === library) action.click();
+      else dialog.chooseLibraryFiles(true);
     });
   }
 
@@ -1203,7 +1451,17 @@ registerInspectorWidget({
           var partSlot = function (control) {
             return entry && entry.querySelector('[data-insp-widget-slot="ai-pictures"][data-insp-covers="' + prefix + control + '"]');
           };
-          if (id !== prefix + 'match-pictures-to-answers') {
+          if (id === '${perAnswerControl}') {
+            var picker = content.querySelector('[data-picture-upload]'), table = content.querySelector('[data-picture-matches]');
+            table.querySelector('caption').hidden = true;
+            slot.appendChild(picker);
+            slot.appendChild(table);
+            mountBulkPictures(slot, picker, table, id);
+            var toggle = entry && entry.querySelector('[data-insp-control="part-picture/content/picture-changes-with-an-answer"] input');
+            if (toggle) toggle.addEventListener('change', function () {
+              slot.setBulkOwner(slot.pictureRecord, ctx.quoteId, toggle.checked);
+            });
+          } else if (id !== prefix + 'match-pictures-to-answers') {
             if (id !== prefix + 'upload-several') mountRow(slot, content.querySelector('[data-ai-upload]').closest('[role="group"]'));
             var uploadSlot = partSlot('upload-several');
             if (uploadSlot === slot || (!uploadSlot && (!id || id === prefix + 'pictures' || id === prefix + 'upload-several'))) {
@@ -1230,7 +1488,6 @@ registerInspectorWidget({
       var prompt = slot.querySelector('#lg-media-ai-prompt');
       var generate = slot.querySelector('#lg-media-ai-generate');
       var create = slot.querySelector('[data-ai-create]');
-      var file = slot.querySelector('#lg-media-upload-file');
       var reason = slot.querySelector('[data-ai-unavailable]');
       function show(index) {
         slot.pictureTab = index;
@@ -1271,10 +1528,6 @@ registerInspectorWidget({
         show(0);
         prompt.focus();
       });
-      slot.querySelector('[data-ai-upload]').addEventListener('click', function () {
-        file.value = '';
-        file.click();
-      });
       mountBulkPictures(slot, slot.querySelector('[data-picture-upload]'), slot.querySelector('[data-picture-matches]'));
       mountPictureLibrary(slot);
       mountPictureCrop(slot);
@@ -1292,11 +1545,19 @@ registerInspectorWidget({
           controlId: ctx.controlId, picked: {} };
       }
       if (slot.enablePictureActions) slot.enablePictureActions(!!choice);
-      if (slot.setBulkOwner) slot.setBulkOwner(record);
+      if (slot.setBulkOwner) slot.setBulkOwner(record, ctx && ctx.quoteId);
       else slot.bulkOwner = record.type === 'ImageCardAnswerGrid' ? record : null;
       if (slot.openAiPictures) slot.openAiPictures(false);
     },
     collect: function (scratch, slot, ctx) {
+      var rows = pickedAnswerRows.get(slot.bulkTarget);
+      if (rows && scratch.type === 'ImageBlock' && scratch.question_id === slot.bulkTarget.question_id) {
+        // A sibling scalar can enable picture_changes in the same save.
+        var props = scratch.props || (scratch.props = {});
+        var dyn = props.dyn || (props.dyn = {});
+        var picture = dyn.picture || (dyn.picture = {});
+        picture.per_answer = mergeAnswerPictures(picture.per_answer, rows);
+      }
       if (slot.cropEdit && slot.cropRecord && scratch.type === 'ImageBlock' && scratch.question_id === slot.cropRecord.question_id) {
         writePictureCrop(scratch, slot.cropEdit);
       }
