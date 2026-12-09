@@ -93,7 +93,7 @@ import type {
 // R2 P3 (element J, contract R2 minor-6) — the ONE SAFE_HREF_RE instance
 // (frames.ts's STORE-time gate); every footer href THIS module renders
 // re-checks it too (defense in depth), never a re-declared copy.
-import { FRAME_FOOTER_BLOCK_GAPS, registeredFrameProgressStyle, SAFE_HREF_RE } from "./frames";
+import { FRAME_FOOTER_BLOCK_GAPS, isFramePixelCount, registeredFrameProgressStyle, SAFE_HREF_RE } from "./frames";
 import type { FunnelSiteBranding as SiteBranding } from "../resolver";
 
 // ---------------------------------------------------------------------------
@@ -906,6 +906,27 @@ function renderSlotPaddingStyle(frame: EffectiveFrameConfig): string {
   return "<style>#lg-funnel-root .lg-frame-slot--pad-none .lg-question-card{padding:0}</style>";
 }
 
+function renderSlotSizeStyle(frame: EffectiveFrameConfig, design: DefaultFunnelDesign): string {
+  const width = frame.section_slot.max_width_px;
+  const margin = frame.mobile.side_margin_px;
+  const slot = "#lg-funnel-root .lg-frame-slot";
+  const content = `${slot} > .lg-content`;
+  let rules = "";
+  if (isFramePixelCount(width, 1)) {
+    // Both the size class on the slot and the cap on the inner main limit the card.
+    rules += `@media (min-width: ${design.breakpoints.desktopMin}){` +
+      `${slot},${content}{max-width:${width}px}}`;
+  }
+  if (isFramePixelCount(margin, 0)) {
+    // Inset the centered slot so the gutter survives the card's padding cancellation.
+    rules += `@media (max-width: ${design.breakpoints.mobileMax}){` +
+      `${slot}{max-width:calc(100% - 2 * ${margin}px)}` +
+      `${content}{padding-left:${margin}px;padding-right:${margin}px}` +
+      `${content} .lg-question-card{margin-left:${-margin}px;margin-right:${-margin}px}}`;
+  }
+  return rules === "" ? "" : `<style>${rules}</style>`;
+}
+
 // §3.3 section_slot — the swapped-section area: config classes on the wrapper,
 // the engine's data-lg-mount <main> inside it, sectionsHtml UNTOUCHED, the
 // [data-lg-banners] mount after the sections exactly as today. in_card chrome
@@ -1648,6 +1669,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     renderBackExtrasStyle(frame, design) +
     renderProgressStickyStyle(frame, design) +
     renderSlotPaddingStyle(frame) +
+    renderSlotSizeStyle(frame, design) +
     renderBackgroundRegion(frame.background) +
     discTopBar +
     discV2Top +
