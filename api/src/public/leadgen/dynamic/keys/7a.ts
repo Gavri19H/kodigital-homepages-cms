@@ -477,4 +477,10 @@ export const KEYS_7A: readonly KeyDef[] = [
     drawnStart: "Ring",
     backs: ["part-ring-loader/style/look"],
   },
+  {
+    id: "K7a-76", record: "part-type:Visual", path: "props.bars.items[].conditional",
+    type: "part rule (P/dynamic/shared/part-rule.ts)",
+    owner: "7a", status: "new",
+    backs: ["part-bars-chart/content/bars-1-to-8"],
+  },
 ];

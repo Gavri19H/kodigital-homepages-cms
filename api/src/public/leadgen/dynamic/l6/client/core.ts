@@ -35,6 +35,7 @@ export interface VisualCtx {
   comp: VisualComponent;
   props: VisualProps;
   section: string;
+  answers(): Readonly<Record<string, unknown>>;
   value(ref?: ValueRef): number | undefined;
   publishShownCount(count: number): void;
   nonnumericLabel(ref?: ValueRef): string | undefined;
@@ -103,7 +104,8 @@ function scoped<T>(runtime: LgDynRuntime, host: HTMLElement, read: () => T): T {
   }
 }
 
-function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProps, host: HTMLElement, root: HTMLElement, part: string, config?: LgPublicConfig): VisualCtx {
+function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProps, host: HTMLElement, root: HTMLElement, part: string,
+  answers: VisualCtx["answers"], config?: LgPublicConfig): VisualCtx {
   const override = "--lg-dyn-visual-line";
   // The part's own colour is fixed when it renders. An inherited one is read
   // per draw: a ranked list item can set or change it after this part rendered.
@@ -124,7 +126,7 @@ function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProp
     formats.set(ref, formats.has(ref) && formats.get(ref) !== format ? undefined : format);
   }
   return {
-    host, comp, props,
+    host, comp, props, answers,
     countUp: (props.kind === "bars" || props.kind === "scale") && countUpIsOn(option)
       ? (el, value, prefix = "", suffix = "") => {
         const tokens = parseNumberTokens(value);
@@ -374,8 +376,12 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
       frame = prepare();
       announce(draw(progress, true));
     },
-    answer() {
-      if (held !== undefined) return;
+    answer(keepProgress = false) {
+      if (held !== undefined || keepProgress) {
+        // The answer can change row visibility while the fill stays on its current frame.
+        if (kind === "bars" && ctx.props.bars?.items.some(item => item.conditional)) this.refresh();
+        return;
+      }
       frame = prepare();
       if (raf !== undefined) {
         // Keep the authored finish time without painting over the new answer.
@@ -394,6 +400,7 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
   const parts = new Map<string, WeakMap<HTMLElement, Visual>>();
   const visible = new Map<string, Visual[]>();
   let config: LgPublicConfig | undefined;
+  let answers: VisualCtx["answers"] = () => ({});
   // The open pop-up's screen (L7 emits these moments on window). Its own Visuals keep running.
   let popup: string | undefined;
   function eachVisible(run: (visit: Visual, section: string) => void) {
@@ -445,6 +452,7 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
   return {
     boot(engine) {
       config = engine.config;
+      answers = () => engine.answers();
       for (const section of visible.keys()) leave(section);
       parts.clear();
     },
@@ -457,7 +465,7 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
       const part = comp.dyn_id ?? host.getAttribute("data-lg-dyn-id") ?? comp.question_id;
       const byHost = parts.get(part) ?? new WeakMap<HTMLElement, Visual>();
       const root = visualRoot(host);
-      const ctx = context(runtime, comp, props, host, root, part, config);
+      const ctx = context(runtime, comp, props, host, root, part, answers, config);
       byHost.set(host, visual(runtime, ctx, root, part, drawer));
       parts.set(part, byHost);
       return true;
@@ -481,7 +489,7 @@ export function visualHooks(runtime: LgDynRuntime): Partial<LgDynHooks> {
       if (unitChange?.key === key) {
         const unchanged = (typeof value === "string" || typeof value === "number") && String(value) === unitChange.value;
         unitChange = undefined;
-        if (unchanged) return;
+        if (unchanged) return eachVisible(v => v.answer(true));
       }
       eachVisible(v => v.answer());
     },

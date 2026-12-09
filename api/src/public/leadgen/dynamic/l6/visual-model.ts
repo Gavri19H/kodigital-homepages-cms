@@ -1,6 +1,8 @@
 /// <reference lib="es2022.object" />
 // The browser project follows VisualProps for types. The Button catalogue uses Object.hasOwn in the Worker.
 import { isPendingMediaRef } from "../../../view-models/media-url";
+import type { LgConditionGroup } from "../../runtime/dependencies";
+import type { LgConditional } from "../../runtime/state";
 import { FORMAT_DEFS } from "../l1/formats";
 import { buttonIconSvg } from "../l4/icons";
 import { parseVarRef, type VarRef } from "../shared/variables";
@@ -45,7 +47,8 @@ type Line = {
   callout_timing?: "after_line" | "with_line";
   points_appear?: "with_line" | "at_end";
 };
-type Bar = { label: string; value: ValueRef; icon?: string };
+type ItemConditional = LgConditional | LgConditionGroup;
+type Bar = { label: string; value: ValueRef; icon?: string; conditional?: ItemConditional };
 // tick (walk-fit 036-042): a tick replaces a bar's number once that bar has filled.
 type Bars = {
   direction: "across" | "up" | "behind_label";
@@ -327,12 +330,51 @@ const readBarIcon: Reader<string> = (value, path, issues) => {
   return invalid(path, "Choose a Button icon or enter one emoji for this bar.", issues);
 };
 
+// Part rule shapes follow components/content-schema.ts:1734–1744, 4828–4898.
+// Only the section validator has the question fields needed to check the reference.
+function isItemConditional(value: unknown): value is ItemConditional {
+  if (!isRecord(value)) return false;
+  if (Array.isArray(value.conditions)) {
+    if (value.match !== undefined && value.match !== "all" && value.match !== "any") return false;
+    for (const child of value.conditions) {
+      if (!isItemConditional(child)) return false;
+    }
+    return true;
+  }
+  if (typeof value.when !== "string" || !value.when.trim()) return false;
+  switch (value.op) {
+    case "eq": case "neq": case "gt": case "lt": case "gte": case "lte":
+      return true;
+    case "range":
+      return typeof value.from === "number" && typeof value.to === "number";
+    case "in": case "not_in":
+      return Array.isArray(value.values);
+    default:
+      return false;
+  }
+}
+
+export const readItemConditional: Reader<ItemConditional> = (value, path, issues) => {
+  if (value === undefined || isItemConditional(value)) return value;
+  issues?.push({
+    path, code: "conditional_invalid",
+    message: "Choose a field, a comparison and its values in the Show when rule builder.",
+  });
+};
+
+const readBarItems = list(1, 8, "Bars need between 1 and 8 items.", object<Bar>("Each bar", () => ({ label: "", value: { num: 0 } }), {
+  label: text("The bar label", 60), value: valueRef("the bar value"),
+  icon: optional(readBarIcon), conditional: readItemConditional,
+}));
+
 const readBars = object("Bar settings", defaultBars, {
   direction: choice("bar direction", ["across", "up", "behind_label"]),
-  items: list(1, 8, "Bars need between 1 and 8 items.", object<Bar>("Each bar", () => ({ label: "", value: { num: 0 } }), {
-    label: text("The bar label", 60), value: valueRef("the bar value"),
-    icon: optional(readBarIcon),
-  })),
+  items: (raw, path, issues) => {
+    const items = readBarItems(raw, path, issues);
+    // Omit a row with a malformed stored rule when projecting its preview.
+    if (!Array.isArray(raw)) return items;
+    return items?.filter((bar, index) => bar.conditional !== undefined || raw[index].conditional === undefined);
+  },
   shares: flag("Bar shares"),
   tick: optional(flag("Tick when full")),
   number_headline_follows: optional(flag("Number in the headline follows the bars shown")),
