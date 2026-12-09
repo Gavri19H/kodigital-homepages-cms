@@ -6,13 +6,14 @@ import type { PublicMediaItem } from "../l2/shared/media-markup";
 import { L2_CHOICE_TYPES, type AnswerMediaItem } from "../l2/shared/types";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef, SPAN_TOKEN_RE, type VarSpan } from "../shared/variables";
+import type { CountUpSpeed } from "./client/count-up-core";
 
 export const L3_TEXT_TYPES = ["TextBlock", "QuestionHeadline", "Subheadline"] as const;
 export const L3_IMAGE_TYPES = ["ImageBlock"] as const;
 export const L3_CONTAINER_TYPES = ["Stack", "GridContainer", "Columns", "CardPanel"] as const;
 export const L3_STICK_TYPES = [...L3_CONTAINER_TYPES, "ContinueButton"] as const;
 
-export type CountUpOptions = { from?: number; seconds?: number; in_turn?: boolean };
+export type CountUpOptions = { from?: number; seconds?: number; in_turn?: boolean; speed?: CountUpSpeed };
 export type HighlightOptions = { words?: string[]; struck?: string[]; colours?: Record<string, FunnelTokenRole> };
 export type IconListOptions<Icon = Omit<AnswerMediaItem, "alt">> = {
   colour?: FunnelTokenRole;
@@ -168,18 +169,24 @@ function booleanField(fields: Fields, key: keyof typeof fieldNames, report: Repo
 }
 
 export const countUpOption = optionGroup<PublicCountUpOptions>(
-  "count_up", "l3", [...L3_TEXT_TYPES, "Visual", "Rating", "BigNumber"], ["from", "seconds", "in_turn"], (fields, report) => {
+  "count_up", "l3", [...L3_TEXT_TYPES, "Visual", "Rating", "BigNumber"], ["from", "seconds", "in_turn", "speed"],
+  (fields, report) => {
     const from = numberField(fields, "from", Number.isFinite, "Enter a number for Count up from.", report);
     const seconds = numberField(fields, "seconds", n => n >= 0.3 && n <= 10,
       "Count up time must be between 0.3 and 10 seconds.", report);
     const inTurn = booleanField(fields, "in_turn", report);
-    if (from === undefined && seconds === undefined && inTurn === undefined && Object.keys(fields).length > 0) return undefined;
+    const { speed } = fields;
+    const validSpeed = speed === "steady" || speed === "slows_end";
+    if (speed !== undefined && !validSpeed) report("speed", "For Speed, choose Steady or Slows at the end.");
+    const hasValidField = from !== undefined || seconds !== undefined || inTurn !== undefined || validSpeed;
+    if (!hasValidField && Object.keys(fields).length > 0) return undefined;
 
     // An authored {} switches count-up on. The public config omits empty objects.
     const projected: PublicCountUpOptions = { on: true };
     if (from !== undefined && from !== 0) projected.from = from;
     if (seconds !== undefined && seconds !== 1.5) projected.seconds = seconds;
     if (inTurn) projected.in_turn = true;
+    if (speed === "steady") projected.speed = speed;
     return projected;
   },
 );
@@ -776,28 +783,41 @@ export const highlightOption = optionGroup<HighlightOptions>(
   },
 );
 
+const headlineWeights = { regular: 400, bold: 700, extra_bold: 800 };
+type TextLook = { look?: "band" | "strong"; weight?: keyof typeof headlineWeights };
+
 // Project the active look so the public shell supplies the band's theme roles.
-const textLook = optionGroup<{ look: "band" | "strong" }>(
-  "text_look", null, ["QuestionHeadline", "Subheadline"], ["look"], ({ look }, report, node) => {
-    if (look === undefined || look === "plain") return undefined;
-    if ((node.type === "QuestionHeadline" && look === "band") || (node.type === "Subheadline" && look === "strong")) {
-      return { look };
+const textLook = optionGroup<TextLook>(
+  "text_look", null, ["QuestionHeadline", "Subheadline"], ["look", "weight"], ({ look, weight }, report, node) => {
+    const projected: TextLook = {};
+    const headline = node.type === "QuestionHeadline";
+    if ((headline && look === "band") || (node.type === "Subheadline" && look === "strong")) {
+      projected.look = look;
+    } else if (look !== undefined && look !== "plain") {
+      report("look", headline
+        ? "For Headline look, choose Plain or In a band."
+        : "For Subheadline look, choose Muted line or Strong.");
     }
-    report("look", node.type === "QuestionHeadline"
-      ? "For Headline look, choose Plain or In a band."
-      : "For Subheadline look, choose Muted line or Strong.");
-    return undefined;
+    if (weight !== undefined) {
+      if (!headline) report("weight", "Weight is available on the Headline.");
+      else if (weight === "regular" || weight === "bold" || weight === "extra_bold") projected.weight = weight;
+      else if (weight !== "theme") report("weight", "For Weight, choose Theme, Regular, Bold or Extra bold.");
+    }
+    return Object.keys(projected).length ? projected : undefined;
   }, "Look",
 );
 const textLookOption: DynOptionGroupDef = {
   ...textLook,
   serverAttrs(value, node): Record<string, string> {
-    if (textLook.project(value, node)?.look !== "band") return {};
-    return {
-      style: "width:100%;box-sizing:border-box;" +
+    const options = textLook.project(value, node);
+    const styles: string[] = [];
+    if (options?.look === "band") {
+      styles.push("width:100%;box-sizing:border-box;" +
         "background:var(--lg-dyn-role-brand_primary);color:var(--lg-dyn-role-button_primary_text);" +
-        "padding:var(--lg-space-sm) var(--lg-space-md);border-radius:var(--lg-radius-md)",
-    };
+        "padding:var(--lg-space-sm) var(--lg-space-md);border-radius:var(--lg-radius-md)");
+    }
+    if (options?.weight) styles.push(`font-weight:${headlineWeights[options.weight]}`);
+    return styles.length ? { style: styles.join(";") } : {};
   },
 };
 
