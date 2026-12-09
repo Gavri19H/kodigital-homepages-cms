@@ -1,7 +1,10 @@
 import { LEADGEN_ADDRESS_FIELD_KINDS } from "../../components/content-schema";
 import { hiddenAnswerOptions } from "../l2/shared/secret-rules";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
-import { FORMAT_DEFS } from "./formats";
+import { parseVarRef } from "../shared/variables";
+import { findUnknownCodes } from "./codes";
+import { FORMAT_DEFS, type ValueSpan } from "./formats";
+import { varsOption } from "./vars-option";
 
 const typedParts = [
   "DropdownQuestion", "SearchableDropdownQuestion", "NumberInputQuestion", "DateQuestion",
@@ -215,6 +218,88 @@ const dateLook: DynOptionGroupDef = {
   project: value => readDateLook(value, []),
 };
 
+type LiveLineUnder = {
+  title?: string;
+  line?: string;
+  spans: Record<string, ValueSpan>;
+  shows?: string;
+  band?: string;
+  shows_when?: "as_soon_as_the_answer_is_valid" | "after_continue";
+};
+
+function readLiveLine(raw: unknown, node: Record<string, unknown>, issues: DynIssue[]) {
+  const invalid = (path: string, message: string) => issues.push({ path, code: "invalid_live_line", message });
+  if (raw === undefined) return;
+  if (!isRecord(raw)) {
+    invalid("", "Choose a live line or clear the setting.");
+    return;
+  }
+  for (const key of Object.keys(raw)) {
+    if (key !== "live_line_under") invalid(key, "This live line setting is unavailable.");
+  }
+  const under = raw.live_line_under;
+  if (under === undefined) return;
+  if (!isRecord(under)) {
+    invalid("live_line_under", "Enter the live line with values from Funnel › Values.");
+    return;
+  }
+  for (const key of Object.keys(under)) {
+    if (!["title", "line", "spans", "shows", "band", "shows_when"].includes(key)) {
+      invalid("live_line_under." + key, "This live line setting is unavailable.");
+    }
+  }
+
+  // The ordinary Values chip validator and projector own formats, rounding and fallbacks.
+  const vars = { spans: under.spans === undefined ? {} : under.spans };
+  const picked = varsOption.project(vars, node) as Pick<LiveLineUnder, "spans"> | undefined;
+  if (!picked) {
+    for (const issue of varsOption.validate(vars, node)) issues.push({ ...issue, path: "live_line_under." + issue.path });
+  }
+  const result: LiveLineUnder = { spans: picked?.spans ?? Object.create(null) };
+  for (const [field, chip] of [["shows", "value"], ["band", "band"]] as const) {
+    const ref = under[field];
+    if (ref === undefined) continue;
+    if (typeof ref !== "string" || parseVarRef(ref)?.kind !== "calc") {
+      invalid("live_line_under." + field, "Pick a calculation from Funnel › Values.");
+    } else if (result.spans[chip] && result.spans[chip].var !== ref) {
+      invalid("live_line_under.spans." + chip, "Use the same calculation as the live line picker.");
+    } else {
+      result[field] = ref;
+      result.spans[chip] ??= { var: ref };
+    }
+  }
+  for (const field of ["title", "line"] as const) {
+    const text = under[field];
+    if (text === undefined) continue;
+    if (typeof text !== "string" || findUnknownCodes(text, key => Object.hasOwn(result.spans, key)).length) {
+      invalid("live_line_under." + field, "Enter text and insert its value chips from Funnel › Values.");
+    } else if (text.trim()) result[field] = text;
+  }
+  const when = under.shows_when;
+  if (when === "as_soon_as_the_answer_is_valid" || (when === "after_continue" && node.type === "NumberInputQuestion")) {
+    result.shows_when = when;
+  } else if (when !== undefined) {
+    invalid("live_line_under.shows_when", "Choose when the live line shows for this part.");
+  }
+  if (!issues.length && (result.title || result.line)) return { live_line_under: result };
+}
+
+const liveLine: DynOptionGroupDef = {
+  lane: "l1", key: "live_line", forTypes: ["NumberInputQuestion", "DateQuestion"], packs: ["l1-inputs"],
+  valuePacks(value) {
+    const under = (value as { live_line_under?: LiveLineUnder })?.live_line_under;
+    const calculation = under?.shows || under?.band ||
+      Object.values(under?.spans ?? {}).some(span => parseVarRef(span.var)?.kind === "calc");
+    return calculation ? ["l1", "l1-calc"] : ["l1"];
+  },
+  validate(value, node) {
+    const issues: DynIssue[] = [];
+    readLiveLine(value, node, issues);
+    return issues;
+  },
+  project: (value, node) => readLiveLine(value, node, []),
+};
+
 const questionLooks = ["label_left_right", "label_above", "two_per_row"];
 const contactLooks = ["label_above", "labels_inside", "underline"];
 
@@ -357,4 +442,4 @@ const emailCheck: DynOptionGroupDef = {
   project: value => readEmailCheck(value, []),
 };
 
-export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages, dateLook, groupLook, sliderLook, zipTown, emailCheck];
+export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages, dateLook, liveLine, groupLook, sliderLook, zipTown, emailCheck];

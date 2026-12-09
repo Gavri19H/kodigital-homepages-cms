@@ -1,23 +1,26 @@
+import { isAnswered } from "../../../runtime/dependencies";
 import { parseMapsConfig } from "../../../runtime/maps";
 import { SECTION_SEL, setFieldError } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
-import { groupSubfields, REQUIRED_MSG, type LgValidationCode } from "../../../runtime/validation";
+import { groupSubfields, REQUIRED_MSG, validateValue, type LgValidationCode } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSection } from "../../client/hooks";
 import { countUpInTurn, parseNumberTokens, type CountText } from "../../l3/client/count-up-core";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEXT } from "../../shared/actions";
-import { isoDateMillis } from "../calc";
+import { finiteNumber, isoDateMillis } from "../calc";
 import { formatValue } from "../formats";
-import { formatForRef } from "./fill";
+import { formatForRef, type Spans } from "./fill";
 
 declare const window: Window & {
   __LG_DYN__: LgDynRuntime;
   [DYN_READY_GLOBAL]?: Record<string, unknown>;
-  [GLOBAL_TEXT]?: { format(value: unknown, format: string, ref?: string): string };
+  [GLOBAL_TEXT]?: { fill(text: string, spans: Spans): string; format(value: unknown, format: string, ref?: string): string };
 };
 
 type LookupMotion = "none" | "one_by_one" | "fade";
+type LiveLineUnder = { title?: string; line?: string; spans: Spans; shows?: string; shows_when?: string };
 type InputPart = LgComponentConfig & {
   dyn?: {
+    live_line?: { live_line_under?: LiveLineUnder };
     input_look?: {
       name_full?: boolean;
       name_layout?: "side_by_side" | "stacked";
@@ -722,6 +725,56 @@ function decorateDate(input: HTMLInputElement): void {
 
 const inputRefresh = new WeakMap<InputPart, () => void>();
 let inputEngine: LgDynEngineApi;
+const liveLineRefresh = new WeakMap<InputPart, () => void>();
+
+function mountLiveLine(part: InputPart, input: HTMLInputElement, under: LiveLineUnder): void {
+  const field = part.internal_field;
+  if (!field || under.shows_when === "after_continue" || liveLineRefresh.has(part) || !input.parentNode) return;
+  // render.toggleHidden owns this box. A bare input (e.g. with its own error
+  // slot elsewhere) needs the same owner for the answer and its feedback.
+  let box = input.closest<HTMLElement>(".lg-field-boxed");
+  if (!box) {
+    const units = input.nextElementSibling;
+    box = document.createElement("span");
+    box.className = "lg-field-boxed";
+    box.hidden = input.hidden;
+    if (!box.hidden) box.style.display = "block";
+    input.parentNode.insertBefore(box, input);
+    box.appendChild(input);
+    if (units?.classList.contains("l2-number")) box.appendChild(units);
+  }
+
+  const host = document.createElement("div");
+  host.setAttribute("data-l1-live-line", "");
+  host.setAttribute("role", "status");
+  host.hidden = true;
+  box.insertBefore(host, box.querySelector(".lg-field-help,[data-lg-error-for]"));
+  const rows = [under.title, under.line].flatMap(text =>
+    text ? [{ text, el: host.appendChild(document.createElement("div")) }] : []);
+  const needed = new Set<string>();
+  if (under.shows) needed.add(under.shows);
+  for (const [chip, span] of Object.entries(under.spans)) {
+    if (span.var.startsWith("calc:") && !span.fallback && rows.some(row => row.text.includes("{{v:" + chip + "}}"))) {
+      needed.add(span.var);
+    }
+  }
+  const requiredCalcs = [...needed];
+  // Read the stored answer after the engine records it. The Values event also
+  // covers other inputs, a unit switch and a calculation pack arriving late.
+  liveLineRefresh.set(part, () => {
+    const value = inputEngine.answers()[field];
+    const typed = part.type === "DateQuestion" ? isoDateMillis(value) : finiteNumber(value);
+    const formatter = window[GLOBAL_TEXT];
+    const hidden = !formatter || typed === undefined || validateValue(part, value, true).length > 0 ||
+      requiredCalcs.some(ref => !isAnswered(window.__LG_DYN__.vars(ref)));
+    if (host.hidden !== hidden) host.hidden = hidden;
+    for (const row of rows) {
+      const text = hidden ? "" : formatter.fill(row.text, under.spans);
+      if (row.el.textContent !== text) row.el.textContent = text;
+    }
+  });
+}
+
 const emailChecks = new Map<HTMLElement, { part: InputPart; field: string; domains: string[] }>();
 
 function checkEmailEndings(): false | void {
@@ -1234,7 +1287,22 @@ export const hooks: Partial<LgDynHooks> = {
   boot(api) { inputEngine = api; emailChecks.clear(); },
   beforeNext: checkEmailEndings,
   answer(key) { for (const repaint of sliderAnswers) repaint(key); },
-  screenEnter(_index, section) { for (const part of section.components) inputRefresh.get(part)?.(); },
+  screenEnter(_index, section) {
+    for (const part of section.components) {
+      inputRefresh.get(part)?.();
+      const refresh = liveLineRefresh.get(part);
+      if (refresh) {
+        refresh();
+        window.addEventListener(EVENT_DYN_VARS, refresh);
+      }
+    }
+  },
+  screenLeave(_index, section) {
+    for (const part of section.components) {
+      const refresh = liveLineRefresh.get(part);
+      if (refresh) window.removeEventListener(EVENT_DYN_VARS, refresh);
+    }
+  },
   decorateSection(section: LgDynSection, el) {
     // Flattening retains these child objects, including children with no dyn.
     for (const grid of section.lgGrids ?? []) {
@@ -1247,6 +1315,11 @@ export const hooks: Partial<LgDynHooks> = {
     if (text === REQUIRED_MSG && (code === undefined || code === "required")) return requiredMessage(part);
   },
   decorateComponent(part: InputPart, el) {
+    const under = part.dyn?.live_line?.live_line_under;
+    if (under && (part.type === "NumberInputQuestion" || part.type === "DateQuestion")) {
+      const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>("input[data-lg-input]");
+      if (input) mountLiveLine(part, input, under);
+    }
     if (part.dyn?.input_look?.text_box === "centre") addInputStyles("data-l1-align-styles", centreCss);
     if (part.type === "QuestionGrid" || part.type === "Stack") {
       decorateGroup(part, el);

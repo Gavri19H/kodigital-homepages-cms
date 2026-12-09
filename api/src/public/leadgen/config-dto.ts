@@ -988,6 +988,17 @@ export function buildPublicConfig(
     // survives as a component — projected once, with its child questions
     // (projectSectionComponents).
     const components = projectSectionComponents(parseSectionComponents(rs.section.content_json), true);
+    // A library section can keep its picked calculation when used in a quote
+    // without Values. Omit just that option before selecting the engine and packs.
+    if (!resolved.dyn?.quote?.variables) {
+      for (const component of components) {
+        for (const part of component.children ?? [component]) {
+          if (!part.dyn?.live_line) continue;
+          delete part.dyn.live_line;
+          if (!Object.keys(part.dyn).length) delete part.dyn;
+        }
+      }
+    }
     const config: PublicSectionConfig = {
       section_public_id: rs.section.public_id,
       section_index: index,
