@@ -17,6 +17,74 @@ export async function listOffersHandler(c: AdminContext): Promise<Response> {
   return c.json({ items: await listProductOffers(c.env.DB) });
 }
 
+// Plan cards are Checkout parts (studio/add-part.ts). Match the same component
+// paths and source fields as public/leadgen/dynamic/l8/quote-sources.ts:15–22.
+const productUses = `
+  SELECT COALESCE(json_extract(s.content_json, node.path || '.props.source.offer'), o.public_id),
+         p.variant_id, p.quote_id
+  FROM leadgen_sections s
+  JOIN json_tree(CASE WHEN json_valid(s.content_json) THEN s.content_json END, '$.components') node
+  JOIN leadgen_funnel_variant_sections p ON p.section_id = s.id
+  LEFT JOIN leadgen_auctions a ON a.public_id = json_extract(s.content_json, node.path || '.props.source.auction')
+  LEFT JOIN leadgen_dyn_auction_members m ON m.auction_id = a.id
+  LEFT JOIN leadgen_dyn_product_offers o ON o.id = m.product_offer_id
+  WHERE node.key = 'type' AND node.atom = 'Checkout'
+    AND trim(replace(replace(node.path, '$.components[', ''), '].children[', ''), '0123456789]') = ''
+  UNION ALL
+  SELECT o.public_id, v.id, NULL FROM leadgen_funnel_variants v
+  JOIN leadgen_dyn_auction_members m ON m.auction_id = v.auction_id
+  JOIN leadgen_dyn_product_offers o ON o.id = m.product_offer_id`;
+
+// The funnel references behind buildOfferUsageReport (offers-handlers.ts:2455).
+// The existing Usage report still supplies every kind, count and warning on demand.
+const leadUses = `
+  SELECT o.public_id, p.variant_id, p.quote_id FROM leadgen_section_available_offers so
+  JOIN leadgen_offers o ON o.id = so.offer_id
+  JOIN leadgen_funnel_variant_sections p ON p.section_id = so.section_id
+  UNION ALL
+  SELECT o.public_id, r.variant_id, NULL FROM leadgen_funnel_rules r
+  JOIN leadgen_offers o ON o.id = r.target_offer_id
+  UNION ALL
+  SELECT o.public_id, NULL, r.quote_id FROM leadgen_quote_routing_rules r
+  JOIN leadgen_offers o ON o.id IN (r.target_offer_id, r.force_offer_id)
+  UNION ALL
+  SELECT o.public_id, v.id, NULL FROM leadgen_auction_offers ao
+  JOIN leadgen_offers o ON o.id = ao.offer_id
+  JOIN leadgen_funnel_variants v ON v.auction_id = ao.auction_id`;
+
+export async function listOfferFunnels(db: D1Database, kind: "product" | "lead") {
+  const { results } = await db.prepare(`
+    WITH uses(offer, variant_id, quote_id) AS (${kind === "product" ? productUses : leadUses}),
+    versions(offer, quote_id, funnel_id, variant) AS (
+      SELECT u.offer, f.quote_id, f.id, v.public_id FROM uses u
+      JOIN leadgen_funnel_variants v ON v.id = u.variant_id
+      JOIN leadgen_funnels f ON f.id = v.funnel_id
+      UNION ALL
+      SELECT u.offer, u.quote_id, f.id, v.public_id FROM uses u
+      LEFT JOIN leadgen_funnels f ON f.quote_id = u.quote_id
+      LEFT JOIN leadgen_funnel_variants v ON v.funnel_id = f.id
+      WHERE u.quote_id IS NOT NULL
+    )
+    SELECT v.offer, q.public_id AS quote, q.quote_name, f.funnel_name, MIN(v.variant) AS variant
+    FROM versions v JOIN leadgen_quotes q ON q.id = v.quote_id
+    LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE v.offer IS NOT NULL
+    GROUP BY v.offer, q.id, f.id ORDER BY q.quote_name COLLATE NOCASE, f.funnel_name COLLATE NOCASE, f.id
+  `).all<{ offer: string; quote: string; quote_name: string; funnel_name: string | null; variant: string | null }>();
+  const byOffer = new Map<string, Array<{ name: string; link: string }>>();
+  for (const row of results) {
+    const links = byOffer.get(row.offer) ?? [];
+    let name = row.quote_name;
+    if (row.funnel_name && row.funnel_name !== row.quote_name) {
+      const prefix = row.quote_name + " — ";
+      name = row.funnel_name.startsWith(prefix) ? row.funnel_name : prefix + row.funnel_name;
+    }
+    const variant = row.variant ? "?variant=" + encodeURIComponent(row.variant) : "";
+    links.push({ name, link: "/admin/leadgen/quotes/" + encodeURIComponent(row.quote) + "/edit" + variant });
+    byOffer.set(row.offer, links);
+  }
+  return byOffer;
+}
+
 export async function readOfferHandler(c: AdminContext): Promise<Response> {
   const offerId = c.req.param("id")!;
   const doc = await loadProductOffer(c.env.DB, offerId);

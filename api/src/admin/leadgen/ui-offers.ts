@@ -16,8 +16,8 @@
 //   request_dynamic_bid → calls_provider_api=1, bid_source='response'
 //
 // Structure mirrors admin/listicles/ui-offers.ts (the 03 §9.1 mandate):
-// toolbar with Create top-left + filter selects + timeframe, table with
-// status pills + per-cell analytics skeletons hydrated after paint
+// filter toolbar + timeframe, table with status pills and lead reports
+// whose analytics skeletons are hydrated after paint
 // (ratios NULL from the API render as em-dashes — §9.1 NULLIF guard),
 // row actions, renderListPager, modal with inline field errors + top
 // summary, dirty guards. SSR drives the JSON API in-process via ui.ts's
@@ -69,16 +69,20 @@ import {
   REGION_RULES_SECTION_HELP,
 } from "../../leadgen/rules";
 import type {
+  LeadgenAuctionApi,
   LeadgenOfferApi,
   LeadgenOfferHeaderApi,
   LeadgenOfferPlacementApi,
   LeadgenOfferRegionRuleApi,
 } from "./db-types";
+import { buildPaging, type OfferUsageReport } from "./offers-handlers";
+import { listOfferFunnels } from "./dynamic/l8/offers-handlers";
 import type { Paging } from "./router";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynOfferKinds } from "./dynamic/slots";
 import {
   apiJson,
+  API_MAX_PAGE_SIZE,
   branding,
   pageParam,
   renderLeadgenTabs,
@@ -382,6 +386,7 @@ async function distinctOfferProviders(db: D1Database): Promise<string[]> {
 // ---------------------------------------------------------------------------
 
 interface OffersPageFilters {
+  show: string;
   search: string;
   provider: string;
   vertical: string;
@@ -398,7 +403,7 @@ interface OffersFilterOptions {
 }
 
 interface OffersPageProps {
-  offers: ReadonlyArray<OfferListItem>;
+  offers: ReadonlyArray<OffersListEntry>;
   paging: Paging;
   filters: OffersPageFilters;
   filterOptions: OffersFilterOptions;
@@ -408,6 +413,22 @@ interface OffersPageProps {
   currentQuery: URLSearchParams;
   loadError: string | null;
   autoOpenCreate: boolean;
+}
+
+interface OffersListEntry {
+  kind: "product" | "lead" | "split";
+  id: string;
+  name: string;
+  href: string;
+  provider: string;
+  mode: string;
+  status: string;
+  check?: string;
+  usedBy: Array<{ name: string; link: string }>;
+  usageError?: boolean;
+  lead?: OfferListItem;
+  searchTerms?: string[];
+  productSplit?: boolean;
 }
 
 // §9.2 analytics columns, in contract order. `metric` keys match the §10.7
@@ -425,31 +446,56 @@ const OFFER_ANALYTICS_COLUMNS: ReadonlyArray<{ metric: string; label: string }> 
   { metric: "rpm", label: "RPM" },
 ];
 
-// 8 descriptive + the §5.1 eligibility badge + the §7.1 test-status chip
-// + 9 analytics (F11: + "Redirect clicks") + actions.
-const OFFER_COLUMN_COUNT = 10 + OFFER_ANALYTICS_COLUMNS.length + 1;
+const OFFER_LIST_COLUMNS = ["Name", "Kind", "Provider", "Mode", "Used by", "Status", "Check"];
+const KIND_LABELS = { product: "Product offer", lead: "Lead offer", split: "Traffic split" };
+const SHOW_CHOICES = [["", "All"], ["product", "Product offers"], ["lead", "Lead offers"],
+  ["split", "Traffic splits"], ["archived", "Archived"]] as const;
 
-// §9.2 toolbar: + Create an Offer FIRST (top-left, opens the modal), then
-// search, then the 6 filters + the timeframe select (all reload via the
-// layout's shared listFilterScript).
 function renderOffersToolbar(props: OffersPageProps): string {
-  ensureDynamicRegistered();
-  const kindLinks = dynOfferKinds().map(kind =>
+  const kinds = dynOfferKinds();
+  const product = kinds.find(kind => kind.key === "product");
+  const kindLinks = kinds.filter(kind => kind.key !== "product").map(kind =>
     `<a class="btn btn-secondary" href="${escapeHtml(kind.href)}">${escapeHtml(kind.label)}</a>`,
   ).join("");
   const f = props.filters;
   const o = props.filterOptions;
-  return `<div class="toolbar">
-  <button type="button" class="btn btn-primary" data-open-offer-modal>+ Create an Offer</button>${kindLinks}
-  <div class="toolbar-search"><input type="search" name="search" class="form-input" placeholder="Search offers…" value="${escapeHtml(f.search)}" aria-label="Search offers" /></div>
-  <div class="toolbar-filters">
-    <select name="provider" class="form-select" aria-label="Provider filter">${options(o.providers, null, f.provider, "All providers")}</select>
-    <select name="vertical" class="form-select" aria-label="Vertical filter">${options(o.verticals, null, f.vertical, "All verticals")}</select>
-    <select name="activity" class="form-select" aria-label="Activity filter">${options(o.activities, null, f.activity, "All activities")}</select>
-    <select name="status" class="form-select" aria-label="Status filter">${options(OFFER_STATUS_VALUES, null, f.status, "All statuses")}</select>
-    <select name="offer_type" class="form-select" aria-label="Offer type filter">${options(LEADGEN_OFFER_TYPES, OFFER_TYPE_LABELS, f.offer_type, "All offer types")}</select>
-    <select name="dynamic" class="form-select" aria-label="Dynamic or static filter"><option value="">Dynamic + static</option><option value="1"${f.dynamic === "1" ? " selected" : ""}>Dynamic</option><option value="0"${f.dynamic === "0" ? " selected" : ""}>Static</option></select>
-  </div>
+  const params = { ...dateWindowParams(props.timeframe), ...f };
+  function chip(label: string, changes: Partial<OffersPageFilters>, selected: boolean): string {
+    const href = "/admin/leadgen/offers" + buildQuery({ ...params, ...changes });
+    return `<a class="lg-offer-chip" href="${escapeHtml(href)}"${selected ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
+  }
+  function filterGroup(key: keyof OffersPageFilters, label: string, values: readonly string[], labels?: Readonly<Record<string, string>>) {
+    const choices = ["", ...new Set([...values, ...(f[key] ? [f[key]] : [])])];
+    return `<div class="lg-offer-chip-group" role="group" aria-label="${label}"><b>${label}</b>${choices.map(value =>
+      chip(value ? labels?.[value] ?? value : "Any", { [key]: value }, f[key] === value),
+    ).join("")}</div>`;
+  }
+  const show = f.show || (f.status === "archived" ? "archived" : "");
+  const otherStatus = f.status === "archived" ? "" : f.status;
+  const showChips = SHOW_CHOICES.filter(([key]) => key !== "product" || product).map(([key, label]) => {
+    const changes = key === "archived" ? { show: "", status: "archived" } : { show: key, status: otherStatus };
+    return chip(label, changes, show === key);
+  }).join("");
+  const hidden = Object.entries(params).filter(([key, value]) => key !== "search" && value).map(([key, value]) =>
+    `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`).join("");
+  return `<h1>Offers</h1><div class="toolbar lg-offers-toolbar">
+  <form class="toolbar-search" method="get" action="/admin/leadgen/offers" role="search">
+    <label for="lg-find-offer">Find an offer</label><input id="lg-find-offer" type="search" name="search" class="form-input" placeholder="Name, provider or funnel" value="${escapeHtml(f.search)}">${hidden}
+  </form>
+  <div class="lg-offer-chip-group" role="group" aria-label="Show"><b>Show</b>${showChips}</div>
+  <div class="lg-offer-create">${product ? `<a class="btn btn-primary" href="${escapeHtml(product.href)}/new">+ Product offer</a>` : ""}
+    <a class="btn btn-secondary" href="/admin/leadgen/offers/new">+ Lead offer</a>
+    <a class="btn btn-secondary" href="/admin/leadgen/auction/new">+ Traffic split</a>${kindLinks}</div>
+</div>
+<div class="toolbar"><details class="lg-offer-filters"${f.provider || f.vertical || f.activity || f.offer_type || f.dynamic || (f.status && f.status !== "archived") ? " open" : ""}>
+  <summary>Filters</summary>
+  ${filterGroup("provider", "Provider", o.providers)}
+  ${filterGroup("vertical", "Vertical", o.verticals)}
+  ${filterGroup("activity", "Activity", o.activities)}
+  ${filterGroup("status", "Status", OFFER_STATUS_VALUES, { active: "Active", paused: "Paused", archived: "Archived" })}
+  ${filterGroup("offer_type", "Offer type", LEADGEN_OFFER_TYPES, OFFER_TYPE_LABELS)}
+  ${filterGroup("dynamic", "Dynamic or static", ["1", "0"], { "1": "Dynamic", "0": "Static" })}
+</details>
   ${renderDateWindowControl(props.timeframe, props.currentQuery)}
 </div>`;
 }
@@ -469,9 +515,8 @@ function capBadge(o: OfferListItem): string {
   return `<span class="badge badge-scheduled">${escapeHtml(amount)}</span>`;
 }
 
-// 05 §5.1 list badge: SERVER-verdict-driven auction eligibility. Dynamic
-// offers show Eligible/Blocked (blocked reasons ride the title as operator
-// labels); static offers are outside the gate → a neutral dash.
+// Reuse the server's eligibility verdict. Show the first reason in the cell
+// and keep every reason in its title. Static offers are outside this check.
 function eligibilityBadge(o: OfferListItem): string {
   if (!o.calls_provider_api) {
     return `<span data-offer-eligibility="na">${EM_DASH}</span>`;
@@ -481,10 +526,10 @@ function eligibilityBadge(o: OfferListItem): string {
     return `<span data-offer-eligibility="unknown">${EM_DASH}</span>`;
   }
   if (verdict.eligible) {
-    return `<span class="badge badge-published" data-offer-eligibility="eligible">Eligible</span>`;
+    return `<span class="badge badge-published" data-offer-eligibility="eligible">Ready</span>`;
   }
-  const labels = verdict.reasons.map(eligibilityReasonLabel).join(" · ");
-  return `<span class="badge badge-archived" data-offer-eligibility="blocked" title="${escapeHtml(labels)}">Blocked</span>`;
+  const labels = verdict.reasons.map(eligibilityReasonLabel);
+  return `<span class="badge badge-archived" data-offer-eligibility="blocked" title="${escapeHtml(labels.join(" · "))}">${escapeHtml(labels[0] ?? "Blocked")}</span>`;
 }
 
 // §7.1 (F5): the per-row Test-status chip. The list API's additive field is
@@ -511,79 +556,59 @@ export function testStatusChip(o: OfferListItem): string {
   return `<span class="badge ${cls}" data-offer-test-status="${status}">${label}</span>`;
 }
 
-function renderAnalyticsSkeletonCells(): string {
-  return OFFER_ANALYTICS_COLUMNS.map(
-    (col) =>
-      `<td class="lg-num" data-metric="${col.metric}"><span class="skel" aria-hidden="true"></span></td>`,
+function renderLeadReport(o: OfferListItem): string {
+  const metrics = OFFER_ANALYTICS_COLUMNS.map(col =>
+    `<dt>${escapeHtml(col.label)}</dt><dd data-metric="${col.metric}"><span class="skel" aria-hidden="true"></span></dd>`,
   ).join("");
+  return `<details><summary>Report</summary><dl class="lg-offer-report">
+    <dt>Placement ID</dt><dd>${escapeHtml(o.default_placement_id ?? EM_DASH)}</dd>
+    <dt>Vertical / Activity</dt><dd>${escapeHtml(o.vertical)} / ${escapeHtml(o.activity)}</dd>
+    <dt>Type</dt><dd>${escapeHtml(OFFER_TYPE_LABELS[o.offer_type] ?? o.offer_type)}</dd>
+    <dt>Dynamic/Static</dt><dd>${dynamicBadge(o)}</dd><dt>Cap</dt><dd>${capBadge(o)}</dd>${metrics}
+  </dl></details>`;
 }
 
-function renderOfferRow(o: OfferListItem): string {
-  const name = escapeHtml(o.offer_name);
-  const editHref = `/admin/leadgen/offers/${encodeURIComponent(o.public_id)}/edit`;
-  return `<tr data-entity-id="${o.id}" data-entity-name="${name}" data-offer-public-id="${escapeHtml(o.public_id)}">
-  <td>${name}</td>
-  <td>${o.default_placement_id !== null ? escapeHtml(o.default_placement_id) : EM_DASH}</td>
-  <td>${o.provider !== null ? escapeHtml(o.provider) : EM_DASH}</td>
-  <td>${escapeHtml(o.vertical)} / ${escapeHtml(o.activity)}</td>
-  <td>${escapeHtml(OFFER_TYPE_LABELS[o.offer_type] ?? o.offer_type)}</td>
-  <td>${dynamicBadge(o)}</td>
-  <td data-eligibility-cell>${eligibilityBadge(o)}</td>
-  <td data-test-status-cell>${testStatusChip(o)}</td>
-  <td>${capBadge(o)}</td>
-  <td>${statusBadge(o.status)}</td>
-  ${renderAnalyticsSkeletonCells()}
-  <td><div class="table-actions">
-    <a href="${editHref}" class="btn btn-sm btn-secondary">Edit</a>
-    ${renderKebabOpen(name)}<a href="${editHref}" class="lg-kebab-item" role="menuitem">Edit</a>
-        <button type="button" class="lg-kebab-item" role="menuitem" data-offer-duplicate="${escapeHtml(o.public_id)}" data-offer-name="${name}">Duplicate</button>
-        <button type="button" class="lg-kebab-item" role="menuitem" data-offer-archive="${escapeHtml(o.public_id)}" data-offer-name="${name}">Archive</button>
-        <button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-offer-delete="${escapeHtml(o.public_id)}" data-offer-name="${name}">Delete</button>
-        <button type="button" class="lg-kebab-item" role="menuitem" data-offer-usage="${escapeHtml(o.public_id)}" data-offer-name="${name}">Usage</button>${KEBAB_CLOSE}
-  </div></td>
+function renderOfferRow(entry: OffersListEntry): string {
+  const name = escapeHtml(entry.name);
+  const href = escapeHtml(entry.href);
+  const id = escapeHtml(entry.id);
+  const o = entry.lead;
+  const actions = o ? `${renderKebabOpen(entry.name)}<a href="${href}" class="lg-kebab-item" role="menuitem">Edit</a>
+    <button type="button" class="lg-kebab-item" role="menuitem" data-offer-duplicate="${id}" data-offer-name="${name}">Duplicate</button>
+    <button type="button" class="lg-kebab-item" role="menuitem" data-offer-archive="${id}" data-offer-name="${name}">Archive</button>
+    <button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-offer-delete="${id}" data-offer-name="${name}">Delete</button>${KEBAB_CLOSE}` : "";
+  const usage = entry.usedBy.map(item => `<a href="${escapeHtml(item.link)}">${escapeHtml(item.name)}</a>`).join(", ");
+  const report = o ? `<button type="button" class="btn btn-sm btn-secondary" data-offer-usage="${id}" data-offer-name="${name}">Usage report</button>` : "";
+  return `<tr data-offer-kind="${entry.kind}" data-entity-name="${name}"${o ? ` data-entity-id="${o.id}" data-offer-public-id="${id}"` : ""}>
+  <td><div class="table-actions"><a href="${href}">${name}</a>${actions}</div>${o ? renderLeadReport(o) : ""}</td>
+  <td>${KIND_LABELS[entry.kind]}</td><td>${escapeHtml(entry.provider || EM_DASH)}</td><td>${escapeHtml(entry.mode || EM_DASH)}</td>
+  <td>${usage || (entry.usageError ? "Usage unavailable" : EM_DASH)}${report ? `<div>${report}</div>` : ""}</td>
+  <td>${statusBadge(entry.status)}</td>
+  <td data-eligibility-cell>${o ? `${eligibilityBadge(o)}<div data-test-status-cell>Test ${testStatusChip(o)}</div>` : escapeHtml(entry.check ?? EM_DASH)}</td>
 </tr>`;
 }
 
 function renderEmptyRow(hasActiveFilters: boolean): string {
   const inner = hasActiveFilters
     ? `<div class="empty-state"><p>No offers match the current filters.</p></div>`
-    : `<div class="empty-state"><p>No offers yet.</p><button type="button" class="btn btn-primary" data-open-offer-modal>+ Create an Offer</button></div>`;
-  return `<tr><td colspan="${OFFER_COLUMN_COUNT}">${inner}</td></tr>`;
+    : `<div class="empty-state"><p>No offers yet.</p></div>`;
+  return `<tr><td colspan="${OFFER_LIST_COLUMNS.length}">${inner}</td></tr>`;
 }
 
 function renderOffersTable(props: OffersPageProps): string {
-  const f = props.filters;
-  const hasActiveFilters =
-    f.search !== "" || f.provider !== "" || f.vertical !== "" || f.activity !== "" ||
-    f.status !== "" || f.offer_type !== "" || f.dynamic !== "";
+  const hasActiveFilters = Object.values(props.filters).some(Boolean);
   const rows =
     props.offers.length === 0
       ? renderEmptyRow(hasActiveFilters)
       : props.offers.map(renderOfferRow).join("");
-  const analyticsHeaders = OFFER_ANALYTICS_COLUMNS.map(
-    (col) => `<th scope="col" class="lg-num" data-metric-col="${col.metric}">${escapeHtml(col.label)}</th>`,
-  ).join("");
   return `<div class="card">
   <div class="table-wrapper">
-    <table class="table table--sticky-edges leadgen-offers-list" aria-label="Offers list"
+    <table class="table leadgen-offers-list" aria-label="Offers list"
       data-lg-analytics
       data-analytics-url-prefix="/api/admin/leadgen/offers/"
       data-analytics-from="${escapeHtml(props.timeframe.from)}"
       data-analytics-to="${escapeHtml(props.timeframe.to)}">
-      <thead><tr>
-        <th scope="col">Name</th>
-        <th scope="col">Placement ID</th>
-        <th scope="col">Provider</th>
-        <th scope="col">Vertical / Activity</th>
-        <th scope="col">Type</th>
-        <th scope="col">Dynamic/Static</th>
-        <th scope="col">Eligibility</th>
-        <th scope="col">Test status</th>
-        <th scope="col">Cap</th>
-        <th scope="col">Status</th>
-        ${analyticsHeaders}
-        <th scope="col">Actions</th>
-      </tr></thead>
+      <thead><tr>${OFFER_LIST_COLUMNS.map(label => `<th scope="col">${label}</th>`).join("")}</tr></thead>
       <tbody>${rows}</tbody>
     </table>
   </div>
@@ -917,7 +942,7 @@ const LG_SHARED_SCRIPT = `
     });
   }
 
-  function metricCells(row) { return row.querySelectorAll('td[data-metric]'); }
+  function metricCells(row) { return row.querySelectorAll('[data-metric]'); }
 
   function setValues(row, metrics) {
     var cells = metricCells(row);
@@ -1706,6 +1731,18 @@ const LG_OFFERS_LIST_ACTIONS_SCRIPT = `
 // List page assembly + route handlers
 // ---------------------------------------------------------------------------
 
+const LG_OFFER_LIST_STYLES = `
+.lg-offer-chip-group,.lg-offer-create{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.lg-offer-chip{border:1px solid var(--c-border);border-radius:999px;padding:4px 10px;color:var(--c-text)}
+.lg-offer-chip[aria-current]{background:var(--c-primary);border-color:var(--c-primary);color:white}
+.lg-offers-toolbar .toolbar-search{min-width:min(100%,12rem)}
+.lg-offer-filters .lg-offer-chip-group{margin-top:8px}
+.lg-offer-report{display:grid;grid-template-columns:auto auto;gap:4px 10px}
+.lg-offer-report dd{margin:0}
+.leadgen-offers-list td{vertical-align:top;white-space:normal;overflow-wrap:anywhere}
+.leadgen-offers-list summary,.lg-offer-filters summary{cursor:pointer}
+`;
+
 function offersListHtml(props: OffersPageProps, brand: LeadgenBranding): string {
   const pager = renderListPager(
     {
@@ -1714,13 +1751,7 @@ function offersListHtml(props: OffersPageProps, brand: LeadgenBranding): string 
       total: props.paging.total,
     },
     {
-      search: props.filters.search,
-      provider: props.filters.provider,
-      vertical: props.filters.vertical,
-      activity: props.filters.activity,
-      status: props.filters.status,
-      offer_type: props.filters.offer_type,
-      dynamic: props.filters.dynamic,
+      ...props.filters,
       ...dateWindowParams(props.timeframe),
     },
   );
@@ -1743,56 +1774,144 @@ ${renderLgDialogShell()}
     userEmail: brand.userEmail,
     conversionsUiEnabled: brand.conversionsUiEnabled,
     content,
-    styles: LG_OFFERS_STYLES + LG_DATE_WINDOW_STYLES,
+    styles: LG_OFFERS_STYLES + LG_OFFER_LIST_STYLES + LG_DATE_WINDOW_STYLES,
     scripts: kebabMenuScript + LG_SHARED_SCRIPT + LG_OFFER_MODAL_SCRIPT + LG_OFFERS_LIST_ACTIONS_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT,
   });
 }
 
+// Search and paginate the combined list, including matches on later API pages.
+async function offerListItems<T>(c: UiContext, path: string, filters: Record<string, string>) {
+  const items: T[] = [];
+  for (let page = 1; ; page++) {
+    const query = buildQuery({ ...filters, page: String(page), page_size: String(API_MAX_PAGE_SIZE) });
+    const response = await apiJson<ListBody<T>>(c.env, "/api/admin/leadgen/" + path + query);
+    if (!response.ok) throw new Error(response.error);
+    items.push(...response.body.items);
+    if (!response.body.paging.has_next) return items;
+  }
+}
+
+async function leadOfferEntries(c: UiContext, filters: OffersPageFilters): Promise<OffersListEntry[]> {
+  const { provider, vertical, activity, status, offer_type, dynamic } = filters;
+  const offers = await offerListItems<OfferListItem>(c, "offers", { provider, vertical, activity, status, offer_type, dynamic });
+  if (!offers.length) return [];
+  const usage = await listOfferFunnels(c.env.DB, "lead");
+  return offers.map(o => ({
+    kind: "lead", id: o.public_id, name: o.offer_name, href: "/admin/leadgen/offers/" + encodeURIComponent(o.public_id) + "/edit",
+    provider: o.provider ?? "", mode: "", status: o.status, usedBy: usage.get(o.public_id) ?? [], lead: o,
+    searchTerms: [o.vertical, o.activity],
+  }));
+}
+
+async function trafficSplitEntries(c: UiContext, status: string, hasProducts: boolean): Promise<OffersListEntry[]> {
+  const splits = await offerListItems<LeadgenAuctionApi>(c, "auctions", { status });
+  if (!splits.length) return [];
+  // The overview owns the editor URL for each kind of split, including archived ones.
+  const overview = hasProducts ? await apiJson<{ splits: Array<{
+    auction_public_id: string; kind: string; buckets: unknown[]; links: { split: string };
+  }> }>(c.env, "/api/admin/leadgen/dyn/l8/split-overview") : null;
+  const details = new Map(overview?.ok ? overview.body.splits.map(split => [split.auction_public_id, split]) : []);
+  return splits.map(split => {
+    const detail = details.get(split.public_id);
+    return {
+      kind: "split", id: split.public_id, name: split.auction_name, status: split.status,
+      href: detail?.links.split ?? "/admin/leadgen/auction/" + encodeURIComponent(split.public_id) + "/edit",
+      provider: detail?.buckets.length ? "Buckets" : "", mode: "", usedBy: [], productSplit: detail?.kind === "product",
+    };
+  });
+}
+
+async function readSplitRow(c: UiContext, row: OffersListEntry, products: ReadonlyMap<string, OffersListEntry>): Promise<OffersListEntry> {
+  const id = encodeURIComponent(row.id);
+  const [usage, split] = await Promise.all([
+    apiJson<{ usage: OfferUsageReport }>(c.env, "/api/admin/leadgen/auctions/" + id + "/usage"),
+    row.productSplit ? apiJson<{ members: Array<{ offer: string; share: number; provider: string }> }>(
+      c.env, "/api/admin/leadgen/dyn/l8/auctions/" + id + "/members",
+    ) : null,
+  ]);
+  const usedBy = usage.ok ? usage.body.usage.kinds.flatMap(kind => kind.items) : [];
+  const entry = { ...row, usedBy, usageError: !usage.ok };
+  if (!split) return entry;
+  if (!split.ok) return { ...entry, check: "Check unavailable" };
+  const { members } = split.body;
+  // Only active members with a positive share receive traffic (l8/resolve.ts:121,
+  // l8/split.ts:12–13). Each member's own readiness reply includes price-list gaps.
+  const active = members.filter(m => m.share > 0 && products.get(m.offer)?.status === "active");
+  const checks = active.map(m => products.get(m.offer)?.check ?? "Check unavailable");
+  const check = products.size === 0 ? "Check unavailable" : checks.find(value => value !== "Ready")
+    ?? (active.length ? "Ready" : "Choose an active product offer with a positive share.");
+  return { ...entry, check, provider: members.map(m => m.share).join(" / "), searchTerms: members.map(m => m.provider) };
+}
+
 async function renderOffersList(c: UiContext, autoOpenCreate: boolean): Promise<Response> {
+  ensureDynamicRegistered();
+  const hasProducts = dynOfferKinds().some(kind => kind.key === "product");
   const timeframe = resolveDateWindow({ range: c.req.query("range"), from: c.req.query("from"), to: c.req.query("to") });
+  const show = queryParam(c, "show");
   const filters: OffersPageFilters = {
+    show: sanitizeEnum(show, ["product", "lead", "split"]),
     search: queryParam(c, "search"),
     provider: queryParam(c, "provider"),
     vertical: queryParam(c, "vertical"),
     activity: queryParam(c, "activity"),
-    status: sanitizeEnum(queryParam(c, "status"), OFFER_STATUS_VALUES),
+    status: show === "archived" ? "archived" : sanitizeEnum(queryParam(c, "status"), OFFER_STATUS_VALUES),
     offer_type: sanitizeEnum(queryParam(c, "offer_type"), LEADGEN_OFFER_TYPES),
     dynamic: sanitizeEnum(queryParam(c, "dynamic"), ["1", "0"]),
   };
-  const qs = buildQuery({
-    search: filters.search,
-    provider: filters.provider,
-    vertical: filters.vertical,
-    activity: filters.activity,
-    status: filters.status,
-    offer_type: filters.offer_type,
-    dynamic: filters.dynamic,
-    page: pageParam(c),
-  });
-  const listed = await apiJson<ListBody<OfferListItem>>(
-    c.env,
-    `/api/admin/leadgen/offers${qs}`,
-  );
-  // Vertical/activity dropdowns consume the 03 §8.2 Shared endpoints (the
-  // cross-entity union), same in-process apiJson path the browser would hit;
-  // a failed read degrades to an empty option list, never a page error.
-  const verticals = await apiJson<{ items: string[] }>(c.env, "/api/admin/leadgen/verticals");
-  const activities = await apiJson<{ items: string[] }>(c.env, "/api/admin/leadgen/activities");
+  const leadOnly = Boolean(filters.vertical || filters.activity || filters.offer_type || filters.dynamic);
+  const include = (kind: OffersListEntry["kind"]) => (!filters.show || filters.show === kind) && (!leadOnly || kind === "lead");
+  const [lists, providers, verticals, activities] = await Promise.all([
+    Promise.allSettled([
+      include("lead") ? leadOfferEntries(c, filters) : [],
+      hasProducts && (include("product") || include("split")) ? import("./dynamic/l8/ui-offers").then(m => m.productOfferListEntries(c)) : [],
+      include("split") ? trafficSplitEntries(c, filters.status, hasProducts) : [],
+    ]),
+    distinctOfferProviders(c.env.DB),
+    apiJson<{ items: string[] }>(c.env, "/api/admin/leadgen/verticals"),
+    apiJson<{ items: string[] }>(c.env, "/api/admin/leadgen/activities"),
+  ]);
+  const rows: OffersListEntry[] = [];
+  const errors: string[] = [];
+  for (const [i, list] of lists.entries()) {
+    if (list.status === "fulfilled") rows.push(...list.value);
+    else errors.push(`Could not load ${["lead offers", "product offers", "traffic splits"][i]}.`);
+  }
+  const products = new Map(rows.filter(row => row.kind === "product").map(row => [row.id, row]));
   const filterOptions: OffersFilterOptions = {
-    providers: await distinctOfferProviders(c.env.DB),
+    providers: [...new Set([...providers, ...Array.from(products.values(), o => o.provider)])].sort(),
     verticals: verticals.ok ? verticals.body.items : [],
     activities: activities.ok ? activities.body.items : [],
   };
+  const needle = filters.search.toLowerCase();
+  const matching: OffersListEntry[] = [];
+  const searchSplits = Boolean(needle || filters.provider);
+  for (const row of rows) {
+    if (!include(row.kind)) continue;
+    if (filters.status && row.status !== filters.status) continue;
+    const entry = row.kind === "split" && searchSplits ? await readSplitRow(c, row, products) : row;
+    if (filters.provider && entry.kind !== "lead") {
+      const providers = entry.kind === "split" ? entry.searchTerms ?? [] : [entry.provider];
+      if (!providers.some(value => value.toLowerCase() === filters.provider.toLowerCase())) continue;
+    }
+    if (needle && ![entry.name, entry.provider, ...entry.usedBy.map(link => link.name), ...(entry.searchTerms ?? [])]
+      .some(value => value.toLowerCase().includes(needle))) continue;
+    matching.push(entry);
+  }
+  matching.sort((a, b) => a.name.localeCompare(b.name) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
+  const size = EMPTY_PAGING.page_size;
+  const page = Math.min(Number(pageParam(c)) || 1, Math.max(1, Math.ceil(matching.length / size)));
+  const offers = await Promise.all(matching.slice((page - 1) * size, page * size).map(row =>
+    row.kind === "split" && !searchSplits ? readSplitRow(c, row, products) : row));
   return c.html(
     offersListHtml(
       {
-        offers: listed.ok ? listed.body.items : [],
-        paging: listed.ok ? listed.body.paging : EMPTY_PAGING,
+        offers,
+        paging: buildPaging(page, size, matching.length),
         filters,
         filterOptions,
         timeframe,
         currentQuery: new URL(c.req.url).searchParams,
-        loadError: listed.ok ? null : listed.error,
+        loadError: errors.join(" ") || null,
         autoOpenCreate,
       },
       branding(c),

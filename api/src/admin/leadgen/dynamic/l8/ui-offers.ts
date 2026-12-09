@@ -1,9 +1,10 @@
 import { escapeHtml } from "../../../templates/layout";
-import { branding, leadgenPageShell, renderLeadgenTabs, statusBadge, type UiContext } from "../../ui";
+import { apiJson, branding, leadgenPageShell, renderLeadgenTabs, statusBadge, type UiContext } from "../../ui";
 import {
   DEFAULT_OFFER_SETTINGS, type OfferCode, type OfferDoc, type OfferPriceItem, type OfferPriceList, type OfferProduct,
 } from "../../../../public/leadgen/dynamic/l8/model";
 import { listProductOffers, loadProductOffer } from "../../../../public/leadgen/dynamic/l8/store";
+import { listOfferFunnels } from "./offers-handlers";
 import { renderOfferKeys } from "./ui-offer-keys";
 import { OFFER_EDITOR_SCRIPT } from "./ui-offer-script";
 import { offerSettingsTemplates, productLabelRow, renderOfferSettings, renderPaymentSettings } from "./ui-offer-settings";
@@ -11,6 +12,21 @@ import { offerSettingsTemplates, productLabelRow, renderOfferSettings, renderPay
 const offersPath = "/admin/leadgen/dyn/l8/offers";
 const providers = { stripe: "Stripe", paypro: "PayPro" };
 const modes = { test: "Test", live: "Live" };
+
+export async function productOfferListEntries(c: UiContext) {
+  const offers = await listProductOffers(c.env.DB);
+  if (!offers.length) return [];
+  const [usage, ready] = await Promise.all([
+    listOfferFunnels(c.env.DB, "product"),
+    apiJson<{ items: Array<{ id: string; check: string }> }>(c.env, "/api" + offersPath + "/ready"),
+  ]);
+  const checks = new Map(ready.ok ? ready.body.items.map(item => [item.id, item.check]) : []);
+  return offers.map(offer => ({
+    kind: "product" as const, id: offer.id, name: offer.name, href: offersPath + "/" + encodeURIComponent(offer.id),
+    provider: providers[offer.provider], mode: modes[offer.mode], status: offer.status,
+    usedBy: usage.get(offer.id) ?? [], check: checks.get(offer.id) ?? "Check unavailable",
+  }));
+}
 
 const styles = `
 .l8-header,.l8-actions,.l8-choices{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
