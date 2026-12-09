@@ -868,6 +868,13 @@ export class LgEngine {
       } = {
         config,
         answers: () => store.answerValues(),
+        recordAnswer: (field, value, questionId, host) => {
+          // Named answers share the question field namespace (content-schema.ts, reserved_internal_field).
+          if (!field.trim() || field.startsWith("__")) return;
+          store.recordUserAnswer(field, value, this.answerMeta(questionId, this.sectionConfigFor(host)));
+          dynamic.c("answer", field, value);
+          this.afterAnswerMutation();
+        },
         current: () => this.si,
         sectionEl: i => render.sectionElementAt(root, i),
         sectionValid: index => {
@@ -1174,6 +1181,16 @@ export class LgEngine {
       ...s,
       components: s.components.filter((c) => !NON_ANSWER_PRODUCING_TYPES.includes(c.type)),
     }));
+    /*LG_DYN*/ if (__LG_DYN__) {
+      // A named Scratch reveal owns an answer even though its layout has no internal_field.
+      // Give the existing hidden-field projection the same owner and condition as a question.
+      this.config.sections.forEach((section, i) => {
+        for (const part of section.components) {
+          const field = (part as { dyn?: { scratch?: { saved_as?: string } } }).dyn?.scratch?.saved_as;
+          if (field) sections[i]!.components.push({ ...part, internal_field: field });
+        }
+      });
+    } /*END_LG_DYN*/
     return hiddenAnswerFields(sections, this.evalAnswers());
   }
 

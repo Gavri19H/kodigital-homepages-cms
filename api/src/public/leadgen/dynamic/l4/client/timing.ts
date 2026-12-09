@@ -29,8 +29,9 @@ const entries = new Map<number, Entry>();
 // Wait tokens on a Continue, shared with the L2 tick box: the theme greys the
 // button (aria-disabled) while any token remains.
 const WAIT = "data-l2-wait";
-// L6 Visual hosts. Each one finishes after the screen opens.
 const VISUAL = '[data-lg-dyn="Visual"]';
+// A covered Scratch card can release the same Continue hold as a Visual.
+const HOLD_HOST = VISUAL + ",[data-lg-scratch-continue]";
 
 function pickedHost(section: TimedSection, el: HTMLElement, questionId: string): Element | null {
   // The picker stores question_id; L6 and Loading Steps publish dyn_id in the finish event.
@@ -219,13 +220,12 @@ function shown(el: Element, screen: Element): boolean {
   return true;
 }
 
-// Unlock Continue ignores a Visual that a rule hides: Continue waits only while
-// a shown Visual on the screen has not finished.
+// Unlock Continue waits only for unfinished hosts that a rule allows the visitor to see.
 function syncLock(entry: Entry): void {
   if (entries.get(entry.index) !== entry || entry.released) return;
-  const visuals = entry.target === undefined ? Array.from(entry.el.querySelectorAll(VISUAL)) : [entry.target];
-  const waiting = visuals.some(visual => visual &&
-    shown(visual, entry.el) && !entry.done.has(visual.getAttribute("data-lg-dyn-id") ?? ""));
+  const hosts = entry.target === undefined ? Array.from(entry.el.querySelectorAll(HOLD_HOST)) : [entry.target];
+  const waiting = hosts.some(host => host &&
+    shown(host, entry.el) && !entry.done.has(host.getAttribute("data-lg-dyn-id") ?? ""));
   if (waiting && !entry.locked) {
     const selector = hasButtonTiming(entry)
       ? '[data-lg-continue],[data-component-type="ContinueButton"]' : "[data-lg-continue]";
@@ -308,7 +308,7 @@ export const hooks: Partial<LgDynHooks> = {
     // The engine applies the screen's rules after this hook and again on each answer.
     if (unlock || entry.until !== undefined) {
       syncLock(entry);
-      if (typeof MutationObserver !== "undefined" && (entry.target === undefined ? el.querySelector(VISUAL) : entry.target)) {
+      if (typeof MutationObserver !== "undefined" && (entry.target === undefined ? el.querySelector(HOLD_HOST) : entry.target)) {
         entry.visibility = new MutationObserver(() => syncLock(entry));
         entry.visibility.observe(el, { attributes: true, attributeFilter: ["hidden"], subtree: true });
       }

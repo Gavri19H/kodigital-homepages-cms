@@ -1,14 +1,15 @@
 import type { LgComponentConfig } from "../../../runtime/state";
-import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { ACTION_OPEN_POPUP } from "../../shared/actions";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 // Same shape as ScratchOptions in ../options.ts (kept local: browser code only).
-type ScratchOptions = { cover: string; text?: string; popup?: string; hint?: true; confetti?: true };
+type ScratchOptions = { cover: string; text?: string; popup?: string; hint?: true; confetti?: true; saved_as?: string };
 type ScratchComponent = LgComponentConfig & { dyn?: { scratch?: ScratchOptions } };
 
 interface Card {
   host: HTMLElement;
+  questionId: string;
   options: ScratchOptions;
   canvas: HTMLCanvasElement;
   image?: HTMLImageElement;
@@ -30,6 +31,7 @@ interface Card {
 const cell = 12;
 const revealAt = 0.5;
 const cards: Card[] = [];
+let engine: LgDynEngineApi | undefined;
 const reduced = "(prefers-reduced-motion: reduce)";
 // Hand hint and confetti take only theme colours.
 const css = "@keyframes lg-scratch-hint{0%,100%{transform:translateX(-70%) rotate(-12deg)}50%{transform:translateX(70%) rotate(8deg)}}"
@@ -197,6 +199,7 @@ function reveal(card: Card): void {
   Object.assign(canvas.style, {
     transition: "opacity var(--lg-dyn-motion-ms,400ms) ease-out", opacity: "0", pointerEvents: "none",
   });
+  if (options.saved_as) engine?.recordAnswer?.(options.saved_as, true, card.questionId, card.host);
   if (options.confetti) confetti(card);
   const popup = options.popup;
   if (!popup) return;
@@ -212,11 +215,15 @@ function point(card: Card, event: PointerEvent): void {
 }
 
 export const scratchHooks: Partial<LgDynHooks> = {
+  boot(api) {
+    engine = api;
+  },
   decorateComponent(comp: ScratchComponent, host) {
     const options = comp.dyn?.scratch;
     if (!options || cards.some(card => card.host === host)) return;
     const canvas = document.createElement("canvas");
-    const card: Card = { host, options, canvas, cells: [], cols: 0, count: 0, width: 0, height: 0 };
+    const questionId = comp.question_id || host.getAttribute("data-lg-dyn-id") || "";
+    const card: Card = { host, questionId, options, canvas, cells: [], cols: 0, count: 0, width: 0, height: 0 };
     if (options.cover === "picture") {
       const part = "[data-component-type],[data-lg-dyn]";
       const picture = Array.from(host.querySelectorAll<HTMLElement>('[data-component-type="ImageBlock"]'))
