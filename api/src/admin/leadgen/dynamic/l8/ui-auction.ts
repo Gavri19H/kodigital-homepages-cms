@@ -2,7 +2,7 @@ import { escapeHtml } from "../../../templates/layout";
 import { branding, leadgenPageShell, renderLeadgenTabs, type UiContext } from "../../ui";
 import { jsonForScriptTag } from "../../ui-payload-builder";
 import { RULES_BUILDER_SCRIPT } from "../../ui-rules-builder";
-import { AUCTION_RULE_FIELDS, EMPTY_RULE_LIST_MESSAGE, readAuction, type AuctionMember, type PriceListGap } from "./auction-handlers";
+import { AUCTION_RULE_FIELDS, EMPTY_RULE_LIST_MESSAGE, checkoutsUsingSplit, readAuction, type AuctionMember, type PriceListGap, type SplitCheckout } from "./auction-handlers";
 
 const offersPath = "/admin/leadgen/dyn/l8/offers/";
 const providers = { stripe: "Stripe", paypro: "PayPro" };
@@ -15,6 +15,10 @@ const styles = `
 #l8-auction .l8-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:12px 0}
 #l8-auction .l8-controls label{max-width:100%}
 #l8-auction td input{width:6em}
+#l8-share-bar{display:flex;overflow:hidden;height:24px;margin:6px 0;border-radius:6px;background:var(--c-border)}
+#l8-share-bar:empty{display:none}
+#l8-share-bar span{flex:none;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-size:12px;line-height:24px;font-weight:600;color:#fff;background:#1b3a5c}
+#l8-share-bar span:nth-child(even){background:#4f7cac}
 #l8-r-cond-mount .lg-rb-row,#l8-r-cond-mount .lg-rb-val{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 #l8-r-cond-mount .lg-rb-row>*,#l8-r-cond-mount .lg-rb-val>*{width:auto;max-width:100%}
 #l8-r-cond-mount .lg-rb-chips:empty{display:none}
@@ -52,11 +56,27 @@ function priceListWarning(gap: PriceListGap): string {
 type Auction = NonNullable<Awaited<ReturnType<typeof readAuction>>>;
 type OfferChoice = { id: string; name: string };
 
-function editor(auction: Auction, activeOffers: OfferChoice[]) {
+// Used for the initial HTML and by the ES5 editor while shares are being typed.
+function shareSegments(members: Pick<AuctionMember, "name" | "share">[]) {
+  var weights = members.map(function (member) { return isFinite(member.share) && member.share > 0 ? member.share : 0; });
+  var total = weights.reduce(function (sum, weight) { return sum + weight; }, 0);
+  return members.map(function (member, i) {
+    var percent = total ? weights[i]! / total * 100 : 0;
+    return { width: percent + "%", label: member.name + " · " + Number(percent.toFixed(2)) + " %" };
+  });
+}
+
+function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitCheckout[]) {
   const names = new Map(auction.members.map(m => [m.offer, m.name]));
   const choices = activeOffers.map(({ id, name }) => ({ id, label: `${name} · lgpo_…${id.slice(-6)}` }));
   const available = choices.filter(o => !names.has(o.id));
   const sum = Number(auction.members.reduce((total, m) => total + m.share, 0).toPrecision(15));
+  const segments = shareSegments(auction.members).map(segment => {
+    const label = escapeHtml(segment.label);
+    return `<span style="width:${segment.width}" title="${label}">${label}</span>`;
+  });
+  const checkoutRows = checkouts.map(({ section, section_name, quote_name }) =>
+    `<li><a href="/admin/leadgen/sections/${escapeHtml(encodeURIComponent(section))}/edit">${escapeHtml(section_name)}</a> · ${escapeHtml(quote_name ?? "Not placed in a quote")}</li>`);
   const encodedId = escapeHtml(encodeURIComponent(auction.id));
   return `<div id="l8-auction" data-api="/api/admin/leadgen/dyn/l8/auctions/${encodedId}">
     <a href="/admin/leadgen/auction/${encodedId}/edit">Back to auction editor</a>
@@ -70,6 +90,7 @@ function editor(auction: Auction, activeOffers: OfferChoice[]) {
       ).join("")}</div>
       <div class="table-wrapper"><table class="table"><thead><tr><th>Product offer</th><th>Provider</th><th>Mode</th><th>Share %</th><th></th></tr></thead>
       <tbody id="l8-members">${auction.members.map(memberRow).join("")}</tbody></table></div>
+      <div id="l8-share-bar" role="group" aria-label="Share bar">${segments.join("")}</div>
       <p id="l8-no-members"${names.size ? " hidden" : ""}>No product offers in this auction.</p>
       <p id="l8-total">Shares add up to ${sum} %${sum === 100 ? "" : proportional}</p>
       <button class="btn btn-primary" type="submit">Save shares</button>
@@ -99,6 +120,10 @@ function editor(auction: Auction, activeOffers: OfferChoice[]) {
       </div><p data-l8-try-result role="status"></p>
     </fieldset></form>
     <p id="l8-message" role="status"></p>
+    <section class="card" aria-labelledby="l8-checkouts-title">
+      <h2 id="l8-checkouts-title">Checkouts using this split</h2>
+      ${checkoutRows.length ? `<ul>${checkoutRows.join("")}</ul>` : "<p>No checkout uses this split.</p>"}
+    </section>
     <template id="l8-member-template">${memberRow()}</template>
     <template id="l8-rule-template">${ruleItem()}</template>
     <script type="application/json" id="l8-active-offers">${jsonForScriptTag(choices)}</script>
@@ -122,6 +147,7 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
   var modes = ${JSON.stringify(modes)};
   var actions = ${JSON.stringify(actions)};
   var priceListWarning = ${priceListWarning.toString()};
+  var shareSegments = ${shareSegments.toString()};
   var pending = false;
 
   function mountBuilder() {
@@ -159,6 +185,18 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
     var sum = all(members, 'input').reduce(function (n, input) { return n + Number(input.value); }, 0);
     sum = filledInHundredths === true ? Math.round(sum * 100) / 100 : Number(sum.toPrecision(15));
     byId('l8-total').textContent = 'Shares add up to ' + sum + ' %' + (sum === 100 ? '' : ${JSON.stringify(proportional)});
+    var offers = all(members, '[data-l8-member]').map(function (row) {
+      return { name: row.querySelector('a').textContent, share: Number(row.querySelector('input').value) };
+    });
+    var bar = byId('l8-share-bar');
+    bar.textContent = '';
+    shareSegments(offers).forEach(function (segment) {
+      var span = document.createElement('span');
+      span.style.width = segment.width;
+      span.setAttribute('title', segment.label);
+      span.textContent = segment.label;
+      bar.appendChild(span);
+    });
   }
   function appendOption(select, id, label) {
     var opt = document.createElement('option');
@@ -302,9 +340,12 @@ export async function auctionPage(c: UiContext): Promise<Response> {
   const shell = { ...branding(c), activePath: "/admin/leadgen/auction" };
   const tabs = renderLeadgenTabs("auction");
   if (!auction) return c.html(leadgenPageShell({ ...shell, content: tabs + '<p class="card">Auction not found.</p>' }), 404);
-  const offers = await db.prepare(`SELECT public_id AS id, name FROM leadgen_dyn_product_offers
-    WHERE status = ? ORDER BY name COLLATE NOCASE, id`).bind("active").all<OfferChoice>();
+  const [offers, checkouts] = await Promise.all([
+    db.prepare(`SELECT public_id AS id, name FROM leadgen_dyn_product_offers
+    WHERE status = ? ORDER BY name COLLATE NOCASE, id`).bind("active").all<OfferChoice>(),
+    checkoutsUsingSplit(db, auction.id),
+  ]);
   return c.html(leadgenPageShell({
-    ...shell, content: tabs + editor(auction, offers.results), styles, scripts: auctionScript,
+    ...shell, content: tabs + editor(auction, offers.results, checkouts), styles, scripts: auctionScript,
   }));
 }
