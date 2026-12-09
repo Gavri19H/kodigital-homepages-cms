@@ -10,6 +10,7 @@ export interface StorySlide {
 
 export interface StoryProps {
   slides: StorySlide[];
+  look?: "big_text" | "full_screen_photo" | "card";
   story_bars?: boolean;
   logo_photo_slides?: "shown" | "hidden";
 }
@@ -33,7 +34,11 @@ export function readStoryProps(props: unknown, issues?: DynIssue[]): StoryProps 
     return result;
   }
   for (const key of Object.keys(props)) {
-    if (key === "story_bars") {
+    if (key === "look") {
+      const look = props.look;
+      if (look === "big_text" || look === "full_screen_photo" || look === "card") result.look = look;
+      else issue("props.look", "Choose Big text, Full-screen photo, or Card for the Story look.");
+    } else if (key === "story_bars") {
       if (typeof props.story_bars === "boolean") result.story_bars = props.story_bars;
       else issue("props.story_bars", "Choose whether to show story bars at the top.");
     } else if (key === "logo_photo_slides") {

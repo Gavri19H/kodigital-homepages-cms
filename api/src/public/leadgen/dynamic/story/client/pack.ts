@@ -1,8 +1,10 @@
+import { contrastRatioAA, FUNNEL_TOKEN_ROLES, type FunnelTokenRole, parseHexColor, relativeLuminance } from "../../../designs/theme";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynRuntime } from "../../client/hooks";
 import type { ScopedVars } from "../../l1/client/fill";
 import { EVENT_DYN_VARS } from "../../shared/actions";
 import { markRuleHost } from "../../shared/part-rule";
+import { roleColour, storyLookCss } from "./css";
 
 type StoryPart = LgComponentConfig & {
   props: { slides?: { text: string }[]; story_bars?: boolean; logo_photo_slides?: "shown" | "hidden" };
@@ -13,6 +15,36 @@ declare const window: Window & { __LG_DYN__: LgDynRuntime };
 const runtime = window.__LG_DYN__;
 const captions = new Map<HTMLElement, Caption>();
 const mountedBars = new WeakSet<HTMLElement>();
+
+function setPhotoColours(host: HTMLElement): void {
+  const palette = window.getComputedStyle(host);
+  const colour = (role: FunnelTokenRole) => palette.getPropertyValue("--lg-dyn-role-" + role).trim()
+    || palette.getPropertyValue("--lg-role-" + role).trim();
+  // Prefer the theme's reading pair. A low-contrast pair can borrow a clearer ink and shade from the same palette.
+  const roles = contrastRatioAA(colour("text_primary"), colour("page_background"))?.passes
+    ? ["text_primary", "page_background"] as const : FUNNEL_TOKEN_ROLES;
+  const swatches = roles.flatMap(role => {
+    const rgb = parseHexColor(colour(role));
+    return rgb ? [{ role, luminance: relativeLuminance(rgb) }] : [];
+  }).sort((a, b) => a.luminance - b.luminance);
+  host.style.setProperty("--lg-story-photo-shade", roleColour(swatches[0]?.role ?? "text_primary"));
+  host.style.setProperty("--lg-story-photo-ink", roleColour(swatches[swatches.length - 1]?.role ?? "page_background"));
+}
+
+function applyLook(host: HTMLElement, look: unknown): void {
+  if (look !== "full_screen_photo" && look !== "card") return;
+  const slides = Array.from(host.querySelectorAll<HTMLElement>("[data-lg-story-slide]"))
+    .filter(slide => look === "card" || slide.querySelector("img"));
+  if (!slides.length) return;
+  if (!document.getElementById("lg-story-look-style")) {
+    const style = document.createElement("style");
+    style.setAttribute("id", "lg-story-look-style");
+    style.textContent = storyLookCss;
+    document.head.appendChild(style);
+  }
+  if (look === "full_screen_photo") setPhotoColours(host);
+  for (const slide of slides) slide.setAttribute("data-lg-story-look", look);
+}
 
 const barCss = `
 [data-lg-story-bars]{display:flex;gap:min(4px,1%);width:100%;margin-block-end:var(--lg-space-xs,.25rem)}
@@ -98,6 +130,7 @@ runtime.register("story", {
     markRuleHost(part, host);
     const options = host.querySelector<HTMLElement>("[data-lg-story-deck]")?.dataset.lgStoryDeck;
     if (options) part.dyn = { ...part.dyn, show_as: JSON.parse(options) };
+    applyLook(host, part.props.look);
     if (part.props.story_bars) followDeck(host);
     if (part.props.logo_photo_slides === "shown") copyPhotoLogos(host);
     const elements = host.querySelectorAll<HTMLElement>("[data-lg-story-text]");
