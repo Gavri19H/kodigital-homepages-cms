@@ -45,11 +45,15 @@ function sectionParts(section: LgDynSection): Part[] {
   return [...section.components, ...(section.lgGrids ?? [])];
 }
 
-// A turn-on choice alone waits for the button to unlock. Every previously
-// supported motion group keeps its scheduled entry, including Follow theme.
+// A turn-on effect waits for the button. An inactive picture choice also
+// leaves entry timing alone, including when the two settings occur together.
 function entryMotion(part: Part) {
   const motion = part.dyn?.motion;
-  return motion?.turns && Object.keys(motion).length === 1 ? undefined : motion;
+  if (motion?.turns || motion?.picture_motion) {
+    const zooms = part.type === "ImageBlock" && motion.picture_motion === "slow_zoom";
+    if (Object.keys(motion).every(key => key === "turns" || (key === "picture_motion" && !zooms))) return;
+  }
+  return motion;
 }
 
 function passesLimit(child: Element): boolean {

@@ -4,6 +4,7 @@ const looks = ["checklist", "bar_under_label", "ring"] as const;
 export type StepsLook = (typeof looks)[number];
 export type LoadingStepsProps = {
   steps: string[];
+  step_seconds?: number[];
   look?: StepsLook;
   bar_ends?: "round" | "square";
   steps_not_started?: "shown_dimmed" | "hidden_until_their_turn";
@@ -32,7 +33,19 @@ export function readLoadingStepsProps(props: unknown = {}, issues: DynIssue[] = 
     if (labels.length === stored.steps.length) result.steps = labels;
   }
   for (const [key, value] of Object.entries(stored)) {
-    if (key === "look") {
+    if (key === "step_seconds") {
+      if (!Array.isArray(value) || !Array.isArray(stored.steps) || value.length !== stored.steps.length) {
+        issue("props.step_seconds", "Enter one time for each step.");
+      } else {
+        const seconds: number[] = [];
+        for (const [index, time] of value.entries()) {
+          // Same bounds as Fill seconds in l6/visual-model.ts.
+          if (typeof time === "number" && time >= 0.2 && time <= 60) seconds.push(time);
+          else issue(`props.step_seconds[${index}]`, "Enter a time between 0.2 and 60 seconds.");
+        }
+        if (result.steps && seconds.length === result.steps.length) result.step_seconds = seconds;
+      }
+    } else if (key === "look") {
       const look = looks.find(choice => choice === value);
       if (look) result.look = look;
       else issue("props.look", "Choose Checklist, Bar under label or Ring.");

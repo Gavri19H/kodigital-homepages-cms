@@ -11,7 +11,7 @@ const choices = {
   loop: { options: MOTION_LOOPS, default: undefined, message: "Choose Pulse, Shine or Float, or leave the loop off." },
   turns: { options: ["none", "pulse_once", "glow"], default: "none", message: "Choose None, Pulse once or Glow for when the button turns on." },
   line_draws: { options: ["no", "left", "centre"], default: "no", message: "Choose No, From the left or From the centre for how the line draws in." },
-  picture_motion: { options: ["none", "slow_zoom"], default: "none", message: "Choose None or Slow zoom for Picture motion." },
+  picture_motion: { options: ["none", "slow_zoom"], default: "none", message: "Choose None or Slow zoom. For Float, use Keeps drawing attention." },
 };
 
 function readPartMotion(value: unknown, issues: DynIssue[], node?: Record<string, unknown>): Record<string, unknown> | undefined {
@@ -31,7 +31,8 @@ function readPartMotion(value: unknown, issues: DynIssue[], node?: Record<string
       } else if (setting !== 0) {
         motion.delay_s = setting;
       }
-    } else if (path === "enter" || path === "start" || path === "loop" || path === "turns" || path === "line_draws" || path === "picture_motion") {
+    } else if (path === "enter" || path === "start" || path === "loop" || path === "turns" ||
+      path === "line_draws" || path === "picture_motion") {
       const field = choices[path];
       if (!field.options.some(option => option === setting)) {
         issues.push({ path, code: "invalid_motion_setting", message: field.message });

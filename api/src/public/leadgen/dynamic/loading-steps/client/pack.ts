@@ -6,8 +6,8 @@ import { markRuleHost } from "../../shared/part-rule";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 
-const STEP_MS = 4_000;
-type Component = LgComponentConfig & { dyn_id?: string };
+const DEFAULT_STEP_SECONDS = 4;
+type Component = LgComponentConfig & { dyn_id?: string; props: { step_seconds?: number[] } };
 type Visit = { stop(): void; hold(on: boolean): void };
 let parts = new WeakMap<HTMLElement, Component>();
 const visible = new Map<string, Visit[]>();
@@ -39,12 +39,15 @@ function stepMotion(props: Component["props"]) {
   };
 }
 
-function stepDrawer(row: HTMLElement, props: Component["props"], motion: ReturnType<typeof stepMotion>) {
+function stepDrawer(
+  row: HTMLElement, props: Component["props"], motion: ReturnType<typeof stepMotion>, startMs: number, endMs: number,
+) {
   const status = row.querySelector<HTMLElement>("[data-lg-step-status]")!;
   const item = props.steps_not_started === "hidden_until_their_turn" ? row.closest("li") : null;
+  const durationMs = endMs - startMs;
   let lastFill: number | undefined;
   return (elapsed: number) => {
-    const waiting = elapsed < 0;
+    const waiting = elapsed < startMs;
     if (item && item.hidden !== waiting) {
       item.hidden = waiting;
       if (!waiting) motion?.play(item, [
@@ -54,7 +57,7 @@ function stepDrawer(row: HTMLElement, props: Component["props"], motion: ReturnT
     }
     const opacity = waiting ? "0.72" : "1";
     if (row.style.opacity !== opacity) row.style.opacity = opacity;
-    const fill = Math.max(0, Math.min(100, elapsed * 100 / STEP_MS));
+    const fill = elapsed >= endMs ? 100 : Math.max(0, (elapsed - startMs) * 100 / durationMs);
     if (lastFill === fill) return;
     lastFill = fill;
     row.style.setProperty("--lg-step-fill", `${fill}%`);
@@ -76,19 +79,25 @@ function startVisit(host: HTMLElement, comp: Component, section: string): Visit 
   const bars = host.querySelectorAll<HTMLElement>('[data-lg-loading-steps] [role="progressbar"]');
   if (!bars.length) return;
   const motion = stepMotion(comp.props);
-  const rows = Array.from(bars, row => stepDrawer(row, comp.props, motion));
+  const seconds = comp.props.step_seconds;
+  let totalMs = 0;
+  const rows = Array.from(bars, (row, index) => {
+    const startMs = totalMs;
+    totalMs += (seconds?.[index] ?? DEFAULT_STEP_SECONDS) * 1000;
+    return stepDrawer(row, comp.props, motion, startMs, totalMs);
+  });
   // The finish carries the same host identity and section as l6/client/core.ts:248,368.
   const part = comp.dyn_id ?? host.getAttribute("data-lg-dyn-id") ?? comp.question_id;
   let start = performance.now();
   let frame: number | undefined;
   let heldAt: number | undefined;
   function draw(elapsed: number) {
-    rows.forEach((paint, index) => paint(elapsed - index * STEP_MS));
+    rows.forEach(paint => paint(elapsed));
   }
   function tick(now: number) {
     const elapsed = Math.max(0, now - start);
     draw(elapsed);
-    if (elapsed < rows.length * STEP_MS) frame = requestAnimationFrame(tick);
+    if (elapsed < totalMs) frame = requestAnimationFrame(tick);
     else {
       frame = undefined;
       host.dispatchEvent(new CustomEvent(EVENT_VISUAL_FINISHED, { bubbles: true, detail: { part, section } }));
