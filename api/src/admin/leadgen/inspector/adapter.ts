@@ -453,11 +453,11 @@ export function widgetClientTable(): string {
           if (populating || slot.closest('[data-insp-entry]') !== panel || event.target.disabled) return;
           slot.inspectorChanged = event.target;
           // Input and change already reach onInput through the inspector root.
-          if (event.type === 'click' && slot.hasAttribute('data-insp-direct')) onInput(ctx.controlId);
+          if ((event.type === 'click' || event.type === 'dragend') && slot.hasAttribute('data-insp-direct')) onInput(ctx.controlId); // contract part-address "drag to reorder", L3-12: a native drag commits on dragend
         }
         if (!slot.inspectorTracksChanges) {
           slot.inspectorTracksChanges = true;
-          ['input', 'change', 'click'].forEach(function (type) { slot.addEventListener(type, remember); });
+          ['input', 'change', 'click', 'dragend'].forEach(function (type) { slot.addEventListener(type, remember); });
         }
         if (impl.mount) impl.mount(slot, ctx);
       },
