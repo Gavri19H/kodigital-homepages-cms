@@ -1,3 +1,4 @@
+import { quoteCanReachOffer } from "../../../../public/leadgen/dynamic/l8/resolve";
 import { OFFER_FORCE_PARAM, TEST_VISIT_PARAM, testVisitSecret } from "../../../../public/leadgen/dynamic/l8/test-link";
 import { mintTestToken } from "../../../../public/leadgen/dynamic/shared/test-visit-server";
 import { readJsonBody, type AdminContext } from "../../offers-handlers";
@@ -38,5 +39,12 @@ export async function testLinkHandler(c: AdminContext): Promise<Response> {
   const path = activation.slug ? `/lg/${encodeURIComponent(activation.slug)}` : "/lg";
   const url = new URL(path, `https://${activation.domain}`);
   url.searchParams.set(mark ? TEST_VISIT_PARAM : OFFER_FORCE_PARAM, token);
-  return c.json({ url: url.href, expires_at: new Date((nowSec + TEST_LINK_SECONDS) * 1000).toISOString() });
+  const reply = { url: url.href, expires_at: new Date((nowSec + TEST_LINK_SECONDS) * 1000).toISOString() };
+  if (force !== undefined && !await quoteCanReachOffer(c.env.DB, activation.id, force)) {
+    return c.json({
+      ...reply,
+      warning: "No checkout in this funnel can show the selected offer, so the link opens without forcing it.",
+    });
+  }
+  return c.json(reply);
 }

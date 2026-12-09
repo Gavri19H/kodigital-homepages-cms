@@ -329,18 +329,18 @@ describe("L11 browser app-account actions", () => {
   });
 
   // Drive finding 2026-12-08: the service took about 7 s and an 8 s abort lost every new account.
-  // Live sets no deadline on account calls (scout src/client/api.ts request).
-  it("never aborts a slow account request and keeps its account when the service answers", async () => {
+  // contract B14, L9a-04
+  it("keeps the account when a slow registration answers within its 15-second deadline", async () => {
     const b = await page();
     vi.useFakeTimers();
     let answer!: (reply: Response) => void;
     b.fetch.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
     const registering = b.run(registration);
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(b.calls()[0]!.signal).toBeUndefined();
-    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(b.calls()[0]!.signal.aborted).toBe(false);
     answer(registered());
     await registering;
+    expect(vi.getTimerCount()).toBe(0);
     expect(b.win[GLOBAL_ACCOUNT]).toEqual(account);
     expect(b.ctx.emit).not.toHaveBeenCalled();
   });

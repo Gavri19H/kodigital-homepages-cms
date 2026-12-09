@@ -1,6 +1,8 @@
 import { sha256Hex } from "../../../../../leadgen/meta-hash";
 import { isAnswered } from "../../../runtime/dependencies";
+import { setFieldError } from "../../../runtime/render";
 import { flattenGridChildren, type LgPublicConfig } from "../../../runtime/state";
+import { formatKindFor } from "../../../runtime/validation";
 import type { LgDynRuntime } from "../../client/hooks";
 import { answerRefNames } from "../../l1/answer-key";
 import { ACTION_SECRET } from "../../l2/shared/secret-rules";
@@ -46,6 +48,7 @@ let failed: { email: string; registration: number } | undefined;
 let retryAt = -1;
 let retryInput: HTMLInputElement | undefined;
 export const SIGN_UP_FAILED = "Registration failed. Please try again.";
+const SIGN_UP_WAIT_MS = 15_000;
 
 function publish(values: Fields) {
   Object.assign(window[DYN_READY_GLOBAL] ??= {}, values);
@@ -184,15 +187,13 @@ interface Reply {
   };
 }
 
-// Like the live funnel's account calls (scout api.ts request), no deadline: the
-// account service can take several seconds and an aborted sign-up blocks checkout.
-async function request(base: string, path: string, method: "POST" | "PUT", body: Fields, token?: string): Promise<Reply> {
-  try {
+async function request(base: string, path: string, method: "POST" | "PUT", body: Fields, token?: string, waitMs?: number): Promise<Reply> {
+  async function send(signal?: AbortSignal): Promise<Reply> {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (token) headers.Authorization = "Bearer " + token;
     const response = await fetch(base + path, {
       method, headers, body: JSON.stringify(body),
-      mode: "cors", credentials: "omit", redirect: "error",
+      mode: "cors", credentials: "omit", redirect: "error", signal,
     });
     const { ok, status } = response;
     if (!ok || status === 204) return { ok, status };
@@ -200,8 +201,25 @@ async function request(base: string, path: string, method: "POST" | "PUT", body:
     const accepted = reply !== null && typeof reply === "object" && !Array.isArray(reply)
       && (reply.success === true || (reply.success === undefined && !reply.error));
     return { ok: accepted, status, data: reply?.data };
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    if (waitMs === undefined) return await send();
+    // Live api.ts:898-913 bounds the entire read, even if the transport ignores abort.
+    const controller = typeof AbortController === "undefined" ? undefined : new AbortController();
+    return await Promise.race([
+      send(controller?.signal),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller?.abort();
+          reject(new Error(SIGN_UP_FAILED));
+        }, waitMs);
+      }),
+    ]);
   } catch {
     return { ok: false, status: 0 };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
 
@@ -226,11 +244,12 @@ async function register(cell: ProjectedCell, ctx: Context, base: string, key: st
 }
 
 async function signUp(cell: ProjectedCell, fields: Fields, base: string, key: string, registration: number) {
-  const reply = await request(base, "/auth/register", "POST", { name: "", ...fields });
+  const reply = await request(base, "/auth/register", "POST", { name: "", ...fields }, undefined, SIGN_UP_WAIT_MS);
   if (registration !== latestRegistration) return;
   if (reply.status === 401 || reply.status === 409) {
     publish({ [returningRef]: true });
-    if (cell.r?.on_existing !== "none") await request(base, "/auth/forgot-password", "POST", { email: fields.email });
+    // Live runtime.ts:530-536 sends the sign-in link independently of the registration result.
+    if (cell.r?.on_existing !== "none") void request(base, "/auth/forgot-password", "POST", { email: fields.email });
     return;
   }
   const data = reply.data;
@@ -362,24 +381,21 @@ export const signUpRetry: NonNullable<Runners["signup"]> = {
       if ((event as CustomEvent<Fields>).detail?.reason !== "account_missing" || !failed
         || failed.registration !== latestRegistration || window[GLOBAL_ACCOUNT]) return;
       const email = failed.email.toLowerCase();
-      api.config.sections.some((_, index) => {
-        const input = Array.from(api.sectionEl(index)?.querySelectorAll("input") ?? [])
-          .find(item => item.value.trim().toLowerCase() === email);
-        if (!input) return false;
-        api.goTo(index);
-        retryAt = index;
-        retryInput = input;
-        const question = input.closest("[data-lg-question]") ?? input.parentElement!;
-        let note = question.querySelector<HTMLElement>("[data-lg-error-for]");
-        if (!note) {
-          note = document.createElement("p");
-          note.className = "lg-error";
-          note.setAttribute("role", "alert");
-          question.append(note);
+      api.config.sections.some((section, index) => {
+        const sectionEl = api.sectionEl(index);
+        if (!sectionEl) return false;
+        for (const input of Array.from(sectionEl.querySelectorAll("input"))) {
+          if (input.value.trim().toLowerCase() !== email) continue;
+          const id = input.closest("[data-lg-question]")?.getAttribute("data-lg-question");
+          const part = flattenGridChildren(section.components).find(node => node.question_id === id);
+          if (!part?.internal_field || formatKindFor(part) !== "email") continue;
+          api.goTo(index);
+          retryAt = index;
+          retryInput = input;
+          setFieldError(sectionEl, part.internal_field, SIGN_UP_FAILED);
+          return true;
         }
-        note.textContent = SIGN_UP_FAILED;
-        note.hidden = false;
-        return true;
+        return false;
       });
     });
   },
