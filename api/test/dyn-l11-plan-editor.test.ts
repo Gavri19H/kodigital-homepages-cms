@@ -182,26 +182,20 @@ it("sends both saved purchase cells using field lists and the quote's + Variable
   });
 });
 
-it("offers the live walk mappings on the Google conversion and all four AppLovin moments", async () => {
+// contract C14, L9b-02
+it("starts the Google conversion and all four AppLovin moments with the operator's own fields and event name", async () => {
   const ui = await editorFor([ads, axon]);
-  for (const [connector, moment, event] of [
-    [ads, "purchase", "DQO-CI2ym_EcEOTsv8NE"], [axon, "paywall_seen", "view_item"], [axon, "plan_picked", "add_to_cart"],
-    [axon, "checkout_opened", "begin_checkout"], [axon, "purchase", "purchase"],
+  for (const [connector, moment] of [
+    [ads, "purchase"], [axon, "paywall_seen"], [axon, "plan_picked"], [axon, "checkout_opened"], [axon, "purchase"],
   ] as const) {
     ui.open(connector, moment);
-    const walk = ui.form.querySelector("[data-l11-walk]");
-    expect(walk?.textContent).toBe("Use the same as the live walk funnel");
-    walk!.click();
-    expect(ui.form.querySelector('[name="event"]')!.value).toBe(event);
-    ui.apply();
-    expect(ui.form.querySelector("[data-l11-cell-status]")!.textContent).toBe("");
-    expect(ui.form.hasAttribute("open")).toBe(false);
+    expect(ui.form.querySelector("[data-l11-walk]")).toBeNull();
+    expect(ui.form.querySelector('[name="event"]')!.value).toBe("");
+    expect(ui.form.querySelectorAll("[data-l11-cell-field]")).toHaveLength(0);
+    ui.form.querySelector("[data-l11-cancel-cell]")!.click();
   }
-  const saved = await ui.saveTab();
-  expect(saved.plan.flatMap(row => row.cells)).toHaveLength(5);
-  expect(saved.plan.find(row => row.moment === "purchase")!.cells.map(cell => cell.rules)).toEqual([
-    expect.objectContaining({ first_purchase_only: true, plans_only: true }), expect.objectContaining({ first_purchase_only: true, plans_only: true }),
-  ]);
+  expect(ui.document.querySelector("[data-l11-open-copy]")?.textContent).toBe("Copy from a saved funnel");
+  expect((await readConnectorsArea(env(db).DB, 1))!.plan).toEqual([]);
 });
 
 it("offers browser-only delivery on Facebook cells and restores the saved checkbox", async () => {
@@ -240,52 +234,35 @@ it.each([facebook, { ...facebook, name: "Facebook without a preset", preset: und
   },
 );
 
-it("keeps matched and selected walk screens and skips the ones marked Not on this quote", async () => {
-  const screens = ["Your results", "Metabolism - Interstitial", "Metabolism overview", "Interstitial science A", "Interstitial science B", "Other screen"];
-  const ui = await editorFor([amp], screens);
+// contract C14, L9b-02
+it("uses only the screens the operator picked even when their names share words", async () => {
+  const ui = await editorFor([amp], ["Your results", "Results overview", "Interstitial science A", "Interstitial science B"]);
   ui.open(amp, "screen_seen");
-  ui.form.querySelector("[data-l11-walk]")!.click();
-  const choices = ui.form.querySelectorAll("select[data-l11-walk-screen]");
-  const unresolved = choices.map(select => select.getAttribute("data-l11-walk-screen"));
-  expect(unresolved).toContain("interstitial_science");
-  expect(unresolved).toContain("plan_loading");
-  expect(unresolved).not.toContain("interstitial_metabolism");
-  expect(unresolved).not.toContain("results");
-  for (const select of choices) {
-    expect(select.value).toBe("");
-    expect(select.querySelector('option[value=""]')?.textContent).toBe("Not on this quote");
-  }
-  ui.form.querySelector("[data-l11-cancel-cell]")!.click();
-  expect(ui.document.querySelectorAll("[data-l11-cell-key]")).toHaveLength(0);
-  ui.open(amp, "screen_seen");
-  ui.form.querySelector("[data-l11-walk]")!.click();
-  const science = ui.form.querySelector('[data-l11-walk-screen="interstitial_science"]')!;
-  science.value = "lgs_quote_5";
-  science.fire("change");
+  expect(ui.form.querySelector("[data-l11-walk-screens]")).toBeNull();
+  const choices = ui.form.querySelector('[name="screens"]')!.querySelectorAll("option");
+  expect(choices.map(o => o.textContent)).toEqual(["Your results", "Results overview", "Interstitial science A", "Interstitial science B"]);
+  type ScreenOption = MiniNode & { selected: boolean };
+  expect(choices.filter(o => (o as ScreenOption).selected)).toEqual([]);
+  (choices[1] as ScreenOption).selected = true;
+  (choices[3] as ScreenOption).selected = true;
+  ui.form.querySelector('[name="event"]')!.value = "our_results";
   ui.apply();
-  expect(ui.form.querySelector("[data-l11-cell-status]")!.textContent).toBe("");
-  const saved = (await ui.saveTab()).plan[0]!.cells;
-  expect(saved.map(c => c.event)).toEqual(["step_viewed", "interstitial_viewed", "interstitial_viewed", "results_viewed"]);
-  expect(saved[0]!.rules.screens).toBeUndefined();
-  expect(saved.find(c => c.event === "results_viewed")!.rules.screens).toEqual(["lgs_quote_1"]);
-  for (const [detail, screen] of [["metabolism", "lgs_quote_2"], ["science", "lgs_quote_5"]]) {
-    expect(saved.find(c => c.fields.some(f => f.name === "interstitial_id" && "const" in f.source && f.source.const === detail))!.rules.screens).toEqual([screen]);
-  }
+  expect((await ui.saveTab()).plan[0]!.cells[0]).toMatchObject({
+    event: "our_results", rules: { screens: ["lgs_quote_2", "lgs_quote_4"] },
+  });
 });
 
-it("drops a walk cell with no matching screens and keeps a multi-screen cell with one match", async () => {
-  const ui = await editorFor([amp], ["Age"]);
-  for (const moment of ["collapsible_opened", "answer"] as const) {
-    ui.open(amp, moment);
-    ui.form.querySelector("[data-l11-walk]")!.click();
-    ui.apply();
-    expect(ui.form.querySelector("[data-l11-cell-status]")!.textContent).toBe("");
-    expect(ui.form.hasAttribute("open")).toBe(false);
-  }
-  const saved = await ui.saveTab();
-  expect(saved.plan).toEqual([{ moment: "answer", cells: [
-    expect.objectContaining({ event: "quiz_answer", rules: { screens: ["lgs_quote_1"] } }),
-  ] }]);
+// contract C14, L9b-02
+it("keeps an unavailable saved screen visible and preserves every screen on an event rename", async () => {
+  const cell = { connector_id: amp.id, key: "saved-cell", event: "quiz_answer", fields: [],
+    rules: { screens: ["age", "lgs_quote_1"] } };
+  const ui = await editorFor([amp], ["Age"], [{ moment: "answer", cells: [cell] }]);
+  ui.open(amp, "answer");
+  const options = ui.form.querySelector('[name="screens"]')!.querySelectorAll("option");
+  expect(options.map(o => [o.value, o.textContent])).toEqual([["lgs_quote_1", "Age"], ["age", "Custom (kept) · age"]]);
+  ui.form.querySelector('[name="event"]')!.value = "our_answer";
+  ui.apply();
+  expect((await ui.saveTab()).plan).toEqual([{ moment: "answer", cells: [{ ...cell, event: "our_answer" }] }]);
 });
 
 it("serves an ASCII plan editor with ES5 script syntax", () => {

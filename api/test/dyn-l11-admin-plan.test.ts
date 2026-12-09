@@ -356,36 +356,28 @@ it("keeps a cell removed through the shared area from being reinserted by an ope
   expect(ui.cells("email_given")).toEqual([replacement]);
 });
 
+// contract C14, L9b-02
 it.each([
   ["loops", "email_given"], ["amplitude", "quote_started"], ["facebook_server", "purchase"], ["app_account", "email_given"],
-] as const)("stages every %s walk default for %s, preserves its settings and keys, and removes one mapping at a time", async (key, moment) => {
+] as const)("keeps saved %s mappings for %s editable and starts new cells empty", async (key, moment) => {
   const target = partner(key), other = partner("loops");
   const sibling: Cell = { key: "sibling", connector_id: other.id, event: "Other partner", fields: [], rules: {} };
   const otherMoment: Cell = { ...sibling, key: "other-moment", connector_id: target.id, event: "Other moment" };
-  const ui = await mount([target, other], [{ moment: "answer", cells: [otherMoment] }, { moment, cells: [sibling] }]);
+  const saved = PRESETS[key].defaultCells[moment]!.map(cell => ({ ...cell, key: randomUUID(), connector_id: target.id }));
+  const ui = await mount([target, other], [{ moment: "answer", cells: [otherMoment] }, { moment, cells: [sibling, ...saved] }]);
   const editor = ui.open(moment, target);
-  click(editor, walkButton);
-  const defaults = PRESETS[key].defaultCells[moment]!;
-  expect(editor.querySelectorAll("[data-l11-cell-field]")).toHaveLength(defaults[0]!.fields.length);
-  expect(ui.cells(moment)).toEqual([sibling]);
+  expect(editor.textContent).not.toContain(walkButton);
+  expect(ui.document.querySelector("[data-l11-open-copy]")?.textContent).toBe("Copy from a saved funnel");
+  expect(editor.querySelectorAll("[data-l11-cell-field]")).toHaveLength(0);
   click(editor, "Cancel");
-  expect(ui.cells(moment)).toEqual([sibling]);
-  ui.open(moment, target);
-  click(editor, walkButton);
-  ui.apply();
-  const saved = ui.cells(moment).slice(1);
-  expect(saved.map(({ key, connector_id, ...cell }) => cell)).toEqual(defaults);
-  expect(saved.every(c => c.connector_id === target.id)).toBe(true);
-  expect(new Set(saved.map(c => c.key)).size).toBe(defaults.length);
-  expect(ui.cells("answer")).toEqual([otherMoment]);
-  expect(validateConnectorsArea(ui.access.get())).toEqual([]);
   const label = ui.square(moment, target).querySelector("button")!.textContent;
   ui.open(moment, target, label);
-  click(editor, walkButton);
+  expect(editor.querySelectorAll("[data-l11-cell-field]")).toHaveLength(saved[0]!.fields.length);
   ui.apply();
   expect(ui.cells(moment)).toEqual([sibling, ...saved]);
   ui.open(moment, target, label);
   click(editor, "Remove cell");
   expect(ui.cells(moment)).toEqual([sibling, ...saved.slice(1)]);
   expect(ui.cells("answer")).toEqual([otherMoment]);
+  expect(validateConnectorsArea(ui.access.get())).toEqual([]);
 });
