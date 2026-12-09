@@ -147,6 +147,14 @@ const bindings: Record<ControlId, Binding> = {
       { option: "Bold", stored: "bold" }, { option: "Extra bold", stored: "extra_bold" },
     ],
   },
+  // dynamic/l3/options.ts:854–860,896–898. An unstyled Subheadline uses the muted line.
+  "part-subheadline/style/look": {
+    ...partKey("K6a-04", "Subheadline"), forTypes: ["Subheadline"], absentOption: "Muted line",
+    valueMap: [
+      { option: "Muted line", stored: "plain" }, { option: "Small capitals", stored: "small_caps" },
+      { option: "Strong", stored: "strong" },
+    ],
+  },
   ...std("part-text"),
   // content-schema.ts:537–546,3150–3166 and ui-section-studio.ts:11594–11601. A role edit writes only props.role.
   "part-text/content/role": {
@@ -499,7 +507,6 @@ export const spec: SpecFile = {
     "part-headline/content/headline": "NEEDS: L1-G4-8. The Studio section provider must read and write headline_text through the headline strip.",
     "part-subheadline/content/subheadline": "NEEDS: L1-G4-8. The Studio section provider must read and write subheadline_text through the subheadline strip.",
     "part-headline/style/look": "NEEDS: a stored value for With a line under. K6a-04 declares plain and band.",
-    "part-subheadline/style/look": "NEEDS: a stored value for Small capitals. K6a-04 declares plain and strong.",
     "part-headline/animation/count-up-from": countUpDetails,
     "part-headline/animation/several-numbers": countUpDetails,
     ...placementAndLooksPending("part-text"),

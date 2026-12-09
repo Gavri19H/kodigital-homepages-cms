@@ -1,16 +1,13 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
 import { std } from "../../engine";
-import type { WidgetBinding } from "../../types";
+import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { ListConfig } from "../../widgets/list";
 import type { EntrySpecPart } from "./shared";
 
 const entry = "part-reviews";
 const savedReviews = entry + "/content/saved-reviews";
-// Conformance check 4 validates every existing: scalar on a registered component type. Until Reviews is registered
-// (L7a-22) the shared scalars (width in its row, name in reports) stay pending; the other std forms bind now.
 const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) => binding.kind !== "scalar" ||
-  (!binding.key.startsWith("existing:") && (!binding.forTypes || binding.forTypes.includes("Reviews")))));
-const unregistered = "NEEDS: L7a-22 (Reviews type) so conformance can validate this shared field on a Reviews node.";
+  !binding.forTypes || binding.forTypes.includes("Reviews")));
 
 // K7a-58 (keys/7a.ts): the Reviews part stores its rows at props.reviews. Never retype the path.
 const reviewsKey = KEYS_7A.find(def => def.id === "K7a-58");
@@ -19,9 +16,15 @@ if (!reviewsKey || reviewsKey.record !== "part-type:Reviews" || reviewsKey.path 
 }
 const library: ListConfig = { mode: "library", path: "props.reviews", partType: "Reviews" };
 
-// L7a-22 (the Reviews DynComponentDef and its validator) is not merged in lane 4 or builder/integration:
-// P/dynamic/reviews/index.ts is the wave-0 stub. Keys whose validator does not exist yet stay pending.
-const reviews = "NEEDS: L7a-22 (Reviews type and validator)";
+function reviewChoice(id: string, choices: Record<string, string | number | boolean>, absentOption?: string): ScalarBinding {
+  const key = KEYS_7A.find(def => def.id === id);
+  if (!key || key.record !== "part-type:Reviews") throw new Error("Missing Reviews key " + id);
+  return { kind: "scalar", owner: "part", forTypes: ["Reviews"], key: key.id, path: key.path, absentOption,
+    valueMap: Object.entries(choices).map(([option, stored]) => ({ option, stored })),
+    ...(key.drawnStart !== undefined && { seed: "drawn" }) };
+}
+
+const deck = "NEEDS: L6a-27. dynamic/l3/options.ts:461 excludes Reviews from show_as.";
 
 export const part: EntrySpecPart = {
   entry,
@@ -32,39 +35,37 @@ export const part: EntrySpecPart = {
     [savedReviews]: {
       kind: "widget", owner: "part", widget: "list", covers: [savedReviews], owns: [reviewsKey.path], config: library,
     } satisfies WidgetBinding,
+    // dynamic/reviews/model.ts:133–152,164–171. The card reads these fields independently.
+    [entry + "/content/order"]: reviewChoice("K7a-54", { "As listed": "as_listed", "Shuffled for each visitor": "shuffled" }),
+    [entry + "/style/layout"]: reviewChoice("K7a-59", { Stack: "stack", Carousel: "carousel", Grid: "grid" }, "Stack"),
+    [entry + "/style/card"]: reviewChoice("K7a-60", { Plain: "plain", Outline: "outline", Filled: "filled" }),
+    [entry + "/style/more-style/name"]: reviewChoice("K7a-55", { "Under the text": "under_text", "Above, with photo": "above_photo" }),
+    [entry + "/style/more-style/stars"]: reviewChoice("K7a-56", { Shown: true, Hidden: false }),
+    [entry + "/style/more-style/columns-on-desktop"]: reviewChoice("K7a-57", { "1": 1, "2": 2, "3": 3 }),
   },
   pendingReasons: {
-    "part-reviews/style/more-style/width-in-its-row": unregistered,
-    "part-reviews/action/name-in-reports": unregistered,
-    "part-reviews/content/reviews": reviews + " to validate K7a-58 props.reviews rows; the list widget already has the Reviews row shape.",
-    "part-reviews/content/each-review-also-has/fields": reviews + " to validate K7a-53 props.fields.",
-    "part-reviews/content/show-at-most": reviews + " with a stored review count limit.",
-    "part-reviews/content/order": reviews + " and L7a-23a to validate K7a-54 props.order.",
+    "part-reviews/content/reviews": "NEEDS: L1-G4-22. The row needs editors for its optional photo and verified flag alongside the stars, text and name (reviews/model.ts:91–113).",
+    "part-reviews/content/each-review-also-has/fields": "NEEDS: a multi-pick that keeps at least one field selected (reviews/model.ts:50–65). K7a-53 declares an enum and the validator requires an array.",
+    "part-reviews/content/show-at-most": "NEEDS: a Reviews display limit. reviews/model.ts:11 declares the part settings.",
     "part-reviews/content/advanced/saved-looks": "NEEDS: Studio actions for applying and saving a Reviews look.",
-    "part-reviews/style/layout": reviews + " and L7a-21 to validate K7a-59 props.layout.",
-    "part-reviews/style/card": reviews + " and L7a-19 to validate K7a-60 props.card.",
-    "part-reviews/style/more-style/name": reviews + " and L7a-21 to validate K7a-55 props.name_place.",
-    "part-reviews/style/more-style/stars": reviews + " and L7a-23a to validate K7a-56 props.stars_shown.",
-    "part-reviews/style/more-style/columns-on-desktop": reviews + " and L7a-19 to validate K7a-57 props.columns_desktop.",
-    "part-reviews/style/more-style/long-text": reviews + " with a stored long-text setting (today's clamp group accepts TextBlock only).",
+    "part-reviews/style/more-style/long-text": "NEEDS: a Reviews long-text setting. The clamp group accepts TextBlock.",
     "part-reviews/style/more-style/height": "NEEDS: a placement editor for the custom height measured by dragging the edge.",
     "part-reviews/style/more-style/side-by-side-with-the-next-part": "NEEDS: a Studio placement action to group the adjacent parts in the same row.",
     "part-reviews/style/more-style/pull-up-over-the-part-above": "NEEDS: a pull-up setting that the Reviews validator accepts. The existing group applies only to containers.",
-    "part-reviews/style/corners": reviews + " accepting design_overrides.corners.",
+    "part-reviews/style/corners": "NEEDS: a corner override applied to the review card. reviews/render.ts:7 sets its radius from the theme.",
     "part-reviews/style/look-for-the-whole-funnel": "NEEDS: a Reviews entry in FUNNEL_DEFAULT_TARGETS for the funnel look actions.",
-    // dynamic/l3/options.ts L3_CONTAINER_TYPES: the show_as (slides) group accepts containers only.
-    "part-reviews/animation/slides": reviews + " and a show_as group that accepts Reviews nodes (L6a-27).",
-    "part-reviews/animation/seconds-per-slide": reviews + " and a show_as group that accepts Reviews nodes (L6a-27).",
-    "part-reviews/animation/on-phones-visitors-can-swipe": reviews + " and a show_as group that accepts Reviews nodes (L6a-27).",
-    "part-reviews/animation/more-motion/slides-move": reviews + " and a show_as group that accepts Reviews nodes (L6a-27).",
-    "part-reviews/animation/more-motion/time-for-one-full-round-continuous-scroll": reviews + " and a show_as group that accepts Reviews nodes (L6a-27).",
-    "part-reviews/animation/more-motion/slide-change": reviews + " and a show_as group that accepts Reviews nodes (L6a-27).",
-    "part-reviews/animation/more-motion/slide-change-takes": reviews + " and a show_as group that accepts Reviews nodes (L6a-27).",
-    "part-reviews/animation/more-motion/next-card-peeks-in": reviews + " and a show_as group that accepts Reviews nodes (L6a-27).",
-    "part-reviews/animation/more-motion/wait-before-the-first-slide": reviews + " and a show_as group that accepts Reviews nodes (L6a-27).",
-    "part-reviews/animation/more-motion/move-between-cards-with": reviews + " and a show_as group that accepts Reviews nodes (L6a-27).",
-    "part-reviews/animation/more-motion/pause-while-touched": reviews + " and L6a-27 to validate K6a-24 props.dyn.show_as.pause_while_touched on Reviews.",
-    "part-reviews/action/show-a-review-only-when": reviews + " to validate K7a-23 props.reviews[].conditional, and a Reviews row picker that calls populate with { row }.",
+    "part-reviews/animation/slides": deck,
+    "part-reviews/animation/seconds-per-slide": deck,
+    "part-reviews/animation/on-phones-visitors-can-swipe": deck,
+    "part-reviews/animation/more-motion/slides-move": deck,
+    "part-reviews/animation/more-motion/time-for-one-full-round-continuous-scroll": deck,
+    "part-reviews/animation/more-motion/slide-change": deck,
+    "part-reviews/animation/more-motion/slide-change-takes": deck,
+    "part-reviews/animation/more-motion/next-card-peeks-in": deck,
+    "part-reviews/animation/more-motion/wait-before-the-first-slide": deck,
+    "part-reviews/animation/more-motion/move-between-cards-with": deck,
+    "part-reviews/animation/more-motion/pause-while-touched": deck,
+    "part-reviews/action/show-a-review-only-when": "NEEDS: K7a-23. reviews/model.ts:12,85–88 rejects conditional on a review.",
   },
   typeMap: { Reviews: entry },
 };

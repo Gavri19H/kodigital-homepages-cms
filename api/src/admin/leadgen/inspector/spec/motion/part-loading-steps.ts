@@ -9,11 +9,8 @@ const more = entry + "/style/more-style/";
 const pause = entry + "/action/pause-and-ask";
 const events = entry + "/action/events-it-sends";
 
-// conformance.ts:202–229 supplies a bare LoadingSteps. Its validator requires at least one step.
-// Width and name can use the standard bindings once that sample includes the tile's required labels.
-const sample = "NEEDS: L1-G4-11. The LoadingSteps conformance sample needs props.steps from its library tile.";
 const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) => binding.kind !== "scalar" ||
-  (binding.path !== "layout.width" && binding.path !== "question_key" && (!binding.forTypes || binding.forTypes.includes("LoadingSteps")))));
+  !binding.forTypes || binding.forTypes.includes("LoadingSteps")));
 
 function stepKey(id: string, absentOption: string, valueMap: ValueMapEntry[]): ScalarBinding {
   const key = ALL_KEYS.find(def => def.id === id);
@@ -68,7 +65,6 @@ export const part: EntrySpecPart = {
     [entry + "/style/bar-colour"]: "NEEDS: a part colour override consumed by LoadingSteps. Its fill reads the theme success colour.",
     [more + "label-size"]: "NEEDS: a LoadingSteps label size setting.",
     [more + "alignment"]: "NEEDS: a LoadingSteps label alignment setting.",
-    [more + "width-in-its-row"]: sample,
     [more + "height"]: "NEEDS: the custom pixel height from the Studio edge-drag editor.",
     [more + "side-by-side-with-the-next-part"]: "NEEDS: a Studio layout action that groups both neighbouring parts.",
     [more + "pull-up-over-the-part-above"]: "NEEDS: pull_up support for LoadingSteps. The option group accepts containers.",
@@ -79,7 +75,6 @@ export const part: EntrySpecPart = {
     [entry + "/animation/different-time-per-step"]: "NEEDS: a K7b-07 numeric list editor with one time for each step.",
     [entry + "/animation/the-counts"]: "NEEDS: a LoadingSteps setting to switch off the percentage.",
     [entry + "/action/when-it-finishes"]: "NEEDS: a completion action with a screen or pop-up destination. Continue timing belongs to the section.",
-    [entry + "/action/name-in-reports"]: sample,
   },
   // dynamic/loading-steps/index.ts:10 registers the component under its own type.
   typeMap: { LoadingSteps: entry },

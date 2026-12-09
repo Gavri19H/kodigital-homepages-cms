@@ -4,14 +4,12 @@ import type { ScalarBinding, ValueMapEntry } from "../../types";
 import type { EntrySpecPart } from "./shared";
 
 const entry = "part-timer";
-// Conformance check 4 validates every existing: scalar on a registered component type. Until Timer is registered in
-// this lane (L7b-16) the shared scalars (width in its row, name in reports) stay pending; the other std forms bind now.
+// The Timer tile has empty defaultProps. A valid section needs a picked timer_id (dynamic/timer/model.ts:20–23).
 const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) => binding.kind !== "scalar" ||
   (!binding.key.startsWith("existing:") && (!binding.forTypes || binding.forTypes.includes("Timer")))));
-const unregistered = "NEEDS: L7b-16 (Timer type) in lane 4 so conformance can validate this shared field on a Timer node.";
+const timerSample = "NEEDS: L1-G4-11. The Timer conformance sample needs a picked timer_id. Its registered library tile supplies empty props.";
 
-// The Timer validator is P/dynamic/timer/model.ts readTimerProps (L7b-16 81586bd6, extended by L7b-14/L7b-15 on
-// builder/integration): it accepts timer_id, digits_look, bar_that_empties, digits_change, last_minute and dyn.
+// dynamic/timer/model.ts:18–43 validates the timer id and its appearance settings.
 function timerKey(id: string, absentOption: string, valueMap: readonly ValueMapEntry[]): ScalarBinding {
   const key = KEYS_7B.find(def => def.id === id);
   if (!key || key.record !== "part-type:Timer") throw new Error(`Missing Timer key ${id}`);
@@ -53,8 +51,8 @@ export const part: EntrySpecPart = {
     ]),
   },
   pendingReasons: {
-    "part-timer/style/more-placement/width-in-its-row": unregistered,
-    "part-timer/action/name-in-reports": unregistered,
+    "part-timer/style/more-placement/width-in-its-row": timerSample,
+    "part-timer/action/name-in-reports": timerSample,
     "part-timer/content/timer-from-funnel-values":
       "NEEDS: a picker widget listing the Funnel › Values timers for K7b-15 props.timer_id (no timer picker widget is registered).",
     "part-timer/content/btns-2": "NEEDS: Studio actions that open Funnel › Values to add or edit a timer.",

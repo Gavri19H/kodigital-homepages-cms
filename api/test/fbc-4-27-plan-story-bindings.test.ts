@@ -9,7 +9,7 @@ import type { Binding, CatalogueControl } from "../src/admin/leadgen/inspector/t
 import { validateSectionContent } from "../src/public/leadgen/components/content-schema";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { ALL_KEYS } from "../src/public/leadgen/dynamic/keys";
-import { dynComponents, dynOptionGroups } from "../src/public/leadgen/dynamic/registry";
+import { dynOptionGroups } from "../src/public/leadgen/dynamic/registry";
 import { miniDocument } from "./helpers/mini-dom";
 
 vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
@@ -17,26 +17,25 @@ afterAll(() => { vi.unstubAllGlobals(); });
 ensureDynamicRegistered();
 
 const entries = [
-  { type: "PlanStages", entry: "part-plan-stages", look: "/style/tabs-look", option: "Dots", key: "K7a-74" },
-  { type: "Story", entry: "part-story", look: "/style/look", option: "Card", key: "K7a-69" },
+  { type: "PlanStages", entry: "part-plan-stages", look: "/style/tabs-look", key: "K7a-74", fieldName: "tabs_look",
+    looks: { Pills: "pills", Underline: "underline", Numbers: "numbers", Dots: "dots" } },
+  { type: "Story", entry: "part-story", look: "/style/look", key: "K7a-69", fieldName: "look",
+    looks: { "Big text": "big_text", "Full-screen photo": "full_screen_photo", Card: "card" } },
 ] as const;
 const spacing = "/style/more-placement/space-above-and-below-overrides-the-section-gap";
 const position = "part-timer/style/position";
 type Part = { type: string; question_id: string; props: Record<string, unknown> };
 interface Inspector {
   select(node: Part): void;
+  seedNewPart(type: string): Record<string, unknown>;
   changes(): { path: string }[];
   collect(node: Part): { changed: boolean; record: Part };
 }
 
 function nodeFor(type: string, dyn: Record<string, unknown> = {}): Part {
   const tile = dynLibraryTiles().find(tile => tile.defaultType === type);
-  // The binder can select either type before this lane has its visitor pack.
-  // These fallback rows follow the library tiles on builder/L7a at 725819e9.
-  const props = tile?.defaultProps ?? (type === "PlanStages"
-    ? { stages: [{ tab: "Start", title: "First stage", text: "Start here." }, { tab: "Finish", title: "Last stage", text: "Finish here." }] }
-    : { slides: [{ text: "First slide", time: 3 }, { text: "Last slide", time: 3 }] });
-  return { type, question_id: "journey", props: { ...structuredClone(props), dyn } };
+  if (!tile?.defaultProps) throw new Error("Missing library tile for " + type);
+  return { type, question_id: "journey", props: { ...structuredClone(tile.defaultProps), dyn } };
 }
 function drawn(controls: readonly CatalogueControl[]): string[] {
   return controls.flatMap(control => control.items ? drawn(control.items) : control.t === "note" ? [] : [control.id]);
@@ -69,10 +68,16 @@ function open(node: Part) {
   Object.assign(client, { studio: { selected: () => node, state: () => ({ content: { components: [node] } }), on() {} } });
   client.select(node);
   const field = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!;
-  return { client, field };
+  const pick = (id: string, option: string) => {
+    const button = field(id).querySelectorAll("[data-insp-option]")
+      .find(item => item.getAttribute("data-insp-option") === option);
+    if (!button) throw new Error(`Missing "${option}" in ${id}`);
+    button.click();
+  };
+  return { client, field, pick };
 }
 
-describe.each(entries)("$entry", ({ type, entry, look, option, key }) => {
+describe.each(entries)("$entry", ({ type, entry, look, looks, fieldName, key }) => {
   it("accounts for every catalogue control and resolves the stored part type", () => {
     const ids = drawn(CATALOGUE.find(item => item.id === entry)!.controls);
     const pending = spec.pending.filter(id => id.startsWith(entry + "/"));
@@ -80,6 +85,9 @@ describe.each(entries)("$entry", ({ type, entry, look, option, key }) => {
     expect([...claims(spec.bindings, entry), ...pending].sort()).toEqual(ids.sort());
     for (const id of pending) expect(spec.pendingReasons?.[id], id).toMatch(/^NEEDS: /);
     expect(claims(std(entry), entry)).toHaveLength(12);
+    const width = entry + "/style/more-placement/width-in-its-row";
+    expect(spec.bindings[width]).toEqual(std(entry)[width]);
+    expect(spec.bindings[entry + "/action/name-in-reports"]).toMatchObject({ lock: { fields: ["question_key"], when: "live" } });
     expect(spec.bindings[entry + "/animation/how-it-appears"]).toMatchObject({ widget: "timeline", owns: ["props.dyn.motion"] });
     expect(spec.bindings[entry + "/content/values-from-answers"]).toMatchObject({ widget: "values", owns: ["props.dyn.vars"] });
     for (const [id, binding] of Object.entries(spec.bindings)) {
@@ -93,9 +101,7 @@ describe.each(entries)("$entry", ({ type, entry, look, option, key }) => {
   });
 
   it("checks the library node with the registered section save validator", () => {
-    const errors = validateSectionContent({ components: [nodeFor(type)] }).errors;
-    const registered = dynComponents().some(def => def.type === type);
-    expect(errors.map(error => error.code)).toEqual(registered ? [] : ["unknown_component_type"]);
+    expect(validateSectionContent({ components: [nodeFor(type)] }).errors).toEqual([]);
   });
 
   it("populates without writing and saves the unchanged JSON byte for byte", () => {
@@ -117,11 +123,8 @@ describe.each(entries)("$entry", ({ type, entry, look, option, key }) => {
     const savedText = JSON.stringify(node);
     const validator = dynOptionGroups().find(group => group.key === "spacing")!;
     expect(validator.forTypes).toBe("*");
-    const { client, field } = open(node);
-    const large = field(id).querySelectorAll("[data-insp-option]")
-      .find(button => button.getAttribute("data-insp-option") === "Extra large");
-    expect(large).toBeDefined();
-    large!.click();
+    const { client, pick } = open(node);
+    pick(id, "Extra large");
     const path = ALL_KEYS.find(def => def.id === "K6a-01")!.path;
     const updated = nodeFor(type, { spacing: { space_above_below: "xl" } });
     expect(validator.validate({ space_above_below: "xl" }, updated)).toEqual([]);
@@ -144,19 +147,95 @@ describe.each(entries)("$entry", ({ type, entry, look, option, key }) => {
     expect(JSON.stringify(client.collect(node).record)).toBe(before);
   });
 
-  // These positive save-path proofs run when L7a-14 / L7a-30 register the real component.
-  it.skipIf(!dynComponents().some(def => def.type === type))("accepts the edited library node through the real section validator", () => {
+  it("accepts the edited library node through the real section validator", () => {
     const node = nodeFor(type);
     const id = entry + look;
     const path = ALL_KEYS.find(def => def.id === key)!.path;
-    expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
-    const { client, field } = open(node);
-    field(id).querySelector(`[data-insp-option="${option}"]`)!.click();
-    expect(client.changes().map(change => change.path)).toEqual([path]);
-    const saved = client.collect(node);
-    expect(saved.changed).toBe(true);
-    expect(validateSectionContent({ components: [saved.record] }).errors).toEqual([]);
+    const before = JSON.stringify(node);
+    for (const [option, stored] of Object.entries(looks)) {
+      const { client, pick } = open(node);
+      pick(id, option);
+      expect(client.changes().map(change => change.path), option).toEqual([path]);
+      const saved = client.collect(node);
+      expect(saved).toEqual({ changed: true, record: { ...node, props: { ...node.props, [fieldName]: stored } } });
+      expect(validateSectionContent({ components: [saved.record] }).errors).toEqual([]);
+      expect(JSON.stringify(node)).toBe(before);
+    }
   });
+
+  it("keeps an unrecognised saved look until a catalogue look is picked", () => {
+    const node = nodeFor(type);
+    node.props[fieldName] = "older-look";
+    const { client, field, pick } = open(node);
+    expect(field(entry + look).querySelector('[data-insp-custom-kept][aria-pressed="true"]')?.textContent).toBe("Custom (kept)");
+    expect(JSON.stringify(client.collect(node).record)).toBe(JSON.stringify(node));
+    const [option, stored] = Object.entries(looks)[0]!;
+    pick(entry + look, option);
+    expect(client.collect(node)).toEqual({ changed: true, record: { ...node, props: { ...node.props, [fieldName]: stored } } });
+  });
+
+  it("applies the drawn start only when adding a part", () => {
+    const node = nodeFor(type);
+    const { client } = open(node);
+    const seed = client.seedNewPart(type);
+    expect(seed).toEqual(type === "PlanStages" ? { tabs_look: "pills", small_bar_fills: true } : {
+      look: "big_text", logo_photo_slides: "shown", text_comes: "fades_up_after", photo_motion: "still",
+    });
+    expect(validateSectionContent({ components: [{ ...node, props: { ...node.props, ...seed } }] }).errors).toEqual([]);
+    expect(client.collect(node)).toEqual({ changed: false, record: node });
+  });
+});
+
+it("edits the stage bar and the next button independently and clears a custom label", () => {
+  const node = nodeFor("PlanStages");
+  const bar = "part-plan-stages/content/a-small-bar-fills-by-stage-25-50";
+  const label = "part-plan-stages/action/button-on-the-stages-before-the-last";
+  const { client, field } = open(node);
+  const toggle = field(bar).querySelector("[data-insp-input]")!;
+  toggle.checked = true;
+  toggle.fire("change");
+  expect(client.changes().map(change => change.path)).toEqual(["props.small_bar_fills"]);
+  const withBar = { ...node, props: { ...node.props, small_bar_fills: true } };
+  expect(client.collect(node)).toEqual({ changed: true, record: withBar });
+  expect(validateSectionContent({ components: [withBar] }).errors).toEqual([]);
+
+  const button = open(withBar);
+  const input = button.field(label).querySelector("[data-insp-input]")!;
+  input.value = "Next stage";
+  input.fire("input");
+  const labelled = { ...withBar, props: { ...withBar.props, next_label: "Next stage" } };
+  expect(button.client.changes().map(change => change.path)).toEqual(["props.next_label"]);
+  expect(button.client.collect(withBar)).toEqual({ changed: true, record: labelled });
+  expect(validateSectionContent({ components: [labelled] }).errors).toEqual([]);
+
+  const reset = open(labelled);
+  const savedLabel = reset.field(label).querySelector("[data-insp-input]")!;
+  savedLabel.value = "";
+  savedLabel.fire("input");
+  expect(reset.client.collect(labelled)).toEqual({ changed: true, record: withBar });
+});
+
+it.each([
+  ["style/logo-on-photo-slides", "logo_photo_slides", "Shown", "shown", "Hidden"],
+  ["animation/text-comes-in", "text_comes", "Fades up after it", "fades_up_after", "With the slide"],
+  ["animation/photo", "photo_motion", "Slow zoom", "slow_zoom", "Still"],
+])("saves a Story choice from %s while keeping the slides and gestures", (control, name, option, stored, fallback) => {
+  const node = nodeFor("Story");
+  node.props.visitor_can = ["swipe"];
+  const id = "part-story/" + control;
+  const { client, pick } = open(node);
+  pick(id, option);
+  const edited = { ...node, props: { ...node.props, [name]: stored } };
+  expect(client.changes().map(change => change.path)).toEqual(["props." + name]);
+  expect(client.collect(node)).toEqual({ changed: true, record: edited });
+  expect(validateSectionContent({ components: [edited] }).errors).toEqual([]);
+
+  const reset = open(edited);
+  reset.pick(id, fallback);
+  const saved = reset.client.collect(edited);
+  const expected = name === "photo_motion" ? { ...node, props: { ...node.props, photo_motion: "still" } } : node;
+  expect(saved).toEqual({ changed: true, record: expected });
+  expect(validateSectionContent({ components: [saved.record] }).errors).toEqual([]);
 });
 
 it("finds every PlanStages and Story key at the contracted record and path", () => {
@@ -176,7 +255,8 @@ it("finds every PlanStages and Story key at the contracted record and path", () 
 
 it("edits Timer Position through the registered Studio group and preserves its other stick settings", () => {
   const stick = { to: "top", arrives: "slides", leave_room: false };
-  const node: Part = { type: "Timer", question_id: "offer", props: { timer_id: "offer", dyn: { stick } } };
+  const node: Part = { type: "Timer", question_id: "offer", props: { timer_id: "t1", dyn: { stick } } };
+  expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
   const { client, field } = open(node);
   const radios = field(position).querySelectorAll('input[type="radio"]');
   expect(radios.filter(radio => !radio.parentNode!.hidden).map(radio => radio.parentNode!.textContent.trim()))
@@ -191,7 +271,9 @@ it("edits Timer Position through the registered Studio group and preserves its o
   const bottom = { ...stick, to: "bottom" };
   const validator = dynOptionGroups().find(group => group.key === "stick")!;
   expect(validator.validate(bottom, node)).toEqual([]);
-  expect(client.collect(node)).toEqual({ changed: true, record: { ...node, props: { ...node.props, dyn: { stick: bottom } } } });
+  const saved = client.collect(node);
+  expect(saved).toEqual({ changed: true, record: { ...node, props: { ...node.props, dyn: { stick: bottom } } } });
+  expect(validateSectionContent({ components: [saved.record] }).errors).toEqual([]);
   choose("no");
   expect(client.collect(node)).toEqual({ changed: true, record: { ...node, props: { ...node.props, dyn: {} } } });
   expect(stick.to).toBe("top");

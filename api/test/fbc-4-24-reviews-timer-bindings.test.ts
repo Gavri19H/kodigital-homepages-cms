@@ -87,8 +87,9 @@ describe.each(entries)("$entry catalogue bindings", ({ entry, type, node: makeNo
     expect([...claims(spec.bindings, entry), ...pending].sort()).toEqual(ids.sort());
     for (const id of pending) expect(spec.pendingReasons?.[id], id).toMatch(/^NEEDS: /);
     for (const [id, binding] of Object.entries(std(entry))) {
-      // Shared scalars wait for the registered type (conformance check 4); the other std forms are bound as is.
-      if (binding.kind === "scalar" && (binding.key.startsWith("existing:") || (binding.forTypes && !binding.forTypes.includes(type)))) {
+      // contract §5, L4-27. Reviews now has a valid tile. Timer's tile still needs a picked timer_id.
+      if (binding.kind === "scalar" && ((type === "Timer" && binding.key.startsWith("existing:")) ||
+          (binding.forTypes && !binding.forTypes.includes(type)))) {
         expect(pending, id).toContain(id);
       } else expect(spec.bindings[id], id).toEqual(binding);
     }

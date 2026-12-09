@@ -56,6 +56,17 @@ export const part: EntrySpecPart = {
         { option: "Ring", stored: "ring" }, { option: "Ring with dot", stored: "dot" }, { option: "Half ring", stored: "half" },
       ],
     },
+    // visual-model.ts:507–508 and client/ring.ts:36,40.
+    [entry + "/style/size"]: {
+      ...ringKey("K7a-05"), absentOption: "Large", valueMap: [
+        { option: "Small", stored: "small" }, { option: "Medium", stored: "medium" }, { option: "Large", stored: "large" },
+      ],
+    },
+    [entry + "/style/ring-thickness"]: {
+      ...ringKey("K7a-71"), absentOption: "Medium", valueMap: [
+        { option: "Thin", stored: "thin" }, { option: "Medium", stored: "medium" }, { option: "Thick", stored: "thick" },
+      ],
+    },
     // visual-model.ts:384 and client/ring.ts:38 use a round cap when the setting is absent.
     [entry + "/style/ring-ends"]: {
       ...ringKey("K7a-02"), absentOption: "Round",
@@ -65,6 +76,13 @@ export const part: EntrySpecPart = {
     [entry + "/style/fill-colour"]: existing("design_overrides.featureColor", { colour: "theme-role", absentOption: "Theme: Brand" }),
     // visual-model.ts:262–263 and inspector-script.ts:339 store seconds in the same units as the catalogue.
     [entry + "/animation/takes"]: existing("props.fill.seconds", { number: { min: 0.2, max: 60, step: 0.1 } }),
+    // visual-model.ts:512 accepts all three completion effects.
+    [entry + "/animation/at-100"]: {
+      ...ringKey("K7a-04"), absentOption: "Nothing", valueMap: [
+        { option: "Nothing", stored: "nothing" }, { option: "Tick replaces the number", stored: "tick_replaces_number" },
+        { option: "Pulse once", stored: "pulse_once" },
+      ],
+    },
     // visual-model.ts:267 and client/core.ts:78–86 use elapsed time for an absent or explicit steady curve.
     [entry + "/animation/speed"]: {
       ...ringKey("K7a-03"), absentOption: "Steady", valueMap: [
@@ -82,8 +100,6 @@ export const part: EntrySpecPart = {
     [entry + "/content/above-the-number"]: "NEEDS: a centre picker for the actual emoji or media key that clears the other field.",
     [entry + "/content/line-under-the-ring"]: "NEEDS: a separate ring caption. The Visual stores a centre word, accessible title and rotating messages.",
     [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions to apply and save a ring look.",
-    [entry + "/style/size"]: "NEEDS: L7a-24 to validate K7a-05 props.ring.size.",
-    [entry + "/style/ring-thickness"]: "NEEDS: L7a-24 to validate K7a-71 props.ring.thickness.",
     [entry + "/style/track-colour"]: "NEEDS: a per-ring track colour. The drawer reads the theme's visuals.track.",
     [entry + "/style/number-size"]: "NEEDS: a stored ring number size.",
     [entry + "/style/more-placement/height"]: "NEEDS: the custom pixel height from the Studio edge-drag editor.",
@@ -91,7 +107,6 @@ export const part: EntrySpecPart = {
     [entry + "/style/more-placement/pull-up-over-the-part-above"]: "NEEDS: pull_up support for Visual. The option group accepts containers.",
     [entry + "/style/look-for-the-whole-funnel"]: "NEEDS: a Ring loader entry in FUNNEL_DEFAULT_TARGETS.",
     [entry + "/animation/number-counts"]: "NEEDS: an independent ring count setting. fill.show already selects the centre display.",
-    [entry + "/animation/at-100"]: "NEEDS: L7a-23b to validate K7a-04 props.ring.pulse_tick.",
     [entry + "/animation/repeat"]: "NEEDS: a ring repeat setting. The Visual completes its fill once.",
     [entry + "/action/when-it-finishes"]: "NEEDS: a completion action with a screen or pop-up destination. Continue timing belongs to the section.",
   },

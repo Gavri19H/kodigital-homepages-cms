@@ -247,6 +247,12 @@ const bindings: Record<ControlId, Binding> = {
   "part-sticky/style/stick-to": displayField("props.dyn.stick.to", {
     valueMap: choices({ Top: "top", Bottom: "bottom", "Bottom, after the first part scrolls away": "bottom_after_first" }),
   }),
+  // content-schema.ts:1765,2066–2069 accepts fade only on a pinned Stack.
+  "part-sticky/style/background": {
+    kind: "scalar", owner: "part", key: groupBackground.id, path: groupBackground.path,
+    forTypes: [groupBackground.record.slice("part-type:".length)], absentOption: "Page colour",
+    valueMap: choices({ "Card colour": "card", "See-through": "transparent", "Fades into the page": "fade" }),
+  },
   // dynamic/l3/options.ts:618–638. Changing one detail keeps the edge and the other sticky settings.
   "part-sticky/animation/arrives": {
     ...layoutKey("K6a-32"), absentOption: "Already there", valueMap: choices({ "Already there": "already_there", "Slides in": "slides" }),
@@ -334,7 +340,6 @@ export const spec: SpecFile = {
     "part-slides/action/when-the-slides-finish": "NEEDS: a stored completion action for this slide deck.",
     "part-foldout/style/title-size": "NEEDS: a stored fold-out title size.",
     "part-foldout/style/line-colour": "NEEDS: a stored fold-out line colour.",
-    "part-sticky/style/background": "NEEDS: a K6a-19 mapping for Fades into the page.",
     "part-sticky/style/leave-room-so-nothing-is-covered-footer-last-part-phone-edge":
       "NEEDS: a default-on toggle for K6a-31. The renderer needs boolean value mappings, while conformance rejects mapped labels on this toggle without options.",
     ...containerPending("part-card"),

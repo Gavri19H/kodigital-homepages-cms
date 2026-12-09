@@ -1,3 +1,4 @@
+import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
 import { std } from "../../engine";
 import type { ScalarBinding, WidgetBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
@@ -35,9 +36,16 @@ const labelModes = [
 const hasShape = { control: shape, equals: shapes.map(choice => choice.option) };
 const hasLabels = { control: labels, equals: labelModes.map(choice => choice.option) };
 
-const chartValidator = "NEEDS: L7a-10 (validator)";
-const lineStyleValidator = "NEEDS: L7a-11 (validator) + L4-20 (classic readLine keeps new line keys)";
-const lineTimingValidator = "NEEDS: L7a-10 + L4-20";
+function chartField(id: string, choices?: Record<string, string>): ScalarBinding {
+  const key = KEYS_7A.find(def => def.id === id);
+  if (!key || key.record !== "part-type:Visual") throw new Error("Missing line chart key " + id);
+  return {
+    kind: "scalar", owner: "part", forTypes: ["Visual"], key: key.id, path: key.path,
+    ...(key.drawnStart !== undefined && { seed: "drawn" }),
+    ...(choices ? { valueMap: Object.entries(choices).map(([option, stored]) => ({ option, stored })) } : { absentOption: "" }),
+    ...(key.path.startsWith("props.line.") && { showIf: hasShape }),
+  };
+}
 const endpointColours = "NEEDS: separate theme-role overrides for the two gradient stops. The drawer uses the chart theme's bad and good colours.";
 
 export const part: EntrySpecPart = {
@@ -57,11 +65,25 @@ export const part: EntrySpecPart = {
     [axis + "start-label"]: existing("props.axis_ticks.start_label", { absentOption: "" }),
     [axis + "goal-label"]: existing("props.axis_ticks.goal_label", { absentOption: "" }),
     [axis + "week-word"]: existing("props.axis_ticks.week_word", { absentOption: "" }),
+    // dynamic/l6/visual-model.ts:539–543. These fields also work on a chart without an explicit line.
+    [entry + "/content/note-under-the-chart"]: chartField("K7a-06"),
+    [entry + "/style/height"]: chartField("K7a-11", { Short: "short", Medium: "medium", Tall: "tall" }),
+    [entry + "/style/grid-lines"]: chartField("K7a-12", { None: "none", Light: "light", Dashed: "dashed" }),
     [values]: { kind: "widget", owner: "part", widget: "values", covers: [values], owns: ["props.dyn.vars"] },
     // admin/leadgen/dynamic/l6/inspector-script.ts:346–348 clears a blank accessible title.
     [entry + "/content/accessibility/described-for-screen-readers-as"]: existing("props.title", { absentOption: "" }),
     // dynamic/l6/visual-model.ts:273,279–280 requires all three fields to remain explicit on an authored line.
     [shape]: existing("props.line.shape", { valueMap: shapes, showIf: hasLabels }),
+    // visual-model.ts:306–309,320–321. The classic collector merges edits into the saved line
+    // (admin/leadgen/dynamic/l6/inspector-kinds-script.ts:738–752).
+    [entry + "/style/point-labels"]: chartField("K7a-07", { Bubble: "bubble", "Plain text": "plain_text" }),
+    [entry + "/style/point-markers"]: chartField("K7a-08", { Dot: "dot", Ring: "ring", None: "none" }),
+    [entry + "/style/middle-points"]: chartField("K7a-09", { "Line colour": "line_colour", Grey: "grey" }),
+    [entry + "/style/side-label"]: chartField("K7a-10"),
+    [entry + "/animation/points-and-labels"]: chartField("K7a-15", {
+      "Pop in as the line reaches them": "with_line", "All at the end": "at_end",
+    }),
+    [entry + "/animation/callout"]: chartField("K7a-14", { "Pops in after the line": "after_line", "With the line": "with_line" }),
     [entry + "/style/fill-under-the-line"]: existing("props.line.area", { showIf: hasShape }),
     [entry + "/style/colour-changes-from-start-to-end"]: existing("props.line.gradient", { showIf: hasShape }),
     // dynamic/l6/visual-model.ts:262–263 validates seconds. client/core.ts:340 uses the part's duration.
@@ -83,23 +105,14 @@ export const part: EntrySpecPart = {
     // Check 4 samples a line without annotations. A text-only annotation is invalid without point/after (visual-model.ts:281–286).
     [entry + "/content/callout-text"]: "BLOCKED BY ENGINE GAP L1-G4-11",
     [entry + "/content/zone-label"]: "BLOCKED BY ENGINE GAP L1-G4-11",
-    [entry + "/content/note-under-the-chart"]: chartValidator,
     [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions to apply and save a Visual look.",
     [entry + "/style/start-colour"]: endpointColours,
     [entry + "/style/end-colour"]: endpointColours,
-    [entry + "/style/point-labels"]: lineStyleValidator,
-    [entry + "/style/height"]: chartValidator,
-    [entry + "/style/grid-lines"]: chartValidator,
-    [entry + "/style/point-markers"]: lineStyleValidator,
-    [entry + "/style/middle-points"]: lineStyleValidator,
-    [entry + "/style/side-label"]: lineStyleValidator,
     [entry + "/style/card-around-it"]: "NEEDS: a Studio action to wrap or unwrap the selected chart in a CardPanel.",
     [entry + "/style/more-placement/side-by-side-with-the-next-part"]: "NEEDS: the Studio layout action that puts both neighbouring parts in the same row.",
     [entry + "/style/more-placement/pull-up-over-the-part-above"]: "NEEDS: pull_up support for Visual. The registered option group accepts containers.",
     [entry + "/style/look-for-the-whole-funnel"]: "NEEDS: a Line chart target for the funnel look actions.",
     [entry + "/animation/line-draws"]: "NEEDS: an instant-draw setting on a line Visual. Its fill duration is at least 0.2 seconds.",
-    [entry + "/animation/points-and-labels"]: lineTimingValidator,
-    [entry + "/animation/callout"]: lineTimingValidator,
     [entry + "/action/when-it-finishes"]: "NEEDS: a completion action with a screen or pop-up destination. Section visual timing supports advance and unlock.",
     [entry + "/action/redraws-at-once-when-an-answer-on-this-screen-changes"]: "NEEDS: a stored redraw choice. The chart refreshes automatically on an answer change.",
     [entry + "/action/events-it-sends"]: "NEEDS: a link to the selected funnel's Event plan in its Connectors tab.",

@@ -1,6 +1,7 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
 import { RATING_DEFAULTS } from "../../../../../public/leadgen/dynamic/l6/rating";
 import { std } from "../../engine";
+import type { ScalarBinding } from "../../types";
 import type { EntrySpecPart } from "./shared";
 
 const entry = "part-rating";
@@ -10,6 +11,13 @@ const avatarValue = `${entry}/content/value`;
 const values = `${entry}/content/values-from-answers`;
 const countUp = KEYS_7A.find(key => key.id === "K7a-19");
 if (!countUp || countUp.record !== "part") throw new Error("Missing Rating count-up key K7a-19");
+
+function ratingKey(id: string): ScalarBinding {
+  const key = KEYS_7A.find(def => def.id === id);
+  if (!key || key.record !== "part-type:Rating") throw new Error("Missing Rating key " + id);
+  return { kind: "scalar", owner: "part", forTypes: ["Rating"], key: key.id, path: key.path,
+    ...(key.drawnStart !== undefined && { seed: "drawn" }) };
+}
 
 export const part: EntrySpecPart = {
   entry,
@@ -26,6 +34,24 @@ export const part: EntrySpecPart = {
       config: { groupKey: "l6_rating" },
     },
     [values]: { kind: "widget", widget: "values", covers: [values], owns: ["props.dyn.vars"] },
+    // dynamic/l6/rating.ts:133–135,141–143,169–171.
+    [entry + "/content/score"]: { ...ratingKey("K7a-42"), absentOption: "" },
+    [entry + "/content/line-under-the-stars"]: { ...ratingKey("K7a-43"), absentOption: "" },
+    [entry + "/style/laurel-badge-text"]: { ...ratingKey("K7a-45"), absentOption: "" },
+    // dynamic/l6/rating.ts:145–151.
+    [entry + "/style/size"]: {
+      ...ratingKey("K7a-47"), absentOption: "Medium", valueMap: [
+        { option: "Small", stored: "small" }, { option: "Medium", stored: "medium" }, { option: "Large", stored: "large" },
+      ],
+    },
+    [entry + "/style/alignment"]: {
+      ...ratingKey("K7a-48"), absentOption: "Left", valueMap: [{ option: "Left", stored: "left" }, { option: "Centre", stored: "centre" }],
+    },
+    // dynamic/l6/rating.ts:159–167.
+    [entry + "/animation/stars-fill"]: {
+      ...ratingKey("K7a-49"), valueMap: [{ option: "One by one", stored: "one_by_one" }, { option: "At once", stored: "at_once" }],
+    },
+    [entry + "/animation/takes"]: { ...ratingKey("K7a-50"), number: { min: 0.2, max: 60, step: 0.1 } },
     // l3/options.ts:161–174 accepts {} to enable count-up and preserves authored timing options.
     [`${entry}/animation/score-counts-up`]: {
       kind: "scalar", owner: countUp.record, forTypes: ["Rating"], key: countUp.id, path: countUp.path,
@@ -33,24 +59,17 @@ export const part: EntrySpecPart = {
     },
   },
   pendingReasons: {
-    [`${entry}/content/score`]: "NEEDS: L7a-17 (K7a-42 score).",
-    [`${entry}/content/line-under-the-stars`]: "NEEDS: L7a-17 (K7a-43 line under the stars).",
-    [`${entry}/content/avatar-shows`]: "NEEDS: L7a-15 (K7a-51 picture) and an editor to switch between letter, variable and picture with the operator’s chosen value.",
-    [`${entry}/content/store-badges`]: "NEEDS: L7a-18 (K7a-44) and L4-03b for store/score rows.",
+    [`${entry}/content/avatar-shows`]: "NEEDS: L1-G4-21. K7a-51 requires a picked picture, letter or variable when switching the avatar source.",
+    [`${entry}/content/store-badges`]: "NEEDS: L1-G4-22. K7a-44 rows require a distinct picked store (App Store or Google Play) and its score (l6/rating.ts:51–72).",
     [`${entry}/content/advanced/saved-looks`]: "NEEDS: Studio actions to apply and save a Rating look.",
-    [`${entry}/style/look`]: "NEEDS: L7a-16 and L7a-17 (K7a-46). Rating currently accepts Stars, Avatar and stars, and Avatar only.",
-    [`${entry}/style/laurel-badge-text`]: "NEEDS: L7a-16 (K7a-45).",
+    [`${entry}/style/look`]: "NEEDS: L1-G4-21. Switching K7a-46 to an avatar look on the default Rating also requires a picked avatar (l6/rating.ts:153–157).",
     [`${entry}/style/star-colour`]: "NEEDS: a Rating theme-role option for “Pick a theme colour”. The stored colour accepts success and accent.",
-    [`${entry}/style/size`]: "NEEDS: L7a-17 (K7a-47).",
-    [`${entry}/style/alignment`]: "NEEDS: L7a-15 (K7a-48).",
     [`${entry}/style/card-around-it`]: "NEEDS: a Studio action to put the Rating inside a CardPanel and take it out.",
     [`${entry}/style/more-placement/height`]: "NEEDS: a placement editor for the custom height measured by dragging the edge.",
     [`${entry}/style/more-placement/side-by-side-with-the-next-part`]: "NEEDS: a placement action to put this part and its neighbour in the same row.",
     // l3/options.ts:12,567 restricts pull_up to containers.
     [`${entry}/style/more-placement/pull-up-over-the-part-above`]: "NEEDS: a pull-up setting that the Rating validator accepts. The existing group applies only to containers.",
     [`${entry}/style/look-for-the-whole-funnel`]: "NEEDS: a Rating destination in FUNNEL_DEFAULT_TARGETS for this funnel’s look.",
-    [`${entry}/animation/stars-fill`]: "NEEDS: L7a-16 (K7a-49).",
-    [`${entry}/animation/takes`]: "NEEDS: L7a-16 (K7a-50).",
     // l4/button-action.ts:45–52,116–123 validates the destination; l4/button-inspector.ts:489 targets ContinueButton.
     [`${entry}/action/on-tap`]: "NEEDS: a Rating button_action editor for Nothing, Open a pop-up and Open a link with its destination.",
   },
