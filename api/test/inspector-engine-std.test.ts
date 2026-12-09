@@ -211,7 +211,10 @@ describe("shared inspector bindings", () => {
       const laneBindings = Object.entries(spec.bindings).filter(([id]) => !sharedIds.has(id));
       const bindings = { ...Object.fromEntries(laneBindings), ...shared };
       const claimed = new Set([...Object.keys(bindings), ...claimedIds(bindings)]);
-      return { ...spec, bindings, pending: allControlsOf(spec.entries).filter(id => !claimed.has(id)) };
+      // contract C9, L3-17 (L1-INT3-1)
+      const pendingReasons = { ...spec.pendingReasons };
+      for (const id of sharedIds) delete pendingReasons[id];
+      return { ...spec, bindings, pending: allControlsOf(spec.entries).filter(id => !claimed.has(id)), pendingReasons };
     });
     const problems = checkConformance({ catalogue: CATALOGUE, specs, widgets: inspectorWidgets(), keys: ALL_KEYS, liveSections: [] });
     const mappedEntries = new Set(TYPE_MAPS.flatMap(map => Object.values(map)));
