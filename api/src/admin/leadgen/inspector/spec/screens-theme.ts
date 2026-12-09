@@ -34,6 +34,22 @@ const entries = [
 ] as const;
 
 const bindings: Record<string, Binding> = {
+  "part-defaults/shapes/corners": {
+    kind: "scalar", owner: "theme", key: "K8a-20",
+    // Picking a picture clears the exact radius, which otherwise takes precedence.
+    path: "dyn.shape.radius_px",
+    valueMap: ["Square", "Soft", "Rounded", "Round", "Pill"].map(option => ({
+      option, stored: option.toLowerCase(), path: "dyn.shape.corners",
+    })),
+  },
+  "part-defaults/shapes/corners-exact-the-same-stored-corner-as-corners-above-in-px": {
+    kind: "scalar", owner: "theme", key: "K8a-20", path: "dyn.shape.radius_px",
+    number: { min: 0, max: 48 },
+  },
+  "part-defaults/shapes/borders": {
+    kind: "scalar", owner: "theme", key: "K8a-20", path: "dyn.shape.border",
+    valueMap: ["None", "Thin", "Medium", "Thick"].map(option => ({ option, stored: option.toLowerCase() })),
+  },
   "part-defaults/motion/btns-5": { kind: "action", action: "replay-motion" },
 };
 
