@@ -62,6 +62,7 @@ export function renderPlans(
   };
   const tabs = look === "tabs";
   const addon = props.mode === "one_tap";
+  const buyCards = look === "cards" && !addon;
   const selectedAttr = tabs ? "aria-selected" : "aria-checked";
   const group = appendElement(host, "div");
   group.className = "l9-plans l9-" + look;
@@ -84,11 +85,12 @@ export function renderPlans(
     host.querySelector<HTMLElement>("[" + selectedAttr + "=true]")?.focus();
   }
 
-  function part(parent: HTMLElement, name: string, text?: string, tag: "b" | "s" | "span" = "span"): void {
+  function part(parent: HTMLElement, name: string, text?: string, tag: "b" | "s" | "span" = "span") {
     if (!text) return;
     const el = appendElement(parent, tag);
     el.setAttribute("data-l9-" + name, "");
     el.textContent = format(text);
+    return el;
   }
 
   products.forEach((product, index) => {
@@ -129,7 +131,8 @@ export function renderPlans(
     // A plan's own ribbon text wins over the Checkout's single Most popular ribbon.
     const popular = item.ribbon ?? (props.most_popular === key ? props.popular_text ?? "Most popular" : undefined);
     const ribbons = addon && (popular || badge) ? span(details, "l9-ribbons") : details;
-    part(ribbons, "popular", popular, "b");
+    if (buyCards) part(ribbons, "popular", popular)?.classList.add("lg-badge");
+    else part(ribbons, "popular", popular, "b");
     if (addon) part(ribbons, "badge", badge);
 
     const row = span(details, "l9-row");

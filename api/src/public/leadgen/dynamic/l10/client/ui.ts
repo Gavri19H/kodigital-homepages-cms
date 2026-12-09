@@ -4,7 +4,8 @@ const role = (name: string) => "var(--lg-role-" + name + ",var(--lg-dyn-role-" +
 
 export function stylePaymentButton(node: HTMLButtonElement) {
   node.style.cssText = `font:inherit;color:${role("button_primary_text")};background:${role("button_primary_bg")};` +
-    "border-radius:var(--lg-dyn-checkout-radius,var(--lg-radius-md));" +
+    "border:0;border-radius:var(--lg-dyn-checkout-radius,var(--lg-radius-md));" +
+    "box-sizing:border-box;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;" +
     "padding:var(--lg-dyn-checkout-padding,var(--lg-space-sm)) var(--lg-dyn-checkout-padding-x,var(--lg-space-md))";
 }
 
@@ -23,10 +24,13 @@ function button(parent: HTMLElement, name: string, label: string): HTMLButtonEle
 }
 
 export function feedback(parent: HTMLElement, retryLabel: string) {
-  const alert = append(parent, "div", "error");
+  const group = append(parent, "div", "feedback");
+  group.style.cssText = "min-width:0;padding-block-start:var(--lg-space-md);overflow-wrap:anywhere";
+  const alert = append(group, "div", "error");
   alert.setAttribute("role", "alert");
   alert.style.color = "var(--lg-dyn-checkout-error,var(--lg-role-error,currentColor))";
-  const again = button(parent, "retry", retryLabel);
+  const again = button(group, "retry", retryLabel);
+  again.style.marginBlockStart = "var(--lg-space-sm)";
   let retry: (() => void) | undefined;
   again.addEventListener("click", () => {
     const action = retry;
@@ -36,15 +40,15 @@ export function feedback(parent: HTMLElement, retryLabel: string) {
   function clearError() {
     retry = undefined;
     alert.textContent = "";
-    alert.hidden = again.hidden = true;
+    group.hidden = alert.hidden = again.hidden = true;
   }
   clearError();
   return {
     clearError,
     showError(message: string, action?: () => void) {
       retry = action;
+      group.hidden = alert.hidden = false;
       alert.textContent = message;
-      alert.hidden = false;
       again.hidden = !action;
     },
   };
@@ -53,7 +57,8 @@ export function feedback(parent: HTMLElement, retryLabel: string) {
 export function createPayUI(el: HTMLElement, text: PaymentText) {
   el.textContent = "";
   const form = append(el, "div", "form");
-  form.style.cssText = "display:grid;min-width:0;padding-block-start:var(--lg-space-md);gap:var(--lg-space-md)";
+  form.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr);min-width:0;overflow-wrap:anywhere;" +
+    "padding-block-start:var(--lg-space-md);gap:var(--lg-space-md)";
   const express = append(form, "div", "express");
   const payment = append(form, "div", "card");
   const total = append(form, "div", "total");
