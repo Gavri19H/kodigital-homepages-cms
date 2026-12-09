@@ -5,6 +5,7 @@ import { typeMap as questionTypes } from "../src/admin/leadgen/inspector/spec/pa
 import { typeMap as contentTypes } from "../src/admin/leadgen/inspector/spec/parts-content";
 import { typeMap as layoutTypes } from "../src/admin/leadgen/inspector/spec/parts-layout";
 import { typeMap as motionTypes } from "../src/admin/leadgen/inspector/spec/parts-motion";
+import { typeMap as offerTypes } from "../src/admin/leadgen/inspector/spec/parts-offers";
 import type { SpecFile } from "../src/admin/leadgen/inspector/types";
 
 describe("inspector spec registry", () => {
@@ -26,13 +27,15 @@ describe("inspector spec registry", () => {
     }
   });
 
-  it("exposes the five parts type maps for entryForNode", () => {
-    expect(TYPE_MAPS).toHaveLength(5);
+  // contract part-plan-cards, L9a-36
+  it("exposes the six parts type maps for entryForNode", () => {
+    expect(TYPE_MAPS).toHaveLength(6);
     expect(TYPE_MAPS[0]).toBe(buttonTypes);
     expect(TYPE_MAPS[1]).toBe(questionTypes);
     expect(TYPE_MAPS[2]).toBe(contentTypes);
     expect(TYPE_MAPS[3]).toBe(layoutTypes);
     expect(TYPE_MAPS[4]).toBe(motionTypes);
+    expect(TYPE_MAPS[5]).toBe(offerTypes);
   });
 
   it.each(["3", "4"] as const)("rejects a repeated entry from lanes 3 and %s", lane => {

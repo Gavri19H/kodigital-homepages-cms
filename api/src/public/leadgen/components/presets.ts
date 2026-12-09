@@ -38,6 +38,7 @@ import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
 import { TILE_SIZE_PX, type TileSize } from "../dynamic/l2/shared/media-markup";
 import { dynComponents, dynOptionGroups } from "../dynamic/registry";
+import { isHiddenPart } from "../dynamic/f/hidden-option";
 import { COMPONENT_CATALOG } from "./registry";
 import type { ComponentType } from "./registry";
 import {
@@ -54,9 +55,12 @@ import {
   isIsoDate,
   isLayoutContainerType,
   isQuestionGridType,
+  LEADGEN_GAP_TOKENS,
   LEADGEN_MAX_CONTAINER_DEPTH,
   LEADGEN_NODE_BORDER_COLOR_ROLES,
   LEADGEN_NODE_CORNERS,
+  LEADGEN_PANEL_BACKGROUNDS,
+  LEADGEN_STACK_ALIGNS,
   parsePhoneMaskPattern,
   resolveFieldSize,
 } from "./content-schema";
@@ -5400,9 +5404,17 @@ export function renderStack(
   const alignProp = propStr(node, "align");
   const align =
     alignProp === "start" || alignProp === "center" || alignProp === "end" ? alignProp : "stretch";
+  const stackStyle: Record<string, string> = { gap: stackGapValue(design, propStr(node, "gap")) };
+  const background = propStr(node, "background");
+  if (background && LEADGEN_PANEL_BACKGROUNDS.some(value => value === background)) {
+    stackStyle.background = cardPanelBackgroundValue(design, background);
+    stackStyle.border = design.cardPanel.border;
+    stackStyle["border-radius"] = cardPanelRadiusValue(design, undefined);
+    stackStyle.padding = cardPanelPaddingValue(design, undefined);
+  }
   return (
     `<div class="lg-stack"${hydration(node)} data-direction="${direction}" data-align="${align}"` +
-    style({ gap: stackGapValue(design, propStr(node, "gap")) }) +
+    style(stackStyle) +
     `>` +
     renderNodes(containerChildren(node), design, depth + 1, state, partId) +
     `</div>`
@@ -5438,9 +5450,8 @@ export function renderGridContainer(
   );
 }
 
-// Columns (§8.5): ratio preset + mobile stacking — both data attributes; the
-// grid-template per ratio and the mobile stack collapse live entirely in the
-// scoped chrome CSS (no inline style at all).
+// Ratio, mobile stacking and desktop width use the scoped Columns CSS.
+// Only a picked alignment or gap adds an inline grid declaration.
 export function renderColumns(
   node: LeadgenComponentNode,
   design: DefaultFunnelDesign,
@@ -5453,8 +5464,11 @@ export function renderColumns(
   const ratio =
     ratioProp === "60/40" || ratioProp === "40/60" || ratioProp === "70/30" ? ratioProp : "50/50";
   const mobile = propStr(node, "mobile") === "keep" ? "keep" : "stack";
+  const align = LEADGEN_STACK_ALIGNS.find(value => value === node.props?.align);
+  const gap = LEADGEN_GAP_TOKENS.find(value => value === node.props?.gap);
   return (
-    `<div class="lg-columns"${hydration(node)} data-ratio="${ratio}" data-mobile="${mobile}">` +
+    `<div class="lg-columns"${hydration(node)} data-ratio="${ratio}" data-mobile="${mobile}"` +
+    style({ "align-items": align, gap: gap && stackGapValue(design, gap) }) + ">" +
     renderNodes(containerChildren(node), design, depth + 1, state, partId) +
     `</div>`
   );
@@ -5798,6 +5812,9 @@ export function renderComponent(
   state?: SectionRenderState,
   partId?: SectionPartId,
 ): string {
+  // K2-01 (L2-41): a part stored as hidden on this screen is left off the page; its text stays
+  // stored. Data gate: no live part stores props.dyn.hidden, so their markup is unchanged.
+  if (isHiddenPart(raw)) return "";
   return withServerAttrs(raw, renderComponentMarkup(raw, design, depth, state, partId));
 }
 
@@ -6417,6 +6434,7 @@ function renderContainerWrapper(
   depth: number,
   inner: string,
 ): string {
+  if (isHiddenPart(node)) return ""; // K2-01: a hidden group stays off the preview too
   const empty = withServerAttrs(node, renderComponentMarkup({ ...node, children: [] }, design, depth));
   if (empty === "") return "";
   const closer = node.type === "BackgroundPanel" ? "</div></div>" : "</div>";

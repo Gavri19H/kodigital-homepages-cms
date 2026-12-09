@@ -110,7 +110,8 @@ it("registers Flow and renders the labelled controls, empty link list and status
   expect(tab).toMatchObject({ lane: "l12", key: "flow", label: "Flow" });
   const document = miniDocument(await render());
   const panel = document.querySelector('section[data-l12-flow][data-quote-id="41"]')!;
-  expect(panel.querySelector("h3")?.textContent).toBe("Links to a screen");
+  // contract fn-visits, L10-19
+  expect(panel.querySelector("h3")?.textContent).toBe("Progress");
   expect(panel.querySelector("[data-l12-links]")?.children).toHaveLength(0);
   expect(panel.querySelectorAll("[data-l12-link]")).toHaveLength(0);
   expect(panel.querySelector('p[data-l12-status][role="status"]')?.textContent).toBe("");
@@ -171,7 +172,8 @@ it("adds screen and audience picks, updates each site's read-only link, copies i
   const who = field(row, "Who can open it");
   expect(options(screen)).toEqual([["lgs_goal", "Goal"], ["lgs_paywall", "<b>Paywall</b>"]]);
   expect(screen.querySelector("b")).toBeNull();
-  expect(options(who)).toEqual([["returning", "A returning visitor"], ["anyone", "Anyone"]]);
+  // contract fn-visits, L10-19
+  expect(options(who)).toEqual([["returning", "Returning visitors"], ["anyone", "Anyone"]]);
   expect(who.value).toBe("returning");
   expect(row.querySelector("#" + who.getAttribute("aria-describedby"))?.textContent).toBe(audienceHelp);
   const links = namedFields(row, "Link");

@@ -127,7 +127,7 @@ function refreshAnswer(key: string): void {
         break;
       }
       vars.at = target as Element;
-      const text = formatRef(ref, span.format, vars, config, span.fallback);
+      const text = formatRef(ref, span.format, vars, config, span.fallback, span.round);
       vars.at = 0;
       if (el.textContent !== text) el.textContent = text;
     }

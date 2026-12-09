@@ -626,6 +626,24 @@ export async function createThemeHandler(c: AdminContext): Promise<Response> {
   const { value, errors } = validateThemeBody(body);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
 
+  // The library posts a full source record. Its id is never reused. Refuse
+  // a lossy copy when this version of the validator cannot store a field.
+  if (typeof body.id === "string") {
+    const stored: Record<string, unknown> = value;
+    const missing: string[] = [];
+    for (const [key, group] of Object.entries(body)) {
+      if (key === "id") continue;
+      const saved = stored[key];
+      if (saved === undefined) missing.push(key);
+      else if (isRecord(group) && isRecord(saved)) {
+        for (const field of Object.keys(group)) {
+          if (!Object.hasOwn(saved, field)) missing.push(`${key}.${field}`);
+        }
+      }
+    }
+    if (missing.length) return c.json({ error: `This library cannot copy these settings yet: ${missing.join(", ")}.` }, 400);
+  }
+
   const existing = await readThemeRecords(c.env.CACHE);
   const id = mintThemeId(value.name, new Set(Object.keys(existing)));
   const record: ThemeRecord = { id, ...value };
@@ -649,7 +667,9 @@ export async function updateThemeHandler(c: AdminContext): Promise<Response> {
   const { value, errors } = validateThemeBody(body, current);
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
 
-  const record: ThemeRecord = { id, ...value };
+  const record: ThemeRecord = Object.keys(body).length === 1 && body.name !== undefined
+    ? { ...current, name: value.name }
+    : { id, ...value };
   if (JSON.stringify(current) === JSON.stringify(record)) {
     return c.json({ item: current, items: Object.values(existing) });
   }

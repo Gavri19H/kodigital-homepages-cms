@@ -1,3 +1,6 @@
+import { containsPlaceholder, PLACEHOLDER_SAVE_ERROR } from "../../../ai/site-audience";
+import { validateSection } from "../../../leadgen/sections";
+import { validateOfferCreate } from "../../../leadgen/validation";
 import { LEADGEN_THEME_ROLES, REQUIRED_FIELDS, validateSectionContent } from "../../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG, type ComponentType } from "../../../public/leadgen/components/registry";
 import { validateFrameConfig } from "../../../public/leadgen/designs/frames";
@@ -5,9 +8,14 @@ import { isThemeIdRef, validateTheme, type ThemeRecord } from "../../../public/l
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import type { KeyDef } from "../../../public/leadgen/dynamic/keys";
 import { defaultVisualProps, type VisualKind } from "../../../public/leadgen/dynamic/l6/visual-model";
+import { CHECKOUT_DEFAULTS } from "../../../public/leadgen/dynamic/l9/model";
 import { dynComponents, dynOptionGroups, dynQuoteAreas, dynSectionFields } from "../../../public/leadgen/dynamic/registry";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
+import { ALLOWED_SETTINGS_KEYS, validateScriptField } from "../../../settings/custom-html";
+import { asIntId, buildAuctionSettings, DEFAULT_SETTINGS as auctionDefaults, trimmedString } from "../auctions-handlers";
 import { dynLibraryTiles } from "../dynamic/slots";
+import { collectScalarUpdates } from "../offers-handlers";
+import { ADD_PART_TYPES } from "../studio/add-part";
 import { validateThemeBody } from "../themes-handlers";
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { entryForNode } from "./engine";
@@ -41,12 +49,17 @@ type Report = (check: ConformanceProblem["check"], lane: ExecLane | null, entry:
   control: ControlId | null, message: string) => void;
 type Fields = Record<string, unknown>;
 type Part = Fields & { type: string; props?: Fields };
-type Sample = { node: Part; content: Fields; nodePath: string };
+type Sample = { node: Part; content: Fields; nodePath: string; mapKey?: string };
 type LivePart = Sample & { entry: string | null; location: string };
 type Selection = { input: unknown; stored: unknown; path: string };
 
 function isObject(value: unknown): value is Fields {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// Compare registry list suffixes as binder segments so each row is a dot-delimited child of its list.
+function canonicalPath(path: string): string {
+  return path.replace(/\[\](?=\.|\[\]|$)/g, ".$row");
 }
 
 function readPath(record: unknown, path: string): unknown {
@@ -196,9 +209,18 @@ function selections(binding: ScalarBinding, control: CatalogueControl): Selectio
     .map(input => ({ input, stored: input, path }));
 }
 
+function mergeProps(base: Fields, overrides: Fields): Fields {
+  const props = { ...base, ...overrides };
+  for (const [key, value] of Object.entries(overrides)) {
+    const previous = base[key];
+    if (isObject(previous) && isObject(value)) props[key] = mergeProps(previous, value);
+  }
+  return props;
+}
+
 // For types absent from the copy, start with the fields used by the Studio's makeNode.
 // The section validator still decides acceptance.
-function sampleForType(type: string, mapKey: string): Sample {
+function sampleForType(type: string, mapKey: string, entry: string, tileProps?: Fields): Sample {
   let node: Part = { type, question_id: "conformance" };
   if (Object.hasOwn(REQUIRED_FIELDS, type)) {
     const required = REQUIRED_FIELDS[type as ComponentType];
@@ -224,14 +246,29 @@ function sampleForType(type: string, mapKey: string): Sample {
   if (type === "Visual") {
     const kind = path === "props.kind" && typeof value === "string" ? value : "line";
     node.props = defaultVisualProps(kind as VisualKind);
+  } else if (type === "Checkout") {
+    // A saved Checkout needs a source. Its Show defaults also type the boolean routing predicate.
+    node.props = { ...CHECKOUT_DEFAULTS, source: { offer: "lgpo_01ARZ3NDEKTSV4RRFFQ69G5FAV" } };
   } else if (type === "BigNumber") {
     ensureDynamicRegistered();
     node.props = dynLibraryTiles().find(tile => tile.defaultType === type)?.defaultProps;
   }
+  if (tileProps) node.props = mergeProps(node.props ?? {}, tileProps);
   if (path) {
     const stored = readPath(node, path);
     if (value === true) {
-      if (stored == null || stored === false) node = withValue(node, path, true);
+      if (stored == null || stored === false) {
+        const tile = ADD_PART_TYPES[entry];
+        const defaults = tile?.defaultProps;
+        // The tile may supply siblings required by its discriminator, such as the icon list's body text role.
+        if (tile?.type === type && defaults) node.props = { ...defaults, ...node.props };
+        const initial = readPath({ props: defaults }, path);
+        node = withValue(node, path, initial == null || initial === false ? true : initial);
+        // studio/add-part.ts:457–463 fills the required right picture after the operator picks it.
+        if (entry === "part-beforeafter" && path === "props.dyn.compare") {
+          node = withValue(node, path + ".right", "conformance/after.webp");
+        }
+      }
     } else if (stored === undefined || String(stored) !== value) {
       // Equality compares String(stored), but the component validator still expects its stored type.
       let replacement: string | number | boolean = value;
@@ -244,7 +281,7 @@ function sampleForType(type: string, mapKey: string): Sample {
       node = withValue(node, path, replacement);
     }
   }
-  return { node, content: { components: [node] }, nodePath: "components.0" };
+  return { node, content: { components: [node] }, nodePath: "components.0", mapKey };
 }
 
 function samplesForEntry(entry: string, types: readonly string[], allowUnmapped = false): Sample[] {
@@ -255,7 +292,7 @@ function samplesForEntry(entry: string, types: readonly string[], allowUnmapped 
     const keys = entryKeys.filter(key => key === type || key.startsWith(type + ":") || key.startsWith(type + "?"));
     if (!keys.length && !allowUnmapped && entryForNode({ type }) !== entry) continue;
     for (const key of keys.length ? keys : [type]) {
-      const sample = sampleForType(type, key);
+      const sample = sampleForType(type, key, entry);
       // An explicit forTypes also serves views with no type-map key, even if the primary panel owns this type's route.
       if ((allowUnmapped && !keys.length) || entryForNode(sample.node) === entry) samples.push(sample);
     }
@@ -306,10 +343,55 @@ function checkStoredValues<T extends Fields>(binding: ScalarBinding, control: Ca
   }
 }
 
+function checkOfferField(edited: Fields, path: string): string | undefined {
+  // Supply the other required create fields underneath the probe. A provider with a static bid
+  // lets either calls_provider_api or bid_source change independently (validation.ts:225).
+  const { errors, value } = validateOfferCreate({
+    offer_name: "Conformance", activity: "quote_funnel", vertical: "auto", placements: ["conformance"],
+    conversion_tracking_method: "s2s_postback", offer_type: "cpl", calls_provider_api: true,
+    bid_source: "static", cap_enabled: false, ...edited,
+  });
+  if (value === null) return Object.values(errors)[0];
+  if (Object.hasOwn(value, path)) return;
+
+  // Status and the other PATCH-only scalars use the offer editor's field checks (offers-handlers.ts:1166).
+  const updates = collectScalarUpdates(edited, errors);
+  return Object.values(errors)[0] ?? (updates.has(path) ? undefined : `Unknown offer field ${path}`);
+}
+
+function checkSplitField(edited: Fields, path: string): string | undefined {
+  // The split save checks its name and attribution separately from settings (auctions-handlers.ts:502-522).
+  if (path === "auction_name") return trimmedString(edited[path]) === null ? "auction_name is required" : undefined;
+  if (path === "quote_id" || path === "funnel_id" || path === "funnel_variant_id") {
+    const id = asIntId(edited[path]);
+    if (typeof id === "symbol" || (id === null && path === "quote_id")) return `${path} must be an integer id`;
+    return;
+  }
+  const { errors, value } = buildAuctionSettings(edited, auctionDefaults);
+  return Object.values(errors)[0] ?? (Object.hasOwn(value, path) ? undefined : `Unknown split setting ${path}`);
+}
+
+function checkSiteSetting(edited: Fields, path: string): string | undefined {
+  if (!ALLOWED_SETTINGS_KEYS.has(path)) return `unknown setting key: '${path}'`;
+  const value = edited[path];
+  if (typeof value !== "string") return `value for '${path}' must be a string`;
+  // PATCH /api/admin/settings checks placeholders on these four site texts (admin/api.ts:673,721).
+  if (["site_name", "audience", "tagline", "site_description"].includes(path) && containsPlaceholder(value)) {
+    return PLACEHOLDER_SAVE_ERROR;
+  }
+  return validateScriptField(path, value).reason;
+}
+
 function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry: string,
   parts: readonly LivePart[], input: ConformanceInput): string | undefined {
   ensureDynamicRegistered();
   const owner = binding.owner;
+  if (owner === "offer") {
+    const split = binding.key.startsWith("existing:leadgen_auctions.") ||
+      (entry === "scr-traffic-split" && canonicalPath(binding.key) === canonicalPath("existing:" + binding.path));
+    return checkStoredValues(binding, control, [{}], split ? checkSplitField : checkOfferField);
+  }
+  if (owner === "site") return checkStoredValues(binding, control, [{}], checkSiteSetting);
   if (owner === "theme") {
     return checkStoredValues(binding, control, [savedThemeSample], edited => {
       const first = Object.entries(validateThemeBody(edited).errors)[0];
@@ -330,10 +412,21 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
     // Registry keys are relative to dyn_json. The Studio exposes that object as dyn and the timing column as continue_timing.
     const records: Fields[] = input.liveSections.filter(isObject).map(row => {
       const dyn = objectColumn(row, "dyn_json");
-      return { ...dyn, dyn, continue_timing: objectColumn(row, "continue_timing_json"), display_mode: row.display_mode };
+      return { ...dyn, ...row, dyn, design_overrides: objectColumn(row, "design_overrides_json"),
+        continue_timing: objectColumn(row, "continue_timing_json") };
     });
     return checkStoredValues(binding, control, records.length ? records : [{}], (edited, path) => {
       const [root, child] = path.split(".");
+      if (["section_name", "activity", "vertical"].includes(path) || root === "design_overrides") {
+        // PATCH merges the edited override bag over design_overrides_json before validateSection.
+        // Supply the other required fields when conformance runs without a copied row.
+        const { errors } = validateSection({
+          section_name: "Conformance", activity: "quote_funnel", vertical: "auto", headline_text: "Conformance",
+          content: { components: [{ type: "ContinueButton", question_id: "continue" }] },
+          ...edited, design_overrides_json: edited.design_overrides,
+        });
+        return Object.values(errors)[0];
+      }
       const key = root === "dyn" ? child : root;
       const field = dynSectionFields().find(def => def.key === key);
       if (!field) return `Unknown section field for ${path}`;
@@ -371,10 +464,24 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
     if (group && group.forTypes !== "*" && !group.forTypes.includes(node.type)) {
       return `${group.key} is unavailable on ${node.type}`;
     }
-    const issues = group
-      ? group.validate(readPath(node, "props.dyn." + group.key), node)
-      : validateSectionContent(withValue(sample.content, sample.nodePath, node)).errors;
-    return issues[0] && `${issues[0].code} at ${issues[0].path} on ${node.type}`;
+    function validate(candidate: Part): string | undefined {
+      const [issue] = group
+        ? group.validate(readPath(candidate, "props.dyn." + group.key), candidate)
+        : validateSectionContent(withValue(sample.content, sample.nodePath, candidate)).errors;
+      return issue && `${issue.code} at ${issue.path} on ${candidate.type}`;
+    }
+    const problem = validate(node);
+    if (!problem || sample.mapKey === undefined) return problem;
+
+    // Only a refused synthetic sample can borrow the entry's Studio defaults.
+    // Replay the same selection so a tile cannot replace the value under test.
+    const defaults = ADD_PART_TYPES[entry]?.defaultProps;
+    if (!defaults) return problem;
+    const seeded = sampleForType(sample.node.type, sample.mapKey, entry, defaults).node;
+    const paths = samplePaths(seeded, binding);
+    const targets = [...paths.values()];
+    if (!paths.has(binding.path) || !targets.includes(path)) return problem;
+    return validate(expectedSelection(seeded, targets, path, readPath(node, path)).record);
   });
 }
 
@@ -437,9 +544,10 @@ function checkLivePart(part: LivePart, lane: ExecLane, controls: ReadonlyMap<Con
     if (result.changed !== false || result.paths.length || !isUnchanged(state, result.record) ||
         JSON.stringify(result.record) !== original) {
       // Attribute an untouched change (including an unmatched stored value) to its actual binding.
+      const changedPaths = new Set(result.paths.map(canonicalPath));
       const affected = applicable.filter(([, b]) => {
         const paths = b.kind === "scalar" ? [...samplePaths(part.node, b).values()] : b.kind === "widget" ? b.owns : [];
-        return paths.some(path => result.paths.includes(path) ||
+        return paths.some(path => changedPaths.has(canonicalPath(path)) ||
           JSON.stringify(readPath(result.record, path)) !== JSON.stringify(readPath(part.node, path)));
       });
       for (const [id] of affected.length ? affected : applicable) issue(id, "Untouched collect did not preserve the original JSON and change state.");
@@ -546,7 +654,7 @@ export function checkConformance(input: ConformanceInput): ConformanceProblem[] 
     }
   }
 
-  const keys = new Map(input.keys.map(key => [key.id, key]));
+  const keys = new Map(input.keys.map(key => [key.id, { ...key, path: canonicalPath(key.path) }]));
   const widgets = new Set(input.widgets.map(widget => widget.id));
   const claims = new Map<ControlId, number>();
   const bound = new Set<ControlId>();
@@ -596,10 +704,16 @@ export function checkConformance(input: ConformanceInput): ConformanceProblem[] 
       try {
         const existing = binding.key.startsWith("existing:");
         const key = keys.get(binding.key);
-        const child = key !== undefined && binding.path.startsWith(key.path + ".");
-        if (!existing && (!key || (!child && key.path !== binding.path) || !recordMatches(key, binding, entry, id))) {
+        const bindingPath = canonicalPath(binding.path);
+        // The key catalogue names fields inside dyn_json relative to that column.
+        // The two dedicated section columns keep their top-level Studio paths.
+        const sectionDyn = key?.record === "section" && binding.owner === "section" && bindingPath.startsWith("dyn.") &&
+          !["dyn", "display_mode", "continue_timing"].includes(key.path.split(".")[0]!);
+        const storedPath = sectionDyn ? bindingPath.slice("dyn.".length) : bindingPath;
+        const child = key !== undefined && storedPath.startsWith(key.path + ".");
+        if (!existing && (!key || (!child && key.path !== storedPath) || !recordMatches(key, binding, entry, id))) {
           report(4, spec.lane, entry, id, `Key "${binding.key}" does not match ${binding.owner} at ${binding.path}.`);
-        } else if (existing || child) {
+        } else if (existing || child || sectionDyn) {
           const probe = child && key.record.startsWith("part-type:") && !binding.forTypes
             ? { ...binding, forTypes: [key.record.slice("part-type:".length)] } : binding;
           const problem = checkExisting(probe, control, entry, parts, input);

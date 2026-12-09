@@ -58,8 +58,9 @@ import {
   type LgAuctionResponse,
 } from "./auction-client";
 import { lgSearch, vehicleNames, vehicleQs, vehicleScan } from "./vehicle";
-/*LG_DYN*/ import type { LgDynRuntime, LgDynSection } from "../dynamic/client/hooks";
-import { validateValue } from "./validation";
+/*LG_DYN*/ import type { LgDynEngineApi, LgDynRuntime, LgDynSection } from "../dynamic/client/hooks";
+import { validateValue, type LgSectionValidationFailure } from "./validation";
+import type { PopupSection } from "../dynamic/l7/client/popup";
 import { usesVariableSettings } from "../dynamic/l1/client/rules"; /*END_LG_DYN*/
 /*LG_DYN*/ if (__LG_DYN__) {
   var dynamic = (window as unknown as { __LG_DYN__?: LgDynRuntime }).__LG_DYN__!;
@@ -753,6 +754,7 @@ export class LgEngine {
   private earlyEvents: Array<() => void> | null = [];
   private resume?: () => void;
   /*LG_DYN*/ declare private paidNext?: { section: LgSectionConfig; destination: string; waiting?: boolean; checking?: boolean };
+  declare private dynRecheck?: Array<() => void>;
   private paidNextPending(): boolean {
     return !!(this.paidNext?.checking || (this.earlyEvents && this.paidNext?.waiting));
   } /*END_LG_DYN*/
@@ -859,11 +861,29 @@ export class LgEngine {
           hidden.forEach(button => render.toggleHidden(button, false));
         };
       }
-      dynamic.c("boot", {
+      this.dynRecheck = [];
+      const api: LgDynEngineApi & {
+        sectionValid(index: number): boolean;
+        pageValid(): boolean;
+        onRecheck(cb: () => void): void;
+      } = {
         config,
         answers: () => store.answerValues(),
         current: () => this.si,
         sectionEl: i => render.sectionElementAt(root, i),
+        sectionValid: index => {
+          const section = this.config.sections[index];
+          if (!section) return false;
+          const deps = this.dependencyState(section);
+          const failures = validateSection(section.components, this.evalAnswers(), deps.components);
+          if (failures.length) {
+            const sectionEl = render.sectionElementAt(this.root, index);
+            if (sectionEl) this.dynWaiveNoDate(sectionEl, failures);
+          }
+          return failures.length === 0;
+        },
+        pageValid: () => this.visiblePageIndices().every(i => this.config.sections[i] === undefined || api.sectionValid(i)),
+        onRecheck: cb => { this.dynRecheck?.push(cb); },
         next: destination => {
           const section = this.currentSection();
           if (destination && section && !this.paidNextPending()) this.paidNext = { section, destination };
@@ -876,7 +896,8 @@ export class LgEngine {
           this.enterPage(null);
           this.persist();
         },
-      });
+      };
+      dynamic.c("boot", api);
       addEventListener("popstate", () => dynamic.c("back"));
     } /*END_LG_DYN*/
     const normalizeSection = () => {
@@ -935,6 +956,13 @@ export class LgEngine {
       assignment_bucket: assignmentBucket === null ? "" : String(assignmentBucket),
     });
     const restored = attempt && hit;
+    /*LG_DYN*/ if (__LG_DYN__ && restored) {
+      // The bound snapshot already identifies the section that supplied each answer.
+      const answeredSections = new Set(Object.values(restored.snapshot.answers).map(entry => entry.section_public_id));
+      for (const section of config.sections as PopupSection[]) {
+        if (section.display_mode === "popup" && answeredSections.has(section.section_public_id)) section.lgPopupOpened = true;
+      }
+    } /*END_LG_DYN*/
     if (attempt) {
       this.ctx = attempt.ctx;
       if (attempt.page_plan) this.applyPlan(attempt.page_plan);
@@ -972,6 +1000,7 @@ export class LgEngine {
 
     normalizeSection();
     this.enterPage(null, false, this.si !== start);
+    /*LG_DYN*/ if (__LG_DYN__) this.dynRecheck?.forEach(cb => cb()); /*END_LG_DYN*/
     if (restored || edits.length) this.persist();
     const section = this.currentSection();
     this.enqueue("quote_view", section);
@@ -1013,7 +1042,13 @@ export class LgEngine {
     this.drafts = [];
     for (const pair of drafts) {
       const [field, entry] = pair;
+      /*LG_DYN*/ deferUnselectedSlot: /*END_LG_DYN*/
       if (this.planMeta && !this.planMeta.has(entry.section_public_id)) {
+        /*LG_DYN*/ if (__LG_DYN__ && this.config.sections.some((section: PopupSection) =>
+          section.lgPopupOpened && section.section_public_id === entry.section_public_id)) {
+          // Attached pop-ups sit outside the plan. Replay their visitor edits with the selected slots.
+          break deferUnselectedSlot;
+        } /*END_LG_DYN*/
         this.drafts.push(pair);
         continue;
       }
@@ -1153,6 +1188,15 @@ export class LgEngine {
       ...s,
       components: s.components.filter((c) => !NON_ANSWER_PRODUCING_TYPES.includes(c.type)),
     }));
+    /*LG_DYN*/ if (__LG_DYN__) {
+      for (const section of sections as PopupSection[]) {
+        const conditions = section.lgPopupConditions;
+        if (section.lgPopupOpened && conditions) {
+          // Only the step walk needs the synthetic gate. Keep each producer's authored condition.
+          section.components = section.components.map(part => ({ ...part, conditional: conditions.get(part.question_id) }));
+        }
+      }
+    } /*END_LG_DYN*/
     return hiddenAnswerFields(sections, this.evalAnswers());
   }
 
@@ -1603,6 +1647,22 @@ export class LgEngine {
     // A NaN/blank current value lands on min (`NaN >= min` is false), exactly
     // as the pre-S4b Number.isFinite ladder did.
     const n = Number(input.value) + (stepEl.getAttribute("data-lg-step") === "dec" ? -step : step);
+    /*LG_DYN*/ if (__LG_DYN__) {
+      if (input.closest(render.QUESTION_SEL)?.hasAttribute("data-l1-number-stepper")) {
+        let next = min;
+        if (input.value.trim() && Number.isFinite(Number(input.value))) {
+          const [stepDigits, stepPower = "0"] = String(step).split("e");
+          const places = Math.max(0, (stepDigits!.split(".")[1]?.length ?? 0) - Number(stepPower));
+          // Shift in decimal so fractional steps, including 1e-7, round at their own precision.
+          const [digits, power = "0"] = String(n).split("e");
+          const scaled = Number(digits + "e" + (Number(power) + places));
+          next = Math.abs(scaled) <= Number.MAX_SAFE_INTEGER ? Number(Math.round(scaled) + "e-" + places) : n;
+        }
+        input.value = String(Math.max(min, Math.min(max, next)));
+        this.handleInputEvent(input);
+        return;
+      }
+    } /*END_LG_DYN*/
     input.value = "" + (n >= min ? (n > max ? max : n) : min);
     this.handleInputEvent(input);
   }
@@ -1910,6 +1970,14 @@ export class LgEngine {
   }
 
   // ----- validation + navigation (§3.5.4–5) --------------------------------
+  /*LG_DYN*/ private dynWaiveNoDate(sectionEl: Element, failures: LgSectionValidationFailure[]): void {
+    // The pack marks only an explicitly checked No specific date row for this visit.
+    sectionEl.querySelectorAll("[data-l1-no-date]").forEach(choice => {
+      const id = choice.querySelector('input[type="date"]')?.getAttribute("data-lg-question");
+      const required = failures.findIndex(failure => failure.question_id === id && failure.code === "required");
+      if (required !== -1) failures.splice(required, 1);
+    });
+  } /*END_LG_DYN*/
 
   // Validates ONE section AT A GIVEN INDEX (same-screen pages: the section
   // being checked is not necessarily this.si's anchor — every visible
@@ -1919,14 +1987,7 @@ export class LgEngine {
     const failures = validateSection(section.components, this.evalAnswers(), deps.components);
     const sectionEl = render.sectionElementAt(this.root, index);
     if (sectionEl !== null) render.clearFieldErrors(sectionEl);
-    /*LG_DYN*/ if (__LG_DYN__ && sectionEl && failures.length) {
-      // The pack marks only an explicitly checked No specific date row for this visit.
-      sectionEl.querySelectorAll("[data-l1-no-date]").forEach(choice => {
-        const id = choice.querySelector('input[type="date"]')?.getAttribute("data-lg-question");
-        const required = failures.findIndex(failure => failure.question_id === id && failure.code === "required");
-        if (required !== -1) failures.splice(required, 1);
-      });
-    } /*END_LG_DYN*/
+    /*LG_DYN*/ if (__LG_DYN__ && sectionEl && failures.length) this.dynWaiveNoDate(sectionEl, failures); /*END_LG_DYN*/
     if (failures.length === 0) return true;
 
     const seen = new Set<string>();

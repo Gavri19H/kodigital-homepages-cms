@@ -35,42 +35,85 @@ export const VAR_PICKER_SCRIPT = `(function () {
     var dialog = document.createElement('dialog');
     dialog.setAttribute('id', '${dialogId}');
     dialog.setAttribute('aria-label', 'Insert a variable');
+    // The classic Studio keeps its original picker. Its V2 surface is rendered before these scripts run.
+    var panel = document.querySelector('[data-insp-root]');
+    var classicStudio = typeof window !== 'undefined' && window.__LG_STUDIO_DYN__ && !panel;
     dialog.innerHTML = '<h2>Insert a variable</h2>' +
       '<input class="form-input" type="search" aria-label="Search values" placeholder="Search values">' +
       '<p data-dyn-var-note hidden>Open this section from a funnel to pick its answers</p>' +
-      '<p role="status"></p><div data-dyn-var-list></div><button class="btn btn-secondary btn-sm" type="button" data-dyn-var-close>Close</button>';
+      '<p role="status"></p><div data-dyn-var-list></div>' +
+      (classicStudio ? '' : '<div data-dyn-var-dialog-preview></div>') +
+      '<button class="btn btn-secondary btn-sm" type="button" data-dyn-var-close>Close</button>';
     document.body.appendChild(dialog);
     var search = dialog.querySelector('input');
     var note = dialog.querySelector('[data-dyn-var-note]');
     var status = dialog.querySelector('[role="status"]');
     var list = dialog.querySelector('[data-dyn-var-list]');
+    var dialogPreview = dialog.querySelector('[data-dyn-var-dialog-preview]');
     var spanToken = ${SPAN_TOKEN_RE};
     var active = null;
 
-    function quoteIdFor(button) {
+    function studioApi() {
+      var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;
+      return inspector && inspector.studio;
+    }
+
+    function quoteIdFor(button, studio) {
+      var frameQuote = document.querySelector('[data-frame-pick-quote]');
+      if (frameQuote && studio) return frameQuote.value;
       var id = button.getAttribute('data-quote-id');
       if (id !== null) return id;
       var owner = button.closest('[data-lg-quote-id]');
       if (owner) return owner.getAttribute('data-lg-quote-id');
-      var frameQuote = document.querySelector('[data-frame-pick-quote]');
       return frameQuote ? frameQuote.value : '';
     }
 
+    function partBoundary(button, model, selected) {
+      var target = button.getAttribute('data-dyn-var-target');
+      var bind = target === 'lg-section-headline' ? 'section_headline' :
+        target === 'lg-section-subheadline' ? 'section_subheadline' : null;
+      var before = !bind && selected && selected.question_id;
+      var preceding = Object.create(null);
+      function visit(parts) {
+        for (var i = 0; i < parts.length; i++) {
+          var part = parts[i];
+          if (!part) continue;
+          if (bind ? part.bind === bind : before && part.question_id === before) {
+            before = part.question_id;
+            return true;
+          }
+          preceding[part.question_id ? 'id:' + part.question_id : 'key:' + part.question_key] = true;
+          if (Array.isArray(part.children) && visit(part.children)) return true;
+        }
+        return false;
+      }
+      var parts = model.content && model.content.components;
+      if (!Array.isArray(parts)) return { before: before };
+      if (!visit(parts)) return { before: '', preceding: Object.create(null) };
+      return { before: before, preceding: preceding };
+    }
+
     function contextFor(button) {
-      var quoteId = quoteIdFor(button);
-      var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;
-      var studio = inspector && inspector.studio;
+      var studio = studioApi();
+      var quoteId = quoteIdFor(button, studio);
       var model = studio && studio.state();
       var sectionId = model && model.public_id;
+      var boundary;
       var query = [];
       if (quoteId) query.push('quote_id=' + encodeURIComponent(quoteId));
       if (sectionId) {
         query.push('section_id=' + encodeURIComponent(sectionId));
-        var part = studio.selected();
-        if (part && part.question_id) query.push('before=' + encodeURIComponent(part.question_id));
+        boundary = partBoundary(button, model, studio.selected());
+        query.push('before=' + encodeURIComponent(boundary.before || ''));
+        if (quoteId) {
+          var funnel = document.querySelector('[data-frame-pick-funnel]');
+          var variant = document.querySelector('[data-frame-pick-variant]');
+          if (funnel && funnel.value) query.push('funnel_id=' + encodeURIComponent(funnel.value));
+          if (variant && variant.value) query.push('variant_id=' + encodeURIComponent(variant.value));
+        }
       }
       return { url: '/api/admin/leadgen/dyn/variables' + (query.length ? '?' + query.join('&') : ''),
-        quoteId: quoteId, sectionId: sectionId };
+        quoteId: quoteId, sectionId: sectionId, newSection: model && !sectionId, preceding: boundary && boundary.preceding };
     }
 
     function readSpans(field) {
@@ -95,6 +138,75 @@ export const VAR_PICKER_SCRIPT = `(function () {
       field.focus();
       field.dispatchEvent(new Event('input', { bubbles: true }));
       field.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function sampleFor(field, button) {
+      if (classicStudio || field.lgDynVarSample) return field.lgDynVarSample;
+      var home = document.createElement('div');
+      field.insertAdjacentElement('afterend', home);
+      var row = document.createElement('div');
+      row.className = 'form-help';
+      row.setAttribute('data-dyn-var-preview', '');
+      row.innerHTML = '<strong>Preview</strong><div data-sample-missing>No sample visitor for this section yet</div>' +
+        '<div data-sample-fields><label class="form-label">Sample visitor: <select class="form-select" aria-label="Sample visitor">' +
+        '<option>Sample answers from Values</option></select></label><div>Shows: <output aria-label="Shows"></output></div>' +
+        '<span data-sample-error hidden>Could not load the sample value. Reopen the picker to retry.</span></div>';
+      home.appendChild(row);
+      var missing = row.querySelector('[data-sample-missing]');
+      var details = row.querySelector('[data-sample-fields]');
+      var output = row.querySelector('output');
+      var error = row.querySelector('[data-sample-error]');
+      var key, previous = {}, signature, requestId = 0, pending = false;
+      function refresh(picked, reload) {
+        var spans = readSpans(field) || {};
+        var first, changed, found = false;
+        eachSpanKey(field.value, function (id) {
+          if (!spans[id] || typeof spans[id].var !== 'string') return;
+          if (!first) first = id;
+          if (previous[id] && spans[id].format !== previous[id].format) changed = id;
+          if (key === id) found = true;
+        });
+        key = picked || changed || (found ? key : first);
+        previous = spans;
+        var span = key && spans[key];
+        var quote = quoteIdFor(button, studioApi());
+        row.hidden = !span && (!!quote || row.parentNode !== dialogPreview);
+        missing.hidden = !!quote;
+        details.hidden = !quote || !span;
+        var next = JSON.stringify([quote, span && span.var, span && span.format]);
+        if (signature === next && (!reload || pending || !span || !quote)) return;
+        signature = next;
+        var current = ++requestId;
+        output.textContent = '';
+        output.parentNode.hidden = false;
+        error.hidden = true;
+        pending = !!(span && quote);
+        if (!pending) return;
+        fetch('/api/admin/leadgen/dyn/l1/variables/example?quote_id=' + encodeURIComponent(quote), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+          body: JSON.stringify({ ref: span.var, format: span.format })
+        }).then(function (response) {
+          if (!response.ok) throw new Error();
+          return response.json();
+        }).then(function (example) {
+          if (typeof example.text !== 'string') throw new Error();
+          if (current === requestId) {
+            output.textContent = example.text;
+            pending = false;
+          }
+        }).catch(function () {
+          if (current !== requestId) return;
+          pending = false;
+          output.parentNode.hidden = true;
+          error.hidden = false;
+        });
+      }
+      // The input and change handlers can finish writing a format (e.g. a timer's default).
+      function edited() { Promise.resolve().then(function () { refresh(); }); }
+      field.addEventListener('input', edited);
+      field.addEventListener('change', edited);
+      field.lgDynVarSample = { row: row, home: home, refresh: refresh, edited: edited };
+      return field.lgDynVarSample;
     }
 
     function renderChips(field, labels) {
@@ -138,9 +250,10 @@ export const VAR_PICKER_SCRIPT = `(function () {
       preview.row.hidden = !preview.row.firstChild;
     }
 
-    function updatePreview(field, groups, sectionId) {
+    function updatePreview(field, groups, context) {
       var labels = Object.create(null);
-      if (sectionId) {
+      var funnelLabels = Object.create(null);
+      if (context.sectionId || context.newSection) {
         var spans = readSpans(field) || {};
         var previous = field.lgDynVarPreview && field.lgDynVarPreview.labels;
         Object.keys(spans).forEach(function (key) {
@@ -151,7 +264,15 @@ export const VAR_PICKER_SCRIPT = `(function () {
         });
       }
       groups.forEach(function (group) {
-        group.items.forEach(function (item) { labels[item.id] = item.label; });
+        group.items.forEach(function (item) {
+          // A shared section stores the same reference in every funnel. Its
+          // chip can have several names until a preview funnel is chosen.
+          if (context.sectionId && !context.quoteId && /^(calc|timer):/.test(item.id)) {
+            var names = funnelLabels[item.id] || (funnelLabels[item.id] = []);
+            if (names.indexOf(item.label) < 0) names.push(item.label);
+            labels[item.id] = names.join(' / ');
+          } else labels[item.id] = item.label;
+        });
       });
       renderChips(field, labels);
     }
@@ -159,6 +280,11 @@ export const VAR_PICKER_SCRIPT = `(function () {
     function closePicker() {
       if (!active) return;
       var button = active.button;
+      var sample = active.field.lgDynVarSample;
+      if (sample) {
+        sample.home.appendChild(sample.row);
+        sample.edited();
+      }
       button.setAttribute('aria-expanded', 'false');
       active = null;
       dialog.close();
@@ -191,6 +317,7 @@ export const VAR_PICKER_SCRIPT = `(function () {
       field.setAttribute('data-dyn-spans', JSON.stringify(spans));
       closePicker();
       notifyEdit(field);
+      if (field.lgDynVarSample) field.lgDynVarSample.refresh(key);
     }
 
     function renderList() {
@@ -201,6 +328,9 @@ export const VAR_PICKER_SCRIPT = `(function () {
         if (group.group === 'This moment' && !active.button.closest('[data-l11-plan]')) return;
         var groupMatches = group.group.toLowerCase().indexOf(query) !== -1;
         var matches = group.items.filter(function (item) {
+          if (active.context.newSection && item.id.indexOf('answer:') === 0) return false;
+          // A saved question may have moved below the text in the open draft.
+          if (item.part && active.context.preceding && !active.context.preceding[item.part]) return false;
           return groupMatches || item.label.toLowerCase().indexOf(query) !== -1 ||
             (item.screen && item.screen.toLowerCase().indexOf(query) !== -1);
         });
@@ -245,13 +375,18 @@ export const VAR_PICKER_SCRIPT = `(function () {
     Array.prototype.forEach.call(document.querySelectorAll('[data-dyn-var-target]'), function (button) {
       var field = document.getElementById(button.getAttribute('data-dyn-var-target'));
       if (!field) return;
+      var saved = field.hasAttribute('data-dyn-spans') && field.value.match(spanToken);
+      if (saved) {
+        var sample = sampleFor(field, button);
+        if (sample) sample.refresh();
+      }
       if (isPickOnly(field)) renderChips(field);
-      if (!field.hasAttribute('data-dyn-spans') || !field.value.match(spanToken)) return;
+      if (!saved) return;
       var context = contextFor(button);
       if (!initialLoads[context.url]) initialLoads[context.url] = loadGroups(context.url);
       initialLoads[context.url].then(function (groups) {
         var preview = field.lgDynVarPreview;
-        if ((!preview || !preview.labels) && contextFor(button).url === context.url) updatePreview(field, groups, context.sectionId);
+        if ((!preview || !preview.labels) && contextFor(button).url === context.url) updatePreview(field, groups, context);
       }, function () {});
     });
 
@@ -260,10 +395,13 @@ export const VAR_PICKER_SCRIPT = `(function () {
       if (!button || active) return;
       var field = document.getElementById(button.getAttribute('data-dyn-var-target'));
       if (!field || (field.tagName !== 'INPUT' && field.tagName !== 'TEXTAREA') || field.disabled) return;
-      if (field.readOnly) {
-        if (!isPickOnly(field)) return;
-        renderChips(field);
+      if (field.readOnly && !isPickOnly(field)) return;
+      var sample = sampleFor(field, button);
+      if (sample) {
+        dialogPreview.appendChild(sample.row);
+        sample.refresh();
       }
+      if (field.readOnly) renderChips(field);
       var context = contextFor(button);
       var state = { button: button, field: field, start: field.selectionStart, end: field.selectionEnd, groups: null, context: context };
       active = state;
@@ -274,15 +412,40 @@ export const VAR_PICKER_SCRIPT = `(function () {
       button.setAttribute('aria-expanded', 'true');
       dialog.showModal();
       search.focus();
-      loadGroups(context.url).then(function (groups) {
+      var loading = loadGroups(context.url);
+      // The funnel's visitor may have been edited in Values since this picker last opened.
+      if (sample) sample.refresh(null, true);
+      loading.then(function (groups) {
         if (active !== state) return;
         state.groups = groups;
-        updatePreview(field, groups, context.sectionId);
+        updatePreview(field, groups, context);
         renderList();
       }).catch(function () {
         if (active === state) status.textContent = 'Could not load variables. Close and reopen to retry.';
       });
     });
+    document.addEventListener('change', function (event) {
+      if (!event.target.hasAttribute('data-frame-pick-quote')) return;
+      Array.prototype.forEach.call(document.querySelectorAll('[data-dyn-var-target]'), function (button) {
+        var field = document.getElementById(button.getAttribute('data-dyn-var-target'));
+        if (field && field.lgDynVarSample) field.lgDynVarSample.edited();
+      });
+    });
+    // Studio also populates text fields after the picker starts. Observe just the stored
+    // span attribute so every format writer uses the same preview, including on a restored part.
+    if (!classicStudio && typeof MutationObserver !== 'undefined') {
+      new MutationObserver(function (changes) {
+        changes.forEach(function (change) {
+          var field = change.target;
+          if (field.lgDynVarSample) { field.lgDynVarSample.refresh(); return; }
+          if (!field.id || !field.value || !field.value.match(spanToken)) return;
+          var button = Array.prototype.find.call(document.querySelectorAll('[data-dyn-var-target]'), function (item) {
+            return !item.hidden && item.getAttribute('data-dyn-var-target') === field.id;
+          });
+          if (button) sampleFor(field, button).refresh();
+        });
+      }).observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-dyn-spans'] });
+    }
     search.addEventListener('input', renderList);
     dialog.querySelector('[data-dyn-var-close]').addEventListener('click', closePicker);
     dialog.addEventListener('cancel', function (event) { event.preventDefault(); closePicker(); });

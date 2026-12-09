@@ -121,6 +121,28 @@ export async function readAuction(db: D1Database, publicId: string) {
   return auction ?? null;
 }
 
+export type SplitCheckout = { section: string; section_name: string; quote: string | null; quote_name: string | null };
+
+export async function checkoutsUsingSplit(db: D1Database, auctionPublicId: string): Promise<SplitCheckout[]> {
+  // Match the Checkout and its source on the same component path as l8/quote-sources.ts:15–22.
+  const { results } = await db.prepare(`
+    SELECT DISTINCT s.public_id AS section, s.section_name, q.public_id AS quote, q.quote_name
+    FROM leadgen_sections s
+    LEFT JOIN leadgen_funnel_variant_sections p ON p.section_id = s.id
+    LEFT JOIN leadgen_funnel_variants v ON v.id = p.variant_id
+    LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id
+    LEFT JOIN leadgen_quotes q ON q.id = COALESCE(p.quote_id, f.quote_id)
+    WHERE EXISTS (
+      SELECT 1 FROM json_tree(CASE WHEN json_valid(s.content_json) THEN s.content_json END, '$.components') node
+      WHERE node.key = 'type' AND node.atom = 'Checkout'
+        AND trim(replace(replace(node.path, '$.components[', ''), '].children[', ''), '0123456789]') = ''
+        AND json_extract(s.content_json, node.path || '.props.source.auction') = ?
+    )
+    ORDER BY s.section_name COLLATE NOCASE, s.public_id, q.quote_name COLLATE NOCASE, q.public_id
+  `).bind(auctionPublicId).all<SplitCheckout>();
+  return results;
+}
+
 function auctionKey(c: AdminContext) {
   return c.env.DB.prepare("SELECT id FROM leadgen_auctions WHERE public_id = ?")
     .bind(c.req.param("id")).first<{ id: number }>();

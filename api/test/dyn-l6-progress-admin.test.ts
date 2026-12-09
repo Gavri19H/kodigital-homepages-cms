@@ -366,14 +366,18 @@ it("picks a segment label variable, saves its chosen date format and restores bo
   button.click();
   const dialog = editor.document.querySelector("#lg-dyn-var-picker")!;
   expect(dialog.hasAttribute("open")).toBe(true);
+  // The picker loads its variable catalogue through a lazy admin route.
+  await vi.dynamicImportSettled();
   const today = await vi.waitFor(() => {
     const option = dialog.querySelectorAll("[data-dyn-var-list] button").find(el => /^Today\b/.test(el.textContent));
     expect(option).toBeDefined();
     return option!;
   });
   today.click();
+  // contract C12, L8b-40 — target the inserted span's format in both editor sessions.
+  const formatSelector = 'select[data-l6-format="s1"]';
   const format = await vi.waitFor(() => {
-    const select = row.querySelector("select")!;
+    const select = row.querySelector(formatSelector)!;
     expect(select.value).toBe("date_md_short");
     return select;
   });
@@ -388,7 +392,7 @@ it("picks a segment label variable, saves its chosen date format and restores bo
   const reopened = mountEditor().choose("dyn_sections");
   await ready(reopened);
   expect(reopened.querySelector("[data-l6-label]")!.value).toBe(segment.label);
-  await vi.waitFor(() => expect(reopened.querySelector("[data-l6-segment] select")!.value).toBe("date_md_long"));
+  await vi.waitFor(() => expect(reopened.querySelector(`[data-l6-segment] ${formatSelector}`)!.value).toBe("date_md_long"));
 });
 
 // contract C12, L8b-02 — both styles and the reopened editor use the same page action and report their own outcome.

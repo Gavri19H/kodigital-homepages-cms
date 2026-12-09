@@ -1429,15 +1429,9 @@ function offeredIn(keyPath: string): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// THE EXEMPTIONS — FOUR, all of ONE kind, all falsifiable.
-//
-// AN EXEMPTION IS NEVER A PLACE TO PARK A DEAD CONTROL. A key the operator can
-// change that paints nothing is a DEFECT and is reported as one; that is the
-// whole reason this sweep exists. So every entry below makes the SAME claim —
-// "no operator control offers this key" — which is R3's own second branch
-// ("…or is removed from the UI"), and every entry is CHECKED against the admin
-// UI scan above: add the control to a panel and the exemption goes red. Each
-// also names what would prove the key if that ever changes.
+// Keys outside the static paint comparison. The admin scan checks which
+// controls are offered. First-screen Back has a separate runtime visibility
+// and navigation test because the visitor's referrer is only known at runtime.
 //
 // Not one entry is of the shape "offered, but this harness cannot prove it":
 // that shape would be a dead control wearing an exemption. The list is pinned
@@ -1460,9 +1454,10 @@ const SWEEP_EXEMPTIONS: readonly Exemption[] = [
   },
   {
     key: "back.history_fallback",
-    notOffered: true,
+    // contract theme-frame#N5/#A6, L8b-11
+    notOffered: false,
     reason:
-      "Honoured as RUNTIME BEHAVIOUR, not as paint: frame.ts:528 emits data-history-fallback and engine.ts:1729 arms the same-origin-referrer back leg from it. A data-* hook is plumbing and is excluded from the visible fingerprint on purpose. No operator control writes it. What would prove it: a driven funnel entered from a same-origin referrer, Back pressed on the first section, and the browser navigating back.",
+      "The Templates Back switch controls first-screen navigation. fbc-8b-11-size-back checks the saved value in the rendered frame. leadgen-frame-engine-sim drives Back with a same-origin referrer and observes visibility and history.back().",
   },
   {
     key: "spacing",
@@ -2177,10 +2172,8 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       sectionSlotMembers.filter((k) => offeredIn(k).length > 0),
       "no admin control offers ANY section_slot key",
     ).toEqual([]);
-    // …and every single one of them makes the SAME claim: no operator control
-    // offers this key. Not one is "offered, but this harness cannot prove it" —
-    // that shape would be a dead control wearing an exemption.
-    expect(SWEEP_EXEMPTIONS.every((e) => e.notOffered)).toBe(true);
+    expect(SWEEP_EXEMPTIONS.filter((e) => !e.notOffered).map((e) => e.key)).toEqual(["back.history_fallback"]);
+    expect(offeredIn("back.history_fallback")).toContain("templates.ts");
     // The 59 THEME keys carry exactly one, and it is the contract's own
     // reserved-but-unrendered storage key.
     expect(SWEEP_EXEMPTIONS.filter((e) => !e.key.includes(".")).map((e) => e.key)).toEqual(["spacing"]);

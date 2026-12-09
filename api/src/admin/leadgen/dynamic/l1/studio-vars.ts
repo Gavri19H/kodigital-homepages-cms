@@ -514,18 +514,20 @@ function groupScript(key: "vars" | "vars_section"): string {
           typeof span.var === 'string' && span.var.indexOf('timer:') === 0) {
         spans[id] = { var: span.var, format: 'mmss' };
         if (span.fallback !== undefined) spans[id].fallback = span.fallback;
+        if (span.round !== undefined) spans[id].round = span.round;
       }
     });
     view.list.querySelectorAll('[data-l1-span]').forEach(function (row) {
       var id = row.getAttribute('data-l1-span');
       var select = row.querySelector('select');
       if (!select || !spans[id]) return;
-      var span = { var: spans[id].var };
+      var saved = spans[id];
+      var span = { var: saved.var };
       if (select.value) span.format = rowFormat(row, select);
-      if (spans[id].fallback !== undefined) {
-        if ((span.format || 'as_is') === (spans[id].format || 'as_is')) return;
-        span.fallback = spans[id].fallback;
-      }
+      if ((saved.fallback !== undefined || saved.round !== undefined) &&
+          (span.format || 'as_is') === (saved.format || 'as_is')) return;
+      if (saved.fallback !== undefined) span.fallback = saved.fallback;
+      if (saved.round !== undefined) span.round = saved.round;
       spans[id] = span;
     });
     view.spans = spans;

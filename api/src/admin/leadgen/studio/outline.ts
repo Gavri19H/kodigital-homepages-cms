@@ -1,23 +1,36 @@
 import type { StudioModule } from "../inspector/types";
+import { STUDIO_CHIP_LAYOUT } from "../studio-tokens";
 
 export const module: StudioModule = {
   key: "outline",
   region: "left",
   html: () => `<section class="studio-outline" aria-label="Outline">
-    <header><h3>Outline</h3><span class="studio-chip studio-chip-validation" data-outline-issue-chip role="status">Checking…</span></header>
+    <div data-outline-identity></div>
+    <header><h3>Outline</h3><span class="studio-chip studio-chip-validation studio-chip-fit" data-outline-issue-chip role="status" title="Checking…">Checking…</span></header>
     <p data-outline-general hidden></p>
     <ul data-outline-parts></ul>
   </section>`,
-  css: `.studio-outline header{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+  css: `#lg-section-editor .lg-editor-pubid{position:static;inset:auto;z-index:auto;display:block;width:fit-content;margin-bottom:${STUDIO_CHIP_LAYOUT.rowGap}px}
+    .studio-chip-fit{box-sizing:border-box;min-width:0;max-width:100%;min-height:${STUDIO_CHIP_LAYOUT.minHeight}px;white-space:normal;overflow-wrap:anywhere}
+    .studio-outline{padding-block-end:${STUDIO_CHIP_LAYOUT.safeInset}px}
+    .studio-outline header{display:flex;align-items:center;justify-content:space-between;gap:${STUDIO_CHIP_LAYOUT.rowGap}px;flex-wrap:wrap}
+    .studio-topbar>div:has(>[data-studio-validation-chip]){min-width:0;max-width:100%;flex-wrap:wrap}
     .studio-outline h3{margin:0}.studio-outline [data-outline-issue-chip]{cursor:default}
     .studio-outline ul{list-style:none;margin:4px 0;padding:0}.studio-outline li>ul{padding-inline-start:12px;border-inline-start:1px solid var(--c-border)}
     .studio-outline button{display:block;max-width:100%;text-align:start;font:inherit;color:inherit;background:none;border:0;padding:4px 0;cursor:pointer;overflow-wrap:anywhere}
     .studio-outline .studio-outline-name{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .studio-outline button:hover{text-decoration:underline}.studio-outline [data-outline-issue]{display:block}
-    .studio-outline [data-outline-issue],.studio-outline [data-outline-general]{color:var(--c-danger,#8a1f11);font-size:12px}`,
+    .studio-outline [data-outline-issue],.studio-outline [data-outline-general]{color:var(--c-danger,#8a1f11);font-size:12px;overflow-wrap:anywhere}`,
   script: String.raw`window.__LG_INSPECTOR__.module('outline', { mount: function (root, studio) {
     var chip = root.querySelector('[data-outline-issue-chip]');
     var topChip = document.querySelector('[data-studio-validation-chip]');
+    if (topChip) topChip.classList.add('studio-chip-fit');
+    var sectionChip = document.querySelector('.lg-editor-pubid');
+    if (sectionChip) {
+      sectionChip.classList.add('studio-chip-fit');
+      sectionChip.setAttribute('title', sectionChip.textContent);
+      root.querySelector('[data-outline-identity]').appendChild(sectionChip);
+    }
     var general = root.querySelector('[data-outline-general]');
     var parts = root.querySelector('[data-outline-parts]');
     var meta = document.getElementById('lg-studio-meta');
@@ -31,7 +44,9 @@ export const module: StudioModule = {
     function rowLabel(text, qid) {
       var el = document.createElement(qid ? 'button' : 'span');
       if (qid) el.type = 'button';
+      el.className = 'studio-chip-fit';
       el.textContent = text;
+      el.setAttribute('title', text);
       return el;
     }
     function drawParts(nodes, list, base) {
@@ -44,7 +59,7 @@ export const module: StudioModule = {
         var props = node.props || {};
         var name = props.label || props.text || (types[node.type] || {}).label || 'Part';
         var label = rowLabel(name, node.question_id);
-        label.className = 'studio-outline-name';
+        label.classList.add('studio-outline-name');
         row.appendChild(label);
         rowsByPath[path] = row;
         if (node.question_id) {
@@ -158,6 +173,7 @@ export const module: StudioModule = {
     function syncTopChip() {
       if (!topChip) return;
       topChip.textContent = chip.textContent;
+      topChip.setAttribute('title', chip.textContent);
       topChip.setAttribute('data-issue-count', chip.getAttribute('data-issue-count'));
     }
     function renderIssues() {
@@ -185,6 +201,7 @@ export const module: StudioModule = {
       general.hidden = !messages.length;
       chip.setAttribute('data-issue-count', String(issues.length));
       chip.textContent = issues.length ? issues.length + (issues.length === 1 ? ' issue' : ' issues') : idleText;
+      chip.setAttribute('title', chip.textContent);
       syncTopChip();
     }
 

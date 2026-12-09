@@ -4,8 +4,8 @@
 // DEV_BYPASS_AUTH). All seeding goes through the REAL B1 JSON API.
 //
 // Covers:
-//   - list: seeded rows with the EXACT §9.2 columns, dynamic/static + cap
-//     badges, status pills, enabled Create button, filter row + timeframe,
+//   - unified Offers list with lead details, dynamic/static + cap badges,
+//     status pills, create links, filter chips and the date window,
 //     analytics skeleton cells + hydration wiring, and the §9.1 NULL-ratio →
 //     em-dash contract (API returns NULL on zero denominators; the inline
 //     hydrator renders — for null metrics)
@@ -24,7 +24,7 @@
 //   - XSS: hostile offer_name/provider/placement-label render escaped
 //   - unknown/malformed/foreign-kind offer id → the in-shell 404 page
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,6 +35,7 @@ import admin from "../src/admin/router";
 import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
 import { LEADGEN_ELIGIBILITY_REASON_LABELS, testStatusChip } from "../src/admin/leadgen/ui-offers";
+import { miniDocument, type MiniDocument } from "./helpers/mini-dom";
 import {
   REGION_RULE_ACTION_LABELS,
   REGION_RULE_BEHAVIORS,
@@ -303,34 +304,16 @@ async function getHtml(env: Env, path: string, expectedStatus = 200): Promise<st
   return res.text();
 }
 
-// The §9.2 columns, in contract order (8 descriptive + the 05 §5.1
-// eligibility badge column + the §7.1 test-status chip column + 8 analytics
-// + actions).
-const EXPECTED_COLUMNS = [
-  "Name",
-  "Placement ID",
-  "Provider",
-  "Vertical / Activity",
-  "Type",
-  "Dynamic/Static",
-  "Eligibility",
-  "Test status",
-  "Cap",
-  "Status",
-  "Impressions",
-  "Clicks",
-  "CTR",
-  "Conversions",
-  "CVR",
-  "Revenue",
-  "RPC",
-  "RPM",
-  "Actions",
-] as const;
+function leadOfferRow(doc: MiniDocument, offer: OfferDetail) {
+  const row = doc.querySelector(`.leadgen-offers-list tr[data-offer-public-id="${offer.public_id}"]`);
+  expect(row, offer.offer_name).toBeTruthy();
+  return row!;
+}
 
 const ANALYTICS_METRICS = [
   "offer_impressions",
   "clicks",
+  "redirect_clicks",
   "ctr",
   "conversions",
   "cvr",
@@ -344,7 +327,7 @@ const ANALYTICS_METRICS = [
 // ---------------------------------------------------------------------------
 
 describeDb("leadgen offers list page (03 §9.2)", () => {
-  it("renders seeded rows with the exact §9.2 columns, badges and row actions", async () => {
+  it("renders seeded lead offers in the seven catalogue columns with their reports, badges and actions", async () => {
     const { env } = newHarness();
     const staticOffer = await createOffer(env, "static_no_request", {
       offer_name: "Pure Static Offer",
@@ -361,73 +344,91 @@ describeDb("leadgen offers list page (03 §9.2)", () => {
     });
 
     const html = await getHtml(env, "/admin/leadgen/offers");
+    // contract scr-offers-list#A1, L9b-18
+    const doc = miniDocument(html);
+    const headers = doc.querySelectorAll(".leadgen-offers-list thead th");
+    expect(headers.map(th => th.textContent)).toEqual(["Name", "Kind", "Provider", "Mode", "Used by", "Status", "Check"]);
+    expect(headers.every(th => th.getAttribute("scope") === "col")).toBe(true);
 
-    // §9.2 column headers in contract order
-    let cursor = -1;
-    for (const label of EXPECTED_COLUMNS) {
-      const idx = html.indexOf(`<th scope="col"`, cursor + 1);
-      expect(idx, `header cell for ${label}`).toBeGreaterThan(-1);
-      const at = html.indexOf(`>${label}</th>`, cursor + 1);
-      expect(at, `${label} column present in order`).toBeGreaterThan(cursor);
-      cursor = at;
+    for (const [offer, placement, provider, mode, cap] of [
+      [staticOffer, "pl-static-1", "prov-a", "Static", "—"],
+      [dynamicOffer, "pl-dyn-1", "prov-b", "Dynamic", "Cap"],
+    ] as const) {
+      const row = leadOfferRow(doc, offer);
+      expect(row.getAttribute("data-entity-name")).toBe(offer.offer_name);
+      const cells = row.querySelectorAll("td");
+      expect(cells).toHaveLength(7);
+      const name = cells[0]!.querySelector("a")!;
+      expect([name.textContent, name.getAttribute("href")]).toEqual([offer.offer_name, `/admin/leadgen/offers/${offer.public_id}/edit`]);
+      expect(cells.slice(1, 4).map(td => td.textContent)).toEqual(["Lead offer", provider, "—"]);
+      expect(cells[4]!.querySelector("button[data-offer-usage]")?.getAttribute("data-offer-usage")).toBe(offer.public_id);
+      expect(cells[5]!.querySelector(".badge-published")?.textContent).toBe("active");
+      const menu = row.querySelector("[data-kebab-menu]")!;
+      expect(menu.querySelector("[data-offer-archive]")?.getAttribute("data-offer-archive")).toBe(offer.public_id);
+
+      const report = cells[0]!.querySelector("details")!;
+      expect(report.querySelector("summary")?.textContent).toBe("Report");
+      expect(report.querySelectorAll("dt").slice(0, 5).map(dt => dt.textContent)).toEqual([
+        "Placement ID", "Vertical / Activity", "Type", "Dynamic/Static", "Cap",
+      ]);
+      const values = report.querySelectorAll("dd");
+      expect(values.slice(0, 5).map(dd => dd.textContent)).toEqual([placement, "life / quote_funnel", "Click (CPC)", mode, cap]);
+      expect(values[3]!.querySelector(".badge")?.className).toBe(mode === "Dynamic" ? "badge badge-scheduled" : "badge badge-draft");
+      expect(values[4]!.querySelector(".badge-scheduled")?.textContent).toBe(offer === dynamicOffer ? "Cap" : undefined);
     }
 
-    // seeded rows + per-row anatomy
-    expect(html).toContain('data-entity-name="Pure Static Offer"');
-    expect(html).toContain('data-entity-name="Dynamic CPC Offer"');
-    expect(html).toContain("pl-static-1");
-    expect(html).toContain("pl-dyn-1");
-    expect(html).toContain(">prov-a</td>");
-    expect(html).toContain("life / quote_funnel");
-    // §10.2 badge axis = calls_provider_api (matches the list API's `dynamic` filter)
-    expect(html).toContain('<span class="badge badge-draft">Static</span>');
-    expect(html).toContain('<span class="badge badge-scheduled">Dynamic</span>');
-    // cap badge only on the cap-enabled offer (toggle without detail → generic label)
-    expect(html).toContain('<span class="badge badge-scheduled">Cap</span>');
-    // status pill
-    expect(html).toContain('<span class="badge badge-published">active</span>');
-    // row actions: Edit link → editor, Archive + Usage buttons
-    expect(html).toContain(
-      `href="/admin/leadgen/offers/${staticOffer.public_id}/edit" class="btn btn-sm btn-secondary">Edit</a>`,
-    );
-    expect(html).toContain(`data-offer-archive="${dynamicOffer.public_id}"`);
-    expect(html).toContain(`data-offer-usage="${dynamicOffer.public_id}"`);
-    // Create button top-left — ENABLED, opens the modal
-    expect(html).toContain(
-      '<button type="button" class="btn btn-primary" data-open-offer-modal>+ Create an Offer</button>',
-    );
-    expect(html).not.toMatch(/<button[^>]*disabled[^>]*>\+ Create an Offer/);
-    // §9.2 filter row + timeframe control (F21: the date control replaced
-    // the old range <select>; the default window is "Last 30 days")
-    for (const name of ["provider", "vertical", "activity", "status", "offer_type", "dynamic"]) {
-      expect(html, `filter select ${name}`).toContain(`<select name="${name}"`);
+    const create = doc.querySelector('.lg-offer-create a[href="/admin/leadgen/offers/new"]')!;
+    expect(create.textContent).toBe("+ Lead offer");
+    expect(create.hasAttribute("disabled")).toBe(false);
+    const search = doc.querySelectorAll('form[role="search"] input[type="search"]');
+    expect(search).toHaveLength(1);
+    expect(search[0]!.getAttribute("name")).toBe("search");
+    expect(doc.querySelector(`label[for="${search[0]!.id}"]`)?.textContent).toBe("Find an offer");
+
+    const filters = doc.querySelector("details.lg-offer-filters")!;
+    expect(filters.querySelector("summary")?.textContent).toBe("Filters");
+    for (const [group, choice, query] of [
+      ["Provider", "prov-a", "provider=prov-a"], ["Vertical", "life", "vertical=life"],
+      ["Activity", "quote_funnel", "activity=quote_funnel"], ["Status", "Active", "status=active"],
+      ["Offer type", "Click (CPC)", "offer_type=cpc"], ["Dynamic or static", "Dynamic", "dynamic=1"],
+    ]) {
+      const choices = filters.querySelectorAll('[role="group"]').find(el => el.getAttribute("aria-label") === group);
+      const link = choices?.querySelectorAll("a").find(el => el.textContent === choice);
+      expect(link?.getAttribute("href"), group).toBe("/admin/leadgen/offers?" + query);
     }
     expect(html).not.toContain('<select name="range"');
     expect(html).toContain('<div class="lg-dw" data-lg-dw');
     expect(html).toMatch(/<span class="lg-dw-label">Last 30 days · [^<]+<\/span>/);
     expect(html).toContain('aria-label="Previous period"');
     expect(html).toContain('aria-label="Next period" disabled');
-    expect(html).toContain('name="search"');
-    // seeded distinct filter options surface in the selects
-    expect(html).toContain('<option value="prov-a">prov-a</option>');
   });
 
-  it("analytics columns: skeleton cells wired to the §10.7 endpoint; NULL ratios render as em-dash", async () => {
+  it("hydrates all report metrics from the §10.7 endpoint and renders NULL ratios as em-dashes", async () => {
     const { env } = newHarness();
     const offer = await createOffer(env, "static_no_request", { offer_name: "Zero Data Offer" });
 
-    const html = await getHtml(env, "/admin/leadgen/offers");
-    // §9.1 loading skeletons per analytics cell, hydration wiring on the table
-    expect(html).toContain("data-lg-analytics");
-    expect(html).toContain('data-analytics-url-prefix="/api/admin/leadgen/offers/"');
-    for (const metric of ANALYTICS_METRICS) {
-      expect(html, `skeleton cell ${metric}`).toContain(
-        `<td class="lg-num" data-metric="${metric}"><span class="skel" aria-hidden="true"></span></td>`,
-      );
-    }
-    // the hydrator renders — (em-dash) for null metrics — the §9.1
-    // NULLIF contract end-to-end: null from the API, dash in the cell
-    expect(html).toContain("has ? fmt(metrics[key]) : '\\u2014'");
+    // contract scr-offers-list#A1, L9b-18
+    const dates = "from=2020-03-01&to=2020-03-02";
+    const html = await getHtml(env, "/admin/leadgen/offers?" + dates);
+    const document = miniDocument(html);
+    const table = document.querySelector("table[data-lg-analytics]")!;
+    expect(table.getAttribute("data-analytics-url-prefix")).toBe(API + "/offers/");
+    const report = leadOfferRow(document, offer).querySelector("details")!;
+    expect(report.querySelectorAll("dt").slice(-ANALYTICS_METRICS.length).map(term => term.textContent)).toEqual([
+      "Impressions", "Clicks", "Redirect clicks", "CTR", "Conversions", "CVR", "Revenue", "RPC", "RPM",
+    ]);
+    const cells = report.querySelectorAll("dd[data-metric]");
+    expect(cells.map(cell => cell.getAttribute("data-metric"))).toEqual(ANALYTICS_METRICS);
+    for (const cell of cells) expect(cell.querySelector(".skel")?.getAttribute("aria-hidden")).toBe("true");
+
+    const fetch = vi.fn((url: string, init: RequestInit) => admin.request(url, init, env));
+    runInNewContext(extractScripts(html).join("\n"), { document, window: { addEventListener: vi.fn() }, fetch });
+    await vi.waitFor(() => expect(cells.map(cell => cell.textContent)).toEqual([
+      "0", "0", "0", "—", "0", "—", "0.00", "—", "—",
+    ]));
+    expect(fetch.mock.calls.map(([url, init]) => [init.method, url])).toEqual([
+      ["GET", `${API}/offers/${offer.id}/analytics?${dates}`],
+    ]);
 
     // the API side of the contract: zero denominators → NULL ratios (not 0)
     const analyticsRes = await admin.request(
@@ -447,13 +448,17 @@ describeDb("leadgen offers list page (03 §9.2)", () => {
 
   it("empty DB renders the empty state with an enabled create entry point", async () => {
     const { env } = newHarness();
-    const html = await getHtml(env, "/admin/leadgen/offers");
-    expect(html).toContain('class="empty-state"');
-    expect(html).toContain("No offers yet.");
-    expect(html).toContain("data-open-offer-modal");
+    // contract scr-offers-list#A1, L9b-18
+    const doc = miniDocument(await getHtml(env, "/admin/leadgen/offers"));
+    expect(doc.querySelector(".leadgen-offers-list .empty-state")?.textContent).toBe("No offers yet.");
+    const create = doc.querySelector('.lg-offer-create a[href="/admin/leadgen/offers/new"]')!;
+    expect(create.textContent).toBe("+ Lead offer");
+    expect(create.closest("[hidden]")).toBeNull();
+    const newOffer = miniDocument(await getHtml(env, create.getAttribute("href")!));
+    expect(newOffer.getElementById("lg-offers-root")?.getAttribute("data-autopen-create")).toBe("1");
   });
 
-  it("vertical/activity dropdowns consume the 03 §8.2 Shared endpoints (cross-table union)", async () => {
+  it("filters by vertical and activity using chips from the shared §8.2 cross-table union", async () => {
     const { sdb, env } = newHarness();
     // offers leg contributes life/quote_funnel...
     await createOffer(env, "static_no_request", {
@@ -461,22 +466,30 @@ describeDb("leadgen offers list page (03 §9.2)", () => {
       vertical: "life",
       activity: "quote_funnel",
     });
-    // ...and a SECTION contributes home/banner — values that exist in NO
-    // leadgen_offers row, so their presence in the toolbar selects proves
-    // the dropdowns read the shared union endpoints, not an offers-only
-    // DISTINCT (the deleted B2 workaround).
+    // The section contributes filter choices even though it has no offers.
     sdb
       .prepare(
         "INSERT INTO leadgen_sections (public_id, section_name, activity, vertical, headline_text, content_json) VALUES (?, 'S', 'banner', 'home', 'H', '{}')",
       )
       .run(mintPublicId("section"));
 
-    const html = await getHtml(env, "/admin/leadgen/offers");
-    for (const option of ["life", "home"]) {
-      expect(html, `vertical option ${option}`).toContain(`<option value="${option}">${option}</option>`);
-    }
-    for (const option of ["quote_funnel", "banner"]) {
-      expect(html, `activity option ${option}`).toContain(`<option value="${option}">${option}</option>`);
+    // contract scr-offers-list#A1, L9b-18
+    const doc = miniDocument(await getHtml(env, "/admin/leadgen/offers"));
+    const filters = doc.querySelector("details.lg-offer-filters")!;
+    for (const [group, key, choices] of [
+      ["Vertical", "vertical", ["home", "life"]], ["Activity", "activity", ["banner", "quote_funnel"]],
+    ] as const) {
+      const links = filters.querySelector(`[aria-label="${group}"]`)!.querySelectorAll("a");
+      expect(links.map(link => link.textContent)).toEqual(["Any", ...choices]);
+      for (const link of links.slice(1)) {
+        const value = link.textContent;
+        const href = link.getAttribute("href")!;
+        expect(href).toBe(`/admin/leadgen/offers?${key}=${value}`);
+        const filtered = miniDocument(await getHtml(env, href));
+        expect(filtered.querySelector(`.lg-offer-filters [aria-label="${group}"] [aria-current="true"]`)?.textContent).toBe(value);
+        const names = filtered.querySelectorAll('tr[data-offer-kind="lead"]').map(row => row.getAttribute("data-entity-name"));
+        expect(names).toEqual(value === "life" || value === "quote_funnel" ? ["Union Offer"] : []);
+      }
     }
 
     // the endpoints themselves return the sorted union envelope
@@ -1143,32 +1156,25 @@ describeDb("leadgen offer editor eligibility banner (05 §5.1 site 1)", () => {
   });
 });
 
-describeDb("leadgen offers list eligibility badge column (05 §5.1)", () => {
-  it("dynamic rows badge Eligible/Blocked (labels in the title); static rows show a neutral dash", async () => {
+describeDb("leadgen offers list eligibility check (05 §5.1)", () => {
+  it("shows Ready or the first blocking reason for dynamic offers and a dash for static offers", async () => {
     const { sdb, env } = newHarness();
-    await seedEligibleDynamicOffer(env, sdb);
-    await createOffer(env, "request_dynamic_bid", { offer_name: "Blocked List Dyn" });
-    await createOffer(env, "static_no_request", { offer_name: "Static List" });
+    const eligible = await seedEligibleDynamicOffer(env, sdb);
+    const blocked = await createOffer(env, "request_dynamic_bid", { offer_name: "Blocked List Dyn" });
+    const staticOffer = await createOffer(env, "static_no_request", { offer_name: "Static List" });
 
-    const html = await getHtml(env, "/admin/leadgen/offers");
-    // the new column header sits between Dynamic/Static and Cap
-    const dynIdx = html.indexOf(">Dynamic/Static</th>");
-    const eligIdx = html.indexOf(">Eligibility</th>");
-    const capIdx = html.indexOf(">Cap</th>");
-    expect(dynIdx).toBeGreaterThan(-1);
-    expect(eligIdx).toBeGreaterThan(dynIdx);
-    expect(capIdx).toBeGreaterThan(eligIdx);
-    // badges per row state
-    expect(html).toContain('data-offer-eligibility="eligible"');
-    expect(html).toContain('data-offer-eligibility="blocked"');
-    expect(html).toContain('data-offer-eligibility="na"');
-    expect(html).toContain(">Eligible</span>");
-    expect(html).toContain(">Blocked</span>");
-    // blocked badge title carries operator labels, not raw codes
-    expect(html).toContain(LEADGEN_ELIGIBILITY_REASON_LABELS["no_active_schema"]!);
-    // every existing column/action stays (the §9.2 walker above also holds)
-    expect(html).toContain("data-offer-archive=");
-    expect(html).toContain("data-offer-usage=");
+    // contract scr-offers-list#A1, L9b-18
+    const doc = miniDocument(await getHtml(env, "/admin/leadgen/offers"));
+    const check = (offer: OfferDetail) => leadOfferRow(doc, offer).querySelectorAll("td")[6]!;
+    expect(check(eligible).querySelector('[data-offer-eligibility="eligible"]')?.textContent).toBe("Ready");
+    expect(check(staticOffer).querySelector('[data-offer-eligibility="na"]')?.textContent).toBe("—");
+    const verdict = (await getOfferJson(env, blocked.public_id)).eligibility!;
+    expect(verdict.eligible).toBe(false);
+    expect(verdict.reasons).toContain("no_active_schema");
+    const reasons = verdict.reasons.map(code => LEADGEN_ELIGIBILITY_REASON_LABELS[code]!);
+    const badge = check(blocked).querySelector('[data-offer-eligibility="blocked"]')!;
+    expect(badge.textContent).toBe(reasons[0]);
+    expect(badge.getAttribute("title")).toBe(reasons.join(" · "));
   });
 });
 
@@ -1331,39 +1337,28 @@ function tagAround(html: string, marker: string): string {
 }
 
 describeDb("leadgen offers list — §7.1 row actions (kebab)", () => {
-  it("every row exposes a kebab with Edit·Duplicate·Archive·Delete·Usage (Delete always visible)", async () => {
+  it("keeps Edit, Duplicate, Archive and Delete in the lead offer menu and Usage report in Used by", async () => {
     const { env } = newHarness();
     const offer = await createOffer(env, "request_dynamic_bid", { offer_name: "Row Actions Offer" });
-    const html = await getHtml(env, "/admin/leadgen/offers");
-    // Product-fix round (S2.4 admin-UI, root-cause): the row's kebab now
-    // renders via the SHARED renderKebabOpen/KEBAB_CLOSE + kebabMenuScript
-    // component (layout.ts) — the same portal-fixed mechanism every other
-    // admin list (sections/auctions/quotes/listicles) already uses — instead
-    // of a local, pre-portal-fix `data-offer-kebab-toggle`/
-    // `data-offer-kebab-menu` pair. Root cause: .table--sticky-edges makes
-    // every row's LAST td position:sticky (its own stacking context), so a
-    // position:absolute menu with a merely LOCAL z-index could never outrank
-    // a DIFFERENT row's own sticky td once its height overflowed past its
-    // row — a live Playwright click on a Delete button was intercepted by
-    // the NEXT row's td. kebabMenuScript fixes this by reparenting the open
-    // menu to <body> (position:fixed), so this assertion now proves the
-    // GENERIC, portal-capable markup + the toggle's per-offer aria-label
-    // (the public_id is no longer on the toggle itself — renderKebabOpen
-    // links toggle<->menu by a render-sequence id, not by entity id).
-    expect(html).toContain("data-kebab-toggle");
-    expect(html).toContain("data-kebab-menu");
-    expect(html).toContain(`aria-label="More actions for ${offer.offer_name}"`);
-    // all five actions keyed to the offer (Delete always present — guarded, never hidden)
-    expect(html).toContain(`data-offer-duplicate="${offer.public_id}"`);
-    expect(html).toContain(`data-offer-archive="${offer.public_id}"`);
-    expect(html).toContain(`data-offer-delete="${offer.public_id}"`);
-    expect(html).toContain(`data-offer-usage="${offer.public_id}"`);
-    // inline Edit link preserved (additive)
-    expect(html).toContain(
-      `href="/admin/leadgen/offers/${offer.public_id}/edit" class="btn btn-sm btn-secondary">Edit</a>`,
-    );
-    // the eligibility badge column is preserved
-    expect(html).toContain("data-eligibility-cell");
+    // contract scr-offers-list#A1, L9b-18
+    const doc = miniDocument(await getHtml(env, "/admin/leadgen/offers"));
+    const cells = leadOfferRow(doc, offer).querySelectorAll("td");
+    const toggle = cells[0]!.querySelector("[data-kebab-toggle]")!;
+    const menu = cells[0]!.querySelector("[data-kebab-menu]")!;
+    expect(toggle.getAttribute("aria-label")).toBe("More actions for " + offer.offer_name);
+    expect(toggle.getAttribute("data-kebab-target")).toBe(menu.id);
+    expect(menu.querySelectorAll('[role="menuitem"]').map(item => item.textContent)).toEqual(["Edit", "Duplicate", "Archive", "Delete"]);
+    const editHref = `/admin/leadgen/offers/${offer.public_id}/edit`;
+    expect(menu.querySelector("a")?.getAttribute("href")).toBe(editHref);
+    expect(cells[0]!.querySelector("a")?.getAttribute("href")).toBe(editHref);
+    for (const action of ["Duplicate", "Archive", "Delete"]) {
+      const attr = "data-offer-" + action.toLowerCase();
+      const button = menu.querySelector(`button[${attr}]`)!;
+      expect([button.textContent, button.getAttribute(attr), button.hidden]).toEqual([action, offer.public_id, false]);
+    }
+    const usage = cells[4]!.querySelector("button[data-offer-usage]")!;
+    expect([usage.textContent, usage.getAttribute("data-offer-usage")]).toEqual(["Usage report", offer.public_id]);
+    expect(cells[6]!.querySelector("[data-offer-eligibility]")).toBeTruthy();
   });
 });
 
@@ -2003,14 +1998,6 @@ describeDb("F2 (executed) — duplicate success handler over the REAL 201/400 bo
 // ---------------------------------------------------------------------------
 
 describeDb("F5 — offers list test-status chip", () => {
-  function rowFor(html: string, publicId: string): string {
-    const at = html.indexOf(`data-offer-public-id="${publicId}"`);
-    expect(at, `row for ${publicId}`).toBeGreaterThan(-1);
-    const start = html.lastIndexOf("<tr", at);
-    const end = html.indexOf("</tr>", at);
-    return html.slice(start, end);
-  }
-
   it("rows render distinct Passed / Failed / Untested chips from the REAL list field", async () => {
     const { env, sdb } = newHarness();
     const untested = await createOffer(env, "static_no_request", { offer_name: "Chip Untested" });
@@ -2028,18 +2015,15 @@ describeDb("F5 — offers list test-status chip", () => {
     expect(statusOf(failed.public_id)).toBe("failed");
     expect(statusOf(untested.public_id)).toBe("untested");
 
-    const html = await getHtml(env, "/admin/leadgen/offers");
-    // header sits between Eligibility and Cap
-    const eligIdx = html.indexOf(">Eligibility</th>");
-    const testIdx = html.indexOf(">Test status</th>");
-    const capIdx = html.indexOf(">Cap</th>");
-    expect(eligIdx).toBeGreaterThan(-1);
-    expect(testIdx).toBeGreaterThan(eligIdx);
-    expect(capIdx).toBeGreaterThan(testIdx);
-    // per-row chips
-    expect(rowFor(html, passed.public_id)).toContain('data-offer-test-status="passed">Passed</span>');
-    expect(rowFor(html, failed.public_id)).toContain('data-offer-test-status="failed">Failed</span>');
-    expect(rowFor(html, untested.public_id)).toContain('data-offer-test-status="untested">Untested</span>');
+    // contract scr-offers-list#A1, L9b-18
+    const doc = miniDocument(await getHtml(env, "/admin/leadgen/offers"));
+    for (const [offer, label] of [[passed, "Passed"], [failed, "Failed"], [untested, "Untested"]] as const) {
+      const check = leadOfferRow(doc, offer).querySelectorAll("td")[6]!;
+      const status = check.querySelector("[data-test-status-cell]")!;
+      const chip = status.querySelector("[data-offer-test-status]")!;
+      expect(chip.getAttribute("data-offer-test-status")).toBe(statusOf(offer.public_id));
+      expect(chip.textContent).toBe(label);
+    }
   });
 
   it("defensive: an absent/unknown test-status field renders the Untested chip (merge-order safety)", () => {

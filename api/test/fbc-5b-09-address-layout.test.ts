@@ -73,7 +73,10 @@ it("keeps the original address bytes and classic engine when neither setting is 
 it("registers the typed parts and omits an untouched layout from projection and markup", () => {
   const group = inputLook();
   expect(group.lane).toBe("l1");
-  expect(group.packs).toEqual(["l1-inputs"]);
+  // contract L5b-INT4-1 (pack split), L5b-INT4-1: input looks pick their pack by value; Name looks use l1-text.
+  expect(group.packs).toEqual([]);
+  expect(group.valuePacks!({ layout_boxes: "one_box_only" })).toEqual(["l1-inputs"]);
+  expect(group.valuePacks!({ name_full: true })).toEqual(["l1-text"]);
   expect(new Set(group.forTypes)).toEqual(new Set(["DropdownQuestion", "SearchableDropdownQuestion", "NumberInputQuestion",
     "DateQuestion", "EmailInputQuestion", "PhoneInputQuestion", "NameFieldsGroup", "AddressAutocompleteQuestion",
     "ZIPInputQuestion", "FreeTextQuestion", "CurrencyInputQuestion"]));

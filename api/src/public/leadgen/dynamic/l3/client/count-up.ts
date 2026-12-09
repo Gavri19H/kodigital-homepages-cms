@@ -4,7 +4,7 @@ import { EVENT_PART_ENTER } from "../../shared/actions";
 import { countUpInTurn, countUpText, parseNumberTokens, type NumberToken } from "./count-up-core";
 
 type CountUpComponent = LgComponentConfig & { dyn?: { count_up?: { from?: number; seconds?: number; in_turn?: boolean } } };
-type Counter = { from: number; seconds: number; inTurn: boolean; visit?: { index: number; leave(): void } };
+type Counter = { from: number; seconds: number; inTurn: boolean; scoreOnly: boolean; visit?: { index: number; leave(): void } };
 const counters = new Map<HTMLElement, Counter>();
 
 export function countUpIsOn(value: unknown): value is { on: true } {
@@ -16,7 +16,7 @@ function reducedMotion(): boolean {
     && getComputedStyle(document.documentElement).getPropertyValue("--lg-dyn-motion-reduce").trim() !== "0";
 }
 
-function enterCounter(el: HTMLElement, { from, seconds, inTurn }: Counter): () => void {
+function enterCounter(el: HTMLElement, { from, seconds, inTurn, scoreOnly }: Counter): () => void {
   let frame: number | undefined;
   const texts: { node: Text; original: string; tokens: NumberToken[] }[] = [];
 
@@ -26,10 +26,11 @@ function enterCounter(el: HTMLElement, { from, seconds, inTurn }: Counter): () =
   }
 
   function start(started: number) {
-    // L1 has marked the filled values by this frame. Leave their surrounding
-    // copy intact, including standalone digits such as the day of a plan.
-    const picked = el.querySelectorAll("[data-lg-var]");
-    for (const source of picked.length ? Array.from(picked) : [el]) {
+    // L1 has filled picked values by this frame. A Rating can also have picks
+    // in its caption, so only its score elements participate.
+    const sources = Array.from(el.querySelectorAll(scoreOnly ? "[data-lg-rating-score]" : "[data-lg-var]"));
+    if (!scoreOnly && sources.length === 0) sources.push(el);
+    for (const source of sources) {
       const walker = document.createTreeWalker(source, NodeFilter.SHOW_TEXT);
       let current: Node | null;
       while ((current = walker.nextNode())) {
@@ -101,7 +102,10 @@ export const countUpHooks: Partial<LgDynHooks> = {
     if (comp.type === "Visual" || comp.type === "BigNumber") return; // its own pack owns the numbers
     const option = comp.dyn?.count_up;
     if (countUpIsOn(option)) {
-      counters.set(el, { from: option.from ?? 0, seconds: option.seconds ?? 1.5, inTurn: option.in_turn === true });
+      counters.set(el, {
+        from: option.from ?? 0, seconds: option.seconds ?? 1.5, inTurn: option.in_turn === true,
+        scoreOnly: comp.type === "Rating",
+      });
     }
   },
   screenEnter(index, _section, root) {
