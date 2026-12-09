@@ -1,10 +1,10 @@
 import { CHOICE_SEL, QUESTION_SEL, SECTION_SEL, SELECTED_CLASS } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
-import type { LgDynHooks } from "../../client/hooks";
+import type { LgDynEngineApi, LgDynHooks } from "../../client/hooks";
 import { isChoiceType } from "../shared/answer-label";
 import {
   ANSWER_BUTTONS, ANSWER_GAP, ANSWER_INDEX, ANSWER_MOTION_KEY, answerRevealCss, CHOICE_LOOK_KEY,
-  choiceLookAttribute, choiceLookCss, listOpenCss, PICK_PLAY, pickMotionCss, type AnswerMotion, type ChoiceLook,
+  choiceLookAttribute, choiceLookCss, dropdownWheelCss, listOpenCss, PHONE_MAX, PICK_PLAY, pickMotionCss, type AnswerMotion, type ChoiceLook,
 } from "../shared/choice-look-css";
 
 type Component = LgComponentConfig & {
@@ -14,6 +14,188 @@ type Component = LgComponentConfig & {
 
 // A card layout already draws its own subtitle box.
 const OWN_SUBTITLE = ".lg-tscard-subtitle,.lg-card-subtitle,.lg-card-desc,.lg-l2-sub";
+
+let wheelEngine: LgDynEngineApi | undefined;
+let wheelId = 0;
+const wheelParts = new WeakSet<HTMLElement>();
+
+function mountWheel(comp: Component, host: HTMLElement, select: HTMLSelectElement): () => void {
+  if (!document.getElementById("lg-dyn-l2-wheel")) {
+    const sheet = document.createElement("style");
+    sheet.setAttribute("id", "lg-dyn-l2-wheel");
+    sheet.textContent = dropdownWheelCss();
+    document.head.appendChild(sheet);
+  }
+
+  const wheel = document.createElement("span");
+  wheel.className = "lg-l2-wheel";
+  wheel.setAttribute("role", "listbox");
+  wheel.setAttribute("tabindex", "0");
+  wheel.setAttribute("aria-label", (typeof comp.props.label === "string" && comp.props.label.trim()) ||
+    select.options[0]?.text || "Choose an option");
+  if (comp.required) wheel.setAttribute("aria-required", "true");
+  const hadFocus = document.activeElement === select;
+  const tabIndex = select.getAttribute("tabindex");
+  const ariaHidden = select.getAttribute("aria-hidden");
+  // The plain preset sometimes has no field box. Use its usual box so
+  // toggleHidden still finds the caption and helper, and hides the wheel too.
+  const box = host === select && !select.closest(".lg-field-boxed") ? document.createElement("span") : null;
+  if (box) {
+    box.className = "lg-field-boxed";
+    box.hidden = select.hidden;
+    box.style.display = select.hidden ? "" : "block";
+    select.before(box);
+    box.appendChild(select);
+  }
+  // Inline after-answer messages are inserted immediately after the native field.
+  select.before(wheel);
+  const focusWheel = () => wheel.focus({ preventScroll: true });
+  if (hadFocus) focusWheel();
+  select.setAttribute("tabindex", "-1");
+  select.setAttribute("aria-hidden", "true");
+  select.addEventListener("focus", focusWheel);
+
+  const id = "lg-wheel-" + ++wheelId + "-";
+  let rows: HTMLElement[] = [];
+  let alignedTop = 0;
+  let scrolling = false;
+  let timer: number | undefined;
+  const selectedIndex = () => rows.findIndex(row => row.getAttribute("data-value") === select.value);
+  const centeredTop = (row: HTMLElement) => row.offsetTop + (row.offsetHeight - wheel.clientHeight) / 2;
+
+  function sync() {
+    const selected = selectedIndex();
+    rows.forEach((row, i) => row.setAttribute("aria-selected", String(i === selected)));
+    const active = rows[Math.max(0, selected)];
+    if (active) wheel.setAttribute("aria-activedescendant", active.id);
+    else wheel.removeAttribute("aria-activedescendant");
+    if (select.getAttribute("aria-invalid") === "true") wheel.setAttribute("aria-invalid", "true");
+    else wheel.removeAttribute("aria-invalid");
+    if (active && wheel.clientHeight) wheel.scrollTop = centeredTop(active);
+    alignedTop = wheel.scrollTop;
+    scrolling = false;
+    window.clearTimeout(timer);
+  }
+  function rebuild() {
+    wheel.textContent = "";
+    rows = Array.from(select.options).filter(option => !option.disabled && !option.hidden).map((option, i) => {
+      const row = document.createElement("span");
+      row.setAttribute("id", id + i);
+      row.setAttribute("role", "option");
+      row.setAttribute("data-value", option.value);
+      row.textContent = option.text;
+      return wheel.appendChild(row);
+    });
+    sync();
+  }
+  function pick(row: Element | null | undefined) {
+    const value = row?.getAttribute("data-value");
+    if (value == null || select.disabled || host.closest("[hidden]")) return;
+    if (value === select.value) return sync();
+    select.value = value;
+    // The engine listens to the native select at engine.ts:1273 and records it at engine.ts:1905.
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  wheel.addEventListener("click", event => pick((event.target as Element).closest('[role="option"]')));
+  wheel.addEventListener("keydown", event => {
+    let i = selectedIndex();
+    switch (event.key) {
+      case "ArrowDown": i++; break;
+      case "ArrowUp": i--; break;
+      case "Home": i = 0; break;
+      case "End": i = rows.length - 1; break;
+      case "Enter": case " ": break;
+      default: return;
+    }
+    event.preventDefault();
+    pick(rows[Math.max(0, Math.min(i, rows.length - 1))]);
+  });
+  function settle() {
+    if (!scrolling || !wheel.clientHeight || !rows.length) return;
+    scrolling = false;
+    const distance = (row: HTMLElement) => Math.abs(centeredTop(row) - wheel.scrollTop);
+    pick(rows.reduce((nearest, row) => distance(row) < distance(nearest) ? row : nearest));
+  }
+  const hasScrollEnd = Reflect.has(wheel, "onscrollend");
+  let touching = false;
+  function settleAfterPause() {
+    window.clearTimeout(timer);
+    if (!touching) timer = window.setTimeout(settle, 150);
+  }
+  wheel.addEventListener("scroll", () => {
+    // A restore, a search or a resize centres a row without picking an answer.
+    if (!scrolling && Math.abs(wheel.scrollTop - alignedTop) < 1) return;
+    scrolling = true;
+    if (!hasScrollEnd) settleAfterPause();
+  }, { passive: true });
+  if (hasScrollEnd) wheel.addEventListener("scrollend", settle);
+  else {
+    // A pause with a finger still on the wheel can precede another swipe.
+    const touch = (e: TouchEvent) => {
+      touching = e.touches.length > 0;
+      if (scrolling) settleAfterPause();
+    };
+    wheel.addEventListener("touchstart", touch, { passive: true });
+    wheel.addEventListener("touchend", touch, { passive: true });
+    wheel.addEventListener("touchcancel", touch, { passive: true });
+  }
+  select.addEventListener("change", sync);
+
+  function restore(painted = false) {
+    const saved = comp.internal_field ? wheelEngine?.answers()[comp.internal_field] : undefined;
+    if (saved == null && !painted) return;
+    const value = saved != null ? String(saved) : select.querySelector<HTMLOptionElement>("option[selected]")?.value ?? "";
+    if (value !== select.value && Array.from(select.options).some(o => o.value === value)) select.value = value;
+  }
+  restore();
+  rebuild();
+  const observer = new MutationObserver(changes => {
+    // On entry the engine paints the options (render.ts:128–134). Read its
+    // current answer in case a newer native change preceded this delivery.
+    if (changes.some(c => c.attributeName === "aria-checked")) restore(true);
+    // lgSearch replaces the options after the placeholder (vehicle.ts:80–95).
+    if (changes.some(c => c.type === "childList")) rebuild();
+    else sync();
+  });
+  observer.observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-checked", "aria-invalid"] });
+  // Hidden sections have no row geometry until the visitor opens them.
+  const resize = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(sync);
+  resize?.observe(wheel);
+  return () => {
+    const focused = document.activeElement === wheel;
+    observer.disconnect();
+    resize?.disconnect();
+    window.clearTimeout(timer);
+    select.removeEventListener("change", sync);
+    select.removeEventListener("focus", focusWheel);
+    wheel.remove();
+    if (box) {
+      while (box.firstChild) box.before(box.firstChild);
+      box.remove();
+    }
+    if (tabIndex === null) select.removeAttribute("tabindex"); else select.setAttribute("tabindex", tabIndex);
+    if (ariaHidden === null) select.removeAttribute("aria-hidden"); else select.setAttribute("aria-hidden", ariaHidden);
+    if (focused) select.focus({ preventScroll: true });
+  };
+}
+
+function decorateWheel(comp: Component, host: HTMLElement) {
+  if ((comp.type !== "DropdownQuestion" && comp.type !== "SearchableDropdownQuestion") ||
+      wheelParts.has(host) || host.hasAttribute("data-lg-vehicle")) return;
+  const select = host.tagName === "SELECT" ? host as HTMLSelectElement : host.querySelector<HTMLSelectElement>("select[data-lg-input]");
+  if (!select) return;
+  host.setAttribute("data-l2-wheel", "");
+  const phone = window.matchMedia?.(`(max-width:${PHONE_MAX})`);
+  if (!phone || typeof MutationObserver === "undefined") return;
+  wheelParts.add(host);
+  let unmount: (() => void) | undefined;
+  const update = () => {
+    if (phone.matches) unmount ??= mountWheel(comp, host, select);
+    else if (unmount) { unmount(); unmount = undefined; }
+  };
+  phone.addEventListener("change", update);
+  update();
+}
 
 const motionParts = new Map<HTMLElement, string>();
 
@@ -29,8 +211,10 @@ const quietQuestions = new WeakSet<Element>();
 const shakes = new WeakMap<HTMLElement, Animation>();
 
 function shakeField(field: HTMLElement, preference: MediaQueryList): void {
-  // Date and unit looks put their visible control immediately after the original input.
-  const proxy = field.getAttribute("aria-hidden") === "true" ? field.nextElementSibling : null;
+  // The wheel precedes its input. Date and unit looks place their proxy after it.
+  const wheel = field.previousElementSibling;
+  const proxy = field.getAttribute("aria-hidden") === "true"
+    ? (wheel?.classList.contains("lg-l2-wheel") ? wheel : field.nextElementSibling) : null;
   const target = proxy instanceof HTMLElement ? proxy : field.querySelector<HTMLElement>("[data-l2-tick]") ?? field;
   const style = getComputedStyle(target);
   // Both theme producers emit milliseconds (l5/theme-motion.ts and default-funnel/styles.ts).
@@ -118,6 +302,7 @@ function decorateMotion(comp: Component, el: HTMLElement, motion: AnswerMotion):
 }
 
 export const hooks: Partial<LgDynHooks> = {
+  boot(api) { wheelEngine = api; },
   answer(key, value) {
     if (!motionParts.size) return;
     for (const [el, partKey] of motionParts) {
@@ -165,6 +350,7 @@ export const hooks: Partial<LgDynHooks> = {
     if (look.phone_cols) el.setAttribute("data-l2-phone-cols", String(look.phone_cols));
     const layout = choiceLookAttribute(look);
     if (layout) el.setAttribute("data-l2-look", layout);
+    if (look.dropdown_look === "scroll_wheel") decorateWheel(comp, el);
     if (look.order === "no_first" && comp.type === "TwoButtonYesNo" && comp.dyn?.tick_box === undefined) {
       el.setAttribute("data-l2-order", look.order);
       const first = el.querySelector("button[data-lg-choice]");

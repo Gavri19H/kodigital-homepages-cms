@@ -16,7 +16,11 @@ export interface AnswerMotion {
 }
 
 export type AnswerLook = "list_circles" | "picture_right" | "list_ticks" | "side_by_side" | "stacked" | "big_cards" | "pills";
-export type ChoiceLook = BaseChoiceLook & { look?: AnswerLook; order?: "no_first" | "yes_first" };
+export type ChoiceLook = BaseChoiceLook & {
+  look?: AnswerLook;
+  order?: "no_first" | "yes_first";
+  dropdown_look?: "scroll_wheel";
+};
 
 // Pills and side-by-side use the existing part presentation. Car looks keep
 // their original attribute, including the circle list shared by both pickers.
@@ -34,6 +38,34 @@ export const ANSWER_GAP = "--lg-l2-answer-gap";
 // breakpoints.mobileMax). A test keeps the two equal.
 export const PHONE_MAX = "480px";
 const brand = "var(--lg-dyn-role-brand_primary,var(--lg-role-brand_primary,var(--lg-primary,currentColor)))";
+
+// Installed when a phone wheel mounts. Keep the ordinary select available to
+// the engine and leave the native control visible until its listbox is ready.
+export function dropdownWheelCss(): string {
+  return `
+@media (max-width:${PHONE_MAX}){
+.lg-l2-wheel + select.lg-dropdown[aria-hidden="true"]{
+  position:absolute;clip-path:inset(50%);width:1px;height:1px;min-height:0;padding:0;border:0;pointer-events:none
+}
+.lg-l2-wheel{
+  --lg-l2-wheel-row:2.75rem;position:relative;display:block;box-sizing:content-box;height:calc(3 * var(--lg-l2-wheel-row));
+  overflow-y:auto;overscroll-behavior-y:contain;overflow-anchor:none;scroll-behavior:auto;scroll-snap-type:y mandatory;
+  border:1px solid var(--lg-dyn-role-border,var(--lg-role-border,currentColor));border-radius:var(--lg-radius-md,.4em);
+  color:var(--lg-dyn-role-text_primary,var(--lg-role-text_primary,inherit));background:var(--lg-dyn-role-card_background,var(--lg-role-card_background,transparent))
+}
+.lg-l2-wheel::before,.lg-l2-wheel::after{content:"";display:block;height:var(--lg-l2-wheel-row)}
+.lg-l2-wheel > [role="option"]{
+  display:grid;place-items:center;box-sizing:border-box;min-height:var(--lg-l2-wheel-row);padding:.25em .75em;
+  scroll-snap-align:center;text-align:center;overflow-wrap:anywhere;cursor:pointer
+}
+.lg-l2-wheel > [aria-selected="true"]{
+  font-weight:700;background:var(--lg-dyn-role-button_primary_bg,var(--lg-role-button_primary_bg,${brand}));
+  color:var(--lg-dyn-role-button_primary_text,var(--lg-role-button_primary_text,var(--lg-card)))
+}
+.lg-l2-wheel:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.lg-l2-wheel[aria-invalid="true"]{border-color:var(--lg-dyn-role-error,var(--lg-role-error,var(--lg-error)))}
+}`;
+}
 
 // Layout rules for the answer-layout settings. The attributes come from the
 // server markup, so these rules also serve a script-free preview.

@@ -72,6 +72,17 @@ function readChoiceLook(raw: unknown, node: Record<string, unknown>, issues: Dyn
       issues.push(invalid("order", "Choose No first or Yes first."));
     }
   }
+  if (raw.dropdown_look !== undefined) {
+    if (node.type !== "DropdownQuestion" && node.type !== "SearchableDropdownQuestion") {
+      issues.push(invalid("dropdown_look", "The scroll wheel is for dropdown questions only."));
+    } else if (readVehicleSource(node.type, node.props) !== null) {
+      issues.push(invalid("dropdown_look", "Car-database questions use the car look."));
+    } else if (raw.dropdown_look === "scroll_wheel") {
+      look.dropdown_look = raw.dropdown_look;
+    } else {
+      issues.push(invalid("dropdown_look", "Choose Scroll wheel or clear the dropdown look."));
+    }
+  }
   if (!Object.keys(look).length) {
     if (!issues.length) issues.push(invalid("", "Choose at least one answer layout setting or clear them."));
     return undefined;
@@ -102,6 +113,7 @@ export const groups: DynOptionGroupDef[] = [
         ...(look.subtitles && { "data-l2-subtitles": "" }),
         ...(layout && { "data-l2-look": layout }),
         ...(look.order === "no_first" && { "data-l2-order": look.order }),
+        ...(look.dropdown_look && { "data-l2-wheel": "" }),
       };
     },
   },
