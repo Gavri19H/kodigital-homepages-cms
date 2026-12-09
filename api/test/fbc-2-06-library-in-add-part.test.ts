@@ -257,7 +257,8 @@ describe("L2-06 · sections from the library in the same box", () => {
 
     const ui = mount(f.current, { editorQuote: f.quote.id });
     const tabs = ui.document.querySelectorAll('[role="tab"]');
-    expect(tabs.map(tab => tab.textContent)).toEqual(["Parts", "From the library"]);
+    // contract fn-add-part "Recent parts (this editor)", L2-07
+    expect(tabs.map(tab => tab.textContent)).toEqual(["Parts", "Recent", "From the library"]);
     expect(ui.get("#lg-add-library-panel").hidden).toBe(true);
     expect(ui.reads.some(path => path.includes("/sections?"))).toBe(false);
     await ui.open();
@@ -294,6 +295,8 @@ describe("L2-06 · sections from the library in the same box", () => {
     expect(oldPages.map(p => p.name)).toEqual(["P1", "P2", "  P3  ", null]);
     const ui = mount(f.current, { query: "?inspector=2&quote_id=" + f.quote.public_id });
     await ui.open();
+    // contract fn-add-part "Add it as", L2-07
+    ui.get('[data-library-mode="shared"]').click();
     ui.row(f.picked).click();
     ui.row(f.picked).click();
     await vi.waitFor(() => expect(ui.status.textContent).toBe("Screen added."));
@@ -318,6 +321,8 @@ describe("L2-06 · sections from the library in the same box", () => {
     const f = await fixture();
     const ui = mount(f.current, { quoteId: f.quote.id });
     await ui.open();
+    // contract fn-add-part "Add it as", L2-07
+    ui.get('[data-library-mode="shared"]').click();
     const transfer = drag(ui.row(f.picked));
     expect(ui.get("[data-library-gaps]").hidden).toBe(false);
     const gap = ui.get('[data-library-gap="1"]');
@@ -355,6 +360,8 @@ describe("L2-06 · sections from the library in the same box", () => {
     const before = await f.tree();
     const ui = mount(shared, { quoteId: f.quote.id });
     await ui.open();
+    // contract fn-add-part "Add it as", L2-07
+    ui.get('[data-library-mode="shared"]').click();
     const select = ui.get("[data-library-screen]");
     select.value = select.querySelectorAll("option").find(option => option.textContent.includes("Current funnel · Shared first page"))!.value;
     select.fire("change");

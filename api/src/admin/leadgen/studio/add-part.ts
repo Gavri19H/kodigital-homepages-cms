@@ -21,6 +21,22 @@ interface PartResult {
 
 const parts = CATALOGUE.filter(entry => entry.kind === "part" && !entry.inside && !entry.readOnly);
 
+export const RECENT_LIMIT = 6;
+
+// Embedded in the Studio script too. Keep the first occurrence of each ID.
+function limitedRecent(ids: readonly string[], limit: number): string[] {
+  var recent: string[] = [];
+  for (var i = 0; i < ids.length && recent.length < limit; i++) {
+    var id = ids[i]!;
+    if (recent.indexOf(id) === -1) recent.push(id);
+  }
+  return recent;
+}
+
+export function pushRecent(list: readonly string[], entryId: string): string[] {
+  return limitedRecent([entryId, ...list], RECENT_LIMIT);
+}
+
 // Registration takes place after module initialization. This also lets a
 // pending type pick up its tile's real defaults as soon as its pack lands.
 function dynamicTile(type: string, lane?: DynLane, fallbackProps?: PartType["defaultProps"]): PartType {
@@ -215,6 +231,7 @@ function renderParts(ctx: InspectorContext): string {
   return `<section class="studio-parts" aria-label="+ Add part">
     <div role="tablist" aria-label="+ Add part" class="studio-add-tabs">
       <button type="button" role="tab" id="lg-add-parts-tab" aria-controls="lg-add-parts-panel" aria-selected="true">Parts</button>
+      <button type="button" role="tab" id="lg-add-recent-tab" aria-controls="lg-add-recent-panel" aria-selected="false" tabindex="-1">Recent</button>
       <button type="button" role="tab" id="lg-add-library-tab" aria-controls="lg-add-library-panel" aria-selected="false" tabindex="-1">From the library</button>
     </div>
     <div role="tabpanel" id="lg-add-parts-panel" aria-labelledby="lg-add-parts-tab">
@@ -224,7 +241,16 @@ function renderParts(ctx: InspectorContext): string {
       <fieldset class="studio-part-placement"><legend>New part lands</legend>${chips.join("")}</fieldset>
     </details>
     <div data-part-results role="region" aria-label="Search results" hidden></div>
-    <div data-part-groups>${sections.join("")}</div>
+    <div data-part-groups>
+      <details open data-part-recent-group hidden><summary>Recent</summary><div class="studio-part-tiles" data-part-recent-list></div></details>
+      ${sections.join("")}
+    </div>
+    </div>
+    <div role="tabpanel" id="lg-add-recent-panel" aria-labelledby="lg-add-recent-tab" hidden>
+      <h3>Recent parts (this editor)</h3>
+      <p>The last six parts you added, newest first.</p>
+      <div class="studio-part-tiles" data-part-recent-list></div>
+      <p data-part-recent-empty>No recent parts yet.</p>
     </div>
     <div role="tabpanel" id="lg-add-library-panel" aria-labelledby="lg-add-library-tab" hidden></div>
     <script type="application/json" data-part-index>${JSON.stringify(searchRows()).replace(/</g, "\\u003c")}</script>
@@ -245,6 +271,7 @@ export const module: StudioModule = {
     .studio-part-tiles,.studio-parts [data-part-results]:not([hidden]){display:grid;gap:4px;margin-top:4px}
     .studio-part-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
     .studio-parts [data-part-id]{font:inherit;text-align:start;cursor:pointer;padding:6px 8px;color:inherit;background:var(--c-bg,#fff);border:1px solid var(--c-border,#ccc);border-radius:5px}
+    .studio-parts [data-part-id]:focus-visible,.studio-parts:has([data-part-search]:focus) [data-part-results] [data-part-id]:first-child{outline:2px solid var(--c-primary)}
     .studio-parts [data-part-id] small{display:block}.studio-parts [aria-disabled="true"]{opacity:.7}`,
   script: `window.__LG_INSPECTOR__.module('add-part', { mount: function (root, studio) {
     var normalize = ${normalizeSearch.toString()};
@@ -266,11 +293,13 @@ export const module: StudioModule = {
       });
       tab.addEventListener('keydown', function (event) {
         var next;
-        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') next = tabs[1 - index];
+        if (event.key === 'ArrowLeft') next = tabs[(index + tabs.length - 1) % tabs.length];
+        else if (event.key === 'ArrowRight') next = tabs[(index + 1) % tabs.length];
         else if (event.key === 'Home') next = tabs[0];
         else if (event.key === 'End') next = tabs[tabs.length - 1];
         else return;
         event.preventDefault();
+        event.stopPropagation();
         next.focus();
         next.click();
       });
@@ -322,6 +351,48 @@ export const module: StudioModule = {
     Array.prototype.forEach.call(groups.querySelectorAll('[data-part-id]'), function (button) {
       buttons[button.getAttribute('data-part-id')] = button;
     });
+    var recentKey = 'lg-studio-recent-parts';
+    var limitRecent = ${limitedRecent.toString()};
+    var recent = [];
+    var recentStorage;
+    try { recentStorage = window.localStorage; } catch (e) {}
+    function readRecent() {
+      if (!recentStorage) return;
+      try {
+        var ids = JSON.parse(recentStorage.getItem(recentKey) || '[]');
+        if (Array.isArray(ids)) recent = limitRecent(ids.filter(function (id) {
+          return typeof id === 'string' && buttons[id] && buttons[id].hasAttribute('data-part-seed');
+        }), ${RECENT_LIMIT});
+      } catch (e) {}
+    }
+    var recentLists = root.querySelectorAll('[data-part-recent-list]');
+    function drawRecent() {
+      root.querySelector('[data-part-recent-group]').hidden = !recent.length;
+      root.querySelector('[data-part-recent-empty]').hidden = !!recent.length;
+      Array.prototype.forEach.call(recentLists, function (list) {
+        var focused = document.activeElement;
+        var focusId = focused && focused.parentNode === list && focused.getAttribute('data-part-id');
+        list.textContent = '';
+        recent.forEach(function (id) {
+          var tile = buttons[id].cloneNode(true);
+          list.appendChild(tile);
+          if (id === focusId) tile.focus();
+        });
+      });
+    }
+    function remember(id) {
+      readRecent();
+      recent = limitRecent([id].concat(recent), ${RECENT_LIMIT});
+      if (recentStorage) {
+        try { recentStorage.setItem(recentKey, JSON.stringify(recent)); } catch (e) { recentStorage = null; }
+      }
+      drawRecent();
+    }
+    readRecent();
+    drawRecent();
+    if (window.addEventListener) window.addEventListener('storage', function (event) {
+      if (event.key === recentKey || event.key === null) { readRecent(); drawRecent(); }
+    });
     function filter() {
       var query = normalize(search.value);
       results.textContent = '';
@@ -342,7 +413,7 @@ export const module: StudioModule = {
     function specFor(button) {
       var seed = JSON.parse(button.getAttribute('data-part-seed'));
       var id = button.getAttribute('data-part-id');
-      var query = normalize(search.value);
+      var query = button.closest('[data-part-results]') ? normalize(search.value) : '';
       var selected = studio.selected();
       var type = groupType(selected);
       var where = placementFor(type);
@@ -357,16 +428,19 @@ export const module: StudioModule = {
       }
       return seed;
     }
-    function insertSpec(spec) {
+    function insertSpec(spec, id) {
       if (spec.starter) {
         var starter = document.querySelector('[data-studio-library] [data-add-starter="questions_one_screen"]');
         var selected = studio.selected();
-        if (starter && (selected ? selected.question_id === spec.ref : !spec.ref)) { starter.click(); return; }
+        if (starter && (selected ? selected.question_id === spec.ref : !spec.ref)) {
+          if (starter.getAttribute('data-bind-disabled') !== 'true') { starter.click(); remember(id); }
+          return;
+        }
       }
       var target = { where: spec.where };
       if (spec.ref) target.ref = spec.ref;
       var node = studio.insert(spec.type, target, spec.childTypes, spec.defaultProps);
-      if (node) studio.select(node.question_id);
+      if (node) { studio.select(node.question_id); remember(id); }
     }
     function pickRightPicture(use) {
       var picture = document.createElement('input');
@@ -379,15 +453,16 @@ export const module: StudioModule = {
       if (!button || button.hasAttribute('href')) return;
       if (!button.hasAttribute('data-part-seed')) { count.textContent = button.getAttribute('data-part-hint'); return; }
       var spec = specFor(button);
-      if (button.getAttribute('data-part-id') === 'part-beforeafter') {
+      var id = button.getAttribute('data-part-id');
+      if (id === 'part-beforeafter') {
         if (!dragPicture) {
-          pickRightPicture(function (key) { spec.defaultProps.dyn.compare.right = key; insertSpec(spec); });
+          pickRightPicture(function (key) { spec.defaultProps.dyn.compare.right = key; insertSpec(spec, id); });
           return;
         }
         spec.defaultProps.dyn.compare.right = dragPicture;
         dragPicture = '';
       }
-      insertSpec(spec);
+      insertSpec(spec, id);
     });
     var dragged = null;
     var dropChip = null;
@@ -396,6 +471,16 @@ export const module: StudioModule = {
       dragged = null;
       dropChip = null;
     }
+    function partCount(nodes) {
+      return nodes.reduce(function (count, node) { return count + 1 + partCount(node.children || []); }, 0);
+    }
+    // The canvas handles its own drop. A refused or cancelled drag never grows the model.
+    if (studio.on) studio.on('change', function () {
+      if (dragged && partCount(studio.state().content.components) > dragged.count) {
+        remember(dragged.id);
+        finishDrag();
+      }
+    });
     root.addEventListener('dragstart', function (event) {
       var button = event.target.closest('[data-part-seed]');
       if (!button || !event.dataTransfer) return;
@@ -414,7 +499,7 @@ export const module: StudioModule = {
         spec.defaultProps.dyn.compare.right = dragPicture;
         dragPicture = '';
       }
-      dragged = spec;
+      dragged = { spec: spec, id: button.getAttribute('data-part-id'), count: partCount(studio.state().content.components) };
       event.dataTransfer.effectAllowed = 'copy';
       event.dataTransfer.setData('text/plain', 'add:' + JSON.stringify(spec));
       dropChip = root.querySelector('[data-part-where][aria-pressed="true"]');
@@ -427,20 +512,23 @@ export const module: StudioModule = {
     root.addEventListener('drop', function (event) {
       if (!dragged || event.target.closest('[data-part-drop-ready]') !== dropChip) return;
       event.preventDefault();
-      var spec = dragged;
+      var part = dragged;
       finishDrag();
-      insertSpec(spec);
+      insertSpec(part.spec, part.id);
     });
     root.addEventListener('keydown', function (event) {
       var fromSearch = event.target === search;
-      if (event.isComposing || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && !(fromSearch && event.key === 'Enter'))) return;
-      var options = results.hidden ? groups.querySelectorAll('details[open] [data-part-id]') : results.querySelectorAll('[data-part-id]');
+      if (event.isComposing || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Enter')) return;
+      var recentPanel = event.target.closest('#lg-add-recent-panel');
+      var options = recentPanel ? recentPanel.querySelectorAll('[data-part-id]') :
+        results.hidden ? groups.querySelectorAll('details[open] [data-part-id]') : results.querySelectorAll('[data-part-id]');
       var from = Array.prototype.indexOf.call(options, event.target);
       if (!fromSearch && from < 0) return;
       event.preventDefault();
+      event.stopPropagation();
       if (!options.length) return;
-      if (event.key === 'Enter') { options[0].click(); return; }
-      if (event.key === 'ArrowUp' && from <= 0) { search.focus(); return; }
+      if (event.key === 'Enter') { options[fromSearch ? 0 : from].click(); return; }
+      if (event.key === 'ArrowUp' && from <= 0) { (recentPanel ? options[0] : search).focus(); return; }
       options[Math.min(options.length - 1, from + (event.key === 'ArrowDown' ? 1 : -1))].focus();
     });
   }});`,

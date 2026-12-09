@@ -42,10 +42,16 @@ export const module: StudioModule = {
     <button type="button" data-library-refresh hidden>Refresh sections</button>
     <div data-library-gaps aria-label="Place screen" hidden></div>
     <ul data-library-sections></ul>
+    <fieldset class="studio-library-modes"><legend>Add it as</legend>
+      <div data-library-modes>
+        <button type="button" class="studio-chip" data-library-mode="copy" aria-pressed="true">A copy for this funnel</button>
+        <button type="button" class="studio-chip" data-library-mode="shared" aria-pressed="false">The same section (changes reach every funnel)</button>
+      </div>
+    </fieldset>
   </section>`,
-  css: `.studio-library-verticals{border:0;padding:0;margin:8px 0}
-    [data-library-verticals]{display:flex;flex-wrap:wrap;gap:4px}
-    [data-library-verticals] [aria-pressed="true"]{background:var(--c-primary);color:#fff}
+  css: `.studio-library-verticals,.studio-library-modes{border:0;padding:0;margin:8px 0;min-width:0}
+    [data-library-verticals],[data-library-modes]{display:flex;flex-wrap:wrap;gap:4px}
+    [data-library-verticals] [aria-pressed="true"],[data-library-modes] [aria-pressed="true"]{background:var(--c-primary);color:#fff}
     [data-library-sections]{list-style:none;margin:0;padding:0}
     [data-library-sections] button{width:100%;font:inherit;text-align:start;overflow-wrap:anywhere;padding:6px 8px;margin-block:2px;border:1px solid var(--c-border);border-radius:5px;background:var(--c-surface)}
     [data-library-sections] button[draggable="true"]{cursor:grab}
@@ -73,6 +79,9 @@ export const module: StudioModule = {
     var status = box.querySelector('[data-library-status]');
     var refresh = box.querySelector('[data-library-refresh]');
     var gaps = box.querySelector('[data-library-gaps]');
+    var modes = box.querySelectorAll('[data-library-mode]');
+    var addAs = 'copy';
+    var copiesForRetry = Object.create(null);
     var rows = [], sectionRefs = Object.create(null), structure, targets = [];
     var vertical = 'All', loaded = false, busy = false, dragged = null;
 
@@ -140,6 +149,8 @@ export const module: StudioModule = {
     }
     function drawSections() {
       list.textContent = '';
+      screen.disabled = busy;
+      Array.prototype.forEach.call(modes, function (chip) { chip.disabled = busy; });
       var target = currentTarget();
       var matches = filterRows(rows, search.value, vertical, libraryText);
       matches.forEach(function (row) {
@@ -225,6 +236,13 @@ export const module: StudioModule = {
     });
     tab.addEventListener('click', load);
     refresh.addEventListener('click', load);
+    Array.prototype.forEach.call(modes, function (chip) {
+      chip.addEventListener('click', function () {
+        if (busy) return;
+        addAs = chip.getAttribute('data-library-mode');
+        Array.prototype.forEach.call(modes, function (item) { item.setAttribute('aria-pressed', String(item === chip)); });
+      });
+    });
 
     // quotes-tabs/funnel.ts:5460 slotToPut. Rules and allocations carry numeric
     // IDs, while each fixed candidate already carries its public section ID.
@@ -253,6 +271,43 @@ export const module: StudioModule = {
         return '"' + Array.from(new Uint8Array(bytes), function (n) { return n.toString(16).padStart(2, '0'); }).join('') + '"';
       });
     }
+    function sharedSectionId(id) {
+      return request('/sections/' + encodeURIComponent(id) + '/usage', { cache: 'no-store' }).then(function (body) {
+        var count = body.live_funnels;
+        if (!Number.isSafeInteger(count) || count < 0) throw new Error('Could not check where this section is used.');
+        if (count > 0) {
+          var notice = 'Used in ' + count + (count === 1 ? ' live funnel.' : ' live funnels.');
+          status.textContent = notice;
+          if (!window.confirm(notice + ' Add the same section to this funnel?')) return null;
+        }
+        return id;
+      });
+    }
+    function copySectionId(id, key, stored) {
+      // The duplicate and placement are separate requests. Reuse a saved copy
+      // after refreshing a stale plan, including when its PUT reply was lost.
+      var previous = copiesForRetry[key];
+      if (previous) {
+        if (stored.some(function (page) { return pageHas(page, previous.public_id); })) {
+          delete copiesForRetry[key];
+          status.textContent = 'Screen added.';
+          return Promise.resolve(null);
+        }
+        return Promise.resolve(previous.public_id);
+      }
+      return request('/sections/' + encodeURIComponent(id) + '/duplicate', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}'
+      }).then(function (copy) {
+        if (typeof copy.public_id !== 'string' || !copy.public_id || copy.public_id === id) {
+          throw new Error('Could not identify the copied section.');
+        }
+        var row = { public_id: copy.public_id, section_name: copy.section_name, activity: copy.activity, vertical: copy.vertical };
+        copiesForRetry[key] = row;
+        sectionRefs[copy.id] = copy.public_id;
+        rows.unshift(row);
+        return copy.public_id;
+      });
+    }
     function addScreen(id, target, index) {
       if (!loaded || busy || !target) return;
       busy = true;
@@ -260,31 +315,44 @@ export const module: StudioModule = {
       status.textContent = 'Adding screen…';
       var funnel = target.funnel;
       var stored = funnel.active_variant_pages;
+      var copyKey = addAs === 'copy' ? funnel.active_variant_public_id + '/' + id : null;
+      var tag, pages;
       Promise.resolve().then(function () {
-        var pages = stored.map(function (page, i) {
-          var item = { name: page.name, slots: page.slots.map(slotToPut) };
+        pages = stored.map(function (page, i) {
+          var item = { slots: page.slots.map(slotToPut) };
+          if (page.name !== null) item.name = page.name;
           if (i >= index) item.page_id = page.page_id;
           return item;
         });
-        pages.splice(index, 0, { name: null, slots: [{ kind: 'fixed', section_id: id }] });
-        return pagesTag(stored).then(function (tag) {
-          return request('/variants/' + encodeURIComponent(funnel.active_variant_public_id), {
-            method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': tag },
-            body: JSON.stringify({ pages: pages })
-          });
+        return pagesTag(stored);
+      }).then(function (version) {
+        tag = version;
+        return copyKey ? copySectionId(id, copyKey, stored) : sharedSectionId(id);
+      }).then(function (sectionId) {
+        if (!sectionId) return null;
+        // preparePages inherits an omitted name by position. Only the new screen starts unnamed.
+        pages.splice(index, 0, { name: '', slots: [{ kind: 'fixed', section_id: sectionId }] });
+        return request('/variants/' + encodeURIComponent(funnel.active_variant_public_id), {
+          method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'If-Match': tag },
+          body: JSON.stringify({ pages: pages })
         });
       }).then(function (body) {
-        funnel.active_variant_pages = body.pages;
-        findTargets();
+        if (body) {
+          if (copyKey) delete copiesForRetry[copyKey];
+          funnel.active_variant_pages = body.pages;
+          findTargets();
+        }
         busy = false;
         drawSections();
-        status.textContent = 'Screen added.';
+        if (body) status.textContent = 'Screen added.';
       }).catch(function (error) {
         busy = false;
         loaded = false;
         targets = [];
         drawSections();
         status.textContent = error.message || 'Could not add the screen.';
+        var saved = copyKey && copiesForRetry[copyKey];
+        if (saved) status.textContent += ' The copy “' + saved.section_name + '” is saved. Refresh sections to retry.';
         refresh.hidden = false;
       });
     }
