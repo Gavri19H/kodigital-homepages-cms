@@ -87,6 +87,7 @@ import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import { inspectorClientScript, renderInspectorV2 } from "./inspector/engine";
+import { studioRecordsScript } from "./inspector/studio-records";
 import { renderAiPictures } from "./inspector/widgets/ai-pictures";
 import type { InspectorContext, StudioModule } from "./inspector/types";
 import { module as outline } from "./studio/outline";
@@ -4573,6 +4574,145 @@ function studioInspectorClient(): string {
   }
   ${inspectorClientScript()}
   var inspectorApi = window.__LG_INSPECTOR__ || (window.__LG_INSPECTOR__ = {});
+  var sectionKeys = ['answer_maps', 'selected_offers', 'continue_mode', 'address_validation_enabled',
+    'design_overrides', 'dyn', 'display_mode', 'continue_timing'];
+  var hasSectionLoader = typeof hasSectionGroups !== 'undefined' && hasSectionGroups;
+  var sectionColumnsLoaded = !state.public_id;
+  var sectionColumnRequest;
+  // Same explicit clears as collectDynGroups (dynamic/studio-slots.ts:217-225).
+  var clearedSectionColumns = { dyn: {}, display_mode: 'screen', continue_timing: null };
+  var recordLabels = Object.create(null);
+  var sendSectionDraft;
+  function readSectionRecord() {
+    if (hasSectionLoader ? !dynSectionReady : !sectionColumnsLoaded) {
+      // With no classic section group, the first V2 section control owns the detail read.
+      if (!hasSectionLoader && !sectionColumnRequest) {
+        sectionColumnRequest = fetch('/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id), {
+          credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+        }).then(function (reply) {
+          if (!reply.ok) { throw new Error('Section settings HTTP ' + reply.status); }
+          return reply.json();
+        }).then(function (section) {
+          Object.keys(clearedSectionColumns).forEach(function (key) {
+            if (section[key] != null) { state[key] = section[key]; }
+          });
+          sectionColumnsLoaded = true;
+          inspectorApi.records('section', sectionProvider);
+        }).catch(function () {
+          sectionColumnRequest = null;
+          showRefusal('Could not load the dynamic section settings. Reopen the section to edit them.');
+        });
+      }
+      return null;
+    }
+    var record = {};
+    sectionKeys.forEach(function (key) {
+      if (Object.prototype.hasOwnProperty.call(state, key)) { record[key] = state[key]; }
+    });
+    return record;
+  }
+  function copySectionFields(record, paths) {
+    if (!paths.length) { return; }
+    sectionKeys.forEach(function (key) {
+      if (!paths.some(function (path) { return path.split('.')[0] === key; })) { return; }
+      if (Object.prototype.hasOwnProperty.call(record, key)) { state[key] = record[key]; }
+      else { delete state[key]; }
+    });
+    markDirty();
+  }
+  var sectionProvider = {
+    label: 'Section', why: 'Loading the section settings…', read: readSectionRecord,
+    write: function (record, paths) {
+      if (!paths.length) { return; }
+      var before = readSectionRecord();
+      copySectionFields(record, paths);
+      if (sendSectionDraft) {
+        var submitted = cloneJson(record);
+        return Promise.resolve().then(sendSectionDraft).catch(function (error) {
+          // The engine keeps the rejected edit pending. Restore only its projected
+          // columns so reverting the control before a retry restores the saved value.
+          copySectionFields(before, paths.filter(function (path) {
+            var key = path.split('.')[0];
+            return JSON.stringify(state[key]) === JSON.stringify(submitted[key]);
+          }));
+          throw error;
+        });
+      }
+    }
+  };
+  if (inspectorApi.records) {
+    var registerRecord = inspectorApi.records;
+    inspectorApi.records = function (owner, provider) {
+      recordLabels[owner] = provider.label;
+      registerRecord(owner, provider);
+    };
+    inspectorApi.records('section', sectionProvider);
+    if (typeof dynBlocks !== 'undefined') {
+      // V2 widgets collect their own scratch records. Keep the column loader
+      // and serializer, but never collect a hidden classic control into state.
+      dynBlocks = [];
+      if (hasSectionGroups && !dynSectionReady) {
+        var rememberLoadedColumns = rememberDynSection;
+        rememberDynSection = function (section) {
+          rememberLoadedColumns(section);
+          // The detail callback sets state and dynSectionReady just after remember.
+          Promise.resolve().then(function () {
+            if (dynSectionReady) {
+              rememberDynSection = rememberLoadedColumns;
+              inspectorApi.records('section', sectionProvider);
+            }
+          });
+        };
+      }
+    }
+  }
+  ${studioRecordsScript()}
+  function pendingSectionEdit() {
+    return inspectorApi.collectOwners && inspectorApi.collectOwners().find(function (edit) { return edit.owner === 'section'; });
+  }
+  function inspectorSectionColumns(edit) {
+    if (hasSectionLoader) { return collectDynGroups(selectedNode()); }
+    var columns = {};
+    if (edit) {
+      edit.paths.forEach(function (path) {
+        var key = path.split('.')[0];
+        if (Object.prototype.hasOwnProperty.call(clearedSectionColumns, key)) {
+          columns[key] = state[key] == null ? clearedSectionColumns[key] : state[key];
+        }
+      });
+    }
+    return columns;
+  }
+  function submitInspectorSection(url, options) {
+    function send() {
+      options.body = JSON.stringify(collectSection());
+      return fetch(url, options);
+    }
+    // A section edit is acknowledged by its actual PATCH/POST. The engine
+    // retains its own baseline and any edits made while the request is pending.
+    if (!pendingSectionEdit()) { return send(); }
+    var request;
+    sendSectionDraft = function () {
+      request = send();
+      sendSectionDraft = null;
+      return request.then(function (reply) {
+        if (!reply.ok) { throw new Error('Section save refused'); }
+      });
+    };
+    var otherOwners = Object.keys(recordLabels).filter(function (owner) { return owner !== 'section'; });
+    return inspectorApi.saveOwners({ except: otherOwners }).then(function (result) {
+      sendSectionDraft = null;
+      if (request) { return request; }
+      if (result.failed.length) { throw new Error(result.failed[0].message); }
+      return send();
+    });
+  }
+  function makeInspectorNode(type) {
+    var node = makeNode(type);
+    var seeds = inspectorApi.seedNewPart && inspectorApi.seedNewPart(type);
+    if (seeds && Object.keys(seeds).length) { node.props = Object.assign({}, seeds, node.props); }
+    return node;
+  }
   inspectorApi.studio = {
     state: function () { return { content: state.content, public_id: state.public_id, answer_maps: state.answer_maps }; },
     draftSection: function () {
@@ -4642,6 +4782,24 @@ function studioInspectorClient(): string {
       studioListeners[event].push(fn);
     }
   };
+  var ownerSave;
+  inspectorApi.studio.on('saved', function () {
+    if (!inspectorApi.saveOwners) { return; }
+    ownerSave = inspectorApi.saveOwners({ except: ['section'] }).then(function (result) {
+      // An edit made while a write was in flight still belongs to the operator.
+      if (!result.failed.length && !inspectorApi.collectOwners().length) { return true; }
+      var error = document.getElementById('lg-section-error');
+      if (error && result.failed.length) {
+        error.textContent = result.failed.map(function (failure) {
+          var reason = failure.message.replace(/[.]$/, '');
+          return 'Saved the section, but could not save ' + recordLabels[failure.owner] + ': ' + reason + '. Save again to retry.';
+        }).join(' ');
+        error.hidden = false;
+      }
+      markDirty();
+      return false;
+    });
+  });
   var studioBooted = false;
   var studioModulesByKey = Object.create(null);
   function mountStudioModule(key) {
@@ -6884,11 +7042,11 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       showRefusal('Cannot nest a ' + typeLabel(type) + ' deeper than ' + MAX_DEPTH + ' container levels — drop refused.');
       return null;
     }
-    var node = makeNode(type);
+    var node = ${inspector ? "makeInspectorNode" : "makeNode"}(type);
     if (childTypes && childTypes.length) {
       node.children = [];
       var ci;
-      for (ci = 0; ci < childTypes.length; ci++) { node.children.push(makeNode(childTypes[ci])); }
+      for (ci = 0; ci < childTypes.length; ci++) { node.children.push(${inspector ? "makeInspectorNode" : "makeNode"}(childTypes[ci])); }
     }
     if (defaultProps) {
       if (!node.props) { node.props = {}; }
@@ -9705,6 +9863,9 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   function reopenQuery() {
     var parts = [];${inspector ? `
     parts.push('inspector=2');
+    new URLSearchParams(window.location.search).getAll('funnel').forEach(function (id) {
+      parts.push('funnel=' + encodeURIComponent(id));
+    });
     var quote = document.querySelector('[data-insp-root][data-insp-quote-id]');
     if (quote) { parts.push('quote_id=' + encodeURIComponent(quote.getAttribute('data-insp-quote-id'))); }` : hasRuleFields ? "\n    if (dynRuleQuoteParam) { parts.push(dynRuleQuoteParam); }" : ""}
     if (selectedQuestionId) { parts.push('q=' + encodeURIComponent(selectedQuestionId)); }
@@ -16672,7 +16833,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       // main Save. confirmSaveMigrationLoss already gated doMoveToFrame
       // before any write began, so by here the operator has consented if the
       // tree contains a retired LogoStrip anywhere.
-      body: JSON.stringify({ content_json: collectSection().content_json })
+      body: JSON.stringify({ content_json: ${inspector ? "JSON.stringify(inspectorApi.studio.draftSection().content)" : "collectSection().content_json"} })
     }).then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, body: j }; });
     }).then(function (res) {
@@ -20410,10 +20571,10 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     }
     return false;
   }
-  function confirmSaveMigrationLoss() {
+  function confirmSaveMigrationLoss() {${inspector ? "" : `
     if (state.content && state.content.components && contentHasRetiredLogoStrip(state.content.components)) {
       return window.confirm(LOSSY_LOGOSTRIP_SAVE_CONFIRM);
-    }
+    }`}
     return true;
   }
   // --- Save (POST create / PATCH update) — the UNCHANGED old-island body shape ------------
@@ -20425,7 +20586,10 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
         var ref = findRef(node.question_id);
         ref.list[ref.index] = collected.record;
       }
-    }` : ""}${dyn ? "\n    var dynFields = collectDynGroups(selectedNode());" : ""}
+    }
+    var sectionEdit = pendingSectionEdit();
+    if (sectionEdit && !sendSectionDraft) { sectionProvider.write(sectionEdit.record, sectionEdit.paths); }
+    var dynFields = inspectorSectionColumns(sectionEdit);` : dyn ? "\n    var dynFields = collectDynGroups(selectedNode());" : ""}${inspector ? "" : `
     // v3.1 audit-round G FIX 3b: §5.3-style save rewrite — migrate the legacy
     // props.helper_text to the canonical props.helper (contract §8.1/§11.3),
     // deleting the legacy key when writing the new one. With the load-fallback
@@ -20512,13 +20676,13 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       migrateHelperKey(state.content.components);
       migrateDisclosureLinkKey(state.content.components);
       migrateRetiredNodes(state.content.components);
-    }
+    }`}
     var nameEl = document.getElementById('lg-section-name');
     var actEl = document.getElementById('lg-section-activity');
     var verEl = document.getElementById('lg-section-vertical');
     var headEl = document.getElementById('lg-section-headline');
     var subEl = document.getElementById('lg-section-subheadline');
-    return ${dyn ? "Object.assign(dynFields, " : ""}{
+    return ${inspector || dyn ? "Object.assign(dynFields, " : ""}{
       section_name: nameEl ? nameEl.value : '',
       activity: actEl ? actEl.value : '',
       vertical: verEl ? verEl.value : '',
@@ -20533,7 +20697,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       selected_offers: state.selected_offers,
       // §9.5: the Section-level role overrides (null clears the column).
       design_overrides: state.design_overrides || null
-    }${dyn ? ")" : ""};
+    }${inspector || dyn ? ")" : ""};
   }
   // §8.2 save-time warning: the (saved) pair matches zero active Offers —
   // non-blocking, but never silent.
@@ -20808,11 +20972,11 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       if (typeof fillNewChoicesOnLists === 'function') { fillNewChoicesOnLists(); }
       var isNew = !state.public_id;
       var url = isNew ? '/api/admin/leadgen/sections' : '/api/admin/leadgen/sections/' + encodeURIComponent(state.public_id);
-      fetch(url, {
+      ${inspector ? "submitInspectorSection" : "fetch"}(url, {
         method: isNew ? 'POST' : 'PATCH',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify(collectSection())
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }${inspector ? "" : `,
+        body: JSON.stringify(collectSection())`}
       }).then(function (r) {
         return r.json().then(function (j) { return { ok: r.ok,${inspector ? " status: r.status," : ""} body: j }; });
       }).then(function (res) {
@@ -20833,7 +20997,16 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
         // R4a E3-NEW-1: a first save that MINTS the public_id must be
         // idempotent from here on — a second Save click (before any
         // navigation) PATCHes, never double-POSTs.
-        if (isNew && res.body && res.body.public_id) { state.public_id = res.body.public_id; }${inspector ? "\n        emitStudioEvent('saved', { body: res.body });" : ""}
+        if (isNew && res.body && res.body.public_id) { state.public_id = res.body.public_id; }${inspector ? `
+        saveBtn.disabled = true;
+        emitStudioEvent('saved', { body: res.body });
+        return Promise.resolve(ownerSave).then(function (complete) {
+          saveBtn.disabled = false;
+          res.ownersPending = complete === false;
+          return res;
+        });
+      }).then(function (res) {
+        if (!res) { return; }` : ""}
         // §6.1.3: the history is per open editor and cleared on Save.
         historyReset();
         // R4a S3-10 (belt-and-braces): the offers panel/zero-offers warning
@@ -20853,7 +21026,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
           renderSaveProblems(problems);
           if (isNew && res.body && res.body.public_id) { appendContinueToSectionLink(res.body.public_id); }
           return;
-        }
+        }${inspector ? "\n        if (res.ownersPending) { return; }" : ""}
         // R4a S3-10 EXPLICIT scope: "the reload redirect stays" — a clean
         // (0-problems) save keeps hard-navigating for BOTH new and existing
         // Sections, exactly as before E3-NEW-1. (Confirmed the hard way: an
