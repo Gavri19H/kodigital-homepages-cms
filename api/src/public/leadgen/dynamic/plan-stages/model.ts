@@ -1,6 +1,8 @@
 import { isPendingMediaRef } from "../../../view-models/media-url";
 import type { DynIssue } from "../registry";
 
+const TAB_LOOKS = ["pills", "underline", "numbers", "dots"] as const;
+
 export interface PlanStage {
   tab: string;
   picture?: string;
@@ -10,6 +12,7 @@ export interface PlanStage {
 
 export interface PlanStagesProps {
   stages?: PlanStage[];
+  tabs_look?: (typeof TAB_LOOKS)[number];
   small_bar_fills?: boolean;
   next_label?: string;
 }
@@ -34,11 +37,16 @@ export function readPlanStagesProps(props: unknown, issues?: DynIssue[]): PlanSt
     return {};
   }
   for (const key of Object.keys(props)) {
-    if (!["stages", "dyn", "small_bar_fills", "next_label"].includes(key)) {
+    if (!["stages", "dyn", "tabs_look", "small_bar_fills", "next_label"].includes(key)) {
       issue("props." + key, `Plan stages has no setting named '${key}'.`);
     }
   }
   const options: PlanStagesProps = {};
+  if (props.tabs_look !== undefined) {
+    const look = TAB_LOOKS.find(value => value === props.tabs_look);
+    if (look) options.tabs_look = look;
+    else issue("props.tabs_look", "Choose Pills, Underline, Numbers or Dots for the tabs.");
+  }
   if (props.small_bar_fills === true) options.small_bar_fills = true;
   else if (props.small_bar_fills !== undefined && props.small_bar_fills !== false) {
     issue("props.small_bar_fills", "Turn the small stage bar on or off.");
