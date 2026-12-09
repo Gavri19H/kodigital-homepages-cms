@@ -4524,17 +4524,25 @@ export const QUOTE_EDITOR_SCRIPT = `
   function allocInputs() { return root.querySelectorAll('[data-alloc-input]'); }
   function recomputeAllocSum() {
     var inputs = allocInputs();
+    var segments = root.querySelectorAll('[data-alloc-segment]');
     var sumBp = 0;
     var i;
     for (i = 0; i < inputs.length; i++) {
       var pct = parseFloat(inputs[i].value);
-      if (isFinite(pct)) { sumBp += Math.round(pct * 100); }
+      var bp = isFinite(pct) ? Math.round(pct * 100) : 0;
+      sumBp += bp;
+      if (segments[i]) {
+        var label = inputs[i].getAttribute('data-variant-label') + ' · ' + (bp / 100) + ' %';
+        segments[i].style.width = Math.max(0, Math.min(100, bp / 100)) + '%';
+        segments[i].textContent = label;
+        segments[i].setAttribute('title', label);
+      }
     }
     var sumEl = root.querySelector('[data-alloc-sum]');
     var noteEl = root.querySelector('[data-alloc-sum-note]');
-    if (sumEl) { sumEl.textContent = (sumBp / 100).toFixed(2) + '%'; }
+    if (sumEl) { sumEl.textContent = (sumBp / 100) + ' %'; }
     if (noteEl) {
-      noteEl.textContent = sumBp === 10000 ? '(ok — sums to 100%)' : '(must equal 100% to start)';
+      noteEl.textContent = sumBp === 10000 ? '✓' : '(must equal 100 % to start)';
     }
     return sumBp;
   }

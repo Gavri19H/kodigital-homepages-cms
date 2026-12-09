@@ -193,8 +193,18 @@ export interface ResolvedFunnelPage {
   slots: ResolvedPageSlot[];
 }
 
+// The attempt batch reads the stored JSON, while resolved pages already hold parsed slots.
+export function isFixedSlot(
+  candidateCount: number, rules: SlotRules | string | null, allocations: SlotAbAllocation[] | string | null,
+): boolean {
+  if (candidateCount !== 1) return false;
+  const slotRules = typeof rules === "string" ? parseSlotRules(rules) : rules;
+  const slotAllocations = typeof allocations === "string" ? parseSlotAbAllocations(allocations) : allocations;
+  return slotRules === null && slotAllocations === null;
+}
+
 export function fixedSlotSection(slot: ResolvedPageSlot): LeadgenSectionRow | undefined {
-  if (slot.rules === null && slot.ab_allocations === null && slot.candidates.length === 1) {
+  if (isFixedSlot(slot.candidates.length, slot.rules, slot.ab_allocations)) {
     return slot.candidates[0]!.section;
   }
   return undefined;
