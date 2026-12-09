@@ -4,6 +4,7 @@ import { registerL1VariablesTab } from "../../../../admin/leadgen/dynamic/l1/var
 import { registerDynOptionGroup } from "../registry";
 import { registerL1Area } from "./area";
 import { registerL1Clone } from "./clone";
+import { L1_INPUT_GROUPS } from "./inputs";
 import { registerL1Ready } from "./ready";
 import { registerL1RuleFields } from "./rules";
 import { registerL1SectionVars } from "./section-vars";
@@ -13,6 +14,7 @@ import { registerL1VisitorRoute } from "./visitor-route";
 
 export function register(): void {
   registerDynOptionGroup(varsOption);
+  for (const group of L1_INPUT_GROUPS) registerDynOptionGroup(group);
   registerL1Area();
   registerL1Ready();
   registerL1Source();
