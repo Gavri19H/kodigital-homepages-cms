@@ -1,7 +1,7 @@
 import { L2_KEYS } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import { CATALOGUE } from "../catalogue.generated";
 import { allControlsOf } from "../engine";
-import type { SpecFile } from "../types";
+import type { ScalarBinding, SpecFile } from "../types";
 
 const entries = [
   "part-choice",
@@ -26,11 +26,23 @@ const entries = [
   "part-contact",
 ] as const;
 
+function drawnLabel(path: string): ScalarBinding {
+  return { kind: "scalar", owner: "part", path, key: `existing:${path}`, seed: "drawn" };
+}
+
+// The visitor reads these fields in public/leadgen/components/presets.ts:3590 and :3937–3938.
+const bindings = {
+  "part-email/content/question-label": drawnLabel("props.label"),
+  "part-phone/content/question-label": drawnLabel("props.label"),
+  "part-name/content/first-name/label": drawnLabel("props.firstLabel"),
+  "part-name/content/last-name/label": drawnLabel("props.lastLabel"),
+};
+
 export const spec: SpecFile = {
   lane: "3",
   entries,
-  bindings: {},
-  pending: allControlsOf(entries),
+  bindings,
+  pending: allControlsOf(entries).filter(id => !Object.hasOwn(bindings, id)),
 };
 
 interface QuestionTile {
