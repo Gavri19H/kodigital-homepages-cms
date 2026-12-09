@@ -1,9 +1,13 @@
+import { fieldsOf } from "../../../../leadgen/answers";
 import { isPublicId } from "../../../../leadgen/ids";
+import { readVehicleSource } from "../../../../leadgen/vehicles/props";
+import { flattenComponents, type LeadgenComponentNode } from "../../../../public/leadgen/components/content-schema";
+import { collectAnswerKeyClaims, foreignAnswerKeysIn } from "../../../../public/leadgen/components/presets";
 import { L2_KEYS } from "../../../../public/leadgen/dynamic/l2/shared/types";
 import { L3_CONTAINER_TYPES } from "../../../../public/leadgen/dynamic/l3/options";
 import { L4_KEYS } from "../../../../public/leadgen/dynamic/l4/shared/types";
-import type { PopupsSettings } from "../../../../public/leadgen/dynamic/l7/popups-model";
-import { afterAnswerOf, isRecord, walkContent, type CheckFinding, type CheckModel, type CheckRule } from "./traps";
+import { projectPopups, type PopupRule, type PopupsSettings } from "../../../../public/leadgen/dynamic/l7/popups-model";
+import { afterAnswerOf, isRecord, pagesOf, walkContent, type CheckFinding, type CheckModel, type CheckRule, type CheckScreen } from "./traps";
 
 export type PopupOpener = { section: string; qid?: string; via: "button" | "link" | "answer" | "scratch" | "other" };
 
@@ -118,4 +122,89 @@ export const popupsNeverOpen: CheckRule = model => {
   return findings;
 };
 
-export const RULES = [popupsNeverOpen];
+function answerHookKeys(screen: CheckScreen): Set<string> {
+  const nodes = screen.nodes as readonly LeadgenComponentNode[];
+  const claims = collectAnswerKeyClaims(nodes);
+  const keys = new Set<string>();
+  for (const node of flattenComponents(nodes)) {
+    // The Pop-ups picker uses the emitted question_key or the recorded field, including
+    // multi-field inputs. A vehicle snapshot has no answer event (l7/settings-handlers.ts:76-103,
+    // runtime/engine.ts:1507,1857).
+    const vehicle = readVehicleSource(node.type, node.props);
+    for (const { field } of fieldsOf(node, foreignAnswerKeysIn(claims, node))) {
+      if (!vehicle || field === node.internal_field) keys.add(node.question_key || field);
+    }
+    // A default on a multi-field input can also emit its base field on page entry
+    // (config-dto.ts:651-654,673-681 and runtime/engine.ts:2143-2153).
+    if (!vehicle && node.internal_field && (node.props?.defaultValue ?? node.props?.default) !== undefined) {
+      keys.add(node.question_key || node.internal_field);
+    }
+  }
+  return keys;
+}
+
+function missingTimer(variables: unknown, ref: string): boolean {
+  if (variables === undefined) return true;
+  if (!isRecord(variables) || !Array.isArray(variables.timers)) return false;
+  // l7/client/triggers.ts:110-112 reads the full timer:<id> ref (l1/client/pack-calc.ts:122,134).
+  return variables.timers.every(timer => typeof timer?.id === "string" && `timer:${timer.id}` !== ref);
+}
+
+export const popupRulesNeverFire: CheckRule = model => {
+  const { rules } = projectPopups(model?.areas?.popups);
+  if (!rules.length || !Array.isArray(model?.screens)) return [];
+  const sections = new Map<string, CheckScreen>();
+  for (const screen of model.screens) {
+    // An unreadable tree can hide an opener for any target.
+    if (!screen?.section || !walkContent(screen.nodes, () => {})) return [];
+    sections.set(screen.section, screen);
+  }
+
+  const pages = pagesOf(model);
+  const questions = new Map<string, Set<string>>();
+  function asks(screen: CheckScreen, question?: string): boolean {
+    let keys = questions.get(screen.section);
+    if (!keys) {
+      keys = answerHookKeys(screen);
+      questions.set(screen.section, keys);
+    }
+    // l7/client/triggers.ts:165-171 accepts any emitted key for an omitted question,
+    // otherwise it compares the event key exactly.
+    return question === undefined ? keys.size > 0 : keys.has(question);
+  }
+
+  function triggerFailure({ where, trigger }: PopupRule): string | undefined {
+    // l7/client/triggers.ts:58-63: empty where allows every non-popup screen.
+    // The current section gates the trigger, but another slot on its page can emit the answer.
+    const eligible = pages.filter(page => !where.length || page.some(screen => where.includes(screen.section)));
+    if (!eligible.length) return "its screens are not in any funnel";
+    if (trigger.kind === "after_answer" && !eligible.some(page => page.some(screen => asks(screen, trigger.question)))) {
+      return "it waits for a question no screen asks";
+    }
+    if (trigger.kind === "timer_end" && missingTimer(model.areas.variables, trigger.timer)) {
+      return "it waits for a timer that does not exist";
+    }
+  }
+
+  const reachable = new Set(popupOpeners(model).keys());
+  const failures = new Map<string, CheckFinding>();
+  for (const rule of rules) {
+    if (reachable.has(rule.popup)) continue;
+    const target = sections.get(rule.popup);
+    // popupsNeverOpen owns the no-trigger row for a present target with only manual rules.
+    if (target && rule.trigger.kind === "manual") continue;
+    const reason = target?.page === "popup" || target?.displayMode === "popup"
+      ? triggerFailure(rule) : "the pop-up section is missing";
+    if (!reason) {
+      reachable.add(rule.popup);
+      failures.delete(rule.popup);
+    } else if (!failures.has(rule.popup)) {
+      const name = target?.sectionName?.replace(/\s+/g, " ").trim() || rule.popup;
+      failures.set(rule.popup, { rule: "popup_never_opens", level: "block",
+        message: `Pop-up “${name}” never opens: ${reason}`, section: rule.popup, tab: "action", key: `popup_never_opens.${rule.id}` });
+    }
+  }
+  return [...failures.values()];
+};
+
+export const RULES = [popupsNeverOpen, popupRulesNeverFire];
