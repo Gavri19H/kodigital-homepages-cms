@@ -12,7 +12,9 @@ describe("inspector spec registry", () => {
   it("lists all 12 files in the L1 table order", () => {
     expect(SPEC_FILES).toHaveLength(12);
     expect(SPEC_FILES.map(file => file.lane)).toEqual(["3", "3", "4", "4", "4", "8b", "2", "1", "6b", "10", "9a", "9b"]);
-    expect(SPEC_FILES.map(file => file.entries.length)).toEqual([1, 20, 11, 8, 15, 10, 6, 2, 1, 9, 6, 12]);
+    // L4-15 moved part-divider into parts-content (L1-INT6-2)
+    expect(SPEC_FILES.map(file => file.entries.length)).toEqual([1, 20, 12, 7, 15, 10, 6, 2, 1, 9, 6, 12]);
+    expect(SPEC_FILES[2]!.entries).toContain("part-divider"); // contract part-divider, L1-INT6-2
   });
 
   it("assigns each of the 101 distinct entries to its file's lane", () => {
