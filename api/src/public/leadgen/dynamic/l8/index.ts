@@ -18,6 +18,8 @@ export function register(): void {
   registerDynAdminRoute({ lane: "l8", method: "POST", path: offers, handler: async c => (await handlers()).writeOfferHandler(c) });
   registerDynAdminRoute({ lane: "l8", method: "GET", path: offers + "/ready", handler: async c => (await handlers()).listOfferReadyHandler(c) });
   registerDynAdminRoute({ lane: "l8", method: "GET", path: offer + "/ready", handler: async c => (await handlers()).readOfferReadyHandler(c) });
+  registerDynAdminRoute({ lane: "l8", method: "GET", path: offer + "/id-check", handler: async c => (await handlers()).readOfferIdCheckHandler(c) });
+  registerDynAdminRoute({ lane: "l8", method: "GET", path: offer + "/id-lists", handler: async c => (await handlers()).readOfferIdListsHandler(c) });
   registerDynAdminRoute({ lane: "l8", method: "GET", path: offer, handler: async c => (await handlers()).readOfferHandler(c) });
   registerDynAdminRoute({ lane: "l8", method: "PUT", path: offer, handler: async c => (await handlers()).writeOfferHandler(c) });
   registerDynAdminRoute({ lane: "l8", method: "DELETE", path: offer, handler: async c => (await handlers()).deleteOfferHandler(c) });
