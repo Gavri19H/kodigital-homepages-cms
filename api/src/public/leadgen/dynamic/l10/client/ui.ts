@@ -5,6 +5,7 @@ export interface PaymentLook {
   card_fields?: "funnel_default" | "boxed" | "filled";
   legal_line_above?: string;
   messages_show?: "under_pay_button" | "box_above_form";
+  pay_button?: "funnel_default" | "full_width_large";
 }
 
 // The site name is the page's own tab title (serve.ts funnelTabTitle: the site's name, else its host),
@@ -122,6 +123,8 @@ export function createPayUI(el: HTMLElement, text: PaymentText, look?: PaymentLo
   if (look?.legal_line_above) legalLine(form, look.legal_line_above);
   const pay = button(form, "submit", text("pay"));
   pay.setAttribute("data-lg-pay-confirm", "true");
+  // Walk controller.ts:2937 draws Pay full width and about 49px tall; here in theme sizes.
+  if (look?.pay_button === "full_width_large") pay.style.cssText += ";inline-size:100%;min-block-size:var(--lg-space-xxl);font-size:1.125em";
   const messages = above ?? feedback(form, text("retry"));
   return {
     express, payment, pay, ...messages,

@@ -21,6 +21,7 @@ export const RENEWAL_LINE_TOKENS = [
 ] as const;
 const CARD_FIELD_LOOKS = ["funnel_default", "boxed", "filled"] as const;
 const MESSAGE_PLACES = ["under_pay_button", "box_above_form"] as const;
+const PAY_BUTTONS = ["funnel_default", "full_width_large"] as const;
 const PRICES_SHOWN = ["per_day", "per_week", "total"] as const;
 const PARTS = [
   { key: "plans", label: "Plans", height: "--lg-space-xxl" },
@@ -100,6 +101,7 @@ export interface CheckoutProps {
     // "{site name}" is filled from this funnel's site in the browser, never typed.
     legal_line_above?: string;
     messages_show?: (typeof MESSAGE_PLACES)[number];
+    pay_button?: (typeof PAY_BUTTONS)[number];
   };
   picked_first?: string;
   picked_first_by_variant?: { label: string; product: string }[];
@@ -241,7 +243,7 @@ function readPayLook(value: unknown, issues?: DynIssue[]): CheckoutProps["pay_lo
     issue(issues, path, "Choose how the payment form looks.");
     return;
   }
-  checkFields(value, ["card_brand_logos", "card_fields", "legal_line_above", "messages_show"], path, issues);
+  checkFields(value, ["card_brand_logos", "card_fields", "legal_line_above", "messages_show", "pay_button"], path, issues);
   const look: NonNullable<CheckoutProps["pay_look"]> = {};
   if (typeof value.card_brand_logos === "boolean") look.card_brand_logos = value.card_brand_logos;
   else if (value.card_brand_logos !== undefined) issue(issues, `${path}.card_brand_logos`, "Turn Card brand logos in the card field on or off.");
@@ -253,6 +255,9 @@ function readPayLook(value: unknown, issues?: DynIssue[]): CheckoutProps["pay_lo
   const place = MESSAGE_PLACES.find(choice => choice === value.messages_show);
   if (place) look.messages_show = place;
   else if (value.messages_show !== undefined) issue(issues, `${path}.messages_show`, "Choose Under the Pay button or In a box above the form.");
+  const payButton = PAY_BUTTONS.find(choice => choice === value.pay_button);
+  if (payButton) look.pay_button = payButton;
+  else if (value.pay_button !== undefined) issue(issues, `${path}.pay_button`, "Choose Funnel default or Full width, large for the Pay button.");
   return Object.keys(look).length ? look : undefined;
 }
 
