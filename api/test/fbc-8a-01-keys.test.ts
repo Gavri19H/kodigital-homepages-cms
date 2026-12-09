@@ -42,6 +42,9 @@ it("matches the lane's stored keys in ID order", () => {
       "object: { corners?: square / soft / rounded / round / pill, radius_px?: number 0..48, border?: none / thin / medium / thick }",
       ["part-defaults/shapes/corners", "part-defaults/shapes/corners-exact-the-same-stored-corner-as-corners-above-in-px",
         "part-defaults/shapes/borders"]],
+    // contract theme-colours/readable, L8a-41
+    ["K8a-21", "theme", "dyn.links.colour", "hex colour or theme role (one of the 14)",
+      ["theme-colours/readable/brand-as-link-text-is-hard-to-read-on-the-page-suggested-ff6"]],
   ]);
   for (const key of KEYS_8A) expect(key.owner, key.id).toBe("8a");
 });
