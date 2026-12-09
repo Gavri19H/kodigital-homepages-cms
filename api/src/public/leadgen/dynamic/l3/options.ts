@@ -1,7 +1,9 @@
-import { isPendingMediaRef } from "../../../view-models/media-url";
+import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
+import { LEADGEN_ICONS } from "../../components/icons.generated";
 import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
 import { isChoiceType } from "../l2/shared/answer-label";
-import { L2_CHOICE_TYPES } from "../l2/shared/types";
+import type { PublicMediaItem } from "../l2/shared/media-markup";
+import { L2_CHOICE_TYPES, type AnswerMediaItem } from "../l2/shared/types";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef, SPAN_TOKEN_RE, type VarSpan } from "../shared/variables";
 
@@ -12,7 +14,13 @@ export const L3_STICK_TYPES = [...L3_CONTAINER_TYPES, "ContinueButton"] as const
 
 export type CountUpOptions = { from?: number; seconds?: number; in_turn?: boolean };
 export type HighlightOptions = { words?: string[]; struck?: string[]; colours?: Record<string, FunnelTokenRole> };
-export type IconListOptions = { colour?: "success" | "accent" };
+export type IconListOptions<Icon = Omit<AnswerMediaItem, "alt">> = {
+  colour?: FunnelTokenRole;
+  icon_size?: "small" | "medium" | "large";
+  columns_phones?: 1 | 2;
+  ticks?: "shown" | "tick_one_one";
+  items?: { title: string; line?: string; icon?: Icon }[];
+};
 export type ClampOptions = { max: number; unit?: "lines" | "characters"; more?: string; less?: string };
 export type PublicCountUpOptions = CountUpOptions & { on: true };
 export type MediaOptions =
@@ -659,19 +667,109 @@ export const highlightOption = optionGroup<HighlightOptions>(
   },
 );
 
-// W3: Body text "List with icons" (presets.ts iconListText); server-drawn,
-// nothing is published to the page.
-export const iconListOption = optionGroup<IconListOptions>(
-  "icon_list", null, ["TextBlock"], ["colour"], (fields, report, node) => {
-    const role = isRecord(node.props) ? node.props.role : undefined;
-    if (role !== "body") report("", "List with icons is for Body text. Choose Body as the text role.");
-    const { colour } = fields;
-    if (colour !== undefined && colour !== "success" && colour !== "accent") {
-      report("colour", "Choose the success or the accent colour for the icons.");
-    }
+function iconListMedia(value: unknown, path: string, report: Report): PublicMediaItem | undefined {
+  if (!isRecord(value)) {
+    report(path, "Choose an emoji, an icon or a picture for this item.");
     return undefined;
+  }
+  checkKeys(value, ["kind", "emoji", "icon", "media"], (key, message) => report(`${path}.${key}`, message));
+  const { kind, emoji, icon, media } = value;
+  const picked = [emoji, icon, media].filter(v => typeof v === "string" ? v.trim() !== "" : v !== undefined);
+  if (picked.length > 1) {
+    report(path, "Choose just one emoji, icon or picture for this item.");
+    return undefined;
+  }
+  switch (kind) {
+    case "emoji":
+      if (typeof emoji === "string" && emoji.trim() && [...emoji].length <= 16) return { kind, emoji };
+      report(`${path}.emoji`, "Enter an emoji of up to 16 characters.");
+      break;
+    case "icon": {
+      const svg = typeof icon === "string" && Object.hasOwn(LEADGEN_ICONS, icon) && LEADGEN_ICONS[icon];
+      if (svg) return { kind, svg };
+      report(`${path}.icon`, "Choose an icon from the library.");
+      break;
+    }
+    case "picture": {
+      const src = isMediaKey(media) && mediaUrl(media);
+      if (src) return { kind, src };
+      report(`${path}.media`, "Choose a picture from the media library.");
+      break;
+    }
+    default:
+      report(`${path}.kind`, "Choose an emoji, an icon or a picture for this item.");
+  }
+  return undefined;
+}
+
+function iconListItems(value: unknown, report: Report): IconListOptions<PublicMediaItem>["items"] {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length < 1 || value.length > 50) {
+    report("items", "Add between 1 and 50 items to the icon list.");
+    return undefined;
+  }
+  const items: NonNullable<IconListOptions<PublicMediaItem>["items"]> = [];
+  for (const [index, row] of value.entries()) {
+    const path = `items[${index}]`;
+    if (!isRecord(row)) {
+      report(path, "Enter an item with a title.");
+      continue;
+    }
+    checkKeys(row, ["title", "line", "icon"], (key, message) => report(`${path}.${key}`, message));
+    const { title, line } = row;
+    if (line !== undefined && typeof line !== "string") report(`${path}.line`, "Enter text for the line under the title.");
+    const icon = row.icon === undefined ? undefined : iconListMedia(row.icon, `${path}.icon`, report);
+    if (typeof title !== "string" || !title.trim()) {
+      report(`${path}.title`, "Enter a title for this item.");
+      continue;
+    }
+    items.push({ title, ...(typeof line === "string" && { line }), ...(icon && { icon }) });
+  }
+  // Rows correspond to text lines by position. Dropping a row would move the following icons.
+  return items.length === value.length ? items : undefined;
+}
+
+const iconList = optionGroup<IconListOptions<PublicMediaItem>>(
+  "icon_list", null, ["TextBlock"], ["colour", "icon_size", "columns_phones", "ticks", "items"], (fields, report, node) => {
+    if (!isRecord(node.props) || node.props.role !== "body") {
+      report("", "List with icons is for Body text. Choose Body as the text role.");
+      return undefined;
+    }
+    const { colour, icon_size, columns_phones, ticks } = fields;
+    const projected: IconListOptions<PublicMediaItem> = {};
+    if (icon_size === "small" || icon_size === "medium" || icon_size === "large") projected.icon_size = icon_size;
+    else if (icon_size !== undefined) report("icon_size", "Choose Small, Medium or Large for the icons.");
+    if (columns_phones === 1 || columns_phones === 2) projected.columns_phones = columns_phones;
+    else if (columns_phones !== undefined) report("columns_phones", "Choose 1 or 2 columns on phones.");
+    if (ticks === "shown" || ticks === "tick_one_one") projected.ticks = ticks;
+    else if (ticks !== undefined) report("ticks", "Choose Shown or Tick in one by one for the ticks.");
+    const items = iconListItems(fields.items, report);
+    if (items) projected.items = items;
+
+    if (isFunnelTokenRole(colour)) {
+      // presets.ts iconListText already draws these colours. Preserve their server-only path.
+      if ((colour === "success" || colour === "accent") && !Object.keys(projected).length) return undefined;
+      projected.colour = colour;
+    } else if (colour !== undefined) report("colour", "Pick a theme colour for the icons.");
+    return Object.keys(projected).length ? projected : undefined;
   },
 );
+
+export const iconListOption: DynOptionGroupDef = {
+  ...iconList,
+  packs: ["iconlist"],
+  serverAttrs(value, node): Record<string, string> {
+    const options = iconList.project(value, node);
+    if (!options) return {};
+    return {
+      "data-l3-icons": "",
+      ...(options.colour && { "data-l3-icon-colour": options.colour }),
+      ...(options.icon_size && { "data-l3-icon-size": options.icon_size }),
+      ...(options.columns_phones && { "data-l3-icon-columns-phones": String(options.columns_phones) }),
+      ...(options.ticks && { "data-l3-icon-ticks": options.ticks }),
+    };
+  },
+};
 
 // "Shorten long text with More / Less" (client parts.ts clampHooks, pack l3).
 export const clampOption = optionGroup<ClampOptions>(
