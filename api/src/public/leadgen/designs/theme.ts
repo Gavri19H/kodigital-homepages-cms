@@ -16,6 +16,7 @@
 //     render, unchanged);
 //   - validateTheme — typed, path-precise `problems[]` per 03 §3.6.
 
+import type { FramePaletteScope } from "./frames";
 import type { FunnelDesign } from "./registry";
 
 // ---------------------------------------------------------------------------
@@ -1332,7 +1333,10 @@ export interface EffectiveCardDefaults {
   shadow: string;
 }
 
+const FOLLOW_THEME_STASH = Symbol("lgFollowTheme");
+
 export interface EffectiveTokens {
+  readonly [FOLLOW_THEME_STASH]?: boolean;
   design: EffectiveFunnelDesign;
   roles: Record<FunnelTokenRole, string>;
   typography: EffectiveTypography;
@@ -1349,6 +1353,28 @@ export interface EffectiveTokens {
   // shapes — strictly additive, no existing reader is affected).
   theme_controls?: ThemeRecordControls;
   theme_typography?: ThemeRecordTypography;
+}
+
+export function followTheme(tokens: EffectiveTokens): boolean {
+  return tokens[FOLLOW_THEME_STASH] === true;
+}
+
+function readableOn(ink: string, ...backgrounds: string[]): boolean {
+  return backgrounds.every(background => contrastRatioAA(ink, background)?.passes === true);
+}
+
+// Both footer renderers use these defaults. An authored footer scope takes
+// precedence, including when only its background was picked.
+export function themeFooterPalette(
+  roles: EffectiveTokens["roles"],
+  scope: FramePaletteScope = {},
+): Required<FramePaletteScope> {
+  const readableWash = readableOn(roles.text_muted, roles.surface_wash) || readableOn(roles.text_primary, roles.surface_wash);
+  const background = scope.background ?? (readableWash ? "surface_wash" : "page_background");
+  const inks = ["text_muted", "text_primary", "page_background", "card_background"] as const;
+  const text = scope.text ?? inks.find(role => readableOn(roles[role], roles[background])) ?? "text_primary";
+  const link = scope.link ?? (readableOn(roles.brand_primary, roles[background]) ? "brand_primary" : text);
+  return { background, text, link };
 }
 
 // ---------------------------------------------------------------------------
@@ -1440,6 +1466,7 @@ export function resolveTokens(
       roles[role] = baseTokenForRole(baseDesign, role);
     }
   }
+  const followsTheme = record !== null || isDarkPage(roles.page_background);
 
   // R2 P8 M2 / S3.6 — TWO ROLES THAT DID NOT PAINT WHAT THEY NAME.
   //
@@ -1897,6 +1924,47 @@ export function resolveTokens(
     // inherit-default the preset published — see inlineThemeControls.
     const inlineControls = inlineThemeControls(theme);
     if (inlineControls !== undefined) result.theme_controls = inlineControls;
+  }
+  // Keep the renderer's decision on the resolved tokens, outside the public JSON.
+  Object.defineProperty(result, FOLLOW_THEME_STASH, { value: followsTheme });
+  if (followTheme(result)) {
+    const { text_primary: text, text_muted: muted, card_background: card, page_background: page } = roles;
+    const textSurfaces = [page, card, design.questionCard.background];
+    design.headline.color = text;
+    design.subheadline.color = !readableOn(muted, ...textSurfaces) && readableOn(text, ...textSurfaces) ? text : muted;
+
+    // Answer buttons and picture/multi-choice cards share their state colours.
+    // Their labels use primary text and their descriptions use muted text.
+    const answerSurface = (preferred: string) => {
+      const surfaces = [preferred, card, page];
+      return surfaces.find(bg => readableOn(text, bg) && readableOn(muted, bg))
+        ?? surfaces.find(bg => readableOn(text, bg)) ?? preferred;
+    };
+    const wash = answerSurface(roles.surface_wash);
+    const ghost = answerSurface(roles.button_secondary_bg);
+    design.iconCard.background = card;
+    design.iconCard.titleColor = text;
+    design.iconCard.iconColor = readableOn(roles.brand_primary, card, wash, ghost) ? roles.brand_primary : text;
+    design.iconCard.hoverBackground = ghost;
+    design.iconCard.hoverBorderColor = roles.brand_primary;
+    design.iconCard.selectedBackground = wash;
+    design.iconCard.selectedBorderColor = roles.brand_primary;
+    design.cardPanel.backgroundCard = card;
+    design.cardPanel.backgroundWash = wash;
+    design.cardPanel.backgroundGhost = ghost;
+
+    const footer = themeFooterPalette(roles);
+    design.footerBar.background = roles[footer.background];
+    design.footerBar.textColor = roles[footer.text];
+    design.footerBar.trustColor = roles[footer.text];
+    design.footerBar.linkColor = roles[footer.link];
+    design.footerBar.borderTop = `1px solid ${roles.border}`;
+    // Footer disclosures and field helpers read the same token.
+    design.validation.helperColor = readableOn(muted, ...textSurfaces, design.footerBar.background) ? muted : text;
+
+    design.progress.trackColor = roles.border;
+    design.progress.fillColor = roles.brand_primary;
+    design.progress.textColor = text;
   }
   return result;
 }
@@ -2546,6 +2614,19 @@ function channelLuminance(byte: number): number {
   return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 }
 
+function relativeLuminance(rgb: [number, number, number]): number {
+  return (
+    0.2126 * channelLuminance(rgb[0]) +
+    0.7152 * channelLuminance(rgb[1]) +
+    0.0722 * channelLuminance(rgb[2])
+  );
+}
+
+function isDarkPage(background: string): boolean {
+  const rgb = parseHexColor(background);
+  return rgb !== null && relativeLuminance(rgb) < 0.4;
+}
+
 export interface ContrastVerdict {
   ratio: number; // e.g. 4.52 (rounded to 2 decimals)
   passes: boolean; // ratio >= WCAG_AA_MIN_CONTRAST
@@ -2555,12 +2636,8 @@ export function contrastRatioAA(fg: string, bg: string): ContrastVerdict | null 
   const f = parseHexColor(fg);
   const b = parseHexColor(bg);
   if (f === null || b === null) return null;
-  const lum = (rgb: [number, number, number]): number =>
-    0.2126 * channelLuminance(rgb[0]) +
-    0.7152 * channelLuminance(rgb[1]) +
-    0.0722 * channelLuminance(rgb[2]);
-  const lf = lum(f);
-  const lb = lum(b);
+  const lf = relativeLuminance(f);
+  const lb = relativeLuminance(b);
   const ratio = (Math.max(lf, lb) + 0.05) / (Math.min(lf, lb) + 0.05);
   const rounded = Math.round(ratio * 100) / 100;
   return { ratio: rounded, passes: rounded >= WCAG_AA_MIN_CONTRAST };

@@ -50,10 +50,13 @@ function sectionsProgress(
     return { positions, segment, label, fill: bar(cell, "5px") };
   });
   const total = segments.reduce((sum, segment) => sum + segment.positions.length, 0);
+  // If every saved screen ID has disappeared, keep the named steps visible at zero.
+  const allAssignmentsMissing = total === 0 && settings.segments.some(segment => segment.screens.length > 0);
+  const hideUnmapped = settings.hide_unmapped && !allAssignmentsMissing;
   host.setAttribute("aria-valuemax", String(total));
   return (position, screenId, reduced) => {
     const active = segments.findIndex(segment => segment.positions.includes(position));
-    region.hidden = position < 0 || settings.hide_on.includes(screenId) || (active < 0 && settings.hide_unmapped);
+    region.hidden = position < 0 || settings.hide_on.includes(screenId) || (active < 0 && hideUnmapped);
     if (position < 0) return;
 
     const end = position + (settings.count_current ? 1 : 0);
@@ -64,7 +67,7 @@ function sectionsProgress(
       if (label.textContent !== text) label.textContent = text;
       const completed = positions.filter(p => p < end).length;
       done += completed;
-      const earlier = active >= 0 ? i < active : completed > 0;
+      const earlier = completed > 0 && (active < 0 || i < active);
       label.style.fontWeight = i === active ? "700" : earlier ? "600" : "500";
       label.style.opacity = i === active || earlier ? "1" : "0.6";
       fill(completed, positions.length, reduced);

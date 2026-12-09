@@ -21,4 +21,9 @@ export interface HiddenTyping { show_hide?: true; min_length?: number; must_matc
 export interface TickBox { must_tick: boolean; must_tick_text?: string }   // never {} — empty objects are dropped by projection (config-dto.ts:224)
 export interface LinkedWords { links: Array<{ words: string; url?: string; popup?: string }> }
 // Answer layout of a choice question. Each key is opt-in; absent keys keep today's look.
-export interface ChoiceLook { label?: "hidden"; phone_cols?: 1 | 2; subtitles?: true }
+export interface ChoiceLook {
+  label?: "hidden";
+  phone_cols?: 1 | 2;
+  subtitles?: true;
+  car_look?: "logo_tiles" | "buttons" | "dropdown" | "list_circles";
+}

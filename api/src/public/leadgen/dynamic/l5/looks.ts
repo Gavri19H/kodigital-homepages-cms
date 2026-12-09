@@ -15,10 +15,25 @@ export const TOAST_STYLES = {
 
 export const TOAST_RADII = { rounded: "14px", pill: "999px", square: "4px" } as const;
 
+const toastAppearFrames = {
+  none: null,
+  fade_up: "from{opacity:0;transform:translateY(.5rem)}to{opacity:1;transform:none}",
+  rise_bottom: "from{transform:translateY(100%)}to{transform:none}",
+  pop: "from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}",
+} as const;
+
+const toastLeaveFrames = {
+  fade_out: "from{opacity:1}to{opacity:0}",
+  drop_down: "from{transform:none}to{transform:translateY(100%)}",
+  stays: null,
+} as const;
+
 export const TOAST_OPTIONS = {
   style: Object.keys(TOAST_STYLES) as readonly (keyof typeof TOAST_STYLES)[],
   corner: Object.keys(TOAST_RADII) as readonly (keyof typeof TOAST_RADII)[],
   place: ["inline", "top", "bottom"],
+  appear: Object.keys(toastAppearFrames) as readonly (keyof typeof toastAppearFrames)[],
+  leave: Object.keys(toastLeaveFrames) as readonly (keyof typeof toastLeaveFrames)[],
 } as const;
 export const NUMBER_LOOK_OPTIONS = { look: ["field", "big"] } as const;
 
@@ -26,6 +41,7 @@ function validateSettings(
   value: unknown,
   label: string,
   options: Readonly<Record<string, readonly string[]>>,
+  choiceMessages?: Readonly<Record<string, string>>,
 ): DynIssue[] {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return [{ path: "", code: "invalid_group", message: `Enter ${label} settings as a group.` }];
@@ -36,14 +52,18 @@ function validateSettings(
     if (!allowed) {
       issues.push({ path, code: "unknown_setting", message: `Choose a setting (${Object.keys(options).join(", ")}).` });
     } else if (!allowed.some(option => option === setting)) {
-      issues.push({ path, code: "invalid_setting", message: `For ${path}, choose ${allowed.join(" or ")}.` });
+      const message = choiceMessages?.[path] ?? `For ${path}, choose ${allowed.join(" or ")}.`;
+      issues.push({ path, code: "invalid_setting", message });
     }
   }
   return issues;
 }
 
 export function validateToast(value: unknown): DynIssue[] {
-  return validateSettings(value, "toast", TOAST_OPTIONS);
+  return validateSettings(value, "toast", TOAST_OPTIONS, {
+    appear: 'For "How it appears", choose None, Fade up, Rise from the bottom or Pop.',
+    leave: 'For "How it leaves", choose Fade out, Drop down or Stays until the screen changes.',
+  });
 }
 
 export function validateNumberLook(value: unknown): DynIssue[] {
@@ -58,7 +78,7 @@ export function toastCssVars(value: Record<string, unknown>): Record<string, str
   const style = hasKey(TOAST_STYLES, value.style) ? value.style : TOAST_DEFAULTS.style;
   const corner = hasKey(TOAST_RADII, value.corner) ? value.corner : TOAST_DEFAULTS.corner;
   const { bg, fg, border, shadow } = TOAST_STYLES[style];
-  return {
+  const vars: Record<string, string> = {
     "--lg-dyn-toast-bg": bg,
     "--lg-dyn-toast-fg": fg,
     "--lg-dyn-toast-border": border,
@@ -66,6 +86,32 @@ export function toastCssVars(value: Record<string, unknown>): Record<string, str
     "--lg-dyn-toast-shadow": shadow,
     "--lg-dyn-toast-place": TOAST_OPTIONS.place.find(place => place === value.place) ?? TOAST_DEFAULTS.place,
   };
+  if (hasKey(toastLeaveFrames, value.leave)) vars["--lg-dyn-toast-leave"] = value.leave;
+  return vars;
+}
+
+function toastAnimation(selector: string, name: string, frames: string | null): string {
+  if (frames === null) return `${selector}{animation:none}`;
+  return `@keyframes ${name}{${frames}}`
+    + `${selector}{animation:${name} var(--lg-dyn-motion-ms,var(--lg-transition-step)) ease-out both}`
+    + `@media (prefers-reduced-motion: reduce){${selector}{animation:none}}`;
+}
+
+function toastCss(value: Record<string, unknown>): string {
+  // The L2 pack injects [data-l2-toast] after the theme sheet. Each state
+  // selector has higher specificity and matches only its own animation.
+  let css = "";
+  if (hasKey(toastAppearFrames, value.appear)) {
+    css += toastAnimation(
+      "[data-l2-toast]:not([data-l2-toast-leaving])", "lg-dyn-toast-appear", toastAppearFrames[value.appear],
+    );
+  }
+  if (hasKey(toastLeaveFrames, value.leave)) {
+    css += toastAnimation(
+      "[data-l2-toast][data-l2-toast-leaving]", "lg-dyn-toast-leave", toastLeaveFrames[value.leave],
+    );
+  }
+  return css;
 }
 
 export function numberLookCssVars(value: Record<string, unknown>): Record<string, string> {
@@ -82,6 +128,7 @@ export const toastGroup: DynThemeGroupDef = {
   defaults: TOAST_DEFAULTS,
   validate: validateToast,
   cssVars: toastCssVars,
+  css: toastCss,
 };
 
 export const numberLookGroup: DynThemeGroupDef = {
