@@ -149,16 +149,30 @@ registerDrawer("scale", ctx => {
   Object.assign(chart.style, {
     color: ctx.color("labels"), fontSize: "0.875em", lineHeight: "1.25", marginInline: "var(--lg-space-sm)",
   });
-  const reference = scale.reference_mark && ctx.text(scale.reference_mark);
-  if (reference?.trim()) {
+  const title = scale.show_title_page === true && props.title ? ctx.text(props.title) : "";
+  const reference = scale.reference_mark ? ctx.text(scale.reference_mark) : "";
+  const hasTitle = Boolean(title.trim());
+  const hasReference = Boolean(reference.trim());
+  if (hasTitle || hasReference) {
     const row = chart.appendChild(part("top-row"));
-    Object.assign(row.style, { display: "flex", justifyContent: "flex-end", alignItems: "baseline", marginBottom: "var(--lg-space-xs)" });
-    const mark = row.appendChild(part("reference-mark"));
-    mark.dir = "auto";
-    mark.textContent = reference;
-    Object.assign(mark.style, {
-      ...wordWrap, minWidth: "0", textAlign: "end", fontSize: "0.85em", color: ctx.color("labels"), opacity: "0.75",
+    Object.assign(row.style, {
+      display: "flex", justifyContent: hasTitle ? "space-between" : "flex-end", alignItems: "baseline", marginBottom: "var(--lg-space-xs)",
     });
+    if (hasTitle) {
+      row.style.columnGap = "var(--lg-space-sm)";
+      const heading = row.appendChild(part("title"));
+      heading.dir = "auto";
+      heading.textContent = title;
+      Object.assign(heading.style, { ...wordWrap, minWidth: "0", textAlign: "start", fontWeight: "700" });
+    }
+    if (hasReference) {
+      const mark = row.appendChild(part("reference-mark"));
+      mark.dir = "auto";
+      mark.textContent = reference;
+      Object.assign(mark.style, {
+        ...wordWrap, minWidth: "0", textAlign: "end", fontSize: "0.85em", color: ctx.color("labels"), opacity: "0.75",
+      });
+    }
   }
   const bar = part("bar");
   let frame: (t: number) => number = () => 0;
@@ -187,12 +201,18 @@ registerDrawer("scale", ctx => {
   Object.assign(bar.style, { position: "relative", height: "10px", borderRadius: "var(--lg-radius-full)" });
   if (blocks) bar.style.display = "flex";
   else bar.style.backgroundColor = track;
-  const ticks = chart.appendChild(part("ticks"));
-  Object.assign(ticks.style, { position: "relative", height: "1.4em", fontSize: "0.85em", marginTop: "var(--lg-space-xs)" });
+  const ticks = scale.numbers_under_zone !== false ? chart.appendChild(part("ticks")) : undefined;
+  if (ticks) {
+    Object.assign(ticks.style, { position: "relative", height: "1.4em", fontSize: "0.85em", marginTop: "var(--lg-space-xs)" });
+  } else {
+    // The server reserves room for a scale with ticks. Let the shorter drawing set its own height.
+    root.style.minHeight = "0";
+  }
   const labels = chart.appendChild(part("labels"));
   Object.assign(labels.style, { display: "flex", textAlign: "center" });
 
   function tick(boundary: number, left: number, bound?: ValueRef) {
+    if (!ticks) return;
     const el = ticks.appendChild(document.createElement("span"));
     el.textContent = ctx.format(boundary, bound && "var" in bound ? bound : scaleRef);
     const align = left === 0 ? 0 : left === 100 ? -100 : -50;
@@ -229,9 +249,10 @@ registerDrawer("scale", ctx => {
     const label = labels.appendChild(part("zone"));
     label.dir = "auto";
     label.textContent = ctx.text(zone.label);
+    const emphasize = index === active && scale.your_zone_label !== "same_as_others";
     Object.assign(label.style, {
       width: `${right - left}%`, flex: "none", ...(value === undefined ? { overflowWrap: "anywhere" } : wordWrap),
-      opacity: index === active ? "1" : "0.55", fontWeight: index === active ? "700" : "400",
+      opacity: emphasize ? "1" : "0.55", fontWeight: emphasize ? "700" : "400",
     });
     tick(Math.min(max, zone.upto), right, right === 100 ? props.max : undefined);
     left = right;

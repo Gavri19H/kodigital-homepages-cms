@@ -66,6 +66,9 @@ type Scale = {
   track?: "smooth" | "blocks" | "one_colour";
   marker_look?: "dot_bubble" | "pin" | "line";
   reference_mark?: string;
+  show_title_page?: boolean;
+  numbers_under_zone?: boolean;
+  your_zone_label?: "bold" | "same_as_others";
 };
 type CycleNode = { label: string; lit: VisualCond };
 type Cycle = {
@@ -367,6 +370,9 @@ const readScale = object("Scale settings", defaultScale, {
   track: optional(choice("scale track", ["smooth", "blocks", "one_colour"])),
   marker_look: optional(choice("scale marker look", ["dot_bubble", "pin", "line"])),
   reference_mark: optional(text("The scale reference mark", 80)),
+  show_title_page: optional(flag("Show the title on the page")),
+  numbers_under_zone: optional(flag("Numbers under the zone edges")),
+  your_zone_label: optional(choice("visitor's zone label style", ["bold", "same_as_others"])),
 });
 
 const readCycleRepeat = choice("cycle repeat option", ["once", "glow_keeps_travelling_round"]);
