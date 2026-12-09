@@ -1,4 +1,4 @@
-// Frozen after wave 0 (OWNERSHIP.md, rule 7).
+// Frozen after the ENGINE-EXT C8 registry addition (OWNERSHIP.md, rule 7).
 import "./custom-kept";
 import "./lock";
 import "./advanced";
@@ -18,6 +18,8 @@ import "./font";
 import "./frame";
 import "./ai-pictures";
 import "./build-checklist";
+import "./dyn-group";
+import "./value-ref";
 
 export const WIDGET_IDS: readonly string[] = Object.freeze([
   "custom-kept",
@@ -39,6 +41,8 @@ export const WIDGET_IDS: readonly string[] = Object.freeze([
   "frame",
   "ai-pictures",
   "build-checklist",
+  "dyn-group",
+  "value-ref",
 ]);
 
 export { inspectorWidgets } from "../adapter";

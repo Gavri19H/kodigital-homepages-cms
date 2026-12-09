@@ -47,11 +47,16 @@ export interface CatalogueEntry {
   controls: readonly CatalogueControl[];
 }
 
-export type Owner = "part" | "section" | "theme" | "frame" | `quote-area:${string}` | "offer" | "site";
+// "theme" = the saved theme record (KEYS rule 9, unchanged). "funnel-theme" = the inline theme_json of the funnel
+// being edited (existing fields only; KEYS rule 9 still forbids new keys there). Closes the G8b-2 ruling request.
+export type Owner = "part" | "section" | "theme" | "funnel-theme" | "frame" | `quote-area:${string}` | "offer" | "site";
 
 export interface ValueMapEntry {
   option: string;
   stored: unknown;
+  /** C6: this option is stored at `path` instead of the binding's path. Picking it writes `path` and deletes the
+   *  binding's path and every other entry path of the same binding (only paths that hold a value; parents stay). */
+  path?: string;
 }
 
 export type LockRule = {
@@ -78,6 +83,12 @@ export interface ScalarBinding extends BindingTarget {
   showIf?: { control: ControlId; equals: readonly string[] };
   lock?: LockRule;
   seed?: "drawn" | { value: unknown };
+  /** C6: chips/pics only. Several options may be pressed; the control value is the pressed labels in catalogue
+   *  order joined with " + " ("Hours + Minutes + Seconds"); valueMap options use that joined form; nothing pressed
+   *  reads as "" (map it with absentOption ""). */
+  multi?: true;
+  /** C6: toggle only. On = the path holds any value. Switching on writes `on` (only when absent); off deletes it. */
+  presence?: { on: unknown };
 }
 
 export type WidgetId = string;
@@ -88,6 +99,8 @@ export interface WidgetBinding extends BindingTarget {
   covers: readonly ControlId[];
   owns: readonly string[];
   config?: Readonly<Record<string, unknown>>;
+  /** C1: the record the widget reads and writes; absent = "part". */
+  owner?: Owner;
 }
 
 export interface ReadOnlyBinding {
@@ -95,6 +108,9 @@ export interface ReadOnlyBinding {
   source: "site" | "computed" | "usage" | "check";
   describe: string;
   href?: string;
+  /** C5: show the stored value at `path` of the `owner` record (default "part") instead of a provider. */
+  path?: string;
+  owner?: Owner;
 }
 
 export type EngineAction =
@@ -106,18 +122,45 @@ export interface ActionBinding {
   action: EngineAction;
 }
 
-export interface LinkBinding {
-  kind: "link";
-  to: string;
+/** C2: `to` is a URL, or "view:<entryId>" which opens that catalogue entry as a view of the current record. */
+export interface LinkBinding { kind: "link"; to: string }
+
+/** C6: a chips/select control whose pick changes the part type through the Studio's own swap rule
+ *  (studio.swapType → setAcceptFormat) and reopens the panel. It owns no binder path. */
+export interface SwapBinding {
+  kind: "swap";
+  options: readonly { option: string; type: string; format?: string }[];
 }
 
-export type Binding = ScalarBinding | WidgetBinding | ReadOnlyBinding | ActionBinding | LinkBinding;
+export type Binding = ScalarBinding | WidgetBinding | ReadOnlyBinding | ActionBinding | LinkBinding | SwapBinding;
 
 export interface SpecFile {
   lane: ExecLane;
   entries: readonly string[];
   bindings: Readonly<Record<ControlId, Binding>>;
   pending: readonly ControlId[];
+  /** C9: the reason for each pending id of THIS file. Wins over spec/pending.ts. A reason for a bound id is a problem. */
+  pendingReasons?: Readonly<Record<ControlId, string>>;
+}
+
+/** C7: one argument of a legacy island call, positional. */
+export type LegacyArg =
+  | "record"   // populate: the record; collect: the selected node holding the scratch (today's convention)
+  | "slot"     // the widget slot element
+  | "changed"  // the element of the last input/change/click inside the slot since populate, or null
+  | { config: string }   // binding.config[name]
+  | { value: unknown };  // a JSON constant
+
+/** C7: one use of a legacy-dom widget, chosen by binding.config.use. */
+export interface LegacyUse {
+  roots: readonly string[];        // every match of every selector is moved into the slot, in document order
+  populate: string;                // Studio island function name ("" = none)
+  collect: string;                 // Studio island function name ("" = none; required unless direct)
+  fill?: readonly LegacyArg[];     // default ["record"]
+  save?: readonly LegacyArg[];     // default []
+  /** The Studio editor writes the selected node itself on click/input (e.g. setVehicleAsks). Any click or input inside
+   *  the slot is an edit; collect reads `owns` from the live selected node. */
+  direct?: true;
 }
 
 export interface InspectorWidgetDef {
@@ -126,10 +169,18 @@ export interface InspectorWidgetDef {
   /** Stored paths this widget may change, relative to its owner. */
   owns: readonly string[];
   source:
-    | { kind: "dyn-group"; groupKey: string }
-    | { kind: "legacy-dom"; selector: string; populate: string; collect: string }
+    | { kind: "dyn-group"; groupKey: string }      // "$config" = take binding.config.groupKey per use (C8)
+    | { kind: "legacy-dom"; selector: string; populate: string; collect: string;
+        uses?: Readonly<Record<string, LegacyUse>> } // C7; top-level fields = the use when config.use is absent
     | { kind: "script"; html(): string; script: string };
 }
+
+/** C2: renderInspectorV2(ctx, options). Absent entries = every part entry (today's output, byte-identical). */
+export interface InspectorRenderOptions { entries?: readonly string[] }
+
+/** Type map key grammar (C3), documented here; TYPE_MAPS stay Record<string, string>:
+ *  "Type" | "Type:kind" (props.kind) | "Type?a.b" (path holds a value that is not null/false) | "Type?a.b=v" (String(value) === v). */
+export type TypeMapKey = string;
 
 export interface BinderState {
   snapshot: unknown;

@@ -10,26 +10,262 @@ registerInspectorWidget({
     kind: "script",
     html: () => "",
     script: `
-  function unlockMessage(body, maps, questionId) {
-    var usage = body && body.usage;
-    var count = body && body.live_funnels;
-    if (!Number.isSafeInteger(count) || count < 0 || !usage ||
-        !Array.isArray(usage.variants) || !Array.isArray(usage.rules) || !Array.isArray(maps)) {
-      throw new Error('Incomplete section usage');
+  var inspector = window.__LG_INSPECTOR__;
+  var root = document.querySelector('[data-insp-root]');
+  var context = {
+    live: root && root.getAttribute('data-insp-live') === 'true',
+    quoteId: root && root.getAttribute('data-insp-quote-id')
+  };
+  var granted = new Set();
+  var rowIds = new WeakMap();
+  var nextRow = 0;
+  var pending = null;
+  var observedStudio;
+
+  function rememberContext(ctx) {
+    if (typeof ctx.live === 'boolean') context.live = ctx.live;
+    if (Object.prototype.hasOwnProperty.call(ctx, 'quoteId')) context.quoteId = ctx.quoteId;
+  }
+
+  function studioState() {
+    return inspector.studio && inspector.studio.state();
+  }
+
+  function findPart(nodes, qid) {
+    for (var i = 0; nodes && i < nodes.length; i++) {
+      var node = nodes[i];
+      if (node.question_id === qid) return node;
+      var child = findPart(node.children, qid);
+      if (child) return child;
     }
-    function list(rows, key) {
-      return rows.map(function (row) {
-        var text = row[key];
-        if (typeof text !== 'string' || !text.trim()) throw new Error('Incomplete section usage');
-        return text;
-      }).join('\\n') || 'None';
+  }
+
+  function choices(node) {
+    return node ? (node.choices || []).concat(node.props && node.props.other && node.props.other.choices || []) : [];
+  }
+
+  function activeScalar(qid, field, value) {
+    if (currentSelection() !== qid) return;
+    var fields = document.querySelectorAll('[data-insp-lock-path]');
+    for (var i = 0; i < fields.length; i++) {
+      var permission = fields[i].inspectorLock;
+      if (permission && permission.owner === qid && permission.name === field && permission.visible() &&
+          (!permission.row || permission.value === value)) return permission;
     }
-    var matchingMaps = maps.filter(function (row) {
-      return questionId && row.question_id === questionId;
+  }
+
+  // The third argument identifies the literal in the protected column: the
+  // saved value for "value", or the stored analytics name for "analytics_id".
+  // Key fields belong to the question. For equal row literals, only an active
+  // bound row identifies one choice (Studio choiceIndexOf, ui-section-studio.ts:5046).
+  function permissionKey(qid, field, value, boundRow) {
+    var state = studioState();
+    var key = [state && state.public_id, qid, field];
+    var node = findPart(state && state.content && state.content.components, qid);
+    if (!node && inspector.studio && inspector.studio.selected) {
+      var selection = inspector.studio.selected();
+      if (selection && selection.question_id === qid) node = selection;
+    }
+    if (!node) return null;
+    if (field === 'question_key' || field === 'internal_field') {
+      return value === undefined || value === node[field] ? JSON.stringify(key) : null;
+    }
+    if ((field !== 'value' && field !== 'analytics_id') || value === undefined) return null;
+    var list = choices(node);
+    var matches = list.filter(function (row) { return String(row[field]) === value; });
+    if (!boundRow && matches.length > 1) {
+      var selected = activeScalar(qid, field, value);
+      if (!selected || matches.indexOf(selected.row) === -1) return null;
+      boundRow = selected.row;
+    }
+    var row = boundRow || matches[0];
+    if (!row || matches.indexOf(row) === -1) return null;
+    // Reusing a literal on a new row must never transfer its former grant.
+    // A replacement row object requires its own confirmation.
+    if (!rowIds.has(row)) rowIds.set(row, ++nextRow);
+    key.push(rowIds.get(row));
+    return JSON.stringify(key);
+  }
+
+  function get(path) {
+    return fetch('/api/admin/leadgen/' + path, {
+      credentials: 'same-origin', headers: { Accept: 'application/json' }
+    }).then(function (response) {
+      if (!response.ok) throw new Error('Usage request failed');
+      return response.json();
     });
-    return ['Offer maps for this answer', list(matchingMaps, 'offer_payload_field_path'), '',
-      'Routing rules that send visitors to this section', list(usage.rules, 'name'), '',
-      'Used in ' + count + (count === 1 ? ' live funnel.' : ' live funnels.')].join('\\n');
+  }
+
+  function rows(items) {
+    if (!Array.isArray(items)) throw new Error('Incomplete usage report');
+    return items;
+  }
+
+  function checkedUsage(body) {
+    if (!Number.isSafeInteger(body.live_funnels) || body.live_funnels < 0) throw new Error('Incomplete section usage');
+    rows(body.usage.variants);
+    rows(body.usage.rules).forEach(function (rule) {
+      if (!rule.name || !rule.public_id || !rule.link) throw new Error('Incomplete rule reference');
+    });
+    return body;
+  }
+
+  function offerFeeds(detail, node, field, value) {
+    // contract part-answers-table#A1, L1-22: same key fallback as the save path (sections-handlers.ts:593–595).
+    var questionKey = typeof node.question_key === 'string' ? node.question_key : node.question_id;
+    return rows(detail.answer_maps).filter(function (map) {
+      if (map.question_id !== node.question_id || map.internal_field !== node.internal_field) return false;
+      if (field === 'question_key') return map.question_key === questionKey;
+      if (field === 'internal_field') return true;
+      return field === 'value' && value !== undefined && map.output_value_map != null &&
+        Object.prototype.hasOwnProperty.call(map.output_value_map, value);
+    }).map(function (map) {
+      var offer = rows(detail.offer_values).find(function (item) { return item.offer_id === map.offer_id; });
+      var name = offer ? offer.offer_name : 'Offer ' + map.offer_id;
+      return { kind: 'offer-map', name: name + ' · ' + map.offer_payload_field_path,
+        href: '/admin/leadgen/offers/' + encodeURIComponent(offer && offer.offer_public_id || map.offer_id) + '/edit#payload' };
+    });
+  }
+
+  // A where-used report identifies stored operands, including exclusions and
+  // range endpoints (auction-buckets-handlers.ts:275). It does not run the rule.
+  function ruleOperands(group) {
+    if (group.op === 'range') return [group.from, group.to];
+    if (group.op === 'in' || group.op === 'not_in') return rows(group.values);
+    return [group.value];
+  }
+
+  function readsOperand(operands, storedValue) {
+    return operands.some(function (operand) {
+      // payload.ts:1367,1406 treats the two boolean spellings as equal.
+      return operand === storedValue ||
+        (typeof operand === 'boolean' || typeof storedValue === 'boolean') && String(operand) === String(storedValue);
+    });
+  }
+
+  function routingFeeds(usage, matches) {
+    // /usage lists rules TARGETING a section. Only a rule's saved conditions
+    // establish that it reads a particular answer (sections-handlers.ts:2794).
+    var quotes = new Map();
+    usage.variants.forEach(function (placement) {
+      var id = placement.quote_public_id;
+      if (!id) throw new Error('Incomplete quote placement');
+      if (!quotes.has(id)) quotes.set(id, new Set());
+      quotes.get(id).add(placement.variant_public_id);
+    });
+    var reads = [];
+    quotes.forEach(function (variants, quoteId) {
+      var quote = 'quotes/' + encodeURIComponent(quoteId);
+      var href = '/admin/leadgen/' + quote + '/edit';
+      function matchingRules(rules, ruleHref) {
+        return rows(rules).filter(function (rule) {
+          return rows(rule.conditions_json.groups).some(function (group) {
+            return matches(group.field, ruleOperands(group));
+          });
+        }).map(function (rule) {
+          var reference = usage.rules.find(function (ref) { return ref.public_id === rule.public_id; });
+          var name = rule.rule_name || (reference ? reference.name : rule.rule_type);
+          if (!name) throw new Error('Missing routing rule name');
+          return { kind: 'routing-rule', name: name, href: ruleHref };
+        });
+      }
+      reads.push(get(quote + '/routing-rules').then(function (body) { return matchingRules(body.items, href); }));
+      // A shared page or quote-level trigger can supply an answer to any variant.
+      var variantIds = variants.has(null) ? get(quote + '/variants').then(function (body) {
+        return rows(body.items).map(function (variant) { return variant.public_id; });
+      }) : Promise.resolve(Array.from(variants));
+      reads.push(variantIds.then(function (ids) {
+        return Promise.all(ids.map(function (id) {
+          return get('variants/' + encodeURIComponent(id) + '/rules').then(function (body) {
+            return matchingRules(body.items, href + '?variant=' + encodeURIComponent(id));
+          });
+        })).then(flatten);
+      }));
+    });
+    return Promise.all(reads).then(flatten);
+  }
+
+  function flatten(lists) { return [].concat.apply([], lists); }
+
+  function bucketFeeds(quoteId, matches) {
+    if (!quoteId) return Promise.resolve([]);
+    return get('dyn/l8/quotes/' + encodeURIComponent(quoteId) + '/answer-buckets').then(function (body) {
+      if (body.skipped && body.skipped.length) throw new Error('Incomplete bucket usage');
+      var buckets = new Map();
+      rows(body.fields).forEach(function (entry) {
+        if (!matches(entry.field, rows(entry.values))) return;
+        rows(entry.buckets).forEach(function (bucket) {
+          buckets.set(bucket.bucket_public_id, { kind: 'bucket', name: bucket.auction_name + ' · ' + bucket.bucket_name,
+            href: bucket.href });
+        });
+      });
+      return Array.from(buckets.values());
+    });
+  }
+
+  // ui-quotes.ts:1285–1316 uses answers.ts:125–174 to present the exact
+  // comparison value a rule stores. Only this lookup is normalized.
+  function comparisonValue(value, type) {
+    if (type === 'number' || type === 'currency') {
+      var text = typeof value === 'string' ? value.trim() : value;
+      if (type === 'currency' && typeof text === 'string') text = text.replace(/[^0-9.-]/g, '');
+      if (text !== '' && (typeof text === 'number' || typeof text === 'string') && Number.isFinite(Number(text))) {
+        return Number(text);
+      }
+    } else if (type === 'boolean') {
+      var word = String(value).trim().toLowerCase();
+      if (['true', 'yes', 'y', '1'].indexOf(word) !== -1) return true;
+      if (['false', 'no', 'n', '0'].indexOf(word) !== -1) return false;
+    } else if (type === 'string' || type === 'enum' && typeof value === 'string') {
+      return String(value).trim() || value;
+    }
+    return value;
+  }
+
+  function report(sectionId, quoteId, qid, field, value, view) {
+    var path = 'sections/' + encodeURIComponent(sectionId);
+    var usage = get(path + '/usage').then(checkedUsage);
+    var summaryMaps = view && view.summaryMaps;
+    // Older per-path hosts supplied only a section summary. Preserve that
+    // confirmation when the server verifies the section has left every live funnel.
+    if (summaryMaps && summaryMaps.length && summaryMaps.every(function (map) {
+      return map.question_id && map.offer_payload_field_path && !('internal_field' in map);
+    })) {
+      return usage.then(function (body) {
+        if (body.live_funnels) return readDetail(body);
+        var paths = summaryMaps.filter(function (map) { return map.question_id === qid; })
+          .map(function (map) { return map.offer_payload_field_path; });
+        return { count: 0, summary: ['Offer maps for this answer', paths.join('\\n') || 'None',
+          'Routing rules that send visitors to this section', body.usage.rules.map(function (rule) { return rule.name; }).join('\\n') || 'None'
+        ].join('\\n'), feeds: [] };
+      });
+    }
+    return usage.then(readDetail);
+
+    function readDetail(body) {
+      return get(path).then(function (detail) {
+        var node = findPart(rows(detail.content_json.components), qid);
+        if (!node) throw new Error('Question is no longer in the saved section');
+        if ((field === 'question_key' || field === 'internal_field') && value !== undefined && value !== node[field]) {
+          return { count: body.live_funnels, feeds: [] };
+        }
+        var maps = offerFeeds(detail, node, field, value);
+        var result = { count: body.live_funnels, feeds: maps };
+        // runtime/engine.ts:1524-1529 emits analytics_id as the event's answer_id.
+        // Standard routing and auction predicates use internal_field.
+        if (field === 'analytics_id' || field === 'question_key') return result;
+        var choice = view && view.row || choices(node).find(function (row) { return String(row.value) === value; });
+        var storedValue = comparisonValue(choice ? choice.value : value, node.answer_type);
+        function matches(name, operands) {
+          return !!node.internal_field && name === node.internal_field &&
+            (field === 'internal_field' || field === 'value' && value !== undefined && readsOperand(operands, storedValue));
+        }
+        return Promise.all([routingFeeds(body.usage, matches), bucketFeeds(quoteId, matches)]).then(function (lists) {
+          result.feeds = maps.concat(lists[0], lists[1]);
+          return result;
+        });
+      });
+    }
   }
 
   function anchorUnlockDialog(dialog, field) {
@@ -63,20 +299,221 @@ registerInspectorWidget({
     return stop;
   }
 
-  window.__LG_INSPECTOR__.widget('${WIDGET_ID}', {
-    mount: function () {},
-    populate: function (record, field, ctx) {
-      var api = window.__LG_INSPECTOR__;
-      var controls = field.querySelectorAll('[data-insp-input], [data-insp-option]');
-      Array.prototype.forEach.call(controls, function (el) { el.setAttribute('disabled', ''); });
-      field.setAttribute('data-insp-lock-path', ctx.path);
-      var permission = { owner: record.question_id || record, unlocked: false };
-      field.inspectorLock = permission;
+  function dialogFor(result, quoteId, label) {
+    var dialog = document.createElement('dialog');
+    dialog.className = 'lg-media-picker-panel';
+    dialog.style.boxSizing = 'border-box';
+    dialog.style.width = 'min(360px, calc(100% - 16px))';
+    dialog.setAttribute('aria-label', 'Unlock this field?');
+    dialog.innerHTML = '<h2 class="form-label">Unlock this field?</h2>' +
+      '<p data-insp-lock-description style="white-space:pre-line;overflow-wrap:anywhere"></p>' +
+      '<ul></ul><p data-insp-lock-scope></p>' +
+      '<div class="studio-pair"><button type="button" class="btn btn-sm btn-outline" data-insp-lock-cancel>Keep locked</button>' +
+      '<button type="button" class="btn btn-sm btn-secondary" data-insp-lock-confirm>Unlock</button></div>';
+    var description = dialog.querySelector('[data-insp-lock-description]');
+    var list = dialog.querySelector('ul');
+    if (result.summary) {
+      description.textContent = result.summary;
+      dialog.querySelector('[data-insp-lock-cancel]').textContent = 'Cancel';
+    } else {
+      description.textContent = label;
+      var kinds = { 'offer-map': 'Offer map', 'routing-rule': 'Routing rule', bucket: 'Bucket' };
+      result.feeds.forEach(function (feed) {
+        var item = document.createElement('li');
+        item.appendChild(document.createTextNode(kinds[feed.kind] + ' · '));
+        var link = document.createElement('a');
+        link.setAttribute('href', feed.href);
+        link.textContent = feed.name;
+        item.appendChild(link);
+        list.appendChild(item);
+      });
+      if (!result.feeds.length) {
+        description.textContent += quoteId ? ' No offer maps, routing rules or buckets reference this field.'
+          : ' No offer maps or routing rules reference this field.';
+      }
+    }
+    if (!result.feeds.length) dialog.removeChild(list);
+    dialog.querySelector('[data-insp-lock-scope]').textContent =
+      'Used in ' + result.count + (result.count === 1 ? ' live funnel.' : ' live funnels.') +
+      (quoteId ? '' : ' Open this section from a quote to check its auction buckets.');
+    return dialog;
+  }
 
+  function currentSelection() {
+    var selected = inspector.studio && inspector.studio.selected && inspector.studio.selected();
+    return selected && (selected.question_id || selected);
+  }
+
+  function ask(qid, field, value, key, view) {
+    if (!context.live || !key || granted.has(key)) return Promise.resolve(false);
+    var state = studioState();
+    var sectionId = state && state.public_id;
+    var quoteId = context.quoteId;
+    var selected = currentSelection();
+    var host = view ? view.host : document.body || root;
+    var trigger = view ? view.button : document.activeElement;
+    var status = view && view.status;
+    if (!status) {
+      status = host.querySelector('[data-insp-lock-status]');
+      if (!status) {
+        status = document.createElement('div');
+        status.setAttribute('data-insp-lock-status', '');
+        status.setAttribute('role', 'status');
+        host.appendChild(status);
+      }
+    }
+    if (!sectionId || document.getElementById('lg-section-usage-warning')) {
+      status.textContent = 'Could not check where this section is used. This field is still locked.';
+      return Promise.resolve(false);
+    }
+    function stillSelected() {
+      var current = studioState();
+      return current && current.public_id === sectionId && context.quoteId === quoteId &&
+        currentSelection() === selected && (!view || view.current()) && (!trigger || trigger.isConnected !== false) &&
+        permissionKey(qid, field, value, view && view.row) === key;
+    }
+    function finish(message) {
+      status.textContent = message;
+      if (view) view.button.disabled = false;
+    }
+    if (pending) pending.cancel();
+    if (inspector.studio.on && observedStudio !== inspector.studio) {
+      observedStudio = inspector.studio;
+      observedStudio.on('select', dismissStale);
+    }
+    if (view) view.button.disabled = true;
+    status.textContent = 'Checking section usage…';
+    return new Promise(function (resolve) {
+      var dialog, stopPositioning;
+      var review = { current: stillSelected, cancel: function () { close(false); } };
+      pending = review;
+      function close(accepted, message) {
+        if (pending !== review) return;
+        var valid = accepted && dialog && dialog.parentNode === host && stillSelected();
+        pending = null;
+        if (stopPositioning) stopPositioning();
+        if (dialog && dialog.parentNode === host) host.removeChild(dialog);
+        if (valid) {
+          granted.add(key);
+          // A direct API call can also target the active scalar. Preserve
+          // the binder's path capability without touching its control id.
+          Array.prototype.forEach.call(document.querySelectorAll('[data-insp-lock-path]'), function (element) {
+            var permission = element.inspectorLock;
+            if (permission && permission.key === key && permission.current()) permission.enable();
+          });
+          finish('');
+        } else {
+          finish(message || 'Unlock cancelled. This field is still locked.');
+          if (trigger && trigger.isConnected !== false && stillSelected()) trigger.focus();
+        }
+        resolve(!!valid);
+      }
+      report(sectionId, quoteId, qid, field, value, view).then(function (result) {
+        if (pending !== review) return;
+        if (!stillSelected()) { close(false, 'The selection changed. This field is still locked.'); return; }
+        var labels = { value: 'Saved value', analytics_id: 'Analytics name', question_key: 'Question name', internal_field: 'Answer key' };
+        var label = labels[field] + (value === undefined ? '' : ' “' + value + '”');
+        dialog = dialogFor(result, quoteId, label);
+        var cancel = dialog.querySelector('[data-insp-lock-cancel]');
+        cancel.addEventListener('click', function () { close(false); });
+        dialog.addEventListener('cancel', function (event) { event.preventDefault(); close(false); });
+        dialog.querySelector('[data-insp-lock-confirm]').addEventListener('click', function () { close(true); });
+        host.appendChild(dialog);
+        status.textContent = '';
+        if (dialog.showModal) dialog.showModal();
+        else dialog.setAttribute('open', '');
+        var anchor = view ? view.field : trigger;
+        if (anchor && anchor.getBoundingClientRect) {
+          dialog.style.position = 'fixed';
+          dialog.style.inset = 'auto';
+          dialog.style.margin = '0';
+          stopPositioning = anchorUnlockDialog(dialog, anchor);
+        }
+        cancel.focus();
+      }).catch(function () {
+        close(false, 'Usage could not be loaded. This field is still locked. Try again.');
+      });
+    });
+  }
+
+  function dismissStale() {
+    if (pending && !pending.current()) pending.cancel();
+  }
+
+  inspector.lock = {
+    isLocked: function (qid, field, value) {
+      return !!context.live && !granted.has(permissionKey(qid, field, value));
+    },
+    feeds: function (qid, field, value) {
+      var state = studioState();
+      if (!state || !state.public_id) return Promise.reject(new Error('No saved section to check'));
+      var scalar = activeScalar(qid, field, value);
+      return report(state.public_id, context.quoteId, qid, field, value, scalar && { row: scalar.row })
+        .then(function (result) { return result.feeds; });
+    },
+    unlock: function (qid, field, value) {
+      var scalar = activeScalar(qid, field, value);
+      return ask(qid, field, value, permissionKey(qid, field, value), scalar && scalar.view);
+    }
+  };
+
+  inspector.widget('${WIDGET_ID}', {
+    mount: function (slot, ctx) { rememberContext(ctx); },
+    populate: function (record, field, ctx) {
+      rememberContext(ctx);
+      dismissStale();
+      if (!context.live || !ctx.path) return;
+      var path = ctx.path.split('.');
+      var name = path.pop();
+      var parent = path.reduce(function (node, key) { return node && node[key]; }, record);
+      var isRow = name === 'value' || name === 'analytics_id';
+      var value = isRow && parent && parent[name] !== undefined ? String(parent[name]) : undefined;
+      var qid = record.question_id;
+      var key = permissionKey(qid, name, value, isRow ? parent : null);
+      var controls = field.querySelectorAll('[data-insp-input], [data-insp-option]');
       var previous = field.querySelector('[data-insp-lock]');
       if (previous) field.removeChild(previous);
+      field.setAttribute('data-insp-lock-path', ctx.path);
       var lock = document.createElement('div');
+      var permission = { owner: qid || record, name: name, value: value, row: isRow ? parent : null,
+        key: key, unlocked: false, visible: function () {
+        var panel = field.closest('[data-insp-entry]');
+        return field.inspectorLock === permission && !field.hidden && (!panel || !panel.hidden);
+      }, current: function () {
+        return permission.visible() && lock.parentNode === field &&
+          (!isRow || parent && String(parent[name]) === value);
+      }, enable: function () {
+        inspector.onInput('unlock:' + ctx.path);
+        enableControls();
+        if (controls.length) controls[0].focus();
+      } };
+      field.inspectorLock = permission;
+      function enableControls() {
+        permission.unlocked = true;
+        Array.prototype.forEach.call(controls, function (el) { el.removeAttribute('disabled'); });
+        if (lock.parentNode === field) field.removeChild(lock);
+      }
+      if (granted.has(key)) {
+        enableControls();
+        // Populate itself is read-only. On reselect the binder has a fresh
+        // snapshot, so restore this path's permission on the next real edit.
+        Array.prototype.forEach.call(controls, function (el) {
+          function editing() {
+            if (field.inspectorLock === permission) inspector.onInput('unlock:' + ctx.path);
+          }
+          el.addEventListener('input', editing);
+          el.addEventListener('change', editing);
+          el.addEventListener('click', editing);
+        });
+        return;
+      }
+
+      Array.prototype.forEach.call(controls, function (el) { el.setAttribute('disabled', ''); });
       lock.setAttribute('data-insp-lock', '');
+      var icon = document.createElement('span');
+      icon.textContent = '🔒';
+      icon.setAttribute('aria-label', 'Locked');
+      lock.appendChild(icon);
       var button = document.createElement('button');
       button.setAttribute('type', 'button');
       button.className = 'btn btn-sm btn-outline';
@@ -95,78 +532,11 @@ registerInspectorWidget({
         button.setAttribute('aria-describedby', noticeId);
         return;
       }
-
+      permission.view = { field: field, host: lock, button: button, status: status, current: permission.current, row: permission.row };
       button.addEventListener('click', function () {
-        var studio = api.studio;
-        var sectionId = studio && studio.state().public_id;
-        if (!sectionId) {
-          status.textContent = 'This field is locked because the section has no saved usage to check.';
-          return;
-        }
-        function stillSelected() {
-          if (lock.parentNode !== field) return false;
-          var selected = studio.selected();
-          if (studio.state().public_id === sectionId && selected &&
-              (selected === record || (record.question_id && selected.question_id === record.question_id))) return true;
-          status.textContent = 'The selection changed. This field is still locked.';
-          button.disabled = false;
-          return false;
-        }
-        button.disabled = true;
-        status.textContent = 'Checking section usage…';
-        fetch('/api/admin/leadgen/sections/' + encodeURIComponent(sectionId) + '/usage', {
-          credentials: 'same-origin', headers: { Accept: 'application/json' }
-        }).then(function (response) {
-          if (!response.ok) throw new Error('Section usage request failed');
-          return response.json();
-        }).then(function (body) {
-          if (!stillSelected()) return;
-          var message = unlockMessage(body, studio.state().answer_maps, record.question_id);
-          var dialog = document.createElement('dialog');
-          dialog.className = 'lg-media-picker-panel';
-          dialog.style.position = 'fixed';
-          dialog.style.inset = 'auto';
-          dialog.style.margin = '0';
-          dialog.style.boxSizing = 'border-box';
-          dialog.style.width = 'min(360px, calc(100% - 16px))';
-          dialog.setAttribute('aria-label', 'Unlock this field?');
-          dialog.innerHTML = '<h2 class="form-label">Unlock this field?</h2>' +
-            '<p style="white-space:pre-line;overflow-wrap:anywhere"></p>' +
-            '<div class="studio-pair"><button type="button" class="btn btn-sm btn-outline" data-insp-lock-cancel>Cancel</button>' +
-            '<button type="button" class="btn btn-sm btn-secondary" data-insp-lock-confirm>Unlock</button></div>';
-          dialog.querySelector('p').textContent = message;
-          var cancelButton = dialog.querySelector('[data-insp-lock-cancel]');
-          function cancel() {
-            if (dialog.parentNode !== lock) return;
-            stopPositioning();
-            lock.removeChild(dialog);
-            status.textContent = 'Unlock cancelled. This field is still locked.';
-            button.disabled = false;
-            button.focus();
-          }
-          cancelButton.addEventListener('click', cancel);
-          dialog.addEventListener('cancel', function (event) { event.preventDefault(); cancel(); });
-          dialog.querySelector('[data-insp-lock-confirm]').addEventListener('click', function () {
-            if (dialog.parentNode !== lock) return;
-            stopPositioning();
-            lock.removeChild(dialog);
-            if (!stillSelected()) return;
-            api.onInput('unlock:' + ctx.path);
-            permission.unlocked = true;
-            Array.prototype.forEach.call(controls, function (el) { el.removeAttribute('disabled'); });
-            field.removeChild(lock);
-            if (controls.length) controls[0].focus();
-          });
-          lock.appendChild(dialog);
-          status.textContent = '';
-          if (dialog.showModal) dialog.showModal();
-          else dialog.setAttribute('open', '');
-          var stopPositioning = anchorUnlockDialog(dialog, field);
-          cancelButton.focus();
-        }).catch(function () {
-          status.textContent = 'Usage could not be loaded. This field is still locked. Try again.';
-          button.disabled = false;
-        });
+        var state = studioState();
+        var view = Object.assign({}, permission.view, { summaryMaps: isRow ? null : state && state.answer_maps });
+        ask(qid, name, value, key, view);
       });
     },
     collect: function () {}

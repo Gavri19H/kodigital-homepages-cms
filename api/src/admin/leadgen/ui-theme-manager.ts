@@ -367,16 +367,8 @@ export function otherFunnelsUsing(
 // pattern), beside the editor, for the theme currently selected in CENTER.
 // Section-picker default rule (§8.4, "same rule as Templates"): the owning
 // quote's shared-page first section → else the theme's primary funnel's own
-// first section → else the Appendix A-9 fixture. SERVER-COMPUTED per page
-// load/reload: "editing a theme re-renders the canvas" holds because every
-// control here already PATCHes-then-reloads (THEME_MGR_SCRIPT's patchTheme,
-// unchanged) — the very next render recomputes this canvas from the freshly
-// PERSISTED theme. No per-keystroke fetch loop exists to debounce (every
-// control fires on a discrete `change`, not per-character), so there is
-// nothing this SSR-computed canvas needs its own timer for; the "beside the
-// editor" plumbing itself reuses the SAME existing POST /sections/preview
-// endpoint the studio's OWN debounced client-side canvas calls (P2/funnel.ts
-// precedent), just invoked server-side here via one in-process request.
+// first section → else the Appendix A-9 fixture. The first render and the
+// island's refresh after a save use the same section, frame and theme ID.
 // ---------------------------------------------------------------------------
 
 // Appendix A-9 fallback fixture ("Sample section (add sections to preview
@@ -1047,7 +1039,10 @@ export function advancedHexRow(
   hex: string,
   themeId: string,
 ): string {
-  return `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0"><span style="font-size:12px;color:${TM_COLOR.segInactiveText}">${escapeHtml(advancedRoleLabel(topGroup, key))}</span><input data-tm-hex data-top="${topGroup}" data-role="${key}" data-theme-id="${escapeHtml(themeId)}" value="${escapeHtml(hex)}" spellcheck="false" style="font-family:'Roboto Mono',monospace;font-size:11.5px;color:${TM_COLOR.monoTextStrong};background:${TM_COLOR.monoBg};padding:2px 8px;border-radius:5px;border:1px solid transparent;width:88px;text-align:right" /></div>`;
+  const label = escapeHtml(advancedRoleLabel(topGroup, key));
+  return `<div data-tm-colour-field><div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0">
+    <span style="font-size:12px;color:${TM_COLOR.segInactiveText}">${label}</span><input data-tm-hex data-top="${topGroup}" data-role="${escapeHtml(key)}" data-theme-id="${escapeHtml(themeId)}" aria-label="${label}" value="${escapeHtml(hex)}" spellcheck="false" style="font-family:'Roboto Mono',monospace;font-size:11.5px;color:${TM_COLOR.monoTextStrong};background:${TM_COLOR.monoBg};padding:2px 8px;border-radius:5px;border:1px solid transparent;width:88px;text-align:right" />
+  </div></div>`;
 }
 
 const themeTabLabels: Record<DynThemeTab["key"], string> = {
@@ -1161,10 +1156,10 @@ function renderCenterEditor(
     const value = safeHex(hex).replace(SHORT_HEX, EXPANDED_HEX).toLowerCase();
     const name = escapeHtml(label ?? advancedRoleLabel(top, key));
     const defaultNote = hex === undefined ? `<span data-tm-default="${key}">Theme default · </span>` : "";
-    return `<label style="display:flex;align-items:center;gap:12px;cursor:pointer">
+    return `<div data-tm-colour-field><label style="display:flex;align-items:center;gap:12px;cursor:pointer">
       <input type="color" class="tm-colour" data-tm-colour data-top="${top}" data-role="${key}" data-theme-id="${escapeHtml(theme.id)}" aria-label="${name}" value="${value}" />
       <span><span style="display:block;font-size:13px;font-weight:600;color:${TM_COLOR.roleLabel}">${name}</span><span style="font-size:11px;color:${TM_COLOR.roleSub}">${defaultNote}${escapeHtml(meta?.sub ?? "validation errors")}</span></span>
-    </label>`;
+    </label></div>`;
   }
   const colorRows = [
     colourRow("page_bg", "Page"), colourRow("card", "Cards and pop-ups"), colourRow("text"),
@@ -1502,6 +1497,12 @@ export const THEME_MGR_STYLES = `
 .tm-colour::-webkit-color-swatch-wrapper{padding:0}
 .tm-colour::-webkit-color-swatch{border:0}
 .tm-colour::-moz-color-swatch{border:0}
+.tm-colour-tools{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:4px 0;font-size:12px}
+.tm-colour-tools button{font:inherit;color:inherit;cursor:pointer}
+.tm-colour-tools [data-tm-pick-screen],.tm-colour-tools [data-tm-pick-logo]{background:transparent;border:0;padding:2px 0;text-align:left;text-decoration:underline}
+.tm-logo-palette{flex-basis:100%}
+.tm-logo-palette button{width:24px;height:24px;margin:2px;border:1px solid currentColor;border-radius:4px;vertical-align:middle}
+.tm-logo-palette input{max-width:100%}
 .tm-adv-toggle:hover{background:${TM_COLOR.advHoverBg}}
 .tm-adv-toggle:focus-visible{outline:2px solid ${TM_COLOR.navy};outline-offset:2px}
 [data-tm-seg]:hover{opacity:.85}
@@ -1619,23 +1620,58 @@ export const THEME_MGR_SCRIPT = `
     });
   }
 
-  function patchTheme(themeId, body, onSaved) {
+  function applyLive(reply, patch) {
+    previewVersion++;
+    if (reply && reply.cache_refresh_warning) { showError(reply.cache_refresh_warning); }
+    else if (canvas) { refreshCanvas(previewVersion); }
+
+    var record = reply && reply.item;
+    if (!record) { return; }
+    var segs = document.querySelectorAll('[data-tm-seg]');
+    for (var i = 0; i < segs.length; i++) {
+      var seg = segs[i];
+      var top = seg.getAttribute('data-top') || 'controls';
+      var group = seg.getAttribute('data-group');
+      if (patch[top] && patch[top][group] !== undefined && record[top]) {
+        var active = seg.getAttribute('data-value') === record[top][group];
+        seg.setAttribute('style', active ? '${SEG_ACTIVE_STYLE}' : '${SEG_INACTIVE_STYLE}');
+      }
+    }
+    // Shapes and Motion edit the same selected-answer style.
+    if (patch.button_style && patch.button_style.selected) {
+      var motion = document.querySelector('[data-l5-button-selected]');
+      if (motion) {
+        var selected = record.button_style.selected;
+        var answer = record.dyn && record.dyn.motion && record.dyn.motion.selected === 'outline' ? 'outline' : 'filled';
+        var previous = motion.getAttribute('data-l5-button-selected') === 'mark' ? 'tick' : answer;
+        motion.setAttribute('data-l5-button-selected', selected);
+        // Preserve a later radio edit while an earlier save is in flight.
+        if (!(patch.dyn && patch.dyn.motion) && motion.querySelector('input[name="selected"][value="' + previous + '"]').checked) {
+          var radios = motion.querySelectorAll('input[name="selected"]');
+          for (var r = 0; r < radios.length; r++) { radios[r].checked = radios[r].value === (selected === 'mark' ? 'tick' : answer); }
+        }
+      }
+    }
+  }
+
+  function patchTheme(themeId, body, onSaved, onError) {
     function save() {
       showError('');
+      var patch = typeof body === 'function' ? body() : body;
       return fetch('/api/admin/leadgen/themes/' + encodeURIComponent(themeId), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
+        body: JSON.stringify(patch)
       }).then(function (res) {
         return (res.json ? res.json() : Promise.resolve(null)).catch(function () { return null; }).then(function (data) {
           if (!res.ok) { throw new Error((data && data.error) || ('Save failed (HTTP ' + res.status + ')')); }
-          previewVersion++;
-          if (data && data.cache_refresh_warning) { showError(data.cache_refresh_warning); }
-          else if (canvas) { refreshCanvas(previewVersion); }
+          applyLive(data, patch);
           if (onSaved && data && data.item) { onSaved(data.item); }
         });
       }).catch(function (err) {
-        showError(err && err.message ? err.message : 'Network error');
+        var message = err && err.message ? err.message : 'Network error';
+        showError(message);
+        if (onError) { onError(message); }
       });
     }
     // Each PATCH merges into the stored record. A live editor can start the
@@ -1664,16 +1700,7 @@ export const THEME_MGR_SCRIPT = `
           var patch = {};
           patch[top] = {};
           patch[top][group] = value;
-          patchTheme(themeId, patch, function (record) {
-            if (!record[top]) { return; }
-            for (var j = 0; j < segs.length; j++) {
-              var seg = segs[j];
-              if (seg.getAttribute('data-top') === top && seg.getAttribute('data-group') === group) {
-                var active = seg.getAttribute('data-value') === record[top][group];
-                seg.setAttribute('style', active ? '${SEG_ACTIVE_STYLE}' : '${SEG_INACTIVE_STYLE}');
-              }
-            }
-          });
+          patchTheme(themeId, patch);
         });
       })(segs[i]);
     }
@@ -1713,31 +1740,37 @@ export const THEME_MGR_SCRIPT = `
     });
   }
 
+  function colourCode(value) {
+    return value.replace(${SHORT_HEX}, '${EXPANDED_HEX}').toLowerCase();
+  }
+
   function wireHexInputs() {
     var inputs = document.querySelectorAll('[data-tm-hex], [data-tm-colour]');
+    var pending = {};
     var i;
     for (i = 0; i < inputs.length; i++) {
       (function (el) {
-        var pending = 0;
         el.addEventListener('change', function () {
           var value = el.value;
-          if (!pending && value === el.getAttribute('value')) { return; }
           var top = el.getAttribute('data-top') || 'roles';
           var role = el.getAttribute('data-role');
           var themeId = el.getAttribute('data-theme-id');
+          var code = colourCode(value);
+          if (code === (pending[role] ? pending[role].code : colourCode(el.getAttribute('value')))) { return; }
+          var edit = { code: code };
+          pending[role] = edit;
           var patch = {};
           patch[top] = {};
           patch[top][role] = value;
-          pending++;
           patchTheme(themeId, patch, function (record) {
             var hex = record[top][role];
-            var pickerValue = hex.replace(${SHORT_HEX}, '${EXPANDED_HEX}').toLowerCase();
+            var pickerValue = colourCode(hex);
             for (var j = 0; j < inputs.length; j++) {
               var peer = inputs[j];
               if (peer.getAttribute('data-role') !== role) { continue; }
               var display = peer.hasAttribute('data-tm-colour') ? pickerValue : hex;
               // An operator may already be typing the next exact code.
-              if (peer.value === (peer === el ? value : peer.getAttribute('value'))) { peer.value = display; }
+              if (colourCode(peer.value) === colourCode(peer === el ? value : peer.getAttribute('value'))) { peer.value = display; }
               peer.setAttribute('value', display);
             }
             var defaultNote = document.querySelector('[data-tm-default="' + role + '"]');
@@ -1749,10 +1782,169 @@ export const THEME_MGR_SCRIPT = `
             if (role === 'brand_primary') {
               document.querySelector('[data-tm-brand-code]').textContent = 'brand ' + hex;
             }
-          }).then(function () { pending--; });
+          }).then(function () { if (pending[role] === edit) { delete pending[role]; } });
         });
       })(inputs[i]);
     }
+  }
+
+  function logoColours(image) {
+    var sample = document.createElement('canvas');
+    var scale = Math.min(1, 64 / Math.max(image.naturalWidth, image.naturalHeight));
+    sample.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    sample.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    var context = sample.getContext('2d');
+    context.drawImage(image, 0, 0, sample.width, sample.height);
+    var pixels = context.getImageData(0, 0, sample.width, sample.height).data;
+    var bins = {};
+    var counts = {};
+    for (var i = 0; i < pixels.length; i += 4) {
+      var alpha = pixels[i + 3];
+      if (alpha < 128) { continue; }
+      var red = pixels[i], green = pixels[i + 1], blue = pixels[i + 2];
+      var rgb = (red << 16) | (green << 8) | blue;
+      // Group nearby shades, but offer an actual pixel colour from each group.
+      var key = ((red >> 4) << 8) | ((green >> 4) << 4) | (blue >> 4);
+      var bin = bins[key] || (bins[key] = { weight: 0, colour: rgb });
+      bin.weight += alpha;
+      counts[rgb] = (counts[rgb] || 0) + alpha;
+      if (counts[rgb] > counts[bin.colour]) { bin.colour = rgb; }
+    }
+    return Object.keys(bins).sort(function (a, b) { return bins[b].weight - bins[a].weight; })
+      .slice(0, 6).map(function (key) { return '#' + ('000000' + bins[key].colour.toString(16)).slice(-6); });
+  }
+
+  function loadLogoImage(src) {
+    return new Promise(function (resolve, reject) {
+      var image = new window.Image();
+      image.crossOrigin = 'anonymous';
+      image.onload = function () { resolve(image); };
+      image.onerror = function () { reject(new Error()); };
+      image.src = src;
+    });
+  }
+
+  function previewLogoColours() {
+    var doc = canvas && canvas.contentDocument;
+    var image = doc && (doc.querySelector('img.lg-logo-img') || doc.querySelector('img.lg-frame-footer-logo'));
+    if (!image) { return []; }
+    if (image.complete && image.naturalWidth) {
+      try { return logoColours(image); }
+      catch (err) { if (err.name !== 'SecurityError') { throw err; } }
+    }
+    // An external logo may already permit anonymous CORS. The displayed
+    // image was loaded without that mode, so sample a separate image.
+    return loadLogoImage(image.currentSrc || image.src).then(logoColours);
+  }
+
+  function pickColour(input, hex) {
+    if (!/^#[0-9a-f]{6}$/i.test(hex)) { return; }
+    var value = hex.toLowerCase();
+    if (input.closest('[data-tm-dyn]')) {
+      // Preserve a named colour choice when it already displays this colour.
+      if (colourCode(input.value) === value) { return; }
+      input.hidden = false;
+    }
+    input.value = value;
+    // An unset optional role shows a neutral sample. Explicitly picking that
+    // sample uses the empty exact-code field's stored value for comparison.
+    if (input.hasAttribute('data-tm-colour') && value === input.getAttribute('value')) {
+      var exact = document.querySelector('[data-tm-hex][data-role="' + input.getAttribute('data-role') + '"]');
+      if (exact && exact.getAttribute('value') === '') { input = exact; input.value = value; }
+    }
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function wireColourSources() {
+    var inputs = document.querySelectorAll('[data-tm-colour], [data-tm-hex], [data-tm-dyn] input[type="color"]');
+    if (!inputs.length) { return; }
+    var palette = document.createElement('div');
+    palette.className = 'tm-logo-palette';
+    palette.setAttribute('id', 'tm-logo-palette');
+    palette.hidden = true;
+    palette.innerHTML = '<div role="status"></div><label hidden>Choose a logo image <input type="file" accept="image/*"></label>';
+    var output = palette.querySelector('[role="status"]');
+    var fileLabel = palette.querySelector('label');
+    var file = palette.querySelector('input');
+    var target, trigger;
+    var request = 0;
+
+    function closePalette() {
+      request++;
+      if (trigger) { trigger.setAttribute('aria-expanded', 'false'); }
+      palette.hidden = true;
+      target = trigger = null;
+    }
+    function chooseSwatch() {
+      pickColour(target, this.getAttribute('data-tm-logo-swatch'));
+      trigger.focus();
+      closePalette();
+    }
+    function showColours(load) {
+      var version = ++request;
+      fileLabel.hidden = true;
+      output.textContent = 'Reading logo colours…';
+      Promise.resolve().then(load).then(function (colours) {
+        if (version !== request) { return; }
+        output.textContent = colours.length ? '' : 'No logo colours in this preview.';
+        fileLabel.hidden = colours.length > 0;
+        colours.forEach(function (hex) {
+          var button = document.createElement('button');
+          button.setAttribute('type', 'button');
+          button.setAttribute('data-tm-logo-swatch', hex);
+          button.setAttribute('aria-label', 'Use ' + hex);
+          button.setAttribute('title', hex);
+          button.style.backgroundColor = hex;
+          button.addEventListener('click', chooseSwatch);
+          output.appendChild(button);
+        });
+      }).catch(function () {
+        if (version !== request) { return; }
+        output.textContent = 'Could not read colours from this logo.';
+        fileLabel.hidden = false;
+      });
+    }
+    // An unassigned theme or an unreadable external logo can use a local
+    // copy. The image stays in the browser and only a chosen colour is saved.
+    file.addEventListener('change', function () {
+      if (!file.files.length) { return; }
+      var src = window.URL.createObjectURL(file.files[0]);
+      file.value = '';
+      showColours(function () {
+        return loadLogoImage(src).then(logoColours).finally(function () { window.URL.revokeObjectURL(src); });
+      });
+    });
+    function wire(input) {
+      var tools = document.createElement('div');
+      tools.className = 'tm-colour-tools';
+      tools.setAttribute('role', 'group');
+      tools.setAttribute('aria-label', input.getAttribute('aria-label'));
+      tools.innerHTML = '<button type="button" data-tm-pick-screen hidden>Pick from screen</button>' +
+        '<button type="button" data-tm-pick-logo aria-controls="tm-logo-palette" aria-expanded="false">Pick from the logo</button>';
+      (input.closest('[data-tm-colour-field]') || input.parentNode).appendChild(tools);
+      if (!palette.parentNode) { tools.appendChild(palette); }
+      var screen = tools.querySelector('[data-tm-pick-screen]');
+      if (typeof window.EyeDropper === 'function') {
+        screen.hidden = false;
+        screen.addEventListener('click', function () {
+          new window.EyeDropper().open().then(function (result) { pickColour(input, result.sRGBHex); })
+            .catch(function (err) { if (!err || err.name !== 'AbortError') { showError('Could not pick a colour from the screen.'); } });
+        });
+      }
+      var logo = tools.querySelector('[data-tm-pick-logo]');
+      logo.addEventListener('click', function () {
+        var wasOpen = trigger === logo;
+        closePalette();
+        if (wasOpen) { return; }
+        target = input;
+        trigger = logo;
+        logo.setAttribute('aria-expanded', 'true');
+        tools.appendChild(palette);
+        palette.hidden = false;
+        showColours(previewLogoColours);
+      });
+    }
+    for (var i = 0; i < inputs.length; i++) { wire(inputs[i]); }
   }
 
   // R4a E3-NEW-6: theme rename — the SAME patchTheme() every other control
@@ -1930,18 +2122,28 @@ export const THEME_MGR_SCRIPT = `
   }
 
   ${DYN_SETTINGS_FIELDS_SCRIPT}
-  function saveDynSettings(event) {
-    event.preventDefault();
+  function saveDynSettings(onError) {
     var form = this;
     var group = form.getAttribute('data-tm-dyn');
     var groups = {};
     groups[group] = readDynSettings(form);
-    patchTheme(form.getAttribute('data-theme-id'), { dyn: groups }, function (record) {
+    patchTheme(form.getAttribute('data-theme-id'), function () {
+      // Compare Motion's linked style after any preceding save has settled.
+      var patch = form.tmExtraPatch ? form.tmExtraPatch(groups[group]) : {};
+      patch.dyn = groups;
+      return patch;
+    }, function (record) {
       form.setAttribute('data-dyn-values', JSON.stringify(record.dyn && record.dyn[group] || {}));
-    });
+    }, onError);
   }
   var forms = document.querySelectorAll('[data-tm-dyn]');
-  for (var i = 0; i < forms.length; i++) { forms[i].addEventListener('submit', saveDynSettings); }
+  for (var i = 0; i < forms.length; i++) {
+    forms[i].tmSaveSettings = saveDynSettings;
+    forms[i].addEventListener('submit', function (event) {
+      event.preventDefault();
+      this.tmSaveSettings();
+    });
+  }
   wireThemeTabs();
   wireSegments();
   wireFontSelect('tm-headline-font', 'headline_font');
@@ -1949,6 +2151,7 @@ export const THEME_MGR_SCRIPT = `
   wireHeadlineSelect('tm-headline-px');
   wireHeadlineSelect('tm-headline-weight');
   wireHexInputs();
+  wireColourSources();
   wireNameInput();
   wireAdvancedToggle();
   wireNewTheme();
