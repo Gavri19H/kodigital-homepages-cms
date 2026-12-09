@@ -71,7 +71,11 @@ type Cycle = {
 };
 // Ring centre (live screen 03): an emoji or a picked picture above the number,
 // a small word under it. Absent = the ring draws only its number, as before.
-export type RingCentre = { emoji?: string; picture?: string; word?: string; ring_ends?: "round" | "square" };
+export type RingCentre = {
+  emoji?: string; picture?: string; word?: string;
+  ring_ends?: "round" | "square";
+  look?: "ring" | "dot" | "half";
+};
 
 export type VisualProps = {
   kind: VisualKind;
@@ -378,6 +382,8 @@ const readRingFields = object<RingCentre>("Ring centre settings", () => ({}), {
   picture: optional(mediaKey),
   word: optional(text("The word under the number", 24)),
   ring_ends: optional(choice("ring end style", ["round", "square"])),
+  look: optional((value, path, issues) => value === "ring" || value === "dot" || value === "half"
+    ? value : invalid(path, "Choose Ring, Ring with dot or Half ring.", issues)),
 });
 
 const readRing: Reader<RingCentre> = (value, path, issues) => {
