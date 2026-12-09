@@ -1,3 +1,4 @@
+import { contrastRatioAA, FUNNEL_TOKEN_ROLES } from "../../../designs/theme";
 import { registerDrawer, visualRoot } from "./core";
 
 const tones = ["good", "mid", "bad", "line", "highlight"] as const;
@@ -20,6 +21,38 @@ function div(parent: HTMLElement): HTMLDivElement {
   return parent.appendChild(document.createElement("div"));
 }
 
+// The browser resolves palette names, currentColor and part overrides to sRGB.
+function backgroundHex(style: CSSStyleDeclaration): string {
+  const colour = style.backgroundColor;
+  const rgb = /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(colour);
+  return rgb ? "#" + rgb.slice(1).map(channel => Number(channel).toString(16).padStart(2, "0")).join("") : colour;
+}
+
+function ensureLoaderContrast(bar: HTMLElement, track: HTMLElement): void {
+  const theme = getComputedStyle(track);
+  const background = backgroundHex(theme);
+  const fill = backgroundHex(getComputedStyle(bar));
+  const contrast = contrastRatioAA(fill, background);
+  if (!contrast || contrast.ratio >= 3) return;
+
+  function contrastingSwatch(against: string, properties: string[]): string | undefined {
+    for (const property of properties) {
+      const colour = theme.getPropertyValue(property).trim();
+      if ((contrastRatioAA(colour, against)?.ratio ?? 0) >= 3) return colour;
+    }
+  }
+  const ink = contrastingSwatch(background, ["--lg-dyn-ink-wash", "--lg-primary"]);
+  if (ink) {
+    bar.style.backgroundColor = ink;
+    return;
+  }
+  // When both fill inks blend into the track, keep the fill. Try the theme's
+  // muted track colour, then its ink on the wash or another readable swatch.
+  const surface = contrastingSwatch(fill, ["--lg-dyn-role-text_muted", "--lg-dyn-ink-on-wash",
+    ...FUNNEL_TOKEN_ROLES.map(role => `--lg-dyn-role-${role}`)]);
+  if (surface) track.style.backgroundColor = surface;
+}
+
 registerDrawer("bars", ctx => {
   const { bars, fill, max } = ctx.props;
   const up = bars?.direction === "up";
@@ -34,7 +67,7 @@ registerDrawer("bars", ctx => {
   });
 
   const count = items.length;
-  const loading = count === 1 && fill.mode === "time";
+  const loading = fill.mode === "time";
   const maximum = Math.max(0, ...items.map(item => item.value ?? 0), shares ? 0 : ctx.value(max) ?? 0);
   // Scaling first also keeps the sum finite for very large picked values.
   const relative = items.map(item => maximum > 0 ? Math.max(0, item.value ?? 0) / maximum : 0);
@@ -50,7 +83,7 @@ registerDrawer("bars", ctx => {
   const showPercent = fill.show === "percent";
   const showTip = fill.show !== "none";
   const numbers = fill.show === "number" ? new Intl.NumberFormat(document.documentElement.lang || undefined) : undefined;
-  const percents = showPercent ? percentLabels(fractions, shares) : [];
+  const percents = showPercent ? percentLabels(fractions, shares && !loading) : [];
   // Bar tips display each item's value. Keep a separate, explicitly authored end counter.
   if (showPercent || (showTip && !ctx.props.end)) root.querySelector("[data-lg-dyn-count]")?.setAttribute("hidden", "");
   const chart = div(root);
@@ -104,6 +137,7 @@ registerDrawer("bars", ctx => {
       flex: "none", [up ? "width" : "height"]: "100%", borderRadius: "inherit",
       backgroundColor: ctx.color(count === 1 ? ranked ? "line" : "fill" : tones[i % tones.length]!),
     });
+    if (loading) ensureLoaderContrast(bar, track);
     const tip = showTip ? div(numbers ? item : track) : undefined;
     if (tip && numbers) {
       // A chosen unit, date or choice label can wrap over several lines. Give

@@ -1,5 +1,7 @@
 import { isPendingMediaRef } from "../../../view-models/media-url";
 import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
+import { isChoiceType } from "../l2/shared/answer-label";
+import { L2_CHOICE_TYPES } from "../l2/shared/types";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef, SPAN_TOKEN_RE, type VarSpan } from "../shared/variables";
 
@@ -142,7 +144,7 @@ function booleanField(fields: Fields, key: keyof typeof fieldNames, report: Repo
 }
 
 export const countUpOption = optionGroup<PublicCountUpOptions>(
-  "count_up", "l3", L3_TEXT_TYPES, ["from", "seconds", "in_turn"], (fields, report) => {
+  "count_up", "l3", [...L3_TEXT_TYPES, "Visual", "Rating"], ["from", "seconds", "in_turn"], (fields, report) => {
     const from = numberField(fields, "from", Number.isFinite, "Enter a number for Count up from.", report);
     const seconds = numberField(fields, "seconds", n => n >= 0.3 && n <= 10,
       "Count up time must be between 0.3 and 10 seconds.", report);
@@ -399,9 +401,20 @@ function tapRows(value: unknown, node: Fields, report: Report): Record<string, s
   return entries.length ? Object.fromEntries(entries) as Record<string, string> : undefined;
 }
 
+const containerLimitFields = ["max", "min", "ranked", "colour_by_position", "tap_order", "tap_rows"];
+
 export const limitOption = optionGroup<LimitOptions>(
-  "limit", "l3-layout", L3_CONTAINER_TYPES, ["max", "min", "reveal", "gap_s", "ranked", "colour_by_position", "tap_order", "tap_rows"],
+  "limit", "l3-layout", [...L3_CONTAINER_TYPES, ...L2_CHOICE_TYPES], ["reveal", "gap_s", ...containerLimitFields],
   (fields, report, node) => {
+    const answers = isChoiceType(node.type);
+    if (answers) {
+      for (const key of containerLimitFields) {
+        if (Object.hasOwn(fields, key)) report(key, "On answers, only how they come in and the gap can be set.");
+      }
+      if (Object.values(fields).every(value => value === undefined)) report("reveal", "Choose One by one to reveal answers.");
+      // Project only reveal settings even when an old entry bypassed validation.
+      fields = { reveal: fields.reveal, gap_s: fields.gap_s };
+    }
     const max = numberField(fields, "max", n => Number.isInteger(n) && n >= 1 && n <= 50,
       "The maximum must be a whole number from 1 to 50.", report);
     const min = numberField(fields, "min", n => Number.isInteger(n) && n >= 1 && n <= (max ?? 50),
@@ -439,7 +452,7 @@ export const limitOption = optionGroup<LimitOptions>(
       if (fields.reveal !== undefined) report("reveal", "Choose One by one to reveal items.");
       if (fields.gap_s !== undefined) report("gap_s", "Choose One by one to set the gap between items.");
     }
-    if (["max", "min", "reveal", "ranked"].every(key => fields[key] === undefined)) {
+    if (!answers && ["max", "min", "reveal", "ranked"].every(key => fields[key] === undefined)) {
       report("max", "Set a maximum or choose how to reveal items.");
     }
     return Object.keys(projected).length ? projected : undefined;
