@@ -705,12 +705,18 @@ async function studioRuleQuoteId(c: UiContext): Promise<number> {
 async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string> {
   ensureDynamicRegistered();
   const providers = dynRuleFieldProviders();
-  const quoteId = providers.length ? await studioRuleQuoteId(c) : 0;
+  const inspectorEnabled = c.req.query("inspector") === "2";
+  const quoteId = providers.length || inspectorEnabled ? await studioRuleQuoteId(c) : 0;
   const ruleFields = (await Promise.all(providers.map(provider => provider.fields({ db: c.env.DB, quoteId })))).flat();
   const ruleQuoteAttr = quoteId > 0 && ruleFields.length ? ` data-lg-quote-id="${quoteId}"` : "";
   const s = data.section;
   const isNew = s === null;
   const view = toStudioView(s);
+  const inspector = inspectorEnabled ? {
+    sectionPublicId: view.public_id,
+    quoteId: quoteId || null,
+    live: false, // The wave-0 section detail has no live-funnel usage count.
+  } : undefined;
   // §7.4 "Normal designers see NO ids": the top bar carries the status badge
   // only — the public id lives on the Advanced surfaces (inspector Advanced
   // tab / debug drawer), never in normal-mode chrome.
@@ -728,7 +734,7 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   // way back to the list, matching golden.
   const content = `<div id="lg-section-editor"${isNew ? "" : ` data-section-id="${(s as SectionDetail).id}" data-section-public-id="${escapeHtml((s as SectionDetail).public_id)}"`}${ruleQuoteAttr}>
   ${renderSectionEditorChrome(isNew)}
-  ${renderSectionStudio(view, data.summary, statusPillHtml, data.mapsKeyConfigured, s !== null ? (s.answer_maps ?? []).length : 0, data.aiImageAvailable, ruleFields)}
+  ${renderSectionStudio(view, data.summary, statusPillHtml, data.mapsKeyConfigured, s !== null ? (s.answer_maps ?? []).length : 0, data.aiImageAvailable, ruleFields, inspector)}
   <script type="application/json" id="lg-section-data">${sectionDataBlob(s)}</script>
 </div>`;
 

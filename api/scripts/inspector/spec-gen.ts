@@ -11,16 +11,17 @@ const chapters = [
   "40-theme.js", "50-funnel.js", "60-offers.js", "70-auction.js",
 ];
 
-type SpecOption = string | { n: string; new?: boolean };
+type SpecOption = string | { n: string; new?: boolean; m?: string; html?: string };
 type SpecControl = { label?: string; new?: boolean; unit?: string; suffix?: string; ph?: string } & (
   | { t: "chips" | "pics"; opts: SpecOption[]; on: string | string[] }
   | { t: "btns"; items: string[] }
   | { t: "toggle"; on: boolean }
-  | { t: "text" | "area" | "select" | "num" | "color" | "rule"; value?: string | number }
+  | { t: "text" | "area" | "select" | "num" | "rule"; value?: string | number }
+  | { t: "color"; value?: string | number; swatch?: string }
   | { t: "table"; cols: string[]; rows: unknown[][]; add?: string }
   | { t: "list"; items: unknown[]; add?: string }
   | { t: "note"; text: string }
-  | { t: "group"; items: SpecControl[] }
+  | { t: "group"; items: SpecControl[]; open?: boolean }
 );
 type SpecEntry = Pick<CatalogueEntry, "id" | "kind" | "name" | "group" | "find" | "what"> & {
   readOnly?: boolean; inside?: boolean; tabs: Record<string, SpecControl[]>;
@@ -68,7 +69,14 @@ export function generateCatalogue(specsDir: string): { entries: CatalogueEntry[]
       if (spec.ph !== undefined) control.placeholder = spec.ph;
       switch (spec.t) {
         case "chips": case "pics":
-          control.options = spec.opts.map(option);
+          control.options = spec.opts.map(item => {
+            const choice = option(item);
+            if (spec.t === "pics" && typeof item !== "string") {
+              if (item.m !== undefined) choice.m = item.m;
+              if (item.html !== undefined) choice.html = item.html;
+            }
+            return choice;
+          });
           control.drawn = spec.on;
           break;
         case "btns":
@@ -79,6 +87,7 @@ export function generateCatalogue(specsDir: string): { entries: CatalogueEntry[]
           break;
         case "text": case "area": case "select": case "num": case "color": case "rule":
           if (spec.value !== undefined) control.drawn = spec.value;
+          if (spec.t === "color" && spec.swatch !== undefined) control.swatch = spec.swatch;
           break;
         case "table": case "list": {
           const data = spec.t === "table" ? { rows: spec.rows } : { items: spec.items };
@@ -87,6 +96,7 @@ export function generateCatalogue(specsDir: string): { entries: CatalogueEntry[]
           break;
         }
         case "group":
+          if (spec.open !== undefined) control.open = spec.open;
           control.items = controlsOf(spec.items, tab, base, [...groupPath, label]);
           break;
         case "note":

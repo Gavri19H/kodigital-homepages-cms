@@ -27,6 +27,34 @@ const inputSelector = {
   toggle: 'input[type="checkbox"]',
 };
 
+// W0 review M2: only fixed choices can be drawn before a record supplies these pickers.
+const choicesWithoutRecord: Record<string, readonly string[]> = {
+  "part-choice/action/only-after-these-answers": [],
+  "part-picture-answers/action/only-after-these-answers": [],
+  "part-multi-select/action/only-after-these-answers": [],
+  "part-yes-no/action/only-after-these-answers": [],
+  "part-dropdown/action/only-after-these-answers": ["Any answer"],
+  "part-car/action/only-after-these-answers": ["Any make"],
+  "part-plan-cards/content/picked-first": [],
+  "part-plan-cards/content/most-popular": ["None"],
+  "part-exit-offer/action/on-screens": [],
+  "fn-popups/where-and-how-often/on-screens": [],
+  "fn-board/name-and-activity/verticals": [],
+  "fn-add-part/from-the-library/vertical": ["All"],
+  "fn-ai-pictures/create/how-many": ["One picture", "One for each answer"],
+  "scr-answer-offer-map/mapping/offers-on-this-section": [],
+  "scr-event-plan/cell/only-on-these-screens": ["Any screen"],
+  "scr-event-plan/cell/only-for-these-pop-ups": ["Any pop-up"],
+  "scr-event-plan/cell/parts": ["Any part"],
+  "scr-lead-offer/what-it-sends/last-test": ["Passed", "Failed", "Not tested"],
+  "scr-traffic-split/who-goes-where/bucket/total": [],
+  "fn-board/funnel/look": ["Theme ›", "Page frame ›"],
+  "existing-funnels/when-you-save/save": ["Save changes", "Undo"],
+  "fn-ai-pictures/create/btns-9": ["Create pictures", "Cancel"],
+  "fn-ai-pictures/results/btns-2": ["Use all", "Redo this one", "Upload my own", "Pick from the library"],
+  "scr-event-plan/copy/btns-4": ["Copy these cells", "Cancel"],
+};
+
 function checkPendingTree(nodes: readonly MiniNode[], controls: readonly CatalogueControl[]): void {
   expect(nodes).toHaveLength(controls.length);
   controls.forEach((control, index) => {
@@ -49,11 +77,13 @@ function checkPendingTree(nodes: readonly MiniNode[], controls: readonly Catalog
     expect(node.querySelectorAll("span.form-label").map(el => el.textContent), id).toEqual([label]);
     expect(node.hasAttribute("data-insp-pending"), id).toBe(true);
     expect(node.hasAttribute("data-insp-readonly"), id).toBe(false);
+    expect(node.textContent, id).toContain("Not available yet"); // W0 review M2
 
     if (t === "chips" || t === "pics" || t === "btns") {
       const buttons = node.querySelectorAll("button");
-      const labels = (control.options ?? []).map(option => option.label);
-      expect(buttons.map(button => button.textContent), id).toEqual(labels);
+      const labels = choicesWithoutRecord[id] ?? (control.options ?? []).map(option => option.label); // W0 review M2
+      // W0 review M5: a picture can contain a glyph or sample text in its decorative drawing.
+      expect(buttons.map(button => t === "pics" ? button.getAttribute("aria-label") : button.textContent), id).toEqual(labels);
       expect(buttons.every(button => button.getAttribute("type") === "button" && button.hasAttribute("disabled")), id).toBe(true);
       if (t === "btns") {
         expect(buttons.map(button => button.getAttribute("data-insp-action")), id).toEqual(labels);
@@ -69,18 +99,25 @@ function checkPendingTree(nodes: readonly MiniNode[], controls: readonly Catalog
       const slot = node.querySelector('div[data-insp-widget-slot=""]');
       expect(slot?.getAttribute("data-insp-covers"), id).toBe(id);
       expect(slot?.querySelectorAll("input, textarea, select, button, a"), id).toHaveLength(0);
+      if (t === "table") {
+        // W0 review M2: the columns after Answer depend on the section's actual offers.
+        const columns = id === "part-answers-table/action/where-each-answer-goes" ? ["Answer"] : control.cols;
+        expect(slot!.querySelectorAll("th").map(header => header.textContent), id).toEqual(columns ?? []);
+      }
       return;
     }
 
     const input = node.querySelector(`${inputSelector[t]}[data-insp-input][disabled]`);
     expect(input, id).toBeTruthy();
     if (t === "select" || t === "color") {
-      expect(input!.querySelectorAll("option").map(option => option.value), id).toEqual([control.drawn]);
+      // W0 review M2: a pending selector has no record value or sample choices.
+      expect(input!.value, id).toBe("");
+      expect(input!.querySelectorAll("option").map(option => option.value).filter(Boolean), id).toEqual([]);
     } else if (t === "toggle") {
-      expect(input!.checked, id).toBe(control.drawn);
-    } else if (t === "text" || t === "area") {
-      expect(input!.value, id).toBe(control.drawn ?? "");
-      expect(input!.getAttribute("placeholder"), id).toBe(control.placeholder ?? null);
+      expect(input!.checked, id).toBe(false); // W0 review M2
+    } else if (t === "text" || t === "area" || t === "num") {
+      expect(input!.value, id).toBe(""); // W0 review M2
+      expect(input!.getAttribute("placeholder"), id).toBeNull(); // W0 review M2
     }
   });
 }
@@ -116,7 +153,11 @@ describe("catalogue inspector renderer", () => {
       const html = controls.map(control => renderControl(control, undefined)).join("");
       const dom = parseHtml(html);
       checkPendingTree(dom.children, controls);
-      expect(dom.querySelector("script, style, [style]")).toBeNull();
+      // W0 review M5: the catalogue supplies inline styles inside its artwork.
+      expect(dom.querySelector("script, style")).toBeNull();
+      for (const element of dom.querySelectorAll("[style]")) {
+        expect(element.closest('[data-insp-type="pics"], [data-insp-type="color"]')).not.toBeNull();
+      }
     }
   });
 
@@ -156,7 +197,7 @@ describe("catalogue inspector renderer", () => {
     expect(field(widget).querySelector('[data-insp-widget-slot="advanced"]')?.getAttribute("data-insp-covers")).toBe(widget.id);
     expect(field(widget).querySelector("button, input, select")).toBeNull();
     expect(field(readOnly).hasAttribute("data-insp-readonly")).toBe(true);
-    expect(field(readOnly).querySelector("input[disabled]")?.value).toBe(readOnly.drawn);
+    expect(field(readOnly).querySelector("input[disabled]")?.value).toBe(""); // W0 review M2
     expect(field(readOnly).textContent).toContain(readOnly.suffix);
     const actions = field(action).querySelectorAll('button[data-insp-action="nudge"]');
     expect(actions.map(button => button.textContent)).toEqual(action.options!.map(option => option.label));
@@ -175,52 +216,53 @@ describe("catalogue inspector renderer", () => {
       .toEqual(row.options!.map(option => [`${option.label} ›`, to]));
   });
 
-  it("shows the catalogue's rows, list items, add text and rule until the widget supplies its editor", () => {
+  it("keeps pending tables, lists and rules empty until they have a binding", () => {
     const table = fromCatalogue("part-choice/content/answers");
-    const drawn = table.drawn as { rows: string[][]; add: string };
     const doc = parseHtml(renderControl(table, undefined));
     expect(doc.querySelectorAll("th").map(th => th.textContent)).toEqual(table.cols);
-    expect(doc.querySelectorAll("tbody tr").map(tr => tr.children.map(td => td.textContent))).toEqual(drawn.rows);
-    expect(doc.querySelector(".form-help")?.textContent).toBe(drawn.add);
+    expect(doc.querySelectorAll("tbody tr")).toHaveLength(0); // W0 review M2
+    expect(doc.textContent).toBe(table.label + table.cols!.join("") + "Not available yet"); // W0 review M2
 
     for (const id of ["part-choice/content/other-list-1-50-answers", "part-choice/content/units-for-these-answers/countries-that-start-in-the-second-unit"]) {
       const list = fromCatalogue(id);
-      const data = list.drawn as { items: (string | string[])[]; add: string };
       const listDom = parseHtml(renderControl(list, undefined));
-      expect(listDom.querySelectorAll("li").map(item => item.textContent))
-        .toEqual(data.items.map(item => Array.isArray(item) ? item.join(" ") : item));
-      expect(listDom.querySelector(".form-help")?.textContent).toBe(data.add);
+      expect(listDom.querySelectorAll("li")).toHaveLength(0); // W0 review M2
+      expect(listDom.textContent).toBe(list.label + "Not available yet"); // W0 review M2
     }
     const rule = fromCatalogue("part-button/action/show-when");
-    expect(parseHtml(renderControl(rule, undefined)).querySelector("[data-insp-widget-slot]")?.textContent).toBe("Always Edit ›");
     const filled = catalogueControls.find(c => c.t === "rule" && c.drawn)!;
-    expect(parseHtml(renderControl(filled, undefined)).querySelector("[data-insp-widget-slot]")?.textContent).toBe(`${filled.drawn} Edit ›`);
+    for (const pending of [rule, filled]) {
+      // W0 review M2: an unavailable rule has no displayed condition or edit action.
+      expect(parseHtml(renderControl(pending, undefined)).textContent).toBe(pending.label + "Not available yet");
+    }
 
     const bound = parseHtml(renderControl(table, { kind: "widget", widget: "answers-table", covers: [table.id], owns: ["props.answers"] }));
     expect(bound.querySelector('[data-insp-widget-slot="answers-table"]')?.textContent).toBe("");
   });
 
-  it("keeps numeric values and units visible, including catalogue word hints", () => {
+  it("keeps a pending number's units but leaves its value and sample hint empty", () => {
     const wait = fromCatalogue("part-button/animation/extra-wait-before-it-starts");
     const waitDom = parseHtml(renderControl(wait, undefined));
-    expect(waitDom.querySelector("input")?.value).toBe(String(wait.drawn));
+    expect(waitDom.querySelector("input")?.value).toBe(""); // W0 review M2
     expect(waitDom.querySelector(".form-help")?.textContent).toBe(wait.unit);
     const limit = fromCatalogue("part-multi-select/content/most-picks");
     const hint = parseHtml(renderControl(limit, undefined)).querySelector('input[type="number"]')!;
     expect(hint.value).toBe("");
-    expect(hint.getAttribute("placeholder")).toBe(limit.drawn);
+    expect(hint.getAttribute("placeholder")).toBeNull(); // W0 review M2
   });
 
   it("escapes catalogue text and attribute values in controls and tabs", () => {
     const label = `A <small> & "B's"`;
     const source = fromCatalogue("part-button/content/label");
-    const html = renderControl({ ...source, id: label, label, drawn: label, suffix: label, placeholder: label }, undefined);
+    // W0 review M2: check escaping on a bound input, where the hint is visible.
+    const html = renderControl({ ...source, id: label, label, drawn: label, suffix: label, placeholder: label },
+      { kind: "scalar", owner: "part", path: "props.label", key: "existing:props.label" });
     expect(html).toContain("A &lt;small&gt; &amp; &quot;B&#39;s&quot;");
     const dom = parseHtml(html);
     expect(dom.querySelector("small")).toBeNull();
     expect(dom.querySelector("[data-insp-control]")?.getAttribute("data-insp-control")).toBe(label);
     expect(dom.querySelector(".form-label")?.textContent).toBe(label);
-    expect(dom.querySelector("input")?.value).toBe(label);
+    expect(dom.querySelector("input")?.value).toBe(""); // W0 review M2
     expect(dom.querySelector("input")?.getAttribute("placeholder")).toBe(label);
     expect(dom.querySelector(".form-help")?.textContent).toBe(label);
 

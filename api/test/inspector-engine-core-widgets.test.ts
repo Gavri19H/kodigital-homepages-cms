@@ -195,25 +195,31 @@ describe("live locks", () => {
     expect(unlock.getAttribute("type")).toBe("button");
     expect(name.disabled).toBe(true);
     unlock.click();
-    await vi.waitFor(() => expect(ui.confirm).toHaveBeenCalledOnce());
+    // W0 review m6/m7: read the usage and choose Cancel or Unlock in the page.
+    const dialog = () => ui.field(reportName).querySelector("dialog[open]");
+    await vi.waitFor(() => expect(dialog()).not.toBeNull());
     expect(ui.fetch.mock.calls[0]![0]).toBe(path);
-    const message = ui.confirm.mock.calls[0]![0];
+    const message = dialog()!.textContent;
     for (const text of ["data.insured", "application.coverage", "Routing rules that send visitors to this section",
       ...rules.map(rule => rule.name), "1 quote."]) expect(message).toContain(text);
     expect(message).not.toContain("data.postcode");
+    ui.button(reportName, "Cancel").click();
+    expect(dialog()).toBeNull();
     expect(ui.field(reportName).textContent).toContain("Unlock cancelled");
     expect(name.disabled).toBe(true);
     expect(ui.onInput).not.toHaveBeenCalled();
 
-    ui.confirm.mockReturnValue(true);
     unlock.click();
-    await vi.waitFor(() => expect(ui.onInput.mock.calls).toEqual([["unlock:question_key"]]));
-    expect(ui.confirm.mock.calls[1]).toEqual([message]);
+    await vi.waitFor(() => expect(dialog()?.textContent).toBe(message));
+    ui.button(reportName, "Unlock").click();
+    expect(ui.onInput.mock.calls).toEqual([["unlock:question_key"]]);
+    expect(ui.confirm).not.toHaveBeenCalled();
     expect(name.disabled).toBe(false);
     expect(ui.client.collect(node)).toEqual({ record: node, changed: false });
 
     // The raw editor recognises the same approval. Its own write set still
     // excludes the analytics label; the scalar changes it only on real input.
+    ui.confirm.mockReturnValue(true);
     ui.button(raw, "Edit raw data…").click();
     const editor = ui.field(raw).querySelector("textarea")!;
     editor.value = JSON.stringify({ ...node, question_key: "different", props: { label: "Covered?" } });

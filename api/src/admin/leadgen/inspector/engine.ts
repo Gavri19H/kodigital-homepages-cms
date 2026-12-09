@@ -1,5 +1,9 @@
 import { CATALOGUE } from "./catalogue.generated";
+import { COMPONENT_CATALOG } from "../../../public/leadgen/components/registry";
+import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
+import { ALL_KEYS } from "../../../public/leadgen/dynamic/keys";
 import { L3_CONTAINER_TYPES } from "../../../public/leadgen/dynamic/l3/options";
+import { dynComponents, dynOptionGroups } from "../../../public/leadgen/dynamic/registry";
 import { escapeHtml } from "../../templates/layout";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { widgetClientTable, widgetServerHtml } from "./adapter";
@@ -438,6 +442,24 @@ export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
     // ContinueButton width is pending: validator widening: L8a-15 (content-schema).
     if (entryId === "part-button" && control.label === "Width in its row") continue;
     const binding = form.binding;
+    if (binding.kind === "scalar" && !binding.key.startsWith("existing:") &&
+        !ALL_KEYS.some(key => key.id === binding.key && key.record === binding.owner && key.path === binding.path)) continue;
+    if (binding.kind === "scalar" && binding.path.startsWith("props.dyn.")) {
+      // The section save path checks the group's forTypes and calls validate(value, node).
+      // A shared binding must accept every offered value on every type it covers.
+      ensureDynamicRegistered();
+      const [, , groupKey, ...fields] = binding.path.split(".");
+      const group = dynOptionGroups().find(def => def.key === groupKey);
+      if (!group || !binding.valueMap?.length) continue;
+      const types = [...Object.keys(COMPONENT_CATALOG), ...dynComponents().map(def => def.type)];
+      const values = binding.valueMap.map(({ stored }) =>
+        fields.reduceRight<unknown>((value, field) => ({ [field]: value }), stored));
+      const intendedTypes = binding.forTypes ?? types;
+      const accepted = intendedTypes.every(type => types.includes(type) &&
+        (group.forTypes === "*" || group.forTypes.includes(type)) &&
+        values.every(value => group.validate(value, { type, props: { dyn: { [group.key]: value } } }).length === 0));
+      if (!intendedTypes.length || !accepted) continue;
+    }
     if (binding === timeline) motionIds.push(control.id);
     else bindings[control.id] = binding.kind === "widget" ? { ...binding, covers: [control.id] } : binding;
   }

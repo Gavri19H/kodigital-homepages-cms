@@ -41,11 +41,16 @@ function* walk(components: LeadgenComponentNode[]): Generator<LeadgenComponentNo
   }
 }
 
-describe.skipIf(!existsSync(path))("inspector binder on the live section copy", () => {
+const hasLiveCopy = existsSync(path);
+const skipLiveCopy = !hasLiveCopy && process.env.REQUIRE_LIVE_COPY !== "1";
+if (skipLiveCopy) console.warn(`Skipping inspector binder live-copy tests because the evidence file is missing at ${path}`);
+
+describe.skipIf(skipLiveCopy)("inspector binder on the live section copy", () => {
   let sections: { row: SectionRow; content: Content }[];
   let nodes: LeadgenComponentNode[];
 
   beforeAll(() => {
+    if (!hasLiveCopy) throw new Error(`REQUIRE_LIVE_COPY=1 requires the live-copy evidence file at ${path}`);
     const rows: SectionRow[] = JSON.parse(readFileSync(path, "utf8"));
     sections = rows.map(row => ({ row, content: JSON.parse(row.content_json) as Content }));
     nodes = sections.flatMap(({ content }) => [...walk(content.components)]);

@@ -9644,7 +9644,10 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   // question, but this works for any Section's content.
   // The question + inspector tab to reopen after a save's reload (?q=&tab=).
   function reopenQuery() {
-    var parts = [];${hasRuleFields ? "\n    if (dynRuleQuoteParam) { parts.push(dynRuleQuoteParam); }" : ""}
+    var parts = [];${inspector ? `
+    parts.push('inspector=2');
+    var quote = document.querySelector('[data-insp-root][data-insp-quote-id]');
+    if (quote) { parts.push('quote_id=' + encodeURIComponent(quote.getAttribute('data-insp-quote-id'))); }` : hasRuleFields ? "\n    if (dynRuleQuoteParam) { parts.push(dynRuleQuoteParam); }" : ""}
     if (selectedQuestionId) { parts.push('q=' + encodeURIComponent(selectedQuestionId)); }
     if (typeof currentInspectorTab === 'string' && currentInspectorTab !== '' && currentInspectorTab !== 'none') { parts.push('tab=' + encodeURIComponent(currentInspectorTab)); }
     return parts.length ? '?' + parts.join('&') : '';
@@ -20661,7 +20664,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     btn.setAttribute('data-continue-to-section', '');
     btn.appendChild(document.createTextNode('Continue to the Section \\u2192'));
     btn.addEventListener('click', function () {
-      window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(publicId) + '/edit'${hasRuleFields ? " + (dynRuleQuoteParam ? '?' + dynRuleQuoteParam : '')" : ""};
+      window.location.href = '/admin/leadgen/sections/' + encodeURIComponent(publicId) + '/edit'${inspector ? " + reopenQuery()" : hasRuleFields ? " + (dynRuleQuoteParam ? '?' + dynRuleQuoteParam : '')" : ""};
     });
     p.appendChild(btn);
     box.appendChild(p);
