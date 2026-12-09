@@ -258,6 +258,7 @@ export interface AvailableSection {
   activity: string;
   vertical: string;
   status: string;
+  display_mode?: string | null;
   // Present on the sections list body (LeadgenSectionApi) — the B3 rules-
   // builder `fields` derivation reads component internal_fields from it.
   content_json?: unknown;

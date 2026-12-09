@@ -243,18 +243,18 @@ function renderLibraryCard(
 }
 
 
-function renderBoardLibrary(available: AvailableSection[], structure: StructureBody, currentFunnelPublicId: string): string {
+function renderBoardLibrary(pageSections: AvailableSection[], structure: StructureBody, currentFunnelPublicId: string): string {
   const usage = computeSectionUsage(structure);
   const verticals: string[] = [];
   const seen = new Set<string>();
-  for (const s of available) {
+  for (const s of pageSections) {
     const key = s.vertical.toLowerCase();
     if (key !== "" && !seen.has(key)) { seen.add(key); verticals.push(s.vertical); }
   }
   const filters = [`<button type="button" class="lg-filter-pill active" data-lib-filter="">All</button>`]
     .concat(verticals.map((v) => `<button type="button" class="lg-filter-pill" data-lib-filter="${escapeHtml(v.toLowerCase())}">${escapeHtml(v)}</button>`))
     .join("");
-  const cards = available.map((s) => renderLibraryCard(s, usage, currentFunnelPublicId)).join("");
+  const cards = pageSections.map((s) => renderLibraryCard(s, usage, currentFunnelPublicId)).join("");
   return `<div class="lg-board-left" data-pin="8.2-left-library">
     <div class="lg-lib-head">
       <div class="lg-lib-title">Section library</div>
@@ -697,7 +697,7 @@ function funnelSettingsForBlob(f: FunnelNode): Record<string, unknown> | null {
 }
 
 
-function boardDataBlob(structure: StructureBody, available: AvailableSection[], templates: FrameTemplateItem[]): string {
+function boardDataBlob(structure: StructureBody, pageSections: AvailableSection[], templates: FrameTemplateItem[]): string {
   const data = {
     quote_public_id: structure.quote.public_id,
     activity: structure.quote.activity,
@@ -741,7 +741,7 @@ function boardDataBlob(structure: StructureBody, available: AvailableSection[], 
         slots: p.slots.map((s) => ({ slot_id: s.slot_id, kind: s.kind, section_ids: s.candidates.map((c) => c.section_id), allocations: s.allocations ?? null, rules: s.rules ?? null })),
       })),
     })),
-    sections: available.map((s) => ({ id: s.id, public_id: s.public_id, name: s.section_name, activity: s.activity, vertical: s.vertical })),
+    sections: pageSections.map((s) => ({ id: s.id, public_id: s.public_id, name: s.section_name, activity: s.activity, vertical: s.vertical })),
     templates: templates.map((t) => ({ id: t.id, label: t.label })),
   };
   return JSON.stringify(data).replace(/</g, "\\u003c");
@@ -782,10 +782,12 @@ export function renderBuilderPanel(
     ? null
     : (currentFunnel.variants.find((v) => v.public_id === (currentFunnel.active_variant_public_id ?? "")) ?? primaryVariantOf(currentFunnel.variants));
   const funnelCols = funnels.map((f) => renderFunnelColumn(f, structure, templates)).join("");
+  // The library cards and page pickers share these choices. Existing slots come from structure.
+  const pageSections = available.filter(section => section.display_mode !== "popup");
   return `<div class="lg-qpanel active" data-panel="builder">
   <style data-pin="r2-b3-rail-fix">.lg-board-right{min-width:0}</style>
   <div class="lg-board-shell" data-pin="8.2-tab-geometry">
-    ${renderBoardLibrary(available, structure, currentFunnelPublicId)}
+    ${renderBoardLibrary(pageSections, structure, currentFunnelPublicId)}
     <div class="lg-board-center">
       ${renderSharedColumn(structure.shared_page ?? null)}
       <div class="lg-board" data-board data-pin="8.2-board">
@@ -803,7 +805,7 @@ export function renderBuilderPanel(
   ${renderFunnelSettingsDialog(designs, auctions, currentSettingsVariant, funnelMetaPixelOf(currentFunnel))}
   ${renderSharedSlotAbDialog()}
   ${renderSharedSlotRuledDialog()}
-  <script type="application/json" id="lg-board-data">${boardDataBlob(structure, available, templates)}</script>
+  <script type="application/json" id="lg-board-data">${boardDataBlob(structure, pageSections, templates)}</script>
 </div>`;
 }
 
