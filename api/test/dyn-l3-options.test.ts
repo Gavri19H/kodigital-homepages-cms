@@ -82,7 +82,8 @@ describe("registered L3 options on existing parts", () => {
     const keys = dynOptionGroups().filter(group => group.lane === "l3").map(group => group.key);
     // contract A17, L6a-08. These three options render on the server and have no projection fixture.
     // contract C03, L6a-15. Every part can override the section gap.
-    expect(keys.sort()).toEqual([...fixtures.map(row => row.key), "highlight", "icon_list", "label_for_input", "spacing"].sort());
+    // contract part-divider, L6a-16. A line divider can pick a theme colour.
+    expect(keys.sort()).toEqual([...fixtures.map(row => row.key), "highlight", "icon_list", "label_for_input", "spacing", "divider_look"].sort());
   });
 
   for (const { key, pack, types, additionalTypes = [], value } of fixtures) {

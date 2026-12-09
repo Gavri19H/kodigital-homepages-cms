@@ -12,6 +12,7 @@ const entries = [
   "part-picture",
   "part-beforeafter",
   "part-table",
+  "part-divider",
   "part-iconlist",
   "part-trust",
   "part-legal",
@@ -68,17 +69,27 @@ function statField(id: string): ScalarBinding {
 
 const picture = "part-picture";
 const beforeAfter = "part-beforeafter";
+const table = "part-table";
+const divider = "part-divider";
+const iconList = "part-iconlist";
+const trust = "part-trust";
+const legal = "part-legal";
+const legalValues = legal + "/content/values-from-answers/values-used";
 
-function imageKey(id: string): ScalarBinding {
+function partKey(id: string, type: string): ScalarBinding {
   const key = ALL_KEYS.find(def => def.id === id);
-  if (!key || (key.record !== "part" && key.record !== "part-type:ImageBlock")) {
-    throw new Error("Expected a picture or comparison key for " + id);
+  if (!key || (key.record !== "part" && key.record !== "part-type:" + type)) {
+    throw new Error("Expected a part key for " + type + " at " + id);
   }
   return {
     kind: "scalar", owner: "part", path: key.path, key: key.id,
     ...(key.record !== "part" && { forTypes: [key.record.slice("part-type:".length)] }),
     ...(key.drawnStart !== undefined && { seed: "drawn" }),
   };
+}
+
+function imageKey(id: string): ScalarBinding {
+  return partKey(id, "ImageBlock");
 }
 
 function imageField(path: string, options: Partial<ScalarBinding> = {}): ScalarBinding {
@@ -118,6 +129,10 @@ function compareChips(side: "left" | "right"): WidgetBinding {
     config: { mode: "values", path, max: COMPARE_CHIPS, row: "text" }, owns: [path, "props.dyn.compare.spans"],
   };
 }
+
+const columnHeadings = table + "/content/column-headings";
+const columnsPath = partKey("K6b-14", "Table").path;
+const dividerKind = divider + "/content/kind";
 
 const bindings: Record<ControlId, Binding> = {
   ...headlineBindings("part-headline", "Theme: Text"),
@@ -251,6 +266,102 @@ const bindings: Record<ControlId, Binding> = {
       { option: "Wiggles until first touch", stored: "wiggles_until_first_touch" },
     ],
   },
+  ...std(table),
+  // table/model.ts:29–39,68–87. The label column counts toward the stored width.
+  [columnHeadings]: {
+    kind: "widget", owner: "part", widget: "list", covers: [columnHeadings], owns: [columnsPath],
+    config: { mode: "values", path: columnsPath, max: 5, row: "text" },
+  },
+  // table/model.ts:119–137 accepts these explicit styles. Their KeyDefs seed newly added Tables.
+  [table + "/style/look"]: {
+    ...partKey("K6b-16", "Table"), valueMap: [
+      { option: "Lines", stored: "lines" }, { option: "Striped", stored: "striped" }, { option: "Card", stored: "card" },
+    ],
+  },
+  [table + "/style/text-size"]: {
+    ...partKey("K6b-32", "Table"), valueMap: [{ option: "Small", stored: "small" }, { option: "Medium", stored: "medium" }],
+  },
+  [table + "/style/alignment"]: {
+    ...partKey("K6b-33", "Table"), valueMap: [{ option: "Left", stored: "left" }, { option: "Centre", stored: "centre" }],
+  },
+  [table + "/animation/rows-appear"]: {
+    ...partKey("K6b-17", "Table"), absentOption: "All at once", valueMap: [{ option: "One by one", stored: "one_by_one" }],
+  },
+  ...std(divider),
+  // content-schema.ts:1783,2029–2032 and presets.ts:5622–5635. An explicit gap and a missing variant draw empty space.
+  [dividerKind]: {
+    kind: "scalar", owner: "part", path: "props.variant", key: "existing:props.variant", absentOption: "Empty space",
+    valueMap: [{ option: "Divider line", stored: "line" }, { option: "Empty space", stored: "gap" }],
+  },
+  // content-schema.ts:1755,2030 and presets.ts:5301–5310. Missing size draws medium. Keep an explicit legacy "m" untouched.
+  [divider + "/style/height"]: {
+    kind: "scalar", owner: "part", path: "props.size", key: "existing:props.size", absentOption: "Medium",
+    valueMap: [
+      { option: "Extra small", stored: "xs" }, { option: "Small", stored: "s" },
+      { option: "Large", stored: "l" }, { option: "Extra large", stored: "xl" },
+    ],
+  },
+  // l5/motion-option.ts:13,34–44 projects this setting only for the line variant.
+  [divider + "/animation/line-draws-in"]: {
+    ...partKey("K7b-04", "Spacer"), showIf: { control: dividerKind, equals: ["Divider line"] }, absentOption: "No",
+    valueMap: [
+      { option: "No", stored: "no" }, { option: "From the left", stored: "left" }, { option: "From the centre", stored: "centre" },
+    ],
+  },
+  ...std(iconList),
+  // l3/options.ts:769–792 reads these fields from a body TextBlock's existing icon_list group.
+  [iconList + "/style/columns-on-phones"]: {
+    ...partKey("K6b-18", "TextBlock"), valueMap: [{ option: "1", stored: 1 }, { option: "2", stored: 2 }],
+  },
+  [iconList + "/style/icon-size"]: {
+    ...partKey("K6b-19", "TextBlock"), absentOption: "Medium", valueMap: [
+      { option: "Small", stored: "small" }, { option: "Medium", stored: "medium" }, { option: "Large", stored: "large" },
+    ],
+  },
+  [iconList + "/style/icon-colour"]: {
+    ...partKey("K6b-23", "TextBlock"), colour: "theme-role", absentOption: "Theme: Success",
+  },
+  [iconList + "/animation/ticks"]: {
+    ...partKey("K6b-20", "TextBlock"), absentOption: "Shown",
+    valueMap: [{ option: "Shown", stored: "shown" }, { option: "Tick in one by one", stored: "tick_one_one" }],
+  },
+  ...std(trust),
+  // trust/model.ts:25–41 accepts logo colour on both trust types, and title and motion on LogoStrip.
+  [trust + "/content/title-above-the-logos"]: {
+    ...partKey("K6b-26", "LogoStrip"), forTypes: ["LogoStrip"], absentOption: "",
+  },
+  [trust + "/style/logos"]: {
+    ...partKey("K6b-24", "LogoStrip"), forTypes: ["TrustBar", "LogoStrip"], absentOption: "Original colours",
+    valueMap: [{ option: "Original colours", stored: "original" }, { option: "Greyed out", stored: "greyed_out" }],
+  },
+  // content-schema.ts:136,200,2390–2402 accepts a theme role or an existing hex override.
+  [trust + "/style/icon-colour"]: {
+    kind: "scalar", owner: "part", path: "design_overrides.iconColor", key: "existing:design_overrides.iconColor",
+    colour: "theme-role", absentOption: "Theme: Success",
+  },
+  [trust + "/animation/logos"]: {
+    ...partKey("K6b-29", "LogoStrip"), forTypes: ["LogoStrip"], absentOption: "Still",
+    valueMap: [{ option: "Still", stored: "still" }, { option: "Scroll slowly in a loop", stored: "scroll_loop" }],
+  },
+  ...std(legal),
+  // content-schema.ts:1709,4492–4503 and ui-section-studio.ts:528,10663–10668 bind LegalNote.html.
+  // NEEDS: per-type text paths for this control. A legal TextBlock reads props.text (presets.ts:5104).
+  [legal + "/content/text"]: {
+    kind: "scalar", owner: "part", path: "props.html", key: "existing:props.html", forTypes: ["LegalNote"], absentOption: "",
+  },
+  [legalValues]: {
+    kind: "widget", owner: "part", widget: "values", covers: [legalValues], owns: ["props.dyn.vars"],
+  },
+  // legal/index.ts:19 and legal/model.ts:82–86. The inspector's Brand role is brand_primary (render.ts:131).
+  [legal + "/style/links"]: {
+    ...partKey("K6b-28", "LegalNote"), forTypes: ["LegalNote"], absentOption: "Underlined",
+    valueMap: [{ option: "Underlined, in brand colour", stored: "brand_primary" }],
+  },
+  // Both legal renderers read featureColor (presets.ts:4931,5101). content-schema.ts:2390–2402 validates the override.
+  [legal + "/style/text-colour"]: {
+    kind: "scalar", owner: "part", path: "design_overrides.featureColor", key: "existing:design_overrides.featureColor",
+    colour: "theme-role", absentOption: "Theme: Muted text",
+  },
   "part-older/content/older-types-and-what-each-holds": {
     kind: "readonly", source: "computed", describe: "older-summary",
   },
@@ -283,7 +394,9 @@ function headlinePending(entry: string): Record<ControlId, string> {
 function placementAndLooksPending(entry: string): Record<ControlId, string> {
   return {
     [`${entry}/content/advanced/saved-looks`]: "NEEDS: L1-G4-2. Studio handlers for applying and saving a part look.",
-    [`${entry}/style/more-placement/height`]: "NEEDS: a pixel measurement from the Custom (drag the edge) height editor.",
+    ...(entry !== divider && {
+      [`${entry}/style/more-placement/height`]: "NEEDS: a pixel measurement from the Custom (drag the edge) height editor.",
+    }),
     [`${entry}/style/more-placement/side-by-side-with-the-next-part`]: "NEEDS: a placement action that updates both neighbours' row membership.",
     [`${entry}/style/look-for-the-whole-funnel`]: "NEEDS: L1-G4-2 / L8b-07. FUNNEL_DEFAULT_TARGETS has no target for this entry.",
   };
@@ -298,6 +411,43 @@ export const spec: SpecFile = {
   bindings,
   pending: allControlsOf(entries).filter(id => !claimed.has(id)),
   pendingReasons: {
+    ...placementAndLooksPending(trust),
+    ...placementAndLooksPending(legal),
+    // registry.ts:161–162 and presets.ts:4800–4817,4848–4861. Each stored node carries one kind of content.
+    [trust + "/content/show"]: "NEEDS: a stored choice for Both across badges and logos.",
+    [trust + "/content/badges"]: "NEEDS: L4-11 / L1-G4-22. The pair editor for TrustBar props.items needs a type guard on this shared entry.",
+    [trust + "/content/logos"]: "NEEDS: L4-03b / L1-G4-22. Existing LogoStrip props.logos rows need mediaId and alt editors. E28 keeps the multi-logo strip retired.",
+    [trust + "/style/badges-look"]: "NEEDS: a single-path choice for all three looks. Pills uses K6b-25. Side by side and One per line use TrustBar props.layout.",
+    [trust + "/style/logo-height"]: "NEEDS: a strip-wide logo height. Each stored logo can have its own size.",
+    [trust + "/style/alignment"]: "NEEDS: a stored alignment for the badge or logo contents.",
+    // legal/model.ts:36–73,87–96 checks each destination against its linked words in props.html.
+    [legal + "/content/links-in-the-text"]: "NEEDS: L4-03b / L1-G4-22. K6b-27 rows need one destination per label, including the K6b-31 web address.",
+    [legal + "/content/pop-up-text-for-partners"]: "NEEDS: L1-G4-22. The text belongs to the selected text_popup link in K6b-27.",
+    [legal + "/content/values-from-answers/btns-1"]: "NEEDS: L3-09 handlers for + Value and Format of a value at the selected text.",
+    [legal + "/style/size"]: "NEEDS: a stored legal text size for Extra small and Small.",
+    [legal + "/style/alignment"]: "NEEDS: a stored alignment for the legal text.",
+    [legal + "/style/position"]: "NEEDS: L6a-22. The stick validator must accept LegalNote before this can write props.dyn.stick.to.",
+    ...placementAndLooksPending(table),
+    ...placementAndLooksPending(divider),
+    ...placementAndLooksPending(iconList),
+    [table + "/content/rows"]: "NEEDS: L4-03b / L1-G4-22. K6b-39 rows are a grid of cells with their own text and picked spans.",
+    [table + "/content/values-from-answers"]: "NEEDS: L1-G4-22 / K6b-15. The values picker must edit the selected cell's spans. The part values widget owns props.dyn.vars.",
+    [table + "/style/last-column"]: "NEEDS: a theme-role picker for the K6b-41 choice Bold, in a theme colour.",
+    [divider + "/content/word-in-the-middle-of-the-line"]: "NEEDS: L6a-17 / K6a-14 in the divider_look validator.",
+    [divider + "/style/line"]: "NEEDS: L6a-17 / K6a-15 in the divider_look validator.",
+    [divider + "/style/line-width"]: "NEEDS: L6a-17 / K6a-16 in the divider_look validator.",
+    // presets.ts:5628 draws the theme's cardPanel.border until a per-part line colour exists.
+    [divider + "/style/line-colour"]: "NEEDS: L6a-16 / K6a-17 in the divider_look validator.",
+    // presets.ts:5012–5021 draws one item per props.text line until explicit K6b-21 rows are supplied.
+    [iconList + "/content/items"]: "NEEDS: L4-03b / L1-G4-22. Edit K6b-21 title and line with the K6b-22 icon object, and preserve legacy text lines.",
+    [iconList + "/content/icon-for-every-item"]: "NEEDS: an icon_list setting for a shared tick, dot or numbered marker.",
+    [iconList + "/style/look"]: "NEEDS: an icon_list setting for the four list and card looks.",
+    [iconList + "/style/text-size"]: "NEEDS: an icon_list text size setting. K6b-19 sizes the icon.",
+    [iconList + "/style/alignment"]: "NEEDS: an icon_list text alignment setting.",
+    // l3/options.ts:502–503 restricts limit to containers and choices. iconlist/client/pack.ts:89–94 times only the ticks.
+    [iconList + "/animation/items-appear"]: "NEEDS: a TextBlock item reveal setting.",
+    [iconList + "/animation/gap-between-items"]: "NEEDS: a TextBlock item reveal interval.",
+    [iconList + "/action/show-at-most"]: "NEEDS: a TextBlock item count limit.",
     ...placementAndLooksPending(picture),
     ...placementAndLooksPending(beforeAfter),
     [picture + "/content/show"]: "NEEDS: one source editor for Site logo (props.source) and Video / Moving picture (props.dyn.media), including the video file.",
@@ -365,9 +515,18 @@ export const typeMap: Readonly<Record<string, string>> = {
   QuestionHeadline: "part-headline",
   Subheadline: "part-subheadline",
   TextBlock: "part-text",
+  "TextBlock?props.dyn.icon_list": iconList,
+  "TextBlock?props.role=reassurance": trust,
+  "TextBlock?props.role=secure_badge": trust,
+  "TextBlock?props.role=legal": legal,
+  TrustBar: trust,
+  LogoStrip: trust,
+  LegalNote: legal,
   BigNumber: "part-highlight",
   ImageBlock: picture,
   "ImageBlock?props.dyn.compare": beforeAfter,
+  Table: table,
+  Spacer: divider,
 };
 
 export function severalStatsInsertArgs(selected: { type: string; question_id?: string } | null, option: string) {

@@ -13,7 +13,7 @@ const cases = [
 ];
 
 describe("Studio modules", () => {
-  it.each(cases)("$key renders its expected output for the $region region", ({ mod, key, region, root }) => {
+  it.each(cases.filter(({ mod }) => mod !== preview))("$key renders its expected output for the $region region", ({ mod, key, region, root }) => {
     expect(mod.key).toBe(key);
     expect(mod.region).toBe(region);
     const html = mod.html({ sectionPublicId: null, quoteId: null, live: false });
@@ -27,6 +27,15 @@ describe("Studio modules", () => {
       expect(mod.css).toBe("");
       expect(mod.script).toBe("");
     }
+  });
+
+  // contract A12, L2-05
+  it("mounts the funnel preview from the top region", () => {
+    expect(preview.key).toBe("preview");
+    expect(preview.region).toBe("top");
+    expect(preview.html({} as never)).toContain("Preview in");
+    expect(preview.css).toContain(".studio-preview-canvas");
+    expect(preview.script).toContain("window.__LG_INSPECTOR__.module('preview'");
   });
 
   // contract L2-01/L2-02, standing ruling 1 (L2-INT2-1)

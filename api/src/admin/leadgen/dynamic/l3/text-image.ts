@@ -778,7 +778,20 @@ const iconList: DynInspectorGroup = {
         root.querySelector('[data-l3-icon-list-on]').checked = !!saved;
         root.querySelector('[data-l3-icon-list-settings]').hidden = !saved;
         var colour = root.querySelector('#lg-l3-icon-list-colour');
-        colour.value = saved && saved.colour === 'accent' ? 'accent' : 'success';
+        var kept = colour.querySelector('[data-l3-icon-colour-kept]');
+        if (kept) { colour.removeChild(kept); }
+        var role = saved && saved.colour !== undefined ? saved.colour : 'success';
+        if (role !== 'success' && role !== 'accent') {
+          kept = colour.querySelector('option').cloneNode(false);
+          kept.value = 'kept';
+          kept.textContent = 'Custom (kept)';
+          kept.setAttribute('title', typeof role === 'string' ? role : JSON.stringify(role));
+          kept.setAttribute('disabled', '');
+          kept.setAttribute('data-l3-icon-colour-kept', '');
+          colour.appendChild(kept);
+          role = kept.value;
+        }
+        colour.value = role;
         root.iconListShown = { on: !!saved, colour: colour.value };
       },
       collect: function (node, root) {

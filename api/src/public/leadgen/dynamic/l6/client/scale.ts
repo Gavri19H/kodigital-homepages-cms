@@ -65,30 +65,60 @@ function setMarkerCaption(ctx: VisualCtx, pill: HTMLElement, raw: string, marker
 }
 
 function drawMarker(ctx: VisualCtx, chart: HTMLElement, bar: HTMLElement, label: string, marker: string, target: number) {
+  const afterMarker = ctx.props.scale?.bubble === "after_marker";
+  const atValue = ctx.props.scale?.marker === "at_value";
+  const look = ctx.props.scale?.marker_look;
   const pill = chart.appendChild(part("pill"));
   const countUp = setMarkerCaption(ctx, pill, label, marker);
   pill.dir = "auto";
   Object.assign(pill.style, {
     position: "relative", width: "max-content", maxWidth: "100%", boxSizing: "border-box",
     ...wordWrap, textAlign: "center", fontWeight: "700",
-    backgroundColor: `var(--lg-dyn-ink-scale-fill,${ctx.color("fill")})`, color: "var(--lg-dyn-ink-on-scale-fill,inherit)",
-    borderRadius: "var(--lg-radius-full)", padding: "var(--lg-space-xs) var(--lg-space-sm)",
-    marginBottom: "var(--lg-space-xs)",
   });
-  const dot = bar.appendChild(part("marker"));
-  Object.assign(dot.style, {
-    position: "absolute", top: "50%", transform: "translate(-50%, -50%)", boxSizing: "border-box",
-    width: "14px", height: "14px", borderRadius: "50%", border: "2px solid var(--lg-card)", backgroundColor: ctx.color("line"),
-  });
+  if (look !== "pin" && look !== "line") {
+    Object.assign(pill.style, {
+      backgroundColor: `var(--lg-dyn-ink-scale-fill,${ctx.color("fill")})`, color: "var(--lg-dyn-ink-on-scale-fill,inherit)",
+      borderRadius: "var(--lg-radius-full)", padding: "var(--lg-space-xs) var(--lg-space-sm)",
+    });
+  }
+  pill.style.marginBottom = look === "pin" ? "calc(var(--lg-space-xs) + 8px)" : "var(--lg-space-xs)";
+  const pointer = bar.appendChild(part("marker"));
+  pointer.style.position = "absolute";
+  if (look === "pin") {
+    Object.assign(pointer.style, {
+      bottom: "100%", transform: "translateX(-50%)", width: "12px", height: "8px",
+      clipPath: "polygon(0 0, 100% 0, 50% 100%)",
+    });
+  } else if (look === "line") {
+    Object.assign(pointer.style, { top: "-3px", bottom: "-3px", transform: "translateX(-50%)", width: "2px" });
+  } else {
+    Object.assign(pointer.style, {
+      top: "50%", transform: "translate(-50%, -50%)", boxSizing: "border-box",
+      width: "14px", height: "14px", borderRadius: "50%", border: "2px solid var(--lg-card)",
+    });
+  }
+  pointer.style.backgroundColor = ctx.color("line");
   return (t: number) => {
     countUp?.(t);
-    const progress = ctx.reduced ? 1 : 1 - (1 - t) ** 3;
+    const progress = atValue || ctx.reduced ? 1 : 1 - (1 - t) ** 3;
     const position = target * progress;
     const left = `${position}%`;
-    dot.style.left = left;
+    pointer.style.left = left;
     pill.style.left = left;
-    // Keep the pill above the dot and inside the scale at both ends.
-    pill.style.transform = `translateX(-${left})`;
+    // Keep the caption above the marker and inside the scale at both ends.
+    const transform = `translateX(-${left})`;
+    pill.style.transform = transform;
+    if (afterMarker) {
+      if (position !== target) {
+        pill.style.visibility = "hidden";
+      } else if (pill.style.visibility === "hidden") {
+        pill.style.visibility = "";
+        if (!ctx.reduced) pill.animate?.([
+          { opacity: 0, transform: `${transform} scale(.92)` },
+          { opacity: 1, transform },
+        ], { duration: 160, easing: "ease-out" });
+      }
+    }
     return position / 100;
   };
 }
@@ -119,6 +149,31 @@ registerDrawer("scale", ctx => {
   Object.assign(chart.style, {
     color: ctx.color("labels"), fontSize: "0.875em", lineHeight: "1.25", marginInline: "var(--lg-space-sm)",
   });
+  const title = scale.show_title_page === true && props.title ? ctx.text(props.title) : "";
+  const reference = scale.reference_mark ? ctx.text(scale.reference_mark) : "";
+  const hasTitle = Boolean(title.trim());
+  const hasReference = Boolean(reference.trim());
+  if (hasTitle || hasReference) {
+    const row = chart.appendChild(part("top-row"));
+    Object.assign(row.style, {
+      display: "flex", justifyContent: hasTitle ? "space-between" : "flex-end", alignItems: "baseline", marginBottom: "var(--lg-space-xs)",
+    });
+    if (hasTitle) {
+      row.style.columnGap = "var(--lg-space-sm)";
+      const heading = row.appendChild(part("title"));
+      heading.dir = "auto";
+      heading.textContent = title;
+      Object.assign(heading.style, { ...wordWrap, minWidth: "0", textAlign: "start", fontWeight: "700" });
+    }
+    if (hasReference) {
+      const mark = row.appendChild(part("reference-mark"));
+      mark.dir = "auto";
+      mark.textContent = reference;
+      Object.assign(mark.style, {
+        ...wordWrap, minWidth: "0", textAlign: "end", fontSize: "0.85em", color: ctx.color("labels"), opacity: "0.75",
+      });
+    }
+  }
   const bar = part("bar");
   let frame: (t: number) => number = () => 0;
   const count = props.fill.show === "number" ? root.querySelector<HTMLElement>("[data-lg-dyn-count]") : null;
@@ -142,13 +197,22 @@ registerDrawer("scale", ctx => {
   }
   trackFrame.appendChild(bar);
   const track = ctx.color("track");
-  Object.assign(bar.style, { position: "relative", height: "10px", borderRadius: "var(--lg-radius-full)", backgroundColor: track });
-  const ticks = chart.appendChild(part("ticks"));
-  Object.assign(ticks.style, { position: "relative", height: "1.4em", fontSize: "0.85em", marginTop: "var(--lg-space-xs)" });
+  const blocks = scale.track === "blocks";
+  Object.assign(bar.style, { position: "relative", height: "10px", borderRadius: "var(--lg-radius-full)" });
+  if (blocks) bar.style.display = "flex";
+  else bar.style.backgroundColor = track;
+  const ticks = scale.numbers_under_zone !== false ? chart.appendChild(part("ticks")) : undefined;
+  if (ticks) {
+    Object.assign(ticks.style, { position: "relative", height: "1.4em", fontSize: "0.85em", marginTop: "var(--lg-space-xs)" });
+  } else {
+    // The server reserves room for a scale with ticks. Let the shorter drawing set its own height.
+    root.style.minHeight = "0";
+  }
   const labels = chart.appendChild(part("labels"));
   Object.assign(labels.style, { display: "flex", textAlign: "center" });
 
   function tick(boundary: number, left: number, bound?: ValueRef) {
+    if (!ticks) return;
     const el = ticks.appendChild(document.createElement("span"));
     el.textContent = ctx.format(boundary, bound && "var" in bound ? bound : scaleRef);
     const align = left === 0 ? 0 : left === 100 ? -100 : -50;
@@ -167,21 +231,36 @@ registerDrawer("scale", ctx => {
     if (right <= left) return;
     if (left === 0) gridEdge(left);
     gridEdge(right);
-    const color = zone.tone ? ctx.color(zone.tone) : automaticColor(ctx, index, zones.length);
-    if (!stops.length) stops.push(`${color} 0%`);
-    stops.push(`${color} ${(left + right) / 2}%`);
+    if (scale.track !== "one_colour") {
+      const color = zone.tone ? ctx.color(zone.tone) : automaticColor(ctx, index, zones.length);
+      if (blocks) {
+        const block = bar.appendChild(part("block"));
+        const width = right - left;
+        // Take the gap from this zone so its far edge still lines up with its tick.
+        const gap = left === 0 ? "0px" : `min(2px, ${width / 2}%)`;
+        Object.assign(block.style, { width: `calc(${width}% - ${gap})`, marginLeft: gap, backgroundColor: color });
+      } else {
+        if (!stops.length) stops.push(`${color} 0%`);
+        stops.push(`${color} ${(left + right) / 2}%`);
+        // A picked maximum can extend beyond the last authored zone.
+        if (index === zones.length - 1 && right < 100) stops.push(`${color} ${right}%`, `${track} ${right}%`);
+      }
+    }
     const label = labels.appendChild(part("zone"));
     label.dir = "auto";
     label.textContent = ctx.text(zone.label);
+    const emphasize = index === active && scale.your_zone_label !== "same_as_others";
     Object.assign(label.style, {
       width: `${right - left}%`, flex: "none", ...(value === undefined ? { overflowWrap: "anywhere" } : wordWrap),
-      opacity: index === active ? "1" : "0.55", fontWeight: index === active ? "700" : "400",
+      opacity: emphasize ? "1" : "0.55", fontWeight: emphasize ? "700" : "400",
     });
     tick(Math.min(max, zone.upto), right, right === 100 ? props.max : undefined);
-    // A picked maximum can extend beyond the last authored zone.
-    if (index === zones.length - 1 && right < 100) stops.push(`${color} ${right}%`, `${track} ${right}%`);
     left = right;
   });
+  if (blocks && left < 100) {
+    const remainder = bar.appendChild(part("remainder"));
+    Object.assign(remainder.style, { flex: "1", backgroundColor: track });
+  }
   if (left < 100 && max > min) tick(max, 100, props.max);
   if (stops.length) bar.style.backgroundImage = `linear-gradient(to right, ${stops.join(", ")})`;
   return { frame };

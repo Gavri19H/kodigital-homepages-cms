@@ -36,7 +36,8 @@ export const VAR_PICKER_SCRIPT = `(function () {
     dialog.setAttribute('id', '${dialogId}');
     dialog.setAttribute('aria-label', 'Insert a variable');
     // The classic Studio keeps its original picker. Its V2 surface is rendered before these scripts run.
-    var classicStudio = typeof window !== 'undefined' && window.__LG_STUDIO_DYN__ && !document.querySelector('[data-insp-root]');
+    var panel = document.querySelector('[data-insp-root]');
+    var classicStudio = typeof window !== 'undefined' && window.__LG_STUDIO_DYN__ && !panel;
     dialog.innerHTML = '<h2>Insert a variable</h2>' +
       '<input class="form-input" type="search" aria-label="Search values" placeholder="Search values">' +
       '<p data-dyn-var-note hidden>Open this section from a funnel to pick its answers</p>' +
@@ -52,30 +53,67 @@ export const VAR_PICKER_SCRIPT = `(function () {
     var spanToken = ${SPAN_TOKEN_RE};
     var active = null;
 
-    function quoteIdFor(button) {
+    function studioApi() {
+      var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;
+      return inspector && inspector.studio;
+    }
+
+    function quoteIdFor(button, studio) {
+      var frameQuote = document.querySelector('[data-frame-pick-quote]');
+      if (frameQuote && studio) return frameQuote.value;
       var id = button.getAttribute('data-quote-id');
       if (id !== null) return id;
       var owner = button.closest('[data-lg-quote-id]');
       if (owner) return owner.getAttribute('data-lg-quote-id');
-      var frameQuote = document.querySelector('[data-frame-pick-quote]');
       return frameQuote ? frameQuote.value : '';
     }
 
+    function partBoundary(button, model, selected) {
+      var target = button.getAttribute('data-dyn-var-target');
+      var bind = target === 'lg-section-headline' ? 'section_headline' :
+        target === 'lg-section-subheadline' ? 'section_subheadline' : null;
+      var before = !bind && selected && selected.question_id;
+      var preceding = Object.create(null);
+      function visit(parts) {
+        for (var i = 0; i < parts.length; i++) {
+          var part = parts[i];
+          if (!part) continue;
+          if (bind ? part.bind === bind : before && part.question_id === before) {
+            before = part.question_id;
+            return true;
+          }
+          preceding[part.question_id ? 'id:' + part.question_id : 'key:' + part.question_key] = true;
+          if (Array.isArray(part.children) && visit(part.children)) return true;
+        }
+        return false;
+      }
+      var parts = model.content && model.content.components;
+      if (!Array.isArray(parts)) return { before: before };
+      if (!visit(parts)) return { before: '', preceding: Object.create(null) };
+      return { before: before, preceding: preceding };
+    }
+
     function contextFor(button) {
-      var quoteId = quoteIdFor(button);
-      var inspector = typeof window !== 'undefined' && window.__LG_INSPECTOR__;
-      var studio = inspector && inspector.studio;
+      var studio = studioApi();
+      var quoteId = quoteIdFor(button, studio);
       var model = studio && studio.state();
       var sectionId = model && model.public_id;
+      var boundary;
       var query = [];
       if (quoteId) query.push('quote_id=' + encodeURIComponent(quoteId));
       if (sectionId) {
         query.push('section_id=' + encodeURIComponent(sectionId));
-        var part = studio.selected();
-        if (part && part.question_id) query.push('before=' + encodeURIComponent(part.question_id));
+        boundary = partBoundary(button, model, studio.selected());
+        query.push('before=' + encodeURIComponent(boundary.before || ''));
+        if (quoteId) {
+          var funnel = document.querySelector('[data-frame-pick-funnel]');
+          var variant = document.querySelector('[data-frame-pick-variant]');
+          if (funnel && funnel.value) query.push('funnel_id=' + encodeURIComponent(funnel.value));
+          if (variant && variant.value) query.push('variant_id=' + encodeURIComponent(variant.value));
+        }
       }
       return { url: '/api/admin/leadgen/dyn/variables' + (query.length ? '?' + query.join('&') : ''),
-        quoteId: quoteId, sectionId: sectionId };
+        quoteId: quoteId, sectionId: sectionId, newSection: model && !sectionId, preceding: boundary && boundary.preceding };
     }
 
     function readSpans(field) {
@@ -131,7 +169,7 @@ export const VAR_PICKER_SCRIPT = `(function () {
         key = picked || changed || (found ? key : first);
         previous = spans;
         var span = key && spans[key];
-        var quote = quoteIdFor(button);
+        var quote = quoteIdFor(button, studioApi());
         row.hidden = !span && (!!quote || row.parentNode !== dialogPreview);
         missing.hidden = !!quote;
         details.hidden = !quote || !span;
@@ -215,7 +253,7 @@ export const VAR_PICKER_SCRIPT = `(function () {
     function updatePreview(field, groups, context) {
       var labels = Object.create(null);
       var funnelLabels = Object.create(null);
-      if (context.sectionId) {
+      if (context.sectionId || context.newSection) {
         var spans = readSpans(field) || {};
         var previous = field.lgDynVarPreview && field.lgDynVarPreview.labels;
         Object.keys(spans).forEach(function (key) {
@@ -290,6 +328,9 @@ export const VAR_PICKER_SCRIPT = `(function () {
         if (group.group === 'This moment' && !active.button.closest('[data-l11-plan]')) return;
         var groupMatches = group.group.toLowerCase().indexOf(query) !== -1;
         var matches = group.items.filter(function (item) {
+          if (active.context.newSection && item.id.indexOf('answer:') === 0) return false;
+          // A saved question may have moved below the text in the open draft.
+          if (item.part && active.context.preceding && !active.context.preceding[item.part]) return false;
           return groupMatches || item.label.toLowerCase().indexOf(query) !== -1 ||
             (item.screen && item.screen.toLowerCase().indexOf(query) !== -1);
         });

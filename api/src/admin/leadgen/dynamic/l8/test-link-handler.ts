@@ -1,4 +1,4 @@
-import { quoteCanReachOffer, TEST_VISIT_RETENTION_SECONDS } from "../../../../public/leadgen/dynamic/l8/resolve";
+import { forceOfferScreens, TEST_VISIT_RETENTION_SECONDS } from "../../../../public/leadgen/dynamic/l8/resolve";
 import { OFFER_FORCE_PARAM, TEST_VISIT_PARAM, testVisitSecret } from "../../../../public/leadgen/dynamic/l8/test-link";
 import { mintTestToken } from "../../../../public/leadgen/dynamic/shared/test-visit-server";
 import { readJsonBody, type AdminContext } from "../../offers-handlers";
@@ -46,6 +46,22 @@ export async function testVisitsHandler(c: AdminContext): Promise<Response> {
   return c.json({ items: await readRecentTestVisits(db, quote.id, nowSec) });
 }
 
+async function forceOfferWarning(db: D1Database, quoteId: number, offer: string) {
+  const screens = await forceOfferScreens(db, quoteId, offer);
+  const noneCanForce = "No checkout in this funnel can show the selected offer";
+  if (!screens.length) return noneCanForce + ", so the link opens without forcing it.";
+
+  const anyCanForce = screens.some(screen => screen.can_force);
+  const affected = screens.filter(screen => screen.choose_offer || screen.choose_split);
+  return affected.map((screen, index) => {
+    const lead = !anyCanForce && index === 0 ? noneCanForce + ", so on" : "On";
+    const fixes = [];
+    if (screen.choose_offer) fixes.push("choose the selected offer as the checkout source");
+    if (screen.choose_split) fixes.push("use an active traffic split that includes the selected offer");
+    return `${lead} “${screen.name}”, ${fixes.join(" and ")}.`;
+  }).join(" ");
+}
+
 export async function testLinkHandler(c: AdminContext): Promise<Response> {
   const body = await readJsonBody(c);
   if (!body) return c.json({ error: "Send the test link options as a JSON object." }, 400);
@@ -88,11 +104,9 @@ export async function testLinkHandler(c: AdminContext): Promise<Response> {
     `The link expires on ${expires.toUTCString()}.`,
   ].join(" ");
   const reply = { url: url.href, expires_at: expires.toISOString(), explainer };
-  if (force !== undefined && !await quoteCanReachOffer(c.env.DB, activation.id, force)) {
-    return c.json({
-      ...reply,
-      warning: "No checkout in this funnel can show the selected offer, so the link opens without forcing it.",
-    });
+  if (force !== undefined) {
+    const warning = await forceOfferWarning(c.env.DB, activation.id, force);
+    if (warning) return c.json({ ...reply, warning });
   }
   return c.json(reply);
 }
