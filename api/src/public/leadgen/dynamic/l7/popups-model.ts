@@ -42,6 +42,8 @@ export interface PopupRule {
   show_when?: unknown;
   // Existing rules skip a trigger that fires while a pop-up is open.
   if_another_open?: PopupOverlap;
+  // K9a-28 (lane 9a turn): never open another pop-up right after this one was declined. Absent = as today.
+  exit?: { never_right_after?: boolean };
 }
 
 export interface PopupsSettings {
@@ -142,7 +144,7 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
     report("", "invalid_rule", "Enter a pop-up rule.");
     return;
   }
-  checkKeys(rule, ["id", "popup", "trigger", "where", "once", "shape", "panel", "show_when", "if_another_open"], report);
+  checkKeys(rule, ["id", "popup", "trigger", "where", "once", "shape", "panel", "show_when", "if_another_open", "exit"], report);
   if (!matches(rule.id, /^[a-z0-9][a-z0-9-]{0,31}$/)) {
     report("id", "invalid_id", "Use 1 to 32 lowercase letters, numbers, or hyphens for the rule ID. Start with a letter or number.");
   } else if (ids.has(rule.id)) {
@@ -176,6 +178,15 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
   if (rule.if_another_open !== undefined && !overlapChoices.includes(rule.if_another_open as PopupOverlap)) {
     report("if_another_open", "invalid_if_another_open", "Choose whether to wait for the open pop-up to close, skip this time, replace it, or open on top.");
   }
+  if (rule.exit !== undefined) {
+    if (!isRecord(rule.exit)) report("exit", "invalid_exit", "Choose the exit offer settings for this rule.");
+    else {
+      checkKeys(rule.exit, ["never_right_after"], report, "exit.");
+      if (rule.exit.never_right_after !== undefined && typeof rule.exit.never_right_after !== "boolean") {
+        report("exit.never_right_after", "invalid_never_right_after", "Turn Never right after another pop-up on or off.");
+      }
+    }
+  }
 }
 
 function checkSettings(value: unknown, issues: Issue[]): value is { rules: StoredRule[] } {
@@ -208,9 +219,10 @@ export function projectPopups(value: unknown): PopupsSettings {
   if (!checkSettings(value, [])) return { rules: [] };
   return {
     // Publish optional choices only when stored so existing rules keep their bytes.
-    rules: value.rules.map(({ id, popup, trigger, where = [], once = true, shape, panel, show_when, if_another_open }) => ({
+    rules: value.rules.map(({ id, popup, trigger, where = [], once = true, shape, panel, show_when, if_another_open, exit }) => ({
       id, popup, trigger, where, once, ...(shape !== undefined && { shape }), ...(panel !== undefined && { panel }),
       ...(show_when !== undefined && { show_when }), ...(if_another_open !== undefined && { if_another_open }),
+      ...(exit !== undefined && { exit }),
     })),
   };
 }

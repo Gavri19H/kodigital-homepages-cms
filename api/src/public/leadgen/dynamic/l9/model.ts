@@ -133,6 +133,8 @@ export interface CheckoutProps {
     total_changes?: (typeof TOTAL_CHANGES)[number];
     new_price?: (typeof NEW_PRICES)[number];
     summary_look?: (typeof SUMMARY_LOOKS)[number];
+    // The exit pop-up shows the picked plan's old and new price (walk controller.ts:1836).
+    show_old_new?: boolean;
   };
 }
 
@@ -300,7 +302,7 @@ function readSummaryLook(value: unknown, issues?: DynIssue[]): CheckoutProps["su
     issue(issues, path, "Choose how the order summary looks.");
     return;
   }
-  checkFields(value, ["discount_save_colour", "total_changes", "new_price", "summary_look"], path, issues);
+  checkFields(value, ["discount_save_colour", "total_changes", "new_price", "summary_look", "show_old_new"], path, issues);
   const look: NonNullable<CheckoutProps["summary_look"]> = {};
   if (isFunnelTokenRole(value.discount_save_colour)) look.discount_save_colour = value.discount_save_colour;
   else if (value.discount_save_colour !== undefined) issue(issues, `${path}.discount_save_colour`, "Choose a theme colour.");
@@ -313,6 +315,8 @@ function readSummaryLook(value: unknown, issues?: DynIssue[]): CheckoutProps["su
   const summaryLook = SUMMARY_LOOKS.find(choice => choice === value.summary_look);
   if (summaryLook) look.summary_look = summaryLook;
   else if (value.summary_look !== undefined) issue(issues, `${path}.summary_look`, "Choose Lines or Boxed for the order summary.");
+  if (typeof value.show_old_new === "boolean") look.show_old_new = value.show_old_new;
+  else if (value.show_old_new !== undefined) issue(issues, `${path}.show_old_new`, "Turn Show the old and new price of the picked plan on or off.");
   return Object.keys(look).length ? look : undefined;
 }
 

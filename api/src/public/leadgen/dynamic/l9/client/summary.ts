@@ -15,6 +15,7 @@ export type SummarySettings = {
     total_changes?: "jump" | "count_new_price";
     new_price?: "at_once" | "count_down_old_price";
     summary_look?: "lines" | "boxed";
+    show_old_new?: boolean;
   };
 };
 export type SummaryAmount = { kind: "line" | "discount" | "daily" | "total"; amount: string };
