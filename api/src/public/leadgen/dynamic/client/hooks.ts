@@ -29,7 +29,8 @@ export interface LgDynEngineApi {
   config: LgPublicConfig;
   answers(): Record<string, unknown>;
   goTo(index: number): void;
-  next(): void;
+  /** Continue normally, optionally to the screen with this section public id. */
+  next(destination?: string): void;
   current(): number;
   sectionEl(index: number): HTMLElement | null;
 }
