@@ -2122,22 +2122,64 @@ export const THEME_MGR_SCRIPT = `
   }
 
   ${DYN_SETTINGS_FIELDS_SCRIPT}
+  // The browser may restore edits before this script runs. Compare them with the rendered form.
+  function readRenderedDynSettings(form) {
+    var settings = JSON.parse(form.getAttribute('data-dyn-values') || '{}');
+    var fields = form.querySelectorAll('input[name], select[name], textarea[name]');
+    for (var i = 0; i < fields.length; i++) {
+      var field = fields[i];
+      var name = field.getAttribute('name');
+      var type = field.getAttribute('type');
+      if (!name || field.disabled || (type === 'radio' && !field.hasAttribute('checked'))) { continue; }
+      var value = field.getAttribute('value') || '';
+      if (type === 'checkbox') { settings[name] = field.hasAttribute('checked'); }
+      else if (type === 'number' || type === 'range') { settings[name] = value === '' ? null : Number(value); }
+      else if (field.tagName === 'SELECT') {
+        var selected = field.querySelectorAll('option[selected]');
+        if (field.hasAttribute('multiple')) {
+          settings[name] = Array.prototype.map.call(selected, function (option) { return option.value; });
+        } else {
+          var option = selected[0] || field.querySelector('option');
+          settings[name] = option ? option.value : '';
+        }
+      } else if (field.tagName === 'TEXTAREA') { settings[name] = field.textContent; }
+      else if (type === 'hidden') { settings[name] = field.value; }
+      else { settings[name] = value; }
+    }
+    return settings;
+  }
+
   function saveDynSettings(onError) {
     var form = this;
     var group = form.getAttribute('data-tm-dyn');
-    var groups = {};
-    groups[group] = readDynSettings(form);
-    patchTheme(form.getAttribute('data-theme-id'), function () {
-      // Compare Motion's linked style after any preceding save has settled.
-      var patch = form.tmExtraPatch ? form.tmExtraPatch(groups[group]) : {};
-      patch.dyn = groups;
-      return patch;
-    }, function (record) {
-      form.setAttribute('data-dyn-values', JSON.stringify(record.dyn && record.dyn[group] || {}));
-    }, onError);
+    var values = readDynSettings(form);
+    // Keep the values from this submit, even if the operator edits again during a save.
+    form.tmPendingSave = Promise.all([form.tmPendingSave, saveQueue]).then(function () {
+      var stored = JSON.parse(form.getAttribute('data-dyn-values') || '{}');
+      var changes = {};
+      Object.keys(values).forEach(function (name) {
+        if (JSON.stringify(values[name]) !== JSON.stringify(form.tmInitialValues[name])) {
+          changes[name] = values[name];
+        }
+      });
+      var patch = (form.tmExtraPatch && form.tmExtraPatch(values, changes)) || {};
+      // The endpoint replaces each submitted group, including its unrendered fields.
+      var next = Object.assign({}, stored, changes);
+      if (JSON.stringify(next) !== JSON.stringify(stored)) {
+        patch.dyn = {};
+        patch.dyn[group] = next;
+      }
+      if (!Object.keys(patch).length) { return; }
+      return patchTheme(form.getAttribute('data-theme-id'), patch, function (record) {
+        form.setAttribute('data-dyn-values', JSON.stringify(record.dyn && record.dyn[group] || {}));
+        form.tmInitialValues = values;
+      }, onError);
+    });
+    return form.tmPendingSave;
   }
   var forms = document.querySelectorAll('[data-tm-dyn]');
   for (var i = 0; i < forms.length; i++) {
+    forms[i].tmInitialValues = readRenderedDynSettings(forms[i]);
     forms[i].tmSaveSettings = saveDynSettings;
     forms[i].addEventListener('submit', function (event) {
       event.preventDefault();
