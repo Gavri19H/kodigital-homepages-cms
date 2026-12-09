@@ -5878,6 +5878,7 @@ export interface ComposedVariantPreviewInput {
   variant: LeadgenFunnelVariantRow;
   sections: LeadgenSectionRow[]; // ordered (variant section order)
   siteBranding?: SiteBranding | null;
+  progressCounter?: Parameters<typeof renderQuoteFrame>[0]["progressCounter"];
   // --- v2.5 13 §13.4 additive (Phase B) --------------------------------------
   mode?: "frame" | "section" | "all";
   visibleIndex?: number; // mode:"section" — the ordered index shown (default 0)
@@ -6117,6 +6118,7 @@ export function renderComposedVariantPreview(
       effectiveTokens: composition.effectiveTokens,
       frame: composition.frame,
       siteBranding: input.siteBranding ?? null,
+      progressCounter: input.progressCounter,
       // Round-4 P5b (10B admin leg, conductor-granted): the no-logo hint
       // (frame.ts renderNoLogoHint, [data-admin-preview-hint="1"]) is gated
       // behind adminPreview — PASSED THROUGH from the caller (see
@@ -6220,6 +6222,32 @@ export function renderComposedVariantPreview(
 const PREVIEW_MODES = ["frame", "section", "all"] as const;
 type PreviewMode = (typeof PREVIEW_MODES)[number];
 const PREVIEW_VIEWPORTS = ["desktop", "mobile"] as const;
+
+// Both preview routes use the same quote-area projection as the live resolver.
+export async function readPreviewProgressCounter(
+  db: D1Database, quoteId: number,
+): Promise<ComposedVariantPreviewInput["progressCounter"]> {
+  ensureDynamicRegistered();
+  const def = dynQuoteAreas().find(d => d.area === "progress");
+  if (!def) return undefined;
+
+  let row: { json: string } | null;
+  try {
+    row = await db.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
+      .bind(quoteId, def.area).first<{ json: string }>();
+  } catch (error) {
+    // Pre-0084 schemas have no area table (dynamic/l6/clone.ts:46).
+    const missingTable = /no such table: (?:main\.)?leadgen_dyn_quote_settings\b/i;
+    if (missingTable.test(String(error)) || (error instanceof Error && missingTable.test(String(error.cause)))) {
+      return undefined;
+    }
+    throw error;
+  }
+  const value = parseDynamicJson(row?.json);
+  if (value === undefined) return undefined;
+  const projected = def.project(value) as import("../../public/leadgen/dynamic/l6/progress-types").ProgressSettings | undefined;
+  return hasPublicDynamicValue(projected) ? projected?.counter : undefined;
+}
 
 async function composedVariantPreviewResponse(
   c: AdminContext,
@@ -6485,12 +6513,14 @@ async function composedVariantPreviewResponse(
     sections.flatMap((s) => componentsOfContentJson(s.content_json)),
     { sample: true },
   );
+  const progressCounter = await readPreviewProgressCounter(c.env.DB, owner.quote.id);
   const preview = withPlainMediaUrls(() => renderComposedVariantPreview({
     quote: owner.quote,
     funnel: owner.funnel,
     variant,
     sections,
     siteBranding,
+    progressCounter,
     vehicle,
     mode,
     visibleIndex,
