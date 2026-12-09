@@ -235,7 +235,18 @@ function readLiveLine(raw: unknown, node: Record<string, unknown>, issues: DynIs
     return;
   }
   for (const key of Object.keys(raw)) {
-    if (key !== "live_line_under") invalid(key, "This live line setting is unavailable.");
+    if (!["live_line_under", "live_line_look", "live_line_appears"].includes(key)) {
+      invalid(key, "This live line setting is unavailable.");
+    }
+  }
+  const { live_line_look: look, live_line_appears: appears } = raw;
+  if (look !== undefined && (node.type !== "NumberInputQuestion" ||
+      (look !== "banner" && look !== "card" && look !== "plain_text"))) {
+    invalid("live_line_look", "Choose Banner, Card or Plain text on a Number part.");
+  }
+  if (appears !== undefined && appears !== "none" && appears !== "fade_up" && appears !== "slide_down" &&
+      !(appears === "count_up" && node.type === "NumberInputQuestion")) {
+    invalid("live_line_appears", "Choose an appearance animation available for this part.");
   }
   const under = raw.live_line_under;
   if (under === undefined) return;
@@ -281,7 +292,13 @@ function readLiveLine(raw: unknown, node: Record<string, unknown>, issues: DynIs
   } else if (when !== undefined) {
     invalid("live_line_under.shows_when", "Choose when the live line shows for this part.");
   }
-  if (!issues.length && (result.title || result.line)) return { live_line_under: result };
+  if (!issues.length && (result.title || result.line)) {
+    return {
+      live_line_under: result,
+      ...(look !== undefined && { live_line_look: look }),
+      ...(appears !== undefined && { live_line_appears: appears }),
+    };
+  }
 }
 
 const liveLine: DynOptionGroupDef = {

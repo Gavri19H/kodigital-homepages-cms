@@ -4,7 +4,7 @@ import { SECTION_SEL, setFieldError } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import { groupSubfields, REQUIRED_MSG, validateValue, type LgValidationCode } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSection } from "../../client/hooks";
-import { countUpInTurn, parseNumberTokens, type CountText } from "../../l3/client/count-up-core";
+import { countUpInTurn, countUpText, parseNumberTokens, type CountText } from "../../l3/client/count-up-core";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEXT } from "../../shared/actions";
 import { finiteNumber, isoDateMillis } from "../calc";
 import { formatValue } from "../formats";
@@ -20,7 +20,11 @@ type LookupMotion = "none" | "one_by_one" | "fade";
 type LiveLineUnder = { title?: string; line?: string; spans: Spans; shows?: string; shows_when?: string };
 type InputPart = LgComponentConfig & {
   dyn?: {
-    live_line?: { live_line_under?: LiveLineUnder };
+    live_line?: {
+      live_line_under?: LiveLineUnder;
+      live_line_look?: "banner" | "card" | "plain_text";
+      live_line_appears?: "none" | "fade_up" | "slide_down" | "count_up";
+    };
     input_look?: {
       name_full?: boolean;
       name_layout?: "side_by_side" | "stacked";
@@ -725,11 +729,67 @@ function decorateDate(input: HTMLInputElement): void {
 
 const inputRefresh = new WeakMap<InputPart, () => void>();
 let inputEngine: LgDynEngineApi;
-const liveLineRefresh = new WeakMap<InputPart, () => void>();
+const liveLines = new WeakMap<InputPart, { refresh(): void; stopCount?(): void }>();
+
+const liveLineLookCss = `
+[data-l1-live-look]{margin-block-start:var(--lg-space-sm);overflow-wrap:anywhere}
+[data-l1-live-look="banner"]{background:var(--lg-dyn-role-surface_wash);color:var(--lg-dyn-ink-on-surface_wash,var(--lg-dyn-role-text_primary));border-inline-start:var(--lg-space-xs) solid var(--lg-dyn-role-accent);border-radius:var(--lg-radius-sm);padding:var(--lg-space-sm) var(--lg-space-md)}
+[data-l1-live-look="card"]{background:var(--lg-dyn-role-card_background);color:var(--lg-dyn-ink-on-card_background,var(--lg-dyn-role-text_primary));border:thin solid var(--lg-dyn-role-border);border-radius:var(--lg-radius-lg);padding:var(--lg-space-md)}
+[data-l1-live-look="plain_text"]{background:none;color:inherit}
+`;
+const liveLineMotionCss = `
+@keyframes l1-live-fade-up{from{opacity:0;transform:translateY(var(--lg-space-sm))}}
+@keyframes l1-live-slide-down{from{transform:translateY(calc(-1 * var(--lg-space-md)))}}
+@media (prefers-reduced-motion: no-preference){
+  [data-l1-live-appears="fade_up"]:not([hidden]){animation:l1-live-fade-up var(--lg-dyn-motion-ms,400ms) var(--lg-dyn-motion-ease,ease-out)}
+  [data-l1-live-appears="slide_down"]:not([hidden]){animation:l1-live-slide-down var(--lg-dyn-motion-ms,400ms) var(--lg-dyn-motion-ease,ease-out)}
+}
+`;
+
+function countLiveLine(host: HTMLElement, write: (lines: string[]) => void) {
+  const reduced = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : undefined;
+  let target: string[] = [];
+  let frame: number | undefined;
+  return (lines: string[]) => {
+    if (lines.every((text, i) => text === target[i])) return;
+    target = lines;
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    function finish() {
+      frame = undefined;
+      write(lines);
+      host.removeAttribute("aria-busy");
+    }
+    const tokens = lines.map(parseNumberTokens);
+    if (reduced?.matches || typeof requestAnimationFrame !== "function" || !tokens.some(row => row.some(t => t.value !== 0))) {
+      finish();
+      return;
+    }
+    // Count the magnitude of negative values, keeping the authored minus sign in the text.
+    for (const row of tokens) for (const token of row) {
+      if (token.value < 0) {
+        token.start += token.sign.length;
+        token.value = -token.value;
+      }
+    }
+    const themeMs = parseFloat(getComputedStyle(host).getPropertyValue("--lg-dyn-motion-ms"));
+    const duration = Number.isFinite(themeMs) ? themeMs : 400;
+    const start = performance.now();
+    function draw(now: number) {
+      if (reduced?.matches || now - start >= duration) {
+        finish();
+        return;
+      }
+      write(lines.map((text, i) => countUpText(text, tokens[i]!, 0, (now - start) / duration)));
+      frame = requestAnimationFrame(draw);
+    }
+    host.setAttribute("aria-busy", "true");
+    draw(start);
+  };
+}
 
 function mountLiveLine(part: InputPart, input: HTMLInputElement, under: LiveLineUnder): void {
   const field = part.internal_field;
-  if (!field || under.shows_when === "after_continue" || liveLineRefresh.has(part) || !input.parentNode) return;
+  if (!field || under.shows_when === "after_continue" || liveLines.has(part) || !input.parentNode) return;
   // render.toggleHidden owns this box. A bare input (e.g. with its own error
   // slot elsewhere) needs the same owner for the answer and its feedback.
   let box = input.closest<HTMLElement>(".lg-field-boxed");
@@ -748,6 +808,16 @@ function mountLiveLine(part: InputPart, input: HTMLInputElement, under: LiveLine
   host.setAttribute("data-l1-live-line", "");
   host.setAttribute("role", "status");
   host.hidden = true;
+  const look = part.dyn?.live_line?.live_line_look;
+  if (look) {
+    addInputStyles("data-l1-live-look-styles", liveLineLookCss);
+    host.setAttribute("data-l1-live-look", look);
+  }
+  const appears = part.dyn?.live_line?.live_line_appears;
+  if (appears === "fade_up" || appears === "slide_down") {
+    addInputStyles("data-l1-live-appears-styles", liveLineMotionCss);
+    host.setAttribute("data-l1-live-appears", appears);
+  }
   box.insertBefore(host, box.querySelector(".lg-field-help,[data-lg-error-for]"));
   const rows = [under.title, under.line].flatMap(text =>
     text ? [{ text, el: host.appendChild(document.createElement("div")) }] : []);
@@ -759,20 +829,27 @@ function mountLiveLine(part: InputPart, input: HTMLInputElement, under: LiveLine
     }
   }
   const requiredCalcs = [...needed];
+  const write = (lines: string[]) => rows.forEach(({ el }, i) => {
+    const text = lines[i]!;
+    if (el.textContent !== text) el.textContent = text;
+  });
+  const paint = appears === "count_up" ? countLiveLine(host, write) : write;
   // Read the stored answer after the engine records it. The Values event also
   // covers other inputs, a unit switch and a calculation pack arriving late.
-  liveLineRefresh.set(part, () => {
+  const refresh = () => {
     const value = inputEngine.answers()[field];
     const typed = part.type === "DateQuestion" ? isoDateMillis(value) : finiteNumber(value);
     const formatter = window[GLOBAL_TEXT];
     const hidden = !formatter || typed === undefined || validateValue(part, value, true).length > 0 ||
       requiredCalcs.some(ref => !isAnswered(window.__LG_DYN__.vars(ref)));
     if (host.hidden !== hidden) host.hidden = hidden;
-    for (const row of rows) {
-      const text = hidden ? "" : formatter.fill(row.text, under.spans);
-      if (row.el.textContent !== text) row.el.textContent = text;
-    }
-  });
+    paint(rows.map(row => hidden ? "" : formatter.fill(row.text, under.spans)));
+  };
+  const stopCount = appears === "count_up" ? () => {
+    host.hidden = true;
+    paint(rows.map(() => ""));
+  } : undefined;
+  liveLines.set(part, { refresh, stopCount });
 }
 
 const emailChecks = new Map<HTMLElement, { part: InputPart; field: string; domains: string[] }>();
@@ -1290,17 +1367,20 @@ export const hooks: Partial<LgDynHooks> = {
   screenEnter(_index, section) {
     for (const part of section.components) {
       inputRefresh.get(part)?.();
-      const refresh = liveLineRefresh.get(part);
-      if (refresh) {
-        refresh();
-        window.addEventListener(EVENT_DYN_VARS, refresh);
+      const line = liveLines.get(part);
+      if (line) {
+        line.refresh();
+        window.addEventListener(EVENT_DYN_VARS, line.refresh);
       }
     }
   },
   screenLeave(_index, section) {
     for (const part of section.components) {
-      const refresh = liveLineRefresh.get(part);
-      if (refresh) window.removeEventListener(EVENT_DYN_VARS, refresh);
+      const line = liveLines.get(part);
+      if (line) {
+        window.removeEventListener(EVENT_DYN_VARS, line.refresh);
+        line.stopCount?.();
+      }
     }
   },
   decorateSection(section: LgDynSection, el) {
