@@ -428,7 +428,8 @@ export const KEYS_7A: readonly KeyDef[] = [
   },
   {
     id: "K7a-68", record: "part-type:Story", path: "props.slides",
-    type: "array: [{ picture, text, seconds }]",
+    // time is in seconds, chosen from SLIDE_TIMES in ../l3/options.ts (0.4 to 30).
+    type: "array: [{ picture, text, time }]",
     owner: "7a", status: "new",
     backs: [],
   },
