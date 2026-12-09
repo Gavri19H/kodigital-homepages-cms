@@ -50,7 +50,9 @@ function editor(alt?: string, label = "Second answer") {
   // response handling, dirty event and button listeners. Only I/O and redraws are stubs.
   const studio = runInNewContext([
     def.source.script,
-    studioCode("  var studioListeners =", "  var studioBooted"),
+    // ENGINE-EXT C11/C12, L1-X10/L1-X12 (adapted by L6b-INT2-1)
+    studioCode("  var studioListeners =", "  // Register before"),
+    studioCode("  var inspectorApi = window.__LG_INSPECTOR__", "  var studioBooted"),
     studioCode("  function markDirty()", "\n"),
     "function afterModelChange() { markDirty(); }",
     studioCode("  function trimStr(", "\n  function "),
@@ -61,6 +63,7 @@ function editor(alt?: string, label = "Second answer") {
     "inspectorApi.studio",
   ].join("\n"), {
     document, window: { __LG_INSPECTOR__: inspector }, inspectorApi: inspector, fetch, FormData,
+    state: { public_id: view.public_id },
     selectedNode: () => part, findRef: (qid: string) => qid === part.question_id && { node: part },
     selectComponent: vi.fn(), deleteSelectedWithUndo: vi.fn(), computeIssues: vi.fn(),
     renderDirtyIndicator: vi.fn(), renderChoiceEditor: vi.fn(),

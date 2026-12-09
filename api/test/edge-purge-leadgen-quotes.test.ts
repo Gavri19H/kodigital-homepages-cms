@@ -236,6 +236,32 @@ describe("funnel and variant writes", () => {
     expectSharedQuote();
   });
 
+  it("placing a library section purges only its quote's enabled sites after the version bump", async () => {
+    const sectionId = seedSection("Coverage");
+    activate(siteC, seedQuote().id, "other");
+    const structure = await write("GET", `quotes/${quote.publicId}/structure?placement=1`);
+    await expectStatus(structure, 200);
+    const { funnels } = await structure.json() as { funnels: Array<{ public_id: string; pages_tag: string }> };
+    const target = funnels.find(funnel => funnel.public_id === quote.funnelPublicId)!;
+    expect(target.pages_tag).toEqual(expect.any(String));
+
+    const version = db.prepare("SELECT content_version FROM leadgen_funnel_variants WHERE id = ?");
+    expect(version.get(quote.variantId)).toEqual({ content_version: 1 });
+    const versionsAtPurge: unknown[] = [];
+    vi.mocked(onPublicChange).mockImplementation(async () => {
+      versionsAtPurge.push(version.get(quote.variantId));
+    });
+    const response = await admin.request(`/api/admin/leadgen/funnels/${target.public_id}/place-section`, {
+      method: "POST", headers: { "content-type": "application/json", "If-Match": target.pages_tag },
+      body: JSON.stringify({ section_id: String(sectionId), page: "new", as: "copy" }),
+    }, env, ctx);
+    await Promise.all(background);
+    await expectStatus(response, 200);
+    expect(await response.json()).toMatchObject({ section: { name: "Coverage (copy)" }, page: 1 });
+    expect(versionsAtPurge).toEqual([{ content_version: 2 }, { content_version: 2 }]);
+    expectSharedQuote();
+  });
+
   it("forking a running arm purges its quote once on each enabled site", async () => {
     seedExperiment("running");
     await expectStatus(await write("POST", `variants/${quote.variantId}/fork`, {}), 201);
