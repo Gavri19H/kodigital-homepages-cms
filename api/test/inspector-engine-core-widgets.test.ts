@@ -178,7 +178,7 @@ async function placedSection() {
 }
 
 describe("live locks", () => {
-  it("confirms with matching maps, every real routing rule name and the distinct quote count", async () => {
+  it("confirms with matching maps, every real routing rule name and the live funnel count", async () => {
     const { sectionId, path, response, rules } = await placedSection();
     const node = part();
     const maps = [
@@ -200,8 +200,9 @@ describe("live locks", () => {
     await vi.waitFor(() => expect(dialog()).not.toBeNull());
     expect(ui.fetch.mock.calls[0]![0]).toBe(path);
     const message = dialog()!.textContent;
+    // contract C28, W0F-7: both placements belong to a quote without an enabled site link.
     for (const text of ["data.insured", "application.coverage", "Routing rules that send visitors to this section",
-      ...rules.map(rule => rule.name), "1 quote."]) expect(message).toContain(text);
+      ...rules.map(rule => rule.name), "Used in 0 live funnels."]) expect(message).toContain(text);
     expect(message).not.toContain("data.postcode");
     ui.button(reportName, "Cancel").click();
     expect(dialog()).toBeNull();
@@ -235,8 +236,9 @@ describe("live locks", () => {
   it.each([
     ["failed request", async () => { throw new Error("unreachable"); }],
     ["unsuccessful HTTP response", async () => Response.json({}, { status: 403 })],
-    ["incomplete usage", async () => Response.json({ usage: { variants: [] } })],
-    ["a rule without a name", async () => Response.json({ usage: { variants: [], rules: [{}] } })],
+    // contract C28, W0F-7: keep the count valid when testing incomplete routing data.
+    ["incomplete usage", async () => Response.json({ usage: { variants: [] }, live_funnels: 1 })],
+    ["a rule without a name", async () => Response.json({ usage: { variants: [], rules: [{}] }, live_funnels: 1 })],
   ] as const)("keeps the field locked and offers a retry after %s", async (_name, fetchUsage) => {
     const ui = page({ [reportName]: lockedName }, { live: true, fetchUsage });
     const node = part();
@@ -259,7 +261,8 @@ describe("live locks", () => {
     ui.select(part());
     ui.button(reportName, "Unlock…").click();
     ui.select(part({ question_id: "q_next" }));
-    deliver(Response.json({ usage: { variants: [], rules: [] } }));
+    // contract C28, W0F-7: the stale reply is otherwise complete.
+    deliver(Response.json({ usage: { variants: [], rules: [] }, live_funnels: 1 }));
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(ui.confirm).not.toHaveBeenCalled();
     expect(ui.onInput).not.toHaveBeenCalled();

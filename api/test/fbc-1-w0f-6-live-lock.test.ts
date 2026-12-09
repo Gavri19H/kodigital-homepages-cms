@@ -128,7 +128,8 @@ it("locks Funding's Choice report key until Unlock shows the section's actual of
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([path.usage]);
   const dialog = field.querySelector("dialog[open]")!;
   expect(dialog.textContent).toContain("company.loan_amount");
-  expect(dialog.textContent).toContain("Used in 1 quote.");
+  // contract C28, W0F-7
+  expect(dialog.textContent).toContain("Used in 3 live funnels.");
   dialog.querySelector("[data-insp-lock-confirm]")!.click();
   expect(input.disabled).toBe(false);
   input.fire("input");
@@ -190,10 +191,11 @@ it("keeps a new section editable and refuses to open saved keys when usage is un
   expect(api.mock.calls.some(([, url]) => url.endsWith("/usage"))).toBe(false);
 
   const response = await admin.request(path.edit + "?inspector=2", {}, env(db));
-  expect(response.status).toBe(503);
-  const error = miniDocument(await response.text());
-  expect(error.querySelector('[role="alert"]')?.textContent).toContain("Could not check which live funnels");
-  expect(error.querySelector("[data-insp-root]")).toBeNull();
+  // contract m-d, W0F-7
+  expect(response.status).toBe(200);
+  const editor = miniDocument(await response.text());
+  expect(editor.querySelector('[role="alert"]')?.textContent).toBe("Could not check where this section is used — keys stay locked.");
+  expect(editor.querySelector("[data-insp-root]")?.getAttribute("data-insp-live")).toBe("true");
 });
 
 it("gives disabled action buttons the muted fill and text, including the primary in both reported rows", async () => {
