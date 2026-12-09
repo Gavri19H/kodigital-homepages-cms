@@ -1,4 +1,6 @@
-import type { LeadgenAnswerType } from "../../../public/leadgen/components/content-schema";
+import { flattenComponents, type DynamicComponentNode, type LeadgenAnswerType } from "../../../public/leadgen/components/content-schema";
+import { dynPartId, parseSectionComponents } from "../../../public/leadgen/config-dto";
+import { answerRefNames } from "../../../public/leadgen/dynamic/l1/answer-key";
 import { answerQuestionsBySection } from "../../../public/leadgen/dynamic/l1/answer-questions";
 import { dynReadyVariables, dynVariableSources, type DynReadyVariable } from "../../../public/leadgen/dynamic/registry";
 import { idSelector, type AdminContext } from "../offers-handlers";
@@ -8,6 +10,7 @@ type ValueType = DynReadyVariable["valueType"];
 type VariableItem = Pick<DynReadyVariable, "id" | "label" | "valueType"> & { example?: string };
 interface SectionRow {
   id: number;
+  public_id: string;
   section_name: string;
   content_json: string | null;
 }
@@ -73,7 +76,7 @@ export async function listVariablesHandler(c: AdminContext): Promise<Response> {
     // The first page belongs to the quote directly. Other placements, including
     // slot candidates, belong to one of its funnels' variants.
     const sections = await db.prepare(`
-      SELECT s.id, s.section_name, s.content_json
+      SELECT s.id, s.public_id, s.section_name, s.content_json
       FROM leadgen_funnel_variant_sections p
       JOIN leadgen_sections s ON s.id = p.section_id
       WHERE p.quote_id = ? OR p.variant_id IN (
@@ -84,6 +87,18 @@ export async function listVariablesHandler(c: AdminContext): Promise<Response> {
       ORDER BY MIN(p.variant_id IS NOT NULL), MIN(p.variant_id), MIN(p.position), s.id
     `).bind(quote.id, quote.id).all<SectionRow>();
     groups.set("Answers", answerVariables(sections.results));
+    for (const section of sections.results) {
+      const parts: DynamicComponentNode[] = flattenComponents(parseSectionComponents(section.content_json ?? ""));
+      for (const [index, part] of parts.entries()) {
+        if (part?.type !== "Visual" || part.props?.kind !== "bars") continue;
+        const bars = part.props.bars as { number_headline_follows?: unknown } | undefined;
+        const title = part.props.title;
+        if (bars?.number_headline_follows !== true || typeof title !== "string" || !title.trim()) continue;
+        const [name] = answerRefNames({ question_id: dynPartId(part, index) });
+        if (name) append({ group: "Visuals", id: `ready:bars_shown_${section.public_id}_${name}`,
+          label: `${title.trim()} — shown total`, valueType: "number" });
+      }
+    }
   }
   for (const variable of dynReadyVariables()) append(variable);
   if (quote) {
