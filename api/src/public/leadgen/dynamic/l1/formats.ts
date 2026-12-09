@@ -1,8 +1,14 @@
+import type { VarSpan } from "../shared/variables";
 import { finiteNumber, isoDateMillis, roundNumber } from "./calc";
+
+const ROUND_DIGITS = { whole: 0, dec1: 1, dec2: 2 } as const;
+type SpanRound = keyof typeof ROUND_DIGITS;
+export type ValueSpan = VarSpan & { round?: SpanRound };
 
 type ValueType = "number" | "money" | "date" | "text" | "bool" | "timer" | "choice";
 type FormatContext = {
   locale: string;
+  round?: SpanRound;
   currency?: string;
   choices?: ReadonlyArray<{ value: unknown; label: string }>;
   unit?: { base: string; alt: string; factor: number; chosen: "base" | "alt" };
@@ -69,6 +75,10 @@ export function ownValue<T>(record: Record<string, T>, key: string): T | undefin
   return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
 }
 
+export function isSpanRound(value: unknown): value is SpanRound {
+  return typeof value === "string" && ownValue(ROUND_DIGITS, value) !== undefined;
+}
+
 function asText(value: unknown): string {
   if (value === undefined || value === null) return "";
   if (Array.isArray(value)) return value.map(asText).join(", ");
@@ -95,8 +105,10 @@ export function formatLetters(text: string, id: string, locale: string): string 
   return text;
 }
 
-function roundedWithSuffix(value: number, suffix: string): string {
-  return Number.isFinite(value) ? Math.round(value) + suffix : "";
+function roundedWithSuffix(value: number, suffix: string, round?: SpanRound): string {
+  if (!Number.isFinite(value)) return "";
+  const text = round ? fixed(value, ROUND_DIGITS[round]) : String(Math.round(value));
+  return text && text + suffix;
 }
 
 function clockTime(seconds: number, withHours: boolean): string {
@@ -120,17 +132,18 @@ const numberFormats: Record<string, (value: number, ctx: FormatContext) => strin
   percent: n => roundedWithSuffix(n * 100, "%"),
   thousands: (n, ctx) => new Intl.NumberFormat(ctx.locale, { maximumFractionDigits: 0 }).format(n),
   compact: (n, ctx) => new Intl.NumberFormat(ctx.locale, compactOptions).format(n),
-  kg_lbs: n => roundedWithSuffix(n * 2.205, " lbs"),
-  lbs_kg: n => roundedWithSuffix(n / 2.205, " kg"),
-  cm_in: n => roundedWithSuffix(n / 2.54, " in"),
-  cm_ftin: n => {
-    const inches = Math.round(n / 2.54);
-    return `${Math.floor(inches / 12)} ft ${inches % 12} in`;
+  kg_lbs: (n, { round }) => roundedWithSuffix(n * 2.205, " lbs", round),
+  lbs_kg: (n, { round }) => roundedWithSuffix(n / 2.205, " kg", round),
+  cm_in: (n, { round }) => roundedWithSuffix(n / 2.54, " in", round),
+  cm_ftin: (n, { round }) => {
+    const digits = round ? ROUND_DIGITS[round] : 0;
+    const inches = roundNumber(n / 2.54, digits);
+    return inches === undefined ? "" : `${Math.floor(inches / 12)} ft ${(inches % 12).toFixed(digits)} in`;
   },
-  unit_visitor: (n, { unit }) => {
-    if (!unit) return String(n);
-    if (unit.chosen === "alt") return roundedWithSuffix(n * unit.factor, " " + unit.alt);
-    return roundedWithSuffix(n, " " + unit.base);
+  unit_visitor: (n, { unit, round }) => {
+    if (!unit) return round ? fixed(n, ROUND_DIGITS[round]) : String(n);
+    if (unit.chosen === "alt") return roundedWithSuffix(n * unit.factor, " " + unit.alt, round);
+    return roundedWithSuffix(n, " " + unit.base, round);
   },
   mmss: n => clockTime(n, false),
   hmmss: n => clockTime(n, true),

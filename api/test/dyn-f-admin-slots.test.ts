@@ -68,12 +68,16 @@ async function page(path: string): Promise<string> {
 // Substituting only templates.ts from 0297ed66 at the same fixed date
 // reproduces 11027804… (the pre-A12 digest). The canvas now omits an untouched frame draft.
 // contract A12, L8b-22
+// contract theme-frame#N5/#A6, L8b-11. Removing the Back toggle and restoring
+// its previous help reproduces the prior Templates digest (305fe225…).
+// contract theme-frame#N3/#N7/#N10/#N11/#A2/#A5/#A7 + theme-header#A1, L8b-12. The frame controls added to the
+// Templates tab change this digest; removing them reproduces the prior one (0597b1ba…).
 describe("empty admin registries", () => {
   it.each([
     ["offers", "9b9e0195657610b3aceea4543c481fb3ec9c60b0c4c04b3a870c82e2c1b5b3d8"],
     ["auction", "dab1614db1913cfe7803b4d794d4e555ed1085d8824c7c0ba4ada8f363c1dd4f"],
     [auctionPath, "fdd9dbd9d0b625b5e69a79b03add4ea80c647182086e1650caadde8a899e647c"],
-    ["templates", "305fe225bc178288d73b166d4b2296a63d4e16bee0c4e6c41beb6be1193610b8"],
+    ["templates", "8303f3ea0c25f21341030afd048e3d956201bd01dfddf86d3071355eb34ae9b0"],
   ])("preserves the pre-slot bytes for %s", async (path, digest) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 11, 1));
@@ -84,10 +88,16 @@ describe("empty admin registries", () => {
 
 // DOM order in .tm-shell at 0b92e92a, before the theme strip. The hex inputs
 // and segmented controls have no IDs, so their groups are checked separately.
-// Gap-fix row 3 added the Type tab's two headline pickers after the fonts.
-const originalIds = [
-  "tm-new-theme", "tm-error", "tm-theme-name", "tm-headline-font", "tm-body-font",
-  "tm-headline-px", "tm-headline-weight",
+// contract theme-colours#N2, theme-fonts#A2, L8b-10: the editor includes colour and type subtabs.
+const editorIds = [
+  "tm-new-theme", "tm-error", "tm-theme-name",
+  "tm-colours-main-tab", "tm-colours-readable-tab", "tm-colours-links-tab", "tm-colours-main",
+  "tm-read-warning", "tm-read-quick-fix", "tm-readability", "tm-read-results", "tm-warn-readability", "tm-read-error", "tm-read-retry",
+  "tm-colours-links", "tm-type-fonts-tab", "tm-type-sizes-tab", "tm-type-fonts",
+  "tm-headline-font", "tm-body-font", "tm-headline-weight",
+  "tm-type-sizes", "tm-body-px", "tm-body-px-range", "tm-body-px-error", "tm-headline-px",
+  // contract theme-fonts#A3, L8b-11
+  "tm-size-scale", "tm-size-scale-error", "tm-size-scale-retry",
   "tm-adv-toggle", "tm-adv-chevron", "tm-adv-body", "tm-delete-theme",
 ];
 const tabLabels = { motion: "Motion", popups: "Pop-ups", visuals: "Visuals", checkout: "Checkout" } as const;
@@ -119,7 +129,7 @@ function browser(doc: MiniDocument) {
 }
 
 describe("theme editor tabs", () => {
-  it.each([false, true])("preserves the pre-strip editor order and visibility with registered slots = %s", async populated => {
+  it.each([false, true])("preserves the editor order and initial subtab visibility with registered slots = %s", async populated => {
     if (populated) registerThemeSlots();
     const doc = miniDocument(await page("themes?embed=1"));
     const [strip, row] = doc.querySelector('[data-pin="8.4-center-pane"]')!.children;
@@ -127,11 +137,14 @@ describe("theme editor tabs", () => {
     expect(row!.children.map(column => column.getAttribute("data-pin"))).toEqual(["8.4-editor-controls", "8.4-live-canvas"]);
     expect(doc.querySelectorAll(".tm-shell [id]")
       .filter(el => !el.closest(".tm-tabs") && !el.id.startsWith("tm-panel-"))
-      .map(el => el.id)).toEqual(originalIds);
+      .map(el => el.id)).toEqual(editorIds);
     const editor = doc.getElementById("tm-panel-editor")!;
     expect(editor.closest("[hidden]")).toBeNull();
     // Advanced starts collapsed. The font selects also hide unoffered legacy options.
-    expect(editor.querySelectorAll("[hidden]").filter(el => el.tagName !== "OPTION").map(el => el.id)).toEqual(["tm-adv-body"]);
+    expect(editor.querySelectorAll("[hidden]").filter(el => el.tagName !== "OPTION").map(el => el.id)).toEqual([
+      "tm-read-warning", "tm-read-quick-fix", "tm-readability", "tm-read-error", "tm-colours-links",
+      "tm-type-sizes", "tm-body-px-error", "tm-size-scale-error", "tm-adv-body",
+    ]);
 
     const tabs = doc.querySelectorAll('[role="tab"]');
     expect(tabs.map(tab => tab.textContent)).toEqual(["Colours", "Type", "Shapes", ...(populated ? Object.values(tabLabels) : [])]);
@@ -152,7 +165,7 @@ describe("theme editor tabs", () => {
       "border", "text_muted", "button_primary_bg", "button_primary_text", "button_secondary_bg",
     ]);
     expect(doc.querySelectorAll("[data-tm-hex]")).toHaveLength(14);
-    expect(doc.querySelectorAll("#tm-panel-type select").map(el => el.id)).toEqual(["tm-headline-font", "tm-body-font", "tm-headline-px", "tm-headline-weight"]);
+    expect(doc.querySelectorAll("#tm-panel-type select").map(el => el.id)).toEqual(["tm-headline-font", "tm-body-font", "tm-headline-weight", "tm-headline-px"]);
     const groups = {
       type: { display_size: ["m", "l", "xl", "xxl"] },
       shapes: { field_height: ["small", "medium", "large"], button_size: ["s", "m", "l"], corners: ["sharp", "rounded", "pill"],

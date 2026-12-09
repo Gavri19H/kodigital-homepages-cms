@@ -6,17 +6,27 @@ import { module as preview } from "../src/admin/leadgen/studio/preview";
 import { module as play } from "../src/admin/leadgen/studio/play";
 
 const cases = [
-  { stub: preview, key: "preview", region: "top" },
-  { stub: play, key: "play", region: "top" },
+  { mod: outline, key: "outline", region: "left", root: /^<section\b[^>]*\sclass="studio-outline"/ },
+  { mod: addPart, key: "add-part", region: "left", root: /^<section\b[^>]*\sclass="studio-parts"/ },
+  { mod: preview, key: "preview", region: "top" },
+  { mod: play, key: "play", region: "top" },
 ];
 
-describe("Studio module stubs", () => {
-  it.each(cases)("$key exports an empty stub for the $region region", ({ stub, key, region }) => {
-    expect(stub.key).toBe(key);
-    expect(stub.region).toBe(region);
-    expect(stub.html({} as never)).toBe("");
-    expect(stub.css).toBe("");
-    expect(stub.script).toBe("");
+describe("Studio modules", () => {
+  it.each(cases)("$key renders its expected output for the $region region", ({ mod, key, region, root }) => {
+    expect(mod.key).toBe(key);
+    expect(mod.region).toBe(region);
+    const html = mod.html({ sectionPublicId: null, quoteId: null, live: false });
+    if (root) {
+      // contract Outline and Add Part module output, L1-39
+      expect(html.trimStart()).toMatch(root);
+      expect(mod.css.trim()).not.toBe("");
+      expect(mod.script.trim()).not.toBe("");
+    } else {
+      expect(html).toBe("");
+      expect(mod.css).toBe("");
+      expect(mod.script).toBe("");
+    }
   });
 
   // contract L2-01/L2-02, standing ruling 1 (L2-INT2-1)
@@ -38,7 +48,7 @@ describe("Studio module stubs", () => {
   });
 
   it("exports five distinct module keys", () => {
-    const keys = [outline.key, addPart.key, ...cases.map(({ stub }) => stub.key), libraryBox.key];
+    const keys = [...cases.map(({ mod }) => mod.key), libraryBox.key];
     expect(keys).toHaveLength(5);
     expect(new Set(keys).size).toBe(keys.length);
   });

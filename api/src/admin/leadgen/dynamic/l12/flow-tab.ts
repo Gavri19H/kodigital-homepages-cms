@@ -23,6 +23,7 @@ const FLOW_SCRIPT = `(function () {
   // "Show this screen only when": the picker's fields by id (GET rule_fields).
   var ruleFields = [];
   var ruleInfo = {};
+  var screenNames = Object.create(null);
   // The screen names of the last saved screen rows, in the order sent, so that a
   // refused screen setting (path screens[i]...) names its screen.
   var sentScreens = [];
@@ -98,9 +99,11 @@ const FLOW_SCRIPT = `(function () {
     var who = row.querySelector('[name="who"]');
     screens.forEach(function (item) { addOption(screen, item.public_id, item.name); });
     if (saved) {
+      if (!screens.some(function (item) { return item.public_id === saved.section; })) addOption(screen, saved.section, 'Custom (kept)');
       screen.value = saved.section;
       who.value = saved.who;
     }
+    row.l12Saved = saved;
     var helpId = 'l12-who-help-' + id;
     row.querySelector('.form-help').setAttribute('id', helpId);
     who.setAttribute('aria-describedby', helpId);
@@ -109,57 +112,80 @@ const FLOW_SCRIPT = `(function () {
     rows.appendChild(row);
   }
 
-  function collectSettings() {
-    var settings = { v: 1 };
-    if (field('remember').checked) settings.remember = { days: Number(field('days').value) };
+  function setOptional(record, key, value) {
+    if (value) record[key] = value;
+    else delete record[key];
+  }
+
+  function setRows(settings, key, entries) {
+    // An explicitly empty list round-trips. Clearing the last row still removes the setting.
+    if (entries.length || (settings[key] && !settings[key].length)) settings[key] = entries;
+    else delete settings[key];
+  }
+
+  // Screens and A/B versions are listed in board order. Keep already stored rows in
+  // their saved order (including archived versions), inserting new rows by their neighbours.
+  function collectPlacedRows(settings, key, host, attr, idKey, read) {
+    var entries = (settings[key] || []).slice();
+    var insertAt = 0;
+    Array.prototype.forEach.call(host.querySelectorAll('[' + attr + ']'), function (row) {
+      var id = row.getAttribute(attr);
+      var at = entries.findIndex(function (entry) { return entry[idKey] === id; });
+      var entry = at < 0 ? {} : entries[at];
+      entry[idKey] = id;
+      read(row, entry);
+      if (Object.keys(entry).length > 1) {
+        if (at < 0) entries.splice(insertAt++, 0, entry);
+        else insertAt = at + 1;
+      } else if (at >= 0) {
+        entries.splice(at, 1);
+        if (at < insertAt) insertAt--;
+      }
+    });
+    setRows(settings, key, entries);
+  }
+
+  function collectSettings(stored) {
+    var settings = JSON.parse(JSON.stringify(stored));
+    if (field('remember').checked) {
+      if (!settings.remember) settings.remember = {};
+      settings.remember.days = Number(field('days').value);
+    } else delete settings.remember;
     var links = Array.prototype.map.call(rows.querySelectorAll('[data-l12-link]'), function (row) {
-      return {
+      return Object.assign(Object.create(null), row.l12Saved, {
         id: row.getAttribute('data-l12-link'),
         section: row.querySelector('[name="section"]').value,
         who: row.querySelector('[name="who"]').value
-      };
+      });
     });
-    if (links.length) settings.links = links;
+    setRows(settings, 'links', links);
     if (field('ads').checked) {
       var names = field('extra_click_ids').value.split(',').map(function (name) { return name.trim(); }).filter(Boolean);
-      settings.ads = names.length ? { extra_click_ids: names } : {};
-    }
-    if (field('codes').checked) settings.codes = true;
-    if (field('test_all').checked) settings.test_all = true;
-    var screens = [];
-    sentScreens = [];
-    Array.prototype.forEach.call(screenRows.querySelectorAll('[data-l12-screen]'), function (row) {
-      var entry = { section: row.getAttribute('data-l12-screen') };
+      if (!settings.ads) settings.ads = {};
+      setRows(settings.ads, 'extra_click_ids', names);
+    } else delete settings.ads;
+    setOptional(settings, 'codes', field('codes').checked);
+    setOptional(settings, 'test_all', field('test_all').checked);
+    collectPlacedRows(settings, 'screens', screenRows, 'data-l12-screen', 'section', function (row, entry) {
       var back = row.querySelector('[name="back"]').value;
-      var name = row.querySelector('[name="report_name"]').value.trim();
-      var address = row.querySelector('[name="address"]').value.trim();
-      var showWhen = collectRule(row);
-      var quizEnd = row.querySelector('[name="quiz_end"]').checked;
-      if (back === STAY) entry.stay = true;
-      else if (back) entry.back = back;
-      if (name) entry.report_name = name;
-      if (address) entry.address = address;
-      if (showWhen) entry.show_when = showWhen;
-      if (quizEnd) entry.quiz_end = true;
-      if (back || name || address || showWhen || quizEnd) {
-        screens.push(entry);
-        sentScreens.push(row.querySelector('[data-l12-screen-name]').textContent);
-      }
+      setOptional(entry, 'stay', back === STAY);
+      setOptional(entry, 'back', back !== STAY && back);
+      setOptional(entry, 'report_name', row.querySelector('[name="report_name"]').value.trim());
+      setOptional(entry, 'address', row.querySelector('[name="address"]').value.trim());
+      setOptional(entry, 'show_when', collectRule(row, entry.show_when));
+      setOptional(entry, 'quiz_end', row.querySelector('[name="quiz_end"]').checked);
     });
-    if (screens.length) settings.screens = screens;
-    var abNames = [];
-    Array.prototype.forEach.call(versionRows.querySelectorAll('[data-l12-version]'), function (row) {
-      var name = row.querySelector('[name="ab_name"]').value.trim();
-      if (name) abNames.push({ variant: row.getAttribute('data-l12-version'), name: name });
+    sentScreens = (settings.screens || []).map(function (entry) { return screenNames[entry.section] || entry.section; });
+    collectPlacedRows(settings, 'ab_names', versionRows, 'data-l12-version', 'variant', function (row, entry) {
+      setOptional(entry, 'name', row.querySelector('[name="ab_name"]').value.trim());
     });
-    if (abNames.length) settings.ab_names = abNames;
     var prefill = [];
     Array.prototype.forEach.call(prefillRows.querySelectorAll('[data-l12-prefill-row]'), function (row) {
       var param = row.querySelector('[name="prefill_param"]').value.trim();
       var question = row.querySelector('[name="prefill_question"]').value;
-      if (param || question) prefill.push({ param: param, question: question });
+      if (param || question) prefill.push(Object.assign({}, row.l12Saved, { param: param, question: question }));
     });
-    if (prefill.length) settings.prefill = prefill;
+    setRows(settings, 'prefill', prefill);
     return settings;
   }
 
@@ -251,9 +277,18 @@ const FLOW_SCRIPT = `(function () {
     });
     if (saved) {
       fieldSelect.value = saved.when;
+      if (fieldSelect.value !== saved.when) {
+        addOption(fieldSelect, saved.when, 'Custom (kept)');
+        fieldSelect.value = saved.when;
+      }
       rule.querySelector('[name="rule_op"]').value = saved.op;
     }
     syncRuleRow(rule, saved);
+    if (saved) {
+      // Controls can display the same text for a number, a boolean and a string.
+      rule.l12Saved = saved;
+      rule.l12Initial = collectCondition(rule);
+    }
     fieldSelect.addEventListener('change', function () { syncRuleRow(rule, null); });
     rule.querySelector('[name="rule_op"]').addEventListener('change', function () { syncRuleRow(rule, null); });
     rule.querySelector('[data-l12-rule-remove]').addEventListener('click', function () {
@@ -292,20 +327,29 @@ const FLOW_SCRIPT = `(function () {
   }
 
   // A condition left on "Choose a field" stops the save and names its screen.
-  function collectRule(row) {
+  function collectRule(row, saved) {
     var conditions = Array.prototype.map.call(row.querySelectorAll('[data-l12-rule]'), function (rule, index) {
       var condition = collectCondition(rule);
       if (condition === null) {
         throw new Error('Screen "' + row.querySelector('[data-l12-screen-name]').textContent + '": choose a field for condition '
           + (index + 1) + ' in "Show this screen only when", or remove the condition.');
       }
+      var initial = rule.l12Initial;
+      if (initial && initial.when === condition.when && initial.op === condition.op) {
+        var entry = Object.assign({}, rule.l12Saved);
+        Object.keys(condition).forEach(function (key) {
+          if (JSON.stringify(initial[key]) !== JSON.stringify(condition[key])) entry[key] = condition[key];
+        });
+        return entry;
+      }
       return condition;
     });
     if (!conditions.length) return null;
-    return { match: row.querySelector('[name="show_match"]').value === 'any' ? 'any' : 'all', conditions: conditions };
+    return Object.assign({}, saved, { match: row.querySelector('[name="show_match"]').value === 'any' ? 'any' : 'all', conditions: conditions });
   }
 
   function addScreenRow(screen, screens, saved) {
+    screenNames[screen.public_id] = screen.name;
     var row = document.createElement('div');
     row.className = 'card';
     row.setAttribute('data-l12-screen', screen.public_id);
@@ -333,7 +377,10 @@ const FLOW_SCRIPT = `(function () {
     if (saved) {
       if (saved.quiz_end) quizEnd.checked = true;
       if (saved.stay) back.value = STAY;
-      else if (saved.back) back.value = saved.back;
+      else if (saved.back) {
+        if (!screens.some(function (item) { return item.public_id === saved.back; })) addOption(back, saved.back, 'Custom (kept)');
+        back.value = saved.back;
+      }
       if (saved.report_name) name.value = saved.report_name;
       if (saved.address) address.value = saved.address;
     }
@@ -348,8 +395,8 @@ const FLOW_SCRIPT = `(function () {
   }
 
   function addPrefillRow(questions, saved) {
-    var row = document.createElement('div');
-    row.className = 'card';
+    var row = document.createElement('tr');
+    row.l12Saved = saved;
     row.setAttribute('data-l12-prefill-row', '');
     row.appendChild(document.importNode(find('[data-l12-prefill-template]').content, true));
     var question = row.querySelector('[name="prefill_question"]');
@@ -357,7 +404,7 @@ const FLOW_SCRIPT = `(function () {
     if (saved) {
       row.querySelector('[name="prefill_param"]').value = saved.param;
       var known = questions.some(function (item) { return item.id === saved.question; });
-      if (!known) addOption(question, saved.question, 'Question no longer on this funnel');
+      if (!known) addOption(question, saved.question, 'Custom (kept)');
       question.value = saved.question;
     }
     row.querySelector('[data-l12-prefill-remove]').addEventListener('click', function () { prefillRows.removeChild(row); });
@@ -404,12 +451,12 @@ const FLOW_SCRIPT = `(function () {
     (settings.links || []).forEach(function (link) { addRow(link.id, link, screens, activations); });
     ruleFields = result.rule_fields || [];
     ruleFields.forEach(function (field) { ruleInfo[field.internal_field] = { choices: choicesOf(field), input: field.input }; });
-    var savedScreens = {};
+    var savedScreens = Object.create(null);
     (settings.screens || []).forEach(function (screen) { savedScreens[screen.section] = screen; });
     screens.forEach(function (screen) { addScreenRow(screen, screens, savedScreens[screen.public_id]); });
     find('[data-l12-no-screens]').hidden = screens.length !== 0;
     var versions = result.versions || [];
-    var savedNames = {};
+    var savedNames = Object.create(null);
     (settings.ab_names || []).forEach(function (row) { savedNames[row.variant] = row.name; });
     versions.forEach(function (version) { addVersionRow(version, savedNames[version.public_id]); });
     find('[data-l12-no-versions]').hidden = versions.length !== 0;
@@ -434,7 +481,10 @@ const FLOW_SCRIPT = `(function () {
       });
     });
     onAction('[data-l12-save]', function () {
-      return request(flowUrl, 'PUT', collectSettings()).then(function () { status.textContent = 'Saved'; });
+      return request(flowUrl, 'PUT', collectSettings(settings)).then(function (result) {
+        settings = result.settings;
+        status.textContent = 'Saved';
+      });
     });
     controls.removeAttribute('disabled');
   }
@@ -455,38 +505,55 @@ export function registerL12FlowTab(): void {
     key: "flow",
     label: "Flow",
     render: async ({ quoteId }) => `<section data-l12-flow data-quote-id="${escapeHtml(quoteId)}">
-  <fieldset class="card" disabled>
-    <div class="form-group">
-      <label class="form-label"><input type="checkbox" name="remember"> Remember progress — a returning visitor continues where they stopped</label>
-      <label class="form-label" for="l12-days">Keep progress for (days)</label>
-      <input class="form-input" id="l12-days" name="days" type="number" min="1" max="365" step="1" value="30">
-    </div>
-    <h3 class="card-title">Links to a screen</h3>
-    <div data-l12-links></div>
-    <p class="form-help" data-l12-no-sites hidden>Turn the funnel on for a site to get its link.</p>
-    <div class="form-group"><button type="button" class="btn btn-secondary" data-l12-add>Add a link</button></div>
-    <h3 class="card-title">Screens</h3>
-    <p class="form-help">Back goes to: the previous shown screen, or the screen you pick. Stay on this screen: no back button, and the browser Back button keeps the visitor on this screen. Name in reports: the value of the "Screen name for reports" variable on this screen. Address name: while this screen is on view, the page address ends with ?screen=name (lowercase letters, numbers and dashes). The quiz ends after this screen: Funnel completed is sent when the visitor moves on from this screen (one screen; none ticked = after the last screen with a question).</p>
-    <p class="form-help" data-l12-no-screens hidden>Place screens on the funnel's pages to set them here.</p>
-    <div data-l12-screens></div>
-    <p class="form-help">Show this screen only when: the screen is skipped, going forward and on Back, unless its conditions match. Pick answers from earlier screens or dynamic fields. "Email is already a customer" is offered when the funnel has an App account connector. Rule field "Opened with Back" (Yes or No): Yes while the visitor came to the screen with Back. A screen shown when it is Yes opens on Back even when it is skipped going forward.</p>
-    <h3 class="card-title">A/B version names in reports</h3>
-    <p class="form-help">The value of the "A/B version name for reports" variable for a visitor on this version. Left empty, it is the version label.</p>
-    <p class="form-help" data-l12-no-versions hidden>Add a funnel to the board to name its versions.</p>
-    <div data-l12-versions></div>
-    <h3 class="card-title">Fill answers from the link</h3>
-    <p class="form-help">When the link has this parameter, its value fills the question if the question has no answer yet. Example: parameter email fills the Email question from a link ending in ?email=name@example.com. Hidden-typing questions are never filled.</p>
-    <p class="form-help" data-l12-no-questions hidden>Place typed-answer questions on the funnel's pages to fill them from the link.</p>
-    <div data-l12-prefill></div>
-    <div class="form-group"><button type="button" class="btn btn-secondary" data-l12-prefill-add>Add a link answer</button></div>
-    <div class="form-group">
-      <label class="form-label"><input type="checkbox" name="ads"> Keep ad details for 90 days (first and latest ad, Facebook, Google, TikTok and AppLovin click ids)</label>
-      <label class="form-label" for="l12-extra-click-ids">Extra click id names</label>
-      <input class="form-input" id="l12-extra-click-ids" name="extra_click_ids" type="text" aria-describedby="l12-click-help">
+  <style>
+    [data-l12-flow] > fieldset{border:0;margin:0;padding:0;min-width:0}
+    [data-l12-flow] .l12-add-icon::before{content:"+";margin-inline-end:.25em}
+  </style>
+  <fieldset disabled>
+    <section class="card">
+      <h3 class="card-title">Progress</h3>
+      <label class="form-label"><input type="checkbox" name="remember" aria-label="Remember progress — a returning visitor continues where they stopped"> Remember progress</label>
+      <label class="form-label" for="l12-days">Keep progress for</label>
+      <input class="form-input" id="l12-days" name="days" type="number" min="1" max="365" step="1" value="30" aria-label="Keep progress for (days)" aria-describedby="l12-days-unit">
+      <span class="form-help" id="l12-days-unit">days (1–365)</span>
+    </section>
+    <section class="card">
+      <h3 class="card-title">Links to a screen</h3>
+      <div data-l12-links></div>
+      <p class="form-help" data-l12-no-sites hidden>Turn the funnel on for a site to get its link.</p>
+      <button type="button" class="btn btn-secondary" data-l12-add><span class="l12-add-icon" aria-hidden="true"></span>Add a link</button>
+    </section>
+    <section class="card">
+      <h3 class="card-title">From the link</h3>
+      <div class="table-wrapper"><table class="table">
+        <caption class="form-label">Answers from the link</caption>
+        <thead><tr><th scope="col">Link word</th><th scope="col">Answer</th><th scope="col" aria-label="Actions"></th></tr></thead>
+        <tbody data-l12-prefill></tbody>
+      </table></div>
+      <p class="form-help">A link word fills its question only if it has no answer yet. Hidden-typing questions are never filled.</p>
+      <p class="form-help" data-l12-no-questions hidden>Place typed-answer questions on the funnel's pages to fill them from the link.</p>
+      <div class="form-group"><button type="button" class="btn btn-secondary" data-l12-prefill-add><span class="l12-add-icon" aria-hidden="true"></span>Add a link answer</button></div>
+      <label class="form-label"><input type="checkbox" name="ads" aria-label="Keep ad details for 90 days (first and latest ad, Facebook, Google, TikTok and AppLovin click ids)"> Keep ad details for 90 days</label>
+      <label class="form-label" for="l12-extra-click-ids">Extra click ID names</label>
+      <input class="form-input" id="l12-extra-click-ids" name="extra_click_ids" type="text" aria-label="Extra click id names" aria-describedby="l12-click-help">
       <p class="form-help" id="l12-click-help">Separate URL parameter names with commas, e.g. msclkid.</p>
-    </div>
-    <div class="form-group"><label class="form-label"><input type="checkbox" name="codes"> Apply codes from the link (promo, coupon, ref)</label></div>
-    <div class="form-group">
+      <label class="form-label"><input type="checkbox" name="codes"> Apply codes from the link (promo, coupon, ref)</label>
+    </section>
+    <section class="card">
+      <h3 class="card-title">Screens</h3>
+      <p class="form-help">Back goes to: the previous shown screen, or the screen you pick. Stay on this screen: no back button, and the browser Back button keeps the visitor on this screen. Name in reports: the value of the "Screen name for reports" variable on this screen. Address name: while this screen is on view, the page address ends with ?screen=name (lowercase letters, numbers and dashes). The quiz ends after this screen: Funnel completed is sent when the visitor moves on from this screen (one screen; none ticked = after the last screen with a question).</p>
+      <p class="form-help" data-l12-no-screens hidden>Place screens on the funnel's pages to set them here.</p>
+      <div data-l12-screens></div>
+      <p class="form-help">Show this screen only when: the screen is skipped, going forward and on Back, unless its conditions match. Pick answers from earlier screens or dynamic fields. "Email is already a customer" is offered when the funnel has an App account connector. Rule field "Opened with Back" (Yes or No): Yes while the visitor came to the screen with Back. A screen shown when it is Yes opens on Back even when it is skipped going forward.</p>
+    </section>
+    <section class="card">
+      <h3 class="card-title">A/B version names in reports</h3>
+      <p class="form-help">The value of the "A/B version name for reports" variable for a visitor on this version. Left empty, it is the version label.</p>
+      <p class="form-help" data-l12-no-versions hidden>Add a funnel to the board to name its versions.</p>
+      <div data-l12-versions></div>
+    </section>
+    <section class="card">
+      <h3 class="card-title">Test link</h3>
       <label class="form-label"><input type="checkbox" name="test_all"> Treat every visit as a test</label>
       <label class="form-label"><input type="checkbox" name="mark" checked> Mark as a test visit</label>
       <label class="form-label" for="l12-offer">Force a product offer</label>
@@ -495,16 +562,17 @@ export function registerL12FlowTab(): void {
       <label class="form-label" for="l12-test-link">Test link</label>
       <input class="form-input" id="l12-test-link" name="test_link" type="url" readonly aria-describedby="l12-test-validity">
       <p class="form-help" id="l12-test-validity">Valid for 7 days.<span id="l12-test-warning" role="status"></span></p>
-    </div>
+    </section>
     <button type="button" class="btn btn-primary" data-l12-save>Save flow settings</button>
   </fieldset>
   <p data-l12-status role="status"></p>
   <template data-l12-row-template>
     <label class="form-label">Screen<select class="form-select" name="section" aria-label="Screen"></select></label>
     <label class="form-label">Who can open it<select class="form-select" name="who" aria-label="Who can open it">
-      <option value="returning">A returning visitor</option><option value="anyone">Anyone</option>
+      <option value="returning">Returning visitors</option><option value="anyone">Anyone</option>
     </select></label>
     <p class="form-help">A returning visitor = someone with saved progress on this device. Anyone = opens this screen even without earlier answers.</p>
+    <div class="form-label">Link per active site</div>
     <div data-l12-site-links></div>
     <button type="button" class="btn btn-sm btn-secondary" data-l12-remove>Remove</button>
   </template>
@@ -534,9 +602,9 @@ export function registerL12FlowTab(): void {
     <button type="button" class="btn btn-sm btn-secondary" data-l12-rule-remove>Remove condition</button>
   </template>
   <template data-l12-prefill-template>
-    <label class="form-label">Link parameter name<input class="form-input" type="text" name="prefill_param" maxlength="40" aria-label="Link parameter name"></label>
-    <label class="form-label">Question<select class="form-select" name="prefill_question" aria-label="Question"><option value="">Choose a question</option></select></label>
-    <button type="button" class="btn btn-sm btn-secondary" data-l12-prefill-remove>Remove</button>
+    <td><input class="form-input" type="text" name="prefill_param" maxlength="40" aria-label="Link word"></td>
+    <td><select class="form-select" name="prefill_question" aria-label="Answer"><option value="">Choose a question</option></select></td>
+    <td><button type="button" class="btn btn-sm btn-secondary" data-l12-prefill-remove>Remove</button></td>
   </template>
   <template data-l12-version-template>
     <label class="form-label"><span data-l12-version-name></span><input class="form-input" type="text" name="ab_name" maxlength="64"></label>

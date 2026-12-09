@@ -65,6 +65,7 @@ import { STUDIO_GEOMETRY } from "./studio-tokens";
 import { resolveBrowserMapsKey } from "../../leadgen/maps";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynRuleFieldProviders } from "../../public/leadgen/dynamic/registry";
+import { studioSectionBootstrap } from "./inspector/studio-records";
 import type { LeadgenSectionApi } from "./db-types";
 import { idSelector } from "./offers-handlers";
 
@@ -936,7 +937,7 @@ const EMPTY_SUMMARY: MappingSummary = {
 // v2.5 §5.2: a NEW Section (null) seeds the BOUND QuestionHeadline +
 // Subheadline pair — the blob and the SSR view use the SAME seed so the
 // island model matches the served canvas.
-function sectionDataBlob(section: SectionDetail | null): string {
+function sectionDataBlob(section: SectionDetail | null, inspectorEnabled: boolean): string {
   const contentJson =
     section === null
       ? seededNewSectionContent()
@@ -955,6 +956,7 @@ function sectionDataBlob(section: SectionDetail | null): string {
     // ADDITIVE keys; the island defaults them when absent (legacy blobs).
     offer_values: section?.offer_values ?? [],
     design_overrides: section?.design_overrides_json ?? null,
+    ...(inspectorEnabled && studioSectionBootstrap(section)),
   };
   return JSON.stringify(data).replace(/</g, "\\u003c");
 }
@@ -1062,7 +1064,7 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   const content = `<div id="lg-section-editor"${isNew ? "" : ` data-section-id="${(s as SectionDetail).id}" data-section-public-id="${escapeHtml((s as SectionDetail).public_id)}"`}${ruleQuoteAttr}>
   ${usageNotice}${renderSectionEditorChrome(isNew)}
   ${renderSectionStudio(view, data.summary, statusPillHtml, data.mapsKeyConfigured, s !== null ? (s.answer_maps ?? []).length : 0, data.aiImageAvailable, ruleFields, inspector)}
-  <script type="application/json" id="lg-section-data">${sectionDataBlob(s)}</script>
+  <script type="application/json" id="lg-section-data">${sectionDataBlob(s, inspectorEnabled)}</script>
 </div>`;
 
   return leadgenStandalonePageShell({

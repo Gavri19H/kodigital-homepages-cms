@@ -1,6 +1,7 @@
-// G-J5 Rating part: star squares and an optional round letter avatar. The
+// G-J5 Rating part: star squares and an optional round avatar. The
 // look comes from the theme roles; the operator picks every value.
 import { escapeHtml } from "../../../../editor/sanitize";
+import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
 import type { DynComponentDef, DynIssue } from "../registry";
 import { partRule } from "../shared/part-rule";
 import { parseVarRef, type VarRef } from "../shared/variables";
@@ -9,12 +10,13 @@ export const RATING_COLOURS = ["success", "accent"] as const;
 export const RATING_SHOWS = ["stars", "stars_avatar", "avatar"] as const;
 export const RATING_STARS = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5] as const;
 
-export type RatingAvatar = { letter: string } | { var: VarRef };
+export type RatingAvatar = { letter: string } | { var: VarRef } | { picture: string };
 export type RatingProps = {
   stars: number;
   colour: (typeof RATING_COLOURS)[number];
   show: (typeof RATING_SHOWS)[number];
   avatar?: RatingAvatar;
+  alignment?: "left" | "centre";
 };
 
 export const RATING_DEFAULTS: RatingProps = { stars: 5, colour: "success", show: "stars" };
@@ -31,7 +33,20 @@ function readAvatar(value: unknown, issues: DynIssue[]): RatingAvatar | undefine
   const bad = (path: string, message: string) => { issues.push({ path, code: "invalid_rating", message }); return undefined; };
   if (!isRecord(value)) return bad("props.avatar", "Type a letter or pick a variable for the avatar.");
   for (const key of Object.keys(value)) {
-    if (key !== "letter" && key !== "var") bad(`props.avatar.${key}`, `The avatar has no setting named '${key}'.`);
+    if (key !== "letter" && key !== "var" && key !== "picture") bad(`props.avatar.${key}`, `The avatar has no setting named '${key}'.`);
+  }
+  if (own(value, "picture")) {
+    if (own(value, "letter") || own(value, "var")) {
+      return bad("props.avatar", "Choose only one avatar source from letters, a variable or a picture.");
+    }
+    // Use the ring centre's picked-media rule (visual-model.ts:375–378).
+    const picture = value.picture;
+    if (typeof picture === "string" && picture.length <= 300 && picture.trim() === picture &&
+      !isPendingMediaRef(picture) && !/^[a-z][a-z\d+.-]*:/i.test(picture) && !/[\\?#]/.test(picture) &&
+      picture.split("/").every(segment => segment !== "" && segment !== "." && segment !== "..")) {
+      return { picture };
+    }
+    return bad("props.avatar.picture", "Choose the avatar picture from the media library.");
   }
   if (own(value, "letter") === own(value, "var")) return bad("props.avatar", "Type a letter or pick a variable for the avatar, not both.");
   if (own(value, "var")) {
@@ -50,7 +65,7 @@ function readRating(props: unknown, issues: DynIssue[]): RatingProps {
     return result;
   }
   for (const key of Object.keys(props)) {
-    if (key !== "dyn" && key !== "stars" && key !== "colour" && key !== "show" && key !== "avatar") {
+    if (key !== "dyn" && key !== "stars" && key !== "colour" && key !== "show" && key !== "avatar" && key !== "alignment") {
       bad(`props.${key}`, `The Rating has no setting named '${key}'.`);
     }
   }
@@ -68,6 +83,10 @@ function readRating(props: unknown, issues: DynIssue[]): RatingProps {
     const show = RATING_SHOWS.find(value => value === props.show);
     if (show === undefined) bad("props.show", "Choose stars, avatar or both.");
     else result.show = show;
+  }
+  if (own(props, "alignment")) {
+    if (props.alignment === "left" || props.alignment === "centre") result.alignment = props.alignment;
+    else bad("props.alignment", "Choose Left or Centre for the rating alignment.");
   }
   if (own(props, "avatar") && props.avatar !== undefined) {
     const avatar = readAvatar(props.avatar, issues);
@@ -115,9 +134,13 @@ export function renderRating(props: RatingProps): string {
   const parts: string[] = [];
   if (props.show !== "stars" && props.avatar) {
     const letter = "letter" in props.avatar ? props.avatar.letter : "";
+    const src = "picture" in props.avatar ? mediaUrl(props.avatar.picture) : null;
+    const face = src
+      ? `<img src="${escapeHtml(src)}" alt="" aria-hidden="true" style="width:100%;height:100%;border-radius:inherit;object-fit:cover">`
+      : escapeHtml(letter);
     parts.push(`<span data-lg-rating-avatar aria-hidden="true" style="display:inline-flex;align-items:center;justify-content:center;` +
       `flex:none;width:2.5em;height:2.5em;border-radius:var(--lg-radius-full,50%);background:var(--lg-dyn-ink-wash,${role("surface_wash", "primary-wash")});` +
-      `color:var(--lg-dyn-ink-on-wash,${role("text_primary", "text")});font-weight:700;line-height:1">${escapeHtml(letter)}</span>`);
+      `color:var(--lg-dyn-ink-on-wash,${role("text_primary", "text")});font-weight:700;line-height:1">${face}</span>`);
   }
   if (props.show !== "avatar") {
     const full = Math.floor(props.stars);
@@ -126,7 +149,8 @@ export function renderRating(props: RatingProps): string {
     parts.push(`<span data-lg-rating-stars style="display:inline-flex;gap:2px">${squares.join("")}</span>`);
   }
   const label = props.show === "avatar" ? "" : ` role="img" aria-label="${props.stars} out of 5 stars"`;
-  return `<div class="lg-dyn-rating"${label} style="display:flex;align-items:center;gap:var(--lg-space-sm,.75rem)">${parts.join("")}</div>`;
+  const align = props.alignment ? `;justify-content:${props.alignment === "centre" ? "center" : "flex-start"}` : "";
+  return `<div class="lg-dyn-rating"${label} style="display:flex;align-items:center;gap:var(--lg-space-sm,.75rem)${align}">${parts.join("")}</div>`;
 }
 
 export const ratingDef: DynComponentDef = {

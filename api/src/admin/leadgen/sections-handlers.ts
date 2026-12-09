@@ -2449,6 +2449,13 @@ export async function previewSectionHandler(c: AdminContext): Promise<Response> 
     if (frame.composition !== null) {
       sectionCtx.continue_placement = frame.composition.frame.section_slot.continue_placement;
       sectionCtx.continue_style_role = frame.composition.frame.section_slot.continue_style_role;
+      if (body["match_live"] === true) {
+        // The live parser preserves positional dynamic part IDs before the
+        // top-level frame-scope filter in serve.ts:1059–1060.
+        const { parseSectionComponents } = await import("../../public/leadgen/config-dto");
+        const nodes = parseSectionComponents(typeof rawContent === "string" ? rawContent : JSON.stringify(content));
+        content.components = nodes.filter((n) => COMPONENT_CATALOG[n.type]?.scope !== "frame");
+      }
     }
   }
   // v3.1 §7/§12 (adversarial review MAJOR-1): thread the resolved theme_

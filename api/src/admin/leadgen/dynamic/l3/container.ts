@@ -1,6 +1,7 @@
 import { FUNNEL_TOKEN_ROLES, funnelTokenRoleLabel } from "../../../../public/leadgen/designs/theme";
+import { KEYS_6A } from "../../../../public/leadgen/dynamic/keys/6a";
 import {
-  L3_CONTAINER_TYPES, L3_STICK_TYPES, SCROLL_TIMES, SLIDE_CHANGE_TIMES, SLIDE_START_TIMES, SLIDE_TIMES,
+  L3_CONTAINER_TYPES, L3_STICK_TYPES, SCROLL_TIMES, SLIDE_CHANGE_TIMES, SLIDE_START_TIMES, SLIDE_TIMES, showAsOption,
 } from "../../../../public/leadgen/dynamic/l3/options";
 import { ATTACH_POPUP_NOTE, PICK_QUOTE_NOTE, POPUP_LOAD_ERROR } from "../l2/popup-notes";
 import type { DynInspectorGroup } from "../slots";
@@ -33,6 +34,18 @@ const cornerLabels: Record<string, string> = {
 const pictureLabels: Record<string, string> = {
   top: "Top", middle: "Middle", bottom: "Bottom", none: "None", card: "Theme card",
 };
+
+// options.ts:421–449 checks field presence when changing modes. Use its save rule for the
+// classic fields and registered extensions, including settings this inspector cannot edit.
+function fieldsForMode(base: { mode: string; scroll_s?: number }): string[] {
+  const prefix = "props.dyn.show_as.";
+  const fields = new Set([
+    "nav", "peek", "autoplay_s", "labels", "continue_through", "last_label", "times", "transition", "transition_s", "start_s",
+    "first_open", "single_open", "open_title", ...KEYS_6A.filter(key => key.path.startsWith(prefix)).map(key => key.path.slice(prefix.length)),
+  ]);
+  return [...Object.keys(base), ...[...fields].filter(field =>
+    !showAsOption.validate({ ...base, [field]: undefined }, { type: "Stack" }).length)];
+}
 
 const showAs: DynInspectorGroup = {
   lane: "l3", key: "show_as", target: { kind: "component", forTypes: L3_CONTAINER_TYPES },
@@ -153,6 +166,11 @@ const showAs: DynInspectorGroup = {
     var foldTitleTypes = ['TextBlock', 'QuestionHeadline', 'Subheadline'];
     var maxLabels = 12;
     var maxTimes = 50;
+    var compatibleFields = ${JSON.stringify({
+      step: fieldsForMode({ mode: "slides" }), scroll: fieldsForMode({ mode: "slides", scroll_s: SCROLL_TIMES[0] }),
+      collapsible: fieldsForMode({ mode: "collapsible" }),
+    })};
+    var itemsControl = 'part-foldout/content/items';
     var slideTimeOptions = '<option value="0">Auto-play time</option>' + ${JSON.stringify(choices(SLIDE_TIMES, String))};
 
     function field(root, key) { return root.querySelector('#lg-l3-' + key); }
@@ -184,7 +202,17 @@ const showAs: DynInspectorGroup = {
       }
       return (part.props && part.props.text) || '';
     }
-    function foldCell(row, part, label, editable) {
+    function foldNode(root, part) {
+      // Saving can replace the selected node and its children while the same table stays open.
+      if (root.getAttribute('data-insp-covers') !== itemsControl || !part.question_id || typeof findRef !== 'function') return part;
+      var ref = findRef(part.question_id);
+      return ref && ref.node;
+    }
+    function foldChanged(root) {
+      if (root.getAttribute('data-insp-covers') === itemsControl) window.__LG_INSPECTOR__.onInput(itemsControl);
+      afterModelChange();
+    }
+    function foldCell(root, row, part, label, editable) {
       var cell = document.createElement('td');
       row.appendChild(cell);
       if (!part || !editable || part.bind) {
@@ -201,16 +229,18 @@ const showAs: DynInspectorGroup = {
       input.value = foldText(part);
       var displayed = input.value;
       function edit() {
+        var target = foldNode(root, part);
+        if (!target || target.bind) return;
         var value = input.value === displayed ? original : input.value;
-        if (value === (part.props && part.props.text)) return;
+        if (value === (target.props && target.props.text)) return;
         if (value === undefined) {
-          delete part.props.text;
-          if (!hadProps && !Object.keys(part.props).length) delete part.props;
+          delete target.props.text;
+          if (!hadProps && !Object.keys(target.props).length) delete target.props;
         } else {
-          part.props = part.props || {};
-          part.props.text = value;
+          target.props = target.props || {};
+          target.props.text = value;
         }
-        afterModelChange();
+        foldChanged(root);
       }
       input.addEventListener('input', edit);
       input.addEventListener('change', edit);
@@ -232,8 +262,8 @@ const showAs: DynInspectorGroup = {
         var simple = title && title === parts[0] &&
           (parts.length === 1 || (parts.length === 2 && parts[1].type === 'TextBlock'));
         var row = document.createElement('tr');
-        foldCell(row, title, 'Title ' + (index + 1), simple);
-        var body = foldCell(row, simple ? parts[1] : null, 'Opens to ' + (index + 1), simple);
+        foldCell(root, row, title, 'Title ' + (index + 1), simple);
+        var body = foldCell(root, row, simple ? parts[1] : null, 'Opens to ' + (index + 1), simple);
         if (!simple) {
           var count = parts.length - (title ? 1 : 0);
           if (!parts.length && ${JSON.stringify(L3_CONTAINER_TYPES)}.indexOf(item.type) === -1) count = 1;
@@ -246,12 +276,14 @@ const showAs: DynInspectorGroup = {
         remove.className = 'btn btn-sm btn-outline';
         remove.textContent = 'Remove';
         remove.addEventListener('click', function () {
-          var at = node.children.indexOf(item);
-          if (at < 0 || root.lgFoldNode !== node || !window.confirm('Remove this Fold-out item and its parts?')) return;
-          node.children.splice(at, 1);
-          drawFoldItems(node, root);
-          showFoldWarning(node, root, 'collapsible');
-          afterModelChange();
+          var current = foldNode(root, node);
+          if (!current || foldNode(root, root.lgFoldNode) !== current) return;
+          var at = (current.children || []).indexOf(foldNode(root, item));
+          if (at < 0 || !window.confirm('Remove this Fold-out item and its parts?')) return;
+          current.children.splice(at, 1);
+          drawFoldItems(current, root);
+          if (root.getAttribute('data-insp-covers') !== itemsControl) showFoldWarning(current, root, 'collapsible');
+          foldChanged(root);
         });
         actions.appendChild(remove);
         row.appendChild(actions);
@@ -280,7 +312,8 @@ const showAs: DynInspectorGroup = {
       return valid ? pairs : [];
     }
     function addFoldItems(root, pairs) {
-      var node = root.lgFoldNode;
+      var node = foldNode(root, root.lgFoldNode);
+      if (!node) return 0;
       var count = 0;
       var hadChildren = node.children !== undefined;
       for (; node.question_id && count < pairs.length; count++) {
@@ -301,7 +334,7 @@ const showAs: DynInspectorGroup = {
         // A previously empty container can now pass the Collapsible guard.
         collectShowAs(node, root);
         drawFoldItems(node, root);
-        afterModelChange();
+        foldChanged(root);
       }
       root.querySelector('[data-fold-status]').textContent = count < pairs.length
         ? 'Could not add the next item in this container.' : '';
@@ -554,6 +587,25 @@ const showAs: DynInspectorGroup = {
     }
 
     function populateShowAs(node, root) {
+      if (root.getAttribute('data-insp-covers') === itemsControl) {
+        // Items uses the Studio's child insertion, depth checks, confirmation and Undo.
+        // The adapter supplies a scratch record. Its collect must read the same children the table edited.
+        var owner = Object.assign({}, node);
+        owner = foldNode(root, owner) || owner;
+        if (!root.lgFoldNode) {
+          var editor = root.querySelector('[data-fold-items]');
+          Array.prototype.forEach.call(root.children, function (child) { child.hidden = true; });
+          root.appendChild(editor);
+          mountFoldItems(root);
+        }
+        if (!root.lgFoldNode || root.lgFoldNode.question_id !== owner.question_id) {
+          field(root, 'fold-pairs').value = '';
+          root.querySelector('[data-fold-status]').textContent = '';
+        }
+        root.lgFoldNode = owner;
+        drawFoldItems(owner, root);
+        return;
+      }
       var saved = savedShowAs(node);
       var dyn = (node.props && node.props.dyn) || {};
       var mode = dyn.over_picture ? 'over_picture' : (dyn.scratch ? 'scratch' : (dyn.steps ? 'steps'
@@ -703,6 +755,12 @@ const showAs: DynInspectorGroup = {
     }
 
     function collectShowAs(node, root) {
+      if (root.getAttribute('data-insp-covers') === itemsControl) {
+        var owner = foldNode(root, root.lgFoldNode);
+        if (owner && owner.children === undefined) delete node.children;
+        else if (owner) node.children = owner.children;
+        return;
+      }
       var picked = root.querySelectorAll('input[type="radio"]');
       var mode = root.lgShowMode;
       for (var i = 0; i < picked.length; i++) { if (picked[i].checked) mode = picked[i].value; }
@@ -740,13 +798,26 @@ const showAs: DynInspectorGroup = {
         var shown = initial.shown[key];
         var originalMode = shown && shown.mode === next.mode && ('scroll_s' in shown) === ('scroll_s' in next);
         var changedMode = key === 'show_as' && (stored.mode !== next.mode || (old && ('scroll_s' in old) !== ('scroll_s' in next)));
-        if (!dyn[key] || changedMode) {
-          stored = originalMode ? Object.assign({}, initial.stored[key]) : {};
+        if (changedMode) {
+          var allowed = compatibleFields[next.mode === 'slides' ? ('scroll_s' in next ? 'scroll' : 'step') : next.mode];
+          stored = Object.assign({}, originalMode ? initial.stored[key] : {}, stored);
+          Object.keys(stored).forEach(function (name) {
+            if (allowed.indexOf(name) === -1) delete stored[name];
+          });
           old = undefined;
+        } else if (!dyn[key]) {
+          stored = Object.assign({}, originalMode ? initial.stored[key] : {});
+          old = undefined;
+        } else if (key === 'show_as') {
+          stored = Object.assign({}, stored);
         }
         Object.keys(Object.assign({}, old, next)).forEach(function (fieldKey) {
           var value = next[fieldKey];
           if (old && JSON.stringify(old[fieldKey]) === JSON.stringify(value)) return;
+          // A newly revealed input has not been edited. Another inspector may already have
+          // saved its value, including trailing zero times that look like the default.
+          if (changedMode && fieldKey !== 'mode' && dyn[key] && Object.prototype.hasOwnProperty.call(dyn[key], fieldKey) &&
+              !(before[key] && Object.prototype.hasOwnProperty.call(before[key], fieldKey))) return;
           // Restoring the loaded display also restores an explicit default or missing key.
           if (originalMode && JSON.stringify(shown[fieldKey]) === JSON.stringify(value)) value = initial.stored[key][fieldKey];
           if (value === undefined) delete stored[fieldKey];
@@ -762,7 +833,29 @@ const showAs: DynInspectorGroup = {
       root.lgShownSettings = after;
     }
 
-    window.__LG_STUDIO_DYN__.group('show_as', { populate: populateShowAs, collect: collectShowAs });`,
+    window.__LG_STUDIO_DYN__.group('show_as', { populate: populateShowAs, collect: collectShowAs });
+
+    // The inspector starts immediately after the groups in the Studio island. Its catalogue
+    // rows share the save rules at options.ts:443-448,477-480 with the classic slide controls.
+    var slidesPanel = document.querySelector('[data-insp-entry="part-slides"]');
+    if (slidesPanel) Promise.resolve().then(function () {
+      var inspector = window.__LG_INSPECTOR__;
+      if (!inspector || !inspector.studio || typeof inspector.studio.selected !== 'function') return;
+      function showSteppedFields() {
+        if (slidesPanel.hidden) return;
+        var node = inspector.studio.selected();
+        if (!node) return;
+        var slides = savedShowAs(node);
+        ['content/tab-labels-when-moving-with-tabs', 'content/continue-label-on-the-last-slide',
+          'style/move-between-slides-with', 'style/next-slide-peeks-in', 'animation/auto-play-every',
+          'action/continue-goes-through-the-slides-first'].forEach(function (id) {
+          var control = slidesPanel.querySelector('[data-insp-control="part-slides/' + id + '"]');
+          if (control) control.hidden = !!slides.scroll_s || (id === 'style/next-slide-peeks-in' && !!slides.start_s);
+        });
+      }
+      inspector.on('populate', showSteppedFields);
+      showSteppedFields();
+    });`,
 };
 
 const limit: DynInspectorGroup = {
@@ -846,20 +939,27 @@ const stick: DynInspectorGroup = {
         var saved = node.props && node.props.dyn && node.props.dyn.stick;
         var to = saved && saved.to;
         if (to !== 'top' && to !== 'bottom' && to !== 'bottom_after_first') { to = 'no'; }
+        root.lgStickShown = to;
+        root.lgStickSaved = saved;
         var radios = root.querySelectorAll('[name="lg-l3-stick"]');
         for (var i = 0; i < radios.length; i++) { radios[i].checked = radios[i].value === to; }
       },
       collect: function (node, root) {
         var radios = root.querySelectorAll('[name="lg-l3-stick"]');
         for (var i = 0; i < radios.length; i++) {
-          if (radios[i].checked && radios[i].value !== 'no') {
+          if (!radios[i].checked) continue;
+          var to = radios[i].value;
+          if (to === root.lgStickShown) return;
+          if (to === 'no') {
+            if (node.props && node.props.dyn) delete node.props.dyn.stick;
+          } else {
             node.props = node.props || {};
             node.props.dyn = node.props.dyn || {};
-            node.props.dyn.stick = { to: radios[i].value };
-            return;
+            node.props.dyn.stick = Object.assign({}, node.props.dyn.stick || root.lgStickSaved, { to: to });
           }
+          root.lgStickShown = to;
+          return;
         }
-        if (node.props && node.props.dyn) { delete node.props.dyn.stick; }
       }
     });`,
 };

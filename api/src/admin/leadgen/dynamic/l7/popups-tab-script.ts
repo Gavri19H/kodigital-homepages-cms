@@ -11,6 +11,10 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   if (!root) return;
   var quote = root.getAttribute('data-l7-quote');
   var url = '/api/admin/leadgen/dyn/l7/settings?quote=' + encodeURIComponent(quote);
+  var editor = document.querySelector('#lg-quote-editor');
+  var funnel = editor && editor.getAttribute('data-funnel-public-id');
+  var studioContext = '&inspector=2&quote_id=' + encodeURIComponent(quote)
+    + (funnel ? '&funnel=' + encodeURIComponent(funnel) : '');
   var fields = root.querySelector('[data-l7-fields]');
   var rows = root.querySelector('[data-l7-rows]');
   var partRows = root.querySelector('[data-l7-parts]');
@@ -354,6 +358,22 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     partRows.hidden = false;
   }
 
+  function renderEditLink(slot, rule) {
+    slot.textContent = '';
+    if (!rule.id || !rule.popup || slot.getAttribute('data-l7-saved-popup') !== rule.popup) return;
+    // The section library's Edit link (ui-sections.ts:360) opens the Studio route in ui.ts:341.
+    var link = append(slot, 'a', 'Edit this pop-up ›');
+    link.setAttribute('href', '/admin/leadgen/sections/' + encodeURIComponent(rule.popup)
+      + '/edit?popup_rule=' + encodeURIComponent(rule.id) + studioContext);
+  }
+
+  // Drafts already have a local ID. Only a settings read or a successful Save confirms the target.
+  function markRuleSaved(rule, index) {
+    var slot = rows.children[index].querySelector('[data-l7-saved-popup]');
+    slot.setAttribute('data-l7-saved-popup', rule.popup);
+    renderEditLink(slot, rule);
+  }
+
   function renderRule(rule) {
     var row = append(rows, 'tr');
     row.setAttribute('data-l7-rule', rule.id);
@@ -362,7 +382,12 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
       return [p.section_public_id, p.name];
     }));
     var open = picker(openCell, 'popup', 'Open', choices, rule.popup, 'Pop-up no longer available');
-    open.addEventListener('change', function () { rule.popup = open.value; });
+    var editSlot = append(openCell, 'div');
+    editSlot.setAttribute('data-l7-saved-popup', '');
+    open.addEventListener('change', function () {
+      rule.popup = open.value;
+      renderEditLink(editSlot, rule);
+    });
     var shapeLabel = append(openCell, 'label', 'Shape');
     shapeLabel.className = 'form-help';
     var shape = picker(shapeLabel, 'shape', 'Shape', shapes, rule.shape || '');
@@ -491,6 +516,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     }).then(function (response) {
       if (response.ok) {
         closeCondition();
+        data.rules.forEach(markRuleSaved);
         status.textContent = 'Saved';
       } else return response.json().then(showIssues);
     }).catch(function () {
@@ -513,6 +539,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     (data.otherPlacedPopupNames || []).forEach(warnPlaced);
     renderPartPopups(data.part_popups);
     data.rules.forEach(renderRule);
+    data.rules.forEach(markRuleSaved);
     empty.hidden = data.rules.length > 0 || partRows.children.length > 0;
     if (!data.popups.length) empty.textContent = 'Set a section to Pop-up in the Studio to add a rule.';
     status.textContent = '';
