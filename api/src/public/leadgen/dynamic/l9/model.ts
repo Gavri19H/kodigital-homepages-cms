@@ -26,6 +26,7 @@ const WHILE_PAYING = ["spinner_button", "dim_form"] as const;
 const METHODS_PICKED = ["none", "wallet", "card", "paypal"] as const;
 const TOTAL_CHANGES = ["jump", "count_new_price"] as const;
 const NEW_PRICES = ["at_once", "count_down_old_price"] as const;
+const SUMMARY_LOOKS = ["lines", "boxed"] as const;
 const PRICES_SHOWN = ["per_day", "per_week", "total"] as const;
 const PARTS = [
   { key: "plans", label: "Plans", height: "--lg-space-xxl" },
@@ -108,6 +109,8 @@ export interface CheckoutProps {
     pay_button?: (typeof PAY_BUTTONS)[number];
     while_paying?: (typeof WHILE_PAYING)[number];
     payment_method_picked?: (typeof METHODS_PICKED)[number];
+    // Shown under the payment form, beside the guarantee line (walk controller.ts:2298-2300).
+    secure_line?: string;
   };
   picked_first?: string;
   picked_first_by_variant?: { label: string; product: string }[];
@@ -127,6 +130,7 @@ export interface CheckoutProps {
     discount_save_colour?: FunnelTokenRole;
     total_changes?: (typeof TOTAL_CHANGES)[number];
     new_price?: (typeof NEW_PRICES)[number];
+    summary_look?: (typeof SUMMARY_LOOKS)[number];
   };
 }
 
@@ -255,6 +259,7 @@ function readPayLook(value: unknown, issues?: DynIssue[]): CheckoutProps["pay_lo
   }
   checkFields(value, [
     "card_brand_logos", "card_fields", "legal_line_above", "messages_show", "pay_button", "while_paying", "payment_method_picked",
+    "secure_line",
   ], path, issues);
   const look: NonNullable<CheckoutProps["pay_look"]> = {};
   if (typeof value.card_brand_logos === "boolean") look.card_brand_logos = value.card_brand_logos;
@@ -278,6 +283,8 @@ function readPayLook(value: unknown, issues?: DynIssue[]): CheckoutProps["pay_lo
   else if (value.payment_method_picked !== undefined) {
     issue(issues, `${path}.payment_method_picked`, "Choose None, Wallet, Card or PayPal as the payment method picked first.");
   }
+  const secure = readText(value.secure_line, `${path}.secure_line`, issues);
+  if (secure !== undefined) look.secure_line = secure;
   return Object.keys(look).length ? look : undefined;
 }
 
@@ -288,7 +295,7 @@ function readSummaryLook(value: unknown, issues?: DynIssue[]): CheckoutProps["su
     issue(issues, path, "Choose how the order summary looks.");
     return;
   }
-  checkFields(value, ["discount_save_colour", "total_changes", "new_price"], path, issues);
+  checkFields(value, ["discount_save_colour", "total_changes", "new_price", "summary_look"], path, issues);
   const look: NonNullable<CheckoutProps["summary_look"]> = {};
   if (isFunnelTokenRole(value.discount_save_colour)) look.discount_save_colour = value.discount_save_colour;
   else if (value.discount_save_colour !== undefined) issue(issues, `${path}.discount_save_colour`, "Choose a theme colour.");
@@ -298,6 +305,9 @@ function readSummaryLook(value: unknown, issues?: DynIssue[]): CheckoutProps["su
   const newPrice = NEW_PRICES.find(choice => choice === value.new_price);
   if (newPrice) look.new_price = newPrice;
   else if (value.new_price !== undefined) issue(issues, `${path}.new_price`, "Choose Show at once or Count down from the old price.");
+  const summaryLook = SUMMARY_LOOKS.find(choice => choice === value.summary_look);
+  if (summaryLook) look.summary_look = summaryLook;
+  else if (value.summary_look !== undefined) issue(issues, `${path}.summary_look`, "Choose Lines or Boxed for the order summary.");
   return Object.keys(look).length ? look : undefined;
 }
 

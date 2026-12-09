@@ -13,7 +13,7 @@ import type { AddonSettings, OneTapHost, OneTapPack } from "./onetap";
 import type { PaymentEngine } from "./pack-payment";
 import { pickedProduct, renderPlans, type CheckoutProps } from "./plans";
 import { productPrice, type OfferAnswer, type OfferProduct } from "./price";
-import { appendElement, checkoutPart, installDiscountColour, installStyle } from "./style";
+import { appendElement, checkoutPart, installDiscountColour, installStyle, installSummaryLook } from "./style";
 import type { SummarySettings } from "./summary";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
@@ -153,7 +153,9 @@ runtime.register("l9", {
 });
 
 function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTapPack): void {
-  const props = comp.props as CheckoutProps & SummarySettings & AddonSettings & { texts?: { retry?: string; no_offer?: string } };
+  const props = comp.props as CheckoutProps & SummarySettings & AddonSettings & {
+    texts?: { retry?: string; no_offer?: string }; pay_look?: { secure_line?: string };
+  };
   const source = props.source;
   // The engine visits every Checkout host at boot, including hidden screens.
   const state = source && subscribe(source, host, render);
@@ -167,6 +169,8 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
   const index = Number(section.dataset.lgIndex);
   const picker = addon && state ? addon.picker(state, host, index, render) : undefined;
   const { show } = props;
+  const secureLine = show.payment && props.pay_look?.secure_line;
+  if (props.summary_look?.summary_look || secureLine) installSummaryLook(host, props.summary_look?.summary_look);
   const variantLabel = engine.config.variant_label;
   payment.observeOffer(host, index, state);
   const active = () => entered.has(index);
@@ -292,6 +296,8 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
         };
       }
       const slot = show.payment && checkoutPart(host, "pay");
+      const secure = slot && secureLine && format(secureLine);
+      if (secure && secure.trim()) checkoutPart(host, "secure", secure);
       const line = show.guarantee && format((props.texts && props.texts.guarantee) || "");
       if (line && line.trim()) checkoutPart(host, "guarantee", line);
       if (slot && current() && total && product && price) {

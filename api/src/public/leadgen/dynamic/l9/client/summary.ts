@@ -14,6 +14,7 @@ export type SummarySettings = {
     discount_save_colour?: FunnelTokenRole;
     total_changes?: "jump" | "count_new_price";
     new_price?: "at_once" | "count_down_old_price";
+    summary_look?: "lines" | "boxed";
   };
 };
 export type SummaryAmount = { kind: "line" | "discount" | "daily" | "total"; amount: string };

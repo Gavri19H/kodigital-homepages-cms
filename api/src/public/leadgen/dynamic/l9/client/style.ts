@@ -88,6 +88,21 @@ export function installDiscountColour(host: HTMLElement, colour: FunnelTokenRole
   sheet.textContent = `${part} [data-l9-discount] [data-l9-amount],${part} [data-l9-save]{color:${role(colour)}}`;
 }
 
+// Summary look (Lines / Boxed) and the secure line under the payment, installed only for a Checkout that stores them.
+export function installSummaryLook(host: HTMLElement, look: string | undefined): void {
+  if (look) host.setAttribute("data-l9-summary-look", look);
+  if (document.getElementById("lg-l9-summary-look")) return;
+  const sheet = appendElement(document.head, "style");
+  sheet.setAttribute("id", "lg-l9-summary-look");
+  // The lock and the muted line follow walk controller.ts:2298-2300 (#paymentSecurity), in theme roles.
+  sheet.textContent = `
+[data-l9-summary-look=boxed] [data-l9-summary]{padding:var(--lg-space-md);border:1px solid ${role("border")};border-radius:var(--lg-radius-md);background:${role("card_background")};color:var(--lg-dyn-ink-on-card_background,inherit)}
+[data-l9-summary-look=lines] [data-l9-summary] > :not(:last-child){padding-block-end:var(--lg-space-sm);border-bottom:thin solid ${role("border")}}
+[data-l9-secure]{overflow-wrap:anywhere;text-align:center;font-size:.875em;color:var(--lg-dyn-ink-checkout-secondary,${role("text_muted")})}
+[data-l9-secure]::before{content:"\\1F512\\FE0E";margin-inline-end:var(--lg-space-xs)}
+`;
+}
+
 export function installPlanBadgeStyle(): void {
   if (document.getElementById("lg-plan-badge-style")) return;
   const sheet = appendElement(document.head, "style");
