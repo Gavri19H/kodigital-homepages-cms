@@ -119,7 +119,7 @@ export const groups: DynOptionGroupDef[] = [
   {
     lane: "l2",
     key: L2_KEYS.numberLook,
-    forTypes: ["NumberInputQuestion"],
+    forTypes: ["NumberInputQuestion", "CurrencyInputQuestion"],
     packs: ["l2-units"],
     validate(value) {
       const result = readLook(value);
@@ -128,6 +128,11 @@ export const groups: DynOptionGroupDef[] = [
     project(value) {
       const result = readLook(value);
       return "code" in result ? undefined : result;
+    },
+    serverAttrs(value, node): Record<string, string> {
+      if (node.type !== "CurrencyInputQuestion") return {};
+      const result = readLook(value);
+      return "look" in result && result.look === "big" ? { "data-l2-look": result.look } : {};
     },
   },
 ];

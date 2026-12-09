@@ -200,8 +200,8 @@ it("saves the Shapes radios through the theme manager and reads the stored look 
     document, fetch, window: { location: { hash: "", reload }, addEventListener: vi.fn() },
   });
   form.fire("submit");
-  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
-  expect(fetch).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(fetch.mock.calls.map(([, init]) => init.method)).toEqual(["PATCH", "POST"]));
+  expect(reload).not.toHaveBeenCalled(); // L8b-01: no reload after theme save (contract C6, L8b-23)
   const [url, init] = fetch.mock.calls[0]!;
   // R6: the form also sends the selected-card controls, left at their off values.
   const sent = { ...settings, ...CARD_SELECTED_DEFAULTS };

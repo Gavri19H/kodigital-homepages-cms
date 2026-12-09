@@ -1,6 +1,17 @@
+import type { ChoiceLook as BaseChoiceLook } from "./types";
+
 // The answer-layout option key. Kept out of L2_KEYS (types.ts) so the packs
 // that read L2_KEYS build byte-identical.
 export const CHOICE_LOOK_KEY = "choice_look";
+
+export type AnswerLook = "list_circles" | "picture_right" | "list_ticks" | "side_by_side" | "stacked" | "big_cards" | "pills";
+export type ChoiceLook = BaseChoiceLook & { look?: AnswerLook };
+
+// Pills and side-by-side use the existing part presentation. Car looks keep
+// their original attribute, including the circle list shared by both pickers.
+export function choiceLookAttribute({ car_look, look }: ChoiceLook): string | undefined {
+  return car_look ?? (look === "pills" || look === "side_by_side" ? undefined : look);
+}
 
 // Only the buttons are answer slots. The Other select contains nested options
 // with data-lg-choice, and vehicle year buttons acquire their value after boot.
@@ -20,6 +31,19 @@ export function choiceLookCss(): string {
   const sub = "[data-l2-subtitles]>[data-lg-choice]";
   const list = '[data-component-type][data-l2-look="list_circles"]';
   const row = `${list} > button[data-lg-choice]`;
+  const ticks = '[data-component-type][data-l2-look="list_ticks"]';
+  const tickRow = `${ticks} > button[data-lg-choice]`;
+  // A placed icon can give a button its own flex direction and order. Keep
+  // the new lists horizontal with the selection marker ahead of the icon.
+  const mediaRow = `[data-l2-place]:not([data-lg-vehicle]):is(${list},${ticks}) > button[data-lg-choice]:not([hidden])`;
+  // Place the media in its own column so even a button's bare text stays in
+  // the label column. The same grid accommodates card titles and subtitles.
+  const picture = `${group}[data-component-type][data-l2-look="picture_right"]`;
+  const pictureRow = `${picture} > button:is(.lg-btn-answer,.lg-card)[data-lg-choice]:not([hidden])`;
+  const markedPicture = `${pictureRow}:has(> .lg-check-hollow,> .lg-card-check)`;
+  const media = ":is(.lg-card-img,.lg-card-img-placeholder,.lg-card-icon,.lg-l2-media)";
+  const subtitle = ":is(.lg-card-desc,.lg-tscard-subtitle,.lg-l2-sub)";
+  const markers = ":is(.lg-check-hollow,.lg-check-badge,.lg-card-check,.lg-card-logo)";
   const brand = "var(--lg-dyn-role-brand_primary,var(--lg-role-brand_primary,var(--lg-primary,currentColor)))";
   // The ring separates the brand dot from a selected answer with the same fill.
   const card = "var(--lg-dyn-role-card_background,var(--lg-role-card_background,var(--lg-card,transparent)))";
@@ -28,16 +52,39 @@ export function choiceLookCss(): string {
   const hidden = "[data-l2-label=hidden]";
   return `
 .lg-label:has(+${hidden},+*>${hidden},+[data-l2-choice-units]+${hidden}),.lg-label:has(+${group}[data-l2-label=hidden]){position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-${row}:not([hidden]),${list} > button[data-lg-other-trigger]:not([hidden]){grid-column:1 / -1;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:var(--lg-space-sm,.5rem);min-height:2.75rem;padding:.5rem .75rem;text-align:start}
-${row} > :is(.lg-check-hollow,.lg-check-badge,.lg-card-check,.lg-card-logo){position:absolute;visibility:hidden}
-${row}::before{content:"";box-sizing:border-box;flex:none;width:1em;height:1em;border:2px solid var(--lg-dyn-role-border,var(--lg-role-border,var(--lg-border,currentColor)));border-radius:50%}
-${row}[aria-checked="true"]::before{border-color:${brand};background-color:${brand};box-shadow:inset 0 0 0 2px ${card}}
+${row}:not([hidden]),${tickRow}:not([hidden]),${list} > button[data-lg-other-trigger]:not([hidden]),${picture} > button[data-lg-other-trigger]:not([hidden]){grid-column:1 / -1;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:var(--lg-space-sm,.5rem);min-height:2.75rem;padding:.5rem .75rem;text-align:start}
+${mediaRow}{flex-direction:row}
+${mediaRow}::before{order:-2}
+${row} > ${markers},${tickRow} > ${markers}{position:absolute;visibility:hidden}
+${row}::before,${tickRow}::before{content:"";box-sizing:border-box;flex:none;width:1em;height:1em;border:2px solid var(--lg-dyn-role-border,var(--lg-role-border,var(--lg-border,currentColor)));border-radius:50%}
+${tickRow}::before{order:-2;border-radius:0}
+${row}[aria-checked="true"]::before,${tickRow}[aria-checked="true"]::before{border-color:${brand};background-color:${brand};box-shadow:inset 0 0 0 2px ${card}}
+${tickRow}[aria-checked="true"]::before{content:"✓" / "";display:grid;place-content:center;line-height:1;color:var(--lg-dyn-role-button_primary_text,var(--lg-role-button_primary_text,${card}));box-shadow:0 0 0 1px ${card}}
+
+${pictureRow}{
+  grid-column:1 / -1;display:grid;grid-template-columns:[label] minmax(0,1fr) [media] auto;grid-template-rows:auto;
+  align-content:center;align-items:center;justify-items:left;gap:0 var(--lg-space-sm,.5rem);
+  box-sizing:border-box;width:100%;min-width:0;min-height:2.75rem;padding:.5rem .75rem;text-align:left
+}
+${pictureRow}:dir(rtl){grid-template-columns:[media] auto [label] minmax(0,1fr)}
+${markedPicture}{grid-template-columns:[mark] auto [label] minmax(0,1fr) [media] auto}
+${markedPicture}:dir(rtl){grid-template-columns:[media] auto [label] minmax(0,1fr) [mark] auto}
+${pictureRow} > :is(.lg-check-hollow,.lg-check-badge,.lg-card-check){grid-column:mark;grid-row:1 / -1;position:static}
+${pictureRow}:has(> ${subtitle}){grid-template-rows:auto auto}
+${pictureRow} > :is(.lg-card-title,.lg-tscard-title,.lg-card-desc,.lg-tscard-subtitle,.lg-l2-sub){grid-column:label;min-width:0;text-align:left}
+${pictureRow} > ${media}{
+  grid-column:media;grid-row:1 / -1;justify-self:right;position:relative;inset:auto;z-index:auto;opacity:initial;
+  box-sizing:border-box;width:var(--lg-l2-size,2rem);height:var(--lg-l2-size,2rem);max-width:100%;max-height:none;margin:0;padding:0
+}
+${pictureRow} > .lg-card-icon > svg,${pictureRow} > .lg-l2-media > :is(img,svg){width:100%;height:100%;object-fit:contain}
+.lg-yesno[data-l2-look="stacked"] > button[data-lg-choice]{grid-column:1 / -1;width:100%}
+.lg-answer-group.lg-yesno[data-l2-look="big_cards"] > button[data-lg-choice]{display:flex;align-items:center;justify-content:center;min-height:8.75rem;text-align:center}
 @media (max-width:${PHONE_MAX}){
 ${cols}{grid-template-columns:repeat(var(--lg-l2-phone-cols),minmax(0,1fr))}
 ${cols}>*{grid-column-start:auto;grid-column-end:auto}
 ${group}[data-l2-phone-cols="1"]{--lg-l2-phone-cols:1}
 ${group}[data-l2-phone-cols="2"]{--lg-l2-phone-cols:2}
-${list}[data-l2-phone-cols="2"] > button[data-lg-choice]{grid-column:auto}
+${list}[data-l2-phone-cols="2"] > button[data-lg-choice],${ticks}[data-l2-phone-cols="2"] > button[data-lg-choice],${picture}[data-l2-phone-cols="2"] > button:is(.lg-btn-answer,.lg-card)[data-lg-choice]:not([hidden]){grid-column:auto}
 }
 ${sub}:has(>.lg-l2-sub){flex-wrap:wrap}
 ${sub}>.lg-l2-sub{display:block;flex-basis:100%;font-size:.85em;font-weight:400;color:var(--lg-dyn-role-text_muted,var(--lg-role-text_muted,inherit))}

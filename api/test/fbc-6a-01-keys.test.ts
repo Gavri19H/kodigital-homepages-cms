@@ -2,8 +2,8 @@ import { expect, it } from "vitest";
 import { KEYS_6A } from "../src/public/leadgen/dynamic/keys/6a";
 
 it("exports the stored ids in TSV order with their exact records and paths", () => {
-  // contract A17, L6a-08
-  expect(KEYS_6A).toHaveLength(47);
+  // contract ENGINE-EXT L1-G4-9, L6a-36
+  expect(KEYS_6A).toHaveLength(48);
   expect(KEYS_6A.map(({ id, record, path }) => [id, record, path])).toEqual([
     ["K6a-01", "part", "props.dyn.spacing.space_above_below"],
     ["K6a-03", "part", "props.dyn.text_look.weight"],
@@ -52,6 +52,8 @@ it("exports the stored ids in TSV order with their exact records and paths", () 
     ["K6a-48", "quote-area:flow", "screens[].background_role"],
     ["K6a-49", "quote-area:flow", "screens[].background_media"],
     ["K6a-50", "part", "props.dyn.label_for_input"],
+    // contract ENGINE-EXT L1-G4-9, L6a-36
+    ["K6a-51", "part-type:CardPanel", "props.background"],
   ]);
 });
 
@@ -61,7 +63,8 @@ it("omits the dropped ids and retains the transition value extension", () => {
     expect(ids).not.toContain(dropped);
   }
   for (const key of KEYS_6A) {
-    expect(key.status, key.id).toBe(key.id === "K6a-25" ? "value" : "new");
+    // contract ENGINE-EXT L1-G4-9, L6a-36
+    expect(key.status, key.id).toBe(["K6a-25", "K6a-51"].includes(key.id) ? "value" : "new");
   }
 });
 

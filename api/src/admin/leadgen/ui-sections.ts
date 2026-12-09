@@ -202,6 +202,90 @@ const LG_SECTIONS_STYLES = `
 ${SECTION_STUDIO_STYLES}
 `;
 
+const SECTION_LIST_STYLES = `
+.lg-section-filters{align-items:center;flex-wrap:wrap;max-width:100%}
+.lg-section-filters select{width:auto;max-width:100%}
+.lg-section-used{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+.lg-section-used .btn{border-radius:999px}
+.lg-section-placement{margin:auto;width:min(30rem,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;color:var(--c-text)}
+.lg-section-placement::backdrop{background:rgba(0,0,0,.35)}
+.lg-section-placement h2{margin:0 0 4px}
+.lg-section-placement-name{margin:0 0 16px;color:var(--c-muted)}
+.lg-section-placement-modes{min-width:0;border:0;padding:0;margin:0 0 16px}
+.lg-section-placement-modes .btn{margin:0 0 6px;justify-content:flex-start;text-align:left}
+.lg-section-placement-modes .btn:has(:checked){background:var(--c-primary-light);border-color:var(--c-primary)}
+.lg-section-placement-modes input{accent-color:var(--c-primary);flex:none}
+.lg-section-placement-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px}
+.lg-section-placement-actions .btn:disabled{opacity:.55;cursor:default}
+#lg-section-place-error{white-space:pre-line}
+`;
+
+interface PlacementFunnelChoice {
+  quote_id: string;
+  quote_name: string;
+  funnel_id: string;
+  funnel_name: string;
+}
+
+async function placementFunnelChoices(db: D1Database): Promise<PlacementFunnelChoice[] | null> {
+  try {
+    const result = await db.prepare(
+      `SELECT q.public_id AS quote_id, q.quote_name, f.public_id AS funnel_id, f.funnel_name
+         FROM leadgen_quotes q JOIN leadgen_funnels f ON f.quote_id = q.id
+        ORDER BY q.updated_at DESC, q.id DESC, f.id ASC`,
+    ).all<PlacementFunnelChoice>();
+    return result.results ?? [];
+  } catch {
+    return null;
+  }
+}
+
+function renderSectionPlacementDialog(funnels: PlacementFunnelChoice[] | null): string {
+  const groups = new Map<string, { name: string; options: string[] }>();
+  for (const funnel of funnels ?? []) {
+    let group = groups.get(funnel.quote_id);
+    if (!group) {
+      group = { name: funnel.quote_name, options: [] };
+      groups.set(funnel.quote_id, group);
+    }
+    group.options.push(`<option value="${escapeHtml(funnel.funnel_id)}">${escapeHtml(funnel.funnel_name)}</option>`);
+  }
+  const options = Array.from(groups, ([id, group]) =>
+    `<optgroup label="${escapeHtml(group.name)}" data-quote-id="${escapeHtml(id)}">${group.options.join("")}</optgroup>`,
+  ).join("");
+  return `
+<dialog id="lg-section-place" class="card lg-section-placement" aria-labelledby="lg-section-place-title" aria-describedby="lg-section-place-name">
+  <h2 id="lg-section-place-title" class="card-title" tabindex="-1" autofocus>Copy into a funnel</h2>
+  <p id="lg-section-place-name" class="lg-section-placement-name"></p>
+  <form>
+    <div id="lg-section-place-choices">
+      <div class="form-group">
+        <label class="form-label" for="lg-section-place-funnel">Funnel</label>
+        <select id="lg-section-place-funnel" class="form-select" required disabled${funnels === null ? " data-load-failed" : ""}>
+          <option value="">Choose a funnel</option>${options}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="lg-section-place-page">Put it</label>
+        <select id="lg-section-place-page" class="form-select" required disabled></select>
+      </div>
+      <fieldset id="lg-section-place-mode" class="lg-section-placement-modes">
+        <legend class="form-label">Add it as</legend>
+        <label class="btn btn-secondary"><input type="radio" name="placement-mode" value="copy" checked> A copy for this funnel</label>
+        <label class="btn btn-secondary"><input type="radio" name="placement-mode" value="same"> The same section (changes reach every funnel)</label>
+      </fieldset>
+    </div>
+    <p id="lg-section-place-status" role="status"></p>
+    <p id="lg-section-place-error" class="form-error" role="alert" hidden></p>
+    <div class="lg-section-placement-actions">
+      <button id="lg-section-place-retry" type="button" class="btn btn-secondary" hidden>Try again</button>
+      <button id="lg-section-place-cancel" type="button" class="btn btn-secondary">Cancel</button>
+      <button id="lg-section-place-add" type="submit" class="btn btn-primary" disabled>Add</button>
+    </div>
+  </form>
+</dialog>`;
+}
+
 // ---------------------------------------------------------------------------
 // List page (03 §9.3)
 // ---------------------------------------------------------------------------
@@ -274,7 +358,8 @@ function renderSectionListRow(s: SectionListItem): string {
   <td class="lg-num" data-metric="validation_error_rate"><span class="skel" aria-hidden="true"></span></td>
   <td><div class="table-actions">
     <a href="/admin/leadgen/sections/${escapeHtml(s.public_id)}/edit" class="btn btn-sm btn-secondary">Edit</a>
-    ${renderKebabOpen(name)}<button type="button" class="lg-kebab-item" role="menuitem" data-section-duplicate="${escapeHtml(s.public_id)}" data-entity-name="${name}">Duplicate</button>
+    ${renderKebabOpen(name)}<button type="button" class="lg-kebab-item" role="menuitem" data-section-place="${escapeHtml(s.public_id)}" data-entity-name="${name}" aria-haspopup="dialog">Copy into a funnel…</button>
+    <button type="button" class="lg-kebab-item" role="menuitem" data-section-duplicate="${escapeHtml(s.public_id)}" data-entity-name="${name}">Duplicate</button>
     <button type="button" class="lg-kebab-item" role="menuitem" data-section-usage="${escapeHtml(s.public_id)}" aria-expanded="false">Usage</button>
     ${archiveOrReactivate}
     <button type="button" class="lg-kebab-item lg-kebab-danger" role="menuitem" data-section-delete="${escapeHtml(s.public_id)}" data-entity-name="${name}">Delete</button>${KEBAB_CLOSE}
@@ -286,7 +371,7 @@ function renderSectionListRow(s: SectionListItem): string {
 }
 
 function renderSectionsToolbar(
-  filters: { search: string; activity: string; vertical: string; status: string },
+  filters: { search: string; activity: string; vertical: string; status: string; used: string },
   verticals: string[],
   activities: string[],
   dateWindow: DateWindow,
@@ -296,13 +381,25 @@ function renderSectionsToolbar(
     values
       .map((v) => `<option value="${escapeHtml(v)}"${v === selected ? " selected" : ""}>${escapeHtml(v)}</option>`)
       .join("");
+  function usedChip(value: string, label: string): string {
+    const next = new URLSearchParams(currentQuery);
+    next.delete("page");
+    if (value === "") next.delete("used");
+    else next.set("used", value);
+    const active = filters.used === value;
+    return `<a href="?${escapeHtml(next.toString())}" class="btn btn-sm ${active ? "btn-primary" : "btn-outline"}"${active ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
+  }
   return `<div class="toolbar">
   <a href="/admin/leadgen/sections/new" class="btn btn-primary" data-create-section>+ Create a Section</a>
   <div class="toolbar-search"><input type="search" name="search" class="form-input" placeholder="Search sections…" value="${escapeHtml(filters.search)}" aria-label="Search sections" /></div>
-  <div class="toolbar-filters">
+  <div class="toolbar-filters lg-section-filters">
     <select name="activity" class="form-select" aria-label="Activity"><option value="">All activities</option>${options(activities, filters.activity)}</select>
     <select name="vertical" class="form-select" aria-label="Vertical"><option value="">All verticals</option>${options(verticals, filters.vertical)}</select>
     <select name="status" class="form-select" aria-label="Status"><option value="">All statuses</option><option value="active"${filters.status === "active" ? " selected" : ""}>active</option><option value="archived"${filters.status === "archived" ? " selected" : ""}>archived</option></select>
+    <div class="lg-section-used" role="group" aria-labelledby="lg-section-used-label">
+      <span id="lg-section-used-label">Used</span>
+      ${usedChip("", "Anywhere")}${usedChip("live", "In a live funnel")}${usedChip("none", "Not used")}
+    </div>
   </div>
   ${renderDateWindowControl(dateWindow, currentQuery)}
 </div>`;
@@ -526,12 +623,226 @@ const SECTION_LIST_SCRIPT = `
 }());
 `;
 
+const SECTION_PLACEMENT_SCRIPT = `
+(function () {
+  var dialog = document.getElementById('lg-section-place');
+  var form = dialog.querySelector('form');
+  var name = document.getElementById('lg-section-place-name');
+  var choices = document.getElementById('lg-section-place-choices');
+  var funnel = document.getElementById('lg-section-place-funnel');
+  var page = document.getElementById('lg-section-place-page');
+  var mode = document.getElementById('lg-section-place-mode');
+  var status = document.getElementById('lg-section-place-status');
+  var error = document.getElementById('lg-section-place-error');
+  var retry = document.getElementById('lg-section-place-retry');
+  var cancel = document.getElementById('lg-section-place-cancel');
+  var add = document.getElementById('lg-section-place-add');
+  var sectionId, returnFocus, retryLoad;
+  var revision = 0;
+  var placementTarget = null;
+  var checking = false;
+  var completed = false;
+
+  function request(path, fallback, payload, tag) {
+    var options = { credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
+    if (payload) {
+      options.method = 'POST';
+      options.headers['Content-Type'] = 'application/json';
+      options.headers['If-Match'] = tag;
+      options.body = JSON.stringify(payload);
+    }
+    return fetch('/api/admin/leadgen' + path, options).then(function (response) {
+      return response.json().catch(function () { return null; }).then(function (body) {
+        if (response.ok && body) { return body; }
+        var fields = (body && body.fields) || {};
+        var messages = Object.keys(fields).map(function (key) { return fields[key]; });
+        var message = new Error(messages.length ? messages.join('\\n') : ((body && body.error) || fallback));
+        message.refused = response.status >= 400 && response.status < 500;
+        message.refreshPages = Boolean(fields.page || fields.funnel);
+        throw message;
+      });
+    });
+  }
+
+  function setError(message, load) {
+    error.textContent = message;
+    error.hidden = !message;
+    retryLoad = load;
+    retry.hidden = !load;
+  }
+
+  function option(parent, value, label) {
+    var item = document.createElement('option');
+    item.value = value;
+    item.textContent = label;
+    parent.appendChild(item);
+  }
+
+  function resetSelect(select, label) {
+    select.textContent = '';
+    select.disabled = true;
+    option(select, '', label);
+  }
+
+  function setChecking(value) {
+    checking = value;
+    funnel.disabled = value;
+    page.disabled = value || !placementTarget;
+    mode.disabled = value;
+    cancel.disabled = value;
+    add.disabled = value || !placementTarget || !page.value;
+  }
+
+  function selectedFunnel() {
+    return funnel.options[funnel.selectedIndex];
+  }
+
+  function quotePath(target) {
+    return '/quotes/' + encodeURIComponent(target.parentNode.getAttribute('data-quote-id'));
+  }
+
+  function readFunnel(target) {
+    return request(quotePath(target) + '/structure?placement=1', 'Could not load pages.').then(function (body) {
+      for (var i = 0; i < body.funnels.length; i++) {
+        var item = body.funnels[i];
+        if (item.public_id === target.value) { return item; }
+      }
+      return null;
+    });
+  }
+
+  function showPages(item) {
+    item.active_variant_pages.forEach(function (entry, index) {
+      var number = index + 1;
+      var label = 'Page ' + number;
+      if (entry.name && entry.name !== label) { label += ' · ' + entry.name; }
+      option(page, String(number), label);
+    });
+    option(page, 'new', 'A new page at the end');
+    page.disabled = false;
+  }
+
+  function loadPages() {
+    var wanted = ++revision;
+    var target = selectedFunnel();
+    placementTarget = null;
+    add.disabled = true;
+    setError('');
+    resetSelect(page, target.value ? 'Choose a page' : 'Choose a funnel first');
+    status.textContent = target.value ? 'Loading pages…' : '';
+    if (!target.value) { return; }
+    readFunnel(target).then(function (item) {
+      if (wanted !== revision || !dialog.open) { return; }
+      status.textContent = '';
+      if (!item) { setError('This funnel is no longer available. Choose another funnel.'); }
+      else if (!item.pages_tag) { setError('This funnel has no active version.', loadPages); }
+      else { placementTarget = item; showPages(item); }
+    }).catch(function () {
+      if (wanted !== revision || !dialog.open) { return; }
+      status.textContent = '';
+      setError('Could not load pages.', loadPages);
+    });
+  }
+
+  function liveSites(target) {
+    return request('/funnels/' + encodeURIComponent(target.value) + '?live_sites=1', 'Could not check live sites.').then(function (body) {
+      if (!Array.isArray(body.live_sites) || !body.live_sites.every(function (site) { return typeof site === 'string' && site.trim(); })) {
+        throw new Error('Could not check live sites.');
+      }
+      return body.live_sites;
+    });
+  }
+
+  document.addEventListener('click', function (event) {
+    var trigger = event.target.closest && event.target.closest('[data-section-place]');
+    if (!trigger || dialog.open || completed) { return; }
+    var menu = trigger.closest('[data-kebab-menu]');
+    returnFocus = menu && document.querySelector('[data-kebab-target="' + menu.id + '"]');
+    if (window.lgCloseKebabs) { window.lgCloseKebabs(); }
+    sectionId = trigger.getAttribute('data-section-place');
+    name.textContent = trigger.getAttribute('data-entity-name');
+    ++revision;
+    placementTarget = null;
+    form.reset();
+    funnel.disabled = funnel.options.length === 1;
+    add.disabled = true;
+    resetSelect(page, 'Choose a funnel first');
+    status.textContent = '';
+    setError('');
+    if (funnel.hasAttribute('data-load-failed')) {
+      setError('Could not load funnels.', function () { window.location.reload(); });
+    } else if (funnel.disabled) {
+      status.textContent = 'There are no funnels to add this section to.';
+    }
+    dialog.showModal();
+  });
+  funnel.addEventListener('change', loadPages);
+  page.addEventListener('change', function () { add.disabled = !page.value; setError(''); });
+  mode.addEventListener('change', function () { if (!retryLoad) { setError(''); } });
+  retry.addEventListener('click', function () { if (retryLoad) { retryLoad(); } });
+  cancel.addEventListener('click', function () { dialog.close(); });
+  dialog.addEventListener('cancel', function (event) { if (checking) { event.preventDefault(); } });
+  dialog.addEventListener('close', function () {
+    if (dialog.open) { return; }
+    if (completed) { window.location.reload(); return; }
+    if (returnFocus) { returnFocus.focus(); }
+  });
+
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (checking || completed || !placementTarget || add.disabled) { return; }
+    var target = selectedFunnel();
+    var position = page.value === 'new' ? 'new' : Number(page.value);
+    var placementMode = mode.querySelector('input:checked').value;
+    var sent = false;
+    setError('');
+    setChecking(true);
+    status.textContent = 'Checking the funnel…';
+    liveSites(target).then(function (sites) {
+      if (sites.length && !window.confirm('This funnel is live on ' + sites.join(', ') + '. Add anyway?')) {
+        status.textContent = '';
+        setChecking(false);
+        add.focus();
+        return;
+      }
+      sent = true;
+      status.textContent = 'Adding section…';
+      return request('/funnels/' + encodeURIComponent(target.value) + '/place-section', 'Could not add the section.', {
+        section_id: sectionId, page: position, as: placementMode
+      }, placementTarget.pages_tag).then(function (body) {
+        var confirmation = body.section.name + ' added to page ' + body.page + ' of ' + target.textContent + '.';
+        completed = true;
+        choices.hidden = true;
+        add.hidden = true;
+        cancel.textContent = 'Done';
+        cancel.disabled = false;
+        checking = false;
+        status.textContent = confirmation;
+        cancel.focus();
+      });
+    }).catch(function (failure) {
+      status.textContent = '';
+      if (failure.refreshPages) { placementTarget = null; }
+      setChecking(false);
+      if (sent && !failure.refused) {
+        setError('Could not confirm the placement. Check the funnel before trying again.');
+      } else {
+        setError(sent ? failure.message : 'Could not check the funnel. Try Add again.', failure.refreshPages ? loadPages : null);
+      }
+      if (failure.refreshPages) { retry.focus(); }
+      else { add.focus(); }
+    });
+  });
+}());
+`;
+
 export async function leadgenSectionsListPage(c: UiContext): Promise<Response> {
   const page = pageParam(c);
   const search = c.req.query("search")?.trim() ?? "";
   const activity = c.req.query("activity")?.trim() ?? "";
   const vertical = c.req.query("vertical")?.trim() ?? "";
   const status = c.req.query("status")?.trim() ?? "";
+  const used = c.req.query("used") ?? "";
   const timeframe = resolveDateWindow({ range: c.req.query("range"), from: c.req.query("from"), to: c.req.query("to") });
   const currentQuery = new URL(c.req.url).searchParams;
 
@@ -541,14 +852,15 @@ export async function leadgenSectionsListPage(c: UiContext): Promise<Response> {
   if (activity !== "") qs.set("activity", activity);
   if (vertical !== "") qs.set("vertical", vertical);
   if (status !== "") qs.set("status", status);
+  if (used !== "") qs.set("used", used);
   const query = qs.toString();
 
-  const listed = await apiJson<ListBody<SectionListItem>>(
-    c.env,
-    `/api/admin/leadgen/sections${query === "" ? "" : `?${query}`}`,
-  );
-  const verticalsRes = await apiJson<{ items: string[] }>(c.env, "/api/admin/leadgen/verticals");
-  const activitiesRes = await apiJson<{ items: string[] }>(c.env, "/api/admin/leadgen/activities");
+  const [listed, verticalsRes, activitiesRes, funnels] = await Promise.all([
+    apiJson<ListBody<SectionListItem>>(c.env, `/api/admin/leadgen/sections${query === "" ? "" : `?${query}`}`),
+    apiJson<{ items: string[] }>(c.env, "/api/admin/leadgen/verticals"),
+    apiJson<{ items: string[] }>(c.env, "/api/admin/leadgen/activities"),
+    placementFunnelChoices(c.env.DB),
+  ]);
 
   const items = listed.ok ? listed.body.items : [];
   const paging: Paging = listed.ok ? listed.body.paging : EMPTY_PAGING;
@@ -568,7 +880,7 @@ export async function leadgenSectionsListPage(c: UiContext): Promise<Response> {
 
   const content = `${renderLeadgenTabs("sections", dateWindowSuffix(timeframe))}
 ${loadErrorHtml}
-${renderSectionsToolbar({ search, activity, vertical, status }, verticalsRes.ok ? verticalsRes.body.items : [], activitiesRes.ok ? activitiesRes.body.items : [], timeframe, currentQuery)}
+${renderSectionsToolbar({ search, activity, vertical, status, used }, verticalsRes.ok ? verticalsRes.body.items : [], activitiesRes.ok ? activitiesRes.body.items : [], timeframe, currentQuery)}
 <div class="card">
   <div class="table-wrapper">
     <table class="table table--sticky-edges leadgen-sections-list" aria-label="Sections list" data-lg-analytics data-analytics-url-prefix="/api/admin/leadgen/sections/" data-analytics-from="${escapeHtml(timeframe.from)}" data-analytics-to="${escapeHtml(timeframe.to)}">
@@ -577,7 +889,8 @@ ${renderSectionsToolbar({ search, activity, vertical, status }, verticalsRes.ok 
     </table>
   </div>
 </div>
-${renderListPager({ page: paging.page, per_page: paging.page_size, total: paging.total }, { search, activity, vertical, status, ...dateWindowParams(timeframe) })}`;
+${renderSectionPlacementDialog(funnels)}
+${renderListPager({ page: paging.page, per_page: paging.page_size, total: paging.total }, { search, activity, vertical, status, used, ...dateWindowParams(timeframe) })}`;
 
   return c.html(
     leadgenPageShell({
@@ -585,8 +898,8 @@ ${renderListPager({ page: paging.page, per_page: paging.page_size, total: paging
       userEmail: branding(c).userEmail,
       conversionsUiEnabled: branding(c).conversionsUiEnabled,
       content,
-      styles: LG_SECTIONS_STYLES + LG_DATE_WINDOW_STYLES,
-      scripts: kebabMenuScript + SECTION_LIST_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT,
+      styles: LG_SECTIONS_STYLES + SECTION_LIST_STYLES + LG_DATE_WINDOW_STYLES,
+      scripts: kebabMenuScript + SECTION_LIST_SCRIPT + SECTION_PLACEMENT_SCRIPT + listFilterScript + LG_DATE_WINDOW_SCRIPT,
     }),
   );
 }

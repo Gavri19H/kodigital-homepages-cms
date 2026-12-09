@@ -1,0 +1,100 @@
+import { isFunnelTokenRole, type FunnelTokenRole } from "../../designs/theme";
+import { isSafeLinkUrl } from "../l2/shared/linked-words";
+
+export type LegalLink = { label: string } & (
+  | { to: "site_page"; page: string }
+  | { to: "site_page"; url: string }
+  | { to: "popup"; popup: string }
+  | { to: "text_popup"; text: string }
+);
+
+export interface LegalSettings {
+  links?: LegalLink[];
+  link_colour?: FunnelTokenRole;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasText(value: unknown, limit: number): value is string {
+  return typeof value === "string" && value.trim() !== "" && [...value].length <= limit;
+}
+
+export function isLegalWebUrl(value: unknown, safeHref: RegExp): value is string {
+  // K6b-31 also allows HTTP. Apply linked-words.ts:3's host and control-character
+  // checks to either scheme, keeping the author's original address for navigation.
+  return hasText(value, 500) && /^https?:\/\//i.test(value) && safeHref.test(value)
+    && isSafeLinkUrl(value.replace(/^http:/i, "https:"));
+}
+
+function invalid(path: string, message: string) {
+  return { path, code: "invalid_legal", message };
+}
+
+// Follow l2/tick-box.ts:25–63 for word matching, row limits, one destination and pop-up IDs.
+function readLink(
+  row: unknown, path: string, html: unknown, pageTypes: ReadonlySet<string>, safeHref: RegExp,
+): LegalLink | ReturnType<typeof invalid> {
+  if (!isRecord(row)) return invalid(path, "Choose words and a destination.");
+  const { label, to } = row;
+  if (!hasText(label, 80)) return invalid(path + ".label", "Enter 1 to 80 characters for the linked words.");
+  if (typeof html !== "string" || !html.includes(label)) {
+    return invalid(path + ".label", `The words "${label}" are not in the legal text.`);
+  }
+  const destinations = Object.keys(row).filter(key => key !== "label" && key !== "to");
+  if (destinations.length !== 1) return invalid(path, "Choose exactly one destination for these words.");
+  const field = destinations[0];
+  switch (to) {
+    case "site_page":
+      if (field === "url") {
+        if (!isLegalWebUrl(row.url, safeHref)) {
+          return invalid(path + ".url", "Enter an HTTP or HTTPS web address of up to 500 characters.");
+        }
+        return { label, to, url: row.url };
+      }
+      if (field !== "page" || typeof row.page !== "string" || !pageTypes.has(row.page)) {
+        return invalid(path + ".page", "Choose a site legal page.");
+      }
+      return { label, to, page: row.page };
+    case "popup":
+      if (field !== "popup" || typeof row.popup !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(row.popup)) {
+        return invalid(path + ".popup", "Choose a pop-up section.");
+      }
+      return { label, to, popup: row.popup };
+    case "text_popup":
+      if (field !== "text" || !hasText(row.text, 2000)) {
+        return invalid(path + ".text", "Enter 1 to 2,000 characters for the pop-up text.");
+      }
+      return { label, to, text: row.text };
+    default:
+      return invalid(path + ".to", "Choose where these words should open.");
+  }
+}
+
+export function readLegal(
+  value: unknown, node: Record<string, unknown>, pageTypes: ReadonlySet<string>, safeHref: RegExp,
+): LegalSettings | ReturnType<typeof invalid> {
+  if (!isRecord(value)) return invalid("", "Choose settings for the legal links.");
+  const unknownKey = Object.keys(value).find(key => key !== "links" && key !== "link_colour");
+  if (unknownKey !== undefined) return invalid(unknownKey, "Unknown legal link setting.");
+
+  const settings: LegalSettings = {};
+  if ("link_colour" in value) {
+    if (!isFunnelTokenRole(value.link_colour)) return invalid("link_colour", "Choose a theme colour for the links.");
+    settings.link_colour = value.link_colour;
+  }
+  if ("links" in value) {
+    if (!Array.isArray(value.links) || value.links.length < 1 || value.links.length > 10) {
+      return invalid("links", "Choose 1 to 10 links.");
+    }
+    const html = isRecord(node.props) ? node.props.html : undefined;
+    settings.links = [];
+    for (const [index, row] of value.links.entries()) {
+      const link = readLink(row, `links[${index}]`, html, pageTypes, safeHref);
+      if ("code" in link) return link;
+      settings.links.push(link);
+    }
+  }
+  return settings;
+}

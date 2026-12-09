@@ -1,6 +1,6 @@
 export interface SchedulePart {
   id: string;
-  enter: "fade" | "slide" | "pop" | "none" | "theme";
+  enter: "fade" | "fade_up" | "slide" | "pop" | "none" | "theme";
   start: "show" | "delay" | "after_prev" | "scroll";
   delay: number;
   countUp?: number;

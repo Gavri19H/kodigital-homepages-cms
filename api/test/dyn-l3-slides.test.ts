@@ -1,7 +1,7 @@
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
-import { validateSectionContent } from "../src/public/leadgen/components/content-schema";
+import { validateSectionContent, type LeadgenComponentNode as Container } from "../src/public/leadgen/components/content-schema";
 import { toPublicComponent } from "../src/public/leadgen/config-dto";
 import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import type { ShowAsOptions } from "../src/public/leadgen/dynamic/l3/options";
@@ -21,7 +21,6 @@ function container(show_as?: ShowAsOptions, count = 3) {
   };
 }
 
-type Container = ReturnType<typeof container>;
 type Group = {
   populate(node: Container, root: MiniNode): void;
   collect(node: Container, root: MiniNode): void;
@@ -224,7 +223,9 @@ describe("Show as in the container inspector", () => {
   });
 
   it("saves only fold settings after switching to Collapsible and removes Show as for List", () => {
-    const node = container({ mode: "slides", nav: "tabs", labels, peek: true, autoplay_s: 30, continue_through: true });
+    const slides = container({ mode: "slides", nav: "tabs", labels, peek: true, autoplay_s: 30, continue_through: true });
+    // contract C16, L3-02: the item needs a title and body for the visitor to fold it.
+    const node = { ...slides, children: [{ type: "Stack" as const, question_id: "stage_details", children: slides.children }] };
     const ui = studio();
     ui.populate(node);
     ui.selectMode("Collapsible", node);

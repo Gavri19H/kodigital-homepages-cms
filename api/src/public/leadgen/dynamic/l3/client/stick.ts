@@ -3,6 +3,16 @@ import type { LgDynHooks } from "../../client/hooks";
 
 type Edge = "top" | "bottom";
 type StickComponent = LgComponentConfig & { dyn?: { stick?: { to?: Edge | "bottom_after_first" } } };
+type ScreenLook = {
+  section: string;
+  background?: "role" | "image";
+  background_role?: string;
+  background_url?: string;
+  keep_on_top?: "none" | "progress" | "timer_bar";
+};
+type ScreenFlow = { stick_pack?: string; screens?: ScreenLook[] };
+let flow: { screens: ScreenLook[]; current(): number } | undefined;
+let frameVisit: { index: number; leave(): void } | undefined;
 const visits = new Map<number, () => void>();
 const inactive = '[hidden],[inert],[aria-hidden="true"],[data-lg-reveal="wait"],[data-lg-dyn-over],[data-lg-limit-empty],[data-lg-motion="pending"]';
 
@@ -10,21 +20,66 @@ export function needsFixedFallback(overflowValues: string[]): boolean {
   return overflowValues.some(value => value.trim().split(/\s+/).some(axis => axis !== "visible"));
 }
 
-function installStyle(): void {
+function installStyle(temporary = false): HTMLStyleElement | undefined {
   if (document.getElementById("lg-l3-stick")) return;
   const style = document.createElement("style");
-  style.setAttribute("id", "lg-l3-stick");
+  if (!temporary) style.setAttribute("id", "lg-l3-stick");
+  // The slot and footer are sibling layers at 1. Where more content follows
+  // the section or its slot, the page also needs clearance after that content.
   style.textContent = `
 [data-lg-stick-wait]{display:none!important}
 [data-lg-stick-active]{z-index:20!important}
+.lg-frame-slot:has([data-lg-stick-fixed=bottom]){z-index:2}
+#lg-funnel-root:has([data-lg-stick-room]):has(.lg-frame-slot ~ :not([hidden]),[data-lg-stick-room] ~ :not([hidden]))::after{content:"";display:block;height:var(--lg-stick-room);flex:none;order:4}
 [data-lg-stick-active=top]{position:sticky!important;top:0!important}
 :is(.lg-el,.lg-continue-slot):has(>[data-lg-stick-active=top]:not([data-lg-stick-fixed])){position:sticky;top:0;z-index:20}
 [data-lg-stick-fixed]{position:fixed!important;box-sizing:border-box!important;margin:0!important;left:var(--lg-stick-left)!important;width:var(--lg-stick-width)!important;min-width:0!important;max-width:none!important}
-[data-lg-stick-fixed=bottom]{bottom:var(--lg-stick-offset,0px)!important;padding-bottom:calc(var(--lg-stick-pad) + env(safe-area-inset-bottom,0px))!important}
+[data-lg-stick-fixed=bottom]{bottom:calc(var(--lg-stick-offset,0px) + var(--lg-space-sm,0.5rem) + env(safe-area-inset-bottom,0px))!important;padding-bottom:var(--lg-stick-pad)!important}
 [data-lg-stick-fixed=top]{top:var(--lg-stick-offset,0px)!important;padding-top:calc(var(--lg-stick-pad) + env(safe-area-inset-top,0px))!important}
 [data-lg-stick-surface]{background-color:var(--lg-dyn-role-page_background, #fff)!important}
 [data-lg-stick-placement]{transform:none!important;position:relative;left:var(--lg-stick-x);top:var(--lg-stick-y)}`;
   (document.head ?? document.documentElement).appendChild(style);
+  return style;
+}
+
+function applyScreenFrame(screen: ScreenLook, root: HTMLElement): () => void {
+  const frame = root.closest("#lg-funnel-root");
+  const rules: string[] = [];
+  let background: string | undefined;
+  if (screen.background === "role" && screen.background_role) {
+    background = `var(--lg-dyn-role-${CSS.escape(screen.background_role)})`;
+  } else if (screen.background === "image" && screen.background_url) {
+    background = `url("${CSS.escape(screen.background_url)}") center/cover no-repeat`;
+  }
+  if (background) {
+    const region = '[data-frame-region="background"]';
+    if (frame?.querySelector(region)) {
+      const layer = "#lg-funnel-root " + region;
+      rules.push(`${layer}{background:${background}}`, `${layer} .lg-frame-bg-img{display:none}`);
+    } else {
+      // renderLegacyShell uses the root itself for the page background.
+      rules.push(`#lg-funnel-root{background:${background};background-attachment:fixed}`);
+    }
+  }
+
+  const sticky = "lg-frame-progress--sticky";
+  const progress = frame?.querySelector('[data-frame-region="progress"]');
+  const stickyProgress = progress?.classList.contains(sticky) ? progress : null;
+  const unpinned = screen.keep_on_top === "none" || screen.keep_on_top === "timer_bar" ? stickyProgress : null;
+  unpinned?.classList.remove(sticky);
+  if (screen.keep_on_top === "progress" && progress && !stickyProgress) {
+    // frameProgressStickyRules (default-funnel/styles.ts:651) only ships with funnel-level sticky.
+    rules.push('#lg-funnel-root [data-frame-region="progress"]{position:sticky;top:0;z-index:30;background:var(--lg-dyn-role-page_background)}');
+  }
+  const style = frame && rules.length ? document.createElement("style") : null;
+  if (style) {
+    style.textContent = rules.join("");
+    document.head.appendChild(style);
+  }
+  return () => {
+    if (style) document.head.removeChild(style);
+    unpinned?.classList.add(sticky);
+  };
 }
 
 function hasTransparentBackground(css: CSSStyleDeclaration): boolean {
@@ -62,7 +117,11 @@ function releasePlacementTransforms(el: HTMLElement, root: HTMLElement, placemen
   }
 }
 
-function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
+function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | null): () => void {
+  const timerStyle = timer ? installStyle(true) : undefined;
+  const waitingTimer = timer?.hasAttribute("data-lg-stick-wait") ? timer : null;
+  waitingTimer?.removeAttribute("data-lg-stick-wait");
+  const page = root.closest<HTMLElement>("#lg-funnel-root");
   const edges = ["top", "bottom"] as const;
   const fixed: Record<Edge, HTMLElement[]> = { top: [], bottom: [] };
   // A nested sticky part can reach its parent's end before the section ends.
@@ -73,7 +132,7 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
   const priority = { top: root.style.getPropertyPriority("padding-top"), bottom: root.style.getPropertyPriority("padding-bottom") };
   const base = { top: 0, bottom: 0 };
   let active = true;
-  const delayed = parts.filter(el => el.dataset.lgStick === "bottom_after_first");
+  const delayed = parts.filter(el => el !== timer && el.dataset.lgStick === "bottom_after_first");
   const first = delayed.length ? root.querySelector("[data-component-type],[data-lg-dyn]") : null;
   // "The first part" is the first one the visitor can see. A part hidden by
   // its show rule (or left empty) has no box and can never scroll away.
@@ -86,6 +145,18 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
     return false;
   }
   let pastFirst = false;
+
+  function reservePageEnd(room: number) {
+    const value = room ? String(room) : null;
+    if (!page || root.getAttribute("data-lg-stick-room") === value) return;
+    if (value === null) root.removeAttribute("data-lg-stick-room");
+    else root.setAttribute("data-lg-stick-room", value);
+    // A page can show several sections. Leaving one must keep enough room
+    // for any bottom stack still on screen.
+    const rooms = Array.from(page.querySelectorAll<HTMLElement>("[data-lg-stick-room]"), el => Number(el.dataset.lgStickRoom));
+    if (rooms.length) page.style.setProperty("--lg-stick-room", Math.max(...rooms) + "px");
+    else page.style.removeProperty("--lg-stick-room");
+  }
 
   function reset() {
     for (const edge of edges) root.style.setProperty("padding-" + edge, original[edge], priority[edge]);
@@ -114,6 +185,12 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
       for (const el of fixed[edge]) {
         el.style.setProperty("--lg-stick-offset", height + "px");
         height += el.getBoundingClientRect().height;
+      }
+      if (edge === "bottom") {
+        // The outermost part's resolved inset includes the safe area once
+        // for the whole stack, independently of the part's own padding.
+        if (height) height += parseFloat(getComputedStyle(fixed.bottom[0]!).bottom) || 0;
+        reservePageEnd(height);
       }
       root.style.setProperty("padding-" + edge, height ? base[edge] + height + "px" : original[edge], priority[edge]);
     }
@@ -144,6 +221,7 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
     fixed.top.length = fixed.bottom.length = 0;
     nested.clear();
     if (root.hidden) {
+      reservePageEnd(0);
       window.removeEventListener("scroll", checkNested);
       return;
     }
@@ -155,7 +233,7 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
     const section = root.getBoundingClientRect();
     for (const el of parts) {
       if (el.hasAttribute("data-lg-stick-wait") || el.closest(inactive)) continue;
-      const edge: Edge = el.dataset.lgStick === "top" ? "top" : "bottom";
+      const edge: Edge = el === timer || el.dataset.lgStick === "top" ? "top" : "bottom";
       const css = getComputedStyle(el);
       if (hasTransparentBackground(css)) el.setAttribute("data-lg-stick-surface", "");
       el.setAttribute("data-lg-stick-active", edge);
@@ -173,7 +251,7 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
       fixed[edge].push(el);
       releasePlacementTransforms(el, root, placements);
     }
-    // The last authored bottom part sits against the viewport edge.
+    // The last authored bottom part is nearest the viewport edge.
     fixed.bottom.reverse();
     layout();
     if (nested.size || first) window.addEventListener("scroll", checkNested, { passive: true });
@@ -207,13 +285,21 @@ function visit(root: HTMLElement, parts: HTMLElement[]): () => void {
     window.removeEventListener("resize", configure);
     window.removeEventListener("scroll", checkNested);
     reset();
+    reservePageEnd(0);
     for (const el of delayed) el.setAttribute("data-lg-stick-wait", "");
+    waitingTimer?.setAttribute("data-lg-stick-wait", "");
+    timerStyle?.remove();
     root.style.removeProperty("--lg-stick-left");
     root.style.removeProperty("--lg-stick-width");
   };
 }
 
 export const stickHooks: Partial<LgDynHooks> = {
+  boot(engine) {
+    const config = engine.config as typeof engine.config & { dyn?: { quote?: { flow?: ScreenFlow } } };
+    const settings = config.dyn?.quote?.flow;
+    flow = settings?.stick_pack && settings.screens ? { screens: settings.screens, current: engine.current } : undefined;
+  },
   decorateComponent(comp: StickComponent, el) {
     const edge = comp.dyn?.stick?.to;
     if (edge !== "top" && edge !== "bottom" && edge !== "bottom_after_first") return;
@@ -221,13 +307,30 @@ export const stickHooks: Partial<LgDynHooks> = {
     el.dataset.lgStick = edge;
     if (edge === "bottom_after_first") el.setAttribute("data-lg-stick-wait", "");
   },
-  screenEnter(index, _section, root) {
+  screenEnter(index, section, root) {
     visits.get(index)?.();
+    let timer: HTMLElement | null = null;
+    if (flow?.current() === index) {
+      // Several sections can share a page. Only its anchor owns the frame, and Back
+      // can enter that anchor before the previous section receives screenLeave.
+      frameVisit?.leave();
+      frameVisit = undefined;
+      const screen = flow.screens.find(row => row.section === section.section_public_id);
+      if (screen?.background || screen?.keep_on_top) {
+        frameVisit = { index, leave: applyScreenFrame(screen, root) };
+        if (screen.keep_on_top === "timer_bar") timer = root.querySelector('[data-component-type="Timer"]');
+      }
+    }
     const parts = Array.from(root.querySelectorAll<HTMLElement>("[data-lg-stick]"));
-    if (parts.length) visits.set(index, visit(root, parts));
+    if (timer && !parts.includes(timer)) parts.unshift(timer);
+    if (parts.length) visits.set(index, visit(root, parts, timer));
     else visits.delete(index);
   },
   screenLeave(index) {
+    if (frameVisit?.index === index) {
+      frameVisit.leave();
+      frameVisit = undefined;
+    }
     visits.get(index)?.();
     visits.delete(index);
   },

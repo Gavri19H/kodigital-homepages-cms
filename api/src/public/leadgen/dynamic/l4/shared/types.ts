@@ -1,5 +1,9 @@
 // copy_secret: a hidden answer ref copied by a "Copy a value" button, shown as dots with an eye (own pack).
-export const L4_KEYS = { action: "button_action", timing: "continue_timing", secret: "copy_secret" } as const;
+export const L4_KEYS = { action: "button_action", look: "button_look", timing: "continue_timing", secret: "copy_secret" } as const;
+export interface ButtonLook {
+  look?: "fill" | "outline" | "soft" | "text_link";
+  sub_line?: string;
+}
 export const BUTTON_DOS = ["continue", "go_to", "skip", "link", "copy", "popup_open", "popup_close", "price_list", "scroll"] as const;
 export type ButtonDo = (typeof BUTTON_DOS)[number];
 // Actions that keep the visitor on the page can be followed by "Then go to" a screen.

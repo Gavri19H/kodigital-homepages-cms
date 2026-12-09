@@ -7,7 +7,10 @@ import type { OfferAnswer, OfferProduct, productPrice } from "./price";
 import { appendElement, checkoutPart } from "./style";
 
 const PAYMENT_READY_ALIAS = "lg-dyn-payment-ready";
-export type AddonSettings = { texts?: { button?: string; skip?: string; load_error?: string } };
+export type AddonSettings = {
+  addon_look?: { steps_shown: "hidden" | "shown" };
+  texts?: { button?: string; skip?: string; load_error?: string };
+};
 type Price = ReturnType<typeof productPrice>;
 type Facts = Record<string, unknown>;
 type EmitOnce = (name: DynMoment, props: Facts) => void;
@@ -50,6 +53,53 @@ export function addonMoments(product: OfferProduct, result: PaymentSuccess, purc
   return { accepted, purchase: { ...purchase, ...accepted } };
 }
 
+// Walk reference 41-coaching_upsell (cmp-walk/FORCED-41-00.png), with Add offer current.
+function renderAddonSteps(host: HTMLElement): void {
+  const role = (name: string) => `var(--lg-role-${name},var(--lg-dyn-role-${name}))`;
+  const brand = role("brand_primary");
+  const track = role("border");
+  const list = appendElement(host, "ol");
+  list.setAttribute("data-l9-steps", "");
+  list.setAttribute("role", "list");
+  list.setAttribute("aria-label", "Checkout progress");
+  Object.assign(list.style, {
+    display: "flex", listStyle: "none", margin: "0 0 var(--lg-space-md)", padding: "var(--lg-space-sm) 0",
+    backgroundColor: role("surface_wash"), color: role("text_muted"), fontSize: ".75em",
+  });
+  const labels = ["Create account", "Add offer", "Get the app"];
+  const current = 1;
+  labels.forEach((label, index) => {
+    const step = appendElement(list, "li");
+    Object.assign(step.style, {
+      position: "relative", flex: "1 1 0", minWidth: "0", display: "flex", flexDirection: "column",
+      alignItems: "center", justifyContent: "flex-end", gap: "var(--lg-space-xs)", textAlign: "center", overflowWrap: "anywhere",
+    });
+    const name = appendElement(step, "span");
+    name.textContent = label;
+    if (index === current) {
+      step.setAttribute("aria-current", "step");
+      Object.assign(name.style, { color: role("text_primary"), fontWeight: "bold" });
+    }
+    const marker = appendElement(step, "b");
+    marker.textContent = String(index + 1);
+    marker.setAttribute("aria-hidden", "true");
+    Object.assign(marker.style, {
+      display: "grid", placeItems: "center", width: "var(--lg-space-lg)", height: "var(--lg-space-lg)",
+      borderRadius: "var(--lg-radius-full)", backgroundColor: index <= current ? brand : track,
+      color: index <= current ? role("button_primary_text") : role("text_muted"),
+    });
+    if (index < labels.length - 1) {
+      const connector = appendElement(step, "span");
+      connector.setAttribute("aria-hidden", "true");
+      Object.assign(connector.style, {
+        position: "absolute", bottom: "calc(var(--lg-space-lg) / 2)", height: "calc(var(--lg-space-xs) / 2)",
+        insetInlineStart: "calc(50% + var(--lg-space-lg))", insetInlineEnd: "calc(-50% + var(--lg-space-lg))",
+        backgroundColor: index < current ? brand : track,
+      });
+    }
+  });
+}
+
 export function renderOneTap(
   host: HTMLElement, props: CheckoutProps & AddonSettings, state: OfferState, picker: OfferState, products: OfferProduct[],
   product: OfferProduct | undefined, price: Price | undefined, runtime: LgDynRuntime, engine: LgDynEngineApi,
@@ -57,6 +107,7 @@ export function renderOneTap(
   shared: { renderPlans: typeof renderPlans; mountPayment: typeof mountPayment; allowNext: () => void },
 ): void {
   const answer = state.answer!;
+  if (props.addon_look?.steps_shown === "shown") renderAddonSteps(host);
   // The plan renderer takes a plan-only offer. Project just its card inputs:
   // the signed offer, charge product and original buy selection stay separate.
   picker.answer = { ...answer, products: products.map(addon => ({ ...addon, addon: false })) };

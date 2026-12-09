@@ -167,7 +167,8 @@ it("checks every device link inline and commits the complete valid action togeth
   ui.choose("link");
   ui.collect(button);
   expect(ui.field("link-other").getAttribute("aria-invalid")).toBe("true");
-  expect(button.props!.dyn!.button_action).toMatchObject({ do: "link", links: { other: "" } });
+  // contract C17, L3-03
+  expect(button.props!.dyn!.button_action).toEqual({ do: "skip" });
   ui.field("link-other").value = "/download";
   for (const [device, value] of [
     ["ios", "//outside.example"], ["android", "http://example.org"], ["ios", "https://"],

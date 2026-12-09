@@ -9,7 +9,8 @@ export type PopupTrigger =
   | { kind: "manual" };
 
 // T5 G12: "sheet_card" = a bottom sheet on phones, a centre card on wider screens.
-export type PopupShape = "sheet" | "card" | "toast" | "sheet_card";
+export const popupShapes = ["sheet", "card", "toast", "sheet_card", "full"] as const;
+export type PopupShape = typeof popupShapes[number];
 
 // Panel colour: a theme colour for the pop-up's panel. Its text takes the colour the
 // theme pairs with it, the way a button's text pairs with the button colour (or the
@@ -22,6 +23,9 @@ export const POPUP_PANEL_TEXT = {
 } as const;
 export type PopupPanel = keyof typeof POPUP_PANEL_TEXT;
 export const popupPanels = Object.keys(POPUP_PANEL_TEXT) as PopupPanel[];
+
+const overlapChoices = ["wait_then_open", "skip_time", "replace", "open_top"] as const;
+type PopupOverlap = typeof overlapChoices[number];
 
 export interface PopupRule {
   id: string;
@@ -36,6 +40,8 @@ export interface PopupRule {
   panel?: PopupPanel;
   // Absent = always. Otherwise the pop-up opens only while this condition holds (same shape as a condition trigger).
   show_when?: unknown;
+  // Existing rules skip a trigger that fires while a pop-up is open.
+  if_another_open?: PopupOverlap;
 }
 
 export interface PopupsSettings {
@@ -53,7 +59,9 @@ const maxRules = 20;
 // pause behind an open pop-up listen for this event as well as "popup_closed".
 export const POPUP_ENDED_EVENT = "lg-dyn-popup-ended";
 
-export const popupShapes: readonly PopupShape[] = ["sheet", "card", "toast", "sheet_card"];
+export function isPopupShape(value: unknown): value is PopupShape {
+  return popupShapes.some(shape => shape === value);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -134,7 +142,7 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
     report("", "invalid_rule", "Enter a pop-up rule.");
     return;
   }
-  checkKeys(rule, ["id", "popup", "trigger", "where", "once", "shape", "panel", "show_when"], report);
+  checkKeys(rule, ["id", "popup", "trigger", "where", "once", "shape", "panel", "show_when", "if_another_open"], report);
   if (!matches(rule.id, /^[a-z0-9][a-z0-9-]{0,31}$/)) {
     report("id", "invalid_id", "Use 1 to 32 lowercase letters, numbers, or hyphens for the rule ID. Start with a letter or number.");
   } else if (ids.has(rule.id)) {
@@ -156,14 +164,17 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
   if (rule.once !== undefined && typeof rule.once !== "boolean" && rule.once !== "screen_visit") {
     report("once", "invalid_once", "Choose Once per visitor, Once per screen visit, or Every time.");
   }
-  if (rule.shape !== undefined && !popupShapes.includes(rule.shape as PopupShape)) {
-    report("shape", "invalid_shape", "Choose Theme default, Bottom sheet, Centre card, Small toast, or Sheet on phones, centre card on wider screens.");
+  if (rule.shape !== undefined && !isPopupShape(rule.shape)) {
+    report("shape", "invalid_shape", "Choose Theme default, Card over dimmed page, Sheet from bottom, Full screen, Sheet on phones, card on desktop, or Small toast.");
   }
   if (rule.panel !== undefined && !popupPanels.includes(rule.panel as PopupPanel)) {
     report("panel", "invalid_panel", "Choose Card colour, Page background, Text, Button, or Button text for the panel colour.");
   }
   if (rule.show_when !== undefined && !isCondition(rule.show_when)) {
     report("show_when", "invalid_show_when", "Choose a condition or group of conditions for Only when.");
+  }
+  if (rule.if_another_open !== undefined && !overlapChoices.includes(rule.if_another_open as PopupOverlap)) {
+    report("if_another_open", "invalid_if_another_open", "Choose whether to wait for the open pop-up to close, skip this time, replace it, or open on top.");
   }
 }
 
@@ -196,10 +207,10 @@ export function validatePopups(value: unknown): Issue[] {
 export function projectPopups(value: unknown): PopupsSettings {
   if (!checkSettings(value, [])) return { rules: [] };
   return {
-    // A rule without a shape, panel colour or Only when keeps its published bytes: each key is added only when chosen.
-    rules: value.rules.map(({ id, popup, trigger, where = [], once = true, shape, panel, show_when }) => ({
+    // Publish optional choices only when stored so existing rules keep their bytes.
+    rules: value.rules.map(({ id, popup, trigger, where = [], once = true, shape, panel, show_when, if_another_open }) => ({
       id, popup, trigger, where, once, ...(shape !== undefined && { shape }), ...(panel !== undefined && { panel }),
-      ...(show_when !== undefined && { show_when }),
+      ...(show_when !== undefined && { show_when }), ...(if_another_open !== undefined && { if_another_open }),
     })),
   };
 }

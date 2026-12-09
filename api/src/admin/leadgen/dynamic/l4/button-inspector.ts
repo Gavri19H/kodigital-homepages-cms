@@ -158,6 +158,7 @@ const script = String.raw`(function () {
     var partPick = { select: field('part'), noun: 'part', prop: 'part' };
     var editing = null;
     var newTab = field('link-new-tab');
+    var invalidLinkDrafts = new Map();
     var thenRevision = 0;
     var copyValue = root.querySelector('[data-l4-copy-value]');
     var secretHint = root.querySelector('[data-l4-secret-hint]');
@@ -282,6 +283,7 @@ const script = String.raw`(function () {
       Array.prototype.forEach.call(root.querySelectorAll('[data-l4-fields]'), function (block) {
         block.hidden = block.getAttribute('data-l4-fields') !== kind;
       });
+      if (kind === 'link') readLinks();
       var quote = syncQuote();
       var pick = picks[kind];
       var request = ++revision;
@@ -347,7 +349,32 @@ const script = String.raw`(function () {
       var error = '';
       if (invalid) error = !links.other ? 'Enter a link for other devices.' : 'Enter an HTTPS address or a site path starting with a single slash.';
       message(root.querySelector('#l4-link-error'), error);
-      return links;
+      return { links: links, valid: !invalid };
+    }
+
+    function sameLinkAction(saved, value) {
+      if (!saved || saved.do !== 'link' || !saved.links) return false;
+      var savedIcon = saved.icon || {};
+      var icon = value.icon || {};
+      return devices.every(function (device) { return saved.links[device] === value.links[device]; }) &&
+        !!saved.new_tab === value.new_tab && saved.then_screen === value.then_screen &&
+        savedIcon.name === icon.name && savedIcon.place === icon.place;
+    }
+
+    // A nonempty malformed URL still goes through server validation. If the
+    // operator clears it, the incomplete edit must fall back to the last good action.
+    function undoInvalidLink(node) {
+      var id = node.question_id || node;
+      var previous = invalidLinkDrafts.get(id);
+      if (!previous) return;
+      invalidLinkDrafts.delete(id);
+      var dyn = node.props && node.props.dyn;
+      if (!sameLinkAction(dyn && dyn[key], previous.draft)) return;
+      if (previous.action) dyn[key] = previous.action;
+      else delete dyn[key];
+      if (previous.secret) dyn[secretKey] = previous.secret;
+      if (!previous.hadDyn && !Object.keys(dyn).length) delete node.props.dyn;
+      if (!previous.hadProps && !Object.keys(node.props).length) delete node.props;
     }
 
     function populate(node) {
@@ -377,19 +404,14 @@ const script = String.raw`(function () {
       showPosition();
       showAction();
       showContinueNotice(node);
-      if (action.value === 'link') readLinks();
     }
 
     function collect(node) {
+      undoInvalidLink(node);
       showContinueNotice(node);
       var value = { do: action.value };
       if (icon.value) value.icon = { name: icon.value, place: after.checked ? 'right' : 'left' };
       var secret = value.do === 'copy' && picks.copy.select.value;
-      if (node.props && node.props.dyn) delete node.props.dyn[secretKey];
-      if (value.do === 'continue' && !value.icon) {
-        if (node.props && node.props.dyn) delete node.props.dyn[key];
-        return;
-      }
       var pick = picks[value.do];
       if (pick && !pick.optional) value[pick.prop] = pick.select.value;
       if (value.do === 'price_list') {
@@ -398,8 +420,10 @@ const script = String.raw`(function () {
       }
       if (value.do === 'scroll') value.part = partPick.select.value;
       if (value.do === 'link') {
-        value.links = readLinks();
-        value.new_tab = field('link-new-tab').checked;
+        var draft = readLinks();
+        value.links = draft.links;
+        if (!value.links.other) return;
+        value.new_tab = newTab.checked;
       }
       if (secret) {
         if (field('copied-label').value) value.copied_label = field('copied-label').value;
@@ -415,6 +439,18 @@ const script = String.raw`(function () {
         value.hide_when_empty = field('copy-hide-empty').checked;
       }
       if (thenAllowed() && thenPick.select.value) value.then_screen = thenPick.select.value;
+      var dyn = node.props && node.props.dyn;
+      if (value.do === 'link' && sameLinkAction(dyn && dyn[key], value)) return;
+      if (value.do === 'link' && !draft.valid) {
+        invalidLinkDrafts.set(node.question_id || node, {
+          draft: value, action: dyn && dyn[key], secret: dyn && dyn[secretKey], hadDyn: !!dyn, hadProps: !!node.props
+        });
+      }
+      if (dyn) delete dyn[secretKey];
+      if (value.do === 'continue' && !value.icon) {
+        if (dyn) delete dyn[key];
+        return;
+      }
       if (!node.props) node.props = {};
       if (!node.props.dyn) node.props.dyn = {};
       node.props.dyn[key] = value;
@@ -422,6 +458,7 @@ const script = String.raw`(function () {
     }
 
     action.addEventListener('change', showAction);
+    devices.forEach(function (device) { field('link-' + device).addEventListener('input', readLinks); });
     picks.copy.select.addEventListener('change', showCopyValue);
     picks.copy.onfill = showCopyValue;
     picks.go_to.select.addEventListener('change', function () {

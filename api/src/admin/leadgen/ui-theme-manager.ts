@@ -37,17 +37,8 @@
 //   NO `{{ }}` bindings at all — it is 100% static demo markup) — see the
 //   phase report for the reasoning trace.
 //
-// §10.4 "Role/size writes are role/enum names; colors under Advanced write
-// hex": the normal "Colors — semantic roles" swatches are a LABELLED,
-// NON-INTERACTIVE preview (matching the golden's own un-bound markup — no
-// onClick anywhere in that block); the ONLY functional colour-edit surface
-// is the Advanced disclosure's per-role hex inputs (visually a "mono chip"
-// styled <input>, the minimal necessary transform from the golden's
-// read-only <span> so hex editing has ANYWHERE to happen at all — Advanced
-// is explicitly "the ONLY place hex appears"). Typography/Controls edits
-// PATCH via a small ES5 fetch island (THEME_MGR_SCRIPT); card selection and
-// "New theme" are (mostly) plain navigation, per the ES5 guardrail's
-// "prefer plain fetch without a complex island" steer.
+// The colour pickers and Advanced hex rows edit the same stored roles.
+// The ES5 island refreshes the selected theme's section preview after a save.
 //
 // §10.4 note: there is NO "Spacing" control (PROPOSED, storage key reserved
 // only, §0/§10.4) — none is rendered here.
@@ -222,6 +213,8 @@ const TM_FONT_PREVIEW_STACK: Record<ThemeRecordFontName, string> = {
 // ---------------------------------------------------------------------------
 
 const HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+const SHORT_HEX = /^#(.)(.)(.)$/;
+const EXPANDED_HEX = "#$1$1$2$2$3$3";
 
 function safeHex(value: string | undefined | null): string {
   return typeof value === "string" && HEX_RE.test(value) ? value : TM_COLOR.neutralGray;
@@ -374,16 +367,8 @@ export function otherFunnelsUsing(
 // pattern), beside the editor, for the theme currently selected in CENTER.
 // Section-picker default rule (§8.4, "same rule as Templates"): the owning
 // quote's shared-page first section → else the theme's primary funnel's own
-// first section → else the Appendix A-9 fixture. SERVER-COMPUTED per page
-// load/reload: "editing a theme re-renders the canvas" holds because every
-// control here already PATCHes-then-reloads (THEME_MGR_SCRIPT's patchTheme,
-// unchanged) — the very next render recomputes this canvas from the freshly
-// PERSISTED theme. No per-keystroke fetch loop exists to debounce (every
-// control fires on a discrete `change`, not per-character), so there is
-// nothing this SSR-computed canvas needs its own timer for; the "beside the
-// editor" plumbing itself reuses the SAME existing POST /sections/preview
-// endpoint the studio's OWN debounced client-side canvas calls (P2/funnel.ts
-// precedent), just invoked server-side here via one in-process request.
+// first section → else the Appendix A-9 fixture. The first render and the
+// island's refresh after a save use the same section, frame and theme ID.
 // ---------------------------------------------------------------------------
 
 // Appendix A-9 fallback fixture ("Sample section (add sections to preview
@@ -515,6 +500,20 @@ interface CanvasPreviewBody {
   preview?: { html?: unknown; css?: unknown };
 }
 
+const CANVAS_PREVIEW_PATH = "/api/admin/leadgen/sections/preview";
+const CANVAS_DOC_HEAD = '<!doctype html><html><head><meta charset="utf-8"><style>';
+const CANVAS_DOC_BODY = "</style></head><body>";
+const CANVAS_DOC_END = "</body></html>";
+
+function canvasRequestBody(seed: CanvasSeed, themeId: string): string {
+  return JSON.stringify({
+    content_json: seed.contentJson,
+    theme_id: themeId,
+    frame_context: seed.frameContext,
+    viewport: "desktop",
+  });
+}
+
 // One in-process POST to the EXISTING, unmodified previewSectionHandler
 // (sections-handlers.ts) — the SAME self-request mechanism apiJson (./ui)
 // already uses for GET. `theme_id` is the §10.6/§12 preview override: it
@@ -524,18 +523,12 @@ interface CanvasPreviewBody {
 // or a DIFFERENT theme than the picked section's owning funnel/variant
 // naturally resolves to; the explicit override always wins either way) —
 // PROVIDED a frame_context rides along (see CanvasSeed's doc comment).
-async function fetchCanvasPreview(env: Env, seed: CanvasSeed, themeId: string): Promise<{ html: string; css: string } | null> {
-  const body: Record<string, unknown> = {
-    content_json: seed.contentJson,
-    theme_id: themeId,
-    frame_context: seed.frameContext,
-    viewport: "desktop",
-  };
+async function fetchCanvasPreview(env: Env, body: string): Promise<{ html: string; css: string } | null> {
   let res: Response;
   try {
     res = await leadgenApi.request(
-      "/api/admin/leadgen/sections/preview",
-      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
+      CANVAS_PREVIEW_PATH,
+      { method: "POST", headers: { "content-type": "application/json" }, body },
       env,
     );
   } catch {
@@ -548,8 +541,8 @@ async function fetchCanvasPreview(env: Env, seed: CanvasSeed, themeId: string): 
   } catch {
     return null;
   }
-  const preview = parsed.preview;
-  if (preview === undefined || typeof preview.html !== "string" || typeof preview.css !== "string") return null;
+  const preview = parsed?.preview;
+  if (!preview || typeof preview.html !== "string" || typeof preview.css !== "string") return null;
   return { html: preview.html, css: preview.css };
 }
 
@@ -558,22 +551,19 @@ async function fetchCanvasPreview(env: Env, seed: CanvasSeed, themeId: string): 
 // preview `srcdoc` technique — the established pattern for a live admin
 // preview surface in this codebase). `escapeHtml` safely embeds the nested
 // document as the outer attribute value (it escapes both quote characters).
-function renderCanvasFrame(preview: { html: string; css: string } | null, isFixture: boolean): string {
-  if (preview === null) {
-    return (
-      `<div class="lg-theme-canvas-error" style="padding:16px;font-size:12px;color:${TM_COLOR.footerText};` +
-      `background:${TM_COLOR.footerBg};border-radius:10px;text-align:center">Preview unavailable.</div>`
-    );
-  }
-  const srcdoc = `<!doctype html><html><head><meta charset="utf-8"><style>${preview.css}</style></head><body>${preview.html}</body></html>`;
+function renderCanvasFrame(preview: { html: string; css: string } | null, isFixture: boolean, requestBody: string): string {
+  const srcdoc = preview && (CANVAS_DOC_HEAD + preview.css + CANVAS_DOC_BODY + preview.html + CANVAS_DOC_END);
   const fixtureLabel = isFixture
     ? `<div style="font-size:10.5px;color:${TM_COLOR.subtitle};margin-top:6px;text-align:center">${escapeHtml(CANVAS_FIXTURE_LABEL)}</div>`
     : "";
   return (
-    `<iframe class="tm-canvas-frame" title="Live theme preview" sandbox="allow-same-origin"` +
+    `<div class="lg-theme-canvas-error" role="status"${preview ? " hidden" : ""} style="padding:16px;font-size:12px;color:${TM_COLOR.footerText};` +
+    `background:${TM_COLOR.footerBg};border-radius:10px;text-align:center">Preview unavailable.</div>` +
+    `<div${preview ? "" : " hidden"}><iframe class="tm-canvas-frame" title="Live theme preview" sandbox="allow-same-origin"` +
+    ` data-tm-preview-body="${escapeHtml(requestBody)}"` +
     ` style="width:100%;min-height:360px;border:0;background:${TM_COLOR.appBg};border-radius:12px"` +
-    ` srcdoc="${escapeHtml(srcdoc)}"></iframe>` +
-    fixtureLabel
+    `${srcdoc ? ` srcdoc="${escapeHtml(srcdoc)}"` : ""}></iframe>` +
+    fixtureLabel + "</div>"
   );
 }
 
@@ -581,18 +571,13 @@ function renderCanvasFrame(preview: { html: string; css: string } | null, isFixt
 // Small render helpers
 // ---------------------------------------------------------------------------
 
-function swatch(hex: string, withBorder: boolean): string {
-  const border = withBorder ? `border:1px solid ${TM_COLOR.swatchBorder};` : "";
-  return `<span style="width:22px;height:22px;border-radius:6px;${border}background:${safeHex(hex)}"></span>`;
+function swatchBinding(themeId: string | null, role: ThemeRecordRoleKey = "brand_primary"): string {
+  return themeId === null ? "" : ` data-tm-swatch="${role}" data-theme-id="${escapeHtml(themeId)}"`;
 }
 
-// P6b round 2: widened to accept `undefined` (was `string`-only) — the 7
-// extra_roles are OPTIONAL, so a preset that never set one calls this with
-// `theme.extra_roles?.[key]`; safeHex already accepted undefined/null, this
-// just lets a legitimate optional-role caller reach it without a cast.
-function bigSwatch(hex: string | undefined, withBorder: boolean): string {
+function swatch(theme: ThemeRecord, role: ThemeRecordRoleKey, withBorder: boolean): string {
   const border = withBorder ? `border:1px solid ${TM_COLOR.swatchBorder};` : "";
-  return `<span style="width:40px;height:40px;border-radius:10px;flex:0 0 auto;${border}background:${safeHex(hex)}"></span>`;
+  return `<span${swatchBinding(theme.id, role)} style="width:22px;height:22px;border-radius:6px;${border}background:${safeHex(theme.roles[role])}"></span>`;
 }
 
 function badgeHtml(matches: VariantThemeUsage[]): string {
@@ -679,8 +664,8 @@ function renderLeftList(
               ? `border:2px solid ${TM_COLOR.cardActiveBorder};background:${TM_COLOR.cardActiveBg};border-radius:12px;padding:13px;cursor:pointer;box-shadow:0 2px 8px rgba(16,24,40,.08)`
               : `border:1px solid ${TM_COLOR.cardBorder};background:#fff;border-radius:12px;padding:13px;cursor:pointer`;
             return `<a href="${escapeHtml(buildThemesHref(theme.id, from))}" style="${cardStyle};text-decoration:none;display:block">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><span style="font-size:13.5px;font-weight:700;color:${TM_COLOR.cardName}">${escapeHtml(theme.name)}</span>${badgeHtml(matches)}</div>
-          <div style="display:flex;gap:5px">${swatch(theme.roles.brand_primary, false)}${swatch(theme.roles.accent, false)}${swatch(theme.roles.page_bg, true)}${swatch(theme.roles.text, false)}</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><span data-tm-name-label="${escapeHtml(theme.id)}" style="font-size:13.5px;font-weight:700;color:${TM_COLOR.cardName}">${escapeHtml(theme.name)}</span>${badgeHtml(matches)}</div>
+          <div style="display:flex;gap:5px">${swatch(theme, "brand_primary", false)}${swatch(theme, "accent", false)}${swatch(theme, "page_bg", true)}${swatch(theme, "text", false)}</div>
         </a>`;
           })
           .join("\n        ");
@@ -708,9 +693,7 @@ function renderLeftList(
 // brand_primary; headline.color / page.textSecondaryColor for text).
 // Exported (S3.11): so test/leadgen-p8-m2-role-usedby.test.ts can pin this
 // table's words against the REAL rail (shared.ts's ROLE_META) and the REAL
-// generated stylesheet without a second, hand-copied fixture — no rendering
-// behaviour changes (renderCenterEditor's own `ROLE_META.map(...)` call is
-// unchanged).
+// generated stylesheet without a second, hand-copied fixture.
 export const ROLE_META: ReadonlyArray<{ key: ThemeRecordRoleKey; label: string; sub: string; border: boolean }> = [
   // FIX ROUND F3 (MINOR-4) — "progress fill" restored in lockstep with
   // shared.ts's ROLE_META (same evidence: frames.ts:645 defaults every frame's
@@ -748,8 +731,7 @@ export const ROLE_META: ReadonlyArray<{ key: ThemeRecordRoleKey; label: string; 
 // VERBATIM from ui-quotes.ts's own 14-role ROLE_META for these same 7 keys
 // (the inline funnel-theme editor) so the SAME role reads with the SAME
 // human name in both editors. All 7 are OPTIONAL (a preset may set some/all/
-// none) — renderCenterEditor below falls back to a neutral placeholder swatch
-// for any unset key (safeHex's existing undefined-input handling).
+// none). An unset picker keeps the neutral swatch. Its exact-hex row stays empty.
 // S3.11: surface_wash/text_muted/button_secondary_bg corrected in lockstep
 // with shared.ts's ROLE_META (same evidence, same replacement words) — see
 // this file's own ROLE_META comment above for the pointer.
@@ -982,6 +964,9 @@ const BUTTON_SELECTED_OPTS: ReadonlyArray<{ value: ThemeButtonSelectedStyle; lab
 // `controls` (the ONLY top-level group before this round). The 3 EXISTING
 // call sites below now pass "controls" explicitly — byte-identical resulting
 // PATCH body to before this change (still `{controls:{<group>:<value>}}`).
+const SEG_ACTIVE_STYLE = `flex:1;text-align:center;font-size:12px;padding:6px;background:#fff;border-radius:6px;color:${TM_COLOR.segActiveText};font-weight:700;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.1)`;
+const SEG_INACTIVE_STYLE = `flex:1;text-align:center;font-size:12px;padding:6px;color:${TM_COLOR.segInactiveText};font-weight:600;cursor:pointer`;
+
 function segmentedControl<T extends string>(
   topGroup: "controls" | "typography" | "button_style",
   group: string,
@@ -992,9 +977,7 @@ function segmentedControl<T extends string>(
   const segs = options
     .map((opt) => {
       const active = opt.value === current;
-      const style = active
-        ? `flex:1;text-align:center;font-size:12px;padding:6px;background:#fff;border-radius:6px;color:${TM_COLOR.segActiveText};font-weight:700;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.1)`
-        : `flex:1;text-align:center;font-size:12px;padding:6px;color:${TM_COLOR.segInactiveText};font-weight:600;cursor:pointer`;
+      const style = active ? SEG_ACTIVE_STYLE : SEG_INACTIVE_STYLE;
       return `<div data-tm-seg data-top="${topGroup}" data-group="${group}" data-value="${escapeHtml(opt.value)}" data-theme-id="${escapeHtml(themeId)}" style="${style}">${escapeHtml(opt.label)}</div>`;
     })
     .join("");
@@ -1011,10 +994,10 @@ function segmentedControl<T extends string>(
 //
 // MEASURED coverage before renaming anything (this page's own tables):
 //   • ROLE_META has SIX entries for the SEVEN THEME_RECORD_ROLE_KEYS — `error`
-//     has no swatch row of its own, so this table alone cannot label all 14.
+//     gets its label from the token role, so this table alone cannot label all 14.
 //   • EXTRA_ROLE_META covers all seven THEME_RECORD_EXTRA_ROLE_KEYS.
 // So the pane's own tables answer 13 of 14, and they are the RIGHT answer for
-// those 13 (one page must not name one role two ways).
+// those 13 in the Advanced table.
 //
 // The 14th, `error`, resolves through the role BRIDGES theme.ts already
 // exports (THEME_RECORD_ROLE_TO_TOKEN_ROLE / …EXTRA_ROLE_TO_TOKEN_ROLE) onto
@@ -1056,7 +1039,10 @@ export function advancedHexRow(
   hex: string,
   themeId: string,
 ): string {
-  return `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0"><span style="font-size:12px;color:${TM_COLOR.segInactiveText}">${escapeHtml(advancedRoleLabel(topGroup, key))}</span><input data-tm-hex data-top="${topGroup}" data-role="${key}" data-theme-id="${escapeHtml(themeId)}" value="${escapeHtml(hex)}" spellcheck="false" style="font-family:'Roboto Mono',monospace;font-size:11.5px;color:${TM_COLOR.monoTextStrong};background:${TM_COLOR.monoBg};padding:2px 8px;border-radius:5px;border:1px solid transparent;width:88px;text-align:right" /></div>`;
+  const label = escapeHtml(advancedRoleLabel(topGroup, key));
+  return `<div data-tm-colour-field><div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0">
+    <span style="font-size:12px;color:${TM_COLOR.segInactiveText}">${label}</span><input data-tm-hex data-top="${topGroup}" data-role="${escapeHtml(key)}" data-theme-id="${escapeHtml(themeId)}" aria-label="${label}" value="${escapeHtml(hex)}" spellcheck="false" style="font-family:'Roboto Mono',monospace;font-size:11.5px;color:${TM_COLOR.monoTextStrong};background:${TM_COLOR.monoBg};padding:2px 8px;border-radius:5px;border:1px solid transparent;width:88px;text-align:right" />
+  </div></div>`;
 }
 
 const themeTabLabels: Record<DynThemeTab["key"], string> = {
@@ -1162,19 +1148,27 @@ function renderCenterEditor(
   const tabButtons = tabs.map(({ key, label }) =>
     `<button type="button" role="tab" id="tm-tab-${key}" aria-controls="tm-panel-${key}" aria-selected="false" tabindex="-1" data-tm-tab="${key}">${escapeHtml(label)}</button>`,
   ).join("");
-  const colorRows = ROLE_META.map(
-    (meta) =>
-      `<div style="display:flex;align-items:center;gap:12px;cursor:pointer">${bigSwatch(theme.roles[meta.key], meta.border)}<div><div style="font-size:13px;font-weight:600;color:${TM_COLOR.roleLabel}">${escapeHtml(meta.label)}</div><div style="font-size:11px;color:${TM_COLOR.roleSub}">${escapeHtml(meta.sub)}</div></div></div>`,
-  ).join("\n        ");
-
-  // P6b round 2 (deliverable 3) — the 7 additional roles completing the
-  // 14-role palette. `theme.extra_roles?.[key]` is `undefined` for a
-  // pre-P6/never-set role; bigSwatch/safeHex already render undefined as the
-  // neutral placeholder (no new fallback logic needed).
-  const extraColorRows = EXTRA_ROLE_META.map(
-    (meta) =>
-      `<div style="display:flex;align-items:center;gap:12px;cursor:pointer">${bigSwatch(theme.extra_roles?.[meta.key], meta.border)}<div><div style="font-size:13px;font-weight:600;color:${TM_COLOR.roleLabel}">${escapeHtml(meta.label)}</div><div style="font-size:11px;color:${TM_COLOR.roleSub}">${escapeHtml(meta.sub)}</div></div></div>`,
-  ).join("\n        ");
+  function colourRow(key: ThemeRecordRoleKey | ThemeRecordExtraRoleKey, label?: string): string {
+    const extra = EXTRA_ROLE_META.find(role => role.key === key);
+    const meta = extra ?? ROLE_META.find(role => role.key === key);
+    const top = extra ? "extra_roles" : "roles";
+    const hex = extra ? theme.extra_roles?.[extra.key] : theme.roles[key as ThemeRecordRoleKey];
+    const value = safeHex(hex).replace(SHORT_HEX, EXPANDED_HEX).toLowerCase();
+    const name = escapeHtml(label ?? advancedRoleLabel(top, key));
+    const defaultNote = hex === undefined ? `<span data-tm-default="${key}">Theme default · </span>` : "";
+    return `<div data-tm-colour-field><label style="display:flex;align-items:center;gap:12px;cursor:pointer">
+      <input type="color" class="tm-colour" data-tm-colour data-top="${top}" data-role="${key}" data-theme-id="${escapeHtml(theme.id)}" aria-label="${name}" value="${value}" />
+      <span><span style="display:block;font-size:13px;font-weight:600;color:${TM_COLOR.roleLabel}">${name}</span><span style="font-size:11px;color:${TM_COLOR.roleSub}">${defaultNote}${escapeHtml(meta?.sub ?? "validation errors")}</span></span>
+    </label></div>`;
+  }
+  const colorRows = [
+    colourRow("page_bg", "Page"), colourRow("card", "Cards and pop-ups"), colourRow("text"),
+    colourRow("text_muted"), colourRow("brand_primary", "Brand and buttons"), colourRow("success"),
+  ].join("");
+  const extraColorRows = [
+    colourRow("accent"), colourRow("error"), colourRow("brand_secondary"), colourRow("surface_wash"),
+    colourRow("border"), colourRow("button_primary_bg"), colourRow("button_primary_text"), colourRow("button_secondary_bg"),
+  ].join("");
 
   const advRows = THEME_RECORD_ROLE_KEYS.map((key) => advancedHexRow("roles", key, theme.roles[key], theme.id)).join(
     "\n          ",
@@ -1280,7 +1274,7 @@ function renderCenterEditor(
     <div style="flex:1 1 240px;min-width:258px" data-pin="8.4-editor-controls">
     <div id="tm-panel-editor" role="tabpanel" aria-labelledby="tm-tab-colours">
       <div style="display:flex;align-items:center;gap:13px;margin-bottom:5px">
-        ${bigSwatch(theme.roles.brand_primary, false)}
+        <span${swatchBinding(theme.id)} style="width:40px;height:40px;border-radius:10px;flex:0 0 auto;background:${safeHex(theme.roles.brand_primary)}"></span>
         <!-- R4a E3-NEW-6: the server already supports PATCH {name}
              (themes-handlers.ts mergeThemeBody/validateThemeBody) — this
              was the only missing piece: an input to send it. Reuses the
@@ -1296,13 +1290,7 @@ function renderCenterEditor(
       </div>
       <div style="display:flex;align-items:flex-start;gap:8px;background:${TM_COLOR.noteBg};border-radius:9px;padding:11px 13px;font-size:11.5px;color:${TM_COLOR.noteText};line-height:1.45;margin-bottom:24px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" style="flex:0 0 auto;margin-top:1px"><path d="M12 3l7 4v5c0 4-3 7-7 9-4-2-7-5-7-9V7z" stroke="${TM_COLOR.noteIcon}" stroke-width="1.7"/></svg>Components reference these roles, never fixed shades — change one here and every question in the funnel reskins.</div>
 
-      <!-- P6b round 2 (deliverable 3) — the 7 roles completing the 14-role
-           palette (theme.ts ThemeRecord.extra_roles); no golden line ref
-           (a follow-on ruling beyond the original §10.4 mockup's 7-swatch
-           set). Same swatch/label pattern as "Colors — semantic roles"
-           above, editable the SAME way (Advanced hex, below). -->
-      <div style="font-size:11px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:${TM_COLOR.sectionEyebrow};margin-bottom:6px">More roles — completing the 14-role palette</div>
-      <div style="font-size:11.5px;color:${TM_COLOR.subtitle};line-height:1.45;margin-bottom:13px">Optional — set any of these under Advanced to move past the design's default for that role.</div>
+      <div style="font-size:11px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:${TM_COLOR.sectionEyebrow};margin-bottom:13px">More colours (8)</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px 22px;margin-bottom:24px">
         ${extraColorRows}
       </div>
@@ -1356,7 +1344,7 @@ function renderCenterEditor(
       <button type="button" id="tm-adv-toggle" class="tm-adv-toggle" style="display:flex;align-items:center;gap:9px;padding:12px 14px;border:1px solid ${TM_COLOR.advBorder};border-radius:10px;cursor:pointer;width:100%;background:transparent;text-align:left">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 3l7 4v5c0 4-3 7-7 9-4-2-7-5-7-9V7z" stroke="${TM_COLOR.advIcon}" stroke-width="1.7"/></svg>
         <div style="flex:1"><div style="font-size:12.5px;font-weight:700;color:${TM_COLOR.advTitle}">Advanced — exact hex &amp; tokens</div><div style="font-size:11px;color:${TM_COLOR.advSub}">for developers</div></div>
-        <span style="font-family:'Roboto Mono',monospace;font-size:11px;color:${TM_COLOR.monoText};background:${TM_COLOR.monoBg};padding:2px 8px;border-radius:5px">brand ${escapeHtml(theme.roles.brand_primary)}</span>
+        <span data-tm-brand-code style="font-family:'Roboto Mono',monospace;font-size:11px;color:${TM_COLOR.monoText};background:${TM_COLOR.monoBg};padding:2px 8px;border-radius:5px">brand ${escapeHtml(theme.roles.brand_primary)}</span>
         <svg id="tm-adv-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M9 6l6 6-6 6" stroke="${TM_COLOR.advChevron}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="rotate(0)" transform-origin="12 12"/></svg>
       </button>
       <div id="tm-adv-body" hidden style="padding:6px 2px 0">
@@ -1397,9 +1385,9 @@ function renderCenterEditor(
 // RIGHT — A/B assignment panel (golden :704-717, contract §10.5, READ-ONLY)
 // ---------------------------------------------------------------------------
 
-function abBarSegment(pctBp: number, hex: string): string {
+function abBarSegment(pctBp: number, hex: string, themeId: string | null): string {
   const pct = pctBp / 100;
-  return `<div style="width:${pct}%;background:${safeHex(hex)}"></div>`;
+  return `<div${swatchBinding(themeId)} style="width:${pct}%;background:${safeHex(hex)}"></div>`;
 }
 
 function renderAbTestBox(primaryFunnelVariants: VariantThemeUsage[], themesById: Map<string, ThemeRecord>): string {
@@ -1410,11 +1398,11 @@ function renderAbTestBox(primaryFunnelVariants: VariantThemeUsage[], themesById:
       const themeName = theme?.name ?? "—";
       const brandHex = theme?.roles.brand_primary ?? TM_COLOR.neutralGray;
       const pct = v.trafficAllocationBp / 100;
-      return `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:9px"><div style="display:flex;align-items:center;gap:9px">${bigSwatchSmall(brandHex)}<div><div style="font-size:12.5px;font-weight:700;color:${TM_COLOR.variantLabel}">Variant ${escapeHtml(v.variantLabel)}</div><div style="font-size:10.5px;color:${TM_COLOR.variantSub}">${escapeHtml(themeName)}</div></div></div><span style="font-size:13px;font-weight:800;color:${TM_COLOR.pct}">${pct}%</span></div>`;
+      return `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:9px"><div style="display:flex;align-items:center;gap:9px">${bigSwatchSmall(brandHex, v.themeId)}<div><div style="font-size:12.5px;font-weight:700;color:${TM_COLOR.variantLabel}">Variant ${escapeHtml(v.variantLabel)}</div><div data-tm-name-label="${escapeHtml(v.themeId)}" style="font-size:10.5px;color:${TM_COLOR.variantSub}">${escapeHtml(themeName)}</div></div></div><span style="font-size:13px;font-weight:800;color:${TM_COLOR.pct}">${pct}%</span></div>`;
     })
     .join("\n        ");
   const bar = primaryFunnelVariants
-    .map((v) => abBarSegment(v.trafficAllocationBp, (v.themeId !== null ? themesById.get(v.themeId)?.roles.brand_primary : undefined) ?? TM_COLOR.neutralGray))
+    .map((v) => abBarSegment(v.trafficAllocationBp, (v.themeId !== null ? themesById.get(v.themeId)?.roles.brand_primary : undefined) ?? TM_COLOR.neutralGray, v.themeId))
     .join("");
   const note =
     primaryFunnelVariants.length > 1
@@ -1428,8 +1416,8 @@ function renderAbTestBox(primaryFunnelVariants: VariantThemeUsage[], themesById:
       ${note}`;
 }
 
-function bigSwatchSmall(hex: string): string {
-  return `<span style="width:26px;height:26px;border-radius:7px;background:${safeHex(hex)}"></span>`;
+function bigSwatchSmall(hex: string, themeId: string | null): string {
+  return `<span${swatchBinding(themeId)} style="width:26px;height:26px;border-radius:7px;background:${safeHex(hex)}"></span>`;
 }
 
 function renderRightPanel(
@@ -1505,6 +1493,16 @@ export const THEME_MGR_STYLES = `
 .tm-back:hover{background:${TM_COLOR.backHover};border-color:${TM_COLOR.backHoverBorder}}
 .tm-new-theme:hover{background:${TM_COLOR.navyHover}}
 .tm-font-select-wrap:hover{border-color:${TM_COLOR.backHoverBorder}}
+.tm-colour{width:40px;height:40px;flex:none;padding:0;border:1px solid ${TM_COLOR.swatchBorder};border-radius:10px;overflow:hidden;background:transparent;cursor:pointer}
+.tm-colour::-webkit-color-swatch-wrapper{padding:0}
+.tm-colour::-webkit-color-swatch{border:0}
+.tm-colour::-moz-color-swatch{border:0}
+.tm-colour-tools{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:4px 0;font-size:12px}
+.tm-colour-tools button{font:inherit;color:inherit;cursor:pointer}
+.tm-colour-tools [data-tm-pick-screen],.tm-colour-tools [data-tm-pick-logo]{background:transparent;border:0;padding:2px 0;text-align:left;text-decoration:underline}
+.tm-logo-palette{flex-basis:100%}
+.tm-logo-palette button{width:24px;height:24px;margin:2px;border:1px solid currentColor;border-radius:4px;vertical-align:middle}
+.tm-logo-palette input{max-width:100%}
 .tm-adv-toggle:hover{background:${TM_COLOR.advHoverBg}}
 .tm-adv-toggle:focus-visible{outline:2px solid ${TM_COLOR.navy};outline-offset:2px}
 [data-tm-seg]:hover{opacity:.85}
@@ -1595,46 +1593,92 @@ export const THEME_MGR_SCRIPT = `
     else { el.textContent = ''; el.hidden = true; el.style.display = 'none'; }
   }
 
-  // P8 CLOSE F-A (review-p8-program D-6) — THE 200 BODY IS READ NOW.
-  // themes-handlers.ts:746 puts cache_refresh_warning in an OTHERWISE
-  // SUCCESSFUL 200 when the theme saved but the funnel content_version bump
-  // that makes live funnels pick it up did not: "Theme saved, but refreshing
-  // the live funnels that use it did not complete (<the error>). They may keep
-  // serving the previous values until their next save." This branch used to be
-  // 'if (res.ok) { window.location.reload(); return null; }' -- it never read
-  // the body, so that sentence had ZERO consumers and the operator was
-  // silently reloaded past a real propagation failure (the exact silent-
-  // failure shape the handler-side fix was written to end).
-  // The surface is this file's OWN and ONLY notice surface: showError() ->
-  // #tm-error, the role="alert" banner renderTopBar already emits, which every
-  // other failure in this island uses. A reload would DESTROY it (this island
-  // has no post-reload message mechanism -- no sessionStorage, no flash
-  // param), so a warning REPLACES the reload: the alert stays on screen and
-  // the operator continues from there (their edit is already saved; re-saving
-  // or reloading themselves retries the propagation). A warning-free 200
-  // reloads exactly as before, byte-identically.
-  function patchTheme(themeId, body) {
-    showError('');
-    fetch('/api/admin/leadgen/themes/' + encodeURIComponent(themeId), {
-      method: 'PATCH',
+  var canvas = document.querySelectorAll('.tm-canvas-frame')[0];
+  var canvasError = document.querySelectorAll('.lg-theme-canvas-error')[0];
+  var previewVersion = 0;
+  var saveQueue = Promise.resolve();
+
+  function refreshCanvas(version) {
+    fetch('${CANVAS_PREVIEW_PATH}', {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
+      body: canvas.getAttribute('data-tm-preview-body')
     }).then(function (res) {
-      if (res.ok) {
-        return (res.json ? res.json() : Promise.resolve(null)).catch(function () { return null; }).then(function (data) {
-          var warning = data ? data.cache_refresh_warning : null;
-          if (warning) { showError(warning); return null; }
-          window.location.reload();
-          return null;
-        });
-      }
-      return res.json().catch(function () { return null; }).then(function (data) {
-        var msg = (data && data.error) ? data.error : ('Save failed (HTTP ' + res.status + ')');
-        throw new Error(msg);
-      });
-    }).catch(function (err) {
-      showError(err && err.message ? err.message : 'Network error');
+      if (!res.ok) { throw new Error(); }
+      return res.json();
+    }).then(function (data) {
+      if (version !== previewVersion) { return; }
+      var preview = data && data.preview;
+      if (!preview || typeof preview.css !== 'string' || typeof preview.html !== 'string') { throw new Error(); }
+      canvas.setAttribute('srcdoc', '${CANVAS_DOC_HEAD}' + preview.css + '${CANVAS_DOC_BODY}' + preview.html + '${CANVAS_DOC_END}');
+      canvas.parentNode.hidden = false;
+      canvasError.hidden = true;
+    }).catch(function () {
+      if (version !== previewVersion) { return; }
+      canvasError.textContent = 'Theme saved. The preview could not be refreshed.';
+      canvasError.hidden = false;
     });
+  }
+
+  function applyLive(reply, patch) {
+    previewVersion++;
+    if (reply && reply.cache_refresh_warning) { showError(reply.cache_refresh_warning); }
+    else if (canvas) { refreshCanvas(previewVersion); }
+
+    var record = reply && reply.item;
+    if (!record) { return; }
+    var segs = document.querySelectorAll('[data-tm-seg]');
+    for (var i = 0; i < segs.length; i++) {
+      var seg = segs[i];
+      var top = seg.getAttribute('data-top') || 'controls';
+      var group = seg.getAttribute('data-group');
+      if (patch[top] && patch[top][group] !== undefined && record[top]) {
+        var active = seg.getAttribute('data-value') === record[top][group];
+        seg.setAttribute('style', active ? '${SEG_ACTIVE_STYLE}' : '${SEG_INACTIVE_STYLE}');
+      }
+    }
+    // Shapes and Motion edit the same selected-answer style.
+    if (patch.button_style && patch.button_style.selected) {
+      var motion = document.querySelector('[data-l5-button-selected]');
+      if (motion) {
+        var selected = record.button_style.selected;
+        var answer = record.dyn && record.dyn.motion && record.dyn.motion.selected === 'outline' ? 'outline' : 'filled';
+        var previous = motion.getAttribute('data-l5-button-selected') === 'mark' ? 'tick' : answer;
+        motion.setAttribute('data-l5-button-selected', selected);
+        // Preserve a later radio edit while an earlier save is in flight.
+        if (!(patch.dyn && patch.dyn.motion) && motion.querySelector('input[name="selected"][value="' + previous + '"]').checked) {
+          var radios = motion.querySelectorAll('input[name="selected"]');
+          for (var r = 0; r < radios.length; r++) { radios[r].checked = radios[r].value === (selected === 'mark' ? 'tick' : answer); }
+        }
+      }
+    }
+  }
+
+  function patchTheme(themeId, body, onSaved, onError) {
+    function save() {
+      showError('');
+      var patch = typeof body === 'function' ? body() : body;
+      return fetch('/api/admin/leadgen/themes/' + encodeURIComponent(themeId), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch)
+      }).then(function (res) {
+        return (res.json ? res.json() : Promise.resolve(null)).catch(function () { return null; }).then(function (data) {
+          if (!res.ok) { throw new Error((data && data.error) || ('Save failed (HTTP ' + res.status + ')')); }
+          applyLive(data, patch);
+          if (onSaved && data && data.item) { onSaved(data.item); }
+        });
+      }).catch(function (err) {
+        var message = err && err.message ? err.message : 'Network error';
+        showError(message);
+        if (onError) { onError(message); }
+      });
+    }
+    // Each PATCH merges into the stored record. A live editor can start the
+    // next save as soon as the prior write completes, even during a slow preview.
+    if (!canvas) { return save(); }
+    saveQueue = saveQueue.then(save);
+    return saveQueue;
   }
 
   // P6b round 2: generalized over data-top (defaulting to 'controls' --
@@ -1683,30 +1727,224 @@ export const THEME_MGR_SCRIPT = `
       var themeId = el.getAttribute('data-theme-id');
       var patch = { typography: {} };
       patch.typography[field] = el.value;
-      patchTheme(themeId, patch);
+      patchTheme(themeId, patch, function (record) {
+        var font = record.typography[field];
+        if (el.value !== font) { return; }
+        el.style.fontFamily = ${JSON.stringify(TM_FONT_PREVIEW_STACK)}[font];
+        var note = document.querySelector('[data-tm-font-note="' + id + '"]');
+        if (note && ${JSON.stringify([...THEME_RECORD_FONT_LEGACY_NAMES])}.indexOf(font) === -1) {
+          note.hidden = true;
+          el.querySelector('optgroup').hidden = true;
+        }
+      });
     });
   }
 
-  // P6b round 2: generalized over data-top (defaulting to 'roles' --
-  // byte-identical for the 7 original Advanced hex rows, which now stamp
-  // data-top="roles" explicitly) so the SAME wiring also drives the 7 new
-  // extra_roles hex rows, nesting under extra_roles instead.
+  function colourCode(value) {
+    return value.replace(${SHORT_HEX}, '${EXPANDED_HEX}').toLowerCase();
+  }
+
   function wireHexInputs() {
-    var inputs = document.querySelectorAll('[data-tm-hex]');
+    var inputs = document.querySelectorAll('[data-tm-hex], [data-tm-colour]');
+    var pending = {};
     var i;
     for (i = 0; i < inputs.length; i++) {
       (function (el) {
         el.addEventListener('change', function () {
+          var value = el.value;
           var top = el.getAttribute('data-top') || 'roles';
           var role = el.getAttribute('data-role');
           var themeId = el.getAttribute('data-theme-id');
+          var code = colourCode(value);
+          if (code === (pending[role] ? pending[role].code : colourCode(el.getAttribute('value')))) { return; }
+          var edit = { code: code };
+          pending[role] = edit;
           var patch = {};
           patch[top] = {};
-          patch[top][role] = el.value;
-          patchTheme(themeId, patch);
+          patch[top][role] = value;
+          patchTheme(themeId, patch, function (record) {
+            var hex = record[top][role];
+            var pickerValue = colourCode(hex);
+            for (var j = 0; j < inputs.length; j++) {
+              var peer = inputs[j];
+              if (peer.getAttribute('data-role') !== role) { continue; }
+              var display = peer.hasAttribute('data-tm-colour') ? pickerValue : hex;
+              // An operator may already be typing the next exact code.
+              if (colourCode(peer.value) === colourCode(peer === el ? value : peer.getAttribute('value'))) { peer.value = display; }
+              peer.setAttribute('value', display);
+            }
+            var defaultNote = document.querySelector('[data-tm-default="' + role + '"]');
+            if (defaultNote) { defaultNote.hidden = true; }
+            var swatches = document.querySelectorAll('[data-tm-swatch="' + role + '"]');
+            for (var k = 0; k < swatches.length; k++) {
+              if (swatches[k].getAttribute('data-theme-id') === themeId) { swatches[k].style.backgroundColor = hex; }
+            }
+            if (role === 'brand_primary') {
+              document.querySelector('[data-tm-brand-code]').textContent = 'brand ' + hex;
+            }
+          }).then(function () { if (pending[role] === edit) { delete pending[role]; } });
         });
       })(inputs[i]);
     }
+  }
+
+  function logoColours(image) {
+    var sample = document.createElement('canvas');
+    var scale = Math.min(1, 64 / Math.max(image.naturalWidth, image.naturalHeight));
+    sample.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    sample.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    var context = sample.getContext('2d');
+    context.drawImage(image, 0, 0, sample.width, sample.height);
+    var pixels = context.getImageData(0, 0, sample.width, sample.height).data;
+    var bins = {};
+    var counts = {};
+    for (var i = 0; i < pixels.length; i += 4) {
+      var alpha = pixels[i + 3];
+      if (alpha < 128) { continue; }
+      var red = pixels[i], green = pixels[i + 1], blue = pixels[i + 2];
+      var rgb = (red << 16) | (green << 8) | blue;
+      // Group nearby shades, but offer an actual pixel colour from each group.
+      var key = ((red >> 4) << 8) | ((green >> 4) << 4) | (blue >> 4);
+      var bin = bins[key] || (bins[key] = { weight: 0, colour: rgb });
+      bin.weight += alpha;
+      counts[rgb] = (counts[rgb] || 0) + alpha;
+      if (counts[rgb] > counts[bin.colour]) { bin.colour = rgb; }
+    }
+    return Object.keys(bins).sort(function (a, b) { return bins[b].weight - bins[a].weight; })
+      .slice(0, 6).map(function (key) { return '#' + ('000000' + bins[key].colour.toString(16)).slice(-6); });
+  }
+
+  function loadLogoImage(src) {
+    return new Promise(function (resolve, reject) {
+      var image = new window.Image();
+      image.crossOrigin = 'anonymous';
+      image.onload = function () { resolve(image); };
+      image.onerror = function () { reject(new Error()); };
+      image.src = src;
+    });
+  }
+
+  function previewLogoColours() {
+    var doc = canvas && canvas.contentDocument;
+    var image = doc && (doc.querySelector('img.lg-logo-img') || doc.querySelector('img.lg-frame-footer-logo'));
+    if (!image) { return []; }
+    if (image.complete && image.naturalWidth) {
+      try { return logoColours(image); }
+      catch (err) { if (err.name !== 'SecurityError') { throw err; } }
+    }
+    // An external logo may already permit anonymous CORS. The displayed
+    // image was loaded without that mode, so sample a separate image.
+    return loadLogoImage(image.currentSrc || image.src).then(logoColours);
+  }
+
+  function pickColour(input, hex) {
+    if (!/^#[0-9a-f]{6}$/i.test(hex)) { return; }
+    var value = hex.toLowerCase();
+    if (input.closest('[data-tm-dyn]')) {
+      // Preserve a named colour choice when it already displays this colour.
+      if (colourCode(input.value) === value) { return; }
+      input.hidden = false;
+    }
+    input.value = value;
+    // An unset optional role shows a neutral sample. Explicitly picking that
+    // sample uses the empty exact-code field's stored value for comparison.
+    if (input.hasAttribute('data-tm-colour') && value === input.getAttribute('value')) {
+      var exact = document.querySelector('[data-tm-hex][data-role="' + input.getAttribute('data-role') + '"]');
+      if (exact && exact.getAttribute('value') === '') { input = exact; input.value = value; }
+    }
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function wireColourSources() {
+    var inputs = document.querySelectorAll('[data-tm-colour], [data-tm-hex], [data-tm-dyn] input[type="color"]');
+    if (!inputs.length) { return; }
+    var palette = document.createElement('div');
+    palette.className = 'tm-logo-palette';
+    palette.setAttribute('id', 'tm-logo-palette');
+    palette.hidden = true;
+    palette.innerHTML = '<div role="status"></div><label hidden>Choose a logo image <input type="file" accept="image/*"></label>';
+    var output = palette.querySelector('[role="status"]');
+    var fileLabel = palette.querySelector('label');
+    var file = palette.querySelector('input');
+    var target, trigger;
+    var request = 0;
+
+    function closePalette() {
+      request++;
+      if (trigger) { trigger.setAttribute('aria-expanded', 'false'); }
+      palette.hidden = true;
+      target = trigger = null;
+    }
+    function chooseSwatch() {
+      pickColour(target, this.getAttribute('data-tm-logo-swatch'));
+      trigger.focus();
+      closePalette();
+    }
+    function showColours(load) {
+      var version = ++request;
+      fileLabel.hidden = true;
+      output.textContent = 'Reading logo colours…';
+      Promise.resolve().then(load).then(function (colours) {
+        if (version !== request) { return; }
+        output.textContent = colours.length ? '' : 'No logo colours in this preview.';
+        fileLabel.hidden = colours.length > 0;
+        colours.forEach(function (hex) {
+          var button = document.createElement('button');
+          button.setAttribute('type', 'button');
+          button.setAttribute('data-tm-logo-swatch', hex);
+          button.setAttribute('aria-label', 'Use ' + hex);
+          button.setAttribute('title', hex);
+          button.style.backgroundColor = hex;
+          button.addEventListener('click', chooseSwatch);
+          output.appendChild(button);
+        });
+      }).catch(function () {
+        if (version !== request) { return; }
+        output.textContent = 'Could not read colours from this logo.';
+        fileLabel.hidden = false;
+      });
+    }
+    // An unassigned theme or an unreadable external logo can use a local
+    // copy. The image stays in the browser and only a chosen colour is saved.
+    file.addEventListener('change', function () {
+      if (!file.files.length) { return; }
+      var src = window.URL.createObjectURL(file.files[0]);
+      file.value = '';
+      showColours(function () {
+        return loadLogoImage(src).then(logoColours).finally(function () { window.URL.revokeObjectURL(src); });
+      });
+    });
+    function wire(input) {
+      var tools = document.createElement('div');
+      tools.className = 'tm-colour-tools';
+      tools.setAttribute('role', 'group');
+      tools.setAttribute('aria-label', input.getAttribute('aria-label'));
+      tools.innerHTML = '<button type="button" data-tm-pick-screen hidden>Pick from screen</button>' +
+        '<button type="button" data-tm-pick-logo aria-controls="tm-logo-palette" aria-expanded="false">Pick from the logo</button>';
+      (input.closest('[data-tm-colour-field]') || input.parentNode).appendChild(tools);
+      if (!palette.parentNode) { tools.appendChild(palette); }
+      var screen = tools.querySelector('[data-tm-pick-screen]');
+      if (typeof window.EyeDropper === 'function') {
+        screen.hidden = false;
+        screen.addEventListener('click', function () {
+          new window.EyeDropper().open().then(function (result) { pickColour(input, result.sRGBHex); })
+            .catch(function (err) { if (!err || err.name !== 'AbortError') { showError('Could not pick a colour from the screen.'); } });
+        });
+      }
+      var logo = tools.querySelector('[data-tm-pick-logo]');
+      logo.addEventListener('click', function () {
+        var wasOpen = trigger === logo;
+        closePalette();
+        if (wasOpen) { return; }
+        target = input;
+        trigger = logo;
+        logo.setAttribute('aria-expanded', 'true');
+        tools.appendChild(palette);
+        palette.hidden = false;
+        showColours(previewLogoColours);
+      });
+    }
+    for (var i = 0; i < inputs.length; i++) { wire(inputs[i]); }
   }
 
   // R4a E3-NEW-6: theme rename — the SAME patchTheme() every other control
@@ -1717,7 +1955,15 @@ export const THEME_MGR_SCRIPT = `
     if (!input) { return; }
     input.addEventListener('change', function () {
       var themeId = input.getAttribute('data-theme-id');
-      patchTheme(themeId, { name: input.value });
+      var name = input.value;
+      patchTheme(themeId, { name: name }, function (record) {
+        if (input.value === name) { input.value = record.name; }
+        var labels = document.querySelectorAll('[data-tm-name-label]');
+        for (var i = 0; i < labels.length; i++) {
+          if (labels[i].getAttribute('data-tm-name-label') === themeId) { labels[i].textContent = record.name; }
+        }
+        document.getElementById('tm-delete-theme').setAttribute('data-tm-delete-theme-name', record.name);
+      });
     });
   }
 
@@ -1876,14 +2122,28 @@ export const THEME_MGR_SCRIPT = `
   }
 
   ${DYN_SETTINGS_FIELDS_SCRIPT}
-  function saveDynSettings(event) {
-    event.preventDefault();
+  function saveDynSettings(onError) {
+    var form = this;
+    var group = form.getAttribute('data-tm-dyn');
     var groups = {};
-    groups[this.getAttribute('data-tm-dyn')] = readDynSettings(this);
-    patchTheme(this.getAttribute('data-theme-id'), { dyn: groups });
+    groups[group] = readDynSettings(form);
+    patchTheme(form.getAttribute('data-theme-id'), function () {
+      // Compare Motion's linked style after any preceding save has settled.
+      var patch = form.tmExtraPatch ? form.tmExtraPatch(groups[group]) : {};
+      patch.dyn = groups;
+      return patch;
+    }, function (record) {
+      form.setAttribute('data-dyn-values', JSON.stringify(record.dyn && record.dyn[group] || {}));
+    }, onError);
   }
   var forms = document.querySelectorAll('[data-tm-dyn]');
-  for (var i = 0; i < forms.length; i++) { forms[i].addEventListener('submit', saveDynSettings); }
+  for (var i = 0; i < forms.length; i++) {
+    forms[i].tmSaveSettings = saveDynSettings;
+    forms[i].addEventListener('submit', function (event) {
+      event.preventDefault();
+      this.tmSaveSettings();
+    });
+  }
   wireThemeTabs();
   wireSegments();
   wireFontSelect('tm-headline-font', 'headline_font');
@@ -1891,6 +2151,7 @@ export const THEME_MGR_SCRIPT = `
   wireHeadlineSelect('tm-headline-px');
   wireHeadlineSelect('tm-headline-weight');
   wireHexInputs();
+  wireColourSources();
   wireNameInput();
   wireAdvancedToggle();
   wireNewTheme();
@@ -1948,8 +2209,9 @@ export async function leadgenThemeManagerPage(c: UiContext): Promise<Response> {
     const matches = usageForTheme(usage, selected.id);
     const primary = primaryUsage(matches);
     const seed = await pickCanvasSeed(env.DB, primary?.funnelId ?? null);
-    const preview = await fetchCanvasPreview(env, seed, selected.id);
-    canvasHtml = renderCanvasFrame(preview, seed.isFixture);
+    const requestBody = canvasRequestBody(seed, selected.id);
+    const preview = await fetchCanvasPreview(env, requestBody);
+    canvasHtml = renderCanvasFrame(preview, seed.isFixture, requestBody);
   }
 
   // P8-CLOSE SLICE F-A: the EMPTY-state centre keeps the 348px basis on
