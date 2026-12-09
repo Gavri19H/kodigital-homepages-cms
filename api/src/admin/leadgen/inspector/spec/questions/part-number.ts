@@ -33,6 +33,7 @@ const rows = {
 const labelVisibility = control("question-label-on-the-page");
 const requiredWhen = control("must-be-answered-only-when");
 const offerMap = control("where-the-answer-goes");
+const afterAnswer = control("after-the-answer");
 const hasOfferMap = WIDGET_IDS.includes("offer-map");
 const liveLine = "NEEDS: L5b-22 (K5b-06) and L1-G3-15 live-line editor for the picked calculation, band and text spans.";
 
@@ -77,6 +78,15 @@ export const part: EntrySpecPart = {
     }),
     [control("when-it-sits-in-a-row-with-other-parts")]: { kind: "action", action: "remove-from-row" },
     [control("look-for-the-whole-funnel")]: { kind: "action", action: "look-funnel-default" },
+    // A new Number has no live_line_under. The visitor applies these choices only to an authored line.
+    [control("live-line-look")]: {
+      kind: "scalar", owner: "part", key: "K5b-07", path: "props.dyn.live_line.live_line_look",
+      valueMap: choices({ Banner: "banner", Card: "card", "Plain text": "plain_text" }),
+    },
+    [control("when-the-live-line-appears")]: {
+      kind: "scalar", owner: "part", key: "K5b-08", path: "props.dyn.live_line.live_line_appears",
+      valueMap: choices({ None: "none", "Fade up": "fade_up", "Slide down": "slide_down", "Count up": "count_up" }),
+    },
 
     [control("save-the-answer-as")]: existing("internal_field", "ui-section-studio.ts:10659", {
       absentOption: "", lock: { fields: ["internal_field"], when: "live" },
@@ -85,6 +95,9 @@ export const part: EntrySpecPart = {
     [requiredWhen]: {
       kind: "widget", widget: "rules", config: { use: "required-when" },
       owns: ["props.requiredWhen"], covers: [requiredWhen],
+    },
+    [afterAnswer]: {
+      kind: "widget", widget: "dyn-group", config: { groupKey: "after_answer" }, covers: [afterAnswer], owns: ["props.dyn.after_answer"],
     },
     [control("if-it-is-not-answered-say")]: {
       kind: "scalar", owner: "part", key: "K5b-04", path: "props.dyn.messages.if_not_answered", absentOption: "",
@@ -107,14 +120,11 @@ export const part: EntrySpecPart = {
     [control("saved-looks")]: "NEEDS: L1-G3-6 actions for applying and saving a part look.",
     [control("look")]: "NEEDS: L5b-23 (K5b-09) for Stepper and L1-G3-16 storage for the separate Box and Label above choices.",
     [control("unit-switch")]: "NEEDS: L3-43",
-    [control("live-line-look")]: "NEEDS: L5b-21 (K5b-07) Number live-line look validator and projection.",
     [control("width")]: "NEEDS: canvas width picker for the measured custom_px value of Custom (drag the edge).",
     [control("height")]: "NEEDS: canvas height picker for the measured custom_px value of Custom (drag the edge).",
     [control("side-by-side-with-the-next-part")]: "NEEDS: Studio row placement that groups adjacent parts and enforces the three-part limit.",
-    [control("when-the-live-line-appears")]: "NEEDS: L5b-21 (K5b-08) Number live-line animation validator and projection.",
     [control("when-the-answer-is-wrong")]: "NEEDS: L5a-07 (K5a-10) Number wrong-answer motion validator and projection.",
     ...(!hasOfferMap && { [offerMap]: "NEEDS: L3-39 integrator registration of offer-map" }),
-    [control("after-the-answer")]: "NEEDS: L1-G3-11 lossless mode editor. The after_answer collector deletes the saved destination when switching to Wait for Continue.",
     [control("then-go-to")]: "NEEDS: L1-G3-11 screen picker for the wildcard destination in K5a-11.",
     [control("message-when-the-answer-is-valid")]: "NEEDS: L5a-10 (K5a-20) and L1-G3-15 editor for the message and its variable spans.",
   },

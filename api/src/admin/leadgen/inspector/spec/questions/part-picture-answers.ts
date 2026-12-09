@@ -29,10 +29,13 @@ function widget(id: ControlId, name: string, owns: string[], config?: WidgetBind
 }
 
 const pictures = control("content/pictures");
+const answers = control("content/answers");
+const other = control("add-an-other-answer-that-opens-a-longer-list");
 const upload = control("upload-several");
 const matches = control("match-pictures-to-answers");
 const imageFields = ["choices.$row.imageMediaId", "choices.$row.image_alt"];
 const values = control("values-from-answers");
+const unitPair = control("units-for-these-answers/units");
 const layout = control("on-phones");
 const requiredWhen = control("must-be-answered-only-when");
 const mapping = control("where-the-answer-goes");
@@ -41,6 +44,8 @@ const space = getFunnelDesign(null).spacing; // The gap choices in ui-section-st
 
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
+  [answers]: widget(answers, "answers-table", ["choices"], { use: "answers" }),
+  [other]: widget(other, "answers-table", ["props.other"], { use: "other" }),
   // ai-pictures mounts the row picker, drop zone and matching table in these three separate slots.
   [pictures]: widget(pictures, "ai-pictures", imageFields),
   [upload]: widget(upload, "ai-pictures", imageFields),
@@ -51,6 +56,7 @@ const bindings: Record<ControlId, Binding> = {
     valueMap: choices({ "As listed": "as_listed", "Shuffled for each visitor": "shuffled" }), seed: "drawn",
   }),
   [values]: widget(values, "values", ["props.dyn.vars"]),
+  [unitPair]: widget(unitPair, "units", ["props.dyn.choice_units"]),
   [control("saved-looks")]: { kind: "action", action: "look-apply" },
 
   [control("answers-per-row")]: field("design_overrides.columns", "components/presets.ts:1941", {
@@ -128,15 +134,12 @@ const bindings: Record<ControlId, Binding> = {
   }),
 };
 
-const liveRows = "NEEDS: L3-42 to lock saved values and analytics IDs on live Answers and Other rows.";
 const aiSetRows = "NEEDS: L6b matching-set controls in the part inspector. The shared Pictures dialog owns the set editor.";
-const units = "NEEDS: L3-10 to preserve retired answer labels, inactive custom units and implicit countries on edits to choice_units.";
+const units = "NEEDS: units widget row placement for choice_units so this field can use the unit pair editor’s draft.";
 const reveal = "NEEDS: K5a-05/K5a-06 choice reveal editor. All together must clear the group and its gap. A gap alone fails validation.";
 const afterRows = "NEEDS: L1-G3-11 to connect this catalogue row to the after_answer editor and its answer or screen choices.";
 const pendingReasons: Record<ControlId, string> = {
-  [control("content/answers")]: liveRows,
-  [control("add-an-other-answer-that-opens-a-longer-list")]: liveRows,
-  [control("picture-description-for-screen-readers")]: "NEEDS: L3-42 for the selected answer's image_alt row in the answers-table editor.",
+  [control("picture-description-for-screen-readers")]: "NEEDS: a selected-answer control for the image_alt field of the active picture row.",
   [control("describe-the-set")]: aiSetRows,
   [control("one-picture-per-answer-changing-only")]: aiSetRows,
   [control("create-with-ai-a-matching-set/picture-shape")]: "NEEDS: L6b matching-set aspect ratios. The AI dialog currently fixes the shape to square.",
@@ -147,7 +150,6 @@ const pendingReasons: Record<ControlId, string> = {
     "NEEDS: K5a-02 default-on toggle support for a catalogue switch without labelled options. An absent setting keeps special answers last.",
   [control("add-a-search-box-above-the-pictures")]: "NEEDS: Picture grid search setting and visitor filter. The Studio search switch applies to dropdowns.",
   [control("pre-picked-answer")]: "NEEDS: L3-07 use for the Studio default picker. It lists this grid's saved answers and clears the legacy props.default on edit.",
-  [control("units-for-these-answers/units")]: units,
   [control("custom-pair-first-unit-saved-second-unit")]: units,
   [control("follow-the-unit-picked-on")]: units,
   [control("units-for-these-answers/start-in")]: units,

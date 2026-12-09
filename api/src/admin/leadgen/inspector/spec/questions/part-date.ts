@@ -96,6 +96,10 @@ export const part: EntrySpecPart = {
     }),
     [control("when-it-sits-in-a-row-with-other-parts")]: { kind: "action", action: "remove-from-row" },
     [control("look-for-the-whole-funnel")]: { kind: "action", action: "look-funnel-default" },
+    [control("when-the-live-line-appears")]: {
+      kind: "scalar", owner: "part", key: "K5b-08", path: "props.dyn.live_line.live_line_appears",
+      valueMap: choices({ None: "none", "Fade up": "fade_up", "Slide down": "slide_down" }),
+    },
     [control("save-the-answer-as")]: existing("internal_field", "ui-section-studio.ts:10658", {
       absentOption: "", lock: { fields: ["internal_field"], when: "live" },
     }),
@@ -122,7 +126,6 @@ export const part: EntrySpecPart = {
     [control("width")]: "NEEDS: the canvas width picker for design_overrides.size.width. Custom (drag the edge) stores the measured pixel width.",
     [control("height")]: "NEEDS: the canvas height picker for design_overrides.size.height. Custom (drag the edge) stores the measured pixel height.",
     [control("side-by-side-with-the-next-part")]: "NEEDS: the Studio row-pairing action. It assigns a shared row to neighbouring parts and enforces the three-part limit.",
-    [control("when-the-live-line-appears")]: "NEEDS: L5b-21 (K5b-08) to validate and project live-line animation on Date.",
     [control("when-the-answer-is-wrong")]: "NEEDS: L5a-07 (K5a-10) to validate and project wrong-answer motion on Date.",
     [control("then-go-to")]: "NEEDS: L1-G3-11 destination picker for K5a-11. The typed answer stores a screen public ID under the wildcard in after_answer.go_to.",
     [control("message-when-the-answer-is-valid")]: "NEEDS: L5a-10 (K5a-20) and a message editor that preserves the picked variable spans.",

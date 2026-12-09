@@ -25,6 +25,7 @@ function existing(path: string, source: string, options: Partial<Pick<ScalarBind
 const values = control("values-from-answers");
 const requiredWhen = control("must-be-answered-only-when");
 const afterAnswer = control("after-an-answer");
+const mapping = control("where-the-answer-goes");
 const sizes = choices({ Small: "s", Medium: "m", Large: "l" });
 
 const bindings: Record<ControlId, Binding> = {
@@ -71,6 +72,9 @@ const bindings: Record<ControlId, Binding> = {
   [control("if-it-is-not-answered-say")]: {
     kind: "scalar", owner: "part", path: "props.dyn.messages.if_not_answered", key: "K5b-04", absentOption: "",
   },
+  [mapping]: {
+    kind: "widget", widget: "offer-map", owner: "section", config: { use: "offer-map" }, covers: [mapping], owns: ["answer_maps"],
+  },
   // The mode owns its companion fields. The Studio collector validates a timed move, message or pop-up as a group.
   [afterAnswer]: {
     kind: "widget", widget: "dyn-group", owns: ["props.dyn.after_answer"], covers: [afterAnswer],
@@ -108,7 +112,6 @@ const pendingReasons: Record<ControlId, string> = {
   [control("picked-answer-looks")]: "NEEDS: a part-level Outline override. The selected_marker validator accepts only wash and mark.",
   [control("more-style/height")]: "NEEDS: the measured canvas height for Custom (drag the edge). This chip has no fixed pixel value.",
   [control("side-by-side-with-the-next-part")]: "NEEDS: the Studio row placement action to assign a shared row ID to contiguous parts and enforce the three-part limit.",
-  [control("where-the-answer-goes")]: "NEEDS: L1-36. The section-owned offer-map widget must read answer_maps from the open section without a detail request.",
   [control("wait-before-moving-on")]: afterAnswerRow,
   [control("pop-up-to-open")]: afterAnswerRow,
   [control("only-after-these-answers")]: afterAnswerRow,

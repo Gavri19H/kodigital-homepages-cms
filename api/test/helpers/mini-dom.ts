@@ -174,15 +174,17 @@ export class MiniNode {
     return out;
   }
   querySelectorAll(selector: string): MiniNode[] {
-    return this.all().filter((n) => matches(n, selector, this));
+    const chains = parseSelector(selector);
+    return this.all().filter((n) => matches(n, chains, this));
   }
   querySelector(selector: string): MiniNode | null {
     return this.querySelectorAll(selector)[0] ?? null;
   }
   closest(selector: string): MiniNode | null {
+    const chains = parseSelector(selector);
     let n: MiniNode | null = this;
     while (n && n.nodeType === 1) {
-      if (matches(n, selector, null)) return n;
+      if (matches(n, chains, null)) return n;
       n = n.parentNode;
     }
     return null;
@@ -267,6 +269,32 @@ export class MiniNode {
   }
 }
 
+// The VM uses this prototype method. Some fixture subclasses supply their own
+// replaceChild (including a void-returning one), so keep their base type open.
+const parentMethods = {
+  replaceChild(this: MiniNode, newChild: MiniNode, oldChild: MiniNode): MiniNode {
+    if (oldChild.parentNode !== this) {
+      throw new DOMException("The node to replace is not a child of this parent.", "NotFoundError");
+    }
+    if (newChild === oldChild) return oldChild;
+    for (let ancestor: MiniNode | null = this; ancestor; ancestor = ancestor.parentNode) {
+      if (ancestor === newChild) throw new DOMException("The replacement would create a cycle.", "HierarchyRequestError");
+    }
+
+    const replacements = newChild.nodeType === 11 ? [...newChild.childNodes] : [newChild];
+    for (const node of replacements) {
+      node.parentNode?.removeChild(node);
+      node.parentNode = this;
+    }
+    // Detaching an earlier sibling can change the old child's index.
+    this.childNodes.splice(this.childNodes.indexOf(oldChild), 1, ...replacements);
+    oldChild.parentNode = null;
+    return oldChild;
+  },
+};
+Object.assign(MiniNode.prototype, parentMethods);
+export type MiniParentNode = MiniNode & typeof parentMethods;
+
 // --- selectors ------------------------------------------------------------------
 
 interface Simple {
@@ -302,13 +330,29 @@ function matchesSimple(n: MiniNode, s: Simple): boolean {
   return true;
 }
 
-function matches(n: MiniNode, selector: string, scope: MiniNode | null): boolean {
-  return selector.split(",").some((part) => {
-    const chain = part.trim().split(/\s+/).map(parseSimple);
-    const last = chain.pop();
+function parseSelector(selector: string): Simple[][] {
+  let chain: Simple[] = [];
+  const chains = [chain];
+  // Keep quoted attribute values together. Outside quotes, whitespace separates
+  // descendants and a comma starts a new selector.
+  const tokens = selector.match(/,|(?:[^\s,"']|"[^"]*"|'[^']*')+/g) ?? [];
+  for (const token of tokens) {
+    if (token === ",") {
+      chain = [];
+      chains.push(chain);
+    } else {
+      chain.push(parseSimple(token));
+    }
+  }
+  return chains;
+}
+
+function matches(n: MiniNode, chains: Simple[][], scope: MiniNode | null): boolean {
+  return chains.some((chain) => {
+    const last = chain[chain.length - 1];
     if (!last || !matchesSimple(n, last)) return false;
     let anc = n.parentNode;
-    for (let i = chain.length - 1; i >= 0; i--) {
+    for (let i = chain.length - 2; i >= 0; i--) {
       while (anc && anc !== scope?.parentNode && !(anc.nodeType === 1 && matchesSimple(anc, chain[i] as Simple))) anc = anc.parentNode;
       if (!anc || anc.nodeType !== 1) return false;
       anc = anc.parentNode;
