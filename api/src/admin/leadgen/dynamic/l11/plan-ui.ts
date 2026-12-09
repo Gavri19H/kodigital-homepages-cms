@@ -49,7 +49,8 @@ export function renderPlanMount(): string {
   <p role="status" data-l11-grid-status></p>
   <div class="table-wrapper">
     <table class="table" data-l11-grid aria-describedby="l11-grid-legend"><caption>Event plan</caption>
-      <thead><tr><th scope="col">Moment</th></tr></thead><tbody></tbody>
+      <thead><tr><th scope="col">Moment</th></tr></thead>
+      <tbody></tbody><tbody data-l11-popup-moments aria-labelledby="l11-popup-moments"></tbody><tbody data-l11-following-moments></tbody>
     </table>
   </div>
   <p class="form-help" id="l11-grid-legend">● sends · ○ off · – not used by this connection · ▣ turns the whole row or column on or off</p>
@@ -86,6 +87,10 @@ export function renderPlanMount(): string {
           ${options({ always: "Every time", page: "Once per page", session: "Once per visit" })}
         </select></label>
         <label class="form-label">Only on these screens<select class="form-select" name="screens" multiple aria-label="Only on these screens"></select></label>
+        <fieldset data-l11-popups><legend>Only for these pop-ups</legend>
+          <div class="lg-lib-filters" data-l11-popup-choices></div>
+          <span class="form-help" role="status" data-l11-popup-status></span>
+        </fieldset>
         <label class="form-label" data-l11-parts>Parts<select class="form-select" name="parts" multiple aria-label="Parts"></select></label>
         <label class="form-label" data-l11-existing hidden>Existing accounts<select class="form-select" name="existing_accounts" aria-label="Existing accounts">
           ${options({ all: "Send every field", none: "Send nothing", only: "Send only these fields" })}

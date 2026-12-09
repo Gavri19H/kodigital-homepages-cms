@@ -135,6 +135,8 @@ it("lists every saved cell, waits for explicit matches, and appends the mapped c
   choose(ui.match(oldScreen), ourScreen);
   expect(rows[2]!.textContent).toContain("Your account");
   expect(ui.get("[data-l11-apply-copy]").textContent).toBe("Copy these 3 cells");
+  // contract C14, L9b-26: copy is checked by the server preview route
+  await vi.waitFor(() => expect(ui.get("[data-l11-copy-status]").textContent).not.toContain("Checking"));
   ui.get("[data-l11-apply-copy]").click();
   const result = await ui.save();
   expect(result).toEqual(ui.draft());
@@ -248,6 +250,8 @@ it.each([true, false])("runs a copied account action with its chosen target ques
   choose(ui.match(app.id), ours.id);
   choose(ui.match(oldScreen), ourScreen);
   choose(ui.match("answer:source_key"), "answer:target_key");
+  // contract C14, L9b-26: copy is checked by the server preview route
+  await vi.waitFor(() => expect(ui.get("[data-l11-copy-status]").textContent).not.toContain("Checking"));
   ui.get("[data-l11-apply-copy]").click();
   const plan = projectConnectorsArea(await ui.save())!;
   expect(plan.m.screen_seen?.[0]?.r?.screens).toEqual([ourScreen]);
