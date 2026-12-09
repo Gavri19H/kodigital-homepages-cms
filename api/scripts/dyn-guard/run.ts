@@ -26,7 +26,7 @@ import type { ParsedQuoteRule } from "../../src/public/leadgen/resolver";
 import { shouldRedirectForSession } from "../../src/leadgen/funnel";
 import { sealOfferApiToken } from "../../src/leadgen/offer-api-token";
 import { normaliseHeaders, normaliseShell, shellTags } from "./normalise";
-import { kvPutCommands, snapshotToSql } from "./seed-sql";
+import { kvPutCommands, snapshotSeedChunks, snapshotToSql } from "./seed-sql";
 
 export const loopback = "127.0.0.1";
 export const dbName = "kodigital-homepages-cms-db";
@@ -1064,7 +1064,7 @@ export interface Build {
 }
 export const wranglerEnv = { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" };
 
-export function seed(build: Build, seedFile: string, kv: ReturnType<typeof kvPutCommands>) {
+export function seed(build: Build, seedFiles: string | string[], kv: ReturnType<typeof kvPutCommands>) {
   const fd = openSync(build.log, "wx", 0o600);
   const local = ["--local", "--persist-to", build.state];
   const run = (args: string[], json = false) => execFileSync(build.wrangler, args, {
@@ -1072,7 +1072,8 @@ export function seed(build: Build, seedFile: string, kv: ReturnType<typeof kvPut
   });
   try {
     run(["d1", "migrations", "apply", dbName, ...local]);
-    run(["d1", "execute", dbName, ...local, "--file", seedFile]);
+    // One file per D1-sized chunk, in order (seed-sql.ts snapshotSeedChunks).
+    for (const seedFile of typeof seedFiles === "string" ? [seedFiles] : seedFiles) run(["d1", "execute", dbName, ...local, "--file", seedFile]);
     const result = JSON.parse(run(["d1", "execute", dbName, ...local, "--command", "PRAGMA foreign_key_check;", "--json"], true));
     assert(Array.isArray(result) && result.length === 1 && result[0]?.success === true && Array.isArray(result[0].results),
       "Invalid foreign_key_check result");
@@ -1369,11 +1370,14 @@ async function main() {
     const pages = await guardPages(snapshot, builds[0]!.cwd);
     const kv = kvPutCommands(snapshot);
     temp = mkdtempSync(join(tmpdir(), "dyn-guard-"));
-    const seedFile = join(temp, "seed.sql");
-    writeFileSync(seedFile, snapshotToSql(snapshot) + await localOfferSql(), { mode: 0o600 });
+    const seedFiles = snapshotSeedChunks(snapshot, await localOfferSql()).map((sql, i) => {
+      const file = join(temp!, `seed.${String(i + 1).padStart(3, "0")}.sql`);
+      writeFileSync(file, sql, { mode: 0o600 });
+      return file;
+    });
     for (const b of builds) {
       mkdirSync(b.state, { mode: 0o700 });
-      seed(b, seedFile, kv);
+      seed(b, seedFiles, kv);
     }
     await Promise.all(builds.map(b => requireFreePort(b.port)));
     abort.signal.throwIfAborted();
