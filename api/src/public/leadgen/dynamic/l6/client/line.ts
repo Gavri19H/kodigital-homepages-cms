@@ -113,6 +113,9 @@ registerDrawer("line", ctx => {
   }
 
   const root = visualRoot(ctx.host);
+  // The numeric endpoint already labels the last dot. Keep a separate count when it supplies other information.
+  const count = root.querySelector<HTMLElement>("[data-lg-dyn-count]");
+  if (count) count.hidden = ctx.props.fill.show === "number" && (labels === "ends" || labels === "every");
   // The callout's containing block ends with the chart, above shared captions.
   let frame = root;
   if (calloutIndex >= 0) {

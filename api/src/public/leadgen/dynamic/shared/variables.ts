@@ -30,18 +30,26 @@ const CALC_ARITY = {
   year_of: 1,
   mod: 2,
   trunc: 1,
+  answer_words: 1,
+  points_total: [1, 20],
 } as const;
 
 export type CalcOp = keyof typeof CALC_ARITY;
+type CalcVariable = { var: VarRef };
+type CalcOperation =
+  | { op: CalcOp; args: CalcNode[]; lookup?: never }
+  | { op: "answer_words"; args: CalcVariable[]; lookup: { words: Record<string, string>; when_empty: string } }
+  | { op: "points_total"; args: CalcVariable[]; lookup: { points: Record<VarRef, Record<string, number>> } };
 export type CalcNode =
-  | { op: CalcOp; args: CalcNode[]; digits?: number; cond?: unknown }
-  | { var: VarRef }
+  | (CalcOperation & { digits?: number; cond?: unknown })
+  | CalcVariable
   | { num: number }
   | { text: string }
   | { date: string };
 
 const MAX_CALC_DEPTH = 12;
 const MAX_CALC_NODES = 64;
+const MAX_ANSWER_WORDS_LENGTH = 60;
 
 // Issue texts by code. Only validateCalc reads them, so visitor packs that
 // only need a yes/no answer from calcIsValid do not carry the texts.
@@ -56,19 +64,54 @@ const CALC_ISSUES: ReadonlyArray<(path: string, op?: string) => string> = [
   path => `${path}.args must be an array.`,
   (path, op) => {
     const arity = CALC_ARITY[op as CalcOp];
+    if (typeof arity !== "number") return `Choose ${arity[0]} to ${arity[1]} questions for ${path}.`;
     return `${path}.args must contain ${arity} ${arity === 1 ? "argument" : "arguments"} for ${op}.`;
   },
+  path => `Choose an earlier answer or a ready value for ${path}.`,
+  path => `Give each answer text of up to ${MAX_ANSWER_WORDS_LENGTH} characters in ${path}.`,
+  path => `Enter text for When empty in ${path}.`,
+  path => `Choose each question once from the list of answers for ${path}.`,
+  path => `Give each picked question in ${path} a points table with a finite number for each answer value.`,
 ];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function pickedVariable(value: unknown, allowReady: boolean): value is CalcVariable {
+  if (!isRecord(value)) return false;
+  const kind = parseVarRef(value.var)?.kind;
+  return kind === "answer" || (allowReady && kind === "ready");
+}
+
+function lookupIssue(op: "answer_words" | "points_total", args: unknown[], lookup: unknown): number | undefined {
+  if (op === "answer_words") {
+    if (!pickedVariable(args[0], true)) return 9;
+    if (!isRecord(lookup) || !isRecord(lookup.words) ||
+        Object.keys(lookup).some(key => key !== "words" && key !== "when_empty") ||
+        !Object.values(lookup.words).every(word => typeof word === "string" && word.length <= MAX_ANSWER_WORDS_LENGTH)) return 10;
+    if (typeof lookup.when_empty !== "string") return 11;
+    return;
+  }
+  const picked = new Set<VarRef>();
+  for (const arg of args) {
+    if (!pickedVariable(arg, false) || picked.has(arg.var)) return 12;
+    picked.add(arg.var);
+  }
+  if (!isRecord(lookup) || Object.keys(lookup).length !== 1 || !isRecord(lookup.points)) return 13;
+  const tables = Object.entries(lookup.points);
+  if (tables.length !== picked.size || !tables.every(([ref, table]) =>
+    picked.has(ref) && isRecord(table) && Object.values(table).every(Number.isFinite))) return 13;
+}
 
 function walkCalc(node: unknown, depth: number, issue: (code: number, path: string, op?: string) => void): void {
   let nodes = 0;
 
-  function visit(value: unknown, level: number, path: string): void {
+  function visit(fields: unknown, level: number, path: string): void {
     if (++nodes > MAX_CALC_NODES) return issue(0, path);
     if (level > MAX_CALC_DEPTH) return issue(1, path);
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return issue(2, path);
+    if (!isRecord(fields)) return issue(2, path);
 
-    const fields = value as Record<string, unknown>;
     const keys = Object.keys(fields);
     if (!keys.includes("op")) {
       const [key] = keys;
@@ -81,10 +124,17 @@ function walkCalc(node: unknown, depth: number, issue: (code: number, path: stri
 
     const { op, args } = fields;
     if (typeof op !== "string" || !Object.prototype.hasOwnProperty.call(CALC_ARITY, op)) return issue(4, path);
-    if (keys.some(key => !["op", "args", "digits", "cond"].includes(key))) issue(5, path);
+    const hasLookup = op === "answer_words" || op === "points_total";
+    if (keys.some(key => key === "lookup" ? !hasLookup : !["op", "args", "digits", "cond"].includes(key))) issue(5, path);
     if ("digits" in fields && !Number.isInteger(fields.digits)) issue(6, path);
     if (!Array.isArray(args)) return issue(7, path);
-    if (args.length !== CALC_ARITY[op as CalcOp]) issue(8, path, op);
+    const arity = CALC_ARITY[op as CalcOp];
+    if (typeof arity === "number" ? args.length !== arity : args.length < arity[0] || args.length > arity[1]) {
+      issue(8, path, op);
+    } else if (hasLookup) {
+      const code = lookupIssue(op, args, fields.lookup);
+      if (code !== undefined) issue(code, path);
+    }
     for (const [index, arg] of args.entries()) {
       if (nodes > MAX_CALC_NODES) break;
       visit(arg, level + 1, `${path}.args[${index}]`);

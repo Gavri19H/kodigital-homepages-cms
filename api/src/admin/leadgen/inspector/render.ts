@@ -2,7 +2,7 @@ import { FUNNEL_TOKEN_ROLES, FUNNEL_TOKEN_ROLE_LABELS } from "../../../public/le
 import { escapeHtml } from "../../templates/layout";
 import { CATALOGUE } from "./catalogue.generated";
 import { SPEC_FILES } from "./spec";
-import type { Binding, CatalogueControl, CatalogueEntry, CatalogueOption, ScalarBinding } from "./types";
+import type { Binding, CatalogueControl, CatalogueEntry, CatalogueOption, ControlId, ScalarBinding } from "./types";
 
 // These fragments are authored artwork in the compiled catalogue. Record data,
 // option labels and arbitrary HTML passed to renderControl never become markup.
@@ -63,14 +63,46 @@ const fixedChoicesInRecordPickers: ReadonlyMap<string, readonly string[]> = new 
   ["scr-traffic-split/who-goes-where/bucket/total", []],
 ]);
 
+// Also embedded in the Inspector. A catalogue caption may itself contain " + ".
+export function multiChoiceLabels(value: unknown, options: readonly string[]): string[] {
+  if (typeof value !== "string" || !value) return [];
+  var separator = " + ";
+  var remaining = value;
+  var labels: string[] = [];
+  while (remaining) {
+    var boundary = remaining.indexOf(separator);
+    var label = boundary < 0 ? remaining : remaining.slice(0, boundary);
+    for (var i = 0; i < options.length; i++) {
+      var option = options[i]!;
+      if (option.length > label.length && (remaining === option || remaining.indexOf(option + separator) === 0)) label = option;
+    }
+    labels.push(label);
+    remaining = remaining.slice(label.length + separator.length);
+  }
+  return labels;
+}
+
+function orderedChoices(drawn: readonly CatalogueOption[], labels: string[]): CatalogueOption[] {
+  const remaining = new Set(labels);
+  const choices = drawn.filter(option => remaining.has(option.label));
+  for (const choice of choices) remaining.delete(choice.label);
+  for (const label of remaining) choices.push({ label, isNew: false });
+  return choices;
+}
+
 function choiceOptions(control: CatalogueControl, binding: Binding | undefined): readonly CatalogueOption[] {
   const options = control.options ?? [];
+  if (binding?.kind === "swap") return orderedChoices(options, binding.options.map(entry => entry.option));
   const fixed = fixedChoicesInRecordPickers.get(control.id);
   if (!fixed) return options;
   if (binding?.kind === "scalar") {
-    const labels = new Set(binding.valueMap?.map(entry => entry.option));
-    if (binding.absentOption !== undefined) labels.add(binding.absentOption);
-    return Array.from(labels, label => ({ label, isNew: false }));
+    const picks = binding.valueMap?.map(entry => entry.option) ?? [];
+    if (binding.absentOption !== undefined) picks.push(binding.absentOption);
+    if (binding.multi) {
+      const drawn = options.map(option => option.label);
+      return orderedChoices(options, picks.flatMap(pick => multiChoiceLabels(pick, drawn)));
+    }
+    return Array.from(new Set(picks), label => ({ label, isNew: false }));
   }
   return fixed.map(label => ({ label, isNew: false }));
 }
@@ -103,10 +135,13 @@ function inheritedColour(binding: ScalarBinding): string | undefined {
   }
 }
 
-function selectOptions(control: CatalogueControl, binding: Binding | undefined): string {
-  if (binding?.kind !== "scalar") return "";
+function selectOptions(control: CatalogueControl, source: Binding | undefined, covered: boolean): string {
+  const binding = source?.kind === "scalar" ? source : undefined;
+  if (!binding && source?.kind !== "swap" && !covered) return "";
   const options = new Map<string, { label: string; colour?: string }>();
-  if (binding.valueMap) {
+  if (source?.kind === "swap") {
+    for (const { label } of choiceOptions(control, source)) options.set(label, { label });
+  } else if (binding?.valueMap) {
     for (const { option, stored } of binding.valueMap) {
       options.set(option, { label: option, colour: typeof stored === "string" ? stored : undefined });
     }
@@ -115,29 +150,29 @@ function selectOptions(control: CatalogueControl, binding: Binding | undefined):
   } else {
     for (const option of control.options ?? []) options.set(option.label, { label: option.label });
   }
-  if (binding.absentOption !== undefined && !options.has(binding.absentOption)) {
+  if (binding?.absentOption !== undefined && !options.has(binding.absentOption)) {
     options.set(binding.absentOption, { label: binding.absentOption });
   }
   return Array.from(options, ([value, { label, colour }]) => {
-    const swatch = control.t === "color" ? colour ?? (value === binding.absentOption ? inheritedColour(binding) : undefined) : undefined;
+    const swatch = control.t === "color" ? colour ?? (binding && value === binding.absentOption ? inheritedColour(binding) : undefined) : undefined;
     const role = swatch ? ` data-insp-colour="${escapeHtml(swatch)}"` : "";
-    return `<option value="${escapeHtml(value)}"${role}${value === binding.absentOption ? " data-insp-absent selected" : ""}>${escapeHtml(label)}</option>`;
+    return `<option value="${escapeHtml(value)}"${role}${value === binding?.absentOption ? " data-insp-absent selected" : ""}>${escapeHtml(label)}</option>`;
   }).join("");
 }
 
-function renderFieldBody(control: CatalogueControl, binding: Binding | undefined, disabled: string): string {
+function renderFieldBody(control: CatalogueControl, binding: Binding | undefined, disabled: string, covered: boolean): string {
   const type = control.t;
   if (binding?.kind === "widget" || type === "table" || type === "list" || type === "rule") {
     const widget = binding?.kind === "widget" ? binding.widget : "";
     let body = "";
     if (type === "rule" && widget === "rules" && control.label === "Show when") {
       body = '<output data-insp-rule-summary>Always</output>';
-    } else if (!binding && type === "table") {
+    } else if ((!binding || binding.kind === "readonly") && type === "table") {
       // The other columns in this table are the section's mapped offer names.
       const columns = control.id === "part-answers-table/action/where-each-answer-goes" ? ["Answer"] : control.cols ?? [];
       const headers = columns.map(col => `<th scope="col">${escapeHtml(col)}</th>`).join("");
       body = `<table><thead><tr>${headers}</tr></thead><tbody></tbody></table>`;
-    } else if (!binding && type === "list") {
+    } else if ((!binding || binding.kind === "readonly") && type === "list") {
       body = "<ul></ul>";
     }
     return `<div data-insp-widget-slot="${escapeHtml(widget)}" data-insp-covers="${escapeHtml(control.id)}">${body}</div>`;
@@ -151,7 +186,8 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
   switch (type) {
     case "text": {
       const suffix = control.suffix ? ` <span class="form-help">${escapeHtml(control.suffix)}</span>` : "";
-      const partId = binding?.kind === "readonly" && binding.source === "computed" && binding.describe === "question_id"
+      const partId = binding?.kind === "readonly" && !binding.path && (!binding.owner || binding.owner === "part")
+        && binding.source === "computed" && binding.describe === "question_id"
         ? " data-insp-record-id" : "";
       return `<input class="form-input" type="text" ${input}${partId} value="${escapeHtml(absent)}"${hint}>${suffix}`;
     }
@@ -169,14 +205,14 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
       const fixed = unmapped && (type === "color" || control.options?.length) ? " data-insp-fixed-options" : "";
       const inherited = type === "color" && binding?.kind === "scalar" ? inheritedColour(binding) : undefined;
       const fallback = inherited ? ` data-insp-inherited-colour="${escapeHtml(inherited)}"` : "";
-      const select = `<select class="form-select" ${input}${unmapped}${fixed}${fallback}>${selectOptions(control, binding)}</select>`;
+      const select = `<select class="form-select" ${input}${unmapped}${fixed}${fallback}>${selectOptions(control, binding, covered)}</select>`;
       return type === "color" ? `<div class="lg-insp-colour"><i data-insp-swatch aria-hidden="true"></i>${select}</div>` : select;
     }
     case "toggle": {
       // Match inputValue in engine.ts: an unmapped boolean represents absentOption.
       // Only infer on when the two positions have distinct binding meanings.
       let defaultOn = "";
-      if (binding?.kind === "scalar" && binding.absentOption !== undefined && binding.valueMap) {
+      if (binding?.kind === "scalar" && !binding.presence && binding.absentOption !== undefined && binding.valueMap) {
         const on = binding.valueMap.find(item => item.stored === true)?.option ?? binding.absentOption;
         const off = binding.valueMap.find(item => item.stored === false)?.option ?? binding.absentOption;
         if (on === binding.absentOption && off !== binding.absentOption) {
@@ -187,10 +223,13 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
     }
     case "chips":
     case "pics": {
-      const buttons = choiceOptions(control, binding).map(option => {
+      const choices = choiceOptions(control, binding);
+      const absentLabels = binding?.kind === "scalar" && binding.absentOption !== undefined
+        ? (binding.multi ? multiChoiceLabels(binding.absentOption, choices.map(option => option.label)) : [binding.absentOption]) : [];
+      const buttons = choices.map(option => {
         const text = escapeHtml(option.label);
         const drawing = type === "pics" ? pictureDrawing(option) : "";
-        const pressed = binding?.kind === "scalar" && option.label === binding.absentOption;
+        const pressed = absentLabels.includes(option.label);
         return `<button type="button" data-insp-option="${text}" aria-label="${text}" aria-pressed="${pressed}"${disabled}>${drawing}${text}</button>`;
       }).join("");
       return `<div class="studio-segmented lg-insp-${type}" role="group" aria-label="${label}">${buttons}</div>`;
@@ -198,7 +237,8 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
     case "btns": {
       const buttons = actionCaptions(control).map(caption => {
         const action = binding?.kind === "action" ? binding.action : caption;
-        return `<button type="button" data-insp-action="${escapeHtml(action)}"${disabled}>${escapeHtml(caption)}</button>`;
+        const title = binding?.kind === "action" ? ' title="Not available yet"' : "";
+        return `<button type="button" data-insp-action="${escapeHtml(action)}"${title}${disabled}>${escapeHtml(caption)}</button>`;
       }).join("");
       return `<div class="lg-insp-buttons">${buttons}</div>`;
     }
@@ -208,35 +248,54 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
   }
 }
 
-export function renderControl(control: CatalogueControl, binding: Binding | undefined): string {
+export function createControlRenderer(bindings: Readonly<Record<ControlId, Binding>> =
+  Object.assign(Object.create(null), ...SPEC_FILES.map(file => file.bindings))) {
+  const coveredBy = new Map<ControlId, ControlId>();
+  for (const [id, binding] of Object.entries(bindings)) {
+    if (binding.kind !== "widget") continue;
+    for (const controlId of binding.covers) {
+      if (controlId !== id) coveredBy.set(controlId, id);
+    }
+  }
+  return function render(control: CatalogueControl): string {
+    if (control.t !== "group") return renderControl(control, bindings[control.id], coveredBy.get(control.id));
+    const children = (control.items ?? []).map(render).join("");
+    return `<details class="lg-insp-group" data-insp-group="${escapeHtml(control.id)}"${control.open ? " open" : ""}><summary>${escapeHtml(control.label)}</summary>${children}</details>`;
+  };
+}
+
+export function renderControl(
+  control: CatalogueControl, binding: Binding | undefined, coveredBy: ControlId | undefined = undefined,
+): string {
+  if (control.t === "group") return createControlRenderer()(control);
   const id = escapeHtml(control.id);
   const label = escapeHtml(control.label);
   if (control.t === "note") return `<p class="form-help lg-insp-note">${label}</p>`;
-  if (control.t === "group") {
-    const children = (control.items ?? []).map(child => {
-      const spec = SPEC_FILES.find(file => Object.hasOwn(file.bindings, child.id));
-      return renderControl(child, spec?.bindings[child.id]);
-    }).join("");
-    return `<details class="lg-insp-group" data-insp-group="${id}"${control.open ? " open" : ""}><summary>${label}</summary>${children}</details>`;
-  }
 
-  const state = binding === undefined ? ' data-insp-pending aria-disabled="true"' : binding.kind === "readonly" ? " data-insp-readonly" : "";
+  const pending = !binding && !coveredBy;
+  const readOnly = binding?.kind === "readonly";
+  const state = coveredBy ? ` data-insp-covered-by="${escapeHtml(coveredBy)}"` : pending ? ' data-insp-pending aria-disabled="true"'
+    : readOnly ? " data-insp-readonly" : "";
   let caption = `<span class="form-label">${label}</span>`;
   if (binding?.kind === "link") {
-    const href = escapeHtml(binding.to);
+    const target = binding.to.startsWith("view:")
+      ? `href="#" data-insp-view="${escapeHtml(binding.to.slice(5))}"` : `href="${escapeHtml(binding.to)}"`;
     if (control.t === "btns" && (control.label === "" || fixedActionCaptions.has(control.id))) {
       const links = actionCaptions(control).map(text =>
-        `<a href="${href}">${escapeHtml(text)}${text.endsWith("›") ? "" : " ›"}</a>`).join("");
+        `<a ${target}>${escapeHtml(text)}${text.endsWith("›") ? "" : " ›"}</a>`).join("");
       caption += `<div class="lg-insp-buttons">${links}</div>`;
     } else {
-      caption = `<a href="${href}">${caption} ›</a>`;
+      caption = `<a ${target}>${caption} ›</a>`;
     }
   } else if (control.t === "toggle" && binding?.kind !== "widget") {
     caption = ""; // The native switch and its label form a single clickable row.
   }
-  const body = renderFieldBody(control, binding, state ? " disabled" : "");
-  const pending = binding === undefined ? '<span class="form-help" data-insp-pending-note>Not available yet</span>' : "";
-  return `<div class="form-group lg-inspector-field lg-insp-control" data-insp-control="${id}" data-insp-type="${escapeHtml(control.t)}"${state}>${caption}${body}${pending}</div>`;
+  const body = renderFieldBody(control, binding, pending || readOnly ? " disabled" : "", !!coveredBy);
+  const note = pending ? '<span class="form-help" data-insp-pending-note>Not available yet</span>' : "";
+  const readout = readOnly && !["text", "area", "select", "color", "table", "list"].includes(control.t)
+    ? '<output data-insp-readonly-value></output>' : "";
+  const source = pending ? "" : "<span data-lg-source hidden></span>";
+  return `<div class="form-group lg-inspector-field lg-insp-control" data-insp-control="${id}" data-insp-type="${escapeHtml(control.t)}"${state}>${caption}${body}${readout}${note}${source}</div>`;
 }
 
 // The engine populates scalars from its bound record. Read-only decorations run
@@ -373,7 +432,9 @@ const displayScript = `
       if (!record) return;
       each(root, '[data-insp-entry]', function (panel) {
         if (panel.hidden) return;
-        each(panel, '[data-insp-record-id]', function (input) { input.value = record.question_id || ''; });
+        each(panel, '[data-insp-record-id]', function (input) {
+          if (input.inspectorUsesStudioId !== false) input.value = record.question_id || '';
+        });
         each(panel, '[data-insp-rule-summary]', function (output) {
           var cond = appliedRule && appliedRule.pending ? appliedRule.conditional : record.conditional;
           var hasRule = cond && (cond.when || (cond.conditions && cond.conditions.length));
@@ -523,16 +584,13 @@ const inspectorStyles = `
 [data-insp-drawing] .m-seg span:first-child{background:#1B3A5C}
 `;
 
-export function renderTabStrip(entry: CatalogueEntry): string {
-  // renderInspectorV2 emits one strip per part. Include shared assets once per
-  // inspector, including when its first part has a single tab.
-  const firstPart = CATALOGUE.find(item => item.kind === "part");
-  const assets = entry.id === firstPart?.id
+export function renderTabStrip(entry: CatalogueEntry, assets = entry.id === CATALOGUE.find(item => item.kind === "part")?.id): string {
+  const shared = assets
     ? `<style data-insp-styles>${inspectorStyles}</style><script data-insp-display>${displayScript}</script>` : "";
-  if (entry.tabs.length < 2) return assets;
+  if (entry.tabs.length < 2) return shared;
   const buttons = entry.tabs.map((tab, index) => {
     const label = escapeHtml(tab);
     return `<button type="button" class="studio-tab" role="tab" data-insp-tab-btn="${label}" aria-selected="${index === 0}">${label}</button>`;
   }).join("");
-  return assets + `<div class="studio-tabs" role="tablist">${buttons}</div>`;
+  return shared + `<div class="studio-tabs" role="tablist">${buttons}</div>`;
 }

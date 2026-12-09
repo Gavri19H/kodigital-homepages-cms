@@ -125,9 +125,12 @@ it("locks Funding's Choice report key until Unlock shows the section's actual of
   expect(unlock.textContent).toBe("Unlock…");
   unlock.click();
   await vi.waitFor(() => expect(field.querySelector("dialog[open]")).not.toBeNull());
-  expect(fetch.mock.calls.map(([url]) => url)).toEqual([path.usage]);
+  // contract part-answers-table#A1, L1-22 (re-applied by L1-INT2-1)
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([path.usage, path.usage.replace(/\/usage$/, "")]);
+  expect(fetch.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual(["GET", "GET"]);
   const dialog = field.querySelector("dialog[open]")!;
   expect(dialog.textContent).toContain("company.loan_amount");
+  expect(dialog.textContent).toContain("CashOut");
   // contract C28, W0F-7
   expect(dialog.textContent).toContain("Used in 3 live funnels.");
   dialog.querySelector("[data-insp-lock-confirm]")!.click();

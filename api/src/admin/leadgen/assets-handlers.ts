@@ -27,6 +27,7 @@ import type { Env } from "../../env";
 import { parseImageSize } from "../../media/image-size";
 import { buildStorageKey } from "../../media/upload";
 import { sanitizeSvgUpload } from "../../lib/svg-sanitizer";
+import { uploadPictureChecks, type MediaCrudRow } from "../media-crud-handlers";
 import {
   generatePersonaImage,
   isLeadgenPersonaKey,
@@ -139,11 +140,11 @@ export async function uploadBrandLogoHandler(c: Context<{ Bindings: Env }>) {
   // the row; ai_generation_id is NULL (this is an upload, not a generation).
   const row = await c.env.DB.prepare(
     "INSERT INTO media (filename, storage_key, mime_type, size_bytes, alt_text, folder, site_id, ai_generation_id, width, height) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, width, height, size_bytes",
   )
     .bind(filename, storageKey, mimeType, bytes.byteLength, altText, "brand-logos", scopedSiteId, null,
       dimensions?.width ?? null, dimensions?.height ?? null)
-    .first<{ id: number }>();
+    .first<Pick<MediaCrudRow, "id" | "width" | "height" | "size_bytes">>();
 
   if (!row) {
     return c.json({ error: "Could not save the uploaded logo. Please try again." }, 500);
@@ -157,6 +158,7 @@ export async function uploadBrandLogoHandler(c: Context<{ Bindings: Env }>) {
     mime_type: mimeType,
     size_bytes: bytes.byteLength,
     sanitized: svgOutcome.isSvg,
+    checks: uploadPictureChecks(form, row),
   });
 }
 

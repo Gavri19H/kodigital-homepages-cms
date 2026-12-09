@@ -1,4 +1,6 @@
-import type { LeadgenAnswerType } from "../../../public/leadgen/components/content-schema";
+import { flattenComponents, type DynamicComponentNode, type LeadgenAnswerType } from "../../../public/leadgen/components/content-schema";
+import { dynPartId, parseSectionComponents } from "../../../public/leadgen/config-dto";
+import { answerRefNames } from "../../../public/leadgen/dynamic/l1/answer-key";
 import { answerQuestionsBySection } from "../../../public/leadgen/dynamic/l1/answer-questions";
 import { dynReadyVariables, dynVariableSources, type DynReadyVariable } from "../../../public/leadgen/dynamic/registry";
 import { idSelector, type AdminContext } from "../offers-handlers";
@@ -8,6 +10,7 @@ type ValueType = DynReadyVariable["valueType"];
 type VariableItem = Pick<DynReadyVariable, "id" | "label" | "valueType"> & { example?: string };
 interface SectionRow {
   id: number;
+  public_id: string;
   section_name: string;
   content_json: string | null;
 }
@@ -87,6 +90,33 @@ function answerVariables(
   return Array.from(answers.values());
 }
 
+async function sectionCalculationsAndTimers(db: D1Database, sectionId: number) {
+  const source = dynVariableSources().find(source => source.lane === "l1");
+  if (!source) return [];
+  // The Values tab stores definitions per quote. Count each owner once across
+  // shared pages and variant placements (vehicles-handlers.ts:93).
+  const { results: owners } = await db.prepare(`
+    SELECT DISTINCT q.id, q.quote_name
+    FROM leadgen_funnel_variant_sections p
+    LEFT JOIN leadgen_funnel_variants v ON v.id = p.variant_id
+    LEFT JOIN leadgen_funnels f ON f.id = v.funnel_id
+    JOIN leadgen_quotes q ON q.id = COALESCE(p.quote_id, f.quote_id)
+    WHERE p.section_id = ?
+    ORDER BY q.quote_name, q.id
+  `).bind(sectionId).all<{ id: number; quote_name: string }>();
+  const values: (VariableItem & { group: string })[] = [];
+  for (const owner of owners) {
+    const sameName = owners.some(other => other.id !== owner.id && other.quote_name === owner.quote_name);
+    const heading = sameName ? `Funnel #${owner.id}: ${owner.quote_name}` : `Funnel: ${owner.quote_name}`;
+    for (const variable of await source.list({ db, quoteId: owner.id })) {
+      if (variable.id.startsWith("calc:") || variable.id.startsWith("timer:")) {
+        values.push(owners.length > 1 ? { ...variable, group: heading } : variable);
+      }
+    }
+  }
+  return values;
+}
+
 export async function listVariablesHandler(c: AdminContext): Promise<Response> {
   const db = c.env.DB;
   const quoteId = c.req.query("quote_id");
@@ -148,11 +178,14 @@ export async function listVariablesHandler(c: AdminContext): Promise<Response> {
     groups.set("Answers", answerVariables(rows, {
       sectionId: current.id, before: c.req.query("before"), unplaced: !quote && !sections.results.length,
     }));
+    if (!quote && sections.results.length) {
+      for (const variable of await sectionCalculationsAndTimers(db, current.id)) append(variable);
+    }
   } else if (quote) {
     // The first page belongs to the quote directly. Other placements, including
     // slot candidates, belong to one of its funnels' variants.
     const sections = await db.prepare(`
-      SELECT s.id, s.section_name, s.content_json
+      SELECT s.id, s.public_id, s.section_name, s.content_json
       FROM leadgen_funnel_variant_sections p
       JOIN leadgen_sections s ON s.id = p.section_id
       WHERE p.quote_id = ? OR p.variant_id IN (
@@ -163,6 +196,18 @@ export async function listVariablesHandler(c: AdminContext): Promise<Response> {
       ORDER BY MIN(p.variant_id IS NOT NULL), MIN(p.variant_id), MIN(p.position), s.id
     `).bind(quote.id, quote.id).all<SectionRow>();
     groups.set("Answers", answerVariables(sections.results));
+    for (const section of sections.results) {
+      const parts: DynamicComponentNode[] = flattenComponents(parseSectionComponents(section.content_json ?? ""));
+      for (const [index, part] of parts.entries()) {
+        if (part?.type !== "Visual" || part.props?.kind !== "bars") continue;
+        const bars = part.props.bars as { number_headline_follows?: unknown } | undefined;
+        const title = part.props.title;
+        if (bars?.number_headline_follows !== true || typeof title !== "string" || !title.trim()) continue;
+        const [name] = answerRefNames({ question_id: dynPartId(part, index) });
+        if (name) append({ group: "Visuals", id: `ready:bars_shown_${section.public_id}_${name}`,
+          label: `${title.trim()} — shown total`, valueType: "number" });
+      }
+    }
   }
   for (const variable of dynReadyVariables()) append(variable);
   if (quote) {

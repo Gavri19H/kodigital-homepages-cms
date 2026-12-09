@@ -1,15 +1,40 @@
 import { parseMapsConfig } from "../../../runtime/maps";
+import { SECTION_SEL, setFieldError } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import { REQUIRED_MSG, type LgValidationCode } from "../../../runtime/validation";
-import type { LgDynEngineApi, LgDynHooks, LgDynSection } from "../../client/hooks";
+import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSection } from "../../client/hooks";
+import { countUpInTurn, parseNumberTokens, type CountText } from "../../l3/client/count-up-core";
+import { DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEXT } from "../../shared/actions";
 import { isoDateMillis } from "../calc";
 import { formatValue } from "../formats";
+import { formatForRef } from "./fill";
+
+declare const window: Window & {
+  __LG_DYN__: LgDynRuntime;
+  [DYN_READY_GLOBAL]?: Record<string, unknown>;
+  [GLOBAL_TEXT]?: { format(value: unknown, format: string, ref?: string): string };
+};
 
 type LookupMotion = "none" | "one_by_one" | "fade";
 type InputPart = LgComponentConfig & {
   dyn?: {
-    input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands" };
-    date_look?: { look?: "day_month_year_boxes" | "scroll_wheels" | "calendar_on_page" | "year_only" };
+    input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands"; text_box?: "centre" };
+    email_check?: { blocked_domains?: string[]; suggest_fix_common?: boolean };
+    zip_town?: { show_town_under?: boolean };
+    date_look?: {
+      look?: "day_month_year_boxes" | "scroll_wheels" | "calendar_on_page" | "year_only";
+      date_order?: "day_month_year" | "month_day_year" | "by_country";
+      add_no_specific?: boolean;
+      no_date_label?: string;
+    };
+    group_look?: { look?: "label_left_right" | "label_above" | "two_per_row" | "labels_inside" | "underline"; line_between_questions?: boolean };
+    slider_look?: {
+      number_format?: string;
+      look?: "ruler";
+      while_dragging?: "none" | "number_counts" | "handle_grows";
+      value_shown?: "big_above" | "bubble_over_handle" | "hidden";
+      track_thickness?: "thin" | "medium" | "thick";
+    };
     answer_motion?: { lookup_fills_boxes?: LookupMotion };
     messages?: { if_not_answered?: string };
   };
@@ -17,6 +42,14 @@ type InputPart = LgComponentConfig & {
 
 const row = '[data-l1-layout-boxes="street_then_city_state"] > .lg-address-fields';
 const box = row + " > .lg-address-field-wrap";
+const centred = '[data-l1-align="centre"]';
+// A typed box can be the marked input, a child of a composite, or one of the
+// Number unit inputs mounted beside the marked input (l2/client/units.ts:164).
+const centreCss = `
+.lg-input${centred},${centred} .lg-input,${centred} + .l2-number .lg-input{text-align:center}
+select${centred},${centred} select{text-align-last:center}
+input[type=date]${centred}::-webkit-date-and-time-value{text-align:center}
+`;
 export const css = `
 ${row}{flex-direction:row!important;flex-wrap:wrap}
 ${box}{min-width:0;max-width:100%;flex-grow:1;flex-shrink:1;flex-basis:4rem;overflow-wrap:anywhere}
@@ -47,6 +80,462 @@ ${box}[data-l1-box="zip"]{order:3}
 .l1-date-look:has(+button:not([hidden])):not([data-look=calendar_on_page]),.l1-date-look:has(+button:not([hidden])) .l1-date-nav{padding-inline-end:44px}
 .l1-date-box>.l1-date-look+button{width:44px;height:44px}
 `;
+
+const pairedGrid = '.lg-qgrid[data-l1-group-look="two_per_row"]';
+const groupBorder = "1px solid var(--lg-dyn-role-border,var(--lg-role-border,var(--lg-border)))";
+const columnLine = `border-block-start:0;padding-block-start:0;border-inline-start:${groupBorder};padding-inline-start:var(--lg-space-sm)`;
+const groupCss = `
+.lg-qgrid[data-l1-group-look] .lg-qgrid-q{overflow-wrap:anywhere}
+.lg-qgrid[data-l1-group-look] .lg-qgrid-q :is(.lg-label,.lg-field-box,.lg-field-boxed,.lg-input,.lg-btn,[data-lg-question]){box-sizing:border-box;min-width:0;max-width:100%}
+@media (min-width:390px){
+  .l1-question-fields:not([hidden]){display:grid!important;grid-template-columns:minmax(0,2fr) minmax(0,3fr);column-gap:var(--lg-space-sm);align-items:start}
+  .l1-question-fields>.lg-label{grid-column:1;align-self:center;margin-block:0}
+  .l1-question-fields>:not(.lg-label){grid-column:2;min-width:0;max-width:100%}
+}
+${pairedGrid}{container:l1-questions / inline-size;grid-template-columns:repeat(2,minmax(0,1fr))}
+${pairedGrid}>.lg-el-row:not([hidden]),${pairedGrid}>.lg-el:not([hidden]),${pairedGrid}>.lg-el-row>.lg-el:not([hidden]){display:contents}
+${pairedGrid} .lg-qgrid-q{grid-column:1/-1}
+.lg-qgrid-q[data-l1-line-before]{border-block-start:${groupBorder};padding-block-start:var(--lg-space-sm)}
+@container l1-questions (min-width:28rem){
+  ${pairedGrid} .lg-qgrid-q{grid-column:auto}
+  .lg-qgrid-q[data-l1-line-before="column"]{${columnLine}}
+}
+@media (min-width:481px){
+  .lg-qgrid-q[data-l1-line-before="placed"]{${columnLine}}
+}
+.lg-qgrid:is([data-l1-group-look],[data-l1-question-lines]) .lg-el:has(>.lg-qgrid-q[hidden]),
+.lg-qgrid:is([data-l1-group-look],[data-l1-question-lines])>.lg-el-row:not(:has(.lg-qgrid-q:not([hidden]))){display:none}
+.lg-input.l1-contact-underline{border-width:0 0 1px;border-bottom-style:solid;border-radius:0!important;background:none;box-shadow:none}
+.l1-contact-inside:not([hidden]){display:grid!important;grid-template-columns:minmax(0,1fr)}
+.l1-contact-inside>.lg-label,.l1-contact-inside>input,.l1-contact-inside>:has(input[data-lg-input]){grid-area:1/1}
+.l1-contact-inside>.lg-label{align-self:start;font-size:.75em;line-height:1.2;z-index:1;pointer-events:none;margin:.25em 0 0;padding-inline:var(--lg-space-md);box-sizing:border-box;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.l1-contact-inside:has(input:placeholder-shown:not(:focus))>.lg-label{align-self:center;margin-block:0;font-size:inherit}
+.l1-contact-inside:has(.lg-field-icon)>.lg-label{padding-left:42px}
+.l1-contact-inside input.lg-input{padding-block:1.1em .25em;min-width:0;max-width:100%}
+.l1-contact-inside input:not(:focus)::placeholder{opacity:0}
+`;
+
+function decorateQuestionLines(grid: HTMLElement, paired: boolean): void {
+  if (grid.hasAttribute("data-l1-question-lines")) return;
+  grid.setAttribute("data-l1-question-lines", "");
+  const blocks = Array.from(grid.querySelectorAll<HTMLElement>(".lg-qgrid-q"));
+  // A placed question has its own .lg-el slot inside a possible .lg-el-row.
+  // Count the renderer's hide targets, independent of those layout wrappers.
+  function sync() {
+    let visible = 0;
+    let previousRow: Element | null = null;
+    for (const block of blocks) {
+      if (block.hidden) {
+        block.removeAttribute("data-l1-line-before");
+        continue;
+      }
+      const row = block.closest(".lg-el-row");
+      if (visible === 0) block.removeAttribute("data-l1-line-before");
+      else {
+        let edge = "row";
+        if (paired && visible % 2 === 1) edge = "column";
+        if (!paired && row?.parentElement === grid && row === previousRow) edge = "placed";
+        block.setAttribute("data-l1-line-before", edge);
+      }
+      previousRow = row;
+      visible++;
+    }
+  }
+  sync();
+  if (typeof MutationObserver !== "undefined") {
+    const observer = new MutationObserver(sync);
+    for (const block of blocks) observer.observe(block, { attributes: true, attributeFilter: ["hidden"] });
+  }
+}
+
+function decorateContact(stack: HTMLElement, look: string): void {
+  for (const input of Array.from(stack.querySelectorAll<HTMLInputElement>("input[data-lg-input]"))) {
+    const part = input.closest("[data-component-type]");
+    if (part?.parentElement?.closest("[data-component-type]") !== stack) continue;
+    const type = part.getAttribute("data-component-type");
+    if (type !== "NameFieldsGroup" && type !== "EmailInputQuestion" && type !== "PhoneInputQuestion") continue;
+    if (look === "underline") {
+      input.classList.add("l1-contact-underline");
+      continue;
+    }
+    // presets.ts renders one .lg-field per name, and a .lg-field-boxed or a
+    // bare input for email/phone. Keep the input, its helpers and its error slot.
+    const control = input.closest<HTMLElement>(".lg-field-box") ?? input;
+    let field = input.closest<HTMLElement>(".lg-field,.lg-field-boxed");
+    if (!field) {
+      field = document.createElement("span");
+      field.className = "lg-field-boxed";
+      control.parentNode!.insertBefore(field, control);
+      field.appendChild(control);
+    }
+    let label = field.querySelector<HTMLElement>(".lg-label");
+    if (!label) {
+      label = document.createElement("label");
+      label.className = "lg-label";
+      // Use the same bare contact captions as contactInputLabel in presets.ts.
+      label.textContent = input.getAttribute("aria-label") || (type === "PhoneInputQuestion" ? "Phone" : "Email");
+      if (!input.id) input.setAttribute("id", "lg-contact-" + crypto.randomUUID());
+      label.setAttribute("for", input.id);
+      field.insertBefore(label, field.firstChild);
+    } else if (field.tagName !== "LABEL" && label.tagName !== "LABEL" && !input.hasAttribute("aria-labelledby") && !input.hasAttribute("aria-label")) {
+      input.setAttribute("aria-label", label.textContent ?? "");
+    }
+    if (look !== "labels_inside") continue;
+    field.classList.add("l1-contact-inside");
+    // :placeholder-shown follows typing, browser autofill and restored values
+    // without a second control or an input listener. Keep any authored hint.
+    if (!input.getAttribute("placeholder")) input.setAttribute("placeholder", " ");
+    for (const prop of ["width", "marginLeft", "marginRight"] as const) {
+      if (control.style[prop]) label.style[prop] = control.style[prop];
+    }
+  }
+}
+
+function decorateGroup(part: InputPart, el: HTMLElement): void {
+  const group = part.dyn?.group_look;
+  if (!group || (!group.look && !group.line_between_questions)) return;
+  const style = document.getElementById("lg-dyn-l1-inputs");
+  if (style && !style.hasAttribute("data-l1-group-styles")) {
+    style.appendChild(document.createTextNode(groupCss));
+    style.setAttribute("data-l1-group-styles", "");
+  }
+  if (group.look) el.setAttribute("data-l1-group-look", group.look);
+  if (part.type === "Stack") {
+    if (group.look) decorateContact(el, group.look);
+  } else {
+    if (group.look === "label_left_right") {
+      el.querySelectorAll(".lg-label").forEach(label => label.parentElement?.classList.add("l1-question-fields"));
+    }
+    if (group.line_between_questions) decorateQuestionLines(el, group.look === "two_per_row");
+  }
+}
+
+const growingHandle = "l1-slider-handle-growing";
+// Add scale AFTER the handle's existing transform. Its centring translation,
+// and the radial handle's rotation and orbit, keep tracking the real value.
+const sliderCss = `
+@media (prefers-reduced-motion:no-preference){
+  @keyframes l1-slider-grow{from{transform:scale(1)}to{transform:scale(1.22)}}
+  .${growingHandle}{animation:l1-slider-grow min(240ms,calc(var(--lg-dyn-motion-ms,320ms) / 2)) ease-out both;animation-composition:add}
+}`;
+const wiredSliders = new WeakSet<HTMLElement>();
+const sliderAnswers = new Set<(key: string) => void>();
+
+const rulerCss = `
+.l1-slider-ruler{position:absolute;top:calc(100% + var(--lg-space-xs,.25rem));left:0;right:0;height:.5rem;pointer-events:none;color:var(--lg-dyn-role-text_muted,var(--lg-role-text_muted,currentColor))}
+.l1-slider-ruler>span{position:absolute;top:0;height:65%;border-left:1px solid currentColor}
+.l1-slider-ruler>span:nth-child(5n+1),.l1-slider-ruler>span:last-child{height:100%}
+`;
+
+// styles.ts:1353 supplies the native pill. Mirror its close-pair offset
+// (styles.ts:1425) above the handles when the operator chooses the bubble.
+const bubbleCss = `
+.l1-slider-bubble-row{display:flex;direction:ltr;pointer-events:none}
+.l1-slider-bubble-row::before,.l1-slider-bubble-row::after{content:"";flex-basis:0}
+.l1-slider-bubble-row::before{flex-grow:var(--l1-slider-position)}
+.l1-slider-bubble-row::after{flex-grow:calc(100 - var(--l1-slider-position))}
+.l1-slider-bubble-row>.lg-range-value.lg-range-handle-value{
+  position:static;transform:none;flex:none;box-sizing:border-box;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+  margin:0 0 calc(var(--l1-thumb-height) / 2 + var(--lg-space-sm));font-family:inherit;
+  background:var(--lg-dyn-role-button_primary_bg,var(--lg-role-button_primary_bg,var(--lg-primary)));
+  color:var(--lg-dyn-role-button_primary_text,var(--lg-role-button_primary_text,var(--lg-card)))
+}
+.lg-range.l1-slider-bubbles .lg-range-handle .lg-range-handle-value{top:auto;bottom:calc(100% + var(--lg-space-sm))}
+@container lg-range-fill (max-width:96px){
+  .lg-range.l1-slider-bubbles .lg-range-handle-min .lg-range-handle-value{bottom:calc(100% + var(--lg-space-sm) + var(--lg-space-xl))}
+}
+`;
+
+function addInputStyles(marker: string, rules: string): void {
+  const style = document.getElementById("lg-dyn-l1-inputs");
+  if (style && !style.hasAttribute(marker)) {
+    style.appendChild(document.createTextNode(rules));
+    style.setAttribute(marker, "");
+  }
+}
+
+function decorateRuler(track: HTMLElement, rail: HTMLInputElement): void {
+  const min = Number(rail.getAttribute("min")), max = Number(rail.getAttribute("max"));
+  const steps = (max - min) / Number(rail.getAttribute("step"));
+  if (!(steps > 0) || !Number.isFinite(steps)) return;
+  addInputStyles("data-l1-ruler-styles", rulerCss);
+  const ruler = document.createElement("div");
+  ruler.className = "l1-slider-ruler";
+  ruler.setAttribute("aria-hidden", "true");
+  // Pick native step indices, including the last reachable one when max is
+  // off-grid. Bound the loop itself even for a very fine step.
+  const last = Math.floor(steps + Number.EPSILON * steps);
+  const intervals = Math.min(19, last);
+  for (let i = 0; i <= intervals; i++) {
+    const index = intervals ? Math.round(i / intervals * last) : 0;
+    const tick = ruler.appendChild(document.createElement("span"));
+    tick.style.left = Math.min(100, index / steps * 100) + "%";
+  }
+  track.appendChild(ruler);
+}
+
+function sliderFormatter(part: InputPart, el: HTMLElement, rails: HTMLInputElement[], id: string) {
+  const field = part.question_key || part.internal_field;
+  const ref = field ? "answer:" + field : undefined;
+  // A slider alone selects l1-inputs. In that case use the same Values
+  // formatter with the same ready store as l1/client/resolve.ts.
+  const resolve = (name: string) => window.__LG_DYN__.vars(name) ?? window[DYN_READY_GLOBAL]?.[name];
+  const values = (value: number, format: string) => window[GLOBAL_TEXT]?.format(value, format, ref)
+    ?? formatForRef(value, format, ref, resolve, inputEngine?.config);
+  const money = id === "money" || id === "money_whole";
+  const affix = el.getAttribute("data-format") === "currency";
+  let sign = "";
+  const format = (value: number) => (money ? "" : sign) + values(value, id);
+  function refreshCaptions() {
+    // The whole-money zero contains just the local zero and its currency
+    // affix. Keep codes such as CHF as well as symbols such as €.
+    if (affix) sign = values(0, "money_whole").replace(values(0, "thousands"), "").trim();
+    const ends = el.querySelector(".lg-range-minmax")?.children;
+    for (const [i, bound] of (["min", "max"] as const).entries()) {
+      const end = ends?.[i];
+      if (end && typeof part.props[bound + "Label"] !== "string") {
+        end.textContent = format(Number(rails[0]!.getAttribute(bound)));
+      }
+    }
+    if (affix) el.querySelectorAll(".lg-range-ft-field").forEach((box, i) => {
+      const caption = rails[i]?.getAttribute("aria-label");
+      const label = box.querySelector("label");
+      if (label && caption) {
+        const text = sign ? caption + " (" + sign + ")" : caption;
+        label.textContent = text;
+        box.querySelector("input")?.setAttribute("aria-label", text);
+      }
+    });
+  }
+  refreshCaptions();
+  return { format, refreshCaptions };
+}
+
+function sliderCountText(original: string, previous: string): CountText {
+  const tokens = parseNumberTokens(original);
+  const token = tokens[0];
+  if (token) {
+    // The engine formats all rails as en-US. Here 0.125 is a fraction,
+    // and a count crossing 1,000 still needs grouping in either direction.
+    const places = Math.max(original.split(".")[1]?.length ?? 0, previous.split(".")[1]?.length ?? 0);
+    if (places) {
+      token.value = Number(original.replace(/,/g, ""));
+      token.decimal = ".";
+      token.places = places;
+    }
+    token.groups = [{ mark: ",", width: 3 }];
+  }
+  return { original, tokens };
+}
+
+function sliderReadout(rail: HTMLInputElement, label: HTMLElement, keys: string[], prefix: string,
+  reduced?: MediaQueryList, format?: (value: number) => string) {
+  // syncDualRange publishes the exact typed/clamped value here even when the
+  // browser snaps the native rail to a coarser step (engine.ts:693–696).
+  const railValue = () => rail.getAttribute("aria-valuenow") ?? rail.value;
+  const readout = () => format ? railValue() : (label.textContent ?? "").slice(prefix.length);
+  let frame: number | undefined, lastFrame: number | undefined;
+  let goal: CountText | undefined, goalValue: string | null, releasedAt: string | null | undefined;
+  let shown = "", from = 0, start = 0, duration = 0;
+  let counting = false;
+
+  function schedule() {
+    if (frame === undefined) frame = requestAnimationFrame(draw);
+  }
+  function draw(now: number) {
+    frame = undefined;
+    const actual = railValue();
+    // A keyboard/typed edit after release owns both its value and its text.
+    if (releasedAt !== undefined && releasedAt !== actual) counting = false;
+    if (counting && actual !== goalValue) {
+      // Single, stepper and radial labels are written AFTER the answer hook.
+      // The dual pills already contain syncDualRange's clamped numbers.
+      goal = sliderCountText(readout(), shown);
+      goalValue = actual;
+      from = Number(shown.replace(/,/g, ""));
+      start = lastFrame ?? now;
+    }
+    if (!counting || !goal) {
+      if (format) label.textContent = format(Number(actual));
+      return;
+    }
+    const progress = duration && !reduced?.matches ? Math.min(1, (now - start) / duration) : 1;
+    // The CMS sequential counter also counts backwards for a single number.
+    shown = countUpInTurn([goal], from, progress)[0]!;
+    const text = format ? format(Number(shown.replace(/,/g, ""))) : prefix + shown;
+    if (label.textContent !== text) label.textContent = text;
+    if (progress < 1) {
+      lastFrame = now;
+      schedule();
+    } else {
+      lastFrame = undefined;
+    }
+  }
+  const answer = (changed: string) => { if (keys.includes(changed)) schedule(); };
+  if (format) {
+    label.textContent = format(Number(railValue()));
+    sliderAnswers.add(answer);
+  }
+  function startCount() {
+    const actual = railValue();
+    // Re-grabbing before the pending frame must keep an intervening keyboard
+    // or typed edit, just as draw() would have done after release.
+    if (frame !== undefined && releasedAt !== undefined && releasedAt !== actual) {
+      cancelAnimationFrame(frame);
+      frame = undefined;
+    }
+    if (!counting || frame === undefined) {
+      shown = readout();
+      goalValue = actual;
+      goal = undefined;
+      lastFrame = undefined;
+    }
+    const themeMs = parseFloat(getComputedStyle(rail).getPropertyValue("--lg-dyn-motion-ms"));
+    duration = themeMs >= 0 ? Math.min(240, themeMs / 2) : 160;
+    counting = true;
+    releasedAt = undefined;
+    if (!format) sliderAnswers.add(answer);
+    return () => {
+      releasedAt = railValue();
+      if (!format) sliderAnswers.delete(answer);
+    };
+  }
+  return { startCount, schedule };
+}
+
+function bindSliderDrag(surface: HTMLElement, start: () => () => void, reduced?: MediaQueryList) {
+  let held = false;
+  surface.addEventListener("pointerdown", down => {
+    if (held || down.button !== 0 || reduced?.matches) return;
+    held = true;
+    const finish = start();
+    function release(event: PointerEvent) {
+      // engine.ts:1264 also ends a dial drag when the pointer returns to
+      // the document with no buttons after a release outside the window.
+      if (event.pointerId === down.pointerId && (event.type !== "pointermove" || event.buttons === 0)) end();
+    }
+    function end() {
+      held = false;
+      finish();
+      document.removeEventListener("pointermove", release);
+      document.removeEventListener("pointerup", release);
+      document.removeEventListener("pointercancel", release);
+      surface.removeEventListener("lostpointercapture", release);
+      window.removeEventListener("blur", end);
+    }
+    document.addEventListener("pointermove", release);
+    document.addEventListener("pointerup", release);
+    document.addEventListener("pointercancel", release);
+    surface.addEventListener("lostpointercapture", release);
+    window.addEventListener("blur", end);
+  });
+}
+
+function decorateSliderValues(el: HTMLElement, track: HTMLElement, display: "bubble_over_handle" | "hidden",
+  rails: HTMLInputElement[], labels: NodeListOf<HTMLElement>, format?: (value: number) => string) {
+  const big = el.querySelector<HTMLElement>(".lg-range-value");
+  const fill = track.querySelector<HTMLElement>(".lg-range-fill");
+  if (display === "hidden") {
+    labels.forEach(label => { label.hidden = true; });
+  } else {
+    addInputStyles("data-l1-slider-bubble-styles", bubbleCss);
+    el.classList.add("l1-slider-bubbles");
+    if (big) {
+      // Keep render.ts:158's actual write target. In flow above the track its
+      // full height clears the label (or the stepper buttons), even if it wraps.
+      const row = document.createElement("div");
+      row.className = "l1-slider-bubble-row";
+      track.before(row);
+      row.appendChild(big);
+      track.style.marginTop = ""; // The row now provides the stepper's clearance (presets.ts:1440).
+      big.classList.add("lg-range-handle-value");
+      big.style.color = "";
+      big.style.fontFamily = "";
+      big.style.setProperty("--l1-thumb-height", getComputedStyle(track.querySelector(".lg-range-handle")!).height);
+      big.setAttribute("aria-hidden", "true");
+      big.dir = "auto";
+    }
+  }
+  return () => {
+    // Split only the space left over after the pill. At 0 or 100 all that
+    // space goes to one side, so even a long formatted value stays on-card.
+    if (display === "bubble_over_handle" && big && fill) {
+      el.style.setProperty("--l1-slider-position", String(parseFloat(fill.style.width)));
+    }
+    rails.forEach((rail, i) => {
+      const text = format ? format(Number(rail.getAttribute("aria-valuenow"))) : labels[i]!.textContent;
+      rail.setAttribute("aria-valuetext", text ?? "");
+    });
+  };
+}
+
+function decorateSlider(part: InputPart, el: HTMLElement) {
+  const look = part.dyn?.slider_look;
+  if (!look || wiredSliders.has(el)) return;
+  const motion = look.while_dragging;
+  const track = el.querySelector<HTMLElement>(".lg-range-track");
+  const display = track && (look.value_shown === "bubble_over_handle" || look.value_shown === "hidden") ? look.value_shown : undefined;
+  const scale = look.track_thickness === "thin" ? 0.5 : look.track_thickness === "thick" ? 2 : 1;
+  if (!display && !(track && scale !== 1) && !look.number_format && look.look !== "ruler" &&
+      motion !== "number_counts" && motion !== "handle_grows") return;
+  const rails = Array.from(el.querySelectorAll<HTMLInputElement>(".lg-range-input"));
+  if (!rails.length) return;
+  wiredSliders.add(el);
+  if (track && scale !== 1) {
+    // styles.ts:1306–1333 gives the fill 100% height and centres the handle
+    // at 50%. Scaling just the theme's track height preserves that geometry.
+    track.style.setProperty("--l1-track-height", getComputedStyle(track).height);
+    track.style.height = "calc(var(--l1-track-height) * " + scale + ")";
+  }
+  const reduced = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : undefined;
+  const dial = el.querySelector<HTMLElement>(".lg-range-radial-outer");
+  if (look.look === "ruler") {
+    const surface = dial ?? track;
+    if (surface) decorateRuler(surface, rails[0]!);
+  }
+  if (motion === "handle_grows") {
+    addInputStyles("data-l1-slider-styles", sliderCss);
+    const handles = el.querySelectorAll(".lg-range-handle,.lg-range-radial-handle");
+    rails.forEach((rail, index) => {
+      const handle = handles[index];
+      if (handle) bindSliderDrag(dial ?? rail, () => {
+        handle.classList.add(growingHandle);
+        return () => handle.classList.remove(growingHandle);
+      }, reduced);
+    });
+  }
+  if (!display && !look.number_format && motion !== "number_counts") return;
+  const formatter = look.number_format ? sliderFormatter(part, el, rails, look.number_format) : undefined;
+  const labels = el.querySelectorAll<HTMLElement>(".lg-range-value,.lg-range-handle-value");
+  const prefix = el.getAttribute("data-currency") ?? "";
+  const keys = rails.map(rail => part.question_key || rail.closest("[data-lg-field]")?.getAttribute("data-lg-field") || "");
+  const repaints: Array<() => void> = [];
+  if (track && display) {
+    const sync = decorateSliderValues(el, track, display, rails, labels, formatter?.format);
+    sync();
+    // engine.ts:1857–1870 dispatches answer before its single-rail paint.
+    // Read after that write, before number_counts can draw an intermediate value.
+    sliderAnswers.add(key => { if (keys.includes(key)) queueMicrotask(sync); });
+    if (formatter) repaints.push(sync);
+    if (!formatter && motion !== "number_counts") return;
+  }
+  rails.forEach((rail, i) => {
+    const label = labels[i];
+    if (!label) return;
+    // The engine rewrites BOTH pills when either field of a range changes.
+    const readout = sliderReadout(rail, label, formatter ? keys : [keys[i]!], prefix, reduced, formatter?.format);
+    if (motion === "number_counts" && keys[i]) bindSliderDrag(dial ?? rail, readout.startCount, reduced);
+    if (formatter) repaints.push(readout.schedule);
+  });
+  if (formatter) {
+    window.addEventListener(EVENT_DYN_VARS, event => {
+      const ids = (event as CustomEvent<{ ids?: string[] }>).detail?.ids;
+      if (ids?.length && !ids.some(id => id === "ready:currency" || id.startsWith("ready:unit_"))) return;
+      formatter.refreshCaptions();
+      repaints.forEach(paint => paint());
+    });
+  }
+}
 
 // The renderer keeps authored order and uses these four fields for an absent or
 // malformed list (presets.ts:3978,4034). Answer keys and labels can be renamed.
@@ -135,6 +624,55 @@ function bindRangeError(part: InputPart, sectionEl: HTMLElement): void {
   if (!slot(minField)) slot(base)?.setAttribute("data-lg-error-for", minField);
 }
 
+const noDateCss = `
+.l1-date-with-option{display:block}
+.l1-date-with-option:has(input[type=date][hidden]){display:none}
+.l1-date-with-option[data-l1-no-date]>:not(label){opacity:.55}
+.l1-date-with-option>label.lg-btn-answer{display:flex;width:100%;justify-content:flex-start;margin-block-start:var(--lg-space-sm);overflow-wrap:anywhere}
+.l1-date-with-option>label>input{flex:none;accent-color:var(--lg-dyn-role-button_primary_bg,var(--lg-role-button_primary_bg,var(--lg-primary)))}
+`;
+
+function mountNoSpecificDate(input: HTMLInputElement, label: string): void {
+  const control = input.closest(".lg-field-box") ?? input;
+  if (!control.parentNode || input.closest(".l1-date-with-option")) return;
+  const style = document.getElementById("lg-dyn-l1-inputs");
+  if (style && !style.hasAttribute("data-l1-no-date-styles")) {
+    style.appendChild(document.createTextNode(noDateCss));
+    style.setAttribute("data-l1-no-date-styles", "");
+  }
+  // Keep the row below the whole date control, including its icon, picker and Clear button.
+  const wrap = document.createElement("span");
+  wrap.className = "l1-date-with-option";
+  control.parentNode.replaceChild(wrap, control);
+  wrap.appendChild(control);
+  const row = wrap.appendChild(document.createElement("label"));
+  row.className = "lg-btn lg-btn-answer";
+  const checkbox = row.appendChild(document.createElement("input"));
+  checkbox.setAttribute("type", "checkbox");
+  checkbox.setAttribute("autocomplete", "off");
+  row.appendChild(document.createElement("span")).textContent = label;
+
+  function sync(checked: boolean) {
+    checkbox.checked = checked;
+    row.setAttribute("data-selected", String(checked));
+    if (checked) wrap.setAttribute("data-l1-no-date", "");
+    else wrap.removeAttribute("data-l1-no-date");
+  }
+  let clearing = false;
+  checkbox.addEventListener("change", () => {
+    sync(checkbox.checked);
+    if (!checkbox.checked) return;
+    clearing = true;
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    clearing = false;
+  });
+  const editDate = () => { if (checkbox.checked && !clearing) sync(false); };
+  input.addEventListener("input", editDate);
+  input.addEventListener("change", editDate);
+}
+
 function decorateDate(input: HTMLInputElement): void {
   if (!input.parentNode || input.closest(".l1-date-box")) return;
   const wrap = document.createElement("span");
@@ -169,6 +707,161 @@ function decorateDate(input: HTMLInputElement): void {
 
 const inputRefresh = new WeakMap<InputPart, () => void>();
 let inputEngine: LgDynEngineApi;
+const emailChecks = new Map<HTMLElement, { part: InputPart; field: string; domains: string[] }>();
+
+function checkEmailEndings(): false | void {
+  if (!emailChecks.size) return;
+  const answers = inputEngine.answers();
+  let blocked = false;
+  for (const [input, { part, field, domains }] of emailChecks) {
+    const value = answers[field];
+    if (typeof value !== "string" || input.closest("[hidden]")) continue;
+    const at = value.lastIndexOf("@");
+    if (at === -1) continue;
+    const ending = value.slice(at + 1).trim().toLowerCase();
+    if (!domains.some(domain => domain === ending)) continue;
+    const section = input.closest(SECTION_SEL);
+    if (section) {
+      // config-dto.ts:463–465 projects props.error_text. The fallback is validation.ts:174.
+      const text = part.client_validation?.error_text;
+      const message = typeof text === "string" && text !== "" ? text : "Enter a valid email address.";
+      // engine.ts:1961–1968 formats authored copy with the failure code, including variable references.
+      const format: (name: "formatText", text: string, part: LgComponentConfig, code: LgValidationCode) =>
+        string | undefined = window.__LG_DYN__.c;
+      // The engine clears this same field error on the next edit (engine.ts:1908).
+      setFieldError(section, field, format("formatText", message, part, "email_format") ?? message);
+      blocked = true;
+    }
+  }
+  if (blocked) return false;
+}
+
+const commonEmailDomains = [
+  "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com",
+  "aol.com", "live.com", "msn.com", "comcast.net", "me.com",
+];
+
+function domainEditDistance(domain: string, candidate: string): number {
+  let previous = Array.from({ length: candidate.length + 1 }, (_, index) => index);
+  for (let row = 1; row <= domain.length; row++) {
+    const current = [row];
+    for (let col = 1; col <= candidate.length; col++) {
+      const substitution = domain[row - 1] === candidate[col - 1] ? 0 : 1;
+      current[col] = Math.min(previous[col]! + 1, current[col - 1]! + 1, previous[col - 1]! + substitution);
+    }
+    previous = current;
+  }
+  return previous[candidate.length]!;
+}
+
+function suggestedEmail(value: string, blocked: string[]): string | undefined {
+  const address = /^([^\s@]+)@([^\s@]+)$/.exec(value.trim());
+  if (!address) return;
+  const domain = address[2]!.toLowerCase();
+  if (commonEmailDomains.includes(domain)) return;
+
+  let closest: string | undefined;
+  let bestDistance = 3; // Accept up to two edits. Equal distances keep the list order.
+  for (const candidate of commonEmailDomains) {
+    if (blocked.includes(candidate) || Math.abs(domain.length - candidate.length) >= bestDistance) continue;
+    const distance = domainEditDistance(domain, candidate);
+    if (distance < bestDistance) {
+      closest = candidate;
+      bestDistance = distance;
+    }
+  }
+  if (closest) return address[1] + "@" + closest;
+}
+
+const emailFixCss = `
+.l1-email-fix:empty{position:absolute}
+.l1-email-fix:not(:empty):not([hidden]){display:block;margin-block-start:var(--lg-space-xs);color:var(--lg-dyn-role-text_muted,var(--lg-role-text_muted,inherit))}
+.l1-email-fix button{max-width:100%;overflow-wrap:anywhere;font:inherit;color:var(--lg-dyn-role-brand_primary,var(--lg-role-brand_primary,var(--lg-primary)));background:transparent;border:0;padding:0;text-decoration:underline;cursor:pointer}
+`;
+
+function mountEmailSuggestion(part: InputPart, input: HTMLInputElement, blocked: string[]): void {
+  addInputStyles("data-l1-email-fix-styles", emailFixCss);
+  const line = document.createElement("span");
+  line.className = "lg-field-help l1-email-fix";
+  line.setAttribute("aria-live", "polite");
+  line.setAttribute("aria-atomic", "true");
+  (input.closest(".lg-field-box") ?? input).after(line);
+
+  let offeredFor: string | undefined;
+  function clear() {
+    if (offeredFor === undefined) return;
+    line.textContent = "";
+    offeredFor = undefined;
+  }
+  function offer() {
+    const value = input.value;
+    if (value === offeredFor) return; // A change followed by blur must keep the same tappable button.
+    clear();
+    const correction = suggestedEmail(value, blocked);
+    if (!correction) return;
+    offeredFor = value;
+    line.textContent = "Did you mean ";
+    const button = line.appendChild(document.createElement("button"));
+    button.type = "button";
+    button.textContent = correction;
+    line.appendChild(document.createTextNode("?"));
+    button.addEventListener("click", () => {
+      if (input.value !== value) { clear(); return; }
+      input.value = correction;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+  input.addEventListener("input", clear);
+  input.addEventListener("change", offer);
+  input.addEventListener("blur", offer);
+  inputRefresh.set(part, clear);
+}
+
+function mountZipTown(part: InputPart, input: HTMLInputElement): void {
+  const box = input.closest(".lg-field-box") ?? input;
+  const line = document.createElement("div");
+  line.className = "lg-helper lg-field-help";
+  line.setAttribute("role", "status");
+  let lastZip = "";
+  let revision = 0;
+  let timer: ReturnType<typeof setTimeout>;
+
+  function sync() {
+    // engine.ts:1818 trims ZIP answers at capture. Read the same value here.
+    const zip = input.value.trim();
+    if (zip === lastZip) return;
+    lastZip = zip;
+    const edit = ++revision;
+    clearTimeout(timer);
+    line.textContent = "";
+    line.parentNode?.removeChild(line);
+    if (!/^\d{5}$/.test(zip)) return;
+
+    timer = setTimeout(async () => {
+      try {
+        const response = await fetch("/lg/dyn/l1/zip-town?zip=" + zip, { cache: "no-store" });
+        if (!response.ok) return;
+        const town = await response.json();
+        if (edit !== revision || input.value.trim() !== zip) return;
+        if (typeof town?.city !== "string" || typeof town.state !== "string") return;
+        const city = town.city.trim();
+        const state = town.state.trim();
+        if (!city || !state) return;
+        line.textContent = city + ", " + state;
+        // render.toggleHidden hides the whole boxed field, or the bare input's helper siblings.
+        line.hidden = input.hidden && !input.closest(".lg-field-boxed");
+        box.after(line);
+      } catch {
+        // A town is optional. The ZIP input and Continue use ordinary validation.
+      }
+    }, 300);
+  }
+  input.addEventListener("input", sync);
+  input.addEventListener("change", sync);
+  inputRefresh.set(part, sync);
+  if (!input.closest("[hidden]")) sync();
+}
 
 function mountAmount(part: InputPart, input: HTMLInputElement): void {
   const context = { locale: document.documentElement.lang || navigator.language || "en-US" };
@@ -332,7 +1025,48 @@ function dateCalendar(host: HTMLElement, input: HTMLInputElement, save: ShowDate
   };
 }
 
+function orderDateByCountry(host: HTMLElement): void {
+  const [day, month, year] = Array.from(host.children);
+  const controls: Record<string, Element | undefined> = { day, month, year, relatedYear: year };
+  function applyLocale(locale: string): boolean {
+    let parts: Intl.DateTimeFormatPart[];
+    try { parts = new Intl.DateTimeFormat(locale).formatToParts(); }
+    catch { return false; }
+    const order = parts.map(({ type }) => controls[type]).filter((el): el is Element => el !== undefined);
+    if (order.length !== 3) return false;
+    if (order.every((el, i) => host.children[i] === el)) return true;
+
+    // Keep the active control attached so a late country preserves focus and in-progress typing.
+    let anchor = order.find(el => el === document.activeElement) ?? null;
+    for (const control of order) {
+      if (control === anchor) anchor = null;
+      else {
+        const scrollTop = control.scrollTop;
+        host.insertBefore(control, anchor);
+        control.scrollTop = scrollTop;
+      }
+    }
+    return true;
+  }
+
+  const lang = document.documentElement.lang;
+  if (!lang || !applyLocale(lang)) applyLocale(navigator.language || "en-US");
+  const countryRef = "ready:visitor_country";
+  function readCountry(event?: Event) {
+    // pack.ts:159 announces l1 boot with []; resolve.ts:156 announces the visitor response.
+    const ids = (event as CustomEvent<{ ids: string[] }> | undefined)?.detail?.ids;
+    if (ids?.length && !ids.includes(countryRef)) return;
+    const country = window.__LG_DYN__.vars(countryRef);
+    if (country === undefined) return;
+    window.removeEventListener(EVENT_DYN_VARS, readCountry);
+    if (typeof country === "string" && /^[a-z]{2}$/i.test(country)) applyLocale("en-" + country);
+  }
+  window.addEventListener(EVENT_DYN_VARS, readCountry);
+  readCountry();
+}
+
 function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): void {
+  const order = look === "day_month_year_boxes" || look === "scroll_wheels" ? part.dyn?.date_look?.date_order : undefined;
   const host = document.createElement("div");
   host.className = "l1-date-look";
   host.setAttribute("data-look", look);
@@ -369,12 +1103,18 @@ function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): 
       box.className = "lg-input"; box.placeholder = label; box.setAttribute("aria-label", label);
       box.addEventListener("input", () => {
         edit(box.value);
-        if (i < 2 && /^\d{2}$/.test(box.value) && +box.value > 0 && +box.value <= limit) host.querySelectorAll("input")[i + 1]?.focus();
+        const complete = i === 2 ? order === "by_country" && /^\d{4}$/.test(box.value) : /^\d{2}$/.test(box.value);
+        if (complete && +box.value > 0 && +box.value <= limit) {
+          const boxes = Array.from(host.querySelectorAll("input"));
+          boxes[boxes.indexOf(box) + 1]?.focus();
+        }
       });
       show = value => { box.value = value; };
     }
     shows.push(iso => { segments[i] = iso.split("-")[2 - i] || ""; show(segments[i]!); });
   });
+  if (order === "month_day_year") host.insertBefore(host.children[1]!, host.children[0]!);
+  else if (order === "by_country") orderDateByCountry(host);
   const sync = () => { if (!writing) shows.forEach(show => show(input.value)); };
   input.addEventListener("input", sync);
   input.addEventListener("change", sync);
@@ -390,7 +1130,9 @@ function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): 
 }
 
 export const hooks: Partial<LgDynHooks> = {
-  boot(api) { inputEngine = api; },
+  boot(api) { inputEngine = api; emailChecks.clear(); },
+  beforeNext: checkEmailEndings,
+  answer(key) { for (const repaint of sliderAnswers) repaint(key); },
   screenEnter(_index, section) { for (const part of section.components) inputRefresh.get(part)?.(); },
   decorateSection(section: LgDynSection, el) {
     // Flattening retains these child objects, including children with no dyn.
@@ -404,17 +1146,38 @@ export const hooks: Partial<LgDynHooks> = {
     if (text === REQUIRED_MSG && (code === undefined || code === "required")) return requiredMessage(part);
   },
   decorateComponent(part: InputPart, el) {
-    if (part.type === "AddressAutocompleteQuestion") {
+    if (part.dyn?.input_look?.text_box === "centre") addInputStyles("data-l1-align-styles", centreCss);
+    if (part.type === "QuestionGrid" || part.type === "Stack") {
+      decorateGroup(part, el);
+    } else if (part.type === "NumberRangeQuestion") {
+      decorateSlider(part, el);
+    } else if (part.type === "AddressAutocompleteQuestion") {
       decorateLayout(part, el);
       decorateLookup(el, part.dyn?.answer_motion?.lookup_fills_boxes);
+    } else if (part.type === "EmailInputQuestion" && part.dyn?.email_check) {
+      const check = part.dyn.email_check;
+      if (part.internal_field && check.blocked_domains?.length) {
+        emailChecks.set(el, { part, field: part.internal_field, domains: check.blocked_domains });
+      }
+      if (check.suggest_fix_common === true && !inputRefresh.has(part)) {
+        const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>('input[type="email"]');
+        if (input) mountEmailSuggestion(part, input, check.blocked_domains ?? []);
+      }
+    } else if (part.type === "ZIPInputQuestion" && part.dyn?.zip_town?.show_town_under === true && !inputRefresh.has(part)) {
+      const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>("input[data-lg-input]");
+      if (input) mountZipTown(part, input);
     } else if (part.type === "CurrencyInputQuestion" && part.dyn?.input_look?.format === "thousands" && !inputRefresh.has(part)) {
       const input = el.querySelector<HTMLInputElement>("input[data-lg-input]");
       if (input) mountAmount(part, input);
-    } else if (part.type === "DateQuestion" && (part.dyn?.date_look?.look || part.dyn?.input_look?.clear_button_box)) {
+    } else if (part.type === "DateQuestion") {
+      const date = part.dyn?.date_look;
+      const clear = part.dyn?.input_look?.clear_button_box;
+      if (!date?.look && !clear && !date?.add_no_specific) return;
       const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>('input[type="date"]');
       if (!input) return;
-      if (part.dyn.input_look?.clear_button_box) decorateDate(input);
-      if (part.dyn.date_look?.look && !inputRefresh.has(part)) mountDateLook(part, input, part.dyn.date_look.look);
+      if (date?.add_no_specific) mountNoSpecificDate(input, date.no_date_label ?? "No specific date");
+      if (clear) decorateDate(input);
+      if (date?.look && !inputRefresh.has(part)) mountDateLook(part, input, date.look);
     }
   },
 };

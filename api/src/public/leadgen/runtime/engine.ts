@@ -58,7 +58,8 @@ import {
   type LgAuctionResponse,
 } from "./auction-client";
 import { lgSearch, vehicleNames, vehicleQs, vehicleScan } from "./vehicle";
-/*LG_DYN*/ import type { LgDynRuntime, LgDynSection } from "../dynamic/client/hooks";
+/*LG_DYN*/ import type { LgDynEngineApi, LgDynRuntime, LgDynSection } from "../dynamic/client/hooks";
+import { validateValue, type LgSectionValidationFailure } from "./validation";
 import type { PopupSection } from "../dynamic/l7/client/popup";
 import { usesVariableSettings } from "../dynamic/l1/client/rules"; /*END_LG_DYN*/
 /*LG_DYN*/ if (__LG_DYN__) {
@@ -753,6 +754,7 @@ export class LgEngine {
   private earlyEvents: Array<() => void> | null = [];
   private resume?: () => void;
   /*LG_DYN*/ declare private paidNext?: { section: LgSectionConfig; destination: string; waiting?: boolean; checking?: boolean };
+  declare private dynRecheck?: Array<() => void>;
   private paidNextPending(): boolean {
     return !!(this.paidNext?.checking || (this.earlyEvents && this.paidNext?.waiting));
   } /*END_LG_DYN*/
@@ -859,11 +861,29 @@ export class LgEngine {
           hidden.forEach(button => render.toggleHidden(button, false));
         };
       }
-      dynamic.c("boot", {
+      this.dynRecheck = [];
+      const api: LgDynEngineApi & {
+        sectionValid(index: number): boolean;
+        pageValid(): boolean;
+        onRecheck(cb: () => void): void;
+      } = {
         config,
         answers: () => store.answerValues(),
         current: () => this.si,
         sectionEl: i => render.sectionElementAt(root, i),
+        sectionValid: index => {
+          const section = this.config.sections[index];
+          if (!section) return false;
+          const deps = this.dependencyState(section);
+          const failures = validateSection(section.components, this.evalAnswers(), deps.components);
+          if (failures.length) {
+            const sectionEl = render.sectionElementAt(this.root, index);
+            if (sectionEl) this.dynWaiveNoDate(sectionEl, failures);
+          }
+          return failures.length === 0;
+        },
+        pageValid: () => this.visiblePageIndices().every(i => this.config.sections[i] === undefined || api.sectionValid(i)),
+        onRecheck: cb => { this.dynRecheck?.push(cb); },
         next: destination => {
           const section = this.currentSection();
           if (destination && section && !this.paidNextPending()) this.paidNext = { section, destination };
@@ -876,7 +896,8 @@ export class LgEngine {
           this.enterPage(null);
           this.persist();
         },
-      });
+      };
+      dynamic.c("boot", api);
       addEventListener("popstate", () => dynamic.c("back"));
     } /*END_LG_DYN*/
     const normalizeSection = () => {
@@ -979,6 +1000,7 @@ export class LgEngine {
 
     normalizeSection();
     this.enterPage(null, false, this.si !== start);
+    /*LG_DYN*/ if (__LG_DYN__) this.dynRecheck?.forEach(cb => cb()); /*END_LG_DYN*/
     if (restored || edits.length) this.persist();
     const section = this.currentSection();
     this.enqueue("quote_view", section);
@@ -1527,6 +1549,11 @@ export class LgEngine {
     value = this.vAns(questionEl, internalField, value, meta);
     const write = this.store.recordUserAnswer(internalField, value, meta);
     /*LG_DYN*/ if (__LG_DYN__) {
+      // Clear a shown error only for a nonempty selection that meets the field's rules.
+      if (multi && questionEl?.classList.contains(render.ERROR_CLASS) && validateValue(component, value, true).length === 0) {
+        const sectionEl = choiceEl.closest(render.SECTION_SEL);
+        if (sectionEl !== null) render.setFieldError(sectionEl, internalField, null);
+      }
       dynamic.c("answer", (component && component.question_key) || internalField, value);
     } /*END_LG_DYN*/
     if (questionEl !== null) {
@@ -1927,6 +1954,14 @@ export class LgEngine {
   }
 
   // ----- validation + navigation (§3.5.4–5) --------------------------------
+  /*LG_DYN*/ private dynWaiveNoDate(sectionEl: Element, failures: LgSectionValidationFailure[]): void {
+    // The pack marks only an explicitly checked No specific date row for this visit.
+    sectionEl.querySelectorAll("[data-l1-no-date]").forEach(choice => {
+      const id = choice.querySelector('input[type="date"]')?.getAttribute("data-lg-question");
+      const required = failures.findIndex(failure => failure.question_id === id && failure.code === "required");
+      if (required !== -1) failures.splice(required, 1);
+    });
+  } /*END_LG_DYN*/
 
   // Validates ONE section AT A GIVEN INDEX (same-screen pages: the section
   // being checked is not necessarily this.si's anchor — every visible
@@ -1936,6 +1971,7 @@ export class LgEngine {
     const failures = validateSection(section.components, this.evalAnswers(), deps.components);
     const sectionEl = render.sectionElementAt(this.root, index);
     if (sectionEl !== null) render.clearFieldErrors(sectionEl);
+    /*LG_DYN*/ if (__LG_DYN__ && sectionEl && failures.length) this.dynWaiveNoDate(sectionEl, failures); /*END_LG_DYN*/
     if (failures.length === 0) return true;
 
     const seen = new Set<string>();
@@ -2087,6 +2123,10 @@ export class LgEngine {
       if (section !== undefined) this.applySectionDefaults(section);
     }
 
+/*LG_DYN*/ if (__LG_DYN__) {
+      // Boot paints twice. A goTo can also target a sibling already on this screen.
+      var openingScreen = fireView && this.currentSectionEl()?.hidden;
+    } /*END_LG_DYN*/
     const shownEls = render.showPageSections(this.root, visibleInPage);
     const [first] = shownEls;
     for (let k = 0; k < visibleInPage.length; k++) {
@@ -2151,6 +2191,9 @@ export class LgEngine {
       this.store.state.back_stack.length > 0 || this.historyFallbackArmed(),
     );
     if (focus && first && first.isConnected) render.focusSection(first);
+/*LG_DYN*/ if (__LG_DYN__) {
+      if (openingScreen) window.scrollTo?.({ top: 0, behavior: "instant" });
+    } /*END_LG_DYN*/
     // F18: {make}/{year} in the headlines (vehicle.ts vehicleNames).
     this.vNames();
     this.updateProgressUi();

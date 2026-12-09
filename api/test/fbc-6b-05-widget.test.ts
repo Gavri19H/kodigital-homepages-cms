@@ -50,7 +50,9 @@ function editor(alt?: string, label = "Second answer") {
   // response handling, dirty event and button listeners. Only I/O and redraws are stubs.
   const studio = runInNewContext([
     def.source.script,
-    studioCode("  var studioListeners =", "  var studioBooted"),
+    // ENGINE-EXT C11/C12, L1-X10/L1-X12 (adapted by L6b-INT2-1)
+    studioCode("  var studioListeners =", "  // Register before"),
+    studioCode("  var inspectorApi = window.__LG_INSPECTOR__", "  var studioBooted"),
     studioCode("  function markDirty()", "\n"),
     "function afterModelChange() { markDirty(); }",
     studioCode("  function trimStr(", "\n  function "),
@@ -61,6 +63,7 @@ function editor(alt?: string, label = "Second answer") {
     "inspectorApi.studio",
   ].join("\n"), {
     document, window: { __LG_INSPECTOR__: inspector }, inspectorApi: inspector, fetch, FormData,
+    state: { public_id: view.public_id },
     selectedNode: () => part, findRef: (qid: string) => qid === part.question_id && { node: part },
     selectComponent: vi.fn(), deleteSelectedWithUndo: vi.fn(), computeIssues: vi.fn(),
     renderDirtyIndicator: vi.fn(), renderChoiceEditor: vi.fn(),
@@ -145,11 +148,29 @@ it.each(["Upload", "Create with AI"])("collects a confirmed %s through the same 
     Object.assign(input, { files: [new File(["image"], "test.png", { type: "image/png" })] });
     input.fire("change");
   } else {
-    ui.fetch.mockResolvedValueOnce(Response.json({ storage_key: key }));
+    ui.dialog.querySelector("[data-ai-one]")!.click();
+    ui.fetch
+      .mockResolvedValueOnce(Response.json({ items: [{ id: 1, name: "Photo" }], pagination: { total_pages: 1 } }))
+      .mockResolvedValueOnce(Response.json({ resource: [{ id: "pictures", name: "Pictures" }] }))
+      .mockResolvedValueOnce(Response.json({ estimate: { pictures: 1, quota: null, quota_note: "Choose a site to see its monthly AI quota." } }))
+      .mockResolvedValueOnce(Response.json({ estimate: { pictures: 1, quota: { used: 0, limit: 50, left: 50, period: "202612" } } }))
+      .mockImplementationOnce(async (_url, init) => {
+        const { id, index, variant } = JSON.parse(init.body).set;
+        return Response.json({ storage_key: key, set: { id, index, variant }, quota: { used: 1, limit: 50 } });
+      });
     const prompt = ui.dialog.querySelector("#lg-media-ai-prompt")!;
     prompt.value = "A bicycle";
     prompt.fire("input");
-    ui.dialog.querySelector("#lg-media-ai-generate")!.click();
+    const create = ui.dialog.querySelector("#lg-media-ai-generate")!;
+    await vi.waitFor(() => expect(create.disabled).toBe(false));
+    create.click();
+    // contract ai-set-review-ui, L6b-07
+    const use = ui.dialog.querySelector("[data-ai-use]")!;
+    await vi.waitFor(() => expect(use.disabled).toBe(false));
+    expect(ui.onInput).not.toHaveBeenCalled();
+    expect(ui.part).toEqual(ui.initial);
+    expect(ui.result()).toEqual({ record: ui.initial, changed: false, paths: [] });
+    use.click();
   }
   await vi.waitFor(() => expect(ui.onInput).toHaveBeenCalledExactlyOnceWith(controlId));
   const expected = structuredClone(ui.initial);

@@ -10,7 +10,11 @@ declare const window: Window & {
 };
 
 type Screen = { section_public_id: string; display_mode?: "popup" };
-type ProgressConfig = { sections: Screen[]; dyn?: { quote?: { progress?: ProgressSettings } } };
+type ScreenHeader = { section: string; header?: "hide"; logo?: "hide" };
+type ProgressConfig = {
+  sections: Screen[];
+  dyn?: { quote?: { progress?: ProgressSettings; flow?: { screens?: ScreenHeader[] } } };
+};
 type Draw = (position: number, screenId: string, reduced: boolean) => void;
 
 function append(parent: HTMLElement, tag: "div" | "span" = "div"): HTMLElement {
@@ -115,6 +119,28 @@ function counterProgress(
   };
 }
 
+function screenHeaderVisibility(header: HTMLElement, rows: ScreenHeader[]): Draw {
+  // Both frame band names use this wrapper. Its logo and header extras are siblings.
+  const logo = header.querySelector<HTMLElement>("header.lg-header, .lg-frame-logo-fallback");
+  const targets = new Map<string, HTMLElement>();
+  for (const row of rows) {
+    if (row.header === "hide") targets.set(row.section, header);
+    else if (row.logo === "hide" && logo) targets.set(row.section, logo);
+  }
+  const attribute = "data-lg-screen-hidden";
+  const style = document.createElement("style");
+  style.textContent = `[${attribute}]{display:none!important}`;
+  document.head.appendChild(style);
+  let hidden: HTMLElement | undefined;
+  return (_position, screenId) => {
+    const target = targets.get(screenId);
+    if (hidden === target) return;
+    hidden?.removeAttribute(attribute);
+    target?.setAttribute(attribute, "");
+    hidden = target;
+  };
+}
+
 export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter"> {
   let draw: (() => void) | undefined;
   const refresh = () => draw?.();
@@ -127,8 +153,15 @@ export function progressHooks(): Pick<LgDynHooks, "boot" | "screenEnter"> {
       const bySteps = settings?.fill?.fills === "steps_passed";
       const screens = config.sections.filter(section => section.display_mode !== "popup");
       const updates: Draw[] = [];
+      const headerRows = config.dyn?.quote?.flow?.screens?.filter(row => row.header === "hide" || row.logo === "hide");
+      if (headerRows?.length) {
+        const header = document.querySelector<HTMLElement>(".lg-frame-header");
+        if (header) updates.push(screenHeaderVisibility(header, headerRows));
+      }
       const selector = '[data-lg-dyn-progress="dyn_sections"],[data-lg-dyn-progress="dyn_counter"]';
-      document.querySelectorAll<HTMLElement>(selector).forEach(host => {
+      // Flow can now load this pack by itself. Only a saved progress area draws its bars.
+      const hosts = headerRows?.length && !settings ? [] : document.querySelectorAll<HTMLElement>(selector);
+      hosts.forEach(host => {
         const region = host.closest<HTMLElement>('[data-frame-region="progress"]') ?? host;
         host.textContent = "";
         if (host.getAttribute("data-lg-dyn-progress") === "dyn_sections") {

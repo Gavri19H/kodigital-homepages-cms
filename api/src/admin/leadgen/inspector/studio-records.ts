@@ -1,0 +1,486 @@
+import { decodeHtmlEntities } from "../../../lib/inline-sanitizer";
+import { FUNNEL_TOKEN_ROLE_LABELS } from "../../../public/leadgen/designs/theme";
+import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
+import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
+
+// The frame sanitizer uses HTML 4 named references plus apos. Send its decoded
+// characters so Studio and the server agree even where HTML 5 differs.
+const entityNames = (
+  "amp lt gt quot apos nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg " +
+  "macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 " +
+  "iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute " +
+  "Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute " +
+  "THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave " +
+  "iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc " +
+  "uuml yacute thorn yuml OElig oelig Scaron scaron Yuml fnof circ tilde Alpha Beta Gamma Delta " +
+  "Epsilon Zeta Eta Theta Iota Kappa Lambda Mu Nu Xi Omicron Pi Rho Sigma Tau Upsilon Phi Chi Psi " +
+  "Omega alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho " +
+  "sigmaf sigma tau upsilon phi chi psi omega thetasym upsih piv ensp emsp thinsp zwnj zwj lrm rlm " +
+  "ndash mdash lsquo rsquo sbquo ldquo rdquo bdquo dagger Dagger bull hellip permil prime Prime " +
+  "lsaquo rsaquo oline frasl euro image weierp real trade alefsym larr uarr rarr darr harr crarr lArr " +
+  "uArr rArr dArr hArr forall part exist empty nabla isin notin ni prod sum minus lowast radic prop " +
+  "infin ang and or cap cup int there4 sim cong asymp ne equiv le ge sub sup nsub sube supe oplus " +
+  "otimes perp sdot lceil rceil lfloor rfloor lang rang loz spades clubs hearts diams"
+).split(" ");
+const olderEntities = jsonForScriptTag(Object.fromEntries(entityNames.map(name => [name, decodeHtmlEntities("&" + name + ";")])));
+
+/** V2 section Studio controls and lazy remote owner records. */
+export function studioRecordsScript(): string {
+  return String.raw`
+(function () {
+  var inspector = window.__LG_INSPECTOR__;
+  if (!inspector) return;
+
+  var olderNames = {
+    HeaderBar: 'Header bar', FooterBar: 'Footer bar', TrustBar: 'Trust bar', LogoStrip: 'Logo strip',
+    StepIndicator: 'Step counter', ProgressBar: 'Progress bar', HeaderLogo: 'Header logo',
+    BackButton: 'Back button', DisclosureLink: 'Disclosure link', BackgroundPanel: 'Background panel',
+    AutoAdvanceButton: 'Auto-continue button', SuccessState: 'Success message', ReassuranceBadge: 'Reassurance badge',
+    SecureFormBadge: 'Secure form badge', ValidationError: 'Error message'
+  };
+  var panelLooks = { card: 'Card background', wash: 'Soft fill', ghost: 'Faint fill',
+    page: 'Page background', primary: 'Brand primary', accent: 'Accent' };
+  var tokenLabels = ${jsonForScriptTag(FUNNEL_TOKEN_ROLE_LABELS)};
+  var entities = ${olderEntities};
+  function decodeCopy(text) {
+    for (var pass = 0; pass < 8; pass++) {
+      var decoded = text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z][a-z0-9]{1,31});/gi, function (whole, name) {
+        if (name.charAt(0) === '#') {
+          var hex = name.charAt(1).toLowerCase() === 'x';
+          var point = parseInt(name.slice(hex ? 2 : 1), hex ? 16 : 10);
+          return point <= 0x10ffff ? String.fromCodePoint(point) : '';
+        }
+        if (/^(amp|lt|gt|quot|apos|nbsp)$/i.test(name)) name = name.toLowerCase();
+        return own(entities, name) ? entities[name] : whole;
+      });
+      if (decoded === text) break;
+      text = decoded;
+    }
+    return text;
+  }
+  // Only the tag boundary and a parsed br affect plain copy. As in
+  // inline-sanitizer.ts:parseTag, a quoted attribute can itself contain '>'.
+  function copyOpeningTag(html, start) {
+    var i = start + 1;
+    if (!/[a-z]/i.test(html.charAt(i))) return null;
+    while (/[a-z0-9]/i.test(html.charAt(i))) i++;
+    var name = html.slice(start + 1, i).toLowerCase();
+    while (i < html.length) {
+      var ch = html.charAt(i);
+      if (ch === '>') return { name: name, end: i + 1 };
+      if (/[\s/]/.test(ch)) { i++; continue; }
+      if (ch === '=') return null;
+      while (i < html.length && !/[\s=/>]/.test(html.charAt(i))) i++;
+      while (/\s/.test(html.charAt(i))) i++;
+      if (html.charAt(i) === '=') {
+        i++;
+        while (/\s/.test(html.charAt(i))) i++;
+        var quote = html.charAt(i);
+        if (quote === '"' || quote === "'") {
+          i = html.indexOf(quote, i + 1);
+          if (i < 0) return null;
+          i++;
+        } else {
+          while (i < html.length && !/[\s>]/.test(html.charAt(i))) i++;
+        }
+      }
+    }
+    return null;
+  }
+  function olderPlainCopy(html) {
+    if (typeof html !== 'string') return '';
+    html = html.replace(/<\/?(?:p|div|li|h[1-6])\b/gi, ' $&');
+    var out = '', i = 0;
+    function appendText(text) {
+      out += decodeCopy(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    while (i < html.length) {
+      var lt = html.indexOf('<', i);
+      if (lt < 0) { appendText(html.slice(i)); break; }
+      if (lt > i) appendText(html.slice(i, lt));
+      var end;
+      if (html.slice(lt, lt + 4) === '<!--') {
+        end = html.indexOf('-->', lt + 4);
+        i = end < 0 ? html.length : end + 3;
+      } else if (html.charAt(lt + 1) === '!' || html.charAt(lt + 1) === '?') {
+        end = html.indexOf('>', lt);
+        i = end < 0 ? html.length : end + 1;
+      } else if (html.charAt(lt + 1) === '/') {
+        end = html.indexOf('>', lt);
+        if (end < 0) { appendText(html.slice(lt)); break; }
+        i = end + 1;
+      } else {
+        var tag = copyOpeningTag(html, lt);
+        if (tag) {
+          if (tag.name === 'br') out += ' ';
+          i = tag.end;
+        } else {
+          out += '&lt;';
+          i = lt + 1;
+        }
+      }
+    }
+    return decodeCopy(out).replace(/\s+/g, ' ').trim();
+  }
+
+  // Client twins of parts-layout.ts:olderPartSummary and matchingNewPart.
+  function olderPartSummary(node) {
+    var props = node.props;
+    if (!props || !Object.keys(props).length) return 'Nothing stored';
+    var details = [];
+    function add(label, value) {
+      if (typeof value === 'string' && value.trim()) details.push(label + ' “' + value.trim() + '”');
+      else if (typeof value === 'number' && isFinite(value)) details.push(label + ' ' + value);
+      else if (typeof value === 'boolean') details.push(label + (value ? ' on' : ' off'));
+    }
+    function picture(label, value) {
+      if (typeof value === 'string' && value.trim() === ${jsonForScriptTag(MEDIA_PENDING_REF)}) details.push(label + ' awaiting selection');
+      else add(label, value);
+    }
+    function isRow(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
+    function link(label, value) {
+      if (!isRow(value)) return;
+      add(label, value.label);
+      add('Phone number', value.tel);
+      add('Link address', value.href);
+    }
+    function steps(current, total) {
+      if (typeof current === 'number' && typeof total === 'number') details.push('Step ' + current + ' of ' + total);
+      else {
+        add('Current step', current);
+        add('Total steps', total);
+      }
+    }
+    switch (node.type) {
+      case 'HeaderBar':
+        picture('Logo', props.logoMediaId);
+        add('Logo description', props.logoAlt);
+        add('Back', props.back);
+        add('Back label', props.backLabel);
+        add('Secure badge', props.secure);
+        add('Secure badge text', props.secureText);
+        link('Button', props.cta);
+        break;
+      case 'FooterBar':
+        add('Legal text', olderPlainCopy(props.legalHtml));
+        if (Array.isArray(props.trustMessages)) props.trustMessages.forEach(function (line) { add('Trust line', line); });
+        if (Array.isArray(props.links)) props.links.forEach(function (row) { link('Link', row); });
+        break;
+      case 'StepIndicator':
+        steps(props.current, props.steps);
+        break;
+      case 'ProgressBar':
+        add('Show progress as', props.mode === 'step' ? 'Steps' : props.mode === 'percent' ? 'Percent' : props.mode);
+        steps(props.step, props.totalSteps);
+        if (typeof props.percent === 'number') details.push(props.percent + '% complete');
+        else add('Percent complete', props.percent);
+        add('Label', props.label);
+        break;
+      case 'HeaderLogo':
+        picture('Logo picture', props.logoMediaId);
+        add('Logo address', props.logoUrl);
+        add('Site name', props.siteName);
+        add('Accent text', props.accent);
+        break;
+      case 'BackButton':
+        add('Label', props.label);
+        break;
+      case 'DisclosureLink':
+        add('Link label', props.label);
+        add('Pop-up text', olderPlainCopy(props.panelHtml == null ? props.html : props.panelHtml));
+        break;
+      case 'BackgroundPanel':
+        if (typeof props.background === 'string') add('Background', own(panelLooks, props.background) ? panelLooks[props.background] : props.background);
+        if (typeof props.gradient === 'string') add('Gradient', own(panelLooks, props.gradient) ? panelLooks[props.gradient] : props.gradient);
+        picture('Picture', props.imageMediaId);
+        break;
+      case 'AutoAdvanceButton':
+        add('Label', props.label);
+        var colours = node.design_overrides || {};
+        if (typeof colours.buttonBackground === 'string') add('Button colour', tokenLabels[colours.buttonBackground] || colours.buttonBackground);
+        if (typeof colours.buttonText === 'string') add('Text colour', tokenLabels[colours.buttonText] || colours.buttonText);
+        break;
+      case 'SuccessState':
+        add('Heading', props.heading);
+        add('Message', props.message);
+        add('Icon', props.icon);
+        break;
+      case 'ReassuranceBadge':
+      case 'SecureFormBadge':
+        add('Icon', props.icon);
+        add('Text', props.text);
+        if (node.type === 'SecureFormBadge' && Array.isArray(props.items)) {
+          var labels = props.items.map(function (item) {
+            if (typeof item === 'string') return item.trim();
+            if (!isRow(item)) return '';
+            return [item.icon, item.text == null ? item.label : item.text].filter(function (v) {
+              return typeof v === 'string';
+            }).join(' ').trim();
+          }).filter(Boolean);
+          var count = props.items.length;
+          var quantity = count + (count === 1 ? ' item' : ' items');
+          details.push(labels.length ? quantity + ' (' + labels.join(', ') + ')' : quantity);
+        }
+        break;
+      case 'ValidationError':
+        add('Text', props.text);
+        break;
+    }
+    if (details.length) return details.join(', ');
+    var stored = Object.keys(props).some(function (key) {
+      var value = props[key];
+      if (typeof value === 'string') return value.trim().length > 0;
+      if (value && typeof value === 'object') return Object.keys(value).length > 0;
+      return value != null;
+    });
+    return stored ? 'Other stored settings' : 'Nothing stored';
+  }
+  function matchingNewPart(node) {
+    if (!node) return null;
+    if (node.type === 'LogoStrip') return { type: 'ImageBlock', props: { source: 'auto_logo' } };
+    var roles = { CategoryLabel: 'category_label', HelperText: 'helper', LegalNote: 'legal',
+      ReassuranceBadge: 'reassurance', SecureFormBadge: 'secure_badge' };
+    if (!own(roles, node.type)) return null;
+    var props = node.props || {};
+    var next = { role: roles[node.type] };
+    var text = next.role === 'legal' ? props.html : props.text;
+    if (typeof text === 'string') next.text = text;
+    if (typeof props.icon === 'string' && props.icon !== '') next.icon = props.icon;
+    return { type: 'TextBlock', props: next };
+  }
+  if (typeof inspector.readonly === 'function') {
+    inspector.readonly('older-summary', function (node) {
+      var name = own(olderNames, node.type) ? olderNames[node.type] : 'Older part';
+      return { rows: [[name, olderPartSummary(node)]] };
+    });
+  }
+  if (typeof inspector.action === 'function') {
+    inspector.action('older-add-matching', function (ctx) {
+      var match = matchingNewPart(ctx.record);
+      if (!match) {
+        var message = 'No matching new part for this older type.';
+        if (typeof showRefusal === 'function') showRefusal(message);
+        else window.alert(message);
+        return;
+      }
+      var added = ctx.studio.insert(match.type, { where: 'after', ref: ctx.record.question_id }, null, match.props);
+      if (!added || added === ctx.record || !added.props) return;
+      // Studio overlays insert props on palette seeds (e.g. TextBlock's 'New text').
+      // Keep the source's absent fields absent on the new sibling, including on Redo.
+      if (Object.keys(added.props).some(function (key) { return !own(match.props, key); })) {
+        added.props = match.props;
+        if (typeof historyAbsorb === 'function') historyAbsorb();
+        if (typeof emitStudioEvent === 'function') emitStudioEvent('change');
+      }
+    });
+  }
+  var root = document.querySelector('[data-insp-root]');
+  if (!root || !inspector.records) return;
+  var quote = root.getAttribute('data-insp-quote-id');
+  var openFromFunnel = 'Open this section from its funnel to change this.';
+  var assignmentChanged = 'The assigned theme changed. Reopen this section to edit the current theme.';
+  var contextRequest;
+
+  function request(path, options) {
+    return fetch('/api/admin/leadgen' + path, options).then(function (reply) {
+      if (!reply.ok) return reply.text().then(function (text) {
+        var message = text;
+        try { message = JSON.parse(text).error || text; } catch (e) {}
+        var error = new Error(message || reply.statusText || ('HTTP ' + reply.status));
+        error.status = reply.status;
+        throw error;
+      });
+      return reply.json().then(function (body) {
+        return { body: body, etag: reply.headers.get('ETag') };
+      });
+    });
+  }
+  function resolveFunnel() {
+    var search = window.location && window.location.search;
+    var requested = search ? new URLSearchParams(search).getAll('funnel') : [];
+    if (requested.length) {
+      if (requested.length !== 1 || requested[0].indexOf('lgf_') !== 0) return Promise.resolve(null);
+      return request('/funnels/' + encodeURIComponent(requested[0])).then(function (reply) {
+        var row = reply.body;
+        return row.public_id === requested[0] && row.quote_id && (!quote || String(row.quote_id) === quote) ? row : null;
+      });
+    }
+    if (!quote) return Promise.resolve(null);
+    return request('/quotes/' + encodeURIComponent(quote) + '/funnels').then(function (reply) {
+      var rows = reply.body.items;
+      return rows.length === 1 && rows[0].public_id && String(rows[0].quote_id) === quote ? rows[0] : null;
+    });
+  }
+  function funnelContext() {
+    if (!contextRequest) contextRequest = resolveFunnel().catch(function (error) {
+      contextRequest = null;
+      throw error;
+    });
+    return contextRequest;
+  }
+  function own(object, key) {
+    return object != null && Object.prototype.hasOwnProperty.call(object, key);
+  }
+  // Apply just this binder path to a private copy of the last acknowledged record.
+  // Deleting a leaf leaves its loaded container in place, including an empty object.
+  function copyPath(target, edited, keys, index) {
+    var key = keys[index];
+    var before = own(target, key) ? target[key] : undefined;
+    var after = own(edited, key) ? edited[key] : undefined;
+    if (index + 1 < keys.length) {
+      var parent = before && typeof before === 'object' ? before : (Array.isArray(after) ? [] : {});
+      if (!copyPath(parent, after, keys, index + 1)) return false;
+      after = parent;
+    } else if (JSON.stringify(before) === JSON.stringify(after)) return false;
+    if (after === undefined) delete target[key];
+    else Object.defineProperty(target, key, { value: after, enumerable: true, writable: true, configurable: true });
+    return true;
+  }
+  function register(owner, def) {
+    var funnel, url, pending, cached, snapshot, etag, renewTag;
+    function remember(record) {
+      snapshot = JSON.stringify(record);
+      cached = JSON.parse(snapshot);
+      if (def.assigned) def.assigned(funnel, record);
+      return cached;
+    }
+    function read() {
+      if (cached !== undefined) return cached;
+      if (!pending) pending = funnelContext().then(function (row) {
+        funnel = row;
+        url = row && def.url(row);
+        if (!url) {
+          provider.why = row && def.why || openFromFunnel;
+          cached = null;
+          return null;
+        }
+        return request(url).then(function (reply) {
+          etag = reply.etag;
+          renewTag = owner === 'quote-area:progress' && !etag;
+          return remember(def.read(reply.body));
+        });
+      }).catch(function (error) {
+        pending = null;
+        provider.why = error.message;
+        throw error;
+      });
+      return pending;
+    }
+    function write(record, paths) {
+      if (!paths.length) return;
+      return Promise.resolve(read()).then(function (loaded) {
+        if (!loaded) throw new Error(provider.why);
+        if (def.url(funnel) !== url || (owner === 'theme' && record.id !== loaded.id)) throw new Error(assignmentChanged);
+        var next = JSON.parse(snapshot);
+        paths.forEach(function (path) { copyPath(next, record, path.split('.'), 0); });
+        if (JSON.stringify(next) === snapshot) return;
+        function send() {
+          var headers = { 'Content-Type': 'application/json' };
+          if (etag) headers['If-Match'] = etag;
+          var body = def.body ? def.body(next, JSON.parse(snapshot)) : next;
+          return request(url, { method: def.method || 'PUT', headers: headers, body: JSON.stringify(body) }).then(function (reply) {
+            renewTag = !!etag && !reply.etag;
+            etag = reply.etag;
+            remember(def.saved ? def.saved(reply.body, next) : def.read(reply.body));
+          }, function (error) {
+            if (etag && error.status === 412) renewTag = true;
+            throw error;
+          });
+        }
+        if (!renewTag) return send();
+        // l6/progress hashes both settings and screens on GET, and its PUT returns
+        // the saved settings without a tag (progress-handlers.ts:82-92, 129).
+        // A later Save gets a fresh tag. As in progress-style.ts:277-295,
+        // keep the other style and check the edited style against its loaded value.
+        return request(url).then(function (reply) {
+          if (!reply.etag) throw new Error('Could not confirm the latest settings. Try again.');
+          var fresh = def.read(reply.body);
+          var before = JSON.parse(snapshot);
+          var freshText = JSON.stringify(fresh);
+          paths.forEach(function (path) {
+            var key = path.split('.')[0];
+            var current = JSON.stringify(fresh[key]);
+            if (current !== JSON.stringify(before[key]) && current !== JSON.stringify(next[key])) {
+              throw new Error('Another editor changed these settings. Reload the page to review the saved values.');
+            }
+          });
+          paths.forEach(function (path) { copyPath(fresh, record, path.split('.'), 0); });
+          next = fresh;
+          etag = reply.etag;
+          if (JSON.stringify(next) === freshText) {
+            renewTag = false;
+            remember(next);
+            return;
+          }
+          return send();
+        });
+      });
+    }
+    var provider = { label: def.label, why: openFromFunnel, read: read, write: write };
+    inspector.records(owner, provider);
+  }
+
+  function funnelUrl(row, field) { return '/funnels/' + encodeURIComponent(row.public_id) + '/' + field; }
+  function quoteUrl(row, route) { return '/dyn/' + route + '?quote=' + encodeURIComponent(row.quote_id); }
+  function savedThemeUrl(row) {
+    var theme = row.theme_json;
+    return theme && typeof theme.theme_id === 'string' && theme.theme_id.trim() && Object.keys(theme).length === 1
+      ? '/themes/' + encodeURIComponent(theme.theme_id) : null;
+  }
+  function savedThemeBody(record, before) {
+    var body = JSON.parse(JSON.stringify(record));
+    delete body.id;
+    // PATCH shallow-merges each group (themes-handlers.ts:480) and replaces
+    // individual dyn groups (themes-handlers.ts:164). Send explicit clears.
+    Object.keys(before).forEach(function (key) {
+      if (key === 'id') return;
+      if (key === 'dyn' && !body.dyn) body.dyn = {};
+      if (!own(body, key)) body[key] = null;
+      else if (before[key] && typeof before[key] === 'object' && body[key] && typeof body[key] === 'object') {
+        Object.keys(before[key]).forEach(function (field) {
+          if (!own(body[key], field)) body[key][field] = null;
+        });
+      }
+    });
+    return body;
+  }
+  function registerSavedTheme() {
+    register('theme', {
+      label: 'Saved theme', why: 'This funnel has no saved theme assigned.', method: 'PATCH',
+      url: savedThemeUrl,
+      read: function (body) { return body.item; },
+      body: savedThemeBody
+    });
+  }
+  register('funnel-theme', {
+    label: 'Funnel theme',
+    url: function (row) { return funnelUrl(row, 'theme'); },
+    read: function (body) { return body.theme || {}; },
+    body: function (record) { return { theme_json: record }; },
+    assigned: function (row, record) {
+      var previous = savedThemeUrl(row);
+      row.theme_json = record;
+      if (savedThemeUrl(row) !== previous) registerSavedTheme();
+    }
+  });
+  registerSavedTheme();
+  register('frame', {
+    label: 'Frame',
+    url: function (row) { return funnelUrl(row, 'frame'); },
+    read: function (body) { return body.frame_config || {}; },
+    body: function (record) { return { frame_config_json: record }; }
+  });
+  register('quote-area:popups', {
+    label: 'Pop-up settings',
+    url: function (row) { return quoteUrl(row, 'l7/settings'); },
+    read: function (body) { return { rules: body.rules }; },
+    saved: function (reply, submitted) { return submitted; }
+  });
+  register('quote-area:progress', {
+    label: 'Progress settings',
+    url: function (row) { return quoteUrl(row, 'l6/progress'); },
+    read: function (body) { return body.settings || {}; },
+    saved: function (body) { return body; }
+  });
+}());`;
+}

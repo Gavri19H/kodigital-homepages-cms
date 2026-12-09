@@ -120,7 +120,7 @@ import { metaKeyForFieldName } from "../../leadgen/meta-hash";
 import { renderLegacyShell, renderQuoteFrame, LG_BANNERS_MOUNT_HTML } from "./designs/frame";
 import { effectiveFrame, validateFrameConfig } from "./designs/frames";
 import type { EffectiveFrameConfig, FrameOverrides, StoredFrameConfig } from "./designs/frames";
-import { resolveTokens, validateTheme, winningThemeId } from "./designs/theme";
+import { followTheme, resolveTokens, validateTheme, winningThemeId } from "./designs/theme";
 import type {
   EffectiveFunnelDesign,
   EffectiveTokens,
@@ -1252,6 +1252,7 @@ function renderFunnelShell(
           bannersMountHtml: LG_BANNERS_MOUNT_HTML,
           // 11 §11.1: progress totals = the Funnel Variant's section order.
           sectionCount: resolved.sections.length,
+          progressCounter: (config.dyn?.quote?.progress as import("./dynamic/l6/progress-types").ProgressSettings | undefined)?.counter,
           root: { funnelId, funnelVariantId, quoteId, contentVersion },
         });
 
@@ -1293,7 +1294,9 @@ function renderFunnelShell(
     `<style>${chromeCss}</style>` +
     MAPS_KEY_SENTINEL +
     "</head>" +
-    "<body>" +
+    ((composition !== null && followTheme(composition.effectiveTokens)) || usesDynamic(config, themeRecord?.dyn)
+      ? `<body style="margin:0;background-color:${escapeHtml(effectiveDesign.page.backgroundColor)}">`
+      : "<body>") +
     rootHtml +
     // (b) the inline config the engine parses FIRST (03 §3.5 init).
     `<script type="application/json" id="lg-config">${configJson}</script>` +

@@ -45,7 +45,8 @@ function withoutClaims(spec: SpecFile, ids: readonly string[]): SpecFile {
       for (const control of covered) if (!ids.includes(control)) bindings[control] = readOnly;
     } else bindings[id] = binding;
   }
-  return { ...spec, bindings, pending: spec.pending.filter(id => !ids.includes(id)) };
+  const pendingReasons = Object.fromEntries(Object.entries(spec.pendingReasons ?? {}).filter(([id]) => !ids.includes(id)));
+  return { ...spec, bindings, pending: spec.pending.filter(id => !ids.includes(id)), pendingReasons };
 }
 
 function bind(input: ConformanceInput, entry: string, id: string, binding: Binding): ConformanceInput {
@@ -76,23 +77,32 @@ describe("inspector catalogue conformance", () => {
     expectGreen(real());
   });
 
-  it("lists exactly the unbound drawn controls as explicit pending exceptions with reasons", () => {
-    const unbound = new Set<string>();
+  it("requires a nonblank reason in the owning spec or shared fallback for every unbound drawn control", () => {
+    const drawn = new Set<string>();
     function addDrawings(controls: readonly CatalogueControl[]): void {
       for (const control of controls) {
-        if (control.t !== "note" && control.t !== "group") unbound.add(control.id);
+        if (control.t !== "note" && control.t !== "group") drawn.add(control.id);
         if (control.items) addDrawings(control.items);
       }
     }
     for (const entry of CATALOGUE) addDrawings(entry.controls);
-    for (const spec of SPEC_FILES) {
-      for (const [id, binding] of Object.entries(spec.bindings)) {
-        unbound.delete(id);
-        if (binding.kind === "widget") for (const id of binding.covers) unbound.delete(id);
+    const withBoundLabel = bind(real(), button, label, scalar("props.label"));
+    for (const specs of [SPEC_FILES, withBoundLabel.specs]) {
+      const unbound = new Set(drawn);
+      for (const spec of specs) {
+        for (const [id, binding] of Object.entries(spec.bindings)) {
+          unbound.delete(id);
+          if (binding.kind === "widget") for (const id of binding.covers) unbound.delete(id);
+        }
       }
+      // contract ENGINE-EXT C9, L1-X08
+      const missing = [...unbound].filter(id => {
+        const entry = id.split("/")[0]!;
+        const owner = specs.find(spec => spec.entries.includes(entry));
+        return !owner?.pending.includes(id) || !(owner.pendingReasons?.[id] ?? PENDING_CONTROLS[id])?.trim();
+      });
+      expect(missing).toEqual([]);
     }
-    expect(new Set(Object.keys(PENDING_CONTROLS))).toEqual(unbound);
-    expect(Object.entries(PENDING_CONTROLS).filter(([, reason]) => !reason?.trim())).toEqual([]);
   });
 
   it("1 — names the owner and nested control with no claim", () => {

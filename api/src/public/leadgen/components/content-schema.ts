@@ -1762,6 +1762,7 @@ export const LEADGEN_COLUMN_RATIOS = ["50/50", "60/40", "40/60", "70/30"] as con
 export const LEADGEN_COLUMN_MOBILE_MODES = ["stack", "keep"] as const;
 export const LEADGEN_PANEL_WIDTHS = ["s", "m", "l", "full"] as const;
 export const LEADGEN_PANEL_BACKGROUNDS = ["card", "wash", "ghost", "transparent"] as const;
+export const LEADGEN_CARD_PANEL_BACKGROUNDS = [...LEADGEN_PANEL_BACKGROUNDS, "outline"] as const;
 export const LEADGEN_PANEL_SHADOWS = ["none", "sm", "md", "lg", "xl"] as const;
 export const LEADGEN_PANEL_RADII = ["sm", "md", "lg", "xl"] as const;
 export const LEADGEN_PANEL_PADDINGS = ["s", "m", "l"] as const;
@@ -1903,6 +1904,10 @@ const PANEL_BACKGROUND_LABELS: Record<(typeof LEADGEN_PANEL_BACKGROUNDS)[number]
   ghost: "Faint fill",
   transparent: "Transparent",
 };
+const CARD_PANEL_BACKGROUND_LABELS: Record<(typeof LEADGEN_CARD_PANEL_BACKGROUNDS)[number], string> = {
+  ...PANEL_BACKGROUND_LABELS,
+  outline: "Outline only",
+};
 const PANEL_SHADOW_LABELS: Record<(typeof LEADGEN_PANEL_SHADOWS)[number], string> = {
   none: "None",
   sm: "Small",
@@ -1952,6 +1957,7 @@ const CONTAINER_ENUM_LABELS: ReadonlyMap<readonly string[], Readonly<Record<stri
   [LEADGEN_COLUMN_MOBILE_MODES, COLUMN_MOBILE_LABELS],
   [LEADGEN_PANEL_WIDTHS, PANEL_WIDTH_LABELS],
   [LEADGEN_PANEL_BACKGROUNDS, PANEL_BACKGROUND_LABELS],
+  [LEADGEN_CARD_PANEL_BACKGROUNDS, CARD_PANEL_BACKGROUND_LABELS],
   [LEADGEN_PANEL_SHADOWS, PANEL_SHADOW_LABELS],
   [LEADGEN_PANEL_RADII, PANEL_RADIUS_LABELS],
   [LEADGEN_PANEL_PADDINGS, PANEL_PADDING_LABELS],
@@ -2010,7 +2016,7 @@ const CONTAINER_PROP_SPECS: Record<string, Record<string, ContainerPropSpec>> = 
   },
   CardPanel: {
     width: enumSpec(LEADGEN_PANEL_WIDTHS),
-    background: enumSpec(LEADGEN_PANEL_BACKGROUNDS),
+    background: enumSpec(LEADGEN_CARD_PANEL_BACKGROUNDS),
     shadow: enumSpec(LEADGEN_PANEL_SHADOWS),
     radius: enumSpec(LEADGEN_PANEL_RADII),
     padding: enumSpec(LEADGEN_PANEL_PADDINGS),

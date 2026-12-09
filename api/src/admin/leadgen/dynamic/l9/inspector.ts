@@ -373,12 +373,20 @@ const script = `(function () {
       if (sourceId && kind === 'auction') props.source = { auction: sourceId };
       else if (sourceId && kind === 'offer') props.source = { offer: sourceId };
       else delete props.source;
-      props.mode = root.querySelector('#l9-mode').value;
-      props.show = {};
-      parts.forEach(function (key) { props.show[key] = root.querySelector('#l9-show-' + key).checked; });
-      props.plans_look = root.querySelector('#l9-plans-look').value;
-      props.price_shown = root.querySelector('#l9-price-shown').value;
-      props.show_save_line = root.querySelector('#l9-show-save-line').checked;
+      function collectSetting(key, value, fallback) {
+        if (props[key] !== undefined || value !== fallback) props[key] = value;
+      }
+      collectSetting('mode', root.querySelector('#l9-mode').value, defaults.mode);
+      parts.forEach(function (key) {
+        var checked = root.querySelector('#l9-show-' + key).checked;
+        if ((props.show && props.show[key] !== undefined) || checked !== defaults.show[key]) {
+          if (!props.show) props.show = {};
+          props.show[key] = checked;
+        }
+      });
+      collectSetting('plans_look', root.querySelector('#l9-plans-look').value, defaults.plans_look);
+      collectSetting('price_shown', root.querySelector('#l9-price-shown').value, defaults.price_shown);
+      collectSetting('show_save_line', root.querySelector('#l9-show-save-line').checked, false);
       flags.forEach(function (flag) {
         if (root.querySelector('#' + flag.id).checked) props[flag.key] = true;
         else delete props[flag.key];

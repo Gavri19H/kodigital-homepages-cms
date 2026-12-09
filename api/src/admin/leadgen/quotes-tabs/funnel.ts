@@ -17,6 +17,8 @@
 // board (it is outside this slice's file ownership).
 
 import { escapeHtml } from "../../templates/layout";
+import { CLICKOUT_META_DATASET_RE } from "../../../leadgen/clickout-meta";
+import { L11_AREA_GLOBAL } from "../dynamic/l11/connectors-ui";
 import { boardPagesTag } from "../quotes-handlers";
 import { LEADGEN_ELIGIBILITY_REASON_LABELS } from "../ui-offers";
 // P8-6 Q9: the 16-symbol FRAME_* import that used to sit here was entirely
@@ -241,18 +243,18 @@ function renderLibraryCard(
 }
 
 
-function renderBoardLibrary(available: AvailableSection[], structure: StructureBody, currentFunnelPublicId: string): string {
+function renderBoardLibrary(pageSections: AvailableSection[], structure: StructureBody, currentFunnelPublicId: string): string {
   const usage = computeSectionUsage(structure);
   const verticals: string[] = [];
   const seen = new Set<string>();
-  for (const s of available) {
+  for (const s of pageSections) {
     const key = s.vertical.toLowerCase();
     if (key !== "" && !seen.has(key)) { seen.add(key); verticals.push(s.vertical); }
   }
   const filters = [`<button type="button" class="lg-filter-pill active" data-lib-filter="">All</button>`]
     .concat(verticals.map((v) => `<button type="button" class="lg-filter-pill" data-lib-filter="${escapeHtml(v.toLowerCase())}">${escapeHtml(v)}</button>`))
     .join("");
-  const cards = available.map((s) => renderLibraryCard(s, usage, currentFunnelPublicId)).join("");
+  const cards = pageSections.map((s) => renderLibraryCard(s, usage, currentFunnelPublicId)).join("");
   return `<div class="lg-board-left" data-pin="8.2-left-library">
     <div class="lg-lib-head">
       <div class="lg-lib-title">Section library</div>
@@ -590,10 +592,12 @@ function renderFunnelSettingsDialog(
   const designOptions = designs
     .map((d) => `<option value="${escapeHtml(d.id)}"${currentDesignId === d.id ? " selected" : ""}>${escapeHtml(d.label)}</option>`)
     .join("");
+  const currentAuction = auctions.find(a => a.id === current?.auction_id);
+  const rulesHref = (a: AuctionListItem) => escapeHtml(`/admin/leadgen/auction/${encodeURIComponent(a.public_id)}/edit?tab=rules`);
   const auctionOptions = [`<option value="">— none —</option>`]
     .concat(
       auctions.map(
-        (a) => `<option value="${a.id}"${current !== null && current.auction_id === a.id ? " selected" : ""}>${escapeHtml(a.auction_name)}</option>`,
+        (a) => `<option value="${a.id}" data-rules-href="${rulesHref(a)}"${a === currentAuction ? " selected" : ""}>${escapeHtml(a.auction_name)}</option>`,
       ),
     )
     .join("");
@@ -607,7 +611,8 @@ function renderFunnelSettingsDialog(
         <div class="form-group"><label class="form-label" for="lg-lander-sub">Lander subheadline</label><input id="lg-lander-sub" class="form-input" value="${escapeHtml(current?.lander_subheadline ?? "")}" /></div>
         <div class="form-group"><label class="form-label" for="lg-lander-hero">Lander hero image URL</label><input id="lg-lander-hero" class="form-input" value="${escapeHtml(current?.lander_hero_media_url ?? "")}" /></div>
         <div class="form-group"><label class="form-label" for="lg-funnel-design">Base visual design</label><select id="lg-funnel-design" class="form-select" aria-label="Funnel design">${designOptions}</select></div>
-        <div class="form-group"><label class="form-label" for="lg-auction-id">Auction</label><select id="lg-auction-id" class="form-select" aria-label="Auction">${auctionOptions}</select></div>
+        <div class="form-group"><label class="form-label" for="lg-auction-id">Auction</label><select id="lg-auction-id" class="form-select" aria-label="Auction">${auctionOptions}</select>
+          <a id="lg-auction-rules"${currentAuction ? ` href="${rulesHref(currentAuction)}"` : " hidden"}>Eligibility and redirect rules ›</a></div>
         <div class="form-group"><label class="form-label" for="lg-funnel-meta-pixel">Facebook pixel ID</label><input id="lg-funnel-meta-pixel" class="form-input" inputmode="numeric" autocomplete="off" placeholder="Leave empty for no pixel" value="${escapeHtml(currentMetaPixel)}" /><span class="form-help">The number in Meta Events Manager. When set, this funnel's pages load the Facebook pixel and send PageView on load, Lead after the first answer and AddToCart when offers show.</span></div>
       </div>
       <div class="lg-board-guard-foot"><button type="button" class="btn btn-outline" data-funnel-settings-close>Cancel</button><button type="button" class="btn btn-primary" data-funnel-settings-save>Save</button></div>
@@ -692,7 +697,7 @@ function funnelSettingsForBlob(f: FunnelNode): Record<string, unknown> | null {
 }
 
 
-function boardDataBlob(structure: StructureBody, available: AvailableSection[], templates: FrameTemplateItem[]): string {
+function boardDataBlob(structure: StructureBody, pageSections: AvailableSection[], templates: FrameTemplateItem[]): string {
   const data = {
     quote_public_id: structure.quote.public_id,
     activity: structure.quote.activity,
@@ -718,6 +723,7 @@ function boardDataBlob(structure: StructureBody, available: AvailableSection[], 
       display_order: f.display_order ?? f.id,
       is_default: structure.quote.default_funnel_id === f.id,
       active_variant_public_id: f.active_variant_public_id ?? (primaryVariantOf(f.variants)?.public_id ?? null),
+      ...(f.variants.length > 1 && { variant_public_ids: f.variants.map(v => v.public_id) }),
       arms: f.variants.length,
       frame_template_id: f.frame_template_id ?? null,
       // P3b relocation: the active-variant scalars the kebab "Funnel settings"
@@ -735,7 +741,7 @@ function boardDataBlob(structure: StructureBody, available: AvailableSection[], 
         slots: p.slots.map((s) => ({ slot_id: s.slot_id, kind: s.kind, section_ids: s.candidates.map((c) => c.section_id), allocations: s.allocations ?? null, rules: s.rules ?? null })),
       })),
     })),
-    sections: available.map((s) => ({ id: s.id, public_id: s.public_id, name: s.section_name, activity: s.activity, vertical: s.vertical })),
+    sections: pageSections.map((s) => ({ id: s.id, public_id: s.public_id, name: s.section_name, activity: s.activity, vertical: s.vertical })),
     templates: templates.map((t) => ({ id: t.id, label: t.label })),
   };
   return JSON.stringify(data).replace(/</g, "\\u003c");
@@ -776,10 +782,12 @@ export function renderBuilderPanel(
     ? null
     : (currentFunnel.variants.find((v) => v.public_id === (currentFunnel.active_variant_public_id ?? "")) ?? primaryVariantOf(currentFunnel.variants));
   const funnelCols = funnels.map((f) => renderFunnelColumn(f, structure, templates)).join("");
+  // The library cards and page pickers share these choices. Existing slots come from structure.
+  const pageSections = available.filter(section => section.display_mode !== "popup");
   return `<div class="lg-qpanel active" data-panel="builder">
   <style data-pin="r2-b3-rail-fix">.lg-board-right{min-width:0}</style>
   <div class="lg-board-shell" data-pin="8.2-tab-geometry">
-    ${renderBoardLibrary(available, structure, currentFunnelPublicId)}
+    ${renderBoardLibrary(pageSections, structure, currentFunnelPublicId)}
     <div class="lg-board-center">
       ${renderSharedColumn(structure.shared_page ?? null)}
       <div class="lg-board" data-board data-pin="8.2-board">
@@ -797,7 +805,7 @@ export function renderBuilderPanel(
   ${renderFunnelSettingsDialog(designs, auctions, currentSettingsVariant, funnelMetaPixelOf(currentFunnel))}
   ${renderSharedSlotAbDialog()}
   ${renderSharedSlotRuledDialog()}
-  <script type="application/json" id="lg-board-data">${boardDataBlob(structure, available, templates)}</script>
+  <script type="application/json" id="lg-board-data">${boardDataBlob(structure, pageSections, templates)}</script>
 </div>`;
 }
 
@@ -988,14 +996,29 @@ export const QUOTE_EDITOR_SCRIPT = `
     return out;
   }
 
-  // R2 P7 FIX-FIRST (owner, D1) — mirrors activation.ts publishFixTarget /
-  // isQuoteEditorSelfLink EXACTLY. A reason points at the CONTROL that clears
-  // it; a fix_url that is this very editor page is dropped, never rendered as
-  // "Open Quote Builder" to an operator already standing in the Quote Builder.
+  // R2 P7 FIX-FIRST (owner, D1). The static targets mirror activation.ts.
+  // Overlap targets resolve the variant against the board shown in this editor.
   function isQuoteEditorSelfLink(fixUrl) {
     return /^\\/admin\\/leadgen\\/quotes\\/[A-Za-z0-9_-]+\\/edit$/.test(String(fixUrl || ''));
   }
   function publishSafeId(id) { return /^[A-Za-z0-9_-]+$/.test(id) ? id : ''; }
+  var OVERLAP_PATH = 'activation.section_overlap.';
+  function overlapFixTarget(path) {
+    if (typeof path !== 'string' || path.indexOf(OVERLAP_PATH) !== 0) { return null; }
+    var variant = publishSafeId(path.slice(OVERLAP_PATH.length));
+    if (!variant) { return null; }
+    // A board column represents the whole funnel, including its other A/B arms.
+    var funnels = (readBlob('lg-board-data') || {}).funnels || [];
+    for (var i = 0; i < funnels.length; i++) {
+      var f = funnels[i];
+      if ((f.variant_public_ids || [f.active_variant_public_id]).indexOf(variant) === -1) { continue; }
+      var col = '[data-funnel-col][data-funnel-public-id="' + publishSafeId(f.public_id) + '"]';
+      var page = col + ' [data-page-card][data-page-index="0"]';
+      return { tab: 'builder', sel: f.pages.length ? page : col, label: 'Open page 1 of this funnel',
+        secondaryArm: variant !== f.active_variant_public_id };
+    }
+    return null;
+  }
   function publishFixTarget(path, fixUrl) {
     var p = String(path || '');
     var pid;
@@ -1003,6 +1026,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     if (p === 'activation.shared_page') {
       return { tab: 'builder', sel: '[data-shared-col] [data-add-shared-section]', label: "Add the shared page's first section" };
     }
+    if (p.indexOf(OVERLAP_PATH) === 0) { return overlapFixTarget(p); }
     if (p.indexOf('activation.funnel.') === 0) {
       pid = publishSafeId(p.slice('activation.funnel.'.length));
       if (pid === '') { return null; }
@@ -1150,8 +1174,8 @@ export const QUOTE_EDITOR_SCRIPT = `
     for (i = 0; i < cols.length; i++) { cols[i].removeAttribute('data-col-blocking'); }
   }
 
-  function markBoardColumnBlocked(col, kind) {
-    if (!col || col.querySelector('[data-col-block]')) { return; }
+  function markBoardColumnBlocked(col, kind, message, fix) {
+    if (!col || (!message && col.querySelector('[data-col-block]'))) { return; }
     col.setAttribute('data-col-blocking', '1');
     var head = col.querySelector('.lg-col-head') || col;
     var note = document.createElement('div');
@@ -1164,7 +1188,8 @@ export const QUOTE_EDITOR_SCRIPT = `
     ico.appendChild(document.createTextNode('\\u26a0'));
     note.appendChild(ico);
     var msg = document.createElement('span');
-    msg.appendChild(document.createTextNode(BOARD_BLOCK_COPY[kind] || ''));
+    msg.appendChild(document.createTextNode(message || BOARD_BLOCK_COPY[kind] || ''));
+    if (fix) { msg.appendChild(publishReasonFixNode({ target: fix })); }
     note.appendChild(msg);
     head.appendChild(note);
   }
@@ -1186,6 +1211,14 @@ export const QUOTE_EDITOR_SCRIPT = `
         var pid = publishSafeId(path.slice('activation.funnel.'.length));
         if (pid === '') { continue; }
         markBoardColumnBlocked(document.querySelector('[data-funnel-col][data-funnel-public-id="' + pid + '"]'), 'funnel');
+      } else if (path.indexOf(OVERLAP_PATH) === 0) {
+        var overlap = overlapFixTarget(path);
+        if (overlap && overlap.secondaryArm) {
+          // Only the primary arm's cards are drawn here. The shared placement
+          // is editable on this board for every arm.
+          markBoardColumnBlocked(document.querySelector(overlap.sel), 'section-overlap', p.message,
+            { tab: 'builder', sel: '[data-shared-col] [data-shared-page-card]', label: 'Open the Shared first page' });
+        }
       }
     }
   }
@@ -1237,7 +1270,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     return 'Fix';
   }
 
-  function problemRowNode(p) {
+  function problemRowNode(p, overlap) {
     var row = document.createElement('div');
     row.className = 'lg-problem-row';
     row.setAttribute('data-problem-severity', p.severity || '');
@@ -1251,7 +1284,8 @@ export const QUOTE_EDITOR_SCRIPT = `
     msg.className = 'lg-problem-msg';
     msg.appendChild(document.createTextNode(p.message || ''));
     row.appendChild(msg);
-    if (p.fix_url) { row.appendChild(preflightFixLink(p.fix_url, problemFixLabel(p.fix_url))); }
+    if (overlap) { row.appendChild(publishReasonFixNode({ target: overlap })); }
+    else if (p.fix_url) { row.appendChild(preflightFixLink(p.fix_url, problemFixLabel(p.fix_url))); }
     return row;
   }
 
@@ -1282,7 +1316,9 @@ export const QUOTE_EDITOR_SCRIPT = `
       title.className = 'lg-problem-group-title';
       title.appendChild(document.createTextNode(PROBLEM_SCOPE_NAMES[scopes[i]] || scopes[i]));
       group.appendChild(title);
-      for (j = 0; j < rows.length; j++) { group.appendChild(problemRowNode(rows[j])); }
+      for (j = 0; j < rows.length; j++) {
+        group.appendChild(problemRowNode(rows[j], overlapFixTarget(rows[j].path)));
+      }
       wrap.appendChild(group);
     }
     panel.appendChild(wrap);
@@ -1473,9 +1509,11 @@ export const QUOTE_EDITOR_SCRIPT = `
   // reload: activate() has already persisted the tab in the hash, so the page
   // comes back on the tab the operator asked for, freshly rendered. Staying on
   // the board — the common case, and the one that was slow — costs nothing.
+  var connectionsAnalyticsStale = false;
   function leaveBoardIfStale(target) {
-    if (!window.__lgPanelsStale) { return; }
     if (target === 'builder') { return; }
+    var refreshConnections = target === 'dyn-connectors' && connectionsAnalyticsStale;
+    if (!window.__lgPanelsStale && !refreshConnections) { return; }
     window.__lgPanelsStale = false;
     window.location.reload();
   }
@@ -1540,26 +1578,29 @@ export const QUOTE_EDITOR_SCRIPT = `
   // slotSectionRefs/seedSlot/switchSlotKind, both sectionList listeners + the
   // within-page drag IIFE, the rules-list block, and collectSections/collectSlot/
   // collectPages/collectRules (the board saves via its own slotToPut chain below).
+  function headerVariantControl(id) {
+    var el = byId(id);
+    return closestAttr(el, 'data-funnel-settings') ? null : el;
+  }
   function collectPayload() {
     // The 4.7 lg-variant-save chain (frame/theme/overrides). §10/§8.9 (S5.3):
     // the pages/rules/sections branches are GONE with the dead structure panel
     // (their DOM — lg-section-list / lg-rule-list — is SSR'd nowhere; the board
     // owns pages/slots via its own PUT, and shared-page slots via saveSharedSlots).
-    // Every remaining field is still included ONLY when its control is present
-    // (the relocated Funnel-settings dialog renders lg-lander-*/lg-funnel-design/
-    // lg-auction-id), so a stray Save can never crash on an absent control.
+    // Controls inside the board dialog belong to the funnel whose kebab opened
+    // it. Only a control outside that dialog can belong to the header's variant.
     var payload = {};
-    var landerEn = byId('lg-lander-enabled');
+    var landerEn = headerVariantControl('lg-lander-enabled');
     if (landerEn) { payload.lander_enabled = landerEn.checked; }
-    var landerHl = byId('lg-lander-headline');
+    var landerHl = headerVariantControl('lg-lander-headline');
     if (landerHl) { payload.lander_headline = landerHl.value; }
-    var landerSub = byId('lg-lander-sub');
+    var landerSub = headerVariantControl('lg-lander-sub');
     if (landerSub) { payload.lander_subheadline = landerSub.value; }
-    var landerHero = byId('lg-lander-hero');
+    var landerHero = headerVariantControl('lg-lander-hero');
     if (landerHero) { payload.lander_hero_media_url = landerHero.value; }
-    var designSel = byId('lg-funnel-design');
+    var designSel = headerVariantControl('lg-funnel-design');
     if (designSel) { payload.funnel_design_id = designSel.value; }
-    var auctionSel = byId('lg-auction-id');
+    var auctionSel = headerVariantControl('lg-auction-id');
     if (auctionSel) { payload.auction_id = auctionSel.value ? Number(auctionSel.value) : null; }
     // 4.5/4.7 — the sparse per-arm overrides ride the SAME variant PUT, and
     // ONLY when the operator touched them (additive contract; {} clears).
@@ -1682,10 +1723,8 @@ export const QUOTE_EDITOR_SCRIPT = `
   // editor's funnel as the default when no target is set. Same guard
   // quotes-tabs/templates.ts's targetFunnelPublicId() uses: a hash pointing
   // at a funnel the board no longer has falls back rather than editing blind.
-  // Step 3 is NOT re-pointed: it is variant-scoped (lander_*/
-  // funnel_design_id/auction_id/frame_overrides_json all belong to the
-  // editor-selected ARM, whose controls are the Funnel-settings dialog's) —
-  // switching which funnel the Templates canvas edits does not move the arm.
+  // Step 3 saves the editor-selected arm. The board dialog saves its own
+  // selected funnel's settings independently.
   function saveTargetFunnelPublicId() {
     var picked = lgHashParam('funnel');
     if (picked === '' || picked === funnelPublicId) { return funnelPublicId; }
@@ -1821,7 +1860,15 @@ export const QUOTE_EDITOR_SCRIPT = `
   // R2 P7 FIX-FIRST (owner, D2): paint the board's blocking markers from the
   // SSR preflight at boot, so the offending column says so on FIRST paint (not
   // only after a save re-renders the chip).
-  syncBoardBlockMarkers(lgData.preflight || null);
+  if (lgData.preflight && (lgData.preflight.problems || []).some(function (p) {
+    return p && String(p.path || '').indexOf(OVERLAP_PATH) === 0;
+  })) {
+    // The initial verdict comes from the server. Bind its overlap links to
+    // the rendered column just as we do after a board save.
+    renderPreflight(lgData.preflight);
+  } else {
+    syncBoardBlockMarkers(lgData.preflight || null);
+  }
   var frameState = lgData.frame || { frame_config: null, effective_frame: null, template_defaults: {}, problems: [] };
   var themeState = lgData.theme || { theme: null, effective_tokens: {}, problems: [] };
   var tokens = themeState.effective_tokens || {};
@@ -4761,8 +4808,48 @@ export const QUOTE_EDITOR_SCRIPT = `
     var label = row.querySelector('.lg-check');
     return label ? String(label.textContent || '').replace(/\\s+/g, ' ').trim() : '';
   }
+  var siteOverrides = lgData.site_overrides || Object.create(null);
+  function siteAnalyticsId(overrides) {
+    return overrides && typeof overrides.ga4_measurement_id === 'string' ? overrides.ga4_measurement_id : '';
+  }
+  function siteAnalyticsEdited(input) {
+    return input && input.value !== input.getAttribute('value');
+  }
+  function addSiteAnalyticsField(row, index) {
+    var id = 'lg-site-analytics-' + index;
+    var field = document.createElement('div');
+    field.className = 'lg-site-analytics';
+    var label = document.createElement('label');
+    label.className = 'form-label';
+    label.setAttribute('for', id);
+    label.textContent = 'Analytics ID for this funnel on this site';
+    var input = document.createElement('input');
+    input.className = 'form-input';
+    input.setAttribute('id', id);
+    input.setAttribute('data-site-analytics', '');
+    input.setAttribute('aria-describedby', 'lg-site-analytics-help');
+    input.setAttribute('placeholder', 'Empty = no Google Analytics on this funnel');
+    input.value = siteAnalyticsId(siteOverrides[row.getAttribute('data-site-id')]);
+    input.setAttribute('value', input.value);
+    field.appendChild(label);
+    field.appendChild(input);
+    row.appendChild(field);
+    var actions = row.querySelectorAll('a,button');
+    for (var i = 0; i < actions.length; i++) { row.appendChild(actions[i]); }
+  }
   var activationList = byId('lg-activation-list');
   if (activationList) {
+    if (lgData.site_overrides) {
+      var siteRows = activationList.querySelectorAll('[data-site-id]');
+      for (var siteIndex = 0; siteIndex < siteRows.length; siteIndex++) { addSiteAnalyticsField(siteRows[siteIndex], siteIndex); }
+      if (siteRows.length) {
+        var analyticsHelp = document.createElement('p');
+        analyticsHelp.className = 'form-help';
+        analyticsHelp.setAttribute('id', 'lg-site-analytics-help');
+        analyticsHelp.textContent = 'This is the one home of the funnel’s Google Analytics ID. Funnel connections › Google shows it read-only.';
+        activationList.appendChild(analyticsHelp);
+      }
+    }
     activationList.addEventListener('click', function (ev) {
       var el = ev.target;
       if (!el || !el.getAttribute) { return; }
@@ -4772,21 +4859,55 @@ export const QUOTE_EDITOR_SCRIPT = `
       var siteId = row.getAttribute('data-site-id');
       var siteName = siteRowName(row) || siteId;
       if (el.hasAttribute('data-save-activation')) {
+        if (el.disabled) { return; }
         var enabled = row.querySelector('[data-site-enabled]').checked;
         var slugEl = row.querySelector('[data-site-slug]');
         var slug = slugEl && slugEl.value ? slugEl.value : null;
+        var payload = { enabled: enabled, slug: slug };
+        var overrides = Object.prototype.hasOwnProperty.call(siteOverrides, siteId) ? siteOverrides[siteId] : null;
+        var analytics = row.querySelector('[data-site-analytics]');
+        var draft = analytics && analytics.value;
+        var analyticsChanged = siteAnalyticsEdited(analytics);
+        if (analyticsChanged) {
+          if (overrides !== null && !isRecordVal(overrides)) {
+            showMsg('lg-quote-error', 'The saved site settings must be a JSON object to change the Analytics ID.');
+            return;
+          }
+          var nextId = draft.trim();
+          if (nextId || overrides !== null) {
+            overrides = deepClone(overrides);
+            if (nextId) { overrides.ga4_measurement_id = nextId; } else { delete overrides.ga4_measurement_id; }
+          }
+        }
+        if (overrides !== null) {
+          // The PUT treats strings as raw JSON. Preserve a legacy JSON string on unrelated edits too.
+          payload.settings_overrides = typeof overrides === 'string' ? JSON.stringify(overrides) : overrides;
+        }
+        el.disabled = true;
         fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId) + '/activation/' + encodeURIComponent(siteId), {
           method: 'PUT', credentials: 'same-origin',
           headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
-          body: JSON.stringify({ enabled: enabled, slug: slug })
+          body: JSON.stringify(payload)
         }).then(function (r) {
           return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
         }).then(function (res) {
+          el.disabled = false;
           if (res.ok) {
+            var idChanged = analyticsChanged && nextId !== siteAnalyticsId(siteOverrides[siteId]);
+            siteOverrides[siteId] = overrides;
+            if (analyticsChanged) {
+              if (analytics.value === draft) { analytics.value = nextId; }
+              analytics.setAttribute('value', nextId);
+            }
             showMsg('lg-quote-ok', 'Activation saved for ' + siteName);
             // 05 5.2: the activation PUT recomputes the verdict — keep the
             // preflight panel + badge in sync with the authoritative state.
             if (res.body && res.body.activation_preflight) { renderPreflight(res.body.activation_preflight); }
+            if (idChanged) {
+              // Connections renders its read-only list with the page. Its next visit needs the saved ID.
+              connectionsAnalyticsStale = true;
+              if (lgHashParam('tab') === 'dyn-connectors') { leaveBoardIfStale('dyn-connectors'); }
+            }
             return;
           }
           // 05 5.2 + 14 14.2: the activation gate 409s with the normative
@@ -4798,6 +4919,9 @@ export const QUOTE_EDITOR_SCRIPT = `
             return;
           }
           showMsg('lg-quote-error', (res.body && res.body.error ? res.body.error : 'Activation failed') + (res.body && res.body.fields ? ': ' + JSON.stringify(res.body.fields) : ''));
+        }).catch(function () {
+          el.disabled = false;
+          showMsg('lg-quote-error', 'Could not save activation for ' + siteName + '. Try again.');
         });
         return;
       }
@@ -4961,11 +5085,8 @@ export const QUOTE_EDITOR_SCRIPT = `
   // the preview site selectors, the variant switchers, the add-slide picker
   // (the Add button marks dirty itself) and the staged custom-hex pair
   // (persisted only through its Apply button, which marks the theme dirty).
-  // Scope routing: allocation inputs feed ONLY the A/B side-save
-  // (allocDirty); the lander/design/auction fields and anything inside the
-  // section or rules lists are variant-PUT payload (variantDirty); every
-  // other persisted control (activation rows, frame/theme controls — whose
-  // own handlers set their scoped flags) keeps the blanket flag.
+  // The board settings dialog and the A/B allocation inputs have their own
+  // saves. Legacy variant controls outside the dialog still use the header.
   var VARIANT_FIELD_IDS = { 'lg-lander-enabled': 1, 'lg-lander-headline': 1, 'lg-lander-sub': 1, 'lg-lander-hero': 1, 'lg-funnel-design': 1, 'lg-auction-id': 1 };
   // …plus the DEV-60 widgets with their OWN save paths: the quote-rename
   // input PATCHes immediately via its Save-name button; the media-upload file
@@ -4977,9 +5098,10 @@ export const QUOTE_EDITOR_SCRIPT = `
   var NON_PERSISTED_IDS = { 'lg-ab-preview-session': 1, 'lg-add-section-select': 1, 'lg-theme-hex-role': 1, 'lg-theme-hex-value': 1, 'lg-quote-rename-input': 1, 'lg-quote-activity-select': 1, 'lg-quote-activity-new': 1, 'lg-media-upload-file': 1, 'lg-funnel-meta-pixel': 1 };
   function markDirtyFor(el) {
     if (!el || !el.getAttribute) { return; }
+    if (closestAttr(el, 'data-funnel-settings')) { return; }
     var id = el.id || '';
     if (NON_PERSISTED_IDS[id] === 1) { return; }
-    if (el.getAttribute('data-site-select') !== null) { return; }
+    if (el.getAttribute('data-site-select') !== null || el.getAttribute('data-site-analytics') !== null) { return; }
     if (el.getAttribute('data-alloc-input') !== null) { allocDirty = true; return; }
     if (VARIANT_FIELD_IDS[id] === 1) { markVariantDirty(); return; }
     // §10/§8.9 (S5.3): the lg-rule-list / lg-section-list ancestor walk went with
@@ -4990,7 +5112,8 @@ export const QUOTE_EDITOR_SCRIPT = `
   root.addEventListener('input', function (ev) { markDirtyFor(ev.target); });
   root.addEventListener('change', function (ev) { markDirtyFor(ev.target); });
   window.addEventListener('beforeunload', function (e) {
-    if (dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty) { e.preventDefault(); e.returnValue = ''; return ''; }
+    var analyticsDraft = Array.prototype.some.call(root.querySelectorAll('[data-site-analytics]'), siteAnalyticsEdited);
+    if (dirty || variantDirty || allocDirty || frameDirty || themeDirty || overridesDirty || analyticsDraft) { e.preventDefault(); e.returnValue = ''; return ''; }
   });
 
   // P8-6 N8: paint the parked outcome of whatever action caused THIS load.
@@ -5105,6 +5228,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     BOARD = readBoardBlob(dataEl);
     menusRoot = document.querySelector('[data-board-menus]');
     fsettingsEl = document.querySelector('[data-funnel-settings]');
+    fsettings = null;
     abDialog = document.querySelector('[data-shared-ab-dialog]');
     ruledDialog = document.querySelector('[data-shared-ruled-dialog]');
     searchInput = document.querySelector('[data-lib-search]');
@@ -5739,17 +5863,24 @@ export const QUOTE_EDITOR_SCRIPT = `
   // fields (never pages/rules/sections) so this save can never wipe the money
   // path -- the field-present hardening collectPayload documents, dedicated path.
   var fsettingsEl = document.querySelector('[data-funnel-settings]');
-  var fsettingsVariant = fsettingsEl ? (fsettingsEl.getAttribute('data-settings-variant') || '') : '';
-  // 0064: the funnel-level Facebook pixel rides its own PATCH /funnels/:id.
-  var fsettingsFunnel = '';
-  var fsettingsPixel = '';
+  var fsettings = null;
   function fsById(id) { return document.getElementById(id); }
+  function updateAuctionRulesLink(select) {
+    var link = fsById('lg-auction-rules');
+    if (!link) { return; }
+    var option = select.value && select.querySelector('option[value="' + select.value + '"]');
+    var href = option && option.getAttribute('data-rules-href');
+    link.hidden = !href;
+    if (href) { link.setAttribute('href', href); } else { link.removeAttribute('href'); }
+  }
+  document.addEventListener('change', function (ev) {
+    if (ev.target && ev.target.id === 'lg-auction-id') { updateAuctionRulesLink(ev.target); }
+  });
   function openFunnelSettings(pub) {
-    if (!fsettingsEl) { return; }
+    if (!fsettingsEl || (fsettings && fsettings.writing)) { return; }
     var f = funnelByPublic(pub);
     var s = f ? f.settings : null;
     if (!s || !s.variant_public_id) { showInlineErr(null, 'This funnel has no active variant to configure.'); return; }
-    fsettingsVariant = s.variant_public_id;
     var en = fsById('lg-lander-enabled'); if (en) { en.checked = !!s.lander_enabled; }
     var hl = fsById('lg-lander-headline'); if (hl) { hl.value = s.lander_headline || ''; }
     var sub = fsById('lg-lander-sub'); if (sub) { sub.value = s.lander_subheadline || ''; }
@@ -5760,13 +5891,24 @@ export const QUOTE_EDITOR_SCRIPT = `
       des.value = fid;
       if (des.value !== fid) { des.selectedIndex = 0; }
     }
-    var auc = fsById('lg-auction-id'); if (auc) { auc.value = (s.auction_id === null || s.auction_id === undefined) ? '' : String(s.auction_id); }
-    fsettingsFunnel = pub;
-    fsettingsPixel = s.meta_pixel_id || '';
-    var px = fsById('lg-funnel-meta-pixel'); if (px) { px.value = fsettingsPixel; }
+    var auc = fsById('lg-auction-id');
+    if (auc) {
+      auc.value = (s.auction_id === null || s.auction_id === undefined) ? '' : String(s.auction_id);
+      updateAuctionRulesLink(auc);
+    }
+    var px = fsById('lg-funnel-meta-pixel'); if (px) { px.value = s.meta_pixel_id || ''; }
+    fsettings = { funnel: pub, variant: s.variant_public_id, pixel: s.meta_pixel_id || '', fields: collectFunnelSettings(), saved: s };
+    var save = fsettingsEl.querySelector('[data-funnel-settings-save]');
+    if (save) { save.disabled = false; }
     show(fsettingsEl);
   }
-  function closeFunnelSettings() { hide(fsettingsEl); }
+  function closeFunnelSettings() {
+    if (fsettings && fsettings.writing) { return; }
+    var px = fsById('lg-funnel-meta-pixel');
+    if (fsettings && px) { px.value = fsettings.pixel; }
+    fsettings = null;
+    hide(fsettingsEl);
+  }
   function collectFunnelSettings() {
     var payload = {};
     var en = fsById('lg-lander-enabled'); if (en) { payload.lander_enabled = en.checked; }
@@ -5777,20 +5919,109 @@ export const QUOTE_EDITOR_SCRIPT = `
     var auc = fsById('lg-auction-id'); if (auc) { payload.auction_id = auc.value ? Number(auc.value) : null; }
     return payload;
   }
+  var funnelPixelPattern = ${CLICKOUT_META_DATASET_RE};
+  function savedFunnelConnections() {
+    if (window[${JSON.stringify(L11_AREA_GLOBAL)}]) {
+      // This tab can save or stage edits without reloading the board. Read
+      // the saved connections, so a draft removal cannot hide a warning.
+      return req('GET', API + '/dyn/l11/quotes/' + encodeURIComponent(quoteId) + '/connectors').then(function (res) {
+        if (!res.ok || !res.body || !Array.isArray(res.body.connectors)) { throw new Error(); }
+        return res.body.connectors;
+      });
+    }
+    var node = document.querySelector('[data-l11-area]');
+    if (node) { return JSON.parse(node.textContent).connectors; }
+    if (document.querySelector('[data-panel="dyn-connectors"]')) { throw new Error(); }
+    return [];
+  }
+  function funnelPixelQuestion(connectors, oldPixel, nextPixel) {
+    var ids = [oldPixel.trim(), nextPixel];
+    var facebook = connectors.filter(function (connector) { return connector.kind === 'facebook'; });
+    facebook.forEach(function (connector) {
+      if (connector.facebook) { ids = ids.concat(connector.facebook.pixel_ids); }
+    });
+    var pixels = ids.filter(function (id, index) { return funnelPixelPattern.test(id) && ids.indexOf(id) === index; });
+    var requests = [];
+    // Same scoped request and six-ID limit as the Funnel connections check.
+    for (var i = 0; i === 0 || i < pixels.length; i += 6) {
+      requests.push(req('POST', '/api/admin/conversions/double-count-check', {
+        destination_connection_ids: [], offer_scope: { type: 'all', value: 'all' },
+        product_scope: 'leadgen', pixel_ids: pixels.slice(i, i + 6)
+      }));
+    }
+    return Promise.all(requests).then(function (replies) {
+      var messages = [];
+      replies.forEach(function (res) {
+        if (!res.ok || !res.body || !Array.isArray(res.body.warnings)) { throw new Error(); }
+        res.body.warnings.forEach(function (warning) {
+          if (!warning || !warning.message || typeof warning.message !== 'string') { throw new Error(); }
+          messages.push(warning.message);
+        });
+      });
+      var question = 'Clear Facebook pixel ' + oldPixel + ' from this funnel?';
+      if (nextPixel) {
+        question = 'Use Facebook pixel ' + nextPixel + (oldPixel ? ' instead of ' + oldPixel : '') + ' for this funnel?';
+      } else if (facebook.length) {
+        question = 'Clear funnel pixel ' + oldPixel + ' and leave Facebook tracking to Funnel connections?';
+      }
+      return messages.length ? 'Facebook could count the same event twice.\\n' + messages.join('\\n') + '\\n\\n' + question : question;
+    });
+  }
   function saveFunnelSettings() {
-    if (!fsettingsVariant) { showInlineErr(null, 'No funnel selected to save.'); return; }
-    var btn = fsettingsEl ? fsettingsEl.querySelector('[data-funnel-settings-save]') : null;
-    if (btn) { btn.disabled = true; }
-    req('PUT', API + '/variants/' + encodeURIComponent(fsettingsVariant), collectFunnelSettings()).then(function (res) {
-      if (!res.ok) { if (btn) { btn.disabled = false; } showInlineErr(null, firstFieldError(res.body)); return; }
-      var px = fsById('lg-funnel-meta-pixel');
-      var nextPixel = px ? px.value.replace(/^\\s+|\\s+$/g, '') : fsettingsPixel;
-      if (!fsettingsFunnel || nextPixel === fsettingsPixel) { if (btn) { btn.disabled = false; } reloadPage(); return; }
-      req('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: nextPixel === '' ? null : nextPixel }).then(function (pres) {
-        if (btn) { btn.disabled = false; }
-        if (!pres.ok) { showInlineErr(null, firstFieldError(pres.body)); return; }
+    var opened = fsettings;
+    if (!opened) { showInlineErr(null, 'No funnel selected to save.'); return; }
+    var dialog = fsettingsEl;
+    var btn = dialog.querySelector('[data-funnel-settings-save]');
+    if (btn.disabled) { return; }
+    var px = fsById('lg-funnel-meta-pixel');
+    var draft = px && px.value;
+    var nextPixel = px ? px.value.replace(/^\\s+|\\s+$/g, '') : opened.pixel;
+    var pixelChanged = draft !== opened.pixel && nextPixel !== opened.pixel;
+    if (pixelChanged && nextPixel && !funnelPixelPattern.test(nextPixel)) {
+      showInlineErr(px, 'Facebook pixel ID must be the number shown in Meta Events Manager.'); return;
+    }
+    var fsettingsFunnel = opened.funnel;
+    var body = dialog.querySelector('.lg-fsettings-body');
+    btn.disabled = true;
+    var checked = pixelChanged ? Promise.resolve().then(savedFunnelConnections).then(function (connectors) {
+      return funnelPixelQuestion(connectors, opened.pixel, nextPixel);
+    }).catch(function () { throw new Error('Conversions could not check Facebook tracking. Try again.'); }) : Promise.resolve(null);
+    checked.then(function (question) {
+      if (opened !== fsettings || dialog !== fsettingsEl) { return; }
+      if (px && px.value !== draft) { showInlineErr(px, 'The pixel changed during the check. Save again to check it.'); return; }
+      if (question && !window.confirm(question)) { px.value = opened.pixel; return; }
+      var fields = collectFunnelSettings();
+      var changes = {};
+      Object.keys(fields).forEach(function (key) {
+        if (fields[key] !== opened.fields[key]) { changes[key] = fields[key]; }
+      });
+      var variantChanged = Object.keys(changes).length > 0;
+      if (!variantChanged && !pixelChanged) { closeFunnelSettings(); return; }
+      opened.writing = true;
+      body.setAttribute('inert', '');
+      var put = variantChanged ? req('PUT', API + '/variants/' + encodeURIComponent(opened.variant), changes).then(function (res) {
+        if (!res.ok) { throw new Error(firstFieldError(res.body)); }
+        Object.keys(changes).forEach(function (key) { opened.saved[key] = changes[key]; });
+        opened.fields = fields;
+      }) : Promise.resolve();
+      return put.then(function () {
+        if (!pixelChanged) { return; }
+        return req('PATCH', API + '/funnels/' + encodeURIComponent(fsettingsFunnel), { meta_pixel_id: nextPixel === '' ? null : nextPixel }).then(function (res) {
+          if (!res.ok) { throw new Error(firstFieldError(res.body)); }
+          opened.pixel = nextPixel;
+          opened.saved.meta_pixel_id = nextPixel;
+        });
+      }).then(function () {
+        hide(dialog);
         reloadPage();
       });
+    }).catch(function (err) {
+      if (opened === fsettings && dialog === fsettingsEl) { showInlineErr(px || btn, err.message || 'Could not save funnel settings. Try again.'); }
+    }).then(function () {
+      if (opened !== fsettings || dialog !== fsettingsEl) { return; }
+      opened.writing = false;
+      body.removeAttribute('inert');
+      btn.disabled = false;
     });
   }
 

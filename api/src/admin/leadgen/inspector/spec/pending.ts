@@ -1618,7 +1618,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-columns/content/advanced/part-id": layout,
   "part-columns/content/advanced/raw-part-data": layout,
   "part-columns/content/advanced/saved-looks": layout,
-  "part-columns/style/split": layout,
   "part-columns/style/on-phones": layout,
   "part-columns/style/align-parts": layout,
   "part-columns/style/space-between-parts": layout,
@@ -1658,7 +1657,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-grid/content/advanced/part-id": layout,
   "part-grid/content/advanced/raw-part-data": layout,
   "part-grid/content/advanced/saved-looks": layout,
-  "part-grid/style/columns-on-phones": layout,
   "part-grid/style/columns-on-tablets": layout,
   "part-grid/style/columns-on-desktop": layout,
   "part-grid/style/space-between-tiles": layout,
@@ -2597,7 +2595,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-defaults/motion/how-parts-appear": theme,
   "part-defaults/motion/change-to-the-next-screen": theme,
   "part-defaults/motion/respect-reduce-motion-on-phones": theme,
-  "part-defaults/motion/btns-5": theme,
   "part-defaults/motion/picked-answer-motion-stored-read-by-question-parts": theme,
 
   // fn-outline

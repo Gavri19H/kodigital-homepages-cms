@@ -1,7 +1,8 @@
 import { DYN_MOMENTS, type DynMoment } from "../../shared/moments";
 import { parseVarRef, SPAN_TOKEN_RE, type VarSpan } from "../../shared/variables";
-import { browserDestinationKey, hasVaultReference, isCellEvent, SKIP_RETURNING_PURCHASE, type Cell, type CellField,
-  type CellRules, type Connector, type ConnectorKind, type ConnectorsArea, type FieldSource, type Transform } from "./model";
+import { browserDestinationKey, hasVaultReference, isCellEvent, isRegisterMessageText, isRegisterWait, REGISTER_MESSAGE_KEYS,
+  SKIP_RETURNING_PURCHASE, type Cell, type CellField, type CellRules, type Connector, type ConnectorKind, type ConnectorsArea,
+  type FieldSource, type Transform } from "./model";
 
 interface ProjectedField {
   n: string;
@@ -15,6 +16,8 @@ export interface ProjectedCell {
   c: "s" | "fb" | "gads" | "al" | "app";
   e?: string;
   op?: Cell["op"];
+  msg?: Cell["messages"];
+  wait_s?: number;
   r?: CellRules;
   f?: ProjectedField[];
   v?: string[];
@@ -191,6 +194,15 @@ function browserCell(plan: PublicConnectorsPlan, cell: Cell, connector: Connecto
   if (!channel) return undefined;
   const result: ProjectedCell = { k: cell.key, c: channel, e: cell.event, f: fields, r: rules };
   if (typeof cell.op === "string") result.op = cell.op;
+  if (connector.kind === "app_account" && cell.op === "register") {
+    if (isRecord(cell.messages)) {
+      for (const key of REGISTER_MESSAGE_KEYS) {
+        const text = cell.messages[key];
+        if (isRegisterMessageText(text) && !hasVaultReference(text)) (result.msg ??= {})[key] = text;
+      }
+    }
+    if (isRegisterWait(cell.wait_s)) result.wait_s = cell.wait_s;
+  }
   return result;
 }
 

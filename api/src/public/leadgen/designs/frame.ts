@@ -59,6 +59,7 @@ import {
 } from "../components/presets";
 import type { ComponentType } from "../components/presets";
 import type { LeadgenComponentNode } from "../components/content-schema";
+import type { ProgressSettings } from "../dynamic/l6/progress-types";
 import type { DefaultFunnelDesign } from "./default-funnel/tokens";
 import { FUNNEL_DESIGN_SCOPE_ATTR, frameBackExtrasRules, frameProgressStickyRules } from "./default-funnel/styles";
 import type { FunnelDesign } from "./registry";
@@ -67,7 +68,7 @@ import type { EffectiveTokens } from "./theme";
 // enum -> pre-vetted CSS-stack lookup (the SAME table headline_font/
 // body_font already render through); the footer's independent font family
 // reuses it rather than inventing a second lookup.
-import { baseTokenForRole, followTheme, themeFooterPalette, THEME_RECORD_FONT_STACKS } from "./theme";
+import { baseTokenForRole, followTheme, isFunnelTokenRole, themeFooterPalette, THEME_RECORD_FONT_STACKS } from "./theme";
 import type {
   EffectiveFrameConfig,
   FrameBackgroundConfig,
@@ -185,6 +186,7 @@ export interface RenderQuoteFrameInput {
   // Progress total = the Funnel Variant's section-order length (11 §11.1 —
   // "progress counts the slides of this funnel variant").
   sectionCount: number;
+  progressCounter?: ProgressSettings["counter"];
   root: FrameRootIdentity;
   // Admin previews show the missing-logo chip even on frames that follow the theme.
   adminPreview?: boolean;
@@ -324,7 +326,7 @@ function region(
 function logoNodeProps(
   header: FrameHeaderConfig,
   branding: SiteBranding | null,
-): Record<string, unknown> {
+): { logoUrl?: string; siteName: string; logoMediaId?: string } {
   if (header.logo_source === "cms_fallback") {
     return { siteName: CMS_FALLBACK_LOGO_TEXT };
   }
@@ -353,6 +355,36 @@ function logoNodeProps(
 // ---------------------------------------------------------------------------
 // Region renderers (config → synthesized preset nodes)
 // ---------------------------------------------------------------------------
+
+function renderHeaderBackgroundStyle(header: FrameHeaderConfig): string {
+  if (!header.enabled || !isFunnelTokenRole(header.background_role)) return "";
+  const band = "#lg-funnel-root .lg-frame-header";
+  return `<style>${band},${band} .lg-header,${band} .lg-frame-header-extras{background-color:var(--lg-role-${header.background_role})}</style>`;
+}
+
+function renderHeaderBrandName(
+  stored: string | undefined,
+  branding: SiteBranding | null,
+  logo: ReturnType<typeof logoNodeProps>,
+): string {
+  if (typeof stored !== "string") return "";
+  const siteName = branding?.site_name;
+  const name = stored || (isNonEmptyStr(siteName) ? siteName : CMS_FALLBACK_LOGO_TEXT);
+  // HeaderLogo uses mediaUrl to choose its image or text mark (presets.ts:1085).
+  // A missing URL takes the frame's separate preview-chip path below.
+  if (logo.logoUrl !== undefined && mediaUrl(logo.logoUrl) === null && logo.siteName === name) return "";
+  return `<span class="lg-frame-brand-name">${escapeHtml(name)}</span>`;
+}
+
+function renderHeaderBrandNameStyle(header: FrameHeaderConfig, design: DefaultFunnelDesign): string {
+  const row = "#lg-funnel-root .lg-frame-header > .lg-header > .lg-header-inner";
+  const align = { left: "flex-start", center: "center", right: "flex-end" }[header.logo_align];
+  const { logoColor, logoFontFamily, logoFontWeight } = design.header;
+  return `<style>${row}{min-width:0;flex-wrap:nowrap;justify-content:${align};gap:${design.spacing.sm}}` +
+    `${row}>:not(:last-child){min-width:0;max-width:50%;overflow:hidden}${row}>picture img{max-width:100%}` +
+    `${row}>.lg-frame-brand-name{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;` +
+    `color:${logoColor};font-family:${logoFontFamily};font-weight:${logoFontWeight}}</style>`;
+}
 
 // Header call-CTA (§3.3 header.cta {label, href|tel}) — href derivation
 // mirrors renderHeaderBar's CTA leg (tel: prefixed when the raw tel lacks it);
@@ -393,28 +425,74 @@ function disclosureNode(d: FrameDisclosureConfig, design: DefaultFunnelDesign): 
   );
 }
 
-function renderHeaderRegion(
-  frame: EffectiveFrameConfig,
-  design: DefaultFunnelDesign,
-  branding: SiteBranding | null,
-  adminPreview: boolean,
-  siteSettingsHref: string | null,
-  effectiveTokens: EffectiveTokens,
-): string {
+function renderHeaderCounter({ frame, progressCounter, sectionCount }: RenderQuoteFrameInput, design: DefaultFunnelDesign) {
+  if (progressCounter?.place !== "header" || !progressCounter.format ||
+      frame.progress.style === "numbered" || frame.progress.show_label) return;
+
+  const total = Math.max(1, Math.round(sectionCount));
+  const stepText = `Step 1 of ${total}`;
+  const numeric = progressCounter.format === "number";
+  const side = progressCounter.side === "left" ? "left" : "right";
+  const bandClass = `lg-frame-header--counter-${side}`;
+  const band = `.${bandClass}`;
+  const counter = ".lg-frame-header-counter";
+  const centered = frame.header.logo_align === "center";
+  const otherEdge = centered ? "." : "";
+  const areas = (side === "left" ? `counter logo ${otherEdge}` : `${otherEdge} logo counter`).trim();
+  // Equal side tracks keep a centered logo in the middle of the header when space permits.
+  const tracks = centered ? "minmax(max-content,1fr) minmax(0,max-content) minmax(max-content,1fr)"
+    : side === "left" ? "auto minmax(0,1fr)" : "minmax(0,1fr) auto";
+  // render.ts updateProgress stamps both attributes and sends its step wording to the label if present.
+  const label = numeric ? '<span data-lg-progress-label hidden></span>' : stepText;
+  const html = `<span class="lg-frame-header-counter lg-progress-text" data-lg-progress data-mode="step"` +
+    ` data-lg-progress-current="1" data-lg-progress-total="${total}" role="progressbar" aria-label="Progress"` +
+    ` aria-valuemin="0" aria-valuenow="1" aria-valuemax="${total}" aria-valuetext="${stepText}">${label}</span>`;
+
+  // Screen ids come from the quote. Escape them for a CSS string in inline HTML (l5/theme-motion.ts:93).
+  const hiddenScreens = progressCounter.hide_on.map(id => {
+    const cssId = id.replace(/[^a-zA-Z0-9_-]/gu, char => `\\${char.codePointAt(0)!.toString(16)} `);
+    return `[data-lg-section-id="${cssId}"]:not([hidden])`;
+  });
+  const hiddenCounter = hiddenScreens.length
+    // Once Counter + bar is mounted, its region follows the engine's current section even on a multi-section page.
+    ? `#lg-funnel-root:not(:has(.lg-frame-progress--dyn_counter [data-lg-dyn-counter])):has(${hiddenScreens.join(",")}) ${counter},` +
+      `#lg-funnel-root:has(.lg-frame-progress--dyn_counter[hidden]) ${counter}{display:none}`
+    : "";
+  const style = `<style>${band}{display:grid;grid-template:"${areas}" / ${tracks};background-color:${design.header.backgroundColor}}` +
+    `${band}>*{grid-column:1/-1}${band}>.lg-header,${band}>.lg-frame-logo-fallback{grid-area:logo;min-width:0}` +
+    `${band}>${counter}{grid-area:counter;align-self:center;margin:0;padding:0 ${design.header.paddingX};white-space:nowrap}` +
+    (numeric ? `${band}>${counter}::before{content:attr(data-lg-progress-current) " / " attr(data-lg-progress-total)}` : "") +
+    // The Counter + bar pack draws its number inside this child (l6/client/progress.ts:101). Keep the bar.
+    `#lg-funnel-root .lg-frame-progress--dyn_counter [data-lg-dyn-counter]{display:none}` +
+    hiddenCounter + "</style>";
+  return { bandClass, style, html };
+}
+
+function renderHeaderRegion(input: RenderQuoteFrameInput, design: DefaultFunnelDesign, branding: SiteBranding | null): string {
+  const { frame, effectiveTokens } = input;
   const h = frame.header;
   if (!h.enabled) return "";
   const logoProps = logoNodeProps(h, branding);
   const heights = { s: 24, m: funnelImagePixels(design.headerBar.logoMaxHeight, 32), l: 44 };
-  const logo =
-    logoProps["logoUrl"] !== undefined
+  let logo =
+    logoProps.logoUrl !== undefined
       ? renderHeaderLogo(
           { ...frameNode("HeaderLogo", "frame_logo", logoProps), logoDimensions: branding?.logoDimensions }, design,
           heights[h.logo_size], heights[frame.mobile.logo_size ?? h.logo_size],
         )
-      : renderLogoFallbackChip(adminPreview, siteSettingsHref, effectiveTokens);
+      : renderLogoFallbackChip(input.adminPreview === true, input.siteSettingsHref ?? null, effectiveTokens);
+  const brandName = renderHeaderBrandName(h.brand_name, branding, logoProps);
+  if (brandName !== "") {
+    // Insert into HeaderLogo's flex row after its complete image or picture.
+    // The fallback has no header shell. Keep its chip and settings link together.
+    logo = logoProps.logoUrl !== undefined
+      ? logo.replace("</div></header>", () => brandName + "</div></header>")
+      : `<div class="lg-header"><div class="lg-header-inner">${logo ? `<div>${logo}</div>` : ""}${brandName}</div></div>`;
+  }
   const extras: string[] = [];
-  if (h.tagline !== null && h.tagline.trim() !== "") {
-    extras.push(`<p class="lg-frame-tagline">${escapeHtml(h.tagline)}</p>`);
+  const tagline = h.tagline_source === "site" ? branding?.tagline : h.tagline;
+  if (isNonEmptyStr(tagline)) {
+    extras.push(`<p class="lg-frame-tagline">${escapeHtml(tagline)}</p>`);
   }
   if (h.secure_badge.enabled) {
     const text =
@@ -450,11 +528,15 @@ function renderHeaderRegion(
   // header_right cta_slots) → headerRightHtml is "" and the class is unchanged.
   const headerRight = renderCtasAtSlot(frame, "header_right");
   const headerRightHtml = headerRight !== "" ? `<div class="lg-frame-header-right">${headerRight}</div>` : "";
+  const counter = renderHeaderCounter(input, design);
   const classes =
     `lg-frame-header lg-frame-header--${h.logo_align} lg-frame-header--logo-${h.logo_size}` +
+    (counter ? ` ${counter.bandClass}` : "") +
     (headerRight !== "" ? " lg-frame-header--has-right" : "") +
     (h.sticky ? " lg-frame-header--sticky" : " lg-frame-header--static");
-  return region(TEMPLATE_HEADER_REGION[frame.template], classes, logo + extrasHtml + headerRightHtml);
+  const brandStyle = brandName !== "" ? renderHeaderBrandNameStyle(h, design) : "";
+  return brandStyle + (counter?.style ?? "") +
+    region(TEMPLATE_HEADER_REGION[frame.template], classes, logo + (counter?.html ?? "") + extrasHtml + headerRightHtml);
 }
 
 // 11 §11.1 progress — rendered ONCE at frame_config.progress.position; style
@@ -1462,7 +1544,6 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
   // back onto the literal shape the frozen preset signatures declare.
   const design = effectiveTokens.design as FunnelDesign;
   const branding = input.siteBranding ?? null;
-  const adminPreview = input.adminPreview === true;
 
   // Round-4 P5a — authorable element slots (all "" when unauthored → the
   // composition below is byte-identical for a pre-P5a frame).
@@ -1557,6 +1638,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     ` data-quote-id="${escapeHtml(root.quoteId)}"` +
     ` data-content-version="${escapeHtml(String(root.contentVersion))}"` +
     ` data-frame-template="${escapeHtml(frame.template)}">` +
+    renderHeaderBackgroundStyle(frame.header) +
     renderBackExtrasStyle(frame, design) +
     renderProgressStickyStyle(frame, design) +
     renderBackgroundRegion(frame.background) +
@@ -1564,7 +1646,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     discV2Top +
     progressAt.top +
     aboveHeaderEls +
-    renderHeaderRegion(frame, design, branding, adminPreview, input.siteSettingsHref ?? null, effectiveTokens) +
+    renderHeaderRegion(input, design, branding) +
     progressAt.under_header +
     ctaUnderHeader +
     backAt.under_header_left +
