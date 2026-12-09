@@ -81,6 +81,7 @@ export type RingCentre = {
   emoji?: string; picture?: string; word?: string;
   ring_ends?: "round" | "square";
   look?: "ring" | "dot" | "half";
+  pulse_tick?: "nothing" | "tick_replaces_number" | "pulse_once";
 };
 
 export type VisualProps = {
@@ -401,6 +402,7 @@ const readRingFields = object<RingCentre>("Ring centre settings", () => ({}), {
   ring_ends: optional(choice("ring end style", ["round", "square"])),
   look: optional((value, path, issues) => value === "ring" || value === "dot" || value === "half"
     ? value : invalid(path, "Choose Ring, Ring with dot or Half ring.", issues)),
+  pulse_tick: optional(choice("ring completion effect", ["nothing", "tick_replaces_number", "pulse_once"])),
 });
 
 const readRing: Reader<RingCentre> = (value, path, issues) => {
