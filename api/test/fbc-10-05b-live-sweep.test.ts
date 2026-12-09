@@ -240,7 +240,7 @@ describe.skipIf(skip)("contract C22, L10-05b — Studio saves on the W0 live cop
     }
   });
 
-  it.each(["headline", "answer map", "offer"] as const)("saves a changed %s with the a1019481 rebind and version bumps", async kind => {
+  it.each(["headline", "answer map", "offer"] as const)("saves a changed %s with the a1019481 version bumps and preserves untouched maps", async kind => {
     // s13 has two placed variants and a stored map pinned to offer 15's older schema.
     const { id, public_id } = sections.find(section => section.id === 13)!;
     const studio = await openStudio(current, public_id);
@@ -264,8 +264,15 @@ describe.skipIf(skip)("contract C22, L10-05b — Studio saves on the W0 live cop
     const result = await current.patch(public_id, body);
     expect(result.status, JSON.stringify(result.json.fields)).toBe(200);
     const saved = editEffects(current.db, id);
-    expect(saved).toEqual(editEffects(baseline.db, id));
-    expect(saved.maps.find(row => row.offer_id === 15)!.payload_schema_id).toBe(oldPin.active_payload_schema_id);
+    // contract C22, L10-05c: compare the original cache and content effects,
+    // and compare untouched bindings to their own pre-save rows.
+    const { maps: baseMaps, ...baseEffects } = editEffects(baseline.db, id);
+    const { maps, ...effects } = saved;
+    expect(effects).toEqual(baseEffects);
+    expect(maps).toHaveLength(baseMaps.length);
+    const untouched = (row: typeof maps[number]) => kind !== "answer map" || row.offer_id !== 10;
+    expect(maps.filter(untouched)).toEqual(initial.maps.filter(untouched));
+    expect(maps.find(row => row.offer_id === 15)).toEqual(oldPin);
     expect(saved.section.section_mapping_version).toBe(initial.section.section_mapping_version + 1);
     expect(saved.variants).not.toEqual(initial.variants);
     expect(saved.purges.length).toBeGreaterThan(initial.purges.length);

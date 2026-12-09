@@ -175,7 +175,7 @@ describe("section shells", () => {
     expect([direct.variant, shared.variant, second].map(version)).toEqual([1, 1, 1]);
   });
 
-  it("refreshes a mapped section when a rename replaces its answer-map IDs", async () => {
+  it("refreshes a mapped section on rename and keeps its answer-map IDs", async () => {
     const { variant } = consumer();
     const offer = addOffer();
     const field = { path: "data.insured", name: "insured", type: "boolean", required: true, source: "answer", internal_field: "insured" };
@@ -187,7 +187,8 @@ describe("section shells", () => {
       .get(id) as { marker: number }).marker;
     const before = marker();
     await write("PATCH", "sections/" + id, { section_name: "New library name" });
-    expect(marker()).toBeGreaterThan(before);
+    // contract C22, L10-05c: renaming the section preserves every map.
+    expect(marker()).toBe(before);
     expectChange({ variantIds: [variant] });
   });
 
