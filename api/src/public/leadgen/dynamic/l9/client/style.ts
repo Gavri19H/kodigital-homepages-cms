@@ -1,8 +1,9 @@
+import type { FunnelTokenRole } from "../../../designs/theme";
 import type { SummaryAmount } from "./summary";
 
 // Frame roles can be overridden locally. Unframed quotes get the same
 // palette from the dynamic shell.
-const role = (name: string) => "var(--lg-role-" + name + ",var(--lg-dyn-role-" + name + "))";
+export const role = (name: FunnelTokenRole) => "var(--lg-role-" + name + ",var(--lg-dyn-role-" + name + "))";
 
 export function installStyle(): string {
   const root = document.documentElement;
@@ -74,6 +75,19 @@ export function installCheckoutLayout(): void {
 `;
 }
 
+// A Checkout's own discount and save colour: one of the 14 theme roles, scoped to that part.
+// Without it the part keeps the theme rule in installCheckoutLayout.
+export function installDiscountColour(host: HTMLElement, colour: FunnelTokenRole | undefined): void {
+  if (!colour) return;
+  host.setAttribute("data-l9-discount-colour", colour);
+  const id = "lg-l9-discount-" + colour;
+  if (document.getElementById(id)) return;
+  const sheet = appendElement(document.head, "style");
+  sheet.setAttribute("id", id);
+  const part = '[data-l9-discount-colour="' + colour + '"]';
+  sheet.textContent = `${part} [data-l9-discount] [data-l9-amount],${part} [data-l9-save]{color:${role(colour)}}`;
+}
+
 export function installPlanBadgeStyle(): void {
   if (document.getElementById("lg-plan-badge-style")) return;
   const sheet = appendElement(document.head, "style");
@@ -117,6 +131,51 @@ ${circle} [aria-checked=true]{border-color:${role("accent")}}
 @keyframes l9-plan-pop{50%{transform:scale(1.035)}}
 @keyframes l9-plan-glow{50%{box-shadow:0 0 .65em .12em ${role("accent")}}}
 @media (prefers-reduced-motion: reduce){[data-l9-pick-motion]{animation:none}}
+`;
+}
+
+export function installPlanLookStyle(): void {
+  if (document.getElementById("lg-plan-look-style")) return;
+  const sheet = appendElement(document.head, "style");
+  sheet.setAttribute("id", "lg-plan-look-style");
+  const prices = (look: string) => {
+    const row = `[data-l9-price-look="${look}"] .l9-row`;
+    return `${row} [data-l9-price],${row} [data-l9-unit] > b`;
+  };
+  const ribbon = (host: string) =>
+    `${host}[data-l9-mode] .l9-plans [data-l9-popular],${host}[data-l9-mode] .l9-panel [data-l9-popular]`;
+  const shape = "[data-l9-ribbon-look]";
+  const band = '[data-l9-ribbon-look="band_above_card"]';
+  const corner = '[data-l9-ribbon-look="corner_tag"]';
+  const pulse = '[data-l9-most-popular-ribbon="gentle_pulse"] [data-l9-popular]';
+  const size = "[data-l9-plan-size]";
+  // The top band and the separate unit label follow walk 6620ff0, src/client/controller.ts:1746.
+  // Keep the ribbon in flow so a wrapped label reserves its full height.
+  sheet.textContent = `
+${prices("price_tag")}{display:inline-block;width:fit-content;max-width:100%;box-sizing:border-box;padding:.1em .5em .1em .75em;clip-path:polygon(0 50%,.5em 0,100% 0,100% 100%,.5em 100%);background:${role("surface_wash")};color:${role("text_primary")}}
+${prices("big_digits_small_cents")}{font-size:1.6em;line-height:1.15;font-weight:bold}
+[data-l9-price-look="big_digits_small_cents"] .l9-cents{font-size:.6em;line-height:0;vertical-align:super}
+${shape} [data-l9-plan]:has([data-l9-popular]),${shape} .l9-panel:has([data-l9-popular]){display:flex;flex-direction:column;align-items:stretch}
+${shape}[data-l9-mode=buy] .l9-cards > [data-l9-plan]:has(> [data-l9-popular]){padding:0}
+${shape}[data-l9-mode=buy] .l9-cards [data-l9-popular] + .l9-row{margin:var(--l9-plan-padding,var(--lg-space-md))}
+${shape} .l9-panel > [data-l9-popular],${shape} .l9-panel > .l9-ribbons:has(> [data-l9-popular]){order:-1}
+${shape} .l9-ribbons:has(> [data-l9-popular]){margin-inline:0}
+${corner} .l9-ribbons:has(> [data-l9-popular]){flex-direction:row-reverse}
+${ribbon(shape)}{display:block;top:0;box-sizing:border-box;max-width:100%;overflow-wrap:anywhere;text-align:center;border:0;padding:var(--lg-space-xs) var(--lg-space-sm)}
+${ribbon(band)}{width:100%;border-radius:var(--lg-radius-md) var(--lg-radius-md) 0 0}
+${ribbon(corner)}{width:fit-content;margin-inline-start:auto;font-size:.8em;border-radius:0;border-start-end-radius:var(--lg-radius-md);border-end-start-radius:var(--lg-radius-sm)}
+${ribbon("[data-l9-ribbon-colour]")}{background:var(--l9-ribbon-bg);color:${role("button_primary_text")}}
+${pulse}{animation:l9-ribbon-pulse 3s ease-in-out infinite}
+@keyframes l9-ribbon-pulse{50%{opacity:.84}}
+@media (prefers-reduced-motion: reduce){${pulse}{animation:none!important}}
+[data-l9-plan-size="compact"]{--l9-plan-padding:var(--lg-space-sm);--l9-plan-font-size:.875em}
+[data-l9-plan-size="large"]{--l9-plan-padding:var(--lg-space-lg);--l9-plan-font-size:1.125em}
+${size} [data-l9-plan],${size} .l9-panel{font-size:var(--l9-plan-font-size)}
+${size}[data-l9-mode=buy] .l9-cards > [data-l9-plan],${size} .l9-list .l9-row,${size} .l9-panel .l9-row,${size}[data-l9-mode=one_tap] .l9-row{padding:var(--l9-plan-padding)}
+${size} .l9-tabs [role=tab]{padding:calc(var(--l9-plan-padding) / 2)}
+${size} .l9-cards .l9-row{grid-template-columns:minmax(0,1fr)}
+${size} .l9-cards .l9-info,${size} .l9-cards .l9-amount{max-width:100%}
+${size} .l9-cards [data-l9-popular]{box-sizing:border-box;max-width:100%;overflow-wrap:anywhere}
 `;
 }
 

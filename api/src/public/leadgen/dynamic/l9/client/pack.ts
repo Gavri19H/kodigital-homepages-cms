@@ -13,7 +13,7 @@ import type { AddonSettings, OneTapHost, OneTapPack } from "./onetap";
 import type { PaymentEngine } from "./pack-payment";
 import { pickedProduct, renderPlans, type CheckoutProps } from "./plans";
 import { productPrice, type OfferAnswer, type OfferProduct } from "./price";
-import { appendElement, checkoutPart, installStyle } from "./style";
+import { appendElement, checkoutPart, installDiscountColour, installStyle } from "./style";
 import type { SummarySettings } from "./summary";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
@@ -162,6 +162,7 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
   data.l9Checkout = "";
   data.l9Mode = props.mode;
   data.l9Look = props.plans_look === "theme" ? themeLook : props.plans_look;
+  installDiscountColour(host, props.summary_look?.discount_save_colour);
   const section = host.closest<HTMLElement>("[data-lg-section]")!;
   const index = Number(section.dataset.lgIndex);
   const picker = addon && state ? addon.picker(state, host, index, render) : undefined;

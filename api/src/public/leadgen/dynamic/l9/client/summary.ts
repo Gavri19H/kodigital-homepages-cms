@@ -1,3 +1,4 @@
+import type { FunnelTokenRole } from "../../../designs/theme";
 import { keyedValues } from "./offer";
 import { fillPattern, formatMoney, perUnit, type productPrice, type OfferAnswer, type OfferProduct } from "./price";
 
@@ -8,6 +9,8 @@ export type SummarySettings = {
   show_day_total?: boolean;
   // The per-day and save lines show only while the price is discounted.
   only_on_discount?: boolean;
+  // This part's own discount and save colour (a theme role). Absent: the theme's.
+  summary_look?: { discount_save_colour?: FunnelTokenRole };
 };
 export type SummaryAmount = { kind: "line" | "discount" | "daily" | "total"; amount: string };
 type SummaryLine = [part: SummaryAmount | "save", label: string];

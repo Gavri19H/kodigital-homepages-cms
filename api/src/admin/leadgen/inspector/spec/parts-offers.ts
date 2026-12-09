@@ -1,6 +1,6 @@
 import { allControlsOf, std } from "../engine";
 import type { Binding, SpecFile } from "../types";
-import { ACCOUNT_MESSAGES_OWNER, ACCOUNT_MESSAGES_OWNS, ACCOUNT_MESSAGES_WIDGET_ID } from "../widgets/checkout";
+import { ACCOUNT_MESSAGES_OWNER, ACCOUNT_MESSAGES_OWNS, ACCOUNT_MESSAGES_WIDGET_ID } from "../widgets/checkout-ids";
 
 const planCards = "part-plan-cards";
 const checkout = "part-checkout";
@@ -24,6 +24,7 @@ export const typeMap: Readonly<Record<string, string>> = {
   Checkout: "part-checkout",
   "Checkout?props.show.payment=false": planCards,
   "Checkout?props.mode=one_tap": addon,
+  GetApp: getApp,
 };
 
 const content = planCards + "/content/";
@@ -156,6 +157,38 @@ const accountBindings: Record<string, Binding> = {
   },
 };
 
+const appContent = getApp + "/content/";
+const appStyle = getApp + "/style/";
+const getAppBindings: Record<string, Binding> = {
+  ...Object.fromEntries(Object.entries(std(getApp)).filter(([, binding]) =>
+    binding.kind !== "scalar" || !binding.forTypes || binding.forTypes.includes("GetApp"))),
+  // l4/button-action.ts validates the three device links and the tab choice as one link action.
+  [appContent + "iphone-link"]: {
+    kind: "widget", widget: "dyn-group", config: { groupKey: "button_action" },
+    covers: [appContent + "iphone-link", appContent + "android-link", appContent + "other-devices-link", getApp + "/action/opens"],
+    owns: ["props.dyn.button_action"],
+  },
+  [appContent + "buttons-shown"]: {
+    kind: "scalar", owner: "part", path: "props.buttons_shown", key: "K9a-33", seed: "drawn",
+    valueMap: [{ option: "Both", stored: "both" }, { option: "Only the visitor’s store", stored: "visitor_store" }],
+  },
+  [appContent + "app-store-rating"]: {
+    kind: "scalar", owner: "part", path: "props.app_store_rating", key: "K9a-34", absentOption: "",
+  },
+  [appContent + "google-play-rating"]: {
+    kind: "scalar", owner: "part", path: "props.google_play_rating", key: "K9a-35", absentOption: "",
+  },
+  [appStyle + "badge-look"]: {
+    kind: "scalar", owner: "part", path: "props.badge_look", key: "K9a-36", seed: "drawn",
+    valueMap: [
+      { option: "Store badge", stored: "store_badge" }, { option: "With rating", stored: "rating" },
+      { option: "Button look", stored: "button_look" },
+    ],
+  },
+  [appStyle + "more-placement/height"]: { kind: "action", action: "plan-height" },
+  [appStyle + "more-placement/side-by-side-with-the-next-part"]: { kind: "action", action: "plan-side-by-side" },
+};
+
 const exitAddressing = "NEEDS: exit-offer addressing — Studio passes the selected pop-up rule id (lane 10's ?popup=) and entryForNode maps that pop-up section + rule to part-exit-offer (lane 1/lane 10 follow-up)";
 const exitPrerequisites: Readonly<Record<string, string>> = {
   [exitOffer + "/content/when-an-answer-is-empty-show"]: "L5b-18",
@@ -242,18 +275,16 @@ pendingReasons[account + "/content/fields"] = "NEEDS: the registration questions
 pendingReasons[account + "/style/eye-to-show-the-password"] = "NEEDS: the registration password question that owns props.dyn.hidden_typing.show_hide.";
 pendingReasons[account + "/action/saves-to"] = "NEEDS: a link to the current quote's Funnel connections from the Create account view.";
 
-for (const id of allControlsOf([getApp])) {
-  pendingReasons[id] = "NEEDS: L9a-29 GetApp registration and validateGetApp.";
-}
-pendingReasons[getApp + "/content/buttons-shown"] = "NEEDS: L9a-29 and L9a-30 (K9a-33).";
-pendingReasons[getApp + "/style/badge-look"] = "NEEDS: L9a-29 and L9a-28 (K9a-36).";
-pendingReasons[getApp + "/content/open-the-app-link-text"] = "NEEDS: registry key";
-pendingReasons[getApp + "/style/arrange"] = "NEEDS: registry key";
+pendingReasons[appContent + "open-the-app-link-text"] = "NEEDS: registry key";
+pendingReasons[appStyle + "arrange"] = "NEEDS: registry key";
+pendingReasons[appContent + "advanced/saved-looks"] = "NEEDS: Studio storage and actions to save and apply a GetApp look.";
+pendingReasons[appStyle + "more-placement/pull-up-over-the-part-above"] = "NEEDS: a pull_up setting accepted on GetApp. The registered group accepts containers only.";
+pendingReasons[appStyle + "look-for-the-whole-funnel"] = "NEEDS: a GetApp setting in the funnel theme and its FUNNEL_DEFAULT_TARGETS entry.";
 
 export const spec: SpecFile = {
   lane: "9a",
   entries,
-  bindings: { ...planBindings, ...checkoutBindings, ...addonBindings, ...accountBindings },
+  bindings: { ...planBindings, ...checkoutBindings, ...addonBindings, ...accountBindings, ...getAppBindings },
   pending: Object.keys(pendingReasons),
   pendingReasons,
 };

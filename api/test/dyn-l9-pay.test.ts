@@ -69,7 +69,8 @@ describe("the Walk order summary and payment request", () => {
     expect(buildPaymentRequest(answer, four, price, config)).toEqual({
       offerId: walk.offer.id, planId: four.id, mode: "buy", ticket: walk.ticket, priceListId: list.id,
       amountCents: list.items[0]!.price_cents, currency: walk.currency.code, productKey: four.key,
-      quote: config.quote_id, variantLabel: config.variant_label, emit_moments: false,
+      // contract B3, L9a-41
+      quote: config.quote_id, variantLabel: config.variant_label, emit_moments: true, checkoutSource: walk.offer.id,
     });
   });
 
@@ -78,7 +79,8 @@ describe("the Walk order summary and payment request", () => {
     const answer = { ...walk, products: [plan], applied: {} };
     const req = buildPaymentRequest(answer, plan, productPrice(answer, plan), config);
     expect(req).not.toHaveProperty("priceListId");
-    expect(req).toMatchObject({ amountCents: first_cents ?? plan.regular_cents, emit_moments: false });
+    // contract B3, L9a-41
+    expect(req).toMatchObject({ amountCents: first_cents ?? plan.regular_cents, emit_moments: true });
   });
 
   it("builds the order summary from the summary name, regular price and Black Friday saving", () => {

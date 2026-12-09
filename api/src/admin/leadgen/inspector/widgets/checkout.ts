@@ -6,10 +6,10 @@ import { escapeHtml } from "../../../templates/layout";
 import { PLAN_CARDS_WIDGET_SCRIPT, PLAN_PLACEMENT_SCRIPT } from "../../dynamic/l9/inspector-plans";
 import { jsonForScriptTag } from "../../dynamic/l11/connectors-ui";
 import { registerInspectorWidget } from "../adapter";
+import { ACCOUNT_MESSAGES_OWNER, ACCOUNT_MESSAGES_OWNS, ACCOUNT_MESSAGES_WIDGET_ID } from "./checkout-ids";
 
+export { ACCOUNT_MESSAGES_OWNER, ACCOUNT_MESSAGES_OWNS, ACCOUNT_MESSAGES_WIDGET_ID };
 export const CHECKOUT_WIDGET_ID = "checkout";
-export const ACCOUNT_MESSAGES_WIDGET_ID = "account-messages";
-export const ACCOUNT_MESSAGES_OWNER = "quote-area:connectors";
 
 // dynamic/l9/inspector.ts collect, including collectTimed and collectPlans in inspector-plans.ts.
 export const CHECKOUT_OWNS = [
@@ -18,8 +18,6 @@ export const CHECKOUT_OWNS = [
   "props.only_on_discount", "props.popular_text", "props.texts", "props.dyn.vars.spans", "props.timed_list",
   "props.items", "props.products", "props.picked_first", "props.most_popular", "props.picked_first_by_variant",
 ] as const;
-
-export const ACCOUNT_MESSAGES_OWNS = ["plan[].cells[op=register].messages", "plan[].cells[op=register].wait_s"] as const;
 
 registerInspectorWidget({
   id: CHECKOUT_WIDGET_ID, lane: "9a", owns: CHECKOUT_OWNS,
@@ -162,6 +160,72 @@ const checkoutInputs = String.raw`(function () {
   };
 }());`;
 
+// GetApp uses only the link arm of button_action (l4/button-action.ts:102–111).
+// Keep its four catalogue rows together when collecting so the first URL also supplies do: "link".
+const getAppLinks = String.raw`(function () {
+  if (typeof widgets === 'undefined' || !widgets['dyn-group'] || !document.querySelector('[data-insp-entry="part-get-app"]')) return;
+  var adapter = widgets['dyn-group'];
+  var populateGroup = adapter.populate;
+  var collectGroup = adapter.collect;
+  var content = 'part-get-app/content/';
+  var anchor = content + 'iphone-link';
+  var opens = 'part-get-app/action/opens';
+  var path = 'props.dyn.button_action';
+
+  adapter.populate = function (record, slot, ctx) {
+    if (ctx.controlId !== anchor) return populateGroup(record, slot, ctx);
+    if (!slot.getAppInputs) {
+      var android = ctx.covered[content + 'android-link'].querySelector('[data-insp-input]');
+      var iphone = slot.querySelector('[data-l4="link-ios"]') || android.cloneNode(false);
+      slot.textContent = '';
+      iphone.removeAttribute('id');
+      iphone.removeAttribute('aria-describedby');
+      iphone.setAttribute('aria-label', 'iPhone link');
+      iphone.setAttribute('data-insp-input', '');
+      slot.appendChild(iphone);
+      slot.getAppInputs = {
+        ios: iphone,
+        android: android,
+        other: ctx.covered[content + 'other-devices-link'].querySelector('[data-insp-input]')
+      };
+    }
+    var action = readPath(record, path) || {};
+    slot.getAppDisplayed = {};
+    Object.keys(slot.getAppInputs).forEach(function (device) {
+      var input = slot.getAppInputs[device];
+      input.value = action.links && action.links[device] || '';
+      slot.getAppDisplayed[device] = input.value;
+    });
+    var field = ctx.covered[opens];
+    var kept = field.querySelector('[data-insp-custom-kept]');
+    if (kept) kept.parentNode.removeChild(kept);
+    slot.getAppTab = action.new_tab === true ? 'New tab'
+      : action.new_tab === false || action.new_tab === undefined ? 'Same tab' : null;
+    press(field, slot.getAppTab);
+    if (slot.getAppTab === null) showCustom(opens, field, record, action.new_tab);
+  };
+  adapter.collect = function (record, slot, ctx) {
+    if (ctx.controlId !== anchor) return collectGroup(record, slot, ctx);
+    var changed = false;
+    Object.keys(slot.getAppInputs).forEach(function (device) {
+      var value = slot.getAppInputs[device].value;
+      if (value === slot.getAppDisplayed[device]) return;
+      writePath(record, path + '.links.' + device, value || undefined);
+      changed = true;
+    });
+    var selected = ctx.covered[opens].querySelector('[data-insp-option][aria-pressed="true"]');
+    var tab = selected && selected.getAttribute('data-insp-option');
+    var links = readPath(record, path + '.links');
+    if (changed && (!links || !Object.keys(links).length)) {
+      writePath(record, path, undefined);
+      return;
+    }
+    var tabChanged = tab && tab !== slot.getAppTab;
+    if (tabChanged) writePath(record, path + '.new_tab', tab === 'New tab');
+    if (changed || tabChanged) writePath(record, path + '.do', 'link');
+  };
+}());`;
+
 // l11/client/account.ts:50–51, 213–215: both a failed registration and its deadline use SIGN_UP_FAILED.
 // The 401/409 branch has no displayed copy. Show the part-create-account catalogue example as its hint.
 const signupFailed = "Registration failed. Please try again.";
@@ -181,6 +245,7 @@ const waitInput = '<input class="form-input" type="number" min="1" max="120" ste
 
 const script = String.raw`
   ${checkoutInputs}
+  ${getAppLinks}
   ${PLAN_CARDS_WIDGET_SCRIPT}
   ${PLAN_PLACEMENT_SCRIPT}
   var inspector = window.__LG_INSPECTOR__;

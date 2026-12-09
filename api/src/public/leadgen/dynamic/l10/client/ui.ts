@@ -3,6 +3,18 @@ import type { PaymentText } from "../shared/texts";
 export interface PaymentLook {
   card_brand_logos?: boolean;
   card_fields?: "funnel_default" | "boxed" | "filled";
+  legal_line_above?: string;
+  messages_show?: "under_pay_button" | "box_above_form";
+  pay_button?: "funnel_default" | "full_width_large";
+}
+
+// The site name is the page's own tab title (serve.ts funnelTabTitle: the site's name, else its host),
+// the same source the Stripe card form uses for its merchant text. It is never typed by the operator.
+function legalLine(form: HTMLElement, line: string) {
+  const legal = append(form, "div", "legal");
+  legal.style.cssText = "min-width:0;overflow-wrap:anywhere;font-size:.875em;" +
+    "color:var(--lg-dyn-ink-checkout-secondary," + role("text_muted") + ")";
+  legal.textContent = line.replace(/\{site[ _]name\}/gi, () => document.title?.trim() ?? "");
 }
 
 const role = (name: string) => "var(--lg-role-" + name + ",var(--lg-dyn-role-" + name + "))";
@@ -90,6 +102,12 @@ export function feedback(parent: HTMLElement, retryLabel: string) {
 
 export function createPayUI(el: HTMLElement, text: PaymentText, look?: PaymentLook) {
   el.textContent = "";
+  // "In a box above the form": the messages sit before the whole form, so the method-choice layout never moves them.
+  const above = look?.messages_show === "box_above_form" ? feedback(el, text("retry")) : undefined;
+  if (above) {
+    (el.firstChild as HTMLElement).style.cssText += ";margin-block-start:var(--lg-space-md);padding:var(--lg-space-sm) var(--lg-space-md);" +
+      "border:1px solid " + role("error") + ";border-radius:var(--lg-dyn-checkout-radius,var(--lg-radius-md))";
+  }
   const form = append(el, "div", "form");
   form.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr);min-width:0;overflow-wrap:anywhere;" +
     "padding-block-start:var(--lg-space-md);gap:var(--lg-space-md)";
@@ -102,10 +120,14 @@ export function createPayUI(el: HTMLElement, text: PaymentText, look?: PaymentLo
   const notice = append(form, "div", "status");
   notice.setAttribute("role", "status");
   notice.hidden = true;
+  if (look?.legal_line_above) legalLine(form, look.legal_line_above);
   const pay = button(form, "submit", text("pay"));
   pay.setAttribute("data-lg-pay-confirm", "true");
+  // Walk controller.ts:2937 draws Pay full width and about 49px tall; here in theme sizes.
+  if (look?.pay_button === "full_width_large") pay.style.cssText += ";inline-size:100%;min-block-size:var(--lg-space-xxl);font-size:1.125em";
+  const messages = above ?? feedback(form, text("retry"));
   return {
-    express, payment, pay, ...feedback(form, text("retry")),
+    express, payment, pay, ...messages,
     // Only the Stripe card form mounts a field. PayPro, add-ons and receipt recovery have none.
     createCardMount: look?.card_brand_logos === true ? () => cardMountWithLogos(payment) : undefined,
     status(message: string) {

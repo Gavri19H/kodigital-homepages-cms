@@ -174,8 +174,8 @@ it.each([true, false])("sends each failure cell once per failed Stripe load with
     ["trackSingle", "123456789", "CardUnavailable", {}, { eventID }]));
 });
 
-// fixed by L9b-24: fallback Retry emits payment_retried
-it.fails("sends a second load failure after the visitor retries the Stripe fallback form", async ({ annotate }) => {
+// contract B13, L9a-41
+it("sends a second load failure after the visitor retries the Stripe fallback form", async ({ annotate }) => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const page = await openPage([cardFailure, retry]);
   // L10's PayPro fallback remount keeps the L9 request and selects the Stripe provider.

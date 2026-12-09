@@ -1,6 +1,7 @@
+import type { FunnelTokenRole } from "../../../designs/theme";
 import { appliedExtraKey, choosePlan, chosenPlan, extraFor, keyedValues, type OfferSource, type OfferState } from "./offer";
 import { formatMoney, perUnit, productPrice, type OfferProduct, type PriceShown } from "./price";
-import { appendElement, installPlanBadgeStyle, installPlanCardStyle } from "./style";
+import { appendElement, installPlanBadgeStyle, installPlanCardStyle, installPlanLookStyle, role } from "./style";
 
 // Browser projection of the Checkout settings used by the plan picker.
 export type CheckoutProps = {
@@ -13,6 +14,12 @@ export type CheckoutProps = {
     unpicked_badge_colour?: "same_colour" | "grey";
     columns_desktop?: "one_under_another" | "side_side";
     plan_picked?: "none" | "pop" | "glow";
+    price_look?: "plain" | "price_tag" | "big_digits_small_cents";
+    ribbon_look?: "band_above_card" | "corner_tag";
+    ribbon_colour?: FunnelTokenRole;
+    most_popular_ribbon?: "still" | "gentle_pulse";
+    size?: "compact" | "regular" | "large";
+    line_under_button?: string;
   };
   products?: string[];
   picked_first?: string;
@@ -68,6 +75,23 @@ export function renderPlans(
   if (unpickedColour) host.setAttribute("data-l9-unpicked-badge-colour", unpickedColour);
   else host.removeAttribute("data-l9-unpicked-badge-colour");
   if (badgeLook || unpickedColour) installPlanBadgeStyle();
+  const cardLook = props.plan_cards_look;
+  // Intl's hanidec digits are not all in Unicode's decimal digit class.
+  const digits = "\\p{Nd}〇一二三四五六七八九";
+  const fractionPattern = cardLook?.price_look === "big_digits_small_cents" && answer.currency.decimals > 0
+    ? new RegExp(`(.[${digits}]+)([^${digits}]*)$`, "u") : undefined;
+  const appearance = {
+    "price-look": cardLook?.price_look === "plain" ? undefined : cardLook?.price_look,
+    "ribbon-look": cardLook?.ribbon_look,
+    "ribbon-colour": cardLook?.ribbon_colour,
+    "most-popular-ribbon": cardLook?.most_popular_ribbon === "gentle_pulse" ? "gentle_pulse" : undefined,
+    "plan-size": cardLook?.size === "regular" ? undefined : cardLook?.size,
+  };
+  for (const [key, value] of Object.entries(appearance)) {
+    if (value) host.setAttribute("data-l9-" + key, value);
+    else host.removeAttribute("data-l9-" + key);
+  }
+  if (Object.values(appearance).some(Boolean)) installPlanLookStyle();
   // "Hide the line while": an exit price list (pop-up) or a discount code from the link applies to this offer.
   const applies = {
     exit: answer.price_lists.some(list => list.kind === "extra" && list.key === appliedExtraKey),
@@ -115,11 +139,26 @@ export function renderPlans(
     }
   }
 
+  function writePrice(el: HTMLElement, text: string): void {
+    // Keep the formatter's separator with the last digit run. A currency suffix,
+    // spacing and bidi marks stay in place.
+    const fraction = fractionPattern?.exec(text);
+    if (!fraction) {
+      el.textContent = text;
+      return;
+    }
+    el.textContent = text.slice(0, fraction.index);
+    span(el, "l9-cents").textContent = fraction[1]!;
+    if (fraction[2]) el.appendChild(document.createTextNode(fraction[2]));
+  }
+
   function part(parent: HTMLElement, name: string, text?: string, tag: "b" | "s" | "span" = "span") {
     if (!text) return;
     const el = appendElement(parent, tag);
     el.setAttribute("data-l9-" + name, "");
-    el.textContent = format(text);
+    const formatted = format(text);
+    if (name === "price") writePrice(el, formatted);
+    else el.textContent = formatted;
     return el;
   }
 
@@ -165,8 +204,9 @@ export function renderPlans(
     // A plan's own ribbon text wins over the Checkout's single Most popular ribbon.
     const popular = item.ribbon ?? (props.most_popular === key ? props.popular_text ?? "Most popular" : undefined);
     const ribbons = addon && (popular || badge) ? span(details, "l9-ribbons") : details;
-    if (buyCards) part(ribbons, "popular", popular)?.classList.add("lg-badge");
-    else part(ribbons, "popular", popular, "b");
+    const ribbon = part(ribbons, "popular", popular, buyCards ? "span" : "b");
+    if (buyCards) ribbon?.classList.add("lg-badge");
+    if (ribbon && cardLook?.ribbon_colour) ribbon.style.setProperty("--l9-ribbon-bg", role(cardLook.ribbon_colour));
     if (addon) part(ribbons, "badge", badge);
 
     const row = span(details, "l9-row");
@@ -204,8 +244,28 @@ export function renderPlans(
       const unit = appendElement(amount, "span");
       unit.setAttribute("data-l9-unit", "");
       if (props.cross_unit && price.crossed !== undefined) part(unit, "crossed", money(perUnit(price.crossed, interval, shown)), "s");
-      appendElement(unit, "b").textContent = money(perUnit(price.cents, interval, shown));
+      writePrice(appendElement(unit, "b"), money(perUnit(price.cents, interval, shown)));
       appendElement(unit, "small").textContent = format(props.texts?.unit ?? (shown === "per_week" ? "per week" : "per day"));
     }
   });
+
+  const template = cardLook?.line_under_button;
+  if (!template || !picked) return;
+  const { unit, count } = picked.interval;
+  // Match the whole token so {{…}} answer codes reach the visitor formatter intact.
+  const tokens = /\{+[^{}]*\}+/g;
+  if (unit === "once" && tokens.test(template)) return;
+  // The visitor offer carries a product key, even when that product has no card in this Checkout.
+  const renewal = answer.products.find(product => product.key === picked.renews_into) ?? picked;
+  const text = template.replace(tokens, token => {
+    if (token === "{renews_at}") return money(renewal.regular_cents);
+    if (token === "{period}") return `${count} ${unit}${count === 1 ? "" : "s"}`;
+    return token;
+  });
+  // Walk controller.ts:1769–1770 puts centred fine print below the plan buttons.
+  const line = appendElement(host, "small");
+  line.setAttribute("data-l9-renewal", "");
+  line.className = "lg-legal";
+  line.setAttribute("style", `display:block;text-align:center;margin-block-start:var(--lg-space-md);color:var(--lg-dyn-ink-checkout-secondary,${role("text_muted")})`);
+  line.textContent = format(text);
 }

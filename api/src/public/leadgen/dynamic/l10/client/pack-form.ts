@@ -84,8 +84,16 @@ async function renderForm({ view, returning, selection, prepared, fallback, prep
   // Keep the submitting caller when a matching bank-return checkout replaces its UI.
   let caller = view;
   let finished = false;
+  // A Checkout part emits the receipt with its own offer facts, including after a bank return.
+  function checkoutOwnsReceipt() {
+    return caller.req.emit_moments === true && caller.req.checkoutSource !== undefined;
+  }
   const services: Checkout["services"] = {
-    ...core, ...tools, accountToken, loadAttempt, saveConfirmation,
+    ...core, ...tools, accountToken, loadAttempt,
+    saveConfirmation(id, attempt, token) {
+      if (checkoutOwnsReceipt()) attempt.emitMoments = false;
+      saveConfirmation(id, attempt, token);
+    },
     beforePayProMint: payProTokenCheck(engine.config, provider === "paypro" && !returning),
     notifyCompleted: (quote, attemptId) => notifyCompleted(core, quote, attemptId),
     saveAttempt(id, attempt, key) {
@@ -140,7 +148,7 @@ async function renderForm({ view, returning, selection, prepared, fallback, prep
       finished = true;
       if (state.pending === returning) state.pending = undefined;
       const result = { ...receipt, currency: receipt.currency.toUpperCase() };
-      services.publish({ ...caller.req, quote }, result, finalizedPlanId);
+      if (!checkoutOwnsReceipt()) services.publish({ ...caller.req, quote }, result, finalizedPlanId);
       caller.cb.success(result);
     },
   };
