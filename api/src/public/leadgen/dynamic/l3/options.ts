@@ -610,23 +610,57 @@ const spacingOption: DynOptionGroupDef = {
   },
 };
 
-const dividerLook = optionGroup<{ line_colour: FunnelTokenRole }>(
-  "divider_look", "l3", ["Spacer"], ["line_colour"], ({ line_colour }, report, node) => {
-    if (line_colour === undefined) return undefined;
+type DividerLook = {
+  word_middle_line?: string;
+  line?: "thin" | "thick" | "dashed";
+  line_width?: "full" | "short_centred";
+  line_colour?: FunnelTokenRole;
+};
+const dividerControls = {
+  word_middle_line: "Word in the middle of the line", line: "Line", line_width: "Line width", line_colour: "Line colour",
+} satisfies Record<keyof DividerLook, string>;
+const maxDividerWord = 40;
+
+const dividerLook = optionGroup<DividerLook>(
+  "divider_look", "l3", ["Spacer"], Object.keys(dividerControls), (fields, report, node) => {
+    const { word_middle_line, line, line_width, line_colour } = fields;
+    const word = typeof word_middle_line === "string" ? word_middle_line.trim() : word_middle_line;
     if (!isRecord(node.props) || node.props.variant !== "line") {
-      report("line_colour", "Choose Divider line to set the line colour.");
+      for (const [key, label] of Object.entries(dividerControls)) {
+        if (fields[key] !== undefined && !(key === "word_middle_line" && word === "")) {
+          report(key, `Choose Divider line to use ${label}.`);
+        }
+      }
       return undefined;
     }
-    if (isFunnelTokenRole(line_colour)) return { line_colour };
-    report("line_colour", "Pick a theme colour for the divider line.");
-    return undefined;
-  }, "Line colour",
+    const look: DividerLook = {};
+    if (word !== undefined && word !== "") {
+      if (typeof word === "string" && [...word].length <= maxDividerWord) look.word_middle_line = word;
+      else report("word_middle_line", `Enter up to ${maxDividerWord} characters for ${dividerControls.word_middle_line}.`);
+    }
+    if (line === "thin" || line === "thick" || line === "dashed") look.line = line;
+    else if (line !== undefined) report("line", "Choose Thin, Thick or Dashed for Line.");
+    if (line_width === "full" || line_width === "short_centred") look.line_width = line_width;
+    else if (line_width !== undefined) report("line_width", "For Line width, choose Full or Short, centred.");
+    if (isFunnelTokenRole(line_colour)) look.line_colour = line_colour;
+    else if (line_colour !== undefined) report("line_colour", "Pick a theme colour for Line colour.");
+    return Object.keys(look).length ? look : undefined;
+  }, "Divider line",
 );
 const dividerLookOption: DynOptionGroupDef = {
   ...dividerLook,
   serverAttrs(value, node): Record<string, string> {
     const look = dividerLook.project(value, node);
-    return look ? { class: "lg-divider-colour", style: `--lg-divider-line-colour:var(--lg-dyn-role-${look.line_colour})` } : {};
+    const attrs: Record<string, string> = {};
+    if (!look) return attrs;
+    if (look.line_colour) {
+      attrs.class = "lg-divider-colour";
+      attrs.style = `--lg-divider-line-colour:var(--lg-dyn-role-${look.line_colour})`;
+    }
+    if (look.word_middle_line) attrs["data-lg-divider-word"] = look.word_middle_line;
+    if (look.line) attrs["data-lg-divider-line"] = look.line;
+    if (look.line_width) attrs["data-lg-divider-width"] = look.line_width;
+    return attrs;
   },
 };
 
