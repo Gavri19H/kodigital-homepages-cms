@@ -1,6 +1,7 @@
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynRuntime } from "../../client/hooks";
 import { markRuleHost } from "../../shared/part-rule";
+import { applyReviewStyles } from "./css";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
 type ReviewsPart = LgComponentConfig & { dyn?: { show_as?: unknown } };
@@ -31,6 +32,7 @@ runtime.register("reviews", {
   renderComponent(comp: ReviewsPart, host) {
     if (comp.type !== "Reviews") return false;
     markRuleHost(comp, host);
+    applyReviewStyles(host, comp.props);
     // A later Slides registration replays boot against this same public part.
     if (comp.props.layout === "carousel" && !comp.dyn?.show_as) {
       comp.dyn = { ...comp.dyn, show_as: defaultSlides };
