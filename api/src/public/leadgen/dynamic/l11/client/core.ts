@@ -280,10 +280,24 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
       props.attribution = attribution;
       queue.add({ envelope, cells: servers.map(cell => cell.k), values: picked, formatContexts, fb_fired: [...fired], page }, send);
     }
-    // If navigation interrupts an account request, preserve the server
-    // envelope with just the pixels that actually fired before pagehide.
-    const onHide = () => deliver(false);
+    let dispatched = false;
+    const onHide = () => { if (!dispatched) deliver(false); };
     pending.add(onHide);
+    const dispatchPartners = () => {
+      if (!token() && ready["ready:test_visit"] !== true) {
+        for (const cell of cells) {
+          if (cell.c === "s" || cell.c === "app" || !allowed(cell)) continue;
+          try {
+            for (const id of runners.pixel(cell, { plan, eventId, values, props, test: false })) fired.add(id);
+          } catch { /* A blocked browser pixel cannot suppress the server post. */ }
+          if (moment === "purchase" && cell.c === "gads" && published === props) {
+            ready["ready:m_google_conversion"] = props.google_conversion;
+          }
+        }
+      }
+      dispatched = true;
+      if (pending.has(onHide)) deliver(true);
+    };
     let cap: Promise<void> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -291,25 +305,21 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
         if (cell.c !== "app" || !allowed(cell)) continue;
         cap ??= new Promise<void>(resolve => { timer = setTimeout(resolve, 6000); });
         try {
-          await Promise.race([runners.account(cell, {
+          const account = Promise.race([runners.account(cell, {
             plan, values, props, quotePublicId: quote, emit: runtime.emit, answers: () => engine.answers(),
           }), cap]);
+          // Walk 6620ff0 controller.ts:1495,1523–1526 and analytics.ts:1750–1771.
+          // Start sign-up and dispatch the lead and identifies before opening the next screen.
+          if (moment === "email_given" && !dispatched) dispatchPartners();
+          await account;
         } catch { /* One failed account action does not block other cells. */ }
         if (!pending.has(onHide)) return;
       }
-    } finally { clearTimeout(timer); }
-    if (!token() && ready["ready:test_visit"] !== true) {
-      for (const cell of cells) {
-        if (cell.c === "s" || cell.c === "app" || !allowed(cell)) continue;
-        try {
-          for (const id of runners.pixel(cell, { plan, eventId, values, props, test: false })) fired.add(id);
-        } catch { /* A blocked browser pixel cannot suppress the server post. */ }
-        if (moment === "purchase" && cell.c === "gads" && published === props) {
-          ready["ready:m_google_conversion"] = props.google_conversion;
-        }
-      }
+      if (!dispatched) dispatchPartners();
+    } finally {
+      clearTimeout(timer);
+      pending.delete(onHide);
     }
-    if (pending.delete(onHide)) deliver(true);
   }
 
   for (const moment of DYN_MOMENTS) {
