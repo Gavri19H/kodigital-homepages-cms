@@ -84,6 +84,7 @@ import type {
 import { LEADGEN_ICONS, leadgenIconSvg } from "./icons.generated";
 import {
   baseTokenForRole,
+  followTheme,
   isFunnelTokenRole,
   readButtonStyle,
   scaleCssLength,
@@ -97,7 +98,7 @@ import {
 // presets → designs (the same direction as the tokens/theme imports above);
 // styles.ts imports nothing from this module, so no cycle is introduced.
 import { selectedMarkCardRules, selectedMarkRules, vehicleQuestionCss } from "../designs/default-funnel/styles";
-import type { FunnelTokenRole, ThemeRecordControls } from "../designs/theme";
+import type { EffectiveFunnelDesign, FunnelTokenRole, ThemeRecordControls } from "../designs/theme";
 import type { LeadgenContinueMode } from "../../../admin/leadgen/db-types";
 // OWNER DEFECT (2026-08-10, "image issue in the cards"): D1 stores the BARE R2
 // storage key (media.storage_key) and the blob is served at GET /media/<key>.
@@ -1095,11 +1096,12 @@ export function renderHeaderLogo(node: ShellLogoNode, design: DefaultFunnelDesig
   );
 }
 
-export function renderBackButton(node: LeadgenComponentNode, design: DefaultFunnelDesign): string {
+export function renderBackButton(node: LeadgenComponentNode, design: EffectiveFunnelDesign): string {
   const label = propStr(node, "label") ?? "Back";
+  const inlineColor = followTheme(design) ? "" : style({ color: design.backButton.color });
   return (
     // 03 §3.3: data-lg-back is the engine's back-navigation hook.
-    `<button type="button" class="lg-back"${hydration(node)} data-lg-back${style({ color: design.backButton.color })} aria-label="${esc(label)}">` +
+    `<button type="button" class="lg-back"${hydration(node)} data-lg-back${inlineColor} aria-label="${esc(label)}">` +
     `<span aria-hidden="true">&#8592;</span> ${esc(label)}` +
     `</button>`
   );

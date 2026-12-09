@@ -36,17 +36,17 @@ const BEFORE: Record<string, string> = {
   "inline:dm_sans": "394981eb7b009040",
   "inline:work_sans": "7010e32a2508e1f1",
   "inline:lexend": "2229b28c895433f7",
-  "record:Newsreader": "e3bb9d30b9277776", // followTheme on saved themes (contract A1, L8a-03)
-  "record:Inter": "c07827dbc9805566", // followTheme on saved themes (contract A1, L8a-03)
-  "record:Roboto Mono": "7a9128d5f84ef451", // followTheme on saved themes (contract A1, L8a-03)
-  "record:Poppins": "684e19c0dee9ce0b", // followTheme on saved themes (contract A1, L8a-03)
-  "record:Space Grotesk": "45b32b414849e014", // followTheme on saved themes (contract A1, L8a-03)
-  "record:Fraunces": "d8162485a870b658", // followTheme on saved themes (contract A1, L8a-03)
-  "record:Playfair Display": "a2d9dda9244e7539", // followTheme on saved themes (contract A1, L8a-03)
-  "record:Manrope": "52fe0fd2035859ff", // followTheme on saved themes (contract A1, L8a-03)
-  "record:DM Sans": "06bb15499a632716", // followTheme on saved themes (contract A1, L8a-03)
-  "record:Work Sans": "e9ee73771da5242c", // followTheme on saved themes (contract A1, L8a-03)
-  "record:Lexend": "561ffba50178f680", // followTheme on saved themes (contract A1, L8a-03)
+  "record:Newsreader": "52f8625aee1b6473", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
+  "record:Inter": "7a9a27f16d1594a4", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
+  "record:Roboto Mono": "b1e11d9f0c3e7ff4", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
+  "record:Poppins": "b9e81dac2e9a1dd8", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
+  "record:Space Grotesk": "f47e6f823e33a5d2", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
+  "record:Fraunces": "94fe60548bd19d2f", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
+  "record:Playfair Display": "f6cf732611e34976", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
+  "record:Manrope": "4b4fa1fcd958e8cf", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
+  "record:DM Sans": "25b7aeb46432dde4", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
+  "record:Work Sans": "deb7fffe73a2c29f", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
+  "record:Lexend": "5af0514c7c41fe08", // followTheme on saved themes (contract A1, L8a-03) and Back colours (contract A22, L8a-06)
 };
 
 const sha16 = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
