@@ -169,4 +169,13 @@ export const KEYS_8A: readonly KeyDef[] = [
       "part-defaults/shapes/borders",
     ],
   },
+  {
+    id: "K8a-21",
+    record: "theme",
+    path: "dyn.links.colour",
+    type: "hex colour or theme role (one of the 14)",
+    owner: "8a",
+    status: "new",
+    backs: ["theme-colours/readable/brand-as-link-text-is-hard-to-read-on-the-page-suggested-ff6"],
+  },
 ];

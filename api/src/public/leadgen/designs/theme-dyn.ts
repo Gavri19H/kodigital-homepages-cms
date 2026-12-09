@@ -2,6 +2,7 @@ import { ensureDynamicRegistered } from "../dynamic";
 import { RATING_COLOURS } from "../dynamic/l6/rating";
 import { themedChartDefaults, VISUAL_PALETTE } from "../dynamic/l6/theme-visuals";
 import { dynThemeGroups, type DynThemeGroupDef } from "../dynamic/registry";
+import { themeLinkColour } from "../dynamic/theme-page";
 import { getFunnelDesign } from "./registry";
 import {
   contrastRatioAA, FUNNEL_TOKEN_ROLES, isDarkPage, resolveTokens,
@@ -10,6 +11,19 @@ import {
 } from "./theme";
 
 export type ThemeRecordDyn = Pick<ThemeRecord, "dyn">;
+
+// A saved theme applies only to a composed frame. The scope also outranks
+// the linked-words pack's later colour rule on both anchors and pop-up buttons.
+function pageLinkCss(record: ThemeRecord | null): string {
+  const colour = themeLinkColour(record?.dyn?.links?.colour);
+  if (!colour) return "";
+  const targets = [
+    "[data-l2-link]", ".lg-frame-freetext a[href]", ".lg-frame-footer2-about a[href]",
+    ".lg-frame-footer2-disclosure a[href]", ".lg-frame-footer2-heading a[href]", ".lg-frame-footer2-list a[href]",
+  ];
+  return targets.map(target => `#lg-funnel-root[data-frame-template] ${target}`).join(",") +
+    `{color:${colour}}`;
+}
 
 // The dynamic sheet precedes the chrome and pack styles. Target the actual
 // part surfaces inside the composed frame. Inline choices still take priority.
@@ -241,5 +255,6 @@ export function dynThemeCss(record: ThemeRecord | null = null, resolvedRoles?: E
   }
   const declarations = cssVarBlock(Object.keys(vars).filter(name => name !== shapeRadius && name !== shapeBorder).sort(), vars);
   const rules = groups.map(group => group.css?.(groupValue(group, record)) ?? "").join("");
-  return declarations + rules + cssVarBlock(FUNNEL_TOKEN_ROLES, roles, "--lg-dyn-role-") + inkBlock + partShapeCss(vars, record);
+  return declarations + rules + cssVarBlock(FUNNEL_TOKEN_ROLES, roles, "--lg-dyn-role-") + inkBlock +
+    partShapeCss(vars, record) + pageLinkCss(record);
 }
