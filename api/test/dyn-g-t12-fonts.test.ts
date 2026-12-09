@@ -36,17 +36,17 @@ const BEFORE: Record<string, string> = {
   "inline:dm_sans": "394981eb7b009040",
   "inline:work_sans": "7010e32a2508e1f1",
   "inline:lexend": "2229b28c895433f7",
-  "record:Newsreader": "627d56f6650e1160",
-  "record:Inter": "dbdf7ee991842300",
-  "record:Roboto Mono": "5a8db8699e673358",
-  "record:Poppins": "d6a76f8d3ddf3a03",
-  "record:Space Grotesk": "719907be58d370c5",
-  "record:Fraunces": "f3ae4f0eaf588061",
-  "record:Playfair Display": "3d6aaa3a1f8df192",
-  "record:Manrope": "8aa9c87f85d26952",
-  "record:DM Sans": "5b5e7d5aad07c6f0",
-  "record:Work Sans": "032b2ff3a39e6d21",
-  "record:Lexend": "b414a8003d11e6d2",
+  "record:Newsreader": "e3bb9d30b9277776", // followTheme on saved themes (contract A1, L8a-03)
+  "record:Inter": "c07827dbc9805566", // followTheme on saved themes (contract A1, L8a-03)
+  "record:Roboto Mono": "7a9128d5f84ef451", // followTheme on saved themes (contract A1, L8a-03)
+  "record:Poppins": "684e19c0dee9ce0b", // followTheme on saved themes (contract A1, L8a-03)
+  "record:Space Grotesk": "45b32b414849e014", // followTheme on saved themes (contract A1, L8a-03)
+  "record:Fraunces": "d8162485a870b658", // followTheme on saved themes (contract A1, L8a-03)
+  "record:Playfair Display": "a2d9dda9244e7539", // followTheme on saved themes (contract A1, L8a-03)
+  "record:Manrope": "52fe0fd2035859ff", // followTheme on saved themes (contract A1, L8a-03)
+  "record:DM Sans": "06bb15499a632716", // followTheme on saved themes (contract A1, L8a-03)
+  "record:Work Sans": "e9ee73771da5242c", // followTheme on saved themes (contract A1, L8a-03)
+  "record:Lexend": "561ffba50178f680", // followTheme on saved themes (contract A1, L8a-03)
 };
 
 const sha16 = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
