@@ -128,7 +128,8 @@ it("opens the original card with its close button and backdrop dismissal when no
   expect(p.x?.getAttribute("aria-label")).toBe("Close");
   expect(p.host.querySelector("style")).toBeNull();
   p.backdrop!.click();
-  expect(p.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", reason: "backdrop" });
+  // contract B21, L7b-19
+  expect(p.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", source: "button", reason: "backdrop" });
 });
 
 it.each(["answer", "continue", "escape", "back"] as const)("still closes on %s with both frame exits turned off", reason => {
@@ -141,7 +142,8 @@ it.each(["answer", "continue", "escape", "back"] as const)("still closes on %s w
   if (reason === "escape") p.document.root.fire("keydown", { key: "Escape" });
   if (reason === "back") expect(p.runtime.c("back")).toBe(true);
   expect(p.panel.parentNode).toBe(p.root);
-  expect(p.emit).toHaveBeenLastCalledWith(reason === "answer" ? "lg-dyn-popup-ended" : "popup_closed", { popup: "notice", reason });
+  // contract B21, L7b-19
+  expect(p.emit).toHaveBeenLastCalledWith(reason === "answer" ? "lg-dyn-popup-ended" : "popup_closed", { popup: "notice", source: "button", reason });
   if (reason === "answer") expect(p.answers.offer).toBe("yes");
 });
 
@@ -151,7 +153,8 @@ it("uses the explicit top-right close button independently of backdrop dismissal
   expect(p.host.hasAttribute("data-lg-dyn-popup-open")).toBe(true);
   expect(p.x?.getAttribute("aria-label")).toBe("Close");
   p.x!.click();
-  expect(p.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", reason: "x" });
+  // contract B21, L7b-19
+  expect(p.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", source: "button", reason: "x" });
   p.open();
   expect(p.host.querySelectorAll("[data-lg-dyn-popup-x]")).toHaveLength(1);
 
@@ -159,7 +162,8 @@ it("uses the explicit top-right close button independently of backdrop dismissal
   expect(toast.backdrop).toBeNull();
   expect(toast.x?.getAttribute("aria-label")).toBe("Close");
   vi.advanceTimersByTime(defaults.toast_seconds * 1000);
-  expect(toast.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", reason: "timeout" });
+  // contract B21, L7b-19
+  expect(toast.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", source: "button", reason: "timeout" });
 });
 
 it("can dismiss by tapping outside with the close button hidden", () => {
@@ -167,7 +171,8 @@ it("can dismiss by tapping outside with the close button hidden", () => {
   expect(p.x).toBeNull();
   expect(p.host.querySelector("style")!.textContent).toMatch(/padding:\s*var\(--lg-space-md/);
   p.backdrop!.click();
-  expect(p.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", reason: "backdrop" });
+  // contract B21, L7b-19
+  expect(p.emit).toHaveBeenLastCalledWith("popup_closed", { popup: "notice", source: "button", reason: "backdrop" });
 });
 
 it.each([390, 799, 800, 1280])("applies a saved width from the section's desktop breakpoint at %ipx", width => {
