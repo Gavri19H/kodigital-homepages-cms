@@ -190,7 +190,11 @@ it("mounts bulk upload and matching in their catalogue rows and opens the shared
   const { document, studio, inspector, field } = openStudio(copy);
   const widget = inspectorWidgets().find(def => def.id === "ai-pictures")!;
   for (const label of ["Pictures", "Upload several", "Match pictures to answers"]) {
-    expect(part.bindings[idFor(label)]).toMatchObject({ widget: widget.id, owns: widget.owns });
+    // L6b-31 (e23e97f6) added the Picture part's crop paths to the widget; crop is edited only on an ImageBlock,
+    // so the answers grid owns just the answer-row picture fields.
+    expect(part.bindings[idFor(label)]).toMatchObject({
+      widget: widget.id, owns: widget.owns.filter(path => path.startsWith("choices.$row.")),
+    });
   }
   expect(field("Upload several").querySelector("input[multiple]")).toBeTruthy();
   expect(field("Match pictures to answers").querySelector("tbody")).toBeTruthy();
