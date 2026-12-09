@@ -27,7 +27,6 @@ function controls(label: string, sections: boolean): string {
     ${sections ? `<label class="form-label"><input type="checkbox" data-l6-hide-unmapped> Hide on screens that are in no section</label>
     <label class="form-label"><input type="checkbox" data-l6-count-current> Count the current screen as done</label>` : ""}
   </fieldset>
-  <button type="button" class="btn btn-primary btn-sm" data-l6-save disabled>Save</button>
   <p class="form-help" data-l6-status role="status"></p>`;
 }
 
@@ -36,6 +35,7 @@ function controls(label: string, sections: boolean): string {
 const editorScript = String.raw`
 (function () {
   var block = document.querySelector('[data-dyn-progress-controls="dyn_sections"]');
+  var pageSave = document.getElementById('lg-variant-save');
   var match = /^\/admin\/leadgen\/quotes\/([^/]+)\/edit\/?$/.exec(window.location.pathname);
   if (!block || !match) return;
   var quoteId = decodeURIComponent(match[1]);
@@ -44,7 +44,7 @@ const editorScript = String.raw`
   ${visualFormatScript}
 
   function request(options) {
-    var fallback = options ? 'Could not save progress settings. Try again.' : 'Could not load progress settings. Try again.';
+    var fallback = 'Try again.';
     return fetch(url, options).then(function (response) {
       return response.json().catch(function () { return null; }).then(function (body) {
         if (response.ok && body) {
@@ -219,7 +219,6 @@ const editorScript = String.raw`
   function bind(block, key) {
     var fields = block.querySelector('[data-l6-fields]');
     var hideOn = block.querySelector('[data-l6-hide-on]');
-    var save = block.querySelector('[data-l6-save]');
     var status = block.querySelector('[data-l6-status]');
     var ready = false;
     var busy = false;
@@ -234,10 +233,10 @@ const editorScript = String.raw`
       return value;
     }
     function changed(event) {
-      if (event) event.stopPropagation(); // The quote editor has a separate save.
+      if (event) event.stopPropagation(); // The progress PUT owns these fields.
       if (!ready || busy) return;
       dirty = signature(read()) !== cleanDraft;
-      status.textContent = dirty ? 'Unsaved changes' : loadedStatus();
+      status.textContent = dirty ? 'Unsaved changes to progress ' + key + '.' : loadedStatus();
     }
     fields.addEventListener('input', changed);
     fields.addEventListener('change', changed);
@@ -256,21 +255,18 @@ const editorScript = String.raw`
     }
 
     function loadedStatus() {
-      return savedVersion ? 'Saved settings loaded.' : 'Defaults shown. Click Save to use them.';
+      return savedVersion ? 'Saved settings loaded.' : 'Defaults shown.';
     }
 
-    function run(message, operation) {
+    function run(action, operation) {
       busy = true;
       fields.disabled = true;
-      save.disabled = true;
-      status.textContent = message;
+      status.textContent = action === 'save' ? 'Saving...' : 'Loading screens...';
       pending = pending.then(operation).catch(function (error) {
-        status.textContent = error.message;
+        status.textContent = 'Could not ' + action + ' progress ' + key + '. ' + error.message;
       }).then(function () {
         busy = false;
         fields.disabled = !ready;
-        save.disabled = false;
-        save.textContent = ready ? 'Save' : 'Retry loading';
       });
     }
 
@@ -279,24 +275,21 @@ const editorScript = String.raw`
       var current = settings[key];
       var value = read();
       if (signature(current) !== savedVersion) {
-        // Another editor can create this style while its untouched defaults are on screen.
-        var untouchedDefaults = !savedVersion && signature(value) === cleanDraft;
-        if (!untouchedDefaults && signature(value) !== signature(current)) {
+        if (signature(value) !== signature(current)) {
           throw new Error('Another editor changed this progress style. Reload the page to review its saved settings before applying your changes.');
         }
         show(current, data.screens);
-        status.textContent = loadedStatus();
+        status.textContent = 'Progress ' + key + ' already saved.';
         return;
       }
       if (!data.etag) throw new Error('Could not confirm the latest progress settings. Try again.');
       settings[key] = value;
       keepAvailableScreens(settings, data.screens);
-      status.textContent = 'Saving...';
       var headers = { 'Content-Type': 'application/json', 'If-Match': data.etag };
       return request({ method: 'PUT', headers: headers, body: JSON.stringify(settings) })
         .then(function (saved) {
           show(saved[key], data.screens);
-          status.textContent = 'Saved';
+          status.textContent = 'Saved progress ' + key + '.';
         }, function (error) {
           if (error.status !== 412 || retries === 0) throw error;
           return request().then(function (fresh) { return apply(fresh, retries - 1); });
@@ -306,24 +299,30 @@ const editorScript = String.raw`
     function load() {
       if (busy || dirty) return;
       ready = false;
-      run('Loading screens...', function () {
+      run('load', function () {
         return request().then(function (data) {
           show(data.settings && data.settings[key], data.screens);
           status.textContent = loadedStatus();
         });
       });
     }
-    save.addEventListener('click', function () {
+    if (pageSave) pageSave.addEventListener('click', function () {
       if (busy) return;
-      if (!ready) { load(); return; }
+      if (!ready && !block.hidden) { load(); return; }
+      if (!dirty) return;
       // Each PUT replaces both styles. Read the current sibling inside the queue.
-      run('Saving...', function () { return request().then(function (data) { return apply(data, 2); }); });
+      run('save', function () { return request().then(function (data) { return apply(data, 2); }); });
     });
     var wasHidden = true;
     function syncVisibility() {
       var becameVisible = wasHidden && !block.hidden;
       wasHidden = block.hidden;
-      if (becameVisible) load();
+      // A page Save also saves drafts in the other style. Keep its outcome in the Progress panel.
+      if (block.hidden && dirty) block.parentNode.appendChild(status);
+      if (becameVisible) {
+        if (status.parentNode !== block) block.appendChild(status);
+        load();
+      }
     }
     new MutationObserver(syncVisibility).observe(block, { attributes: true, attributeFilter: ['hidden'] });
     syncVisibility();
