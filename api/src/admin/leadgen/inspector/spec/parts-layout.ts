@@ -27,6 +27,19 @@ const bindings: Record<ControlId, Binding> = {
       { option: "70 / 30", stored: "70/30" },
     ],
   },
+  "part-grid/style/columns-on-phones": {
+    kind: "scalar",
+    owner: "part",
+    path: "props.columnsMobile",
+    key: "existing:props.columnsMobile", // content-schema.ts:2007, renderer default at presets.ts:5421
+    forTypes: ["GridContainer"],
+    absentOption: "1",
+    valueMap: [
+      { option: "1", stored: 1 },
+      { option: "2", stored: 2 },
+      { option: "3", stored: 3 },
+    ],
+  },
 };
 const claimed = new Set(Object.entries(bindings).flatMap(([id, binding]) =>
   binding.kind === "widget" ? [id, ...binding.covers] : [id]));
@@ -41,4 +54,5 @@ export const spec: SpecFile = {
 export const typeMap: Readonly<Record<string, string>> = {
   CardPanel: "part-card",
   Columns: "part-columns",
+  GridContainer: "part-grid",
 };
