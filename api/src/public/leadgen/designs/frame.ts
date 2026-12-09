@@ -900,6 +900,12 @@ function renderBackgroundRegion(bg: FrameBackgroundConfig): string {
   );
 }
 
+// Only the card's padding changes. Its side margins cancel the content inset at each breakpoint.
+function renderSlotPaddingStyle(frame: EffectiveFrameConfig): string {
+  if (frame.section_slot.padding !== "none") return "";
+  return "<style>#lg-funnel-root .lg-frame-slot--pad-none .lg-question-card{padding:0}</style>";
+}
+
 // §3.3 section_slot — the swapped-section area: config classes on the wrapper,
 // the engine's data-lg-mount <main> inside it, sectionsHtml UNTOUCHED, the
 // [data-lg-banners] mount after the sections exactly as today. in_card chrome
@@ -1641,6 +1647,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     renderHeaderBackgroundStyle(frame.header) +
     renderBackExtrasStyle(frame, design) +
     renderProgressStickyStyle(frame, design) +
+    renderSlotPaddingStyle(frame) +
     renderBackgroundRegion(frame.background) +
     discTopBar +
     discV2Top +

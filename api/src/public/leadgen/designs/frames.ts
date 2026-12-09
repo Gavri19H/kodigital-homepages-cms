@@ -143,6 +143,7 @@ export const FRAME_TRUST_MOBILE_MODES = ["wrap", "scroll", "hide"] as const;
 export const FRAME_BENEFIT_PLACEMENTS = ["bottom", "below_unit"] as const;
 export const FRAME_BACKGROUND_STYLES = ["flat", "brand", "brand_gradient"] as const;
 export const FRAME_SLOT_CARDS = ["card", "bare"] as const;
+export const FRAME_SLOT_PADDING = ["none", ...FRAME_SIZES] as const;
 export const FRAME_SLOT_OFFSETS = ["none", "s", "m"] as const;
 export const FRAME_SLOT_TRANSITIONS = ["fade", "none"] as const;
 export const FRAME_CONTINUE_PLACEMENTS = ["inside_unit", "below_unit"] as const;
@@ -494,7 +495,7 @@ export interface FrameSectionSlotConfig {
   max_width: (typeof FRAME_SIZES)[number];
   align: (typeof FRAME_SLOT_ALIGNS)[number];
   card: (typeof FRAME_SLOT_CARDS)[number];
-  padding: (typeof FRAME_SIZES)[number];
+  padding: (typeof FRAME_SLOT_PADDING)[number];
   offset_y: (typeof FRAME_SLOT_OFFSETS)[number];
   allow_section_card: boolean; // false = WARNING surfaced, never silent deletion
   transition: (typeof FRAME_SLOT_TRANSITIONS)[number];
@@ -1349,7 +1350,7 @@ const FRAME_GROUP_SPECS: Record<string, FrameGroupSpec> = {
       max_width: oneOf(FRAME_SIZES),
       align: oneOf(FRAME_SLOT_ALIGNS),
       card: oneOf(FRAME_SLOT_CARDS),
-      padding: oneOf(FRAME_SIZES),
+      padding: oneOf(FRAME_SLOT_PADDING),
       offset_y: oneOf(FRAME_SLOT_OFFSETS),
       allow_section_card: bool,
       transition: oneOf(FRAME_SLOT_TRANSITIONS),
@@ -1564,6 +1565,7 @@ const FRAME_ENUM_LABELS: ReadonlyMap<readonly string[], Readonly<Record<string, 
   // templates.ts above — registering them here is what makes the GENERIC arm
   // say what validateFrameTypography already says.
   [FRAME_SIZES, FRAME_SIZE_LABELS],
+  [FRAME_SLOT_PADDING, { none: "None", ...FRAME_SIZE_LABELS }],
   [FRAME_TYPO_SIZES, FRAME_TYPO_SIZE_LABELS],
 ]);
 
