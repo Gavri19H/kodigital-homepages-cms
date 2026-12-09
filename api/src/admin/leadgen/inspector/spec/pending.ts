@@ -2596,7 +2596,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-defaults/motion/how-parts-appear": theme,
   "part-defaults/motion/change-to-the-next-screen": theme,
   "part-defaults/motion/respect-reduce-motion-on-phones": theme,
-  "part-defaults/motion/btns-5": theme,
   "part-defaults/motion/picked-answer-motion-stored-read-by-question-parts": theme,
 
   // fn-outline
