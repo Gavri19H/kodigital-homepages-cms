@@ -1362,7 +1362,7 @@ function readableOn(ink: string, ...backgrounds: string[]): boolean {
   return backgrounds.every(background => contrastRatioAA(ink, background)?.passes === true);
 }
 
-export interface FramePaletteScope {
+interface FramePaletteScope {
   background?: FunnelTokenRole;
   text?: FunnelTokenRole;
   link?: FunnelTokenRole;
