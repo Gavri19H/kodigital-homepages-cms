@@ -21,8 +21,8 @@ import type { ParsedQuoteRule } from "../../src/public/leadgen/resolver";
 import { normaliseShell, shellTags } from "./normalise";
 import { kvPutCommands, snapshotToSql } from "./seed-sql";
 
-const loopback = "127.0.0.1";
-const dbName = "kodigital-homepages-cms-db";
+export const loopback = "127.0.0.1";
+export const dbName = "kodigital-homepages-cms-db";
 const sides = ["old", "new"] as const;
 type Side = typeof sides[number];
 type Pair<T> = [T, T];
@@ -256,7 +256,7 @@ export function* targetedVisitors(page: Page, needed: Set<string>): Generator<Vi
 interface Reply { bytes: Buffer; type: string; cookie: string }
 type Read = (side: Side, host: string, visitor: Visitor, post?: Record<string, unknown>) => Promise<Reply>;
 
-function localRequest(port: number, host: string, visitor: Visitor, signal: AbortSignal, post?: Record<string, unknown>): Promise<Reply> {
+export function localRequest(port: number, host: string, visitor: Visitor, signal: AbortSignal, post?: Record<string, unknown>): Promise<Reply> {
   return new Promise((ok, fail) => {
     const payload = post === undefined ? undefined : JSON.stringify(post);
     const req = request({
@@ -473,12 +473,12 @@ export async function checkPage(page: Page, dir: string, read: Read, signal?: Ab
   return { comparisons, variants, errors };
 }
 
-interface Build {
+export interface Build {
   side: Side; cwd: string; port: number; state: string; wrangler: string; log: string;
 }
-const wranglerEnv = { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" };
+export const wranglerEnv = { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" };
 
-function seed(build: Build, seedFile: string, kv: ReturnType<typeof kvPutCommands>) {
+export function seed(build: Build, seedFile: string, kv: ReturnType<typeof kvPutCommands>) {
   const fd = openSync(build.log, "wx", 0o600);
   const local = ["--local", "--persist-to", build.state];
   const run = (args: string[], json = false) => execFileSync(build.wrangler, args, {
@@ -500,7 +500,7 @@ function seed(build: Build, seedFile: string, kv: ReturnType<typeof kvPutCommand
 }
 
 // Refuse to probe another conductor's already-listening worker.
-function requireFreePort(port: number): Promise<void> {
+export function requireFreePort(port: number): Promise<void> {
   return new Promise((ok, fail) => {
     const server = createServer();
     server.once("error", fail);
@@ -510,7 +510,7 @@ function requireFreePort(port: number): Promise<void> {
 
 interface Server { build: Build; child: ChildProcess; error?: Error }
 
-function start(build: Build): Server {
+export function start(build: Build): Server {
   const fd = openSync(build.log, "a");
   try {
     const child = spawn(build.wrangler, [
@@ -528,7 +528,7 @@ function start(build: Build): Server {
   }
 }
 
-async function health(server: Server, signal: AbortSignal) {
+export async function health(server: Server, signal: AbortSignal) {
   const deadline = Date.now() + 120_000;
   let last = "";
   while (Date.now() < deadline) {
@@ -549,7 +549,7 @@ async function health(server: Server, signal: AbortSignal) {
   throw new Error(`${server.build.side} /health timed out: ${last} (see ${server.build.log})`);
 }
 
-async function stop(server: Server) {
+export async function stop(server: Server) {
   const pid = server.child.pid;
   if (pid === undefined) return;
   function signalGroup(signal: NodeJS.Signals | 0) {
