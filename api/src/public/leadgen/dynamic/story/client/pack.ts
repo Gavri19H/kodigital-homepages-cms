@@ -2,7 +2,7 @@ import { contrastRatioAA, FUNNEL_TOKEN_ROLES, type FunnelTokenRole, parseHexColo
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynRuntime } from "../../client/hooks";
 import type { ScopedVars } from "../../l1/client/fill";
-import { swipeDirection } from "../../l3/client/slides-core";
+import { pausesWhileTouched, swipeDirection } from "../../l3/client/slides-core";
 import { EVENT_DYN_VARS } from "../../shared/actions";
 import { markRuleHost } from "../../shared/part-rule";
 import { roleColour, storyLookCss } from "./css";
@@ -17,7 +17,7 @@ type StoryPart = LgComponentConfig & {
     photo_motion?: "still" | "slow_zoom";
     visitor_can?: VisitorAction[];
   };
-  dyn?: Record<string, unknown>;
+  dyn?: { show_as?: { pause_while_touched?: boolean } };
 };
 type Caption = { text: string; part: StoryPart };
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
@@ -121,7 +121,40 @@ const barCss = `
 [hidden] [data-lg-story-bar=current]>span,[inert] [data-lg-story-bar=current]>span{animation:none}
 @media (prefers-reduced-motion:reduce){[data-lg-story-bar=current]>span{animation:none}}`;
 
-function followDeck(host: HTMLElement): void {
+function bindBarPause(host: HTMLElement, bars: NodeListOf<HTMLElement>): void {
+  const fills = Array.from(bars, bar => bar.querySelector("span")!);
+  const held = { pointer: false, focus: false };
+  function setHeld(source: keyof typeof held, on: boolean): void {
+    const wasPaused = held.pointer || held.focus;
+    held[source] = on;
+    const paused = held.pointer || held.focus;
+    if (paused === wasPaused) return;
+    fills.forEach((fill, index) => {
+      if (!paused && bars[index]!.dataset.lgStoryBar === "current") {
+        // End the old CSS animation before the stylesheet starts a fresh full dwell.
+        fill.style.animationName = "none";
+        void window.getComputedStyle(fill).animationName;
+        fill.style.animationName = "";
+      }
+      // A visitor can select a different slide while keyboard focus holds the deck.
+      fill.style.animationPlayState = paused ? "paused" : "";
+    });
+  }
+  // Match the shared deck's hold and release events (l3/client/slides.ts:384–405).
+  host.addEventListener("pointerdown", () => setHeld("pointer", true));
+  for (const type of ["pointerup", "pointercancel"]) host.addEventListener(type, () => setHeld("pointer", false));
+  host.addEventListener("focusin", event => {
+    try {
+      if ((event.target as Element).matches?.(":focus-visible") === false) return;
+    } catch { /* Slides treats focus as keyboard focus when the selector is unsupported. */ }
+    setHeld("focus", true);
+  });
+  host.addEventListener("focusout", event => {
+    if (!host.contains(event.relatedTarget as Node | null)) setHeld("focus", false);
+  });
+}
+
+function followDeck(host: HTMLElement, pauseWhileTouched: boolean): void {
   const row = host.querySelector<HTMLElement>("[data-lg-story-bars]");
   if (!row || mountedBars.has(row)) return;
   mountedBars.add(row);
@@ -133,6 +166,7 @@ function followDeck(host: HTMLElement): void {
   }
   const slides = Array.from(host.querySelectorAll<HTMLElement>("[data-lg-story-slide]"));
   const bars = row.querySelectorAll<HTMLElement>("[data-lg-story-bar]");
+  if (pauseWhileTouched) bindBarPause(host, bars);
   const sync = () => {
     const track = slides[0]?.parentElement;
     if (!track?.hasAttribute("data-lg-slide-track")) return;
@@ -242,7 +276,7 @@ runtime.register("story", {
     if (part.props.text_comes === "fades_up_after") fadeCaptionsAfterSlide(host);
     if (part.props.photo_motion === "slow_zoom") zoomPhotos(host);
     if (part.props.visitor_can) bindGestures(host, part.props.visitor_can);
-    if (part.props.story_bars) followDeck(host);
+    if (part.props.story_bars) followDeck(host, pausesWhileTouched(part.dyn?.show_as));
     if (part.props.logo_photo_slides === "shown") copyPhotoLogos(host);
     const elements = host.querySelectorAll<HTMLElement>("[data-lg-story-text]");
     part.props.slides?.forEach(({ text }, i) => {
