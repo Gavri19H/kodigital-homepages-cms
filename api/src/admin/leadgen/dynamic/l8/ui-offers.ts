@@ -21,12 +21,13 @@ const styles = `
 .l8-fields,.l8-group{border:0;padding:0;min-width:0}
 .l8-choice{display:inline-flex;align-items:center;gap:6px}
 #l8-offer [role=status]{overflow-wrap:anywhere}
+.l8-issue{display:block;overflow-wrap:anywhere}
 `;
 
 function shell(c: UiContext, content: string, scripts?: string): string {
   return leadgenPageShell({
-    ...branding(c), activePath: "/admin/leadgen/offers",
-    content: renderLeadgenTabs("offers") + content, styles, scripts,
+    ...branding(c), activePath: offersPath,
+    content: renderLeadgenTabs("product") + content, styles, scripts,
   });
 }
 
@@ -129,10 +130,11 @@ function productCard(products: OfferProduct[], product?: OfferProduct): string {
   </div>`;
 }
 
-function pricePair(key: string, name: string, item?: OfferPriceItem): string {
-  return `<div class="l8-grid" data-l8-price-for="${escapeHtml(key)}">
-    ${money("Price for " + name, "price", item?.price_cents)}
-    ${input("Coupon or price ID for " + name, "item_ref", item?.provider_ref)}
+function pricePair(key: string, name: string, saved?: { index: number; item: OfferPriceItem }): string {
+  const itemIndex = saved ? ` data-l8-saved-item="${saved.index}"` : "";
+  return `<div class="l8-grid" data-l8-price-for="${escapeHtml(key)}"${itemIndex}>
+    ${money("Price for " + name, "price", saved?.item.price_cents)}
+    ${input("Coupon or price ID for " + name, "item_ref", saved?.item.provider_ref)}
   </div>`;
 }
 
@@ -144,7 +146,7 @@ function saleDates(list?: OfferPriceList): string {
 }
 
 function priceListCard(products: OfferProduct[], list?: OfferPriceList): string {
-  const prices = new Map(list?.items.map(item => [item.product, item]));
+  const prices = new Map(list?.items.map((item, index) => [item.product, { item, index }]));
   return `<div class="l8-entry" data-l8-pricelist ${rowAttrs(list)}>
     <div class="l8-grid">
       ${input("List name", "list_name", list?.name)}
@@ -203,6 +205,7 @@ function editor(doc: OfferDoc, payment: string, keys: string): string {
       ${payment}
       ${keys}
       <div class="l8-actions"><button type="submit" class="btn btn-primary">Save offer</button>
+        <span id="l8-offer-status" role="status">${doc.id ? "Saved" : ""}</span>
         ${doc.id ? button("Duplicate offer", "duplicate") : ""}
         ${canArchive ? button("Archive", "archive") : ""}</div>
       ${canArchive ? `<div id="l8-archive-confirm" role="group" aria-labelledby="l8-archive-question" hidden>
@@ -210,7 +213,6 @@ function editor(doc: OfferDoc, payment: string, keys: string): string {
         <div class="l8-actions">${button("Cancel", "cancel-archive")}${button("Confirm archive", "confirm-archive")}</div>
       </div>` : ""}
     </fieldset>
-    <p id="l8-offer-status" role="status">${doc.id ? "Saved" : ""}</p>
   </form>
   <template id="l8-product-template">${productCard([])}</template>
   <template id="l8-pricelist-template">${priceListCard([])}</template>

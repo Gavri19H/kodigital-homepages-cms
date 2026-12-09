@@ -3383,6 +3383,27 @@ export function funnelChromeCss(
       rule(`${scope} .lg-frame-slot--w-s`, { "max-width": cardPanel.widthS }),
       rule(`${scope} .lg-frame-slot--w-m`, { "max-width": cardPanel.widthM }),
       rule(`${scope} .lg-frame-slot--w-l`, { "max-width": cardPanel.widthL }),
+    );
+    if (themedFrame) {
+      const layouts = ":is(.lg-columns,.lg-grid-container)";
+      // A stretched vertical group shares the section's center line. A layout
+      // in a grid cell, placed box or slide takes its width from that part.
+      const stretchGroup = '.lg-stack[data-direction="vertical"][data-align="stretch"]';
+      const insideOtherBox = `.lg-question-card :not(${stretchGroup}) *`;
+      const pageLayout = `.lg-frame-slot .lg-question-card ${layouts}:not(${insideOtherBox})`;
+      out.push(
+        rule(`${scope}.lg-frame:has(${pageLayout})`, { container: "lg-page / inline-size" }),
+        // Measure the frame's content box so a scrollbar or an embedded frame
+        // is accounted for. Equal margins keep the part centered in the slot.
+        `@container lg-page (min-width: ${breakpoints.desktopMin}){` +
+          rule(`${scope} ${pageLayout}`, {
+            width: "100cqi",
+            "margin-inline": "calc(50% - 50cqi)",
+            "box-sizing": "border-box",
+          }) + "}",
+      );
+    }
+    out.push(
       // R7 U12 FIX 3b (conductor ruling, "no double card, both directions"):
       // this class NO LONGER paints a box. The unit-level `.lg-question-card`
       // (base sheet, above) is now the SINGLE SOURCE for the golden card look,

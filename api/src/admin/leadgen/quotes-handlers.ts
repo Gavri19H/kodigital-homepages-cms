@@ -37,6 +37,7 @@ import { CLICKOUT_META_DATASET_RE } from "../../leadgen/clickout-meta";
 // serve/attempt path can never disagree on a variant's page/slot shape), plus
 // the entry-known field-scope validator for slot rules.
 import {
+  fixedSlotSection,
   loadVariantPages,
   validateSlotRuleFieldScope,
   type ResolvedFunnelPage,
@@ -3018,13 +3019,71 @@ async function sharedPageJson(db: D1Database, quote: LeadgenQuoteRow): Promise<R
 // content_version (serve.ts leadgenShellKey/leadgenConfigKey) — so every shared-
 // page write (create, update, delete) bumps the quote's active variants or
 // visitors keep serving the stale composition.
-function bumpQuoteActiveVariants(db: D1Database, quoteId: number): D1PreparedStatement {
+function bumpQuoteActiveVariants(db: D1Database, quoteId: number, checkedVersions: string | null = null): D1PreparedStatement {
+  // Shared and variant saves both bump this NOT NULL counter. Like the clone
+  // id guard, a stale read rolls the whole batch back so it can be revalidated.
+  const increment = checkedVersions === null ? "content_version + 1"
+    : `CASE WHEN content_version = json_extract(?, '$."' || id || '"') THEN content_version + 1 END`;
   return db
     .prepare(
-      `UPDATE leadgen_funnel_variants SET content_version = content_version + 1
+      `UPDATE leadgen_funnel_variants SET content_version = ${increment}
          WHERE status = 'active' AND funnel_id IN (SELECT id FROM leadgen_funnels WHERE quote_id = ?)`,
     )
-    .bind(quoteId);
+    .bind(...(checkedVersions === null ? [] : [checkedVersions]), quoteId);
+}
+
+async function retryChangedPagePlan(c: AdminContext, save: () => Promise<Response>): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await save();
+    } catch (error) {
+      const message = error instanceof Error ? `${error.message} ${error.cause ?? ""}` : String(error);
+      if (!/NOT NULL constraint failed: leadgen_funnel_variants\.content_version\b/.test(message)) throw error;
+      if (attempt === 2) return c.json({ error: "The pages changed while you were saving. Please try again." }, 409);
+    }
+  }
+}
+
+// Compare only the placements being saved with the opposite side's first page(s).
+// The stored candidate supplies the section name for either direction of the edit.
+function firstPageOverlapFields(proposedFixedIds: readonly number[], oppositePages: readonly (ResolvedFunnelPage | undefined)[]): FieldErrors {
+  const ids = new Set(proposedFixedIds);
+  const fields: FieldErrors = {};
+  let count = 0;
+  for (const page of oppositePages) {
+    for (const slot of page?.slots ?? []) {
+      const section = fixedSlotSection(slot);
+      if (section && ids.delete(section.id)) {
+        fields[`sections.overlap.${++count}`] =
+          `Visitors would see '${section.section_name}' twice. Keep it fixed on either the Shared first page or page 1 of the funnel.`;
+      }
+    }
+  }
+  return fields;
+}
+
+function preparedFixedIds(slots: readonly PreparedSlot[]): number[] {
+  return slots.flatMap(slot =>
+    slot.rulesJson === null && slot.abAllocationsJson === null && slot.candidateSectionIds.length === 1
+      ? slot.candidateSectionIds : []);
+}
+
+async function checkSharedPagePlacements(db: D1Database, quoteId: number, fixedIds: number[]) {
+  if (fixedIds.length === 0) return { fields: {}, versions: null };
+  // Read every active revision in one hop. Only open a variant's page tree if
+  // it contains a proposed section, so ordinary saves skip the page/slot reads.
+  const { results: variants } = await db.prepare(`
+    SELECT v.id, v.content_version, EXISTS (
+      SELECT 1 FROM leadgen_funnel_variant_sections p WHERE p.variant_id = v.id
+        AND p.section_id IN (SELECT value FROM json_each(?))
+    ) AS has_candidate
+    FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id
+    WHERE f.quote_id = ? AND v.status = 'active' ORDER BY v.variant_label, v.id
+  `).bind(JSON.stringify(fixedIds), quoteId).all<{ id: number; content_version: number; has_candidate: number }>();
+  const firstPages = await Promise.all(variants.filter(v => v.has_candidate).map(async variant =>
+    (await loadVariantPages(db, variant.id))[0]));
+  const versions = JSON.stringify(Object.fromEntries(variants.map(v => [v.id, v.content_version])));
+  return { fields: firstPageOverlapFields(fixedIds, firstPages), versions };
 }
 
 // GET /quotes/:id/shared-page — the quote's shared first page (or null).
@@ -3038,6 +3097,10 @@ export async function getSharedPageHandler(c: AdminContext): Promise<Response> {
 // at most one per quote; the schema permits more, the API refuses a second).
 // Optional `sections` seeds the page's section list (validated + uniqueness).
 export async function createSharedPageHandler(c: AdminContext): Promise<Response> {
+  return retryChangedPagePlan(c, () => createSharedPage(c));
+}
+
+async function createSharedPage(c: AdminContext): Promise<Response> {
   const quote = await resolveQuoteRow(c.env.DB, c.req.param("id") ?? "");
   if (quote === null) return c.json({ error: "Not Found" }, 404);
   if ((await readSharedPageRow(c.env.DB, quote.id)) !== null) {
@@ -3047,10 +3110,14 @@ export async function createSharedPageHandler(c: AdminContext): Promise<Response
   const name = trimmedString(body["name"]);
 
   let sectionItems: SectionOrderItem[] = [];
+  let checkedVersions: string | null = null;
   if (body["sections"] !== undefined) {
     const resolved = await resolveSectionOrder(c.env.DB, quote, body["sections"]);
     if (Object.keys(resolved.errors).length > 0) return c.json({ error: "Validation failed", fields: resolved.errors }, 400);
     sectionItems = resolved.items;
+    const check = await checkSharedPagePlacements(c.env.DB, quote.id, sectionItems.map(item => item.section_id));
+    if (Object.keys(check.fields).length) return c.json({ error: "Validation failed", fields: check.fields }, 400);
+    checkedVersions = check.versions;
   }
 
   const pagePublicId = mintPublicId("funnel_page");
@@ -3068,7 +3135,7 @@ export async function createSharedPageHandler(c: AdminContext): Promise<Response
     );
   }
   // T11: a new shared page joins every active variant's plan — same bump as the PUT.
-  statements.push(bumpQuoteActiveVariants(c.env.DB, quote.id));
+  statements.push(bumpQuoteActiveVariants(c.env.DB, quote.id, checkedVersions));
   await c.env.DB.batch(statements);
   await leadgenPublicChange(c.env, executionContext(c), { quoteIds: [quote.id], reason: "leadgen.shared-page.create" });
   return c.json({ shared_page: await sharedPageJson(c.env.DB, quote) }, 201);
@@ -3078,6 +3145,10 @@ export async function createSharedPageHandler(c: AdminContext): Promise<Response
 // order (add/remove/reorder in one atomic operation). Creates the page if it
 // does not exist yet (idempotent authoring).
 export async function updateSharedPageHandler(c: AdminContext): Promise<Response> {
+  return retryChangedPagePlan(c, () => updateSharedPage(c));
+}
+
+async function updateSharedPage(c: AdminContext): Promise<Response> {
   const quote = await resolveQuoteRow(c.env.DB, c.req.param("id") ?? "");
   if (quote === null) return c.json({ error: "Not Found" }, 404);
   const body = await readJsonBody(c);
@@ -3114,6 +3185,13 @@ export async function updateSharedPageHandler(c: AdminContext): Promise<Response
     const prep = await preparePages(c.env.DB, quote, [{ name: name ?? existing?.name ?? null, slots: body["slots"] }], oldShared);
     if (Object.keys(prep.errors).length > 0) return c.json({ error: "Validation failed", fields: prep.errors }, 400);
     preparedSharedSlots = prep.pages[0]?.slots ?? [];
+  }
+  let checkedVersions: string | null = null;
+  if (sectionsProvided || slotsProvided) {
+    const fixedIds = sectionsProvided ? sectionItems.map(item => item.section_id) : preparedFixedIds(preparedSharedSlots);
+    const check = await checkSharedPagePlacements(c.env.DB, quote.id, fixedIds);
+    if (Object.keys(check.fields).length) return c.json({ error: "Validation failed", fields: check.fields }, 400);
+    checkedVersions = check.versions;
   }
 
   const statements: D1PreparedStatement[] = [];
@@ -3182,7 +3260,7 @@ export async function updateSharedPageHandler(c: AdminContext): Promise<Response
   // plan change must bump the quote's active variants or visitors keep serving the
   // stale composition. Bump like the sibling mutating verbs (putVariantHandler).
   if (sectionsProvided || slotsProvided) {
-    statements.push(bumpQuoteActiveVariants(c.env.DB, quote.id));
+    statements.push(bumpQuoteActiveVariants(c.env.DB, quote.id, checkedVersions));
   }
   if (statements.length > 0) {
     await c.env.DB.batch(statements);
@@ -4277,6 +4355,10 @@ function pushPageCloneStatements(
 }
 
 export async function putVariantHandler(c: AdminContext): Promise<Response> {
+  return retryChangedPagePlan(c, () => putVariant(c));
+}
+
+async function putVariant(c: AdminContext): Promise<Response> {
   const variant = await resolveVariantRow(c.env.DB, c.req.param("id") ?? "");
   if (variant === null) return c.json({ error: "Not Found" }, 404);
   const body = await readJsonBody(c);
@@ -4488,7 +4570,7 @@ export async function putVariantHandler(c: AdminContext): Promise<Response> {
     preparedPages = prep.pages;
   }
 
-  // OWNER RULING (2026-08-09) — section uniqueness is NOT enforced any more.
+  // OWNER RULING (2026-08-09) — funnel-wide section uniqueness is retired.
   // The rule was "a section can appear once per funnel". The owner's words:
   // "if I put 3 sections in the same page - to not allowed to use one of them
   // is absurd, if for a certain user we showed in this page one section, and
@@ -4500,7 +4582,21 @@ export async function putVariantHandler(c: AdminContext): Promise<Response> {
   // builder (the board keeps a refused section in its unsaved model). Storage
   // allows it: the only uniqueness the schema has is (variant_id, position) /
   // (quote_id, position), never section_id.
-
+  let checkedVersion: number | null = null;
+  if ((pagesProvided || sectionsProvided) && variant.status === "active" && Object.keys(errors).length === 0) {
+    // A flat variant save wraps each section in its own page at its stored position.
+    const fixedIds = pagesProvided ? preparedFixedIds(preparedPages[0]?.slots ?? [])
+      : sectionItems.filter(item => item.position === 0).map(item => item.section_id);
+    if (fixedIds.length > 0) {
+      const sharedPages = await loadSharedPages(c.env.DB, owner.quote.id).catch((err: unknown) => {
+        // Before migration 0047 the pages have no quote owner, so there is no shared page.
+        if (/no such column: (?:\w+\.)?quote_id\b/i.test(String(err))) return [];
+        throw err;
+      });
+      Object.assign(errors, firstPageOverlapFields(fixedIds, [sharedPages[0]]));
+      checkedVersion = variant.content_version;
+    }
+  }
 
   // --- funnel rules (§15.5 replace-set) -------------------------------------
   const rulesProvided = body["rules"] !== undefined;
@@ -4615,12 +4711,13 @@ export async function putVariantHandler(c: AdminContext): Promise<Response> {
       `UPDATE leadgen_funnel_variants SET
          variant_label = ?, traffic_allocation_bp = ?, funnel_design_id = ?, auction_id = ?,
          lander_enabled = ?, lander_headline = ?, lander_subheadline = ?, lander_body_json = ?,
-         lander_hero_media_url = ?, lander_cta_json = ?, content_version = content_version + 1
+         lander_hero_media_url = ?, lander_cta_json = ?, content_version = ${checkedVersion === null
+           ? "content_version + 1" : "CASE WHEN content_version = ? THEN content_version + 1 END"}
        WHERE id = ?`,
     ).bind(
       variantLabel, trafficBp, designId, auctionId,
       landerEnabled, landerHeadline, landerSub, landerBody,
-      landerHeroUrl, landerCta, variant.id,
+      landerHeroUrl, landerCta, ...(checkedVersion === null ? [] : [checkedVersion]), variant.id,
     ),
   ];
   // Rework M5: only touch frame_template_id when the caller set it (the column
