@@ -18,6 +18,13 @@ function existing(
   return { kind: "scalar", owner: "part", path, key: `existing:${path} (${source})`, ...options };
 }
 
+// Every control the Button action editor draws: the action, its settings and the icon.
+const actionRows = [
+  "on-tap", "screen", "link-on-iphone", "link-on-android", "link-elsewhere-required", "open-in", "pop-up", "price-list",
+  "also-close-the-pop-up", "then-open-a-pop-up", "part-to-scroll-to", "hidden-answer-to-copy", "value-to-copy",
+  "label-after-copying", "hide-the-button-when-there-is-nothing-to-copy", "then-go-to", "icon", "icon-position",
+];
+
 const bindings: Record<ControlId, Binding> = {
   ...std("part-button"),
   [control("label")]: existing("props.label", "ui-section-studio.ts:2889", { absentOption: "" }),
@@ -74,6 +81,13 @@ const bindings: Record<ControlId, Binding> = {
   [control("colour")]: existing("design_overrides.buttonBackground", "components/presets.ts:4619", {
     colour: "theme-role", absentOption: "Theme: Button",
   }),
+  // dynamic/l4/button-inspector.ts (the Studio's Button action editor) collects only the chosen
+  // action, keeps its icon, checks the required fallback link and reconciles copy_secret.
+  // In this editor it moves each field into its catalogue row (intoRows).
+  [control("on-tap")]: {
+    kind: "widget", owner: "part", widget: "dyn-group", config: { groupKey: "button_action" },
+    covers: actionRows.map(control), owns: ["props.dyn.button_action", "props.dyn.copy_secret"],
+  },
   [control("look-for-the-whole-funnel")]: { kind: "action", action: "look-funnel-default" },
   [control("when-it-turns-on")]: {
     kind: "scalar", owner: "part", path: "props.dyn.motion.turns", key: "K7b-01", seed: "drawn",
@@ -96,36 +110,12 @@ const bindings: Record<ControlId, Binding> = {
   },
 };
 
-// button-inspector.ts:409–457 collects only the selected action, keeps its icon,
-// checks the required fallback link and reconciles copy_secret with the action.
-const actionAdapter = "Needs adapter in button-inspector.ts.";
-const actionPicker = `The chosen action supplies the destination list and clears its previous destination. ${actionAdapter}`;
-const links = `Device links must switch together and show the missing fallback at Link elsewhere. ${actionAdapter}`;
-const copy = `The copy action switches between text with picked variables and a hidden answer. ${actionAdapter}`;
 const pendingReasons: Record<ControlId, string> = {
-  [control("icon")]: `More icons… opens a picker. Saving an icon requires its name, position and action. ${actionAdapter}`,
-  [control("icon-position")]: `The position is valid only alongside a selected icon and action. ${actionAdapter}`,
   [control("saved-looks")]: "The Studio has no registered handlers for applying and saving a Button look.",
   [control("shadow")]: "The Button has no independent shadow override. Its look supplies the shadow.",
   [control("alignment")]: "Section validation rejects layout.align on a ContinueButton.",
   [control("height")]: "Custom height needs the pixel measurement from dragging the edge. It has no fixed chip value.",
   [control("side-by-side-with-the-next-part")]: "Section validation rejects layout.row on a ContinueButton. Pairing also edits its neighbour.",
-  [control("on-tap")]: `Changing the action must clear its previous fields and retain its icon. ${actionAdapter}`,
-  [control("screen")]: actionPicker,
-  [control("link-on-iphone")]: links,
-  [control("link-on-android")]: links,
-  [control("link-elsewhere-required")]: links,
-  [control("open-in")]: `Switching to the same tab must also clear the follow-up screen. ${actionAdapter}`,
-  [control("pop-up")]: actionPicker,
-  [control("price-list")]: actionPicker,
-  [control("also-close-the-pop-up")]: `Only the price-list action may retain this choice. ${actionAdapter}`,
-  [control("then-open-a-pop-up")]: `Choosing a follow-up pop-up must clear the follow-up screen. ${actionAdapter}`,
-  [control("part-to-scroll-to")]: actionPicker,
-  [control("hidden-answer-to-copy")]: copy,
-  [control("value-to-copy")]: copy,
-  [control("label-after-copying")]: `Only the copy action may retain this label. ${actionAdapter}`,
-  [control("hide-the-button-when-there-is-nothing-to-copy")]: `Only the copy action may retain this choice. ${actionAdapter}`,
-  [control("then-go-to")]: `The follow-up screen depends on the action, link tab and follow-up pop-up. ${actionAdapter}`,
   [control("can-be-tapped")]: "A section scalar on continue_timing.mode leaves stale timing fields on a switch and an invalid object on reset. The timing must be replaced or cleared together.",
 };
 

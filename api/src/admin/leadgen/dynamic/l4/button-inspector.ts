@@ -81,12 +81,33 @@ function html(): string {
   </div>`;
 }
 
+// The catalogue's "On tap" wording and order (catalogue entry part-button, Action tab).
+const tapOrder: readonly ButtonDo[] = ["continue", "skip", "go_to", "link", "copy", "popup_open", "popup_close", "price_list", "scroll"];
+const tapLabels: Record<ButtonDo, string> = {
+  continue: "Go to the next screen",
+  skip: "Skip a screen",
+  go_to: "Go to a chosen screen",
+  link: "Open a link",
+  copy: "Copy a value",
+  popup_open: "Open a pop-up",
+  popup_close: "Close the pop-up",
+  price_list: "Apply a price list",
+  scroll: "Scroll to a part",
+};
+// The catalogue's Icon chips that name a stored icon. "Arrow →" has no icon yet.
+const iconChips: Record<string, string> = { None: "", Lock: "lock", Check: "check", "App Store": "apple", "Google Play": "google-play" };
+const moreIcons = "More icons…";
+
 const script = String.raw`(function () {
   var key = '${L4_KEYS.action}';
   var secretKey = '${L4_KEYS.secret}';
   var devices = ['ios', 'android', 'other'];
   var thenDos = ${JSON.stringify(THEN_DOS)};
   var noPrices = 'No price lists found \u2014 add an extra price list to the product offer first.';
+  var tapOrder = ${JSON.stringify(tapOrder)};
+  var tapLabels = ${JSON.stringify(tapLabels)};
+  var iconChips = ${JSON.stringify(iconChips)};
+  var moreIcons = ${JSON.stringify(moreIcons)};
 
   function message(note, text) {
     note.textContent = text;
@@ -103,7 +124,7 @@ const script = String.raw`(function () {
   function fillChoices(pick, choices, selected, missingInPreview) {
     var select = pick.select;
     select.textContent = '';
-    appendOption(select, '', pick.optional ? 'None' : 'Choose a ' + pick.noun);
+    appendOption(select, '', pick.none || (pick.optional ? 'None' : 'Choose a ' + pick.noun));
     choices.forEach(function (choice) { appendOption(select, choice.value, choice.label); });
     if (selected && !choices.some(function (choice) { return choice.value === selected; })) {
       var saved = appendOption(select, selected, 'Saved ' + pick.noun + (missingInPreview ? ' (unavailable in this preview)' : ''));
@@ -135,7 +156,14 @@ const script = String.raw`(function () {
   }
 
   function bind(root) {
-    function field(name) { return root.querySelector('[data-l4="' + name + '"]'); }
+    // Resolved once: the new editor moves some of these fields into their own rows.
+    var fields = {};
+    Array.prototype.forEach.call(root.querySelectorAll('[data-l4]'), function (el) {
+      var name = el.getAttribute('data-l4');
+      if (!fields[name]) fields[name] = el;
+    });
+    function field(name) { return fields[name] || null; }
+    var linkError = root.querySelector('#l4-link-error');
     var action = field('action');
     var icon = field('icon');
     var before = root.querySelector('[data-l4="icon-place"][value="left"]');
@@ -164,8 +192,10 @@ const script = String.raw`(function () {
     var secretHint = root.querySelector('[data-l4-secret-hint]');
     function showCopyValue() {
       copyValue.hidden = !!picks.copy.select.value;
+      syncRows();
     }
     var revision = 0;
+    var rows = null;
 
     function showContinueNotice(node) {
       var dyn = node.props && node.props.dyn;
@@ -245,6 +275,7 @@ const script = String.raw`(function () {
     function showThen(quote, shared) {
       var block = root.querySelector('[data-l4-then]');
       block.hidden = !thenAllowed();
+      syncRows();
       var request = ++thenRevision;
       if ((block.hidden && action.value !== 'price_list') || shared || !quote.id) return;
       fetch('/api/admin/leadgen/dyn/screens?quote_id=' + encodeURIComponent(quote.id)).then(function (response) {
@@ -283,6 +314,7 @@ const script = String.raw`(function () {
       Array.prototype.forEach.call(root.querySelectorAll('[data-l4-fields]'), function (block) {
         block.hidden = block.getAttribute('data-l4-fields') !== kind;
       });
+      syncRows();
       if (kind === 'link') readLinks();
       var quote = syncQuote();
       var pick = picks[kind];
@@ -333,6 +365,7 @@ const script = String.raw`(function () {
 
     function showPosition() {
       root.querySelector('[data-l4-icon-position]').hidden = !icon.value;
+      syncRows();
     }
 
     function readLinks() {
@@ -348,7 +381,7 @@ const script = String.raw`(function () {
       });
       var error = '';
       if (invalid) error = !links.other ? 'Enter a link for other devices.' : 'Enter an HTTPS address or a site path starting with a single slash.';
-      message(root.querySelector('#l4-link-error'), error);
+      message(linkError, error);
       return { links: links, valid: !invalid };
     }
 
@@ -377,6 +410,136 @@ const script = String.raw`(function () {
       if (!previous.hadProps && !Object.keys(node.props).length) delete node.props;
     }
 
+    // The new editor (inspector/spec/parts-button.ts) draws each setting as its
+    // own catalogue row. Move the live field into that row, labelled by the row;
+    // show the row only while its Studio block is shown. Collect is unchanged.
+    function intoRows(panel) {
+      var base = 'part-button/action/settings-for-the-chosen-action/';
+      var found = { list: [], more: false };
+      var host = root.closest('[data-insp-control]');
+      var hostId = host && host.getAttribute('data-insp-control');
+      // Only the rows this binding covers.
+      function row(id) {
+        var target = panel.querySelector('[data-insp-control="' + (id.indexOf('/') === -1 ? base + id : id) + '"]');
+        return target && hostId && target.getAttribute('data-insp-covered-by') === hostId ? target : null;
+      }
+      function caption(target) {
+        var label = target.querySelector('.form-label');
+        return label ? label.textContent.trim() : '';
+      }
+      function place(id, elements, shownBy, control) {
+        var target = row(id);
+        if (!target) return null;
+        var name = caption(target);
+        var main = control || elements[0];
+        Array.prototype.forEach.call(target.querySelectorAll('[data-insp-input]'), function (drawn) {
+          var hint = drawn.getAttribute('placeholder');
+          if (hint && main.tagName === 'INPUT' && !main.getAttribute('placeholder')) main.setAttribute('placeholder', hint);
+          var host = drawn.closest('.lg-insp-toggle') || drawn;
+          host.parentNode.removeChild(host);
+        });
+        var label = main.id && root.querySelector('label[for="' + main.id + '"]');
+        if (label) label.parentNode.removeChild(label);
+        if (main.tagName !== 'LABEL') main.setAttribute('aria-label', name);
+        else main.querySelector('input').setAttribute('aria-label', name);
+        elements.forEach(function (el) { target.appendChild(el); });
+        found.list.push({ row: target, shownBy: shownBy });
+        return target;
+      }
+      function chips(id, onpick) {
+        var target = row(id);
+        if (!target) return null;
+        Array.prototype.forEach.call(target.querySelectorAll('[data-insp-option]'), function (button) {
+          button.addEventListener('click', function () { onpick(button.getAttribute('data-insp-option')); });
+        });
+        return target;
+      }
+      function block(kind) { return root.querySelector('[data-l4-fields="' + kind + '"]'); }
+      var label = root.querySelector('label[for="' + action.id + '"]');
+      if (label) label.parentNode.removeChild(label);
+      action.setAttribute('aria-label', (host && caption(host)) || 'On tap');
+      tapOrder.forEach(function (value) {
+        var option = action.querySelector('option[value="' + value + '"]');
+        if (!option) return;
+        option.textContent = tapLabels[value];
+        action.appendChild(option);
+      });
+      var copy = block('copy');
+      var prices = block('price_list');
+      var link = block('link');
+      place('screen', [picks.go_to.select], [block('go_to')]);
+      place('link-on-iphone', [field('link-ios')], [link]);
+      place('link-on-android', [field('link-android')], [link]);
+      place('link-elsewhere-required', [field('link-other'), linkError], [link]);
+      found.openIn = chips(base + 'open-in', function (choice) {
+        newTab.checked = choice === 'New tab';
+        showThen(syncQuote());
+      });
+      if (found.openIn) {
+        newTab.closest('label').hidden = true;
+        found.list.push({ row: found.openIn, shownBy: [link] });
+      }
+      place('pop-up', [picks.popup_open.select], [block('popup_open')]);
+      place('price-list', [picks.price_list.select], [prices]);
+      place('also-close-the-pop-up', [field('price-close').closest('label')], [prices]);
+      place('then-open-a-pop-up', [thenPopup.select], [prices]);
+      place('part-to-scroll-to', [partPick.select], [block('scroll')]);
+      place('hidden-answer-to-copy', [picks.copy.select, secretHint], [copy]);
+      if (place('value-to-copy', [copyValue], [copy, copyValue], copyText)) {
+        // Outside the widget slot the picker resolves its target document-wide; the Studio island keeps the literal ID.
+        copyText.setAttribute('id', 'lg-insp-l4-copy-text');
+        variable.setAttribute('data-dyn-var-target', 'lg-insp-l4-copy-text');
+      }
+      place('label-after-copying', [field('copied-label')], [copy]);
+      place('hide-the-button-when-there-is-nothing-to-copy', [field('copy-hide-empty').closest('label')], [copy]);
+      if (place('then-go-to', [thenPick.select], [root.querySelector('[data-l4-then]')])) thenPick.none = 'Stay here';
+      found.icon = place('part-button/content/icon', [icon], []);
+      if (found.icon) {
+        Array.prototype.forEach.call(found.icon.querySelectorAll('[data-insp-option]'), function (button) {
+          var choice = button.getAttribute('data-insp-option');
+          if (own(iconChips, choice) || choice === moreIcons) return;
+          button.disabled = true;
+          button.title = 'This icon is not available yet.';
+        });
+        chips('part-button/content/icon', function (choice) {
+          found.more = choice === moreIcons;
+          if (!found.more) icon.value = iconChips[choice];
+          showPosition();
+        });
+      }
+      var position = root.querySelector('[data-l4-icon-position]');
+      found.position = chips('part-button/content/icon-position', function (choice) {
+        after.checked = choice === 'After the label';
+        before.checked = !after.checked;
+        syncRows();
+      });
+      if (found.position) {
+        Array.prototype.forEach.call(position.querySelectorAll('label'), function (choice) { choice.hidden = true; });
+        found.list.push({ row: found.position, shownBy: [position] });
+      }
+      return found;
+    }
+    function own(object, name) { return Object.prototype.hasOwnProperty.call(object, name); }
+    function press(target, choice) {
+      if (!target) return;
+      Array.prototype.forEach.call(target.querySelectorAll('[data-insp-option]'), function (button) {
+        button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option') === choice));
+      });
+    }
+    function syncRows() {
+      if (!rows) return;
+      rows.list.forEach(function (item) {
+        item.row.hidden = item.shownBy.some(function (el) { return !el || el.hidden; });
+      });
+      press(rows.openIn, newTab.checked ? 'New tab' : 'Same tab');
+      press(rows.position, after.checked ? 'After the label' : 'Before the label');
+      var chip = '';
+      Object.keys(iconChips).forEach(function (choice) { if (iconChips[choice] === icon.value) chip = choice; });
+      if (rows.more || (icon.value && !chip)) chip = moreIcons;
+      press(rows.icon, chip);
+      if (rows.icon) icon.hidden = chip !== moreIcons;
+    }
+
     function populate(node) {
       editing = node;
       var dyn = (node.props && node.props.dyn) || {};
@@ -402,8 +565,10 @@ const script = String.raw`(function () {
       after.checked = !!value.icon && value.icon.place === 'right';
       before.checked = !after.checked;
       showPosition();
+      if (rows) rows.more = false;
       showAction();
       showContinueNotice(node);
+      syncRows();
     }
 
     function collect(node) {
@@ -468,9 +633,12 @@ const script = String.raw`(function () {
     newTab.addEventListener('change', function () { showThen(syncQuote()); });
     thenPopup.select.addEventListener('change', function () {
       root.querySelector('[data-l4-then]').hidden = !thenAllowed();
+      syncRows();
     });
     if (frameQuote) frameQuote.addEventListener('change', showAction);
     variable.addEventListener('click', syncQuote);
+    var panel = root.closest && root.closest('[data-insp-widget-slot]') && root.closest('[data-insp-entry]');
+    if (panel) rows = intoRows(panel);
     return { populate: populate, collect: collect };
   }
 
