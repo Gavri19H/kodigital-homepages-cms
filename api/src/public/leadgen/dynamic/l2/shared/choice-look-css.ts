@@ -4,13 +4,15 @@ import type { ChoiceLook as BaseChoiceLook } from "./types";
 // that read L2_KEYS build byte-identical.
 export const CHOICE_LOOK_KEY = "choice_look";
 
-// Pick motion (K5a-08/K5a-09) and the lookup box fill (K5b-27, behaviour in lane 5b): one group.
+// Answer motion stays on the part, including address lookup box fill (K5b-27).
 export const ANSWER_MOTION_KEY = "answer_motion";
 export const PICK_PLAY = "data-l2-play";
 export interface AnswerMotion {
   picked?: "none" | "pop" | "tick_draws" | "glow" | "zoom_the_photo";
   ticked?: "none" | "tick_draws" | "pop";
   lookup_fills_boxes?: "none" | "one_by_one" | "fade";
+  wrong?: "none" | "shake";
+  list_opens?: "none" | "slide_down" | "fade";
 }
 
 export type AnswerLook = "list_circles" | "picture_right" | "list_ticks" | "side_by_side" | "stacked" | "big_cards" | "pills";
@@ -150,6 +152,30 @@ ${fallbackTick}{inset-block-start:.2em;inset-inline-end:.2em;width:1.15em;height
 ${tickBox}::after{inset:0;background:transparent}
 ${tickBox}[role="switch"]::after{inset-inline-end:50%}
 ${draw} ${button} > ${mark},${draw}[data-l2-look="list_ticks"] ${button}::before{animation:lg-l2-pick-draw ${time} ease-out}
+}
+`;
+}
+
+export function listOpenCss(): string {
+  // The plain dropdown is the select. Searchable and vehicle dropdowns wrap it.
+  const select = (value: string) => {
+    const part = `[data-l2-list-opens="${value}"]`;
+    return `select.lg-dropdown:is(${part},${part} *)`;
+  };
+  const slide = select("slide_down");
+  const fade = select("fade");
+  const active = `:is(${slide},${fade})`;
+  const time = "var(--lg-dyn-motion-ms,var(--lg-transition-step))";
+  return `
+@media (prefers-reduced-motion:no-preference){
+@supports (appearance:base-select) and selector(select::picker(select):popover-open){
+${active},${active}::picker(select){appearance:base-select}
+${active}::picker-icon{display:none}
+${slide}::picker(select):popover-open{animation:lg-l2-list-slide ${time} ease-out}
+${fade}::picker(select):popover-open{animation:lg-l2-list-fade ${time} ease-out}
+@keyframes lg-l2-list-slide{from{translate:0 -.5rem}to{translate:0 0}}
+@keyframes lg-l2-list-fade{from{opacity:0}to{opacity:1}}
+}
 }
 `;
 }

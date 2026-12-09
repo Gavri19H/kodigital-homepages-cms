@@ -77,7 +77,11 @@ it("registers a single answer_motion group on l2-choice", () => {
   const groups = dynOptionGroups().filter(g => g.key === "answer_motion");
   expect(groups).toHaveLength(1);
   expect(groups[0]!.packs).toEqual(["l2-choice"]);
-  expect(new Set(groups[0]!.forTypes)).toEqual(new Set(parts.map(p => p.type)));
+  expect(new Set(groups[0]!.forTypes)).toEqual(new Set([ // contract K5a-10/K5a-18, L5a-07
+    ...parts.map(p => p.type), "DropdownQuestion", "SearchableDropdownQuestion", "FreeTextQuestion",
+    "NumberInputQuestion", "CurrencyInputQuestion", "EmailInputQuestion", "PhoneInputQuestion",
+    "DateQuestion", "ZIPInputQuestion", "NameFieldsGroup", "QuestionGrid",
+  ]));
 });
 
 it.each(parts)("validates, projects and marks every authored motion on $name", p => {

@@ -2,7 +2,7 @@ import { readVehicleSource } from "../../../../leadgen/vehicles/props";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { isChoiceType, L2_LABEL_TYPES } from "./shared/answer-label";
 import { ANSWER_MOTION_KEY, CHOICE_LOOK_KEY, choiceLookAttribute, choiceLookCss, type AnswerLook, type AnswerMotion, type ChoiceLook } from "./shared/choice-look-css";
-import { L2_CHOICE_TYPES, L2_KEYS } from "./shared/types";
+import { L2_KEYS } from "./shared/types";
 
 export type { ChoiceLook };
 
@@ -118,6 +118,10 @@ function hasTickBox(node: Record<string, unknown>): boolean {
   return isRecord(dyn) && Object.hasOwn(dyn, L2_KEYS.tickBox);
 }
 
+const ANSWER_MOTION_TYPES: readonly string[] = [
+  ...L2_LABEL_TYPES.filter(type => type !== "NumberRangeQuestion"), "NameFieldsGroup", "QuestionGrid",
+];
+
 function acceptsPicked(node: Record<string, unknown>, value: unknown): value is NonNullable<AnswerMotion["picked"]> {
   if (node.type === "TwoButtonYesNo") {
     return !hasTickBox(node) && (value === "none" || value === "pop" || value === "glow");
@@ -136,7 +140,7 @@ function readAnswerMotion(raw: unknown, node: Record<string, unknown>, issues: D
     return undefined;
   }
   const motion: AnswerMotion = {};
-  const { picked, ticked, lookup_fills_boxes } = raw;
+  const { picked, ticked, lookup_fills_boxes, wrong, list_opens } = raw;
   if (picked !== undefined) {
     if (acceptsPicked(node, picked)) motion.picked = picked;
     else bad("picked", "Choose a picked-answer motion available on this part.");
@@ -153,8 +157,23 @@ function readAnswerMotion(raw: unknown, node: Record<string, unknown>, issues: D
     }
     else bad("lookup_fills_boxes", "Choose None, One by one or Fade.");
   }
+  if (wrong !== undefined) {
+    if (typeof node.type !== "string" || !ANSWER_MOTION_TYPES.includes(node.type) ||
+        (node.type === "TwoButtonYesNo" && !hasTickBox(node))) {
+      bad("wrong", "This part has no wrong-answer motion.");
+    } else if (wrong === "none" || wrong === "shake") motion.wrong = wrong;
+    else bad("wrong", "Choose None or Shake.");
+  }
+  if (list_opens !== undefined) {
+    if (node.type !== "DropdownQuestion" && node.type !== "SearchableDropdownQuestion") {
+      bad("list_opens", "List opening motion is for dropdown questions only.");
+    } else if (list_opens === "none" || list_opens === "slide_down" || list_opens === "fade") motion.list_opens = list_opens;
+    else bad("list_opens", "Choose None, Slide down or Fade.");
+  }
   for (const key of Object.keys(raw)) {
-    if (key !== "picked" && key !== "ticked" && key !== "lookup_fills_boxes") bad(key, "This answer motion setting does not exist.");
+    if (!["picked", "ticked", "lookup_fills_boxes", "wrong", "list_opens"].includes(key)) {
+      bad(key, "This answer motion setting does not exist.");
+    }
   }
   if (!Object.keys(motion).length) {
     if (!issues.length) bad("", "Choose at least one answer motion or clear it.");
@@ -166,7 +185,7 @@ function readAnswerMotion(raw: unknown, node: Record<string, unknown>, issues: D
 groups.push({
   lane: "l2",
   key: ANSWER_MOTION_KEY,
-  forTypes: [...L2_CHOICE_TYPES, "TwoButtonYesNo", "AddressAutocompleteQuestion"],
+  forTypes: ANSWER_MOTION_TYPES,
   packs: ["l2-choice"],
   validate(value, node) {
     const issues: DynIssue[] = [];
@@ -179,6 +198,8 @@ groups.push({
     return {
       ...(motion?.picked && { "data-l2-picked": motion.picked }),
       ...(motion?.ticked && { "data-l2-ticked": motion.ticked }),
+      ...(motion?.wrong === "shake" && { "data-l2-wrong": motion.wrong }),
+      ...(motion?.list_opens && { "data-l2-list-opens": motion.list_opens }),
     };
   },
 });

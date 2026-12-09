@@ -1,10 +1,10 @@
-import { CHOICE_SEL, SELECTED_CLASS } from "../../../runtime/render";
+import { CHOICE_SEL, QUESTION_SEL, SECTION_SEL, SELECTED_CLASS } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks } from "../../client/hooks";
 import { isChoiceType } from "../shared/answer-label";
 import {
   ANSWER_BUTTONS, ANSWER_GAP, ANSWER_INDEX, ANSWER_MOTION_KEY, answerRevealCss, CHOICE_LOOK_KEY,
-  choiceLookAttribute, choiceLookCss, PICK_PLAY, pickMotionCss, type AnswerMotion, type ChoiceLook,
+  choiceLookAttribute, choiceLookCss, listOpenCss, PICK_PLAY, pickMotionCss, type AnswerMotion, type ChoiceLook,
 } from "../shared/choice-look-css";
 
 type Component = LgComponentConfig & {
@@ -24,7 +24,83 @@ function finishMotion(event: AnimationEvent): void {
   }
 }
 
+const watchedSections = new WeakSet<Element>();
+const quietQuestions = new WeakSet<Element>();
+const shakes = new WeakMap<HTMLElement, Animation>();
+
+function shakeField(field: HTMLElement, preference: MediaQueryList): void {
+  // Date and unit looks put their visible control immediately after the original input.
+  const proxy = field.getAttribute("aria-hidden") === "true" ? field.nextElementSibling : null;
+  const target = proxy instanceof HTMLElement ? proxy : field.querySelector<HTMLElement>("[data-l2-tick]") ?? field;
+  const style = getComputedStyle(target);
+  // Both theme producers emit milliseconds (l5/theme-motion.ts and default-funnel/styles.ts).
+  const duration = parseFloat(style.getPropertyValue("--lg-dyn-motion-ms") || style.getPropertyValue("--lg-transition-step"));
+  if (!(duration > 0) || !target.animate) return;
+  shakes.get(target)?.cancel();
+  const animation = target.animate({ translate: ["0", "-.35rem", ".35rem", "-.2rem", ".2rem", "0"] },
+    { duration, easing: "ease-in-out", composite: "add" });
+  shakes.set(target, animation);
+  const cancel = () => animation.cancel();
+  preference.addEventListener("change", cancel, { once: true });
+  animation.onfinish = animation.oncancel = () => preference.removeEventListener("change", cancel);
+}
+
+function watchWrongAnswers(el: HTMLElement): void {
+  const section = el.closest(SECTION_SEL);
+  if (!section || watchedSections.has(section)) return;
+  const preference = window.matchMedia?.("(prefers-reduced-motion:no-preference)");
+  if (!preference || typeof MutationObserver === "undefined") return;
+  watchedSections.add(section);
+  const observer = new MutationObserver(changes => {
+    if (!preference.matches) return;
+    // clearFieldErrors hides each slot; setFieldError and the must-tick report show it.
+    // A batch can also contain a redundant hide, or more than one Continue.
+    // The next record's old value is this record's new value.
+    const hiddenAfter = new Map<Element, boolean>();
+    for (let i = changes.length - 1; i >= 0; i--) {
+      const change = changes[i]!;
+      if (change.attributeName !== "hidden") continue;
+      const slot = change.target as HTMLElement;
+      const key = slot.getAttribute("data-lg-error-for");
+      if (!key || slot.hidden) continue;
+      const hidden = hiddenAfter.get(slot) ?? slot.hidden;
+      hiddenAfter.set(slot, change.oldValue !== null);
+      if (hidden || change.oldValue === null) continue;
+      // A conditional ValidationError can also appear on an edit. Reporting
+      // writes its message immediately before showing it (render.ts:283–284).
+      const write = changes[i - 1];
+      if (slot.hasAttribute("data-lg-node") && !(write?.target === slot && write.addedNodes.length)) continue;
+      const id = CSS.escape(key);
+      // A group-required error with no single internal field binds to the question ID.
+      const field = section.querySelector<HTMLElement>(`[data-lg-field="${id}"]`) ??
+        section.querySelector<HTMLElement>(`[data-lg-question="${id}"]`);
+      if (!field?.closest('[data-l2-wrong="shake"]') || field.closest("[hidden]")) continue;
+      const question = field.closest(QUESTION_SEL);
+      if (question && quietQuestions.has(question)) continue;
+      shakeField(field, preference);
+    }
+  });
+  observer.observe(section, { subtree: true, attributes: true, attributeFilter: ["hidden"], attributeOldValue: true });
+  section.querySelectorAll("[data-lg-error-for][data-lg-node]").forEach(slot => observer.observe(slot, { childList: true }));
+}
+
 function decorateMotion(comp: Component, el: HTMLElement, motion: AnswerMotion): void {
+  if (motion.wrong === "shake") {
+    el.setAttribute("data-l2-wrong", motion.wrong);
+    watchWrongAnswers(el);
+  } else if (motion.wrong === "none") {
+    // An explicit None on a question overrides Shake on its enclosing question grid.
+    quietQuestions.add(el);
+  }
+  if (motion.list_opens) {
+    el.setAttribute("data-l2-list-opens", motion.list_opens);
+    if (motion.list_opens !== "none" && !document.getElementById("lg-dyn-l2-list-open")) {
+      const sheet = document.createElement("style");
+      sheet.setAttribute("id", "lg-dyn-l2-list-open");
+      sheet.textContent = listOpenCss();
+      document.head.appendChild(sheet);
+    }
+  }
   if (motion.picked) el.setAttribute("data-l2-picked", motion.picked);
   if (motion.ticked) el.setAttribute("data-l2-ticked", motion.ticked);
   const effect = motion.picked ?? motion.ticked;
