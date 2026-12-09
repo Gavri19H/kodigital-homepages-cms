@@ -5,7 +5,17 @@ export interface LibraryRow {
   section_name: string;
   activity: string;
   vertical: string;
-  display_mode?: "popup";
+  display_mode?: string | null;
+}
+
+export type LibraryKind = "page" | "popup";
+
+export function splitByKind(items: readonly LibraryRow[]): Record<LibraryKind, LibraryRow[]> {
+  var groups: Record<LibraryKind, LibraryRow[]> = { page: [], popup: [] };
+  items.forEach(function (row) {
+    groups[row.display_mode === "popup" ? "popup" : "page"].push(row);
+  });
+  return groups;
 }
 
 function libraryText(value: string): string {
@@ -36,26 +46,39 @@ export const module: StudioModule = {
     <label for="lg-library-search">Search sections</label>
     <input type="search" class="form-input" id="lg-library-search" placeholder="Name, activity or vertical">
     <fieldset class="studio-library-verticals"><legend>Vertical</legend><div data-library-verticals></div></fieldset>
-    <label data-library-location hidden>Current screen <select class="form-input" data-library-screen></select></label>
-    <h3>Sections</h3>
-    <p role="status" data-library-status></p>
-    <button type="button" data-library-refresh hidden>Refresh sections</button>
-    <div data-library-gaps aria-label="Place screen" hidden></div>
-    <ul data-library-sections></ul>
-    <fieldset class="studio-library-modes"><legend>Add it as</legend>
-      <div data-library-modes>
-        <button type="button" class="studio-chip" data-library-mode="copy" aria-pressed="true">A copy for this funnel</button>
-        <button type="button" class="studio-chip" data-library-mode="shared" aria-pressed="false">The same section (changes reach every funnel)</button>
+    <fieldset><legend>Kind</legend>
+      <div data-library-kinds>
+        <button type="button" class="studio-chip" data-library-kind="page" aria-pressed="true">Page sections</button>
+        <button type="button" class="studio-chip" data-library-kind="popup" aria-pressed="false">Pop-up sections</button>
       </div>
     </fieldset>
+    <p role="status" data-library-status></p>
+    <button type="button" data-library-refresh hidden>Refresh sections</button>
+    <div data-library-page-group>
+      <label data-library-location hidden>Current screen <select class="form-input" data-library-screen></select></label>
+      <h3>Sections</h3>
+      <div data-library-gaps aria-label="Place screen" hidden></div>
+      <ul data-library-sections></ul>
+      <fieldset class="studio-library-modes"><legend>Add it as</legend>
+        <div data-library-modes>
+          <button type="button" class="studio-chip" data-library-mode="copy" aria-pressed="true">A copy for this funnel</button>
+          <button type="button" class="studio-chip" data-library-mode="shared" aria-pressed="false">The same section (changes reach every funnel)</button>
+        </div>
+      </fieldset>
+    </div>
+    <div data-library-popup-group hidden>
+      <h3>Pop-up sections (their own group)</h3>
+      <ul data-library-popups></ul>
+    </div>
   </section>`,
-  css: `.studio-library-verticals,.studio-library-modes{border:0;padding:0;margin:8px 0;min-width:0}
-    [data-library-verticals],[data-library-modes]{display:flex;flex-wrap:wrap;gap:4px}
-    [data-library-verticals] [aria-pressed="true"],[data-library-modes] [aria-pressed="true"]{background:var(--c-primary);color:#fff}
-    [data-library-sections]{list-style:none;margin:0;padding:0}
-    [data-library-sections] button{width:100%;font:inherit;text-align:start;overflow-wrap:anywhere;padding:6px 8px;margin-block:2px;border:1px solid var(--c-border);border-radius:5px;background:var(--c-surface)}
+  css: `[data-library-box] fieldset{border:0;padding:0;margin:8px 0;min-width:0}
+    [data-library-box] fieldset>div{display:flex;flex-wrap:wrap;gap:4px}
+    [data-library-box] fieldset [aria-pressed="true"]{background:var(--c-primary);color:#fff}
+    [data-library-box] ul{list-style:none;margin:0;padding:0}
+    [data-library-sections] button,[data-library-popup]{width:100%;font:inherit;text-align:start;overflow-wrap:anywhere;padding:6px 8px;margin-block:2px;border:1px solid var(--c-border);border-radius:5px;background:var(--c-surface)}
+    a[data-library-popup]{display:block;box-sizing:border-box}
     [data-library-sections] button[draggable="true"]{cursor:grab}
-    [data-library-sections] small{display:block}
+    [data-library-box] li small{display:block}
     [data-library-gaps] div{padding:5px;border-block-start:2px dashed var(--c-border)}
     [data-library-gaps] [data-library-over]{border-color:var(--c-primary);background:var(--c-surface)}`,
   script: `window.__LG_INSPECTOR__.module('library-box', { mount: function (root, studio) {
@@ -67,13 +90,18 @@ export const module: StudioModule = {
     box.hidden = false;
     var libraryText = ${libraryText.toString()};
     var filterRows = ${matchingRows.toString()};
+    var splitRows = ${splitByKind.toString()};
     var api = '/api/admin/leadgen';
     var editor = document.getElementById('lg-section-editor');
     var quote = box.getAttribute('data-library-quote') || (editor && editor.getAttribute('data-lg-quote-id'));
     if (!quote && window.location && window.location.search) quote = new URLSearchParams(window.location.search).get('quote_id');
     var search = box.querySelector('#lg-library-search');
     var verticals = box.querySelector('[data-library-verticals]');
+    var kinds = box.querySelectorAll('[data-library-kind]');
+    var pageGroup = box.querySelector('[data-library-page-group]');
+    var popupGroup = box.querySelector('[data-library-popup-group]');
     var list = box.querySelector('[data-library-sections]');
+    var popupList = box.querySelector('[data-library-popups]');
     var screenChoice = box.querySelector('[data-library-location]');
     var screen = box.querySelector('[data-library-screen]');
     var status = box.querySelector('[data-library-status]');
@@ -82,7 +110,8 @@ export const module: StudioModule = {
     var modes = box.querySelectorAll('[data-library-mode]');
     var addAs = 'copy';
     var copiesForRetry = Object.create(null);
-    var rows = [], sectionRefs = Object.create(null), structure, targets = [];
+    var kind = 'page', rows = splitRows([]);
+    var sectionRefs = Object.create(null), structure, targets = [];
     var vertical = 'All', loaded = false, busy = false, dragged = null;
 
     function request(path, options) {
@@ -104,8 +133,9 @@ export const module: StudioModule = {
         return request(path + '&page=' + page).then(function (body) {
           body.items.forEach(function (row) {
             sectionRefs[row.id] = row.public_id;
-            if (row.display_mode === 'popup' || (allowed.length && allowed.indexOf(row.vertical) === -1)) return;
-            items.push({ public_id: row.public_id, section_name: row.section_name, activity: row.activity, vertical: row.vertical });
+            if (allowed.length && allowed.indexOf(row.vertical) === -1) return;
+            items.push({ public_id: row.public_id, section_name: row.section_name, activity: row.activity,
+              vertical: row.vertical, display_mode: row.display_mode });
           });
           return body.paging.has_next ? next(page + 1) : items;
         });
@@ -145,41 +175,69 @@ export const module: StudioModule = {
       }
     }
     function currentTarget() {
+      if (kind !== 'page') return null;
       return targets.length === 1 ? targets[0] : targets[screen.value];
+    }
+    function popupChoice(row) {
+      var pick = document.createElement(quote ? 'a' : 'button');
+      pick.setAttribute('data-library-popup', row.public_id);
+      pick.setAttribute('draggable', 'false');
+      if (quote) {
+        pick.setAttribute('href', '/admin/leadgen/quotes/' + encodeURIComponent(quote) +
+          '/edit?popup=' + encodeURIComponent(row.public_id) + '#tab=dyn-popups');
+        pick.setAttribute('target', '_blank');
+        pick.setAttribute('rel', 'noopener');
+      } else {
+        pick.type = 'button';
+        pick.addEventListener('click', function () {
+          status.textContent = 'Open this section from a funnel to add a pop-up.';
+        });
+      }
+      return pick;
     }
     function drawSections() {
       list.textContent = '';
+      popupList.textContent = '';
       screen.disabled = busy;
       Array.prototype.forEach.call(modes, function (chip) { chip.disabled = busy; });
+      Array.prototype.forEach.call(kinds, function (chip) { chip.disabled = busy; });
       var target = currentTarget();
-      var matches = filterRows(rows, search.value, vertical, libraryText);
+      var popup = kind === 'popup';
+      var activeList = popup ? popupList : list;
+      var matches = filterRows(rows[kind], search.value, vertical, libraryText);
       matches.forEach(function (row) {
         var item = document.createElement('li');
-        var button = document.createElement('button');
-        button.type = 'button';
-        button.setAttribute('data-library-section', row.public_id);
-        button.disabled = !target || busy;
-        button.setAttribute('draggable', String(!button.disabled));
-        button.textContent = row.section_name;
+        var pick;
         var note = '';
-        if (!quote) note = 'Open this section from a funnel to add screens.';
-        else if (target && (pageHas(structure.shared_page, row.public_id) ||
-          target.funnel.active_variant_pages.some(function (page) { return pageHas(page, row.public_id); }))) note = 'in this funnel';
+        if (popup) {
+          pick = popupChoice(row);
+          note = 'opens as a pop-up';
+        } else {
+          pick = document.createElement('button');
+          pick.type = 'button';
+          pick.setAttribute('data-library-section', row.public_id);
+          pick.disabled = !target || busy;
+          pick.setAttribute('draggable', String(!pick.disabled));
+          if (!quote) note = 'Open this section from a funnel to add screens.';
+          else if (target && (pageHas(structure.shared_page, row.public_id) ||
+            target.funnel.active_variant_pages.some(function (page) { return pageHas(page, row.public_id); }))) note = 'in this funnel';
+        }
+        pick.textContent = row.section_name;
         if (note) {
           var detail = document.createElement('small');
           detail.textContent = note;
-          button.appendChild(detail);
+          pick.appendChild(detail);
         }
-        item.appendChild(button);
-        list.appendChild(item);
+        item.appendChild(pick);
+        activeList.appendChild(item);
       });
       if (!matches.length) status.textContent = 'No sections found.';
-      else if (quote && !targets.length) status.textContent = 'Open a section on a funnel screen to add screens.';
+      else if (!popup && quote && !targets.length) status.textContent = 'Open a section on a funnel screen to add screens.';
     }
     function drawVerticals() {
       var values = ['All'];
       var seen = new Set(['all']);
-      rows.forEach(function (row) {
+      rows.page.concat(rows.popup).forEach(function (row) {
         var key = libraryText(row.vertical);
         if (key && !seen.has(key)) { seen.add(key); values.push(row.vertical); }
       });
@@ -205,7 +263,7 @@ export const module: StudioModule = {
         structure = body;
         return readSections(body && body.quote);
       }).then(function (items) {
-        rows = items;
+        rows = splitRows(items);
         findTargets();
         drawVerticals();
         loaded = true;
@@ -225,6 +283,16 @@ export const module: StudioModule = {
     }
     search.addEventListener('input', filter);
     screen.addEventListener('change', filter);
+    Array.prototype.forEach.call(kinds, function (chip) {
+      chip.addEventListener('click', function () {
+        kind = chip.getAttribute('data-library-kind');
+        Array.prototype.forEach.call(kinds, function (item) { item.setAttribute('aria-pressed', String(item === chip)); });
+        pageGroup.hidden = kind !== 'page';
+        popupGroup.hidden = kind !== 'popup';
+        endDrag();
+        filter();
+      });
+    });
     verticals.addEventListener('click', function (event) {
       var chip = event.target.closest('[data-library-vertical]');
       if (!chip) return;
@@ -293,7 +361,9 @@ export const module: StudioModule = {
           status.textContent = 'Screen added.';
           return Promise.resolve(null);
         }
-        return Promise.resolve(previous.public_id);
+        if (rows.page.some(function (row) { return row.public_id === previous.public_id; })) return Promise.resolve(previous.public_id);
+        delete copiesForRetry[key];
+        throw new Error('The saved copy is no longer available as a page section. Refresh sections.');
       }
       return request('/sections/' + encodeURIComponent(id) + '/duplicate', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}'
@@ -301,10 +371,13 @@ export const module: StudioModule = {
         if (typeof copy.public_id !== 'string' || !copy.public_id || copy.public_id === id) {
           throw new Error('Could not identify the copied section.');
         }
+        if (copy.display_mode === 'popup') {
+          throw new Error('The copy “' + copy.section_name + '” was saved as a pop-up. Refresh sections to find it in Pop-up sections.');
+        }
         var row = { public_id: copy.public_id, section_name: copy.section_name, activity: copy.activity, vertical: copy.vertical };
         copiesForRetry[key] = row;
         sectionRefs[copy.id] = copy.public_id;
-        rows.unshift(row);
+        rows.page.unshift(row);
         return copy.public_id;
       });
     }
@@ -378,7 +451,7 @@ export const module: StudioModule = {
       }
       gaps.hidden = false;
     });
-    function endDrag() { dragged = null; gaps.hidden = true; }
+    function endDrag() { dragged = null; gaps.hidden = true; gaps.textContent = ''; }
     list.addEventListener('dragend', endDrag);
     gaps.addEventListener('dragover', function (event) {
       var gap = event.target.closest('[data-library-gap]');
