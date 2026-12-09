@@ -2,6 +2,7 @@ import { decodeHtmlEntities } from "../../../lib/inline-sanitizer";
 import { FUNNEL_TOKEN_ROLE_LABELS } from "../../../public/leadgen/designs/theme";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
+import type { sectionRowToApi } from "../sections-handlers";
 import { CATALOGUE } from "./catalogue.generated";
 // The spec registry initializes through the engine, including when this script is imported on its own.
 import "./engine";
@@ -27,6 +28,47 @@ const entityNames = (
   "otimes perp sdot lceil rceil lfloor rfloor lang rang loz spades clubs hearts diams"
 ).split(" ");
 const olderEntities = jsonForScriptTag(Object.fromEntries(entityNames.map(name => [name, decodeHtmlEntities("&" + name + ";")])));
+
+type SectionColumns = Pick<ReturnType<typeof sectionRowToApi>, "public_id" | "dyn" | "display_mode" | "continue_timing">;
+
+/** The detail response omits unset columns. Even an empty set is fully loaded. */
+export function studioSectionBootstrap(section: SectionColumns | null) {
+  return {
+    section_settings_loaded: true,
+    dyn: section?.dyn,
+    display_mode: section?.display_mode,
+    continue_timing: section?.continue_timing,
+  };
+}
+
+export const STUDIO_SECTION_RECORD = `
+  function sectionRecordFields(source) {
+    var record = {};
+    sectionKeys.forEach(function (key) {
+      if (Object.prototype.hasOwnProperty.call(source, key)) { record[key] = source[key]; }
+    });
+    return record;
+  }
+  function studioSectionState() {
+    var view = { content: state.content, public_id: state.public_id, answer_maps: state.answer_maps };
+    if (state.section_settings_loaded) { Object.assign(view, sectionRecordFields(state)); }
+    return view;
+  }
+  function openStudioSectionRecord() {
+    var studio = inspectorApi.studio;
+    if (!state.section_settings_loaded || !studio || typeof studio.state !== 'function') { return null; }
+    var open = studio.state();
+    return open && open.public_id === state.public_id ? sectionRecordFields(open) : null;
+  }
+  function loadStudioSectionColumns(section) {
+    // The Studio may have opened its draft while the fallback GET was in flight.
+    if (openStudioSectionRecord()) { return; }
+    Object.keys(clearedSectionColumns).forEach(function (key) {
+      if (section[key] != null) { state[key] = section[key]; }
+      else { delete state[key]; }
+    });
+    state.section_settings_loaded = true;
+  }`;
 
 /** V2 section Studio controls and lazy remote owner records. */
 export function studioRecordsScript(): string {
