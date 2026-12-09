@@ -2,6 +2,7 @@
 // look comes from the theme roles; the operator picks every value.
 import { escapeHtml } from "../../../../editor/sanitize";
 import { isPendingMediaRef, mediaUrl } from "../../../view-models/media-url";
+import { buttonIconSvg } from "../l4/icons";
 import type { DynComponentDef, DynIssue } from "../registry";
 import { partRule } from "../shared/part-rule";
 import { parseVarRef, type VarRef } from "../shared/variables";
@@ -10,12 +11,19 @@ export const RATING_COLOURS = ["success", "accent"] as const;
 export const RATING_SHOWS = ["stars", "stars_avatar", "avatar", "big_score", "laurel", "store_badges"] as const;
 export const RATING_STARS = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5] as const;
 
+const STORES = {
+  app_store: { name: "App Store", icon: "apple" },
+  google_play: { name: "Google Play", icon: "google-play" },
+} as const;
+type StoreBadge = { store: keyof typeof STORES; score: string };
+
 export type RatingAvatar = { letter: string } | { var: VarRef } | { picture: string };
 export type RatingProps = {
   stars: number;
   colour: (typeof RATING_COLOURS)[number];
   show: (typeof RATING_SHOWS)[number];
   score?: string;
+  store_badges?: StoreBadge[];
   line_under_stars?: string;
   size?: "small" | "medium" | "large";
   avatar?: RatingAvatar;
@@ -37,6 +45,33 @@ function own(value: Record<string, unknown>, key: string): boolean {
 
 function showsAvatar(show: RatingProps["show"]): boolean {
   return show === "avatar" || show === "stars_avatar";
+}
+
+function readStoreBadges(value: unknown, bad: (path: string, message: string) => void): StoreBadge[] | void {
+  const path = "props.store_badges";
+  if (!Array.isArray(value) || value.length === 0) return bad(path, "Use one or two rows for the store badges.");
+  if (value.length > 2) return bad(path + "[2]", "Remove store badge row 3. There can be at most two badges.");
+
+  const badges: StoreBadge[] = [];
+  for (const [index, row] of value.entries()) {
+    const rowPath = `${path}[${index}]`;
+    const label = `Store badge row ${index + 1}`;
+    if (!isRecord(row)) return bad(rowPath, `${label} needs a store and a score.`);
+    const extra = Object.keys(row).find(key => key !== "store" && key !== "score");
+    if (extra !== undefined) return bad(`${rowPath}.${extra}`, `${label} has no field named '${extra}'.`);
+    const { store, score } = row;
+    if (store !== "app_store" && store !== "google_play") {
+      return bad(rowPath + ".store", `${label} needs a store. Choose App Store or Google Play.`);
+    }
+    if (badges.some(badge => badge.store === store)) {
+      return bad(rowPath + ".store", `${label} repeats ${STORES[store].name}. Use each store only once.`);
+    }
+    if (typeof score !== "string" || !score.trim() || [...score].length > 8) {
+      return bad(rowPath + ".score", `${label} needs a score of 1 to 8 characters.`);
+    }
+    badges.push({ store, score });
+  }
+  return badges;
 }
 
 function readAvatar(value: unknown, issues: DynIssue[]): RatingAvatar | undefined {
@@ -76,7 +111,7 @@ function readRating(props: unknown, issues: DynIssue[]): RatingProps {
   }
   for (const key of Object.keys(props)) {
     if (!["dyn", "stars", "colour", "show", "avatar", "alignment", "stars_fill", "fill_seconds", "laurel_badge_text",
-      "score", "line_under_stars", "size"].includes(key)) {
+      "score", "store_badges", "line_under_stars", "size"].includes(key)) {
       bad(`props.${key}`, `The Rating has no setting named '${key}'.`);
     }
   }
@@ -98,6 +133,10 @@ function readRating(props: unknown, issues: DynIssue[]): RatingProps {
   if (own(props, "score")) {
     if (typeof props.score === "string" && [...props.score].length <= 12) result.score = props.score;
     else bad("props.score", "Enter a score of up to 12 characters.");
+  }
+  if (own(props, "store_badges")) {
+    const badges = readStoreBadges(props.store_badges, bad);
+    if (badges) result.store_badges = badges;
   }
   if (own(props, "line_under_stars")) {
     if (typeof props.line_under_stars === "string" && [...props.line_under_stars].length <= 120) result.line_under_stars = props.line_under_stars;
@@ -162,6 +201,32 @@ function square(fill: "full" | "half", colour: string, animated: boolean): strin
     `<svg width="50%" height="50%" viewBox="0 0 14 14" style="position:relative" aria-hidden="true"><path d="${STAR_PATH}" fill="${ink}"/></svg></span>`;
 }
 
+function starSquares(stars: number, colour: string, animated: boolean): string {
+  const full = Math.floor(stars);
+  const squares = Array.from({ length: full }, () => square("full", colour, animated));
+  if (stars > full) squares.push(square("half", colour, animated));
+  return squares.join("");
+}
+
+function storeBadgeList(rows: StoreBadge[], stars: number, colour: string, align: string): string {
+  const smallStars = '<span data-lg-rating-badge-stars aria-hidden="true" style="display:inline-flex;gap:1px;font-size:.55em">' +
+    starSquares(stars, colour, false) + "</span>";
+  const card = "box-sizing:border-box;flex:0 1 200px;min-width:0;max-width:100%;padding:.5em .75em;" +
+    "display:flex;flex-direction:column;align-items:center;gap:.25em;text-align:center;font-size:.875em;" +
+    `border:1px solid ${role("border", "border")};border-radius:var(--lg-radius-sm,3px);` +
+    `background:${role("card_background", "card")};color:${role("text_primary", "text")}`;
+  const rowStyle = "display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:.35em";
+  const badges = rows.map(({ store, score }) => {
+    const { icon, name } = STORES[store];
+    return `<li data-lg-rating-store="${store}" style="${card}"><span style="${rowStyle}">` +
+      `<span aria-hidden="true" style="display:inline-flex">${buttonIconSvg(icon)}</span><strong>${name}</strong></span>` +
+      `<span style="${rowStyle}"><strong data-lg-rating-badge-score style="white-space:pre-wrap;overflow-wrap:anywhere">` +
+      `${escapeHtml(score)}</strong>${smallStars}</span></li>`;
+  });
+  return `<ul data-lg-rating-store-badges role="list" aria-label="Store ratings" style="display:flex;flex-wrap:wrap;justify-content:${align};` +
+    `gap:var(--lg-space-sm,.75rem);width:100%;list-style:none;padding:0;margin:0">${badges.join("")}</ul>`;
+}
+
 function laurelBadge(rating: string, colour: string, text?: string): string {
   // Anchor the two halves to the physical edges so the wreath also faces inward in RTL.
   const branch = (side: "left" | "right") =>
@@ -185,6 +250,12 @@ export function avatarLetter(value: unknown): string {
 
 export function renderRating(props: RatingProps): string {
   const colour = role(props.colour, props.colour);
+  const align = props.alignment === "centre" ? "center" : "flex-start";
+  const scale = props.size === "small" ? ";font-size:.75em" : props.size === "large" ? ";font-size:1.25em" : "";
+  const badges = props.store_badges?.length ? storeBadgeList(props.store_badges, props.stars, colour, align) : "";
+  if (badges && props.show === "store_badges") {
+    return `<div class="lg-dyn-rating" style="display:flex${scale}">${badges}</div>`;
+  }
   const scoreFont = props.show === "big_score" ? "font-size:2em;" : "";
   const score = props.show !== "avatar" && props.score?.trim()
     ? `<span data-lg-rating-score style="${scoreFont}font-weight:700;line-height:1;overflow-wrap:anywhere;color:${role("text_primary", "text")}">${escapeHtml(props.score)}</span>` : "";
@@ -203,26 +274,21 @@ export function renderRating(props: RatingProps): string {
       `color:var(--lg-dyn-ink-on-wash,${role("text_primary", "text")});font-weight:700;line-height:1">${face}</span>`);
   }
   if (props.show !== "avatar") {
-    const full = Math.floor(props.stars);
-    const animated = props.stars_fill !== undefined;
-    const squares = Array.from({ length: full }, () => square("full", colour, animated));
-    if (props.stars > full) squares.push(square("half", colour, animated));
-    const stars = `<span data-lg-rating-stars style="display:inline-flex;gap:2px">${squares.join("")}</span>`;
+    const squares = starSquares(props.stars, colour, props.stars_fill !== undefined);
+    const stars = `<span data-lg-rating-stars style="display:inline-flex;gap:2px">${squares}</span>`;
     if (props.show === "laurel") parts.push(laurelBadge(stars + score, colour, props.laurel_badge_text));
     else if (bigScore) parts.push(score, stars);
     else parts.push(stars, score);
   }
-  const accessibleRole = props.show === "laurel" || score || line ? "group" : "img";
+  const accessibleRole = props.show === "laurel" || score || line || badges ? "group" : "img";
   const label = props.show === "avatar" ? "" : ` role="${accessibleRole}" aria-label="${props.stars} out of 5 stars"`;
-  const align = props.alignment === "centre" ? "center" : "flex-start";
   const rowStyle = "display:flex;align-items:center;gap:var(--lg-space-sm,.75rem)";
-  const layout = bigScore || line
+  const layout = bigScore || line || badges
     ? `display:flex;flex-direction:column;align-items:${align};gap:var(--lg-space-xs,.25rem);text-align:${props.alignment === "centre" ? "center" : "start"}`
     : rowStyle + (props.alignment ? `;justify-content:${align}` : "");
-  const scale = props.size === "small" ? ";font-size:.75em" : props.size === "large" ? ";font-size:1.25em" : "";
   const face = parts.join("");
-  const body = line && !bigScore ? `<div style="${rowStyle}">${face}</div>` : face;
-  return `<div class="lg-dyn-rating"${label} style="${layout}${scale}">${body}${line}</div>`;
+  const body = (line || badges) && !bigScore ? `<div style="${rowStyle}">${face}</div>` : face;
+  return `<div class="lg-dyn-rating"${label} style="${layout}${scale}">${body}${line}${badges}</div>`;
 }
 
 export const ratingDef: DynComponentDef = {
