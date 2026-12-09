@@ -63,14 +63,46 @@ const fixedChoicesInRecordPickers: ReadonlyMap<string, readonly string[]> = new 
   ["scr-traffic-split/who-goes-where/bucket/total", []],
 ]);
 
+// Also embedded in the Inspector. A catalogue caption may itself contain " + ".
+export function multiChoiceLabels(value: unknown, options: readonly string[]): string[] {
+  if (typeof value !== "string" || !value) return [];
+  var separator = " + ";
+  var remaining = value;
+  var labels: string[] = [];
+  while (remaining) {
+    var boundary = remaining.indexOf(separator);
+    var label = boundary < 0 ? remaining : remaining.slice(0, boundary);
+    for (var i = 0; i < options.length; i++) {
+      var option = options[i]!;
+      if (option.length > label.length && (remaining === option || remaining.indexOf(option + separator) === 0)) label = option;
+    }
+    labels.push(label);
+    remaining = remaining.slice(label.length + separator.length);
+  }
+  return labels;
+}
+
+function orderedChoices(drawn: readonly CatalogueOption[], labels: string[]): CatalogueOption[] {
+  const remaining = new Set(labels);
+  const choices = drawn.filter(option => remaining.has(option.label));
+  for (const choice of choices) remaining.delete(choice.label);
+  for (const label of remaining) choices.push({ label, isNew: false });
+  return choices;
+}
+
 function choiceOptions(control: CatalogueControl, binding: Binding | undefined): readonly CatalogueOption[] {
   const options = control.options ?? [];
+  if (binding?.kind === "swap") return orderedChoices(options, binding.options.map(entry => entry.option));
   const fixed = fixedChoicesInRecordPickers.get(control.id);
   if (!fixed) return options;
   if (binding?.kind === "scalar") {
-    const labels = new Set(binding.valueMap?.map(entry => entry.option));
-    if (binding.absentOption !== undefined) labels.add(binding.absentOption);
-    return Array.from(labels, label => ({ label, isNew: false }));
+    const picks = binding.valueMap?.map(entry => entry.option) ?? [];
+    if (binding.absentOption !== undefined) picks.push(binding.absentOption);
+    if (binding.multi) {
+      const drawn = options.map(option => option.label);
+      return orderedChoices(options, picks.flatMap(pick => multiChoiceLabels(pick, drawn)));
+    }
+    return Array.from(new Set(picks), label => ({ label, isNew: false }));
   }
   return fixed.map(label => ({ label, isNew: false }));
 }
@@ -105,9 +137,11 @@ function inheritedColour(binding: ScalarBinding): string | undefined {
 
 function selectOptions(control: CatalogueControl, source: Binding | undefined, covered: boolean): string {
   const binding = source?.kind === "scalar" ? source : undefined;
-  if (!binding && !covered) return "";
+  if (!binding && source?.kind !== "swap" && !covered) return "";
   const options = new Map<string, { label: string; colour?: string }>();
-  if (binding?.valueMap) {
+  if (source?.kind === "swap") {
+    for (const { label } of choiceOptions(control, source)) options.set(label, { label });
+  } else if (binding?.valueMap) {
     for (const { option, stored } of binding.valueMap) {
       options.set(option, { label: option, colour: typeof stored === "string" ? stored : undefined });
     }
@@ -178,7 +212,7 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
       // Match inputValue in engine.ts: an unmapped boolean represents absentOption.
       // Only infer on when the two positions have distinct binding meanings.
       let defaultOn = "";
-      if (binding?.kind === "scalar" && binding.absentOption !== undefined && binding.valueMap) {
+      if (binding?.kind === "scalar" && !binding.presence && binding.absentOption !== undefined && binding.valueMap) {
         const on = binding.valueMap.find(item => item.stored === true)?.option ?? binding.absentOption;
         const off = binding.valueMap.find(item => item.stored === false)?.option ?? binding.absentOption;
         if (on === binding.absentOption && off !== binding.absentOption) {
@@ -189,10 +223,13 @@ function renderFieldBody(control: CatalogueControl, binding: Binding | undefined
     }
     case "chips":
     case "pics": {
-      const buttons = choiceOptions(control, binding).map(option => {
+      const choices = choiceOptions(control, binding);
+      const absentLabels = binding?.kind === "scalar" && binding.absentOption !== undefined
+        ? (binding.multi ? multiChoiceLabels(binding.absentOption, choices.map(option => option.label)) : [binding.absentOption]) : [];
+      const buttons = choices.map(option => {
         const text = escapeHtml(option.label);
         const drawing = type === "pics" ? pictureDrawing(option) : "";
-        const pressed = binding?.kind === "scalar" && option.label === binding.absentOption;
+        const pressed = absentLabels.includes(option.label);
         return `<button type="button" data-insp-option="${text}" aria-label="${text}" aria-pressed="${pressed}"${disabled}>${drawing}${text}</button>`;
       }).join("");
       return `<div class="studio-segmented lg-insp-${type}" role="group" aria-label="${label}">${buttons}</div>`;

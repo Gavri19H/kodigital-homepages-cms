@@ -144,16 +144,29 @@ function collectEdits(
       return;
     }
     if (binding.kind !== "scalar") return;
-    var path = stored.path(binding.path, binding.row);
+    var scalarRow = binding.row;
+    var path = stored.path(binding.path, scalarRow);
     if (path === undefined) return;
-    if (state.live && binding.lock && !state.touched.has("unlock:" + path)) {
+    var scalarPaths = new Map([[binding.path, path]]);
+    if (binding.valueMap) binding.valueMap.forEach(function (item) {
+      if (item.path === undefined || scalarPaths.has(item.path)) return;
+      var resolved = stored.path(item.path, scalarRow);
+      if (resolved !== undefined) scalarPaths.set(item.path, resolved);
+    });
+    if (state.live && binding.lock) {
       var fields = binding.lock.fields;
-      if (fields.includes(binding.path) || fields.includes(path) || fields.includes(path.slice(path.lastIndexOf(".") + 1))) return;
+      var locked = false;
+      scalarPaths.forEach(function (resolved, template) {
+        if (!state.touched.has("unlock:" + resolved) && (fields.includes(template) ||
+            fields.includes(resolved) || fields.includes(resolved.slice(resolved.lastIndexOf(".") + 1)))) locked = true;
+      });
+      if (locked) return;
     }
     var value = readControl(id);
     if (value === undefined || value === null) return;
-    if (value === binding.absentOption) {
-      stored.edit(id, path, undefined);
+    if (binding.presence) {
+      if (value === false) stored.edit(id, path, undefined);
+      else if (value === true && stored.read(working, path) === undefined) stored.edit(id, path, binding.presence.on);
       return;
     }
     // A missing text field or unchecked switch also has a displayed value.
@@ -165,16 +178,34 @@ function collectEdits(
         return;
       }
     }
-    if (binding.valueMap) {
+    var destination = path;
+    if (value === binding.absentOption) {
+      value = undefined;
+    } else if (binding.valueMap) {
       var entry = binding.valueMap.find(function (item) { return item.option === value; });
       if (!entry || entry.stored === undefined) return;
+      var mappedPath = scalarPaths.get(entry.path === undefined ? binding.path : entry.path);
+      if (mappedPath === undefined) return;
+      destination = mappedPath;
       value = entry.stored;
     } else if (binding.number) {
       if (typeof value !== "number" && (typeof value !== "string" || value.trim() === "")) return;
       value = Number(value) * (binding.number.scale ?? 1);
       if (!Number.isFinite(value)) return;
     }
-    stored.edit(id, path, value);
+    var candidates = Array.from(scalarPaths.values());
+    candidates.forEach(function (candidate) {
+      if (value !== undefined && (candidate === destination || destination.indexOf(candidate + ".") === 0)) return;
+      var current = stored.read(working, candidate);
+      if (current === undefined) return;
+      // A path shared with more specific options can hold their parent object.
+      // Clear its owned leaves and keep sibling settings and loaded containers.
+      if (current !== null && typeof current === "object" && candidates.some(function (other) {
+        return other.indexOf(candidate + ".") === 0;
+      })) return;
+      stored.edit(id, candidate, undefined);
+    });
+    if (value !== undefined) stored.edit(id, destination, value);
   });
 
   // Apply only the net edits to the snapshot. A key cleared and then restored

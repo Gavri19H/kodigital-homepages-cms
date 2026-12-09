@@ -8,7 +8,7 @@ import { escapeHtml } from "../../templates/layout";
 import { jsonForScriptTag } from "../dynamic/l11/connectors-ui";
 import { widgetClientTable, widgetServerHtml as renderWidgetHtml } from "./adapter";
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
-import { createControlRenderer, renderTabStrip } from "./render";
+import { createControlRenderer, multiChoiceLabels, renderTabStrip } from "./render";
 import { SPEC_FILES, TYPE_MAPS } from "./spec";
 import type {
   Binding, CatalogueControl, ControlId, InspectorContext, InspectorRenderOptions, InspectorWidgetDef, WidgetBinding,
@@ -101,7 +101,11 @@ export function inspectorClientScript(): string {
   for (const entry of CATALOGUE) {
     for (const control of flattenControls(entry.controls)) {
       const binding = bindings[control.id];
-      if (binding?.kind === "scalar" && binding.seed === "drawn") drawn[control.id] = control.drawn;
+      if (binding?.kind !== "scalar" || binding.seed !== "drawn") continue;
+      const value = control.drawn;
+      drawn[control.id] = binding.multi && Array.isArray(value)
+        ? (control.options ?? []).filter(option => value.includes(option.label)).map(option => option.label).join(" + ")
+        : value;
     }
   }
   return `
@@ -112,6 +116,7 @@ export function inspectorClientScript(): string {
   var data = JSON.parse(boot.textContent);
   var drawnSeeds = ${jsonForScriptTag(drawn)};
   var resolveEntry = ${resolveEntry.toString()};
+  var multiChoiceLabels = ${multiChoiceLabels.toString()};
   var load = ${load.toString()};
   var touch = ${touch.toString()};
   var isUnchanged = ${isUnchanged.toString()};
@@ -235,41 +240,83 @@ export function inspectorClientScript(): string {
   function acceptsType(binding, type) {
     return !binding.forTypes || binding.forTypes.indexOf(type) !== -1;
   }
-  function press(field, label) {
-    each(field, '[data-insp-option]', function (button) {
-      button.setAttribute('aria-pressed', String(button.getAttribute('data-insp-option') === label));
+  function buttonLabels(buttons) {
+    return Array.prototype.map.call(buttons, function (button) { return button.getAttribute('data-insp-option'); });
+  }
+  function press(field, value, multi) {
+    var buttons = field.querySelectorAll('[data-insp-option]');
+    var labels = multi ? multiChoiceLabels(value, buttonLabels(buttons)) : [value];
+    Array.prototype.forEach.call(buttons, function (button) {
+      button.setAttribute('aria-pressed', String(labels.indexOf(button.getAttribute('data-insp-option')) !== -1));
     });
   }
-  function populateScalar(id, field, binding, record, path, session) {
-    // Decorations belong to one value/selection. Start the next populate
-    // from the renderer's original scalar before asking the widgets again.
+  function restorePlainField(field) {
     if (field.inspectorPlainHtml !== undefined) {
       field.innerHTML = field.inspectorPlainHtml;
       delete field.inspectorPlainHtml;
     }
+  }
+  function showCustom(id, field, record, value) {
+    var impl = widgets['custom-kept'];
+    if (impl && impl.populate) impl.populate(record, field, { controlId: id, value: value });
+  }
+  function scalarLockPaths(session, binding) {
+    var base = resolveRowPath(session.owner.record, binding.path, activeRow);
+    if (base === undefined) return [];
+    var alternatives = (binding.valueMap || []).filter(function (item) {
+      return item.path !== undefined && item.path !== binding.path;
+    });
+    if (!alternatives.length) return [base];
+    var keys = binding.lock.fields;
+    var paths = [];
+    function add(template, path) {
+      if (path === undefined || paths.indexOf(path) !== -1) return;
+      if (keys.indexOf(template) !== -1 || keys.indexOf(path) !== -1 || keys.indexOf(path.slice(path.lastIndexOf('.') + 1)) !== -1) {
+        paths.push(path);
+      }
+    }
+    add(binding.path, base);
+    alternatives.forEach(function (item) { add(item.path, resolveRowPath(session.owner.record, item.path, activeRow)); });
+    return paths;
+  }
+  function populateScalar(id, field, binding, record, path, session) {
+    restorePlainField(field);
     var stored = readPath(record, path);
     var value = stored === undefined ? binding.absentOption : stored;
     var custom = false;
-    if (stored !== undefined && binding.valueMap) {
+    if (binding.valueMap && !binding.presence) {
+      var base = stored;
       var match = binding.valueMap.find(function (item) {
-        return JSON.stringify(item.stored) === JSON.stringify(stored);
+        var candidate = item.path === undefined ? base : readPath(record, item.path);
+        if (candidate === undefined) return false;
+        if (stored === undefined) stored = candidate;
+        return JSON.stringify(item.stored) === JSON.stringify(candidate);
       });
-      value = match && match.option;
-      custom = !match;
+      if (match) {
+        stored = match.stored;
+        value = match.option;
+      } else if (stored !== undefined) {
+        value = undefined;
+        custom = true;
+      }
     } else if (typeof stored === 'number' && binding.number && binding.number.scale) {
       value = stored / binding.number.scale;
     }
-    var locked = live && binding.lock && !session.state.touched.has('unlock:' + path);
-    if (custom || locked) field.inspectorPlainHtml = field.innerHTML;
+    var lockPath = live && binding.lock && scalarLockPaths(session, binding).find(function (key) {
+      return !session.state.touched.has('unlock:' + key);
+    });
+    if (custom || lockPath) field.inspectorPlainHtml = field.innerHTML;
     var input = field.querySelector('[data-insp-input]');
     if (input && path !== binding.path) {
       if (input.hasAttribute('data-insp-unmapped-path')) input.setAttribute('data-insp-unmapped-path', path);
       if (input.hasAttribute('data-insp-default-on-path')) input.setAttribute('data-insp-default-on-path', path);
     }
     var type = field.getAttribute('data-insp-type');
-    // The Studio display script decorates these two inputs from its selected
-    // part on selection. Other records supply their own value and options.
-    if (input && (session !== primary || session.owner.name !== 'part' || field.inspectorOwnDisplay)) {
+    // The Studio display script reads one path on the selected part. Other
+    // records and toggles with alternate storage paths use the binder's value.
+    var mappedDefault = input && input.hasAttribute('data-insp-default-on-path') &&
+      binding.valueMap.some(function (item) { return item.path !== undefined; });
+    if (input && (session !== primary || session.owner.name !== 'part' || field.inspectorOwnDisplay || mappedDefault)) {
       if (input.hasAttribute('data-insp-default-on-path')) {
         field.inspectorDefaultOn = true;
         input.removeAttribute('data-insp-default-on-path');
@@ -298,22 +345,54 @@ export function inspectorClientScript(): string {
         }
       }
     }
-    if (type === 'chips' || type === 'pics') press(field, value);
-    else if (input && type === 'toggle') input.checked = stored === true || (stored === undefined && field.inspectorDefaultOn === true);
-    else if (input) input.value = value == null ? '' : String(value);
-    if (custom && widgets['custom-kept'] && widgets['custom-kept'].populate) {
-      widgets['custom-kept'].populate(record, field, { controlId: id, value: stored });
-    }
-    if (locked) {
+    if (type === 'chips' || type === 'pics') press(field, value, binding.multi);
+    else if (input && type === 'toggle') {
+      input.checked = binding.presence ? stored !== undefined
+        : stored === true || (stored === undefined && field.inspectorDefaultOn === true);
+    } else if (input) input.value = value == null ? '' : String(value);
+    if (custom) showCustom(id, field, record, stored);
+    if (lockPath) {
       each(field, '[data-insp-input], [data-insp-option]', function (el) { el.setAttribute('disabled', ''); });
       if (widgets.lock && widgets.lock.populate) {
-        widgets.lock.populate(record, field, { controlId: id, path: path, fields: binding.lock.fields });
+        widgets.lock.populate(record, field, { controlId: id, path: lockPath, fields: binding.lock.fields });
       }
     }
   }
+  function matchingSwap(binding, record) {
+    return binding.options.find(function (item) {
+      return item.type === record.type && (item.format === undefined || (record.props && record.props.format === item.format));
+    });
+  }
+  function populateSwap(id, field, binding, record) {
+    restorePlainField(field);
+    var match = matchingSwap(binding, record);
+    var select = field.querySelector('select[data-insp-input]');
+    if (select) select.value = match ? match.option : '';
+    else press(field, match && match.option);
+    if (!match) {
+      field.inspectorPlainHtml = field.innerHTML;
+      var format = record.props && record.props.format;
+      showCustom(id, field, record, format === undefined ? record.type : format);
+    }
+  }
+  function pickSwap(id, label) {
+    if (populating) return;
+    if (lastCollected && typeof selectedNode === 'function') acceptCollected(selectedNode());
+    var session = sessions.part;
+    if (!session) return;
+    var binding = data.bindings[id];
+    var target = binding.options.find(function (item) { return item.option === label; });
+    var current = draftRecord(session);
+    var studio = window.__LG_INSPECTOR__.studio;
+    // The Studio hook applies setAcceptFormat and reselects the part. Calling it
+    // again for the current choice would clear the part's validation limits.
+    if (target && target !== matchingSwap(binding, current) && studio && typeof studio.swapType === 'function' &&
+        studio.swapType(session.owner.record, target) !== false) return;
+    populateSwap(id, fields[id], binding, current);
+  }
   function inputValue(type, value, binding) {
     if (value === undefined) return undefined;
-    if (type === 'toggle' && binding && binding.valueMap) {
+    if (type === 'toggle' && binding && binding.valueMap && !binding.presence) {
       var match = binding.valueMap.find(function (item) { return item.stored === value; });
       return match ? match.option : binding.absentOption;
     }
@@ -325,8 +404,8 @@ export function inspectorClientScript(): string {
     if (!field) return undefined;
     var type = field.getAttribute('data-insp-type');
     if (type === 'chips' || type === 'pics') {
-      var pressed = field.querySelector('[data-insp-option][aria-pressed="true"]');
-      return pressed ? pressed.getAttribute('data-insp-option') : undefined;
+      var pressed = buttonLabels(field.querySelectorAll('[data-insp-option][aria-pressed="true"]'));
+      return data.bindings[id] && data.bindings[id].multi ? pressed.join(' + ') : pressed[0];
     }
     var input = field.querySelector('[data-insp-input]');
     return input && inputValue(type, type === 'toggle' ? input.checked : input.value, data.bindings[id]);
@@ -384,7 +463,11 @@ export function inspectorClientScript(): string {
       if (!acceptsType(binding, type)) return;
       var path = ownedPath(session, binding.path);
       if (path !== undefined) {
-        session.bindings[id] = path === binding.path ? binding : Object.assign({}, binding, { row: activeRow });
+        var usesRow = path !== binding.path;
+        if (binding.valueMap) binding.valueMap.forEach(function (item) {
+          if (item.path !== undefined && ownedPath(session, item.path) !== item.path) usesRow = true;
+        });
+        session.bindings[id] = usesRow ? Object.assign({}, binding, { row: activeRow }) : binding;
         inputSessions[id] = session;
       }
       return path;
@@ -392,6 +475,7 @@ export function inspectorClientScript(): string {
   }
   function recordOwner(binding) {
     if (!binding) return;
+    if (binding.kind === 'swap') return 'part';
     if (binding.kind === 'readonly' && !binding.path) return binding.owner || primaryOwner;
     if (binding.kind === 'scalar' || binding.kind === 'widget' || binding.kind === 'readonly') return binding.owner || 'part';
   }
@@ -522,6 +606,8 @@ export function inspectorClientScript(): string {
     } else if (binding.kind === 'scalar') {
       field.hidden = path === undefined;
       if (!field.hidden) populateScalar(id, field, binding, shown, path, session);
+    } else if (binding.kind === 'swap') {
+      populateSwap(id, field, binding, shown);
     } else if (binding.kind === 'readonly') {
       populateReadOnly(id, field, binding, shown);
     }
@@ -723,6 +809,7 @@ export function inspectorClientScript(): string {
     if (fields[id]) id = fields[id].getAttribute('data-insp-covered-by') || id;
     if (lastCollected && typeof selectedNode === 'function') acceptCollected(selectedNode());
     var session = inputSessions[id];
+    var refreshLocks = [];
     if (id.indexOf('unlock:') === 0) {
       var path = id.slice(7);
       var focused = document.activeElement && document.activeElement.closest('[data-insp-control]');
@@ -730,9 +817,13 @@ export function inspectorClientScript(): string {
       Object.keys(inputSessions).forEach(function (control) {
         var scope = inputSessions[control];
         var binding = scope.bindings[control];
-        if (binding && binding.lock && resolveRowPath(scope.owner.record, binding.path, activeRow) === path) {
-          matches.add(scope);
-          if (fields[control] === focused) session = scope;
+        if (!binding || !binding.lock) return;
+        var locked = scalarLockPaths(scope, binding);
+        if (locked.indexOf(path) === -1) return;
+        matches.add(scope);
+        if (fields[control] === focused) session = scope;
+        if (locked.some(function (other) { return other !== path && !scope.state.touched.has('unlock:' + other); })) {
+          refreshLocks.push(control);
         }
       });
       if (!session && matches.size === 1) matches.forEach(function (scope) { session = scope; });
@@ -742,8 +833,11 @@ export function inspectorClientScript(): string {
     if (session === primary && lastCollected) lastCollected.touched.add(id);
     var slot = fields[id] && fields[id].querySelector('[data-insp-widget-slot]');
     if (slot && slot.inspectorRememberEdit && session === primary) slot.inspectorRememberEdit();
-    updateVisibility();
     session.draft = null;
+    refreshLocks.forEach(function (control) {
+      if (inputSessions[control] === session) showField(control, session, draftRecord(session));
+    });
+    updateVisibility();
     // Paint a widget preview after its event handlers finish. A synchronous
     // subscriber or Save can request the same draft during the event.
     if (slot && !listeners.length && (!slot.inspectorRememberEdit || session === primary)) {
@@ -1089,7 +1183,12 @@ export function inspectorClientScript(): string {
   function edited(event) {
     var field = event.target.closest('[data-insp-control]');
     if (!field || field.closest('[data-insp-entry]') !== panel || event.target.disabled || event.target.closest('[disabled]')) return;
-    onInput(field.getAttribute('data-insp-control'));
+    var id = field.getAttribute('data-insp-control');
+    if (data.bindings[id] && data.bindings[id].kind === 'swap' && !field.hasAttribute('data-insp-covered-by')) {
+      if (event.type === 'change' && event.target.tagName === 'SELECT') pickSwap(id, event.target.value);
+      return;
+    }
+    onInput(id);
   }
   root.addEventListener('input', edited);
   root.addEventListener('change', edited);
@@ -1120,6 +1219,10 @@ export function inspectorClientScript(): string {
       return;
     }
     var id = field.getAttribute('data-insp-control');
+    if (button && data.bindings[id] && data.bindings[id].kind === 'swap') {
+      pickSwap(id, button.getAttribute('data-insp-option'));
+      return;
+    }
     var actionButton = event.target.closest('[data-insp-action]');
     if (actionButton && data.bindings[id] && data.bindings[id].kind === 'action') {
       var handler = actions[actionButton.getAttribute('data-insp-action')];
@@ -1133,7 +1236,8 @@ export function inspectorClientScript(): string {
     }
     var session = inputSessions[id];
     if (!button || !session || !session.bindings[id] || session.bindings[id].kind !== 'scalar') return;
-    press(field, button.getAttribute('data-insp-option'));
+    if (session.bindings[id].multi) button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'));
+    else press(field, button.getAttribute('data-insp-option'));
     onInput(id);
   });
   window.__LG_INSPECTOR__ = { widget: widget, select: select, populate: populate, openView: openView, back: back, onInput: onInput,
