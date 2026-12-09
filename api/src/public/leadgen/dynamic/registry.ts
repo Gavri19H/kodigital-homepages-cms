@@ -4,7 +4,7 @@ import type { Env } from "../../../env";
 import type { LeadgenPublicConfig, PublicSectionComponent, PublicSectionConfig } from "../config-dto";
 import type { PriceList, Product, ProductOffer } from "./shared/product-offer";
 
-export type DynLane = "f" | "l1" | "l2" | "l3" | "l4" | "l5" | "l6" | "l7" | "l8" | "l9" | "l10" | "l11" | "l12";
+export type DynLane = "f" | "l1" | "l2" | "l3" | "l4" | "l5" | "l6" | "l7" | "l8" | "l9" | "l10" | "l11" | "l12" | "highlight" | "iconlist" | "legal" | "table" | "trust" | "reviews" | "story" | "plan-stages" | "timer" | "loading-steps" | "inpage-progress" | "get-app" | "theme-page";
 
 export interface DynIssue {
   path: string;
