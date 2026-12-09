@@ -14,7 +14,7 @@ type DirectResult =
 type AppResult = {
   success?: boolean;
   message?: string;
-  error?: { code?: string; message?: string };
+  error?: { code?: string; type?: string; decline_code?: string; message?: string };
   data?: {
     subscriptionId?: string; paymentIntentId?: string; clientSecret?: string; status?: string;
     firstChargeAmount?: number; currency?: string;
@@ -78,17 +78,19 @@ function rememberChallenge(ctx: Checkout, prepared: Prepared, attempt: Attempt, 
   return intentId;
 }
 
-type Failure = "account_missing" | "declined" | "technical";
+type Failure = "account_missing" | "declined" | "no_saved_card" | "technical";
 function failureReason(error: unknown): Failure {
-  const problem = error as { code?: string; status?: number; type?: string } | null;
+  const problem = error as { code?: string; status?: number; type?: string; reason?: string } | null;
   if (problem?.status === 401 || problem?.code === "ACCOUNT_MISSING" || problem?.code === "ACCOUNT_INVALID") return "account_missing";
-  if (problem?.status === 402 || problem?.type === "card_error" ||
+  if (problem?.type === "card_error" ||
       /declin|insufficient[ _]funds|expired[ _]card/i.test(problem?.code ?? "")) return "declined";
-  return "technical";
+  if (problem?.status !== 402) return "technical";
+  return problem.reason === "no_saved_card" ? "no_saved_card" : "declined";
 }
 
 function failureText(ctx: Checkout, error: unknown, reason: Failure, fallback: PaymentTextKey) {
   if (reason === "declined") return ctx.text("addon_declined");
+  if (reason === "no_saved_card") return ctx.text("addon_no_card");
   if (reason === "account_missing") return ctx.text("addon_sign_in");
   const code = error instanceof ctx.services.CheckoutError ? error.code : undefined;
   return ctx.text(ctx.services.paymentErrorKey(code, fallback));
@@ -115,6 +117,11 @@ async function chargeApp(
     const token = accountToken();
     if (!token) throw new CheckoutError("ACCOUNT_MISSING", "");
     if (!prepared.appApiBase || !prepared.appPlanId) throw new Error();
+    // Live uses a PayPro upsell after a PayPro primary (controller.ts:3397–3401).
+    // Capture the submitting buyer's primary before the app request can yield.
+    const primary = ctx.services.loadAttempt(ctx.selection.quote_id);
+    const afterPayPro = primary?.paymentMethod === "paypro" && primary.succeeded === true && primary.mode !== "one_tap" &&
+      (!primary.memberId || primary.memberId === accountUserId());
     const path = special ? "/stripe/subscription/special" : "/stripe/payment/feature-unlock";
     ctx.beginSubmission();
     const url = prepared.appApiBase.replace(/\/+$/, "") + path;
@@ -125,12 +132,24 @@ async function chargeApp(
       body: payload,
     }), true);
     if (response.status >= 500) throw new Error();
-    const body = await ctx.services.readBoundedJson<AppResult | null>(response);
+    const body = await ctx.services.readBoundedJson<AppResult | null>(response).catch(error => {
+      if (response.status === 402 && afterPayPro) return null;
+      throw error;
+    });
     if (!response.ok || body?.success !== true) {
       // The legacy app can return a confirmed decline in a success-status envelope without a code.
-      const legacyDecline = /^(?:your card was declined|insufficient funds|your card has expired)[.!]?$/i.test(
-        body?.message ?? body?.error?.message ?? "");
-      throw new CheckoutError(body?.error?.code ?? (legacyDecline ? "declined" : ""), "", response.status);
+      const declineWording = /^(?:your card was declined|insufficient funds|your card has expired)[.!]?$/i;
+      const detail = body?.error;
+      const legacyDecline = declineWording.test(body?.message ?? detail?.message ?? "");
+      let reason: Failure | undefined;
+      if (response.status === 402) {
+        const cardError = detail?.type === "card_error" || detail?.code === "card_error" ||
+          (typeof detail?.decline_code === "string" && !!detail.decline_code.trim());
+        const missingMethod = detail?.code === "PAYMENT_METHOD_REQUIRED" || (body?.success === false && body.message === "No saved card.");
+        const declineMessage = legacyDecline || declineWording.test(detail?.message ?? "");
+        if ((afterPayPro || missingMethod) && !cardError && !declineMessage) reason = "no_saved_card";
+      }
+      throw new CheckoutError(detail?.code ?? (legacyDecline ? "declined" : ""), "", response.status, reason);
     }
     data = body.data;
   }
@@ -287,7 +306,7 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
       const reason = failureReason(error);
       if (attempt) {
         attempt.busy = false;
-        if (reason === "declined") pendingAttempts.delete(attempt.key);
+        if (reason === "declined" || reason === "no_saved_card") pendingAttempts.delete(attempt.key);
         else if (prepared.addonRoute === "feature_unlock" && reason === "technical" && !attempt.challenge) attempt.unconfirmed = true;
       }
       const checkPurchase = attempt && (attempt.unconfirmed || attempt.terms !== terms) ||
@@ -295,7 +314,7 @@ export const renderStripeAddons: ProviderMount = async (el, req, ctx, prepared) 
       const message = checkPurchase ? ctx.text("addon_unconfirmed") : failureText(ctx, error, reason, "addon_failed");
       if (ctx.active()) {
         ui ??= feedback(el, ctx.text("retry"));
-        ui.showError(message, checkPurchase ? undefined : () => {
+        ui.showError(message, checkPurchase || reason === "no_saved_card" ? undefined : () => {
           if (!ctx.active()) return;
           runtime.emit(PAYMENT_RETRIED, { provider: "stripe" });
           void submit();
