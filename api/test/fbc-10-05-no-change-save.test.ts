@@ -150,31 +150,39 @@ describe.skipIf(!hasSqlite)("section PATCH on an enabled quote", () => {
 
   it("keeps legacy JSON bytes when the Studio serializes the same values again", async () => {
     const { path, detail } = await seed(db);
-    await request(db, "PATCH", path, { continue_timing: { mode: "timer", seconds: 2, fill: false } });
+    await request(db, "PATCH", path, {
+      display_mode: "popup", continue_timing: { mode: "timer", seconds: 2, fill: false },
+    });
     db.prepare("UPDATE leadgen_sections SET content_json = ? WHERE id = ?")
       .run(JSON.stringify(detail.content_json, null, 2), detail.id);
     const loaded = await request<Section>(db, "GET", path);
     const before = dump(db);
     await request(db, "PATCH", path, {
-      ...studioBody(loaded), continue_timing: { fill: false, seconds: 2, mode: "timer" },
+      ...studioBody(loaded), dyn: {}, display_mode: "popup", continue_timing: { fill: false, seconds: 2, mode: "timer" },
       answer_maps: loaded.answer_maps.map(map => ({ ...map, output_value_map: { many: "F", one: "I" } })),
     });
     expect(dump(db)).toEqual(before);
   });
 
-  it("rebuilds an unchanged authored mapping when the offer now pins another schema version", async () => {
+  // contract C22, L10-05b: compare the authored key before the single-field
+  // repair that applies to a real edit.
+  it("preserves a legacy answer key on an unchanged answer_maps PATCH", async () => {
     const { path, detail } = await seed(db);
-    const offerId = detail.available_offers[0]!.offer_id;
-    const next = await request<{ id: number; public_id: string }>(
-      db, "POST", `offers/${offerId}/payload-schemas`, { schema_json: schema }, 201,
-    );
-    expect(next.id).not.toBe(detail.answer_maps[0]!.payload_schema_id);
-    const saved = await request<Section>(db, "PATCH", path, studioBody(detail));
-    expect(saved.answer_maps).toHaveLength(detail.answer_maps.length);
-    for (const map of saved.answer_maps) {
-      expect(map.payload_schema_id).toBe(next.id);
-      expect(map.payload_schema_public_id).toBe(next.public_id);
-    }
+    const first = detail.answer_maps[0]!;
+    db.prepare("UPDATE leadgen_section_answer_maps SET internal_field = ? WHERE id = ?")
+      .run("old_coverage_key", first.id);
+    const loaded = await request<Section>(db, "GET", path);
+    expect(loaded.answer_maps[0]!.internal_field).toBe("old_coverage_key");
+    const before = dump(db);
+    await request(db, "PATCH", path, { answer_maps: loaded.answer_maps });
+    expect(dump(db)).toEqual(before);
+
+    const repaired = await request<Section>(db, "PATCH", path, {
+      answer_maps: loaded.answer_maps.map(map =>
+        map.id === first.id ? { ...map, internal_field: first.internal_field } : map),
+    });
+    expect(repaired.answer_maps[0]!.internal_field).toBe(first.internal_field);
+    expect(repaired.section_mapping_version).toBe(loaded.section_mapping_version + 1);
   });
 
   it("preserves an omitted, unmapped selection after its offer was archived", async () => {
@@ -185,6 +193,24 @@ describe.skipIf(!hasSqlite)("section PATCH on an enabled quote", () => {
     const before = dump(db);
     const saved = await request<Section>(db, "PATCH", path, { headline_text: detail.headline_text });
     expect(saved.available_offers).toMatchObject([{ offer_id: offer, selected: true }]);
+    expect(dump(db)).toEqual(before);
+  });
+
+  it("keeps an unmapped selection sent back by its public offer ID", async () => {
+    const { path, detail } = await seed(db);
+    const offerId = detail.available_offers[0]!.offer_id;
+    const offer = await request<{ public_id: string }>(db, "GET", `offers/${offerId}`);
+    await request(db, "PATCH", path, { answer_maps: [], selected_offers: [offerId] });
+    const before = dump(db);
+    await request(db, "PATCH", path, { selected_offers: [offer.public_id] });
+    expect(dump(db)).toEqual(before);
+  });
+
+  it("keeps the stored button mode and active status when their default aliases are sent", async () => {
+    const { path, detail } = await seed(db);
+    expect(detail).toMatchObject({ continue_mode: "button", status: "active" });
+    const before = dump(db);
+    await request(db, "PATCH", path, { continue_mode: null, status: null });
     expect(dump(db)).toEqual(before);
   });
 
