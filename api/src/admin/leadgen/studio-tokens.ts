@@ -279,3 +279,9 @@ export const STUDIO_TOKENS = {
 } as const;
 
 export type StudioColorToken = keyof typeof STUDIO_COLOR;
+
+export const STUDIO_CHIP_LAYOUT = {
+  rowGap: 8,
+  minHeight: 24,
+  safeInset: 8,
+} as const;
