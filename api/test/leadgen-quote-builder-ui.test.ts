@@ -40,6 +40,7 @@ import type { Env } from "../src/env";
 import { mintPublicId } from "../src/leadgen/ids";
 import { BENEFIT_BAR_ICONS } from "../src/admin/leadgen/ui-quotes";
 import { QUOTE_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
+import { miniDocument } from "./helpers/mini-dom";
 
 // --- node:sqlite harness (repo pattern) --------------------------------------
 
@@ -621,9 +622,8 @@ describeDb("Quote Builder frame studio — §4.4 region inspectors [RETIRED: §8
   //       quotes-tabs/templates.ts):
   //         Background — FULLY landed: role/image_media_id/style all present
   //           (asserted as a PRESENT replacement below, not a gap).
-  //         Header — PARTIALLY landed: logo_source/logo_size/logo_align
-  //           present; enabled/tagline/secure_badge.*/cta.*/disclosure_link/
-  //           sticky/logo_media_id have NO current surface anywhere.
+  //         Header — the Logo box offers header visibility, logo settings,
+  //           and header extras including the call button.
   //         Disclosure — a DIFFERENT, redesigned shape is present
   //           (disclosure.entries) — the OLD flat keys this test pinned
   //           (disclosure.enabled/location/link_label/text) are genuinely
@@ -665,13 +665,15 @@ describeDb("Quote Builder frame studio — §4.4 region inspectors [RETIRED: §8
 
   it("offers header visibility and logo controls in the Templates tab", async () => {
     const { html } = await harness();
-    // still-missing keys (verified absent everywhere)
-    expect(html).not.toContain('data-frame-key="header.cta.enabled"');
+    const panel = templatesPanelSlice(html);
+    // contract theme-header#A5, L8b-INT6-1
+    const callButton = miniDocument(panel).querySelector('input[type="checkbox"][data-frame-key="header.cta.enabled"]');
+    expect(callButton?.closest("label")?.textContent.trim()).toBe("Header call button");
     // landed replacement (Templates tab, quotes-tabs/templates.ts frameSelect calls;
     // gap-fix G row 2 adds the "Show header" switch, header.enabled, to B - Logo)
     // contract theme-header#A1, L8b-12
     for (const key of ["header.enabled", "header.logo_source", "header.logo_size", "header.logo_align", "header.logo_media_id"]) {
-      expect(html, `header control ${key} landed in Templates tab`).toContain(`data-frame-key="${key}"`);
+      expect(panel, `header control ${key} landed in Templates tab`).toContain(`data-frame-key="${key}"`);
     }
   });
 
