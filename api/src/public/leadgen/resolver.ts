@@ -193,6 +193,36 @@ export interface ResolvedFunnelPage {
   slots: ResolvedPageSlot[];
 }
 
+export function fixedSlotSection(slot: ResolvedPageSlot): LeadgenSectionRow | undefined {
+  if (slot.rules === null && slot.ab_allocations === null && slot.candidates.length === 1) {
+    return slot.candidates[0]!.section;
+  }
+  return undefined;
+}
+
+// A10: a fixed repeat on the first variant page shows the shared question to every visitor twice.
+export function dedupeSharedFirstPage(pages: ResolvedFunnelPage[], sharedPageCount: number): ResolvedFunnelPage[] {
+  const firstVariantPage = pages[sharedPageCount];
+  if (sharedPageCount === 0 || !firstVariantPage) return pages;
+
+  const sharedIds = new Set<number>();
+  for (const slot of pages[0]!.slots) {
+    const section = fixedSlotSection(slot);
+    if (section) sharedIds.add(section.id);
+  }
+  if (sharedIds.size === 0) return pages;
+  const slots = firstVariantPage.slots.filter(slot => {
+    const section = fixedSlotSection(slot);
+    return !section || !sharedIds.has(section.id);
+  });
+  if (slots.length === firstVariantPage.slots.length) return pages;
+
+  const result = pages.slice();
+  if (slots.length === 0) result.splice(sharedPageCount, 1);
+  else result[sharedPageCount] = { ...firstVariantPage, slots };
+  return result;
+}
+
 // The §16.3 tracking dims for the resolved variant, computed once by the
 // resolver and threaded to serve/config/attempt so all three stamp IDENTICAL
 // assignment metadata. `funnel_ab_test_id`/`funnel_ab_test_revision` are the
@@ -1944,7 +1974,8 @@ async function composeResolvedBundle(
       return resolveSiteBranding(db, siteId, footerLegalPagePicks(frame));
     }),
   ]);
-  return resolvedBundle(db, siteQuote, quote, funnel, variant, assignment, [...sharedPages, ...variantPages],
+  const pages = dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length);
+  return resolvedBundle(db, siteQuote, quote, funnel, variant, assignment, pages,
     siteBranding, savedTemplateDefaults, quote_settings_json, routingRules);
 }
 
@@ -2253,7 +2284,7 @@ function pagesFromBundleRows(header: VariantBundleHeader, placements: BundlePlac
   const variantPages = variant.length
     ? composeVariantPages(variant, slotsByPage, variantCandidates)
     : syntheticVariantPages(placements.filter(p => p.variant_id === header.variant.id));
-  return [...sharedPages, ...variantPages];
+  return dedupeSharedFirstPage([...sharedPages, ...variantPages], sharedPages.length);
 }
 
 async function readVariantBundle(

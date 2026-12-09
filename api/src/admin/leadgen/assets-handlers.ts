@@ -171,7 +171,7 @@ interface PersonaBody {
   alt_text?: string | null;
 }
 
-function personaQuotaLimit(env: Env): number {
+export function personaQuotaLimit(env: Env): number {
   const raw = (env as unknown as Record<string, string | undefined>)
     .LEADGEN_PERSONA_MONTHLY_QUOTA;
   const n = raw != null ? Number(raw) : NaN;
@@ -221,12 +221,12 @@ interface PersonaQuotaClaim {
 // call this BEFORE the OpenAI request, and refundPersonaQuotaSlot AFTER, on
 // every path that turns out not to have spent (a failure, or an idempotent
 // replay that served a cached result).
-async function claimPersonaQuotaSlot(
+export async function claimPersonaQuotaSlot(
   env: Env,
   siteId: string,
   limit: number,
+  period = personaQuotaPeriodYm(),
 ): Promise<PersonaQuotaClaim> {
-  const period = personaQuotaPeriodYm();
   // Ensure a row exists (idempotent no-op if already present) so the atomic
   // claim UPDATE below always has a row to act on for a brand-new site.
   await env.DB.prepare(
@@ -259,8 +259,11 @@ async function claimPersonaQuotaSlot(
 // Release a previously claimed slot (a failed generation, or an idempotent
 // replay that spent nothing) — floors at 0 so a refund can never underflow
 // the counter negative.
-async function refundPersonaQuotaSlot(env: Env, siteId: string): Promise<number> {
-  const period = personaQuotaPeriodYm();
+export async function refundPersonaQuotaSlot(
+  env: Env,
+  siteId: string,
+  period = personaQuotaPeriodYm(),
+): Promise<number> {
   const row = await env.DB.prepare(
     "UPDATE leadgen_persona_quota SET used = MAX(0, used - 1), updated_at = unixepoch() " +
       "WHERE site_id = ? AND period_ym = ? RETURNING used",
@@ -268,6 +271,17 @@ async function refundPersonaQuotaSlot(env: Env, siteId: string): Promise<number>
     .bind(siteId, period)
     .first<{ used: number }>();
   return row?.used ?? 0;
+}
+
+export function personaQuotaExceeded(c: Context<{ Bindings: Env }>, used: number, limit: number) {
+  return c.json(
+    {
+      error: `You've reached this site's monthly limit of ${limit} generated persona images. It resets next month.`,
+      code: "quota_exceeded",
+      quota: { used, limit },
+    },
+    429,
+  );
 }
 
 export async function generatePersonaImageHandler(c: Context<{ Bindings: Env }>) {
@@ -316,14 +330,7 @@ export async function generatePersonaImageHandler(c: Context<{ Bindings: Env }>)
   const limit = personaQuotaLimit(c.env);
   const claim = await claimPersonaQuotaSlot(c.env, siteId, limit);
   if (!claim.claimed) {
-    return c.json(
-      {
-        error: `You've reached this site's monthly limit of ${limit} generated persona images. It resets next month.`,
-        code: "quota_exceeded",
-        quota: { used: claim.used, limit },
-      },
-      429,
-    );
+    return personaQuotaExceeded(c, claim.used, limit);
   }
   let usedNow = claim.used;
 

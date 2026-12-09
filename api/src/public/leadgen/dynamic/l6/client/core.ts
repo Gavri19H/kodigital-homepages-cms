@@ -294,12 +294,10 @@ function visual(runtime: LgDynRuntime, ctx: VisualCtx, root: HTMLElement, part: 
       frame(progress, true);
     },
     answer() {
+      if (held !== undefined) return;
       frame = prepare();
       draw(1);
-      if (held !== undefined && heldFill) {
-        heldFill = false;
-        heldFinish = true;
-      } else if (raf !== undefined) {
+      if (raf !== undefined) {
         // Keep the authored finish time without painting over the new answer.
         cancelAnimationFrame(raf);
         raf = undefined;
