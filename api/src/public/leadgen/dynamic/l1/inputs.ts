@@ -1,5 +1,6 @@
 import { LEADGEN_ADDRESS_FIELD_KINDS } from "../../components/content-schema";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
+import { FORMAT_DEFS } from "./formats";
 
 const typedParts = [
   "DropdownQuestion", "SearchableDropdownQuestion", "NumberInputQuestion", "DateQuestion",
@@ -166,20 +167,40 @@ const groupLook: DynOptionGroupDef = {
   project: (value, node) => readGroupLook(value, node, []),
 };
 
+function readSliderLook(raw: unknown, issues: DynIssue[]) {
+  const invalid = (path: string, message: string) => issues.push({ path, code: "invalid_slider_look", message });
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) {
+    invalid("", "Choose settings for this Slider, or clear them.");
+    return undefined;
+  }
+  const settings: { number_format?: string; look?: "ruler"; while_dragging?: "number_counts" | "handle_grows" } = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === "number_format") {
+      if (typeof value === "string" && FORMAT_DEFS.some(def => def.id === value && def.for.includes("number"))) {
+        settings.number_format = value;
+      } else invalid(key, "Choose a number format from Funnel › Values.");
+    } else if (key === "look") {
+      if (value === "ruler") settings.look = value;
+      else invalid(key, "Choose Ruler, or clear the look.");
+    } else if (key === "while_dragging") {
+      if (value === "number_counts" || value === "handle_grows") settings.while_dragging = value;
+      else if (value !== "none") invalid(key, "Choose None, Number counts or Handle grows.");
+    } else {
+      invalid(key, "This setting is unavailable for a Slider.");
+    }
+  }
+  return Object.keys(settings).length ? settings : undefined;
+}
+
 const sliderLook: DynOptionGroupDef = {
   lane: "l1", key: "slider_look", forTypes: ["NumberRangeQuestion"], packs: ["l1-inputs"],
   validate(value) {
-    if (value === undefined) return [];
-    const issue = (path: string) => ({ path, code: "invalid_slider_look", message: "Choose None, Number counts or Handle grows." });
-    if (!isRecord(value)) return [issue("")];
-    const motion = value.while_dragging;
-    return Object.keys(value).filter(key => key !== "while_dragging" ||
-      (motion !== "none" && motion !== "number_counts" && motion !== "handle_grows")).map(issue);
+    const issues: DynIssue[] = [];
+    readSliderLook(value, issues);
+    return issues;
   },
-  project(value) {
-    const motion = isRecord(value) && value.while_dragging;
-    return motion === "number_counts" || motion === "handle_grows" ? { while_dragging: motion } : undefined;
-  },
+  project: value => readSliderLook(value, []),
 };
 
 export const L1_INPUT_GROUPS: DynOptionGroupDef[] = [inputLook, messages, dateLook, groupLook, sliderLook];

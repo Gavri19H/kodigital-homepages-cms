@@ -1,10 +1,18 @@
 import { parseMapsConfig } from "../../../runtime/maps";
 import type { LgComponentConfig } from "../../../runtime/state";
 import { REQUIRED_MSG, type LgValidationCode } from "../../../runtime/validation";
-import type { LgDynEngineApi, LgDynHooks, LgDynSection } from "../../client/hooks";
+import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSection } from "../../client/hooks";
 import { countUpInTurn, parseNumberTokens, type CountText } from "../../l3/client/count-up-core";
+import { DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEXT } from "../../shared/actions";
 import { isoDateMillis } from "../calc";
 import { formatValue } from "../formats";
+import { formatForRef } from "./fill";
+
+declare const window: Window & {
+  __LG_DYN__: LgDynRuntime;
+  [DYN_READY_GLOBAL]?: Record<string, unknown>;
+  [GLOBAL_TEXT]?: { format(value: unknown, format: string, ref?: string): string };
+};
 
 type LookupMotion = "none" | "one_by_one" | "fade";
 type InputPart = LgComponentConfig & {
@@ -12,7 +20,7 @@ type InputPart = LgComponentConfig & {
     input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands" };
     date_look?: { look?: "day_month_year_boxes" | "scroll_wheels" | "calendar_on_page" | "year_only" };
     group_look?: { look?: "label_left_right" | "label_above" | "two_per_row" | "labels_inside" | "underline"; line_between_questions?: boolean };
-    slider_look?: { while_dragging?: "none" | "number_counts" | "handle_grows" };
+    slider_look?: { number_format?: string; look?: "ruler"; while_dragging?: "none" | "number_counts" | "handle_grows" };
     answer_motion?: { lookup_fills_boxes?: LookupMotion };
     messages?: { if_not_answered?: string };
   };
@@ -189,7 +197,78 @@ const sliderCss = `
   .${growingHandle}{animation:l1-slider-grow min(240ms,calc(var(--lg-dyn-motion-ms,320ms) / 2)) ease-out both;animation-composition:add}
 }`;
 const wiredSliders = new WeakSet<HTMLElement>();
-const draggingCounters = new Set<(key: string) => void>();
+const sliderAnswers = new Set<(key: string) => void>();
+
+const rulerCss = `
+.l1-slider-ruler{position:absolute;top:calc(100% + var(--lg-space-xs,.25rem));left:0;right:0;height:.5rem;pointer-events:none;color:var(--lg-dyn-role-text_secondary,var(--lg-role-text_secondary,currentColor))}
+.l1-slider-ruler>span{position:absolute;top:0;height:65%;border-left:1px solid currentColor}
+.l1-slider-ruler>span:nth-child(5n+1),.l1-slider-ruler>span:last-child{height:100%}
+`;
+
+function addSliderStyles(marker: string, rules: string): void {
+  const style = document.getElementById("lg-dyn-l1-inputs");
+  if (style && !style.hasAttribute(marker)) {
+    style.appendChild(document.createTextNode(rules));
+    style.setAttribute(marker, "");
+  }
+}
+
+function decorateRuler(track: HTMLElement, rail: HTMLInputElement): void {
+  const min = Number(rail.getAttribute("min")), max = Number(rail.getAttribute("max"));
+  const steps = (max - min) / Number(rail.getAttribute("step"));
+  if (!(steps > 0) || !Number.isFinite(steps)) return;
+  addSliderStyles("data-l1-ruler-styles", rulerCss);
+  const ruler = document.createElement("div");
+  ruler.className = "l1-slider-ruler";
+  ruler.setAttribute("aria-hidden", "true");
+  // Pick native step indices, including the last reachable one when max is
+  // off-grid. Bound the loop itself even for a very fine step.
+  const last = Math.floor(steps + Number.EPSILON * steps);
+  const intervals = Math.min(19, last);
+  for (let i = 0; i <= intervals; i++) {
+    const index = intervals ? Math.round(i / intervals * last) : 0;
+    const tick = ruler.appendChild(document.createElement("span"));
+    tick.style.left = Math.min(100, index / steps * 100) + "%";
+  }
+  track.appendChild(ruler);
+}
+
+function sliderFormatter(part: InputPart, el: HTMLElement, rails: HTMLInputElement[], id: string) {
+  const field = part.question_key || part.internal_field;
+  const ref = field ? "answer:" + field : undefined;
+  // A slider alone selects l1-inputs. In that case use the same Values
+  // formatter with the same ready store as l1/client/resolve.ts.
+  const resolve = (name: string) => window.__LG_DYN__.vars(name) ?? window[DYN_READY_GLOBAL]?.[name];
+  const values = (value: number, format: string) => window[GLOBAL_TEXT]?.format(value, format, ref)
+    ?? formatForRef(value, format, ref, resolve, inputEngine?.config);
+  const money = id === "money" || id === "money_whole";
+  const affix = el.getAttribute("data-format") === "currency";
+  let sign = "";
+  const format = (value: number) => (money ? "" : sign) + values(value, id);
+  function refreshCaptions() {
+    // The whole-money zero contains just the local zero and its currency
+    // affix. Keep codes such as CHF as well as symbols such as €.
+    if (affix) sign = values(0, "money_whole").replace(values(0, "thousands"), "").trim();
+    const ends = el.querySelector(".lg-range-minmax")?.children;
+    for (const [i, bound] of (["min", "max"] as const).entries()) {
+      const end = ends?.[i];
+      if (end && typeof part.props[bound + "Label"] !== "string") {
+        end.textContent = format(Number(rails[0]!.getAttribute(bound)));
+      }
+    }
+    if (affix) el.querySelectorAll(".lg-range-ft-field").forEach((box, i) => {
+      const caption = rails[i]?.getAttribute("aria-label");
+      const label = box.querySelector("label");
+      if (label && caption) {
+        const text = sign ? caption + " (" + sign + ")" : caption;
+        label.textContent = text;
+        box.querySelector("input")?.setAttribute("aria-label", text);
+      }
+    });
+  }
+  refreshCaptions();
+  return { format, refreshCaptions };
+}
 
 function sliderCountText(original: string, previous: string): CountText {
   const tokens = parseNumberTokens(original);
@@ -208,12 +287,16 @@ function sliderCountText(original: string, previous: string): CountText {
   return { original, tokens };
 }
 
-function sliderCounter(rail: HTMLInputElement, label: HTMLElement, key: string, prefix: string, reduced?: MediaQueryList) {
-  const readout = () => (label.textContent ?? "").slice(prefix.length);
-  const railValue = () => rail.getAttribute("aria-valuenow");
+function sliderReadout(rail: HTMLInputElement, label: HTMLElement, keys: string[], prefix: string,
+  reduced?: MediaQueryList, format?: (value: number) => string) {
+  // syncDualRange publishes the exact typed/clamped value here even when the
+  // browser snaps the native rail to a coarser step (engine.ts:693–696).
+  const railValue = () => rail.getAttribute("aria-valuenow") ?? rail.value;
+  const readout = () => format ? railValue() : (label.textContent ?? "").slice(prefix.length);
   let frame: number | undefined, lastFrame: number | undefined;
   let goal: CountText | undefined, goalValue: string | null, releasedAt: string | null | undefined;
   let shown = "", from = 0, start = 0, duration = 0;
+  let counting = false;
 
   function schedule() {
     if (frame === undefined) frame = requestAnimationFrame(draw);
@@ -222,8 +305,8 @@ function sliderCounter(rail: HTMLInputElement, label: HTMLElement, key: string, 
     frame = undefined;
     const actual = railValue();
     // A keyboard/typed edit after release owns both its value and its text.
-    if (releasedAt !== undefined && releasedAt !== actual) return;
-    if (actual !== goalValue) {
+    if (releasedAt !== undefined && releasedAt !== actual) counting = false;
+    if (counting && actual !== goalValue) {
       // Single, stepper and radial labels are written AFTER the answer hook.
       // The dual pills already contain syncDualRange's clamped numbers.
       goal = sliderCountText(readout(), shown);
@@ -231,11 +314,15 @@ function sliderCounter(rail: HTMLInputElement, label: HTMLElement, key: string, 
       from = Number(shown.replace(/,/g, ""));
       start = lastFrame ?? now;
     }
-    if (!goal) return;
+    if (!counting || !goal) {
+      if (format) label.textContent = format(Number(actual));
+      return;
+    }
     const progress = duration && !reduced?.matches ? Math.min(1, (now - start) / duration) : 1;
     // The CMS sequential counter also counts backwards for a single number.
     shown = countUpInTurn([goal], from, progress)[0]!;
-    if (label.textContent !== prefix + shown) label.textContent = prefix + shown;
+    const text = format ? format(Number(shown.replace(/,/g, ""))) : prefix + shown;
+    if (label.textContent !== text) label.textContent = text;
     if (progress < 1) {
       lastFrame = now;
       schedule();
@@ -243,8 +330,12 @@ function sliderCounter(rail: HTMLInputElement, label: HTMLElement, key: string, 
       lastFrame = undefined;
     }
   }
-  const answer = (changed: string) => { if (changed === key) schedule(); };
-  return () => {
+  const answer = (changed: string) => { if (keys.includes(changed)) schedule(); };
+  if (format) {
+    label.textContent = format(Number(railValue()));
+    sliderAnswers.add(answer);
+  }
+  function startCount() {
     const actual = railValue();
     // Re-grabbing before the pending frame must keep an intervening keyboard
     // or typed edit, just as draw() would have done after release.
@@ -252,7 +343,7 @@ function sliderCounter(rail: HTMLInputElement, label: HTMLElement, key: string, 
       cancelAnimationFrame(frame);
       frame = undefined;
     }
-    if (frame === undefined) {
+    if (!counting || frame === undefined) {
       shown = readout();
       goalValue = actual;
       goal = undefined;
@@ -260,13 +351,15 @@ function sliderCounter(rail: HTMLInputElement, label: HTMLElement, key: string, 
     }
     const themeMs = parseFloat(getComputedStyle(rail).getPropertyValue("--lg-dyn-motion-ms"));
     duration = themeMs >= 0 ? Math.min(240, themeMs / 2) : 160;
+    counting = true;
     releasedAt = undefined;
-    draggingCounters.add(answer);
+    if (!format) sliderAnswers.add(answer);
     return () => {
       releasedAt = railValue();
-      draggingCounters.delete(answer);
+      if (!format) sliderAnswers.delete(answer);
     };
-  };
+  }
+  return { startCount, schedule };
 }
 
 function bindSliderDrag(surface: HTMLElement, start: () => () => void, reduced?: MediaQueryList) {
@@ -298,18 +391,21 @@ function bindSliderDrag(surface: HTMLElement, start: () => () => void, reduced?:
 }
 
 function decorateSlider(part: InputPart, el: HTMLElement) {
-  const motion = part.dyn?.slider_look?.while_dragging;
-  if ((motion !== "number_counts" && motion !== "handle_grows") || wiredSliders.has(el)) return;
+  const look = part.dyn?.slider_look;
+  if (!look || wiredSliders.has(el)) return;
+  const motion = look.while_dragging;
+  if (!look.number_format && look.look !== "ruler" && motion !== "number_counts" && motion !== "handle_grows") return;
+  const rails = Array.from(el.querySelectorAll<HTMLInputElement>(".lg-range-input"));
+  if (!rails.length) return;
   wiredSliders.add(el);
   const reduced = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : undefined;
   const dial = el.querySelector<HTMLElement>(".lg-range-radial-outer");
-  const rails = el.querySelectorAll<HTMLInputElement>(".lg-range-input");
+  if (look.look === "ruler") {
+    const track = dial ?? el.querySelector<HTMLElement>(".lg-range-track");
+    if (track) decorateRuler(track, rails[0]!);
+  }
   if (motion === "handle_grows") {
-    const style = document.getElementById("lg-dyn-l1-inputs");
-    if (style && !style.hasAttribute("data-l1-slider-styles")) {
-      style.appendChild(document.createTextNode(sliderCss));
-      style.setAttribute("data-l1-slider-styles", "");
-    }
+    addSliderStyles("data-l1-slider-styles", sliderCss);
     const handles = el.querySelectorAll(".lg-range-handle,.lg-range-radial-handle");
     rails.forEach((rail, index) => {
       const handle = handles[index];
@@ -318,13 +414,27 @@ function decorateSlider(part: InputPart, el: HTMLElement) {
         return () => handle.classList.remove(growingHandle);
       }, reduced);
     });
-  } else {
-    const labels = el.querySelectorAll<HTMLElement>(".lg-range-value,.lg-range-handle-value");
-    const prefix = el.getAttribute("data-currency") ?? "";
-    rails.forEach((rail, index) => {
-      const key = part.question_key || rail.closest("[data-lg-field]")?.getAttribute("data-lg-field");
-      const label = labels[index];
-      if (key && label) bindSliderDrag(dial ?? rail, sliderCounter(rail, label, key, prefix, reduced), reduced);
+  }
+  if (!look.number_format && motion !== "number_counts") return;
+  const formatter = look.number_format ? sliderFormatter(part, el, rails, look.number_format) : undefined;
+  const labels = el.querySelectorAll<HTMLElement>(".lg-range-value,.lg-range-handle-value");
+  const prefix = el.getAttribute("data-currency") ?? "";
+  const keys = rails.map(rail => part.question_key || rail.closest("[data-lg-field]")?.getAttribute("data-lg-field") || "");
+  const repaints: Array<() => void> = [];
+  rails.forEach((rail, i) => {
+    const label = labels[i];
+    if (!label) return;
+    // The engine rewrites BOTH pills when either field of a range changes.
+    const readout = sliderReadout(rail, label, formatter ? keys : [keys[i]!], prefix, reduced, formatter?.format);
+    if (motion === "number_counts" && keys[i]) bindSliderDrag(dial ?? rail, readout.startCount, reduced);
+    if (formatter) repaints.push(readout.schedule);
+  });
+  if (formatter) {
+    window.addEventListener(EVENT_DYN_VARS, event => {
+      const ids = (event as CustomEvent<{ ids?: string[] }>).detail?.ids;
+      if (ids?.length && !ids.some(id => id === "ready:currency" || id.startsWith("ready:unit_"))) return;
+      formatter.refreshCaptions();
+      repaints.forEach(paint => paint());
     });
   }
 }
@@ -672,7 +782,7 @@ function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): 
 
 export const hooks: Partial<LgDynHooks> = {
   boot(api) { inputEngine = api; },
-  answer(key) { for (const count of draggingCounters) count(key); },
+  answer(key) { for (const repaint of sliderAnswers) repaint(key); },
   screenEnter(_index, section) { for (const part of section.components) inputRefresh.get(part)?.(); },
   decorateSection(section: LgDynSection, el) {
     // Flattening retains these child objects, including children with no dyn.
