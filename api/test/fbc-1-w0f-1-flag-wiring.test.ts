@@ -92,22 +92,26 @@ it.each(["clean update", "first save with warnings"])("reopens the V2 editor aft
   const document = miniDocument(await page(db, path));
   const script = document.querySelectorAll("script").at(-1)!.textContent;
   const state = JSON.parse(document.getElementById("lg-section-data")!.textContent);
-  const location = { href: "" };
+  const location = { href: "", search: "" };
   const body = creating ? {
     section_name: "New coverage", activity: "quote_funnel", vertical: "life", headline_text: "Are you insured?",
     content_json: JSON.stringify({ components: [question, { type: "HeaderBar", question_id: "header" }] }),
   } : { section_name: "Updated coverage" };
   runInNewContext([
+    // contract ENGINE-EXT C12, L1-X12 (adapted by L1-INT2-1)
+    between(script, "  var studioListeners =", "  var studioBooted ="),
+    between(script, "  function findRefIn(", "  function breadcrumbText("),
     between(script, "  function reopenQuery()", "  // Set at boot"),
     between(script, "  function appendContinueToSectionLink(", "  // Scalar strip fields"),
     between(script, "  var saveBtn =", "  var archiveBtn ="),
   ].join("\n"), {
-    document, window: { location }, state,
+    document, window: { location }, state, URLSearchParams,
     selectedQuestionId: creating ? null : question.question_id, currentInspectorTab: creating ? "none" : "style",
     fetch: (url: string, init: RequestInit) => admin.request(url, init, env(db)),
     collectSection: () => body, confirmSaveMigrationLoss: () => true,
     renderSaveProblems() {}, renderZeroOffersWarning() {}, renderDirtyIndicator() {},
-    emitStudioEvent() {}, historyReset() {}, loadOffers() {},
+    selectComponent() {}, deleteSelectedWithUndo() {}, afterModelChange() {}, computeIssues() {},
+    historyReset() {}, loadOffers() {},
   });
   const save = document.getElementById("lg-section-save")!;
   save.click();
