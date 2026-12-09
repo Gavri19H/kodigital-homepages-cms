@@ -226,7 +226,8 @@ export const part: EntrySpecPart = {
 
     // The date window is a sibling of the other filters. Row actions require the
     // clicked offer's public ID, and creating an offer is a separate form/POST.
-    ...block("#lg-offers-root .toolbar", [], list("Find an offer"), list("Filters")),
+    ...block("#lg-offers-root form.toolbar-search", [], list("Find an offer")),
+    ...block("#lg-offers-root .toolbar:has(> .lg-offer-filters)", [], list("Filters")),
     ...block(".leadgen-offers-list", [], list("Columns"), list("Row buttons")),
     ...block("#lg-offer-modal", [], newOffer("Offer name"), newOffer("Activity"), newOffer("Vertical"),
       newOffer("How the partner reports a sale"), newOffer("Paid by"), newOffer("Placement ids"),
