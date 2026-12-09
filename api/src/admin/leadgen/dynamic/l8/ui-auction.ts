@@ -22,6 +22,7 @@ const styles = `
 #l8-r-cond-mount .lg-rb-row,#l8-r-cond-mount .lg-rb-val{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 #l8-r-cond-mount .lg-rb-row>*,#l8-r-cond-mount .lg-rb-val>*{width:auto;max-width:100%}
 #l8-r-cond-mount .lg-rb-chips:empty{display:none}
+#l8-auction [data-l8-rule-action][aria-pressed="true"]{background:#1b3a5c;border-color:#1b3a5c;color:#fff}
 #l8-auction ul{padding-inline-start:1.5em}
 #l8-auction li{margin-block:8px}
 `;
@@ -103,9 +104,11 @@ function editor(auction: Auction, activeOffers: OfferChoice[], checkouts: SplitC
       <p id="l8-no-rules"${auction.rules.length ? " hidden" : ""}>No rules yet.</p>
       <div class="l8-controls">
         <label><span class="form-label">Rule offer</span><select id="l8-rule-offer" class="form-select" aria-label="Rule offer">${auction.members.map(m => option(m.offer, m.name)).join("")}</select></label>
-        <label><span class="form-label">Rule action</span><select id="l8-rule-action" class="form-select" aria-label="Rule action">${Object.entries(actions).map(([id, label]) => option(id, label)).join("")}</select></label>
+        <div role="group" aria-label="Rule"><span class="form-label">Rule</span>${Object.entries(actions).map(([id, label], index) =>
+          `<button type="button" class="btn btn-secondary" data-l8-rule-action="${id}" aria-pressed="${index === 0}">${escapeHtml(label)}</button>`).join("")}
+          <input type="hidden" id="l8-rule-action" value="include_only"></div>
       </div>
-      <div id="l8-r-cond-mount"></div><input type="hidden" id="l8-r-conditions" value='{"groups":[]}'>
+      <span class="form-label">Visitors who match</span><div id="l8-r-cond-mount"></div><input type="hidden" id="l8-r-conditions" value='{"groups":[]}'>
       <script type="application/json" id="l8-r-cond-fields">${jsonForScriptTag(AUCTION_RULE_FIELDS)}</script>
       <button type="submit" class="btn btn-primary" id="l8-add-rule"${names.size ? "" : " disabled"}>Add rule</button>
     </fieldset></form>
@@ -291,6 +294,13 @@ const auctionScript = (RULES_BUILDER_SCRIPT + `(function () {
   byId('l8-members-form').addEventListener('submit', function (e) {
     e.preventDefault();
     saveMembers(null, null);
+  });
+  // The Rule chips keep the chosen action in #l8-rule-action for the submit below.
+  all(root, '[data-l8-rule-action]').forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      byId('l8-rule-action').value = chip.getAttribute('data-l8-rule-action');
+      all(root, '[data-l8-rule-action]').forEach(function (other) { other.setAttribute('aria-pressed', String(other === chip)); });
+    });
   });
   byId('l8-rule-form').addEventListener('submit', function (e) {
     e.preventDefault();

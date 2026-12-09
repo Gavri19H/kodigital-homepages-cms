@@ -32,7 +32,10 @@ export const part: EntrySpecPart = {
       shares("Share buttons"), shares("Make shares equal")),
     // The split editor starts with its own back link (ui-auction.ts:82).
     ...block("#l8-auction > a", shares("Back")),
-    ...block("#l8-rule-form", rules("Rules"), rules("Rule offer"), rules("Rule buttons")),
+    // The form draws the Rule chips and the rules builder for Visitors who match; it POSTs
+    // each new rule itself (ui-auction.ts rule form, auction-handlers.ts addRule).
+    ...block("#l8-rule-form", rules("Rules"), rules("Rule offer"), rules("Rule"), rules("Visitors who match"),
+      rules("Rule buttons")),
     // Use the result status region that the real /try callback updates.
     ...block("#l8-try-form", visitor("Country"), visitor("State or region"), visitor("Visitor key"),
       visitor("Try"), visitor("Result")),
@@ -40,8 +43,6 @@ export const part: EntrySpecPart = {
     ...block('[aria-labelledby="l8-checkouts-title"]', usedBy),
   },
   pendingReasons: {
-    [rules("Rule")]: "NEEDS: lane 1 check 4 for " + splitRuleAction.key.slice("existing:".length) + " through addRule",
-    [rules("Visitors who match")]: "NEEDS: rules widget use for #l8-r-cond-mount and the member rule's conditions",
     [visitor("Why this offer, step by step")]:
       "NEEDS: split try readout combining saved rules and shares with the returned exclusions and winner",
   },
