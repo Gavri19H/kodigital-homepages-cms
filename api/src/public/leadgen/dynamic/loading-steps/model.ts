@@ -6,6 +6,8 @@ export type LoadingStepsProps = {
   steps: string[];
   look?: StepsLook;
   bar_ends?: "round" | "square";
+  steps_not_started?: "shown_dimmed" | "hidden_until_their_turn";
+  tick_appears?: "pops" | "fades" | "instantly";
   pause_for_popup?: boolean;
 };
 
@@ -37,6 +39,12 @@ export function readLoadingStepsProps(props: unknown = {}, issues: DynIssue[] = 
     } else if (key === "bar_ends") {
       if (value === "round" || value === "square") result.bar_ends = value;
       else issue("props.bar_ends", "Choose Round or Square for the bar ends.");
+    } else if (key === "steps_not_started") {
+      if (value === "shown_dimmed" || value === "hidden_until_their_turn") result.steps_not_started = value;
+      else issue("props.steps_not_started", "Choose Shown, dimmed or Hidden until their turn.");
+    } else if (key === "tick_appears") {
+      if (value === "pops" || value === "fades" || value === "instantly") result.tick_appears = value;
+      else issue("props.tick_appears", "Choose Pops in, Fades in or Instantly.");
     } else if (key === "pause_for_popup") {
       // The loader's existing opt-in flag (l6/visual-model.ts:244).
       if (typeof value === "boolean") result.pause_for_popup = value;

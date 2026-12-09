@@ -13,11 +13,46 @@ let parts = new WeakMap<HTMLElement, Component>();
 const visible = new Map<string, Visit[]>();
 let popup: string | undefined;
 
-function stepDrawer(row: HTMLElement) {
+function stepMotion(props: Component["props"]) {
+  if (props.steps_not_started !== "hidden_until_their_turn" && props.tick_appears !== "pops" && props.tick_appears !== "fades") return;
+  if (typeof matchMedia !== "function") return;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const animations: Animation[] = [];
+  function cancel() {
+    for (const animation of animations) animation.cancel();
+    animations.length = 0;
+  }
+  reduced.addEventListener("change", cancel);
+  return {
+    play(target: HTMLElement, frames: Keyframe[]) {
+      if (reduced.matches || !target.animate) return;
+      const theme = getComputedStyle(target);
+      const ms = parseFloat(theme.getPropertyValue("--lg-dyn-motion-ms"));
+      const duration = ms >= 0 ? ms : 200;
+      const easing = theme.getPropertyValue("--lg-dyn-motion-ease").trim() || "ease-out";
+      if (duration) animations.push(target.animate(frames, { duration, easing }));
+    },
+    stop() {
+      reduced.removeEventListener("change", cancel);
+      cancel();
+    },
+  };
+}
+
+function stepDrawer(row: HTMLElement, props: Component["props"], motion: ReturnType<typeof stepMotion>) {
   const status = row.querySelector<HTMLElement>("[data-lg-step-status]")!;
+  const item = props.steps_not_started === "hidden_until_their_turn" ? row.closest("li") : null;
   let lastFill: number | undefined;
   return (elapsed: number) => {
-    const opacity = elapsed < 0 ? "0.72" : "1";
+    const waiting = elapsed < 0;
+    if (item && item.hidden !== waiting) {
+      item.hidden = waiting;
+      if (!waiting) motion?.play(item, [
+        { height: "0px", overflow: "hidden" },
+        { height: `${row.offsetHeight}px`, overflow: "hidden" },
+      ]);
+    }
+    const opacity = waiting ? "0.72" : "1";
     if (row.style.opacity !== opacity) row.style.opacity = opacity;
     const fill = Math.max(0, Math.min(100, elapsed * 100 / STEP_MS));
     if (lastFill === fill) return;
@@ -28,13 +63,20 @@ function stepDrawer(row: HTMLElement) {
       row.setAttribute("aria-valuenow", value);
       status.textContent = fill === 100 ? "✓" : value + "%";
       status.style.color = fill === 100 ? "var(--lg-step-success)" : "";
+      if (fill === 100 && props.tick_appears === "pops") {
+        motion?.play(status, [{ transform: "scale(0.5)" }, { transform: "scale(1.15)" }, { transform: "scale(1)" }]);
+      } else if (fill === 100 && props.tick_appears === "fades") {
+        motion?.play(status, [{ opacity: 0 }, { opacity: 1 }]);
+      }
     }
   };
 }
 
 function startVisit(host: HTMLElement, comp: Component, section: string): Visit | undefined {
-  const rows = Array.from(host.querySelectorAll<HTMLElement>('[data-lg-loading-steps] [role="progressbar"]'), stepDrawer);
-  if (!rows.length) return;
+  const bars = host.querySelectorAll<HTMLElement>('[data-lg-loading-steps] [role="progressbar"]');
+  if (!bars.length) return;
+  const motion = stepMotion(comp.props);
+  const rows = Array.from(bars, row => stepDrawer(row, comp.props, motion));
   // The finish carries the same host identity and section as l6/client/core.ts:248,368.
   const part = comp.dyn_id ?? host.getAttribute("data-lg-dyn-id") ?? comp.question_id;
   let start = performance.now();
@@ -52,20 +94,23 @@ function startVisit(host: HTMLElement, comp: Component, section: string): Visit 
       host.dispatchEvent(new CustomEvent(EVENT_VISUAL_FINISHED, { bubbles: true, detail: { part, section } }));
     }
   }
-  function stop() {
+  function stopFrame() {
     if (frame !== undefined) cancelAnimationFrame(frame);
     frame = undefined;
   }
   draw(0);
   frame = requestAnimationFrame(tick);
   return {
-    stop,
+    stop() {
+      stopFrame();
+      motion?.stop();
+    },
     // Like l6/client/core.ts:259-274, suspend the fill and its finish together.
     hold(on) {
       if (!comp.props.pause_for_popup) return;
       if (on && frame !== undefined) {
         heldAt = performance.now();
-        stop();
+        stopFrame();
       } else if (!on && heldAt !== undefined) {
         start += performance.now() - heldAt;
         heldAt = undefined;
