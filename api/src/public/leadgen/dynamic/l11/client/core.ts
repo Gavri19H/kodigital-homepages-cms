@@ -55,6 +55,7 @@ interface Delivery {
 }
 
 const endpoint = "/lg/dyn/events";
+const popupMoments: readonly DynMoment[] = ["popup_shown", "popup_answered", "popup_closed", "popup_converted"];
 function stored(key: string): string | null {
   try { return window.sessionStorage.getItem(key); } catch { return null; }
 }
@@ -174,6 +175,7 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
   }
   const queue = deliveryQueue(quote, token);
   const pageOnce = new Set<string>();
+  let formFailureReported = false;
   const pending = new Set<() => void>();
   const reportAcquisition = plan.m.purchase?.some(cell => cell.r?.on_existing === SKIP_RETURNING_PURCHASE);
   // The engine has already advanced current() when it hides an old screen.
@@ -210,7 +212,14 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
     }
     publish(props);
     const cells = plan.m[moment] ?? [];
+    if (moment === "payment_retried") formFailureReported = false;
     if (!cells.length) return;
+    // Walk 6620ff0 controller.ts:314 and analytics.ts:1715–1716 report each loader callback.
+    // B13 counts the callbacks before a shopper retry as one form load failure.
+    if (moment === "payment_form_failed") {
+      if (formFailureReported) return;
+      formFailureReported = true;
+    }
     const eventId = transactionMoment ? props.transaction_id : newEventId();
     if (typeof eventId !== "string" || !eventId) return;
     const page = { url: reportingUrl(window.location.href), referrer: reportingUrl(document.referrer) };
@@ -224,6 +233,8 @@ export function createCore(engine: LgDynEngineApi, plan: PublicConnectorsPlan, r
       const rules = cell.r;
       if (!rules) return true;
       if (rules.screens?.length && (!screen || !rules.screens.includes(screen))) return false;
+      if (rules.popups && popupMoments.includes(moment)
+          && (typeof props.popup !== "string" || !rules.popups.includes(props.popup))) return false;
       const part = props.part_name ?? props.part ?? props.question_key;
       if (rules.parts?.length && !rules.parts.some(id => id === part || id === source?.partId)) return false;
       if (rules.first_purchase_only && props.first_purchase !== "first") return false;

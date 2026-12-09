@@ -129,15 +129,16 @@ describe("calculation leaves and text spans", () => {
 });
 
 describe("shared catalogs", () => {
-  it("lists the 29 distinct moments in contract order with a label for each", () => {
+  it("lists the 31 distinct moments in contract order with a label for each", () => {
+    // contract B21, L9b-38
     const ordered = [
       "quote_started screen_seen answer quote_completed button_tapped collapsible_opened slide_changed",
-      "scroll_depth time_on_screen popup_shown popup_closed popup_converted email_given paywall_seen",
+      "scroll_depth time_on_screen popup_shown popup_answered popup_closed popup_converted email_given paywall_seen",
       "plan_picked code_applied checkout_opened payment_info_added payment_failed payment_form_failed",
-      "payment_retried purchase addon_viewed addon_accepted addon_declined account_made app_link_opened visual_started part_seen",
+      "payment_retried purchase addon_viewed addon_accepted addon_declined account_made app_link_opened visual_started part_seen scratch_revealed",
     ].join(" ").split(" ");
-    expect(DYN_MOMENTS).toHaveLength(29);
-    expect(new Set(DYN_MOMENTS).size).toBe(29);
+    expect(DYN_MOMENTS).toHaveLength(31);
+    expect(new Set(DYN_MOMENTS).size).toBe(31);
     expect(DYN_MOMENTS).toEqual(ordered);
     for (const moment of DYN_MOMENTS) expect(DYN_MOMENT_LABELS[moment]).toMatch(/^[A-Z][a-z -]+$/);
   });

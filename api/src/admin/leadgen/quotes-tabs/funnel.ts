@@ -17,6 +17,7 @@
 // board (it is outside this slice's file ownership).
 
 import { escapeHtml } from "../../templates/layout";
+import { boardPagesTag } from "../quotes-handlers";
 import { LEADGEN_ELIGIBILITY_REASON_LABELS } from "../ui-offers";
 // P8-6 Q9: the 16-symbol FRAME_* import that used to sit here was entirely
 // DEAD — every one of FRAME_BACKGROUND_STYLES, FRAME_BACK_POSITIONS,
@@ -723,16 +724,18 @@ function boardDataBlob(structure: StructureBody, available: AvailableSection[], 
       // dialog edits (opening-lander / base design / auction), so the island
       // re-populates the shared dialog per-funnel on open.
       settings: funnelSettingsForBlob(f),
-      pages: (f.active_variant_pages ?? []).map((p) => ({
+      pages_tag: boardPagesTag((f.active_variant_pages ?? []).map(p => [
+        p.page_id, p.name, p.slots.map(s => [s.slot_id, s.slot_revision]),
+      ])),
+      pages: (f.active_variant_pages ?? []).map((p, index) => ({
         page_id: p.page_id,
-        // Full slot detail so a section add/reorder/remove can rebuild the
-        // variant PUT `pages` payload faithfully — ab allocations + ruled
-        // cases are preserved (candidates are index-aligned with allocations
-        // and follow the [unique cases…, default] order the loader emits).
+        name: p.name,
+        saved_index: index,
+        // Retain the stored slot descriptors for a full-board PUT.
         slots: p.slots.map((s) => ({ slot_id: s.slot_id, kind: s.kind, section_ids: s.candidates.map((c) => c.section_id), allocations: s.allocations ?? null, rules: s.rules ?? null })),
       })),
     })),
-    sections: available.map((s) => ({ public_id: s.public_id, name: s.section_name, activity: s.activity, vertical: s.vertical })),
+    sections: available.map((s) => ({ id: s.id, public_id: s.public_id, name: s.section_name, activity: s.activity, vertical: s.vertical })),
     templates: templates.map((t) => ({ id: t.id, label: t.label })),
   };
   return JSON.stringify(data).replace(/</g, "\\u003c");
@@ -5193,10 +5196,12 @@ export const QUOTE_EDITOR_SCRIPT = `
       .catch(function () { window.location.reload(); });
   }
   function reloadPage() { refreshBoard(); }
-  function req(method, url, body) {
+  function req(method, url, body, ifMatch) {
+    var headers = { 'content-type': 'application/json', 'Accept': 'application/json' };
+    if (ifMatch) { headers['If-Match'] = ifMatch; }
     return fetch(url, {
       method: method, credentials: 'same-origin',
-      headers: { 'content-type': 'application/json', 'Accept': 'application/json' },
+      headers: headers,
       body: body === undefined ? undefined : JSON.stringify(body)
     }).then(function (r) {
       return r.json().catch(function () { return null; }).then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
@@ -5407,21 +5412,24 @@ export const QUOTE_EDITOR_SCRIPT = `
   }
 
   /* ---- variant pages -> PUT pages-array shape (faithful fixed/ab/ruled) ---- */
+  function boardSectionRef(id) {
+    var sections = BOARD.sections || []; var i;
+    for (i = 0; i < sections.length; i++) { if (sections[i].id === id) { return sections[i].public_id; } }
+    // The route accepts stored numeric IDs too, including sections outside the picker.
+    return String(id);
+  }
   function slotToPut(slot) {
     if (slot.kind === 'ab' && slot.allocations) {
       var allocs = []; var k;
-      for (k = 0; k < slot.allocations.length; k++) { allocs.push({ section_id: slot.section_ids[k], bp: slot.allocations[k].bp }); }
+      for (k = 0; k < slot.allocations.length; k++) { allocs.push({ section_id: boardSectionRef(slot.allocations[k].section_id), bp: slot.allocations[k].bp }); }
       return { kind: 'ab', allocations: allocs };
     }
     if (slot.kind === 'ruled' && slot.rules) {
-      var cs = slot.rules.cases || []; var order = []; var seen = {}; var i;
-      for (i = 0; i < cs.length; i++) { var sid = cs[i].section_id; if (!seen[sid]) { seen[sid] = 1; order.push(sid); } }
+      var cs = slot.rules.cases || [];
       var def = slot.rules.default_section_id;
-      if (def !== null && def !== undefined && !seen[def]) { order.push(def); }
-      var map = {}; var j; for (j = 0; j < order.length; j++) { map[order[j]] = slot.section_ids[j]; }
-      var cases = []; var m; for (m = 0; m < cs.length; m++) { cases.push({ conditions: cs[m].conditions, section_id: map[cs[m].section_id] }); }
+      var cases = []; var m; for (m = 0; m < cs.length; m++) { cases.push({ conditions: cs[m].conditions, section_id: boardSectionRef(cs[m].section_id) }); }
       var out = { kind: 'ruled', cases: cases };
-      if (def !== null && def !== undefined) { out.default_section_id = map[def]; }
+      if (def !== null && def !== undefined) { out.default_section_id = boardSectionRef(def); }
       return out;
     }
     return { kind: 'fixed', section_id: slot.section_ids[0] };
@@ -5429,9 +5437,12 @@ export const QUOTE_EDITOR_SCRIPT = `
   function funnelPagesToPut(funnel) {
     var pages = funnel.pages || []; var out = []; var i, j;
     for (i = 0; i < pages.length; i++) {
-      var slots = []; var ps = pages[i].slots || [];
+      var page = pages[i]; var slots = []; var ps = page.slots || [];
       for (j = 0; j < ps.length; j++) { slots.push(slotToPut(ps[j])); }
-      out.push({ name: null, slots: slots });
+      var entry = { name: page.name, slots: slots };
+      // An existing page moved to another position still owns its original name.
+      if (page.saved_index !== undefined && page.saved_index !== i) { entry.page_id = page.page_id; }
+      out.push(entry);
     }
     return out;
   }
@@ -5467,7 +5478,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     var snapshot = typeof rollbackPages === 'string' ? rollbackPages : null;
     var putBody = { pages: funnelPagesToPut(funnel) };
     if (explicitRemoval === true && funnelPlacementCount(funnel) === 0) { putBody.clear_all = true; }
-    req('PUT', API + '/variants/' + encodeURIComponent(variantPub), putBody).then(function (res) {
+    req('PUT', API + '/variants/' + encodeURIComponent(variantPub), putBody, funnel.pages_tag).then(function (res) {
       // P8-2 MAJOR-1 sibling: a rejected save never reloads either, so a
       // 'lib' drop that resolved a target but failed here must not leave the
       // one-shot click guard armed for the next genuine tap to eat.
@@ -5529,6 +5540,14 @@ export const QUOTE_EDITOR_SCRIPT = `
   }
   // Fill a <select> with the quote's sections (BOARD.sections); optional blank
   // first option "Choose a section…". Used by both shared-slot editors.
+  function keepStoredChoice(sel, value) {
+    if (!value) { return; }
+    sel.value = value;
+    if (sel.value === value) { return; }
+    var kept = document.createElement('option'); kept.value = value;
+    kept.appendChild(document.createTextNode('Custom (kept)')); sel.appendChild(kept);
+    sel.value = value;
+  }
   function fillSectionSelect(sel, selectedPub, includeBlank) {
     while (sel.firstChild) { sel.removeChild(sel.firstChild); }
     if (includeBlank) { var o0 = document.createElement('option'); o0.value = ''; o0.appendChild(document.createTextNode('Choose a section\\u2026')); sel.appendChild(o0); }
@@ -5539,6 +5558,7 @@ export const QUOTE_EDITOR_SCRIPT = `
       if (secs[i].public_id === selectedPub) { o.selected = true; }
       sel.appendChild(o);
     }
+    keepStoredChoice(sel, selectedPub);
   }
   function showErr(el, msg) { if (el) { el.textContent = msg; el.className = el.className.replace(/\\s*lg-hidden/g, ''); } }
 
@@ -6153,7 +6173,7 @@ export const QUOTE_EDITOR_SCRIPT = `
   function addPage(funnelCol) {
     var f = funnelOfEl(funnelCol); if (!f || !f.model) { return; }
     var before = JSON.stringify(f.model.pages);
-    f.model.pages.push({ page_id: '', slots: [] });
+    f.model.pages.push({ page_id: '', name: null, slots: [] });
     // The operator sees the page NOW; the save settles behind them.
     paintProvisionalPage(funnelCol, f.model.pages.length);
     saveFunnel(f.model, funnelCol, before);
@@ -6161,7 +6181,7 @@ export const QUOTE_EDITOR_SCRIPT = `
   function addSectionToFunnelPage(funnelModel, pageIndex, sectionPublicId, nearEl) {
     var before = JSON.stringify(funnelModel.pages);
     var page = funnelModel.pages[pageIndex];
-    if (!page) { funnelModel.pages.push({ page_id: '', slots: [] }); page = funnelModel.pages[funnelModel.pages.length - 1]; }
+    if (!page) { funnelModel.pages.push({ page_id: '', name: null, slots: [] }); page = funnelModel.pages[funnelModel.pages.length - 1]; }
     page.slots.push({ slot_id: -1, kind: 'fixed', section_ids: [sectionPublicId], allocations: null, rules: null });
     saveFunnel(funnelModel, nearEl, before);
   }
@@ -6271,7 +6291,7 @@ export const QUOTE_EDITOR_SCRIPT = `
         if (boardSaveBlocked(null)) { return; }
         var putPages = funnelPagesToPut(f);
         putPages[pageIndex].slots[found] = overridePut;
-        req('PUT', API + '/variants/' + encodeURIComponent(variantPub), { pages: putPages }).then(function (res) {
+        req('PUT', API + '/variants/' + encodeURIComponent(variantPub), { pages: putPages }, f.pages_tag).then(function (res) {
           if (!res.ok) {
             if (onError) { onError(firstFieldError(res.body)); return; }
             showInlineErr(null, firstFieldError(res.body)); return;
@@ -6287,10 +6307,10 @@ export const QUOTE_EDITOR_SCRIPT = `
     abCtx = ctx;
     var slot = ctx.slot;
     var arms = abArmsEl(); while (arms.firstChild) { arms.removeChild(arms.firstChild); }
-    if (slot.kind === 'ab' && slot.section_ids && slot.section_ids.length > 0) {
-      var i; for (i = 0; i < slot.section_ids.length; i++) {
-        var bp = (slot.allocations && slot.allocations[i]) ? slot.allocations[i].bp : 0;
-        arms.appendChild(makeAbArm(slot.section_ids[i], bp / 100));
+    if (slot.kind === 'ab' && slot.allocations) {
+      var saved = slotToPut(slot).allocations; var i;
+      for (i = 0; i < saved.length; i++) {
+        arms.appendChild(makeAbArm(saved[i].section_id, saved[i].bp / 100));
       }
     } else {
       // converting a fixed slot -> its section becomes arm 1, plus one blank arm,
@@ -6344,12 +6364,18 @@ export const QUOTE_EDITOR_SCRIPT = `
 
   function ruledCasesEl() { return ruledDialog ? ruledDialog.querySelector('[data-ruled-cases]') : null; }
   function ruledCases() { var el = ruledCasesEl(); return el ? el.querySelectorAll('[data-ruled-case]') : []; }
-  function makeRuledCase(field, op, value, sectionPub) {
+  function makeRuledCase(field, op, value, sectionPub, storedConditions) {
     var row = document.createElement('div'); row.className = 'lg-ruled-case'; row.setAttribute('data-ruled-case', '1');
     var fSel = document.createElement('select'); fSel.className = 'form-select'; fSel.setAttribute('data-ruled-field', '1'); fSel.setAttribute('aria-label', 'Condition field');
     var i; for (i = 0; i < SLOT_RULE_FIELDS.length; i++) { var o = document.createElement('option'); o.value = SLOT_RULE_FIELDS[i].value; o.appendChild(document.createTextNode(SLOT_RULE_FIELDS[i].label)); if (SLOT_RULE_FIELDS[i].value === field) { o.selected = true; } fSel.appendChild(o); }
     var oSel = document.createElement('select'); oSel.className = 'form-select'; oSel.setAttribute('data-ruled-op', '1'); oSel.setAttribute('aria-label', 'Condition operator');
     for (i = 0; i < SLOT_RULE_OPS.length; i++) { var oo = document.createElement('option'); oo.value = SLOT_RULE_OPS[i].value; oo.appendChild(document.createTextNode(SLOT_RULE_OPS[i].label)); if (SLOT_RULE_OPS[i].value === op) { oo.selected = true; } oSel.appendChild(oo); }
+    keepStoredChoice(fSel, field);
+    keepStoredChoice(oSel, op);
+    if (storedConditions) {
+      row.storedConditions = storedConditions;
+      row.initialCondition = { field: field, op: op, value: value };
+    }
     var vIn = document.createElement('input'); vIn.type = 'text'; vIn.className = 'form-input'; vIn.setAttribute('data-ruled-value', '1'); vIn.setAttribute('aria-label', 'Condition value'); vIn.value = value || '';
     var arrow = document.createElement('span'); arrow.className = 'form-help lg-ruled-arrow'; arrow.appendChild(document.createTextNode(' \\u2192 '));
     var secSel = document.createElement('select'); secSel.className = 'form-select'; secSel.setAttribute('data-ruled-section', '1'); secSel.setAttribute('aria-label', 'Show section'); fillSectionSelect(secSel, sectionPub, true);
@@ -6400,12 +6426,11 @@ export const QUOTE_EDITOR_SCRIPT = `
     var casesEl = ruledCasesEl(); while (casesEl.firstChild) { casesEl.removeChild(casesEl.firstChild); }
     var defSel = ruledDialog.querySelector('[data-ruled-default]');
     if (slot.kind === 'ruled' && slot.rules) {
-      // Reconstruct public-id cases from the blob (rule section_ids are NUMERIC;
-      // slotToPut maps them back through the candidate order to public ids).
+      // Use the same section references as the full-board save.
       var put = slotToPut(slot); var cs = put.cases || []; var i;
       for (i = 0; i < cs.length; i++) {
         var g = (cs[i].conditions && cs[i].conditions.groups && cs[i].conditions.groups[0]) || {};
-        casesEl.appendChild(makeRuledCase(g.field || 'state', g.op || 'eq', (g.value !== undefined && g.value !== null) ? String(g.value) : '', cs[i].section_id));
+        casesEl.appendChild(makeRuledCase(g.field || 'state', g.op || 'eq', (g.value !== undefined && g.value !== null) ? String(g.value) : '', cs[i].section_id, cs[i].conditions));
       }
       fillSectionSelect(defSel, put.default_section_id || '', true);
     } else {
@@ -6428,7 +6453,22 @@ export const QUOTE_EDITOR_SCRIPT = `
       var value = arr[i].querySelector('[data-ruled-value]').value;
       var secPub = arr[i].querySelector('[data-ruled-section]').value;
       if (!secPub) { showErr(err, 'Each case needs a section to show.'); return; }
-      cases.push({ conditions: { groups: [{ field: field, op: op, value: value }] }, section_id: secPub });
+      var edited = { field: field, op: op, value: value };
+      var conditions = { groups: [edited] };
+      if (arr[i].storedConditions) {
+        // The dialog edits only the first group. Preserve other groups, keys
+        // and typed values, including when another case has been removed.
+        conditions = JSON.parse(JSON.stringify(arr[i].storedConditions));
+        var initial = arr[i].initialCondition;
+        if (field !== initial.field || op !== initial.op || value !== initial.value) {
+          var group = conditions.groups[0] || edited;
+          if (field !== initial.field) { group.field = field; }
+          if (op !== initial.op) { group.op = op; }
+          if (value !== initial.value) { group.value = value; }
+          conditions.groups[0] = group;
+        }
+      }
+      cases.push({ conditions: conditions, section_id: secPub });
     }
     if (cases.length === 0) { showErr(err, 'Add at least one case, or revert to a single section.'); return; }
     var defSel = ruledDialog.querySelector('[data-ruled-default]'); var def = defSel ? defSel.value : '';

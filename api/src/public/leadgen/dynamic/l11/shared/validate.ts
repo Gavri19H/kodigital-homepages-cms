@@ -6,7 +6,7 @@ import { BROWSER_KINDS, browserDestinationKey, hasVaultReference, isCellEvent, i
 import { META_MATCH_KEYS, pixelFieldIssue } from "./presets";
 
 type Fields = Record<string, unknown>;
-type ValidationContext = { secretAnswerKeys?: readonly string[] };
+type ValidationContext = { secretAnswerKeys?: readonly string[]; popupIds?: readonly string[] };
 const KINDS = ["web", "facebook", "google_ads", "applovin", "app_account"] as const;
 const PRESETS = ["amplitude", "facebook_server", "ga4_server", "loops", "app_account"];
 const OPS = ["event", "identify", "register", "profile", "checkout_opened", "set_password"];
@@ -14,7 +14,7 @@ const GROUPS = ["event", "user", "set", "set_once", "unset", "contact", "custom"
 const TRANSFORMS = ["sha256", "lower", "upper", "trim", "e164", "number", "text", "bool", "iso_date", "unix_s", "unix_ms", "first_word", "after_first_word"];
 const EVENT_FACTS = ["event_id", "event_name", "ts_ms", "ts_s", "ts_iso", "page_url", "referrer", "user_agent", "client_ip", "test"];
 const FLAGS = ["first_purchase_only", "plans_only", "new_accounts_only", "only_if_browser_fired", "browser_only"];
-const FILTERS = ["screens", "parts", "require", "existing_fields"];
+const FILTERS = ["screens", "parts", "popups", "require", "existing_fields"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9a-z-]+$/i;
 // Same key-name rule as leadgen/dyn-vault.ts, which also imports server-only code.
@@ -154,6 +154,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
   const ids = new Set<string>();
   const keys = new Set<string>();
   const secrets = new Set(ctx?.secretAnswerKeys);
+  const popupIds = ctx?.popupIds && new Set(ctx.popupIds);
   const browserSettings = new Map<ConnectorKind, string>();
   let cellCount = 0;
 
@@ -275,6 +276,10 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     }
     for (const key of FILTERS) {
       if (input[key] !== undefined) list(input[key], path + "." + key, (item, p) => {
+        if (key === "popups") {
+          if (!populated(item) || popupIds?.has(item) === false) issue(p, "invalid_popup", "Choose a pop-up of this funnel.");
+          return;
+        }
         if (typeof item !== "string") issue(p, "invalid_filter", "Choose a text value for this rule.");
         else if (key === "require" && !fieldNames.has(item)) issue(p, "unknown_field", "Choose a required field from this cell.");
         else if (key === "existing_fields" && !fieldNames.has(item)) issue(p, "unknown_field", "Choose a field from this cell.");

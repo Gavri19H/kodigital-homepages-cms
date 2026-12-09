@@ -14,6 +14,20 @@
 
 type Token = (kind: string, value: string) => string;
 
+// Header names are case-insensitive and fields of different names can be
+// reordered. Keep duplicate values in wire order (especially Set-Cookie).
+// Mask values only: removing even a volatile field is still a difference.
+export const volatileHeaders = ["date", "cf-ray", "request-id", "x-request-id", "x-kodigital-request-id"] as const;
+export function normaliseHeaders(headers: readonly (readonly [string, string])[]): string {
+  const volatile = new Set<string>(volatileHeaders);
+  const fields = headers.map(([name, value]) => {
+    const key = name.toLowerCase();
+    return [key, volatile.has(key) ? "<per-request>" : value] as const;
+  });
+  fields.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  return JSON.stringify(fields);
+}
+
 const visitorIds = new Map([
   ["assignment_id", "ASSIGNMENT"], ["session_id", "SESSION"], ["ko_sid", "SESSION"],
   ["funnel_attempt_id", "ATTEMPT"], ["request_id", "REQUEST"],

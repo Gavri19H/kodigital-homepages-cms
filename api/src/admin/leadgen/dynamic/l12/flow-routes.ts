@@ -304,12 +304,19 @@ async function putFlow(c: AdminContext): Promise<Response> {
     if (screenSettings?.length) issues.push(...await screenRuleIssues(c.env.DB, quote.id, screenSettings));
   }
   if (issues.length) return c.json({ issues }, 400);
-  await c.env.DB.prepare(`
+  const json = JSON.stringify(settings);
+  const stored = await c.env.DB.prepare("SELECT json FROM leadgen_dyn_quote_settings WHERE quote_id = ? AND area = ?")
+    .bind(quote.id, L12_AREA).first<{ json: string }>();
+  if (stored?.json === json) return c.json({ settings });
+  const write = await c.env.DB.prepare(`
     INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json) VALUES (?, ?, ?)
     ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at
-  `).bind(quote.id, L12_AREA, JSON.stringify(settings)).run();
-  forgetConnectorsArea(quote.public_id);
-  c.set("l12SavedQuoteId", quote.id);
+    WHERE leadgen_dyn_quote_settings.json <> excluded.json
+  `).bind(quote.id, L12_AREA, json).run();
+  if (write.meta.changes) {
+    forgetConnectorsArea(quote.public_id);
+    c.set("l12SavedQuoteId", quote.id);
+  }
   return c.json({ settings });
 }
 

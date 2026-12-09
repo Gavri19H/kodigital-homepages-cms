@@ -79,7 +79,7 @@ export async function renderPaymentSettings(c: UiContext, ui: OfferControls, doc
   const ltv = payment?.ltv;
   const paypro = payment?.paypro;
   return `<div data-lg-quote-id="${escapeHtml(quoteId)}">
-    <section class="card">
+    <section class="card" data-l8-issue-path="payment_settings">
       <h2 class="card-title">Payment settings</h2>
       <div class="l8-grid">
         ${ui.select("Plan source", "plan_source", [["offer", "This offer"], ["app_account", "App account"]], payment?.plan_source ?? "offer")}
@@ -99,7 +99,7 @@ export async function renderPaymentSettings(c: UiContext, ui: OfferControls, doc
         ${variableField("Predicted value variable", "predicted_value_var", payment?.predicted_value_var)}
       </div>
     </section>
-    <section class="card">
+    <section class="card" data-l8-issue-path="label_settings">
       <div class="l8-header"><h2 class="card-title">Static labels</h2>${ui.button("Add static label", "add-static-label")}</div>
       <p class="form-help">For example, set origin to movetogether-payment.</p>
       <div id="l8-static-labels">${Object.entries(doc.label_settings?.static ?? {}).map(([name, value]) => staticLabelRow(ui, name, value)).join("")}</div>
@@ -110,8 +110,8 @@ export async function renderPaymentSettings(c: UiContext, ui: OfferControls, doc
 
 // PayPal and the method layout act only through Stripe. A PayPro offer hides them and keeps their values.
 export function renderOfferSettings(ui: OfferControls, { wallets, currency, labels, ltv }: OfferSettings, provider?: string): string {
-  return `<div data-l8-settings>
-    <section class="card">
+  return `<div data-l8-settings data-l8-issue-path="settings">
+    <section class="card" data-l8-issue-path="settings.wallets">
       <h2 class="card-title">Wallets</h2>
       <div class="l8-choices">
         ${ui.checkbox("Apple Pay", "apple_pay", wallets.apple_pay)}
@@ -123,7 +123,7 @@ export function renderOfferSettings(ui: OfferControls, { wallets, currency, labe
         <p class="form-help">PayPal shows only when the Stripe account has PayPal turned on. Otherwise checkout offers the card.</p>
       </div>
     </section>
-    <section class="card">
+    <section class="card" data-l8-issue-path="settings.currency">
       <div class="l8-header"><h2 class="card-title">Currency display</h2>${ui.button("Add rate", "add-rate")}</div>
       <div class="l8-grid">
         ${ui.input("Offer currency", "offer_currency", currency.code, 'type="text" maxlength="3"')}
@@ -139,7 +139,7 @@ export function renderOfferSettings(ui: OfferControls, { wallets, currency, labe
         <tbody id="l8-labels">${labels.map(label => purchaseLabelRow(ui, label)).join("")}</tbody>
       </table></div>
     </section>
-    <section class="card">
+    <section class="card" data-l8-issue-path="settings.ltv">
       <h2 class="card-title">Value forecast</h2>
       <div class="form-group">${ui.checkbox("Use the value forecast", "use_forecast", ltv.enabled)}</div>
       <div class="l8-grid">
