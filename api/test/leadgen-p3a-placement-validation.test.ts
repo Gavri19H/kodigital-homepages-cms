@@ -135,7 +135,27 @@ describe("P3a placement validation — reject (invalid_placement)", () => {
     expect(codesOf(validateSectionContent(content([text("a"), cont])))).toContain("invalid_placement");
   });
 
-  it("lockstep guard: the exported exclusion set is EXACTLY {ContinueButton, AutoAdvanceButton} — a silent list change must fail this test, since P3b mirrors it verbatim", () => {
+  it("keeps both buttons excluded from Studio placement and accepts only a width on ContinueButton", () => {
     expect([...LEADGEN_PLACEMENT_EXCLUDED_TYPES].sort()).toEqual(["AutoAdvanceButton", "ContinueButton"]);
+    const validateButton = (layout: Record<string, unknown>, type = "ContinueButton") =>
+      validateSectionContent(content([text("a"), { type, question_id: "b", layout }]));
+
+    for (const width of ["s", "m", "l", "full", { custom_px: 320 }]) {
+      expect(validateButton({ width }).errors).toEqual([]);
+    }
+    for (const [width, path] of [
+      ["xxl", "components[1].layout.width"],
+      [320, "components[1].layout.width"],
+      [{ custom_px: 100 }, "components[1].layout.width.custom_px"],
+    ] as const) {
+      expect(validateButton({ width }).errors).toEqual([
+        expect.objectContaining({ code: "invalid_placement", path }),
+      ]);
+    }
+    for (const placement of [{ row: "r1" }, { align: "center" }, { nudge_x: 4 }, { nudge_y: 4 }]) {
+      expect(codesOf(validateButton(placement))).toContain("invalid_placement");
+      expect(codesOf(validateButton({ width: "m", ...placement }))).toContain("invalid_placement");
+    }
+    expect(codesOf(validateButton({ width: "m" }, "AutoAdvanceButton"))).toContain("invalid_placement");
   });
 });

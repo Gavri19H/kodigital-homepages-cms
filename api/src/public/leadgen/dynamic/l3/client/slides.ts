@@ -64,13 +64,13 @@ const slideCss = `
 [data-lg-slide-track=peek]::after{content:"";flex:0 0 13%}
 [data-lg-slide-nav]{display:flex;align-items:center;justify-content:center;gap:.25em;margin-block-start:.5em}
 [data-lg-slide-nav] button{border:0;background:none;color:inherit;font:inherit;cursor:pointer}
-[data-lg-slide-nav="tabs"]{border-radius:var(--lg-radius-full,999px);background:var(--lg-dyn-role-card_background,var(--lg-card));border:1px solid var(--lg-dyn-role-border,var(--lg-border));padding:.2em;margin:0 0 .5em}
-[data-lg-slide-nav=tabs] button{flex:1 1 0;min-width:0;overflow-wrap:anywhere;border-radius:inherit;padding:.4em .25em}
-[data-lg-slide-nav=tabs] [aria-selected=true]{background:var(--lg-dyn-role-brand_primary, #1b3a5c);color:var(--lg-dyn-role-button_primary_text, #fff)}
+[data-lg-slide-nav="tabs"]{border-radius:var(--lg-radius-full,999px);background:var(--lg-dyn-ink-wash,var(--lg-dyn-role-card_background,var(--lg-card)));border:1px solid var(--lg-dyn-ink-on-wash,var(--lg-dyn-role-border,var(--lg-border)));padding:.2em;margin:0 0 .5em}
+[data-lg-slide-nav=tabs] button{flex:1 1 0;min-width:0;overflow-wrap:anywhere;border-radius:inherit;padding:.4em .25em;color:var(--lg-dyn-ink-on-wash,inherit)}
+[data-lg-slide-nav=tabs] [aria-selected=true]{background:var(--lg-dyn-role-brand_primary, #1b3a5c);color:var(--lg-dyn-ink-on-brand_primary,var(--lg-dyn-role-button_primary_text, #fff))}
 [data-lg-slide-dot]{padding:.5em .15em}
-[data-lg-slide-dot]::after{content:"";display:block;width:.5em;height:.5em;border-radius:var(--lg-radius-full,999px);background:var(--lg-dyn-role-border, #d8dde6)}
-[data-lg-slide-dot][aria-current=true]::after{width:1.25em;background:var(--lg-dyn-role-brand_primary, #1b3a5c)}
-[data-lg-slide-nav=arrows] button{padding:.3em .75em;color:var(--lg-dyn-role-brand_primary, #1b3a5c)}
+[data-lg-slide-dot]::after{content:"";display:block;width:.5em;height:.5em;border-radius:var(--lg-radius-full,999px);background:var(--lg-dyn-ink-on-page_background,var(--lg-dyn-role-border, #d8dde6))}
+[data-lg-slide-dot][aria-current=true]::after{width:1.25em;background:var(--lg-dyn-ink-on-page_background,var(--lg-dyn-role-brand_primary, #1b3a5c))}
+[data-lg-slide-nav=arrows] button{padding:.3em .75em;color:var(--lg-dyn-ink-on-page_background,var(--lg-dyn-role-brand_primary, #1b3a5c))}
 [data-lg-slide-nav=arrows] button:disabled{opacity:.45;cursor:default}`;
 
 function createDeck(el: HTMLElement, options: SlideOptions, part: string): Deck {
