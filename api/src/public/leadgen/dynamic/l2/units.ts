@@ -80,9 +80,15 @@ function readChoiceUnits(value: unknown, node: Record<string, unknown>): ChoiceU
   return units;
 }
 
-function readLook(value: unknown): NumberLook | DynIssue {
-  if (isRecord(value) && value.look === "big" && Object.keys(value).length === 1) return { look: "big" };
-  return { path: "look", code: "invalid_number_look", message: "Choose the big number look or clear the setting." };
+function readLook(value: unknown, node: Record<string, unknown>): NumberLook | { look: "stepper" } | DynIssue {
+  const number = node.type === "NumberInputQuestion";
+  if (isRecord(value) && Object.keys(value).length === 1) {
+    if (value.look === "big") return { look: "big" };
+    if (number && value.look === "stepper") return { look: "stepper" };
+  }
+  return { path: "look", code: "invalid_number_look", message: number
+    ? "Choose Big number or Stepper − 3 +, or clear the setting."
+    : "Choose Big number or clear the setting. Stepper − 3 + is available on Number parts only." };
 }
 
 export const groups: DynOptionGroupDef[] = [
@@ -121,17 +127,18 @@ export const groups: DynOptionGroupDef[] = [
     key: L2_KEYS.numberLook,
     forTypes: ["NumberInputQuestion", "CurrencyInputQuestion"],
     packs: ["l2-units"],
-    validate(value) {
-      const result = readLook(value);
+    valuePacks: value => isRecord(value) && value.look === "stepper" ? ["l1-inputs"] : [],
+    validate(value, node) {
+      const result = readLook(value, node);
       return "code" in result ? [result] : [];
     },
-    project(value) {
-      const result = readLook(value);
+    project(value, node) {
+      const result = readLook(value, node);
       return "code" in result ? undefined : result;
     },
     serverAttrs(value, node): Record<string, string> {
       if (node.type !== "CurrencyInputQuestion") return {};
-      const result = readLook(value);
+      const result = readLook(value, node);
       return "look" in result && result.look === "big" ? { "data-l2-look": result.look } : {};
     },
   },

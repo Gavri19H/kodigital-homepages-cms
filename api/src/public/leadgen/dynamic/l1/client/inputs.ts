@@ -1,25 +1,54 @@
+import { isAnswered } from "../../../runtime/dependencies";
 import { parseMapsConfig } from "../../../runtime/maps";
 import { SECTION_SEL, setFieldError } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
-import { REQUIRED_MSG, type LgValidationCode } from "../../../runtime/validation";
+import { groupSubfields, REQUIRED_MSG, validateValue, type LgValidationCode } from "../../../runtime/validation";
 import type { LgDynEngineApi, LgDynHooks, LgDynRuntime, LgDynSection } from "../../client/hooks";
-import { countUpInTurn, parseNumberTokens, type CountText } from "../../l3/client/count-up-core";
-import { DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEXT } from "../../shared/actions";
-import { isoDateMillis } from "../calc";
+import type { Units } from "../../l2/shared/types";
+import { fromStored, UNIT_EXACT_PREFIX } from "../../l2/shared/units-math";
+import { countUpInTurn, countUpText, parseNumberTokens, type CountText } from "../../l3/client/count-up-core";
+import { DYN_READY_GLOBAL, EVENT_DYN_VARS, EVENT_UNIT_CHOSEN, GLOBAL_TEXT } from "../../shared/actions";
+import { finiteNumber, isoDateMillis } from "../calc";
 import { formatValue } from "../formats";
-import { formatForRef } from "./fill";
+import { formatForRef, type Spans } from "./fill";
 
 declare const window: Window & {
   __LG_DYN__: LgDynRuntime;
   [DYN_READY_GLOBAL]?: Record<string, unknown>;
-  [GLOBAL_TEXT]?: { format(value: unknown, format: string, ref?: string): string };
+  [GLOBAL_TEXT]?: { fill(text: string, spans: Spans): string; format(value: unknown, format: string, ref?: string): string };
 };
 
 type LookupMotion = "none" | "one_by_one" | "fade";
+type LiveLineUnder = { title?: string; line?: string; spans: Spans; shows?: string; shows_when?: string };
+type PhoneCountry = {
+  picker: "flag_and_code";
+  starts_in?: "united_states" | "visitors_country";
+  countries_offered: {
+    iso: string;
+    pattern: string;
+    contract: { regex: string; normalize: string; message: string; scaffold?: string; digit_count?: number };
+  }[];
+};
 type InputPart = LgComponentConfig & {
   dyn?: {
-    input_look?: { layout_boxes?: string; clear_button_box?: boolean; format?: "thousands"; text_box?: "centre"; box_size?: "several_lines" };
+    number_look?: { look: "big" | "stepper" };
+    units?: Units;
+    live_line?: {
+      live_line_under?: LiveLineUnder;
+      live_line_look?: "banner" | "card" | "plain_text";
+      live_line_appears?: "none" | "fade_up" | "slide_down" | "count_up";
+    };
+    input_look?: {
+      name_full?: boolean;
+      name_layout?: "side_by_side" | "stacked";
+      layout_boxes?: string;
+      clear_button_box?: boolean;
+      format?: "thousands";
+      text_box?: "centre";
+      box_size?: "several_lines";
+    };
     email_check?: { blocked_domains?: string[]; suggest_fix_common?: boolean };
+    phone_country?: { country: PhoneCountry };
     zip_town?: { show_town_under?: boolean };
     date_look?: {
       look?: "day_month_year_boxes" | "scroll_wheels" | "calendar_on_page" | "year_only";
@@ -43,6 +72,13 @@ type InputPart = LgComponentConfig & {
 const row = '[data-l1-layout-boxes="street_then_city_state"] > .lg-address-fields';
 const box = row + " > .lg-address-field-wrap";
 const centred = '[data-l1-align="centre"]';
+const nameLayoutCss = `
+.lg-name-group[data-l1-name-layout]:not([hidden]){display:grid;min-width:0;column-gap:var(--lg-space-sm);overflow-wrap:anywhere}
+.lg-name-group[data-l1-name-layout="side_by_side"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.lg-name-group[data-l1-name-layout="stacked"]{grid-template-columns:minmax(0,1fr)}
+.lg-name-group[data-l1-name-layout]>.lg-field,.lg-name-group[data-l1-name-layout] .lg-input{min-width:0;max-width:100%}
+.lg-name-group[data-l1-name-layout]>[data-lg-error-for]{grid-column:1/-1}
+`;
 // A typed box can be the marked input, a child of a composite, or one of the
 // Number unit inputs mounted beside the marked input (l2/client/units.ts:164).
 const centreCss = `
@@ -219,7 +255,7 @@ const sliderCss = `
   .${growingHandle}{animation:l1-slider-grow min(240ms,calc(var(--lg-dyn-motion-ms,320ms) / 2)) ease-out both;animation-composition:add}
 }`;
 const wiredSliders = new WeakSet<HTMLElement>();
-const sliderAnswers = new Set<(key: string) => void>();
+const numericAnswers = new Set<(key: string) => void>();
 
 const rulerCss = `
 .l1-slider-ruler{position:absolute;top:calc(100% + var(--lg-space-xs,.25rem));left:0;right:0;height:.5rem;pointer-events:none;color:var(--lg-dyn-role-text_muted,var(--lg-role-text_muted,currentColor))}
@@ -374,7 +410,7 @@ function sliderReadout(rail: HTMLInputElement, label: HTMLElement, keys: string[
   const answer = (changed: string) => { if (keys.includes(changed)) schedule(); };
   if (format) {
     label.textContent = format(Number(railValue()));
-    sliderAnswers.add(answer);
+    numericAnswers.add(answer);
   }
   function startCount() {
     const actual = railValue();
@@ -394,10 +430,10 @@ function sliderReadout(rail: HTMLInputElement, label: HTMLElement, keys: string[
     duration = themeMs >= 0 ? Math.min(240, themeMs / 2) : 160;
     counting = true;
     releasedAt = undefined;
-    if (!format) sliderAnswers.add(answer);
+    if (!format) numericAnswers.add(answer);
     return () => {
       releasedAt = railValue();
-      if (!format) sliderAnswers.delete(answer);
+      if (!format) numericAnswers.delete(answer);
     };
   }
   return { startCount, schedule };
@@ -515,7 +551,7 @@ function decorateSlider(part: InputPart, el: HTMLElement) {
     sync();
     // engine.ts:1857–1870 dispatches answer before its single-rail paint.
     // Read after that write, before number_counts can draw an intermediate value.
-    sliderAnswers.add(key => { if (keys.includes(key)) queueMicrotask(sync); });
+    numericAnswers.add(key => { if (keys.includes(key)) queueMicrotask(sync); });
     if (formatter) repaints.push(sync);
     if (!formatter && motion !== "number_counts") return;
   }
@@ -707,6 +743,129 @@ function decorateDate(input: HTMLInputElement): void {
 
 const inputRefresh = new WeakMap<InputPart, () => void>();
 let inputEngine: LgDynEngineApi;
+const liveLines = new WeakMap<InputPart, { refresh(): void; stopCount?(): void }>();
+
+const liveLineLookCss = `
+[data-l1-live-look]{margin-block-start:var(--lg-space-sm);overflow-wrap:anywhere}
+[data-l1-live-look="banner"]{background:var(--lg-dyn-role-surface_wash);color:var(--lg-dyn-ink-on-surface_wash,var(--lg-dyn-role-text_primary));border-inline-start:var(--lg-space-xs) solid var(--lg-dyn-role-accent);border-radius:var(--lg-radius-sm);padding:var(--lg-space-sm) var(--lg-space-md)}
+[data-l1-live-look="card"]{background:var(--lg-dyn-role-card_background);color:var(--lg-dyn-ink-on-card_background,var(--lg-dyn-role-text_primary));border:thin solid var(--lg-dyn-role-border);border-radius:var(--lg-radius-lg);padding:var(--lg-space-md)}
+[data-l1-live-look="plain_text"]{background:none;color:inherit}
+`;
+const liveLineMotionCss = `
+@keyframes l1-live-fade-up{from{opacity:0;transform:translateY(var(--lg-space-sm))}}
+@keyframes l1-live-slide-down{from{transform:translateY(calc(-1 * var(--lg-space-md)))}}
+@media (prefers-reduced-motion: no-preference){
+  [data-l1-live-appears="fade_up"]:not([hidden]){animation:l1-live-fade-up var(--lg-dyn-motion-ms,400ms) var(--lg-dyn-motion-ease,ease-out)}
+  [data-l1-live-appears="slide_down"]:not([hidden]){animation:l1-live-slide-down var(--lg-dyn-motion-ms,400ms) var(--lg-dyn-motion-ease,ease-out)}
+}
+`;
+
+function countLiveLine(host: HTMLElement, write: (lines: string[]) => void) {
+  const reduced = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : undefined;
+  let target: string[] = [];
+  let frame: number | undefined;
+  return (lines: string[]) => {
+    if (lines.every((text, i) => text === target[i])) return;
+    target = lines;
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    function finish() {
+      frame = undefined;
+      write(lines);
+      host.removeAttribute("aria-busy");
+    }
+    const tokens = lines.map(parseNumberTokens);
+    if (reduced?.matches || typeof requestAnimationFrame !== "function" || !tokens.some(row => row.some(t => t.value !== 0))) {
+      finish();
+      return;
+    }
+    // Count the magnitude of negative values, keeping the authored minus sign in the text.
+    for (const row of tokens) for (const token of row) {
+      if (token.value < 0) {
+        token.start += token.sign.length;
+        token.value = -token.value;
+      }
+    }
+    const themeMs = parseFloat(getComputedStyle(host).getPropertyValue("--lg-dyn-motion-ms"));
+    const duration = Number.isFinite(themeMs) ? themeMs : 400;
+    const start = performance.now();
+    function draw(now: number) {
+      if (reduced?.matches || now - start >= duration) {
+        finish();
+        return;
+      }
+      write(lines.map((text, i) => countUpText(text, tokens[i]!, 0, (now - start) / duration)));
+      frame = requestAnimationFrame(draw);
+    }
+    host.setAttribute("aria-busy", "true");
+    draw(start);
+  };
+}
+
+function mountLiveLine(part: InputPart, input: HTMLInputElement, under: LiveLineUnder): void {
+  const field = part.internal_field;
+  if (!field || under.shows_when === "after_continue" || liveLines.has(part) || !input.parentNode) return;
+  // render.toggleHidden owns this box. A bare input (e.g. with its own error
+  // slot elsewhere) needs the same owner for the answer and its feedback.
+  let box = input.closest<HTMLElement>(".lg-field-boxed");
+  if (!box) {
+    const units = input.nextElementSibling;
+    box = document.createElement("span");
+    box.className = "lg-field-boxed";
+    box.hidden = input.hidden;
+    if (!box.hidden) box.style.display = "block";
+    input.parentNode.insertBefore(box, input);
+    box.appendChild(input);
+    if (units?.classList.contains("l2-number")) box.appendChild(units);
+  }
+
+  const host = document.createElement("div");
+  host.setAttribute("data-l1-live-line", "");
+  host.setAttribute("role", "status");
+  host.hidden = true;
+  const look = part.dyn?.live_line?.live_line_look;
+  if (look) {
+    addInputStyles("data-l1-live-look-styles", liveLineLookCss);
+    host.setAttribute("data-l1-live-look", look);
+  }
+  const appears = part.dyn?.live_line?.live_line_appears;
+  if (appears === "fade_up" || appears === "slide_down") {
+    addInputStyles("data-l1-live-appears-styles", liveLineMotionCss);
+    host.setAttribute("data-l1-live-appears", appears);
+  }
+  box.insertBefore(host, box.querySelector(".lg-field-help,[data-lg-error-for]"));
+  const rows = [under.title, under.line].flatMap(text =>
+    text ? [{ text, el: host.appendChild(document.createElement("div")) }] : []);
+  const needed = new Set<string>();
+  if (under.shows) needed.add(under.shows);
+  for (const [chip, span] of Object.entries(under.spans)) {
+    if (span.var.startsWith("calc:") && !span.fallback && rows.some(row => row.text.includes("{{v:" + chip + "}}"))) {
+      needed.add(span.var);
+    }
+  }
+  const requiredCalcs = [...needed];
+  const write = (lines: string[]) => rows.forEach(({ el }, i) => {
+    const text = lines[i]!;
+    if (el.textContent !== text) el.textContent = text;
+  });
+  const paint = appears === "count_up" ? countLiveLine(host, write) : write;
+  // Read the stored answer after the engine records it. The Values event also
+  // covers other inputs, a unit switch and a calculation pack arriving late.
+  const refresh = () => {
+    const value = inputEngine.answers()[field];
+    const typed = part.type === "DateQuestion" ? isoDateMillis(value) : finiteNumber(value);
+    const formatter = window[GLOBAL_TEXT];
+    const hidden = !formatter || typed === undefined || validateValue(part, value, true).length > 0 ||
+      requiredCalcs.some(ref => !isAnswered(window.__LG_DYN__.vars(ref)));
+    if (host.hidden !== hidden) host.hidden = hidden;
+    paint(rows.map(row => hidden ? "" : formatter.fill(row.text, under.spans)));
+  };
+  const stopCount = appears === "count_up" ? () => {
+    host.hidden = true;
+    paint(rows.map(() => ""));
+  } : undefined;
+  liveLines.set(part, { refresh, stopCount });
+}
+
 const emailChecks = new Map<HTMLElement, { part: InputPart; field: string; domains: string[] }>();
 
 function checkEmailEndings(): false | void {
@@ -818,6 +977,115 @@ function mountEmailSuggestion(part: InputPart, input: HTMLInputElement, blocked:
   inputRefresh.set(part, clear);
 }
 
+const phoneCountryCss = `
+.l1-phone-country{display:flex;align-items:stretch;min-width:0;max-width:100%}
+.l1-phone-country:has(input[hidden]){display:none}
+.l1-phone-country>select.lg-input{width:auto;max-width:48%;padding-inline:var(--lg-space-sm);border-start-end-radius:0;border-end-end-radius:0;cursor:pointer}
+.l1-phone-country>input,.l1-phone-country>.lg-field-box{flex:1;min-width:0}
+.l1-phone-country input.lg-input{border-start-start-radius:0;border-end-start-radius:0}
+`;
+
+function mountPhoneCountry(part: InputPart, input: HTMLInputElement, country: PhoneCountry): void {
+  const offers = country.countries_offered;
+  if (!offers.length || input.closest(".l1-phone-country")) return;
+  addInputStyles("data-l1-phone-country-styles", phoneCountryCss);
+  const box = input.closest<HTMLElement>(".lg-field-box") ?? input;
+  const wrap = document.createElement("span");
+  wrap.className = "l1-phone-country";
+  for (const prop of ["width", "marginLeft", "marginRight"] as const) {
+    if (box.style[prop]) { wrap.style[prop] = box.style[prop]; box.style[prop] = ""; }
+  }
+  const focused = document.activeElement === input;
+  box.before(wrap);
+  const select = wrap.appendChild(document.createElement("select"));
+  select.className = "lg-input";
+  select.setAttribute("aria-label", "Country");
+  wrap.appendChild(box);
+  if (focused) input.focus({ preventScroll: true });
+
+  // The resolver can arrive after the visitor starts typing. Until then the
+  // prompt leaves the original phone contract and scaffold in place.
+  const prompt = select.appendChild(document.createElement("option"));
+  prompt.value = "";
+  prompt.textContent = "Country";
+  prompt.hidden = prompt.disabled = true;
+  for (const { iso, pattern } of offers) {
+    const flag = Array.from(iso, ch => String.fromCodePoint(0x1f1e6 + ch.charCodeAt(0) - 65)).join("");
+    const dial = pattern === "nanp" ? "+1" : pattern === "il" ? "+972" : "";
+    const option = select.appendChild(document.createElement("option"));
+    option.value = iso;
+    option.textContent = flag + " " + (dial || iso);
+    option.setAttribute("aria-label", dial ? iso + " " + dial : iso);
+  }
+  select.value = "";
+  // Keep the visitor's original text across picker-only mask changes. A
+  // subsequent edit belongs to the new pattern and supersedes that text.
+  let lastFill: { source: string; display: string } | undefined;
+  const forgetFill = () => { lastFill = undefined; };
+  input.addEventListener("input", forgetFill);
+  input.addEventListener("change", forgetFill);
+  function choose(offer: PhoneCountry["countries_offered"][number]) {
+    select.value = offer.iso;
+    const cv = part.client_validation ??= {};
+    cv.phone = offer.contract;
+    const { scaffold, digit_count } = offer.contract;
+    const remembered = lastFill && lastFill.display === input.value ? lastFill.source : undefined;
+    let source = remembered ?? input.value;
+    const digits = source.replace(/\D/g, "");
+    // Remove only a mask that actually fit. An overlong international number
+    // kept its original text and still needs its visitor-typed plus sign.
+    const oldCount = input.getAttribute("data-lg-mask-digits");
+    if (remembered === undefined && oldCount !== null && digits.length <= Number(oldCount)) source = digits;
+    input.value = source;
+    if (scaffold && digit_count !== undefined) {
+      input.setAttribute("data-lg-mask-scaffold", scaffold);
+      input.setAttribute("data-lg-mask-digits", String(digit_count));
+    } else {
+      input.removeAttribute("data-lg-mask-scaffold");
+      input.removeAttribute("data-lg-mask-digits");
+    }
+    if (typeof part.props.placeholder !== "string") {
+      if (scaffold) input.setAttribute("placeholder", scaffold);
+      else input.removeAttribute("placeholder");
+    }
+    // X09 can already have recorded national digits that fit the new mask.
+    // Otherwise leave an overlong answer intact for validation. Sending it
+    // through applyPhoneMask on selection would truncate it (engine.ts:1603).
+    if (digit_count !== undefined && digits.length > digit_count) {
+      const stored = part.internal_field && inputEngine.answers()[part.internal_field];
+      if (typeof stored !== "string" || !stored || stored.length > digit_count || !digits.endsWith(stored)) {
+        lastFill = undefined;
+        return;
+      }
+      input.value = stored;
+    }
+    // engine.ts:1872–1892 owns capture and normalization for this edit.
+    if (input.value) input.dispatchEvent(new Event("input", { bubbles: true }));
+    lastFill = input.value === source ? undefined : { source, display: input.value };
+  }
+  const ref = "ready:visitor_country";
+  function startInVisitorCountry(event?: Event) {
+    const ids = (event as CustomEvent<{ ids: string[] }> | undefined)?.detail?.ids;
+    if (ids?.length && !ids.includes(ref)) return;
+    const value = window.__LG_DYN__.vars(ref);
+    if (value === undefined) return;
+    window.removeEventListener(EVENT_DYN_VARS, startInVisitorCountry);
+    const iso = typeof value === "string" ? value.toUpperCase() : undefined;
+    choose(offers.find(offer => offer.iso === iso) ?? offers[0]!);
+  }
+  select.addEventListener("change", () => {
+    const offer = offers.find(item => item.iso === select.value);
+    if (!offer) return;
+    window.removeEventListener(EVENT_DYN_VARS, startInVisitorCountry);
+    choose(offer);
+  });
+  if (country.starts_in === "united_states") choose(offers.find(offer => offer.iso === "US") ?? offers[0]!);
+  else {
+    window.addEventListener(EVENT_DYN_VARS, startInVisitorCountry);
+    startInVisitorCountry();
+  }
+}
+
 function mountZipTown(part: InputPart, input: HTMLInputElement): void {
   const box = input.closest(".lg-field-box") ?? input;
   const line = document.createElement("div");
@@ -863,6 +1131,75 @@ function mountZipTown(part: InputPart, input: HTMLInputElement): void {
   if (!input.closest("[hidden]")) sync();
 }
 
+function mountFullName(part: InputPart, el: HTMLElement): void {
+  const first = el.querySelector<HTMLInputElement>('input[data-name-field="first"]');
+  const last = el.querySelector<HTMLInputElement>('input[data-name-field="last"]');
+  const firstLabel = first?.closest<HTMLElement>("label.lg-field");
+  const lastLabel = last?.closest<HTMLElement>("label.lg-field");
+  const [firstKey, lastKey] = groupSubfields(part) ?? [];
+  if (!first || !last || !firstLabel || !lastLabel || !firstKey || !lastKey) return;
+
+  const label = document.createElement("label");
+  label.className = firstLabel.className;
+  const caption = label.appendChild(document.createElement("span"));
+  caption.className = "lg-label";
+  caption.textContent = "Full name";
+  const full = label.appendChild(document.createElement("input"));
+  full.className = first.className;
+  full.setAttribute("type", "text");
+  full.setAttribute("autocomplete", "name");
+  full.setAttribute("data-lg-input", ""); // First focus target. Only the originals have answer slots.
+  if (first.hasAttribute("required")) full.required = true;
+  if (label.classList.contains("l1-contact-inside")) full.placeholder = " ";
+  const focused = document.activeElement === first || document.activeElement === last;
+  el.insertBefore(label, firstLabel);
+  firstLabel.hidden = lastLabel.hidden = true;
+
+  const joined = () => [first.value, last.value].filter(Boolean).join(" ");
+  let editing = false;
+  const show = () => { if (!editing) full.value = joined(); };
+  for (const input of [first, last]) {
+    input.addEventListener("input", show);
+    input.addEventListener("change", show);
+  }
+  // maps.ts:142–145 fills the original control and bubbles the edit to the engine.
+  function write(input: HTMLInputElement, value: string, stored: unknown, eventType: string) {
+    if (input.value === value && (stored ?? "") === value) return;
+    input.value = value;
+    input.dispatchEvent(new Event(eventType, { bubbles: true }));
+  }
+  const edit = (event: Event) => {
+    event.stopPropagation();
+    let given = first.value, family = last.value;
+    if (full.value !== joined()) {
+      const words = full.value.trim().split(/\s+/);
+      given = words.shift() ?? "";
+      family = words.join(" ");
+    }
+    // The browser can prefill either original before the engine receives its first event.
+    const answers = inputEngine.answers();
+    editing = true;
+    write(first, given, answers[firstKey], event.type);
+    write(last, family, answers[lastKey], event.type);
+    editing = false;
+  };
+  full.addEventListener("input", edit);
+  full.addEventListener("change", edit);
+
+  // A deferred pack may find an existing draft or autofill. Refilling never records an edit.
+  const firstDraft = first.value, lastDraft = last.value;
+  const restore = () => {
+    const answers = inputEngine?.answers() ?? {};
+    const given = answers[firstKey], family = answers[lastKey];
+    first.value = typeof given === "string" ? given : firstDraft;
+    last.value = typeof family === "string" ? family : lastDraft;
+    show();
+  };
+  inputRefresh.set(part, restore);
+  restore();
+  if (focused) full.focus({ preventScroll: true });
+}
+
 function mountSeveralLines(input: HTMLInputElement): void {
   const box = document.createElement("textarea");
   for (const { name, value } of Array.from(input.attributes)) box.setAttribute(name, value);
@@ -878,6 +1215,85 @@ function mountSeveralLines(input: HTMLInputElement): void {
     box.focus({ preventScroll: true });
     box.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
   }
+}
+
+function mountNumberStepper(part: InputPart, input: HTMLInputElement): void {
+  if (!input.getAttribute("data-lg-question") || !input.parentNode) return;
+  const box = input.closest<HTMLElement>(".lg-field-box") ?? input;
+  const unitsBox = input.nextElementSibling;
+  const row = document.createElement("span");
+  row.className = "lg-range-stepper-row";
+  row.setAttribute("data-l1-number-stepper", "");
+  // Keep one question host for the engine and later packs, with both buttons inside.
+  for (const attr of ["data-lg-question", "data-question-id", "data-question-key"]) {
+    const value = input.getAttribute(attr);
+    if (value === null) continue;
+    row.setAttribute(attr, value);
+    input.removeAttribute(attr);
+  }
+  row.hidden = input.hidden;
+  input.hidden = false;
+  box.before(row);
+
+  // Match the slider buttons in presets.ts:1435–1438, including their tap targets.
+  function button(direction: "dec" | "inc") {
+    const el = document.createElement("button");
+    el.setAttribute("type", "button");
+    el.className = "lg-range-stepper-btn lg-range-stepper-" + direction;
+    el.setAttribute("data-lg-step", direction);
+    el.setAttribute("aria-label", direction === "dec" ? "Decrease" : "Increase");
+    el.textContent = direction === "dec" ? "−" : "＋";
+    return el;
+  }
+  const dec = button("dec"), inc = button("inc");
+  row.append(dec, box);
+  if (box === input && unitsBox?.classList.contains("l2-number")) row.appendChild(unitsBox);
+  row.appendChild(inc);
+  addInputStyles("data-l1-number-stepper-styles", `
+[data-l1-number-stepper]>:is(.lg-input,.lg-field-box,.l2-number){min-width:0}
+[data-l1-number-stepper]:has(.l2-number)>.lg-range-stepper-btn{align-self:flex-end}
+[data-l1-number-stepper]>.lg-range-stepper-btn:disabled{opacity:.5;cursor:default}
+`);
+
+  // l2/client/units.ts:186–193,247–265 converts a separate visible editor.
+  // The engine input and its authored limits stay in the stored unit.
+  for (const attr of ["min", "max", "step"]) {
+    const bound = input.getAttribute("data-" + attr);
+    if (bound !== null) input.setAttribute(attr, bound);
+  }
+  const min = Number(input.getAttribute("min") || 0), max = Number(input.getAttribute("max") || 100);
+  const key = part.question_key || part.internal_field;
+  const units = part.dyn?.units;
+  let lastTyped: string | undefined = input.value;
+  function refresh() {
+    const value = finiteNumber(input.value);
+    dec.disabled = value !== undefined && value <= min;
+    inc.disabled = value !== undefined && value >= max;
+    dec.setAttribute("aria-disabled", String(dec.disabled));
+    inc.setAttribute("aria-disabled", String(inc.disabled));
+    if (!units || value === undefined || input.value === lastTyped) return;
+    // A delegated step writes the engine input directly. Preserve proxy keystrokes
+    // and use the switch's own display conversion for a stepped answer.
+    lastTyped = undefined;
+    const unit = row.querySelector('[data-l2-unit][aria-pressed="true"]')?.getAttribute("data-l2-unit");
+    if (unit !== "a" && unit !== "b") return;
+    const parts = fromStored(units, unit, value);
+    row.querySelectorAll<HTMLInputElement>("[data-l2-proxy]").forEach((proxy, i) => { proxy.value = String(parts[i]); });
+    // The unit getter expires the last unrounded keystroke on an independent write.
+    void window[DYN_READY_GLOBAL]?.[UNIT_EXACT_PREFIX + part.internal_field];
+  }
+  input.addEventListener("input", () => { lastTyped = input.value; refresh(); });
+  input.addEventListener("change", refresh);
+  numericAnswers.add(changed => { if (changed === key) refresh(); });
+  if (units) window.addEventListener(EVENT_UNIT_CHOSEN, event => {
+    if ((event as CustomEvent).detail.question_key === key) refresh();
+  });
+  const restore = () => {
+    if (!input.value && part.internal_field) input.value = String(inputEngine.answers()[part.internal_field] ?? part.default_answer?.value ?? "");
+    refresh();
+  };
+  inputRefresh.set(part, restore);
+  restore();
 }
 
 function mountAmount(part: InputPart, input: HTMLInputElement): void {
@@ -1149,8 +1565,26 @@ function mountDateLook(part: InputPart, input: HTMLInputElement, look: string): 
 export const hooks: Partial<LgDynHooks> = {
   boot(api) { inputEngine = api; emailChecks.clear(); },
   beforeNext: checkEmailEndings,
-  answer(key) { for (const repaint of sliderAnswers) repaint(key); },
-  screenEnter(_index, section) { for (const part of section.components) inputRefresh.get(part)?.(); },
+  answer(key) { for (const repaint of numericAnswers) repaint(key); },
+  screenEnter(_index, section) {
+    for (const part of section.components) {
+      inputRefresh.get(part)?.();
+      const line = liveLines.get(part);
+      if (line) {
+        line.refresh();
+        window.addEventListener(EVENT_DYN_VARS, line.refresh);
+      }
+    }
+  },
+  screenLeave(_index, section) {
+    for (const part of section.components) {
+      const line = liveLines.get(part);
+      if (line) {
+        window.removeEventListener(EVENT_DYN_VARS, line.refresh);
+        line.stopCount?.();
+      }
+    }
+  },
   decorateSection(section: LgDynSection, el) {
     // Flattening retains these child objects, including children with no dyn.
     for (const grid of section.lgGrids ?? []) {
@@ -1163,14 +1597,32 @@ export const hooks: Partial<LgDynHooks> = {
     if (text === REQUIRED_MSG && (code === undefined || code === "required")) return requiredMessage(part);
   },
   decorateComponent(part: InputPart, el) {
+    const under = part.dyn?.live_line?.live_line_under;
+    if (under && (part.type === "NumberInputQuestion" || part.type === "DateQuestion")) {
+      const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>("input[data-lg-input]");
+      if (input) mountLiveLine(part, input, under);
+    }
     if (part.dyn?.input_look?.text_box === "centre") addInputStyles("data-l1-align-styles", centreCss);
     if (part.type === "QuestionGrid" || part.type === "Stack") {
       decorateGroup(part, el);
     } else if (part.type === "NumberRangeQuestion") {
       decorateSlider(part, el);
+    } else if (part.type === "NumberInputQuestion" && part.dyn?.number_look?.look === "stepper") {
+      const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>("input[data-lg-input]");
+      if (input) mountNumberStepper(part, input);
     } else if (part.type === "AddressAutocompleteQuestion") {
       decorateLayout(part, el);
       decorateLookup(el, part.dyn?.answer_motion?.lookup_fills_boxes);
+    } else if (part.type === "NameFieldsGroup") {
+      const look = part.dyn?.input_look;
+      if (look?.name_full) {
+        if (!inputRefresh.has(part)) mountFullName(part, el);
+      } else if (look?.name_layout) {
+        addInputStyles("data-l1-name-layout-styles", nameLayoutCss);
+      }
+    } else if (part.type === "PhoneInputQuestion" && part.dyn?.phone_country?.country?.picker === "flag_and_code") {
+      const input = el.tagName === "INPUT" ? el as HTMLInputElement : el.querySelector<HTMLInputElement>('input[type="tel"]');
+      if (input) mountPhoneCountry(part, input, part.dyn.phone_country.country);
     } else if (part.type === "EmailInputQuestion" && part.dyn?.email_check) {
       const check = part.dyn.email_check;
       if (part.internal_field && check.blocked_domains?.length) {
