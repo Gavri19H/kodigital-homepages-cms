@@ -32,12 +32,26 @@ function onCircle(angle: number, radius: number): Point {
   return { x: 150 + radius * Math.cos(angle), y: 150 + radius * Math.sin(angle) };
 }
 
-function arrowEndpoint(node: Point, control: Point): string {
+function arrowEndpoint(node: Point, control: Point): Point {
   // Leave space for the pill while keeping the arrowhead pointed at its centre.
   const dx = control.x - node.x;
   const dy = control.y - node.y;
   const inset = 32 / Math.hypot(dx, dy);
-  return `${node.x + dx * inset} ${node.y + dy * inset}`;
+  return { x: node.x + dx * inset, y: node.y + dy * inset };
+}
+
+function between(a: Point, b: Point, t: number): Point {
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+}
+
+function curvePath(start: Point, control: Point, end: Point, fraction = 1): string {
+  if (fraction < 1) {
+    // Split the quadratic at its moving tip. The visible path keeps its own dashes and marker.
+    const right = between(control, end, fraction);
+    control = between(start, control, fraction);
+    end = between(control, right, fraction);
+  }
+  return `M${start.x} ${start.y} Q${control.x} ${control.y} ${end.x} ${end.y}`;
 }
 
 let markerNumber = 0;
@@ -53,12 +67,15 @@ registerDrawer("cycle", ctx => {
   }));
   const line = color("line");
   const markerId = `lg-dyn-cycle-arrow-${++markerNumber}`;
-  const defs = arrows.appendChild(svg("defs", {}));
-  const marker = defs.appendChild(svg("marker", {
-    id: markerId, viewBox: "0 0 8 8", refX: 8, refY: 4, markerWidth: 8, markerHeight: 8,
-    markerUnits: "userSpaceOnUse", orient: "auto",
-  }));
-  marker.appendChild(svg("polygon", { points: "0,0 8,4 0,8", fill: line }));
+  const hasArrowheads = cycle.arrows !== false;
+  if (hasArrowheads) {
+    const defs = arrows.appendChild(svg("defs", {}));
+    const marker = defs.appendChild(svg("marker", {
+      id: markerId, viewBox: "0 0 8 8", refX: 8, refY: 4, markerWidth: 8, markerHeight: 8,
+      markerUnits: "userSpaceOnUse", orient: "auto",
+    }));
+    marker.appendChild(svg("polygon", { points: "0,0 8,4 0,8", fill: line }));
+  }
 
   const labels = color("labels");
   const middleText = cycle.word_middle && ctx.text(cycle.word_middle);
@@ -79,17 +96,39 @@ registerDrawer("cycle", ctx => {
   // Probe with a literal colour. A var() in the probe can defer validation.
   const canMix = typeof CSS !== "undefined" && CSS.supports?.("background-color", "color-mix(in srgb, currentColor 15%, transparent)");
   const step = 2 * Math.PI / nodes.length;
+  const drawBetween = cycle.lines_appear === "draw_between" && reveal === "one_by_one";
   const gapTimes = reveal === "one_by_one" && cycle.gap_between_words !== undefined
-    ? revealTimes(nodes.length, cycle.gap_between_words) : undefined;
+    ? revealTimes(drawBetween ? nodes.length + 1 : nodes.length, cycle.gap_between_words) : undefined;
+  const wordTime = (index: number) => gapTimes ? gapTimes[index]! / 1000 : (index + 1) / (nodes.length + 1);
+  const duration = gapTimes ? ctx.props.fill.seconds : 1;
   const parts = nodes.map((node, i) => {
     const angle = i * step - Math.PI / 2;
     const position = onCircle(angle, 120);
     const previous = onCircle(angle - step, 120);
     const control = onCircle(angle - step / 2, 75);
+    const start = arrowEndpoint(previous, control);
+    const end = arrowEndpoint(position, control);
     const arrow = arrows.appendChild(svg("path", {
-      d: `M${arrowEndpoint(previous, control)} Q${control.x} ${control.y} ${arrowEndpoint(position, control)}`,
-      fill: "none", stroke: line, "stroke-width": 2, "stroke-dasharray": "4 3", "marker-end": `url(#${markerId})`,
+      d: curvePath(start, control, end), fill: "none", stroke: line, "stroke-width": 2,
     }));
+    if (cycle.line_style !== "solid") arrow.setAttribute("stroke-dasharray", "4 3");
+    if (hasArrowheads) arrow.setAttribute("marker-end", `url(#${markerId})`);
+    let drawLine: ((progress: number) => void) | undefined;
+    if (drawBetween) {
+      // Path zero closes the loop one word interval after the last word, or at the end of the fill.
+      const destination = i === 0 ? nodes.length : i;
+      const from = wordTime(destination - 1);
+      const until = Math.min(wordTime(destination), duration);
+      let lastFraction = -1;
+      drawLine = progress => {
+        const fraction = progress >= until ? 1
+          : progress <= from ? 0 : (progress - from) / (until - from);
+        if (fraction === lastFraction) return;
+        lastFraction = fraction;
+        arrow.style.visibility = fraction > 0 ? "visible" : "hidden";
+        if (fraction > 0) arrow.setAttribute("d", curvePath(start, control, end, fraction));
+      };
+    }
     const lit = isLit(node.lit);
     const pill = chart.appendChild(document.createElement("span"));
     const left = position.x / 3;
@@ -111,8 +150,7 @@ registerDrawer("cycle", ctx => {
       pill.style.overflow = "auto";
     }
     if (lit && canMix) pill.style.backgroundColor = `color-mix(in srgb, ${highlight} 15%, transparent)`;
-    const threshold = gapTimes ? gapTimes[i]! / 1000 : (i + 1) / (nodes.length + 1);
-    return { pill, arrow, threshold };
+    return { pill, arrow, threshold: wordTime(i), drawLine };
   });
 
   let glowPending = cycle.repeat === "glow_keeps_travelling_round";
@@ -120,15 +158,16 @@ registerDrawer("cycle", ctx => {
     frame(t) {
       const complete = ctx.reduced || t === 1;
       // Explicit gaps use seconds. The original thresholds use a fraction of the fill.
-      const progress = gapTimes ? t * ctx.props.fill.seconds : t;
-      for (const { pill, arrow, threshold } of parts) {
+      const progress = (complete ? 1 : t) * duration;
+      for (const { pill, arrow, threshold, drawLine } of parts) {
         const visible = complete || (reveal === "all" ? t > 0 : progress >= threshold);
         const visibility = visible ? "visible" : "hidden";
         if (pill.style.visibility !== visibility) {
           pill.style.visibility = visibility;
-          arrow.style.visibility = visibility;
+          if (!drawLine) arrow.style.visibility = visibility;
           if (middle && pill === parts[0]!.pill) middle.style.visibility = visibility;
         }
+        drawLine?.(progress);
       }
       if (glowPending && t === 1 && !ctx.reduced) {
         glowPending = false;
