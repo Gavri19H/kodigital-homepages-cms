@@ -1,7 +1,7 @@
 import { readVehicleSource } from "../../../../leadgen/vehicles/props";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
-import { isChoiceType, L2_LABEL_TYPES } from "./shared/answer-label";
-import { ANSWER_MOTION_KEY, CHOICE_LOOK_KEY, choiceLookAttribute, choiceLookCss, type AnswerLook, type AnswerMotion, type ChoiceLook } from "./shared/choice-look-css";
+import { isChoiceType, L2_LABEL_TYPES, L2_VALID_TICK_TYPES, type AnswerMotionSettings } from "./shared/answer-label";
+import { ANSWER_MOTION_KEY, CHOICE_LOOK_KEY, choiceLookAttribute, choiceLookCss, type AnswerLook, type ChoiceLook } from "./shared/choice-look-css";
 import { L2_KEYS } from "./shared/types";
 
 export type { ChoiceLook };
@@ -130,11 +130,11 @@ function hasTickBox(node: Record<string, unknown>): boolean {
   return isRecord(dyn) && Object.hasOwn(dyn, L2_KEYS.tickBox);
 }
 
-const ANSWER_MOTION_TYPES: readonly string[] = [
-  ...L2_LABEL_TYPES.filter(type => type !== "NumberRangeQuestion"), "NameFieldsGroup", "QuestionGrid",
-];
+const ANSWER_MOTION_TYPES = [...new Set([
+  ...L2_LABEL_TYPES.filter(type => type !== "NumberRangeQuestion"), ...L2_VALID_TICK_TYPES, "QuestionGrid",
+])];
 
-function acceptsPicked(node: Record<string, unknown>, value: unknown): value is NonNullable<AnswerMotion["picked"]> {
+function acceptsPicked(node: Record<string, unknown>, value: unknown): value is NonNullable<AnswerMotionSettings["picked"]> {
   if (node.type === "TwoButtonYesNo") {
     return !hasTickBox(node) && (value === "none" || value === "pop" || value === "glow");
   }
@@ -145,14 +145,14 @@ function acceptsPicked(node: Record<string, unknown>, value: unknown): value is 
   return value === (picture ? "zoom_the_photo" : "glow");
 }
 
-function readAnswerMotion(raw: unknown, node: Record<string, unknown>, issues: DynIssue[]): AnswerMotion | undefined {
+function readAnswerMotion(raw: unknown, node: Record<string, unknown>, issues: DynIssue[]): AnswerMotionSettings | undefined {
   const bad = (path: string, message: string) => issues.push({ path, code: "invalid_answer_motion", message });
   if (!isRecord(raw)) {
     bad("", "Choose the answer motion or clear it.");
     return undefined;
   }
-  const motion: AnswerMotion = {};
-  const { picked, ticked, lookup_fills_boxes, wrong, list_opens } = raw;
+  const motion: AnswerMotionSettings = {};
+  const { picked, ticked, lookup_fills_boxes, wrong, list_opens, valid } = raw;
   if (picked !== undefined) {
     if (acceptsPicked(node, picked)) motion.picked = picked;
     else bad("picked", "Choose a picked-answer motion available on this part.");
@@ -182,8 +182,14 @@ function readAnswerMotion(raw: unknown, node: Record<string, unknown>, issues: D
     } else if (list_opens === "none" || list_opens === "slide_down" || list_opens === "fade") motion.list_opens = list_opens;
     else bad("list_opens", "Choose None, Slide down or Fade.");
   }
+  if (valid !== undefined) {
+    if (typeof node.type !== "string" || !L2_VALID_TICK_TYPES.includes(node.type)) {
+      bad("valid", "The valid tick is for email, phone, name, ZIP, amount and free text only.");
+    } else if (valid === "none" || valid === "tick_appears") motion.valid = valid;
+    else bad("valid", "Choose None or Tick appears.");
+  }
   for (const key of Object.keys(raw)) {
-    if (!["picked", "ticked", "lookup_fills_boxes", "wrong", "list_opens"].includes(key)) {
+    if (!["picked", "ticked", "lookup_fills_boxes", "wrong", "list_opens", "valid"].includes(key)) {
       bad(key, "This answer motion setting does not exist.");
     }
   }
@@ -212,6 +218,7 @@ groups.push({
       ...(motion?.ticked && { "data-l2-ticked": motion.ticked }),
       ...(motion?.wrong === "shake" && { "data-l2-wrong": motion.wrong }),
       ...(motion?.list_opens && { "data-l2-list-opens": motion.list_opens }),
+      ...(motion?.valid === "tick_appears" && { "data-l2-valid": motion.valid }),
     };
   },
 });

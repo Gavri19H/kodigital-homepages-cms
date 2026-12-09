@@ -1,21 +1,26 @@
 import { CHOICE_SEL, QUESTION_SEL, SECTION_SEL, SELECTED_CLASS } from "../../../runtime/render";
 import type { LgComponentConfig } from "../../../runtime/state";
-import type { LgDynEngineApi, LgDynHooks } from "../../client/hooks";
-import { isChoiceType } from "../shared/answer-label";
+import { formatKindFor, groupSubfields, normalizeUsPhone, validateValue } from "../../../runtime/validation";
+import type { LgDynEngineApi, LgDynHooks, LgDynRuntime } from "../../client/hooks";
+import { answerRefNames } from "../../l1/answer-key";
+import { isChoiceType, L2_VALID_TICK_TYPES, type AnswerMotionSettings } from "../shared/answer-label";
 import {
   ANSWER_BUTTONS, ANSWER_GAP, ANSWER_INDEX, ANSWER_MOTION_KEY, answerRevealCss, CHOICE_LOOK_KEY,
-  choiceLookAttribute, choiceLookCss, dropdownWheelCss, listOpenCss, PHONE_MAX, PICK_PLAY, pickMotionCss, type AnswerMotion, type ChoiceLook,
+  choiceLookAttribute, choiceLookCss, dropdownWheelCss, listOpenCss, PHONE_MAX, PICK_PLAY, pickMotionCss, type ChoiceLook,
 } from "../shared/choice-look-css";
+import { ACTION_SECRET, checkSecret, PENDING_SECRET_ATTR } from "../shared/secret-rules";
+import type { HiddenTyping } from "../shared/types";
 
+declare const window: Window & { __LG_DYN__?: LgDynRuntime };
 type Component = LgComponentConfig & {
   choices?: Array<{ value: unknown; subtitle?: unknown }>;
-  dyn?: { [CHOICE_LOOK_KEY]?: ChoiceLook; [ANSWER_MOTION_KEY]?: AnswerMotion; tick_box?: unknown; limit?: { reveal?: "one_by_one"; gap_s?: number } };
+  dyn?: { [CHOICE_LOOK_KEY]?: ChoiceLook; [ANSWER_MOTION_KEY]?: AnswerMotionSettings; hidden_typing?: HiddenTyping; secret?: true; tick_box?: unknown; limit?: { reveal?: "one_by_one"; gap_s?: number } };
 };
 
 // A card layout already draws its own subtitle box.
 const OWN_SUBTITLE = ".lg-tscard-subtitle,.lg-card-subtitle,.lg-card-desc,.lg-l2-sub";
 
-let wheelEngine: LgDynEngineApi | undefined;
+let engine: LgDynEngineApi | undefined;
 let wheelId = 0;
 const wheelParts = new WeakSet<HTMLElement>();
 
@@ -142,7 +147,7 @@ function mountWheel(comp: Component, host: HTMLElement, select: HTMLSelectElemen
   select.addEventListener("change", sync);
 
   function restore(painted = false) {
-    const saved = comp.internal_field ? wheelEngine?.answers()[comp.internal_field] : undefined;
+    const saved = comp.internal_field ? engine?.answers()[comp.internal_field] : undefined;
     if (saved == null && !painted) return;
     const value = saved != null ? String(saved) : select.querySelector<HTMLOptionElement>("option[selected]")?.value ?? "";
     if (value !== select.value && Array.from(select.options).some(o => o.value === value)) select.value = value;
@@ -198,6 +203,134 @@ function decorateWheel(comp: Component, host: HTMLElement) {
 }
 
 const motionParts = new Map<HTMLElement, string>();
+const validParts = new Map<HTMLElement, { keys: string[]; update(value?: unknown): void }>();
+
+function addValidTick(input: HTMLInputElement): HTMLElement {
+  // Keep the real label, helper and error in their slots. The amount's formatted
+  // input, when enabled, occupies the same cell as its native input (l1/client/inputs.ts:891–896).
+  let box = input.parentElement;
+  if (!box || !box.closest(".lg-field-box,.lg-field-boxed,.lg-field,.lg-currency,.l2-secret")) {
+    box = document.createElement("span");
+    box.className = "lg-field-boxed";
+    box.hidden = input.hidden;
+    const focused = document.activeElement === input;
+    input.before(box);
+    box.appendChild(input);
+    if (focused) input.focus({ preventScroll: true });
+  }
+  box.setAttribute("data-l2-valid-box", "");
+  const tick = document.createElement("span");
+  tick.setAttribute("data-l2-valid-tick", "");
+  tick.setAttribute("aria-hidden", "true");
+  tick.textContent = "\u2713";
+  // A sized input can be narrower than its box and can align to either edge.
+  for (const prop of ["width", "marginLeft", "marginRight"] as const) {
+    if (input.style[prop]) tick.style[prop] = input.style[prop];
+  }
+  return box.appendChild(tick);
+}
+
+function bindPrivateTick(comp: Component, input: HTMLInputElement, options: HiddenTyping, paint: (valid: boolean) => void): () => void {
+  const ref = options.must_match;
+  // secret.ts:32–44 resolves peers in this section first, then a visible peer
+  // or the latest private answer. Only the resulting validity leaves this check.
+  const peers = ref ? Array.from(document.querySelectorAll<HTMLInputElement>('input[data-component-type="FreeTextQuestion"]')).filter(peer =>
+    (peer.hasAttribute(PENDING_SECRET_ATTR) || peer.getAttribute("autocomplete") === "new-password") &&
+    answerRefNames({ question_key: peer.getAttribute("data-question-key") ?? undefined,
+      question_id: peer.getAttribute("data-question-id") ?? undefined }).includes(ref)) : [];
+  const local = peers.find(peer => peer.closest(SECTION_SEL) === input.closest(SECTION_SEL));
+  function sync() {
+    const check = (matchValue?: string) => paint(!input.hasAttribute(PENDING_SECRET_ATTR) &&
+      validateValue(comp, input.value, true).length === 0 &&
+      checkSecret({ value: input.value, minLength: options.min_length ?? 1, matchValue }) === null);
+    if (!ref || local) return check(local?.value);
+    const resolveMatch = (latest?: string) => {
+      const visible = peers.filter(peer => !peer.closest("[hidden]"));
+      const peer = visible.find(candidate => candidate.value === latest) ?? visible.find(candidate => candidate.value) ?? visible[0];
+      check(peer?.value ?? latest);
+    };
+    const action = window.__LG_DYN__?.actions?.[ACTION_SECRET];
+    if (action) action({ ref: "answer:" + ref, use: resolveMatch });
+    else resolveMatch();
+  }
+  // Secret inputs stop propagation (secret.ts:167–177). The private pack can
+  // run before or after this one; let it finish recording before reading a peer.
+  const edited = () => queueMicrotask(sync);
+  for (const field of [input, ...peers]) {
+    field.addEventListener("input", edited);
+    field.addEventListener("change", edited);
+  }
+  sync();
+  return sync;
+}
+
+// engine.ts:1868–1900 normalizes ZIPs and phones before validating them. Other
+// text stays exactly as displayed, even when another box overwrites its answer key.
+function valueInBox(comp: Component, input: HTMLInputElement, recorded: unknown): string {
+  const text = input.value;
+  const format = formatKindFor(comp);
+  if (format === "zip") return text.trim();
+  if (format !== "phone" || recorded === text) return text;
+  const count = input.getAttribute("data-lg-mask-digits");
+  if (count !== null) return text.replace(/\D/g, "").slice(0, Number(count));
+  const national = normalizeUsPhone(text);
+  if (national === null) return text;
+  if (typeof recorded === "string" && (recorded === national || recorded === "+1" + national)) return recorded;
+  const phone = comp.client_validation?.phone as { normalize?: string } | undefined;
+  return phone && phone.normalize !== "digits" ? "+1" + national : national;
+}
+
+function decorateValidTicks(comp: Component, host: HTMLElement): void {
+  if (validParts.has(host) || !L2_VALID_TICK_TYPES.includes(comp.type)) return;
+  host.setAttribute("data-l2-valid", "tick_appears");
+  const inputs = host.tagName === "INPUT" ? [host as HTMLInputElement] :
+    Array.from(host.querySelectorAll<HTMLInputElement>("input[data-lg-input]"));
+  if (!inputs.length) return;
+  const ticks = inputs.map(addValidTick);
+  if (!document.getElementById("lg-dyn-l2-valid")) {
+    const sheet = document.createElement("style");
+    sheet.setAttribute("id", "lg-dyn-l2-valid");
+    sheet.textContent = validTickCss;
+    document.head.appendChild(sheet);
+  }
+  function paint(valid: boolean) {
+    for (const tick of ticks) {
+      if (tick.hidden === valid) tick.hidden = !valid;
+    }
+  }
+  const privateOptions = comp.dyn?.hidden_typing ?? (comp.dyn?.secret ? {} : undefined);
+  if (privateOptions && comp.type === "FreeTextQuestion") {
+    validParts.set(host, { keys: [], update: bindPrivateTick(comp, inputs[0]!, privateOptions, paint) });
+    return;
+  }
+  const nameFields = groupSubfields(comp);
+  // validateSection reports a missing name under the group's question_id
+  // (validation.ts:538–554). Its message slot can be elsewhere in the section.
+  const groupError = nameFields && host.closest(SECTION_SEL)?.querySelector<HTMLElement>(
+    `[data-lg-error-for="${CSS.escape(comp.question_id)}"]`);
+  const fields = nameFields ? inputs.map(input => {
+    // As at engine.ts:1837–1844, unmapped name slots record under "first"/"last".
+    const slot = input.getAttribute("data-name-field")!;
+    return nameFields[slot === "first" ? 0 : 1] ?? slot;
+  }) : [comp.internal_field ?? ""];
+  const keys = comp.question_key ? [comp.question_key] : fields;
+  function update(value?: unknown) {
+    // The hook supplies the captured value (engine.ts:1905–1907). On entry
+    // the saved value can already exist before a formatter paints the box.
+    if (nameFields) {
+      const reported = groupError && !groupError.closest("[hidden]") && groupError.textContent?.trim();
+      paint(!reported && inputs.every(input => validateValue(comp, input.value, true).length === 0));
+    } else {
+      const recorded = value ?? engine?.answers()[fields[0]!];
+      paint(validateValue(comp, valueInBox(comp, inputs[0]!, recorded), true).length === 0);
+    }
+  }
+  if (groupError && typeof MutationObserver !== "undefined") {
+    new MutationObserver(() => update()).observe(groupError, { childList: true, attributes: true, attributeFilter: ["hidden"] });
+  }
+  update();
+  validParts.set(host, { keys, update });
+}
 
 function finishMotion(event: AnimationEvent): void {
   // Zoom ends on the image. A drawn tick can end on a child or a pseudo-element.
@@ -268,7 +401,8 @@ function watchWrongAnswers(el: HTMLElement): void {
   section.querySelectorAll("[data-lg-error-for][data-lg-node]").forEach(slot => observer.observe(slot, { childList: true }));
 }
 
-function decorateMotion(comp: Component, el: HTMLElement, motion: AnswerMotion): void {
+function decorateMotion(comp: Component, el: HTMLElement, motion: AnswerMotionSettings): void {
+  if (motion.valid === "tick_appears") decorateValidTicks(comp, el);
   if (motion.wrong === "shake") {
     el.setAttribute("data-l2-wrong", motion.wrong);
     watchWrongAnswers(el);
@@ -302,8 +436,11 @@ function decorateMotion(comp: Component, el: HTMLElement, motion: AnswerMotion):
 }
 
 export const hooks: Partial<LgDynHooks> = {
-  boot(api) { wheelEngine = api; },
+  boot(api) { engine = api; },
   answer(key, value) {
+    for (const [host, part] of validParts) {
+      if (part.keys.includes(key) && !host.closest("[hidden]")) part.update(value);
+    }
     if (!motionParts.size) return;
     for (const [el, partKey] of motionParts) {
       if (partKey !== key || el.closest("[hidden]") || !el.closest("[data-lg-ready]")) continue;
@@ -320,6 +457,15 @@ export const hooks: Partial<LgDynHooks> = {
         else if (!button.classList.contains(SELECTED_CLASS)) target?.setAttribute(PICK_PLAY, "");
       });
     }
+  },
+  screenEnter(_index, _section, sectionEl) {
+    if (!validParts.size) return;
+    // The mask and formatted amount paint restored values during screen entry.
+    queueMicrotask(() => {
+      for (const [host, part] of validParts) {
+        if (host.closest(SECTION_SEL) === sectionEl) part.update();
+      }
+    });
   },
   screenLeave(index) {
     // A screen can advance before the browser starts the animation.
@@ -375,3 +521,22 @@ export const hooks: Partial<LgDynHooks> = {
 };
 
 export const css = choiceLookCss();
+
+// Put the mark in the input's own row at either width. The error selectors
+// respond immediately when render.setFieldError sets or clears an error,
+// including the clear just AFTER the answer hook (engine.ts:1928–1931).
+export const validTickCss = `
+[data-l2-valid-box]:not([hidden]){display:grid!important;grid-template-areas:"control";grid-template-columns:minmax(0,1fr)}
+[data-l2-valid-box]:not(.l1-contact-inside):has(>.lg-label:not([hidden])){grid-template-areas:"caption" "control"}
+[data-l2-valid-box]>.lg-label{grid-area:caption}
+[data-l2-valid-box].l1-contact-inside>.lg-label,[data-l2-valid-box]>.lg-input,[data-l2-valid-box]>.l2-secret,[data-l2-valid-tick]{grid-area:control}
+[data-l2-valid-box]:has([data-l2-reveal]){--lg-l2-tick-inset:3rem}
+[data-l2-valid-box]>.lg-input,[data-l2-valid-box]>.l2-secret>.lg-input{padding-inline-end:calc(var(--lg-l2-tick-inset,.75rem) + 1.5rem)}
+[data-l2-valid-tick]{align-self:center;box-sizing:border-box;padding-inline-end:var(--lg-l2-tick-inset,.75rem);text-align:end;pointer-events:none;z-index:1;line-height:1;color:var(--lg-dyn-role-brand_primary,var(--lg-primary))}
+[data-l2-valid].lg-error [data-l2-valid-tick],[data-l2-valid][aria-invalid="true"] [data-l2-valid-tick],.lg-input.lg-error ~ [data-l2-valid-tick],.lg-input[aria-invalid="true"] ~ [data-l2-valid-tick],[data-l2-valid-tick][hidden]{display:none}
+.lg-name-group[data-l2-valid]:has(input.lg-error,input[aria-invalid="true"]) [data-l2-valid-tick],[data-l2-valid-box]:has(input.lg-error,input[aria-invalid="true"])>[data-l2-valid-tick]{display:none}
+@media (prefers-reduced-motion:no-preference){
+  [data-l2-valid-tick]:not([hidden]){animation:lg-l2-valid-in min(180ms,var(--lg-dyn-motion-ms,var(--lg-transition-step))) ease-out}
+  @keyframes lg-l2-valid-in{from{opacity:0;transform:translateY(.15em)}}
+}
+`;
