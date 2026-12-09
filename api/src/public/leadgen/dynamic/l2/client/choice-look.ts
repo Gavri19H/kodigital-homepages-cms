@@ -1,11 +1,12 @@
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks } from "../../client/hooks";
-import { CHOICE_LOOK_KEY, choiceLookCss } from "../shared/choice-look-css";
+import { isChoiceType } from "../shared/answer-label";
+import { ANSWER_BUTTONS, ANSWER_GAP, ANSWER_INDEX, answerRevealCss, CHOICE_LOOK_KEY, choiceLookCss } from "../shared/choice-look-css";
 import type { ChoiceLook } from "../shared/types";
 
 type Component = LgComponentConfig & {
   choices?: Array<{ value: unknown; subtitle?: unknown }>;
-  dyn?: { [CHOICE_LOOK_KEY]?: ChoiceLook };
+  dyn?: { [CHOICE_LOOK_KEY]?: ChoiceLook; limit?: { reveal?: "one_by_one"; gap_s?: number } };
 };
 
 // A card layout already draws its own subtitle box.
@@ -13,6 +14,18 @@ const OWN_SUBTITLE = ".lg-tscard-subtitle,.lg-card-subtitle,.lg-card-desc,.lg-l2
 
 export const hooks: Partial<LgDynHooks> = {
   decorateComponent(comp: Component, el) {
+    const limit = comp.dyn?.limit;
+    if (limit?.reveal === "one_by_one" && isChoiceType(comp.type)) {
+      // Keep the base sheet shared with the script-free preview. As in media.ts,
+      // extend the pack's sheet once, when a part actually uses the setting.
+      const sheet = document.getElementById("lg-dyn-l2-choice");
+      if (sheet?.textContent === css) sheet.textContent = css + answerRevealCss;
+      el.querySelectorAll<HTMLElement>(ANSWER_BUTTONS).forEach((button, index) => {
+        button.style.setProperty(ANSWER_INDEX, String(index));
+      });
+      el.style.setProperty(ANSWER_GAP, `${limit.gap_s ?? 0.4}s`);
+      el.setAttribute("data-l2-motion", limit.reveal);
+    }
     const look = comp.dyn?.[CHOICE_LOOK_KEY];
     if (!look) return;
     if (look.label) el.setAttribute("data-l2-label", look.label);
