@@ -1,13 +1,14 @@
 import { LEADGEN_THEME_ROLES, REQUIRED_FIELDS, validateSectionContent } from "../../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG, type ComponentType } from "../../../public/leadgen/components/registry";
 import { validateFrameConfig } from "../../../public/leadgen/designs/frames";
-import { isThemeIdRef, validateTheme } from "../../../public/leadgen/designs/theme";
+import { isThemeIdRef, validateTheme, type ThemeRecord } from "../../../public/leadgen/designs/theme";
 import { ensureDynamicRegistered } from "../../../public/leadgen/dynamic";
 import type { KeyDef } from "../../../public/leadgen/dynamic/keys";
 import { defaultVisualProps, type VisualKind } from "../../../public/leadgen/dynamic/l6/visual-model";
 import { dynComponents, dynOptionGroups, dynQuoteAreas, dynSectionFields } from "../../../public/leadgen/dynamic/registry";
 import { MEDIA_PENDING_REF } from "../../../public/view-models/media-url";
 import { dynLibraryTiles } from "../dynamic/slots";
+import { validateThemeBody } from "../themes-handlers";
 import { collect, isUnchanged, load, resolveRowPath, touch } from "./binder";
 import { entryForNode } from "./engine";
 import { multiChoiceLabels } from "./render";
@@ -179,7 +180,9 @@ function selections(binding: ScalarBinding, control: CatalogueControl): Selectio
       .map(item => ({ input: item.option, stored: item.stored, path: item.path ?? path }));
   }
   if (binding.colour) return LEADGEN_THEME_ROLES.map(role => ({ input: role, stored: role, path }));
-  const seed = typeof binding.seed === "object" ? binding.seed.value : control.drawn;
+  // A saved colour uses the hex swatch. The catalogue's drawn text describes its use.
+  const swatch = binding.owner === "theme" && control.t === "color" ? control.swatch : undefined;
+  const seed = typeof binding.seed === "object" ? binding.seed.value : swatch ?? control.drawn;
   let inputs: unknown[];
   if (binding.number || control.t === "num") {
     const { min = -Infinity, max = Infinity, step = 1, scale = 1 } = binding.number ?? {};
@@ -268,6 +271,17 @@ function objectColumn(row: Fields, column: string): Fields | undefined {
   return value;
 }
 
+// The Themes manager's create body (ui-theme-manager.ts, wireNewTheme). Saved themes live in KV.
+const savedThemeSample = {
+  name: "New theme",
+  roles: {
+    brand_primary: "#1B3A5C", accent: "#2E6BB0", page_bg: "#FFFFFF", card: "#FFFFFF",
+    text: "#1A1F36", success: "#0E7C3A", error: "#B23A2C",
+  },
+  typography: { headline_font: "Newsreader", body_font: "Inter", base_px: 16 },
+  controls: { field_height: "medium", button_size: "m", corners: "rounded" },
+} satisfies Omit<ThemeRecord, "id">;
+
 function checkStoredValues<T extends Fields>(binding: ScalarBinding, control: CatalogueControl, records: readonly T[],
   reject: (edited: T, path: string, index: number) => string | undefined): string | undefined {
   const choices = selections(binding, control);
@@ -296,6 +310,12 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
   parts: readonly LivePart[], input: ConformanceInput): string | undefined {
   ensureDynamicRegistered();
   const owner = binding.owner;
+  if (owner === "theme") {
+    return checkStoredValues(binding, control, [savedThemeSample], edited => {
+      const first = Object.entries(validateThemeBody(edited).errors)[0];
+      return first && `${first[0]}: ${first[1]}`;
+    });
+  }
   if (owner === "frame" || owner === "funnel-theme") {
     const column = owner === "frame" ? "frame_config_json" : "theme_json";
     const records = (input.liveFunnels ?? []).filter(isObject).map(row => objectColumn(row, column))
