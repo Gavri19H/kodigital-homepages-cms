@@ -31,7 +31,7 @@ export function plansSettingsHtml(): string {
           <select class="form-input" id="l9-timed-list"></select></div>
         <div class="form-group"><label class="form-label" for="l9-timed-timer">Timer</label>
           <select class="form-input" id="l9-timed-timer" aria-describedby="l9-timed-status"></select></div>
-        <p class="form-help" id="l9-timed-status" role="status"></p>
+        <p class="form-help" id="l9-timed-status" role="status"><span data-l9-timed-warning></span> <span data-l9-timed-help></span></p>
       </fieldset>
       <div data-l9-items></div>
     </template>
@@ -139,13 +139,15 @@ export const PLANS_SETTINGS_SCRIPT = `
           if (item && typeof item.id === 'string' && item.id.indexOf('timer:') === 0) timers.push({ value: item.id.slice(6), label: item.label });
         });
       });
+      // Reopening the part after the first timer is created must read it from the quote.
+      if (!timers.length) delete timerLoads[quote];
       return timers;
     });
     request.catch(function () { if (timerLoads[quote] === request) delete timerLoads[quote]; });
     return request;
   }
 
-  function timedChoices(select, choices, value, saved) {
+  function timedChoices(select, choices, value) {
     select.textContent = '';
     appendOption(select, '', 'Not used');
     var listed = false;
@@ -153,47 +155,56 @@ export const PLANS_SETTINGS_SCRIPT = `
       appendOption(select, choice.value, choice.label);
       if (choice.value === value) listed = true;
     });
-    if (value && !listed) appendOption(select, value, saved);
+    if (value && !listed) appendOption(select, value, 'Custom (kept)');
     select.value = value;
+  }
+
+  function timedStatus(view, help) {
+    var waiting = view.timedList.value && !view.timedTimer.value;
+    view.timedTimer.firstChild.textContent = waiting ? 'Waiting for a timer' : 'Not used';
+    view.form.querySelector('[data-l9-timed-warning]').textContent = waiting ? 'Pick a timer' : '';
+    view.form.querySelector('[data-l9-timed-help]').textContent = help || '';
   }
 
   function renderTimed(view) {
     var timed = (view.node.props || {}).timed_list || {};
     var lists = sourceLists(view.source);
-    timedChoices(view.timedList, lists, timed.list || '', 'Saved price list');
-    timedChoices(view.timedTimer, null, timed.timer || '', 'Saved timer');
-    view.timedLoaded = false;
-    view.form.querySelector('#l9-timed-status').textContent = lists && !lists.length ? 'This offer has no extra price lists yet.' : '';
-    showTimers(view);
+    timedChoices(view.timedList, lists, timed.list || '');
+    timedChoices(view.timedTimer, null, timed.timer || '');
+    if (view.timedList.value) showTimers(view);
+    else timedStatus(view, lists && !lists.length ? 'This offer has no extra price lists yet.' : '');
   }
 
   // The quote's timers are read once a price list is picked.
   function showTimers(view) {
-    var status = view.form.querySelector('#l9-timed-status');
-    if (!view.timedList.value || view.timedLoaded) return;
-    var quote = timerQuote();
-    if (!quote) {
-      status.textContent = 'Pick the quote in the preview bar to list its timers.';
+    if (!view.timedList.value) {
+      timedChoices(view.timedTimer, null, '');
+      timedStatus(view);
       return;
     }
-    view.timedLoaded = true;
-    status.textContent = 'Loading timers\\u2026';
+    var quote = timerQuote();
+    if (!quote) {
+      timedStatus(view, 'Pick the quote in the preview bar to list its timers.');
+      return;
+    }
+    timedStatus(view, 'Loading timers\\u2026');
     loadTimers(quote).then(function (timers) {
-      if (planView !== view) return;
-      timedChoices(view.timedTimer, timers, view.timedTimer.value, 'Saved timer');
-      status.textContent = timers.length ? '' : 'This quote has no timers yet. Add one under Variables.';
+      if (planView !== view || !view.timedList.value || timerQuote() !== quote) return;
+      timedChoices(view.timedTimer, timers, view.timedTimer.value);
+      timedStatus(view, timers.length ? '' : 'Add a timer in Funnel tools \\u203a Values.');
     }, function () {
-      if (planView !== view) return;
-      view.timedLoaded = false;
-      status.textContent = 'Could not load timers. Pick the price list again to retry.';
+      if (planView !== view || !view.timedList.value || timerQuote() !== quote) return;
+      timedStatus(view, 'Could not load timers. Pick the price list again to retry.');
     });
   }
 
   function collectTimed(view, props) {
     var list = view.timedList.value;
     var timer = view.timedTimer.value;
-    if (list && timer) props.timed_list = { list: list, timer: timer };
-    else delete props.timed_list;
+    if (!list) delete props.timed_list;
+    else if (!props.timed_list || props.timed_list.list !== list || props.timed_list.timer !== (timer || undefined)) {
+      props.timed_list = timer ? { list: list, timer: timer } : { list: list };
+    }
   }
 
   function loadPlanVersions() {
@@ -418,6 +429,7 @@ export const PLANS_SETTINGS_SCRIPT = `
       form.addEventListener('input', markChoice);
       form.addEventListener('change', markChoice);
       form.querySelector('#l9-timed-list').addEventListener('change', function () { if (planView) showTimers(planView); });
+      form.querySelector('#l9-timed-timer').addEventListener('change', function () { if (planView) timedStatus(planView); });
     }
     loadPlanVersions();
     planView = { node: node, root: root, form: form, first: form.querySelector('#l9-picked-first'), popular: form.querySelector('#l9-most-popular'),
@@ -487,9 +499,10 @@ export const PLANS_SETTINGS_SCRIPT = `
     });
 
     var source = view.root.querySelector('#l9-source').value;
-    var scopeChanged = view.source !== source || view.mode !== props.mode;
+    var mode = props.mode || defaults.mode;
+    var scopeChanged = view.source !== source || view.mode !== mode;
     if (scopeChanged) {
-      var products = sourceProducts(source, props.mode);
+      var products = sourceProducts(source, mode);
       if (products) {
         var eligible = products.map(function (product) { return product.key; });
         // Related offers can share keys. A different set of products starts with all shown.
@@ -500,7 +513,7 @@ export const PLANS_SETTINGS_SCRIPT = `
         }
         shown = props.products || eligible;
         filterChanged = true;
-      } else if (view.mode !== props.mode) {
+      } else if (view.mode !== mode) {
         // Buy and One-tap use disjoint products even while the source is loading.
         if (props.products && props.products.length) delete props.products;
         shown = [];

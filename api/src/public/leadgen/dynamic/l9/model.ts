@@ -58,11 +58,15 @@ type CheckoutItem = Partial<Record<(typeof ITEM_TEXT_FIELDS)[number] | "media", 
   note_when?: NoteWhen; note_hide?: NoteHide[];
 };
 export interface CheckoutProps {
-  source: { auction: string; offer?: never } | { offer: string; auction?: never };
+  source:
+    | { auction: string; offer?: never; follow_payment?: never }
+    | { offer: string; auction?: never; follow_payment?: never }
+    | { follow_payment: true; auction?: never; offer?: never };
   mode: (typeof MODES)[number];
   show: Record<(typeof PARTS)[number]["key"], boolean>;
   plans_look: (typeof PLAN_LOOKS)[number];
   products?: string[];
+  addon_look?: { steps_shown: "hidden" | "shown" };
   picked_first?: string;
   picked_first_by_variant?: { label: string; product: string }[];
   most_popular?: string;
@@ -71,8 +75,8 @@ export interface CheckoutProps {
   items?: Record<string, CheckoutItem>;
   texts?: Partial<Record<(typeof TEXT_FIELDS)[number], string>>;
   show_save_line?: boolean;
-  // Off unless picked: an Extra price list of the offer applies until a quote timer ends.
-  timed_list?: { list: string; timer: string };
+  // A list can be saved before its timer is picked. Only a paired list can apply.
+  timed_list?: { list: string; timer?: string };
   cross_unit?: boolean;
   show_day_total?: boolean;
   only_on_discount?: boolean;
@@ -87,7 +91,7 @@ export const CHECKOUT_DEFAULTS = {
 
 const PROP_FIELDS = [
   "source", ...Object.keys(CHECKOUT_DEFAULTS), "products", ...PRODUCT_PICKERS, "picked_first_by_variant",
-  "popular_text", "items", "texts", ...FLAGS, "timed_list", "dyn",
+  "popular_text", "items", "texts", ...FLAGS, "timed_list", "addon_look", "dyn",
 ];
 const ITEM_FIELDS = [...ITEM_TEXT_FIELDS, "media", "note_when", "note_hide"];
 const SHOW_FIELDS = PARTS.map(part => part.key);
@@ -112,7 +116,11 @@ function checkFields(raw: Record<string, unknown>, fields: readonly string[], pa
 
 function readSource(value: unknown, issues?: DynIssue[]): CheckoutProps["source"] | undefined {
   if (!isRecord(value)) return;
-  checkFields(value, ["auction", "offer"], "props.source", issues);
+  checkFields(value, ["auction", "offer", "follow_payment"], "props.source", issues);
+  if (Object.hasOwn(value, "follow_payment")) {
+    if (value.follow_payment === true && Object.keys(value).length === 1) return { follow_payment: true };
+    return;
+  }
   const hasAuction = Object.hasOwn(value, "auction");
   if (hasAuction === Object.hasOwn(value, "offer")) return;
   if (hasAuction) {
@@ -268,13 +276,24 @@ function readCheckout(node: Record<string, unknown>, issues?: DynIssue[]): Proje
     price_shown: readChoice(raw.price_shown, PRICES_SHOWN, issues, "props.price_shown", "Choose Per day, Per week or Total."),
   };
   const source = readSource(raw.source, issues);
-  if (source) props.source = source;
+  if (source?.follow_payment && props.mode !== "one_tap") {
+    issue(issues, "props.source", "Choose One-tap add-on to use the offer the visitor just paid with.");
+  } else if (source) props.source = source;
   else issue(issues, "props.source", "Choose one auction or product offer for Checkout.");
 
   if (raw.products !== undefined) {
     if (Array.isArray(raw.products)) {
       props.products = raw.products.filter((product, i): product is string => isProductKey(product, `props.products[${i}]`, issues));
     } else issue(issues, "props.products", "Choose the products to show from the offer.");
+  }
+  const look = raw.addon_look;
+  if (look !== undefined) {
+    if (isRecord(look)) {
+      checkFields(look, ["steps_shown"], "props.addon_look", issues);
+      const steps = look.steps_shown;
+      if (steps === "hidden" || steps === "shown") props.addon_look = { steps_shown: steps };
+      else issue(issues, "props.addon_look.steps_shown", "Choose Hidden or Shown for Steps on top.");
+    } else issue(issues, "props.addon_look", "Choose how to show the steps above the add-on.");
   }
   for (const key of PRODUCT_PICKERS) {
     const product = raw[key];
@@ -310,9 +329,10 @@ function readCheckout(node: Record<string, unknown>, issues?: DynIssue[]): Proje
   if (raw.timed_list !== undefined) {
     const timed = raw.timed_list;
     if (isRecord(timed) && typeof timed.list === "string" && PRODUCT_KEY.test(timed.list) &&
-      typeof timed.timer === "string" && TIMER_ID.test(timed.timer)) {
+      (!("timer" in timed) || (typeof timed.timer === "string" && TIMER_ID.test(timed.timer)))) {
       checkFields(timed, ["list", "timer"], "props.timed_list", issues);
-      props.timed_list = { list: timed.list, timer: timed.timer };
+      props.timed_list = { list: timed.list };
+      if (typeof timed.timer === "string") props.timed_list.timer = timed.timer;
     } else issue(issues, "props.timed_list", "Choose a price list and a timer.");
   }
   return props;
