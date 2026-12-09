@@ -1,4 +1,8 @@
+import { flattenComponents, type DynamicComponentNode, type LeadgenComponentNode } from "../../components/content-schema";
+import { dynPartId } from "../../config-dto";
+import type { OfferDoc } from "../l8/model";
 import type { DynReadyVariable, DynRuleFieldProvider, DynServerRuleEvaluator } from "../registry";
+import { projectCheckout } from "./model";
 
 export const HAS_PURCHASED_FIELD = "dyn:l9:has_purchased";
 export const OFFER_AVAILABLE_FIELD = "dyn:l9:offer_available";
@@ -21,6 +25,43 @@ export async function quoteHasCheckout(db: D1Database, quoteId: number): Promise
     LIMIT 1
   `).bind(quoteId, quoteId).first();
   return row !== null;
+}
+
+export interface CheckoutAccountEmailInput {
+  /** One variant in journey order, including its shared first page. Nodes are saved content_json.components. */
+  screens: readonly {
+    section: string;
+    page?: "shared" | "funnel" | "popup";
+    displayMode?: "screen" | "popup" | null;
+    nodes: readonly unknown[];
+  }[];
+  /** Keyed by offer public ID. Missing identity has the offer model's email default. */
+  offers: Readonly<Record<string, Pick<OfferDoc, "status" | "payment_settings">>>;
+  /** An active auction's public ID maps to its member offer public IDs. */
+  auctionMembers: Readonly<Record<string, readonly string[]>>;
+}
+
+// Walk origin/main:src/client/runtime.ts:525-528 registers the email before payment.
+// src/client/controller.ts:1572-1579 gates the paywall and :1623-1629 retries at email_capture.
+export function checkoutAccountEmailIssue({ screens, offers, auctionMembers }: CheckoutAccountEmailInput) {
+  const issues: { code: "ACCOUNT_EMAIL_MISSING"; section: string; part: string }[] = [];
+  for (const screen of screens) {
+    if (screen.page === "popup" || screen.displayMode === "popup") continue;
+    const parts: DynamicComponentNode[] = flattenComponents(screen.nodes as readonly LeadgenComponentNode[]);
+    for (const [index, part] of parts.entries()) {
+      if (part?.type !== "Checkout") continue;
+      const { source } = projectCheckout(part).props;
+      if (!source) continue;
+      const candidates = source.offer !== undefined ? [source.offer]
+        : auctionMembers[source.auction]?.filter(id => offers[id]?.status !== "archived");
+      if (candidates?.some(id => offers[id]?.payment_settings?.identity === "app_account")) {
+        issues.push({ code: "ACCOUNT_EMAIL_MISSING", section: screen.section, part: dynPartId(part, index) });
+      }
+    }
+    // An email on this screen can satisfy only the checkouts on subsequent screens.
+    if (parts.some(part => part?.type === "EmailInputQuestion")) break;
+  }
+  return issues;
 }
 
 const choices = [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }];
