@@ -868,6 +868,8 @@ const textLookOption: DynOptionGroupDef = {
         "background:var(--lg-dyn-role-brand_primary);color:var(--lg-dyn-role-button_primary_text);" +
         "padding:var(--lg-space-sm) var(--lg-space-md);border-radius:var(--lg-radius-md)");
     }
+    // L6a-29 K6a-04: Subheadline "Strong" = the text role at weight 600.
+    if (options?.look === "strong") styles.push("color:var(--lg-dyn-role-text_primary);font-weight:600");
     if (options?.weight) styles.push(`font-weight:${headlineWeights[options.weight]}`);
     return styles.length ? { style: styles.join(";") } : {};
   },

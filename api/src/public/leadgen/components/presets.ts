@@ -59,6 +59,8 @@ import {
   LEADGEN_NODE_BORDER_COLOR_ROLES,
   LEADGEN_NODE_CORNERS,
   LEADGEN_PANEL_BACKGROUNDS,
+  LEADGEN_PANEL_PADDINGS,
+  LEADGEN_PANEL_SHADOWS,
   LEADGEN_STACK_ALIGNS,
   parsePhoneMaskPattern,
   resolveFieldSize,
@@ -5407,6 +5409,16 @@ export function renderStack(
     stackStyle.border = design.cardPanel.border;
     stackStyle["border-radius"] = cardPanelRadiusValue(design, undefined);
     stackStyle.padding = cardPanelPaddingValue(design, undefined);
+  }
+  // L6a-29 K6a-29 / K6a-30: the Card part's shadow and inner space (CardPanel tokens);
+  // absent = today. Only Stacks that store them change.
+  const shadow = propStr(node, "shadow");
+  if (shadow && LEADGEN_PANEL_SHADOWS.some(value => value === shadow)) {
+    stackStyle["box-shadow"] = cardPanelShadowValue(design, shadow);
+  }
+  const padding = propStr(node, "padding");
+  if (padding && LEADGEN_PANEL_PADDINGS.some(value => value === padding)) {
+    stackStyle.padding = cardPanelPaddingValue(design, padding);
   }
   return (
     `<div class="lg-stack"${hydration(node)} data-direction="${direction}" data-align="${align}"` +

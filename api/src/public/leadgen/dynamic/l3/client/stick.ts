@@ -3,6 +3,7 @@ import type { LgDynHooks } from "../../client/hooks";
 
 type Edge = "top" | "bottom";
 type StickComponent = LgComponentConfig & {
+  props?: { background?: string };
   dyn?: { stick?: { to?: Edge | "bottom_after_first"; leave_room?: false; arrives?: "slides"; hide?: "scrolls_end" } };
 };
 type ScreenLook = {
@@ -277,7 +278,8 @@ function visit(root: HTMLElement, parts: HTMLElement[], timer?: HTMLElement | nu
       if (el.hasAttribute("data-lg-stick-wait") || el.closest(inactive)) continue;
       const edge: Edge = el === timer || el.dataset.lgStick === "top" ? "top" : "bottom";
       const css = getComputedStyle(el);
-      if (hasTransparentBackground(css)) el.setAttribute("data-lg-stick-surface", "");
+      // L6a-29 K6a-19: a stored See-through background stays see-through when stuck.
+      if (hasTransparentBackground(css) && !el.hasAttribute("data-lg-stick-see-through")) el.setAttribute("data-lg-stick-surface", "");
       el.setAttribute("data-lg-stick-active", edge);
       if (edge === "top" && !clipped(el, root)) {
         const parent = el.parentElement;
@@ -365,6 +367,7 @@ export const stickHooks: Partial<LgDynHooks> = {
     if (edge !== "top" && edge !== "bottom" && edge !== "bottom_after_first") return;
     installStyle();
     el.dataset.lgStick = edge;
+    if (comp.props?.background === "transparent") el.setAttribute("data-lg-stick-see-through", "");
     // L6a-28 K6a-31 / K6a-32 / K6a-33, only when stored.
     const stick = comp.dyn!.stick!;
     if (stick.leave_room === false) el.setAttribute("data-lg-stick-overlay", "");
