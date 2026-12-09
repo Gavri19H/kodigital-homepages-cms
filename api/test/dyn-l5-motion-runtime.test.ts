@@ -187,7 +187,10 @@ it("plays and replays the four-part schedule, dispatching one non-bubbling event
   for (const [i, host] of hosts.entries()) {
     expect(host.hasAttribute("data-lg-motion-armed")).toBe(true);
     const enter = specs[i]!.enter;
-    const from = { theme: "", fade: "none", slide: "translateX(24px)", pop: "scale(.92)", none: "none" };
+    const from = {
+      theme: "", fade: "none", slide: "translateX(24px)", pop: "scale(.92)", none: "none",
+      fade_up: "translateY(16px)", // contract ENGINE-EXT L1-G4-5, L7b-20
+    };
     expect(host.style["--lg-dyn-motion-from"] ?? "").toBe(from[enter]);
     expect(host.style["--lg-dyn-motion-from-opacity"] ?? "").toBe(enter === "theme" ? "" : "0");
   }

@@ -1,11 +1,12 @@
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 
 export const MOTION_ENTERS = ["theme", "fade", "slide", "pop", "none"] as const;
+export const PART_MOTION_ENTERS = [...MOTION_ENTERS, "fade_up"] as const;
 export const MOTION_STARTS = ["show", "delay", "after_prev", "scroll"] as const;
 export const MOTION_LOOPS = ["pulse", "shine", "float"] as const;
 
 const choices = {
-  enter: { options: MOTION_ENTERS, default: "theme", message: "Choose Follow theme, Fade, Slide, Pop or None." },
+  enter: { options: PART_MOTION_ENTERS, default: "theme", message: "Choose Follow theme, Fade, Fade up, Slide, Pop or None." },
   start: { options: MOTION_STARTS, default: "show", message: "Choose when this part starts." },
   loop: { options: MOTION_LOOPS, default: undefined, message: "Choose Pulse, Shine or Float, or leave the loop off." },
   turns: { options: ["none", "pulse_once", "glow"], default: "none", message: "Choose None, Pulse once or Glow for when the button turns on." },

@@ -24,6 +24,7 @@ type InitialPage = { anchor?: number; firstSection?: number; active: boolean };
 // Part Fade changes only opacity. Follow theme inherits the theme's transform.
 const enterFrom = {
   fade: "none", slide: "translateX(24px)", pop: "scale(.92)", none: "none",
+  fade_up: "translateY(16px)", // Same starting transform as theme-motion.ts:22.
 };
 const stateAttribute = "data-lg-motion";
 const screenAttribute = "data-lg-screen-in";
