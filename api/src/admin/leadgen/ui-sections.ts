@@ -713,17 +713,18 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   const isNew = s === null;
   const view = toStudioView(s);
   let live = false;
+  let usageNotice = "";
   if (inspectorEnabled && s) {
     const usage = await apiJson<{ live_funnels: number }>(
       c.env, `/api/admin/leadgen/sections/${encodeURIComponent(s.public_id)}/usage`,
-    );
-    if (!usage.ok) {
-      c.status(503);
-      return leadgenStandalonePageShell({
-        content: '<p class="alert alert-error" role="alert">Could not check which live funnels use this section. Reload the editor to try again.</p>',
-      });
+    ).catch(() => null);
+    const count = usage?.ok ? usage.body?.live_funnels : undefined;
+    if (typeof count === "number" && Number.isSafeInteger(count) && count >= 0) {
+      live = count > 0;
+    } else {
+      live = true;
+      usageNotice = '<p id="lg-section-usage-warning" class="alert alert-warning" role="alert">Could not check where this section is used — keys stay locked.</p>';
     }
-    live = usage.body.live_funnels > 0;
   }
   const inspector = inspectorEnabled ? {
     sectionPublicId: view.public_id,
@@ -746,7 +747,7 @@ async function sectionEditorHtml(data: EditorData, c: UiContext): Promise<string
   // studio's OWN top-bar back link, renderStudioTopBar) is the one working
   // way back to the list, matching golden.
   const content = `<div id="lg-section-editor"${isNew ? "" : ` data-section-id="${(s as SectionDetail).id}" data-section-public-id="${escapeHtml((s as SectionDetail).public_id)}"`}${ruleQuoteAttr}>
-  ${renderSectionEditorChrome(isNew)}
+  ${usageNotice}${renderSectionEditorChrome(isNew)}
   ${renderSectionStudio(view, data.summary, statusPillHtml, data.mapsKeyConfigured, s !== null ? (s.answer_maps ?? []).length : 0, data.aiImageAvailable, ruleFields, inspector)}
   <script type="application/json" id="lg-section-data">${sectionDataBlob(s)}</script>
 </div>`;

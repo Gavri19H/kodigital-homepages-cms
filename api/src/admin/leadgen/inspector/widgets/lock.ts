@@ -10,8 +10,11 @@ registerInspectorWidget({
     kind: "script",
     html: () => "",
     script: `
-  function unlockMessage(usage, maps, questionId) {
-    if (!usage || !Array.isArray(usage.variants) || !Array.isArray(usage.rules) || !Array.isArray(maps)) {
+  function unlockMessage(body, maps, questionId) {
+    var usage = body && body.usage;
+    var count = body && body.live_funnels;
+    if (!Number.isSafeInteger(count) || count < 0 || !usage ||
+        !Array.isArray(usage.variants) || !Array.isArray(usage.rules) || !Array.isArray(maps)) {
       throw new Error('Incomplete section usage');
     }
     function list(rows, key) {
@@ -24,15 +27,40 @@ registerInspectorWidget({
     var matchingMaps = maps.filter(function (row) {
       return questionId && row.question_id === questionId;
     });
-    // Studio loadUsage (ui-section-studio.ts:20223) counts distinct quotes across placements.
-    var quotes = Object.create(null);
-    usage.variants.forEach(function (row) {
-      if (row.quote_public_id) quotes[row.quote_public_id] = true;
-    });
-    var count = Object.keys(quotes).length;
     return ['Offer maps for this answer', list(matchingMaps, 'offer_payload_field_path'), '',
       'Routing rules that send visitors to this section', list(usage.rules, 'name'), '',
-      'Used in ' + count + (count === 1 ? ' quote.' : ' quotes.')].join('\\n');
+      'Used in ' + count + (count === 1 ? ' live funnel.' : ' live funnels.')].join('\\n');
+  }
+
+  function anchorUnlockDialog(dialog, field) {
+    var captureScroll = { capture: true };
+    function stop() {
+      if (window.removeEventListener) {
+        window.removeEventListener('resize', place);
+        window.removeEventListener('scroll', place, captureScroll);
+      }
+    }
+    function place() {
+      if (dialog.isConnected === false) { stop(); return; }
+      var anchor = field.getBoundingClientRect();
+      var width = document.documentElement.clientWidth || window.innerWidth;
+      var height = document.documentElement.clientHeight || window.innerHeight;
+      var gap = 8;
+      var below = height - anchor.bottom - 2 * gap;
+      var above = anchor.top - 2 * gap;
+      var room = Math.max(above, below);
+      dialog.style.maxHeight = room > 0 ? 'min(80vh, ' + room + 'px)' : '';
+      var panel = dialog.getBoundingClientRect();
+      var top = panel.height > below && above > below ? anchor.top - gap - panel.height : anchor.bottom + gap;
+      dialog.style.top = Math.max(gap, Math.min(top, height - panel.height - gap)) + 'px';
+      dialog.style.left = Math.max(gap, Math.min(anchor.left, width - panel.width - gap)) + 'px';
+    }
+    place();
+    if (window.addEventListener) {
+      window.addEventListener('resize', place);
+      window.addEventListener('scroll', place, captureScroll);
+    }
+    return stop;
   }
 
   window.__LG_INSPECTOR__.widget('${WIDGET_ID}', {
@@ -59,6 +87,11 @@ registerInspectorWidget({
       lock.appendChild(button);
       lock.appendChild(status);
       field.appendChild(lock);
+      if (document.getElementById('lg-section-usage-warning')) {
+        button.disabled = true;
+        button.setAttribute('aria-describedby', 'lg-section-usage-warning');
+        return;
+      }
 
       button.addEventListener('click', function () {
         var studio = api.studio;
@@ -85,9 +118,14 @@ registerInspectorWidget({
           return response.json();
         }).then(function (body) {
           if (!stillSelected()) return;
-          var message = unlockMessage(body.usage, studio.state().answer_maps, record.question_id);
+          var message = unlockMessage(body, studio.state().answer_maps, record.question_id);
           var dialog = document.createElement('dialog');
           dialog.className = 'lg-media-picker-panel';
+          dialog.style.position = 'fixed';
+          dialog.style.inset = 'auto';
+          dialog.style.margin = '0';
+          dialog.style.boxSizing = 'border-box';
+          dialog.style.width = 'min(360px, calc(100% - 16px))';
           dialog.setAttribute('aria-label', 'Unlock this field?');
           dialog.innerHTML = '<h2 class="form-label">Unlock this field?</h2>' +
             '<p style="white-space:pre-line;overflow-wrap:anywhere"></p>' +
@@ -97,6 +135,7 @@ registerInspectorWidget({
           var cancelButton = dialog.querySelector('[data-insp-lock-cancel]');
           function cancel() {
             if (dialog.parentNode !== lock) return;
+            stopPositioning();
             lock.removeChild(dialog);
             status.textContent = 'Unlock cancelled. This field is still locked.';
             button.disabled = false;
@@ -106,6 +145,7 @@ registerInspectorWidget({
           dialog.addEventListener('cancel', function (event) { event.preventDefault(); cancel(); });
           dialog.querySelector('[data-insp-lock-confirm]').addEventListener('click', function () {
             if (dialog.parentNode !== lock) return;
+            stopPositioning();
             lock.removeChild(dialog);
             if (!stillSelected()) return;
             api.onInput('unlock:' + ctx.path);
@@ -118,6 +158,7 @@ registerInspectorWidget({
           status.textContent = '';
           if (dialog.showModal) dialog.showModal();
           else dialog.setAttribute('open', '');
+          var stopPositioning = anchorUnlockDialog(dialog, field);
           cancelButton.focus();
         }).catch(function () {
           status.textContent = 'Usage could not be loaded. This field is still locked. Try again.';

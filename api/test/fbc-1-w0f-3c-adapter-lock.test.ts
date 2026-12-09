@@ -158,7 +158,8 @@ it("dismisses the in-page Unlock dialog on Escape and ignores approval from the 
     if (tag === "dialog") Object.assign(element, { showModal });
     return element;
   });
-  ui.fetch.mockResolvedValueOnce(Response.json({ usage: { variants: [], rules: [] } }));
+  // contract C28, W0F-7
+  ui.fetch.mockResolvedValueOnce(Response.json({ usage: { variants: [], rules: [] }, live_funnels: 0 }));
   const touched = vi.spyOn(ui.inspector, "onInput");
   const field = ui.field(reportName);
   const opener = field.querySelector("button")!;
@@ -166,7 +167,7 @@ it("dismisses the in-page Unlock dialog on Escape and ignores approval from the 
   await vi.waitFor(() => expect(field.querySelector("dialog[open]")).not.toBeNull());
   const dialog = field.querySelector("dialog[open]")!;
   expect(showModal).toHaveBeenCalledOnce();
-  expect(dialog.textContent).toContain("Used in 0 quotes.");
+  expect(dialog.textContent).toContain("Used in 0 live funnels.");
   const buttons = dialog.querySelectorAll("button");
   expect(buttons.map(btn => btn.textContent)).toEqual(["Cancel", "Unlock"]);
   expect(buttons[0]!.focused).toBe(true);
@@ -182,7 +183,8 @@ it("dismisses the in-page Unlock dialog on Escape and ignores approval from the 
 
 it("checks the current selection again when approving an open Unlock dialog", async () => {
   const ui = studio();
-  ui.fetch.mockResolvedValueOnce(Response.json({ usage: { variants: [], rules: [] } }));
+  // contract C28, W0F-7
+  ui.fetch.mockResolvedValueOnce(Response.json({ usage: { variants: [], rules: [] }, live_funnels: 0 }));
   const touched = vi.spyOn(ui.inspector, "onInput");
   const field = ui.field(reportName);
   field.querySelector("button")!.click();
