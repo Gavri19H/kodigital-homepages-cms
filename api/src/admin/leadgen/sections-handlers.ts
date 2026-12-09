@@ -9,13 +9,9 @@
 //   leadgen/answers.ts). All SQL is .bind() parameterized over fixed-literal
 //   table names; JSON columns parse defensively (D1 rule).
 //
-// The SAVE path (POST/PATCH) is the §12.1 derived-index rebuild: validate →
-// resolve the answer-map Offers → block §12.4 archived/mismatched mappings →
-// rebuildDerivedIndexes(content_json, answer_maps) → replace-set
-// leadgen_section_available_offers + leadgen_section_answer_maps in ONE atomic
-// batch, and re-render content_html through the Stage-A funnel presets. The
-// derived indexes can never drift from content (idempotent rebuild-on-save,
-// the listicles §5.4 discipline).
+// POST and PATCH validate the section and its Offer references before saving
+// content and derived indexes in one batch. An existing answer map keeps its
+// schema pin until its mapping inputs change.
 
 import { getFunnelDesign } from "../../public/leadgen/designs/registry";
 import type { FunnelDesign } from "../../public/leadgen/designs/registry";
@@ -106,7 +102,9 @@ import { validateZip } from "../../leadgen/maps";
 import {
   closedAnswerValuesByQuestion,
   edgeAnswerValues,
+  edgeValidationStatus,
   mappingCompleteness,
+  toMappingStatusColumn,
   vehicleAsksByQuestion,
   rebuildDerivedIndexes,
   sectionValidationStatus,
@@ -317,6 +315,25 @@ function schemaFieldInfo(schemaJson: string | null): {
   return { fieldTypes, requiredFieldPaths };
 }
 
+async function readPayloadSchemas(db: D1Database, schemaIds: readonly number[]) {
+  const schemaById = new Map<number, { public_id: string; schema_json: string | null }>();
+  for (const ids of chunk([...new Set(schemaIds)])) {
+    if (ids.length === 0) continue;
+    const rows = await db
+      .prepare(
+        `SELECT id, public_id, schema_json FROM leadgen_offer_payload_schemas WHERE id IN (${ids
+          .map(() => "?")
+          .join(",")})`,
+      )
+      .bind(...ids)
+      .all<{ id: number; public_id: string; schema_json: string | null }>();
+    for (const row of rows.results ?? []) {
+      schemaById.set(row.id, { public_id: row.public_id, schema_json: row.schema_json });
+    }
+  }
+  return schemaById;
+}
+
 // Build the injected Map<offer_id, OfferSchemaInfo> for a set of numeric offer
 // ids. Reads the offers + their ACTIVE payload schema_json. Chunked at 80 to
 // respect the D1 100-binding limit.
@@ -345,21 +362,7 @@ async function loadOfferSchemas(
   const schemaIds = offers
     .map((o) => o.active_payload_schema_id)
     .filter((v): v is number => typeof v === "number");
-  const schemaById = new Map<number, { public_id: string; schema_json: string | null }>();
-  for (const ids of chunk(schemaIds)) {
-    if (ids.length === 0) continue;
-    const rows = await db
-      .prepare(
-        `SELECT id, public_id, schema_json FROM leadgen_offer_payload_schemas WHERE id IN (${ids
-          .map(() => "?")
-          .join(",")})`,
-      )
-      .bind(...ids)
-      .all<{ id: number; public_id: string; schema_json: string | null }>();
-    for (const row of rows.results ?? []) {
-      schemaById.set(row.id, { public_id: row.public_id, schema_json: row.schema_json });
-    }
-  }
+  const schemaById = await readPayloadSchemas(db, schemaIds);
 
   for (const offer of offers) {
     const schema =
@@ -384,6 +387,7 @@ async function loadOfferSchemas(
 
 interface ParsedAnswerMaps {
   edges: LeadgenAnswerMapEdge[];
+  explicitOfferIds?: Set<number>;
   selectedOfferIds: Set<number>;
   errors: FieldErrors;
   // P2 review-round: non-blocking §3.6 Problem-shaped warnings (currently
@@ -490,13 +494,17 @@ async function parseAnswerMaps(
 
   // Resolve every referenced offer (numeric or public) to a numeric id.
   const publicRefs = new Set<string>();
-  const numericRefs = new Set<number>();
   const rawList = Array.isArray(rawMaps) ? rawMaps : [];
   for (const item of rawList) {
     if (!isRecord(item)) continue;
     const ref = item["offer_id"] ?? item["offer_public_id"];
-    if (typeof ref === "number" && Number.isInteger(ref)) numericRefs.add(ref);
-    else if (typeof ref === "string" && isPublicId("offer", ref)) publicRefs.add(ref);
+    if (typeof ref === "string" && isPublicId("offer", ref)) publicRefs.add(ref);
+  }
+  const rawSelected = body["selected_offers"];
+  if (Array.isArray(rawSelected)) {
+    for (const ref of rawSelected) {
+      if (typeof ref === "string" && isPublicId("offer", ref)) publicRefs.add(ref);
+    }
   }
   const offerIdByPublicId = await readOfferIdsByPublicId(db, [...publicRefs]);
 
@@ -623,7 +631,6 @@ async function parseAnswerMaps(
 
   // Optional explicit selection set (offers picked but perhaps not yet mapped).
   const selectedOfferIds = new Set<number>();
-  const rawSelected = body["selected_offers"];
   if (Array.isArray(rawSelected)) {
     for (const item of rawSelected) {
       if (typeof item === "number" && Number.isInteger(item)) selectedOfferIds.add(item);
@@ -633,10 +640,11 @@ async function parseAnswerMaps(
       }
     }
   }
+  const explicitOfferIds = rawSelected === undefined ? undefined : new Set(selectedOfferIds);
   // Every mapped offer is implicitly selected.
   for (const edge of edges) selectedOfferIds.add(edge.offer_id);
 
-  return { edges, selectedOfferIds, errors, warnings };
+  return { edges, explicitOfferIds, selectedOfferIds, errors, warnings };
 }
 
 // ---------------------------------------------------------------------------
@@ -666,7 +674,7 @@ async function renderContentHtml(c: AdminContext, value: LeadgenSectionInput): P
 }
 
 // ---------------------------------------------------------------------------
-// Derived-index write statements (the §12.1 replace-set)
+// Derived-index write statements (§12.1)
 // ---------------------------------------------------------------------------
 
 type SectionIdRef = { id: number } | { publicId: string };
@@ -689,91 +697,52 @@ function availableOfferInsert(
     .bind(ref.publicId, row.offer_id, row.selected ? 1 : 0, row.mapping_state, row.required_fields_total, row.required_fields_mapped);
 }
 
-function answerMapInsert(
+// Update an edited binding in its original slot. Competing bindings are read
+// in ascending id order (leadgen/answer-bindings.ts), including when they
+// belong to different questions in the same section.
+function answerMapWrites(
   db: D1Database,
   ref: SectionIdRef,
   row: RebuildResult["answerMaps"][number],
-): D1PreparedStatement {
-  const cols =
-    "(public_id, section_id, question_id, question_key, internal_field, answer_type, offer_id, payload_schema_id, payload_schema_public_id, offer_payload_field_path, provider_expected_type, output_value_map_json, transform_json, required_for_offer, default_value, fallback_value, mapping_status, validation_status)";
-  const tail = [
-    mintPublicId("answer_field_map"),
-    // section_id placeholder handled below
-    row.question_id,
-    row.question_key,
-    row.internal_field,
-    row.answer_type,
-    row.offer_id,
-    row.payload_schema_id,
-    row.payload_schema_public_id,
-    row.offer_payload_field_path,
-    row.provider_expected_type,
-    row.output_value_map === null ? null : JSON.stringify(row.output_value_map),
-    row.value_transform === null ? null : JSON.stringify(row.value_transform),
-    row.required_for_offer ? 1 : 0,
-    row.default_value,
-    row.fallback_value,
-    row.mapping_status,
-    row.validation_status,
-  ];
-  // F18 (0069): "Send as" is written only when it differs from the default
-  // (NULL = the name), so a save that never sets it writes the exact pre-0069
-  // statement.
-  const sendAs = readAnswerSendAs(row.send_as);
-  if (sendAs !== undefined && sendAs !== "name") {
-    if ("id" in ref) {
-      return db
-        .prepare(
-          `INSERT INTO leadgen_section_answer_maps ${cols.slice(0, -1)}, send_as) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(tail[0], ref.id, ...tail.slice(1), sendAs);
-    }
-    return db
-      .prepare(
-        `INSERT INTO leadgen_section_answer_maps ${cols.slice(0, -1)}, send_as) VALUES (?, (SELECT id FROM leadgen_sections WHERE public_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(tail[0], ref.publicId, ...tail.slice(1), sendAs);
-  }
-  if ("id" in ref) {
-    return db
-      .prepare(
-        `INSERT INTO leadgen_section_answer_maps ${cols} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(tail[0], ref.id, ...tail.slice(1));
-  }
-  return db
-    .prepare(
-      `INSERT INTO leadgen_section_answer_maps ${cols} VALUES (?, (SELECT id FROM leadgen_sections WHERE public_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(tail[0], ref.publicId, ...tail.slice(1));
-}
-
-// The full replace-set for the derived indexes: delete both, reinsert all.
-// Every INSERT is a single-row statement (≤18 bindings) — well under the D1
-// 100-binding-per-statement limit, so no chunking of a multi-row VALUES list
-// is needed. Only persist edges whose Offer pinned an active schema
-// (payload_schema_id is a NOT NULL FK; validateMappingReferences guarantees it).
-function derivedStatements(
-  db: D1Database,
-  ref: SectionIdRef,
-  rebuild: RebuildResult,
-  sectionId: number | null,
+  previous?: AnswerMapRowWithSendAs,
 ): D1PreparedStatement[] {
-  const statements: D1PreparedStatement[] = [];
-  if (sectionId !== null) {
-    statements.push(
-      db.prepare("DELETE FROM leadgen_section_available_offers WHERE section_id = ?").bind(sectionId),
-      db.prepare("DELETE FROM leadgen_section_answer_maps WHERE section_id = ?").bind(sectionId),
-    );
+  if (row.payload_schema_id === null || row.payload_schema_public_id === null) return [];
+  const fields = {
+    question_id: row.question_id,
+    question_key: row.question_key,
+    internal_field: row.internal_field,
+    answer_type: row.answer_type,
+    offer_id: row.offer_id,
+    payload_schema_id: row.payload_schema_id,
+    payload_schema_public_id: row.payload_schema_public_id,
+    offer_payload_field_path: row.offer_payload_field_path,
+    provider_expected_type: row.provider_expected_type,
+    output_value_map_json: row.output_value_map === null ? null : JSON.stringify(row.output_value_map),
+    transform_json: row.value_transform === null ? null : JSON.stringify(row.value_transform),
+    required_for_offer: Number(row.required_for_offer),
+    default_value: row.default_value,
+    fallback_value: row.fallback_value,
+    mapping_status: row.mapping_status,
+    validation_status: row.validation_status,
+    // A database predating 0069 has no send_as column. Address it only
+    // when setting ID or clearing an existing ID setting.
+    ...((row.send_as === "id" || previous?.send_as === "id") && { send_as: row.send_as ?? null }),
+  };
+  const columns = Object.keys(fields) as (keyof typeof fields)[];
+  if (previous) {
+    const changed = columns.filter(key => {
+      if (key === "output_value_map_json") return !sameJsonValue(row.output_value_map, parseObjectColumn(previous[key]));
+      if (key === "transform_json") return !sameJsonValue(row.value_transform, parseTransformColumn(previous[key]));
+      return fields[key] !== previous[key];
+    });
+    if (!changed.length) return [];
+    return [db.prepare(`UPDATE leadgen_section_answer_maps SET ${changed.map(key => key + " = ?").join(", ")}
+      WHERE section_id = ? AND id = ?`).bind(...changed.map(key => fields[key]), previous.section_id, previous.id)];
   }
-  for (const offer of rebuild.availableOffers) {
-    statements.push(availableOfferInsert(db, ref, offer));
-  }
-  for (const map of rebuild.answerMaps) {
-    if (map.payload_schema_id === null || map.payload_schema_public_id === null) continue;
-    statements.push(answerMapInsert(db, ref, map));
-  }
-  return statements;
+  const sectionId = "id" in ref ? "?" : "(SELECT id FROM leadgen_sections WHERE public_id = ?)";
+  return [db.prepare(`INSERT INTO leadgen_section_answer_maps (public_id, section_id, ${columns.join(", ")})
+    VALUES (?, ${sectionId}, ${columns.map(() => "?").join(", ")})`)
+    .bind(mintPublicId("answer_field_map"), "id" in ref ? ref.id : ref.publicId, ...Object.values(fields))];
 }
 
 // ---------------------------------------------------------------------------
@@ -919,36 +888,26 @@ function dynamicSectionWrites(db: D1Database, publicId: string, columns: Dynamic
   )];
 }
 
-interface SaveOutcome {
-  errors: FieldErrors | null;
-  // A valid, unchanged PATCH needs no derived indexes.
-  rebuild: RebuildResult | null;
-  value: (LeadgenSectionInput & DynamicSectionColumns) | null;
-  // FIX 5 (03 §3.6): the content validator's non-blocking warnings as
-  // Problem rows — threaded into the POST/PATCH SUCCESS response so a save
-  // never silently swallows a frame_scope_component / duplicate_continue.
+type SaveOutcome = { errors: FieldErrors } | {
+  value: LeadgenSectionInput & DynamicSectionColumns;
+  parsed: ParsedAnswerMaps;
+  offerSchemas: Map<number, OfferSchemaInfo>;
   problems: ReturnType<typeof validateSection>["problems"];
-}
+};
 
-// Validate scalars + content, parse + resolve answer maps, block §12.4
-// archived/mismatched mappings, and rebuild the derived indexes for a create
-// or an edited section. The caller commits the batch.
-async function prepareSave(
-  c: AdminContext,
-  body: Record<string, unknown>,
-  stored?: StoredSectionMappings & { row: LeadgenSectionRow },
-): Promise<SaveOutcome> {
+// Both create and PATCH validate the whole submitted graph before any writes.
+async function prepareSave(c: AdminContext, body: Record<string, unknown>): Promise<SaveOutcome> {
   ensureDynamicRegistered();
   const { errors, value, problems } = validateSection(body);
   const dyn = parseDynamicSectionFields(body, errors);
   if (value === null || Object.keys(errors).length > 0) {
-    return { errors, rebuild: null, value: null, problems: [] };
+    return { errors };
   }
 
   const parsed = await parseAnswerMaps(c.env.DB, body, value.content);
   const mergedErrors: FieldErrors = { ...parsed.errors };
   if (Object.keys(mergedErrors).length > 0) {
-    return { errors: mergedErrors, rebuild: null, value: null, problems: [] };
+    return { errors: mergedErrors };
   }
 
   const offerSchemas = await loadOfferSchemas(
@@ -975,23 +934,15 @@ async function prepareSave(
     }
   }
   if (Object.keys(refErrors).length > 0) {
-    return { errors: refErrors, rebuild: null, value: null, problems: [] };
+    return { errors: refErrors };
   }
 
-  const unchanged = stored !== undefined && sameSectionValues(body, value, stored.row) &&
-    await sameSectionMappings(c.env.DB, body, parsed, stored);
-  const rebuild = unchanged ? null : rebuildDerivedIndexes({
-    content: value.content,
-    answerMaps: parsed.edges,
-    offerSchemas,
-    selectedOfferIds: parsed.selectedOfferIds,
-  });
   // P2 review-round: the answer-map warnings (formatPhone x phone_format
   // incoherence) ride the SAME problems[] the content-validator warnings
   // already use — one non-blocking-warning surface, never a second key.
   return {
-    errors: null,
-    rebuild,
+    parsed,
+    offerSchemas,
     value: { ...value, ...dyn },
     problems: [...problems, ...parsed.warnings],
   };
@@ -1006,10 +957,11 @@ export async function createSectionHandler(c: AdminContext): Promise<Response> {
   if (body === null) return c.json({ error: "Invalid JSON body" }, 400);
 
   const prepared = await prepareSave(c, body);
-  if (prepared.value === null || prepared.rebuild === null) {
-    return c.json({ error: "Validation failed", fields: prepared.errors ?? {} }, 400);
-  }
-  const value = prepared.value;
+  if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
+  const { value, parsed, offerSchemas } = prepared;
+  const rebuild = rebuildDerivedIndexes({
+    content: value.content, answerMaps: parsed.edges, offerSchemas, selectedOfferIds: parsed.selectedOfferIds,
+  });
 
   const publicId = mintPublicId("section");
   const statements: D1PreparedStatement[] = [
@@ -1034,7 +986,8 @@ export async function createSectionHandler(c: AdminContext): Promise<Response> {
       value.status,
       null,
     ),
-    ...derivedStatements(c.env.DB, { publicId }, prepared.rebuild, null),
+    ...rebuild.availableOffers.map(row => availableOfferInsert(c.env.DB, { publicId }, row)),
+    ...rebuild.answerMaps.flatMap(row => answerMapWrites(c.env.DB, { publicId }, row)),
     ...dynamicSectionWrites(c.env.DB, publicId, value),
   ];
   await c.env.DB.batch(statements);
@@ -1235,39 +1188,170 @@ function sameSectionValues(input: Record<string, unknown>, value: LeadgenSection
     (input.dyn === undefined || sameJsonColumn(input.dyn, stored.dyn_json ?? "{}"));
 }
 
-async function sameSectionMappings(
-  db: D1Database, input: Record<string, unknown>, parsed: ParsedAnswerMaps, stored: StoredSectionMappings,
-): Promise<boolean> {
-  if (input.selected_offers !== undefined) {
-    if (!Array.isArray(input.selected_offers)) return false;
-    const requested = new Set<unknown>(input.selected_offers);
-    // Compare explicit selections, including an unmapped offer selected by its
-    // public ID. A real edit still infers its selections through parseAnswerMaps.
-    const publicIds = [...requested].filter((id): id is string => typeof id === "string" && isPublicId("offer", id));
-    if (publicIds.length > 0) {
-      for (const [publicId, id] of await readOfferIdsByPublicId(db, publicIds)) {
-        requested.delete(publicId);
-        requested.add(id);
+// Compare the submitted fields before trimming or repairing a legacy answer
+// key. The parser supplies defaults, resolves Offer IDs and reads JSON aliases.
+function authoredMapInput(raw: Record<string, unknown>, edge: LeadgenAnswerMapEdge): LeadgenAnswerMapEdge {
+  const input = { ...edge };
+  for (const key of ["question_id", "question_key", "internal_field", "answer_type",
+    "offer_payload_field_path", "provider_expected_type"] as const) {
+    if (typeof raw[key] === "string") input[key] = raw[key];
+  }
+  return input;
+}
+
+function matchAnswerMaps(raw: Record<string, unknown>[], edges: LeadgenAnswerMapEdge[], stored: StoredSectionMappings) {
+  const maps = edges.map((edge, i) => ({
+    edge, raw: raw[i]!, input: authoredMapInput(raw[i]!, edge), previous: undefined as AnswerMapRowWithSendAs | undefined,
+  }));
+  const remaining = new Map(stored.answerMaps.map(row => [row, storedAnswerMapAsInput(row)]));
+  function match(test: (map: typeof maps[number], row: AnswerMapRowWithSendAs, input: LeadgenAnswerMapEdge) => boolean) {
+    for (const map of maps) {
+      if (map.previous) continue;
+      for (const [row, input] of remaining) {
+        if (!test(map, row, input)) continue;
+        map.previous = row;
+        remaining.delete(row);
+        break;
       }
     }
-    const selected = stored.availableOffers.filter(offer => offer.selected !== 0);
-    if (requested.size !== selected.length || !selected.every(offer => requested.has(offer.offer_id))) return false;
   }
-  // Map order matters: the payload builder reads competing bindings in insertion order.
-  const maps = input.answer_maps;
-  if (!Array.isArray(maps) || maps.length !== stored.answerMaps.length) return false;
-  return maps.every((map, i) => {
-    const edge = { ...parsed.edges[i]! };
-    // The parser resolves offer IDs, aliases and omitted defaults. Keep explicit
-    // text as entered: trimming and the single-answer-key repair belong to a real edit.
-    const textFields = [
-      "question_id", "question_key", "internal_field", "answer_type", "offer_payload_field_path", "provider_expected_type",
-    ] as const;
-    for (const key of textFields) {
-      if (typeof map[key] === "string") edge[key] = map[key];
+  // The Studio sometimes reconstructs an edge without ids. Reserve named
+  // rows first, then exact matches, before pairing edited id-less bindings.
+  match((map, row) => map.raw.id === row.id || map.raw.public_id === row.public_id);
+  match((map, _row, input) => sameJsonValue(map.input, input));
+  match(({ input }, row) => input.offer_id === row.offer_id && input.offer_payload_field_path === row.offer_payload_field_path &&
+    input.question_id === row.question_id);
+
+  // The stored id determines an existing binding's payload priority. A
+  // different array position alone cannot transfer that id or its schema pin.
+  return { maps, removed: [...remaining.keys()] };
+}
+
+function answerValuesFor(content: LeadgenSectionContent) {
+  const closed = closedAnswerValuesByQuestion(content);
+  const vehicles = vehicleAsksByQuestion(content);
+  return (edge: LeadgenAnswerMapEdge) => edgeAnswerValues(edge, closed, vehicles);
+}
+
+type OfferMapStatus = Pick<LeadgenSectionAnswerMapRow, "offer_id" | "offer_payload_field_path" | "mapping_status">;
+
+// The §12.1 rollup (leadgen/sections.ts:843–874) uses the final map statuses.
+// On PATCH some of those statuses belong to bindings on older schemas.
+function availableOfferAfterEdit(
+  offerId: number, maps: OfferMapStatus[], offerSchema: OfferSchemaInfo | undefined,
+): RebuildResult["availableOffers"][number] {
+  const required = offerSchema?.requiredFieldPaths ?? [];
+  const edges = maps.filter(row => row.offer_id === offerId);
+  const mapped = new Set(edges.filter(row => row.mapping_status === "complete" && required.includes(row.offer_payload_field_path))
+    .map(row => row.offer_payload_field_path));
+  const invalid = edges.some(row => row.mapping_status === "type_mismatch" || row.mapping_status === "orphaned");
+  let state: LeadgenSectionAvailableOfferRow["mapping_state"] = "complete";
+  if (edges.length === 0) state = "selected";
+  else if (invalid) state = "invalid";
+  else if (mapped.size < required.length) state = "incomplete";
+  return {
+    offer_id: offerId, selected: true, required_fields_total: required.length, required_fields_mapped: mapped.size,
+    mapping_state: state,
+  };
+}
+
+async function patchMappingStatements(
+  db: D1Database, body: Record<string, unknown>, value: LeadgenSectionInput, parsed: ParsedAnswerMaps,
+  offerSchemas: Map<number, OfferSchemaInfo>, section: LeadgenSectionRow, stored: StoredSectionMappings,
+): Promise<D1PreparedStatement[]> {
+  // parseAnswerMaps has validated one record per edge before this point.
+  const { maps, removed } = matchAnswerMaps(body.answer_maps as Record<string, unknown>[], parsed.edges, stored);
+  const statements = removed.map(row => db.prepare(
+    "DELETE FROM leadgen_section_answer_maps WHERE section_id = ? AND id = ?",
+  ).bind(section.id, row.id));
+  const touchedOffers = new Set(removed.map(row => row.offer_id));
+  const finalMaps: OfferMapStatus[] = [];
+  const edited = maps.filter(map => !map.previous || !sameJsonValue(map.input, storedAnswerMapAsInput(map.previous)));
+  const edits = new Set(edited);
+  if (edited.length) {
+    const rebuilt = rebuildDerivedIndexes({ content: value.content, offerSchemas, answerMaps: edited.map(map => map.edge) });
+    for (const [i, row] of rebuilt.answerMaps.entries()) {
+      const previous = edited[i]!.previous;
+      statements.push(...answerMapWrites(db, { id: section.id }, row, previous));
+      finalMaps.push(row);
+      if (!previous || previous.offer_id !== row.offer_id || previous.offer_payload_field_path !== row.offer_payload_field_path ||
+        previous.mapping_status !== row.mapping_status || previous.payload_schema_id !== row.payload_schema_id) {
+        touchedOffers.add(row.offer_id);
+        if (previous) touchedOffers.add(previous.offer_id);
+      }
     }
-    return sameJsonValue(edge, storedAnswerMapAsInput(stored.answerMaps[i]!));
-  });
+  }
+
+  // Changing a question's saved answer values can change type compatibility.
+  // Revalidate that input against the binding's own schema, keeping its pin.
+  const contentChanged = value.content_json !== section.content_json;
+  const oldValues = contentChanged ? answerValuesFor(parseComponents(section.content_json)) : null;
+  const newValues = contentChanged ? answerValuesFor(value.content) : null;
+  const revalidate = [];
+  for (const map of maps) {
+    if (edits.has(map)) continue;
+    const row = map.previous!;
+    if (oldValues && newValues) {
+      const before = oldValues(map.input);
+      const after = newValues(map.input);
+      if (!sameJsonValue(before, after)) {
+        revalidate.push({ row, input: map.input, before, after });
+        continue;
+      }
+    }
+    finalMaps.push(row);
+  }
+  const olderSchemas = await readPayloadSchemas(db, revalidate
+    .filter(({ row }) => row.payload_schema_id !== offerSchemas.get(row.offer_id)?.active_schema_id)
+    .map(({ row }) => row.payload_schema_id));
+  for (const { row, input, before, after } of revalidate) {
+    const active = offerSchemas.get(row.offer_id)!;
+    const older = olderSchemas.get(row.payload_schema_id);
+    const schema = row.payload_schema_id === active.active_schema_id ? active :
+      older ? { ...active, ...schemaFieldInfo(older.schema_json), active_schema_id: row.payload_schema_id } : null;
+    const completeness = mappingCompleteness(input, schema, after);
+    if (completeness === mappingCompleteness(input, schema, before)) {
+      finalMaps.push(row);
+      continue;
+    }
+    const status = toMappingStatusColumn(completeness);
+    const validation = edgeValidationStatus(completeness);
+    if (row.mapping_status !== status || row.validation_status !== validation) {
+      statements.push(db.prepare(`UPDATE leadgen_section_answer_maps SET mapping_status = ?, validation_status = ?
+        WHERE section_id = ? AND id = ?`).bind(status, validation, section.id, row.id));
+      touchedOffers.add(row.offer_id);
+    }
+    finalMaps.push({ ...row, mapping_status: status });
+  }
+
+  const offers = new Map(stored.availableOffers.map(row => [row.offer_id, row]));
+  if (parsed.explicitOfferIds) {
+    for (const id of parsed.explicitOfferIds) {
+      if (!offers.get(id)?.selected) touchedOffers.add(id);
+    }
+    for (const row of offers.values()) {
+      if (row.selected && !parsed.explicitOfferIds.has(row.offer_id)) touchedOffers.add(row.offer_id);
+    }
+  }
+  for (const id of touchedOffers) {
+    const previous = offers.get(id);
+    if (!parsed.selectedOfferIds.has(id)) {
+      if (previous) statements.push(db.prepare(
+        "DELETE FROM leadgen_section_available_offers WHERE section_id = ? AND offer_id = ?",
+      ).bind(section.id, id));
+      continue;
+    }
+    const next = availableOfferAfterEdit(id, finalMaps, offerSchemas.get(id));
+    if (!previous) statements.push(availableOfferInsert(db, { id: section.id }, next));
+    else if (!previous.selected || previous.mapping_state !== next.mapping_state ||
+      previous.required_fields_total !== next.required_fields_total || previous.required_fields_mapped !== next.required_fields_mapped) {
+      statements.push(db.prepare(`UPDATE leadgen_section_available_offers
+        SET selected = 1, mapping_state = ?, required_fields_total = ?, required_fields_mapped = ?
+        WHERE section_id = ? AND offer_id = ?`)
+        .bind(next.mapping_state, next.required_fields_total, next.required_fields_mapped, section.id, id));
+    }
+  }
+  return statements;
 }
 
 export async function patchSectionHandler(c: AdminContext): Promise<Response> {
@@ -1281,8 +1365,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
 
   const stored = await readSectionMappings(c.env.DB, existing.id);
   // Merge the provided fields over the stored state, then re-validate the whole
-  // (a partial update can never leave the Section invalid). A real edit
-  // rebuilds the derived indexes from this merged input (§12.1).
+  // (a partial update can never leave the Section invalid).
   const merged: Record<string, unknown> = {
     section_name: existing.section_name,
     activity: existing.activity,
@@ -1309,13 +1392,11 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
   if (body["design_overrides_json"] === null || body["design_overrides"] === null) merged["design_overrides_json"] = null;
   if (body["subheadline_text"] === null) merged["subheadline_text"] = null;
 
-  const prepared = await prepareSave(c, merged, { row: existing, ...stored });
-  if (prepared.value === null) {
-    return c.json({ error: "Validation failed", fields: prepared.errors ?? {} }, 400);
-  }
-  const value = prepared.value;
-
-  if (prepared.rebuild === null) {
+  const prepared = await prepareSave(c, merged);
+  if ("errors" in prepared) return c.json({ error: "Validation failed", fields: prepared.errors }, 400);
+  const { value, parsed, offerSchemas } = prepared;
+  const mappingWrites = await patchMappingStatements(c.env.DB, merged, value, parsed, offerSchemas, existing, stored);
+  if (!mappingWrites.length && sameSectionValues(merged, value, existing)) {
     return c.json({ ...(await sectionDetailJson(c.env.DB, existing, stored)), problems: prepared.problems });
   }
 
@@ -1351,13 +1432,12 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
       mappingVersion,
       existing.id,
     ),
-    ...derivedStatements(c.env.DB, { id: existing.id }, prepared.rebuild, existing.id),
+    ...mappingWrites,
     ...dynamicSectionWrites(c.env.DB, existing.public_id, value),
   ];
   // The bundle stores the full placed section, including metadata and the save
   // timestamp. Return all its consumers. Advance the shell version only for a
-  // shell/config change, including a replace-set that moves MAX(answer-map id).
-  const hasNewMaps = prepared.rebuild.answerMaps.some(map => map.payload_schema_id !== null && map.payload_schema_public_id !== null);
+  // shell/config change. Mapped sections retain their existing variant bump.
   const affected = c.env.DB.prepare(`UPDATE leadgen_funnel_variants SET content_version = content_version +
     EXISTS (SELECT 1 FROM leadgen_sections WHERE id = ?1 AND (
       content_version != ?2 OR section_mapping_version != ?3 OR content_json != ?4
@@ -1366,7 +1446,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
       OR EXISTS (SELECT 1 FROM leadgen_section_answer_maps WHERE section_id = ?1)
     )) WHERE id IN (` + await SECTION_VARIANTS_SQL(c.env.DB, "dyn_json" in existing) + ") RETURNING id")
     .bind(existing.id, contentVersion, mappingVersion, value.content_json, value.headline_text, value.subheadline_text,
-      value.continue_mode, value.design_overrides_json, Number(value.address_validation_enabled), Number(hasNewMaps));
+      value.continue_mode, value.design_overrides_json, Number(value.address_validation_enabled), Number(parsed.edges.length > 0));
   const consumers = await commitLeadgenContentChange(c, statements, affected, "leadgen.section.update");
   if ((contentChanged || dynamicChanged) && consumers > 0) {
     const eviction = evictSectionKv(c, existing.id).catch(err => console.error("leadgen section KV eviction failed", err));
@@ -1386,7 +1466,7 @@ export async function patchSectionHandler(c: AdminContext): Promise<Response> {
 
 // The stored derived answer-map rows re-expressed as authored edge inputs, so a
 // scalar-only PATCH round-trips the mapping graph unchanged.
-function storedAnswerMapAsInput(row: AnswerMapRowWithSendAs) {
+function storedAnswerMapAsInput(row: AnswerMapRowWithSendAs): LeadgenAnswerMapEdge {
   return {
     question_id: row.question_id,
     question_key: row.question_key,
@@ -1395,8 +1475,8 @@ function storedAnswerMapAsInput(row: AnswerMapRowWithSendAs) {
     offer_id: row.offer_id,
     offer_payload_field_path: row.offer_payload_field_path,
     provider_expected_type: row.provider_expected_type,
-    output_value_map: parseJsonColumn(row.output_value_map_json),
-    value_transform: parseJsonColumn(row.transform_json),
+    output_value_map: parseObjectColumn(row.output_value_map_json),
+    value_transform: parseTransformColumn(row.transform_json),
     required_for_offer: row.required_for_offer !== 0,
     default_value: row.default_value,
     fallback_value: row.fallback_value,

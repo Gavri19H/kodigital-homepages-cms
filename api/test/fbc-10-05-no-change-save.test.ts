@@ -121,7 +121,9 @@ function dump(db: SqliteDb) {
 function versions(db: SqliteDb, section: number, variant: number) {
   return db.prepare(`SELECT s.content_version, s.section_mapping_version, v.content_version AS variant_version,
     (SELECT COALESCE(MAX(id), 0) FROM leadgen_section_answer_maps WHERE section_id = s.id) AS answer_mapping_version
-    FROM leadgen_sections s, leadgen_funnel_variants v WHERE s.id = ? AND v.id = ?`).get(section, variant);
+    FROM leadgen_sections s, leadgen_funnel_variants v WHERE s.id = ? AND v.id = ?`).get(section, variant) as {
+    content_version: number; section_mapping_version: number; variant_version: number; answer_mapping_version: number;
+  };
 }
 
 describe.skipIf(!hasSqlite)("section PATCH on an enabled quote", () => {
@@ -248,12 +250,18 @@ describe.skipIf(!hasSqlite)("section PATCH on an enabled quote", () => {
         vi.mocked(patchSectionHandler).mockImplementationOnce(baselinePatchHandler());
         const original = await request<Section>(control, "PATCH", baseline.path, body(baseline.detail));
         const saved = await request<Section>(db, "PATCH", current.path, body(current.detail));
-        expect(saved.available_offers).toEqual(original.available_offers);
+        // contract C22, L10-05c: a scalar PATCH keeps even an unmapped selection.
+        expect(saved.available_offers).toEqual(edit === "headline with an unmapped selection"
+          ? current.detail.available_offers : original.available_offers);
         if (edit === "answer map") expect(saved.answer_maps[0]!.output_value_map).toEqual({ one: "IND", many: "F" });
         else expect(saved.content_html).toContain(changedHeadline);
         const expected = versions(control, baseline.detail.id, baseline.variant);
         expect(expected).not.toEqual(before);
-        expect(versions(db, current.detail.id, current.variant)).toEqual(expected);
+        // contract C22, L10-05c: MAX(map id) stays put when the same bindings
+        // keep their positions. Section and variant bumps still match the baseline.
+        expect(versions(db, current.detail.id, current.variant)).toEqual({
+          ...expected, answer_mapping_version: before.answer_mapping_version,
+        });
       } finally {
         control.close();
       }
