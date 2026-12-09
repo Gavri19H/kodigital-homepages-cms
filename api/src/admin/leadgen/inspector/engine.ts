@@ -347,6 +347,8 @@ export function inspectorClientScript(): string {
     if (binding.valueMap && !binding.presence) {
       var base = stored;
       var match = binding.valueMap.find(function (item) {
+        // A clear-only entry (C6 path, nothing stored) names a path its pick removes; it never reads as a value.
+        if (item.stored === undefined) return false;
         var candidate = item.path === undefined ? base : readPath(record, item.path);
         if (candidate === undefined) return false;
         if (stored === undefined) stored = candidate;

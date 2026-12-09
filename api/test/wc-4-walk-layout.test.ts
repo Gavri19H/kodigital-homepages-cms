@@ -1,0 +1,204 @@
+// WC-4 (walk-critical): the Card colour, corner and slide-change controls the walk and walk-fit funnels store,
+// driven through the real inspector on the funnels' own saved parts (prod-snapshot-3, quotes 16 and 17).
+import { existsSync, readFileSync } from "node:fs";
+import { Script } from "node:vm";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
+import { entryForNode, inspectorClientScript, renderInspectorV2 } from "../src/admin/leadgen/inspector/engine";
+import { spec } from "../src/admin/leadgen/inspector/spec/parts-layout";
+import { PENDING_CONTROLS } from "../src/admin/leadgen/inspector/spec/pending";
+import {
+  validateSectionContent, type LeadgenComponentNode, type LeadgenSectionContent,
+} from "../src/public/leadgen/components/content-schema";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
+import { miniDocument, type MiniNode } from "./helpers/mini-dom";
+
+vi.hoisted(() => { vi.stubGlobal("__LG_DYN_LANES_OFF__", false); });
+afterAll(() => vi.unstubAllGlobals());
+
+const snapshot = new URL("../../../kodigital-homepages-cms-dynfunnel-evidence/F/prod-snapshot-3/leadgen_sections.json", import.meta.url);
+const rows: { section_name: string; content_json: string }[] = existsSync(snapshot) ? JSON.parse(readFileSync(snapshot, "utf8")) : [];
+// Trimmed copies of the same saved parts, used only where the snapshot is not on disk.
+const fallback: Record<string, LeadgenComponentNode> = {
+  q_mxehfpz9_kcfx: { type: "CardPanel", question_id: "q_mxehfpz9_kcfx", props: { dyn: { card_colour: { colour: "brand_primary", strength: "solid" } } },
+    children: [{ type: "TextBlock", question_id: "q_mxehfxa3_4e9m", props: { role: "body", text: "App Store" } }] },
+  q_mxeg9ooe_auw9: { type: "CardPanel", question_id: "q_mxeg9ooe_auw9", props: { dyn: { card_colour: { colour: "success" } } },
+    children: [{ type: "TextBlock", question_id: "q_mxeg9pws_brsm", props: { role: "helper", text: "A healthy, sustainable pace." } }] },
+  q_mxeh8owe_jk9q: { type: "Stack", question_id: "q_mxeh8owe_jk9q", props: { dyn: { corner: { at: "top_right" } } },
+    children: [{ type: "TextBlock", question_id: "q_mxdxp4n1_pwy", props: { role: "category_label", text: "🎯 Goal reached!" } }] },
+  q_mxdxdzzf_28k0: { type: "CardPanel", question_id: "q_mxdxdzzf_28k0",
+    props: { dyn: { show_as: { mode: "slides", autoplay_s: 3, transition: "fade", transition_s: 0.3 } } },
+    children: [{ type: "TextBlock", question_id: "q_mxdxe23c_ajsc", props: { role: "body", text: "Review" } }] },
+  q_mxdycz7a_1vkq: { type: "CardPanel", question_id: "q_mxdycz7a_1vkq", props: { dyn: { show_as: { mode: "slides", autoplay_s: 1.6 } } },
+    children: [{ type: "TextBlock", question_id: "q_mxdyd1j5_42lc", props: { role: "heading", text: "By then," } }] },
+};
+function saved(id: string, screen: string): LeadgenComponentNode {
+  const row = rows.find(item => item.section_name === screen);
+  if (!rows.length) return structuredClone(fallback[id]!);
+  expect(row, screen).toBeDefined();
+  const all = (nodes: readonly LeadgenComponentNode[] = []): LeadgenComponentNode[] =>
+    nodes.flatMap(n => [n, ...all(n.children as LeadgenComponentNode[] | undefined)]);
+  const node = all((JSON.parse(row!.content_json) as LeadgenSectionContent).components).find(n => n.question_id === id);
+  expect(node, id).toBeDefined();
+  return structuredClone(node!);
+}
+
+interface Inspector {
+  select(node: LeadgenComponentNode): void;
+  collect<T extends LeadgenComponentNode>(node: T): { changed: boolean; record: T };
+  changes(): { path: string }[];
+  canSave(): boolean;
+}
+
+let panels: string;
+let client: Script;
+beforeAll(() => {
+  ensureDynamicRegistered();
+  panels = renderInspectorV2({ sectionPublicId: null, quoteId: null, live: true },
+    { entries: ["part-card", "part-group", "part-slides"] });
+  const card = dynInspectorGroups().find(group => group.key === "card_colour")!;
+  client = new Script([card.script, inspectorClientScript(), "window.__LG_INSPECTOR__"].join("\n"));
+});
+
+function valid(node: unknown) {
+  expect(validateSectionContent({ components: [node] }).errors).toEqual([]);
+}
+
+function open(node: LeadgenComponentNode, entry: string) {
+  valid(node);
+  expect(entryForNode(node)).toBe(entry);
+  const before = JSON.stringify(node);
+  const document = miniDocument('<html><head></head><body><aside id="lg-studio-inspector"></aside>' + panels + "</body></html>");
+  const groups: Record<string, unknown> = {};
+  const window = { __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, impl: unknown) => { groups[key] = impl; } } };
+  const scope = { document, window, selectedNode: () => node, Event, URL, MutationObserver: class { observe() {} } };
+  const api: Inspector = client.runInNewContext(scope);
+  api.select(node);
+  const panel = document.querySelector('[data-insp-entry="' + entry + '"]')!;
+  expect(panel.hidden).toBe(false);
+  expect(panel.querySelector("[data-insp-group-error]")?.textContent).toBeUndefined();
+  // Opening and saving without an edit writes nothing.
+  const untouched = api.collect(node);
+  expect(untouched.changed).toBe(false);
+  expect(JSON.stringify(untouched.record)).toBe(before);
+  expect(api.canSave()).toBe(false);
+  const field = (name: string): MiniNode => panel.querySelector('[data-insp-control="' + entry + "/" + name + '"]')!;
+  return { api, field, before };
+}
+
+function pressed(field: MiniNode) {
+  return field.querySelectorAll('[data-insp-option][aria-pressed="true"]').map(el => el.getAttribute("data-insp-option"));
+}
+function pick(field: MiniNode, label: string) {
+  const button = field.querySelectorAll("[data-insp-option]").find(el => el.getAttribute("data-insp-option") === label);
+  expect(button, label).toBeDefined();
+  button!.click();
+}
+function only(before: string, record: LeadgenComponentNode, change: (copy: LeadgenComponentNode) => void) {
+  const expected = JSON.parse(before) as LeadgenComponentNode;
+  change(expected);
+  expect(JSON.stringify(record)).toBe(JSON.stringify(expected));
+  valid(record);
+}
+
+const bound = [
+  "part-card/style/card-colour", "part-card/style/strength", "part-card/style/text-colour-on-the-card",
+  "part-group/style/more-placement/sit-on-a-corner-of-the-part-above",
+  "part-card/style/more-placement/sit-on-a-corner-of-the-part-above",
+  "part-slides/animation/slide-change", "part-slides/animation/wait-before-the-first-slide",
+];
+
+it("binds the walk-critical layout controls and keeps no pending reason for them", () => {
+  for (const id of bound) {
+    expect(spec.pending, id).not.toContain(id);
+    expect(spec.pendingReasons?.[id], id).toBeUndefined();
+    expect(PENDING_CONTROLS[id], id).toBeUndefined();
+  }
+});
+
+it.each([
+  ["q_mxehfpz9_kcfx", "Walk 38 paywall"],
+  ["q_mxeg9ooe_auw9", "Walk 18 weight_projection"],
+])("edits the Card colour group of %s (%s) and writes only card_colour", (id, screen) => {
+  const node = saved(id, screen);
+  const { api, field, before } = open(node, "part-card");
+  const slot = field("style/card-colour").querySelector('[data-insp-widget-slot="dyn-group"]')!;
+  const colour = slot.querySelector("#lg-l3-card_colour")!;
+  const strength = slot.querySelector("#lg-l3-card_colour_strength")!;
+  const stored = (JSON.parse(before) as { props: { dyn: { card_colour: { colour: string; strength?: string } } } }).props.dyn.card_colour;
+  expect(colour.value).toBe(stored.colour);
+  expect(strength.value).toBe(stored.strength ?? "");
+
+  // Solid <-> Light tint changes only the strength inside the group.
+  strength.value = stored.strength ? "" : "solid";
+  strength.fire("change");
+  const tinted = api.collect(node);
+  expect(tinted.changed).toBe(true);
+  only(before, tinted.record, copy => {
+    copy.props!.dyn!.card_colour = strength.value ? { colour: stored.colour, strength: "solid" } : { colour: stored.colour };
+  });
+  expect(api.changes().map(change => change.path)).toEqual(["props.dyn.card_colour"]);
+
+  // Theme card removes the whole group (no colour, no strength).
+  colour.value = "";
+  colour.fire("change");
+  // The binder keeps the loaded props.dyn container (binder.ts update), as for every other group removal.
+  only(before, api.collect(node).record, copy => { delete copy.props!.dyn!.card_colour; });
+  expect(JSON.stringify(node)).toBe(before);
+});
+
+it("reads the Walk 03 corner and moves it, writing only props.dyn.corner", () => {
+  const node = saved("q_mxeh8owe_jk9q", "Walk 03 goals_intro");
+  const { api, field, before } = open(node, "part-group");
+  const corner = field("style/more-placement/sit-on-a-corner-of-the-part-above");
+  expect(corner.getAttribute("aria-disabled")).not.toBe("true");
+  expect(pressed(corner)).toEqual(["Top right"]);
+  pick(corner, "Bottom left");
+  only(before, api.collect(node).record, copy => { copy.props!.dyn!.corner = { at: "bottom_left" }; });
+  expect(api.changes().map(change => change.path)).toEqual(["props.dyn.corner"]);
+  pick(corner, "No");
+  only(before, api.collect(node).record, copy => { delete copy.props!.dyn!.corner; });
+});
+
+it("picking a corner on a pulled-up group also clears pull_up, which the validator refuses beside a corner", () => {
+  const node = saved("q_mxeh8owe_jk9q", "Walk 03 goals_intro");
+  node.props = { dyn: { pull_up: { step: "md" } } };
+  const { api, field, before } = open(node, "part-group");
+  const corner = field("style/more-placement/sit-on-a-corner-of-the-part-above");
+  expect(pressed(corner)).toEqual(["No"]);
+  pick(corner, "Top right");
+  only(before, api.collect(node).record, copy => { copy.props!.dyn = { corner: { at: "top_right" } }; });
+});
+
+it("reads the Walk 33 slide change and returns it to Funnel default together with its time", () => {
+  const node = saved("q_mxdxdzzf_28k0", "Walk 33 review_loading");
+  const { api, field, before } = open(node, "part-slides");
+  const change = field("animation/slide-change");
+  expect(pressed(change)).toEqual(["Fade"]);
+  pick(change, "Funnel default");
+  only(before, api.collect(node).record, copy => {
+    const showAs = copy.props!.dyn!.show_as as Record<string, unknown>;
+    delete showAs.transition;
+    delete showAs.transition_s;
+  });
+  pick(change, "Fade");
+  // Re-picking the saved choice keeps the record as loaded apart from the time it cleared.
+  const refaded = api.collect(node).record;
+  valid(refaded);
+  expect((refaded.props!.dyn!.show_as as Record<string, unknown>).transition).toBe("fade");
+});
+
+it("sets Walk 36's wait before the first slide to 0.4 s, writing only start_s", () => {
+  const node = saved("q_mxdycz7a_1vkq", "Walk 36 journey_story");
+  const { api, field, before } = open(node, "part-slides");
+  const input = field("animation/wait-before-the-first-slide").querySelector("[data-insp-input]")!;
+  expect(input.value).toBe("");
+  input.value = "0.4";
+  input.fire("input");
+  only(before, api.collect(node).record, copy => { (copy.props!.dyn!.show_as as Record<string, unknown>).start_s = 0.4; });
+  expect(api.changes().map(change => change.path)).toEqual(["props.dyn.show_as.start_s"]);
+  pick(field("animation/slide-change"), "Leave upward");
+  only(before, api.collect(node).record, copy => {
+    Object.assign(copy.props!.dyn!.show_as as Record<string, unknown>, { start_s: 0.4, transition: "up" });
+  });
+});
