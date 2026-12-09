@@ -100,7 +100,7 @@ export const part: EntrySpecPart = {
     // submits the value directly to its vault slot (ui-offer-keys.ts:10–25, ui-offer-script.ts:325–351).
     // The same card's Check button runs checkIds against the saved offer (ui-offer-script.ts:422–429).
     ...block("[data-l8-keys]", [], [
-      keys("Publishable key"), keys("Secret key"), keys("App internal key"),
+      keys("Publishable key"), keys("Secret key"), keys("App internal key"), keys("ID check"),
       keys("Check every ID with Stripe, PayPro and the app"),
     ]),
   },
@@ -118,7 +118,6 @@ export const part: EntrySpecPart = {
     [keys("Keys for")]: "NEEDS: key-mode picker on Product offer (the vault card displays the saved offer mode)",
     // Each verdict is one catalogue control. The email row is inside the readiness list.
     [keys("Ready to go live?")]: "NEEDS: L1-23 merge",
-    [keys("ID check")]: "NEEDS: L9b-25",
     // The existing maker reads the parent quote and writes its returned URL on the Flow tab (l12/flow-tab.ts:473–481).
     [keys("Force this offer")]: "NEEDS: product-offer action to make and copy a forced test link for a selected quote",
     [keys("Test link")]: "NEEDS: product-offer result from the selected quote's test-link action",

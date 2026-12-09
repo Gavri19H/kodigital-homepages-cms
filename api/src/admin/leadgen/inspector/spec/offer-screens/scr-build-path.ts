@@ -8,5 +8,10 @@ export const part: EntrySpecPart = {
   bindings: {
     [checklist]: { kind: "widget", widget: "build-checklist", covers: [checklist, buttons], owns: [] },
   },
-  pendingReasons: {},
+  pendingReasons: {
+    // The live checklist supplies statuses and destinations. The separate Steps
+    // table also needs the catalogue's location, click budget and completion text.
+    [controlId("scr-build-path", "Steps", "The order")]:
+      "NEEDS: read-only Steps table showing the five scr-build-path catalogue columns",
+  },
 };
