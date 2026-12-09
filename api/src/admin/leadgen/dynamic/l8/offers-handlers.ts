@@ -1,5 +1,6 @@
 import type { Env } from "../../../../env";
 import { vaultGet, VaultError } from "../../../../leadgen/dyn-vault";
+import { sha256Hex } from "../../../../leadgen/meta-hash";
 import {
   planPriceIdCheck, PRODUCT_OFFER_KEY_SLOTS, productOfferKeyName, type OfferDoc, type OfferReadyRow,
 } from "../../../../public/leadgen/dynamic/l8/model";
@@ -110,6 +111,11 @@ export type OfferIdCheck = {
   verdict: "ok" | "problems" | "unchecked";
   rows: Array<OfferId & IdResult>;
 };
+
+function idVerdict(rows: OfferIdCheck["rows"]): OfferIdCheck["verdict"] {
+  if (rows.some(row => row.status === "not_found")) return "problems";
+  return rows.some(row => row.status === "not_checked") ? "unchecked" : "ok";
+}
 
 function storedOfferIds(doc: OfferDoc): OfferId[] {
   const ids: OfferId[] = [];
@@ -232,14 +238,78 @@ export async function checkOfferIds(env: Env, doc: OfferDoc, opts?: { fetchImpl?
     }
     rows.push({ ...field, ...result });
   }
-  const verdict = rows.some(row => row.status === "not_found") ? "problems"
-    : rows.some(row => row.status === "not_checked") ? "unchecked" : "ok";
-  return { offer: doc.id ?? "", verdict, rows };
+  return { offer: doc.id ?? "", verdict: idVerdict(rows), rows };
+}
+
+const idCheckCacheKey = (offer: string) => `lg:offer-id-check:v1:${offer}`;
+
+async function idCheckVersion(env: Env, doc: OfferDoc, ids: OfferId[]): Promise<string> {
+  // A different Stripe account can give the opposite answer for the same price.
+  // Fingerprint the sealed credential (dyn-vault.ts vaultPut), without opening it on editor load.
+  const usesStripe = ids.some(field => field.kind === "stripe_price" || field.kind === "stripe_coupon");
+  const credential = usesStripe ? await env.DB.prepare(`
+    SELECT cipher FROM leadgen_dyn_vault WHERE owner_kind = 'product_offer' AND owner_id = ? AND key_name = 'stripe_secret_key'
+  `).bind(doc.id).first<{ cipher: string }>() : null;
+  return sha256Hex(JSON.stringify([
+    ids, doc.provider, doc.mode, doc.payment_settings?.app_api_base, usesStripe && stripeApiBase(env, doc.mode), credential?.cipher,
+  ]));
+}
+
+async function savedIdCheck(env: Env, id: string, doc?: OfferDoc): Promise<OfferIdCheck | null> {
+  const raw = await env.CACHE.get(idCheckCacheKey(id));
+  if (!raw) return null;
+  const saved: { version: string; check: OfferIdCheck } = JSON.parse(raw);
+  const current = doc ?? await loadProductOffer(env.DB, id);
+  if (!current) return null;
+  const fields = storedOfferIds(current);
+  if (saved.version !== await idCheckVersion(env, current, fields)) return null;
+  const check = saved.check;
+  if (check?.offer !== id || !Array.isArray(check.rows) || check.rows.length !== fields.length ||
+      check.verdict !== idVerdict(check.rows) || !check.rows.every((row, i) => {
+        const field = fields[i]!;
+        const priceFallback = field.kind === "stripe_coupon" && row.kind === "stripe_price" && row.status === "found";
+        return row.path === field.path && row.id === field.id && (row.kind === field.kind || priceFallback) &&
+          ["found", "not_found", "not_checked"].includes(row.status);
+      })) {
+    throw new Error("Invalid saved offer ID check");
+  }
+  return check;
+}
+
+/** The editor reads the last check. Only the explicit ID check supplies a provider client and updates it. */
+export async function offerIdVerdict(env: Env, offerPublicId: string, opts?: { fetchImpl?: typeof fetch }): Promise<OfferIdCheck | null> {
+  const doc = await loadProductOffer(env.DB, offerPublicId);
+  if (!doc) return null;
+  let current = doc;
+  if (opts?.fetchImpl) {
+    const version = await idCheckVersion(env, doc, storedOfferIds(doc));
+    const checked = await checkOfferIds(env, doc, opts);
+    // A slow check must not replace a verdict for IDs or credentials saved while the provider was answering.
+    const latest = await loadProductOffer(env.DB, offerPublicId);
+    if (!latest) return null;
+    if (version === await idCheckVersion(env, latest, storedOfferIds(latest))) {
+      await env.CACHE.put(idCheckCacheKey(offerPublicId), JSON.stringify({ version, check: checked }));
+      return checked;
+    }
+    current = latest;
+  }
+
+  const ids = storedOfferIds(current);
+  if (!ids.length) return { offer: offerPublicId, verdict: "ok", rows: [] };
+  let reason: string | undefined;
+  try {
+    const saved = await savedIdCheck(env, offerPublicId, current);
+    if (saved) return saved;
+  } catch {
+    reason = "The saved ID check could not be read.";
+  }
+  return { offer: offerPublicId, verdict: "unchecked",
+    rows: ids.map(field => ({ ...field, status: "not_checked", ...(reason && { reason }) })) };
 }
 
 export async function readOfferIdCheckHandler(c: AdminContext): Promise<Response> {
-  const doc = await loadProductOffer(c.env.DB, c.req.param("id")!);
-  return doc ? c.json(await checkOfferIds(c.env, doc)) : missingOffer(c);
+  const check = await offerIdVerdict(c.env, c.req.param("id")!, { fetchImpl: fetch });
+  return check ? c.json(check) : missingOffer(c);
 }
 
 type IdChoice = { id: string; name: string };
@@ -382,13 +452,26 @@ async function splitPriceListsCheck(db: D1Database, offer: ReadyFacts): Promise<
   return { check, ok: true, detail: "The price lists match." };
 }
 
+function providerReadyRow(check: string, provider: string, rows?: OfferIdCheck["rows"]): OfferReadyRow {
+  if (!rows) return { check, ok: null, detail: `Checked in the ${provider} ID check.` };
+  if (!rows.length) return { check, ok: null, detail: "No saved IDs to check." };
+  const missing = rows.find(row => row.status === "not_found");
+  if (missing) return { check, ok: false, detail: `“${missing.id}” was not found in ${provider === "app plan" ? "the app" : provider}.`,
+    fix: "Open Keys and test to see the ID check." };
+  const unchecked = rows.find(row => row.status === "not_checked");
+  if (unchecked) return { check, ok: null, detail: `“${unchecked.id}” was not checked. ${unchecked.reason ?? ""}`.trimEnd() };
+  return { check, ok: true, detail: `${rows.length} of ${rows.length} found` };
+}
+
 // The offer page reads every row. The list stops at the first failure, before any later split read.
 async function* offerReadyRows(env: Env, offer: ReadyFacts): AsyncGenerator<OfferReadyRow> {
   yield await liveKeysCheck(env, offer);
   yield planPriceIdCheck(JSON.parse(offer.plans_json));
-  yield { check: "Stripe price and coupon IDs found in Stripe", ok: null, detail: "Checked in the Stripe ID check." };
-  yield { check: "PayPro products found in PayPro", ok: null, detail: "Checked in the PayPro ID check." };
-  yield { check: "App plan IDs known to the app", ok: null, detail: "Checked in the app plan ID check." };
+  const saved = await savedIdCheck(env, offer.id).catch(() => null);
+  yield providerReadyRow("Stripe price and coupon IDs found in Stripe", "Stripe",
+    saved?.rows.filter(row => row.kind === "stripe_price" || row.kind === "stripe_coupon"));
+  yield providerReadyRow("PayPro products found in PayPro", "PayPro", saved?.rows.filter(row => row.kind === "paypro_product"));
+  yield providerReadyRow("App plan IDs known to the app", "app plan", saved?.rows.filter(row => row.kind === "app_plan"));
   yield { check: "Visitor's email asked before the checkout", ok: null, detail: "Checked in the funnel's Check before publishing." };
   yield await splitPriceListsCheck(env.DB, offer);
 }

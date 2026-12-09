@@ -109,7 +109,7 @@ afterEach(() => {
   finally { vi.restoreAllMocks(); sqlite.close(); }
 });
 
-it("returns exactly the six publish rows and applies live levels to the specific section or part", async () => {
+it("returns the publish rows and applies live levels to the specific section or part", async () => {
   const welcome = await section("Welcome");
   const details = await section("Details");
   const back = await section("Previous answers");
@@ -140,13 +140,19 @@ it("returns exactly the six publish rows and applies live levels to the specific
   const neverOpens = problem("popup_never_opens." + help.public_id, "error", "Pop-up “Help” never opens: no trigger", help);
   const rawCode = problem(`raw_code.${plans.public_id}.copy.0`, "error", "“{{v:missing}}” is not a known value", plans, "copy");
   const keys = problem(`payment_keys.${plans.public_id}.pay`, "error", "Checkout offer has no payment keys (Membership)", plans, "pay");
+  // contract B20, L9b-25: this saved offer's price and app plan have never been checked.
+  const idPath = `provider_id.${plans.public_id}.pay.${offer.id}.products[0].`;
+  const ids = [
+    problem(idPath + "provider_ref", "warning", "Price “price_four_weeks” has not been checked yet (offer Membership, plan Four weeks)", plans, "pay"),
+    problem(idPath + "app_plan_id", "warning", "Plan “four_weeks” has not been checked yet (offer Membership, plan Four weeks)", plans, "pay"),
+  ];
   const timer = problem(`timer_waiting.${plans.public_id}.pay`, "warning", timerMessage, plans, "pay");
   const old = (row: Problem) => ({ ...row, severity: "warning", message: "Old finding on a live funnel: " + row.message });
-  expect(await problems()).toEqual([old(deadEnd), old(backOnly), neverOpens, old(rawCode), keys,
+  expect(await problems()).toEqual([old(deadEnd), old(backOnly), neverOpens, old(rawCode), keys, ...ids,
     problem("live_change.engine", "warning", "This switches the page to the new page engine", plans), timer]);
 
   await save("PUT", activation, { enabled: false, slug: "check-rows" });
-  expect(await problems()).toEqual([deadEnd, backOnly, neverOpens, rawCode, keys, timer]);
+  expect(await problems()).toEqual([deadEnd, backOnly, neverOpens, rawCode, keys, ...ids, timer]);
 });
 
 it("loads stored page ids, alternative slot candidates and section settings in shared and variant order", async () => {
