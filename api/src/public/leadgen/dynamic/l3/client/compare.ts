@@ -1,4 +1,5 @@
 import { mediaUrl } from "../../../../view-models/media-url";
+import { contrastRatioAA, FUNNEL_TOKEN_ROLES, type FunnelTokenRole } from "../../../designs/theme";
 import type { LgComponentConfig } from "../../../runtime/state";
 import type { LgDynHooks, LgDynRuntime } from "../../client/hooks";
 import { fillSpans, type VarSpan } from "../../shared/variables";
@@ -16,6 +17,10 @@ type CompareOptions = {
   right_chips?: string[];
   gradient?: true;
   spans?: Record<string, VarSpan>;
+  rows_under_pictures?: { label: string; left: string | number; right: string | number; shown_as: "text" | "level_bars" }[];
+  shape?: "square" | "4_3" | "tall_3_4";
+  handle_colour?: FunnelTokenRole;
+  handle_hint?: "none" | "slides_once_show_moves" | "wiggles_until_first_touch";
 };
 type CompareComponent = LgComponentConfig & { dyn?: { compare?: CompareOptions } };
 
@@ -31,11 +36,7 @@ export function posFromPointer(clientX: number, rect: { left: number; width: num
 // (live screen 29: 45 % at the top and bottom, clear in the middle).
 const shade = "color-mix(in srgb,var(--lg-dyn-role-text_primary,#000) 45%,transparent)";
 
-function installStyle(): void {
-  if (document.getElementById("lg-l3-compare")) return;
-  const style = document.createElement("style");
-  style.setAttribute("id", "lg-l3-compare");
-  style.textContent = `
+const compareStyle = `
 [data-lg-compare]{position:relative;display:inline-block;max-width:100%;vertical-align:top;overflow:hidden;border-radius:inherit;touch-action:pan-y;user-select:none;cursor:ew-resize}
 [data-lg-compare]>img{display:block;max-width:100%;pointer-events:none;object-fit:cover}
 [data-lg-compare]>img+img{position:absolute;inset:0;width:100%;height:100%}
@@ -53,15 +54,34 @@ function installStyle(): void {
 [data-lg-compare-chips=left]{left:var(--lg-space-md,1rem)}
 [data-lg-compare-chips=right]{right:var(--lg-space-md,1rem);justify-content:flex-end}
 [data-lg-compare-chips]>span{padding:.375rem .75rem;border-radius:var(--lg-radius-md,.625rem);background:color-mix(in srgb,var(--lg-dyn-role-text_primary,#000) 30%,transparent);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);color:var(--lg-dyn-role-button_primary_text,#fff);font-size:.6875em;font-weight:600;white-space:nowrap}`;
+
+function installStyle(id: string, css: string): void {
+  if (document.getElementById(id)) return;
+  const style = document.createElement("style");
+  style.setAttribute("id", id);
+  style.textContent = css;
   document.head.appendChild(style);
 }
 
-const labelSources = new WeakMap<HTMLElement, { text: string; spans: Record<string, VarSpan> }>();
+const labelSources = new WeakMap<HTMLElement, { text: string; spans: Record<string, VarSpan>; levels?: boolean }>();
 
 function fillLine(line: HTMLElement): void {
   const source = labelSources.get(line);
   if (!source) return;
   const text = fillSpans(source.text, source.spans, window.__LG_DYN__.vars);
+  if (source.levels) {
+    const level = text.trim();
+    line.hidden = !/^[0-5]$/.test(level);
+    if (line.hidden) {
+      line.removeAttribute("aria-label");
+      return;
+    }
+    const label = level + " out of 5";
+    if (line.getAttribute("aria-label") === label) return;
+    line.setAttribute("aria-label", label);
+    Array.from(line.children).forEach((bar, index) => bar.setAttribute("data-filled", String(index < Number(level))));
+    return;
+  }
   if (line.textContent !== text) line.textContent = text;
   line.hidden = !text;
 }
@@ -97,7 +117,93 @@ function addChips(box: HTMLElement, side: "left" | "right", options: CompareOpti
   box.appendChild(row);
 }
 
-function addHandle(box: HTMLElement, right: HTMLImageElement, start: number): void {
+function addRows(host: HTMLElement, rows: NonNullable<CompareOptions["rows_under_pictures"]>, spans: Record<string, VarSpan>): void {
+  installStyle("lg-l3-compare-rows", `
+[data-lg-compare-rows]{display:grid;gap:var(--lg-space-sm,.5rem);margin:var(--lg-space-sm,.5rem) 0 0;padding:0;list-style:none}
+[data-lg-compare-rows]>li{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.25em .75em;direction:ltr;overflow-wrap:anywhere}
+[data-lg-compare-rows]>li>strong{grid-column:1/-1}
+[data-lg-compare-value=left]{grid-column:1;text-align:left}
+[data-lg-compare-value=right]{grid-column:2;text-align:right;justify-self:end}
+[data-lg-compare-value][role=img]:not([hidden]){display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.15em;width:min(100%,5em);align-self:center}
+[data-lg-compare-value]>i{height:.4em;border-radius:var(--lg-radius-full,1em);background:var(--lg-dyn-role-border)}
+[data-lg-compare-value]>[data-filled=true]{background:var(--lg-dyn-role-brand_primary)}`);
+  const list = document.createElement("ul");
+  list.setAttribute("data-lg-compare-rows", "");
+  for (const row of rows) {
+    const item = document.createElement("li");
+    const label = document.createElement("strong");
+    label.setAttribute("dir", "auto");
+    label.textContent = row.label;
+    item.appendChild(label);
+    for (const side of ["left", "right"] as const) {
+      const cell = document.createElement("span");
+      cell.setAttribute("dir", "auto");
+      cell.setAttribute("data-lg-compare-value", side);
+      const levels = row.shown_as === "level_bars";
+      if (levels) {
+        cell.setAttribute("role", "img");
+        for (let n = 0; n < 5; n++) cell.appendChild(document.createElement("i"));
+      }
+      labelSources.set(cell, { text: String(row[side]), spans, levels });
+      fillLine(cell);
+      item.appendChild(cell);
+    }
+    list.appendChild(item);
+  }
+  host.appendChild(list);
+}
+
+function knobInk(role: FunnelTokenRole): string {
+  const theme = getComputedStyle(document.documentElement);
+  const ink = "--lg-dyn-ink-on-" + role;
+  if (theme.getPropertyValue(ink).trim()) return `var(${ink})`;
+  // Light funnels without a saved theme expose their roles without precomputed inks.
+  const colour = (name: FunnelTokenRole) => theme.getPropertyValue("--lg-dyn-role-" + name).trim();
+  const background = colour(role);
+  let best: FunnelTokenRole = "text_primary";
+  let bestRatio = 0;
+  for (const candidate of FUNNEL_TOKEN_ROLES) {
+    const ratio = contrastRatioAA(colour(candidate), background)?.ratio ?? 0;
+    if (ratio > bestRatio) {
+      best = candidate;
+      bestRatio = ratio;
+    }
+  }
+  return `var(--lg-dyn-role-${best})`;
+}
+
+function addHandleHint(box: HTMLElement, handle: HTMLElement, hint: "slides_once_show_moves" | "wiggles_until_first_touch", start: number): void {
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  // Both keyframes use the authored split at 0% and 100%. CSS starts them when the screen becomes visible.
+  installStyle("lg-l3-compare-hint", `
+@media (prefers-reduced-motion:no-preference){
+[data-lg-compare-hint]>[data-lg-compare-handle],[data-lg-compare-hint]>img+img{animation-duration:1.3s;animation-timing-function:ease-in-out}
+[data-lg-compare-hint]>[data-lg-compare-handle]{animation-name:lg-compare-handle-hint}
+[data-lg-compare-hint]>img+img{animation-name:lg-compare-clip-hint}
+[data-lg-compare-hint=wiggles_until_first_touch]>[data-lg-compare-handle],[data-lg-compare-hint=wiggles_until_first_touch]>img+img{animation-iteration-count:infinite}
+@keyframes lg-compare-handle-hint{50%{left:var(--lg-compare-hint-position)}}
+@keyframes lg-compare-clip-hint{50%{clip-path:inset(0 0 0 var(--lg-compare-hint-position))}}
+}`);
+  const once = hint === "slides_once_show_moves";
+  const distance = once ? 14 : 4;
+  box.style.setProperty("--lg-compare-hint-position", (start + (start > 50 ? -distance : distance)) + "%");
+  box.setAttribute("data-lg-compare-hint", hint);
+  function stop(): void {
+    box.removeAttribute("data-lg-compare-hint");
+    box.style.removeProperty("--lg-compare-hint-position");
+    handle.removeEventListener("animationend", ended);
+    handle.removeEventListener("keydown", stop);
+    box.removeEventListener("pointerdown", stop);
+  }
+  function ended(event: AnimationEvent): void {
+    if (event.animationName === "lg-compare-handle-hint") stop();
+  }
+  if (once) handle.addEventListener("animationend", ended);
+  handle.addEventListener("keydown", stop);
+  box.addEventListener("pointerdown", stop);
+}
+
+function addHandle(box: HTMLElement, right: HTMLImageElement, options: CompareOptions): void {
   const handle = document.createElement("div");
   handle.setAttribute("data-lg-compare-handle", "");
   handle.setAttribute("role", "slider");
@@ -108,6 +214,11 @@ function addHandle(box: HTMLElement, right: HTMLImageElement, start: number): vo
   const knob = document.createElement("span");
   knob.setAttribute("aria-hidden", "true");
   knob.textContent = "\u2039 \u203a";
+  if (options.handle_colour) {
+    const fill = `var(--lg-dyn-role-${options.handle_colour})`;
+    handle.style.backgroundColor = knob.style.backgroundColor = fill;
+    knob.style.color = knobInk(options.handle_colour);
+  }
   handle.appendChild(knob);
   box.appendChild(handle);
 
@@ -119,7 +230,9 @@ function addHandle(box: HTMLElement, right: HTMLImageElement, start: number): vo
     handle.style.left = percent;
     handle.setAttribute("aria-valuenow", String(Math.round(next)));
   }
-  place(clampPos(start));
+  const start = clampPos(options.start ?? 50);
+  place(start);
+  if (options.handle_hint && options.handle_hint !== "none") addHandleHint(box, handle, options.handle_hint, start);
   handle.addEventListener("keydown", event => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
@@ -155,13 +268,21 @@ export const compareHooks: Partial<LgDynHooks> = {
     const left = el.querySelector<HTMLImageElement>("img.lg-image-block-img");
     const path = mediaUrl(options.right);
     if (!left || left.parentNode !== el || !path) return;
-    installStyle();
+    installStyle("lg-l3-compare", compareStyle);
     const box = document.createElement("div");
     box.setAttribute("data-lg-compare", "");
     const right = document.createElement("img");
     right.className = left.className;
     right.style.objectFit = left.style.objectFit;
     right.style.objectPosition = left.style.objectPosition;
+    if (options.shape) {
+      const ratio = { square: "1 / 1", "4_3": "4 / 3", tall_3_4: "3 / 4" }[options.shape];
+      box.style.aspectRatio = left.style.aspectRatio = ratio;
+      // The in-flow picture still sizes the box to its responsive width.
+      left.style.width = "100%";
+      left.style.height = "auto";
+      left.style.objectFit = right.style.objectFit = "cover";
+    }
     right.setAttribute("alt", "");
     right.setAttribute("loading", left.getAttribute("loading") ?? "lazy");
     const prefix = /^(?:(?:https?:)?\/\/[^/?#]+)?(\/cdn-cgi\/image\/[^/?#]+)\//i.exec(left.getAttribute("src") ?? "")?.[1] ?? "";
@@ -177,10 +298,11 @@ export const compareHooks: Partial<LgDynHooks> = {
     addChips(box, "left", options);
     addLabel(box, "right", options);
     addChips(box, "right", options);
-    addHandle(box, right, options.start ?? 50);
+    addHandle(box, right, options);
     el.appendChild(box);
+    if (options.rows_under_pictures?.length) addRows(el, options.rows_under_pictures, options.spans ?? {});
   },
   answer() {
-    document.querySelectorAll<HTMLElement>("[data-lg-compare-label] *,[data-lg-compare-chips] *").forEach(fillLine);
+    document.querySelectorAll<HTMLElement>("[data-lg-compare-label] *,[data-lg-compare-chips] *,[data-lg-compare-value]").forEach(fillLine);
   },
 };
