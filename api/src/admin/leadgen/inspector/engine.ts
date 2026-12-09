@@ -950,11 +950,17 @@ export function inspectorClientScript(): string {
   function edits(session) {
     var owner = session.owner;
     var writes = new Map(session.selectionWrites);
-    var result = binderCollect(session.state, session.bindings, readControl, function (id, scratch) {
+    var bindings = session.clears ? Object.assign(Object.create(null), session.bindings, session.clears) : session.bindings;
+    var result = binderCollect(session.state, bindings, readControl, function (id, scratch) {
+      if (session.clears && session.clears[id]) {
+        session.clears[id].owns.forEach(function (path) { writePath(scratch, path, undefined); });
+        return;
+      }
       var impl = widgets[data.bindings[id].widget];
       var slot = fields[id].querySelector('[data-insp-widget-slot]');
       if (slot && impl && impl.collect) impl.collect(scratch, slot, widgetContext(id));
     }, function (control, path, before, after) {
+      if (session.clears && session.clears[control]) control = 'Back to the funnel default';
       var bound = session.rowPaths[path];
       var initial = pathForRecord(owner.snapshot, path, bound);
       if (initial === undefined) initial = path;
@@ -1230,6 +1236,39 @@ export function inspectorClientScript(): string {
     var retained = new Set(undoStack.concat(redoStack, lastSnapshot));
     historyWrites.forEach(function (_, key) { if (!retained.has(key)) historyWrites.delete(key); });
   }
+  function clearPaths(paths) {
+    if (!primary || primaryOwner !== 'part' || !paths.length) return;
+    if (lastCollected && typeof selectedNode === 'function') acceptCollected(selectedNode());
+    var current = draftRecord(primary);
+    if (!paths.some(function (path) { return readPath(current, path) !== undefined; })) return;
+
+    // A reset is one ordered scratch edit. A later scalar or raw edit can set
+    // the same path again, and the binder preserves loaded parents and siblings.
+    var id = 'clear:' + JSON.stringify(paths);
+    if (!primary.clears) primary.clears = Object.create(null);
+    primary.clears[id] = { kind: 'widget', widget: id, covers: [id], owns: paths.slice() };
+    touch(state, id);
+    if (lastCollected) lastCollected.touched.add(id);
+    primary.draft = null;
+    var shown = draftRecord(primary);
+    function cleared(path) {
+      return path && paths.some(function (parent) { return path === parent || path.indexOf(parent + '.') === 0; });
+    }
+    Object.keys(primary.bindings).forEach(function (control) {
+      var binding = primary.bindings[control];
+      if (binding.kind === 'scalar' && (cleared(binding.path) ||
+          (binding.valueMap || []).some(function (option) { return cleared(option.path); }))) {
+        showField(control, primary, shown);
+      }
+    });
+    updateVisibility();
+    var clearedStoredValue = paths.some(function (path) {
+      return readPath(current, path) !== undefined && primary.owner.paths.has(path);
+    });
+    afterTouch(primary);
+    if (clearedStoredValue && typeof markDirty === 'function') markDirty();
+    else if (typeof emitStudioEvent === 'function') emitStudioEvent('change');
+  }
   function collectRecord(record) {
     acceptCollected(record);
     if (!state || record !== activeRecord) return { record: record, changed: false };
@@ -1344,7 +1383,7 @@ export function inspectorClientScript(): string {
     onInput(id);
   });
   window.__LG_INSPECTOR__ = { widget: widget, select: select, populate: populate, openView: openView, back: back, onInput: onInput,
-    collect: collectRecord, records: records, collectOwners: collectOwners, saveOwners: saveOwners,
+    collect: collectRecord, clearPaths: clearPaths, records: records, collectOwners: collectOwners, saveOwners: saveOwners,
     seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on,
     action: action, readonly: readonly, textFields: textFields, showSources: showSources, sourceOf: sourceOf };
   ${widgetClientTable()}
