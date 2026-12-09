@@ -157,7 +157,7 @@ function booleanField(fields: Fields, key: keyof typeof fieldNames, report: Repo
 }
 
 export const countUpOption = optionGroup<PublicCountUpOptions>(
-  "count_up", "l3", [...L3_TEXT_TYPES, "Visual", "Rating"], ["from", "seconds", "in_turn"], (fields, report) => {
+  "count_up", "l3", [...L3_TEXT_TYPES, "Visual", "Rating", "BigNumber"], ["from", "seconds", "in_turn"], (fields, report) => {
     const from = numberField(fields, "from", Number.isFinite, "Enter a number for Count up from.", report);
     const seconds = numberField(fields, "seconds", n => n >= 0.3 && n <= 10,
       "Count up time must be between 0.3 and 10 seconds.", report);
