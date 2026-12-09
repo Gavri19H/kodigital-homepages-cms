@@ -1,11 +1,24 @@
 import { KEYS_7A } from "../../../../../public/leadgen/dynamic/keys/7a";
 import { std } from "../../engine";
-import type { ScalarBinding } from "../../types";
+import type { ScalarBinding, WidgetBinding } from "../../types";
+import type { ListConfig } from "../../widgets/list";
 import type { EntrySpecPart } from "./shared";
 
 const entry = "part-cycle";
 const visual = { kind: "scalar", owner: "part", forTypes: ["Visual"] } as const;
 const wordsAppear = entry + "/animation/words-appear";
+const wordsList = entry + "/content/words-in-the-loop-3-to-8";
+// l6/visual-model.ts:78,466–468: 3 to 8 words, each { label, lit }. Always/Never store { always: true } / { never: true }
+// (visual-model.ts:267); an answer rule ({ var, op, value }) is kept as Custom (kept) in its cell.
+const wordsConfig = {
+  mode: "values", path: "props.cycle.nodes", min: 3, max: 8,
+  row: { fields: [
+    { key: "label", label: "Word", kind: "text" },
+    { key: "lit", label: "Lights up when", kind: "choice", options: [
+      { label: "Always", stored: { always: true } }, { label: "Never", stored: { never: true } },
+    ] },
+  ] },
+} as const satisfies ListConfig;
 const standard = Object.fromEntries(Object.entries(std(entry)).filter(([, binding]) =>
   binding.kind !== "scalar" || !binding.forTypes || binding.forTypes.includes("Visual")));
 
@@ -19,6 +32,9 @@ export const part: EntrySpecPart = {
   entry,
   bindings: {
     ...standard,
+    [wordsList]: {
+      kind: "widget", owner: "part", widget: "list", covers: [wordsList], owns: [wordsConfig.path], config: wordsConfig,
+    } satisfies WidgetBinding,
     [entry + "/content/word-in-the-middle"]: { ...cycleKey("K7a-25"), absentOption: "" },
     // l6/inspector-script.ts:347–348 stores the accessible title and removes it when cleared.
     [entry + "/content/accessibility/described-for-screen-readers-as"]: {
@@ -75,7 +91,6 @@ export const part: EntrySpecPart = {
     },
   },
   pendingReasons: {
-    [entry + "/content/words-in-the-loop-3-to-8"]: "NEEDS: L4-03b to edit whole word rows with their lighting conditions.",
     [entry + "/content/advanced/saved-looks"]: "NEEDS: Studio actions for applying and saving a Visual look.",
     [entry + "/style/lit-words"]: "NEEDS: a part-level highlight role. Lit words read the theme's visuals.highlight, while featureColor changes the lines.",
     [entry + "/style/more-placement/height"]: "NEEDS: the Studio height picker with its custom pixel measurement.",

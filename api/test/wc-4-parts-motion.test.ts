@@ -137,3 +137,153 @@ describe("Scale: \"You\" label (walk screen 26)", () => {
     valid(result.record);
   });
 });
+
+// Section 88 "Walk 33 review_loading" and 92 "Walk 27 plan_stages" (quote 16), verbatim.
+const walk33Bars = (): Node => JSON.parse(String.raw`{"type": "Visual", "question_id": "q_mxdxbxtn_48sk", "props": {"kind": "bars", "fill": {"mode": "time", "seconds": 9, "show": "percent", "messages": ["Analyzing your profile...", "Building your walking zones...", "Personalizing your milestones...", "Finalizing your plan..."]}, "bars": {"direction": "across", "items": [{"value": {"num": 100}, "label": "Building your plan"}], "shares": false}, "title": "Building your plan"}}`);
+const walk27Bars = (): Node => JSON.parse(String.raw`{"type": "Visual", "question_id": "q_mxdxj7gw_dbq6", "props": {"kind": "bars", "fill": {"mode": "value", "seconds": 1, "show": "none"}, "bars": {"direction": "across", "items": [{"value": {"num": 25}, "label": ""}], "shares": false}}}`);
+
+function listUi(entry: string, suffix: string, node: Node) {
+  const ui = open(entry, node);
+  const slot = ui.field(suffix).querySelector('[data-insp-widget-slot="list"]')!;
+  expect(slot, "list slot").toBeTruthy();
+  const rows = () => slot.querySelectorAll("li");
+  const click = (label: string) => {
+    const button = slot.querySelectorAll("button").find(el => el.getAttribute("aria-label") === label || el.textContent === label);
+    expect(button, label).toBeDefined();
+    button!.click();
+  };
+  const input = (label: string) => slot.querySelectorAll("input, select").find(el => el.getAttribute("aria-label") === label)!;
+  const shown = (select: ReturnType<typeof input>) =>
+    select.querySelectorAll("option").find(option => option.value === select.value)?.textContent;
+  return { ...ui, slot, rows, click, input, shown };
+}
+
+describe("Bars chart: Bars (1 to 8) (walk screens 27 and 33)", () => {
+  const entry = "part-bars-chart";
+  const suffix = "content/bars-1-to-8";
+
+  it("is bound to the bar rows, not pending", () => {
+    expect(spec.bindings[entry + "/" + suffix]).toBeDefined();
+    expect(spec.pending).not.toContain(entry + "/" + suffix);
+  });
+
+  it.each([["Walk 33", walk33Bars], ["Walk 27", walk27Bars]] as const)("%s shows its bar and saves nothing untouched", (_name, record) => {
+    const node = record();
+    valid(node);
+    const bytes = JSON.stringify(node);
+    const ui = listUi(entry, suffix, node);
+    expect(ui.rows()).toHaveLength(1);
+    const bar = (node.props.bars as { items: { label: string; value: { num: number } }[] }).items[0]!;
+    expect(ui.input("Label 1").value).toBe(bar.label);
+    expect(ui.input("Value 1").value).toBe(String(bar.value.num));
+    expect(ui.shown(ui.input("Show when 1"))).toBe("Always");
+    expect(ui.client.changes()).toEqual([]);
+    expect(ui.client.collect(node)).toEqual({ changed: false, record: node });
+    expect(JSON.stringify(node)).toBe(bytes);
+  });
+
+  it("Walk 33: edits the bar's value and label, writing only props.bars.items", () => {
+    const node = walk33Bars();
+    const ui = listUi(entry, suffix, node);
+    const value = ui.input("Value 1");
+    value.value = "90";
+    value.fire("input");
+    const label = ui.input("Label 1");
+    label.value = "Building your walking plan";
+    label.fire("input");
+    const result = ui.client.collect(node);
+    const expected = structuredClone(node);
+    (expected.props.bars as { items: unknown[] }).items = [{ value: { num: 90 }, label: "Building your walking plan" }];
+    expect(result).toEqual({ changed: true, record: expected });
+    expect(ui.client.changes().map(change => change.path)).toEqual(["props.bars.items"]);
+    valid(result.record);
+  });
+
+  it("Walk 27: adds a valid second bar, keeps the minimum of one, and stores an icon only when typed", () => {
+    const node = walk27Bars();
+    const ui = listUi(entry, suffix, node);
+    expect(ui.slot.querySelectorAll("button").find(el => el.getAttribute("aria-label") === "Remove item 1")!.disabled).toBe(true);
+    ui.click("+ Add bar");
+    const label = ui.input("Label 2");
+    label.value = "Week 4";
+    label.fire("input");
+    const value = ui.input("Value 2");
+    value.value = "50";
+    value.fire("input");
+    const icon = ui.input("Icon 2");
+    icon.value = "🚶";
+    icon.fire("input");
+    const result = ui.client.collect(node);
+    expect((result.record.props.bars as { items: unknown[] }).items).toEqual([
+      { value: { num: 25 }, label: "" }, { label: "Week 4", value: { num: 50 }, icon: "🚶" },
+    ]);
+    valid(result.record);
+  });
+});
+
+describe("Cycle: Words in the loop (3 to 8) (walk screens 21 and 37)", () => {
+  const entry = "part-cycle";
+  const suffix = "content/words-in-the-loop-3-to-8";
+
+  it("is bound to the word rows, not pending", () => {
+    expect(spec.bindings[entry + "/" + suffix]).toBeDefined();
+    expect(spec.pending).not.toContain(entry + "/" + suffix);
+  });
+
+  it.each([["Walk 21", walk21Cycle], ["Walk 37", walk37Cycle]] as const)("%s shows its words and saves nothing untouched", (_name, record) => {
+    const node = record();
+    const bytes = JSON.stringify(node);
+    const ui = listUi(entry, suffix, node);
+    expect(ui.rows()).toHaveLength(5);
+    expect(ui.rows().map((_row, index) => ui.input("Word " + (index + 1)).value))
+      .toEqual(["Stress", "↑ Cortisol", "Poor Sleep", "Cravings", "Weight Gain"]);
+    expect(ui.client.collect(node)).toEqual({ changed: false, record: node });
+    expect(JSON.stringify(node)).toBe(bytes);
+  });
+
+  it("Walk 21: switches a word from Never to Always, writing only props.cycle.nodes", () => {
+    const node = walk21Cycle();
+    const ui = listUi(entry, suffix, node);
+    const lit = ui.input("Lights up when 1");
+    expect(ui.shown(lit)).toBe("Never");
+    lit.value = lit.querySelectorAll("option").find(option => option.textContent === "Always")!.value;
+    lit.fire("change");
+    const result = ui.client.collect(node);
+    const expected = structuredClone(node);
+    (expected.props.cycle!.nodes as { lit: unknown }[])[0]!.lit = { always: true };
+    expect(result).toEqual({ changed: true, record: expected });
+    expect(ui.client.changes().map(change => change.path)).toEqual(["props.cycle.nodes"]);
+    valid(result.record);
+  });
+
+  it("Walk 37: keeps an answer rule as Custom (kept) while its word is renamed", () => {
+    const node = walk37Cycle();
+    const ui = listUi(entry, suffix, node);
+    expect(ui.shown(ui.input("Lights up when 4"))).toBe("Custom (kept)");
+    const word = ui.input("Word 4");
+    word.value = "Night cravings";
+    word.fire("input");
+    const result = ui.client.collect(node);
+    const expected = structuredClone(node);
+    (expected.props.cycle!.nodes as { label: string }[])[3]!.label = "Night cravings";
+    expect(result).toEqual({ changed: true, record: expected });
+    valid(result.record);
+  });
+
+  it("adds a word that starts Always lit and keeps the minimum of three", () => {
+    const node = walk21Cycle();
+    const ui = listUi(entry, suffix, node);
+    ui.click("+ Add word");
+    const word = ui.input("Word 6");
+    word.value = "Low energy";
+    word.fire("input");
+    const result = ui.client.collect(node);
+    expect((result.record.props.cycle!.nodes as unknown[])[5]).toEqual({ label: "Low energy", lit: { always: true } });
+    valid(result.record);
+    ui.click("Remove item 1");
+    ui.click("Remove item 1");
+    ui.click("Remove item 1");
+    expect(ui.rows()).toHaveLength(3);
+    expect(ui.slot.querySelectorAll("button").find(el => el.getAttribute("aria-label") === "Remove item 1")!.disabled).toBe(true);
+  });
+});
