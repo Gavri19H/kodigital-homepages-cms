@@ -10,13 +10,15 @@ type ScratchOptions = {
   text?: string; popup?: string; hint?: true; confetti?: true;
   how_opens?: "tap_flip" | "tap_open"; gift_appears?: "pops" | "fades";
   on_reveal?: RevealAction[];
+  reveal_at_percent?: number; saved_as?: string;
 };
 type RevealAction =
   | { do: "continue" } | { do: "price_list"; list: string; then_screen?: string } | { do: "go_to"; screen: string };
-type ScratchComponent = LgComponentConfig & { dyn?: { scratch?: ScratchOptions } };
+type ScratchComponent = LgComponentConfig & { dyn_id?: string; dyn?: { scratch?: ScratchOptions } };
 
 interface Card {
   host: HTMLElement;
+  part: string;
   options: ScratchOptions;
   canvas: HTMLCanvasElement;
   image?: HTMLImageElement;
@@ -258,7 +260,9 @@ function scratch(card: Card, x: number, y: number): void {
     mark(card, fromX + ((x - fromX) * step) / steps, fromY + ((y - fromY) * step) / steps, r);
   }
   card.last = [x, y];
-  if (card.count >= card.cells.length * revealAt) reveal(card);
+  // L6a-25 K6a-38: "Opens fully when scratched" (absent = half).
+  const at = card.options.reveal_at_percent;
+  if (card.count >= card.cells.length * (at === undefined ? revealAt : at / 100)) reveal(card);
 }
 
 // L6a-23 K6a-39: the container's own revealed parts pop or fade in once,
@@ -288,6 +292,8 @@ function reveal(card: Card): void {
   });
   if (options.gift_appears) giftAppears(card);
   if (options.confetti) confetti(card);
+  // L6a-25 K6a-40: the one moment (shared/moments.ts), once: reveal() runs once per card.
+  if (options.saved_as) window.__LG_DYN__.emit("scratch_revealed", { part: card.part, saved_as: options.saved_as });
   const popup = options.popup;
   if (!popup && !options.on_reveal) return;
   // CSSOM serializes the resolved transition duration in seconds.
@@ -378,7 +384,9 @@ export const scratchHooks: Partial<LgDynHooks> = {
     const options = comp.dyn?.scratch;
     if (!options || cards.some(card => card.host === host)) return;
     const canvas = document.createElement("canvas");
-    const card: Card = { host, options, canvas, cells: [], cols: 0, count: 0, width: 0, height: 0 };
+    const card: Card = {
+      host, part: comp.dyn_id || comp.question_id, options, canvas, cells: [], cols: 0, count: 0, width: 0, height: 0,
+    };
     if (options.cover === "picture") {
       const part = "[data-component-type],[data-lg-dyn]";
       const picture = Array.from(host.querySelectorAll<HTMLElement>('[data-component-type="ImageBlock"]'))

@@ -92,6 +92,8 @@ export type ScratchOptions = {
   how_opens?: "tap_flip" | "tap_open"; gift_appears?: "pops" | "fades";
   // L6a-24 K6a-42: "When revealed" actions, published in run order.
   on_reveal?: RevealAction[];
+  // L6a-25 K6a-38 / K6a-40: absent = opens at half (today) / nothing sent.
+  reveal_at_percent?: number; saved_as?: string;
 };
 // K6a-42: a ButtonAction (l4/shared/types.ts) limited to Turn on Continue, Apply a
 // price list (then go to a screen) and Go to a screen; "Open a pop-up" stays `popup`.
@@ -994,7 +996,7 @@ export const stepsOption = optionGroup<Required<StepsOptions>>(
 // under its own key so only scratch containers load its pack (client scratch.ts).
 // At half scratched the content shows and the picked pop-up (if any) opens.
 export const scratchOption = optionGroup<ScratchOptions>(
-  "scratch", "l3-scratch", L3_CONTAINER_TYPES, ["cover", "cover_pattern", "text", "popup", "hint", "confetti", "how_opens", "gift_appears", "on_reveal"], (fields, report, node) => {
+  "scratch", "l3-scratch", L3_CONTAINER_TYPES, ["cover", "cover_pattern", "text", "popup", "hint", "confetti", "how_opens", "gift_appears", "on_reveal", "reveal_at_percent", "saved_as"], (fields, report, node) => {
     const dyn = isRecord(node.props) && isRecord(node.props.dyn) ? node.props.dyn : undefined;
     if (dyn && (Object.hasOwn(dyn, "show_as") || Object.hasOwn(dyn, "over_picture"))) {
       report("cover", "Choose one way to show this container.");
@@ -1041,6 +1043,17 @@ export const scratchOption = optionGroup<ScratchOptions>(
     if (fields.on_reveal !== undefined) {
       const actions = revealActions(fields.on_reveal, report);
       if (projected && actions.length) projected.on_reveal = actions;
+    }
+    // L6a-25 K6a-38: the compare `start` check (whole percentage), 10-90; 50 is today.
+    const at = numberField(fields, "reveal_at_percent", n => Number.isInteger(n) && n >= 10 && n <= 90,
+      "Opens fully when scratched must be a whole percentage from 10 to 90.", report);
+    if (projected && at !== undefined && at !== 50) projected.reveal_at_percent = at;
+    // L6a-25 K6a-40: "Saved as" names the scratch_revealed moment (like `text` above).
+    const { saved_as } = fields;
+    if (saved_as !== undefined && saved_as !== "") {
+      if (typeof saved_as === "string" && saved_as.length <= 64) {
+        if (projected && saved_as.trim() !== "") projected.saved_as = saved_as;
+      } else report("saved_as", "Use up to 64 characters for Saved as.");
     }
     return projected;
   },
