@@ -1,6 +1,9 @@
 import { mediaUrl } from "../../../../view-models/media-url";
 import { registerDrawer, targetFraction, visualRoot } from "./core";
 
+const diameters = { small: 132, medium: 176, large: 220 };
+const strokeWidths = { thin: 8, medium: 12, thick: 16 };
+
 function pulseWhenFull(root: HTMLElement, full: boolean): void {
   // The root survives redraws at the same value, so the animation runs once per fill.
   const marker = "data-lg-ring-pulse";
@@ -30,22 +33,22 @@ registerDrawer("ring", ctx => {
   const centre = settings && (Object.keys(settings).length === 0 ||
     "emoji" in settings || "picture" in settings || "word" in settings) ? settings : undefined;
   const half = settings?.look === "half";
-  const mid = 110;
+  const width = diameters[settings?.size ?? "large"];
+  const viewWidth = diameters.large;
+  const mid = viewWidth / 2;
   const radius = 96;
-  const strokeWidth = 12;
+  const strokeWidth = strokeWidths[settings?.thickness ?? "medium"];
   // Include the round caps at the two open ends in the half-ring viewport.
-  const height = half ? mid + strokeWidth / 2 : 220;
+  const viewHeight = half ? mid + strokeWidth / 2 : viewWidth;
   const ring = svg("svg", {
-    viewBox: `0 0 220 ${height}`, width: 220, height,
+    viewBox: `0 0 ${viewWidth} ${viewHeight}`, width, height: viewHeight * width / viewWidth,
     style: `grid-area:${centre && !half ? "1 / 1 / 6" : "1 / 1"};max-width:100%;height:auto`,
   });
   root.style.display = "grid";
   root.style.placeItems = "center";
-  if (half) {
-    // Release the full-height space reserved by the server, including on narrow screens.
-    root.style.minHeight = "0";
-    root.style.gridTemplateColumns = "minmax(0, 1fr)";
-  }
+  // The server reserves space for a full, large ring.
+  if (half || width < viewWidth) root.style.minHeight = "0";
+  if (half) root.style.gridTemplateColumns = "minmax(0, 1fr)";
   const count = root.querySelector<HTMLElement>("[data-lg-dyn-count]");
   const countArea = centre ? "3 / 1" : half ? "2 / 1" : "1 / 1";
   if (count) count.style.gridArea = countArea;

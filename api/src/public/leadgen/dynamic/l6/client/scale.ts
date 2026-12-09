@@ -65,6 +65,8 @@ function setMarkerCaption(ctx: VisualCtx, pill: HTMLElement, raw: string, marker
 }
 
 function drawMarker(ctx: VisualCtx, chart: HTMLElement, bar: HTMLElement, label: string, marker: string, target: number) {
+  const afterMarker = ctx.props.scale?.bubble === "after_marker";
+  const atValue = ctx.props.scale?.marker === "at_value";
   const pill = chart.appendChild(part("pill"));
   const countUp = setMarkerCaption(ctx, pill, label, marker);
   pill.dir = "auto";
@@ -82,13 +84,25 @@ function drawMarker(ctx: VisualCtx, chart: HTMLElement, bar: HTMLElement, label:
   });
   return (t: number) => {
     countUp?.(t);
-    const progress = ctx.reduced ? 1 : 1 - (1 - t) ** 3;
+    const progress = atValue || ctx.reduced ? 1 : 1 - (1 - t) ** 3;
     const position = target * progress;
     const left = `${position}%`;
     dot.style.left = left;
     pill.style.left = left;
     // Keep the pill above the dot and inside the scale at both ends.
-    pill.style.transform = `translateX(-${left})`;
+    const transform = `translateX(-${left})`;
+    pill.style.transform = transform;
+    if (afterMarker) {
+      if (position !== target) {
+        pill.style.visibility = "hidden";
+      } else if (pill.style.visibility === "hidden") {
+        pill.style.visibility = "";
+        if (!ctx.reduced) pill.animate?.([
+          { opacity: 0, transform: `${transform} scale(.92)` },
+          { opacity: 1, transform },
+        ], { duration: 160, easing: "ease-out" });
+      }
+    }
     return position / 100;
   };
 }

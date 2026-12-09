@@ -59,7 +59,11 @@ type Bars = {
   value_position?: "end_row" | "inside_bar" | "above_bar";
 };
 type Zone = { upto: number; label: string; tone?: "good" | "mid" | "bad" | "highlight" };
-type Scale = { zones: Zone[]; you_label: string };
+type Scale = {
+  zones: Zone[]; you_label: string;
+  bubble?: "after_marker" | "with_marker";
+  marker?: "slides" | "at_value";
+};
 type CycleNode = { label: string; lit: VisualCond };
 type Cycle = {
   nodes: CycleNode[];
@@ -79,6 +83,8 @@ type Cycle = {
 // a small word under it. Absent = the ring draws only its number, as before.
 export type RingCentre = {
   emoji?: string; picture?: string; word?: string;
+  size?: "small" | "medium" | "large";
+  thickness?: "thin" | "medium" | "thick";
   ring_ends?: "round" | "square";
   look?: "ring" | "dot" | "half";
   pulse_tick?: "nothing" | "tick_replaces_number" | "pulse_once";
@@ -353,6 +359,8 @@ const readZones: Reader<Zone[]> = (value, path, issues) => {
 const readScale = object("Scale settings", defaultScale, {
   zones: readZones,
   you_label: text("The scale marker label", 40),
+  bubble: optional(choice("scale bubble timing", ["after_marker", "with_marker"])),
+  marker: optional(choice("scale marker motion", ["slides", "at_value"])),
 });
 
 const readCycleRepeat = choice("cycle repeat option", ["once", "glow_keeps_travelling_round"]);
@@ -399,6 +407,8 @@ const readRingFields = object<RingCentre>("Ring centre settings", () => ({}), {
   emoji: optional(text("The centre emoji", 16)),
   picture: optional(mediaKey),
   word: optional(text("The word under the number", 24)),
+  size: optional(choice("ring size", ["small", "medium", "large"])),
+  thickness: optional(choice("ring thickness", ["thin", "medium", "thick"])),
   ring_ends: optional(choice("ring end style", ["round", "square"])),
   look: optional((value, path, issues) => value === "ring" || value === "dot" || value === "half"
     ? value : invalid(path, "Choose Ring, Ring with dot or Half ring.", issues)),
