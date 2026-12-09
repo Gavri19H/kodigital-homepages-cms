@@ -25,6 +25,140 @@ registerInspectorWidget({
   },
 });
 
+// Studio also redraws these lists from the canvas. Run the companion at the two
+// row renderers and collectors so a redraw cannot briefly expose a saved key.
+export const answerRowLocksScript = `
+  var answerRowLocks = (function () {
+    var root = document.querySelector('[data-insp-root]');
+    if (!root || root.getAttribute('data-insp-live') !== 'true') return;
+    var api = inspectorApi.lock;
+    var protectedFields = ['value', 'analytics_id'];
+    var slotSelector = '[data-insp-widget-slot="answers-table"]';
+    var usageWarning = document.getElementById('lg-section-usage-warning');
+    var storedParts = new Map();
+    var savedRows = new WeakMap();
+
+    function choices(node, kind) {
+      var list = kind === 'choice' ? node.choices : node.props && node.props.other && node.props.other.choices;
+      return Array.isArray(list) ? list : [];
+    }
+    function rememberSaved(nodes) {
+      nodes.forEach(function (node) {
+        if (!node || typeof node !== 'object') return;
+        var lists = {};
+        ['choice', 'other'].forEach(function (kind) {
+          lists[kind] = choices(node, kind);
+          lists[kind].forEach(function (choice) {
+            if (choice && typeof choice === 'object') savedRows.set(choice, true);
+          });
+        });
+        if (lists.choice.length || lists.other.length) storedParts.set(node.question_id, lists);
+        if (Array.isArray(node.children)) rememberSaved(node.children);
+      });
+    }
+    rememberSaved(state.content.components);
+
+    function protect(row, container, qid, kind, field) {
+      var input = row.querySelector('[data-' + kind + '-field="' + field + '"]');
+      var cell = input.closest('[data-choice-cell]');
+      input.setAttribute('data-auto', 'false');
+
+      function currentRow() {
+        var part = inspectorApi.studio.selected();
+        if (!part || part.question_id !== qid || row.parentNode !== container) return;
+        var at = Array.prototype.indexOf.call(container.children, row);
+        return choices(part, kind)[at];
+      }
+      // L1-22 resolves equal literals through the active bound row (lock.ts,
+      // activeScalar / permissionKey). Expose just this cell during the API call.
+      function withRow(method, choice, view) {
+        var literal = String(choice[field]);
+        cell.inspectorLock = { owner: qid, name: field, value: literal, row: choice,
+          visible: function () { return true; }, view: view };
+        cell.setAttribute('data-insp-lock-path', field);
+        try { return api[method](qid, field, literal); }
+        finally { cell.removeAttribute('data-insp-lock-path'); delete cell.inspectorLock; }
+      }
+      var choice = currentRow();
+      if (choice && choice[field] === row.inspectorProtectedChoice[field] && !withRow('isLocked', choice)) return;
+      input.setAttribute('disabled', '');
+      var host = document.createElement('span');
+      host.setAttribute('data-insp-lock', '');
+      host.innerHTML = '<span aria-label="Locked">🔒</span> <button type="button" class="btn btn-sm btn-outline">Unlock…</button>' +
+        '<span role="status" class="form-help"></span>';
+      cell.appendChild(host);
+      var button = host.querySelector('button');
+      var status = host.querySelector('[role="status"]');
+      if (usageWarning) {
+        button.disabled = true;
+        status.textContent = 'Could not check where this section is used';
+      }
+      // The range widget treats a bubbled row click as an edit.
+      host.addEventListener('click', function (event) { event.stopPropagation(); });
+      button.addEventListener('click', function () {
+        var choice = currentRow();
+        if (!choice || choice[field] !== row.inspectorProtectedChoice[field]) return;
+        var view = { row: choice, field: cell, host: host, button: button, status: status,
+          current: function () { return currentRow() === choice && host.parentNode === cell; } };
+        withRow('unlock', choice, view).then(function (approved) {
+          if (!approved || !view.current()) return;
+          input.removeAttribute('disabled');
+          cell.removeChild(host);
+          input.focus();
+        });
+      });
+    }
+
+    function paint(node, container, kind) {
+      var lists = node && storedParts.get(node.question_id);
+      var slot = container.closest(slotSelector);
+      if (!slot) return;
+      // Other's native input handler has already changed the model by the time
+      // its mirrored catalogue row records the edit. Compare with the loaded list.
+      if (kind === 'other' && slot.inspectorSyncLegacyRows) slot.inspectorCollectFromSnapshot = true;
+      if (!lists) return;
+      var shown = choices(node, kind);
+      var previous = lists[kind];
+      Array.prototype.forEach.call(container.children, function (row, index) {
+        var choice = shown[index];
+        if (!choice || typeof choice !== 'object') return;
+        // The binder can repaint an equivalent JSON clone. Carry saved/new
+        // provenance at the same position, never a permission from another row.
+        var before = previous[index];
+        if (!savedRows.has(choice)) {
+          var same = before && JSON.stringify(before) === JSON.stringify(choice);
+          savedRows.set(choice, same ? savedRows.get(before) : !!row.inspectorStoredChoice);
+        }
+        if (!savedRows.get(choice)) return;
+        row.inspectorProtectedChoice = row.inspectorStoredChoice || Object.assign({}, choice);
+        protectedFields.forEach(function (field) { protect(row, container, node.question_id, kind, field); });
+      });
+      lists[kind] = shown;
+    }
+
+    function collected(node, kind, rows, result) {
+      var lists = storedParts.get(node.question_id);
+      if (!lists || !rows.length || !rows[0].closest(slotSelector)) return;
+      result.forEach(function (choice, index) {
+        var row = rows[index];
+        var stored = row.inspectorProtectedChoice;
+        savedRows.set(choice, !!stored);
+        if (!stored) return;
+        // In particular, collectOther normally fills a missing analytics ID
+        // from the value. A locked cell must preserve absence and JSON types.
+        protectedFields.forEach(function (field) {
+          var input = row.querySelector('[data-' + kind + '-field="' + field + '"]');
+          var original = stored[field] == null ? '' : String(stored[field]);
+          if (!input.disabled && input.value !== original) return;
+          if (Object.prototype.hasOwnProperty.call(stored, field)) choice[field] = stored[field];
+          else delete choice[field];
+        });
+      });
+      lists[kind] = result;
+    }
+    return { paint: paint, collected: collected };
+  }());`;
+
 const rangeGroup = CATALOGUE.find(entry => entry.id === "part-dropdown")!.controls
   .find(control => control.label === "Fill answers from a number range")!;
 const drawn = Object.fromEntries(rangeGroup.items!.map(control => [control.label, control.drawn]));
