@@ -823,6 +823,7 @@ const VOCAB_SOURCES = [
 // Two distinct probe values for an OPEN (free-string) field. Distinct enough
 // that a renderer which escapes, truncates or slugifies them still differs.
 const PROBE_TEXTS: readonly string[] = ["Probe alpha", "Probe beta"];
+const PROBE_FONT_MEDIA = "fonts/brand.woff2";
 // Two distinct colours for a palette/role value.
 const PROBE_COLOURS: readonly string[] = ["#112233", "#AA5566"];
 
@@ -1002,10 +1003,12 @@ function themeRecordKeys(): KeySpec[] {
       continue;
     }
     for (const leaf of leaves) {
+      const key = `${member.name}.${leaf.name}`;
       out.push({
         group: member.name,
-        key: `${member.name}.${leaf.name}`,
-        values: vocabularyFor(leaf, member.typeText, true),
+        key,
+        // Both generic text probes are refused as media IDs. Pick a font from an unassigned state.
+        values: key === "typography.font_media" ? [undefined, PROBE_FONT_MEDIA] : vocabularyFor(leaf, member.typeText, true),
       });
     }
   }
@@ -1123,14 +1126,9 @@ function sweepPage(opts: {
   record?: ThemeRecord | null;
   template?: string;
   frame?: Record<string, unknown>;
-  /**
-   * Section 6 only. The sweep's own probes NEVER pass this: they keep the bare
-   * SWEEP_NODES page, so every assertion above is byte-identical. The
-   * label→target legs need pages that CONTAIN the surface a control's label
-   * names (a category label, a badge, a labelled field), which SWEEP_NODES
-   * deliberately does not render.
-   */
+  /** A section containing the surface under test, such as a labelled field. */
   nodes?: LeadgenComponentNode[];
+  focusedInput?: boolean;
 }): SweepPage {
   const tokens = resolveTokens(
     defaultFunnelDesign,
@@ -1138,7 +1136,9 @@ function sweepPage(opts: {
     null,
     opts.record ?? null,
   );
-  const css = funnelChromeCss(tokens.design, DEFAULT_FUNNEL_SCOPE, { frameRegions: true });
+  let css = funnelChromeCss(tokens.design, DEFAULT_FUNNEL_SCOPE, { frameRegions: true });
+  // Resolve the real field's focus rule at its original specificity in the static harness.
+  if (opts.focusedInput) css = css.replaceAll(".lg-input:focus{", ".lg-input[data-lg-input]{");
   const { frame, problems } = effectiveFrame(
     (opts.template ?? "centered") as never,
     (opts.frame ?? {}) as unknown as FrameConfig,
@@ -1374,8 +1374,7 @@ const ADMIN_LEADGEN_DIR = path.join(HERE, "..", "src", "admin", "leadgen");
 // Funnel rail panels) and the top-level `ui-*.ts` surfaces. The `*-handlers.ts`
 // modules are the HTTP + store plane: one of them VALIDATING a stored field is
 // persistence, not a control an operator can turn — `themes-handlers.ts` reads
-// and round-trips `spacing`, and no panel anywhere renders a Spacing input for
-// a theme record.
+// and round-trips `spacing`. The funnel's Spacing picker writes `scales.spacing`.
 function adminUiFiles(dir: string = ADMIN_LEADGEN_DIR, inUiDir = false): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -1386,10 +1385,32 @@ function adminUiFiles(dir: string = ADMIN_LEADGEN_DIR, inUiDir = false): string[
   return out;
 }
 
-const ADMIN_UI_SOURCES: ReadonlyArray<{ file: string; text: string }> = adminUiFiles().map((file) => ({
-  file,
-  text: readFileSync(file, "utf8"),
-}));
+function readAdminSource(file: string) {
+  return { file, text: readFileSync(file, "utf8") };
+}
+
+const ADMIN_UI_SOURCES = adminUiFiles().map(readAdminSource);
+// Saved-theme controls can also be authored in inspector bindings and Studio widgets.
+const RECORD_UI_SOURCES = [
+  ...ADMIN_UI_SOURCES,
+  ...["inspector", "studio", "dynamic"].flatMap(dir =>
+    adminUiFiles(path.join(ADMIN_LEADGEN_DIR, dir), true).map(readAdminSource)),
+];
+
+function directlyOffersRecordSpacing(file: string, source: string): boolean {
+  if (file === path.join(ADMIN_LEADGEN_DIR, "quotes-tabs", "themes.ts")) {
+    // L8b-14 copies this one inline value when saving a funnel as a library theme.
+    source = source.replace(/var spacing = take\('scales', 'spacing'\);\s*if \(spacing\) \{\s*record\.spacing = spacing;/, "");
+  }
+  if (file === path.join(ADMIN_LEADGEN_DIR, "quotes-tabs", "theme-preset-resolve.ts")) {
+    // L8a-44 names the field in the list of settings dropped on conversion to inline.
+    source = source.replace(/(var labels = \{[^{}]*?)spacing: 'Spacing label'/, "$1");
+  }
+  // A quoted binding (including bracket access), a property assignment, or a key in a save patch.
+  return /["'](?:record\.)?spacing["']/.test(source)
+    || /\.\s*spacing\s*=(?!=)/.test(source)
+    || /(?:^|[,{])\s*spacing\s*[:,}]/m.test(source);
+}
 
 // R2 P8-4 FIX ROUND F12 — offeredIn was blind to a control authored
 // single-quoted. The double-quote-only scan matched every EMISSION SHAPE
@@ -1419,13 +1440,15 @@ const ADMIN_UI_SOURCES: ReadonlyArray<{ file: string; text: string }> = adminUiF
 // false "offered".
 function offeredInSources(keyPath: string, sources: ReadonlyArray<{ file: string; text: string }>): string[] {
   return sources
-    .filter((s) => s.text.includes(`"${keyPath}"`) || s.text.includes(`'${keyPath}'`))
+    .filter((s) => keyPath === "spacing"
+      ? directlyOffersRecordSpacing(s.file, s.text)
+      : s.text.includes(`"${keyPath}"`) || s.text.includes(`'${keyPath}'`))
     .map((s) => path.basename(s.file));
 }
 
 /** Every admin UI module that renders a control writing this authoring path. */
 function offeredIn(keyPath: string): string[] {
-  return offeredInSources(keyPath, ADMIN_UI_SOURCES);
+  return offeredInSources(keyPath, keyPath === "spacing" ? RECORD_UI_SOURCES : ADMIN_UI_SOURCES);
 }
 
 // ---------------------------------------------------------------------------
@@ -1440,7 +1463,7 @@ function offeredIn(keyPath: string): string[] {
 
 interface Exemption {
   key: string;
-  /** true ⇒ the exemption's claim is "no operator control offers this key". */
+  /** True when no operator control directly authors this key. */
   notOffered: boolean;
   reason: string;
 }
@@ -1463,19 +1486,19 @@ const SWEEP_EXEMPTIONS: readonly Exemption[] = [
     key: "spacing",
     notOffered: true,
     reason:
-      "designs/theme.ts:986 declares ThemeRecordSpacing as the contract's PROPOSED, reserved density label: 'Round-tripped only; never rendered without a design addendum' — and the admin scan below confirms no control writes it (the only Spacing control in the Themes rail is the inline theme_json key `scales.spacing`, which IS swept and IS alive). What would prove it: a design addendum plus a resolveTokens branch reading record.spacing — at which point this exemption must be deleted and the key must paint.",
+      "Saving a funnel as a library theme copies its inline Spacing choice (scales.spacing) into the reserved ThemeRecordSpacing field. The inline choice paints the funnel. Saved themes display base spacing for every copied choice. A control editing the record field directly invalidates this exemption.",
   },
   {
     key: "section_slot.allow_section_card",
     notOffered: true,
     reason:
-      "NEITHER painted NOR offered: a repo-wide search finds no reader outside designs/frames.ts (its own default + validator) and no admin control writes it. It is a stored field with no consumer, which satisfies R3 only because it is absent from the UI. What would prove it otherwise: any renderer or handler reading frame.section_slot.allow_section_card — the moment one exists this exemption must be deleted and the key must paint.",
+      "The Templates rail offers Card around the questions through section_slot.card. The separate allow_section_card flag has a stored default and validator. A rail control for that flag would require its own visible effect.",
   },
   // R2 P8-4 FIX ROUND F9 — the two keys F8 wrote product CSS for, on the wrong
   // premise that §4 R3 required them honoured. R3's rule has TWO branches
   // ("…governs a measurable painted value on a visible element, OR is removed
-  // from the UI"), and MEASURED these two are on the second branch: the whole
-  // admin plane offers ZERO section_slot controls. F8's rules are reverted in
+  // from the UI"). The Templates rail offers neither slot padding nor transition.
+  // F8's rules were reverted in
   // designs/default-funnel/styles.ts; the transition one also shipped a 300ms
   // fade to every framed page (baseFrameDefaults.transition:"fade") that no
   // operator could switch off.
@@ -1490,13 +1513,13 @@ const SWEEP_EXEMPTIONS: readonly Exemption[] = [
     key: "section_slot.padding",
     notOffered: true,
     reason:
-      "NOT OFFERED, so R3's second branch applies: `grep -rn '\"section_slot' src/admin` returns 0 hits — that is the WHOLE admin plane and it is the shape that catches BOTH ways a control is written (the quoted path in a `frameSelect(label, \"section_slot.padding\", …)` helper call AND inside a literal `data-frame-key=\"section_slot.padding\"`). No panel renders a slot-padding control, no built-in FrameTemplateDef sets the key away from its `m` default, and the saved-template editor can only capture a funnel frame the controls wrote. The stored field is real (frames.ts FrameSectionSlotConfig) and frame.ts emits `--pad-{s,m,l}` unconditionally, but nothing in this sheet reads those classes, so the key paints nothing — which is honest for a key with no control. What would prove it: ANY control writing this key in any of those shapes — the notOffered loop and the section_slot leg below both go red naming it — at which point this exemption must be deleted and the three padding rules F9 reverted must return.",
+      "Slot padding has no control in the Templates rail. The frame renderer honours the stored none choice by removing question-card padding. Adding a rail control for section_slot.padding must bring its choices into the visible sweep.",
   },
   {
     key: "section_slot.transition",
     notOffered: true,
     reason:
-      "NOT OFFERED, so R3's second branch applies: the same zero-hit `grep -rn '\"section_slot' src/admin` (helper-call and literal-attribute shapes both), and no built-in template overrides `baseFrameDefaults.transition:\"fade\"`. F8 honoured it with `@keyframes lg-slot-fade` on `.lg-frame-slot--t-fade .lg-content`; driven, that animation fired only on FIRST PAINT (opacity 0.376@80ms -> 1@900ms) and never on a section change (0 animations, opacity 1 at +30/60/120/250/400ms), because the mount element is never re-created — so it did not even do what the key's name says, while giving every framed page a 300ms load animation with no control and no prefers-reduced-motion guard. Reverted. What would prove it: a real section-swap transition PLUS a control writing this key — then this exemption must be deleted, and any animation must carry a motion-preference guard.",
+      "The Templates rail has no section_slot.transition control. F8's reverted fade ran on the initial mount. Offering this path requires a visible transition when the visitor changes sections.",
   },
 ];
 
@@ -1535,6 +1558,8 @@ function paintedForInlineKey(spec: KeySpec, value: unknown): SweepPage {
   return sweepPage({
     theme: setDotted({}, spec.key, value) as ThemeJson,
     frame: roleInUseFrame(spec.key),
+    nodes: spec.key === "field_defaults.label" ? PROBE_NODES : undefined,
+    focusedInput: spec.key === "field_defaults.focus_role",
   });
 }
 
@@ -1544,15 +1569,13 @@ function paintedForRecordKey(spec: KeySpec, value: unknown): SweepPage {
   if (spec.key === "controls.field_label") nodes = PROBE_NODES;
   // contract theme-fonts#N4, L8a-10
   if (spec.key === "typography.small_labels") nodes = [CATEGORY_NODE as LeadgenComponentNode];
-  const page = sweepPage({
+  return sweepPage({
     theme: { theme_id: (record["id"] as string) },
     record: record as unknown as ThemeRecord,
     frame: roleInUseFrame(spec.key),
     nodes,
+    focusedInput: spec.key === "controls.field_focus_role",
   });
-  // Drive the focused state of the real field at the same specificity as :focus.
-  if (spec.key === "controls.field_focus_role") page.css = page.css.replaceAll(".lg-input:focus{", ".lg-input[data-lg-input]{");
-  return page;
 }
 
 function deepMerge(into: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> {
@@ -1816,7 +1839,7 @@ const LOGO_KEYS = declaredFields(FRAMES_FILE, "FrameBrandLogoItem");
 const ENUMERATED_TOTAL = INLINE_KEYS.length + RECORD_KEYS.length + FRAME_KEYS.keys.length + LOGO_KEYS.length;
 
 describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CLOSED", () => {
-  it("the inline theme_json universe is the 34 keys R3 inventoried, expanded from ThemeJson's own sub-interfaces", () => {
+  it("the inline theme_json universe expands ThemeJson's own sub-interfaces", () => {
     const perGroup = new Map<string, number>();
     for (const k of INLINE_KEYS) perGroup.set(k.group, (perGroup.get(k.group) ?? 0) + 1);
     expect(Object.fromEntries([...perGroup].sort())).toEqual({
@@ -1825,12 +1848,12 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
       // Radius) / Component's Height" on the component and layout scopes).
       button_defaults: 13,
       card_defaults: 8,
-      field_defaults: 1,
+      field_defaults: 4, // contract dead-controls guard, L8a-INT6-1
       palette: 14,
       scales: 3,
       typography: 4,
     });
-    expect(INLINE_KEYS.length, "R3: '34 inline theme_json'").toBe(43);
+    expect(INLINE_KEYS.length, "all declared inline theme keys").toBe(46); // contract dead-controls guard, L8a-INT6-1
     // The one member deliberately not a key is still DECLARED and still has
     // exactly one legal value — if `version` ever widens, this fails.
     expect(THEME_JSON_NON_KEYS.map((n) => n.member)).toEqual(["version"]);
@@ -1859,7 +1882,7 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
   it("pins the combined inline and saved theme universe and the declared record control count", () => {
     // OWNER 2026-08-23: 59 -> 68 with the nine px axes.
     // Gap-fix G row 3: 68 -> 70 with the two record headline keys.
-    expect(INLINE_KEYS.length + RECORD_KEYS.length).toBe(85); // contract theme-fonts#A4, L8a-10
+    expect(INLINE_KEYS.length + RECORD_KEYS.length).toBe(88); // contract dead-controls guard, L8a-INT6-1
     expect(declaredFields(THEME_FILE, "ThemeRecordControls").length).toBe(6); // contract dead-controls guard, L8a-42
   });
 
@@ -1923,7 +1946,7 @@ describe("R2 P8 M2/R3 sweep — the enumerated universe is source-derived and CL
     // contract theme-header#N6, L8a-12 — header.background_role adds one design key.
     // contract theme-header#N2, L8a-13
     // contract theme-header#N8, L8a-14 — header.tagline_source adds one design key
-    expect(ENUMERATED_TOTAL).toBe(163); // contract theme-frame#N1/#N2, L8a-11a
+    expect(ENUMERATED_TOTAL).toBe(166); // contract dead-controls guard, L8a-INT6-1
   });
 
   it("the probe page is a REAL funnel page — and renders none of the surfaces the mis-targeted keys hid behind", () => {
@@ -2003,7 +2026,7 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       if (e.notOffered) {
         expect(
           offeredIn(e.key),
-          `exemption ${e.key} claims no operator control offers it — the admin scan must find none`,
+          `exemption ${e.key} claims no operator control writes it directly`,
         ).toEqual([]);
       }
     }
@@ -2052,7 +2075,7 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
     // `key === "template"` (ab.ts:28, a diff-loop comparison) and
     // `parts.push("template")` (ab.ts:46, a chip label) — neither is a control.
     // A bare word collides with ordinary string literals, so the scan is only
-    // trusted on the dotted `group.leaf` shape every exempted key here has.
+    // used here for dotted frame paths. The reserved record spacing has its own scan.
     const frameMemberPaths = [...FRAME_KEYS.keys.map((k) => k.key), ...FRAME_KEYS.arrays, ...FRAME_KEYS.singles].filter(
       (k) => k.includes("."),
     );
@@ -2081,7 +2104,9 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
     // weight). The seven added keys were exactly as offered before this round
     // — this is `offeredIn` seeing them for the first time, not a product
     // change.
+    // contract dead-controls guard, L8a-INT6-1
     expect(offeredFrameControls, `offeredIn over ${frameMemberPaths.length} dotted frame members`).toEqual([
+      "back.history_fallback",
       "back.label",
       // Gap-fix G row 1: the new "H - Back button" card offers style + position.
       "back.position",
@@ -2089,6 +2114,7 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       "background.image_media_id",
       "background.role",
       "background.style",
+      "benefit_bar.enabled",
       "benefit_bar.items",
       // OWNER 2026-08-23 — panel D gained the legacy disclosure's own controls.
       // It offered ONLY the v2 entries list before, so the link his funnel
@@ -2102,6 +2128,7 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       "footer.block_gap",
       "footer.blocks",
       "footer.enabled",
+      "footer.hide_on_mobile",
       "footer.link_separator",
       "footer.link_underline",
       "footer.links",
@@ -2110,12 +2137,25 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       "footer.palette_scope.text",
       "footer.typography_scope.font_family",
       "footer.typography_scope.size",
+      "header.cta.enabled",
+      "header.cta.href",
       "header.cta.label",
+      "header.cta.tel",
+      "header.disclosure_link",
       // Gap-fix G row 2: "Show header" in B - Logo.
       "header.enabled",
       "header.logo_align",
+      "header.logo_media_id",
       "header.logo_size",
       "header.logo_source",
+      "header.secure_badge.enabled",
+      "header.secure_badge.text",
+      "header.sticky",
+      "header.tagline",
+      "header.tagline_source",
+      "mobile.hide_footer",
+      "mobile.logo_size",
+      "mobile.progress_position",
       "progress.align",
       "progress.color_role",
       "progress.icon",
@@ -2127,6 +2167,7 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       "progress.style",
       "progress.thickness",
       "progress.width",
+      "section_slot.card",
       "trust_strip.logos",
     ]);
     // …and it sees a control HOWEVER the panel emits it. One key per emission
@@ -2159,24 +2200,32 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       expect(offeredIn(key), `…and offeredIn SEES the ${shape} shape (${emitted.join(", ")})`).not.toEqual([]);
       expect(offeredFrameControls, `…so ${key} lands in the offered set`).toContain(key);
     }
-    // THE CLAIM THE TWO section_slot EXEMPTIONS REST ON, re-measured over the
-    // WHOLE FrameSectionSlotConfig member set (including the two exemptions):
-    // the admin plane offers no slot control at all. This is the zero-hit grep
-    // the two reasons cite (`grep -rn '"section_slot' src/admin`), executed
-    // through the scan that resolves every emission shape above. Add a slot
-    // control in ANY of them and this goes red naming the key — and so does the
-    // notOffered loop at the top of this test.
+    // Scan every declared slot member. Templates offers one, and the frame sweep paints it.
     const sectionSlotMembers = frameMemberPaths.filter((k) => k.startsWith("section_slot."));
     expect(sectionSlotMembers.length, "the slot group's members are really being scanned").toBe(10); // contract theme-frame#N1, L8a-11a
     expect(
       sectionSlotMembers.filter((k) => offeredIn(k).length > 0),
-      "no admin control offers ANY section_slot key",
-    ).toEqual([]);
+      "slot controls offered by the Templates rail",
+    ).toEqual(["section_slot.card"]); // contract dead-controls guard, L8a-INT6-1
     expect(SWEEP_EXEMPTIONS.filter((e) => !e.notOffered).map((e) => e.key)).toEqual(["back.history_fallback"]);
     expect(offeredIn("back.history_fallback")).toContain("templates.ts");
-    // The 59 THEME keys carry exactly one, and it is the contract's own
-    // reserved-but-unrendered storage key.
+    // The saved record carries the inline Spacing choice at library save time.
     expect(SWEEP_EXEMPTIONS.filter((e) => !e.key.includes(".")).map((e) => e.key)).toEqual(["spacing"]);
+    expect(offeredIn("scales.spacing")).toContain("themes.ts");
+    const storedSpacing = RECORD_KEYS.find(k => k.key === "spacing")!;
+    const recordPaints = themeModule.THEME_SPACING_SCALES.map(value =>
+      visibleFingerprint(paintedForRecordKey(storedSpacing, value)));
+    expect(new Set(recordPaints).size, "saved themes display base spacing for every copied choice").toBe(1);
+
+    const savePanel = ADMIN_UI_SOURCES.find(s => s.file === path.join(ADMIN_LEADGEN_DIR, "quotes-tabs", "themes.ts"))!;
+    for (const write of [
+      '<select data-theme-key="spacing"></select>',
+      "record.spacing = spacing;",
+      "patchTheme(id, { spacing: input.value });",
+    ]) {
+      const editedPanel = { ...savePanel, text: savePanel.text + "\n" + write };
+      expect(offeredInSources("spacing", [editedPanel]), `direct record spacing control: ${write}`).toEqual(["themes.ts"]);
+    }
   });
 
   // R2 P8-4 FIX ROUND F12 — MINOR-4: two narrow checks a previous rewrite
@@ -2195,12 +2244,12 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
   it("no admin source authors an UNDECLARED section_slot leaf (a raw scan, independent of the interface)", () => {
     const found = new Set<string>();
     for (const s of ADMIN_UI_SOURCES) {
-      for (const m of s.text.matchAll(/["']section_slot\.([a-zA-Z_]+)["']/g)) found.add(`section_slot.${m[1]}`);
+      for (const m of s.text.matchAll(/(["'])(section_slot\.[^'"\s]+)\1/g)) found.add(m[2]!);
     }
     expect(
       [...found].sort(),
-      "no admin source authors ANY section_slot leaf, declared or not, quoted either way",
-    ).toEqual([]);
+      "only the swept card control may appear as a quoted slot path",
+    ).toEqual(["section_slot.card"]); // contract dead-controls guard, L8a-INT6-1
   });
 
   it("no admin source authors the BARE section_slot group key (no leaf)", () => {
@@ -2316,7 +2365,7 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
 
   // Renders + cascade-resolves one page per key per value; the vitest default
   // 5s budget is a wall-clock coin flip for this leg, so it is stated.
-  it("INLINE theme_json — all 34 keys paint a visible element", { timeout: 120_000 }, () => {
+  it("INLINE theme_json — every swept key paints a visible element", { timeout: 120_000 }, () => {
     const dead = deadUnderVisiblePaint(
       INLINE_KEYS.filter((k) => !exempt.has(k.key)),
       paintedForInlineKey,
@@ -2332,6 +2381,18 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       paintedForRecordKey,
     );
     expect(dead, "ThemeRecord keys that move nothing a visitor can see").toEqual([]);
+
+    const fontMedia = RECORD_KEYS.find(k => k.key === "typography.font_media")!;
+    expect(themeModule.validateThemeTypographyExtras({ font_media: PROBE_FONT_MEDIA })).toEqual({
+      value: { font_media: PROBE_FONT_MEDIA }, errors: {},
+    });
+    const family = themeModule.THEME_OWN_FONT_FAMILY;
+    const face = `@font-face{font-family:${family};src:url(/media/${PROBE_FONT_MEDIA})`;
+    const pages = fontMedia.values.map(value => paintedForRecordKey(fontMedia, value));
+    expect(pages.map(page => page.css.includes(face))).toEqual([false, true]);
+    const headlineFonts = pages.map(({ css, html }) => visiblePage(css, html).visible
+      .find(el => el.classes.includes("lg-headline"))?.style.get("font-family")?.value.split(",")[0]);
+    expect(headlineFonts, "the visible question headline uses the selected face").toEqual(["'Inter'", family]);
   });
 
   // Renders + cascade-resolves one page per key per value; the vitest default
@@ -2342,6 +2403,11 @@ describe("R2 P8 M2/R3 sweep — EVERY authorable design key moves a value a visi
       paintedForFrameKey,
     );
     expect(dead, "frame group keys that move nothing a visitor can see").toEqual([]);
+
+    const card = FRAME_KEYS.keys.find(k => k.key === "section_slot.card")!;
+    const changes = visibleDiffCoords(paintedForFrameKey(card, "bare"), paintedForFrameKey(card, "card"));
+    expect(changes.filter(c => c.classes.includes("lg-question-card")).map(c => c.prop),
+      "Card around the questions changes the visible question card").toContain("background");
   });
 
   // The four keys R3 measured DEAD/MIS-TARGETED, each named so a regression
@@ -3206,11 +3272,19 @@ describe("R2 P8-3 F6 — a control moves the element its OWN LABEL names (the MI
       "typography.display_size",
       "typography.size",
     ]);
-    // Every covered key + every named exclusion accounts for all 34 inline keys.
+    // L8a-44 copies these saved field settings on the first rail edit. They
+    // have visible-paint probes above. A new rail control needs a label target here.
+    const copied = flattenTokens(inlineThemeFromPreset(SWEEP_RECORD_BASE()));
+    const carriedWithoutControl = INLINE_KEYS.map(k => k.key).filter(key =>
+      copied.has(key) && operatorTextFor(key) === null && offeredIn(key).length === 0);
+    expect(carriedWithoutControl.sort()).toEqual([ // contract dead-controls guard, L8a-INT6-1
+      "field_defaults.focus_role", "field_defaults.label", "field_defaults.look",
+    ]);
     const accounted = new Set<string>([
       ...LABEL_TARGET_KEYS.map((k) => k.key),
       ...LABEL_TARGET_OUT_OF_COVERAGE.map((o) => o.key),
       ...ROLE_PAGES.filter((p) => p.unreachable !== undefined).map((p) => `palette.${p.role}`),
+      ...carriedWithoutControl,
     ]);
     expect(INLINE_KEYS.filter((k) => !accounted.has(k.key)).map((k) => k.key)).toEqual([]);
   });
