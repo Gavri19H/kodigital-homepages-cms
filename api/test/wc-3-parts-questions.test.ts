@@ -1,12 +1,14 @@
 // WC-3: walk-critical lane-3 parts-questions rows, driven on the walk / walk-fit records copied
 // verbatim from the production snapshot (F/prod-snapshot-3 leadgen_sections, quotes 16 walk and 17 walkfit).
 import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
+import { runInNewContext, Script } from "node:vm";
 import { afterEach, expect, it, vi } from "vitest";
+import { dynInspectorGroups } from "../src/admin/leadgen/dynamic/slots";
 import * as engine from "../src/admin/leadgen/inspector/engine";
 import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
 import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
-import type { LeadgenComponentNode, LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
+import { validateSectionContent, type LeadgenComponentNode, type LeadgenSectionContent } from "../src/public/leadgen/components/content-schema";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 
 type SectionRow = Partial<Omit<StudioSectionView, "content" | "address_validation_enabled">> & {
@@ -14,7 +16,7 @@ type SectionRow = Partial<Omit<StudioSectionView, "content" | "address_validatio
 };
 const sections: SectionRow[] = JSON.parse(readFileSync(new URL("./fixtures/wc-3-walk-sections.json", import.meta.url), "utf8"));
 const realInspector = engine.renderInspectorV2;
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function find(nodes: LeadgenComponentNode[], field: string): LeadgenComponentNode | undefined {
   for (const node of nodes) {
@@ -176,4 +178,95 @@ it("Walk 40: Longest answer shows the stored 200, saves untouched, and an edit w
   delete (copy.part.props as Record<string, unknown>).maxLen;
   expect(ui.collect()).toEqual({ changed: true, record: copy.part });
   expect(ui.contentJson()).toBe(JSON.stringify(copy.content));
+});
+
+// ---- Pictures and icons on the answers: Place / Size (Choice Walk 01, Multi-select Walk 07) ----
+const mediaCases = [
+  ["part-choice", 84, "motivation"],
+  ["part-multi-select", 91, "stressSymptoms"],
+] as const;
+type Media = { place?: string; size?: string; bleed?: boolean };
+
+it.each(mediaCases)("%s: Place and Size are bound to the answer_media editor", entry => {
+  const place = `${entry}/style/pictures-and-icons-on-the-answers/place`;
+  const size = `${entry}/style/pictures-and-icons-on-the-answers/size`;
+  expect(pending.has(place)).toBe(false);
+  expect(pending.has(size)).toBe(false);
+  expect(bindings[place]).toMatchObject({
+    kind: "widget", widget: "dyn-group", config: { groupKey: "answer_media" }, owns: ["props.dyn.answer_media"],
+  });
+  expect(bindings[place].covers).toContain(size);
+});
+
+// The new editor with the real Studio answer_media group script (dynamic/l2/media.ts), as fbc-3-21 does.
+type Inspector = Client & { select(node: LeadgenComponentNode): void; studio?: unknown };
+function openInspector({ row, part }: ReturnType<typeof copyPart>, entry: string) {
+  // The served Studio registers every dynamic lane (setup-dyn-lanes.ts turns them off by default in tests).
+  // These cases run last in this file: the full-Studio cases above keep the default.
+  vi.stubGlobal("__LG_DYN_LANES_OFF__", false);
+  ensureDynamicRegistered();
+  const group = dynInspectorGroups().find(item => item.key === "answer_media")!;
+  const html = engine.renderInspectorV2({ sectionPublicId: row.public_id, quoteId: null, live: true }, { entries: [entry] });
+  const document = miniDocument(`<html><body>${html}</body></html>`);
+  const groups: Record<string, unknown> = {};
+  const state = { public_id: row.public_id, content: { components: [part] }, continue_mode: "button" };
+  const context = {
+    document, selectedNode: () => part, state, CHOICE_EMOJI_PALETTE: [], openMediaPicker() {},
+    window: { __LG_STUDIO_DYN__: { _groups: groups, group: (key: string, editor: unknown) => { groups[key] = editor; } } },
+  };
+  const inspector = new Script(`(function () { ${group.script} }());\n${engine.inspectorClientScript()}\nwindow.__LG_INSPECTOR__`)
+    .runInNewContext(context) as Inspector;
+  Object.assign(inspector, { studio: { selected: () => part, state: () => state, on() {} } });
+  inspector.select(part);
+  const control = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!;
+  return {
+    control,
+    collect: () => inspector.collect(part),
+    paths: () => inspector.changes().map(change => change.path),
+  };
+}
+
+it.each(mediaCases)("%s on section %i (%s): shows the stored left / Medium, saves untouched, edits write only answer_media", (entry, id, field) => {
+  const placeId = `${entry}/style/pictures-and-icons-on-the-answers/place`;
+  const sizeId = `${entry}/style/pictures-and-icons-on-the-answers/size`;
+  const copy = copyPart(id, field);
+  const saved = JSON.stringify(copy.part);
+  const expected: LeadgenComponentNode = JSON.parse(saved);
+  const media = (expected.props!.dyn as { answer_media: Media }).answer_media;
+  const ui = openInspector(copy, entry);
+  const radios = ui.control(placeId).querySelectorAll('[data-l2="media-place"]');
+  expect(radios.filter(radio => radio.checked).map(radio => radio.value)).toEqual(["left"]);
+  const chips = ui.control(sizeId).querySelectorAll("[data-insp-option]");
+  expect(chips.map(chip => chip.getAttribute("data-insp-option"))).toEqual(["Small", "Medium", "Large", "Extra large"]);
+  expect(chips.filter(chip => chip.getAttribute("aria-pressed") === "true").map(chip => chip.getAttribute("data-insp-option")))
+    .toEqual(["Medium"]);
+  const untouched = ui.collect();
+  expect(untouched.changed).toBe(false);
+  expect(JSON.stringify(untouched.record)).toBe(saved);
+  expect(ui.paths()).toEqual([]);
+
+  chips[2]!.click();
+  media.size = "l";
+  expect(ui.collect()).toEqual({ changed: true, record: expected });
+  expect(ui.paths()).toEqual(["props.dyn.answer_media"]);
+
+  const right = radios.find(radio => radio.value === "right")!;
+  for (const radio of radios) radio.checked = radio === right;
+  right.fire("input");
+  right.fire("change");
+  media.place = "right";
+  expect(ui.collect()).toEqual({ changed: true, record: expected });
+  expect(ui.paths()).toEqual(["props.dyn.answer_media"]);
+  // The edge switch drawn in its own row drives the same editor.
+  const edge = ui.control(`${entry}/style/pictures-and-icons-on-the-answers/picture-reaches-the-card-edge`)
+    .querySelector('input[type="checkbox"]')!;
+  expect(edge.checked).toBe(false);
+  edge.checked = true;
+  edge.fire("change");
+  media.bleed = true;
+  expect(ui.collect()).toEqual({ changed: true, record: expected });
+  expect(ui.paths()).toEqual(["props.dyn.answer_media"]);
+  const content: LeadgenSectionContent = JSON.parse(copy.row.content_json);
+  content.components = content.components.map(node => node.question_id === expected.question_id ? ui.collect().record : node);
+  expect(validateSectionContent(content).errors).toEqual([]);
 });

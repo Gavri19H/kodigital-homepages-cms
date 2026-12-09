@@ -28,11 +28,17 @@ const afterAnswer = control("after-an-answer");
 const mapping = control("where-the-answer-goes");
 const unitPair = control("units-for-these-answers/units");
 const answers = control("content/answers");
+const mediaPlace = control("pictures-and-icons-on-the-answers/place");
+const mediaRows = [mediaPlace, control("pictures-and-icons-on-the-answers/size"), control("picture-reaches-the-card-edge")];
 const bindings: Record<ControlId, Binding> = {
   ...std(entry),
   // WC-3: Studio's answer rows plus the catalogue's "Clears the others" column (only_this.values).
   [answers]: {
     kind: "widget", widget: "answers-table", covers: [answers], owns: ["choices", "props.dyn.only_this"], config: { use: "multi" },
+  },
+  // WC-3. The Studio answer_media editor (dynamic/l2/media.ts) saves place, size, edge and answer items together.
+  [mediaPlace]: {
+    kind: "widget", widget: "dyn-group", config: { groupKey: "answer_media" }, owns: ["props.dyn.answer_media"], covers: mediaRows,
   },
   [control("least-picks")]: existing("props.min", "ui-section-studio.ts:10706", { absentOption: "", number: { min: 0, step: 1 } }),
   [control("most-picks")]: existing("props.max", "ui-section-studio.ts:10706", { absentOption: "", number: { min: 0, step: 1 } }),
@@ -118,7 +124,6 @@ const bindings: Record<ControlId, Binding> = {
 };
 
 const units = "NEEDS: units widget row placement for choice_units so this field can use the unit pair editor’s draft.";
-const media = "NEEDS: a widget over the answer_media group. Multi-select requires a media item, placement and size together.";
 const reveal = "NEEDS: K5a-05/K5a-06 choice reveal editor. All together must clear the saved gap and the empty limit group. The gap starts at 0.1 seconds on new parts.";
 const afterRow = "NEEDS: L1-G3-11 to connect this catalogue row to the corresponding record-based field in the After an answer editor.";
 
@@ -140,9 +145,6 @@ export const part: EntrySpecPart = {
     [control("picked-answer-colour")]: "NEEDS: a theme-role override consumed by selected Multi-select cards. The buttonBackground override paints answer buttons.",
     [control("question-label-on-the-page")]: "NEEDS: a separate catalogue row wired to the label field in the On phones layout editor, including removal of the last choice_look setting.",
     [control("show-each-answer-s-small-line-under-its-label")]: "NEEDS: Multi-select subtitle visibility. Cards always draw a saved subtitle and choice_look.subtitles is restricted to ButtonAnswerGroup.",
-    [control("pictures-and-icons-on-the-answers/place")]: media,
-    [control("pictures-and-icons-on-the-answers/size")]: media,
-    [control("picture-reaches-the-card-edge")]: media,
     [control("icon-colour")]: "NEEDS: a Multi-select icon colour role consumed by the renderer. The current iconColor override applies to native icon and picture grids.",
     [control("answer-text-colour")]: "NEEDS: a theme-role picker that replaces a saved choice_text.text_color_hex when the operator selects a role.",
     [control("more-style/height")]: "NEEDS: canvas drag measurement for the Custom height option.",
