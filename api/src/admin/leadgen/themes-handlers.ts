@@ -198,7 +198,7 @@ function mergeThemeDyn(
 // Validate a create/update BODY (id is assigned/kept separately — never part
 // of the body). On update, validate the merged base theme and only the dynamic
 // groups supplied by this caller. Other groups keep their stored values.
-function validateThemeBody(
+export function validateThemeBody(
   body: unknown,
   current?: ThemeRecord & ThemeRecordDyn,
 ): { value: (Omit<ThemeRecord, "id"> & ThemeRecordDyn) | null; errors: FieldErrors } {
@@ -650,14 +650,13 @@ export async function updateThemeHandler(c: AdminContext): Promise<Response> {
   if (value === null) return c.json({ error: "Validation failed", fields: errors }, 400);
 
   const record: ThemeRecord = { id, ...value };
-  // v3.1 §10.4/§12 (fix round 2): only a REAL content change invalidates
-  // downstream caches — a byte-identical PATCH (re-saving the same values)
-  // is a no-op save, the SAME discipline the funnel/variant PUT no-op-save
-  // guards already apply (frame-handlers.ts / quotes-handlers.ts).
-  const changed = JSON.stringify(current) !== JSON.stringify(record);
+  if (JSON.stringify(current) === JSON.stringify(record)) {
+    return c.json({ item: current, items: Object.values(existing) });
+  }
+
   const next = { ...existing, [id]: record };
   await writeThemeRecords(c.env.CACHE, next);
-  const warning = changed ? await refreshThemeConsumers(c, id, "leadgen.theme.update") : null;
+  const warning = await refreshThemeConsumers(c, id, "leadgen.theme.update");
   const payload: Record<string, unknown> = { item: record, items: Object.values(next) };
   if (warning !== null) payload["cache_refresh_warning"] = warning;
   return c.json(payload);
