@@ -258,3 +258,21 @@ export async function resolveCheckoutOffer(
   }, nowSec);
   return { status: 200, body: { ...projection, arm: choice.arm, ticket } } as const;
 }
+
+// The test-link handler has already validated that the offer is active.
+export async function quoteCanReachOffer(db: D1Database, quoteId: number, offer: string): Promise<boolean> {
+  if (await quoteHasCheckout(db, quoteId, { offer })) return true;
+
+  // A copied quote can use another quote's auction. Even a zero-share member can be forced.
+  const { results } = await db.prepare(`
+    SELECT a.public_id AS auction
+    FROM leadgen_dyn_auction_members m
+    JOIN leadgen_auctions a ON a.id = m.auction_id
+    JOIN leadgen_dyn_product_offers o ON o.id = m.product_offer_id
+    WHERE o.public_id = ? AND o.status = 'active' AND a.status = 'active'
+  `).bind(offer).all<{ auction: string }>();
+  for (const { auction } of results) {
+    if (await quoteHasCheckout(db, quoteId, { auction })) return true;
+  }
+  return false;
+}

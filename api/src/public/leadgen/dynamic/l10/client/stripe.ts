@@ -1,7 +1,7 @@
 import { formattedAmount, majorAmount } from "./money";
 import type { PaymentHost } from "../../client/hooks";
 import {
-  PAY_RETURN, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, runtime, STRIPE_JS_URL,
+  PAY_RETURN, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, currentAccount, runtime, STRIPE_JS_URL,
   type Checkout, type PaymentSuccessExtra, type SavedAttempt, type StripeBankReturn, type StripeReceipt, type StripeServices,
 } from "./common";
 
@@ -542,9 +542,15 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
       card.on("loaderror", () => loadFailed());
       card.mount(ui.payment);
       if (!awaitingRetry) showMethods();
-      if (!checkedHold && !selection.use_fallback) {
+      if (authenticated && !checkedHold && !selection.use_fallback) {
         checkedHold = true;
         const section = ctx.engine.current();
+        const carrier = currentAccount();
+        if (carrier && "then" in carrier) {
+          // The register cell bounds this promise. The status read gets its own full deadline.
+          const account = await carrier;
+          if (!account?.accessToken || account !== currentAccount() || !ctx.active() || ctx.engine.current() !== section) return;
+        }
         const token = accountToken();
         void statusData(ctx, token, 3000).then(data => {
           const hold = data?.pendingPayproOrder;
