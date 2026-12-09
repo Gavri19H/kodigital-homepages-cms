@@ -2735,8 +2735,8 @@ interface SectionUsageRow {
   position: number | null; // Detached pop-ups have no page position (D5).
 }
 
-// GET /usage and the DELETE conflict share these rows. Keep each variant and
-// shared-page placement, then add one row per quote used only through settings.
+// GET /usage and the DELETE conflict share these rows. Keep quote-wide triggers
+// alongside variant placements unless a shared placement already covers the quote.
 async function readSectionUsageRows(db: D1Database, section: LeadgenSectionRow): Promise<SectionUsageRow[]> {
   const placements = `SELECT DISTINCT q.id AS quote_id, q.public_id AS quote_public_id, q.quote_name, q.status AS quote_status,
               f.public_id AS funnel_public_id, f.funnel_name,
@@ -2753,8 +2753,10 @@ async function readSectionUsageRows(db: D1Database, section: LeadgenSectionRow):
               NULL AS variant_public_id, NULL AS variant_label, NULL AS variant_status,
               fvs.position
        FROM leadgen_funnel_variant_sections fvs
-       JOIN leadgen_quotes q ON q.id = fvs.quote_id
-       WHERE fvs.section_id = ?1 AND fvs.quote_id IS NOT NULL`;
+       LEFT JOIN leadgen_funnel_pages p ON p.id = fvs.page_id AND p.quote_id IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM leadgen_funnel_page_slots slot WHERE slot.page_id = p.id)
+       JOIN leadgen_quotes q ON q.id IN (fvs.quote_id, p.quote_id)
+       WHERE fvs.section_id = ?1`;
   const usageSql = "dyn_json" in section
     ? "WITH placements AS (" + placements + `)
        SELECT * FROM placements
@@ -2763,7 +2765,7 @@ async function readSectionUsageRows(db: D1Database, section: LeadgenSectionRow):
               NULL AS funnel_public_id, NULL AS funnel_name,
               NULL AS variant_public_id, NULL AS variant_label, NULL AS variant_status, NULL AS position
        FROM leadgen_quotes q
-       WHERE q.id IN (` + SECTION_SETTINGS_QUOTE_IDS_SQL + " EXCEPT SELECT quote_id FROM placements)"
+       WHERE q.id IN (` + SECTION_SETTINGS_QUOTE_IDS_SQL + " EXCEPT SELECT quote_id FROM placements WHERE variant_public_id IS NULL)"
     : placements;
   const usage = await db.prepare(usageSql + " ORDER BY quote_name ASC, variant_label ASC, position ASC")
     .bind(section.id)
