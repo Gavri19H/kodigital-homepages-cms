@@ -86,6 +86,13 @@
 import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
+import { inspectorClientScript, renderInspectorV2 } from "./inspector/engine";
+import type { InspectorContext, StudioModule } from "./inspector/types";
+import { module as outline } from "./studio/outline";
+import { module as addPart } from "./studio/add-part";
+import { module as libraryBox } from "./studio/library-box";
+import { module as preview } from "./studio/preview";
+import { module as play } from "./studio/play";
 import type { RuleBuilderField } from "./rule-fields";
 import {
   COMPONENT_CATALOG,
@@ -3835,6 +3842,8 @@ export function initialIssueCount(content: LeadgenSectionContent): number {
 // the page shell and appends the #lg-section-data blob it owns).
 // ---------------------------------------------------------------------------
 
+const studioModules: readonly StudioModule[] = [outline, addPart, libraryBox, preview, play];
+
 export function renderSectionStudio(
   view: StudioSectionView,
   summary: StudioMappingSummary,
@@ -3845,6 +3854,7 @@ export function renderSectionStudio(
   // false hides the picker's "Generate with AI" affordance (§8.4).
   aiImageAvailable = false,
   ruleFields: readonly RuleBuilderField[] = [],
+  inspector?: InspectorContext,
 ): string {
   ensureDynamicRegistered();
   const dyn = studioDynClient();
@@ -3854,8 +3864,19 @@ export function renderSectionStudio(
   // I-F3: buttons visitors don't see are painted (faded) only when a lane can
   // give a ContinueButton an action — see studioDynEditsButtons.
   const editsButtons = studioDynEditsButtons();
-  studioPageScript = dyn || hasPartTiles || hasRuleFields ? SECTION_STUDIO_SCRIPT(dyn, hasPartTiles, hasRuleFields, editsButtons) : BASE_STUDIO_SCRIPT;
+  studioPageScript = inspector || dyn || hasPartTiles || hasRuleFields
+    ? SECTION_STUDIO_SCRIPT(dyn, hasPartTiles, hasRuleFields, editsButtons, inspector) : BASE_STUDIO_SCRIPT;
   const design = getFunnelDesign(null);
+  const legacy = renderStudioInspector(design, view.public_id);
+  const inspectorHtml = inspector
+    ? `<div data-insp-legacy hidden>${legacy}</div>${renderInspectorV2(inspector) || '<div data-insp-root></div>'}` : legacy;
+  function modulesIn(region: StudioModule["region"]): string {
+    if (!inspector) return "";
+    return studioModules.filter(mod => mod.region === region).map(mod =>
+      `<div data-studio-module-region="${region}" data-studio-module="${escapeHtml(mod.key)}">${mod.html(inspector)}</div>`
+    ).join("");
+  }
+  const moduleStyles = inspector ? `<style data-studio-modules>${studioModules.map(mod => mod.css).join("\n")}</style>` : "";
   // §8.8 key-missing warning banner: SSR'd hidden; the island shows it ONLY
   // when the tree carries a Maps-enabled component AND no browser key is
   // configured (the exact no-op contract copy). Key state rides as a data
@@ -3878,21 +3899,21 @@ export function renderSectionStudio(
   // wrapper spans top bar + strip + editor grid + drawer + pickers so
   // out-of-grid chrome (e.g. the strip's `.studio-hidden-show` link) is covered
   // too.
-  return `<div class="studio-root">${renderStudioTopBar(view, summary, statusPillHtml, initialIssueCount(view.content))}
+  return `<div class="studio-root">${renderStudioTopBar(view, summary, statusPillHtml, initialIssueCount(view.content))}${modulesIn("top")}
 ${renderStudioSettings(view, mapsKeyConfigured)}
 ${mapsBanner}
 ${mapsJobRiskBanner}
 <div class="lg-editor-grid studio-grid">
-  <div class="card studio-cell-library">${renderStudioLibrary(design, view.content)}</div>
-  <div class="card studio-cell-canvas">${renderStudioCanvas(view.content, design, { headline_text: view.headline_text, subheadline_text: view.subheadline_text, ...(editsButtons ? { studio_hidden_buttons: true } : {}) })}</div>
-  <div class="card studio-cell-inspector">${renderStudioInspector(design, view.public_id)}</div>
+  <div class="card studio-cell-library">${modulesIn("left")}${renderStudioLibrary(design, view.content)}</div>
+  <div class="card studio-cell-canvas">${modulesIn("canvas")}${renderStudioCanvas(view.content, design, { headline_text: view.headline_text, subheadline_text: view.subheadline_text, ...(editsButtons ? { studio_hidden_buttons: true } : {}) })}</div>
+  <div class="card studio-cell-inspector">${inspectorHtml}</div>
 </div>
 ${renderStudioDrawer(summary, answerMapCount, view.public_id)}
 ${renderStudioMediaPicker(aiImageAvailable)}
 ${renderNewSharedValueModal()}
 ${renderNoOffersConfirmModal()}
 ${renderStudioSeedData(tileMeta, ruleFields)}
-${renderThemesOverlay()}</div>`;
+${renderThemesOverlay()}${moduleStyles}</div>`;
 }
 
 // R5 D6 (register S4-A11, golden :627-721): the Themes manager opens as an
@@ -4527,7 +4548,52 @@ const STUDIO_HIDDEN_BUTTON_CANVAS = `
     return globalThis.fetch(url, init);
   }`;
 
-const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPartTiles = false, hasRuleFields = false, editsButtons = false): string => `
+function studioInspectorClient(): string {
+  return `
+  ${inspectorClientScript()}
+  var inspectorApi = window.__LG_INSPECTOR__ || (window.__LG_INSPECTOR__ = {});
+  var studioListeners = Object.create(null);
+  function emitStudioEvent(event, detail) {
+    (studioListeners[event] || []).forEach(function (fn) {
+      try { fn(detail); } catch (err) { console.error('Studio event', event, err); }
+    });
+  }
+  inspectorApi.studio = {
+    state: function () { return { content: state.content, public_id: state.public_id, answer_maps: state.answer_maps }; },
+    selected: selectedNode,
+    select: selectComponent,
+    insert: function (type, target, childTypes, defaultProps) {
+      if (target.where === 'after' || target.where === 'before') {
+        return insertRelative(target.ref, target.where, type, childTypes, defaultProps);
+      }
+      if (target.where === 'inside' && target.ref) { return addComponentAt(type, target.ref, null, childTypes, defaultProps); }
+      if (target.where === 'end') { return addComponentAt(type, null, null, childTypes, defaultProps); }
+      return null;
+    },
+    remove: deleteSelectedWithUndo,
+    afterModelChange: afterModelChange,
+    issues: computeIssues,
+    on: function (event, fn) {
+      if (!studioListeners[event]) { studioListeners[event] = []; }
+      studioListeners[event].push(fn);
+    }
+  };
+  var studioBooted = false;
+  var studioModulesByKey = Object.create(null);
+  function mountStudioModule(key) {
+    var root = document.querySelector('[data-studio-module="' + key + '"]');
+    if (root) { studioModulesByKey[key].mount(root, inspectorApi.studio); }
+  }
+  inspectorApi.module = function (key, impl) {
+    if (key in studioModulesByKey) { return; }
+    studioModulesByKey[key] = impl;
+    if (studioBooted) { mountStudioModule(key); }
+  };
+  ${studioModules.map(mod => mod.script).join("\n;\n")}
+`.replace(/<\/script/gi, "<\\/script");
+}
+
+const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPartTiles = false, hasRuleFields = false, editsButtons = false, inspector?: InspectorContext): string => `
 (function () {
   var dataEl = document.getElementById('lg-section-data');
   if (!dataEl) { return; }
@@ -4537,7 +4603,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   if (!state.answer_maps) { state.answer_maps = []; }
   if (!state.selected_offers) { state.selected_offers = []; }
   if (!state.offer_values) { state.offer_values = []; }
-  if (state.design_overrides === undefined || typeof state.design_overrides !== 'object') { state.design_overrides = state.design_overrides || null; }${dyn?.script ?? ""}${hasPartTiles ? STUDIO_DYN_CANVAS_TARGETS : ""}
+  if (state.design_overrides === undefined || typeof state.design_overrides !== 'object') { state.design_overrides = state.design_overrides || null; }${dyn?.script ?? ""}${inspector ? studioInspectorClient() : ""}${hasPartTiles ? STUDIO_DYN_CANVAS_TARGETS : ""}
 
   var componentSeeds = {};
   var seedEl = document.getElementById('lg-component-seeds');
@@ -4619,7 +4685,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     var el = document.querySelector('[data-studio-dirty-indicator]');
     if (el) { el.setAttribute('data-dirty', dirty ? 'true' : 'false'); }
   }
-  function markDirty() { dirty = true; renderDirtyIndicator(); }
+  function markDirty() { dirty = true; renderDirtyIndicator();${inspector ? " emitStudioEvent('change');" : ""} }
   // §4.2 "On answer" segmented — ES5 mirror of the golden's seg() helper
   // (golden :741-745); the SSR-side segStyle() in the TS module sources the
   // identical literals from studio-tokens.ts (Gate-1b traceability at the
@@ -9635,7 +9701,9 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     populateInspector(true);
     renderInspectorMapping();
     renderScopeHeader();
-    updateCanvasToolbar();
+    updateCanvasToolbar();${inspector ? `
+    if (inspectorApi.select) { inspectorApi.select(selectedNode()); }
+    emitStudioEvent('select', { qid: selectedQuestionId });` : ""}
   }
   // §6.2/§6.4 per-choice selection: clicking a card/button selects the CHOICE;
   // the inspector simultaneously opens the Choices tab scrolled to that row.
@@ -20259,7 +20327,15 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     return true;
   }
   // --- Save (POST create / PATCH update) — the UNCHANGED old-island body shape ------------
-  function collectSection() {${dyn ? "\n    var dynFields = collectDynGroups(selectedNode());" : ""}
+  function collectSection() {${inspector ? `
+    var node = selectedNode();
+    if (node && inspectorApi.collect) {
+      var collected = inspectorApi.collect(node);
+      if (collected.changed) {
+        var ref = findRef(node.question_id);
+        ref.list[ref.index] = collected.record;
+      }
+    }` : ""}${dyn ? "\n    var dynFields = collectDynGroups(selectedNode());" : ""}
     // v3.1 audit-round G FIX 3b: §5.3-style save rewrite — migrate the legacy
     // props.helper_text to the canonical props.helper (contract §8.1/§11.3),
     // deleting the legacy key when writing the new one. With the load-fallback
@@ -20648,7 +20724,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
         body: JSON.stringify(collectSection())
       }).then(function (r) {
-        return r.json().then(function (j) { return { ok: r.ok, body: j }; });
+        return r.json().then(function (j) { return { ok: r.ok,${inspector ? " status: r.status," : ""} body: j }; });
       }).then(function (res) {
         saveBtn.disabled = false;
         if (!res.ok) {
@@ -20656,7 +20732,8 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
           // FIX 5 / R4a E3-NEW-3: server-side FIELD errors route inline
           // where a control matches (400 body: { error, fields }), PLUS
           // their message text in the problems list.
-          routeSaveFieldErrors(res.body && res.body.fields);
+          routeSaveFieldErrors(res.body && res.body.fields);${inspector ? `
+          emitStudioEvent('save-refused', { status: res.status, error: (res.body && res.body.error) || 'Save failed', fields: res.body && res.body.fields });` : ""}
           return;
         }
         dirty = false;${dyn ? "\n        rememberDynSection(res.body);" : ""}
@@ -20666,7 +20743,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
         // R4a E3-NEW-1: a first save that MINTS the public_id must be
         // idempotent from here on — a second Save click (before any
         // navigation) PATCHes, never double-POSTs.
-        if (isNew && res.body && res.body.public_id) { state.public_id = res.body.public_id; }
+        if (isNew && res.body && res.body.public_id) { state.public_id = res.body.public_id; }${inspector ? "\n        emitStudioEvent('saved', { body: res.body });" : ""}
         // §6.1.3: the history is per open editor and cleared on Save.
         historyReset();
         // R4a S3-10 (belt-and-braces): the offers panel/zero-offers warning
@@ -20818,7 +20895,9 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   // quote activation preflight's "Open Section Mapping" link) opens the
   // mapping drawer tab directly.
   if (window.location.hash === '#mapping') { setDrawerTab('mapping'); }
-  runPreview();
+  runPreview();${inspector ? `
+  studioBooted = true;
+  Object.keys(studioModulesByKey).forEach(mountStudioModule);` : ""}
 }());
 `;
 
