@@ -233,7 +233,11 @@ function sampleForType(type: string, mapKey: string, entry: string): Sample {
     const stored = readPath(node, path);
     if (value === true) {
       if (stored == null || stored === false) {
-        const initial = readPath({ props: ADD_PART_TYPES[entry]?.defaultProps }, path);
+        const tile = ADD_PART_TYPES[entry];
+        const defaults = tile?.defaultProps;
+        // The tile may supply siblings required by its discriminator, such as the icon list's body text role.
+        if (tile?.type === type && defaults) node.props = { ...defaults, ...node.props };
+        const initial = readPath({ props: defaults }, path);
         node = withValue(node, path, initial == null || initial === false ? true : initial);
         // studio/add-part.ts:457–463 fills the required right picture after the operator picks it.
         if (entry === "part-beforeafter" && path === "props.dyn.compare") {

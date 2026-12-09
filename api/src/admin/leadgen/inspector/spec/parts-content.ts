@@ -12,6 +12,7 @@ const entries = [
   "part-picture",
   "part-beforeafter",
   "part-table",
+  "part-divider",
   "part-iconlist",
   "part-trust",
   "part-legal",
@@ -68,17 +69,24 @@ function statField(id: string): ScalarBinding {
 
 const picture = "part-picture";
 const beforeAfter = "part-beforeafter";
+const table = "part-table";
+const divider = "part-divider";
+const iconList = "part-iconlist";
 
-function imageKey(id: string): ScalarBinding {
+function partKey(id: string, type: string): ScalarBinding {
   const key = ALL_KEYS.find(def => def.id === id);
-  if (!key || (key.record !== "part" && key.record !== "part-type:ImageBlock")) {
-    throw new Error("Expected a picture or comparison key for " + id);
+  if (!key || (key.record !== "part" && key.record !== "part-type:" + type)) {
+    throw new Error("Expected a part key for " + type + " at " + id);
   }
   return {
     kind: "scalar", owner: "part", path: key.path, key: key.id,
     ...(key.record !== "part" && { forTypes: [key.record.slice("part-type:".length)] }),
     ...(key.drawnStart !== undefined && { seed: "drawn" }),
   };
+}
+
+function imageKey(id: string): ScalarBinding {
+  return partKey(id, "ImageBlock");
 }
 
 function imageField(path: string, options: Partial<ScalarBinding> = {}): ScalarBinding {
@@ -118,6 +126,10 @@ function compareChips(side: "left" | "right"): WidgetBinding {
     config: { mode: "values", path, max: COMPARE_CHIPS, row: "text" }, owns: [path, "props.dyn.compare.spans"],
   };
 }
+
+const columnHeadings = table + "/content/column-headings";
+const columnsPath = partKey("K6b-14", "Table").path;
+const dividerKind = divider + "/content/kind";
 
 const bindings: Record<ControlId, Binding> = {
   ...headlineBindings("part-headline", "Theme: Text"),
@@ -251,6 +263,65 @@ const bindings: Record<ControlId, Binding> = {
       { option: "Wiggles until first touch", stored: "wiggles_until_first_touch" },
     ],
   },
+  ...std(table),
+  // table/model.ts:29–39,68–87. The label column counts toward the stored width.
+  [columnHeadings]: {
+    kind: "widget", owner: "part", widget: "list", covers: [columnHeadings], owns: [columnsPath],
+    config: { mode: "values", path: columnsPath, max: 5, row: "text" },
+  },
+  // table/model.ts:119–137 accepts these explicit styles. Their KeyDefs seed newly added Tables.
+  [table + "/style/look"]: {
+    ...partKey("K6b-16", "Table"), valueMap: [
+      { option: "Lines", stored: "lines" }, { option: "Striped", stored: "striped" }, { option: "Card", stored: "card" },
+    ],
+  },
+  [table + "/style/text-size"]: {
+    ...partKey("K6b-32", "Table"), valueMap: [{ option: "Small", stored: "small" }, { option: "Medium", stored: "medium" }],
+  },
+  [table + "/style/alignment"]: {
+    ...partKey("K6b-33", "Table"), valueMap: [{ option: "Left", stored: "left" }, { option: "Centre", stored: "centre" }],
+  },
+  [table + "/animation/rows-appear"]: {
+    ...partKey("K6b-17", "Table"), absentOption: "All at once", valueMap: [{ option: "One by one", stored: "one_by_one" }],
+  },
+  ...std(divider),
+  // content-schema.ts:1783,2029–2032 and presets.ts:5622–5635. An explicit gap and a missing variant draw empty space.
+  [dividerKind]: {
+    kind: "scalar", owner: "part", path: "props.variant", key: "existing:props.variant", absentOption: "Empty space",
+    valueMap: [{ option: "Divider line", stored: "line" }, { option: "Empty space", stored: "gap" }],
+  },
+  // content-schema.ts:1755,2030 and presets.ts:5301–5310. Missing size draws medium. Keep an explicit legacy "m" untouched.
+  [divider + "/style/height"]: {
+    kind: "scalar", owner: "part", path: "props.size", key: "existing:props.size", absentOption: "Medium",
+    valueMap: [
+      { option: "Extra small", stored: "xs" }, { option: "Small", stored: "s" },
+      { option: "Large", stored: "l" }, { option: "Extra large", stored: "xl" },
+    ],
+  },
+  // l5/motion-option.ts:13,34–44 projects this setting only for the line variant.
+  [divider + "/animation/line-draws-in"]: {
+    ...partKey("K7b-04", "Spacer"), showIf: { control: dividerKind, equals: ["Divider line"] }, absentOption: "No",
+    valueMap: [
+      { option: "No", stored: "no" }, { option: "From the left", stored: "left" }, { option: "From the centre", stored: "centre" },
+    ],
+  },
+  ...std(iconList),
+  // l3/options.ts:769–792 reads these fields from a body TextBlock's existing icon_list group.
+  [iconList + "/style/columns-on-phones"]: {
+    ...partKey("K6b-18", "TextBlock"), valueMap: [{ option: "1", stored: 1 }, { option: "2", stored: 2 }],
+  },
+  [iconList + "/style/icon-size"]: {
+    ...partKey("K6b-19", "TextBlock"), absentOption: "Medium", valueMap: [
+      { option: "Small", stored: "small" }, { option: "Medium", stored: "medium" }, { option: "Large", stored: "large" },
+    ],
+  },
+  [iconList + "/style/icon-colour"]: {
+    ...partKey("K6b-23", "TextBlock"), colour: "theme-role", absentOption: "Theme: Success",
+  },
+  [iconList + "/animation/ticks"]: {
+    ...partKey("K6b-20", "TextBlock"), absentOption: "Shown",
+    valueMap: [{ option: "Shown", stored: "shown" }, { option: "Tick in one by one", stored: "tick_one_one" }],
+  },
   "part-older/content/older-types-and-what-each-holds": {
     kind: "readonly", source: "computed", describe: "older-summary",
   },
@@ -283,7 +354,9 @@ function headlinePending(entry: string): Record<ControlId, string> {
 function placementAndLooksPending(entry: string): Record<ControlId, string> {
   return {
     [`${entry}/content/advanced/saved-looks`]: "NEEDS: L1-G4-2. Studio handlers for applying and saving a part look.",
-    [`${entry}/style/more-placement/height`]: "NEEDS: a pixel measurement from the Custom (drag the edge) height editor.",
+    ...(entry !== divider && {
+      [`${entry}/style/more-placement/height`]: "NEEDS: a pixel measurement from the Custom (drag the edge) height editor.",
+    }),
     [`${entry}/style/more-placement/side-by-side-with-the-next-part`]: "NEEDS: a placement action that updates both neighbours' row membership.",
     [`${entry}/style/look-for-the-whole-funnel`]: "NEEDS: L1-G4-2 / L8b-07. FUNNEL_DEFAULT_TARGETS has no target for this entry.",
   };
@@ -298,6 +371,27 @@ export const spec: SpecFile = {
   bindings,
   pending: allControlsOf(entries).filter(id => !claimed.has(id)),
   pendingReasons: {
+    ...placementAndLooksPending(table),
+    ...placementAndLooksPending(divider),
+    ...placementAndLooksPending(iconList),
+    [table + "/content/rows"]: "NEEDS: L4-03b / L1-G4-22. K6b-39 rows are a grid of cells with their own text and picked spans.",
+    [table + "/content/values-from-answers"]: "NEEDS: L1-G4-22 / K6b-15. The values picker must edit the selected cell's spans. The part values widget owns props.dyn.vars.",
+    [table + "/style/last-column"]: "NEEDS: a theme-role picker for the K6b-41 choice Bold, in a theme colour.",
+    [divider + "/content/word-in-the-middle-of-the-line"]: "NEEDS: L6a-17 / K6a-14 in the divider_look validator.",
+    [divider + "/style/line"]: "NEEDS: L6a-17 / K6a-15 in the divider_look validator.",
+    [divider + "/style/line-width"]: "NEEDS: L6a-17 / K6a-16 in the divider_look validator.",
+    // presets.ts:5628 draws the theme's cardPanel.border until a per-part line colour exists.
+    [divider + "/style/line-colour"]: "NEEDS: L6a-16 / K6a-17 in the divider_look validator.",
+    // presets.ts:5012–5021 draws one item per props.text line until explicit K6b-21 rows are supplied.
+    [iconList + "/content/items"]: "NEEDS: L4-03b / L1-G4-22. Edit K6b-21 title and line with the K6b-22 icon object, and preserve legacy text lines.",
+    [iconList + "/content/icon-for-every-item"]: "NEEDS: an icon_list setting for a shared tick, dot or numbered marker.",
+    [iconList + "/style/look"]: "NEEDS: an icon_list setting for the four list and card looks.",
+    [iconList + "/style/text-size"]: "NEEDS: an icon_list text size setting. K6b-19 sizes the icon.",
+    [iconList + "/style/alignment"]: "NEEDS: an icon_list text alignment setting.",
+    // l3/options.ts:502–503 restricts limit to containers and choices. iconlist/client/pack.ts:89–94 times only the ticks.
+    [iconList + "/animation/items-appear"]: "NEEDS: a TextBlock item reveal setting.",
+    [iconList + "/animation/gap-between-items"]: "NEEDS: a TextBlock item reveal interval.",
+    [iconList + "/action/show-at-most"]: "NEEDS: a TextBlock item count limit.",
     ...placementAndLooksPending(picture),
     ...placementAndLooksPending(beforeAfter),
     [picture + "/content/show"]: "NEEDS: one source editor for Site logo (props.source) and Video / Moving picture (props.dyn.media), including the video file.",
@@ -365,9 +459,12 @@ export const typeMap: Readonly<Record<string, string>> = {
   QuestionHeadline: "part-headline",
   Subheadline: "part-subheadline",
   TextBlock: "part-text",
+  "TextBlock?props.dyn.icon_list": iconList,
   BigNumber: "part-highlight",
   ImageBlock: picture,
   "ImageBlock?props.dyn.compare": beforeAfter,
+  Table: table,
+  Spacer: divider,
 };
 
 export function severalStatsInsertArgs(selected: { type: string; question_id?: string } | null, option: string) {
