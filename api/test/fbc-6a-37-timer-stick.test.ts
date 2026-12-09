@@ -1,10 +1,10 @@
 // L6a-37 (gap L1-G4-17): a Timer part itself stores today's stick-to-screen setting
 // (`props.dyn.stick.to`). Catalogue part-timer › Style › "Position": In place = absent,
 // Stuck to the top = { to: "top" }, Stuck to the bottom = { to: "bottom" }.
-// The Timer type is lane 7b's (L7b-16, P/dynamic/timer/index.ts). It is not merged on
-// this worktree yet, so a stand-in registers the same type, lane, catalog and pack as
-// L7b-16's registration; the stick group, the save gate, the projection and the stick
-// client are the real ones.
+// The Timer type is lane 7b's (L7b-16, P/dynamic/timer/index.ts). The stand-in below only
+// registers when that type is absent; since L7b-16 (81586bd6) merged, the real Timer validator
+// runs and refuses a Timer with no picked timer_id (dynamic/timer/model.ts:20-23), so the
+// sample stores one. The stick group, the save gate, the projection and the stick client are the real ones.
 import { readFileSync } from "node:fs";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { validateSectionContent, type LeadgenComponentNode } from "../src/public/leadgen/components/content-schema";
@@ -18,7 +18,7 @@ import { miniDocument, type MiniNode } from "./helpers/mini-dom";
 const copy = new URL("../../../kodigital-homepages-cms-builder-evidence/W0/live-copy/sections.json", import.meta.url);
 type Fields = Record<string, unknown>;
 const timer = (stick?: Fields): LeadgenComponentNode =>
-  ({ type: "Timer", question_id: "clock", props: { ...(stick && { dyn: { stick } }) } }) as unknown as LeadgenComponentNode;
+  ({ type: "Timer", question_id: "clock", props: { timer_id: "t1", ...(stick && { dyn: { stick } }) } }) as unknown as LeadgenComponentNode;
 
 function registerTimer() {
   if (dynComponents().some(def => def.type === "Timer")) return;
