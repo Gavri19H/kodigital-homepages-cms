@@ -62,6 +62,14 @@ const funnelWidgetScript = `
     var slotAnchor = anchor(unmount);
     slot.appendChild(slotAnchor);
     slot.unmountFunnelBlock = unmount;
+    // Two entries can show the same block (the Flow tab form). Opening one moves it there;
+    // opening the other moves it back. Blocks that follow the builder keep their observer.
+    slot.refreshFunnelBlock = function () {
+      var current = !panel && selector && document.querySelector(selector);
+      if (!current || current.parentNode === slot) return;
+      if (current !== node) place(current);
+      else slot.insertBefore(node, slotAnchor);
+    };
 
     function place(next) {
       if (node && node !== next && node.parentNode === slot) remove(node);
@@ -82,7 +90,7 @@ const funnelWidgetScript = `
       else remove(origin);
       remove(slotAnchor);
       remove(notice);
-      slot.unmountFunnelBlock = null;
+      slot.unmountFunnelBlock = slot.refreshFunnelBlock = null;
       slot.inspectorMounted = null;
     }
     function watchParent() {
@@ -115,6 +123,7 @@ const funnelWidgetScript = `
   window.__LG_INSPECTOR__.funnelEditorBlock = function (followBuilder) {
     return {
       mount: function (slot, ctx) { mount(slot, ctx, followBuilder); },
+      populate: function (record, slot) { if (slot.refreshFunnelBlock) slot.refreshFunnelBlock(); },
       unmount: function (slot) { if (slot.unmountFunnelBlock) slot.unmountFunnelBlock(); }
     };
   };`;

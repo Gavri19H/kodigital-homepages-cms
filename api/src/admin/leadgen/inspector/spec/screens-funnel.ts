@@ -113,8 +113,13 @@ defer(ab("Test", "Version B uses theme"),
   "NEEDS: theme fork picker in the A/B panel (currently in the theme editor, quotes-tabs/themes.ts:441)");
 defer(ab("Test", "Version B uses page frame"),
   "NEEDS: page-frame fork picker in the A/B panel (currently in the template editor, quotes-tabs/templates.ts:1198)");
-defer(ab("Names", "Version names in reports"),
-  "NEEDS: version-name widget that preserves quote-area:flow.ab_names rows by variant (dynamic/l12/flow-tab.ts:550)");
+// The Flow tab form keeps its A/B version names with the rest of the Flow record and saves them with
+// its own "Save flow settings" (dynamic/l12/flow-tab.ts:179, :483). The block moves whole, Save included.
+bind({
+  kind: "widget", widget: "funnel-board", owner: "quote-area:flow", owns: [],
+  config: { selector: "[data-l12-flow]" },
+  covers: ab("Names", "Version names in reports"),
+});
 
 // The Pop-ups tab keeps its rule picker, typed answer choices, screen IDs and Save together.
 // Part-opened pop-ups are the computed, read-only rows of this same table (popups-tab-script.ts:344).
@@ -180,12 +185,15 @@ flowScalar("Links to a screen", "Who can open it", "links.$row.who", { valueMap:
 flowScalar("From the link", "Keep ad details for 90 days", "ads", { presence: { on: {} } });
 flowScalar("From the link", "Apply codes from the link (promo, coupon, ref)", "codes", { presence: { on: true } });
 
-defer(visits("Links to a screen", "Screen", "+ Add a link"),
-  "NEEDS: Flow link-row picker and add/remove actions using this funnel’s screens (flow-tab.ts:92)");
+// Link rows (screen picker, + Add a link, Remove) and link answers (typed-question picker) are the Flow
+// tab's own form; the whole block moves with its "Save flow settings" (flow-tab.ts:92, :396, :483).
+bind({
+  kind: "widget", widget: "funnel-board", owner: "quote-area:flow", owns: [],
+  config: { selector: "[data-l12-flow]" },
+  covers: [...visits("Links to a screen", "Screen", "+ Add a link"), ...visits("From the link", "Answers from the link")],
+});
 defer(visits("Links to a screen", "Link per active site"),
   "NEEDS: Flow link-row widget that shows and copies the selected screen’s URL for each active site (flow-tab.ts:74)");
-defer(visits("From the link", "Answers from the link"),
-  "NEEDS: Flow prefill row editor with the typed-question picker (flow-tab.ts:396)");
 defer(visits("From the link", "Extra click ID names"),
   "NEEDS: Flow comma-separated text editor for ads.extra_click_ids while ad tracking is enabled (flow-tab.ts:162)");
 
