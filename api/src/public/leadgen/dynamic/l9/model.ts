@@ -58,7 +58,10 @@ type CheckoutItem = Partial<Record<(typeof ITEM_TEXT_FIELDS)[number] | "media", 
   note_when?: NoteWhen; note_hide?: NoteHide[];
 };
 export interface CheckoutProps {
-  source: { auction: string; offer?: never } | { offer: string; auction?: never };
+  source:
+    | { auction: string; offer?: never; follow_payment?: never }
+    | { offer: string; auction?: never; follow_payment?: never }
+    | { follow_payment: true; auction?: never; offer?: never };
   mode: (typeof MODES)[number];
   show: Record<(typeof PARTS)[number]["key"], boolean>;
   plans_look: (typeof PLAN_LOOKS)[number];
@@ -112,7 +115,11 @@ function checkFields(raw: Record<string, unknown>, fields: readonly string[], pa
 
 function readSource(value: unknown, issues?: DynIssue[]): CheckoutProps["source"] | undefined {
   if (!isRecord(value)) return;
-  checkFields(value, ["auction", "offer"], "props.source", issues);
+  checkFields(value, ["auction", "offer", "follow_payment"], "props.source", issues);
+  if (Object.hasOwn(value, "follow_payment")) {
+    if (value.follow_payment === true && Object.keys(value).length === 1) return { follow_payment: true };
+    return;
+  }
   const hasAuction = Object.hasOwn(value, "auction");
   if (hasAuction === Object.hasOwn(value, "offer")) return;
   if (hasAuction) {
@@ -268,7 +275,9 @@ function readCheckout(node: Record<string, unknown>, issues?: DynIssue[]): Proje
     price_shown: readChoice(raw.price_shown, PRICES_SHOWN, issues, "props.price_shown", "Choose Per day, Per week or Total."),
   };
   const source = readSource(raw.source, issues);
-  if (source) props.source = source;
+  if (source?.follow_payment && props.mode !== "one_tap") {
+    issue(issues, "props.source", "Choose One-tap add-on to use the offer the visitor just paid with.");
+  } else if (source) props.source = source;
   else issue(issues, "props.source", "Choose one auction or product offer for Checkout.");
 
   if (raw.products !== undefined) {

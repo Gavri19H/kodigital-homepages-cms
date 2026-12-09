@@ -58,7 +58,8 @@ export function checkoutAccountEmailIssue({ screens, offers, auctionMembers }: C
     for (const [index, part] of parts.entries()) {
       if (part?.type !== "Checkout") continue;
       const { source } = projectCheckout(part).props;
-      if (!source) continue;
+      // contract B9, L9a-15: a follow-payment add-on reuses the paid checkout's offer; that checkout carries the email check
+      if (!source || source.follow_payment) continue;
       const candidates = source.offer !== undefined ? [source.offer]
         : auctionMembers[source.auction]?.filter(id => offers[id]?.status !== "archived");
       if (candidates?.some(id => offers[id]?.payment_settings?.identity === "app_account")) {
