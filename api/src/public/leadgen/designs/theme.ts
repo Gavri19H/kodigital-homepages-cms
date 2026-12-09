@@ -16,7 +16,6 @@
 //     render, unchanged);
 //   - validateTheme — typed, path-precise `problems[]` per 03 §3.6.
 
-import type { FramePaletteScope } from "./frames";
 import type { FunnelDesign } from "./registry";
 
 // ---------------------------------------------------------------------------
@@ -1361,6 +1360,12 @@ export function followTheme(tokens: EffectiveTokens): boolean {
 
 function readableOn(ink: string, ...backgrounds: string[]): boolean {
   return backgrounds.every(background => contrastRatioAA(ink, background)?.passes === true);
+}
+
+export interface FramePaletteScope {
+  background?: FunnelTokenRole;
+  text?: FunnelTokenRole;
+  link?: FunnelTokenRole;
 }
 
 // Both footer renderers use these defaults. An authored footer scope takes

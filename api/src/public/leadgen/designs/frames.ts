@@ -23,7 +23,7 @@
 //     handler layers).
 
 import { funnelTokenRoleLabelList, isFunnelTokenRole, THEME_RECORD_FONT_NAMES } from "./theme";
-import type { FunnelTokenRole, Problem, ProblemSeverity, VariantThemeOverrides } from "./theme";
+import type { FramePaletteScope, FunnelTokenRole, Problem, ProblemSeverity, VariantThemeOverrides } from "./theme";
 import { sanitizeFrameInlineHtml } from "../../../lib/inline-sanitizer";
 import { dynFrameProgressStyles } from "../../../admin/leadgen/dynamic/slots";
 import { ensureDynamicRegistered } from "../dynamic";
@@ -405,11 +405,6 @@ export interface FrameFooterBlock {
 // Footer's OWN palette/typography scope (10H "different color, font and sizes
 // than the main template") — role names + a size token; rendered as CSS custom
 // properties scoped to the footer element only.
-export interface FramePaletteScope {
-  background?: FunnelTokenRole;
-  text?: FunnelTokenRole;
-  link?: FunnelTokenRole;
-}
 export interface FrameTypographyScope {
   size?: (typeof FRAME_TYPO_SIZES)[number];
   // R2 P3 (element J) — the owner's "different color, font and sizes than the
