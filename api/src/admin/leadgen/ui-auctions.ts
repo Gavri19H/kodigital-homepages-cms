@@ -70,6 +70,7 @@ import {
   renderRelocatedRulesEditor,
   ruleValueText,
   RELOCATED_RULES_SCRIPT,
+  RELOCATED_RULES_SCRIPT_WITH_VERSION,
   type RelocatedRuleQuote,
 } from "./ui-rules-builder";
 import type { RuleBuilderField } from "./rule-fields";
@@ -1749,6 +1750,14 @@ function parseStartTab(raw: string | undefined): EditorTab {
   return (START_TABS as readonly string[]).includes(t) ? (t as EditorTab) : "settings";
 }
 
+function funnelBackPath(raw: string | undefined, requestUrl: string): string | undefined {
+  const prefix = "/admin/leadgen/";
+  if (!raw?.startsWith(prefix)) return undefined;
+  const base = new URL(requestUrl);
+  const target = new URL(raw, base);
+  return target.origin === base.origin && target.pathname.startsWith(prefix) ? raw : undefined;
+}
+
 // Every panel is rendered as `<div class="lg-apanel" data-panel="…"` (Settings
 // with " active"); move "active" to the starting tab's panels. Author text is
 // escaped, so it can never contain this markup.
@@ -1782,11 +1791,19 @@ function auctionEditorHtml(
   simFunnels: readonly SimFunnel[] = [],
   // F27: the Buckets view of the Rules tab (null = as before) and the tab the
   // page opens on (?tab=…, or Rules when a share's rules are open).
-  extra: { buckets?: BucketsView | null; startTab?: EditorTab } = {},
+  extra: {
+    buckets?: BucketsView | null;
+    startTab?: EditorTab;
+    defaultVersionPublicId?: string;
+    backPath?: string;
+  } = {},
 ): string {
   const bucketsView = extra.buckets ?? null;
   const startTab: EditorTab = extra.startTab ?? "settings";
-  const head = `<div class="lg-editor-head">
+  const backLink = extra.backPath
+    ? `\n    <a href="${escapeHtml(extra.backPath)}" class="btn btn-outline">← Back to the funnel</a>`
+    : "";
+  const head = `<div class="lg-editor-head">${backLink}
     <a href="/admin/leadgen/auction" class="btn btn-outline">&#8592; Auctions</a>
     <h2 class="lg-editor-title">${escapeHtml(a.auction_name)}</h2>
     <code class="lg-editor-pubid">${escapeHtml(a.public_id)}</code>${statusBadge(a.status)}
@@ -1811,7 +1828,7 @@ function auctionEditorHtml(
     `${renderSettingsPanel(a, participating, quoteName, quoteOptions)}
   ${renderParticipatingPanel(a, participating, activity, verticals)}
   ${renderRulesPanel(rules, participating, ruleFields ?? [], ruleFields === null, bucketsView)}
-  ${renderRelocatedFunnelRulesPanel(relocatedQuotes, defaultQuotePublicId)}
+  ${renderRelocatedFunnelRulesPanel(relocatedQuotes, defaultQuotePublicId, extra.defaultVersionPublicId)}
   ${renderBannerPanel(banner)}
   ${renderSimulatorPanel(rules, participating, simFunnels, simBuckets)}
   ${renderAnalyticsPanel()}`,
@@ -1837,7 +1854,8 @@ function auctionEditorHtml(
     // §13-D5: RULES_BUILDER_SCRIPT (window.lgRulesBuilder, the shared §21.4
     // condition builder) + RELOCATED_RULES_SCRIPT (the relocated editor's OWN
     // picker + REST-driven CRUD) power the panel mounted above.
-    scripts: AUCTION_EDITOR_SCRIPT + RULES_BUILDER_SCRIPT + RELOCATED_RULES_SCRIPT,
+    scripts: AUCTION_EDITOR_SCRIPT + RULES_BUILDER_SCRIPT +
+      (extra.defaultVersionPublicId ? RELOCATED_RULES_SCRIPT_WITH_VERSION : RELOCATED_RULES_SCRIPT),
   });
 }
 
@@ -1911,17 +1929,18 @@ export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> 
   const quoteOptions = quotes
     .map((q) => `<option value="${q.id}"${q.id === a.quote_id ? " selected" : ""}>${escapeHtml(q.quote_name)} (${escapeHtml(q.activity)})</option>`)
     .join("");
-  // §13-D5 wiring round: the relocated rules editor's quote/funnel/variant
-  // picker reuses this SAME already-loaded quotes list (id/public_id/quote_
-  // name/activity — the shape RelocatedRuleQuote mirrors exactly); the auction's
-  // OWN attributed quote pre-selects (common case), any quote stays reachable.
+  // The relocated rules picker takes its initial quote from a funnel link
+  // when that public ID is in the existing list. Otherwise it opens on the
+  // auction's attributed quote. The Settings picker keeps that attribution.
   const relocatedQuotes: RelocatedRuleQuote[] = quotes.map((q) => ({
     id: q.id,
     public_id: q.public_id,
     quote_name: q.quote_name,
     activity: q.activity,
   }));
-  const defaultQuotePublicId = attributedQuote?.public_id ?? null;
+  const quoteParam = c.req.query("quote");
+  const requestedQuote = relocatedQuotes.find((q) => q.public_id === quoteParam);
+  const defaultQuotePublicId = (requestedQuote ?? attributedQuote)?.public_id ?? null;
 
   const banner: BannerConfig = bannerRes.ok ? bannerRes.body : { auction_id: a.id, mode: "automatic", field_map_json: {}, banner_config_json: null };
 
@@ -1940,7 +1959,12 @@ export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> 
       defaultQuotePublicId,
       ruleFieldsRes.ok ? ruleFieldsRes.body.fields : null,
       funnelsRes.ok ? funnelsRes.body.items : [],
-      { buckets: bucketsView, startTab },
+      {
+        buckets: bucketsView,
+        startTab,
+        defaultVersionPublicId: c.req.query("version") || undefined,
+        backPath: funnelBackPath(c.req.query("back"), c.req.url),
+      },
     ),
   );
 }
@@ -3315,10 +3339,11 @@ const AUCTION_EDITOR_SCRIPT = `
 export function renderRelocatedFunnelRulesPanel(
   quotes: RelocatedRuleQuote[],
   defaultQuotePublicId: string | null,
+  defaultVersionPublicId?: string,
 ): string {
   return `<div class="lg-apanel" data-panel="rules" data-pin="d5-funnel-eligibility-rules">
   <h3>Funnel eligibility rules</h3>
   <p class="form-help">Relocated from the funnel builder (\u00a713-D5): rules that gate who is eligible, disqualified, enters the auction, or is redirected to a direct offer. Pick the quote, funnel and variant to manage.</p>
-  ${renderRelocatedRulesEditor({ quotes, default_quote_public_id: defaultQuotePublicId })}
+  ${renderRelocatedRulesEditor({ quotes, default_quote_public_id: defaultQuotePublicId, default_version_public_id: defaultVersionPublicId })}
 </div>`;
 }
