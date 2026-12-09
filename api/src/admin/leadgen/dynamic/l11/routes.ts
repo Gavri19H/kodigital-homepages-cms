@@ -48,7 +48,7 @@ export async function readConnectorSections(db: D1Database, quoteId: number) {
   // Placements cover every candidate on a page, including the quote-owned first
   // page. Older variant placements can predate an explicit page.
   const { results } = await db.prepare(`
-    SELECT s.public_id, s.section_name AS name, s.content_json
+    SELECT s.public_id, s.section_name AS name, s.content_json, s.display_mode
     FROM leadgen_funnel_variant_sections p
     JOIN leadgen_sections s ON s.id = p.section_id
     LEFT JOIN leadgen_funnel_pages page ON page.id = p.page_id
@@ -59,9 +59,9 @@ export async function readConnectorSections(db: D1Database, quoteId: number) {
     GROUP BY s.id
     ORDER BY MIN(p.variant_id IS NOT NULL), MIN(p.variant_id),
              MIN(COALESCE(page.position, p.position)), MIN(p.position), s.id
-  `).bind(quoteId, quoteId).all<{ public_id: string; name: string; content_json: string | null }>();
-  return results.map(({ public_id, name, content_json }) => ({
-    public_id, name, nodes: flattenComponents(parseSectionComponents(content_json ?? "")),
+  `).bind(quoteId, quoteId).all<{ public_id: string; name: string; content_json: string | null; display_mode: string | null }>();
+  return results.map(({ public_id, name, content_json, display_mode }) => ({
+    public_id, name, display_mode, nodes: flattenComponents(parseSectionComponents(content_json ?? "")),
   }));
 }
 
@@ -80,6 +80,11 @@ async function getConnectors(c: AdminContext): Promise<Response> {
 }
 
 type ConnectorSections = Awaited<ReturnType<typeof readConnectorSections>>;
+
+function popupIdsForSections(sections: ConnectorSections): string[] {
+  // Use the placed pop-up rule from dynamic/l7/settings-handlers.ts:146.
+  return sections.filter(row => row.display_mode === "popup").map(row => row.public_id);
+}
 
 function connectorQuestions(sections: ConnectorSections) {
   const dynamicAnswers = new Set(dynComponents().filter(({ catalog }) =>
@@ -130,14 +135,15 @@ async function putConnectors(c: AdminContext, validate: typeof validateConnector
   }
   const [input, sections] = await Promise.all([readJsonBody(c), readConnectorSections(db, quote.id)]);
   const secretAnswerKeys = secretAnswersForSections(sections);
+  const popupIds = popupIdsForSections(sections);
   // A caller may have a server-side copy of the area. Check its input shape
   // too, but always derive the list being stored from this quote's own parts.
   if (input && "secret_answers" in input) {
-    const issues = validate(input, { secretAnswerKeys });
+    const issues = validate(input, { secretAnswerKeys, popupIds });
     if (issues.length) return c.json({ issues }, 400);
   }
   const body: unknown = input && { ...input, secret_answers: secretAnswerKeys };
-  const issues = validate(body, { secretAnswerKeys });
+  const issues = validate(body, { secretAnswerKeys, popupIds });
   if (issues.length) return c.json({ issues }, 400);
   const area = editableArea(body as ConnectorsArea);
 
@@ -356,9 +362,10 @@ async function copyFrom(c: AdminContext): Promise<Response> {
   }
 
   const secretAnswerKeys = secretAnswersForSections(target.sections);
+  const popupIds = popupIdsForSections(target.sections);
   const check = (plan: PlanRow[]) => validateConnectorsForSave({
     ...targetArea, plan: targetArea.plan.concat(plan), secret_answers: secretAnswerKeys,
-  }, { secretAnswerKeys });
+  }, { secretAnswerKeys, popupIds });
   let plan = previewRows(rows);
   if (check(plan).length) {
     const issues = check([]);

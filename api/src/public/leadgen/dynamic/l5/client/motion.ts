@@ -14,6 +14,7 @@ type Part = LgComponentConfig & {
       loop?: "pulse" | "shine" | "float";
       turns?: "none" | TurnOn;
       line_draws?: "no" | "left" | "centre";
+      picture_motion?: "none" | "slow_zoom";
     };
     count_up?: { seconds?: number };
     limit?: { reveal?: "one_by_one"; gap_s?: number; max?: number };
@@ -24,6 +25,7 @@ type InitialPage = { anchor?: number; firstSection?: number; active: boolean };
 // Part Fade changes only opacity. Follow theme inherits the theme's transform.
 const enterFrom = {
   fade: "none", slide: "translateX(24px)", pop: "scale(.92)", none: "none",
+  fade_up: "translateY(16px)", // Same starting transform as theme-motion.ts:22.
 };
 const stateAttribute = "data-lg-motion";
 const screenAttribute = "data-lg-screen-in";
@@ -43,11 +45,15 @@ function sectionParts(section: LgDynSection): Part[] {
   return [...section.components, ...(section.lgGrids ?? [])];
 }
 
-// A turn-on choice alone waits for the button to unlock. Every previously
-// supported motion group keeps its scheduled entry, including Follow theme.
+// A turn-on effect waits for the button. An inactive picture choice also
+// leaves entry timing alone, including when the two settings occur together.
 function entryMotion(part: Part) {
   const motion = part.dyn?.motion;
-  return motion?.turns && Object.keys(motion).length === 1 ? undefined : motion;
+  if (motion?.turns || motion?.picture_motion) {
+    const zooms = part.type === "ImageBlock" && motion.picture_motion === "slow_zoom";
+    if (Object.keys(motion).every(key => key === "turns" || (key === "picture_motion" && !zooms))) return;
+  }
+  return motion;
 }
 
 function passesLimit(child: Element): boolean {
@@ -81,6 +87,20 @@ function timing(part: Part, index: number, enterMs: number): SchedulePart {
 function leave(index: number): void {
   visits.get(index)?.();
   visits.delete(index);
+}
+
+function installPictureZoomStyle(): void {
+  if (document.getElementById("lg-dyn-picture-zoom")) return;
+  const style = document.createElement("style");
+  style.setAttribute("id", "lg-dyn-picture-zoom");
+  // The entry scheduler sets "done" after the entrance and restores "pending" on leave.
+  const box = `[data-lg-picture-zoom][${stateAttribute}="done"]`;
+  style.textContent = `@keyframes lg-dyn-picture-zoom{from{transform:scale(1)}to{transform:scale(1.08)}}
+@media (prefers-reduced-motion: no-preference){
+  ${box}{overflow:clip}
+  ${box} :is(img,video){animation:lg-dyn-picture-zoom 12s linear forwards}
+}`;
+  document.head.appendChild(style);
 }
 
 function installTurnStyle(): void {
@@ -316,6 +336,10 @@ export const motionHooks: Partial<LgDynHooks> = {
     if (!motion) return;
     el.setAttribute(stateAttribute, "pending");
     el.setAttribute("data-lg-motion-armed", "");
+    if (part.type === "ImageBlock" && motion.picture_motion === "slow_zoom") {
+      installPictureZoomStyle();
+      el.setAttribute("data-lg-picture-zoom", "");
+    }
     if (motion.enter && motion.enter !== "theme") {
       el.style.setProperty(fromProperty, enterFrom[motion.enter]);
       el.style.setProperty(opacityProperty, motion.enter === "none" ? "1" : "0");

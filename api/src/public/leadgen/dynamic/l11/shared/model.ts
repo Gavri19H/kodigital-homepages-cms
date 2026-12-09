@@ -62,6 +62,8 @@ export interface CellRules {
   only_if_browser_fired?: boolean;
   screens?: string[];
   parts?: string[];
+  /** Selected pop-up section public IDs. Omit to match any pop-up. */
+  popups?: string[];
   require?: string[];
   /** App-account profile saves: for an existing account, send only these field names. */
   existing_fields?: string[];

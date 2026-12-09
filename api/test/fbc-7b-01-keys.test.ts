@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { KEYS_7B } from "../src/public/leadgen/dynamic/keys/7b";
 
-it("exports the 33 stored rows in registry order, skipping K7b-05 and K7b-26", () => {
-  expect(KEYS_7B).toHaveLength(33);
+it("exports the 35 stored rows in registry order, skipping K7b-05 and K7b-26", () => {
+  expect(KEYS_7B).toHaveLength(35); // contract ENGINE-EXT L1-G4-15, L7b-22
   expect(KEYS_7B.map(({ id, record, path }) => [id, record, path])).toEqual([
     ["K7b-01", "part", "props.dyn.motion.turns"],
     ["K7b-02", "part", "props.dyn.motion.hidden_question_appears"],
@@ -37,6 +37,8 @@ it("exports the 33 stored rows in registry order, skipping K7b-05 and K7b-26", (
     ["K7b-33", "part-type:Timer", "props.digits_look"],
     ["K7b-34", "part-type:InPageProgress", "props.current_step_value"],
     ["K7b-35", "theme", "dyn.toast.leave"],
+    ["K7b-36", "part-type:InPageProgress", "props.step_texts"], // contract ENGINE-EXT L1-G4-7, L7b-21
+    ["K7b-37", "part-type:InPageProgress", "props.done_steps"], // contract ENGINE-EXT L1-G4-15, L7b-22
   ]);
 });
 
@@ -85,6 +87,7 @@ it("preserves the drawn starts supplied by the catalogue", () => {
     ["K7b-27", "None"],
     ["K7b-28", "False"],
     ["K7b-32", "True"],
+    ["K7b-37", "Tick"], // contract ENGINE-EXT L1-G4-15, L7b-22
   ]);
 });
 

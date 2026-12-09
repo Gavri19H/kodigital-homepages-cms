@@ -139,6 +139,7 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressP
   if (fromValue) window.addEventListener(EVENT_DYN_VARS, refresh);
   const vertical = look === "down_page";
   const numbered = look === "numbered" || vertical;
+  const doneSteps = props.done_steps ?? "tick";
   const fill = look === "bar" ? barFill(root) : undefined;
   const list = append(root, "ol", {
     display: "flex", flexDirection: vertical ? "column" : "row", listStyle: "none",
@@ -155,9 +156,16 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressP
       textAlign: vertical ? "start" : "center",
     });
     const marker = stepMarker(item, look);
-    const label = append(item, "span", { overflowWrap: "anywhere", minWidth: "0" });
+    const stepText = vertical ? props.step_texts?.[index] : undefined;
+    const labelColumn = stepText ? append(item, "span", { display: "grid", minWidth: "0", overflowWrap: "anywhere" }) : item;
+    const label = append(labelColumn, "span", { overflowWrap: "anywhere", minWidth: "0" });
     label.setAttribute("data-lg-inpage-label", "");
     label.textContent = segment.label;
+    if (stepText) {
+      const description = append(labelColumn, "span", { color: "var(--lg-dyn-role-text_muted)", fontSize: ".75rem" });
+      description.setAttribute("data-lg-inpage-text", "");
+      description.textContent = stepText;
+    }
     let connector: HTMLElement | undefined;
     if (look === "numbered" && index < segments.length - 1) {
       connector = append(item, "span", {
@@ -185,9 +193,16 @@ function drawSteps(root: HTMLElement, look: ProgressLook, props: InPageProgressP
       }
       const ink = amount === 0 ? line : amount === 1 ? brand : `color-mix(in srgb, ${brand} ${amount * 100}%, ${line})`;
       if (numbered) {
+        const done = index < active && amount === 1;
         marker.style.borderColor = ink;
-        marker.style.backgroundColor = amount ? `color-mix(in srgb, ${brand} ${amount * 15}%, transparent)` : "transparent";
-        const badge = index < active && amount === 1 ? "✓" : String(index + 1);
+        if (done && doneSteps === "filled") {
+          marker.style.backgroundColor = brand;
+          marker.style.color = "var(--lg-dyn-role-button_primary_text)";
+        } else {
+          marker.style.backgroundColor = amount ? `color-mix(in srgb, ${brand} ${amount * 15}%, transparent)` : "transparent";
+          if (doneSteps === "filled" && marker.style.color) marker.style.color = "";
+        }
+        const badge = done && doneSteps === "tick" ? "✓" : String(index + 1);
         if (marker.textContent !== badge) marker.textContent = badge;
       } else {
         marker.style.backgroundColor = ink;

@@ -1,15 +1,17 @@
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 
 export const MOTION_ENTERS = ["theme", "fade", "slide", "pop", "none"] as const;
+export const PART_MOTION_ENTERS = [...MOTION_ENTERS, "fade_up"] as const;
 export const MOTION_STARTS = ["show", "delay", "after_prev", "scroll"] as const;
 export const MOTION_LOOPS = ["pulse", "shine", "float"] as const;
 
 const choices = {
-  enter: { options: MOTION_ENTERS, default: "theme", message: "Choose Follow theme, Fade, Slide, Pop or None." },
+  enter: { options: PART_MOTION_ENTERS, default: "theme", message: "Choose Follow theme, Fade, Fade up, Slide, Pop or None." },
   start: { options: MOTION_STARTS, default: "show", message: "Choose when this part starts." },
   loop: { options: MOTION_LOOPS, default: undefined, message: "Choose Pulse, Shine or Float, or leave the loop off." },
   turns: { options: ["none", "pulse_once", "glow"], default: "none", message: "Choose None, Pulse once or Glow for when the button turns on." },
   line_draws: { options: ["no", "left", "centre"], default: "no", message: "Choose No, From the left or From the centre for how the line draws in." },
+  picture_motion: { options: ["none", "slow_zoom"], default: "none", message: "Choose None or Slow zoom. For Float, use Keeps drawing attention." },
 };
 
 function readPartMotion(value: unknown, issues: DynIssue[], node?: Record<string, unknown>): Record<string, unknown> | undefined {
@@ -29,7 +31,8 @@ function readPartMotion(value: unknown, issues: DynIssue[], node?: Record<string
       } else if (setting !== 0) {
         motion.delay_s = setting;
       }
-    } else if (path === "enter" || path === "start" || path === "loop" || path === "turns" || path === "line_draws") {
+    } else if (path === "enter" || path === "start" || path === "loop" || path === "turns" ||
+      path === "line_draws" || path === "picture_motion") {
       const field = choices[path];
       if (!field.options.some(option => option === setting)) {
         issues.push({ path, code: "invalid_motion_setting", message: field.message });
@@ -37,6 +40,7 @@ function readPartMotion(value: unknown, issues: DynIssue[], node?: Record<string
         // A Spacer switched back to a gap may still store its Divider choice.
         if (path === "line_draws" && node &&
           (node.type !== "Spacer" || (node.props as { variant?: unknown } | undefined)?.variant !== "line")) continue;
+        if (path === "picture_motion" && node && node.type !== "ImageBlock") continue;
         motion[path] = setting;
       }
     } else {
