@@ -1,18 +1,31 @@
+import { isPendingMediaRef } from "../../../view-models/media-url";
 import { RATING_STARS } from "../l6/rating";
 import type { DynIssue } from "../registry";
 
 const MAX_REVIEWS = 50;
 const MAX_TEXT = 1000;
 const MAX_NAME = 80;
+const OPTIONAL_TEXT_LIMITS = { date: 40, country: 80 } as const;
+const REVIEW_FIELDS = ["stars", "text", "name", "photo_letter", "date", "country", "verified_tag"] as const;
+const ROW_KEYS = new Set(["stars", "text", "name", "photo", "date", "country", "verified"]);
+
+type ReviewField = (typeof REVIEW_FIELDS)[number];
+type ReportIssue = (path: string, message: string) => void;
 
 interface Review {
-  stars: (typeof RATING_STARS)[number];
-  text: string;
-  name: string;
+  // Required on save. A stored row can be incomplete when it is read for display.
+  stars?: (typeof RATING_STARS)[number];
+  text?: string;
+  name?: string;
+  photo?: string;
+  date?: string;
+  country?: string;
+  verified?: boolean;
 }
 
 export interface ReviewsProps {
   reviews: Review[];
+  fields?: ReviewField[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -23,7 +36,35 @@ function isReviewText(value: unknown, limit: number): value is string {
   return typeof value === "string" && value.trim() !== "" && [...value].length <= limit;
 }
 
-function readReview(value: unknown, index: number, issue: (path: string, message: string) => void): Review | undefined {
+function readFields(value: unknown, issue: ReportIssue): ReviewField[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) {
+    issue("props.fields", "Choose at least one field to show on each review.");
+    return;
+  }
+  const fields: ReviewField[] = [];
+  for (const item of value) {
+    const field = REVIEW_FIELDS.find(choice => choice === item);
+    if (!field) {
+      issue("props.fields", "Choose review fields from the list.");
+      return;
+    }
+    if (fields.includes(field)) {
+      issue("props.fields", "Choose each review field only once.");
+      return;
+    }
+    fields.push(field);
+  }
+  return fields;
+}
+
+// The Ring centre's media picker rule (l6/visual-model.ts).
+function isMediaKey(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 300 && value.trim() === value &&
+    !isPendingMediaRef(value) && !/^[a-z][a-z\d+.-]*:/i.test(value) && !/[\\?#]/.test(value) &&
+    value.split("/").every(segment => segment !== "" && segment !== "." && segment !== "..");
+}
+
+function readReview(value: unknown, index: number, hasFields: boolean, issue: ReportIssue): Review | undefined {
   const path = `props.reviews[${index}]`;
   const label = `Review ${index + 1}`;
   if (!isRecord(value)) {
@@ -31,19 +72,39 @@ function readReview(value: unknown, index: number, issue: (path: string, message
     return;
   }
   for (const key of Object.keys(value)) {
-    if (key !== "stars" && key !== "text" && key !== "name") {
+    if (!ROW_KEYS.has(key)) {
       issue(`${path}.${key}`, `${label} has no field named '${key}'.`);
     }
   }
 
   const stars = RATING_STARS.find(choice => choice === value.stars);
-  const { text, name } = value;
-  const validText = isReviewText(text, MAX_TEXT);
-  const validName = isReviewText(name, MAX_NAME);
-  if (stars === undefined) issue(path + ".stars", `Choose 1 to 5 stars for ${label}, in halves.`);
-  if (!validText) issue(path + ".text", `${label} needs text of 1 to ${MAX_TEXT} characters.`);
-  if (!validName) issue(path + ".name", `${label} needs a name of 1 to ${MAX_NAME} characters.`);
-  if (stars !== undefined && validText && validName) return { stars, text, name };
+  const review: Review = {};
+  if (stars !== undefined) review.stars = stars;
+  else issue(path + ".stars", `Choose 1 to 5 stars for ${label}, in halves.`);
+  if (isReviewText(value.text, MAX_TEXT)) review.text = value.text;
+  else issue(path + ".text", `${label} needs text of 1 to ${MAX_TEXT} characters.`);
+  if (isReviewText(value.name, MAX_NAME)) review.name = value.name;
+  else issue(path + ".name", `${label} needs a name of 1 to ${MAX_NAME} characters.`);
+
+  if (Object.hasOwn(value, "photo")) {
+    if (isMediaKey(value.photo)) review.photo = value.photo;
+    else issue(path + ".photo", `Choose a photo from the media library for ${label}.`);
+  }
+  for (const key of ["date", "country"] as const) {
+    if (!Object.hasOwn(value, key)) continue;
+    const entry = value[key];
+    const limit = OPTIONAL_TEXT_LIMITS[key];
+    if (typeof entry === "string" && [...entry].length <= limit) review[key] = entry;
+    else issue(path + "." + key, `Enter the ${key} for ${label} as text of up to ${limit} characters.`);
+  }
+  if (Object.hasOwn(value, "verified")) {
+    if (typeof value.verified === "boolean") review.verified = value.verified;
+    else issue(path + ".verified", `Turn the verified tag on or off for ${label}.`);
+  }
+
+  // The original cards require a complete row. Field-selected cards can use the available values.
+  if (!hasFields && (stars === undefined || !review.text || !review.name)) return;
+  return review;
 }
 
 export function readReviewsProps(props: unknown, issues?: DynIssue[]): ReviewsProps {
@@ -56,7 +117,11 @@ export function readReviewsProps(props: unknown, issues?: DynIssue[]): ReviewsPr
     return result;
   }
   for (const key of Object.keys(props)) {
-    if (key !== "reviews" && key !== "dyn") issue("props." + key, `Reviews has no setting named '${key}'.`);
+    if (key !== "reviews" && key !== "fields" && key !== "dyn") issue("props." + key, `Reviews has no setting named '${key}'.`);
+  }
+  if (Object.hasOwn(props, "fields")) {
+    const fields = readFields(props.fields, issue);
+    if (fields) result.fields = fields;
   }
   const rows = props.reviews;
   if (!Array.isArray(rows) || rows.length === 0) {
@@ -68,7 +133,7 @@ export function readReviewsProps(props: unknown, issues?: DynIssue[]): ReviewsPr
     return result;
   }
   for (const [index, row] of rows.entries()) {
-    const review = readReview(row, index, issue);
+    const review = readReview(row, index, result.fields !== undefined, issue);
     if (review) result.reviews.push(review);
   }
   return result;
