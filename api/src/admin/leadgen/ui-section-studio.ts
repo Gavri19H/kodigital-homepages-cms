@@ -4553,18 +4553,77 @@ const STUDIO_HIDDEN_BUTTON_CANVAS = `
 
 function studioInspectorClient(): string {
   return `
-  ${inspectorClientScript()}
-  var inspectorApi = window.__LG_INSPECTOR__ || (window.__LG_INSPECTOR__ = {});
   var studioListeners = Object.create(null);
   function emitStudioEvent(event, detail) {
     (studioListeners[event] || []).forEach(function (fn) {
       try { fn(detail); } catch (err) { console.error('Studio event', event, err); }
     });
   }
+  // Register before the adapter's capture listener, which collects the selected part.
+  var studioSaveButton = document.getElementById('lg-section-save');
+  if (studioSaveButton) {
+    studioSaveButton.addEventListener('click', function (event) {
+      emitStudioEvent('before-save', { cancel: function (message) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        var error = document.getElementById('lg-section-error');
+        if (error) { error.textContent = message; error.hidden = false; }
+      } });
+    }, true);
+  }
+  ${inspectorClientScript()}
+  var inspectorApi = window.__LG_INSPECTOR__ || (window.__LG_INSPECTOR__ = {});
   inspectorApi.studio = {
     state: function () { return { content: state.content, public_id: state.public_id, answer_maps: state.answer_maps }; },
+    draftSection: function () {
+      var draft = {
+        content: state.content, answer_maps: state.answer_maps, selected_offers: state.selected_offers,
+        continue_mode: state.continue_mode, address_validation_enabled: state.address_validation_enabled,
+        design_overrides: state.design_overrides, dyn: state.dyn, display_mode: state.display_mode,
+        continue_timing: state.continue_timing
+      };
+      ['section_name', 'activity', 'vertical', 'headline_text', 'subheadline_text'].forEach(function (key) {
+        var field = document.getElementById(SAVE_FIELD_CONTROL_IDS[key]);
+        var value = field ? field.value : state[key];
+        draft[key] = key === 'subheadline_text' && value === '' ? null : value;
+      });
+      var node = selectedNode();
+      var edit = node && inspectorApi.collect(node);
+      // Substitute at the selected object's position while cloning, including inside a container.
+      return JSON.parse(JSON.stringify(draft, function (key, value) {
+        return edit && edit.changed && value === node ? edit.record : value;
+      }));
+    },
     selected: selectedNode,
     select: selectComponent,
+    undo: function () { return historyUndo(); },
+    redo: function () { return historyRedo(); },
+    duplicate: function (qid) {
+      var copy = duplicateNode(qid);
+      if (copy) { selectComponent(copy.question_id); }
+      return copy;
+    },
+    openTab: function (name) {
+      if (typeof name !== 'string') { return false; }
+      var label = name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+      if (['Content', 'Style', 'Animation', 'Action'].indexOf(label) === -1) { return false; }
+      var entry = visibleInspectorEntry();
+      var button = entry && entry.querySelector('[data-insp-tab-btn="' + label + '"]');
+      if (!button) { return false; }
+      button.click();
+      return true;
+    },
+    swapType: function (node, target) {
+      if (!target || typeof target.format !== 'string' || !Object.prototype.hasOwnProperty.call(ACCEPT_FORMAT_TYPE, target.format) ||
+          ACCEPT_FORMAT_TYPE[target.format] !== target.type || !acceptFormatOfNode(node)) { return false; }
+      // Flush the outgoing panel first. Otherwise reopening can restore a pending limit
+      // after the Accept rule cleared it, and the swap's history can miss a shared label.
+      if (node === selectedNode() && inspectorApi.collect(node).changed) { inspectorApi.select(node); }
+      // setAcceptFormat also calls afterModelChange and records the undo step.
+      if (!setAcceptFormat(node, target.format)) { return false; }
+      selectComponent(node.question_id);
+      return true;
+    },
     openMediaPicker: function (target) { openMediaPicker(target); },
     applyMediaPick: function (storageKey) { applyMediaPick(storageKey); },
     insert: function (type, target, childTypes, defaultProps) {
@@ -9649,9 +9708,19 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     var quote = document.querySelector('[data-insp-root][data-insp-quote-id]');
     if (quote) { parts.push('quote_id=' + encodeURIComponent(quote.getAttribute('data-insp-quote-id'))); }` : hasRuleFields ? "\n    if (dynRuleQuoteParam) { parts.push(dynRuleQuoteParam); }" : ""}
     if (selectedQuestionId) { parts.push('q=' + encodeURIComponent(selectedQuestionId)); }
-    if (typeof currentInspectorTab === 'string' && currentInspectorTab !== '' && currentInspectorTab !== 'none') { parts.push('tab=' + encodeURIComponent(currentInspectorTab)); }
+    ${inspector ? `var entry = visibleInspectorEntry();
+    var activeTab = entry && entry.querySelector('[data-insp-tab-btn][aria-selected="true"]');
+    if (activeTab) { parts.push('tab=' + encodeURIComponent(activeTab.getAttribute('data-insp-tab-btn').toLowerCase())); }
+    else ` : ""}if (typeof currentInspectorTab === 'string' && currentInspectorTab !== '' && currentInspectorTab !== 'none') { parts.push('tab=' + encodeURIComponent(currentInspectorTab)); }
     return parts.length ? '?' + parts.join('&') : '';
-  }
+  }${inspector ? `
+  function visibleInspectorEntry() {
+    var entries = document.querySelectorAll('[data-insp-root] [data-insp-entry]');
+    for (var i = 0; i < entries.length; i++) {
+      if (!entries[i].hidden) { return entries[i]; }
+    }
+    return null;
+  }` : ""}
   // Set at boot when the link reopened a question: the first canvas paint
   // that shows it scrolls it into view (review m3).
   var reopenScrollPending = false;
@@ -20891,7 +20960,11 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   }
   (function () {
     var tab = null;
-    try { tab = new URLSearchParams(window.location.search).get('tab'); } catch (e) { tab = null; }
+    try { tab = new URLSearchParams(window.location.search).get('tab'); } catch (e) { tab = null; }${inspector ? `
+    if (tab) {
+      if (reopenedSelectionId()) { inspectorApi.studio.openTab(tab); }
+      return;
+    }` : ""}
     // a tab key is a bare word; anything else in the link is ignored (a quote
     // in it made querySelector throw and stopped the page loading — review m5)
     if (tab && /^[a-z_]+$/.test(tab) && reopenedSelectionId() && document.querySelector('[data-studio-inspector-tab="' + tab + '"]')) { setInspectorTab(tab); }
