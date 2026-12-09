@@ -86,6 +86,8 @@ function open(node: LeadgenComponentNode, entry: string) {
   return { api, field, before };
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const dyn = (node: LeadgenComponentNode) => node.props!.dyn as Record<string, any>;
 function pressed(field: MiniNode) {
   return field.querySelectorAll('[data-insp-option][aria-pressed="true"]').map(el => el.getAttribute("data-insp-option"));
 }
@@ -135,7 +137,7 @@ it.each([
   const tinted = api.collect(node);
   expect(tinted.changed).toBe(true);
   only(before, tinted.record, copy => {
-    copy.props!.dyn!.card_colour = strength.value ? { colour: stored.colour, strength: "solid" } : { colour: stored.colour };
+    dyn(copy).card_colour = strength.value ? { colour: stored.colour, strength: "solid" } : { colour: stored.colour };
   });
   expect(api.changes().map(change => change.path)).toEqual(["props.dyn.card_colour"]);
 
@@ -143,7 +145,7 @@ it.each([
   colour.value = "";
   colour.fire("change");
   // The binder keeps the loaded props.dyn container (binder.ts update), as for every other group removal.
-  only(before, api.collect(node).record, copy => { delete copy.props!.dyn!.card_colour; });
+  only(before, api.collect(node).record, copy => { delete dyn(copy).card_colour; });
   expect(JSON.stringify(node)).toBe(before);
 });
 
@@ -154,10 +156,10 @@ it("reads the Walk 03 corner and moves it, writing only props.dyn.corner", () =>
   expect(corner.getAttribute("aria-disabled")).not.toBe("true");
   expect(pressed(corner)).toEqual(["Top right"]);
   pick(corner, "Bottom left");
-  only(before, api.collect(node).record, copy => { copy.props!.dyn!.corner = { at: "bottom_left" }; });
+  only(before, api.collect(node).record, copy => { dyn(copy).corner = { at: "bottom_left" }; });
   expect(api.changes().map(change => change.path)).toEqual(["props.dyn.corner"]);
   pick(corner, "No");
-  only(before, api.collect(node).record, copy => { delete copy.props!.dyn!.corner; });
+  only(before, api.collect(node).record, copy => { delete dyn(copy).corner; });
 });
 
 it("picking a corner on a pulled-up group also clears pull_up, which the validator refuses beside a corner", () => {
@@ -177,7 +179,7 @@ it("reads the Walk 33 slide change and returns it to Funnel default together wit
   expect(pressed(change)).toEqual(["Fade"]);
   pick(change, "Funnel default");
   only(before, api.collect(node).record, copy => {
-    const showAs = copy.props!.dyn!.show_as as Record<string, unknown>;
+    const showAs = dyn(copy).show_as as Record<string, unknown>;
     delete showAs.transition;
     delete showAs.transition_s;
   });
@@ -185,7 +187,7 @@ it("reads the Walk 33 slide change and returns it to Funnel default together wit
   // Re-picking the saved choice keeps the record as loaded apart from the time it cleared.
   const refaded = api.collect(node).record;
   valid(refaded);
-  expect((refaded.props!.dyn!.show_as as Record<string, unknown>).transition).toBe("fade");
+  expect((dyn(refaded).show_as as Record<string, unknown>).transition).toBe("fade");
 });
 
 it("sets Walk 36's wait before the first slide to 0.4 s, writing only start_s", () => {
@@ -195,10 +197,10 @@ it("sets Walk 36's wait before the first slide to 0.4 s, writing only start_s", 
   expect(input.value).toBe("");
   input.value = "0.4";
   input.fire("input");
-  only(before, api.collect(node).record, copy => { (copy.props!.dyn!.show_as as Record<string, unknown>).start_s = 0.4; });
+  only(before, api.collect(node).record, copy => { (dyn(copy).show_as as Record<string, unknown>).start_s = 0.4; });
   expect(api.changes().map(change => change.path)).toEqual(["props.dyn.show_as.start_s"]);
   pick(field("animation/slide-change"), "Leave upward");
   only(before, api.collect(node).record, copy => {
-    Object.assign(copy.props!.dyn!.show_as as Record<string, unknown>, { start_s: 0.4, transition: "up" });
+    Object.assign(dyn(copy).show_as as Record<string, unknown>, { start_s: 0.4, transition: "up" });
   });
 });

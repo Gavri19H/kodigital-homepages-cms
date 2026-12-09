@@ -1,4 +1,5 @@
 import { containsPlaceholder, PLACEHOLDER_SAVE_ERROR } from "../../../ai/site-audience";
+import { validateSection } from "../../../leadgen/sections";
 import { validateOfferCreate } from "../../../leadgen/validation";
 import { LEADGEN_THEME_ROLES, REQUIRED_FIELDS, validateSectionContent } from "../../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG, type ComponentType } from "../../../public/leadgen/components/registry";
@@ -406,9 +407,14 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
     // Registry keys are relative to dyn_json. The Studio exposes that object as dyn and the timing column as continue_timing.
     const records: Fields[] = input.liveSections.filter(isObject).map(row => {
       const dyn = objectColumn(row, "dyn_json");
-      return { ...dyn, dyn, continue_timing: objectColumn(row, "continue_timing_json"), display_mode: row.display_mode };
+      return { ...dyn, dyn, continue_timing: objectColumn(row, "continue_timing_json"), display_mode: row.display_mode,
+        headline_text: row.headline_text, subheadline_text: row.subheadline_text };
     });
     return checkStoredValues(binding, control, records.length ? records : [{}], (edited, path) => {
+      // The two strip text columns (ui-section-studio.ts SAVE_FIELD_CONTROL_IDS) go through the section save validator.
+      if (path === "headline_text" || path === "subheadline_text") {
+        return validateSection({ [path]: readPath(edited, path) ?? null }).errors[path];
+      }
       const [root, child] = path.split(".");
       const key = root === "dyn" ? child : root;
       const field = dynSectionFields().find(def => def.key === key);

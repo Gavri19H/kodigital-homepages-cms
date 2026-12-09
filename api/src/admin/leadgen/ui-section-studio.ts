@@ -4584,9 +4584,18 @@ function studioInspectorClient(): string {
   var clearedSectionColumns = { dyn: {}, display_mode: 'screen', continue_timing: null };
   var recordLabels = Object.create(null);
   var sendSectionDraft;
+  // The strip inputs are the one headline store (§5.2). V2 reads and writes them as the section's text columns.
+  var stripTextIds = { headline_text: 'lg-section-headline', subheadline_text: 'lg-section-subheadline' };
+  function withStripText(record) {
+    Object.keys(stripTextIds).forEach(function (key) {
+      var el = document.getElementById(stripTextIds[key]);
+      if (el) { record[key] = el.value; }
+    });
+    return record;
+  }
   function readSectionRecord() {
     var open = openStudioSectionRecord();
-    if (open) { return open; }
+    if (open) { return withStripText(open); }
     if (hasSectionLoader ? !dynSectionReady : !sectionColumnsLoaded) {
       // With no classic section group, the first V2 section control owns the detail read.
       if (!hasSectionLoader && !sectionColumnRequest) {
@@ -4606,10 +4615,15 @@ function studioInspectorClient(): string {
       }
       return null;
     }
-    return sectionRecordFields(state);
+    return withStripText(sectionRecordFields(state));
   }
   function copySectionFields(record, paths) {
     if (!paths.length) { return; }
+    Object.keys(stripTextIds).forEach(function (key) {
+      var el = paths.indexOf(key) !== -1 && document.getElementById(stripTextIds[key]);
+      if (el) { el.value = typeof record[key] === 'string' ? record[key] : ''; }
+      if (el && typeof scheduleCanvasRender === 'function') { scheduleCanvasRender(); }
+    });
     sectionKeys.forEach(function (key) {
       if (!paths.some(function (path) { return path.split('.')[0] === key; })) { return; }
       if (Object.prototype.hasOwnProperty.call(record, key)) { state[key] = record[key]; }

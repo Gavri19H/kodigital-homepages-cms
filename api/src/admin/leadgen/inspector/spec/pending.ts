@@ -1134,7 +1134,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-contact/action/name-in-reports": questions,
 
   // part-headline
-  "part-headline/content/headline": "NEEDS: L1-G4-8 / headline_text in the section provider.",
   "part-headline/content/values-from-answers/btns-1": "NEEDS: L1-G4-8 / section-aware values widget.",
   "part-headline/content/values-from-answers/values-used": "NEEDS: L1-G4-8 / section-aware values widget.",
   "part-headline/content/highlight-words/btns-1": "NEEDS: L6a-20 / L1-G4-21.",
@@ -1152,7 +1151,6 @@ export const PENDING_CONTROLS: Readonly<Record<ControlId, string>> = {
   "part-headline/animation/several-numbers": "NEEDS: L1-G4-21 / count-up field editor.",
 
   // part-subheadline
-  "part-subheadline/content/subheadline": "NEEDS: L1-G4-8 / subheadline_text in the section provider.",
   "part-subheadline/content/values-from-answers/btns-1": "NEEDS: L1-G4-8 / section-aware values widget.",
   "part-subheadline/content/values-from-answers/values-used": "NEEDS: L1-G4-8 / section-aware values widget.",
   "part-subheadline/content/highlight-words/btns-1": "NEEDS: L6a-20 / L1-G4-21.",

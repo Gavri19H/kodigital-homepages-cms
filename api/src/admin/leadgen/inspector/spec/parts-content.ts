@@ -139,6 +139,13 @@ const dividerKind = divider + "/content/kind";
 const bindings: Record<ControlId, Binding> = {
   ...headlineBindings("part-headline", "Theme: Text"),
   ...headlineBindings("part-subheadline", "Theme: Muted text"),
+  // ui-section-studio.ts SAVE_FIELD_CONTROL_IDS: a bound headline node renders the section's own text column, edited
+  // through the strip input that the section save reads. The required headline has no absent value; an empty
+  // subheadline is saved as null (sections.ts validateSection).
+  "part-headline/content/headline": { kind: "scalar", owner: "section", path: "headline_text", key: "existing:headline_text" },
+  "part-subheadline/content/subheadline": {
+    kind: "scalar", owner: "section", path: "subheadline_text", key: "existing:subheadline_text", absentOption: "",
+  },
   // dynamic/l3/options.ts:873–876 accepts weight on QuestionHeadline.
   "part-headline/style/weight": {
     ...partKey("K6a-03", "QuestionHeadline"), absentOption: "Theme",
@@ -504,9 +511,6 @@ export const spec: SpecFile = {
     [beforeAfter + "/content/rows-under-the-pictures"]: "NEEDS: L1-G4-22 / K6a-09. Rows need a Shown as picker and cells for either text, a 0–5 level, or a picked variable (dynamic/l3/options.ts:283–322).",
     ...headlinePending("part-headline"),
     ...headlinePending("part-subheadline"),
-    // ui-section-studio.ts:4577–4578,20743–20752. Bound nodes must keep their single section text store.
-    "part-headline/content/headline": "NEEDS: L1-G4-8. The Studio section provider must read and write headline_text through the headline strip.",
-    "part-subheadline/content/subheadline": "NEEDS: L1-G4-8. The Studio section provider must read and write subheadline_text through the subheadline strip.",
     "part-headline/style/look": "NEEDS: a stored value for With a line under. K6a-04 declares plain and band.",
     "part-headline/animation/count-up-from": countUpDetails,
     "part-headline/animation/several-numbers": countUpDetails,
