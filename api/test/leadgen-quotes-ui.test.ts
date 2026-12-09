@@ -209,7 +209,8 @@ describeDb("Quotes list (03 §9.4)", () => {
     const { env } = newHarness();
     const html = await getHtml(env, "/admin/leadgen/quotes");
     expect(html).toContain("empty-state");
-    expect(html).toContain("No quotes yet");
+    // contract C28, L10-02
+    expect(html).toContain("No funnels yet");
   });
 
   it("escapes hostile quote names in the list", async () => {
@@ -228,7 +229,8 @@ describeDb("Quotes /new create form", () => {
     expect(html).toContain('id="lg-quote-new-form"');
     expect(html).toContain('id="lg-q-name"');
     expect(html).toContain('id="lg-q-verticals"');
-    expect(html).toContain("Create Quote");
+    // contract C28, L10-02
+    expect(html).toContain("Create funnel");
   });
 });
 
@@ -457,7 +459,8 @@ describeDb("Quotes editor — the six sub-tabs (03 §9.4 / 06 §15–§17)", () 
     const { env } = newHarness();
     const res = await admin.request(`/admin/leadgen/quotes/${mintPublicId("quote")}/edit`, {}, env);
     expect(res.status).toBe(404);
-    expect(await res.text()).toContain("Quote not found");
+    // contract C28, L10-02
+    expect(await res.text()).toContain("Funnel not found");
   });
 });
 
@@ -661,7 +664,8 @@ describeDb("Quotes Activation preflight panel (05 §5.2)", () => {
 
     const html = await getHtml(env, `/admin/leadgen/quotes/${quotePublicId}/edit`);
     expect(html).toContain('data-preflight-state="blocked"');
-    expect(html).toContain("Cannot activate this Quote.");
+    // contract C28, L10-02
+    expect(html).toContain("Cannot activate this funnel.");
     expect(html).toContain('data-preflight-code="missing_required_provider_fields"');
     // the normative §5.2 operator copy pattern, verbatim
     expect(html).toContain(
@@ -758,7 +762,8 @@ describeDb("Quotes Activation preflight panel (05 §5.2)", () => {
     // the client renderer builds the SAME operator copy + fix links —
     // v2.5 B2 ADJUSTED: the chip re-renderer now carries the 14 §14.2 count
     // copy constants (was the fixed "'Blocked from publish'" string).
-    expect(html).toContain("'Cannot activate this Quote.'");
+    // contract C28, L10-02
+    expect(html).toContain("'Cannot activate this funnel.'");
     expect(html).toContain("'Open Section Mapping'");
     expect(html).toContain("'Open Offer Payload Schema'");
     expect(html).toContain("'Blocked (' + errors +");

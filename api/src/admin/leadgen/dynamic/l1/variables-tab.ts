@@ -434,7 +434,7 @@ export const L1_TAB_SCRIPT = `
     });
     unitFrom.value = stored || '';
     if (stored && unitFrom.value !== stored) {
-      option(unitFrom, 'Question no longer in this quote', stored);
+      option(unitFrom, 'Question no longer in this funnel', stored);
       unitFrom.value = stored;
     }
     unitFromLabel.hidden = unitFrom.querySelectorAll('option').length < 2;

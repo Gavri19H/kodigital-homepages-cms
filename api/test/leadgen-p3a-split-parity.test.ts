@@ -2,18 +2,19 @@
 // of ui-quotes.ts into api/src/admin/leadgen/quotes-tabs/*. Re-renders the
 // SAME seeded fixture quote through the REAL (post-split) admin router — the
 // same node:sqlite D1 harness pattern as test/leadgen-quotes-ui.test.ts — and
-// asserts the current SSR output is BYTE-IDENTICAL to the fixtures captured
-// by src/scripts/capture-p3a-presplit.ts BEFORE any split edit landed
+// compares the current SSR bytes with the fixtures first captured
+// by src/scripts/capture-p3a-presplit.ts before the split
 // (test/fixtures/p3a-presplit/*.html). Covers every page ui-quotes.ts serves
 // (List empty/seeded, New, Editor, quote-not-found) and every one of the
 // Editor's six tab panels (builder/templates/themes/ab/activation/analytics),
 // sliced out of the full response with the identical balanced-<div> slicer
 // the capture script uses.
 //
-// A failure here means the split changed rendered output — i.e. it is no
-// longer "mechanical." It does NOT re-derive expected content (that would
-// just test the code against itself); the expected bytes are the pre-split
-// fixtures on disk, captured once, before this phase touched ui-quotes.ts.
+// contract C1/C28, L10-01f
+// L10-01 added "+ New section" to the editor script and activity and vertical
+// to the builder's board data. L10-02 changed Funnel wording in those captures,
+// the Templates, Themes and Activation panels, and the list, new and not-found
+// pages. Each refreshed fixture keeps its original IDs and clock.
 
 import { describe, expect, it, beforeAll, vi } from "vitest";
 import { readFileSync } from "node:fs";
@@ -207,7 +208,7 @@ function fixture(name: string): string {
 // Normalize them to stable, first-seen-order placeholders before comparing —
 // this keeps the proof honest (a real structural change still fails the
 // comparison; only the expected, split-unrelated id churn is absorbed) while
-// leaving the on-disk fixtures as the untouched, literal pre-split capture.
+// preserving the literal IDs in each on-disk capture.
 const ID_RE = /\blg[a-z]{0,4}_[0-9A-Z]{26}\b/g;
 // The preflight blob embeds `computed_at` (wall-clock Date.now() epoch-ms,
 // quotes-handlers.ts's preflight computation) — the other source of

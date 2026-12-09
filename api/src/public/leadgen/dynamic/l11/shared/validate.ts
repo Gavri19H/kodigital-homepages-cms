@@ -309,7 +309,7 @@ function validateArea(value: unknown, ctx: ValidationContext | undefined, forSav
     else keys.add(input.key);
     noVault(input.key, path + ".key");
     const target = typeof input.connector_id === "string" ? connectors.get(input.connector_id) : undefined;
-    if (!target) issue(path + ".connector_id", "unknown_connector", "Choose a connector from this quote.");
+    if (!target) issue(path + ".connector_id", "unknown_connector", "Choose a connector from this funnel.");
     else checkDestination(target, path + ".connector_id");
     const kind = target?.kind;
     if (!isCellEvent(input.event, kind, input.op)) {

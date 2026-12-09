@@ -293,11 +293,12 @@ describe("nav: LeadGen entry (01 §5.1)", () => {
 // --- shell + API routes over the real admin router ----------------------------
 
 describeDb("leadgen shell routes (01 §5.2 / 03 §9)", () => {
-  it("GET /admin/leadgen 302-redirects to the offers tab", async () => {
+  it("GET /admin/leadgen 302-redirects to the funnels tab", async () => {
     const { env } = newHarness();
     const res = await admin.request("/admin/leadgen", { redirect: "manual" }, env);
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("/admin/leadgen/offers");
+    // contract C28, L10-02
+    expect(res.headers.get("location")).toBe("/admin/leadgen/quotes");
   });
 
   it("03 §8.1/§9.1: every response class carries private, no-store + nosniff", async () => {
@@ -374,7 +375,8 @@ describeDb("leadgen shell routes (01 §5.2 / 03 §9)", () => {
         // the full-page editor (leadgen-quotes-ui.test.ts covers the full live
         // anatomy).
         expect(html).toContain("data-create-quote");
-        expect(html).not.toMatch(/<button[^>]*disabled[^>]*>\+ Create a Quote/);
+        // contract C28, L10-02
+        expect(html).not.toMatch(/<button[^>]*disabled[^>]*>\+ Create a funnel/);
         expect(html).not.toContain("ships in a later phase");
       } else {
         // Phase-9 Stage B: the Auction tab is LIVE — an ENABLED Create link to

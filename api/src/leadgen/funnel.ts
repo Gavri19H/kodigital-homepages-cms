@@ -500,7 +500,7 @@ export function validateActivation(
   if (others.some((r) => r.quote_id === newRow.quote_id)) {
     errors.push({
       code: "duplicate_site_quote",
-      message: `quote ${newRow.quote_id} is already activated on site ${newRow.site_id}`,
+      message: `Funnel ${newRow.quote_id} is already activated on site ${newRow.site_id}`,
     });
   }
 

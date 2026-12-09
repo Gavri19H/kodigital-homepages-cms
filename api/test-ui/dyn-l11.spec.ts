@@ -249,12 +249,14 @@ async function addConnector(page: Page, label: string, name: string, addressOrId
   }
 }
 function grid(page: Page) { return panel(page).getByRole("table"); }
+// contract C28, L10-02
+const momentHeaders = { ...DYN_MOMENT_LABELS, quote_started: "Funnel started", quote_completed: "Funnel completed" };
 async function gridCell(page: Page, moment: DynMoment, name: string) {
   const table = grid(page);
   const labels = await table.getByRole("columnheader").allTextContents();
   const idx = labels.findIndex(text => text.trim() === name);
   expect(idx, `column ${name}`).toBeGreaterThanOrEqual(0);
-  const row = table.getByRole("row").filter({ has: page.getByRole("rowheader", { name: DYN_MOMENT_LABELS[moment], exact: true }) });
+  const row = table.getByRole("row").filter({ has: page.getByRole("rowheader", { name: momentHeaders[moment], exact: true }) });
   return row.locator(":scope > th, :scope > td").nth(idx);
 }
 async function editCell(page: Page, moment: DynMoment, name: string) {
@@ -643,7 +645,8 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
       const loops = connector("loops"), fb = connector("facebook");
       await configure(request, quote, area([loops, fb], {}));
       await openTab(page, quote);
-      await expect(grid(page).getByRole("rowheader")).toHaveText(DYN_MOMENTS.map(m => DYN_MOMENT_LABELS[m]));
+      // contract C28, L10-02
+      await expect(grid(page).getByRole("rowheader")).toHaveText(DYN_MOMENTS.map(m => momentHeaders[m]));
       await expect(grid(page).getByRole("columnheader")).toHaveText(["Moment", loops.name, fb.name]);
       const purchaseEditor = await editCell(page, "purchase", fb.name);
       await purchaseEditor.getByLabel("Event name", { exact: true }).fill("Purchase");

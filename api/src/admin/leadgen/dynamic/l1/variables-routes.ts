@@ -8,7 +8,7 @@ export const REMOVED_VARIABLES_HEADER = "X-L1-Removed-Variables";
 // Read and save responses carry the stored revision in this header. The editor sends back
 // the revision it loaded; a save over someone else's newer save is refused.
 export const VARIABLES_REVISION_HEADER = "X-L1-Revision";
-export const STALE_SAVE_MESSAGE = "Someone else saved this quote. Reload to see their changes.";
+export const STALE_SAVE_MESSAGE = "Someone else saved this funnel. Reload to see their changes.";
 const MAX_SETTINGS_BYTES = 256 * 1024;
 
 async function quoteId(c: AdminContext): Promise<number | null> {
@@ -25,7 +25,7 @@ async function quoteId(c: AdminContext): Promise<number | null> {
 function withQuote(handler: (c: AdminContext, id: number) => Promise<Response>) {
   return async (c: AdminContext) => {
     const id = await quoteId(c);
-    return id === null ? c.json({ error: "Quote not found" }, 404) : handler(c, id);
+    return id === null ? c.json({ error: "Funnel not found" }, 404) : handler(c, id);
   };
 }
 

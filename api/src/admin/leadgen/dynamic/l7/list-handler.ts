@@ -25,13 +25,13 @@ export const listPopupsRoute: DynAdminRoute = {
     }
 
     const selector = idSelector("quote", quoteParam);
-    if (!selector) return c.json({ error: "Quote not found" }, 404);
+    if (!selector) return c.json({ error: "Funnel not found" }, 404);
     const quote = await db.prepare(`
       SELECT settings.json FROM leadgen_quotes q
       LEFT JOIN leadgen_dyn_quote_settings settings ON settings.quote_id = q.id AND settings.area = ?
       WHERE q.${selector.column} = ?
     `).bind("popups", selector.value).first<{ json: string | null }>();
-    if (!quote) return c.json({ error: "Quote not found" }, 404);
+    if (!quote) return c.json({ error: "Funnel not found" }, 404);
 
     const { rules } = projectPopups(parseJsonColumn(quote.json));
     const popupIds = [...new Set(rules.map(rule => rule.popup))];

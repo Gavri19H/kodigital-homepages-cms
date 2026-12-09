@@ -293,7 +293,8 @@ test.describe("LeadGen Rework P4 — Templates tab (contract §8.3)", () => {
     await expect(page.locator(`[data-tpl-chip="${copyPublicId}"]`)).toHaveCount(0, { timeout: 10_000 });
   });
 
-  const SET_QUOTE_DEFAULT = "Set as this quote’s default"; // U+2019, exactly as templates.ts renders it
+  // contract C28, L10-02
+  const SET_QUOTE_DEFAULT = "Set as this funnel’s default"; // U+2019, exactly as templates.ts renders it
   test("set default is a single atomic swap", async ({ page }) => {
     const seed = await seedQuote(apiCtx, "default", true);
     const u = Date.now();
@@ -305,7 +306,7 @@ test.describe("LeadGen Rework P4 — Templates tab (contract §8.3)", () => {
     const chip2 = page.locator(`[data-tpl-chip="${t2.public_id}"]`);
     await expect(chip1).toBeVisible({ timeout: 10_000 });
     // R2 ruling D5 (contract §7 D5) re-scoped this control to be PER-QUOTE and
-    // renamed it — templates.ts renders `Set as this quote’s default`, so the old
+    // renamed it — templates.ts renders `Set as this funnel’s default`, so the old
     // exact substring never matched and the click timed out (stale spec, not a
     // product defect). Same atomic-swap claim, driven through the ruled control.
     await chip1.locator("[data-tpl-more]").click();
@@ -323,13 +324,13 @@ test.describe("LeadGen Rework P4 — Templates tab (contract §8.3)", () => {
     // weaker. It used to re-fetch the GLOBAL /frame-template-records and
     // demand `is_default == [t2]`. R2 ruling D5 (contract §7 D5, migration
     // 0055 `leadgen_quote_default_template`) made the control the test
-    // clicks — "Set as this quote’s default" — PER-QUOTE: it PATCHes
+    // clicks — "Set as this funnel’s default" — PER-QUOTE: it PATCHes
     // /quotes/:id {default_template_id} and deliberately leaves the global
     // `is_default` alone (that flag stays the cross-quote seed for "+ Add
     // funnel"). So the old line asserted a write the ruled product must NOT
     // make. Re-pointed at the per-quote truth using the pattern already
     // proven in leadgen-rework-acceptance-builder.gesture.spec.ts's
-    // "#11D 'Set as this quote's default' is a single atomic PER-QUOTE swap
+    // "#11D 'Set as this funnel's default' is a single atomic PER-QUOTE swap
     // (D5)" test: (1) exactly one per-quote default and it is the LAST one
     // set, (2) a DIFFERENT quote is untouched — i.e. genuinely per-quote,
     // not a renamed global, and (3) the global is_default was never written.

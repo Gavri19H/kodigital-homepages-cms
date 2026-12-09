@@ -546,7 +546,8 @@ it("sends back the revision it read or last saved and shows the stale-save messa
   fetch.mockResolvedValueOnce(Response.json({ error: "Variables changed during this save." }, { status: 409 }));
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);
-  expect(status.textContent).toBe("Someone else saved this quote. Reload to see their changes.");
+  // contract C28, L10-02
+  expect(status.textContent).toBe("Someone else saved this funnel. Reload to see their changes.");
   // A refused save keeps the revision it had; the operator must reload to move on.
   click(root, "Save variables");
   await vi.advanceTimersByTimeAsync(0);

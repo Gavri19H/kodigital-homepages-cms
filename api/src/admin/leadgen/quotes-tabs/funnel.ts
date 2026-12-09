@@ -367,7 +367,7 @@ function renderSharedColumn(sharedPage: SharedPageBody | null | undefined): stri
   // and markBoardColumnBlocked all resolve; only its class + position change.
   return `<div class="lg-col-shared" data-shared-col data-page-public-id="${escapeHtml(sharedPage?.page_id ?? "")}" data-pin="8.2-shared-first-page">
     <div class="lg-col-head">
-      <span class="lg-col-tag">${BOARD_ICON.star} Shared · quote-owned</span>
+      <span class="lg-col-tag">${BOARD_ICON.star} Shared across funnels</span>
       <div class="lg-col-title-row"><span class="lg-col-title" title="Shared first page">Shared first page</span></div>
       <div class="lg-col-meta"><span class="lg-col-help">Every visitor sees this first — entry rules only pre-select the funnel.</span></div>
     </div>
@@ -1038,7 +1038,7 @@ export const QUOTE_EDITOR_SCRIPT = `
       why = document.createElement('div');
       why.id = 'lg-publish-why';
       why.setAttribute('role', 'group');
-      why.setAttribute('aria-label', 'Why this Quote cannot be published');
+      why.setAttribute('aria-label', 'Why this funnel cannot be published');
       if (badge.parentNode) { badge.parentNode.insertBefore(why, badge.nextSibling); }
     }
     why.className = 'lg-publish-why';
@@ -1230,7 +1230,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     // problemFixLabel -- coordinated so both renders of the SAME problem say
     // the SAME thing.
     if (u.indexOf('/sections/') !== -1) { return 'Edit Section'; }
-    if (u.indexOf('/quotes/') !== -1) { return 'Open Quote Builder'; }
+    if (u.indexOf('/quotes/') !== -1) { return 'Open Funnel Builder'; }
     return 'Fix';
   }
 
@@ -1318,7 +1318,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     }
     var title = document.createElement('p');
     title.className = 'lg-preflight-blocked-title';
-    title.appendChild(document.createTextNode('Cannot activate this Quote.'));
+    title.appendChild(document.createTextNode('Cannot activate this funnel.'));
     panel.appendChild(title);
     var blocks = preflight.blocks || [];
     for (i = 0; i < blocks.length; i++) { panel.appendChild(preflightBlockCard(blocks[i])); }
@@ -1357,7 +1357,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     }
     function saveRename() {
       var name = (input.value || '').trim();
-      if (name === '') { showMsg('lg-quote-error', 'Quote name cannot be empty.'); return; }
+      if (name === '') { showMsg('lg-quote-error', 'Funnel name cannot be empty.'); return; }
       var saveEl = byId('lg-quote-rename-save');
       if (saveEl) { saveEl.disabled = true; }
       fetch('/api/admin/leadgen/quotes/' + encodeURIComponent(quotePublicId), {
@@ -1374,7 +1374,7 @@ export const QUOTE_EDITOR_SCRIPT = `
         clearChildren(title);
         title.appendChild(document.createTextNode((res.body && res.body.quote_name) ? res.body.quote_name : name));
         closeRename();
-        showMsg('lg-quote-ok', 'Quote renamed.');
+        showMsg('lg-quote-ok', 'Funnel renamed.');
       }).catch(function () {
         if (saveEl) { saveEl.disabled = false; }
         showMsg('lg-quote-error', 'Rename failed: network error');
@@ -4783,7 +4783,7 @@ export const QUOTE_EDITOR_SCRIPT = `
           // preflight panel (operator copy), never raw JSON.
           if (res.status === 409 && res.body && res.body.error === 'quote_activation_blocked') {
             renderPreflight({ ok: false, blocks: res.body.blocks || [], problems: res.body.problems || [] });
-            showMsg('lg-quote-error', 'Cannot activate this Quote \\u2014 fix the blocking issues listed in the Activation preflight panel.');
+            showMsg('lg-quote-error', 'Cannot activate this funnel \\u2014 fix the blocking issues listed in the Activation preflight panel.');
             return;
           }
           showMsg('lg-quote-error', (res.body && res.body.error ? res.body.error : 'Activation failed') + (res.body && res.body.fields ? ': ' + JSON.stringify(res.body.fields) : ''));

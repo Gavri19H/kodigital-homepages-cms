@@ -2430,7 +2430,7 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
         if (isThisQuoteDefault) {
           var badge = document.createElement('span');
           badge.className = 'lg-tpl2-tpl-chip-default-badge';
-          badge.appendChild(text(myQuoteDefaultTemplateId ? 'DEFAULT FOR THIS QUOTE' : 'DEFAULT'));
+          badge.appendChild(text(myQuoteDefaultTemplateId ? 'DEFAULT FOR THIS FUNNEL' : 'DEFAULT'));
           chip.appendChild(badge);
         }
         var moreBtn = document.createElement('button');
@@ -2515,14 +2515,14 @@ ${REDIRECT_PREVIEW_ISLAND_JS}
     // leadgen_quote_default_template) rather than the old cross-quote-global
     // PUT /frame-template-records/:id/default. The global default (set
     // elsewhere) remains the fallback for quotes with no override.
-    addItem('Set as this quote\\u2019s default', function () {
+    addItem('Set as this funnel\\u2019s default', function () {
       if (!boot || !boot.quote_public_id || !tpl) { return; }
       fetchJson(LG_API + '/quotes/' + encodeURIComponent(boot.quote_public_id), {
         method: 'PATCH', credentials: 'same-origin',
         headers: { 'content-type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ default_template_id: tpl.id })
       }).then(function (res) {
-        if (!res.ok) { showError('lg-tpl-bar-error', (res.body && res.body.error) || 'Could not set this quote\\u2019s default.'); return; }
+        if (!res.ok) { showError('lg-tpl-bar-error', (res.body && res.body.error) || 'Could not set this funnel\\u2019s default.'); return; }
         hideError('lg-tpl-bar-error');
         loadQuoteDefaultTemplate();
       });

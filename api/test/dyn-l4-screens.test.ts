@@ -147,7 +147,8 @@ describe("GET dynamic screens through the admin router", () => {
 
   it("returns the quote 404 for missing, malformed and unknown identifiers", async () => {
     for (const suffix of ["", "?quote_id=wrong", "?quote_id=999", "?quote_id=" + mintPublicId("quote")]) {
-      expect(await call(sqlite, "GET", endpoint + suffix)).toEqual({ status: 404, json: { error: "Quote not found" } });
+      // contract C28, L10-02
+      expect(await call(sqlite, "GET", endpoint + suffix)).toEqual({ status: 404, json: { error: "Funnel not found" } });
     }
   });
 });

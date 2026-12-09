@@ -1086,7 +1086,8 @@ describeDb("Quote Builder studio — DEV-60 Phase C polish", () => {
     const { html } = await harness();
     expect(html).toMatch(/<h2 class="lg-editor-title" id="lg-quote-title">Studio Quote<\/h2>/);
     expect(html).toContain('id="lg-quote-rename"');
-    expect(html).toContain('aria-label="Rename this quote"');
+    // contract C28, L10-02
+    expect(html).toContain('aria-label="Rename this funnel"');
     expect(html).toContain('id="lg-quote-rename-input"');
     expect(html).toContain('id="lg-quote-rename-save"');
     expect(html).toContain('id="lg-quote-rename-cancel"');
@@ -1338,7 +1339,8 @@ describeDb("Activation tab problems[] surfacing (14 §14.2, C2 LIVE)", () => {
     const { html, chromePublicId } = await chromeHarness(false);
     // blocked state — an error-severity problem alone blocks (zero blocks).
     expect(html).toContain('data-preflight-state="blocked"');
-    expect(html).toContain("Cannot activate this Quote.");
+    // contract C28, L10-02
+    expect(html).toContain("Cannot activate this funnel.");
     // the problems wrap + the section-scope group with its operator label
     expect(html).toContain('id="lg-preflight-problems"');
     expect(html).toContain('data-problem-scope="section"');

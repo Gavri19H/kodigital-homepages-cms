@@ -227,9 +227,10 @@ it.each([
   ["an archived pop-up", { popup: archivedPopup.section_public_id }, "popup", "invalid_popup", "Choose a pop-up section."],
   ["an unknown pop-up", { popup: mintPublicId("section") }, "popup", "invalid_popup", "Choose a pop-up section."],
   ["a screen as the pop-up", { popup: paywall.section_public_id }, "popup", "invalid_popup", "Choose a pop-up section."],
-  ["a pop-up as a screen", { where: [ended.section_public_id] }, "where[0]", "invalid_screen", "Choose a screen from this quote."],
-  ["an unplaced screen", { where: [libraryScreen.section_public_id] }, "where[0]", "invalid_screen", "Choose a screen from this quote."],
-  ["another quote's screen", { where: [otherScreen.section_public_id] }, "where[0]", "invalid_screen", "Choose a screen from this quote."],
+  // contract C28, L10-02
+  ["a pop-up as a screen", { where: [ended.section_public_id] }, "where[0]", "invalid_screen", "Choose a screen from this funnel."],
+  ["an unplaced screen", { where: [libraryScreen.section_public_id] }, "where[0]", "invalid_screen", "Choose a screen from this funnel."],
+  ["another quote's screen", { where: [otherScreen.section_public_id] }, "where[0]", "invalid_screen", "Choose a screen from this funnel."],
   ["an unknown trigger", { trigger: { kind: "unrecognized" } }, "trigger.kind", "invalid_trigger_kind", "Choose one of the eight pop-up triggers."],
 ] as const)("rejects %s at its rule and preserves the previous settings", async (_name, change, field, code, message) => {
   expect((await put([exitRule])).ok).toBe(true);

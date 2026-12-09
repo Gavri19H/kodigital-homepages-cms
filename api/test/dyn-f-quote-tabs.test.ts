@@ -29,6 +29,7 @@ afterEach(() => {
 it("renders the pre-slot quote editor byte-for-byte with an empty registry", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2026, 11, 1, 12));
+  // contract C1/C28, L10-01f: this capture includes L10-01's "+ New section" action and L10-02's Funnel wording.
   const golden = readFileSync(new URL("./fixtures/dyn-f-quote-golden.html", import.meta.url), "utf8");
   expect(await page(sql, editorPath)).toBe(golden);
 });
@@ -88,7 +89,8 @@ it("duplicates in one click and sends copy_sections only for the adjacent own-sc
   const menuItems = doc.querySelectorAll(`tr[data-entity-id="${quoteId}"] [role="menu"] [role="menuitem"]`);
   expect(menuItems.slice(0, 3).map(item => item.textContent)).toEqual(["Duplicate", "Duplicate with its own screens", "Usage"]);
   const withScreens = menuItems[1]!;
-  expect(withScreens.getAttribute("title")).toBe("The copy gets its own screens, so editing it never changes this quote");
+  // contract C28, L10-02
+  expect(withScreens.getAttribute("title")).toBe("The copy gets its own screens, so editing it never changes this funnel");
   expect(doc.querySelector("#lg-quote-duplicate-dialog")).toBeNull();
 
   const script = doc.querySelector("script")!.textContent;
@@ -107,8 +109,10 @@ it("duplicates in one click and sends copy_sections only for the adjacent own-sc
   ]);
   await vi.waitFor(() => expect(window.location.reload).toHaveBeenCalledTimes(2));
 
-  fetch.mockResolvedValueOnce(Response.json({ error: "Quote not found" }, { status: 404 }));
+  // contract C28, L10-02
+  fetch.mockResolvedValueOnce(Response.json({ error: "Funnel not found" }, { status: 404 }));
   withScreens.click();
-  await vi.waitFor(() => expect(window.alert).toHaveBeenCalledWith("Quote not found"));
+  // contract C28, L10-02
+  await vi.waitFor(() => expect(window.alert).toHaveBeenCalledWith("Funnel not found"));
   expect(window.location.reload).toHaveBeenCalledTimes(2);
 });

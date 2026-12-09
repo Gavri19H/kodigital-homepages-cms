@@ -34,7 +34,7 @@ export const screensHandler: DynAdminRoute["handler"] = async c => {
   // The admin selector imports the public resolver, which loads this lane.
   const { idSelector, parseJsonColumn } = await import("../../offers-handlers");
   const selector = idSelector("quote", c.req.query("quote_id") ?? "");
-  if (!selector) return c.json({ error: "Quote not found" }, 404);
+  if (!selector) return c.json({ error: "Funnel not found" }, 404);
 
   const db = c.env.DB;
   const quote = await db.prepare(`
@@ -43,7 +43,7 @@ export const screensHandler: DynAdminRoute["handler"] = async c => {
     WHERE q.id = ? OR q.public_id = ?
   `).bind("popups", selector.column === "id" ? selector.value : null, selector.column === "public_id" ? selector.value : null)
     .first<{ id: number; json: string | null }>();
-  if (!quote) return c.json({ error: "Quote not found" }, 404);
+  if (!quote) return c.json({ error: "Funnel not found" }, 404);
 
   const sections = await db.prepare(`
     SELECT s.public_id, s.section_name, s.headline_text, s.display_mode, s.content_json

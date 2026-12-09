@@ -376,7 +376,8 @@ describeDb("S4.3 M9.2 (funnel.ts half) — 'Edit Section', not 'Review slide'", 
       ["/sections/", "Edit Section"],
       ["https://example.com/sections/foo", "Edit Section"],
       ["/admin/settings", "Open site settings"],
-      ["/admin/leadgen/quotes/lgf_quote_456/edit", "Open Quote Builder"],
+      // contract C28, L10-02
+      ["/admin/leadgen/quotes/lgf_quote_456/edit", "Open Funnel Builder"],
       ["/unknown/path", "Fix"],
     ];
     for (const [url, expected] of cases) {

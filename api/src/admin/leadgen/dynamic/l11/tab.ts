@@ -20,7 +20,7 @@ export async function renderConnectorsPanel(
       WHERE quote_id = ? AND meta_pixel_id IS NOT NULL ORDER BY meta_pixel_id
     `).bind(quoteId).all<{ meta_pixel_id: string }>(),
   ]);
-  if (!quote || !area) return `<p role="status">${quote ? UNREADABLE_AREA : "Quote not found."}</p>`;
+  if (!quote || !area) return `<p role="status">${quote ? UNREADABLE_AREA : "Funnel not found."}</p>`;
 
   for (const connector of area.connectors) {
     if (connector.preset === "loops" && connector.web?.test_address_pattern !== undefined) {

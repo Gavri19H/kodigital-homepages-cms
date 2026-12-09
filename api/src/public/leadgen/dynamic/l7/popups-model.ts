@@ -138,7 +138,7 @@ function checkRule(rule: unknown, index: number, ids: Set<string>, issues: Issue
   if (!matches(rule.id, /^[a-z0-9][a-z0-9-]{0,31}$/)) {
     report("id", "invalid_id", "Use 1 to 32 lowercase letters, numbers, or hyphens for the rule ID. Start with a letter or number.");
   } else if (ids.has(rule.id)) {
-    report("id", "duplicate_id", "Choose a rule ID that is unique in this quote.");
+    report("id", "duplicate_id", "Choose a rule ID that is unique in this funnel.");
   } else {
     ids.add(rule.id);
   }
@@ -179,7 +179,7 @@ function checkSettings(value: unknown, issues: Issue[]): value is { rules: Store
     return false;
   }
   if (value.rules.length > maxRules) {
-    report("rules", "too_many_rules", `Use at most ${maxRules} pop-up rules per quote.`);
+    report("rules", "too_many_rules", `Use at most ${maxRules} pop-up rules per funnel.`);
     return false;
   }
   const ids = new Set<string>();

@@ -114,7 +114,8 @@ describe("saving, rule fields and quote copies", () => {
     expect(await request("PUT", path, settings)).toEqual({ settings });
     expect(JSON.parse((await stored(quote.id))!)).toEqual(settings);
     expect(await request("PUT", path, { v: 1, ab_names: [{ variant: "lgn_elsewhere", name: "x" }] }, 400)).toEqual({ issues: [
-      { path: "ab_names[0].variant", code: "unknown_ab_version", message: "Choose an A/B version of this quote for name row 1." },
+      // contract C28, L10-02
+      { path: "ab_names[0].variant", code: "unknown_ab_version", message: "Choose an A/B version from this funnel for name row 1." },
     ] });
     expect(JSON.parse((await stored(quote.id))!)).toEqual(settings);
   });

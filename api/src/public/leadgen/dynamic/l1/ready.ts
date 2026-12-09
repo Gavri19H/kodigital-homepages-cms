@@ -22,7 +22,7 @@ export const L1_READY_VARIABLES: DynReadyVariable[] = [
   ready("ready:screen_id", "Screen id", "text"),
   ready("ready:questions_answered", "Questions answered", "number"),
   ready("ready:seconds_on_screen", "Seconds on this screen", "number"),
-  ready("ready:seconds_in_quote", "Seconds in the quote", "number"),
+  ready("ready:seconds_in_quote", "Seconds in the funnel", "number"),
 ];
 
 export function registerL1Ready(): void {
