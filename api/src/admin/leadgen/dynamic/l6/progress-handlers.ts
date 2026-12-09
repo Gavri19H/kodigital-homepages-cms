@@ -79,6 +79,20 @@ function staleSettings(c: AdminContext): Response {
   return c.json({ error: "The progress settings or screens changed. Try saving again." }, 412);
 }
 
+function updateMembership(stored?: string[], requested?: string[]) {
+  if (!stored || !requested) return;
+  const wanted = new Set(requested);
+  for (let i = stored.length - 1; i >= 0; i--) {
+    if (!wanted.has(stored[i]!)) stored.splice(i, 1);
+  }
+  let at = stored.length;
+  for (const id of requested.slice().reverse()) {
+    const found = stored.indexOf(id);
+    if (found === -1) stored.splice(at, 0, id);
+    else at = found;
+  }
+}
+
 export const progressGetRoute: DynAdminRoute = {
   lane: "l6", method: "GET", path,
   async handler(c) {
@@ -115,11 +129,21 @@ export const progressPutRoute: DynAdminRoute = {
       ? `(${selectScreens}) = ? AND (${selectSettings}) IS ?`
       : `NOT EXISTS (SELECT value FROM json_each(?) EXCEPT SELECT section_public_id FROM (${selectPlacements}))`;
     const expected = conditional ? [snapshot.placements, snapshot.json] : [JSON.stringify(selection.picked)];
+    let json = JSON.stringify(settings);
+    if (conditional && snapshot.json && snapshot.data.settings && snapshot.json !== JSON.stringify(snapshot.data.settings)) {
+      // For membership-only edits, retain valid stored details the GET projects away.
+      const stored = JSON.parse(snapshot.json) as ProgressSettings;
+      if (settings.counter?.hide_on.length) stored.counter ??= { hide_on: [] };
+      updateMembership(stored.counter?.hide_on, settings.counter?.hide_on);
+      updateMembership(stored.sections?.hide_on, settings.sections?.hide_on);
+      settings.sections?.segments.forEach((segment, i) => updateMembership(stored.sections?.segments[i]?.screens, segment.screens));
+      if (JSON.stringify(progressArea.project(stored)) === json) json = JSON.stringify(stored);
+    }
     const result = await c.env.DB.prepare(`
       INSERT INTO leadgen_dyn_quote_settings (quote_id, area, json, updated_at)
       SELECT q.id, 'progress', ?, datetime('now') FROM leadgen_quotes q WHERE q.id = ? AND ${guard}
       ON CONFLICT(quote_id, area) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at
-    `).bind(JSON.stringify(settings), snapshot.id, ...expected).run();
+    `).bind(json, snapshot.id, ...expected).run();
     if (result.meta.changes === 0) {
       if (conditional) return staleSettings(c);
       return invalidSettings(c, [{

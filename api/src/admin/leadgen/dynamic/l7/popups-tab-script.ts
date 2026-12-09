@@ -266,10 +266,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
   // (for example not after "Exit discount claimed" is Yes). Stored as show_when.
   function showWhen(parent, rule, row) {
     parent.textContent = '';
-    if (rule.trigger.kind === 'manual') {
-      delete rule.show_when;
-      return;
-    }
+    if (rule.trigger.kind === 'manual') return;
     var caption = append(parent, 'span', 'Only when');
     caption.className = 'form-help';
     var set = button(parent, 'Set\u2026');
@@ -386,7 +383,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     issues.setAttribute('role', 'alert');
 
     var when = ruleCell(row, headings[1].textContent);
-    var kind = picker(when, 'kind', 'When', kinds, rule.trigger.kind);
+    var kind = picker(when, 'kind', 'When', kinds, rule.trigger.kind, 'Choose when to open');
     var params = append(when, 'div');
     params.setAttribute('data-l7-params', '');
     parameters(params, rule, row);
@@ -396,6 +393,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     kind.addEventListener('change', function () {
       closeCondition(rule);
       rule.trigger = { kind: kind.value };
+      if (kind.value === 'manual') delete rule.show_when;
       showWhen(only, rule, row);
       parameters(params, rule, row, kind.value === 'condition');
     });
@@ -417,7 +415,7 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     });
     row.addEventListener('input', function () { edited(row); });
     row.addEventListener('change', function () { edited(row); });
-    return open;
+    return rule.trigger.kind ? open : kind;
   }
 
   function newId() {
@@ -430,14 +428,47 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     return id;
   }
 
-  add.addEventListener('click', function () {
-    if (add.disabled) return;
-    var rule = { id: newId(), popup: '', trigger: { kind: 'after_answer' }, where: [], once: true };
+  function addRule(popup) {
+    // A library pick chooses the section only. Leave When for the operator.
+    var rule = { id: newId(), popup: popup, trigger: { kind: popup ? '' : 'after_answer' }, where: [], once: true };
     data.rules.push(rule);
     empty.hidden = true;
     edited();
-    renderRule(rule).focus();
+    return renderRule(rule);
+  }
+
+  add.addEventListener('click', function () {
+    if (!add.disabled) addRule('').focus();
   });
+
+  function openLinkedRule() {
+    var loc = window.location;
+    if (!loc || !loc.search || new URLSearchParams((loc.hash || '').slice(1)).get('tab') !== 'dyn-popups') return;
+    var popup = new URLSearchParams(loc.search).get('popup');
+    // Match the section ID accepted by PopupRule.popup (dynamic/l7/popups-model.ts:55).
+    if (!popup || !/^[A-Za-z0-9_-]{6,64}$/.test(popup)) return;
+    var pickers = rows.querySelectorAll('[name="popup"]');
+    for (var i = 0; i < pickers.length; i++) {
+      if (pickers[i].value === popup) return pickers[i];
+    }
+    if (data.popups.some(function (item) { return item.section_public_id === popup; })) return addRule(popup);
+
+    // The settings picker is capped. An active library pop-up can fall outside it.
+    return fetch('/api/admin/leadgen/sections/' + encodeURIComponent(popup)).then(function (response) {
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error();
+      return response.json();
+    }).then(function (section) {
+      if (!section || section.public_id !== popup || section.display_mode !== 'popup' || section.status !== 'active') {
+        status.textContent = 'The linked section is no longer available as a pop-up.';
+        return;
+      }
+      data.popups.push({ section_public_id: popup, name: section.section_name });
+      return addRule(popup);
+    }, function () {
+      status.textContent = 'Could not load the linked pop-up. Reload this page to try again.';
+    });
+  }
 
   function showIssues(body) {
     status.textContent = body.error || 'Could not save the pop-up rules.';
@@ -485,7 +516,10 @@ export const POPUPS_TAB_SCRIPT = String.raw`(function () {
     empty.hidden = data.rules.length > 0 || partRows.children.length > 0;
     if (!data.popups.length) empty.textContent = 'Set a section to Pop-up in the Studio to add a rule.';
     status.textContent = '';
+    return openLinkedRule();
+  }).then(function (control) {
     setBusy(false);
+    if (control) control.focus();
   }).catch(function () {
     status.textContent = 'Could not load the pop-up rules. Reload this page to try again.';
   });
