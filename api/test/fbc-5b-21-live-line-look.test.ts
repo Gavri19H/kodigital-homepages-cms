@@ -93,7 +93,8 @@ async function visit(components: LeadgenComponentNode[], reduced = false) {
   return {
     document, preference, frames,
     line: (key: string) => input(key).closest(".lg-field-boxed")?.querySelector("[data-l1-live-line]"),
-    style: () => document.getElementById("lg-dyn-l1-inputs")!.textContent,
+    // contract L5b-INT4-1 (pack split), L5b-INT4-1: live line styles live in the l1-stepper style element.
+    style: () => document.getElementById("lg-dyn-l1-stepper")!.textContent,
     type(key: string, value: string) {
       input(key).value = value;
       input(key).fire("input");

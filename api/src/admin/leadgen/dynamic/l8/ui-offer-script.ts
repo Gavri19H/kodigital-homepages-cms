@@ -14,6 +14,12 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
   var keyRows = keys.querySelector('[data-l8-key-rows]');
   var archivePanel = document.getElementById('l8-archive-confirm');
   var sequence = 0;
+  var idInputs = '[name="provider_ref"],[name="intro_provider_ref"],[name="app_plan_id"],[name="item_ref"]';
+  var checkBody = keys.querySelector('[data-l8-id-check] tbody');
+  var checkStatus = keys.querySelector('[data-l8-id-status]');
+  var checkVersion = 0;
+  var idLabelCount = 0;
+  var savedAppBase = offerId ? value(form, 'app_api_base') : '';
 
   function all(scope, selector) {
     return Array.prototype.slice.call(scope.querySelectorAll(selector));
@@ -128,6 +134,9 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
     var renewals = products.filter(function (product) { return product.canRenew; });
     cards.forEach(function (row) { refreshPicker(field(row, 'renews_into'), renewals, aliases, rowKey(row)); });
     all(form, '.l8-prices').forEach(function (host) { refreshPrices(host, products, aliases); });
+    if (offerId) all(form, '[data-l8-product],[data-l8-pricelist]').forEach(function (row) {
+      if (row.querySelector(idInputs) && !row.querySelector('[data-l8-id-menu]')) row.appendChild(template('id-lists'));
+    });
   }
   refreshProducts();
   function refreshCodeLists(aliases) {
@@ -141,6 +150,177 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
 
   function keyContextChanged(provider, mode) {
     return provider !== keys.getAttribute('data-provider') || mode !== keys.getAttribute('data-mode');
+  }
+  function idContextChanged() {
+    return keyContextChanged(radio('provider'), radio('mode')) || value(form, 'app_api_base') !== savedAppBase;
+  }
+  function readIds(route) {
+    return fetch(form.getAttribute('action') + '/' + route, { method: 'GET', credentials: 'same-origin', cache: 'no-store' })
+      .then(function (response) {
+        if (!response.ok) throw new Error();
+        return response.json();
+      });
+  }
+  function idLabel(input) {
+    var label = input.parentNode.querySelector('.form-label');
+    if (!label.id) {
+      label.setAttribute('id', 'l8-id-label-' + (++idLabelCount));
+      input.setAttribute('aria-labelledby', label.id);
+    }
+    return label;
+  }
+  function clearIdCheck() {
+    if (!checkBody) return;
+    checkVersion++;
+    checkBody.textContent = '';
+    checkStatus.textContent = 'Checks the saved IDs.';
+    keyRows.querySelector('[data-l8-action="check-ids"]').disabled = false;
+    all(form, '[data-l8-id-result]').forEach(function (note) {
+      all(note.parentNode, '[aria-describedby="' + note.id + '"]').forEach(function (control) {
+        control.removeAttribute('aria-describedby');
+      });
+      note.parentNode.removeChild(note);
+    });
+  }
+  function showIdRow(row) {
+    var input = savedIssueTargets[row.path];
+    var matchesSavedId = input && input.closest('#l8-offer') === form && input.value === row.id;
+    var where = row.path;
+    if (matchesSavedId) {
+      var kind = { stripe_price: 'Stripe price', stripe_coupon: 'Stripe coupon', paypro_product: 'PayPro product', app_plan: 'App plan' }[row.kind];
+      if (row.kind === 'stripe_price' && input.getAttribute('name') === 'intro_provider_ref') kind = 'Stripe intro price';
+      var product = input.closest('[data-l8-product]');
+      var list = input.closest('[data-l8-pricelist]');
+      if (product) where = [value(product, 'product_name'), kind].filter(Boolean).join(' \u00b7 ');
+      if (list) where = [value(list, 'list_name'), idLabel(input).textContent.replace(/^Coupon or price ID for /, ''), kind].filter(Boolean).join(' \u00b7 ');
+    }
+    var result = 'not checked' + (row.reason ? ' \u2014 ' + row.reason : '');
+    if (row.status === 'found') result = row.name ? row.name + ' found' : 'found';
+    if (row.status === 'not_found') result = 'not found in ' + (row.kind === 'app_plan' ? 'the app' : 'Stripe');
+    var tr = document.createElement('tr');
+    tr.setAttribute('data-l8-id-path', row.path);
+    [where, row.id, result].forEach(function (text) { tr.appendChild(document.createElement('td')).textContent = text; });
+    checkBody.appendChild(tr);
+    if (!matchesSavedId) return;
+    var note = document.createElement('span');
+    note.className = row.status === 'not_found' ? 'form-error' : 'form-help';
+    note.setAttribute('id', idLabel(input).id + '-result');
+    note.setAttribute('data-l8-id-result', '');
+    note.textContent = result;
+    input.parentNode.appendChild(note);
+    input.setAttribute('aria-describedby', note.id);
+    var picker = input.parentNode.querySelector('[data-l8-id-picker]');
+    if (picker) picker.setAttribute('aria-describedby', note.id);
+  }
+  function checkIds(button) {
+    clearIdCheck();
+    if (idContextChanged()) {
+      checkStatus.textContent = 'Save the provider settings to check the IDs.';
+      return;
+    }
+    var version = checkVersion;
+    button.disabled = true;
+    checkStatus.textContent = 'Checking saved IDs...';
+    readIds('id-check').then(function (check) {
+      if (version !== checkVersion) return;
+      check.rows.forEach(showIdRow);
+      var verdicts = { ok: 'Every saved ID was found.', problems: 'Some saved IDs were not found.', unchecked: 'Some saved IDs could not be checked.' };
+      checkStatus.textContent = check.rows.length ? verdicts[check.verdict] : 'No saved IDs to check.';
+      button.disabled = false;
+    }).catch(function () {
+      if (version !== checkVersion) return;
+      clearIdCheck();
+      checkStatus.textContent = 'Could not check the IDs. Try again.';
+    });
+  }
+  function typeIds(menu) {
+    menu.idListRequest = null;
+    var first;
+    all(menu.parentNode, '[data-l8-id-picker]').forEach(function (picker) {
+      var input = field(picker.parentNode, picker.getAttribute('data-l8-id-picker'));
+      var current = input.value;
+      picker.parentNode.removeChild(picker);
+      input.setAttribute('type', 'text');
+      input.value = current;
+      if (!first) first = input;
+    });
+    menu.querySelector('[data-l8-list-tools]').hidden = true;
+    menu.querySelector('[data-l8-action="open-id-lists"]').hidden = false;
+    menu.querySelector('[data-l8-list-status]').textContent = '';
+    return first;
+  }
+  function showIdPicker(input, choices) {
+    var picker = document.createElement('select');
+    var current = input.value;
+    picker.className = 'form-select';
+    picker.setAttribute('data-l8-id-picker', input.getAttribute('name'));
+    picker.setAttribute('aria-labelledby', idLabel(input).id);
+    if (input.hasAttribute('aria-describedby')) picker.setAttribute('aria-describedby', input.getAttribute('aria-describedby'));
+    addOption(picker, '', 'Choose an ID', false);
+    if (current && !choices.some(function (entry) { return entry.id === current; })) {
+      addOption(picker, current, 'Custom (kept) \u00b7 ' + current, false);
+    }
+    choices.forEach(function (entry) { addOption(picker, entry.id, entry.name + ' (' + entry.id + ')', false); });
+    picker.value = current;
+    // Save still reads the original named field. Only the visible select is labelable in list mode.
+    input.setAttribute('type', 'hidden');
+    input.value = current;
+    input.parentNode.appendChild(picker);
+  }
+  function openIdLists(menu) {
+    if (menu.idListRequest) return;
+    var card = menu.parentNode;
+    var message = menu.querySelector('[data-l8-list-status]');
+    if (idContextChanged()) {
+      message.textContent = 'Save the provider settings to open their lists.';
+      return;
+    }
+    var stripe = radio('provider') === 'stripe';
+    if (!stripe && !field(card, 'app_plan_id')) {
+      message.textContent = 'PayPro offers no product lookup.';
+      return;
+    }
+    var request = readIds('id-lists');
+    menu.idListRequest = request;
+    message.textContent = 'Reading provider lists...';
+    request.then(function (lists) {
+      if (menu.idListRequest !== request || menu.closest('#l8-offer') !== form) return;
+      typeIds(menu);
+      var choicesByField = { app_plan_id: lists.app_plans, intro_provider_ref: lists.stripe_prices };
+      if (stripe) {
+        choicesByField.provider_ref = lists.stripe_prices;
+        if (lists.stripe_coupons || lists.stripe_prices) choicesByField.item_ref = (lists.stripe_coupons || []).concat(lists.stripe_prices || []);
+      }
+      var missing = [];
+      all(card, idInputs).forEach(function (input) {
+        var name = input.getAttribute('name');
+        var choices = choicesByField[name];
+        if (choices && (choices.length || input.value)) showIdPicker(input, choices);
+        if (!choices || !choices.length) {
+          var reason = 'No Stripe IDs listed.';
+          if (name === 'app_plan_id') reason = 'No app plans listed.';
+          else if (!stripe && name !== 'intro_provider_ref') reason = 'PayPro offers no product lookup.';
+          if (missing.indexOf(reason) === -1) missing.push(reason);
+        }
+      });
+      menu.querySelector('[data-l8-action="open-id-lists"]').hidden = true;
+      menu.querySelector('[data-l8-list-tools]').hidden = false;
+      message.textContent = missing.join(' ');
+      var first = card.querySelector('[data-l8-id-picker]');
+      if (first) first.focus();
+    }).catch(function () {
+      if (menu.idListRequest !== request) return;
+      menu.idListRequest = null;
+      message.textContent = 'Could not read the lists. Try again or type an ID.';
+    });
+  }
+  function resetIdReads() {
+    clearIdCheck();
+    all(form, '[data-l8-id-menu]').forEach(typeIds);
+  }
+  function invalidateIdEdit(input, name) {
+    if (name === 'provider' || name === 'mode' || name === 'app_api_base') resetIdReads();
+    else if (input.closest(idInputs) || name === 'list_name' || name === 'product_name') clearIdCheck();
   }
   function toggleKeyRows() {
     if (!keyRows) return;
@@ -165,6 +345,7 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
     var failure = save ? 'Could not save the key. Try again.' : 'Could not remove the key. Try again.';
     fetch(ownerUrl + '/' + encodeURIComponent(name), options).then(function (response) {
       if (!response.ok) throw new Error();
+      resetIdReads();
       input.value = '';
       failure = 'Could not refresh key status. Reload the offer to check it.';
       return fetch(ownerUrl, { method: 'GET', credentials: 'same-origin', cache: 'no-store' });
@@ -191,6 +372,7 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
       event.target.value = selected ? selected.var : '';
     }
     var name = event.target.getAttribute('name');
+    invalidateIdEdit(event.target, name);
     edited();
     if (name === 'product_name') refreshProducts();
     if (name === 'list_name') refreshCodeLists();
@@ -198,6 +380,11 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
   form.addEventListener('change', function (event) {
     if (event.target.closest('[data-l8-keys]')) return;
     var name = event.target.getAttribute('name');
+    var picked = event.target.getAttribute('data-l8-id-picker');
+    if (picked) {
+      field(event.target.parentNode, picked).value = event.target.value;
+      clearIdCheck();
+    } else invalidateIdEdit(event.target, name);
     edited();
     if (name === 'provider' || name === 'mode') toggleKeyRows();
     if (name === 'provider') {
@@ -236,6 +423,16 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
     var button = event.target.closest('[data-l8-action]');
     if (!button || fields.disabled) return;
     var action = button.getAttribute('data-l8-action');
+    if (action === 'check-ids') {
+      checkIds(button);
+      return;
+    }
+    if (action === 'open-id-lists' || action === 'refresh-id-lists' || action === 'type-id') {
+      var menu = button.closest('[data-l8-id-menu]');
+      if (action === 'type-id') (typeIds(menu) || menu.querySelector('[data-l8-action="open-id-lists"]')).focus();
+      else openIdLists(menu);
+      return;
+    }
     if (action === 'save-key' || action === 'remove-key') {
       writeKey(button.closest('[data-l8-key]'), action === 'save-key');
       return;
@@ -256,6 +453,7 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
     var match = /^(add|remove)-(product|pricelist|code|rate|label|product-label|static-label)$/.exec(action);
     if (!match) return;
     var kind = match[2];
+    if (kind === 'product' || kind === 'pricelist') resetIdReads();
     var scope = kind === 'product-label' ? button.closest('[data-l8-product]') : form;
     var focus;
     if (match[1] === 'add') {
@@ -580,6 +778,8 @@ export const OFFER_EDITOR_SCRIPT = pickerScript + String.raw`
           refreshProducts(savedKeys('[data-l8-product]', saved.products, showSavedProductPayment));
           refreshCodeLists(savedKeys('[data-l8-pricelist]', saved.price_lists));
           var payment = saved.payment_settings || {};
+          savedAppBase = payment.app_api_base || '';
+          resetIdReads();
           var paypro = payment.paypro || {};
           showPaymentText(field(form, 'paypro_page_template'), paypro.page_template);
           showPaymentText(field(form, 'paypro_parent_domain'), paypro.parent_domain);

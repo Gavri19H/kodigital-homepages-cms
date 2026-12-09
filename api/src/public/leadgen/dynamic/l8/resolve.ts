@@ -280,20 +280,41 @@ export async function resolveCheckoutOffer(
   } } as const;
 }
 
-// The test-link handler has already validated that the offer is active.
-export async function quoteCanReachOffer(db: D1Database, quoteId: number, offer: string): Promise<boolean> {
-  if (await quoteHasCheckout(db, quoteId, { offer })) return true;
-
-  // A copied quote can use another quote's auction. Even a zero-share member can be forced.
+// For the test-link warning, check every placed Checkout in one snapshot.
+// As in chooseAuctionOffer, the split may belong to another quote and a zero-share member can be forced.
+export async function forceOfferScreens(db: D1Database, quoteId: number, offer: string) {
   const { results } = await db.prepare(`
-    SELECT a.public_id AS auction
-    FROM leadgen_dyn_auction_members m
-    JOIN leadgen_auctions a ON a.id = m.auction_id
-    JOIN leadgen_dyn_product_offers o ON o.id = m.product_offer_id
-    WHERE o.public_id = ? AND o.status = 'active' AND a.status = 'active'
-  `).bind(offer).all<{ auction: string }>();
-  for (const { auction } of results) {
-    if (await quoteHasCheckout(db, quoteId, { auction })) return true;
-  }
-  return false;
+    WITH member_splits AS (
+      SELECT a.public_id
+      FROM leadgen_dyn_auction_members m
+      JOIN leadgen_auctions a ON a.id = m.auction_id
+      JOIN leadgen_dyn_product_offers o ON o.id = m.product_offer_id
+      WHERE o.public_id = ?2 AND o.status = 'active' AND a.status = 'active'
+    ), checkouts AS (
+      SELECT s.id, s.section_name, p.variant_id, p.position,
+        s.content_json -> (node.path || '.props.source') AS source
+      FROM leadgen_funnel_variant_sections p
+      JOIN leadgen_sections s ON s.id = p.section_id
+      JOIN json_tree(CASE WHEN json_valid(s.content_json) THEN s.content_json END, '$.components') node
+      WHERE (p.quote_id = ?1 OR p.variant_id IN (
+        SELECT v.id FROM leadgen_funnel_variants v
+        JOIN leadgen_funnels f ON f.id = v.funnel_id WHERE f.quote_id = ?1
+      )) AND node.key = 'type' AND node.atom = 'Checkout'
+        -- Same component paths as quoteHasCheckout, including nested layout children.
+        AND trim(replace(replace(node.path, '$.components[', ''), '].children[', ''), '0123456789]') = ''
+    ), outcomes AS (
+      SELECT id, section_name, variant_id, position, CASE
+        WHEN (SELECT COUNT(*) FROM json_each(source)) <> 1 THEN 'choose_offer'
+        WHEN json_extract(source, '$.offer') = ?2 THEN 'forced'
+        WHEN json_extract(source, '$.auction') IN (SELECT public_id FROM member_splits) THEN 'forced'
+        WHEN json_type(source, '$.auction') = 'text' THEN 'choose_split'
+        ELSE 'choose_offer'
+      END AS outcome FROM checkouts
+    )
+    SELECT section_name AS name, MAX(outcome = 'forced') AS can_force,
+      MAX(outcome = 'choose_offer') AS choose_offer, MAX(outcome = 'choose_split') AS choose_split
+    FROM outcomes GROUP BY id
+    ORDER BY MIN(variant_id IS NOT NULL), MIN(variant_id), MIN(position), id
+  `).bind(quoteId, offer).all<{ name: string; can_force: number; choose_offer: number; choose_split: number }>();
+  return results;
 }

@@ -1,16 +1,20 @@
 import { allControlsOf, std } from "../engine";
 import type { Binding, SpecFile } from "../types";
+import { ACCOUNT_MESSAGES_OWNER, ACCOUNT_MESSAGES_OWNS, ACCOUNT_MESSAGES_WIDGET_ID } from "../widgets/checkout";
 
 const planCards = "part-plan-cards";
 const checkout = "part-checkout";
 const exitOffer = "part-exit-offer";
+const addon = "part-addon-offer";
+const account = "part-create-account";
+const getApp = "part-get-app";
 
 const entries = [
-  "part-addon-offer",
+  addon,
   checkout,
-  "part-create-account",
+  account,
   exitOffer,
-  "part-get-app",
+  getApp,
   planCards,
 ] as const;
 
@@ -19,7 +23,7 @@ const entries = [
 export const typeMap: Readonly<Record<string, string>> = {
   Checkout: "part-checkout",
   "Checkout?props.show.payment=false": planCards,
-  "Checkout?props.mode=one_tap": "part-addon-offer",
+  "Checkout?props.mode=one_tap": addon,
 };
 
 const content = planCards + "/content/";
@@ -123,6 +127,35 @@ const checkoutBindings: Record<string, Binding> = {
   [checkoutStyle + "look-for-the-whole-funnel"]: { kind: "action", action: "look-funnel-default" },
 };
 
+const addonContent = addon + "/content/";
+const addonStyle = addon + "/style/";
+const addonAction = addon + "/action/";
+const addonBindings: Record<string, Binding> = {
+  ...std(addon),
+  // dynamic/l9/inspector.ts:25–26 and l9/client/onetap.ts:131–133 use these two overrides.
+  [addonContent + "button-text"]: {
+    kind: "scalar", owner: "part", path: "props.texts.button", key: "existing:props.texts.button", absentOption: "",
+  },
+  [addonContent + "skip-text"]: {
+    kind: "scalar", owner: "part", path: "props.texts.skip", key: "existing:props.texts.skip", absentOption: "",
+  },
+  [addonStyle + "steps-on-top"]: {
+    kind: "scalar", owner: "part", path: "props.addon_look.steps_shown", key: "K9a-29", seed: "drawn",
+    valueMap: [{ option: "Hidden", stored: "hidden" }, { option: "Shown", stored: "shown" }],
+  },
+};
+
+const accountMessages = account + "/content/messages-6/messages";
+const accountWait = account + "/action/wait-at-most";
+const accountBindings: Record<string, Binding> = {
+  // The catalogue gives the table one id. Its two password-question rows need
+  // the question resolver for hidden_typing.mismatch_text and hidden_typing.short_text.
+  [accountMessages]: {
+    kind: "widget", widget: ACCOUNT_MESSAGES_WIDGET_ID, owner: ACCOUNT_MESSAGES_OWNER,
+    covers: [accountMessages, accountWait], owns: ACCOUNT_MESSAGES_OWNS,
+  },
+};
+
 const exitAddressing = "NEEDS: exit-offer addressing — Studio passes the selected pop-up rule id (lane 10's ?popup=) and entryForNode maps that pop-up section + rule to part-exit-offer (lane 1/lane 10 follow-up)";
 const exitPrerequisites: Readonly<Record<string, string>> = {
   [exitOffer + "/content/when-an-answer-is-empty-show"]: "L5b-18",
@@ -175,16 +208,52 @@ const pendingReasons: Record<string, string> = {
   [checkoutAction + "after-payment-go-to"]: "NEEDS: L9a-17a",
   [checkoutAction + "if-payment-fails"]: "NEEDS: stored key not found (searched: l9/model.ts, l9/client/pay.ts, l10/client/pack-checkout.ts)",
   [checkoutAction + "load-the-payment-form-only-when-this-screen-opens"]: "NEEDS: stored key not found (searched: l9/model.ts, l9/client/pack.ts, l9/client/pack-payment.ts, l9/client/pay.ts)",
+  // The legacy source picker only collects offer: and auction: (dynamic/l9/inspector.ts:372–378).
+  [addonContent + "offer-from"]: "NEEDS: the Checkout picker to offer and collect K9a-40 (follow_payment) alongside saved offers and splits.",
+  [addonContent + "add-on"]: "NEEDS: the Checkout widget to populate Add-on with products from the selected offer, including follow_payment sources.",
+  [addonContent + "visitor-picks"]: "NEEDS: the Checkout widget to connect Visitor picks to the one or more add-ons stored in props.products.",
+  [addonContent + "price-lines"]: "NEEDS: the selected offer's computed price rows for the read-only Line, Old and New columns.",
+  [addonContent + "line-under-the-button"]: "NEEDS: a Checkout setting read under the one-tap purchase button.",
+  [addonContent + "add-on-messages-10/add-on-messages"]: "NEEDS: L9a-20 grouped add-on messages editor.",
+  [addonContent + "advanced/saved-looks"]: "NEEDS: Studio handlers to save and apply a part look.",
+  [addonStyle + "price-lines-look"]: "NEEDS: the one-tap price lines' Boxed and Plain lines setting.",
+  [addonStyle + "skip-as"]: "NEEDS: a style setting for the skip button in l9/client/onetap.ts.",
+  [addonStyle + "more-placement/height"]: "NEEDS: the Studio height action to read the selected add-on's height into this control.",
+  [addonStyle + "more-placement/side-by-side-with-the-next-part"]: "NEEDS: the Studio placement action to display this add-on's actual row.",
+  [addonStyle + "look-for-the-whole-funnel"]: "NEEDS: L8b-07 funnel default targets and Studio handlers for the add-on look.",
+  [addonAction + "how-it-charges-from-the-offer"]: "NEEDS: the selected offer's read-only add-on names, charge routes and payment kinds.",
+  [addonAction + "after-buying"]: "NEEDS: a destination picker and stored routing target for an accepted add-on.",
+  [addonAction + "after-skipping"]: "NEEDS: a destination picker and stored routing target for a skipped add-on.",
 };
 
 for (const id of allControlsOf([exitOffer])) {
   pendingReasons[id] = exitPrerequisites[id] ? exitAddressing + ". NEEDS: " + exitPrerequisites[id] : exitAddressing;
 }
 
+// studio/add-part.ts:99–105 points to the questions and Funnel connections. No stored
+// node identifies their combined view. Part-owned edits need the actual question or
+// container. Only the register-cell widget already resolves its own record.
+for (const id of allControlsOf([account])) {
+  if (id !== accountMessages && id !== accountWait) {
+    pendingReasons[id] = "NEEDS: Studio addressing for the Create account view and its registration questions.";
+  }
+}
+pendingReasons[account + "/content/fields"] = "NEEDS: the registration questions' labels and locked question names with links to those questions.";
+pendingReasons[account + "/style/eye-to-show-the-password"] = "NEEDS: the registration password question that owns props.dyn.hidden_typing.show_hide.";
+pendingReasons[account + "/action/saves-to"] = "NEEDS: a link to the current quote's Funnel connections from the Create account view.";
+
+for (const id of allControlsOf([getApp])) {
+  pendingReasons[id] = "NEEDS: L9a-29 GetApp registration and validateGetApp.";
+}
+pendingReasons[getApp + "/content/buttons-shown"] = "NEEDS: L9a-29 and L9a-30 (K9a-33).";
+pendingReasons[getApp + "/style/badge-look"] = "NEEDS: L9a-29 and L9a-28 (K9a-36).";
+pendingReasons[getApp + "/content/open-the-app-link-text"] = "NEEDS: registry key";
+pendingReasons[getApp + "/style/arrange"] = "NEEDS: registry key";
+
 export const spec: SpecFile = {
   lane: "9a",
   entries,
-  bindings: { ...planBindings, ...checkoutBindings },
-  pending: [...allControlsOf(entries.filter(entry => entry !== planCards && entry !== checkout && entry !== exitOffer)), ...Object.keys(pendingReasons)],
+  bindings: { ...planBindings, ...checkoutBindings, ...addonBindings, ...accountBindings },
+  pending: Object.keys(pendingReasons),
   pendingReasons,
 };

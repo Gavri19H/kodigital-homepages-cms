@@ -1,3 +1,4 @@
+import type { AnswerMotion } from "./choice-look-css";
 import { L2_CHOICE_TYPES } from "./types";
 
 // Every answer part that draws a question label (presets.ts labelLine) above
@@ -18,6 +19,13 @@ export const L2_LABEL_TYPES = [
   "ZIPInputQuestion",
   "AddressAutocompleteQuestion",
 ] as const;
+
+export const L2_VALID_TICK_TYPES: readonly string[] = [
+  "EmailInputQuestion", "PhoneInputQuestion", "NameFieldsGroup",
+  "ZIPInputQuestion", "CurrencyInputQuestion", "FreeTextQuestion",
+];
+
+export type AnswerMotionSettings = AnswerMotion & { valid?: "none" | "tick_appears" };
 
 export function isChoiceType(type: unknown): boolean {
   return (L2_CHOICE_TYPES as readonly unknown[]).includes(type);

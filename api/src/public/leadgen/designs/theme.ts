@@ -152,6 +152,8 @@ type WidenLeaves<T> = T extends string
 
 export type EffectiveFunnelDesign = WidenLeaves<FunnelDesign> & {
   readonly funnelShape?: { radius?: string; borderWidth?: string };
+  readonly numberedStepInk?: string;
+  readonly [FIELD_DEFAULTS_STASH]?: EffectiveFieldDefaults;
 };
 
 export function funnelPartShape(design: EffectiveFunnelDesign) {
@@ -663,6 +665,18 @@ export function readButtonStyle(
     : undefined;
 }
 
+const FIELD_DEFAULTS_STASH = Symbol("lgFieldDefaults");
+
+interface EffectiveFieldDefaults {
+  look?: ThemeRecordFieldLook;
+  label?: ThemeRecordFieldLabel;
+  focusRole?: FunnelTokenRole;
+}
+
+export function readFieldDefaults(design: FunnelDesign | EffectiveFunnelDesign): EffectiveFieldDefaults | undefined {
+  return FIELD_DEFAULTS_STASH in design ? design[FIELD_DEFAULTS_STASH] : undefined;
+}
+
 // ---------------------------------------------------------------------------
 // theme_json contract (§3.2 storage, §9.3 editor groups). All keys optional —
 // absent keys inherit from the base design (`funnel_design_id`).
@@ -1144,6 +1158,67 @@ export interface ThemeRecordControls {
   field_height: ThemeRecordFieldHeight;
   button_size: ThemeRecordButtonSize;
   corners: ThemeRecordCorners;
+  field_look?: ThemeRecordFieldLook;
+  field_label?: ThemeRecordFieldLabel;
+  field_focus_role?: FunnelTokenRole;
+}
+
+export const THEME_RECORD_FIELD_LOOKS = ["outline", "filled", "underline"] as const;
+export type ThemeRecordFieldLook = (typeof THEME_RECORD_FIELD_LOOKS)[number];
+export const THEME_RECORD_FIELD_LABELS = ["above_field", "inside_field"] as const;
+export type ThemeRecordFieldLabel = (typeof THEME_RECORD_FIELD_LABELS)[number];
+export { FUNNEL_TOKEN_ROLES as THEME_RECORD_FIELD_FOCUS_ROLES };
+
+// Like readRecordHeadlineType, return only the authored picks and per-control
+// messages the save handler can show directly. A null pick clears that control.
+export function validateThemeControlsExtras(raw: unknown) {
+  const value: Pick<ThemeRecordControls, "field_look" | "field_label" | "field_focus_role"> = {};
+  const errors: Record<string, string> = {};
+  if (!isRecord(raw)) {
+    errors.controls = "Choose the field settings under Buttons & inputs.";
+    return { value, errors };
+  }
+  if (raw.field_look != null) {
+    const look = THEME_RECORD_FIELD_LOOKS.find(choice => choice === raw.field_look);
+    if (look !== undefined) value.field_look = look;
+    else errors["controls.field_look"] = "Choose Outline, Filled or Underline for the field look.";
+  }
+  if (raw.field_label != null) {
+    const label = THEME_RECORD_FIELD_LABELS.find(choice => choice === raw.field_label);
+    if (label !== undefined) value.field_label = label;
+    else errors["controls.field_label"] = "Choose Above the field or Inside the field for the label.";
+  }
+  const focusRole = raw.field_focus_role;
+  if (focusRole != null) {
+    if (isFunnelTokenRole(focusRole)) value.field_focus_role = focusRole;
+    else errors["controls.field_focus_role"] = "Choose a theme colour for the focused field.";
+  }
+  return { value, errors };
+}
+
+function applyRecordFieldDefaults(
+  design: EffectiveFunnelDesign,
+  roles: EffectiveTokens["roles"],
+  controls: ThemeRecordControls,
+): ThemeRecordControls {
+  if (controls?.field_look === undefined && controls?.field_label === undefined && controls?.field_focus_role === undefined) {
+    return controls;
+  }
+  const { field_look, field_label, field_focus_role, ...otherControls } = controls;
+  const { value } = validateThemeControlsExtras({ field_look, field_label, field_focus_role });
+  const defaults: EffectiveFieldDefaults = {};
+  if (value.field_look !== undefined) {
+    defaults.look = value.field_look;
+    // An explicit Outline draws and serializes exactly like the inherited look.
+    if (value.field_look === "outline") delete value.field_look;
+  }
+  if (value.field_label !== undefined) defaults.label = value.field_label;
+  if (value.field_focus_role !== undefined) {
+    defaults.focusRole = value.field_focus_role;
+    design.input.focusBorderColor = roles[value.field_focus_role];
+  }
+  if (Object.keys(defaults).length) Object.defineProperty(design, FIELD_DEFAULTS_STASH, { value: defaults });
+  return { ...otherControls, ...value };
 }
 
 // P0 STORED-XSS FIX (adversarial review): headline_font/body_font used to be
@@ -1994,7 +2069,7 @@ export function resolveTokens(
     card_defaults,
   };
   if (record !== null) {
-    result.theme_controls = record.controls;
+    result.theme_controls = applyRecordFieldDefaults(design, roles, record.controls);
     result.theme_typography = record.typography;
   } else {
     // R2 F-3: the forked (inline) funnel publishes the SAME node-tier
@@ -2055,6 +2130,9 @@ export function resolveTokens(
     design.progress.trackColor = roles.border;
     design.progress.fillColor = roles.brand_primary;
     design.progress.textColor = text;
+    // A button's own text_role can already have changed primaryButton.color.
+    // The number uses the palette's Button text even in that case.
+    Object.defineProperty(design, "numberedStepInk", { value: roles.button_primary_text });
   }
   return result;
 }

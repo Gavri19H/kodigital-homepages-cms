@@ -42,7 +42,7 @@ export interface VisualCtx {
   format(value: unknown, ref?: ValueRef, defaultFormat?: string, fallback?: string): string;
   /** Prepare the formatted number once. Its drawer supplies the fill progress. */
   countUp?(el: HTMLElement, value: string, prefix?: string, suffix?: string): (progress: number) => void;
-  color(token: VisualToken): string;
+  color(token: VisualToken | "card_background" | "button_primary_text"): string;
   svg(tag: string, attrs: Record<string, string | number>): SVGElement;
   reduced: boolean;
 }
@@ -193,6 +193,8 @@ function context(runtime: LgDynRuntime, comp: VisualComponent, props: VisualProp
       return result !== undefined && (chosen || result !== String(value)) ? result : fallback;
     },
     color(token) {
+      if (token === "card_background") return "var(--lg-dyn-role-card_background,var(--lg-card))";
+      if (token === "button_primary_text") return "var(--lg-dyn-role-button_primary_text)";
       const picked = token === "line" && line();
       return picked || themeColor(token, theme);
     },
