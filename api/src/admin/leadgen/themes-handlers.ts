@@ -27,6 +27,8 @@ import {
   THEME_RECORD_ROLE_KEYS,
   isThemeRecordFontName,
   readRecordHeadlineType,
+  validateThemeControlsExtras,
+  validateThemeTypographyExtras,
   type ThemeDisplaySizeScale,
   type ThemeRecord,
   type ThemeRecordButtonStyle,
@@ -329,7 +331,8 @@ export function validateThemeBody(
     // means Theme default and writes nothing, so a body without them saves
     // exactly as before.
     const headlineType = readRecordHeadlineType(typography);
-    Object.assign(errors, headlineType.errors);
+    const typographyExtras = validateThemeTypographyExtras(typography);
+    Object.assign(errors, headlineType.errors, typographyExtras.errors);
     if (
       isThemeRecordFontName(headline) &&
       isThemeRecordFontName(body) &&
@@ -340,7 +343,7 @@ export function validateThemeBody(
     ) {
       outTypography = { headline_font: headline, body_font: body, base_px: basePx };
       if (outDisplaySize !== undefined) outTypography.display_size = outDisplaySize;
-      Object.assign(outTypography, headlineType.value);
+      Object.assign(outTypography, headlineType.value, typographyExtras.value);
     }
   }
 
@@ -375,11 +378,14 @@ export function validateThemeBody(
     if (!cornersOk) {
       errors["controls.corners"] = mustBeOneOf("Corners", THEME_RECORD_CORNERS, buttonsPane, CORNERS_WORDS);
     }
+    const controlsExtras = validateThemeControlsExtras(controls);
+    Object.assign(errors, controlsExtras.errors);
     if (fieldHeightOk && buttonSizeOk && cornersOk) {
       outControls = {
         field_height: fieldHeight as ThemeRecord["controls"]["field_height"],
         button_size: buttonSize as ThemeRecord["controls"]["button_size"],
         corners: corners as ThemeRecord["controls"]["corners"],
+        ...controlsExtras.value,
       };
     }
   }
