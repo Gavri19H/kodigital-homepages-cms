@@ -14,6 +14,8 @@ import { loadProductOffer } from "./store";
 import { testVisitSecret } from "./test-link";
 import { mintOfferTicket, OFFER_TICKET_TTL_SECONDS } from "./ticket";
 
+export const TEST_VISIT_RETENTION_SECONDS = 7 * 24 * 60 * 60;
+
 type Arm = "fixed" | "split" | "only_one" | "forced";
 type Choice = { id: string; arm: Arm };
 type CheckoutInput = {
@@ -23,6 +25,7 @@ type CheckoutInput = {
   test?: string;
   force?: string;
   codes?: LinkCodes;
+  visit?: { id: string; variant_id: string; answers: Record<string, unknown> };
   cf: { country?: string; regionCode?: string };
   userAgent?: string;
 };
@@ -58,6 +61,27 @@ async function verifiedLinks(env: Env, input: CheckoutInput, quoteId: number, no
   if (secret === null) return [];
   const claims = await Promise.all(tokens.map(token => verifyTestToken(secret, token, nowSec)));
   return claims.filter((claim): claim is TestTokenClaims => claim !== null && claim.q === quoteId);
+}
+
+async function saveReachedOffer(db: D1Database, quoteId: number, visit: unknown, nowSec: number) {
+  if (!isRecord(visit) || typeof visit.id !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(visit.id)
+      || typeof visit.variant_id !== "string" || !isRecord(visit.answers)) {
+    return { status: 400, error: "bad_test_visit" } as const;
+  }
+  const variant = await db.prepare(`
+    SELECT v.id FROM leadgen_funnel_variants v JOIN leadgen_funnels f ON f.id = v.funnel_id
+    WHERE v.public_id = ? AND f.quote_id = ?
+  `).bind(visit.variant_id, quoteId).first<{ id: number }>();
+  if (!variant) return { status: 400, error: "bad_test_visit" } as const;
+
+  await db.batch([
+    db.prepare("DELETE FROM leadgen_test_visits WHERE created_at < ?").bind(nowSec - TEST_VISIT_RETENTION_SECONDS),
+    db.prepare(`
+      INSERT INTO leadgen_test_visits (id, quote_id, variant_id, answers_json, reached_offer_at, created_at)
+      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING
+    `).bind(visit.id, quoteId, variant.id, JSON.stringify(visit.answers), nowSec, nowSec),
+  ]);
+  return { status: 204 } as const;
 }
 
 function readableCondition(group: unknown): group is LeadgenRuleConditionGroup {
@@ -228,6 +252,8 @@ export async function resolveCheckoutOffer(
   const nowSec = Math.floor(nowMs / 1000);
   const links = await verifiedLinks(env, input, quote.id, nowSec);
   const testVisit = links.some(link => link.test);
+  const reportVisit = audience === "public" && input.visit !== undefined;
+  if (reportVisit && !testVisit) return { status: 403, error: "test_link_required" } as const;
   const source = input.source;
   const context = visitorContext(input.cf, input.userAgent);
   const choice: Choice | null = "auction" in source
@@ -240,13 +266,18 @@ export async function resolveCheckoutOffer(
   }
   const doc = await loadProductOffer(db, choice.id);
   if (doc?.status !== "active") return { status: 404, error: "no_offer" } as const;
+  // The checkout preloads hidden screens. Only its visible offer supplies the visit snapshot.
+  if (reportVisit) return saveReachedOffer(db, quote.id, input.visit, nowSec);
   const promo = await linkPromo(env, doc, choice.id, input.codes, nowSec);
   const projection = publicOffer(doc, choice.id, context.country, input.codes, nowMs, promo);
   const ticket = await mintOfferTicket(env, {
     o: choice.id, q: input.quote, v: input.visitor, pl: projection.price_lists.map(list => list.id),
     t: testVisit, f: choice.arm === "forced", exp: nowSec + OFFER_TICKET_TTL_SECONDS,
   }, nowSec);
-  return { status: 200, body: { ...projection, arm: choice.arm, ticket } } as const;
+  return { status: 200, body: {
+    ...projection, arm: choice.arm, ticket,
+    ...(audience === "public" && testVisit && { test_visit: true }),
+  } } as const;
 }
 
 // The test-link handler has already validated that the offer is active.

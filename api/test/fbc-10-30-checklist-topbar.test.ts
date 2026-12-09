@@ -102,6 +102,8 @@ it("mounts nine steps between the publish verdict and spacer and shows the publi
   expect(requests(fetch.mock.calls).sort()).toEqual([
     ...requests(baseline.fetch.mock.calls),
     "GET " + api + activation,
+    // contract scr-build-path#7, L10-39
+    "GET " + api + "/dyn/l8/quotes/" + quote.public_id + "/test-visits?summary=1",
     "GET " + api + "/dyn/l11/quotes/" + quote.public_id + "/connectors",
   ].sort());
   expect(storage.setItem).not.toHaveBeenCalled();
