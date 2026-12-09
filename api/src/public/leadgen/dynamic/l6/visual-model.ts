@@ -44,6 +44,8 @@ type CycleNode = { label: string; lit: VisualCond };
 type Cycle = {
   nodes: CycleNode[];
   reveal: "one_by_one" | "all";
+  shape?: "ring" | "corners" | "two_lines";
+  size?: "small" | "medium" | "large";
   word_middle?: string;
   gap_between_words?: number;
   repeat?: "once" | "glow_keeps_travelling_round";
@@ -307,6 +309,8 @@ const cycleFields = {
     label: "", lit: { always: true },
   }), { label: text("The cycle node label", 40), lit: readCondition })),
   reveal: choice("cycle reveal setting", ["one_by_one", "all"]),
+  shape: optional(choice("cycle shape", ["ring", "corners", "two_lines"] as const)),
+  size: optional(choice("cycle size", ["small", "medium", "large"] as const)),
   word_middle: optional(text("The word in the middle", 40)),
   line_style: optional(choice("cycle line style", ["solid", "dashed"] as const)),
   arrows: optional(flag("Cycle arrows")),
