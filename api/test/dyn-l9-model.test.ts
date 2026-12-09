@@ -333,7 +333,9 @@ it("lists one Checkout tile in Dynamic and asks for an offer source when inserte
     lane: "l9", label: "Checkout", dataName: "checkout", defaultType: "Checkout",
   }] }]);
   const tile = groups[0]!.tiles[0]!;
-  expect(tile.defaultProps).toEqual({ ...defaults, show: plansOnly });
+  expect(tile.defaultProps).toEqual({
+    ...defaults, show: { plans: true, summary: false, payment: true, guarantee: false },
+  });
   const icon = parseHtml(tile.svg).querySelector("svg")!;
   expect(icon.getAttribute("viewBox")).toBe("0 0 24 24");
   expect(tile.svg).toContain("currentColor");
