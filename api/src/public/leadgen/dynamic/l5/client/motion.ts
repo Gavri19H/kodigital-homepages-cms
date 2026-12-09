@@ -13,6 +13,7 @@ type Part = LgComponentConfig & {
       delay_s?: number;
       loop?: "pulse" | "shine" | "float";
       turns?: "none" | TurnOn;
+      line_draws?: "no" | "left" | "centre";
     };
     count_up?: { seconds?: number };
     limit?: { reveal?: "one_by_one"; gap_s?: number; max?: number };
@@ -148,6 +149,24 @@ function applyRootEnter(el: HTMLElement): () => void {
   };
 }
 
+function drawDivider(el: HTMLElement, direction: "left" | "centre", duration: number, theme: CSSStyleDeclaration) {
+  const line = el.classList.contains("lg-spacer-line") && el.querySelector("span");
+  if (!line || !line.animate) return;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  if (reduced.matches) return;
+  const transformOrigin = direction === "left" ? "left center" : "center";
+  const animation = line.animate([
+    { transform: "scaleX(0)", transformOrigin },
+    { transform: "scaleX(1)", transformOrigin },
+  ], { duration, easing: theme.getPropertyValue("--lg-dyn-motion-ease").trim() || "ease-out" });
+  const cancel = () => animation.cancel();
+  reduced.addEventListener("change", cancel, { once: true });
+  return () => {
+    reduced.removeEventListener("change", cancel);
+    cancel();
+  };
+}
+
 function enterScreen(sectionIndex: number, section: LgDynSection, root: HTMLElement): void {
   // A page can show multiple sections at the same engine anchor.
   const anchor = currentPage?.() ?? sectionIndex;
@@ -225,6 +244,10 @@ function enterScreen(sectionIndex: number, section: LgDynSection, root: HTMLElem
           cleanup.push(applyRootEnter(el));
         }
         el.setAttribute(stateAttribute, "in");
+        if (motion.line_draws === "left" || motion.line_draws === "centre") {
+          const cancel = drawDivider(el, motion.line_draws, enterMs, style);
+          if (cancel) cleanup.push(cancel);
+        }
         if (input.enter !== "none") later(enterMs, finish);
         el.dispatchEvent(new CustomEvent(EVENT_PART_ENTER));
         if (input.enter === "none" && active) finish();

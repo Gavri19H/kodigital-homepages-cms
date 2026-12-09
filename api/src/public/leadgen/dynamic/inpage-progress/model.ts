@@ -1,6 +1,12 @@
+import { parseVarRef, type VarRef } from "../shared/variables";
+
 const looks = ["numbered", "dots", "bar", "segments", "down_page"] as const;
 export type ProgressLook = (typeof looks)[number];
-export type InPageProgressProps = { look?: ProgressLook };
+export type InPageProgressProps = {
+  look?: ProgressLook;
+  current_step_from?: "screens" | "value";
+  current_step_value?: VarRef;
+};
 
 type Issue = { path: string; code: string; message: string };
 
@@ -31,9 +37,23 @@ export function readProgressProps(props: unknown, issues: Issue[] = []): InPageP
         path: "props.look", code: "invalid_progress_look",
         message: "Choose Numbered, Dots, Bar, Segments or Down the page.",
       });
+    } else if (key === "current_step_from") {
+      if (value === "screens" || value === "value") result.current_step_from = value;
+      else issues.push({
+        path: "props.current_step_from", code: "invalid_progress_source",
+        message: "Choose From where the visitor is or From a value for the current step.",
+      });
+    } else if (key === "current_step_value") {
+      if (typeof value === "string" && parseVarRef(value)) result.current_step_value = value;
     } else if (key !== "dyn") { // The shared section validator owns props.dyn.
       issues.push({ path: `props.${key}`, code: "unknown_progress_prop", message: `In-page progress has no setting named '${key}'.` });
     }
+  }
+  if (!result.current_step_value && (result.current_step_from === "value" || "current_step_value" in props)) {
+    issues.push({
+      path: "props.current_step_value", code: "invalid_progress_value",
+      message: "Pick a value from the list for the current step.",
+    });
   }
   return result;
 }
