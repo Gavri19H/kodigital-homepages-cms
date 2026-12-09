@@ -1,5 +1,6 @@
 import { VEHICLE_SOURCE_TYPES } from "../../../../leadgen/vehicles/props";
 import { L2_KEYS } from "../../../../public/leadgen/dynamic/l2/shared/types";
+import { ADD_PART_TYPES } from "../../studio/add-part";
 import { CATALOGUE } from "../catalogue.generated";
 import { allControlsOf, std } from "../engine";
 import type { Binding, ControlId, ScalarBinding, SpecFile, WidgetBinding } from "../types";
@@ -54,6 +55,18 @@ const bindings: Record<ControlId, Binding> = {
   "part-phone/content/question-label": drawnLabel("props.label"),
   "part-name/content/first-name/label": drawnLabel("props.firstLabel"),
   "part-name/content/last-name/label": drawnLabel("props.lastLabel"),
+  "part-yes-no/style/look": {
+    kind: "scalar", owner: "part", path: "props.dyn.choice_look.look", key: "K5a-13",
+    // renderTwoButtonYesNo uses the theme's two columns by default (presets.ts:1870).
+    absentOption: "Side by side",
+    valueMap: [
+      { option: "Side by side", stored: "side_by_side" },
+      { option: "Stacked", stored: "stacked" },
+      { option: "Big cards", stored: "big_cards" },
+      { option: "Pills", stored: "pills" },
+    ],
+    seed: "drawn",
+  },
   "part-choice/content/answers-come-from": vehicleSource("part-choice"),
   "part-picture-answers/content/answers-come-from": vehicleSource("part-picture-answers"),
   "part-dropdown/content/answers-come-from": vehicleSource("part-dropdown"),
@@ -84,6 +97,8 @@ export const spec: SpecFile = {
   pending: allControlsOf(entries).filter(id => !claimed.has(id)),
   pendingReasons: {
     ...pendingReportNames,
+    "part-choice/style/look": "Picking Buttons, Tall cards or Icon cards needs a part type switch in the same picture picker as the saved answer looks (lane 1).",
+    "part-multi-select/style/look": "The picture picker needs to switch part types, save answer looks and share the column count with Answers per row (lane 1).",
     "part-car/content/this-question-asks-for": vehiclePendingReason,
     "part-car/content/the-make-comes-from": vehiclePendingReason,
     "part-car/content/the-year-comes-from": vehiclePendingReason,
@@ -107,9 +122,9 @@ interface QuestionTile {
 type TileDefaults = Pick<QuestionTile, "defaultType" | "defaultProps" | "childTypes">;
 
 const tilesWithOwnType = {
-  "part-choice": { defaultType: "ButtonAnswerGroup" },
+  "part-choice": { defaultType: "ButtonAnswerGroup", defaultProps: ADD_PART_TYPES["part-choice"]!.defaultProps },
   "part-picture-answers": { defaultType: "ImageCardAnswerGrid" },
-  "part-multi-select": { defaultType: "MultiChoiceCardGroup" },
+  "part-multi-select": { defaultType: "MultiChoiceCardGroup", defaultProps: ADD_PART_TYPES["part-multi-select"]!.defaultProps },
   "part-yes-no": { defaultType: "TwoButtonYesNo" },
   "part-dropdown": { defaultType: "DropdownQuestion" },
   "part-number": { defaultType: "NumberInputQuestion" },

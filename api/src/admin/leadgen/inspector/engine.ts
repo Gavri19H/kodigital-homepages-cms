@@ -947,6 +947,15 @@ export function inspectorClientScript(): string {
       }
     }
   }
+  // The choice_look validator requires at least one field. Only an edit to
+  // Look can clear this group here, and a sibling from the canvas still wins.
+  function removeEmptyAnswerLook(record, paths) {
+    if (paths.indexOf('props.dyn.choice_look.look') === -1) return;
+    var layout = readPath(record, 'props.dyn.choice_look');
+    if (layout && typeof layout === 'object' && !Array.isArray(layout) && !Object.keys(layout).length) {
+      delete record.props.dyn.choice_look;
+    }
+  }
   function edits(session) {
     var owner = session.owner;
     var writes = new Map(session.selectionWrites);
@@ -970,6 +979,7 @@ export function inspectorClientScript(): string {
       if (JSON.stringify(readPath(owner.snapshot, initial)) === JSON.stringify(after)) writes.delete(initial);
       else writes.set(initial, { control: control, path: path, bound: bound });
     }, owner.snapshot);
+    removeEmptyAnswerLook(result.record, result.paths);
     owner.paths = writes;
     session.draft = result;
     return result;
@@ -995,6 +1005,7 @@ export function inspectorClientScript(): string {
         writePath(record, destination, undefined);
       }
     });
+    removeEmptyAnswerLook(record, result.paths);
   }
   function projectEdits(session, record, result) {
     // The canvas may have edited siblings or children since this selection.
