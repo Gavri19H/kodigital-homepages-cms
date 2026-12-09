@@ -14401,7 +14401,9 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   // value. The saved value is read from the row at the moment of each edit, so
   // renaming it in the row never writes under a stale key.
   function rowSavedValue(rowEl, fallback) {
-    var inp = rowEl && rowEl.querySelector ? rowEl.querySelector('[data-choice-field="value"], [data-other-field="value"]') : null;
+    var inp = rowEl && rowEl.querySelector ? rowEl.querySelector('[data-choice-field="value"], [data-other-field="value"]') : null;${inspector?.live ? `
+    // Comparing a trimmed literal on label change would rename its offer-map key.
+    if (inp && rowEl.inspectorProtectedChoice && inp.value === String(rowEl.inspectorProtectedChoice.value)) return inp.value;` : ""}
     return inp ? trimStr(inp.value) : fallback;
   }
   // F09 (owner 2026-10-01, decided 2026-11-08): how a choice is sent —
