@@ -489,6 +489,7 @@ function groupScript(key: "vars" | "vars_section"): string {
       if (!Object.prototype.hasOwnProperty.call(view.spans, id) && span && !span.format &&
           typeof span.var === 'string' && span.var.indexOf('timer:') === 0) {
         spans[id] = { var: span.var, format: 'mmss' };
+        if (span.fallback !== undefined) spans[id].fallback = span.fallback;
       }
     });
     view.list.querySelectorAll('[data-l1-span]').forEach(function (row) {
@@ -497,6 +498,10 @@ function groupScript(key: "vars" | "vars_section"): string {
       if (!select || !spans[id]) return;
       var span = { var: spans[id].var };
       if (select.value) span.format = rowFormat(row, select);
+      if (spans[id].fallback !== undefined) {
+        if ((span.format || 'as_is') === (spans[id].format || 'as_is')) return;
+        span.fallback = spans[id].fallback;
+      }
       spans[id] = span;
     });
     view.spans = spans;

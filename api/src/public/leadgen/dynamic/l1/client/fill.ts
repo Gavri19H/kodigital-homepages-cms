@@ -2,32 +2,44 @@ import type { LgPublicConfig } from "../../../runtime/state";
 import type { VarScope } from "../../client/hooks";
 import { SPAN_TOKEN_RE, type VarSpan } from "../../shared/variables";
 import { findUnknownCodes } from "../codes";
-import { formatValue, ownValue } from "../formats";
+import { formatLetters, formatValue, isLettersFormat, ownValue } from "../formats";
 import { questionsFor } from "./resolve";
 import { usesVariableSettings } from "./rules";
 import { quoteVariables } from "./timers";
 
-export type Spans = Record<string, VarSpan>;
+export type ValueSpan = VarSpan & { fallback?: string };
+export type Spans = Record<string, ValueSpan>;
 // While a text is filled, the resolver carries the element being filled. Item-scoped
 // ready values (a ranked list's position and count, l3/client/limit.ts) read it.
 export type ScopedVars = VarScope & { at?: Element | 0 };
 
 export function formatForRef(
   value: unknown, format: string | undefined, ref: string | undefined, resolver: VarScope, config?: LgPublicConfig,
+  fallback?: string,
 ): string {
   // Plain && checks keep this pack small: es2019 output spells out every ?. and ??.
   const answer = config && ref && ref.startsWith("answer:") ? questionsFor(config).find(ref.slice(7)) : undefined;
   if (answer && answer.secret) return "";
+  const doc = globalThis.document;
+  const nav = globalThis.navigator;
+  const locale = doc && doc.documentElement.lang || nav && nav.language || "en-US";
+  // Letters act on the displayed label (or this chip's fallback), including labels supplied by the question.
+  const letters = isLettersFormat(format) ? format : undefined;
+  const valueFormat = letters ? undefined : format;
+  const display = (text: string) => {
+    const words = text || fallback || "";
+    return letters ? formatLetters(words, letters, locale) : words;
+  };
   const component = answer && answer.component;
   let choices = component && component.choices;
   // List formats name each chosen item as "As words" does.
-  if (component && (!format || format === "words" || format.startsWith("list"))) {
+  if (component && (!valueFormat || valueFormat === "words" || valueFormat.startsWith("list"))) {
     const props = component.props || {};
     if (component.type === "TwoButtonYesNo") {
       const yes = value === true || value === "true";
       if (yes || value === false || value === "false") {
         const label = props[yes ? "yesLabel" : "noLabel"];
-        return typeof label === "string" ? label : yes ? "Yes" : "No";
+        return display(typeof label === "string" ? label : yes ? "Yes" : "No");
       }
     }
     // Vehicle lists live in the rendered question instead of the public config.
@@ -35,7 +47,7 @@ export function formatForRef(
       const group = document.querySelector(`[data-lg-question="${CSS.escape(component.question_id)}"]`);
       const id = CSS.escape(String(value));
       const picked = group && group.querySelector(`[data-lg-choice="${id}"],option[value="${id}"]`);
-      if (picked && picked.textContent) return picked.textContent.trim();
+      if (picked && picked.textContent) return display(picked.textContent.trim());
     }
     const other = props.other as { enabled?: boolean; choices?: typeof choices } | undefined;
     if (other && other.enabled === true && Array.isArray(other.choices)) choices = [...(choices || []), ...other.choices];
@@ -49,24 +61,24 @@ export function formatForRef(
   const units = owner && owner.dyn && owner.dyn.units;
   const chosen = units && resolver("ready:unit_" + source!.field) === "alt" ? "alt" : "base";
   const currency = resolver("ready:currency");
-  const feetAndInches = format === "unit_visitor" && chosen === "alt" && units!.pair === "cm_ftin";
-  const doc = globalThis.document;
-  const nav = globalThis.navigator;
-  return formatValue(value, feetAndInches ? "cm_ftin" : format, {
-    locale: doc && doc.documentElement.lang || nav && nav.language || "en-US",
+  const feetAndInches = valueFormat === "unit_visitor" && chosen === "alt" && units!.pair === "cm_ftin";
+  return display(formatValue(value, feetAndInches ? "cm_ftin" : valueFormat, {
+    locale,
     currency: typeof currency === "string" ? currency : undefined,
     choices,
     unit: units ? { ...units, chosen } : undefined,
-  });
+  }));
 }
 
-export function formatRef(ref: string, format: string | undefined, resolver: VarScope, config?: LgPublicConfig): string {
-  return formatForRef(resolver(ref), format, ref, resolver, config);
+export function formatRef(
+  ref: string, format: string | undefined, resolver: VarScope, config?: LgPublicConfig, fallback?: string,
+): string {
+  return formatForRef(resolver(ref), format, ref, resolver, config, fallback);
 }
 
 
-export type TextParts = Array<string | VarSpan>;
-type CodeRange = { start: number; end: number; span?: VarSpan };
+export type TextParts = Array<string | ValueSpan>;
+type CodeRange = { start: number; end: number; span?: ValueSpan };
 
 function codeRanges(raw: string, spans: Spans, checkUnknown: boolean): CodeRange[] {
   const ranges: CodeRange[] = [];
@@ -140,7 +152,8 @@ export function parseTextFragments(fragments: string[], spans: Spans, checkUnkno
 }
 
 function asText(parts: TextParts, resolver: VarScope, config?: LgPublicConfig): string {
-  return parts.map(part => typeof part === "string" ? part : formatRef(part.var, part.format, resolver, config)).join("");
+  return parts.map(part => typeof part === "string" ? part
+    : formatRef(part.var, part.format, resolver, config, part.fallback)).join("");
 }
 
 function parseText(raw: string, spans: Spans, config?: LgPublicConfig, checkUnknown?: boolean) {
@@ -182,7 +195,7 @@ export function renderTextParts(
     else {
       const el = doc.createElement("span");
       el.setAttribute("data-lg-var", part.var);
-      el.textContent = formatRef(part.var, part.format, resolver, config);
+      el.textContent = formatRef(part.var, part.format, resolver, config, part.fallback);
       target.appendChild(el);
     }
   }

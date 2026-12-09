@@ -1,16 +1,15 @@
 import type { LgComponentConfig, LgPublicConfig } from "../../../runtime/state";
 import type { LgDynEngineApi, LgDynRuntime, LgDynSection, VarScope } from "../../client/hooks";
 import { DYN_READY_GLOBAL, EVENT_DYN_VARS, GLOBAL_TEXT } from "../../shared/actions";
-import type { VarSpan } from "../../shared/variables";
 import { answerRefNames } from "../answer-key";
-import { fillText, formatForRef, formatRef, parseTextFragments, renderTextParts, type ScopedVars, type Spans, type TextParts } from "./fill";
+import { fillText, formatForRef, formatRef, parseTextFragments, renderTextParts, type ScopedVars, type Spans, type TextParts, type ValueSpan } from "./fill";
 import { createResolver, notifyVars, questionsFor } from "./resolve";
 import { changedAnswerKey, reapplyValueRules, usesVariableSettings } from "./rules";
 import { timerDefinitions, timerStorage } from "./timers";
 
 type VarsComponent = LgComponentConfig & { dyn_id?: string; dyn?: { vars?: { spans: Spans } } };
 type VarsSection = LgDynSection & { dyn?: { vars_section?: { spans: Spans } } };
-type TextTemplate = { parts: TextParts; tokens: VarSpan[] };
+type TextTemplate = { parts: TextParts; tokens: ValueSpan[] };
 declare const window: Window & {
   __LG_DYN__: LgDynRuntime & { answerRefNames: typeof answerRefNames };
   [DYN_READY_GLOBAL]?: Record<string, unknown>;
@@ -49,7 +48,7 @@ function decorateText(el: Element, spans: Spans, inSection: boolean, raw?: strin
     parseTextFragments(fragments, spans).forEach((parts, index) => {
       if (!parts) return;
       const container = renderTextParts(targets[index]!, parts, runtime.vars, config);
-      const tokens = parts.filter((part): part is VarSpan => typeof part !== "string");
+      const tokens = parts.filter((part): part is ValueSpan => typeof part !== "string");
       if (tokens.length) templates.set(container, { parts, tokens });
     });
     targets.length = fragments.length = 0;
@@ -128,7 +127,7 @@ function refreshAnswer(key: string): void {
         break;
       }
       vars.at = target as Element;
-      const text = formatRef(ref, span.format, vars, config);
+      const text = formatRef(ref, span.format, vars, config, span.fallback);
       vars.at = 0;
       if (el.textContent !== text) el.textContent = text;
     }
