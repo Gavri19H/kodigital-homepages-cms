@@ -24,7 +24,13 @@ registerInspectorWidget({
     el.className = 'btn btn-sm btn-outline';
     el.textContent = text;
     if (label) { el.setAttribute('aria-label', label); el.title = label; }
-    el.addEventListener('click', function () { if (!el.disabled) act(); });
+    el.addEventListener('click', function () {
+      var slot = el.closest('[data-insp-widget-slot]');
+      var tableHeadings = slot && slot.listDraft && slot.listDraft.tableHeadings;
+      var rows = tableHeadings && readPath(draftRecord(sessions.part), 'props.rows');
+      if (Array.isArray(rows) && rows.length) el.disabled = true;
+      if (!el.disabled) act();
+    });
     parent.appendChild(el);
     return el;
   }
@@ -104,16 +110,17 @@ registerInspectorWidget({
         rows.splice(index + offset, 0, moved);
         draft.changed(index + offset);
       }
-      button(actions, '↑', 'Move item ' + (index + 1) + ' up', function () { move(-1); }).disabled = index === 0;
-      button(actions, '↓', 'Move item ' + (index + 1) + ' down', function () { move(1); }).disabled = index === rows.length - 1;
+      button(actions, '↑', 'Move item ' + (index + 1) + ' up', function () { move(-1); }).disabled = draft.fixed || index === 0;
+      button(actions, '↓', 'Move item ' + (index + 1) + ' down', function () { move(1); }).disabled = draft.fixed || index === rows.length - 1;
       var remove = button(actions, 'Remove', 'Remove item ' + (index + 1), function () {
         rows.splice(index, 1);
         draft.changed(Math.min(index, rows.length - 1));
       });
+      remove.disabled = draft.fixed || (draft.tableHeadings && rows.length <= 2);
       list.appendChild(row);
       if (index === focusIndex) focusTarget = fields.querySelector('input') || remove;
     });
-    draft.add.disabled = rows.length >= draft.max;
+    draft.add.disabled = draft.fixed || rows.length >= draft.max;
     if (focusIndex !== undefined) (focusTarget || draft.add).focus();
   }
 
@@ -122,7 +129,10 @@ registerInspectorWidget({
     var path = resolveRowPath(record, config.path, ctx.row);
     var stored = path === undefined ? undefined : readPath(record, path);
     var original = JSON.stringify(stored === undefined ? [] : stored);
-    var previous = slot.listDraft;
+    // table/model.ts:29–39,68–87. The label and value headings share their positions with every cell row.
+    var tableHeadings = path === 'props.columns' && !!record && record.type === 'Table';
+    var fixed = tableHeadings && !!(record.props && Array.isArray(record.props.rows) && record.props.rows.length);
+    var previous = slot.listDraft && slot.listDraft.fixed === fixed ? slot.listDraft : null;
     if (previous && previous.owner === record && previous.path === path && previous.original === original) return;
     // ENGINE c137755c L1-16 populates with the draft projection (L4-INT2-1).
     // The engine keys this owner by question_id or by the loaded node (engine.ts:801–806).
@@ -140,11 +150,13 @@ registerInspectorWidget({
 
     var draft = { owner: record, engineOwner: engineOwner, path: path, original: original,
       rows: JSON.parse(original), edited: false, max: config.max === undefined ? Infinity : config.max,
+      fixed: fixed, tableHeadings: tableHeadings,
       shape: rowShape(record, path, config.row), list: document.createElement('ol') };
+    if (tableHeadings && stored === undefined) draft.rows = ['', ''];
     slot.listDraft = draft;
     host.appendChild(draft.list);
     var nouns = { left_chips: 'chip', right_chips: 'chip', messages: 'message', steps: 'step', segments: 'step', reviews: 'review' };
-    var noun = nouns[config.path.split('.').pop()] || 'item';
+    var noun = tableHeadings ? 'column' : nouns[config.path.split('.').pop()] || 'item';
     draft.add = button(host, '+ Add ' + noun, '', function () {
       if (draft.rows.length >= draft.max) return;
       draft.rows.push(cloneRecord(draft.shape.blank));
@@ -217,9 +229,40 @@ registerInspectorWidget({
         var saved = readPath(activeRecord, path);
         original = JSON.stringify(saved === undefined ? [] : saved);
       }
-      if (JSON.stringify(draft.rows) === original) return;
+      var rows = draft.rows;
+      var previous = readPath(scratch, path);
+      if (draft.tableHeadings) {
+        var hasCells = scratch.props && Array.isArray(scratch.props.rows) && scratch.props.rows.length;
+        if (JSON.stringify(previous === undefined ? [] : previous) !== original) {
+          if (!Array.isArray(previous)) return;
+          var shown = JSON.parse(original);
+          rows = previous.map(function (heading, index) {
+            return index < draft.rows.length && heading === shown[index] ? draft.rows[index] : heading;
+          });
+        }
+        if (!hasCells && readPath(draft.engineOwner.snapshot, path) === undefined && rows.length === 2 &&
+            rows.every(function (heading) { return heading === ''; })) rows = undefined;
+      }
+      if (JSON.stringify(rows === undefined ? [] : rows) === original) return;
+      if (draft.tableHeadings && rows && rows.length < 2) throw new Error('Add a label column and at least one value column.');
       if (draft.rows.length > draft.max) throw new Error('Keep at most ' + draft.max + ' items.');
-      writePath(scratch, path, draft.rows);
+      writePath(scratch, path, rows);
+      if ((path === 'props.dyn.compare.left_chips' || path === 'props.dyn.compare.right_chips') && Array.isArray(previous)) {
+        var compare = scratch.props.dyn.compare;
+        var spans = compare.spans;
+        if (!spans || !Object.keys(spans).length) return;
+        var texts = [compare.left_label, compare.left_caption, compare.right_label, compare.right_caption]
+          .concat(compare.left_chips || [], compare.right_chips || []);
+        if (Array.isArray(compare.rows_under_pictures)) {
+          compare.rows_under_pictures.forEach(function (row) { if (row) texts.push(row.left, row.right); });
+        }
+        Object.keys(spans).forEach(function (id) {
+          var token = '{{v:' + id + '}}';
+          function uses(text) { return typeof text === 'string' && text.indexOf(token) !== -1; }
+          if (previous.some(uses) && !texts.some(uses)) delete spans[id];
+        });
+        if (!Object.keys(spans).length) delete compare.spans;
+      }
     }
   });`,
   },

@@ -5,6 +5,7 @@ import type { Returned } from "./guards";
 import { offerUnavailable, type OfferState } from "./offer";
 import { bindPaymentOffers, buildPaymentRequest, buildPurchaseProps, mountPayment, nextAfterPayment, paymentState, recordPurchase, returnedDestination, type PaymentSuccess } from "./pay";
 import { appendElement } from "./style";
+import { formatMoney, type OfferCurrency } from "./price";
 import { buildSummaryLines } from "./summary";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime; [DYN_READY_GLOBAL]?: Record<string, unknown> };
@@ -29,6 +30,21 @@ function watchVisibility(comp: LgComponentConfig, host: LgDynSectionHost, render
   }
   host.lgShow = afterVisibility;
   return (leaving?: boolean) => leaving ? render(true) : afterVisibility();
+}
+
+// "Count to the new price": a drawn amount runs from the old to the new value and ends on its exact text.
+// It ships here with the summary to keep the base Checkout pack within its budget.
+function countAmount(node: HTMLElement, from: number, to: number, currency: OfferCurrency, start: number): void {
+  const end = node.textContent;
+  if (typeof matchMedia == "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const timer = setInterval(() => {
+    const done = Date.now() - start >= 600 || !node.isConnected;
+    const t = (Date.now() - start) / 600;
+    node.textContent = done ? end : formatMoney(Math.round(from + (to - from) * t * (2 - t)), currency);
+    if (done) clearInterval(timer);
+  }, 32);
+  const t = Math.min(1, (Date.now() - start) / 600);
+  node.textContent = formatMoney(Math.round(from + (to - from) * t * (2 - t)), currency);
 }
 
 function paymentServices(engine: LgDynEngineApi) {
@@ -67,7 +83,7 @@ function paymentServices(engine: LgDynEngineApi) {
   return {
     // The order summary ships here to keep the base Checkout pack within its budget.
     bindOffers: bindPaymentOffers, state: paymentState, request: buildPaymentRequest, summary: buildSummaryLines,
-    props: buildPurchaseProps, mount: mountPayment, allowAddon, publishAvailability, visible, watchVisibility,
+    props: buildPurchaseProps, mount: mountPayment, allowAddon, publishAvailability, visible, watchVisibility, count: countAmount,
     record(receipt: PaymentSuccess, planKey: string, quote: string) {
       // This entry point is used only after the return guard matches the receipt.
       const status = recordPurchase(receipt, planKey, quote);

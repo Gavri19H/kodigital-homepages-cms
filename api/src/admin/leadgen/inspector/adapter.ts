@@ -595,7 +595,8 @@ export function widgetClientTable(): string {
             // A target handler may already have edited the live node. Replay a
             // changed-element collector against the binder snapshot so all its
             // individual edits survive a subsequent collect or selection flush.
-            var base = use.save.indexOf('changed') === -1 ? activeRecord : inputSessions[ctx.controlId].state.snapshot;
+            var fromSnapshot = slot.inspectorCollectFromSnapshot || use.save.indexOf('changed') !== -1;
+            var base = fromSnapshot ? inputSessions[ctx.controlId].state.snapshot : activeRecord;
             var values = readOwned(base, slot, widgetContext(ctx.controlId), true);
             if (values) {
               slot.inspectorLegacyValues = values;

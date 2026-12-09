@@ -9,8 +9,8 @@ export const CHECKOUT_THEME_FIELDS = [
   },
   {
     key: "selected", label: "Selected plan", defaultValue: "outline",
-    options: { outline: "Outline", filled: "Filled", tick: "Tick" },
-    message: "Choose Outline, Filled or Tick for the selected plan.",
+    options: { outline: "Outline", filled: "Filled", tick: "Tick", circle_left: "Circle on the left" },
+    message: "Choose Outline, Filled, Tick or Circle on the left for the selected plan.",
   },
   {
     key: "badge", label: "Badge colour", defaultValue: "accent", options: FUNNEL_TOKEN_ROLE_LABELS,

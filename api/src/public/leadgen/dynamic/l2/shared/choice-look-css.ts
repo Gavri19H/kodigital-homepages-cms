@@ -4,8 +4,23 @@ import type { ChoiceLook as BaseChoiceLook } from "./types";
 // that read L2_KEYS build byte-identical.
 export const CHOICE_LOOK_KEY = "choice_look";
 
+// Answer motion stays on the part, including address lookup box fill (K5b-27).
+export const ANSWER_MOTION_KEY = "answer_motion";
+export const PICK_PLAY = "data-l2-play";
+export interface AnswerMotion {
+  picked?: "none" | "pop" | "tick_draws" | "glow" | "zoom_the_photo";
+  ticked?: "none" | "tick_draws" | "pop";
+  lookup_fills_boxes?: "none" | "one_by_one" | "fade";
+  wrong?: "none" | "shake";
+  list_opens?: "none" | "slide_down" | "fade";
+}
+
 export type AnswerLook = "list_circles" | "picture_right" | "list_ticks" | "side_by_side" | "stacked" | "big_cards" | "pills";
-export type ChoiceLook = BaseChoiceLook & { look?: AnswerLook; order?: "no_first" | "yes_first" };
+export type ChoiceLook = BaseChoiceLook & {
+  look?: AnswerLook;
+  order?: "no_first" | "yes_first";
+  dropdown_look?: "scroll_wheel";
+};
 
 // Pills and side-by-side use the existing part presentation. Car looks keep
 // their original attribute, including the circle list shared by both pickers.
@@ -22,6 +37,35 @@ export const ANSWER_GAP = "--lg-l2-answer-gap";
 // The default theme's phone breakpoint (designs/default-funnel/tokens.ts
 // breakpoints.mobileMax). A test keeps the two equal.
 export const PHONE_MAX = "480px";
+const brand = "var(--lg-dyn-role-brand_primary,var(--lg-role-brand_primary,var(--lg-primary,currentColor)))";
+
+// Installed when a phone wheel mounts. Keep the ordinary select available to
+// the engine and leave the native control visible until its listbox is ready.
+export function dropdownWheelCss(): string {
+  return `
+@media (max-width:${PHONE_MAX}){
+.lg-l2-wheel + select.lg-dropdown[aria-hidden="true"]{
+  position:absolute;clip-path:inset(50%);width:1px;height:1px;min-height:0;padding:0;border:0;pointer-events:none
+}
+.lg-l2-wheel{
+  --lg-l2-wheel-row:2.75rem;position:relative;display:block;box-sizing:content-box;height:calc(3 * var(--lg-l2-wheel-row));
+  overflow-y:auto;overscroll-behavior-y:contain;overflow-anchor:none;scroll-behavior:auto;scroll-snap-type:y mandatory;
+  border:1px solid var(--lg-dyn-role-border,var(--lg-role-border,currentColor));border-radius:var(--lg-radius-md,.4em);
+  color:var(--lg-dyn-role-text_primary,var(--lg-role-text_primary,inherit));background:var(--lg-dyn-role-card_background,var(--lg-role-card_background,transparent))
+}
+.lg-l2-wheel::before,.lg-l2-wheel::after{content:"";display:block;height:var(--lg-l2-wheel-row)}
+.lg-l2-wheel > [role="option"]{
+  display:grid;place-items:center;box-sizing:border-box;min-height:var(--lg-l2-wheel-row);padding:.25em .75em;
+  scroll-snap-align:center;text-align:center;overflow-wrap:anywhere;cursor:pointer
+}
+.lg-l2-wheel > [aria-selected="true"]{
+  font-weight:700;background:var(--lg-dyn-role-button_primary_bg,var(--lg-role-button_primary_bg,${brand}));
+  color:var(--lg-dyn-role-button_primary_text,var(--lg-role-button_primary_text,var(--lg-card)))
+}
+.lg-l2-wheel:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.lg-l2-wheel[aria-invalid="true"]{border-color:var(--lg-dyn-role-error,var(--lg-role-error,var(--lg-error)))}
+}`;
+}
 
 // Layout rules for the answer-layout settings. The attributes come from the
 // server markup, so these rules also serve a script-free preview.
@@ -46,7 +90,6 @@ export function choiceLookCss(): string {
   const media = ":is(.lg-card-img,.lg-card-img-placeholder,.lg-card-icon,.lg-l2-media)";
   const subtitle = ":is(.lg-card-desc,.lg-tscard-subtitle,.lg-l2-sub)";
   const markers = ":is(.lg-check-hollow,.lg-check-badge,.lg-card-check,.lg-card-logo)";
-  const brand = "var(--lg-dyn-role-brand_primary,var(--lg-role-brand_primary,var(--lg-primary,currentColor)))";
   // The ring separates the brand dot from a selected answer with the same fill.
   const card = "var(--lg-dyn-role-card_background,var(--lg-role-card_background,var(--lg-card,transparent)))";
   // Any answer part: the label sits right before the marked part, before the
@@ -98,11 +141,73 @@ ${sub}:is([aria-checked=true],[aria-pressed=true])>.lg-l2-sub{color:inherit}
 
 // A pending component (or enclosing part) starts its answers when L5 lets it enter.
 const enteringAnswer = `[data-l2-motion="one_by_one"] > :is(${ANSWER_BUTTONS}):not([data-lg-motion="pending"] *)`;
+const enter = "lg-dyn-enter var(--lg-dyn-motion-ms) var(--lg-dyn-motion-ease)";
+const stagger = `calc(var(${ANSWER_INDEX}) * var(${ANSWER_GAP},0.4s))`;
 export const answerRevealCss = `
 @keyframes lg-l2-answer-show{from{visibility:hidden}to{visibility:visible}}
 ${enteringAnswer}{
-  animation:lg-dyn-enter var(--lg-dyn-motion-ms) var(--lg-dyn-motion-ease) backwards,lg-l2-answer-show 0s backwards;
-  animation-delay:calc(var(${ANSWER_INDEX}) * var(${ANSWER_GAP},0.4s))
+  animation:${enter} backwards,lg-l2-answer-show 0s backwards;
+  animation-delay:${stagger}
 }
 @media (prefers-reduced-motion: reduce){${enteringAnswer}{animation:none}}
 `;
+
+// Installed only for a part with an active pick or tick effect. Keep existing
+// choice marks when present and draw a temporary check for unmarked buttons.
+export function pickMotionCss(): string {
+  const time = "var(--lg-dyn-motion-ms,var(--lg-transition-step))";
+  const button = `[data-lg-choice].lg-selected[${PICK_PLAY}]`;
+  const box = `[data-l2-tick]:checked[${PICK_PLAY}]`;
+  const draw = '[data-l2-picked="tick_draws"]';
+  const tickBox = `[data-l2-ticked="tick_draws"] ${box}`;
+  const mark = ":is(.lg-check-badge,.lg-card-check)";
+  const fallbackTick = `${draw}:not([data-l2-look="list_ticks"]) ${button}:not(:has(> ${mark}))::after,${draw}[data-l2-look="list_circles"] ${button}::after`;
+  const ink = "var(--lg-dyn-role-button_primary_text,var(--lg-role-button_primary_text,var(--lg-card,currentColor)))";
+  return `
+@media (prefers-reduced-motion:no-preference){
+@keyframes lg-l2-pick-pop{50%{scale:1.06}}
+@keyframes lg-l2-pick-glow{50%{box-shadow:0 0 .75em .15em ${brand}}}
+@keyframes lg-l2-pick-draw{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+@keyframes lg-l2-pick-zoom{50%{scale:1.1}}
+${enteringAnswer}[${PICK_PLAY}]{--lg-l2-pick-entry:${enter} ${stagger} backwards,lg-l2-answer-show 0s ${stagger} backwards}
+[data-l2-picked="pop"] ${button},[data-l2-ticked="pop"] ${box}{animation:var(--lg-l2-pick-entry,none),lg-l2-pick-pop ${time} ease-out}
+[data-l2-picked="glow"] ${button}{animation:var(--lg-l2-pick-entry,none),lg-l2-pick-glow ${time} ease-out}
+[data-l2-picked="zoom_the_photo"] ${button}{overflow:hidden}
+[data-l2-picked="zoom_the_photo"] ${button} img.lg-card-img{animation:lg-l2-pick-zoom ${time} ease-out}
+${draw} ${button},${tickBox}{position:relative}
+${tickBox}:not([role="switch"]){-webkit-appearance:none;appearance:none;box-sizing:border-box;border-radius:.2em;background:${brand}}
+${fallbackTick},${tickBox}::after{
+  content:"✓" / "";position:absolute;pointer-events:none;display:grid;place-items:center;
+  line-height:1;color:${ink};background:${brand};animation:lg-l2-pick-draw ${time} ease-out
+}
+${fallbackTick}{inset-block-start:.2em;inset-inline-end:.2em;width:1.15em;height:1.15em;border-radius:50%}
+${tickBox}::after{inset:0;background:transparent}
+${tickBox}[role="switch"]::after{inset-inline-end:50%}
+${draw} ${button} > ${mark},${draw}[data-l2-look="list_ticks"] ${button}::before{animation:lg-l2-pick-draw ${time} ease-out}
+}
+`;
+}
+
+export function listOpenCss(): string {
+  // The plain dropdown is the select. Searchable and vehicle dropdowns wrap it.
+  const select = (value: string) => {
+    const part = `[data-l2-list-opens="${value}"]`;
+    return `select.lg-dropdown:is(${part},${part} *)`;
+  };
+  const slide = select("slide_down");
+  const fade = select("fade");
+  const active = `:is(${slide},${fade})`;
+  const time = "var(--lg-dyn-motion-ms,var(--lg-transition-step))";
+  return `
+@media (prefers-reduced-motion:no-preference){
+@supports (appearance:base-select) and selector(select::picker(select):popover-open){
+${active},${active}::picker(select){appearance:base-select}
+${active}::picker-icon{display:none}
+${slide}::picker(select):popover-open{animation:lg-l2-list-slide ${time} ease-out}
+${fade}::picker(select):popover-open{animation:lg-l2-list-fade ${time} ease-out}
+@keyframes lg-l2-list-slide{from{translate:0 -.5rem}to{translate:0 0}}
+@keyframes lg-l2-list-fade{from{opacity:0}to{opacity:1}}
+}
+}
+`;
+}

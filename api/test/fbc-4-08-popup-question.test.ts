@@ -101,7 +101,7 @@ it("writes only the mode when the operator switches from Screen to Pop-up and ba
   expect(section).toEqual({ ...before, display_mode: "screen" });
 });
 
-it("records the pop-up choice and answer_click, closes the dialog, and submits the ordinary screen answer", async () => {
+it("records the pop-up choice and answer_click, closes the dialog, and saves and submits both answers", async () => {
   vi.useFakeTimers();
   const sections = (["screen", "ask"] as const).map((id, index) => {
     const question = choiceQuestion(id);
@@ -193,5 +193,7 @@ it("records the pop-up choice and answer_click, closes the dialog, and submits t
   expect(events).toContainEqual(expect.objectContaining({
     event_type: "answer_click", internal_field: "hard_to_stick", section_id: "ask", answer_value_normalized: "no",
   }));
-  expect({ saved: saved.likes_exercise?.value, submitted: submitted.likes_exercise?.value }).toEqual({ saved: "yes", submitted: "yes" });
+  const expectedAnswers = { likes_exercise: { value: "yes" }, hard_to_stick: { value: "no" } };
+  expect(saved).toMatchObject(expectedAnswers);
+  expect(submitted).toMatchObject(expectedAnswers);
 });

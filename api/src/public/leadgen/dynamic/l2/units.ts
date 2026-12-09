@@ -16,7 +16,7 @@ function validLabel(value: unknown): value is string {
 
 function readUnits(value: unknown, node: Record<string, unknown>): Units | DynIssue {
   if (!isRecord(value)) return invalid("", "Choose a unit pair and a starting unit.");
-  const { pair, start, custom, b_countries, follow } = value;
+  const { pair, start, custom, b_countries, follow, switch_look } = value;
   if (pair !== "kg_lbs" && pair !== "cm_ftin" && pair !== "custom") {
     return invalid("pair", "Choose kg / lbs, cm / ft + in, or a custom pair.");
   }
@@ -53,19 +53,32 @@ function readUnits(value: unknown, node: Record<string, unknown>): Units | DynIs
     }
     units.follow = follow;
   }
+  if (switch_look !== undefined) {
+    if (switch_look !== "hidden" && switch_look !== "segmented" && switch_look !== "text_links") {
+      return invalid("switch_look", "Choose Hidden, Segmented, or Text links for the unit switch.");
+    }
+    units.switch_look = switch_look;
+  }
+  if (value.switch_place !== undefined) return invalid("switch_place", "Only choice questions can set where the unit switch sits.");
   return units;
 }
 
-// A choice question shares the number settings (pair, start, countries, follow). Its
+// A choice question shares the number settings (pair, start, countries, follow and switch look). Its
 // custom pair needs only the two names, and each answer may have a second-unit label.
 function readChoiceUnits(value: unknown, node: Record<string, unknown>): ChoiceUnits | DynIssue {
   if (!isRecord(value)) return invalid("", "Choose a unit pair and a starting unit.");
-  const { custom, labels, ...shared } = value;
+  const { custom, labels, switch_place, ...shared } = value;
   if (custom !== undefined && !isRecord(custom)) return invalid("custom", "Enter both unit labels.");
   const read = readUnits(custom === undefined ? shared : { ...shared, custom: { ...custom, factor: 1 } }, node);
   if ("code" in read) return read;
   const { custom: names, ...rest } = read;
   const units: ChoiceUnits = { ...rest, ...(names && { custom: { a: names.a, b: names.b } }), labels: {} };
+  if (switch_place !== undefined) {
+    if (switch_place !== "above_answers" && switch_place !== "under_headline") {
+      return invalid("switch_place", "Place the unit switch above the answers or under the headline.");
+    }
+    units.switch_place = switch_place;
+  }
   if (!isRecord(labels)) return invalid("labels", "Enter the answers in the second unit.");
   const values = new Set((Array.isArray(node.choices) ? node.choices : [])
     .map(choice => isRecord(choice) ? String(choice.value) : ""));
@@ -80,9 +93,15 @@ function readChoiceUnits(value: unknown, node: Record<string, unknown>): ChoiceU
   return units;
 }
 
-function readLook(value: unknown): NumberLook | DynIssue {
-  if (isRecord(value) && value.look === "big" && Object.keys(value).length === 1) return { look: "big" };
-  return { path: "look", code: "invalid_number_look", message: "Choose the big number look or clear the setting." };
+function readLook(value: unknown, node: Record<string, unknown>): NumberLook | { look: "stepper" } | DynIssue {
+  const number = node.type === "NumberInputQuestion";
+  if (isRecord(value) && Object.keys(value).length === 1) {
+    if (value.look === "big") return { look: "big" };
+    if (number && value.look === "stepper") return { look: "stepper" };
+  }
+  return { path: "look", code: "invalid_number_look", message: number
+    ? "Choose Big number or Stepper − 3 +, or clear the setting."
+    : "Choose Big number or clear the setting. Stepper − 3 + is available on Number parts only." };
 }
 
 export const groups: DynOptionGroupDef[] = [
@@ -121,17 +140,18 @@ export const groups: DynOptionGroupDef[] = [
     key: L2_KEYS.numberLook,
     forTypes: ["NumberInputQuestion", "CurrencyInputQuestion"],
     packs: ["l2-units"],
-    validate(value) {
-      const result = readLook(value);
+    valuePacks: value => isRecord(value) && value.look === "stepper" ? ["l1-stepper"] : [],
+    validate(value, node) {
+      const result = readLook(value, node);
       return "code" in result ? [result] : [];
     },
-    project(value) {
-      const result = readLook(value);
+    project(value, node) {
+      const result = readLook(value, node);
       return "code" in result ? undefined : result;
     },
     serverAttrs(value, node): Record<string, string> {
       if (node.type !== "CurrencyInputQuestion") return {};
-      const result = readLook(value);
+      const result = readLook(value, node);
       return "look" in result && result.look === "big" ? { "data-l2-look": result.look } : {};
     },
   },

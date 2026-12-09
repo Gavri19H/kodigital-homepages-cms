@@ -245,6 +245,7 @@ async function main(): Promise<void> {
   for (const { path, source } of modules) writeFileSync(path, source, "utf8");
   console.log(`  dynamic engine: ${engine.file} (${engine.bytes} of ${LG_DYN_ENGINE_MAX_BYTES} bytes)`);
   console.log(`  dynamic packs: ${Object.keys(packs).length} (${LG_DYN_PACK_MAX_BYTES}-byte budget per pack)`);
+  for (const [name, pack] of Object.entries(packs)) console.log(`    ${name}: ${pack.bytes} bytes (${pack.file})`);
 }
 
 const invokedDirectly = (() => {

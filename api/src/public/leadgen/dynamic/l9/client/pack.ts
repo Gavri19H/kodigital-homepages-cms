@@ -3,17 +3,18 @@ import type { LgComponentConfig } from "../../../runtime/state";
 import type { DynMoment } from "../../shared/moments";
 import type { GuardEngine } from "./guards";
 import { EVENT_TIMER_END, timerDefinitions } from "../../l1/client/timers";
+import { L4_KEYS, type ButtonAction } from "../../l4/shared/types";
 import { EVENT_DYN_VARS } from "../../shared/actions";
 import { formattedAmount } from "../../l10/client/money";
 import {
-  applyExtraList, canRetryOffer, choosePlan, chosenPlan, extraFor, initOfferPage,
+  applyExtraList, canRetryOffer, choosePlan, chosenPlan, extraFor, initOfferPage, keyedValues,
   loadOffer, offerUnavailable, paymentInFlight, reportReachedOffer, setPaymentInFlight, subscribe, type OfferState,
 } from "./offer";
 import type { AddonSettings, OneTapHost, OneTapPack } from "./onetap";
 import type { PaymentEngine } from "./pack-payment";
 import { pickedProduct, renderPlans, type CheckoutProps } from "./plans";
-import { productPrice, type OfferAnswer, type OfferProduct } from "./price";
-import { appendElement, checkoutPart, installStyle } from "./style";
+import { formatMoney, productPrice, type OfferAnswer, type OfferProduct } from "./price";
+import { appendElement, checkoutPart, installDiscountColour, installStyle, installSummaryLook, role } from "./style";
 import type { SummarySettings } from "./summary";
 
 declare const window: Window & { __LG_DYN__: LgDynRuntime };
@@ -88,6 +89,41 @@ function watchCheckoutTimerLines(config: LgDynEngineApi["config"]) {
   };
 }
 
+// Exit offer price line (Checkout "Show the old and new price"): a pop-up holding a price-list Claim shows the
+// picked plan's name, the Claim's price and today's price struck through (walk controller.ts:1836 overlayPrice).
+type ExitShown = { answer: OfferAnswer; product: OfferProduct; extra?: string; name: string };
+const exitSources: { index: number; read: () => ExitShown | undefined }[] = [];
+let exitPopup: { index: number; el: HTMLElement } | undefined;
+type ExitSection = { display_mode?: string; components: LgComponentConfig[] };
+function clearExitLine(): void {
+  const old = exitPopup?.el.querySelector("[data-l9-exit-price]");
+  old?.parentNode?.removeChild(old);
+}
+function drawExitLine(): void {
+  clearExitLine();
+  if (!exitPopup) return;
+  const section = engine.config.sections[exitPopup.index] as ExitSection;
+  const action = (part?: LgComponentConfig) => (part as { dyn?: { [L4_KEYS.action]?: ButtonAction } } | undefined)?.dyn?.[L4_KEYS.action];
+  const claim = section.components.find(part => part.type === "ContinueButton" && action(part)?.do === "price_list");
+  const list = action(claim)?.list;
+  const shown = exitSources.find(source => source.index === engine.current())?.read();
+  const button = claim && exitPopup.el.querySelector(`[data-question-id="${CSS.escape(claim.question_id)}"]`);
+  if (!list || !shown || !button?.parentNode) return;
+  const { answer, product } = shown;
+  const next = productPrice(answer, product, list);
+  if (next.list?.key !== list) return;
+  const line = document.createElement("div");
+  line.setAttribute("data-l9-exit-price", "");
+  line.style.cssText = "display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:var(--lg-space-xs);" +
+    "margin-block:var(--lg-space-sm);overflow-wrap:anywhere";
+  appendElement(line, "span").textContent = shown.name;
+  appendElement(line, "b").textContent = formatMoney(next.cents, answer.currency);
+  const crossed = appendElement(line, "s");
+  crossed.textContent = formatMoney(productPrice(answer, product, shown.extra).cents, answer.currency);
+  crossed.style.color = role("text_muted");
+  button.parentNode.insertBefore(line, button);
+}
+
 function update(index: number, leaving?: boolean): void {
   for (const draw of views[index] || []) draw(leaving);
 }
@@ -122,13 +158,21 @@ runtime.register("l9", {
       pageEnd: index => entered.has(index) ? Math.max(index, ...entered) : undefined });
     themeLook ||= installStyle();
   },
-  screenEnter(index) {
+  screenEnter(index, section, el) {
     entered.add(index);
     guards?.enter(index);
     update(index);
     refreshTimerLines?.(true);
+    if (exitSources.length && (section as ExitSection).display_mode === "popup") {
+      exitPopup = { index, el };
+      drawExitLine();
+    }
   },
   screenLeave(index) {
+    if (exitPopup?.index === index) {
+      clearExitLine();
+      exitPopup = undefined;
+    }
     entered.delete(index);
     payment.leave(index, entered);
     guards?.leave(index);
@@ -153,7 +197,9 @@ runtime.register("l9", {
 });
 
 function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTapPack): void {
-  const props = comp.props as CheckoutProps & SummarySettings & AddonSettings & { texts?: { retry?: string; no_offer?: string } };
+  const props = comp.props as CheckoutProps & SummarySettings & AddonSettings & {
+    texts?: { retry?: string; no_offer?: string }; pay_look?: { secure_line?: string };
+  };
   const source = props.source;
   // The engine visits every Checkout host at boot, including hidden screens.
   const state = source && subscribe(source, host, render);
@@ -162,10 +208,13 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
   data.l9Checkout = "";
   data.l9Mode = props.mode;
   data.l9Look = props.plans_look === "theme" ? themeLook : props.plans_look;
+  installDiscountColour(host, props.summary_look?.discount_save_colour);
   const section = host.closest<HTMLElement>("[data-lg-section]")!;
   const index = Number(section.dataset.lgIndex);
   const picker = addon && state ? addon.picker(state, host, index, render) : undefined;
   const { show } = props;
+  const secureLine = show.payment && props.pay_look?.secure_line;
+  if (props.summary_look?.summary_look || secureLine) installSummaryLook(host, props.summary_look?.summary_look);
   const variantLabel = engine.config.variant_label;
   payment.observeOffer(host, index, state);
   const active = () => entered.has(index);
@@ -175,6 +224,24 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
   let redrawAfterFailure = false;
   let displayedPrice: ReturnType<typeof productPrice> | null | undefined;
   let drawnExtra: string | undefined;
+  // "When the total changes" / exit "New price": the total counts from the last drawn value.
+  let shownCents: number | undefined, countFrom = 0, countStart = 0, claimed = extraFor({});
+  const oldNew = props.summary_look?.show_old_new === true;
+  let exitShown: ExitShown | undefined;
+  if (oldNew) exitSources.push({ index, read: () => exitShown });
+  function countTotal(summary: HTMLElement, cents: number, currency: OfferAnswer["currency"]): void {
+    const look = props.summary_look;
+    const exit = extraFor({}) !== claimed;
+    claimed = extraFor({});
+    if (shownCents !== undefined && shownCents !== cents) {
+      const count = exit && look?.new_price ? look.new_price === "count_down_old_price" : look?.total_changes === "count_new_price";
+      countFrom = shownCents;
+      countStart = count ? Date.now() : 0;
+    }
+    shownCents = cents;
+    const amount = summary.querySelector("[data-l9-total]")?.querySelector<HTMLElement>("[data-l9-amount]");
+    if (amount?.textContent && Date.now() - countStart < 600) payment.count(amount, countFrom, cents, currency, countStart);
+  }
   if (props.timed_list) timedChecks.push(() => { if (extraFor(props) !== drawnExtra) render(); });
 
   function refreshGate(): void {
@@ -198,6 +265,11 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
     const price = product && productPrice(answer!, product, extra);
     // The plan's type as the payment step names it ("4_week"); every answer is fetched fresh from L8.
     const planType = product && product.plan_type;
+    if (oldNew) {
+      const name = product && (keyedValues(props.items)[product.key]?.name ?? product.name);
+      exitShown = answer && product ? { answer, product, extra, name: format(name!) } : undefined;
+      if (exitPopup) drawExitLine();
+    }
     const facts = answer ? {
       offer_id: answer.offer.id, arm: answer.arm, provider: answer.offer.provider, currency: answer.currency.code,
       ...(product && price && {
@@ -272,9 +344,12 @@ function mountCheckout(comp: LgComponentConfig, host: HTMLElement, addon?: OneTa
           for (const [part, line] of payment.summary(answer, product, price, props, payable)) {
             checkoutPart(summary, part, format(line));
           }
+          countTotal(summary, price.cents, answer.currency);
         };
       }
       const slot = show.payment && checkoutPart(host, "pay");
+      const secure = slot && secureLine && format(secureLine);
+      if (secure && secure.trim()) checkoutPart(host, "secure", secure);
       const line = show.guarantee && format((props.texts && props.texts.guarantee) || "");
       if (line && line.trim()) checkoutPart(host, "guarantee", line);
       if (slot && current() && total && product && price) {

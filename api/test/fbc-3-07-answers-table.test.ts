@@ -128,6 +128,8 @@ it("registers one legacy widget for the answer rows and the Other list", () => {
       kind: "legacy-dom", selector: listSelector, populate: "renderChoiceEditor", collect: "collectChoices",
       uses: {
         answers: { roots: [listSelector, "#lg-choice-add"], populate: "renderChoiceEditor", collect: "collectChoices" },
+        // contract part-dropdown#N1, L3-16
+        range: { roots: [listSelector, "#lg-choice-add"], populate: "populateRangeAnswers", fill: ["record", "slot"], collect: "", direct: true },
         other: { roots: [otherSelector], populate: "populateOtherEditor", collect: "collectOther" },
       },
     },

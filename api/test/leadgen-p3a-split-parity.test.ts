@@ -349,6 +349,7 @@ describeDb("P3a split parity — post-split render == pre-split captured fixture
 
     it("full page is byte-identical to the pre-split capture", () => {
       // contract fn-ab/fn-analytics/fn-board/A12/fn-publish, L10-10/L10-11/L10-12/L10-36/L8b-22/L10-16/L10-17 (refreshed by L10-INT2-1)
+      // L10-17 wording (refreshed by L10-INT3-1). Includes the L9b-10/L10-30/L10-39 build checklist.
       expectByteIdenticalModuloIds(html, fixture("editor-full.html"));
     });
 

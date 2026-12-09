@@ -87,6 +87,7 @@ import { escapeHtml } from "../templates/layout";
 import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { STUDIO_DYN_CANVAS_TARGETS, STUDIO_DYN_RULE_FIELDS, studioDynClient, studioDynEditsButtons, studioDynInspectorPanels, studioDynLibraryGroups, studioDynTileMeta } from "./dynamic/studio-slots";
 import { inspectorClientScript, renderInspectorV2 } from "./inspector/engine";
+import { answerRowLocksScript } from "./inspector/widgets/answers-table";
 import { STUDIO_SECTION_RECORD, studioRecordsScript } from "./inspector/studio-records";
 import { renderAiPictures } from "./inspector/widgets/ai-pictures";
 import type { InspectorContext, StudioModule } from "./inspector/types";
@@ -129,6 +130,7 @@ import {
   LEADGEN_TEXT_BLOCK_ROLES,
   REQUIRED_FIELDS,
   AUTO_ADVANCE_CLICK_TYPES,
+  flattenComponents,
   isLayoutContainerType,
   validateSectionContent,
   type LeadgenComponentNode,
@@ -3868,8 +3870,13 @@ export function renderSectionStudio(
   // I-F3: buttons visitors don't see are painted (faded) only when a lane can
   // give a ContinueButton an action — see studioDynEditsButtons.
   const editsButtons = studioDynEditsButtons();
-  studioPageScript = inspector || dyn || hasPartTiles || hasRuleFields
-    ? SECTION_STUDIO_SCRIPT(dyn, hasPartTiles, hasRuleFields, editsButtons, inspector) : BASE_STUDIO_SCRIPT;
+  // Saved Phone and Address parts need their lossless collectors in the classic Studio, too.
+  const parts = flattenComponents(view.content.components);
+  if (inspector || dyn || hasPartTiles || hasRuleFields || parts.some(node => node?.type === "PhoneInputQuestion")) {
+    studioPageScript = SECTION_STUDIO_SCRIPT(true, dyn, hasPartTiles, hasRuleFields, editsButtons, inspector, true);
+  } else {
+    studioPageScript = parts.some(node => node?.type === "AddressAutocompleteQuestion") ? ADDRESS_STUDIO_SCRIPT : BASE_STUDIO_SCRIPT;
+  }
   const design = getFunnelDesign(null);
   const legacy = renderStudioInspector(design, view.public_id);
   const inspectorHtml = inspector
@@ -4552,7 +4559,7 @@ const STUDIO_HIDDEN_BUTTON_CANVAS = `
     return globalThis.fetch(url, init);
   }`;
 
-function studioInspectorClient(): string {
+function studioInspectorClient(live: boolean): string {
   return `
   var studioListeners = Object.create(null);
   function emitStudioEvent(event, detail) {
@@ -4574,8 +4581,20 @@ function studioInspectorClient(): string {
   }
   ${inspectorClientScript()}
   var inspectorApi = window.__LG_INSPECTOR__ || (window.__LG_INSPECTOR__ = {});
+  // These three values live in the top bar and settings strip. collectSection reads those same controls.
+  var sectionInputs = {
+    section_name: document.getElementById('lg-section-name'),
+    activity: document.getElementById('lg-section-activity'),
+    vertical: document.getElementById('lg-section-vertical')
+  };
   var sectionKeys = ['answer_maps', 'selected_offers', 'continue_mode', 'address_validation_enabled',
-    'design_overrides', 'dyn', 'display_mode', 'continue_timing'];
+    'design_overrides', 'dyn', 'display_mode', 'continue_timing'].concat(Object.keys(sectionInputs));
+  function withSectionInputs(record) {
+    Object.keys(sectionInputs).forEach(function (key) {
+      if (sectionInputs[key]) { record[key] = sectionInputs[key].value; }
+    });
+    return record;
+  }
   ${STUDIO_SECTION_RECORD}
   var hasSectionLoader = typeof hasSectionGroups !== 'undefined' && hasSectionGroups;
   var sectionColumnsLoaded = !state.public_id;
@@ -4584,6 +4603,7 @@ function studioInspectorClient(): string {
   var clearedSectionColumns = { dyn: {}, display_mode: 'screen', continue_timing: null };
   var recordLabels = Object.create(null);
   var sendSectionDraft;
+  var savedSectionBody;
   function readSectionRecord() {
     var open = openStudioSectionRecord();
     if (open) { return open; }
@@ -4606,31 +4626,66 @@ function studioInspectorClient(): string {
       }
       return null;
     }
-    return sectionRecordFields(state);
+    return withSectionInputs(sectionRecordFields(state));
   }
-  function copySectionFields(record, paths) {
-    if (!paths.length) { return; }
-    sectionKeys.forEach(function (key) {
-      if (!paths.some(function (path) { return path.split('.')[0] === key; })) { return; }
-      if (Object.prototype.hasOwnProperty.call(record, key)) { state[key] = record[key]; }
-      else { delete state[key]; }
+  function sectionField(record, key) {
+    return record !== null && typeof record === 'object' && Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+  }
+  // Copy only the reported leaf. The form or another panel can have changed its siblings since populate.
+  function sectionValue(current, edited, keys, index) {
+    if (index === keys.length) { return JSON.stringify(edited) === JSON.stringify(current) ? current : edited; }
+    var key = keys[index];
+    var before = sectionField(current, key);
+    var after = sectionValue(before, sectionField(edited, key), keys, index + 1);
+    if (after === before) { return current; }
+    var next = current && typeof current === 'object' ? cloneJson(current) : (Array.isArray(edited) ? [] : {});
+    if (after === undefined) { delete next[key]; }
+    else { Object.defineProperty(next, key, { value: after, writable: true, enumerable: true, configurable: true }); }
+    return edited == null && !Object.keys(next).length ? edited : next;
+  }
+  function copySectionFields(target, record, paths) {
+    var changed = false;
+    var previousOverrides = target.design_overrides;
+    paths.forEach(function (path) {
+      var keys = path.split('.');
+      var key = keys[0];
+      if (sectionKeys.indexOf(key) === -1) { return; }
+      if (keys.length > 1 && Object.prototype.hasOwnProperty.call(sectionInputs, key)) { return; }
+      var input = target === state && sectionInputs[key];
+      var current = input ? input.value : target[key];
+      var value = sectionValue(current, record[key], keys, 1);
+      if (value === current) { return; }
+      if (input) {
+        input.value = value == null ? '' : value;
+        if (input.tagName === 'SELECT' && value && input.value !== value) {
+          appendOption(input, value, value);
+          input.value = value;
+        }
+      }
+      if (value === undefined) { delete target[key]; }
+      else { target[key] = value; }
+      changed = true;
     });
-    markDirty();
+    if (changed && target === state) {
+      if (target.design_overrides !== previousOverrides) { populateSectionOverrides(); }
+      markDirty();
+    }
   }
   var sectionProvider = {
     label: 'Section', why: 'Loading the section settings…', read: readSectionRecord,
     write: function (record, paths) {
       if (!paths.length) { return; }
-      var before = readSectionRecord();
-      copySectionFields(record, paths);
+      var before = sendSectionDraft && cloneJson(readSectionRecord());
+      copySectionFields(state, record, paths);
       if (sendSectionDraft) {
-        var submitted = cloneJson(record);
+        var submitted = cloneJson(readSectionRecord());
         return Promise.resolve().then(sendSectionDraft).catch(function (error) {
           // The engine keeps the rejected edit pending. Restore only its projected
           // columns so reverting the control before a retry restores the saved value.
-          copySectionFields(before, paths.filter(function (path) {
-            var key = path.split('.')[0];
-            return JSON.stringify(state[key]) === JSON.stringify(submitted[key]);
+          var current = readSectionRecord();
+          copySectionFields(state, before, paths.filter(function (path) {
+            var keys = path.split('.');
+            return JSON.stringify(keys.reduce(sectionField, current)) === JSON.stringify(keys.reduce(sectionField, submitted));
           }));
           throw error;
         });
@@ -4682,13 +4737,34 @@ function studioInspectorClient(): string {
     return columns;
   }
   function submitInspectorSection(url, options) {
+    var sectionEdit = pendingSectionEdit();
+    var panel = savedSectionBody && visibleInspectorEntry();
+    var sectionPanel = panel && ['fn-outline', 'screen-settings', 'section-settings']
+      .indexOf(panel.getAttribute('data-insp-entry')) !== -1;
     function send() {
-      options.body = JSON.stringify(collectSection());
-      return fetch(url, options);
+      var body = collectSection();
+      var submitted = JSON.stringify(body);
+      options.body = submitted;
+      if (!savedSectionBody) { return fetch(url, options); }
+      if ((sectionEdit || sectionPanel) && options.method === 'PATCH') {
+        // Use the save handler's partial PATCH, including any independent classic form edits.
+        // Sending an untouched column could overwrite an edit made since this Studio was opened.
+        Object.keys(body).forEach(function (key) {
+          if (JSON.stringify(body[key]) === JSON.stringify(savedSectionBody[key])) { delete body[key]; }
+        });
+        if (!Object.keys(body).length) {
+          return fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } });
+        }
+        options.body = JSON.stringify(body);
+      }
+      return fetch(url, options).then(function (reply) {
+        if (reply.ok) { savedSectionBody = JSON.parse(submitted); }
+        return reply;
+      });
     }
     // A section edit is acknowledged by its actual PATCH/POST. The engine
     // retains its own baseline and any edits made while the request is pending.
-    if (!pendingSectionEdit()) { return send(); }
+    if (!sectionEdit) { return send(); }
     var request;
     sendSectionDraft = function () {
       request = send();
@@ -4712,7 +4788,10 @@ function studioInspectorClient(): string {
     return node;
   }
   inspectorApi.studio = {
-    state: studioSectionState,
+    state: function () {
+      var open = studioSectionState();
+      return state.section_settings_loaded ? withSectionInputs(open) : open;
+    },
     draftSection: function () {
       var draft = {
         content: state.content, answer_maps: state.answer_maps, selected_offers: state.selected_offers,
@@ -4725,6 +4804,8 @@ function studioInspectorClient(): string {
         var value = field ? field.value : state[key];
         draft[key] = key === 'subheadline_text' && value === '' ? null : value;
       });
+      var sectionEdit = pendingSectionEdit();
+      if (sectionEdit) { copySectionFields(draft, sectionEdit.record, sectionEdit.paths); }
       var node = selectedNode();
       var edit = node && inspectorApi.collect(node);
       // Substitute at the selected object's position while cloning, including inside a container.
@@ -4808,12 +4889,15 @@ function studioInspectorClient(): string {
     if (key in studioModulesByKey) { return; }
     studioModulesByKey[key] = impl;
     if (studioBooted) { mountStudioModule(key); }
-  };
+  };${live ? answerRowLocksScript : ""}
   ${studioModules.map(mod => mod.script).join("\n;\n")}
 `.replace(/<\/script/gi, "<\\/script");
 }
 
-const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPartTiles = false, hasRuleFields = false, editsButtons = false, inspector?: InspectorContext): string => `
+const SECTION_STUDIO_SCRIPT = (
+  editAddressFields: boolean, dyn?: ReturnType<typeof studioDynClient>, hasPartTiles = false,
+  hasRuleFields = false, editsButtons = false, inspector?: InspectorContext, editPhoneFields = false,
+): string => `
 (function () {
   var dataEl = document.getElementById('lg-section-data');
   if (!dataEl) { return; }
@@ -4823,7 +4907,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   if (!state.answer_maps) { state.answer_maps = []; }
   if (!state.selected_offers) { state.selected_offers = []; }
   if (!state.offer_values) { state.offer_values = []; }
-  if (state.design_overrides === undefined || typeof state.design_overrides !== 'object') { state.design_overrides = state.design_overrides || null; }${dyn?.script ?? ""}${inspector ? studioInspectorClient() : ""}${hasPartTiles ? STUDIO_DYN_CANVAS_TARGETS : ""}
+  if (state.design_overrides === undefined || typeof state.design_overrides !== 'object') { state.design_overrides = state.design_overrides || null; }${dyn?.script ?? ""}${inspector ? studioInspectorClient(inspector.live) : ""}${hasPartTiles ? STUDIO_DYN_CANVAS_TARGETS : ""}
 
   var componentSeeds = {};
   var seedEl = document.getElementById('lg-component-seeds');
@@ -10713,7 +10797,11 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     } else if (input.type === 'number') {
       var n = Number(input.value);
       if (isNaN(n)) { delete props[key]; } else { props[key] = n; }
-    } else { props[key] = input.value; }
+    } else { props[key] = input.value; }${editPhoneFields ? `
+    if (key === 'error_text' && isPhoneTypedNode(node)) {
+      var phoneMessage = document.querySelector('[data-phone-mask-message]');
+      if (phoneMessage) { populatePhoneMessage(phoneMessage, props); }
+    }` : ""}
     if (key === 'pattern_preset') {
       var patternIn = document.querySelector('[data-inspector-vprop="pattern"]');
       if (patternIn) { patternIn.hidden = input.value !== 'custom'; }
@@ -12650,7 +12738,15 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     return { groups: groups, scaffold: scaffold, digit_count: total };
   }
   // The A-10 save error VERBATIM (content-schema LEADGEN_PHONE_MASK_ERROR).
-  var PHONE_MASK_ERROR = 'Format must be digit groups with separators, like (3) 3-4.';
+  var PHONE_MASK_ERROR = 'Format must be digit groups with separators, like (3) 3-4.';${editPhoneFields ? `
+  function populatePhoneMessage(input, props) {
+    var mask = props && props.phone_format && props.phone_format.mask;
+    // The visitor validator gives error_text precedence (runtime/validation.ts:366).
+    input.phoneMessageKey = mask && !props.error_text ? 'message' : 'error_text';
+    var value = input.phoneMessageKey === 'message' ? mask.message : props && props.error_text;
+    input.value = typeof value === 'string' ? value : '';
+    input.defaultValue = input.value;
+  }` : ""}
   // Rework §6.9 — the phone MASK builder. Reads props.phone_format.mask (the new
   // authored shape); a legacy string preset (nanp/e164_intl/il) or {custom:
   // {regex}} shows an empty builder (the operator re-authors as a mask — those
@@ -12672,7 +12768,10 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     var pf = node.props ? node.props.phone_format : undefined;
     var mask = (pf && typeof pf === 'object' && pf.mask && typeof pf.mask === 'object') ? pf.mask : null;
     if (patEl) { patEl.value = (mask && typeof mask.pattern === 'string') ? mask.pattern : ''; }
-    if (msgEl) { msgEl.value = (mask && typeof mask.message === 'string') ? mask.message : ''; }
+    ${editPhoneFields ? `// The legacy preset and regex shapes both display a blank mask pattern.
+    // A widget collect without an event can compare against the displayed value.
+    if (patEl) { patEl.defaultValue = patEl.value; }
+    if (msgEl) { populatePhoneMessage(msgEl, node.props); }` : "if (msgEl) { msgEl.value = (mask && typeof mask.message === 'string') ? mask.message : ''; }"}
     refreshPhoneMaskPreview();
   }
   // Live scaffold preview + A-10 error, recomputed on every input (single
@@ -12688,7 +12787,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     if (errEl) { errEl.hidden = !invalid; errEl.textContent = invalid ? PHONE_MASK_ERROR : ''; }
     if (prevEl) { prevEl.textContent = parsed ? parsed.scaffold : ''; }
   }
-  function collectPhoneFormat() {
+  function collectPhoneFormat(${editPhoneFields ? "event" : ""}) {
     var node = selectedNode();
     if (!node || !isPhoneTypedNode(node)) { return; }
     refreshPhoneMaskPreview();
@@ -12696,7 +12795,48 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     var msgEl = document.querySelector('[data-phone-mask-message]');
     var pattern = patEl ? trimStr(patEl.value) : '';
     var message = msgEl ? trimStr(msgEl.value) : '';
-    var props = ensureObj(node, 'props');
+    ${editPhoneFields ? `var props = node.props || {};
+    var format = props.phone_format;
+    var mask = format && typeof format.mask === 'object' ? format.mask : null;
+    var savedPattern = mask ? mask.pattern : '';
+    var editPattern = patEl && (event ? event.target !== msgEl : patEl.value !== patEl.defaultValue);
+    var editMessage = msgEl && (event ? event.target === msgEl : msgEl.value !== msgEl.defaultValue);
+    var changed = false;
+    if (editPattern && patEl.value !== savedPattern && pattern !== savedPattern) {
+      if (pattern === '' && mask) {
+        delete props.phone_format;
+        mask = null;
+        if (msgEl && !editMessage) { populatePhoneMessage(msgEl, props); }
+        changed = true;
+      } else if (parsePhoneMask(pattern)) {
+        // Newly authored masks serialize pattern first. Keep every sibling,
+        // including the exact saved message, when the pattern alone changes.
+        var nextMask = Object.assign({ pattern: pattern }, mask);
+        nextMask.pattern = pattern;
+        if (mask) { format.mask = nextMask; }
+        else {
+          props.phone_format = { mask: nextMask };
+          if (msgEl) { msgEl.phoneMessageKey = props.error_text ? 'error_text' : 'message'; }
+        }
+        mask = nextMask;
+        changed = true;
+      }
+    }
+    if (editMessage) {
+      var key = mask && msgEl.phoneMessageKey !== 'error_text' ? 'message' : 'error_text';
+      var owner = key === 'message' ? mask : props;
+      var savedMessage = typeof owner[key] === 'string' ? owner[key] : '';
+      if (msgEl.value !== savedMessage && message !== savedMessage) {
+        setOrDelete(owner, key, message);
+        if (key === 'error_text') {
+          var errorInput = document.querySelector('[data-inspector-vprop="error_text"]');
+          if (errorInput) { errorInput.value = message; }
+        }
+        changed = true;
+      }
+    }
+    if (!changed) { return; }
+    if (!node.props) { node.props = props; }` : `var props = ensureObj(node, 'props');
     if (pattern === '') {
       // No mask authored — clear the key (nanp and absent are byte-equivalent
       // at the runtime; an incomplete-message without a pattern is meaningless).
@@ -12709,7 +12849,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       var mask = { pattern: pattern };
       if (message !== '') { mask.message = message; }
       props.phone_format = { mask: mask };
-    }
+    }`}
     cleanupEmpty(node, 'props');
     afterModelChange();
   }
@@ -14398,7 +14538,9 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   // value. The saved value is read from the row at the moment of each edit, so
   // renaming it in the row never writes under a stale key.
   function rowSavedValue(rowEl, fallback) {
-    var inp = rowEl && rowEl.querySelector ? rowEl.querySelector('[data-choice-field="value"], [data-other-field="value"]') : null;
+    var inp = rowEl && rowEl.querySelector ? rowEl.querySelector('[data-choice-field="value"], [data-other-field="value"]') : null;${inspector?.live ? `
+    // Comparing a trimmed literal on label change would rename its offer-map key.
+    if (inp && rowEl.inspectorProtectedChoice && inp.value === String(rowEl.inspectorProtectedChoice.value)) return inp.value;` : ""}
     return inp ? trimStr(inp.value) : fallback;
   }
   // F09 (owner 2026-10-01, decided 2026-11-08): how a choice is sent —
@@ -15775,7 +15917,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     var i;
     for (i = 0; i < choices.length; i++) {
       c.appendChild(buildChoiceRow(choices[i], node));
-    }
+    }${inspector?.live ? "\n    if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.paint(node, c, 'choice');" : ""}
     if (typeof markSelectedChoiceRow !== 'undefined') { markSelectedChoiceRow(node, c); }
   }
   // Remember which row is the selected choice; a selection whose position no
@@ -15922,7 +16064,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       clearChildren(listEl);
       var vals = (other.choices && other.choices.length) ? other.choices : [];
       var oi;
-      for (oi = 0; oi < vals.length; oi++) { listEl.appendChild(buildOtherValueRow(vals[oi])); }
+      for (oi = 0; oi < vals.length; oi++) { listEl.appendChild(buildOtherValueRow(vals[oi])); }${inspector?.live ? "\n      if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.paint(node, listEl, 'other');" : ""}
     }
   }
   function toggleOtherEnabled() {
@@ -15990,7 +16132,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
           choice = Object.assign(kept, choice);
         }` : ""}
         choices.push(choice);
-      }
+      }${inspector?.live ? "\n      if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.collected(node, 'other', rows, choices);" : ""}
     }
     // P5-F11: the keep-vs-delete decision is driven SOLELY by the checkbox's
     // own enabled flag, never by choices.length. Before this fix, "enabled
@@ -16228,7 +16370,14 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     rm.appendChild(document.createTextNode('Remove'));
     rm.addEventListener('click', function () { var p = wrap.parentNode; if (p) { p.removeChild(wrap); } collectAddressFields(); renderAddressAddMenu(selectedNode()); });
     wrap.appendChild(rm);
-    wrap.appendChild(customWrap);
+    wrap.appendChild(customWrap);${editAddressFields ? `
+    // Carry the original JSON with its row through a reorder. A displayed
+    // default (e.g. Autofill) can represent an absent key on that same row.
+    wrap.addressSpecJson = JSON.stringify(fieldSpec);
+    wrap.addressShown = {
+      field: fieldSel.value, label: labelInp.value, mode: modeSel.value, validation: valSel.value,
+      pattern: patInp.value, message: msgInp.value, required: reqCb.checked
+    };` : ""}
     return wrap;
   }
   function usedAddressKinds(listEl) {
@@ -16295,7 +16444,9 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     var listEl = document.querySelector('[data-address-rows]');
     if (listEl) {
       clearChildren(listEl);
-      var fields = addressFieldsOf(node);
+      var fields = addressFieldsOf(node);${editAddressFields ? `
+      listEl.addressDefaults = fields === ADDRESS_DEFAULT_FIELDS
+        ? { originalFields: node.props && node.props.fields, keepProps: !!node.props } : null;` : ""}
       var mapsOn = addressMapsEnabled(node);
       var i;
       for (i = 0; i < fields.length; i++) { listEl.appendChild(buildAddressRow(fields[i], mapsOn)); }
@@ -16337,7 +16488,31 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
       var modeEl = rows[i].querySelector('[data-address-field-mode]');
       var valEl = rows[i].querySelector('[data-address-field-validation]');
       var reqEl = rows[i].querySelector('[data-address-field-required]');
-      var f = { field: kindEl ? kindEl.value : 'street', mode: (modeEl && modeEl.value === 'autofill') ? 'autofill' : 'manual' };
+      ${editAddressFields ? `var f = JSON.parse(rows[i].addressSpecJson);
+      var shown = rows[i].addressShown;
+      if (kindEl.value !== shown.field) { f.field = kindEl.value; }
+      if (modeEl.value !== shown.mode) { f.mode = modeEl.value; }
+      if (labEl.value !== shown.label) {
+        var label = trimStr(labEl.value);
+        if (label) { f.label = label; } else { delete f.label; }
+      }
+      if (valEl.value !== shown.validation) {
+        if (valEl.value === 'zip5') { f.validation = 'zip5'; }
+        else if (valEl.value === 'custom') { f.validation = { regex: '' }; }
+        else { delete f.validation; }
+      }
+      if (valEl.value === 'custom') {
+        var patEl = rows[i].querySelector('[data-address-field-pattern]');
+        var msgEl = rows[i].querySelector('[data-address-field-pattern-message]');
+        if (patEl.value !== shown.pattern) { f.validation.regex = trimStr(patEl.value); }
+        if (msgEl.value !== shown.message) {
+          var message = trimStr(msgEl.value);
+          if (message) { f.validation.message = message; } else { delete f.validation.message; }
+        }
+      }
+      if (reqEl.checked !== shown.required) {
+        if (reqEl.checked) { f.required = true; } else { delete f.required; }
+      }` : `var f = { field: kindEl ? kindEl.value : 'street', mode: (modeEl && modeEl.value === 'autofill') ? 'autofill' : 'manual' };
       if (labEl && trimStr(labEl.value) !== '') { f.label = trimStr(labEl.value); }
       if (valEl && valEl.value === 'zip5') { f.validation = 'zip5'; }
       // R2 P8 M4: the custom rule writes the SAME {regex, message} object
@@ -16353,12 +16528,21 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
         if (msgEl && trimStr(msgEl.value) !== '') { custom.message = trimStr(msgEl.value); }
         f.validation = custom;
       }
-      if (reqEl && reqEl.checked) { f.required = true; }
+      if (reqEl && reqEl.checked) { f.required = true; }`}
       fields.push(f);
     }
+    ${editAddressFields ? `// If the default boxes were only displayed, restoring them restores the original absence, too.
+    var defaults = listEl.addressDefaults;
+    var next = fields.length ? fields : undefined;
+    if (defaults && JSON.stringify(fields) === JSON.stringify(ADDRESS_DEFAULT_FIELDS)) { next = defaults.originalFields; }
+    if (JSON.stringify(next) === JSON.stringify(node.props && node.props.fields)) { return; }
     var props = ensureObj(node, 'props');
+    if (next !== undefined) { props.fields = next; } else {
+      delete props.fields;
+      if (!defaults || !defaults.keepProps) { cleanupEmpty(node, 'props'); }
+    }` : `var props = ensureObj(node, 'props');
     if (fields.length > 0) { props.fields = fields; } else { delete props.fields; }
-    cleanupEmpty(node, 'props');
+    cleanupEmpty(node, 'props');`}
     afterModelChange();
   }
   function collectChoices() {
@@ -16421,7 +16605,7 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
         choice = Object.assign(kept, choice);
       }` : ""}
       choices.push(choice);
-    }
+    }${inspector?.live ? "\n    if (typeof answerRowLocks !== 'undefined' && answerRowLocks) answerRowLocks.collected(node, 'choice', rows, choices);" : ""}
     if (choices.length > 0) { node.choices = choices; } else { delete node.choices; }
     // review 6 (F6-1): the canvas selection follows its ROW through an
     // inspector edit — a removed row drops it; a moved or re-valued row keeps it
@@ -18358,10 +18542,10 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   var phoneMaskChipEls = document.querySelectorAll('[data-phone-mask-chip]');
   var pmci;
   for (pmci = 0; pmci < phoneMaskChipEls.length; pmci++) {
-    phoneMaskChipEls[pmci].addEventListener('click', function () {
+    phoneMaskChipEls[pmci].addEventListener('click', function (${editPhoneFields ? "event" : ""}) {
       var el = document.querySelector('[data-phone-mask-pattern]');
       if (el) { el.value = this.getAttribute('data-phone-mask-chip'); }
-      collectPhoneFormat();
+      collectPhoneFormat(${editPhoneFields ? "event" : ""});
     });
   }
   var contentModeEls = document.querySelectorAll('[data-set-continue-mode]');
@@ -20741,9 +20925,9 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
     var headEl = document.getElementById('lg-section-headline');
     var subEl = document.getElementById('lg-section-subheadline');
     return ${inspector || dyn ? "Object.assign(dynFields, " : ""}{
-      section_name: nameEl ? nameEl.value : '',
-      activity: actEl ? actEl.value : '',
-      vertical: verEl ? verEl.value : '',
+      section_name: nameEl ? nameEl.value : ${inspector ? "state.section_name || ''" : "''"},
+      activity: actEl ? actEl.value : ${inspector ? "state.activity || ''" : "''"},
+      vertical: verEl ? verEl.value : ${inspector ? "state.vertical || ''" : "''"},
       headline_text: headEl ? headEl.value : '',
       // an EMPTY subheadline is null (the validator's optional semantics) —
       // sending '' 400s the save (D2 browser-flow catch).
@@ -21142,7 +21326,9 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
   for (wi = 0; wi < watched.length; wi++) {
     watched[wi].addEventListener('input', markDirty);
     watched[wi].addEventListener('change', markDirty);
-  }
+  }${inspector ? `
+  // Capture the served form before first paint, selection or any operator input.
+  if (state.section_settings_loaded) { savedSectionBody = cloneJson(collectSection()); }` : ""}
 
   // --- first paint ---------------------------------------------------------------------------
   renderDirtyIndicator();
@@ -21226,8 +21412,9 @@ const SECTION_STUDIO_SCRIPT = (dyn?: ReturnType<typeof studioDynClient>, hasPart
 }());
 `;
 
-const BASE_STUDIO_SCRIPT = SECTION_STUDIO_SCRIPT();
+const BASE_STUDIO_SCRIPT = SECTION_STUDIO_SCRIPT(false);
+const ADDRESS_STUDIO_SCRIPT = SECTION_STUDIO_SCRIPT(true);
 // The page shell reads this live string immediately after renderSectionStudio
 // returns. It contains only registry code shared by every section in the isolate.
-let studioPageScript = BASE_STUDIO_SCRIPT;
+let studioPageScript = ADDRESS_STUDIO_SCRIPT;
 export { studioPageScript as SECTION_STUDIO_SCRIPT };

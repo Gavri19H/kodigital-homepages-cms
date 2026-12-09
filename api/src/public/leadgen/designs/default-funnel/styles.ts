@@ -30,8 +30,9 @@ import type { DefaultFunnelDesign } from "./tokens";
 // own (separate) stash — see theme.ts's BUTTON_CASING_STASH note for why the
 // casing does not ride the button-style triple.
 import {
-  FUNNEL_TOKEN_ROLES, WCAG_AA_MIN_CONTRAST, baseTokenForRole, compositeHexOver, followTheme, parseHexColor,
-  readButtonCasing, readButtonStyle, readCardMarginY, readComponentPx, relativeLuminance,
+  FUNNEL_TOKEN_ROLES, WCAG_AA_MIN_CONTRAST, baseTokenForRole, compositeHexOver, followTheme,
+  funnelPartShape, isDarkPage, parseHexColor,
+  readButtonCasing, readButtonStyle, readCardMarginY, readComponentPx, readFieldDefaults, relativeLuminance,
 } from "../theme";
 import type { EffectiveButtonStyle, EffectiveFunnelDesign, EffectiveTokens } from "../theme";
 import { LEADGEN_DISPLAY_FONT_PATHS, LEADGEN_SELF_HOSTED_FONT_FAMILIES, selfHostedFontFaceCss } from "../fonts.generated";
@@ -756,6 +757,17 @@ export function vehicleQuestionCss(design: DefaultFunnelDesign | EffectiveFunnel
     rule(`${g} > .lg-other-trigger`, full) +
     `}`
   );
+}
+
+export function pictureTileCss(tileSize: import("../../dynamic/l2/shared/media-markup").TileSize, pixels: number): string {
+  return rule(`.lg-card-grid[data-l2-tile="${tileSize}"] > .lg-card > .lg-card-img`, {
+    width: tileSize === "fill_row" ? "100%" : `${pixels}px`,
+    "max-width": "100%",
+    height: "auto",
+    "max-height": "none",
+    "aspect-ratio": "1",
+    "object-fit": "cover!important",
+  });
 }
 
 // tokens → the full scoped chrome stylesheet for one funnel design. `scope`
@@ -3192,6 +3204,78 @@ export function funnelChromeCss(
     }),
   );
 
+  const fieldDefaults = readFieldDefaults(design);
+  if (fieldDefaults?.look === "filled" || fieldDefaults?.look === "underline") {
+    const underline = fieldDefaults.look === "underline";
+    const wash = isDarkPage(page.backgroundColor) ? cardPanel.backgroundWash : color.primaryWash;
+    const borderWidth = Number.parseFloat(funnelPartShape(design)?.borderWidth ?? input.border);
+    out.push(rule(`${scope} .lg-input`, {
+      // Keep the dropdown chevron and the existing resting, focus and error border colours.
+      "background-color": underline ? "transparent" : wash,
+      "border-style": "none none solid",
+      // Even on a borderless theme the line must be able to show focus and errors.
+      ...(borderWidth === 0 ? { "border-bottom-width": "1px !important" } : {}),
+      // A field can carry inline corners, but an underline always has square ends.
+      ...(underline ? { "border-radius": "0 !important" } : {}),
+    }));
+  }
+  if (fieldDefaults?.label === "inside_field") {
+    const label = `${scope} .lg-label`;
+    // Text inputs and contact names keep the label beside the input or its
+    // icon box. A dropdown with an error slot puts the select in a sibling box.
+    const fields = [".lg-input", ".lg-field-box > .lg-input", ".lg-field-boxed > .lg-dropdown"];
+    const insideLabels = fields.map(field => `${label}:has(+ ${field})`).join(",");
+    const labelledInputs = fields.map(field => `${label} + ${field}`).join(",");
+    const stackLabels = [".lg-dropdown", ".lg-field-boxed > .lg-dropdown"]
+      .map(field => `${scope} .lg-stack > .lg-label:has(+ ${field})`);
+    out.push(
+      rule(insideLabels, {
+        position: "relative",
+        "z-index": "1",
+        height: "1rem",
+        "line-height": "1rem",
+        "margin-bottom": "-1rem",
+        top: "0.25rem",
+        "padding-inline": "1rem",
+        "font-size": "0.75rem",
+        color: subheadline.color,
+        overflow: "hidden",
+        "white-space": "nowrap",
+        "text-overflow": "ellipsis",
+        "pointer-events": "none",
+      }),
+      rule(`${label}:has(+ .lg-field-box > .lg-field-icon)`, { "padding-left": "42px" }),
+      // A Stack inserts its own gap between a dropdown caption and its select.
+      // An empty first track offsets the caption by exactly that inherited gap.
+      rule(stackLabels.join(","), {
+        display: "grid", "grid-template-rows": "0 1rem", "row-gap": "inherit",
+        width: "100%", "box-sizing": "border-box", overflow: "clip visible",
+      }),
+      rule(stackLabels.map(selector => selector + "::before").join(","), { content: '""' }),
+      // Fixed-width fields carry their alignment as inline auto margins.
+      // Keep the caption over the same field even in a wider question card.
+      ...([["auto", "center"], ["0", "right"]] as const).map(([right, align]) => {
+        const aligned = `[style*="margin-left:auto"][style*="margin-right:${right}"]`;
+        return rule([
+          `${label}:has(+ .lg-input${aligned})`, `${label}:has(+ .lg-field-box${aligned})`,
+          `${label}:has(+ .lg-field-boxed > .lg-dropdown${aligned})`,
+        ].join(","), { "text-align": align });
+      }),
+      rule(`${label} + .lg-dropdown,${label} + .lg-field-boxed:has(> .lg-dropdown)`, { "margin-top": "0" }),
+      // fieldStyleAttr writes vertical padding inline for a sized field.
+      // Reserve a line for the label at every size, including that case.
+      rule(labelledInputs, {
+        display: "block",
+        "min-height": `max(${input.minHeight}, 3rem, 3em)`,
+        "padding-top": "1.375rem !important",
+        "padding-bottom": "0.25rem !important",
+      }),
+    );
+  }
+  if (fieldDefaults?.focusRole !== undefined) {
+    out.push(rule(`${scope} .lg-input:focus`, { outline: `2px solid ${input.focusBorderColor}`, "outline-offset": "2px" }));
+  }
+
   // ---- P6 theme button-style rules (deliverable 3) ------------------------
   // Emitted here — after every base per-component rule, BEFORE the opt-in
   // frame-region block — so the no-frame sheet stays a byte-stable PREFIX of
@@ -4379,12 +4463,13 @@ export function funnelChromeCss(
       }),
     );
     // numbered active circle + icon thumb honour the progress color_role.
+    const { numberedStepInk = color.card }: EffectiveFunnelDesign = design;
     for (const role of FUNNEL_TOKEN_ROLES) {
       out.push(
         rule(`${scope} .lg-frame-progress--role-${role}.lg-frame-progress--numbered .lg-step[data-active]`, {
           background: baseTokenForRole(design, role),
           "border-color": baseTokenForRole(design, role),
-          color: color.card,
+          color: numberedStepInk,
         }),
         rule(`${scope} .lg-frame-progress--role-${role}.lg-frame-progress--icon_on_track .lg-progress-fill::after`, {
           background: `${baseTokenForRole(design, role)}`,

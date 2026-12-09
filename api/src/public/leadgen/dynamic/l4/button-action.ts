@@ -2,7 +2,7 @@ import { THEME_BUTTON_STYLES } from "../../designs/theme";
 import type { DynIssue, DynOptionGroupDef } from "../registry";
 import { parseVarRef, SPAN_TOKEN_RE } from "../shared/variables";
 import { buttonIconSvg } from "./icons";
-import { BUTTON_DOS, L4_KEYS, type ButtonAction, type ButtonDo, type ButtonLook } from "./shared/types";
+import { BUTTON_DOS, isButtonPartId, L4_KEYS, type ButtonAction, type ButtonDo, type ButtonLook } from "./shared/types";
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const PART_TAP_TYPES: readonly string[] = ["ImageBlock", "Rating"];
@@ -137,7 +137,7 @@ function validate(value: unknown, node?: Record<string, unknown>): DynIssue[] {
         break;
       case "part":
         // A part's id (question_id) on the button's own screen, picked in the studio.
-        if (typeof entry !== "string" || !entry || entry.length > 200 || /[\u0000-\u001f\u007f]/.test(entry)) {
+        if (!isButtonPartId(entry)) {
           issues.push(issue(key, "Choose a part of this screen to scroll to."));
         }
         break;
@@ -198,7 +198,7 @@ function readButtonLook(value: unknown, issues: DynIssue[]): ButtonLook | undefi
     return undefined;
   }
   for (const key of Object.keys(value)) {
-    if (key !== "look" && key !== "sub_line") invalid(key, "This setting is unavailable for the button look.");
+    if (!["look", "sub_line", "letters", "width"].includes(key)) invalid(key, "This setting is unavailable for the button look.");
   }
   const result: ButtonLook = {};
   if (value.look !== undefined) {
@@ -213,7 +213,15 @@ function readButtonLook(value: unknown, issues: DynIssue[]): ButtonLook | undefi
       result.sub_line = value.sub_line;
     }
   }
-  return issues.length === 0 && (result.look || result.sub_line) ? result : undefined;
+  if (value.letters !== undefined) {
+    if (value.letters === "as_typed" || value.letters === "caps_spaced") result.letters = value.letters;
+    else invalid("letters", "Choose Aa or CAPITALS, spaced.");
+  }
+  if (value.width !== undefined) {
+    if (value.width === "fit" || value.width === "full") result.width = value.width;
+    else invalid("width", "Choose Fits the text or Full width.");
+  }
+  return issues.length === 0 && Object.keys(result).length > 0 ? result : undefined;
 }
 
 export const buttonLookGroup: DynOptionGroupDef = {

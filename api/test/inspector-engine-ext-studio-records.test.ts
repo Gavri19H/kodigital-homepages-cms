@@ -159,7 +159,11 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
     const ui = await page();
     expect(ui.field(themeField).getAttribute("data-insp-unavailable")).toBeNull();
     expect(ui.input(themeField).value).toBe("fill");
-    expect([...ui.providers.keys()].sort()).toEqual(["frame", "funnel-theme", "quote-area:popups", "quote-area:progress", "theme"]);
+    // contract screen-settings, L10-29
+    // contract account-messages, L9a-39
+    expect([...ui.providers.keys()].sort()).toEqual([
+      "frame", "funnel-theme", "quote-area:connectors", "quote-area:flow", "quote-area:popups", "quote-area:progress", "theme",
+    ]);
     expect(studioRecordsScript()).not.toMatch(/=>|\x60|\b(?:const|let|async|await)\b/);
     const provider = ui.providers.get("funnel-theme")!;
     const loaded = provider.read();
@@ -199,7 +203,7 @@ describe.skipIf(!hasSqlite || (!existsSync(copy) && process.env.REQUIRE_LIVE_COP
     ui.expectPartUnchanged();
   });
 
-  it("leaves all five owners unavailable for quote 13's three funnels", async () => {
+  it("leaves every bound owner unavailable for quote 13's three funnels", async () => {
     const ui = await page(13);
     expect(funnels.filter(row => row.quote_id === 13).map(row => row.id)).toEqual([15, 28, 30]);
     for (const [id, binding] of Object.entries(bindings)) {

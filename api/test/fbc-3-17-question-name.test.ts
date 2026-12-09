@@ -49,21 +49,19 @@ function openInspector(content: LeadgenSectionContent, live: boolean, fetch?: (p
   };
 }
 
-it("binds 16 report names to the live-locked question_key and gives reasons for the three pending controls", () => {
+it("binds 18 report names to the live-locked question_key and explains the pending Contact control", () => {
   const entries = CATALOGUE.filter(entry => entry.group === "Parts · Questions");
   const questions = entries.filter(entry => !entry.inside);
   expect(questions).toHaveLength(19);
   expect(entries.filter(entry => entry.inside).map(entry => entry.id)).toEqual(["part-answers-table"]);
   expect(spec.bindings["part-answers-table/action/name-in-reports"]).toBeUndefined();
 
-  // contract B4, L3-17 (round 15)
+  // contract B4, L3-37
   const pendingReasons = {
-    "part-car/action/name-in-reports": "Bound with the car part once conformance can build a valid car sample without the live copy (Vehicle database needs “This question asks for”; lane 1 conformance).",
-    "part-tick-box/action/name-in-reports": "Bound when a stored tick box opens this panel (tick-box routing, L3-16).",
     "part-contact/action/name-in-reports": "Bound when a stored Contact group opens this panel (Contact routing, lane 1 L1-G3-9).",
   };
   const isReportName = (id: string) => id.endsWith("/action/name-in-reports");
-  expect(Object.keys(spec.bindings).filter(isReportName)).toHaveLength(16);
+  expect(Object.keys(spec.bindings).filter(isReportName)).toHaveLength(18);
   expect(spec.pending.filter(isReportName).sort()).toEqual(Object.keys(pendingReasons).sort());
   expect(spec.pendingReasons).toMatchObject(pendingReasons);
 

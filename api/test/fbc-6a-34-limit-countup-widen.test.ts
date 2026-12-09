@@ -246,9 +246,9 @@ it("leaves numeric text in the Visual host to its drawer", () => {
   }
 });
 
-it.each([text, rating])("counts visible $type numbers only when enabled", part => {
-  const plain = mount(part, "l3");
-  const page = mount(withDyn(part, { count_up: { from: 1, seconds: 1 } }), "l3");
+it("counts visible TextBlock numbers only when enabled", () => {
+  const plain = mount(text, "l3");
+  const page = mount(withDyn(text, { count_up: { from: 1, seconds: 1 } }), "l3");
   const original = plain.host.textContent;
   plain.enter();
   page.enter();
@@ -260,4 +260,18 @@ it.each([text, rating])("counts visible $type numbers only when enabled", part =
   page.frame(1000);
   expect(page.dataset.lgCountup).toBe("done");
   expect(page.host.innerHTML).toBe(plain.host.innerHTML);
+});
+
+// contract part-rating, L6a-34b
+it("finishes count-up without changing a Rating that has no score element", () => {
+  const page = mount(withDyn(rating, { count_up: { from: 1, seconds: 1 } }), "l3");
+  const original = page.host.innerHTML;
+  expect(page.host.querySelector("[data-lg-rating-score]")).toBeNull();
+  expect(page.host.querySelector("[data-lg-rating-avatar]")!.textContent).toBe("4");
+  page.enter();
+  for (const time of [0, 500, 1000]) {
+    page.frame(time);
+    expect(page.dataset.lgCountup).toBe("done");
+    expect(page.host.innerHTML).toBe(original);
+  }
 });

@@ -1797,11 +1797,17 @@ export const QUOTE_EDITOR_SCRIPT = `
       saveBtn.disabled = true;
       var warned = 0;
       var funnelBase = '/api/admin/leadgen/funnels/' + encodeURIComponent(saveTargetFunnelPublicId());
+      var clearedPhoneFrame = frameDirty && getPath(frameState.frame_config, 'mobile.logo_size') !== undefined &&
+        getPath(workingFrame, 'mobile.logo_size') === undefined ? frameState : null;
       var step1 = frameDirty
         ? putJson(funnelBase + '/frame', { frame_config_json: workingFrame })
         : Promise.resolve({ ok: true, body: null });
       step1.then(function (res1) {
         if (!res1.ok) { throw new Error(saveFailureText(res1, 'Funnel-layout save')); }
+        var inheritedSize = getPath(res1.body, 'effective_frame.mobile.logo_size');
+        if (clearedPhoneFrame === frameState && frameState.effective_frame && inheritedSize !== undefined) {
+          setPath(frameState.effective_frame, 'mobile.logo_size', inheritedSize);
+        }
         if (res1.body !== null) { frameDirty = false; }
         if (res1.body && res1.body.problems) { warned += res1.body.problems.length; }
         return themeDirty
@@ -2033,11 +2039,19 @@ export const QUOTE_EDITOR_SCRIPT = `
   }
   function writeConfigValue(path, value) {
     var group = path.split('.')[0];
-    if (writeTargetFor(group) === 'overrides') {
-      setPath(workingOverrides, path, value);
+    var target = writeTargetFor(group) === 'overrides' ? workingOverrides : workingFrame;
+    if (path === 'mobile.logo_size' && value === null) {
+      if (getPath(target, path) === undefined) { return; }
+      clearPath(target, path);
+      if (isEmptyObject(target.mobile)) { delete target.mobile; }
+      // Reopening the tab must not restore the deleted funnel size from the boot projection.
+      if (target === workingFrame && getPath(frameState.frame_config, path) !== undefined) { clearPath(frameState.effective_frame, path); }
+    } else {
+      setPath(target, path, value);
+    }
+    if (target === workingOverrides) {
       overridesDirty = true;
     } else {
-      setPath(workingFrame, path, value);
       if (workingFrame.template === undefined) { workingFrame.template = currentTemplateId(); }
       workingFrame.version = 1;
       frameDirty = true;
@@ -2113,6 +2127,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     // Either way it must not arm an override for an arm this panel is not
     // editing: repaint the honest state and stand down.
     if (!overrideSwitchOfferable()) { syncOverrideSwitches(); return; }
+    if (group === 'footer' && overrideMode[group] !== el.value) { footerBlocksTouched = false; }
     overrideMode[group] = el.value === 'override' ? 'override' : 'inherit';
     if (overrideMode[group] === 'inherit' && workingOverrides[group] !== undefined) {
       delete workingOverrides[group];
@@ -2146,6 +2161,14 @@ export const QUOTE_EDITOR_SCRIPT = `
     var el = ev.target;
     if (!el || !el.getAttribute || el.getAttribute('data-manual-logo') === null) { return; }
     writeConfigValue('header.logo_source', el.checked ? 'manual' : 'site');
+  });
+  root.addEventListener('change', function (ev) {
+    var el = ev.target;
+    if (!el || !el.hasAttribute || !el.hasAttribute('data-footer-hide-mobile')) { return; }
+    var clearMobile = !el.checked && getPath(clientEffective(), 'mobile.hide_footer') === true;
+    el.setAttribute('data-footer-cleared-mobile', String(clearMobile));
+    writeConfigValue('footer.hide_on_mobile', el.checked);
+    if (clearMobile) { writeConfigValue('mobile.hide_footer', false); }
   });
 
   // --- editable lists (arrays replace whole, §13.2) ---------------------------
@@ -2762,6 +2785,8 @@ export const QUOTE_EDITOR_SCRIPT = `
     }
     var manual = root.querySelector('[data-manual-logo]');
     if (manual) { manual.checked = eff.header && eff.header.logo_source === 'manual'; }
+    var hideFooter = root.querySelector('[data-footer-hide-mobile]');
+    if (hideFooter) { hideFooter.checked = getPath(eff, 'footer.hide_on_mobile') === true || getPath(eff, 'mobile.hide_footer') === true; }
     fillList('footer.links', eff.footer ? eff.footer.links : []);
     fillList('trust_strip.logos', eff.trust_strip ? eff.trust_strip.logos : []);
     fillList('benefit_bar.items', eff.benefit_bar ? eff.benefit_bar.items : []);
@@ -2818,6 +2843,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     if (!detail || !detail.frame) { return; }
     frameState = detail.frame;
     workingFrame = deepClone(frameState.frame_config || {});
+    footerBlocksTouched = false;
     workingTheme = {};
     frameDirty = false;
     themeDirty = false;
@@ -3218,6 +3244,16 @@ export const QUOTE_EDITOR_SCRIPT = `
       } else {
         var textEl = row.querySelector('[data-ft-block-text]');
         if (textEl) { textEl.value = values.html || values.text || ''; }
+        var level = row.querySelector('[data-ft-block-level]');
+        if (level && values.type === 'heading' && values.level != null) {
+          if (!selectHasOption(level, String(values.level))) {
+            var kept = document.createElement('option');
+            kept.value = String(values.level);
+            kept.textContent = 'Custom (kept) · ' + kept.value;
+            level.appendChild(kept);
+          }
+          level.value = String(values.level);
+        }
       }
     }
     box.appendChild(row);
@@ -3240,7 +3276,10 @@ export const QUOTE_EDITOR_SCRIPT = `
     }
     var text = blockRow.querySelector('[data-ft-block-text]').value;
     if (text === '') { return null; }
-    return { type: type, html: text };
+    var block = { type: type, html: text };
+    var level = blockRow.querySelector('[data-ft-block-level]');
+    if (type === 'heading' && level && level.value !== '') { block.level = Number(level.value); }
+    return block;
   }
   function collectFreeTextBlocks(entryRow) {
     var box = entryRow.querySelector('[data-ft-blocks]');
@@ -3491,10 +3530,8 @@ export const QUOTE_EDITOR_SCRIPT = `
   // two collectors can never disagree about what an authored footer IS.
   // R2 P3 FIX-FIRST (BLOCKER-1, structural guard) — a save must NEVER silently
   // replace a non-empty SERVED block set with []. The hydration fix above
-  // removes the cause (the editor now shows what the visitor gets), but the
-  // wipe class must also be unreachable by construction, because the collector
-  // runs on EVERY footer-panel change — including controls that have nothing
-  // to do with blocks (the reviewer's repro was the "Text size" select).
+  // fills the controls from what the visitor sees. The change dispatcher
+  // leaves this list inherited until a block is edited for this target.
   //
   // The invariant: an EMPTY collect is honoured only when the operator has
   // actually touched the block list in this session. 'footerBlocksTouched' is
@@ -3796,6 +3833,7 @@ export const QUOTE_EDITOR_SCRIPT = `
     // Font family, the palette strips, Show the footer) is NOT, and must
     // never be able to author an empty block set. See collectFooterBlocks.
     if (panel === 'footer' && closestAttr(el, 'data-footer-block-row') !== null) { touchFooterBlocks(); }
+    if (panel === 'footer' && !footerBlocksTouched) { return; }
     writeTplboxList(listKey);
   });
 
@@ -4870,7 +4908,7 @@ export const QUOTE_EDITOR_SCRIPT = `
         var analyticsChanged = siteAnalyticsEdited(analytics);
         if (analyticsChanged) {
           if (overrides !== null && !isRecordVal(overrides)) {
-            showMsg('lg-quote-error', 'The saved site settings must be a JSON object to change the Analytics ID.');
+            showMsg('lg-quote-error', 'We could not read the saved settings for this site, so you cannot change its Analytics ID here.');
             return;
           }
           var nextId = draft.trim();

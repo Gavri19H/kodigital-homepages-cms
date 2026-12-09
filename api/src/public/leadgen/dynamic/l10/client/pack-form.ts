@@ -7,6 +7,7 @@ import { notifyCompleted, payProTokenCheck, refreshAccount } from "./account";
 import { methodChoice } from "./choice";
 import type { View, Returning } from "./pack";
 import type { CheckoutTools } from "./pack-checkout";
+import type { PaymentLook } from "./ui";
 
 const tabPayPro = new Map<string, PayProAttempt>();
 
@@ -83,8 +84,16 @@ async function renderForm({ view, returning, selection, prepared, fallback, prep
   // Keep the submitting caller when a matching bank-return checkout replaces its UI.
   let caller = view;
   let finished = false;
+  // A Checkout part emits the receipt with its own offer facts, including after a bank return.
+  function checkoutOwnsReceipt() {
+    return caller.req.emit_moments === true && caller.req.checkoutSource !== undefined;
+  }
   const services: Checkout["services"] = {
-    ...core, ...tools, accountToken, loadAttempt, saveConfirmation,
+    ...core, ...tools, accountToken, loadAttempt,
+    saveConfirmation(id, attempt, token) {
+      if (checkoutOwnsReceipt()) attempt.emitMoments = false;
+      saveConfirmation(id, attempt, token);
+    },
     beforePayProMint: payProTokenCheck(engine.config, provider === "paypro" && !returning),
     notifyCompleted: (quote, attemptId) => notifyCompleted(core, quote, attemptId),
     saveAttempt(id, attempt, key) {
@@ -104,8 +113,14 @@ async function renderForm({ view, returning, selection, prepared, fallback, prep
         (!saved.memberId || saved.memberId === currentAccount()?.userId) ? saved : undefined;
     },
   };
-  // Off unless a Stripe offer picks "Payment methods: as a choice".
-  if (provider === "stripe" && prepared.wallets?.layout === "choice") services.createPayUI = (el, text) => methodChoice(tools.createPayUI(el, text), text);
+  const look = (req as { look?: PaymentLook }).look;
+  const choice = provider === "stripe" && prepared.wallets?.layout === "choice";
+  if (look || choice) {
+    services.createPayUI = (el, text) => {
+      const ui = tools.createPayUI(el, text, look);
+      return choice ? methodChoice(ui, text) : ui;
+    };
+  }
   const ctx: Checkout = {
     get el() { return current().el; },
     req: { ...req, quote, texts }, text: services.paymentText(texts), engine, selection, prepared, payProReturn, stripeAddonReturn, fallback, services,
@@ -133,7 +148,7 @@ async function renderForm({ view, returning, selection, prepared, fallback, prep
       finished = true;
       if (state.pending === returning) state.pending = undefined;
       const result = { ...receipt, currency: receipt.currency.toUpperCase() };
-      services.publish({ ...caller.req, quote }, result, finalizedPlanId);
+      if (!checkoutOwnsReceipt()) services.publish({ ...caller.req, quote }, result, finalizedPlanId);
       caller.cb.success(result);
     },
   };

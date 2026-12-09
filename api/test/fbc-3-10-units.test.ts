@@ -144,8 +144,9 @@ it.each(cases)("opens $type byte-for-byte and saves the same cm/ft-in edit as it
   const edited = ui.client.collect(node);
   const units = edited.record.props?.dyn?.[key];
   expect(edited.changed).toBe(true);
+  // contract "the editor never writes a value you did not change", L3-43
   expect(edited.record).toEqual({ ...node, props: { ...node.props, dyn: { ...node.props.dyn, [key]: {
-    ...node.props.dyn[key], pair: "cm_ftin", b_countries: key === "units" ? ["US", "LR", "MM"] : ["US", "CA"],
+    ...node.props.dyn[key], pair: "cm_ftin",
   } } } });
   expect(JSON.stringify(edited.record)).toBe(JSON.stringify(classic));
   expect(visitorGroups.find(g => g.key === key)!.validate(units, edited.record)).toEqual([]);
@@ -219,7 +220,7 @@ it("keeps absent settings absent, clears only Units, and ignores a touched slot 
   expect(ui.client.collect(other)).toEqual({ record: other, changed: false });
 });
 
-it.each([cases[0], cases[1]])("reproduces the K5a-03/04 fail-before in $key only after a units edit", ({ type, key, control }) => {
+it.each([cases[0], cases[1]])("retains K5a-03/04 in $key after a units edit", ({ type, key, control }) => {
   const ui = page();
   const node = question(type);
   const futureFields = { switch_place: "under_headline", switch_look: "text_links" };
@@ -232,8 +233,6 @@ it.each([cases[0], cases[1]])("reproduces the K5a-03/04 fail-before in $key only
   expect(edited.changed).toBe(true);
   const units = edited.record.props?.dyn?.[key];
   expect(units).toMatchObject({ pair: "cm_ftin", follow: "previous_weight" });
-  // The classic collector replaces the group at dynamic/l2/units.ts:259.
-  // The follow-up there should flip both assertions to require the original values.
-  expect(units).not.toHaveProperty("switch_place");
-  expect(units).not.toHaveProperty("switch_look");
+  // contract K5a-03/04, L3-43
+  expect(units).toMatchObject(futureFields);
 });

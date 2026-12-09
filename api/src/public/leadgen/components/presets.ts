@@ -36,7 +36,9 @@
 import { escapeHtml } from "../../../editor/sanitize";
 import { dynPartId, sectionDynPartId } from "../config-dto";
 import { ensureDynamicRegistered } from "../dynamic";
+import { TILE_SIZE_PX, type TileSize } from "../dynamic/l2/shared/media-markup";
 import { dynComponents, dynOptionGroups } from "../dynamic/registry";
+import { isHiddenPart } from "../dynamic/f/hidden-option";
 import { COMPONENT_CATALOG } from "./registry";
 import type { ComponentType } from "./registry";
 import {
@@ -53,9 +55,12 @@ import {
   isIsoDate,
   isLayoutContainerType,
   isQuestionGridType,
+  LEADGEN_GAP_TOKENS,
   LEADGEN_MAX_CONTAINER_DEPTH,
   LEADGEN_NODE_BORDER_COLOR_ROLES,
   LEADGEN_NODE_CORNERS,
+  LEADGEN_PANEL_BACKGROUNDS,
+  LEADGEN_STACK_ALIGNS,
   parsePhoneMaskPattern,
   resolveFieldSize,
 } from "./content-schema";
@@ -85,6 +90,8 @@ import { LEADGEN_ICONS, leadgenIconSvg } from "./icons.generated";
 import {
   baseTokenForRole,
   followTheme,
+  funnelPartBorder,
+  funnelPartShape,
   isFunnelTokenRole,
   readButtonStyle,
   scaleCssLength,
@@ -97,7 +104,7 @@ import {
 // author-opted case ONLY (selectedMarkStyleBlock below). Import direction is
 // presets → designs (the same direction as the tokens/theme imports above);
 // styles.ts imports nothing from this module, so no cycle is introduced.
-import { backButtonInk, selectedMarkCardRules, selectedMarkRules, vehicleQuestionCss, type BackButtonSurface } from "../designs/default-funnel/styles";
+import { backButtonInk, pictureTileCss, selectedMarkCardRules, selectedMarkRules, vehicleQuestionCss, type BackButtonSurface } from "../designs/default-funnel/styles";
 import type { EffectiveFunnelDesign, FunnelTokenRole, ThemeRecordControls } from "../designs/theme";
 import type { LeadgenContinueMode } from "../../../admin/leadgen/db-types";
 // OWNER DEFECT (2026-08-10, "image issue in the cards"): D1 stores the BARE R2
@@ -2032,7 +2039,7 @@ function renderCardGrid(
           ? `<span class="lg-card-img-placeholder" aria-hidden="true">Image</span>`
           : !hasImage
           ? iconSlot(emoji ?? c.icon)
-          : `<img class="lg-card-img" ${funnelImageAttrs(imageHref, imageAlt, 32, 32)}` +
+          : `<img class="lg-card-img" ${funnelImageAttrs(imageHref, imageAlt, imagePixels, imagePixels, tileSize === undefined ? "height" : "width")}` +
             style({ "object-fit": fit }) +
             ` loading="lazy">`
         : iconSlot(emoji ?? c.icon);
@@ -2100,9 +2107,14 @@ function renderCardGrid(
         ` aria-expanded="false" aria-haspopup="listbox"><span class="lg-card-title"${choiceTextLabelStyle(otherText, "card", design)}>${esc(other.label)}</span>${otherChevronSvg(design)}</button>` +
         otherSelectMarkup(other) +
         (vh?.search ?? "");
+  const storedTileSize = kind === "image" && vh === undefined ? dynOption(node, "answer_media")?.tile_size : undefined;
+  const tileSize = typeof storedTileSize === "string" && Object.hasOwn(TILE_SIZE_PX, storedTileSize)
+    ? storedTileSize as TileSize : undefined;
+  const imagePixels = tileSize === undefined ? 32 : TILE_SIZE_PX[tileSize];
   const cards = choices.map(card).join("") + otherHtml + (vh === undefined ? "" : vh.tail);
   return (
     labelLine(node) +
+    (tileSize === undefined ? "" : `<style>${pictureTileCss(tileSize, imagePixels)}</style>`) +
     // Rework §6.6: data-card-select is now "mark" whenever ANY card resolves to
     // mark (theme OR a per-choice/per-node override) — the CSS gate must be
     // OPEN for any card that wants to show its badge, not just when the theme
@@ -4625,7 +4637,7 @@ export function renderContinueButton(
   return (
     // 03 §3.3: data-lg-continue is the engine's advance hook.
     `<button type="submit" class="lg-btn lg-continue"${hydration(node)} data-lg-continue${buttonStyleAttrs(design, { fill: true })}` +
-    style({ "--lg-btn-bg": bgOverride, color: fg }) +
+    style({ "--lg-btn-bg": bgOverride, color: fg, "border-radius": funnelPartShape(design)?.radius && nodeCornersRadius(node) }) +
     attr("data-loading-label", loadingLabel) +
     ` data-loading="false">` +
     `<span class="lg-btn-spinner" aria-hidden="true"></span>` +
@@ -4678,7 +4690,7 @@ export function renderAutoAdvanceButton(
     // carries the same data-lg-continue hook (auto-advance sections advance on
     // answer_click; this button is the explicit fallback, §3.5 step 4).
     `<button type="button" class="lg-btn lg-auto-advance"${hydration(node)} data-lg-continue${buttonStyleAttrs(design, { fill: true })}` +
-    style({ "--lg-btn-bg": bgOverride, color: fg }) +
+    style({ "--lg-btn-bg": bgOverride, color: fg, "border-radius": funnelPartShape(design)?.radius && nodeCornersRadius(node) }) +
     ` data-auto-advance="true">${esc(label)}</button>`
   );
 }
@@ -5198,6 +5210,7 @@ export function renderTextBlock(
 // caller populates logoUrl/siteName (this function's own existing, unchanged
 // contract), the placeholder branch is bypassed and real branding renders.
 function renderImageBlockAutoLogo(node: ShellLogoNode, design: DefaultFunnelDesign): string {
+  const corner = funnelPartShape(design)?.radius && nodeCornersRadius(node);
   const logoRef = propStr(node, "logoUrl");
   const logoUrl = mediaUrl(logoRef);
   const siteNameRaw = propStr(node, "siteName");
@@ -5206,7 +5219,8 @@ function renderImageBlockAutoLogo(node: ShellLogoNode, design: DefaultFunnelDesi
   if (logoRef === undefined && siteName === undefined) {
     return (
       `<div class="lg-image-block lg-image-block-logo lg-image-block-placeholder"${hydration(node)} data-source="auto_logo" data-placeholder="true"` +
-      style({ border: design.input.border, color: design.page.textLightColor, "font-family": design.header.logoFontFamily }) +
+      style({ border: funnelPartBorder(design, design.input.border), color: design.page.textLightColor,
+        "font-family": design.header.logoFontFamily, "--lg-dyn-shape-radius": corner }) +
       `>Site logo</div>`
     );
   }
@@ -5218,7 +5232,7 @@ function renderImageBlockAutoLogo(node: ShellLogoNode, design: DefaultFunnelDesi
           ? `<span class="lg-logo-accent"${style({ color: design.header.logoAccentColor })}>${esc(accent)}</span>`
           : "") +
         `</span>`;
-  return `<div class="lg-image-block lg-image-block-logo"${hydration(node)} data-source="auto_logo">${inner}</div>`;
+  return `<div class="lg-image-block lg-image-block-logo"${hydration(node)} data-source="auto_logo"${style({ "--lg-dyn-shape-radius": corner })}>${inner}</div>`;
 }
 
 // ImageBlock source="media" (default/explicit image — no retired-type
@@ -5229,6 +5243,7 @@ function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnel
   const mediaId = propStr(node, "logoMediaId");
   const url = mediaUrl(mediaId);
   const alt = propStr(node, "alt") ?? "";
+  const corner = funnelPartShape(design)?.radius && nodeCornersRadius(node);
   // OWNER RULING (2026-08-11): a logo slot the operator has not filled yet takes
   // this SAME labelled placeholder rather than a broken image. The studio seeds
   // MEDIA_PENDING_REF (it must seed something — logoMediaId is a required field),
@@ -5239,12 +5254,12 @@ function renderImageBlockMedia(node: LeadgenComponentNode, design: DefaultFunnel
     // the operator sees exactly where a chosen image will render.
     return (
       `<div class="lg-image-block lg-image-block-placeholder"${hydration(node)} data-source="media" data-placeholder="true"` +
-      style({ border: design.input.border, color: design.page.textLightColor }) +
+      style({ border: funnelPartBorder(design, design.input.border), color: design.page.textLightColor, "--lg-dyn-shape-radius": corner }) +
       `>Image</div>`
     );
   }
   return (
-    `<div class="lg-image-block"${hydration(node)} data-source="media">` +
+    `<div class="lg-image-block"${hydration(node)} data-source="media"${style({ "--lg-dyn-shape-radius": corner })}>` +
     `<img class="lg-image-block-img" ${fluidImageAttrs(url, alt, [640, 960, 1280], "100vw")} loading="lazy">` +
     `</div>`
   );
@@ -5389,9 +5404,17 @@ export function renderStack(
   const alignProp = propStr(node, "align");
   const align =
     alignProp === "start" || alignProp === "center" || alignProp === "end" ? alignProp : "stretch";
+  const stackStyle: Record<string, string> = { gap: stackGapValue(design, propStr(node, "gap")) };
+  const background = propStr(node, "background");
+  if (background && LEADGEN_PANEL_BACKGROUNDS.some(value => value === background)) {
+    stackStyle.background = cardPanelBackgroundValue(design, background);
+    stackStyle.border = design.cardPanel.border;
+    stackStyle["border-radius"] = cardPanelRadiusValue(design, undefined);
+    stackStyle.padding = cardPanelPaddingValue(design, undefined);
+  }
   return (
     `<div class="lg-stack"${hydration(node)} data-direction="${direction}" data-align="${align}"` +
-    style({ gap: stackGapValue(design, propStr(node, "gap")) }) +
+    style(stackStyle) +
     `>` +
     renderNodes(containerChildren(node), design, depth + 1, state, partId) +
     `</div>`
@@ -5427,9 +5450,8 @@ export function renderGridContainer(
   );
 }
 
-// Columns (§8.5): ratio preset + mobile stacking — both data attributes; the
-// grid-template per ratio and the mobile stack collapse live entirely in the
-// scoped chrome CSS (no inline style at all).
+// Ratio, mobile stacking and desktop width use the scoped Columns CSS.
+// Only a picked alignment or gap adds an inline grid declaration.
 export function renderColumns(
   node: LeadgenComponentNode,
   design: DefaultFunnelDesign,
@@ -5442,8 +5464,11 @@ export function renderColumns(
   const ratio =
     ratioProp === "60/40" || ratioProp === "40/60" || ratioProp === "70/30" ? ratioProp : "50/50";
   const mobile = propStr(node, "mobile") === "keep" ? "keep" : "stack";
+  const align = LEADGEN_STACK_ALIGNS.find(value => value === node.props?.align);
+  const gap = LEADGEN_GAP_TOKENS.find(value => value === node.props?.gap);
   return (
-    `<div class="lg-columns"${hydration(node)} data-ratio="${ratio}" data-mobile="${mobile}">` +
+    `<div class="lg-columns"${hydration(node)} data-ratio="${ratio}" data-mobile="${mobile}"` +
+    style({ "align-items": align, gap: gap && stackGapValue(design, gap) }) + ">" +
     renderNodes(containerChildren(node), design, depth + 1, state, partId) +
     `</div>`
   );
@@ -5463,14 +5488,17 @@ export function renderCardPanel(
   if (depth > LEADGEN_MAX_CONTAINER_DEPTH) return "";
   const width = propStr(node, "width") ?? "full";
   const background = propStr(node, "background");
+  const shape = funnelPartShape(design);
+  const radius = propStr(node, "radius");
   return (
     `<div class="lg-card-panel"${hydration(node)} data-width="${esc(width)}"` +
     style({
       "max-width": cardPanelWidthValue(design, propStr(node, "width")),
       background: cardPanelBackgroundValue(design, background),
-      border: background === "outline" ? design.cardPanel.border : undefined,
+      border: background === "outline" ? funnelPartBorder(design, design.cardPanel.border) : undefined,
       "box-shadow": cardPanelShadowValue(design, propStr(node, "shadow")),
-      "border-radius": cardPanelRadiusValue(design, propStr(node, "radius")),
+      "border-radius": radius === undefined && shape?.radius
+        ? `var(--lg-dyn-shape-radius,${design.cardPanel.radiusLg})` : cardPanelRadiusValue(design, radius),
       padding: cardPanelPaddingValue(design, propStr(node, "padding")),
     }) +
     `>` +
@@ -5784,6 +5812,9 @@ export function renderComponent(
   state?: SectionRenderState,
   partId?: SectionPartId,
 ): string {
+  // K2-01 (L2-41): a part stored as hidden on this screen is left off the page; its text stays
+  // stored. Data gate: no live part stores props.dyn.hidden, so their markup is unchanged.
+  if (isHiddenPart(raw)) return "";
   return withServerAttrs(raw, renderComponentMarkup(raw, design, depth, state, partId));
 }
 
@@ -6403,6 +6434,7 @@ function renderContainerWrapper(
   depth: number,
   inner: string,
 ): string {
+  if (isHiddenPart(node)) return ""; // K2-01: a hidden group stays off the preview too
   const empty = withServerAttrs(node, renderComponentMarkup({ ...node, children: [] }, design, depth));
   if (empty === "") return "";
   const closer = node.type === "BackgroundPanel" ? "</div></div>" : "</div>";

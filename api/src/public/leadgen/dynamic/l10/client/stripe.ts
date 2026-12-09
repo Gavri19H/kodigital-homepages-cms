@@ -1,5 +1,8 @@
 import { formattedAmount, majorAmount } from "./money";
 import type { PaymentHost } from "../../client/hooks";
+import type { Account, SignUpEngine } from "../../l11/client/account";
+import type { PublicConnectorsPlan } from "../../l11/shared/project";
+import type { PaymentLook } from "./ui";
 import {
   PAY_RETURN, PAYMENT_FAILED, PAYMENT_FORM_FAILED, PAYMENT_INFO_ADDED, PAYMENT_RETRIED, currentAccount, runtime, STRIPE_JS_URL,
   type Checkout, type PaymentSuccessExtra, type SavedAttempt, type StripeBankReturn, type StripeReceipt, type StripeServices,
@@ -163,15 +166,20 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   const { prepared, req, selection, text } = ctx;
   const quote = selection.quote_id;
   const authenticated = prepared.identity !== "email";
+  const { dyn } = ctx.engine.config as { dyn?: { quote?: { connectors?: PublicConnectorsPlan } } };
+  const carrier = currentAccount();
+  const waitingForSignUp = !!(carrier && "then" in carrier);
+  const moments = dyn?.quote?.connectors?.m;
+  const requiresSignUp = !returned && (waitingForSignUp ||
+    Object.values(moments ?? {}).some(cells => cells.some(cell => cell.c === "app" && cell.op === "register")));
+  const signupSection = requiresSignUp ? ctx.engine.current() : undefined;
+  let signupAccount: Partial<Account> | undefined;
   const emitMoments = !selection.use_fallback || (req as { emit_moments?: boolean }).emit_moments !== false;
   let uiHost = ctx.el;
-  function showHold(order?: string) {
+  function showHold(order?: string, message?: string) {
     uiHost.textContent = "";
-    ctx.services.feedback(uiHost, text("retry")).showError(order ? text("paypro_hold_order", { order }) : text("paypro_hold"));
+    ctx.services.feedback(uiHost, text("retry")).showError(message ?? (order ? text("paypro_hold_order", { order }) : text("paypro_hold")));
   }
-  const open = !returned && services.openPayPro();
-  if (open) { showHold(open.orderId); return; }
-  let ui = createPayUI(uiHost, text);
   let stripe: Stripe;
   let cardGroup: Elements;
   let walletGroup: Elements;
@@ -186,6 +194,7 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   let held = false;
   function blocked() {
     if (!held && !returned && !proof) {
+      if (requiresSignUp && (!accountToken() || currentAccount() !== signupAccount)) return true;
       const open = services.openPayPro();
       if (open) {
         held = true;
@@ -449,8 +458,21 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
     ui.status(walletHint);
   }
 
-  function elements(types: string[]) {
-    return stripe.elements({ mode: "subscription", amount: amountCents, currency, paymentMethodCreation: "manual", paymentMethodTypes: types });
+  function elements(types: string[], fields?: PaymentLook["card_fields"]) {
+    const options: Options = {
+      mode: "subscription", amount: amountCents, currency, paymentMethodCreation: "manual", paymentMethodTypes: types,
+    };
+    const theme = fields === "boxed" ? "stripe" : fields === "filled" ? "flat" : undefined;
+    if (theme) {
+      // Stripe's iframe needs concrete colours from this checkout's theme.
+      const style = typeof getComputedStyle === "function" ? getComputedStyle(ui.payment) : undefined;
+      const role = (name: string) => style?.getPropertyValue("--lg-role-" + name).trim() ||
+        style?.getPropertyValue("--lg-dyn-role-" + name).trim();
+      const colorBackground = role("card_background");
+      const colorText = role("text_primary");
+      options.appearance = colorBackground && colorText ? { theme, variables: { colorBackground, colorText } } : { theme };
+    }
+    return stripe.elements(options);
   }
 
   function destroyWallet() {
@@ -518,15 +540,35 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
   }
 
   let checkedHold = false;
+  async function checkHold() {
+    if (!authenticated || checkedHold || selection.use_fallback) return;
+    checkedHold = true;
+    const section = ctx.engine.current();
+    const token = accountToken();
+    const data = await statusData(ctx, token, 3000);
+    const hold = data?.pendingPayproOrder;
+    if (!hold || typeof hold !== "object" || !ctx.active() || ctx.engine.current() !== section ||
+        token !== accountToken() || complete || proof || blocked()) return;
+    held = true;
+    card?.destroy?.();
+    destroyWallet();
+    showHold(typeof hold.orderId === "string" ? hold.orderId : undefined, signupAccount?.paypro_pending);
+  }
+
   async function install() {
     try {
       if (!prepared.publishableKey) throw new Error();
       const factory = await loadStripe();
       if (!ctx.active() || blocked()) return;
+      if (requiresSignUp) {
+        if (ctx.engine.current() !== signupSection) return;
+        await checkHold();
+        if (!ctx.active() || ctx.engine.current() !== signupSection || blocked()) return;
+      }
       stripe = factory(prepared.publishableKey);
       card?.destroy?.();
       ui.payment.textContent = "";
-      cardGroup = elements(["card"]);
+      cardGroup = elements(["card"], (req as { look?: PaymentLook }).look?.card_fields);
       mountWallet();
       const siteName = document.title?.trim();
       card = cardGroup.create("payment", {
@@ -540,33 +582,26 @@ export async function mountStripe(ctx: Checkout, returned: StripeBankReturn | un
         if (!busy && draft?.method === "card") draft = undefined;
       });
       card.on("loaderror", () => loadFailed());
-      card.mount(ui.payment);
+      card.mount(ui.createCardMount?.() ?? ui.payment);
       if (!awaitingRetry) showMethods();
-      if (authenticated && !checkedHold && !selection.use_fallback) {
-        checkedHold = true;
-        const section = ctx.engine.current();
-        const carrier = currentAccount();
-        if (carrier && "then" in carrier) {
-          // The register cell bounds this promise. The status read gets its own full deadline.
-          const account = await carrier;
-          if (!account?.accessToken || account !== currentAccount() || !ctx.active() || ctx.engine.current() !== section) return;
-        }
-        const token = accountToken();
-        void statusData(ctx, token, 3000).then(data => {
-          const hold = data?.pendingPayproOrder;
-          if (!hold || typeof hold !== "object" || !ctx.active() || ctx.engine.current() !== section ||
-              token !== accountToken() || complete || proof || blocked()) return;
-          held = true;
-          card?.destroy?.();
-          destroyWallet();
-          showHold(typeof hold.orderId === "string" ? hold.orderId : undefined);
-        });
-      }
+      if (!requiresSignUp) void checkHold();
     } catch (error) { loadFailed(error instanceof StripeScriptError); }
   }
 
+  if (requiresSignUp) {
+    // Walk 6620ff0 controller.ts:1566-1595,1619-1633 waits for registration before offering payment.
+    signupAccount = await carrier;
+    if (!ctx.active() || ctx.engine.current() !== signupSection || signupAccount !== currentAccount()) return;
+    if (!signupAccount?.accessToken) {
+      (ctx.engine as SignUpEngine).retryFailedSignUp?.(waitingForSignUp);
+      return;
+    }
+  }
+  if (blocked()) return;
+  let ui = createPayUI(uiHost, text);
   ui.pay.addEventListener("click", () => { void pay("card"); });
   ui.pay.hidden = true;
+  if (requiresSignUp) ui.pay.disabled = true;
   ui.express.hidden = true;
   if (!returned) {
     ui.pay.textContent = text("pay", { amount: formattedAmount(amountCents, currency) });
