@@ -360,11 +360,17 @@ export function widgetClientTable(): string {
     }
     function readOwned(scratch, slot, ctx) {
       var use = useFor(ctx);
-      if (!use || (use === fallback && !use.elements.length) || (!use.direct && !use.collect) ||
-          typeof selectedNode !== 'function') return null;
+      if (!use || (use === fallback && !use.elements.length) || (!use.direct && !use.collect)) return null;
+      var paths = slot.inspectorLegacyPaths;
+      // contract scr-answer-offer-map "edited on the question's own Action tab", L3-39: a direct section use reads the live section, not the part
+      if (ctx.owner === 'section' && use.direct) {
+        var studio = window.__LG_INSPECTOR__.studio;
+        var section = studio && typeof studio.state === 'function' && studio.state();
+        return section ? ownedValues(section, paths) : null;
+      }
+      if (ctx.owner !== 'part' || typeof selectedNode !== 'function') return null;
       var node = selectedNode();
       if (!node || node !== activeRecord) return null;
-      var paths = slot.inspectorLegacyPaths;
       if (use.direct) {
         paths.forEach(function (path) {
           if (readPath(node, path) === undefined) keepDirectParents(node, path, ctx);
@@ -453,11 +459,13 @@ export function widgetClientTable(): string {
           if (populating || slot.closest('[data-insp-entry]') !== panel || event.target.disabled) return;
           slot.inspectorChanged = event.target;
           // Input and change already reach onInput through the inspector root.
-          if (event.type === 'click' && slot.hasAttribute('data-insp-direct')) onInput(ctx.controlId);
+          if ((event.type === 'click' || event.type === 'dragend') && slot.hasAttribute('data-insp-direct')) onInput(ctx.controlId); // contract part-address "drag to reorder", L3-12: a native drag commits on dragend
+          // contract scr-answer-offer-map, L3-39: Studio redrew the row during its own change handler, so the root never sees a control; commit from the slot
+          if ((event.type === 'input' || event.type === 'change') && slot.hasAttribute('data-insp-direct') && slot.contains && !slot.contains(event.target)) onInput(ctx.controlId);
         }
         if (!slot.inspectorTracksChanges) {
           slot.inspectorTracksChanges = true;
-          ['input', 'change', 'click'].forEach(function (type) { slot.addEventListener(type, remember); });
+          ['input', 'change', 'click', 'dragend'].forEach(function (type) { slot.addEventListener(type, remember); });
         }
         if (impl.mount) impl.mount(slot, ctx);
       },

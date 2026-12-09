@@ -1418,7 +1418,7 @@ export function std(entryId: string): Readonly<Record<ControlId, Binding>> {
     },
     "Extra wait before it starts": { t: "num", binding: timeline },
     "Keeps drawing attention": { t: "chips", options: ["No", "Pulse", "Shine", "Float"], binding: timeline },
-    "Show when": { t: "rule", binding: { kind: "widget", widget: "rules", owns: ["conditional"] } },
+    "Show when": { t: "rule", binding: { kind: "widget", widget: "rules", owns: ["conditional"], config: { use: "show-when" } } }, // contract ENGINE-EXT C7, L3-08
     "Name in reports": {
       t: "text",
       // Studio clears a blank Analytics label (ui-section-studio.ts:10378–10380, 10423).

@@ -22,4 +22,8 @@ export interface ButtonAction {
   icon?: { name: string; place: "left" | "right" };
 }
 // A visual can move the screen on (no "after", today's shape) or unlock a Continue held until it finishes.
-export type ContinueTiming = { mode: "timer"; seconds: number; fill: boolean } | { mode: "visual"; after?: "unlock" } | { mode: "slides" };
+export type ContinueTiming =
+  | { mode: "timer"; seconds: number; fill: boolean }
+  | { mode: "visual"; after?: "unlock" }
+  | { mode: "slides" }
+  | { mode: "valid_answers" };

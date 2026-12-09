@@ -126,6 +126,7 @@ describe("shared inspector bindings", () => {
     expect(binding(nudge)).toEqual({ kind: "action", action: "nudge" });
     expect(binding("Show when")).toEqual({
       kind: "widget", widget: "rules", covers: [sharedForms.get("Show when")!.id], owns: ["conditional"],
+      config: { use: "show-when" }, // contract ENGINE-EXT C7, L3-08
     });
     expect(binding("Name in reports")).toMatchObject({
       kind: "scalar", owner: "part", path: "question_key", key: "existing:question_key", lock: { fields: ["question_key"], when: "live" },
