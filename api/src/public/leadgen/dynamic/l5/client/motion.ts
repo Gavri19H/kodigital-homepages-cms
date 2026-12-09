@@ -3,6 +3,7 @@ import type { LgDynHooks, LgDynSection } from "../../client/hooks";
 import { EVENT_PART_ENTER } from "../../shared/actions";
 import { scheduleParts, type SchedulePart } from "./schedule";
 
+type TurnOn = "pulse_once" | "glow";
 type Part = LgComponentConfig & {
   dyn_id?: string;
   dyn?: {
@@ -11,6 +12,7 @@ type Part = LgComponentConfig & {
       start?: SchedulePart["start"];
       delay_s?: number;
       loop?: "pulse" | "shine" | "float";
+      turns?: "none" | TurnOn;
     };
     count_up?: { seconds?: number };
     limit?: { reveal?: "one_by_one"; gap_s?: number; max?: number };
@@ -25,6 +27,7 @@ const enterFrom = {
 const stateAttribute = "data-lg-motion";
 const screenAttribute = "data-lg-screen-in";
 const loopAttribute = "data-lg-loop";
+const turnAttribute = "data-lg-turn-on";
 const fromProperty = "--lg-dyn-motion-from";
 const opacityProperty = "--lg-dyn-motion-from-opacity";
 const threshold = 0.3;
@@ -38,6 +41,13 @@ function sectionParts(section: LgDynSection): Part[] {
   return [...section.components, ...(section.lgGrids ?? [])];
 }
 
+// A turn-on choice alone waits for the button to unlock. Every previously
+// supported motion group keeps its scheduled entry, including Follow theme.
+function entryMotion(part: Part) {
+  const motion = part.dyn?.motion;
+  return motion?.turns && Object.keys(motion).length === 1 ? undefined : motion;
+}
+
 function passesLimit(child: Element): boolean {
   if (child.hasAttribute("hidden")) return false;
   // L3's previous cap can still mask computed display until its next frame.
@@ -46,7 +56,7 @@ function passesLimit(child: Element): boolean {
 }
 
 function timing(part: Part, index: number, enterMs: number): SchedulePart {
-  const motion = part.dyn?.motion;
+  const motion = entryMotion(part);
   const input: SchedulePart = {
     id: part.dyn_id ?? part.question_id ?? `p${index}`,
     enter: motion ? motion.enter ?? "theme" : "none",
@@ -69,6 +79,52 @@ function timing(part: Part, index: number, enterMs: number): SchedulePart {
 function leave(index: number): void {
   visits.get(index)?.();
   visits.delete(index);
+}
+
+function installTurnStyle(): void {
+  if (document.getElementById("lg-dyn-turn-on")) return;
+  const style = document.createElement("style");
+  style.setAttribute("id", "lg-dyn-turn-on");
+  style.textContent = `@keyframes lg-dyn-turn-glow{50%{box-shadow:0 0 16px 3px var(--lg-dyn-role-brand_primary)}}
+@media (prefers-reduced-motion: no-preference){
+  button[${turnAttribute}=""]{animation:none}
+  button[${turnAttribute}="pulse_once"]{animation:lg-dyn-pulse var(--lg-dyn-motion-ms) ease-in-out}
+  button[${turnAttribute}="glow"]{animation:lg-dyn-turn-glow var(--lg-dyn-motion-ms) ease-in-out}
+}`;
+  document.head.appendChild(style);
+}
+
+function watchTurnOn(el: HTMLElement, turns: TurnOn): () => void {
+  const animationName = turns === "pulse_once" ? "lg-dyn-pulse" : "lg-dyn-turn-glow";
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const clear = () => el.removeAttribute(turnAttribute);
+  const ended = (event: AnimationEvent) => {
+    if (event.target === el && event.animationName === animationName) clear();
+  };
+  // L4 timing.ts:31–44 removes aria-disabled only after the last wait token.
+  const observer = new MutationObserver(changes => {
+    if (el.hasAttribute("aria-disabled")) {
+      clear();
+      return;
+    }
+    if (reduced.matches || !changes.some(change => change.oldValue === "true")) return;
+    installTurnStyle();
+    // Restart a still-running effect or a Pulse loop sharing the same keyframes.
+    if (getComputedStyle(el).animationName === animationName) {
+      el.setAttribute(turnAttribute, "");
+      void getComputedStyle(el).animationName;
+    }
+    el.setAttribute(turnAttribute, turns);
+  });
+  observer.observe(el, { attributes: true, attributeFilter: ["aria-disabled"], attributeOldValue: true });
+  el.addEventListener("animationend", ended);
+  reduced.addEventListener("change", clear);
+  return () => {
+    observer.disconnect();
+    el.removeEventListener("animationend", ended);
+    reduced.removeEventListener("change", clear);
+    clear();
+  };
 }
 
 function applyRootEnter(el: HTMLElement): () => void {
@@ -114,7 +170,7 @@ function enterScreen(sectionIndex: number, section: LgDynSection, root: HTMLElem
     for (const release of cleanup) release();
     root.removeAttribute(screenAttribute);
     for (const part of parts) {
-      if (!part.dyn?.motion) continue;
+      if (!entryMotion(part)) continue;
       const host = hosts.get(part);
       host?.removeAttribute(loopAttribute);
       host?.setAttribute(stateAttribute, "pending");
@@ -127,20 +183,27 @@ function enterScreen(sectionIndex: number, section: LgDynSection, root: HTMLElem
     later((screenMs >= 0 ? screenMs : enterMs) + 50, () => root.removeAttribute(screenAttribute));
   }
 
-  // The theme alone can load this pack for screen changes.
-  if (!parts.some(part => part.dyn?.motion)) return;
+  for (const part of parts) {
+    const turns = part.dyn?.motion?.turns;
+    if (part.type !== "ContinueButton" || (turns !== "pulse_once" && turns !== "glow")) continue;
+    const el = hosts.get(part);
+    if (el) cleanup.push(watchTurnOn(el, turns));
+  }
+  // The theme or a turn-on choice can load this pack without any part entries.
+  if (!parts.some(entryMotion)) return;
 
   function schedule(): void {
     if (!active) return;
     const inputs = parts.map((part, index) => timing(part, index, enterMs));
     scheduleParts(inputs, enterMs).forEach((row, index) => {
       const part = parts[index]!;
-      const motion = part.dyn?.motion;
+      const motion = entryMotion(part);
       const el = hosts.get(part);
       if (!motion || !el) return;
       const input = inputs[index]!;
       const predecessor = parts[index - 1];
-      const previous = input.start === "after_prev" && predecessor?.dyn?.motion ? hosts.get(predecessor) : undefined;
+      const previous = input.start === "after_prev" && predecessor && entryMotion(predecessor)
+        ? hosts.get(predecessor) : undefined;
 
       const finish = () => {
         el.setAttribute(stateAttribute, "done");
@@ -216,7 +279,7 @@ export const motionHooks: Partial<LgDynHooks> = {
   },
   decorateComponent(part: Part, el) {
     hosts.set(part, el);
-    const motion = part.dyn?.motion;
+    const motion = entryMotion(part);
     if (!motion) return;
     el.setAttribute(stateAttribute, "pending");
     el.setAttribute("data-lg-motion-armed", "");

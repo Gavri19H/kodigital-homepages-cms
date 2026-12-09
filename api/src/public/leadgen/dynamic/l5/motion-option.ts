@@ -8,6 +8,7 @@ const choices = {
   enter: { options: MOTION_ENTERS, default: "theme", message: "Choose Follow theme, Fade, Slide, Pop or None." },
   start: { options: MOTION_STARTS, default: "show", message: "Choose when this part starts." },
   loop: { options: MOTION_LOOPS, default: undefined, message: "Choose Pulse, Shine or Float, or leave the loop off." },
+  turns: { options: ["none", "pulse_once", "glow"], default: "none", message: "Choose None, Pulse once or Glow for when the button turns on." },
 };
 
 function readPartMotion(value: unknown, issues: DynIssue[]): Record<string, unknown> | undefined {
@@ -27,7 +28,7 @@ function readPartMotion(value: unknown, issues: DynIssue[]): Record<string, unkn
       } else if (setting !== 0) {
         motion.delay_s = setting;
       }
-    } else if (path === "enter" || path === "start" || path === "loop") {
+    } else if (path === "enter" || path === "start" || path === "loop" || path === "turns") {
       const field = choices[path];
       if (!field.options.some(option => option === setting)) {
         issues.push({ path, code: "invalid_motion_setting", message: field.message });
@@ -59,6 +60,7 @@ export const motionOptionGroup: DynOptionGroupDef = {
   validate: validatePartMotion,
   project: projectPartMotion,
   serverAttrs(value): Record<string, string> {
-    return projectPartMotion(value) ? { "data-lg-motion": "pending" } : {};
+    const motion = projectPartMotion(value);
+    return motion && Object.keys(motion).some(key => key !== "turns") ? { "data-lg-motion": "pending" } : {};
   },
 };
