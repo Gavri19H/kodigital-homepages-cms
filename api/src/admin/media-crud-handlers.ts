@@ -41,6 +41,7 @@ import { buildStorageKey } from "../media/upload";
 import { parseImageSize } from "../media/image-size";
 import { sanitizeSvgUpload } from "../lib/svg-sanitizer";
 import { cacheExecutionCtx } from "../public/html-pipeline";
+import { cfTransform } from "../public/templates/responsive-img";
 import { siteTagsForPublicRow } from "./pages";
 
 // Keep the upload modal's type and size checks in sync with these limits.
@@ -372,4 +373,49 @@ export async function deleteMediaHandler(
     siteId: existing.site_id, tags, reason: "media.delete",
   });
   return c.json({ deleted: true, id, storage_key: existing.storage_key });
+}
+
+/** Build on-demand crop URLs from the original media row. */
+export function cropRequest(
+  row: Pick<MediaCrudRow, "storage_key" | "width" | "height">,
+  box: { width: number; height: number },
+  crop: "face" | "centre" | "top" | { x: number; y: number },
+): { src: string; srcset: string; fits: boolean } {
+  if (!Number.isFinite(box.width) || box.width <= 0 || !Number.isFinite(box.height) || box.height <= 0) {
+    throw new RangeError("Crop box dimensions must be positive, finite numbers");
+  }
+  const storedWidth = row.width ?? 0;
+  const storedHeight = row.height ?? 0;
+  const measured = storedWidth >= 1 && storedHeight >= 1;
+  const fits = measured && storedWidth >= box.width && storedHeight >= box.height;
+
+  let gravity = "";
+  if (crop === "face" || crop === "top") {
+    gravity = `,gravity=${crop}`;
+  } else if (typeof crop === "object" && Number.isFinite(crop.x) && Number.isFinite(crop.y)) {
+    const x = Math.min(1, Math.max(0, crop.x));
+    const y = Math.min(1, Math.max(0, crop.y));
+    gravity = `,gravity=(x=${x},y=${y})`;
+  }
+
+  // Keep old keys and scale-down options consistent with imageCandidate
+  // in public/leadgen/components/presets.ts:150-153.
+  const path = "/media/" + row.storage_key.replace(/\s/g, encodeURIComponent);
+  function candidate(scale: number): string {
+    const width = Math.max(1, Math.round(box.width * scale));
+    const height = Math.max(1, Math.round(box.height * scale));
+    const options = measured
+      ? `width=${width},height=${height},fit=cover${gravity}`
+      : `width=${width},fit=scale-down`;
+    return cfTransform(path, `${options},format=auto,quality=75`);
+  }
+
+  // An undersized original supplies a single crop in the box's aspect ratio.
+  const scale = measured && !fits
+    ? Math.min(Math.floor(storedWidth) / box.width, Math.floor(storedHeight) / box.height)
+    : 1;
+  const src = candidate(scale);
+  if (src === path) return { src, srcset: "", fits };
+  const srcset = scale < 1 ? `${src} 1x` : `${src} 1x, ${candidate(2)} 2x`;
+  return { src, srcset, fits };
 }
