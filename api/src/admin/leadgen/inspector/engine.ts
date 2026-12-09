@@ -53,7 +53,11 @@ export function renderInspectorV2(ctx: InspectorContext): string {
     return def ? tag + widgetServerHtml(def) : tag;
   });
   const quote = ctx.quoteId === null ? "" : ` data-insp-quote-id="${escapeHtml(ctx.quoteId)}"`;
-  return `<div class="lg-insp" data-insp-root data-insp-live="${ctx.live}"${quote}>${filled}</div>`
+  const changes = `<section aria-labelledby="lg-insp-changes-title"><h3 id="lg-insp-changes-title">Changes waiting to save</h3>`
+    + `<ul data-insp-changes><li>Everything else <span>unchanged</span></li></ul>`
+    + `<output data-insp-save-label>Save 0 changes</output>`
+    + `<p data-insp-no-changes>${ctx.live ? "Opened as live. " : ""}Nothing has been changed, so Save is off and nothing will be written.</p></section>`;
+  return `<div class="lg-insp" data-insp-root data-insp-live="${ctx.live}"${quote}>${filled}${changes}</div>`
     + `<script type="application/json" id="lg-inspector-bootstrap">${inspectorBootstrapJson()}</script>`;
 }
 
@@ -84,6 +88,20 @@ export function inspectorClientScript(): string {
   var widgets = Object.create(null);
   var entries = Object.create(null);
   var activeRecord, activeRow, panel, state, lastCollected;
+  // The selection binder can rebase after collect or a row switch. The save
+  // list compares its written paths with the first load of each logical record.
+  var opened = new Map();
+  var historyWrites = new Map();
+  var owner, selectionWrites, draft, studioContent;
+  var listeners = [];
+  var labels = Object.create(null);
+  Object.keys(data.entries || {}).forEach(function (entryId) {
+    data.entries[entryId].controls.forEach(function (control) { labels[control.id] = control.label; });
+  });
+  var changeList = root.querySelector('[data-insp-changes]');
+  var saveLabel = root.querySelector('[data-insp-save-label]');
+  var noChanges = root.querySelector('[data-insp-no-changes]');
+  var published = '[]';
   var fields = Object.create(null);
   var bindings = Object.create(null);
   var rowPaths = Object.create(null);
@@ -105,24 +123,43 @@ export function inspectorClientScript(): string {
       return own(parent, key) ? parent[key] : undefined;
     }, record);
   }
-  function put(record, key, value) {
+  function put(record, key, value, original) {
+    var restoring = !own(record, key) && own(original, key) && !Array.isArray(record);
     Object.defineProperty(record, key, { value: value, writable: true, configurable: true, enumerable: true });
+    if (!restoring) return;
+    // Reinsert a cleared key at its loaded position, including after a panel
+    // switch. Keep each sibling's value, identity and position relative to its peers.
+    var keys = Object.keys(original);
+    var position = keys.indexOf(key);
+    var following = false;
+    Object.keys(record).forEach(function (sibling) {
+      if (sibling === key) return;
+      var at = keys.indexOf(sibling);
+      if (at > position || at === -1) following = true;
+      if (following) {
+        var descriptor = Object.getOwnPropertyDescriptor(record, sibling);
+        delete record[sibling];
+        Object.defineProperty(record, sibling, descriptor);
+      }
+    });
   }
-  function writePath(record, path, value) {
+  function writePath(record, path, value, original, initialPath) {
     path = resolveRowPath(record, path, activeRow);
     if (path === undefined) return;
     var keys = path.split('.');
+    var initial = initialPath ? initialPath.split('.') : keys;
     for (var i = 0; i < keys.length - 1; i++) {
       var key = keys[i];
       if (!own(record, key) || !record[key] || typeof record[key] !== 'object') {
         if (value === undefined) return;
-        put(record, key, {});
+        put(record, key, {}, original);
       }
+      original = own(original, initial[i]) ? original[initial[i]] : undefined;
       record = record[key];
     }
     var last = keys[keys.length - 1];
     if (value === undefined) delete record[last];
-    else put(record, last, cloneRecord(value));
+    else put(record, last, cloneRecord(value), original);
   }
   function replaceFields(record, source) {
     Object.keys(record).forEach(function (key) { delete record[key]; });
@@ -229,27 +266,29 @@ export function inspectorClientScript(): string {
       owners.push({ list: list, item: list[activeRow] });
       return activeRow;
     });
-    if (bound !== undefined && owners.length) rowPaths[bound] = { template: path, owners: owners };
+    if (bound !== undefined && owners.length) rowPaths[bound] = { template: path, owners: owners, row: activeRow };
     return bound;
   }
   // Replay pending fields against the same list item if the canvas moved it.
-  function currentPath(path) {
-    var bound = rowPaths[path];
+  function pathForRecord(record, path, bound) {
     if (!bound) return path;
     var depth = 0;
-    return resolveRowPath(activeRecord, bound.template, function (list) {
+    return resolveRowPath(record, bound.template, function (list) {
       var owner = bound.owners[depth++];
-      if (list[activeRow] === owner.item) return activeRow;
+      if (list[bound.row] === owner.item) return bound.row;
       var index = list.indexOf(owner.item);
       if (index !== -1 || list === owner.list) return index;
       // Studio can rebuild the choice objects. Use its saved index/value rule
       // (ui-section-studio.ts:5038–5056) only when the list has been rebuilt.
-      if (list === activeRecord.choices && typeof choiceIndexOf === 'function' && owner.item &&
+      if (list === record.choices && typeof choiceIndexOf === 'function' && owner.item &&
           !list.some(function (item) { return owner.list.indexOf(item) !== -1; })) {
-        return choiceIndexOf(activeRecord, { index: activeRow, value: owner.item.value });
+        return choiceIndexOf(record, { index: bound.row, value: owner.item.value });
       }
       return -1;
     });
+  }
+  function currentPath(path) {
+    return pathForRecord(activeRecord, path, rowPaths[path]);
   }
   function bindField(id, record) {
     var binding = data.bindings[id];
@@ -266,32 +305,63 @@ export function inspectorClientScript(): string {
       return path;
     }
   }
-  function populate(entryId, record, target) {
+  function populate(entryId, record, target, selecting) {
     var next = entries[entryId];
     var row = target && target.row;
+    var studio = window.__LG_INSPECTOR__.studio;
+    var content = studio && studio.state && studio.state().content;
+    // Studio Undo and Redo replace the content tree before selecting again
+    // (ui-section-studio.ts restoreSnapshot / refreshAfterHistory).
+    var restored = typeof lastSnapshot === 'string' && studioContent && content !== studioContent;
+    studioContent = content;
+    if (restored && historyWrites.has(lastSnapshot)) {
+      var savedWrites = historyWrites.get(lastSnapshot);
+      opened.forEach(function (visited) { visited.paths = savedWrites.get(visited) || new Map(); });
+    }
     if (!target && typeof selectedChoiceObject === 'function') {
       var choice = selectedChoiceObject(record);
       row = choice ? record.choices.indexOf(choice) : undefined;
     }
-    if (state && record === activeRecord && panel === next && row !== activeRow) {
-      // Collect the outgoing row while its fields and widget context still belong to it.
-      var focused = document.activeElement;
-      if (focused && panel && panel.contains(focused)) focused.blur();
-      applyEdits(record, edits());
+    if (state && (selecting || record !== activeRecord || panel !== next || row !== activeRow)) {
+      if (!restored) {
+        // Flush while the fields and widget context still belong to the outgoing record.
+        var focused = document.activeElement;
+        if ((record !== activeRecord || row !== activeRow) && focused && panel && panel.contains(focused)) focused.blur();
+        if (state.touched.size) applyEdits(activeRecord, edits());
+      }
       state = null;
     }
     if (panel && panel !== next) panel.hidden = true;
     if (record !== activeRecord || panel !== next || !state) {
       state = record ? load(record, { live: live }) : null;
       lastCollected = null;
+      draft = null;
+      owner = null;
+      if (record) {
+        var key = record.type ? (record.question_id || record) : 'section:' + (record.public_id || record.id || '');
+        owner = opened.get(key);
+        if (!owner) {
+          owner = { snapshot: state.snapshot, paths: new Map() };
+          opened.set(key, owner);
+        } else if (record !== owner.record) {
+          restored = true;
+        }
+        owner.record = record;
+        owner.entry = data.entries && data.entries[entryId];
+        selectionWrites = owner.paths;
+      }
     }
+    var shown = state && state.touched.size ? draftRecord() : record;
     activeRecord = record;
     activeRow = row;
     panel = next;
     fields = Object.create(null);
     bindings = Object.create(null);
     rowPaths = Object.create(null);
-    if (!record || !panel) return;
+    if (!record || !panel) {
+      publishChanges(restored);
+      return;
+    }
     panel.hidden = false;
     populating = true;
     try {
@@ -302,14 +372,15 @@ export function inspectorClientScript(): string {
         if (!binding) return;
         var path = bindField(id, record);
         if (binding.kind === 'widget') {
-          populateWidget(id, field, binding, record);
+          populateWidget(id, field, binding, shown);
         } else if (binding.kind === 'scalar') {
           field.hidden = path === undefined;
-          if (!field.hidden) populateScalar(id, field, binding, record, path);
+          if (!field.hidden) populateScalar(id, field, binding, shown, path);
         }
       });
       updateVisibility();
     } finally { populating = false; }
+    publishChanges(restored);
   }
   // collectSection can install the returned object in the component tree.
   // Rebase only when the caller actually uses it. A read-only collect must
@@ -319,6 +390,9 @@ export function inspectorClientScript(): string {
     state = load(record, { live: live });
     state.touched = lastCollected.touched;
     activeRecord = record;
+    owner.record = record;
+    selectionWrites = owner.paths;
+    draft = null;
     if (Object.keys(rowPaths).length) {
       activeRow = lastCollected.row;
       rowPaths = Object.create(null);
@@ -335,13 +409,39 @@ export function inspectorClientScript(): string {
     var slot = fields[id] && fields[id].querySelector('[data-insp-widget-slot]');
     if (slot && slot.inspectorRememberEdit) slot.inspectorRememberEdit();
     updateVisibility();
+    draft = null;
+    // Paint a widget preview after its event handlers finish. A synchronous
+    // subscriber or Save can request the same draft during the event.
+    if (slot && !listeners.length) {
+      var editing = state;
+      Promise.resolve().then(function () { if (state === editing) afterTouch(); });
+    } else afterTouch();
   }
   function edits() {
-    return binderCollect(state, bindings, readControl, function (id, scratch) {
+    var writes = new Map(selectionWrites);
+    var result = binderCollect(state, bindings, readControl, function (id, scratch) {
       var impl = widgets[data.bindings[id].widget];
       var slot = fields[id].querySelector('[data-insp-widget-slot]');
       if (slot && impl && impl.collect) impl.collect(scratch, slot, widgetContext(id));
-    });
+    }, function (control, path, before, after) {
+      var bound = rowPaths[path];
+      var initial = pathForRecord(owner.snapshot, path, bound);
+      if (initial === undefined) initial = path;
+      // A widget can explicitly replace a whole object after an earlier edit
+      // to one of its fields. Attribute the replaced fields to that write.
+      selectionWrites.forEach(function (prior, key) {
+        var child = pathForRecord(activeRecord, prior.path, prior.bound);
+        if (child && child.indexOf(path + '.') === 0) {
+          var suffix = child.slice(path.length + 1);
+          if (JSON.stringify(readPath(before, suffix)) !== JSON.stringify(readPath(after, suffix))) writes.delete(key);
+        }
+      });
+      if (JSON.stringify(readPath(owner.snapshot, initial)) === JSON.stringify(after)) writes.delete(initial);
+      else writes.set(initial, { control: control, path: path, bound: bound });
+    }, owner.snapshot);
+    owner.paths = writes;
+    draft = result;
+    return result;
   }
   function applyEdits(record, result) {
     result.paths.forEach(function (path) {
@@ -349,32 +449,122 @@ export function inspectorClientScript(): string {
       if (destination === undefined) return;
       var value = readPath(result.record, path);
       if (value === undefined && readPath(record, destination) === undefined) return;
-      writePath(record, destination, value);
+      var initial = pathForRecord(owner.snapshot, path, rowPaths[path]) || path;
+      writePath(record, destination, value, owner.snapshot, initial);
       // Carry a binder clear through selection changes and concurrent canvas edits.
       // A sibling added on the canvas still owns its parent.
       while (value === undefined && path.lastIndexOf('.') !== -1) {
         path = path.slice(0, path.lastIndexOf('.'));
         destination = destination.slice(0, destination.lastIndexOf('.'));
+        initial = initial.slice(0, initial.lastIndexOf('.'));
         var parent = readPath(record, destination);
         if (!parent || typeof parent !== 'object' || Array.isArray(parent) || Object.keys(parent).length ||
-            readPath(result.record, path) !== undefined) break;
+            readPath(owner.snapshot, initial) !== undefined || readPath(result.record, path) !== undefined) break;
         writePath(record, destination, undefined);
       }
     });
   }
-  function collectRecord(record) {
-    acceptCollected(record);
-    if (!state || record !== activeRecord) return { record: record, changed: false };
-    var result = edits();
+  function projectEdits(record, result) {
     // The canvas may have edited siblings or children since this selection.
     // Preserve those edits when the Studio takes the returned record.
     var moved = result.paths.some(function (path) { return currentPath(path) !== path; });
-    if (moved || !isUnchanged(state, record)) {
+    if (moved || (result.changed && state.snapshot !== owner.snapshot) || !isUnchanged(state, record)) {
       var current = cloneRecord(record);
       applyEdits(current, result);
-      if (moved) result.changed = JSON.stringify(current) !== JSON.stringify(record);
-      result.record = current;
+      return { record: current, changed: moved ? JSON.stringify(current) !== JSON.stringify(record) : result.changed };
     }
+    return { record: result.record, changed: result.changed };
+  }
+  function draftRecord() {
+    if (!state || !state.touched.size) return activeRecord;
+    return projectEdits(activeRecord, draft || edits()).record;
+  }
+  function partName(visited, record) {
+    if (!record.type) return null;
+    var nameBinding = data.bindings['fn-outline/part/name-in-the-outline'];
+    var name = nameBinding && nameBinding.kind === 'scalar' && readPath(record, nameBinding.path);
+    return name || (visited.entry && visited.entry.name) ||
+      (typeof typeLabel === 'function' ? typeLabel(record.type) : record.type);
+  }
+  function changes() {
+    var current;
+    try { current = draftRecord(); } catch (error) {
+      if (error && error.name === 'InspectorSaveError') return [];
+      throw error;
+    }
+    var list = [];
+    opened.forEach(function (visited) {
+      if (!visited.paths.size) return;
+      var record = visited.record;
+      // History restores every part, including parts whose panels are closed.
+      if (record.question_id && typeof findRef === 'function') {
+        var ref = findRef(record.question_id);
+        if (!ref) return;
+        record = ref.node;
+      }
+      var effective = record === activeRecord ? current : record;
+      var part = partName(visited, effective);
+      visited.paths.forEach(function (write, initial) {
+        var path = pathForRecord(record, write.path, write.bound);
+        if (path === undefined || JSON.stringify(readPath(effective, path)) === JSON.stringify(readPath(visited.snapshot, initial))) return;
+        var binding = data.bindings[write.control];
+        list.push({ control: write.control, path: path, label: own(labels, write.control) ? labels[write.control] : write.control,
+          part: binding && binding.owner === 'section' ? null : part });
+      });
+    });
+    return list;
+  }
+  function canSave() { return changes().length > 0; }
+  function on(event, fn) {
+    if (event === 'changes') listeners.push(fn);
+  }
+  function appendChange(label, status) {
+    var row = document.createElement('li');
+    row.appendChild(document.createTextNode(label + ' '));
+    var value = document.createElement('span');
+    value.textContent = status;
+    row.appendChild(value);
+    changeList.appendChild(row);
+  }
+  function publishChanges(force) {
+    var list = changes();
+    var json = JSON.stringify(list);
+    if (published !== json) {
+      published = json;
+      if (changeList) {
+        changeList.textContent = '';
+        list.forEach(function (change) {
+          appendChange(change.label + (change.part ? ', ' + change.part : ''), 'changed');
+        });
+        appendChange('Everything else', 'unchanged');
+        saveLabel.textContent = 'Save ' + list.length + (list.length === 1 ? ' change' : ' changes');
+        noChanges.hidden = list.length > 0;
+      }
+    } else if (!force) return;
+    listeners.forEach(function (fn) { fn(list); });
+  }
+  function afterTouch() {
+    publishChanges(true);
+    if (!draft || !activeRecord.question_id || typeof historyPush !== 'function' || typeof findRef !== 'function') return;
+    var ref = findRef(activeRecord.question_id);
+    if (!ref || ref.node !== activeRecord) return;
+    // Studio snapshots its tree in historyPush (ui-section-studio.ts:4915).
+    // Include this draft in that Undo step while retaining the canvas object
+    // and its children until the ordinary select/collect commits the edit.
+    ref.list[ref.index] = projectEdits(activeRecord, draft).record;
+    try { historyPush(); } finally { ref.list[ref.index] = activeRecord; }
+    // Keep attribution alongside the Studio's bounded history. Different
+    // controls can write the same stored path in different Undo steps.
+    var saved = new Map();
+    opened.forEach(function (visited) { if (visited.paths.size) saved.set(visited, visited.paths); });
+    historyWrites.set(lastSnapshot, saved);
+    var retained = new Set(undoStack.concat(redoStack, lastSnapshot));
+    historyWrites.forEach(function (_, key) { if (!retained.has(key)) historyWrites.delete(key); });
+  }
+  function collectRecord(record) {
+    acceptCollected(record);
+    if (!state || record !== activeRecord) return { record: record, changed: false };
+    var result = projectEdits(record, edits());
     if (result.changed) {
       var touched = new Set();
       state.touched.forEach(function (id) {
@@ -394,15 +584,7 @@ export function inspectorClientScript(): string {
     return { record: result.record, changed: result.changed };
   }
   function select(node) {
-    if (state) {
-      // As in studio-slots.ts:197-201, flush change while the outgoing DOM
-      // still belongs to this record.
-      var focused = document.activeElement;
-      if (activeRecord !== node && focused && panel && panel.contains(focused)) focused.blur();
-      applyEdits(activeRecord, edits());
-    }
-    state = null;
-    populate(resolveEntry(data.typeMap, node), node);
+    populate(resolveEntry(data.typeMap, node), node, undefined, true);
   }
   function seedNewPart(type) {
     var entry = data.entries[resolveEntry(data.typeMap, { type: type })];
@@ -451,13 +633,14 @@ export function inspectorClientScript(): string {
     onInput(id);
   });
   window.__LG_INSPECTOR__ = { widget: widget, select: select, populate: populate, onInput: onInput,
-    collect: collectRecord, seedNewPart: seedNewPart };
+    collect: collectRecord, seedNewPart: seedNewPart, changes: changes, canSave: canSave, on: on };
   ${widgetClientTable()}
 }());`;
 }
 
 export function inspectorBootstrapJson(): string {
   const entries = Object.fromEntries(CATALOGUE.map(entry => [entry.id, {
+    name: entry.name,
     tabs: entry.tabs,
     controls: flattenControls(entry.controls).map(({ id, t, label, options }) => ({ id, t, label, options: options ?? [] })),
   }]));
