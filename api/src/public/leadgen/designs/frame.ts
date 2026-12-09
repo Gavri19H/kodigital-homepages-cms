@@ -67,10 +67,9 @@ import type { EffectiveTokens } from "./theme";
 // enum -> pre-vetted CSS-stack lookup (the SAME table headline_font/
 // body_font already render through); the footer's independent font family
 // reuses it rather than inventing a second lookup.
-import { followTheme, themeFooterPalette, THEME_RECORD_FONT_STACKS } from "./theme";
+import { baseTokenForRole, followTheme, themeFooterPalette, THEME_RECORD_FONT_STACKS } from "./theme";
 import type {
   EffectiveFrameConfig,
-  FrameBackConfig,
   FrameBackgroundConfig,
   FrameBenefitBarConfig,
   FrameBrandLogosConfig,
@@ -624,9 +623,27 @@ function brandingMarkUrl(branding: SiteBranding | null): string | null {
 // (setBackVisible hides it while back_stack is empty ⇒ hidden on the first
 // Section — unchanged engine behavior, proven in the integration slice).
 // history_fallback rides as a data attribute for the engine's additive tweak.
-function renderBackRegion(back: FrameBackConfig, design: DefaultFunnelDesign): string {
+function renderBackRegion(frame: EffectiveFrameConfig, tokens: EffectiveTokens): string {
+  const { back, background, footer, progress } = frame;
   if (back.style === "hidden") return "";
-  const btn = renderBackButton(frameNode("BackButton", "frame_back", { label: back.label }), design);
+  const { design } = tokens;
+  let surface;
+  if (followTheme(tokens)) {
+    // Even in_card is outside the question card. The frame's background
+    // layer shows through unless the containing region paints its own fill.
+    const role = background.style === "flat" ? background.role : "brand_primary";
+    const backgrounds = [baseTokenForRole(design, role)];
+    if (back.position === "beside_progress" && progress.style !== "hidden" && progress.sticky) {
+      backgrounds.push(design.page.backgroundColor);
+    }
+    if (back.position === "footer" && footer.enabled && footer.show_on !== "never" &&
+        (footer.blocks?.length || footer.palette_scope || footer.typography_scope)) {
+      const palette = themeFooterPalette(tokens.roles, footer.palette_scope);
+      backgrounds.push(baseTokenForRole(design, palette.background));
+    }
+    surface = { backgrounds, roles: tokens.roles, cardFilled: back.style === "button" || back.style === "round_icon" };
+  }
+  const btn = renderBackButton(frameNode("BackButton", "frame_back", { label: back.label }), design, surface);
   const classes = `lg-frame-back lg-frame-back--${back.style} lg-frame-back--pos-${back.position}`;
   return region("back", classes, btn, ` data-history-fallback="${back.history_fallback ? "true" : "false"}"`);
 }
@@ -1474,7 +1491,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     footer: "",
     beside_progress: "",
   };
-  const backHtml = renderBackRegion(frame.back, design);
+  const backHtml = renderBackRegion(frame, effectiveTokens);
   // Gap-fix G row 1: "Beside the progress bar" puts the back region at the
   // start of the progress row. With no progress bar shown there is no row, so
   // the button keeps the nearest standalone place: under the header.

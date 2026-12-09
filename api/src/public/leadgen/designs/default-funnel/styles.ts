@@ -29,8 +29,11 @@ import type { DefaultFunnelDesign } from "./tokens";
 // R2 P8 M2: readButtonCasing reads theme_json.button_defaults.casing off its
 // own (separate) stash — see theme.ts's BUTTON_CASING_STASH note for why the
 // casing does not ride the button-style triple.
-import { FUNNEL_TOKEN_ROLES, baseTokenForRole, readButtonCasing, readButtonStyle, readCardMarginY, readComponentPx } from "../theme";
-import type { EffectiveButtonStyle, EffectiveFunnelDesign } from "../theme";
+import {
+  FUNNEL_TOKEN_ROLES, WCAG_AA_MIN_CONTRAST, baseTokenForRole, compositeHexOver, followTheme, parseHexColor,
+  readButtonCasing, readButtonStyle, readCardMarginY, readComponentPx, relativeLuminance,
+} from "../theme";
+import type { EffectiveButtonStyle, EffectiveFunnelDesign, EffectiveTokens } from "../theme";
 import { LEADGEN_DISPLAY_FONT_PATHS, LEADGEN_SELF_HOSTED_FONT_FAMILIES, selfHostedFontFaceCss } from "../fonts.generated";
 
 // The scope every rule is nested under. Stage B sets this attribute on the
@@ -532,6 +535,47 @@ export function selectedMarkCardRules(
     rule(sel(".lg-card-multi", ".lg-check-hollow"), { display: "none" }),
     rule(sel(".lg-card-multi", ".lg-check-badge"), { display: "flex" }),
   ];
+}
+
+export interface BackButtonSurface {
+  backgrounds: readonly string[];
+  roles: EffectiveTokens["roles"];
+  cardFilled: boolean;
+}
+
+// Back may sit on several translucent layers above the page. Score the
+// preferred ink and palette roles on the painted fill using the unrounded ratio.
+export function backButtonInk(
+  design: EffectiveFunnelDesign,
+  preferred: string,
+  surface?: BackButtonSurface,
+): string {
+  let fill = compositeHexOver(design.page.backgroundColor, "#FFFFFF") ?? "#FFFFFF";
+  if (surface) {
+    for (const background of surface.backgrounds) fill = compositeHexOver(background, fill) ?? fill;
+    if (surface.cardFilled) fill = compositeHexOver(design.color.card, fill) ?? fill;
+  }
+  const fillLuminance = relativeLuminance(parseHexColor(fill)!);
+  const ratio = (ink: string) => {
+    const painted = compositeHexOver(ink, fill);
+    if (painted === null) return 0;
+    const luminance = relativeLuminance(parseHexColor(painted)!);
+    return (Math.max(luminance, fillLuminance) + 0.05) / (Math.min(luminance, fillLuminance) + 0.05);
+  };
+  if (ratio(preferred) >= WCAG_AA_MIN_CONTRAST) return preferred;
+
+  let bestInk = design.page.textColor;
+  let bestRatio = ratio(bestInk);
+  for (const role of FUNNEL_TOKEN_ROLES) {
+    const ink = surface?.roles[role] ?? baseTokenForRole(design, role);
+    const contrast = ratio(ink);
+    if (contrast > bestRatio) {
+      bestInk = ink;
+      bestRatio = contrast;
+    }
+  }
+  if (bestRatio >= WCAG_AA_MIN_CONTRAST) return bestInk;
+  return ratio("#000000") >= ratio("#FFFFFF") ? "#000000" : "#FFFFFF";
 }
 
 // Gap-fix G row 1 - the frame back button's two ADDITIVE looks: style
@@ -1105,12 +1149,15 @@ export function funnelChromeCss(
   );
 
   // ---- back button (§14.2 backButton) -------------------------------------
+  const themedBack = followTheme(design);
+  const pageBackInk = themedBack ? backButtonInk(design, backButton.color) : backButton.color;
+  const themedFrame = opts?.frameRegions === true && themedBack;
   out.push(
     rule(`${scope} .lg-back`, {
       background: "none",
       border: "0",
       cursor: "pointer",
-      color: backButton.color,
+      color: themedFrame ? `var(--lg-back-ink,${pageBackInk})` : pageBackInk,
       "font-size": backButton.fontSize,
       "font-family": "inherit",
       padding: "0",
@@ -1119,7 +1166,9 @@ export function funnelChromeCss(
       gap: spacing.xs,
       "min-height": "44px",
     }),
-    rule(`${scope} .lg-back:hover`, { color: backButton.hoverColor }),
+    rule(`${scope} .lg-back:hover`, {
+      color: themedFrame ? `var(--lg-back-hover-ink,${backButton.hoverColor})` : backButton.hoverColor,
+    }),
   );
 
   // ---- disclosure link (§14.2 disclosure) ---------------------------------
