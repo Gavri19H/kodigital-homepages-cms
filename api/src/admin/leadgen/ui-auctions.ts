@@ -49,6 +49,7 @@ import { ensureDynamicRegistered } from "../../public/leadgen/dynamic";
 import { dynAdminPages } from "./dynamic/slots";
 import type { LeadgenAuctionApi, LeadgenAuctionRuleApi } from "./db-types";
 import type { AuctionBucketApi, AuctionShareApi } from "./auction-buckets-handlers";
+import type { AuctionOfferCapToday } from "./auctions-handlers";
 // Rework §13-D5: the four auction-domain funnel-rule types' editor is RELOCATED
 // to the Auction tab via the NEW self-contained, REST-driven
 // renderRelocatedRulesEditor/RELOCATED_RULES_SCRIPT (ui-rules-builder.ts) — its
@@ -104,6 +105,7 @@ interface ParticipatingOffer {
   offer_type: string | null;
   offer_status: string | null;
   cap_enabled: boolean;
+  cap_today?: AuctionOfferCapToday;
   placement_public_id: string | null;
   placement_external_id: string | null;
   schema_version: number | null;
@@ -979,12 +981,16 @@ function renderSettingsPanel(a: LeadgenAuctionApi, participating: ParticipatingO
 function renderParticipatingRow(p: ParticipatingOffer): string {
   const schemaV = p.schema_version === null || p.schema_version === undefined ? EM_DASH : `v${p.schema_version}`;
   const lastTest = p.last_test_status ?? "untested";
+  const today = p.cap_today;
+  const capCount = today
+    ? ` · ${today.count} / ${today.amount ?? EM_DASH} ${today.count_by} today${today.exceeded ? " (cap reached)" : ""}`
+    : " · Today's count unavailable";
   return `<div class="lg-part-row" data-placement-id="${p.offer_placement_id}" data-offer-id="${p.offer_id}" data-offer-public-id="${escapeHtml(p.offer_public_id ?? "")}">
   <span class="lg-grow" data-offer-name>${escapeHtml(p.offer_name ?? String(p.offer_id))}</span>
   <span class="form-help">${escapeHtml(p.provider ?? "")}</span>
   <span class="form-help" data-offer-type>${escapeHtml(p.offer_type ?? "")}</span>
   ${statusBadge(p.offer_status ?? "active")}
-  <span class="form-help" title="Cap">${p.cap_enabled ? "cap on" : "no cap"}</span>
+  <span class="form-help" title="Cap">${p.cap_enabled ? "cap on" + escapeHtml(capCount) : "no cap"}</span>
   <span class="form-help" title="Schema version">${escapeHtml(schemaV)}</span>
   <span class="form-help" data-last-test title="Last test">${escapeHtml(lastTest)}</span>
   <label class="lg-static-only form-help">order <input type="number" class="form-input" data-static-order min="0" step="1" value="${p.static_order === null ? "" : escapeHtml(String(p.static_order))}" style="width:70px" /></label>
@@ -1627,12 +1633,32 @@ interface SimFunnel {
   quote_name: string | null;
 }
 
+function renderSimAnswerPicker(funnels: readonly SimFunnel[], fields: readonly RuleBuilderField[] | null): string {
+  if (funnels.length === 0 && fields && !fields.some(f => f.group === "question")) return "";
+  return `
+    <fieldset id="lg-sim-answer-picker" class="form-group"${fields === null ? " data-questions-unavailable" : ""}>
+      <legend>Answers</legend>
+      <div class="lg-scalars">
+        <div>
+          <label class="form-label" for="lg-sim-question">Add an answer</label>
+          <select id="lg-sim-question" class="form-select" disabled><option value="">Choose a question</option></select>
+        </div>
+        <div id="lg-sim-answer-value" hidden>
+          <label class="form-label" for="lg-sim-answer">Answer</label>
+          <div id="lg-sim-answer-control"></div>
+        </div>
+      </div>
+      <p id="lg-sim-answer-error" class="alert alert-error" role="alert" hidden></p>
+    </fieldset>`;
+}
+
 function renderSimulatorPanel(
   rules: LeadgenAuctionRuleApi[],
   participating: ParticipatingOffer[],
   funnels: readonly SimFunnel[] = [],
   // F27: the Auction's Buckets (empty = no Buckets: the Simulator as before).
   buckets: readonly AuctionBucketApi[] = [],
+  answerPicker = "",
 ): string {
   const funnelPicker =
     funnels.length === 0
@@ -1704,7 +1730,7 @@ function renderSimulatorPanel(
     <p class="form-help" data-simulator-dryrun>Dry-run explainability trace against sample answers. No writes; staging-only carrier resolve.</p>
     ${funnelPicker}
     ${bucketPicker}
-    ${waterfallPicker}
+    ${waterfallPicker}${answerPicker}
     <div class="form-group">
       <label class="form-label" for="lg-sim-answers">Sample answers (JSON, optional)</label>
       <textarea id="lg-sim-answers" class="form-textarea" rows="4" data-sim-answers placeholder='{"zip":"90210"}' aria-label="Sample answers JSON"></textarea>
@@ -1719,6 +1745,130 @@ function renderSimulatorPanel(
   </div>
 </div>`;
 }
+
+// This picker edits the simulator's existing JSON input. The Run button reads
+// that input on every try, including edits made by hand.
+const SIM_ANSWER_PICKER_SCRIPT = `
+(function () {
+  var picker = document.getElementById('lg-sim-answer-picker');
+  if (!picker) { return; }
+  var funnel = document.getElementById('lg-sim-funnel');
+  var question = document.getElementById('lg-sim-question');
+  var valueGroup = document.getElementById('lg-sim-answer-value');
+  var control = document.getElementById('lg-sim-answer-control');
+  var raw = document.getElementById('lg-sim-answers');
+  var error = document.getElementById('lg-sim-answer-error');
+  var fields = Object.create(null);
+  var requestNumber = 0;
+
+  function option(select, value, label) {
+    var node = document.createElement('option');
+    node.value = value;
+    node.textContent = label;
+    select.appendChild(node);
+    return node;
+  }
+  function readAnswers() {
+    try {
+      var answers = JSON.parse(raw.value.trim() || '{}');
+      if (answers && typeof answers === 'object' && !Array.isArray(answers)) { return answers; }
+    } catch (e) { /* keep the operator's text for correction */ }
+    return null;
+  }
+  function renderAnswer() {
+    var field = fields[question.value];
+    valueGroup.hidden = !field;
+    control.textContent = '';
+    var answers = readAnswers();
+    error.hidden = answers !== null;
+    if (!answers) { error.textContent = 'Sample answers must be a JSON object.'; }
+    if (!field) { return; }
+    var key = field.internal_field;
+    var current = answers && Object.prototype.hasOwnProperty.call(answers, key) ? answers[key] : undefined;
+    var choices = field.stored_choices && field.stored_choices.length ? field.stored_choices : field.choices || [];
+    var listed = choices.length > 0;
+    var input = document.createElement(listed ? 'select' : 'input');
+    input.setAttribute('id', 'lg-sim-answer');
+    input.className = listed ? 'form-select' : 'form-input';
+    if (listed) {
+      option(input, '', 'Choose an answer');
+      choices.forEach(function (choice) {
+        var value = choice.stored !== undefined ? choice.stored : choice.value;
+        option(input, JSON.stringify(value), choice.label);
+      });
+      if (current !== undefined) {
+        var saved = JSON.stringify(current);
+        input.value = saved;
+        if (input.value !== saved) {
+          option(input, saved, 'Custom (kept)').disabled = true;
+          input.value = saved;
+        }
+      }
+    } else {
+      input.value = current === undefined ? '' : String(current);
+    }
+    function writeAnswer() {
+      var updated = readAnswers();
+      if (!updated) { error.textContent = 'Sample answers must be a JSON object.'; error.hidden = false; return; }
+      if (input.value === '') {
+        delete updated[key];
+      } else {
+        var value = listed ? JSON.parse(input.value) : input.value;
+        if (!listed && field.value_type === 'number' && value.trim() !== '' && isFinite(Number(value))) { value = Number(value); }
+        Object.defineProperty(updated, key, { value: value, enumerable: true, writable: true, configurable: true });
+      }
+      raw.value = JSON.stringify(updated, null, 2);
+      error.hidden = true;
+    }
+    input.addEventListener('change', writeAnswer);
+    if (!listed) { input.addEventListener('input', writeAnswer); }
+    control.appendChild(input);
+  }
+  function fillQuestions(list, message) {
+    fields = Object.create(null);
+    question.textContent = '';
+    var prompt = option(question, '', 'Choose a question');
+    list.forEach(function (field) {
+      if (field.group !== 'question') { return; }
+      fields[field.internal_field] = field;
+      option(question, field.internal_field, field.label);
+    });
+    question.value = '';
+    question.disabled = Object.keys(fields).length === 0;
+    if (question.disabled) { prompt.textContent = message || 'No questions available'; }
+    renderAnswer();
+  }
+  function loadQuestions() {
+    var variant = funnel ? funnel.value : '';
+    var request = ++requestNumber;
+    if (!variant || variant === 'none') {
+      var source = document.getElementById('lg-r-cond-fields');
+      var failed = picker.hasAttribute('data-questions-unavailable');
+      fillQuestions(source ? JSON.parse(source.textContent) : [], failed ? 'Could not load questions' : '');
+      return;
+    }
+    fillQuestions([], 'Loading questions…');
+    fetch('/api/admin/leadgen/variants/' + encodeURIComponent(variant) + '/rule-fields', {
+      credentials: 'same-origin', headers: { 'Accept': 'application/json' }
+    }).then(function (response) {
+      if (!response.ok) { throw new Error('Could not load questions'); }
+      return response.json();
+    }).then(function (body) {
+      if (request === requestNumber) { fillQuestions(body.fields); }
+    }).catch(function () {
+      if (request === requestNumber) { fillQuestions([], 'Could not load questions'); }
+    });
+  }
+  // These transient controls live inside the editor's unsaved-changes guard.
+  function stopDirtyEvent(event) { event.stopPropagation(); }
+  picker.addEventListener('input', stopDirtyEvent);
+  picker.addEventListener('change', stopDirtyEvent);
+  question.addEventListener('change', renderAnswer);
+  raw.addEventListener('input', renderAnswer);
+  if (funnel) { funnel.addEventListener('change', loadQuestions); }
+  loadQuestions();
+}());
+`;
 
 function renderAnalyticsPanel(): string {
   return `<div class="lg-apanel" data-panel="analytics">
@@ -1796,6 +1946,7 @@ function auctionEditorHtml(
     startTab?: EditorTab;
     defaultVersionPublicId?: string;
     backPath?: string;
+    canPickCappedOffer?: boolean;
   } = {},
 ): string {
   const bucketsView = extra.buckets ?? null;
@@ -1823,6 +1974,7 @@ function auctionEditorHtml(
 </nav>`;
 
   const simBuckets = bucketsView !== null && bucketsView.loaded ? bucketsView.buckets : [];
+  const answerPicker = renderSimAnswerPicker(simFunnels, ruleFields);
   const sharePublicId = bucketsView?.share?.share.public_id ?? "";
   const panels = openOnTab(
     `${renderSettingsPanel(a, participating, quoteName, quoteOptions)}
@@ -1830,7 +1982,7 @@ function auctionEditorHtml(
   ${renderRulesPanel(rules, participating, ruleFields ?? [], ruleFields === null, bucketsView)}
   ${renderRelocatedFunnelRulesPanel(relocatedQuotes, defaultQuotePublicId, extra.defaultVersionPublicId)}
   ${renderBannerPanel(banner)}
-  ${renderSimulatorPanel(rules, participating, simFunnels, simBuckets)}
+  ${renderSimulatorPanel(rules, participating, simFunnels, simBuckets, answerPicker)}
   ${renderAnalyticsPanel()}`,
     startTab,
   );
@@ -1854,7 +2006,7 @@ function auctionEditorHtml(
     // §13-D5: RULES_BUILDER_SCRIPT (window.lgRulesBuilder, the shared §21.4
     // condition builder) + RELOCATED_RULES_SCRIPT (the relocated editor's OWN
     // picker + REST-driven CRUD) power the panel mounted above.
-    scripts: AUCTION_EDITOR_SCRIPT + RULES_BUILDER_SCRIPT +
+    scripts: auctionEditorScript(!!extra.canPickCappedOffer) + (answerPicker ? SIM_ANSWER_PICKER_SCRIPT : "") + RULES_BUILDER_SCRIPT +
       (extra.defaultVersionPublicId ? RELOCATED_RULES_SCRIPT_WITH_VERSION : RELOCATED_RULES_SCRIPT),
   });
 }
@@ -1887,6 +2039,7 @@ export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> 
 
   const encoded = encodeURIComponent(a.public_id);
   const offersRes = await apiJson<{ items: ParticipatingOffer[] }>(c.env, `/api/admin/leadgen/auctions/${encoded}/offers`);
+  const participating = offersRes.ok ? offersRes.body.items : [];
   // F27 Buckets. ?share=<lgas_…> opens that share's rules (the Rules tab);
   // without it the rules listed are the ones in no share — every rule of an
   // Auction without Buckets, exactly as before.
@@ -1925,6 +2078,13 @@ export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> 
   const quotes = quotesRes.ok ? quotesRes.body.items : [];
   const attributedQuote = quotes.find((q) => q.id === a.quote_id) ?? null;
   const activity = attributedQuote?.activity ?? "";
+  // The search picker can add an offer before it belongs to the auction's GET
+  // /offers list. Include its cap readout only when there is a capped offer
+  // to pick (searchOffersHandler, offers-handlers.ts:1013–1024).
+  const canPickCappedOffer = participating.some(offer => offer.cap_enabled) || await c.env.DB
+    .prepare("SELECT 1 FROM leadgen_offers WHERE cap_enabled = 1 AND status = 'active' AND (? = '' OR activity = ?) LIMIT 1")
+    .bind(activity, activity)
+    .first().then(row => row != null, () => true);
   const verticals = attributedQuote ? parseVerticals(attributedQuote.verticals_json) : [];
   const quoteOptions = quotes
     .map((q) => `<option value="${q.id}"${q.id === a.quote_id ? " selected" : ""}>${escapeHtml(q.quote_name)} (${escapeHtml(q.activity)})</option>`)
@@ -1947,7 +2107,7 @@ export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> 
   return c.html(
     auctionEditorHtml(
       a,
-      offersRes.ok ? offersRes.body.items : [],
+      participating,
       rulesRes.ok ? rulesRes.body.items : [],
       banner,
       attributedQuote?.quote_name ?? null,
@@ -1964,6 +2124,7 @@ export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> 
         startTab,
         defaultVersionPublicId: c.req.query("version") || undefined,
         backPath: funnelBackPath(c.req.query("back"), c.req.url),
+        canPickCappedOffer,
       },
     ),
   );
@@ -1975,7 +2136,7 @@ export async function leadgenAuctionEditorPage(c: UiContext): Promise<Response> 
 // analytics load, unsaved-changes guard.
 // ---------------------------------------------------------------------------
 
-const AUCTION_EDITOR_SCRIPT = `
+const auctionEditorScript = (canPickCappedOffer: boolean) => `
 (function () {
   var root = document.getElementById('lg-auction-editor');
   if (!root) { return; }
@@ -2143,7 +2304,24 @@ const AUCTION_EDITOR_SCRIPT = `
         var k;
         for (k = 0; k < placements.length; k++) { if (placements[k].is_default) { def = placements[k]; break; } }
         if (!def) { return; }
-        addParticipatingRow({ placement_id: def.id, offer_id: offer.id, offer_name: offer.offer_name, offer_type: offer.offer_type });
+        addParticipatingRow({ placement_id: def.id, offer_id: offer.id, offer_name: offer.offer_name, offer_type: offer.offer_type });${canPickCappedOffer ? `
+        var row = partList && partList.querySelector('[data-placement-id="' + def.id + '"]');
+        if (!detail.cap_enabled || !row || row.querySelector('[title="Cap"]')) { return; }
+        var capText = makeEl('span', 'form-help');
+        capText.setAttribute('title', 'Cap');
+        capText.textContent = 'cap on';
+        row.appendChild(capText);
+        fetch('/api/admin/leadgen/offers/' + encodeURIComponent(offer.id) + '/cap', { credentials: 'same-origin' })
+          .then(function (r) { if (!r.ok) { throw new Error('Cap unavailable'); } return r.json(); })
+          .then(function (body) {
+            var cap = body.cap;
+            if (!cap.cap_enabled) { capText.textContent = 'no cap'; return; }
+            // Same effective count as caps.ts:65 (a missing count_by counts clicks).
+            var unit = cap.cap_count_by === 'conversions' ? 'conversions' : 'clicks';
+            var count = unit === 'conversions' ? cap.conversion_count : cap.click_count;
+            capText.textContent = 'cap on · ' + count + ' / ' + (cap.cap_amount === null ? '—' : cap.cap_amount)
+              + ' ' + unit + ' today' + (cap.exceeded ? ' (cap reached)' : '');
+          }).catch(function () { capText.textContent = "cap on · Today's count unavailable"; });` : ""}
       });
   }
 
