@@ -3,7 +3,7 @@ import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CONNECTORS_SCRIPT } from "../src/admin/leadgen/dynamic/l11/connectors-ui";
 import { dynQuoteTabs } from "../src/admin/leadgen/dynamic/slots";
-import { QUOTE_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
+import { PUBLISH_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
 import admin from "../src/admin/router";
 import { resolveActivatedFunnel } from "../src/public/leadgen/resolver";
 import { MiniNode, miniDocument } from "./helpers/mini-dom";
@@ -62,7 +62,7 @@ async function openEditor(hash = "") {
     expect(html.includes(script), "script is served on the editor page").toBe(true);
     runInNewContext(script, { document, window, fetch, crypto, setTimeout, clearTimeout });
   }
-  run(QUOTE_EDITOR_SCRIPT);
+  run(PUBLISH_EDITOR_SCRIPT);
   await Promise.all(fetch.mock.results.map(result => result.value));
   function openTab(key: string) {
     document.querySelector('[data-tab="dyn-' + key + '"]')!.click();
@@ -98,9 +98,14 @@ async function openPublish() {
       field.value = value;
       field.fire("input");
     }
-    async function save(overrides: Record<string, unknown>, id: string | null) {
+    async function save(overrides: Record<string, unknown>, id: string | null, changed = true) {
       fetch.mockClear();
       row.querySelector("[data-save-activation]")!.click();
+      // contract fn-publish Live funnel, L10-47: unchanged Saves are inert; a live edit needs confirmation.
+      expect(fetch).not.toHaveBeenCalled();
+      expect(document.getElementById("lg-publish-confirm")!.hidden).toBe(!changed);
+      if (!changed) { await expectSite(site, overrides, id); return; }
+      document.querySelector("[data-publish-anyway]")!.click();
       await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
       const [url, options] = fetch.mock.calls[0]!;
       expect([url, options?.method]).toEqual([api + quotePath + "/activation/" + site, "PUT"]);
@@ -143,12 +148,12 @@ describe.skipIf(!hasSqlite)("L10-17 funnel Publish, rules, Flow and Values", () 
     const { siteRow } = await openPublish();
     const central = siteRow("central", "G-OLD");
     const north = siteRow("north", northern.ga4_measurement_id);
-    await central.save(original, "G-OLD");
+    await central.save(original, "G-OLD", false);
     central.edit("  G-NEW  ");
     await central.save({ ga4_measurement_id: "G-NEW", other: 1 }, "G-NEW");
     central.edit("   ");
     await central.save({ other: 1 }, null);
-    await north.save(northern, northern.ga4_measurement_id);
+    await north.save(northern, northern.ga4_measurement_id, false);
     expect(db.prepare("SELECT settings_overrides_json FROM leadgen_site_quotes WHERE site_id = 'north'").get())
       .toEqual({ settings_overrides_json: JSON.stringify(northern) });
     await expectSite("central", { other: 1 }, null);

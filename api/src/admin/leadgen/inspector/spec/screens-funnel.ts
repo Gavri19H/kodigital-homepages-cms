@@ -1,6 +1,5 @@
 import { CATALOGUE } from "../catalogue.generated";
-import { allControlsOf } from "../engine";
-import type { Binding, ControlId, SpecFile, WidgetBinding } from "../types";
+import type { Binding, CatalogueControl, ControlId, ScalarBinding, SpecFile, WidgetBinding } from "../types";
 
 const entries = [
   "fn-ab",
@@ -17,8 +16,12 @@ const entries = [
 // For an unlabelled button row, its first button identifies the row in this tab.
 function screen(entryId: string) {
   const entry = CATALOGUE.find(item => item.id === entryId)!;
+  function leaves(controls: readonly CatalogueControl[]): CatalogueControl[] {
+    return controls.flatMap(c => c.t === "group" ? leaves(c.items ?? []) : c.t === "note" ? [] : [c]);
+  }
+  const rows = leaves(entry.controls);
   return (tab: string, ...labels: string[]): ControlId[] => {
-    const controls = entry.controls.filter(c => c.tab === tab && c.t !== "note" && c.t !== "group");
+    const controls = rows.filter(c => c.tab === tab);
     if (!labels.length) return controls.map(c => c.id);
     return labels.map(label => {
       const control = controls.find(c => (c.label || c.options?.[0]?.label) === label);
@@ -32,6 +35,11 @@ const picker = screen("fn-values-picker");
 const board = screen("fn-board");
 const routing = screen("fn-routing");
 const ab = screen("fn-ab");
+const popups = screen("fn-popups");
+const values = screen("fn-values");
+const visits = screen("fn-visits");
+const publish = screen("fn-publish");
+const analytics = screen("fn-analytics");
 const bindings: Record<ControlId, Binding> = {};
 const pendingReasons: Record<ControlId, string> = {};
 
@@ -48,12 +56,10 @@ bind({
   covers: [
     ...picker("Insert", "Values from answers", "Search values", "Answers (only from screens before this one)",
       "Calculations", "Timers", "Ready-made", "Clear value"),
-    ...picker("Format", "Show it as", "Unit", "Letters"),
+    ...picker("Format", "Show it as", "Round to", "Unit", "Letters", "If there is no answer, show"),
     ...picker("Preview", "Sample visitor", "Shows"),
   ],
 });
-defer(picker("Format", "Round to", "If there is no answer, show"),
-  "NEEDS: L10-43 (per-span Round to and no-answer text in the values editor; today one format select, studio-vars.ts:443)");
 
 // These blocks already save through the quote editor's routes. They own no inspector paths.
 bind({
@@ -110,8 +116,95 @@ defer(ab("Test", "Version B uses page frame"),
 defer(ab("Names", "Version names in reports"),
   "NEEDS: version-name widget that preserves quote-area:flow.ab_names rows by variant (dynamic/l12/flow-tab.ts:550)");
 
-defer(allControlsOf(["fn-popups", "fn-values", "fn-visits", "fn-publish", "fn-analytics"]),
-  "NEEDS: L10-25 (lanes/EXEC/lanes/prompts/L10-25.txt:2)");
+// The Pop-ups tab keeps its rule picker, typed answer choices, screen IDs and Save together.
+// Part-opened pop-ups are the computed, read-only rows of this same table (popups-tab-script.ts:344).
+bind({
+  kind: "widget", widget: "funnel-board", owner: "quote-area:popups", owns: [],
+  config: { selector: "[data-l7-quote]" },
+  covers: [
+    ...popups("Opens", "Pop-ups in this funnel", "Pop-up"),
+    ...popups("When", "Opens when", "Timer", "Seconds on the screen", "Question (for “after an answer”)", "Answer value"),
+    ...popups("Where and how often", "On screens", "How often", "+ Add a pop-up rule"),
+  ],
+});
+defer(popups("When", "Condition (for “a condition is true”)"),
+  "NEEDS: rules widget for the selected pop-up rule’s trigger.condition");
+defer(popups("When", "Only when"), "NEEDS: rules widget for the selected pop-up rule’s show_when");
+// Older overlap choices stay visible as Custom (kept) until the operator picks one of these.
+export const popupOverlapBinding: ScalarBinding = {
+  kind: "scalar", owner: "quote-area:popups", key: "K7b-25", path: "rules.$row.if_another_open",
+  valueMap: [
+    { option: "Wait, then open", stored: "wait_then_open" },
+    { option: "Skip this time", stored: "skip_time" },
+  ],
+};
+bindings[popups("Where and how often", "If another pop-up is open")[0]!] = popupOverlapBinding;
+
+// The Variables editor holds the selected calculation/timer and its revision until Save.
+// readTree wraps/unwraps the selected expression for Round to (dynamic/l1/variables-tab.ts:449–473).
+// applyTimer combines both inputs into the one stored duration (:557–572).
+bind({
+  kind: "widget", widget: "funnel-board", owner: "quote-area:variables", owns: [],
+  config: { selector: "[data-l1-vars]" },
+  covers: [
+    ...values("Calculation", "Name", "If", "Then", "Else", "Round to", "Unit follows the question",
+      "Example with the sample visitor", "Save calculation"),
+    ...values("Timer", "Name", "Timer starts", "Minutes", "Seconds", "Save timer"),
+    ...values("Samples", "Sample answers"),
+    ...values("Save", "Save values"),
+  ],
+});
+defer(values("Calculation", "Calculations and timers"),
+  "NEEDS: Duplicate for a selected calculation or timer (variables-tab.ts:288 provides Edit and Remove)");
+defer(values("Calculation", "Kind", "From", "Answer → words shown", "When empty"),
+  "NEEDS: K5b-39 calculation editor for answer_words and points_total, including their picked inputs and lookup maps");
+defer(values("Timer", "At zero, also"),
+  "NEEDS: K5b-36 timer outcome picker that sets or clears at_zero_screen together with at_zero");
+bindings[values("Timer", "At zero, set where it lives today (read-only here)")[0]!] = {
+  kind: "readonly", owner: "quote-area:variables", source: "computed", describe: "Timer uses in pop-ups and price lists",
+  href: "#tab=dyn-popups",
+};
+
+function flowScalar(tab: string, label: string, path: string,
+  options: Pick<ScalarBinding, "presence" | "number" | "valueMap">) {
+  bindings[visits(tab, label)[0]!] = { kind: "scalar", owner: "quote-area:flow", path, key: "existing:" + path, ...options };
+}
+
+// flow-tab.ts:150–167 and :517. Switching on an absent setting uses the form's own initial value.
+// Presence preserves a saved day count or click-ID list when the switch is already on.
+flowScalar("Progress", "Remember progress", "remember", { presence: { on: { days: 30 } } });
+flowScalar("Progress", "Keep progress for", "remember.days", { number: { min: 1, max: 365, step: 1 } });
+flowScalar("Links to a screen", "Who can open it", "links.$row.who", { valueMap: [
+  { option: "Returning visitors", stored: "returning" }, { option: "Anyone", stored: "anyone" },
+] });
+flowScalar("From the link", "Keep ad details for 90 days", "ads", { presence: { on: {} } });
+flowScalar("From the link", "Apply codes from the link (promo, coupon, ref)", "codes", { presence: { on: true } });
+
+defer(visits("Links to a screen", "Screen", "+ Add a link"),
+  "NEEDS: Flow link-row picker and add/remove actions using this funnel’s screens (flow-tab.ts:92)");
+defer(visits("Links to a screen", "Link per active site"),
+  "NEEDS: Flow link-row widget that shows and copies the selected screen’s URL for each active site (flow-tab.ts:74)");
+defer(visits("From the link", "Answers from the link"),
+  "NEEDS: Flow prefill row editor with the typed-question picker (flow-tab.ts:396)");
+defer(visits("From the link", "Extra click ID names"),
+  "NEEDS: Flow comma-separated text editor for ads.extra_click_ids while ad tracking is enabled (flow-tab.ts:162)");
+
+function publishRow(tab: string, label: string, use: string) {
+  bind({ kind: "widget", widget: "publish", config: { use }, owns: [], covers: publish(tab, label) });
+}
+publishRow("Sites", "insurissimo.com", "sites");
+publishRow("Sites", "Address", "address");
+publishRow("Sites", "Visitors open", "visitors");
+publishRow("Sites", "Save", "actions");
+publishRow("Per site", "Analytics ID for this funnel on this site", "analytics");
+publishRow("Per site", "Branding read from the site", "branding");
+publishRow("Per site", "Open site settings ›", "site-settings");
+publishRow("Live funnel", "Then", "then");
+publishRow("Status", "Check", "check");
+publishRow("Status", "Funnel status", "status");
+bindings[analytics("Views", "Open")[0]!] = { kind: "link", to: "#tab=analytics" };
+bindings[analytics("Views", "Period")[0]!] = { kind: "link", to: "/admin/leadgen/quotes?range=30d" };
+bindings[analytics("Views", "Also")[0]!] = { kind: "link", to: "/admin/reporting" };
 
 export const spec: SpecFile = {
   lane: "10",

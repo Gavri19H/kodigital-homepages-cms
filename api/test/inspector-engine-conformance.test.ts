@@ -25,7 +25,11 @@ const extra = button + "/content/not-in-catalogue";
 const readOnly: Binding = { kind: "readonly", source: "computed", describe: "Part setting" };
 
 function real(liveSections: readonly unknown[] = []): ConformanceInput {
-  return { catalogue: CATALOGUE, specs: SPEC_FILES, keys: ALL_KEYS, widgets: inspectorWidgets(), liveSections };
+  return {
+    catalogue: CATALOGUE, specs: SPEC_FILES, keys: ALL_KEYS, widgets: inspectorWidgets(), liveSections,
+    // contract ENGINE §8 rule 4, L10-25. The Flow validator needs v: 1 and the audience picker needs a saved link.
+    liveQuoteAreas: [{ area: "flow", json: { v: 1, links: [{ id: "intro", section: "welcome", who: "returning" }] } }],
+  };
 }
 
 function editSpec(input: ConformanceInput, entry: string, edit: (spec: SpecFile) => SpecFile): ConformanceInput {

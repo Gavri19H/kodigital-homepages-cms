@@ -1,6 +1,6 @@
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { QUOTE_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
+import { PUBLISH_EDITOR_SCRIPT, QUOTE_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
 import type { FunnelNode } from "../src/admin/leadgen/quotes-tabs/shared";
 import admin from "../src/admin/router";
 import { MiniNode, miniDocument, type MiniDocument } from "./helpers/mini-dom";
@@ -37,7 +37,8 @@ function expectFunnelWording(document: MiniDocument) {
 
 async function openEditor() {
   const document = miniDocument(await page(db, editorPath));
-  expect(document.querySelectorAll("script").some(node => node.textContent.includes(QUOTE_EDITOR_SCRIPT))).toBe(true);
+  const script = document.getElementById("lg-publish-status") ? PUBLISH_EDITOR_SCRIPT : QUOTE_EDITOR_SCRIPT;
+  expect(document.querySelectorAll("script").some(node => node.textContent.includes(script))).toBe(true);
   expectFunnelWording(document);
 
   // mini-dom needs reflected IDs and sibling insertion when a ready header gains its first blocker.
@@ -67,7 +68,7 @@ async function openEditor() {
   });
   const fetch = vi.fn((url: string, init: RequestInit) => admin.request(url, init, env(db)));
   const window = Object.assign(new MiniNode("window"), { location: { href: editorPath } });
-  runInNewContext(QUOTE_EDITOR_SCRIPT, { document, window, fetch });
+  runInNewContext(script, { document, window, fetch });
   // The editor reads its theme and template pickers on startup.
   await Promise.all(fetch.mock.results.map(result => result.value));
   expect(fetch.mock.calls.every(([, init]) => (init.method ?? "GET") === "GET")).toBe(true);
@@ -136,6 +137,7 @@ it("paints Funnel in the refusal, fix link and new publish reasons after the act
   const row = document.querySelector('#lg-activation-list [data-site-id="board-site"]')!;
   row.querySelector("[data-site-enabled]")!.checked = true;
   row.querySelector("[data-save-activation]")!.click();
+  document.querySelector("[data-publish-anyway]")!.click(); // contract fn-publish/then, L10-47
 
   const error = document.getElementById("lg-quote-error")!;
   await vi.waitFor(() => expect(error.textContent).toBe(

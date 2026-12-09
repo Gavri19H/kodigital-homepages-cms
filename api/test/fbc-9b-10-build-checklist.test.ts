@@ -7,7 +7,7 @@ import { spec } from "../src/admin/leadgen/inspector/spec/screens-offers";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
 import { buildChecklistHost } from "../src/admin/leadgen/inspector/widgets/build-checklist";
 import type { QuoteActivationPreflight } from "../src/admin/leadgen/quotes-handlers";
-import { QUOTE_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
+import { PUBLISH_EDITOR_SCRIPT } from "../src/admin/leadgen/quotes-tabs/funnel";
 import { eligibilityReasonLabel, LEADGEN_ELIGIBILITY_REASON_LABELS } from "../src/admin/leadgen/ui-offers";
 import admin from "../src/admin/router";
 import { mintPublicId } from "../src/leadgen/ids";
@@ -338,11 +338,12 @@ describe("Build checklist", () => {
         return node;
       },
     });
-    runInNewContext(QUOTE_EDITOR_SCRIPT, { document: ui.document, window: ui.window, URL, fetch });
+    runInNewContext(PUBLISH_EDITOR_SCRIPT, { document: ui.document, window: ui.window, URL, fetch });
     const before = changes();
     const site = ui.get('[data-site-id="republished"]');
     site.querySelector("[data-site-enabled]")!.checked = true;
     site.querySelector("[data-save-activation]")!.click();
+    ui.get("[data-publish-anyway]").click(); // contract fn-publish/then, L10-47
     await vi.waitFor(() => {
       const card = panel.querySelector('[data-preflight-code="offer_ineligible"]');
       expect(card?.textContent).toContain("Partner <A>");
@@ -475,7 +476,7 @@ describe("Build checklist", () => {
     for (const menu of ui.document.querySelectorAll("[data-board-menu]")) {
       Object.assign(menu, { contains: (node: MiniNode) => node === menu || menu.all().includes(node) });
     }
-    runInNewContext(QUOTE_EDITOR_SCRIPT, { document: ui.document, window: ui.window, URL, fetch: request });
+    runInNewContext(PUBLISH_EDITOR_SCRIPT, { document: ui.document, window: ui.window, URL, fetch: request });
     const settings = ui.get("[data-funnel-settings]");
     expect(settings.classList.contains("lg-hidden")).toBe(true);
     ui.open(5).click();

@@ -26,5 +26,6 @@ import "./value-ref";
 import "./funnel-board";
 import "./flow-settings";
 import "./checkout";
+export { publishFieldsScript } from "./publish";
 
 export { inspectorWidgets } from "../adapter";

@@ -1,5 +1,6 @@
 <div class="lg-qpanel" data-panel="templates">
   <style>
+[data-ft-block-type]:not(:has(option[value="heading"]:checked)) ~ [data-ft-heading-level]{display:none}
 .lg-tpl2-eyebrow{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--c-muted);margin:10px 0 8px}
 .lg-tpl2-shell{display:flex;gap:12px;align-items:flex-start;min-height:520px}
 .lg-tpl2-left{flex:0 0 292px;min-width:0}
@@ -14,6 +15,7 @@
 .lg-tpl2-chip-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1 1 auto}
 .lg-tpl2-tpl-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--c-border);border-radius:20px;padding:4px 10px;font-size:12px;background:var(--c-card,#fff);position:relative}
 .lg-tpl2-tpl-chip.is-default{border-color:var(--c-primary,#1B3A5C)}
+.lg-tpl2-tpl-usage{display:block;font-size:11px;color:var(--c-muted)}
 .lg-tpl2-tpl-chip-default-badge{font-size:9px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;background:var(--c-primary,#1B3A5C);color:#fff;border-radius:10px;padding:1px 6px}
 .lg-tpl2-tpl-chip button{background:none;border:0;cursor:pointer;color:var(--c-muted);font-size:11px;padding:0 2px}
 /* R2 P8 F1 (M10): the saved template's real band picture, sized for the chip.
@@ -178,6 +180,11 @@
     <button type="button" class="btn btn-sm btn-outline lg-hidden" data-media-clear aria-label="Clear Background image (optional, from the Media library)">Clear</button>
   </span></div>
   <div class="form-group"><label class="form-label">Style</label><select class="form-select" data-frame-key="background.style"><option value="flat">Flat</option><option value="brand">Brand</option><option value="brand_gradient">Brand gradient</option></select></div>
+  <div class="form-group"><label class="form-label">Card around the questions</label><select class="form-select" data-frame-key="section_slot.card"><option value="bare">None</option><option value="card">Card</option></select></div>
+  <label class="lg-check"><input type="checkbox" data-frame-key="benefit_bar.enabled" /> Benefit bar (icons with short benefits)</label>
+  <div data-frame-list="benefit_bar.items"></div>
+  <template data-frame-list-tpl="benefit_bar.items"><div class="lg-list-row"><select class="form-select" data-list-field="icon" aria-label="Icon"><option value="" disabled>Choose an icon</option><option value="✓">✓ Check</option><option value="★">★ Star</option><option value="🔒">🔒 Lock</option><option value="🛡">🛡 Shield</option><option value="⏱">⏱ Clock</option><option value="💲">💲 Dollar</option><option value="❤">❤ Heart</option><option value="☎">☎ Phone</option></select><input class="form-input" data-list-field="text" placeholder="Benefit" aria-label="Benefit" /><button type="button" class="btn btn-sm btn-outline" data-remove-list-row aria-label="Remove">&#10005;</button></div></template>
+  <button type="button" class="btn btn-sm btn-secondary" data-add-list-row="benefit_bar.items">+ Add a benefit</button>
 </div>
     <div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="logo">
   <h3>B &middot; Logo</h3>
@@ -192,9 +199,77 @@
       <span class="lg-tpl2-switch-track" aria-hidden="true"><span class="lg-tpl2-switch-knob"></span></span>
     </span>
   </label>
-  <div class="form-group"><label class="form-label">Logo source</label><select class="form-select" data-frame-key="header.logo_source"><option value="site">Site logo (auto)</option><option value="cms_fallback">CMS fallback</option></select></div>
+  <div class="form-group"><label class="form-label">Logo</label><select class="form-select" data-frame-key="header.logo_source"><option value="site">Site logo (auto)</option><option value="cms_fallback">CMS fallback</option><option value="manual">Another image from the Media library</option></select></div><div class="form-group"><label class="form-label">Logo file (CMS Media library)</label><span class="lg-media-field" data-media-field>
+    <input type="hidden" data-frame-key="header.logo_media_id" aria-label="Logo file (CMS Media library)" />
+    <img class="lg-media-thumb lg-hidden" data-media-thumb alt="" />
+    <button type="button" class="btn btn-sm btn-secondary" data-media-choose aria-label="Choose Logo file (CMS Media library) from the Media library">Choose&#8230;</button>
+    <button type="button" class="btn btn-sm btn-outline lg-hidden" data-media-clear aria-label="Clear Logo file (CMS Media library)">Clear</button>
+  </span></div>
   <div class="form-group"><label class="form-label">Logo size</label><select class="form-select" data-frame-key="header.logo_size"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select></div>
+  <div data-phone-logo>
+    <input type="hidden" data-frame-key="mobile.logo_size" />
+    <div class="form-group"><label class="form-label">Logo size on phones</label><div class="lg-tpl2-seg" role="radiogroup" aria-label="Logo size on phones"><label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-seg-mobile-logo_size" value="" data-header-choice="mobile.logo_size" data-frame-radio="1" /><span>Same</span></label><label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-seg-mobile-logo_size" value="s" data-header-choice="mobile.logo_size" data-frame-radio="1" /><span>Small</span></label><label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-seg-mobile-logo_size" value="m" data-header-choice="mobile.logo_size" data-frame-radio="1" /><span>Medium</span></label><label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-seg-mobile-logo_size" value="l" data-header-choice="mobile.logo_size" data-frame-radio="1" /><span>Large</span></label></div></div>
+    <span class="form-help" data-phone-logo-kept hidden>Custom (kept)</span>
+  </div>
   <div class="form-group"><label class="form-label">Alignment</label><select class="form-select" data-frame-key="header.logo_align"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select><p class="form-help">Where the logo sits in the header bar.</p></div>
+  <label class="lg-tpl2-toggle-row">
+    <span class="lg-tpl2-toggle-copy">
+      <span class="lg-tpl2-toggle-title">Header stays on top while scrolling</span>
+      
+    </span>
+    <span class="lg-tpl2-switch">
+      <input type="checkbox" data-frame-key="header.sticky" class="lg-tpl2-switch-input" />
+      <span class="lg-tpl2-switch-track" aria-hidden="true"><span class="lg-tpl2-switch-knob"></span></span>
+    </span>
+  </label>
+  <fieldset><legend>Extras</legend>
+    <label class="lg-tpl2-toggle-row">
+    <span class="lg-tpl2-toggle-copy">
+      <span class="lg-tpl2-toggle-title">Tagline under the logo</span>
+      
+    </span>
+    <span class="lg-tpl2-switch">
+      <input type="checkbox" data-header-toggle="header.tagline" class="lg-tpl2-switch-input" />
+      <span class="lg-tpl2-switch-track" aria-hidden="true"><span class="lg-tpl2-switch-knob"></span></span>
+    </span>
+  </label>
+    <input type="hidden" data-frame-key="header.tagline_source" />
+    <div class="form-group"><label class="form-label">Own tagline</label><input class="form-input" data-frame-key="header.tagline" placeholder="" /></div>
+    <label class="lg-tpl2-toggle-row">
+    <span class="lg-tpl2-toggle-copy">
+      <span class="lg-tpl2-toggle-title">Secure badge</span>
+      
+    </span>
+    <span class="lg-tpl2-switch">
+      <input type="checkbox" data-frame-key="header.secure_badge.enabled" class="lg-tpl2-switch-input" />
+      <span class="lg-tpl2-switch-track" aria-hidden="true"><span class="lg-tpl2-switch-knob"></span></span>
+    </span>
+  </label>
+    <div class="form-group"><label class="form-label">Badge text</label><input class="form-input" data-frame-key="header.secure_badge.text" placeholder="Your information is secure" /></div>
+    <label class="lg-tpl2-toggle-row">
+    <span class="lg-tpl2-toggle-copy">
+      <span class="lg-tpl2-toggle-title">Header call button</span>
+      
+    </span>
+    <span class="lg-tpl2-switch">
+      <input type="checkbox" data-frame-key="header.cta.enabled" class="lg-tpl2-switch-input" />
+      <span class="lg-tpl2-switch-track" aria-hidden="true"><span class="lg-tpl2-switch-knob"></span></span>
+    </span>
+  </label>
+    <div class="form-group"><label class="form-label">Button label</label><input class="form-input" data-frame-key="header.cta.label" placeholder="" /></div>
+    <div class="form-group"><label class="form-label">Phone number</label><input class="form-input" data-frame-key="header.cta.tel" placeholder="" /></div>
+    <div class="form-group"><label class="form-label">Link</label><input class="form-input" data-frame-key="header.cta.href" placeholder="" /><p class="form-help">A link takes precedence over the phone number.</p></div>
+    <label class="lg-tpl2-toggle-row">
+    <span class="lg-tpl2-toggle-copy">
+      <span class="lg-tpl2-toggle-title">Disclosure link in the header</span>
+      
+    </span>
+    <span class="lg-tpl2-switch">
+      <input type="checkbox" data-frame-key="header.disclosure_link" class="lg-tpl2-switch-input" />
+      <span class="lg-tpl2-switch-track" aria-hidden="true"><span class="lg-tpl2-switch-knob"></span></span>
+    </span>
+  </label>
+  </fieldset>
 </div>
     <div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="cta">
   <h3>C &middot; Phone / URL</h3>
@@ -211,7 +286,7 @@
     </div>
     <button type="button" class="btn btn-sm btn-secondary" data-cta-cond-toggle aria-expanded="false">+ Add a condition</button>
     <div class="lg-tplbox-cond lg-hidden" data-cta-cond-box>
-      <p class="form-help">Shown only when this holds (a compiled condition &mdash; toggling isn't wired live yet, but the config authors and round-trips today).</p>
+      <p class="form-help"><strong>Show this button when</strong> &mdash; the live page shows the button only when these conditions match.</p>
       <div class="form-group"><label class="form-label">Match</label>
         <select class="form-select form-select-sm" data-cta-cond-match aria-label="Match all or any of these">
           <option value="all">All of these</option>
@@ -283,6 +358,7 @@
   <template data-tplbox-tpl="free_text_block"><div class="lg-tplbox-block" data-ft-block-row>
     <div class="lg-list-row">
       <select class="form-select form-select-sm" data-ft-block-type aria-label="Text block type"><option value="paragraph">Paragraph</option><option value="heading">Heading</option><option value="list">List</option></select>
+      <label data-ft-heading-level>Heading level <select class="form-select form-select-sm" data-ft-block-level aria-label="Heading level"><option value="">As today (heading 2)</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
       <select class="form-select form-select-sm lg-hidden" data-ft-block-liststyle aria-label="List style"><option value="unordered">Bulleted</option><option value="ordered">Numbered</option><option value="check">Checklist</option></select>
       <button type="button" class="btn btn-sm btn-outline" data-ft-block-remove aria-label="Remove text block">&#10005;</button>
     </div>
@@ -392,10 +468,20 @@
 </div>
     <div class="lg-inspector-panel lg-panel-card" data-tplbox-panel="back">
   <h3>H &middot; Back button</h3>
-  <p class="form-help">Takes the visitor to the previous screen. It is hidden on the first screen.</p>
+  <p class="form-help">Back returns to the previous funnel screen.</p>
   <div class="form-group"><label class="form-label">Style</label><select class="form-select" data-frame-key="back.style"><option value="hidden">Hidden</option><option value="text">Text only</option><option value="icon_text">Arrow + text</option><option value="button">Button</option><option value="round_icon">Round icon</option></select></div>
   <div class="form-group"><label class="form-label">Position</label><select class="form-select" data-frame-key="back.position"><option value="under_header_left">Under the header</option><option value="in_card">Inside the card</option><option value="below_card">Below the card</option><option value="footer">In the footer</option><option value="beside_progress">Beside the progress bar</option></select><p class="form-help">Beside the progress bar puts the button at the start of the progress row; with the progress bar off it sits under the header.</p></div>
   <div class="form-group"><label class="form-label">Label</label><input class="form-input" data-frame-key="back.label" placeholder="Back" /><p class="form-help">The words on the button. With Round icon they are read out by screen readers instead.</p></div>
+  <label class="lg-tpl2-toggle-row">
+    <span class="lg-tpl2-toggle-copy">
+      <span class="lg-tpl2-toggle-title">On the first screen, go back to the previous page</span>
+      <span class="lg-tpl2-toggle-help">When on, visitors who came from another page on this site can use Back to return there. The first screen hides Back when this is off or the Back style is Hidden.</span>
+    </span>
+    <span class="lg-tpl2-switch">
+      <input type="checkbox" data-frame-key="back.history_fallback" class="lg-tpl2-switch-input" />
+      <span class="lg-tpl2-switch-track" aria-hidden="true"><span class="lg-tpl2-switch-knob"></span></span>
+    </span>
+  </label>
 </div>
     <div class="lg-inspector-panel lg-panel-card active" data-tplbox-panel="progress">
   <h3>I &middot; Progress</h3>
@@ -443,6 +529,11 @@
   <div class="lg-tpl2-divider"></div>
   <div class="lg-tpl2-eyebrow">Design</div>
   <div class="form-group"><label class="form-label">Position</label><select class="form-select" data-frame-key="progress.position"><option value="top">Top of page</option><option value="under_header">Under the header</option><option value="above_unit">Above the question unit</option><option value="in_card">Inside the card</option></select></div>
+  <div data-phone-progress>
+    <input type="hidden" data-frame-key="mobile.progress_position" />
+    <div class="form-group"><label class="form-label">Position on phones</label><div class="lg-tpl2-seg" role="radiogroup" aria-label="Position on phones"><label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-seg-mobile-progress_position" value="" data-phone-choice="mobile.progress_position" data-frame-radio="1" /><span>Same</span></label><label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-seg-mobile-progress_position" value="top" data-phone-choice="mobile.progress_position" data-frame-radio="1" /><span>Top of page</span></label><label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-seg-mobile-progress_position" value="under_header" data-phone-choice="mobile.progress_position" data-frame-radio="1" /><span>Under the header</span></label></div></div>
+    <span class="form-help" data-phone-progress-kept hidden></span>
+  </div>
   <div class="form-group"><label class="form-label">Alignment</label><div class="lg-tpl2-seg" role="radiogroup" aria-label="Alignment"><label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-seg-progress-align" value="left" data-frame-key="progress.align" data-frame-radio="1" /><span>Left</span></label><label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-seg-progress-align" value="center" data-frame-key="progress.align" data-frame-radio="1" /><span>Center</span></label><label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-seg-progress-align" value="right" data-frame-key="progress.align" data-frame-radio="1" /><span>Right</span></label></div><p class="form-help">Aligns the progress unit within its width band (defaults to Center).</p></div>
   <div class="form-group"><label class="form-label">Thickness</label><div class="lg-tpl2-seg" role="radiogroup" aria-label="Thickness"><label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-seg-progress-thickness" value="s" data-frame-key="progress.thickness" data-frame-radio="1" /><span>Small</span></label><label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-seg-progress-thickness" value="m" data-frame-key="progress.thickness" data-frame-radio="1" /><span>Medium</span></label><label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-seg-progress-thickness" value="l" data-frame-key="progress.thickness" data-frame-radio="1" /><span>Large</span></label></div></div>
   <div class="form-group"><label class="form-label">Width</label><div class="lg-tpl2-seg" role="radiogroup" aria-label="Width"><label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-seg-progress-width" value="content" data-frame-key="progress.width" data-frame-radio="1" /><span>Content width</span></label><label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-seg-progress-width" value="full" data-frame-key="progress.width" data-frame-radio="1" /><span>Full width</span></label></div></div>
@@ -475,6 +566,7 @@
   <p class="form-help">Bottom-of-page blocks (company details / links / disclosure / logo / address / socials / heading / list), with their own palette, font family and sizes &mdash; independent of the main template.</p>
   <p class="form-help">Free text and company details are the same block here &mdash; "Company details" takes rich text (bold, italic, links).</p>
   <div class="form-group"><label class="form-label">Show the footer</label><label class="lg-check"><input type="checkbox" data-frame-key="footer.enabled" /> Render the footer at the bottom of every funnel page</label></div>
+  <label class="lg-check"><input type="checkbox" data-footer-hide-mobile /> Hide the footer on phones</label>
   <h4>Palette &amp; typography scope</h4>
   <div class="lg-scalars">
     <div class="form-group"><label class="form-label">Background</label><div class="lg-role-strip" data-role-strip="footer.palette_scope.background"><button type="button" class="lg-role-swatch" data-role-pick="brand_primary" data-role-pick-for="footer.palette_scope.background" title="Brand primary" aria-label="Brand primary"></button><button type="button" class="lg-role-swatch" data-role-pick="brand_secondary" data-role-pick-for="footer.palette_scope.background" title="Brand secondary" aria-label="Brand secondary"></button><button type="button" class="lg-role-swatch" data-role-pick="accent" data-role-pick-for="footer.palette_scope.background" title="Accent" aria-label="Accent"></button><button type="button" class="lg-role-swatch" data-role-pick="success" data-role-pick-for="footer.palette_scope.background" title="Success" aria-label="Success"></button><button type="button" class="lg-role-swatch" data-role-pick="error" data-role-pick-for="footer.palette_scope.background" title="Error" aria-label="Error"></button><button type="button" class="lg-role-swatch" data-role-pick="page_background" data-role-pick-for="footer.palette_scope.background" title="Page background" aria-label="Page background"></button><button type="button" class="lg-role-swatch" data-role-pick="card_background" data-role-pick-for="footer.palette_scope.background" title="Card background" aria-label="Card background"></button><button type="button" class="lg-role-swatch" data-role-pick="surface_wash" data-role-pick-for="footer.palette_scope.background" title="Soft fill" aria-label="Soft fill"></button><button type="button" class="lg-role-swatch" data-role-pick="border" data-role-pick-for="footer.palette_scope.background" title="Border" aria-label="Border"></button><button type="button" class="lg-role-swatch" data-role-pick="text_primary" data-role-pick-for="footer.palette_scope.background" title="Text" aria-label="Text"></button><button type="button" class="lg-role-swatch" data-role-pick="text_muted" data-role-pick-for="footer.palette_scope.background" title="Muted text" aria-label="Muted text"></button><button type="button" class="lg-role-swatch" data-role-pick="button_primary_bg" data-role-pick-for="footer.palette_scope.background" title="Button" aria-label="Button"></button><button type="button" class="lg-role-swatch" data-role-pick="button_primary_text" data-role-pick-for="footer.palette_scope.background" title="Button text" aria-label="Button text"></button><button type="button" class="lg-role-swatch" data-role-pick="button_secondary_bg" data-role-pick-for="footer.palette_scope.background" title="Secondary button" aria-label="Secondary button"></button></div></div>
@@ -647,7 +739,11 @@
   <div class="lg-tpl2-dialog-panel">
     <div data-apply-state="choose">
       <h3>Funnel layout template</h3>
-      <p class="form-help">Your copy, images and colors are kept. Layout comes from the template. Nothing changes until you confirm.</p>
+      <p class="form-help">Choose a template to preview its changes before applying it.</p>
+      <div class="form-group"><label class="form-label">Apply to</label><div class="lg-tpl2-seg" role="radiogroup" aria-label="Apply to">
+        <label class="lg-tpl2-seg-item active"><input type="radio" name="lg-tpl-apply-scope" id="lg-tpl-apply-variant" value="variant" checked /><span>This version only</span></label>
+        <label class="lg-tpl2-seg-item"><input type="radio" name="lg-tpl-apply-scope" id="lg-tpl-apply-all" value="funnel" /><span>All versions of this funnel</span></label>
+      </div></div>
       <div id="lg-tpl-apply-choices" class="lg-tpl2-apply-grid"></div>
     </div>
     <div class="lg-hidden" data-apply-state="confirm">
@@ -964,13 +1060,14 @@
     if (picked !== '' && boardFunnelBy(picked) !== null) { return picked; }
     return boot ? boot.funnel_public_id : '';
   }
-  function targetVariantPublicId() {
+  function targetVariantPublicId(requireTarget) {
     var picked = targetFunnelPublicId();
     var bootFunnel = boot ? boot.funnel_public_id : '';
     var bootVariant = boot ? boot.selected_variant : '';
     if (picked === bootFunnel) { return bootVariant; }
     var f = boardFunnelBy(picked);
-    return (f && f.active_variant_public_id) ? f.active_variant_public_id : bootVariant;
+    if (f && f.active_variant_public_id) { return f.active_variant_public_id; }
+    return requireTarget ? '' : bootVariant;
   }
   function targetFunnelName() {
     var f = boardFunnelBy(targetFunnelPublicId());
@@ -1149,7 +1246,7 @@
     // An absent draft lets the server compose the saved funnel, including a
     // theme preset's minimal frame. Navigation also arms the list readers.
     var stored = (boot.frame && boot.frame.frame_config) || {};
-    if (cleanPanelFields !== null && (!sameLeaf(myFrame, stored) || (arraysArmed && panelFrameFieldsJson() !== cleanPanelFields))) {
+    if (cleanPanelFields !== null && (!sameLeaf(myFrame, stored) || (arraysArmed && !sameLeaf(panelFrameFields(), cleanPanelFields)))) {
       body.draft_frame_config = currentEffectiveFrameForDraft();
     }
     var draftTheme = currentDraftTheme();
@@ -1209,15 +1306,171 @@
   // top-of-file "Scope boundary" note for what this deliberately excludes. --
   function controlValueOf(el) {
     if (el.type === 'checkbox') { return el.checked; }
+    if (el.getAttribute('data-frame-key') === 'header.cta.label') { return el.value; }
     return el.value === '' ? null : el.value;
+  }
+  
+  function onFunnelLogoPicked(file, picked) {
+    var media = file.closest('[data-media-field]');
+    var picker = document.getElementById('lg-media-picker');
+    if (!media || !picker || typeof MutationObserver !== 'function') { return; }
+    var observer = null;
+    function endPick() {
+      if (observer) { observer.disconnect(); observer = null; }
+    }
+    media.querySelector('[data-media-choose]').addEventListener('click', function () {
+      endPick();
+      observer = new MutationObserver(function () {
+        if (!picker.classList.contains('lg-hidden')) { return; }
+        endPick();
+        if (file.value) { picked(file.value); }
+      });
+      observer.observe(media.querySelector('[data-media-thumb]'), { attributes: true, attributeFilter: ['src'] });
+    });
+    var close = document.getElementById('lg-media-picker-close');
+    if (close) { close.addEventListener('click', endPick); }
+    document.addEventListener('lg:target-funnel-frame', endPick);
+  }
+  
+  function clearPhoneOverride(record, key) {
+    if (!record.mobile || !Object.prototype.hasOwnProperty.call(record.mobile, key)) return;
+    delete record.mobile[key];
+    if (!Object.keys(record.mobile).length) delete record.mobile;
+  }
+  function wirePhoneChoices(group, write) {
+    if (!group) return;
+    var phone = group.querySelector('input[type="hidden"]');
+    var choices = group.querySelectorAll('input[type="radio"]');
+    var kept = group.querySelector('[data-phone-logo-kept], [data-phone-progress-kept]');
+    function paint() {
+      var matched = false;
+      Array.prototype.forEach.call(choices, function (radio) {
+        radio.checked = radio.value === phone.value;
+        radio.parentNode.classList[radio.checked ? 'add' : 'remove']('active');
+        if (radio.checked) matched = true;
+      });
+      kept.hidden = matched;
+      if (!matched) kept.textContent = 'Custom (kept) · ' + phone.value;
+    }
+    Array.prototype.forEach.call(choices, function (radio) {
+      radio.addEventListener('change', function () {
+        if (!radio.checked || phone.value === radio.value) return;
+        phone.value = radio.value;
+        write(phone);
+        paint();
+      });
+    });
+    return paint;
+  }
+  function wireHeaderAndPhoneControls(scope, write) {
+    if (!scope) return;
+    var paintPosition = wirePhoneChoices(scope.querySelector('[data-phone-progress]'), write);
+    var toggle = scope.querySelector('[data-header-toggle="header.tagline"]');
+    if (!toggle) return paintPosition;
+    var paintSize = wirePhoneChoices(scope.querySelector('[data-phone-logo]'), write);
+    var own = scope.querySelector('[data-frame-key="header.tagline"]');
+    var source = scope.querySelector('[data-frame-key="header.tagline_source"]');
+    var previousText = '';
+    function paint(resetText) {
+      if (resetText) previousText = '';
+      toggle.checked = source.value === 'site' || own.value.trim() !== '';
+      own.disabled = !toggle.checked;
+      if (paintSize) paintSize();
+      if (paintPosition) paintPosition();
+    }
+    toggle.addEventListener('change', function () {
+      if (toggle.checked) {
+        own.disabled = false;
+        var text = own.value || previousText;
+        source.value = text.trim() ? 'own' : 'site';
+        write(source, true);
+        if (own.value !== text) { own.value = text; write(own); }
+      } else {
+        previousText = own.value;
+        source.value = 'own';
+        own.value = '';
+        // Both leaves explicitly override a saved template's site or own copy.
+        write(source, true);
+        write(own, true);
+      }
+      paint();
+    });
+    function chooseTextSource() {
+      if (!toggle.checked) return;
+      previousText = own.value;
+      var wanted = own.value.trim() ? 'own' : 'site';
+      // With no source, existing own text already renders as written (frame.ts:493).
+      if ((source.value || 'own') !== wanted) { source.value = wanted; write(source); }
+    }
+    own.addEventListener('input', chooseTextSource);
+    own.addEventListener('change', chooseTextSource);
+    return paint;
+  }
+  function wireFrameChoices() {
+    var panel = panelRoot();
+    var paintHeader = wireHeaderAndPhoneControls(panel, function (input) { rdFire(input, 'change'); });
+    if (paintHeader) {
+      paintHeader();
+      document.addEventListener('lg:target-funnel-frame', function () { paintHeader(true); });
+      document.addEventListener('lg:target-funnel-theme', function () { paintHeader(); });
+      document.addEventListener('change', function (ev) {
+        if (ev.target.closest && !ev.target.closest('[data-panel="templates"]')) paintHeader(true);
+      });
+      document.addEventListener('click', function (ev) {
+        if (!ev.target.closest) return;
+        if (ev.target.closest('#lg-variant-save')) paintHeader(true);
+        else if (ev.target.closest('[data-tab="templates"]')) paintHeader();
+      });
+    }
+    var card = q(panel, '[data-frame-key="section_slot.card"]');
+    if (card) card.addEventListener('change', function (ev) {
+      if (card.value === 'bare' && !window.confirm("Remove the card around the questions for this funnel?")) {
+        card.value = 'card';
+        ev.stopPropagation();
+      }
+    });
+    var source = q(panel, '[data-frame-key="header.logo_source"]');
+    var file = q(panel, '[data-frame-key="header.logo_media_id"]');
+    if (!source || !file) { return; }
+    var media = file.closest('[data-media-field]');
+    var choose = q(media, '[data-media-choose]');
+    if (!choose || !byId('lg-media-picker')) { return; }
+    onFunnelLogoPicked(file, function (value) {
+      setPath(myFrame, 'header.logo_media_id', value);
+      source.value = 'manual';
+      rdFire(source, 'change');
+    });
+    source.addEventListener('change', function (ev) {
+      if (source.value === 'manual' && !getPath(myFrame, 'header.logo_media_id')) {
+        ev.stopPropagation();
+        source.value = getPath(myFrame, 'header.logo_source') || getPath(boot, 'frame.effective_frame.header.logo_source') || 'site';
+        choose.click();
+      }
+    });
+    q(media, '[data-media-clear]').addEventListener('click', function () {
+      setPath(myFrame, 'header.logo_media_id', null);
+      if (source.value === 'manual') { source.value = 'site'; rdFire(source, 'change'); }
+      scheduleCanvasPreview();
+    });
   }
   function onFrameKeyChange(ev) {
     var el = ev.target;
     if (!el || !el.getAttribute) { return; }
+    if (el.getAttribute('data-footer-hide-mobile') !== null) {
+      // The quote island has already resolved the effective per-group overrides.
+      setPath(myFrame, 'footer.hide_on_mobile', el.checked);
+      if (el.getAttribute('data-footer-cleared-mobile') === 'true') { setPath(myFrame, 'mobile.hide_footer', false); }
+      scheduleCanvasPreview();
+      return;
+    }
     var key = el.getAttribute('data-frame-key');
     if (key === null) { return; }
     if (el.type === 'radio' && !el.checked) { return; }
-    setPath(myFrame, key, controlValueOf(el));
+    var value = controlValueOf(el);
+    if ((key === 'mobile.logo_size' || key === 'mobile.progress_position') && value === null) {
+      clearPhoneOverride(myFrame, key.slice('mobile.'.length));
+    }
+    else { setPath(myFrame, key, value); }
     if (key === 'progress.style') { syncProgressToggleUi(); syncProgressIconRow(); }
     if (key === 'progress.icon') { syncProgressIconRow(); }
     syncRadioActiveClasses();
@@ -1344,7 +1597,10 @@
       } else {
         var html = valOf(rows[i], '[data-ft-block-text]');
         if (html === '') { continue; }
-        out.push({ type: type, html: html });
+        var block = { type: type, html: html };
+        var level = valOf(rows[i], '[data-ft-block-level]');
+        if (type === 'heading' && level !== '') { block.level = Number(level); }
+        out.push(block);
       }
     }
     return out;
@@ -1633,15 +1889,22 @@
   // operator has edited in this panel (arraysArmed) — before that the rows
   // may not be populated yet and an empty read would WIPE stored elements
   // out of the preview.
-  function overlayListGroups(draft) {
+  function overlayListGroups(draft, snapshot) {
     if (!panelRoot()) { return; }
     setPath(draft, 'cta_slots', collectCtaSlots());
     setPath(draft, 'disclosure.entries', collectDisclosureEntries());
     setPath(draft, 'free_text', collectFreeText());
     var bl = collectBrandLogos();
     if (bl !== null) { setPath(draft, 'brand_logos', bl); }
-    setPath(draft, 'footer.blocks', collectFooterBlocks());
+    overlayPanelField(draft, 'footer.blocks', collectFooterBlocks(), snapshot);
     setPath(draft, 'images', collectImages());
+    var benefits = [];
+    qa(panelRoot(), '[data-frame-list="benefit_bar.items"] .lg-list-row').forEach(function (row) {
+      var icon = valOf(row, '[data-list-field="icon"]');
+      var benefit = valOf(row, '[data-list-field="text"]');
+      if (icon && benefit) { benefits.push({ icon: icon, text: benefit }); }
+    });
+    overlayPanelField(draft, 'benefit_bar.items', benefits, snapshot);
   }
 
   // A media pick writes a hidden [data-frame-key] input DIRECTLY (no native
@@ -1653,18 +1916,23 @@
     var i;
     for (i = 0; i < inputs.length; i++) {
       var key = inputs[i].getAttribute('data-frame-key');
-      if (!key) { continue; }
+      if (!key || key === 'header.logo_media_id' || !inputs[i].closest('[data-media-field]')) { continue; }
       setPath(draft, key, inputs[i].value === '' ? null : inputs[i].value);
     }
   }
 
   // Lists and media picks live in the controls, outside myFrame. Compare
   // their populated values so empty rows and inherited defaults stay clean.
-  function panelFrameFieldsJson() {
+  function overlayPanelField(draft, path, value, snapshot) {
+    if (snapshot || (cleanPanelFields && !sameLeaf(getPath(cleanPanelFields, path), value))) {
+      setPath(draft, path, value);
+    }
+  }
+  function panelFrameFields() {
     var fields = {};
-    overlayListGroups(fields);
+    overlayListGroups(fields, true);
     overlayHiddenFrameKeys(fields);
-    return JSON.stringify(fields);
+    return fields;
   }
 
   // Every edit inside the Templates panel — typing (input), select/checkbox
@@ -1971,7 +2239,21 @@
         chip.setAttribute('data-tpl-chip', tpl.public_id);
         var thumb = thumbFor(tpl);
         if (thumb) { chip.appendChild(thumb); }
-        chip.appendChild(text(tpl.name));
+        var caption = document.createElement('span');
+        caption.appendChild(text(tpl.name));
+        var counts = tpl.used_by;
+        if (counts) {
+          var label = counts.funnels === 0 ? 'Not used'
+            : 'Used by ' + counts.funnels + (counts.funnels === 1 ? ' funnel' : ' funnels');
+          if (counts.versions > 0) {
+            label += ' \u00b7 ' + counts.versions + (counts.versions === 1 ? ' version' : ' versions');
+          }
+          var usage = document.createElement('span');
+          usage.className = 'lg-tpl2-tpl-usage';
+          usage.appendChild(text(label));
+          caption.appendChild(usage);
+        }
+        chip.appendChild(caption);
         if (isThisQuoteDefault) {
           var badge = document.createElement('span');
           badge.className = 'lg-tpl2-tpl-chip-default-badge';
@@ -2182,8 +2464,9 @@
   // inputs, that the confirm button then executes. One truth, one place.
   // A failed dry run shows the error slot and no promises at all.
   // =======================================================================
-  function applyLeadLine(tpl) {
-    return '"' + (tpl && tpl.name ? tpl.name : 'This template') + '" becomes this funnel’s layout template.';
+  function applyLeadLine(tpl, scope) {
+    var target = scope === 'variant' ? 'this version' : 'this funnel';
+    return '"' + (tpl && tpl.name ? tpl.name : 'This template') + '" becomes ' + target + '’s layout template.';
   }
   function paintConfirmList(lines) {
     var list = byId('lg-tpl-apply-confirm-list');
@@ -2199,20 +2482,31 @@
   function openApplyConfirm(tpl) {
     var targetFunnel = targetFunnelPublicId();
     if (!tpl || !targetFunnel) { return; }
+    var body = { template_id: tpl.id };
+    var version = byId('lg-tpl-apply-variant');
+    if (version && version.checked) {
+      body.scope = 'variant';
+      body.variant_id = targetVariantPublicId(true);
+      if (!body.variant_id) { showError('lg-tpl-apply-error', 'Choose a version that belongs to this funnel.'); return; }
+    }
+    var choice = { funnel: targetFunnel, body: body, ready: false };
+    applyChosenTemplate = choice;
     fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'content-type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ template_id: tpl.id, dry_run: true })
+      body: JSON.stringify(Object.assign({ dry_run: true }, body))
     }).then(function (res) {
+      if (applyChosenTemplate !== choice || targetFunnel !== targetFunnelPublicId()) { return; }
       if (!res.ok || !res.body || !res.body.confirmations) {
         showError('lg-tpl-apply-error', (res.body && res.body.error) || 'Could not preview this template.');
         return;
       }
-      applyChosenTemplate = tpl;
+      choice.ready = true;
       hideError('lg-tpl-apply-error');
-      paintConfirmList([applyLeadLine(tpl)].concat(res.body.confirmations));
+      paintConfirmList([applyLeadLine(tpl, body.scope)].concat(res.body.confirmations));
       applyDialogShowState('confirm');
     }).catch(function () {
+      if (applyChosenTemplate !== choice) { return; }
       // R2 P8 FIX ROUND F4 (F-9): a REJECTED fetch (the visitor's laptop drops
       // its network mid-click) resolved nothing and rendered nothing, so the
       // card click did literally nothing — no confirm state, no message, no
@@ -2328,30 +2622,60 @@
     var cancelBtn = byId('lg-tpl-apply-cancel-btn');
     var backBtn = byId('lg-tpl-apply-back-btn');
     var confirmBtn = byId('lg-tpl-apply-confirm-btn');
+    var version = byId('lg-tpl-apply-variant');
+    var all = byId('lg-tpl-apply-all');
+    function chooseScope() {
+      applyChosenTemplate = null;
+      hideError('lg-tpl-apply-error');
+      syncRadioActiveClasses();
+    }
+    if (version && all) {
+      version.addEventListener('change', chooseScope);
+      all.addEventListener('change', chooseScope);
+    }
     if (openBtn && dialog) {
       openBtn.addEventListener('click', function () {
-        applyChosenTemplate = null;
-        hideError('lg-tpl-apply-error');
+        if (version && all) {
+          version.disabled = !targetVariantPublicId(true);
+          version.checked = !version.disabled;
+          all.checked = version.disabled;
+        }
+        chooseScope();
         renderApplyChoices();
         applyDialogShowState('choose');
         dialog.className = dialog.className.replace(/\s*lg-hidden/g, '');
       });
     }
-    function closeDialog() { if (dialog) { dialog.className = dialog.className + ' lg-hidden'; } }
+    function closeDialog() {
+      applyChosenTemplate = null;
+      if (dialog) { dialog.className = dialog.className + ' lg-hidden'; }
+    }
     if (cancelBtn) { cancelBtn.addEventListener('click', closeDialog); }
-    if (backBtn) { backBtn.addEventListener('click', function () { applyDialogShowState('choose'); }); }
+    if (backBtn) { backBtn.addEventListener('click', function () { chooseScope(); applyDialogShowState('choose'); }); }
     if (confirmBtn) {
       confirmBtn.addEventListener('click', function () {
         // P8-1 S1.6 (B3/R6-1): target the carried funnel when present.
         var targetFunnel = targetFunnelPublicId();
-        if (!applyChosenTemplate || !boot || !targetFunnel) { return; }
+        var choice = applyChosenTemplate;
+        if (!choice || !choice.ready || !boot) { return; }
+        if (choice.funnel !== targetFunnel || (choice.body.scope === 'variant' && choice.body.variant_id !== targetVariantPublicId(true))) {
+          chooseScope();
+          applyDialogShowState('choose');
+          showError('lg-tpl-apply-error', 'The selected funnel or version changed. Preview the template again.');
+          return;
+        }
+        confirmBtn.disabled = true;
         fetchJson(LG_API + '/funnels/' + encodeURIComponent(targetFunnel) + '/apply-template', {
           method: 'POST', credentials: 'same-origin',
           headers: { 'content-type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ template_id: applyChosenTemplate.id })
+          body: JSON.stringify(choice.body)
         }).then(function (res) {
+          confirmBtn.disabled = false;
           if (!res.ok) { showError('lg-tpl-apply-error', (res.body && res.body.error) || 'Apply failed.'); return; }
           window.location.reload();
+        }).catch(function () {
+          confirmBtn.disabled = false;
+          showError('lg-tpl-apply-error', 'Apply failed.');
         });
       });
     }
@@ -2549,7 +2873,7 @@
         myFrame = deepClone(res.body.frame_config || {}) || {};
         if (boot) { boot.frame = res.body; }
         announceTargetFunnelFrame(targetFunnel, res.body);
-        cleanPanelFields = panelFrameFieldsJson();
+        cleanPanelFields = panelFrameFields();
       }
       renderCanvasPreview();
     });
@@ -2747,11 +3071,12 @@
   function init() {
     boot = loadBoot();
     myFrame = deepClone((boot && boot.frame && boot.frame.frame_config) || {}) || {};
-    cleanPanelFields = panelFrameFieldsJson();
+    cleanPanelFields = panelFrameFields();
     lastRealProgressStyle = (boot && boot.frame && boot.frame.effective_frame && boot.frame.effective_frame.progress && boot.frame.effective_frame.progress.style !== 'hidden')
       ? boot.frame.effective_frame.progress.style
       : 'bar';
 
+    wireFrameChoices();
     document.addEventListener('change', onFrameKeyChange);
     document.addEventListener('click', onRolePickClick);
     // R2 §3 ② — every Templates-panel edit re-renders the canvas (the C-H

@@ -441,7 +441,9 @@ describeDb("R2 P2 tail — item 2: normalizedThemePut resolves a theme_id preset
       sliceIslandFunction(island, "presetFontId"),
       sliceIslandFunction(island, "inlineThemeFromPreset"),
       sliceIslandFunction(island, "presetLoadError"),
-      sliceIslandFunction(island, "presetInlineOrAbort"),
+      // contract KEYS.md §9, L10-46: exercise the operator-approved copy.
+      sliceIslandFunction(island, "presetCopyDrops"),
+      sliceIslandFunction(island, "askBeforePresetCopy"),
       sliceIslandFunction(island, "isRecordVal"),
       sliceIslandFunction(island, "deepMerge"),
       sliceIslandFunction(island, "putJson"),
@@ -452,6 +454,10 @@ describeDb("R2 P2 tail — item 2: normalizedThemePut resolves a theme_id preset
     runInNewContext(src, {
       ...SANDBOX_BUILTINS,
       fetch: fetchShim,
+      window: { confirm(question: string) {
+        expect(question).toContain("Base text size");
+        return true;
+      } },
       // P8-1 J1 (review #4, F-1) MANIFEST ENTRY: normalizedThemePut now
       // REJECTS an unreadable theme GET through this helper instead of merging
       // onto {} and PUTting the funnel's whole theme away. This slice drives
