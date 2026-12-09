@@ -1,4 +1,5 @@
 import { containsPlaceholder, PLACEHOLDER_SAVE_ERROR } from "../../../ai/site-audience";
+import { validateSection } from "../../../leadgen/sections";
 import { validateOfferCreate } from "../../../leadgen/validation";
 import { LEADGEN_THEME_ROLES, REQUIRED_FIELDS, validateSectionContent } from "../../../public/leadgen/components/content-schema";
 import { COMPONENT_CATALOG, type ComponentType } from "../../../public/leadgen/components/registry";
@@ -391,10 +392,21 @@ function checkExisting(binding: ScalarBinding, control: CatalogueControl, entry:
     // Registry keys are relative to dyn_json. The Studio exposes that object as dyn and the timing column as continue_timing.
     const records: Fields[] = input.liveSections.filter(isObject).map(row => {
       const dyn = objectColumn(row, "dyn_json");
-      return { ...dyn, dyn, continue_timing: objectColumn(row, "continue_timing_json"), display_mode: row.display_mode };
+      return { ...dyn, ...row, dyn, design_overrides: objectColumn(row, "design_overrides_json"),
+        continue_timing: objectColumn(row, "continue_timing_json") };
     });
     return checkStoredValues(binding, control, records.length ? records : [{}], (edited, path) => {
       const [root, child] = path.split(".");
+      if (["section_name", "activity", "vertical"].includes(path) || root === "design_overrides") {
+        // PATCH merges the edited override bag over design_overrides_json before validateSection.
+        // Supply the other required fields when conformance runs without a copied row.
+        const { errors } = validateSection({
+          section_name: "Conformance", activity: "quote_funnel", vertical: "auto", headline_text: "Conformance",
+          content: { components: [{ type: "ContinueButton", question_id: "continue" }] },
+          ...edited, design_overrides_json: edited.design_overrides,
+        });
+        return Object.values(errors)[0];
+      }
       const key = root === "dyn" ? child : root;
       const field = dynSectionFields().find(def => def.key === key);
       if (!field) return `Unknown section field for ${path}`;
@@ -671,10 +683,15 @@ export function checkConformance(input: ConformanceInput): ConformanceProblem[] 
       try {
         const existing = binding.key.startsWith("existing:");
         const key = keys.get(binding.key);
-        const child = key !== undefined && binding.path.startsWith(key.path + ".");
-        if (!existing && (!key || (!child && key.path !== binding.path) || !recordMatches(key, binding, entry, id))) {
+        // The key catalogue names fields inside dyn_json relative to that column.
+        // The two dedicated section columns keep their top-level Studio paths.
+        const sectionDyn = key?.record === "section" && binding.owner === "section" && binding.path.startsWith("dyn.") &&
+          !["dyn", "display_mode", "continue_timing"].includes(key.path.split(".")[0]!);
+        const storedPath = sectionDyn ? binding.path.slice("dyn.".length) : binding.path;
+        const child = key !== undefined && storedPath.startsWith(key.path + ".");
+        if (!existing && (!key || (!child && key.path !== storedPath) || !recordMatches(key, binding, entry, id))) {
           report(4, spec.lane, entry, id, `Key "${binding.key}" does not match ${binding.owner} at ${binding.path}.`);
-        } else if (existing || child) {
+        } else if (existing || child || sectionDyn) {
           const probe = child && key.record.startsWith("part-type:") && !binding.forTypes
             ? { ...binding, forTypes: [key.record.slice("part-type:".length)] } : binding;
           const problem = checkExisting(probe, control, entry, parts, input);
