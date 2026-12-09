@@ -74,6 +74,21 @@ export function installCheckoutLayout(): void {
 `;
 }
 
+export function installPlanBadgeStyle(): void {
+  if (document.getElementById("lg-plan-badge-style")) return;
+  const sheet = appendElement(document.head, "style");
+  sheet.setAttribute("id", "lg-plan-badge-style");
+  const grey = '[data-l9-unpicked-badge-colour="grey"]';
+  const unpicked = '[data-l9-plan]:not([aria-checked="true"]):not([aria-selected="true"])';
+  const textOnly = '[data-l9-badge-look="text_only"]';
+  sheet.textContent = `
+[data-l9-badge-look="square_tag"] [data-l9-badge]{border-radius:var(--lg-radius-sm)}
+${textOnly} [data-l9-badge]{padding:0;background:none;color:var(--lg-dyn-checkout-badge)}
+${grey}:not(${textOnly}) ${unpicked} [data-l9-badge],${grey} ${unpicked} [data-l9-popular]{background:${role("text_muted")};color:var(--lg-dyn-ink-on-text_muted,${role("card_background")});border-color:${role("text_muted")}}
+${grey}${textOnly} ${unpicked} [data-l9-badge]{color:var(--lg-dyn-ink-checkout-card-muted,${role("text_muted")})}
+`;
+}
+
 export function installOneTapStyle(): void {
   appendElement(document.head, "style").textContent = `
 [data-l9-mode=one_tap] .l9-plans:not(.l9-tabs){flex-direction:column;gap:var(--lg-space-md)}

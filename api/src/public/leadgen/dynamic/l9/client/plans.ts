@@ -1,6 +1,6 @@
 import { appliedExtraKey, choosePlan, chosenPlan, extraFor, keyedValues, type OfferSource, type OfferState } from "./offer";
 import { formatMoney, perUnit, productPrice, type OfferProduct, type PriceShown } from "./price";
-import { appendElement } from "./style";
+import { appendElement, installPlanBadgeStyle } from "./style";
 
 // Browser projection of the Checkout settings used by the plan picker.
 export type CheckoutProps = {
@@ -8,6 +8,10 @@ export type CheckoutProps = {
   mode: "buy" | "one_tap";
   show: { plans: boolean; summary: boolean; payment: boolean; guarantee: boolean };
   plans_look: "theme" | "cards" | "list" | "tabs";
+  plan_cards_look?: {
+    badge_look?: "pill" | "square_tag" | "text_only";
+    unpicked_badge_colour?: "same_colour" | "grey";
+  };
   products?: string[];
   picked_first?: string;
   picked_first_by_variant?: { label: string; product: string }[];
@@ -55,6 +59,13 @@ export function renderPlans(
   const money = (cents: number) => formatMoney(cents, answer.currency);
   const extra = extraFor(props);
   const look = host.dataset.l9Look;
+  const badgeLook = props.plan_cards_look?.badge_look;
+  const unpickedColour = props.plan_cards_look?.unpicked_badge_colour;
+  if (badgeLook) host.setAttribute("data-l9-badge-look", badgeLook);
+  else host.removeAttribute("data-l9-badge-look");
+  if (unpickedColour) host.setAttribute("data-l9-unpicked-badge-colour", unpickedColour);
+  else host.removeAttribute("data-l9-unpicked-badge-colour");
+  if (badgeLook || unpickedColour) installPlanBadgeStyle();
   // "Hide the line while": an exit price list (pop-up) or a discount code from the link applies to this offer.
   const applies = {
     exit: answer.price_lists.some(list => list.kind === "extra" && list.key === appliedExtraKey),

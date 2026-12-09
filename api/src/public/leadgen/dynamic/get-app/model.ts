@@ -7,7 +7,12 @@ import type { DynIssue } from "../registry";
 import { partRule } from "../shared/part-rule";
 
 type BadgeLook = "store_badge" | "rating" | "button_look";
-type GetAppProps = { app_store_rating?: string; google_play_rating?: string; badge_look?: BadgeLook };
+type GetAppProps = {
+  app_store_rating?: string;
+  google_play_rating?: string;
+  badge_look?: BadgeLook;
+  buttons_shown?: "both" | "visitor_store";
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -25,6 +30,9 @@ function readProps(raw: unknown, issues?: DynIssue[]): GetAppProps {
     if (key === "badge_look") {
       if (value === "store_badge" || value === "rating" || value === "button_look") props.badge_look = value;
       else issues?.push({ path: "props.badge_look", code: "invalid_get_app", message: "Choose Store badge, With rating or Button look." });
+    } else if (key === "buttons_shown") {
+      if (value === "both" || value === "visitor_store") props.buttons_shown = value;
+      else issues?.push({ path: "props.buttons_shown", code: "invalid_get_app", message: "Choose Both or Only the visitor’s store." });
     } else if (key !== "app_store_rating" && key !== "google_play_rating") {
       issues?.push({ path: `props.${key}`, code: "invalid_get_app", message: "This setting is unavailable for Get the app." });
     } else if (typeof value !== "string") {
@@ -66,6 +74,10 @@ ${scope}.lg-get-app-stars{display:inline-flex;max-width:100%;color:${colour("acc
 }
 
 const legacyCss = badgeCss("", canvasRole);
+const storeFilterCss = `
+[data-lg-get-app-platform] > .lg-get-app{grid-template-columns:minmax(0,1fr)}
+[data-lg-get-app-platform="ios"] > .lg-get-app > [data-lg-get-app-store="android"],[data-lg-get-app-platform="android"] > .lg-get-app > [data-lg-get-app-store="ios"]{display:none}
+`;
 // Unframed Studio previews publish the design's base palette. Framed previews
 // supply --lg-role-* and the visitor shell supplies --lg-dyn-role-*.
 const lookCss = badgeCss("[data-lg-get-app-look] ", role) + `
@@ -120,7 +132,8 @@ export function renderGetApp(node: Record<string, unknown>): string {
   const hint = action?.links ? "" : '<span class="lg-get-app-hint" hidden>Add a link</span>';
   const look = props.badge_look;
   const lookAttr = look ? ` data-lg-get-app-look="${look}"` : "";
-  return `<style>${look ? lookCss : legacyCss}</style><div class="lg-get-app"${lookAttr}>` +
+  const filterCss = props.buttons_shown === "visitor_store" ? storeFilterCss : "";
+  return `<style>${look ? lookCss : legacyCss}${filterCss}</style><div class="lg-get-app"${lookAttr}>` +
     storeBadge("ios", props.app_store_rating, look, action) + storeBadge("android", props.google_play_rating, look, action) +
     hint + "</div>";
 }

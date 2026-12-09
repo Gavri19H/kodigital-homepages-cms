@@ -6,6 +6,8 @@ import type { DynIssue } from "../registry";
 
 const MODES = ["buy", "one_tap"] as const;
 const PLAN_LOOKS = ["theme", "cards", "list", "tabs"] as const;
+const BADGE_LOOKS = ["pill", "square_tag", "text_only"] as const;
+const UNPICKED_BADGE_COLOURS = ["same_colour", "grey"] as const;
 const CARD_FIELD_LOOKS = ["funnel_default", "boxed", "filled"] as const;
 const PRICES_SHOWN = ["per_day", "per_week", "total"] as const;
 const PARTS = [
@@ -66,6 +68,10 @@ export interface CheckoutProps {
   mode: (typeof MODES)[number];
   show: Record<(typeof PARTS)[number]["key"], boolean>;
   plans_look: (typeof PLAN_LOOKS)[number];
+  plan_cards_look?: {
+    badge_look?: (typeof BADGE_LOOKS)[number];
+    unpicked_badge_colour?: (typeof UNPICKED_BADGE_COLOURS)[number];
+  };
   products?: string[];
   addon_look?: { steps_shown: "hidden" | "shown" };
   pay_look?: { card_brand_logos?: boolean; card_fields?: (typeof CARD_FIELD_LOOKS)[number] };
@@ -94,7 +100,7 @@ export const CHECKOUT_DEFAULTS = {
 
 const PROP_FIELDS = [
   "source", ...Object.keys(CHECKOUT_DEFAULTS), "products", ...PRODUCT_PICKERS, "picked_first_by_variant",
-  "popular_text", "items", "texts", ...FLAGS, "timed_list", "addon_look", "pay_look", "after_payment", "dyn",
+  "popular_text", "items", "texts", ...FLAGS, "timed_list", "plan_cards_look", "addon_look", "pay_look", "after_payment", "dyn",
 ];
 const ITEM_FIELDS = [...ITEM_TEXT_FIELDS, "media", "note_when", "note_hide"];
 const SHOW_FIELDS = PARTS.map(part => part.key);
@@ -156,6 +162,24 @@ function readShow(value: unknown, issues?: DynIssue[]): CheckoutProps["show"] {
   }
   if (!Object.values(show).some(Boolean)) issue(issues, "props.show", "Turn on at least one part of Checkout.");
   return show;
+}
+
+function readPlanCardsLook(value: unknown, issues?: DynIssue[]): CheckoutProps["plan_cards_look"] {
+  if (value === undefined) return;
+  const path = "props.plan_cards_look";
+  if (!isRecord(value)) {
+    issue(issues, path, "Choose how the plan cards look.");
+    return;
+  }
+  checkFields(value, ["badge_look", "unpicked_badge_colour"], path, issues);
+  const look: NonNullable<CheckoutProps["plan_cards_look"]> = {};
+  const badge = BADGE_LOOKS.find(choice => choice === value.badge_look);
+  if (badge) look.badge_look = badge;
+  else if (value.badge_look !== undefined) issue(issues, `${path}.badge_look`, "Choose Pill, Square tag or Text only.");
+  const colour = UNPICKED_BADGE_COLOURS.find(choice => choice === value.unpicked_badge_colour);
+  if (colour) look.unpicked_badge_colour = colour;
+  else if (value.unpicked_badge_colour !== undefined) issue(issues, `${path}.unpicked_badge_colour`, "Choose Same colour or Grey for plans not picked.");
+  return Object.keys(look).length ? look : undefined;
 }
 
 function readPayLook(value: unknown, issues?: DynIssue[]): CheckoutProps["pay_look"] {
@@ -306,6 +330,8 @@ function readCheckout(node: Record<string, unknown>, issues?: DynIssue[]): Proje
       props.products = raw.products.filter((product, i): product is string => isProductKey(product, `props.products[${i}]`, issues));
     } else issue(issues, "props.products", "Choose the products to show from the offer.");
   }
+  const planCardsLook = readPlanCardsLook(raw.plan_cards_look, issues);
+  if (planCardsLook) props.plan_cards_look = planCardsLook;
   const look = raw.addon_look;
   if (look !== undefined) {
     if (isRecord(look)) {
