@@ -187,20 +187,9 @@ export interface RenderQuoteFrameInput {
   // "progress counts the slides of this funnel variant").
   sectionCount: number;
   root: FrameRootIdentity;
-  // Round-4 P5a (10B) / Rework §8.8: the admin preview passes this so frame.ts
-  // can emit the admin-only "Open Site settings" link affordance alongside
-  // the (now ALWAYS-rendered-when-no-logo) fallback chip. ABSENT/false on the
-  // live serve path → the link never emits, so the cached public shell only
-  // ever varies by this flag for that ONE link, never for the chip's own
-  // text (§8.8: "never a bare site-name text" is a live-rendering fix, not an
-  // admin-preview-only cosmetic — see renderLogoFallbackChip's doc comment).
+  // Admin previews show the missing-logo chip even on frames that follow the theme.
   adminPreview?: boolean;
-  // Rework §8.8: an optional deep link to this site's Site-settings surface,
-  // shown ONLY beside the fallback chip in admin preview (adminPreview must
-  // also be true). ABSENT (every current caller — none is wired yet; that is
-  // caller-file territory outside this slice) → the chip still renders with
-  // its verbatim text, just without the link, never a fabricated/guessed
-  // href. Additive/optional: no existing caller needs to change.
+  // An admin preview can supply the site's settings URL alongside the chip.
   siteSettingsHref?: string | null;
 }
 
@@ -411,6 +400,7 @@ function renderHeaderRegion(
   branding: SiteBranding | null,
   adminPreview: boolean,
   siteSettingsHref: string | null,
+  effectiveTokens: EffectiveTokens,
 ): string {
   const h = frame.header;
   if (!h.enabled) return "";
@@ -422,7 +412,7 @@ function renderHeaderRegion(
           { ...frameNode("HeaderLogo", "frame_logo", logoProps), logoDimensions: branding?.logoDimensions }, design,
           heights[h.logo_size], heights[frame.mobile.logo_size ?? h.logo_size],
         )
-      : renderLogoFallbackChip(adminPreview, siteSettingsHref);
+      : renderLogoFallbackChip(adminPreview, siteSettingsHref, effectiveTokens);
   const extras: string[] = [];
   if (h.tagline !== null && h.tagline.trim() !== "") {
     extras.push(`<p class="lg-frame-tagline">${escapeHtml(h.tagline)}</p>`);
@@ -1348,26 +1338,9 @@ function renderFooterV2(
   );
 }
 
-// Rework §8.8 (#11A), Appendix A-8: SUPERSEDES the old 10B admin-preview-only
-// "no logo" hint (which used to sit ALONGSIDE the still-bare site_name text
-// and only ever rendered when adminPreview was true — "so the live serve
-// shell is byte-identical"). Ground truth #11A found the bare-text fallback
-// itself to be the REAL, LIVE defect ("'cc' is the site's name" on an actual
-// page) — a data + fallback-presentation bug, not an admin-only cosmetic
-// gap — so the chip is now the UNCONDITIONAL floor-leg rendering (live AND
-// preview, ONE composition path, never a fork): deterministic per funnel/
-// site state, so the cached public shell stays byte-identical FOR A GIVEN
-// site regardless of who's viewing it — it simply now shows the honest
-// chip instead of the misleading bare name for a site with no resolvable
-// logo. The "Open Site settings" link stays admin-preview-only (mirrors the
-// retired hint's OWN invariant for that one affordance): a live visitor has
-// no reason or access to follow an admin link, and no concrete href is
-// contract/pack-pinned (studio-panels.html's own mock uses "#0") — so the
-// link renders ONLY when the caller supplies BOTH adminPreview and a real
-// siteSettingsHref (see RenderQuoteFrameInput's doc comment); no caller
-// wires siteSettingsHref today (out of this slice), so in practice the link
-// does not yet appear anywhere — the chip's verbatim text does, everywhere.
-function renderLogoFallbackChip(adminPreview: boolean, siteSettingsHref: string | null): string {
+// A5 reserves the §8.8 chip for admin previews on frames that follow the theme.
+function renderLogoFallbackChip(adminPreview: boolean, siteSettingsHref: string | null, effectiveTokens: EffectiveTokens): string {
+  if (!adminPreview && followTheme(effectiveTokens)) return "";
   const icon =
     `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">` +
     `<rect x="3" y="6" width="18" height="13" rx="2" stroke="#8A93A3" stroke-width="1.8"/>` +
@@ -1574,7 +1547,7 @@ export function renderQuoteFrame(input: RenderQuoteFrameInput): string {
     discV2Top +
     progressAt.top +
     aboveHeaderEls +
-    renderHeaderRegion(frame, design, branding, adminPreview, input.siteSettingsHref ?? null) +
+    renderHeaderRegion(frame, design, branding, adminPreview, input.siteSettingsHref ?? null, effectiveTokens) +
     progressAt.under_header +
     ctaUnderHeader +
     backAt.under_header_left +

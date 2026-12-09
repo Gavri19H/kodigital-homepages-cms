@@ -16,13 +16,42 @@ function automaticColor(ctx: VisualCtx, index: number, count: number): string {
   return `color-mix(in srgb, ${from}, ${ctx.color(tones[lower + 1]!)} ${100 * (point - lower)}%)`;
 }
 
+const wordWrap = {
+  whiteSpace: "normal", overflowWrap: "normal", wordBreak: "keep-all", hyphens: "none",
+  overflow: "hidden", textOverflow: "ellipsis",
+};
+
+function markerCaption(ctx: VisualCtx, raw: string, marker: string): string {
+  const label = ctx.text(raw);
+  const start = ctx.props.start;
+  // A picked start can have its own display format inside the authored label.
+  const picksStart = start && "var" in start && Object.entries(ctx.comp.dyn?.vars?.spans ?? {}).some(([key, span]) => {
+    const token = `{{v:${key}}}`;
+    return span.var === start.var && raw.includes(token) && /\p{N}/u.test(ctx.text(token));
+  });
+  if (picksStart) return label;
+
+  // A literal value can sit next to punctuation or a unit. Match whole numbers and words.
+  function tokens(text: string) {
+    const parts = text.match(/[+\u2212-]?\p{N}+(?:[.,]\p{N}+)*(?:[eE][+-]?\d+)?|[\p{L}\p{M}]+|\S/gu) ?? [];
+    return parts.map(part => {
+      const number = Number(part.replace("\u2212", "-"));
+      return Number.isFinite(number) ? number : part;
+    });
+  }
+  const labelTokens = tokens(label);
+  const markerTokens = tokens(marker);
+  const hasMarker = labelTokens.some((_, index) => markerTokens.every((token, i) => labelTokens[index + i] === token));
+  return hasMarker ? label : [label, marker].filter(Boolean).join(" ");
+}
+
 function drawMarker(ctx: VisualCtx, chart: HTMLElement, bar: HTMLElement, caption: string, target: number) {
   const pill = chart.appendChild(part("pill"));
   pill.textContent = caption;
   pill.dir = "auto";
   Object.assign(pill.style, {
     position: "relative", width: "max-content", maxWidth: "100%", boxSizing: "border-box",
-    overflowWrap: "anywhere", textAlign: "center", fontWeight: "700",
+    ...wordWrap, textAlign: "center", fontWeight: "700",
     backgroundColor: `var(--lg-dyn-ink-scale-fill,${ctx.color("fill")})`, color: "var(--lg-dyn-ink-on-scale-fill,inherit)",
     borderRadius: "var(--lg-radius-full)", padding: "var(--lg-space-xs) var(--lg-space-sm)",
     marginBottom: "var(--lg-space-xs)",
@@ -64,16 +93,23 @@ registerDrawer("scale", ctx => {
   const bounded = value === undefined ? undefined : Math.min(max, Math.max(min, value));
   const active = bounded === undefined ? -1 : zones.findIndex(zone => zone.upto > min && bounded <= zone.upto);
 
-  const chart = visualRoot(ctx.host).appendChild(part("chart"));
+  const root = visualRoot(ctx.host);
+  const chart = root.appendChild(part("chart"));
   chart.dir = "ltr";
   Object.assign(chart.style, {
     color: ctx.color("labels"), fontSize: "0.875em", lineHeight: "1.25", marginInline: "var(--lg-space-sm)",
   });
   const bar = part("bar");
   let frame: (t: number) => number = () => 0;
+  const count = props.fill.show === "number" ? root.querySelector<HTMLElement>("[data-lg-dyn-count]") : null;
+  // Keep the shared counter's formatted text available while the pill displays the same value.
+  if (count) count.style.display = "";
   if (value !== undefined) {
     const marker = ctx.format(value, scaleRef, undefined, String(Number(value.toFixed(1))));
-    frame = drawMarker(ctx, chart, bar, `${ctx.text(scale.you_label)} ${marker}`, percent(value));
+    frame = drawMarker(ctx, chart, bar, markerCaption(ctx, scale.you_label, marker), percent(value));
+    if (count && (!props.end || (ctx.value(props.end) === value && ctx.format(value, props.end) === marker))) {
+      count.style.display = "none";
+    }
   }
   chart.appendChild(bar);
   const track = ctx.color("track");
@@ -102,7 +138,7 @@ registerDrawer("scale", ctx => {
     label.dir = "auto";
     label.textContent = ctx.text(zone.label);
     Object.assign(label.style, {
-      width: `${right - left}%`, flex: "none", overflowWrap: "anywhere",
+      width: `${right - left}%`, flex: "none", ...(value === undefined ? { overflowWrap: "anywhere" } : wordWrap),
       opacity: index === active ? "1" : "0.55", fontWeight: index === active ? "700" : "400",
     });
     tick(Math.min(max, zone.upto), right, right === 100 ? props.max : undefined);
