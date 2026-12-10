@@ -354,5 +354,15 @@ export function packsFor(
   if (always.length > 0 && usesDynamic(config, themeDyn)) {
     for (const { pack } of always) first.add(pack);
   }
+  // The dynamic engine leaves Places address autocomplete (runtime/maps.ts) to
+  // l1-inputs, or to l1-maps when that pack is not served; presets.ts renders
+  // data-lg-maps only on these two question types. It joins the first list so
+  // every engine host (served page, studio preview) has it before boot wires
+  // the fields, exactly where the classic runtime does.
+  if (!first.has("l1-inputs") && !later.has("l1-inputs") && usesDynamic(config, themeDyn) &&
+    config.sections.some(section => [...componentsIn(section.components)]
+    .some(component => component.type === "AddressAutocompleteQuestion" || component.type === "ZIPInputQuestion"))) {
+    first.add("l1-maps");
+  }
   return { first: [...first], later: [...later].filter(pack => !first.has(pack)) };
 }
