@@ -1406,6 +1406,12 @@ function directlyOffersRecordSpacing(file: string, source: string): boolean {
     // L8a-44 names the field in the list of settings dropped on conversion to inline.
     source = source.replace(/(var labels = \{[^{}]*?)spacing: 'Spacing label'/, "$1");
   }
+  if (file === path.join(ADMIN_LEADGEN_DIR, "inspector", "spec", "screens-theme.ts")) {
+    // INT-M19 gate fix (L8b-19 f3e5b882 x L8a-INT6-1 512e23f5): the Part defaults Shapes "spacing"
+    // control id binds the funnel's INLINE scales.spacing (owner funnel-theme), not the record
+    // field. Only that exact id+inline binding is stripped; any record-spacing binding still counts.
+    source = source.replace(/\[shapes \+ "spacing"\]: inlineField\("scales\.spacing"/, "");
+  }
   // A quoted binding (including bracket access), a property assignment, or a key in a save patch.
   return /["'](?:record\.)?spacing["']/.test(source)
     || /\.\s*spacing\s*=(?!=)/.test(source)
