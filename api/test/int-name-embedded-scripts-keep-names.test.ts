@@ -22,7 +22,7 @@ async function bundled(entry: string): Promise<Record<string, any>> {
   const dir = mkdtempSync(join(tmpdir(), "int-name-"));
   try {
     const file = join(dir, "bundle.mjs");
-    writeFileSync(file, out.outputFiles[0].text);
+    writeFileSync(file, out.outputFiles[0]!.text);
     return await import(pathToFileURL(file).href);
   } finally {
     rmSync(dir, { recursive: true, force: true });
