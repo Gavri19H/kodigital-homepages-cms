@@ -269,6 +269,21 @@ describe("Product offers of the walk funnels", () => {
       const expected = clone(stored);
       apply(expected);
       expect(result).toEqual({ record: expected, changed: true });
+      // INT-M19 gate fix (4838fcd8 R2-2 + c00a53be R2-6 ruling): a real edit to an offer saved before the coupon rule
+      // (Walk PayPro's Black Friday sale items have no coupon ID) is refused with each item named and writes nothing;
+      // once those coupon IDs are entered, the edit saves only its path and the entered IDs.
+      type Lists = { kind: string; items: { provider_ref: string }[] }[];
+      const blank = (expected.price_lists as Lists).flatMap(list => list.kind === "sale" || list.kind === "extra" ? list.items.filter(item => !item.provider_ref.trim()) : []);
+      if (blank.length) {
+        const refused = await call(db, "PUT", "/api/admin/leadgen/dyn/l8/offers/" + id, result.record);
+        expect(refused.status, JSON.stringify(refused.json)).toBe(400);
+        expect(((refused.json as Fields).issues as { path: string }[]).every(issue => issue.path.endsWith(".provider_ref"))).toBe(true);
+        expect(((refused.json as Fields).issues as unknown[]).length).toBe(blank.length);
+        expect(await get(id)).toEqual(stored);
+        const entered = (doc: Fields) => (doc.price_lists as Lists).forEach(list => { if (list.kind === "sale" || list.kind === "extra") list.items.forEach((item, at) => { item.provider_ref ||= "coupon_" + at; }); });
+        entered(result.record);
+        entered(expected);
+      }
       const saved = await call(db, "PUT", "/api/admin/leadgen/dyn/l8/offers/" + id, result.record);
       expect(saved.status, JSON.stringify(saved.json)).toBe(200);
       reloaded?.(expected);
