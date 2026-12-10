@@ -319,7 +319,8 @@ const fieldScript = `
       if (f && f.mask) f.mask.pattern = raw;
       else newFormat({ mask: { pattern: raw } });
     }
-    function editMessage() { setMessage(message.value); }
+    // As the legacy mask editor: the saved message carries no surrounding spaces.
+    function editMessage() { setMessage(message.value.trim()); }
     // A single pair of listeners follows the current draft across repopulation.
     if (!custom.p03Forward) { inputEvents(custom, function () { custom.p03Edit(); }); custom.p03Forward = true; }
     if (!message.p03Forward) { inputEvents(message, function () { message.p03Edit(); }); message.p03Forward = true; }

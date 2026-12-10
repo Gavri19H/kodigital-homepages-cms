@@ -1,35 +1,31 @@
 import { runInNewContext } from "node:vm";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import * as specs from "../src/admin/leadgen/inspector/spec";
+import { afterAll, expect, it, vi } from "vitest";
+import { SPEC_FILES } from "../src/admin/leadgen/inspector/spec";
 import { inspectorWidgets } from "../src/admin/leadgen/inspector/widgets";
+import { IDS as P03_WIDGETS } from "../src/admin/leadgen/inspector/widgets/r6/p03-ids";
 import { renderSectionStudio, SECTION_STUDIO_SCRIPT, type StudioSectionView } from "../src/admin/leadgen/ui-section-studio";
 import {
   LEADGEN_PHONE_MASK_ERROR, validateSectionContent, type LeadgenComponentNode, type LeadgenSectionContent,
 } from "../src/public/leadgen/components/content-schema";
 import { renderComponent } from "../src/public/leadgen/components/presets";
 import { defaultFunnelDesign } from "../src/public/leadgen/designs/default-funnel/tokens";
+import { ensureDynamicRegistered } from "../src/public/leadgen/dynamic";
 import phoneFixture from "./fixtures/leadgen-rework/phone-mask.json";
 import { miniDocument } from "./helpers/mini-dom";
 
 const typingPattern = "part-phone/content/typing-pattern";
+const customPattern = "part-phone/content/custom-pattern";
+const wrongMessage = "part-phone/content/if-the-answer-is-wrong-say";
 const blockSelector = "[data-content-phoneformat-block]";
 const savedMessage = "Include all the digits in your callback number.";
 // An untouched mask must retain its saved key order. Studio authors pattern first on an edit.
 const usFormat = { mask: { message: savedMessage, pattern: "(3) 3-4" } };
 
-beforeAll(() => {
-  // Isolate the legacy Studio mask widget. P03 exercises the current catalogue binding on the same stored formats.
-  vi.spyOn(specs, "SPEC_FILES", "get").mockReturnValue([...specs.SPEC_FILES, {
-    lane: "3", entries: ["part-phone"], pending: [], bindings: {
-      [typingPattern]: {
-        kind: "widget", widget: "phone", owns: ["props.phone_format"],
-        covers: [typingPattern, "part-phone/content/custom-pattern", "part-phone/content/if-the-answer-is-wrong-say"],
-      },
-    },
-  }]);
-  vi.spyOn(specs, "TYPE_MAPS", "get").mockReturnValue([{ PhoneInputQuestion: "part-phone" }, ...specs.TYPE_MAPS]);
-});
-afterAll(() => { vi.restoreAllMocks(); });
+// RULING C-21: no SPEC_FILES / TYPE_MAPS mock. The Studio opens the Phone with the real catalogue binding of
+// "Typing pattern" — P03's r6-p03 widget (mode phone) — exactly as an operator sees it.
+vi.hoisted(() => vi.stubGlobal("__LG_DYN_LANES_OFF__", false));
+afterAll(() => vi.unstubAllGlobals());
+ensureDynamicRegistered();
 
 function sectionWithFormat(format: unknown): LeadgenSectionContent {
   const content = structuredClone(phoneFixture) as LeadgenSectionContent;
@@ -56,7 +52,6 @@ function openPhone(content: LeadgenSectionContent) {
     status: "ok", publishable: true, required_fields_total: 1, required_mapped_total: 1, required_missing_total: 0,
   }, "", false, 0, false, [], { sectionPublicId: view.public_id, quoteId: null, live: true });
   const document = miniDocument(html + `<script id="lg-section-data" type="application/json">${JSON.stringify(view)}</script>`);
-  const block = document.querySelector(`[data-insp-legacy] ${blockSelector}`)!;
   const afterModelChange = vi.fn();
 
   // Run the served bootstrap, mask editor, listeners and section serializer in the same Studio scope.
@@ -77,22 +72,39 @@ function openPhone(content: LeadgenSectionContent) {
     "}());",
   ].join("\n"), {
     document, window: {}, afterModelChange, selectComponent() {}, deleteSelectedWithUndo() {}, computeIssues() {},
+    // The dyn editor widgets read their funnel lists through the admin API; none is needed for the phone format.
+    fetch: vi.fn(async () => ({ ok: true, json: async () => ({}) })), URL, URLSearchParams,
   }) as {
     collect(): { changed: boolean; record: LeadgenComponentNode };
     collectSection(): { content_json: string };
   };
 
-  const slot = document.querySelector(`[data-insp-control="${typingPattern}"] [data-insp-widget-slot="phone"]`)!;
-  expect(block.parentNode).toBe(slot);
+  const slot = document.querySelector(`[data-insp-control="${typingPattern}"] [data-insp-widget-slot="${P03_WIDGETS[0]}"]`)!;
+  expect(slot).toBeTruthy();
+  expect(document.querySelector(`[data-insp-control="${typingPattern}"] [data-insp-widget-slot="phone"]`)).toBeNull();
   expect(slot.closest('[data-insp-entry="part-phone"]')!.hidden).toBe(false);
-  expect(block.hidden).toBe(false);
+  const row = (id: string) => document.querySelector(`[data-insp-control="${id}"]`)!;
   return {
-    ...editor, afterModelChange, block,
-    pattern: block.querySelector("[data-phone-mask-pattern]")!,
-    preview: block.querySelector("[data-phone-mask-preview]")!,
-    message: block.querySelector("[data-phone-mask-message]")!,
+    ...editor, afterModelChange, slot,
+    chips: () => slot.querySelectorAll("button[data-pattern]"),
+    chip: (pattern: string) => slot.querySelector(`button[data-pattern="${pattern}"]`)!,
+    pressed: () => slot.querySelectorAll('button[data-pattern][aria-pressed="true"]').map(chip => chip.getAttribute("data-pattern")),
+    pattern: row(customPattern).querySelector("input")!,
+    preview: row(customPattern).querySelector("[data-p03-mask-preview]")!,
+    message: row(wrongMessage).querySelector("input")!,
   };
 }
+
+it("binds Typing pattern to P03's real widget, which owns the phone format and its message", () => {
+  const files = SPEC_FILES.filter(file => file.entries.includes("part-phone"));
+  expect(files).toHaveLength(1);
+  const questionSpec = files[0]!;
+  expect(questionSpec.bindings[typingPattern]).toEqual({
+    kind: "widget", widget: P03_WIDGETS[0], owns: ["props.phone_format", "props.error_text"], config: { mode: "phone" },
+    covers: [typingPattern, customPattern, wrongMessage],
+  });
+  expect(questionSpec.pending).not.toContain(typingPattern);
+});
 
 it("registers the Studio mask editor with ownership limited to props.phone_format", () => {
   expect(inspectorWidgets().find(widget => widget.id === "phone")).toEqual({
@@ -104,17 +116,20 @@ it("registers the Studio mask editor with ownership limited to props.phone_forma
 });
 
 it.each([
-  ["US mask with an authored message", usFormat, "(3) 3-4", "(___) ___-____", savedMessage],
-  ["NANP preset", "nanp", "", "", ""],
-  ["international preset", "e164_intl", "", "", ""],
-  ["Israel preset", "il", "", "", ""],
-  ["legacy custom rule", { custom: { regex: "^[0-9]{7}$", message: "Seven digits, please." } }, "", "", ""],
-  ["absent format", undefined, "", "", ""],
-] as const)("preserves the exact saved JSON for an untouched %s", (_name, format, pattern, preview, message) => {
+  ["US mask with an authored message", usFormat, "nanp", "(3) 3-4", "(___) ___-____", savedMessage],
+  ["NANP preset", "nanp", "nanp", "", "", ""],
+  ["international preset", "e164_intl", "e164_intl", "", "", ""],
+  ["Israel preset", "il", "il", "", "", ""],
+  ["legacy custom rule", { custom: { regex: "^[0-9]{7}$", message: "Seven digits, please." } }, "custom", "",
+    "Saved custom rule: ^[0-9]{7}$", "Seven digits, please."],
+  ["absent format", undefined, "nanp", "", "", ""],
+] as const)("preserves the exact saved JSON for an untouched %s", (_name, format, chip, pattern, preview, message) => {
   const content = sectionWithFormat(format);
   const before = JSON.stringify(content);
   const originalPhone = JSON.stringify(content.components[0]);
   const ui = openPhone(content);
+  expect(ui.chips().map(button => button.getAttribute("data-pattern"))).toEqual(["nanp", "seven_digits", "e164_intl", "il", "custom"]);
+  expect(ui.pressed()).toEqual([chip]);
   expect([ui.pattern.value, ui.preview.textContent, ui.message.value]).toEqual([pattern, preview, message]);
   const result = ui.collect();
   expect(result.changed).toBe(false);
@@ -125,9 +140,8 @@ it.each([
 
 it("saves only the 7-digit chip's mask and renders its scaffold for the visitor", () => {
   const ui = openPhone(sectionWithFormat(usFormat));
-  expect(ui.block.querySelectorAll("[data-phone-mask-chip]").map(chip => chip.getAttribute("data-phone-mask-chip")))
-    .toEqual(["(3) 3-4", "3-4"]);
-  ui.block.querySelector('[data-phone-mask-chip="3-4"]')!.click();
+  ui.chip("seven_digits").click();
+  expect(ui.pressed()).toEqual(["seven_digits"]);
   expect(ui.pattern.value).toBe("3-4");
   expect(ui.preview.textContent).toBe("___-____");
   const json = ui.collectSection().content_json;
@@ -140,8 +154,11 @@ it("saves only the 7-digit chip's mask and renders its scaffold for the visitor"
   expect(input.getAttribute("data-lg-mask-digits")).toBe("7");
 });
 
-it("previews and collects a custom pattern and message typed into the moved inputs", () => {
+it("previews and collects a custom pattern and message typed into the covered rows", () => {
   const ui = openPhone(sectionWithFormat("il"));
+  expect(ui.pattern.disabled).toBe(true);
+  ui.chip("custom").click();
+  expect(ui.pattern.disabled).toBe(false);
   ui.pattern.value = "2/3/4";
   ui.pattern.fire("input");
   expect(ui.preview.textContent).toBe("__/___/____");
@@ -150,19 +167,27 @@ it("previews and collects a custom pattern and message typed into the moved inpu
   const expected = sectionWithFormat({ mask: { pattern: "2/3/4", message: "Enter nine digits." } });
   expect(ui.collect()).toEqual({ changed: true, record: expected.components[0] });
   expect(ui.collectSection().content_json).toBe(JSON.stringify(expected));
+  expect(validateSectionContent(expected).errors).toEqual([]);
 });
 
-it("keeps the saved mask on invalid input and deletes phone_format on an intentional clear", () => {
+it("keeps the saved mask on invalid input and drops phone_format on an intentional clear, keeping its message", () => {
   const content = sectionWithFormat(usFormat);
   const ui = openPhone(content);
+  ui.chip("custom").click();
+  expect(ui.pattern.value).toBe("(3) 3-4");
   ui.pattern.value = "0-4";
   ui.pattern.fire("input");
-  const error = ui.block.querySelector("[data-phone-mask-error]")!;
-  expect(error.hidden).toBe(false);
-  expect(error.textContent).toBe(LEADGEN_PHONE_MASK_ERROR);
-  expect(ui.collectSection().content_json).toBe(JSON.stringify(content));
+  expect(ui.preview.textContent).toBe(LEADGEN_PHONE_MASK_ERROR);
+  // P03 refuses the save with the mask error (the operator sees it); the saved mask is never overwritten.
+  expect(() => ui.collectSection()).toThrow(LEADGEN_PHONE_MASK_ERROR);
+  expect(JSON.stringify(content)).toBe(JSON.stringify(sectionWithFormat(usFormat)));
   ui.pattern.value = "";
   ui.pattern.fire("change");
-  expect(error.hidden).toBe(true);
-  expect(ui.collectSection().content_json).toBe(JSON.stringify(sectionWithFormat(undefined)));
+  expect(ui.preview.textContent).toBe("");
+  // P03 keeps "If the answer is wrong, say" when the pattern goes: the message moves to props.error_text.
+  const cleared = sectionWithFormat(undefined);
+  cleared.components[0]!.props!.error_text = savedMessage;
+  const json = ui.collectSection().content_json;
+  expect(json).toBe(JSON.stringify(cleared));
+  expect(validateSectionContent(JSON.parse(json)).errors).toEqual([]);
 });
