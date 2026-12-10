@@ -69,6 +69,9 @@ export interface BindingTarget {
   row?: number;
 }
 
+/** WC-4: a settings object stored whole around a first write beneath it. A list nests them, outermost first. */
+export interface ParentSeed { path: string; value: unknown }
+
 export interface ScalarBinding extends BindingTarget {
   kind: "scalar";
   owner: Owner;
@@ -97,7 +100,7 @@ export interface ScalarBinding extends BindingTarget {
   clears?: Readonly<Record<string, readonly string[]>>;
   /** WC-4: an optional settings object the validator requires whole. A write under an absent `path` first stores
    *  `value` there (l6/visual-model.ts:437–447: an older Visual can omit props.scale). */
-  parent?: { path: string; value: unknown };
+  parent?: ParentSeed | readonly ParentSeed[];
 }
 
 export type WidgetId = string;

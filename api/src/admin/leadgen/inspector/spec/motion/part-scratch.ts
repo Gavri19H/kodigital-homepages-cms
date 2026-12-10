@@ -71,7 +71,7 @@ export const part: EntrySpecPart = {
     [`${entry}/style/more-placement/side-by-side-with-the-next-part`]: "NEEDS: a placement action that puts both neighbouring parts in the same row.",
     [`${entry}/style/look-for-the-whole-funnel`]: "NEEDS: a Scratch card destination in FUNNEL_DEFAULT_TARGETS.",
     [`${entry}/animation/celebrate-on-reveal`]: "NEEDS: a stored Stars choice. The confetti field accepts only a boolean.",
-    [`${entry}/action/when-revealed`]: "NEEDS: L6a-24 (K6a-42) and an action picker that keeps the destination with the action and handles the existing pop-up field.",
+    [`${entry}/action/when-revealed`]: "NEEDS: a multi-pick action editor. K6a-42 stores Continue, price list and go-to-screen in props.dyn.scratch.on_reveal (l3/options.ts:110,1166) while Open a pop-up stays props.dyn.scratch.popup, and the screen and price-list destinations need their pickers.",
     [`${entry}/action/price-list`]: "NEEDS: L6a-24 (K6a-42) and the selected funnel's price-list picker.",
     [`${entry}/action/pop-up`]: "NEEDS: the quote's pop-up picker from dynamic/l3/container.ts:515–553. It supplies section IDs for scratch.popup.",
     [`${entry}/action/events-it-sends`]: "NEEDS: a link to the selected quote's Event plan in its Connectors tab.",

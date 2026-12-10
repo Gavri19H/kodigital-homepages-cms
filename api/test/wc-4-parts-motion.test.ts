@@ -613,7 +613,8 @@ describe("Line chart fields on a Visual without a line (WC-4m)", () => {
     const cases = [
       ["content/points-on-the-line", 6], ["content/labels-on-the-points", "Every point"], ["style/line-shape", "Straight"],
       ["style/fill-under-the-line", true], ["style/colour-changes-from-start-to-end", true],
-      ["content/runs-across", "From today to a date"],
+      ["content/runs-across", "From today to a date"], ["content/callout-on-a-point", "Last point"],
+      ["content/zone-after-a-point", "After the last point"], ["content/callout-text", "Goal"], ["content/zone-label", "Maintain"],
     ] as const;
     for (const [suffix, input] of cases) {
       const node = lineless();

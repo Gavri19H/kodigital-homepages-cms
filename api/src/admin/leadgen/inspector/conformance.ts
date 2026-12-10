@@ -182,9 +182,10 @@ function expectedSelection<T extends Fields>(record: T, paths: readonly string[]
       writes.push(cleared);
     }
   }
-  const parent = binding?.parent && resolveRowPath(edited, binding.parent.path, row);
-  if (value !== undefined && parent && path.startsWith(parent + ".") && readPath(edited, parent) === undefined) {
-    edited = withValue(edited, parent, structuredClone(binding!.parent!.value));
+  for (const seed of binding?.parent === undefined ? [] : [binding.parent].flat()) {
+    const parent = resolveRowPath(edited, seed.path, row);
+    if (value === undefined || !parent || !path.startsWith(parent + ".") || readPath(edited, parent) !== undefined) continue;
+    edited = withValue(edited, parent, structuredClone(seed.value));
     writes.push(parent);
   }
   if (value !== undefined && JSON.stringify(readPath(edited, path)) !== JSON.stringify(value)) {

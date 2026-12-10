@@ -213,10 +213,12 @@ function collectEdits(
       });
     }
     if (value !== undefined && binding.parent) {
-      var parentPath = stored.path(binding.parent.path, scalarRow);
-      if (parentPath !== undefined && destination.indexOf(parentPath + ".") === 0 && stored.read(working, parentPath) === undefined) {
-        stored.edit(id, parentPath, binding.parent.value);
-      }
+      ([] as { path: string; value: unknown }[]).concat(binding.parent).forEach(function (seed) {
+        var parentPath = stored.path(seed.path, scalarRow);
+        if (parentPath !== undefined && destination.indexOf(parentPath + ".") === 0 && stored.read(working, parentPath) === undefined) {
+          stored.edit(id, parentPath, seed.value);
+        }
+      });
     }
     if (value !== undefined) stored.edit(id, destination, value);
   });

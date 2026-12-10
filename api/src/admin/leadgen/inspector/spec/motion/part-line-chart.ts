@@ -63,7 +63,7 @@ function anchor(object: "callout" | "zone", key: "point" | "after", text: "text"
       valueMap: [{ option: last, stored: "end" }, { option: numbered, stored: 0 }],
     }),
     clears: { Off: [path] },
-    parent: { path, value: { [key]: "end", [text]: "" } },
+    parent: [line, { path, value: { [key]: "end", [text]: "" } }],
   };
 }
 const calloutPoint = entry + "/content/callout-on-a-point";
@@ -74,7 +74,7 @@ function annotationText(object: "callout" | "zone", key: "point" | "after", text
   const path = "props.line." + object;
   return {
     ...existing(path + "." + text, { showIf: hasShape }),
-    parent: { path, value: { [key]: "end", [text]: "" } },
+    parent: [line, { path, value: { [key]: "end", [text]: "" } }],
   };
 }
 const endpointColours = "NEEDS: separate theme-role overrides for the two gradient stops. The drawer uses the chart theme's bad and good colours.";
