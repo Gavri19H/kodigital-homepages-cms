@@ -2858,6 +2858,28 @@ function validateNewFieldProps(
   push: (code: SectionContentErrorCode, path: string, message: string) => void,
   warn: (code: SectionContentErrorCode, path: string, message: string) => void,
 ): void {
+  if (type === "LogoStrip" && props.logos !== undefined) {
+    if (!Array.isArray(props.logos)) {
+      push("invalid_field_prop", base + ".props.logos", "Enter a list of logos.");
+    } else {
+      props.logos.forEach((row, index) => {
+        const path = base + ".props.logos[" + index + "]";
+        // Existing native strips can contain rooted URLs and pending media references.
+        if (!isRecord(row) || typeof row.mediaId !== "string") {
+          push("invalid_field_prop", path + ".mediaId", "Choose a logo from Upload or Library.");
+        } else if (row.alt !== undefined && typeof row.alt !== "string") {
+          push("invalid_field_prop", path + ".alt", "Enter a logo description.");
+        }
+      });
+    }
+  }
+  const keptTextFields = type === "SuccessState" ? ["heading", "message"]
+    : type === "SecureFormBadge" || type === "ValidationError" ? ["text"] : [];
+  for (const key of keptTextFields) {
+    if (props[key] !== undefined && typeof props[key] !== "string") {
+      push("invalid_field_prop", base + ".props." + key, "Enter text or clear the field.");
+    }
+  }
   // label / helper / error_text (§8.3 Basics/Answer-format groups): plain
   // optional strings, valid on any node (the Content tab reuses them wherever
   // a field selection shows Basics/Answer-format controls).

@@ -358,7 +358,7 @@ function compareSpans(value: unknown, used: Set<string>, report: Report, hasRows
   return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
-export const compareOption = optionGroup<CompareOptions>(
+export const compareOption = { ...optionGroup<CompareOptions>(
   "compare", "l3-compare", L3_IMAGE_TYPES,
   ["right", ...compareTexts, ...compareChips, "gradient", "spans", "start", "rows_under_pictures", "shape", "handle_colour", "handle_hint", "look"],
   (fields, report, node) => {
@@ -415,7 +415,10 @@ export const compareOption = optionGroup<CompareOptions>(
     }
     return projected;
   },
-);
+), valuePacks(value: unknown) {
+  return isRecord(value) && isRecord(value.spans) && Object.values(value.spans).some(span => isRecord(span) && !!span.format)
+    ? ["l1"] : [];
+} } satisfies DynOptionGroupDef;
 
 const slideFields = [
   "nav", "peek", "autoplay_s", "labels", "continue_through", "last_label", "times", "transition", "transition_s", "scroll_s",
@@ -800,9 +803,13 @@ const cardColourOption: DynOptionGroupDef = {
     const { colour } = options;
     if (options.strength === "solid") {
       const text = options.text ?? (LIGHT_CARD_ROLES.has(colour) ? "text_primary" : "button_primary_text");
-      return { style: `background:var(--lg-dyn-role-${colour});border-color:var(--lg-dyn-role-${colour});color:var(--lg-dyn-role-${text})` };
+      // C-11: a Text soft box inside this card is a light tint of the card background over the solid colour.
+      return { style: `background:var(--lg-dyn-role-${colour});border-color:var(--lg-dyn-role-${colour});color:var(--lg-dyn-role-${text})`
+        + `;--lg-text-box-tint:var(--lg-dyn-role-card_background,#fff);--lg-text-box-base:var(--lg-dyn-role-${colour})` };
     }
-    return { style: `background:${cardTint(colour, CARD_TINT_FILL)};border-color:${cardTint(colour, CARD_TINT_BORDER)}` };
+    // C-11: a Text soft box inside this card tints with the card's colour over the card's own fill.
+    return { style: `background:${cardTint(colour, CARD_TINT_FILL)};border-color:${cardTint(colour, CARD_TINT_BORDER)}`
+      + `;--lg-text-box-tint:var(--lg-dyn-role-${colour},transparent);--lg-text-box-base:${cardTint(colour, CARD_TINT_FILL)}` };
   },
 };
 
@@ -916,9 +923,11 @@ const textLookOption: DynOptionGroupDef = {
         "background:var(--lg-dyn-role-brand_primary);color:var(--lg-dyn-role-button_primary_text);" +
         "padding:var(--lg-space-sm) var(--lg-space-md);border-radius:var(--lg-radius-md)");
     }
-    // L6a-30 K6a-05 / K6a-06: the Card colour tint (Brand role) box, Box or Pill.
+    // L6a-30 K6a-05 / K6a-06, C-11: the enclosing Card part's colour as a light tint (Brand when not inside a coloured
+    // Card; same computed colour as before there), Box or Pill.
     if (options?.background === "soft_box_theme_colour") {
-      styles.push(`background:${cardTint("brand_primary", CARD_TINT_FILL)};`
+      styles.push("background:color-mix(in srgb,var(--lg-text-box-tint,var(--lg-dyn-role-brand_primary,transparent)) "
+        + `${CARD_TINT_FILL}%,var(--lg-text-box-base,var(--lg-dyn-role-card_background,#fff)));`
         + `border-radius:var(--lg-radius-${options.box_shape === "pill" ? "full" : "md"});padding:var(--lg-space-sm) var(--lg-space-md)`);
     }
     if (options?.look === "small_caps") styles.push("font-variant-caps:all-small-caps;font-weight:600;letter-spacing:.1em");

@@ -311,7 +311,10 @@ it("keeps unsupported choices pending when saving their stored shapes would fail
     expect(ALL_KEYS.find(def => def.id === key)).toMatchObject({ record: "part", path: `props.dyn.${group}.${field}`, backs: [id] });
     const candidate = { ...node, props: { ...node.props, dyn: { [group]: { [field]: value } } } };
     const problems = validateSectionContent({ components: [candidate] }).errors;
-    if (problems.some(problem => problem.path.startsWith(`components[0].props.dyn.${group}`))) {
+    if (id === "part-text/style/box-shape") {
+      expect(problems.some(problem => problem.path.startsWith(`components[0].props.dyn.${group}`))).toBe(true);
+      expect(spec.pending).not.toContain(id);
+    } else if (problems.some(problem => problem.path.startsWith(`components[0].props.dyn.${group}`))) {
       expect(spec.pending, id).toContain(id);
     }
   }
