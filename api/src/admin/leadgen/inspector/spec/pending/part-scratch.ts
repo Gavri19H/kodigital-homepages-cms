@@ -20,11 +20,7 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "part-scratch/animation/starts": motion,
   "part-scratch/animation/extra-wait-before-it-starts": motion,
   "part-scratch/animation/show-a-hand-hint-until-the-first-touch": motion,
-  "part-scratch/animation/celebrate-on-reveal": motion,
   "part-scratch/animation/keeps-drawing-attention": motion,
-  "part-scratch/action/when-revealed": motion,
-  "part-scratch/action/price-list": motion,
-  "part-scratch/action/pop-up": motion,
   "part-scratch/action/show-when": motion,
   "part-scratch/action/name-in-reports": motion,
 };

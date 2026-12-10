@@ -5,7 +5,7 @@ import type { DynIssue } from "../registry";
 export interface StorySlide {
   picture?: string;
   text: string;
-  time: number;
+  time?: number;
 }
 
 export interface StoryProps {
@@ -87,10 +87,12 @@ export function readStoryProps(props: unknown, issues?: DynIssue[]): StoryProps 
     const validText = typeof text === "string" && text.trim() !== "" && [...text].length <= 500;
     const time = SLIDE_TIMES.find(value => value === row.time);
     if (!validText) issue(path + ".text", `${label} needs text of up to 500 characters.`);
-    if (time === undefined) issue(path + ".time", `Choose how long ${label} stays from the list.`);
+    if (time === undefined && (Object.hasOwn(row, "time") || !validText)) issue(path + ".time", `Choose how long ${label} stays from the list.`);
     const slidePicture = isPictureKey(picture) ? picture : undefined;
     if (Object.hasOwn(row, "picture") && !slidePicture) issue(path + ".picture", `Choose a picture for ${label} from the media library.`);
-    if (validText && time !== undefined) result.slides.push(slidePicture ? { text, time, picture: slidePicture } : { text, time });
+    if (validText && (time !== undefined || !Object.hasOwn(row, "time"))) {
+      result.slides.push({ text, ...(time !== undefined && { time }), ...(slidePicture && { picture: slidePicture }) });
+    }
   }
   return result;
 }

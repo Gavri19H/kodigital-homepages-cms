@@ -3,6 +3,8 @@ import { registerDynComponent, type DynIssue } from "../registry";
 import { partRule } from "../shared/part-rule";
 import { readPlanStagesProps } from "./model";
 import { renderPlanStages } from "./render";
+import { inPlainMediaScope } from "../../../templates/responsive-img";
+import { planStageOptions } from "../r6-p08/stages";
 
 export function register(): void {
   registerDynComponent({
@@ -18,7 +20,7 @@ export function register(): void {
       return { props: readPlanStagesProps(node.props), ...partRule(node) };
     },
     renderServer(node) {
-      return renderPlanStages(readPlanStagesProps(node.props));
+      return renderPlanStages(readPlanStagesProps(node.props), planStageOptions(node), inPlainMediaScope());
     },
   });
   registerDynLibraryTile({
