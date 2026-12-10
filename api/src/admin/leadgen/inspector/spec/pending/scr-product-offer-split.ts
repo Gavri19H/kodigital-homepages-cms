@@ -20,6 +20,5 @@ export const ROWS: Readonly<Record<ControlId, string>> = {
   "scr-product-offer-split/try-a-visitor/visitor-key": offerScreens,
   "scr-product-offer-split/try-a-visitor/try": offerScreens,
   "scr-product-offer-split/try-a-visitor/result": offerScreens,
-  "scr-product-offer-split/try-a-visitor/why-this-offer-step-by-step": offerScreens,
   "scr-product-offer-split/used-by/checkouts-using-this-split": offerScreens,
 };

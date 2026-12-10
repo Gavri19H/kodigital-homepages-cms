@@ -1,5 +1,6 @@
 import { CATALOGUE } from "../../catalogue.generated";
 import type { ScalarBinding, WidgetBinding } from "../../types";
+import { P17_ACTIONS, P17_APPLE_PAY_WIDGET, P17_FIELD_WIDGET, P17_PROVIDERS } from "../../widgets/r6/p17-ids";
 import { controlId, type EntrySpecPart } from "./shared";
 
 const entry = "scr-product-offer";
@@ -104,19 +105,23 @@ export const part: EntrySpecPart = {
       keys("Publishable key"), keys("Secret key"), keys("App internal key"), keys("ID check"),
       keys("Check every ID with Stripe, PayPro and the app"),
     ]),
+
+    // P17. GET /dyn/l8/offers/:id returns split[].offers and split[].gaps (offers-handlers.ts:91–102). Read only.
+    [prices("Other offers in the same traffic split")]: { kind: "readonly", source: "usage",
+      describe: P17_PROVIDERS.productPeers },
+    // The Apple Pay page's own form, embedded: GET/PUT /dyn/l10/site-files (l10/apple-pay.ts). It saves itself
+    // (Save file), like the key vault above; the offer record is never written.
+    [domain("Sites")]: { kind: "widget", widget: P17_APPLE_PAY_WIDGET, owner: "offer", owns: [],
+      covers: [domain("Sites"), domain("Serve on this site"), domain("File text from Stripe"), domain("")] },
+    // Vault key names do not depend on the mode (productOfferKeyName). The keys card follows the saved mode, so this
+    // picker shows it and a pick goes through Plans › Mode (the one stored field).
+    [keys("Keys for")]: { kind: "widget", widget: P17_FIELD_WIDGET, owner: "offer", owns: [], covers: [keys("Keys for")],
+      config: { path: "mode", options: ["Test", "Live"], stored: ["test", "live"], via: plans("Mode") } },
+    // GET /dyn/l8/offers/:id/ready rows (check, ok, detail). Read only.
+    [keys("Ready to go live?")]: { kind: "readonly", source: "check", describe: P17_PROVIDERS.productReady },
+    // POST /dyn/l8/test-link { quote, mark: true, force } for the open funnel (or a funnel using this offer); Copy copies it.
+    [keys("Force this offer")]: { kind: "action", action: P17_ACTIONS.productForce },
+    [keys("Test link")]: { kind: "readonly", source: "computed", describe: P17_PROVIDERS.productTestLink },
   },
-  pendingReasons: {
-    // GET /dyn/l8/offers/:id supplies split[].offers and split[].gaps (offers-handlers.ts:91–102).
-    [prices("Other offers in the same traffic split")]: "NEEDS: product-offer split rows provider for peers and missing price lists",
-    // The site form and its PUT live on the separate Apple Pay page (l10/apple-pay.ts:80–97,121).
-    ...Object.fromEntries(["Sites", "Serve on this site", "File text from Stripe", ""].map(label => [
-      domain(label), "NEEDS: embed the Apple Pay site-file editor on Product offer",
-    ])),
-    [keys("Keys for")]: "NEEDS: key-mode picker on Product offer (the vault card displays the saved offer mode)",
-    // Each verdict is one catalogue control. The email row is inside the readiness list.
-    [keys("Ready to go live?")]: "NEEDS: L1-23 merge",
-    // The existing maker reads the parent quote and writes its returned URL on the Flow tab (l12/flow-tab.ts:473–481).
-    [keys("Force this offer")]: "NEEDS: product-offer action to make and copy a forced test link for a selected quote",
-    [keys("Test link")]: "NEEDS: product-offer result from the selected quote's test-link action",
-  },
+  pendingReasons: {},
 };

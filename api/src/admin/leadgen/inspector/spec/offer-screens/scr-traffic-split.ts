@@ -1,5 +1,6 @@
 import { CATALOGUE } from "../../catalogue.generated";
 import type { ReadOnlyBinding, ScalarBinding, WidgetBinding } from "../../types";
+import { P17_FIELD_WIDGET, P17_PROVIDERS, P17_VISITOR_WIDGET } from "../../widgets/r6/p17-ids";
 import { controlId, type EntrySpecPart } from "./shared";
 
 const entry = "scr-traffic-split";
@@ -48,6 +49,13 @@ function readout(describe: string, source: ReadOnlyBinding["source"] = "computed
 
 function auctionField(path: string, options: Pick<ScalarBinding, "valueMap" | "absentOption" | "number"> = {}): ScalarBinding {
   return { kind: "scalar", owner: "offer", path, key: "existing:leadgen_auctions." + path, ...options };
+}
+function cardCopy(label: string, path: string, map?: Record<string, string>): Record<string, WidgetBinding> {
+  const id = card(label);
+  return { [id]: {
+    kind: "widget", widget: P17_FIELD_WIDGET, owner: "offer", owns: [path], covers: [id],
+    config: map ? { path, options: Object.keys(map), stored: Object.values(map) } : { path },
+  } };
 }
 function choices(values: Record<string, string>) {
   return Object.entries(values).map(([option, stored]) => ({ option, stored }));
@@ -170,6 +178,21 @@ export const part: EntrySpecPart = {
     [reports("Time range")]: readout("auction-analytics-range"),
     [reports("Numbers")]: readout("auction-analytics"),
 
+    // P17. GET/PUT /banner (auctions-handlers.ts): mode is a leadgen_auction_banners column, the copy fields are
+    // leaves of banner_config_json. Each control owns one path of the banner record and collects only when changed.
+    ...cardCopy("Cards made", "mode", { "By hand": "manual", "From the partner’s reply": "automatic" }),
+    ...cardCopy("Headline", "banner_config_json.headline"),
+    ...cardCopy("Subheadline", "banner_config_json.subheadline"),
+    ...cardCopy("Logo link", "banner_config_json.logo"),
+    ...cardCopy("Small print", "banner_config_json.legal"),
+    ...cardCopy("Button text", "banner_config_json.cta"),
+    ...cardCopy("Top card badge", "banner_config_json.badge"),
+    // GET /auctions/:id/offers (cap_today), /buckets and /rules?share= (waterfall tiers), read only. No owner: the provider
+    // reads the open record (the split on its own page; on the Studio host, the funnels' split).
+    [offers("Shares and caps at a glance")]: { kind: "readonly", source: "usage", describe: P17_PROVIDERS.splitSharesCaps },
+    // The fact table edits only the transient POST /simulate context (#lg-sim-context), never the split.
+    [visitor("Visitor")]: { kind: "widget", widget: P17_VISITOR_WIDGET, owner: "offer", owns: [], covers: [visitor("Visitor")] },
+
     // The widget moves one element. The toolbar (including Dates) and the table
     // card share a parent on the list page (ui-auctions.ts:322,417–425).
     ...block(":has(> .toolbar > .toolbar-filters):has(> .card .leadgen-auctions-list)", [],
@@ -177,25 +200,5 @@ export const part: EntrySpecPart = {
     // Keep Back with the form whose submit handler sends the create body (ui-auctions.ts:751,757,807).
     ...block(":has(> .lg-editor-head):has(> .card > #lg-auction-new-form)", [], newSplit("New split buttons")),
   },
-  pendingReasons: {
-    // checkSplitField checks the auction settings. PUT /banner separately validates
-    // the banner mode and the individual leaves of banner_config_json.
-    ...Object.fromEntries(["Cards made", "Headline", "Subheadline", "Logo link", "Small print", "Button text", "Top card badge"]
-      .map(label => [card(label), "NEEDS: check 4 for the traffic split's PUT /banner fields"])),
-    [offers("Shares and caps at a glance")]: "NEEDS: per-offer readout joining share and waterfall positions to the L9b-23 cap counts",
-    [visitor("Visitor")]: "NEEDS: simulator visitor-fact table synchronized with #lg-sim-context",
-  },
+  pendingReasons: {},
 };
-
-/* Banner bindings awaiting the /banner validator (db-types.ts:841,949).
-  // GET/PUT /banner exposes mode from leadgen_auction_banners, not a column on leadgen_auctions (db-types.ts:952).
-  [card("Cards made")]: { kind: "scalar", owner: "offer", path: "mode", key: "existing:leadgen_auction_banners.mode",
-    valueMap: choices({ "By hand": "manual", "From the partner’s reply": "automatic" }) },
-  // The other banner fields are leaves of leadgen_auctions.banner_config_json (db-types.ts:841; ui-auctions.ts:1587–1603).
-  [card("Headline")]: auctionField("banner_config_json.headline"),
-  [card("Subheadline")]: auctionField("banner_config_json.subheadline"),
-  [card("Logo link")]: auctionField("banner_config_json.logo"),
-  [card("Small print")]: auctionField("banner_config_json.legal"),
-  [card("Button text")]: auctionField("banner_config_json.cta"),
-  [card("Top card badge")]: auctionField("banner_config_json.badge"),
-*/
